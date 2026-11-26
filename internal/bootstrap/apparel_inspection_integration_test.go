@@ -495,8 +495,11 @@ func TestApparelInspectionOnTheComposedProcess(t *testing.T) {
 		t.Fatalf("PUR states %q and %q", g.DocumentProfile, sku.DocumentProfile)
 	}
 
-	// CAT: style ST01 holds the order line's SKU specification as RED M, warp shrinkage 3.25 %.
+	// CAT: the style the inspection names holds the order line's SKU specification as RED M, warp
+	// shrinkage 3.25 %. The apparel quote of this world already has the style ST01 its cost BOM is
+	// of (item.st01); a style code is a business key, so this one has its own.
 	style := styleTech("RED", "M", sku.SkuID)
+	style.StyleCode = "ST01Q"
 	style.IdempotencyKey, style.ItemID = q.key(), "style.st01"
 	style.Variants[0].SpecRevision = sku.SpecRevision
 	saved, err := q.c.CAT.SaveItem(q.author, style)

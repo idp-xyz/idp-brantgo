@@ -87,8 +87,11 @@ func newPackingWorld(t *testing.T, profile string) *packingWorld {
 	_, err = q.file(w.qc, "report", "final-inspection.txt", evdapi.MimeText, "合成验货报告", "")
 	w.must(err)
 
-	// The style ST01: sku.1 is its RED / M cell, confirmed (S7-02).
+	// The style the packing names: sku.1 is its RED / M cell, confirmed (S7-02). The apparel quote of
+	// this world already has the style ST01 its cost BOM is of (item.st01); a style code is a
+	// business key, so this one has its own.
 	style := styleTech("RED", "M", w.line.Sku.SkuID)
+	style.StyleCode = "ST01P"
 	style.IdempotencyKey, style.ItemID, style.Variants[0].SpecRevision = q.key(), "style.st01", w.line.Sku.SpecRevision
 	saved, err := q.c.CAT.SaveItem(q.author, style)
 	w.must(err)
