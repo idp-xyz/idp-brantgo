@@ -90,8 +90,10 @@ type ScenarioData struct {
 	SelectionReason    string
 	// CostBOMRef cites the cost BOM revision the cost provider of the RFQ's document profile
 	// estimates from (WBS S7-03; design 4.2). A scenario of an apparel RFQ needs it; a generic one is
-	// refused with it. Omitted from the request hash when nil, so a request without it replays as it did.
-	CostBOMRef *ScenarioBOMRef `json:",omitempty"`
+	// refused with it. Omitted from the request hash when nil, so a request without it replays as it
+	// did. ai:"-" keeps it out of the Q01 tool schema (the wave's rule: S7-04 changes the bundle on
+	// purpose); the HTTP decoder and the gateway's Go type still take it.
+	CostBOMRef *ScenarioBOMRef `json:",omitempty" ai:"-"`
 }
 
 // ScenarioBOMRef names one revision of a cost BOM.
