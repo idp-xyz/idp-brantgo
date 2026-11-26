@@ -18,23 +18,25 @@ import (
 // OrderProfile v1, so garments a subcontractor made for an apparel order take apparel checks and
 // are judged at release like a purchase commitment line.
 //
-// A subject that states no profile says why, and is never taken for generic when apparel checks
-// are offered: ProfileCode is DEPENDENCY_NOT_SUPPORTED and QLT refuses the checks with the reason.
-// There are two such subjects. A subcontract issued without a demand commitment names its order
-// unverified (S6), so TRD may have no such order: the subcontract serves no sales order, MFG says
-// so, and the subject states no profile for MFG's reason. Its release is decided by QLT-INV-001 as
-// before S7-03; it cannot ship a line of an apparel order, because FUL requires a release to be of
-// the order line it ships. And an MFG composed without its port to TRD states nothing at all
-// (MFGProfileReason).
+// A subject whose profile could not be learned says why and is never taken for generic.
+//
+// A subcontract issued without a demand commitment names its order unverified (S6), and order IDs
+// are the client's to choose, so TRD may not have the order — yet. MFG says so, and the subject
+// carries REFERENCE_INVALID with MFG's reason, as a PUR line does: QLT takes no apparel checks on it
+// and grants no release on it. A release granted while nobody could say whether the order is
+// apparel would be a release nothing judged; it would stand when the order is later prepared as an
+// apparel order under that ID, and FUL would ship on it (FUL matches the order line, the
+// specification, the unit and the supplier, not how the release was judged). Once TRD has the order
+// the subject states its profile and is released by that profile's rules.
+//
+// An MFG composed without its port to TRD states nothing at all: DEPENDENCY_NOT_SUPPORTED with
+// MFGProfileReason. QLT refuses apparel checks on such a subject and does not judge its release,
+// as for a subject that names no order.
 type MFG struct{ Subjects mfgapi.Queries }
 
 // MFGProfileReason says why a subcontract operation of an MFG without TRD's OrderProfile v1 states
 // no document profile.
 const MFGProfileReason = "MFG's InspectionSubject v1 states no document profile of the order the subcontract operation serves: MFG is composed without TRD's OrderProfile v1"
-
-// MFGNoOrderReason says why a subcontract operation whose order TRD does not have states no
-// document profile; MFG's own reason follows it.
-const MFGNoOrderReason = "The subcontract operation serves no sales order TRD has, so it has no document profile"
 
 // ResolveSubjects asks MFG for the subcontract operations among refs.
 func (m MFG) ResolveSubjects(ctx context.Context, refs []api.SubjectRef) (map[api.SubjectRef]application.Subject, error) {
@@ -59,7 +61,7 @@ func (m MFG) ResolveSubjects(ctx context.Context, refs []api.SubjectRef) (map[ap
 			UnitRevision: s.UnitRevision, Quantity: s.Quantity}
 		switch {
 		case s.ProfileCode != "":
-			subject.ProfileCode, subject.ProfileReason = api.CodeDependencyNotSupported, MFGNoOrderReason+" ("+s.ProfileReason+")"
+			subject.ProfileCode, subject.ProfileReason = kernel.CodeReferenceInvalid, s.ProfileReason
 		case s.DocumentProfile != "":
 			subject.DocumentProfile = s.DocumentProfile
 		default:

@@ -27,6 +27,9 @@ import (
 // Before this unit the subject stated no profile: apparel checks on a subcontract operation were
 // DEPENDENCY_NOT_SUPPORTED and quality_release.grant did not judge it, so such garments were
 // released on QLT-INV-001 alone. The test shows that state by unbinding MFG's port to TRD.
+//
+// A subcontract issued without a demand commitment may name an order TRD does not have (S6): no
+// release is granted on it, see TestNoReleaseBeforeTheOrderASubcontractNamesExists.
 func TestApparelChecksOnASubcontractOperation(t *testing.T) {
 	q := newOrderWorld(t)
 	_, err := q.c.EXT.Enable(q.author, plugin.EnablePlugin{IdempotencyKey: q.key(), PluginID: plugin.ApparelPluginID})
@@ -131,16 +134,22 @@ func TestApparelChecksOnASubcontractOperation(t *testing.T) {
 	q.must(err)
 	_, err = grant("rel.generic", "sc.generic")
 	q.must(err)
-	// The operation that serves no sales order: no profile, so no apparel checks, for that reason;
-	// its release is QLT-INV-001's, as before S7-03.
+	// The operation that names an order TRD does not have: nobody can say whether it is apparel, so it
+	// takes no apparel checks and no release is granted on it (as for a PUR line), though an
+	// inspection of it may be recorded.
 	_, err = record("insp.none", "sc.none", st01(washed("LOT-A")))
-	if code(err) != qltapi.CodeDependencyNotSupported || path(err) != "/args/apparel_checks" || !strings.Contains(reason(err), "TRD has no order order.none") {
-		t.Fatalf("subcontract of no sales order: %s at %s (%s)", code(err), path(err), reason(err))
+	if code(err) != kernel.CodeReferenceInvalid || path(err) != "/args/apparel_checks" || !strings.Contains(reason(err), "TRD has no order order.none") {
+		t.Fatalf("apparel checks on a subcontract of an order TRD does not have: %s at %s (%s)", code(err), path(err), reason(err))
 	}
 	_, err = record("insp.none", "sc.none")
 	q.must(err)
 	_, err = grant("rel.none", "sc.none")
-	q.must(err)
+	if code(err) != kernel.CodeReferenceInvalid || path(err) != "/args/subject" || !strings.Contains(reason(err), "TRD has no order order.none") {
+		t.Fatalf("a release on a subcontract of an order TRD does not have: %s at %s (%s)", code(err), path(err), reason(err))
+	}
+	if n := q.world.scalar("company.A", `SELECT count(*)::text FROM brant_qlt.quality_release WHERE subject_id = 'sc.none'`); n != "0" {
+		t.Fatalf("%s releases of sc.none", n)
+	}
 
 	// The gap as it was: an MFG that states no profile. Apparel checks are refused and nothing would
 	// judge the release.
@@ -186,5 +195,98 @@ func TestApparelChecksOnASubcontractOperation(t *testing.T) {
 	q.must(err)
 	if rel.Status != qltapi.StatusGranted {
 		t.Fatalf("%+v", rel)
+	}
+}
+
+// The review of unit C, point 1. Order IDs are the client's to choose and a subcontract issued
+// without a demand commitment names its order unverified. So this was possible: issue a subcontract
+// naming order.late line L1 before any such order exists; record an inspection without apparel
+// checks; have the release granted, unjudged, because nobody could say the order is apparel; prepare
+// and activate order.late as an apparel order; ship it on that release — FUL matches the order
+// line, the specification, the unit and the supplier, not how the release was judged.
+//
+// It stops at the release: quality_release.grant on a subject that names an order TRD does not have
+// is REFERENCE_INVALID ("TRD has no order order.late"), and nothing is released. Once the order
+// exists as an apparel order the same subject is judged as apparel: the release is refused without
+// apparel checks and granted with them.
+func TestNoReleaseBeforeTheOrderASubcontractNamesExists(t *testing.T) {
+	q := newOrderWorld(t)
+	_, err := q.c.EXT.Enable(q.author, plugin.EnablePlugin{IdempotencyKey: q.key(), PluginID: plugin.ApparelPluginID})
+	q.must(err)
+	d := q.apparelData() // makes the apparel inquiry, costing, style and sample; no order yet
+	line := d.Lines[0]
+	maker := q.provision(bootstrap.Grant{Scope: q.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "maker.1"},
+		Permissions: []string{mfgapi.CommandConfigure, mfgapi.CommandPublish, mfgapi.CommandIssue, mfgapi.PermissionRead}, DataScope: "company"})
+	_, err = q.c.MFG.ConfigureModule(maker, mfgapi.ConfigureModule{IdempotencyKey: q.key(), Enabled: true})
+	q.must(err)
+	_, err = q.c.MFG.PublishPlan(maker, mfgapi.PublishPlan{IdempotencyKey: q.key(), PlanID: "plan.early", Target: mfgapi.StatusPublished,
+		FactoryPartyID: "supplier.1", Operations: []mfgapi.OperationInput{{OperationID: "op.1", Name: "sew", Sequence: 1, SkuID: line.Sku.SkuID,
+			SpecRevision: line.Sku.SpecRevision, Quantity: "120", UnitID: line.UnitRef.ID, UnitRevision: line.UnitRef.Revision}},
+		Materials: []mfgapi.MaterialInput{{MaterialID: "mat.1", Kind: mfgapi.MaterialOurSupply, SkuID: "sku.cloth", Quantity: "120",
+			UnitID: line.UnitRef.ID, UnitRevision: line.UnitRef.Revision}}})
+	q.must(err)
+	_, err = q.c.MFG.IssueSubcontract(maker, mfgapi.IssueSubcontract{IdempotencyKey: q.key(), SubcontractID: "sc.early", PlanID: "plan.early",
+		OperationID: "op.1", Quantity: "120", UnitID: line.UnitRef.ID, UnitRevision: line.UnitRef.Revision, Currency: "USD", MinorUnits: 2,
+		ProcessingFeeMinor: "0", OrderID: "order.late", OrderLineID: "L1"})
+	q.must(err)
+
+	qc := q.assign("qc.1", "quality_inspector")
+	q.source(qc, "standard", "合成检验标准：AQL 2.5，一般检验水平 II")
+	q.source(qc, "wash", "合成水洗测试报告")
+	_, err = q.file(qc, "report", "final-inspection.txt", evdapi.MimeText, "合成验货报告", "")
+	q.must(err)
+	subject := qltapi.SubjectRef{Kind: qltapi.SubjectSubcontractOperation, ID: "sc.early", LineID: "op.1"}
+	record := func(id string, edit ...func(*qltapi.RecordInspection)) error {
+		cmd := qltapi.RecordInspection{IdempotencyKey: q.key(), InspectionID: id, Subject: subject, InspectedQuantity: "120",
+			ConformingQuantity: "120", NonconformingQuantity: "0", Sampling: qltapi.Sampling{Method: qltapi.SamplingFull},
+			Standard: qltapi.StandardRef{SourceID: "standard"}, Inspector: qltapi.Inspector{Kind: qltapi.InspectorInternal}, ReportFileID: "report",
+			InspectedAt: kernel.FormatTimestamp(q.win.from)}
+		for _, e := range edit {
+			e(&cmd)
+		}
+		_, err := q.c.QLT.RecordInspection(qc, cmd)
+		return err
+	}
+	grant := func() error {
+		_, err := q.c.QLT.GrantRelease(qc, qltapi.GrantRelease{IdempotencyKey: q.key(), ReleaseID: "rel.early", Subject: subject, Quantity: "120",
+			ValidUntil: kernel.FormatTimestamp(q.win.from.AddDate(1, 0, 0))})
+		return err
+	}
+	releases := func() string {
+		return q.world.scalar("company.A", `SELECT count(*)::text FROM brant_qlt.quality_release WHERE subject_id = 'sc.early'`)
+	}
+
+	// Before the order exists: an inspection without apparel checks is recorded; no release.
+	q.must(record("insp.early"))
+	err = grant()
+	if code(err) != kernel.CodeReferenceInvalid || path(err) != "/args/subject" || !strings.Contains(reason(err), "TRD has no order order.late") {
+		t.Fatalf("a release before the order exists: %s at %s (%s)", code(err), path(err), reason(err))
+	}
+	if releases() != "0" {
+		t.Fatal("a release was stored before the order exists")
+	}
+
+	// The order is prepared and activated under that ID, as an apparel order.
+	order := q.activeOrderFrom("late", d)
+	if order.ObjectID != "order.late" {
+		t.Fatalf("order %+v", order)
+	}
+	got, err := q.c.MFG.ResolveInspectionSubject(maker, "sc.early", "op.1")
+	q.must(err)
+	if got.DocumentProfile != "apparel" || got.ProfileCode != "" {
+		t.Fatalf("MFG states %q (%s) once the order exists", got.DocumentProfile, got.ProfileCode)
+	}
+	// The inspection recorded before is still without apparel checks: judged as apparel, not released.
+	err = grant()
+	if code(err) != qltapi.CodeQualityReleaseExceedsConforming || !strings.HasPrefix(path(err), "/inspections/insp.early") || releases() != "0" {
+		t.Fatalf("a release of the apparel order's operation on an inspection without apparel checks: %s at %s", code(err), path(err))
+	}
+	q.must(record("insp.early.2", func(c *qltapi.RecordInspection) {
+		c.SupersedesInspectionID, c.Reason = "insp.early", "补充水洗测试"
+		c.ApparelItemID, c.ApparelChecks = "item.st01", []qltapi.ApparelCheck{washed("LOT-A")}
+	}))
+	q.must(grant())
+	if releases() != "1" {
+		t.Fatalf("%s releases after the apparel checks", releases())
 	}
 }

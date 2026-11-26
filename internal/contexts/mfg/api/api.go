@@ -282,7 +282,8 @@ type SubcontractView struct {
 // apparel checks on a subcontract operation of an apparel order and judges its release by them, as
 // for a purchase commitment line). The profile is the order's, whoever asks. A subcontract issued
 // without a demand commitment names its order unverified, so TRD may have no such order: then
-// DocumentProfile is "" and ProfileCode (REFERENCE_INVALID) and ProfileReason say so. An MFG
+// DocumentProfile is "" and ProfileCode (REFERENCE_INVALID) and ProfileReason ("TRD has no order
+// <id>") say so, and QLT grants no release on the operation until TRD has the order. An MFG
 // composed without the port to TRD states neither. Nothing TRD did not say is passed off as a
 // profile.
 type InspectionSubject struct {
