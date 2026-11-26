@@ -212,8 +212,9 @@ func (e *estimator) material(l plugin.CostBOMLine) error {
 	if l.Price == nil {
 		return refuse(cstapi.CodeCostInputNotReady, p+"/supply_ref", "The cost BOM line names no priced supply; a material is never costed at zero")
 	}
-	if l.Price.UnitPrice.Sign() < 0 || l.Price.Basis.Sign() <= 0 {
-		return kernel.Reject(kernel.CodeInvalidKnownValue, p+"/supply_ref", "A supply price is not negative and its basis quantity is positive")
+	if l.Price.UnitPrice.Sign() <= 0 || l.Price.Basis.Sign() <= 0 {
+		// No silent zero: a supplier's free material is not a price the estimate may take for one.
+		return refuse(cstapi.CodeCostInputNotReady, p+"/supply_ref", "The supply price of a material is positive, per a positive basis quantity; a material is never costed at zero")
 	}
 	c := plugin.CostComponent{ID: "bom:" + l.LineID, Kind: plugin.ComponentMaterial, SourceLineID: l.LineID, ObligationID: "bom:" + l.LineID,
 		MaterialCode: l.MaterialCode, Unit: l.Unit, Amount: e.zero}

@@ -35,6 +35,9 @@ func validate(t *testing.T, in plugin.QuoteValidationInput) []plugin.Finding {
 	if in.Policy == (plugin.QuotePolicy{}) {
 		in.Policy = plugin.DefaultQuotePolicy()
 	}
+	if in.BOM == nil {
+		in.BOM = &plugin.QuoteBOM{BomID: "bom.1", Revision: 1} // a verified, measured BOM: nothing to find
+	}
 	out, err := NewQuoteValidator().ValidateQuote(in)
 	if err != nil {
 		t.Fatalf("validate: %v", err)
@@ -145,7 +148,8 @@ func TestSampleApprovalOfAnotherRevisionAPPT06(t *testing.T) {
 		catapi.CodeSampleApprovalRequired)
 	needs := validate(t, plugin.QuoteValidationInput{Policy: lenient, Lines: []plugin.QuoteLine{l}, RfqLines: matrix})
 	wantRule(t, needs, RuleSampleCurrent, plugin.VerdictRequiresApproval, catapi.CodeSampleApprovalRequired)
-	if f := of(needs, RuleSampleCurrent)[0]; !f.Waivable || f.ApprovalScope != trdapi.CommandDecideReview || plugin.MergeFindings(needs) != plugin.VerdictRequiresApproval {
+	if f := of(needs, RuleSampleCurrent)[0]; !f.Waivable || f.Subject != plugin.SamplePP || f.ApprovalScope != trdapi.CommandDecideReview ||
+		plugin.MergeFindings(needs) != plugin.VerdictRequiresApproval {
 		t.Fatalf("finding %+v merged %s", f, plugin.MergeFindings(needs))
 	}
 
@@ -176,6 +180,23 @@ func TestCostBOMFindingsAndWaivers(t *testing.T) {
 	got := validate(t, in)
 	wantRule(t, got, RuleCostBOM, plugin.VerdictReject, cstapi.CodeBOMSubstitutionUnapproved)
 	wantRule(t, got, RuleCostBOM, plugin.VerdictReject, cstapi.CodeBOMSizeGradeMissing)
+
+	// The style's fabric width is an estimate although every BOM line is measured (review finding 4).
+	in.BOM = &plugin.QuoteBOM{UnmeasuredInputs: []string{"style:fabric_width"}}
+	style := validate(t, in)
+	wantRule(t, style, RuleCostBOM, plugin.VerdictRequiresApproval, cstapi.CodeBOMUnverified)
+	if f := of(style, RuleCostBOM)[0]; f.Subject != "unmeasured:style:fabric_width" {
+		t.Fatalf("finding %+v", f)
+	}
+	in.Policy = plugin.DefaultQuotePolicy()
+	wantRule(t, validate(t, in), RuleCostBOM, plugin.VerdictReject, cstapi.CodeBOMUnverified)
+	// No BOM judged at all is never a pass (ADR-BR-EXT-005, review finding 1).
+	none, err := NewQuoteValidator().ValidateQuote(plugin.QuoteValidationInput{Stage: plugin.StageActivate, Policy: plugin.DefaultQuotePolicy(),
+		Lines: lines, RfqLines: matrix})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRule(t, none, RuleCostBOM, plugin.VerdictReject, cstapi.CodeBOMUnverified)
 
 	in.BOM = nil
 	in.Policy = plugin.DefaultQuotePolicy()

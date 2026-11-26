@@ -310,3 +310,100 @@ func TestTheProviderIsBoundToApparel(t *testing.T) {
 type otherProvider struct{ CostProvider }
 
 func (otherProvider) PluginID() string { return "industry.apparel.second" }
+
+// Design 4.1 and 4.2 point 6, the branches the review found untested: a minimum per order, a trim
+// minimum, a sample development fee, and order_lump_sum, which books a colour's surcharge against
+// every line of the order where allocate_by_qty keeps it on the colour's lines.
+func TestOrderMinimumTrimMinimumSampleFeeAndLumpSum(t *testing.T) {
+	fabric := shell(grade("S", "1.5"), grade("M", "1.5"))
+	zip := plugin.CostBOMLine{LineID: "zip", MaterialKind: cstapi.MaterialTrim, MaterialCode: "trim.zip", Unit: "PCS", Consumption: dec("1"),
+		Wastage: dec("0"), Shrinkage: dec("1"), Formula: plugin.FormulaDirect, Measured: true, Price: price("0.50")}
+	lines := []plugin.CostDemandLine{demand("R1", "red", "S", "100"), demand("B1", "blue", "S", "30"), demand("B2", "blue", "M", "20")}
+	order := plugin.CostBOMSurcharge{SurchargeID: "order.min", Kind: plugin.SurchargeDyeLot, Scope: plugin.ScopePerOrder, MaterialCode: "fabric.jersey",
+		Threshold: decp("500"), ThresholdUnit: "M", Amount: money(9001), Allocation: plugin.AllocationQty}
+	trim := plugin.CostBOMSurcharge{SurchargeID: "zip.moq", Kind: plugin.SurchargeTrim, Scope: plugin.ScopePerStyle, MaterialCode: "trim.zip",
+		Threshold: decp("1000"), ThresholdUnit: "PCS", Amount: money(4000), Allocation: plugin.AllocationQty}
+	sample := plugin.CostBOMSurcharge{SurchargeID: "sample", Kind: plugin.SurchargeSample, Scope: plugin.ScopePerOrder, Amount: money(15000),
+		Allocation: plugin.AllocationLump}
+	lump := mcq("100", money(1000))
+	lump.SurchargeID, lump.Allocation = "dye.lump", plugin.AllocationLump
+	out := estimate(t, plugin.CostEstimateInput{Lines: lines,
+		BOM: plugin.CostBOM{Lines: []plugin.CostBOMLine{fabric, zip}, Surcharges: []plugin.CostBOMSurcharge{order, trim, sample, lump}}})
+	checkShares(t, out)
+
+	// 225 M over the whole order is under 500 M: one surcharge, no colour, on every line by pieces
+	// (9001 minor by 100 : 30 : 20 is 6000.67, 1800.20, 1200.13; the one unit left goes to R1's .67).
+	o := component(t, out, "surcharge:order.min")
+	if o.Kind != plugin.ComponentSurcharge || o.ColorCode != "" || !o.Usage.Equal(dec("225")) || o.ObligationID != "order.min" || len(o.Shares) != 3 ||
+		o.Shares[0].Amount.MinorString() != "6001" || o.Shares[1].Amount.MinorString() != "1800" || o.Shares[2].Amount.MinorString() != "1200" {
+		t.Fatalf("order minimum %+v", o)
+	}
+	// 150 zips are under the trim's 1000: a surcharge of its own kind of minimum.
+	if z := component(t, out, "surcharge:zip.moq"); z.Kind != plugin.ComponentSurcharge || !z.Usage.Equal(dec("150")) || z.Unit != "PCS" || z.Amount.MinorString() != "4000" {
+		t.Fatalf("trim minimum %+v", z)
+	}
+	if f := component(t, out, "surcharge:sample"); f.Kind != plugin.ComponentOneOffFee || f.Allocation != plugin.AllocationLump || len(f.Shares) != 3 ||
+		f.Amount.MinorString() != "15000" {
+		t.Fatalf("sample development fee %+v", f)
+	}
+	// Blue uses 75 M, under 100 M. As a lump sum its 10.00 is booked against all three lines, red's
+	// included; red (150 M) is not charged.
+	l := component(t, out, "surcharge:dye.lump:blue")
+	if len(l.Shares) != 3 || l.Shares[0].LineID != "R1" || l.Shares[0].Amount.MinorString() != "667" || l.Shares[1].Amount.MinorString() != "200" ||
+		l.Shares[2].Amount.MinorString() != "133" {
+		t.Fatalf("lump sum shares %+v", l.Shares)
+	}
+	byQty := lump
+	byQty.Allocation = plugin.AllocationQty
+	q := component(t, estimate(t, plugin.CostEstimateInput{Lines: lines, BOM: plugin.CostBOM{Lines: []plugin.CostBOMLine{fabric},
+		Surcharges: []plugin.CostBOMSurcharge{byQty}}}), "surcharge:dye.lump:blue")
+	if len(q.Shares) != 2 || q.Shares[0].LineID != "B1" || q.Shares[0].Amount.MinorString() != "600" || q.Shares[1].Amount.MinorString() != "400" {
+		t.Fatalf("by-quantity shares %+v", q.Shares)
+	}
+	for _, c := range out.Components {
+		if c.ID == "surcharge:dye.lump:red" {
+			t.Fatal("red reaches the minimum and was charged")
+		}
+	}
+}
+
+// No silent zero (review finding 6): a material priced at zero is refused, never costed at nothing.
+func TestAMaterialPricedAtZeroIsRefused(t *testing.T) {
+	line := shell(grade("M", "1.6"))
+	line.Price = price("0")
+	refused(t, plugin.CostEstimateInput{BOM: plugin.CostBOM{Lines: []plugin.CostBOMLine{line}}, Lines: []plugin.CostDemandLine{demand("L1", "red", "M", "10")}},
+		cstapi.CodeCostInputNotReady)
+}
+
+// Review finding 7: one validator of each kind per document profile, as for cost providers.
+func TestASecondValidatorOfAProfileIsRefused(t *testing.T) {
+	for name, strip := range map[string]func(*plugin.Registration){
+		"quote":      func(r *plugin.Registration) { r.Packing, r.Inspection = nil, nil },
+		"packing":    func(r *plugin.Registration) { r.Quote, r.Inspection = nil, nil },
+		"inspection": func(r *plugin.Registration) { r.Quote, r.Packing = nil, nil },
+	} {
+		r := plugin.NewRegistry()
+		if err := r.Register(New(Options{})); err != nil {
+			t.Fatal(err)
+		}
+		second := New(Options{})
+		second.Manifest.ID, second.Manifest.Checks, second.Cost = "industry.apparel.second", nil, nil
+		strip(&second)
+		if err := r.Register(second); err == nil {
+			t.Fatalf("a second %s validator of the apparel profile registered", name)
+		}
+		if _, ok := r.Get("industry.apparel.second"); ok {
+			t.Fatalf("the refused %s registration is in the registry", name)
+		}
+	}
+	// A plugin that binds no extension point of the profile still registers.
+	r := plugin.NewRegistry()
+	if err := r.Register(New(Options{})); err != nil {
+		t.Fatal(err)
+	}
+	bare := plugin.Registration{Manifest: Manifest()}
+	bare.Manifest.ID, bare.Manifest.Checks = "industry.other", nil
+	if err := r.Register(bare); err != nil {
+		t.Fatalf("a plugin without validators: %v", err)
+	}
+}

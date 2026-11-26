@@ -235,6 +235,9 @@ type QuoteBOM struct {
 	Unmeasured             bool
 	SubstitutionUnapproved bool
 	MissingSizes           []string
+	// UnmeasuredInputs names what of the estimate rests on an estimate rather than a measurement
+	// besides the BOM's own lines (the style's fabric width): it is judged like Unmeasured.
+	UnmeasuredInputs []string
 }
 
 // QuoteWaiver is a relaxation the quote asks for; it needs an explicit approval.

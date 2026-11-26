@@ -56,10 +56,13 @@ const (
 
 // Finding is one industry rule result. MergeFindings keeps every finding; the verdict is separate.
 type Finding struct {
-	RuleID        string
-	Verdict       Verdict
-	Code          string
-	Path          string
+	RuleID  string
+	Verdict Verdict
+	Code    string
+	Path    string
+	// Subject tells two findings of one rule at one path apart (the sample stage, the size, the
+	// waiver kind). An approval covers a finding by rule, code, path and subject.
+	Subject       string
 	Message       string
 	Waivable      bool
 	ApprovalScope string
