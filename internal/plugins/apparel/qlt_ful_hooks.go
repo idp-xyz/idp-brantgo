@@ -54,10 +54,11 @@ func (packingValidator) DocumentProfile() plugin.DocumentProfile { return plugin
 //
 //  1. cartons × pieces per carton equal the quantity of every shipment line (PACKING_RATIO_MISMATCH);
 //  2. with an assortment: every line has a colour and size in the style; a full carton follows the
-//     rule — ratio: of each colour in it exactly the stated units of every size, solid: one colour
-//     and size, the stated units —; a remainder carton is allowed by the rule, a single carton, and
-//     the remainder cartons together hold less than one full carton (per colour, or per colour and
-//     size for solid); with same dye lot per carton, every content of a carton states the same lot
+//     rule — ratio: exactly the stated units of every size, over whatever colours it holds, so a
+//     carton never holds more than the units the rule states; solid: one colour and size, the stated
+//     units —; a remainder carton is allowed by the rule, a single carton, and the remainder cartons
+//     together hold less than one full carton (over their colours for ratio, per colour and size for
+//     solid); with same dye lot per carton, every content of a carton states the same lot
 //     (PACKING_RATIO_MISMATCH);
 //  3. with a carton specification: the volume a package states per carton is L × W × H / 1,000,000
 //     and its weights are the specification's, each within the rounding of packingMinScale to
@@ -275,21 +276,19 @@ func checkAssortment(a plugin.PackingAssortment, ordered []plugin.PackingLine, l
 			}
 			continue
 		}
-		var colors []string
+		// A ratio carton holds the stated units of every size, whatever its colours: two colours
+		// share the units of a size, they do not each bring them.
+		bySize := map[string]kernel.Decimal{}
 		for _, v := range order {
-			if !slices.Contains(colors, v.color) {
-				colors = append(colors, v.color)
-			}
 			if _, ok := units[v.size]; !ok {
 				reject(rulePackingRatio, at+"/contents", "Size "+v.size+" is not in the assortment")
 			}
+			bySize[v.size] = bySize[v.size].Add(held[v])
 		}
-		for _, color := range colors {
-			for _, s := range a.Sizes {
-				if got := held[variant{color, s.SizeCode}]; !got.Equal(s.UnitsPerCarton) {
-					reject(rulePackingRatio, at+"/contents", "A full carton holds "+s.UnitsPerCarton.String()+" of "+color+" "+s.SizeCode+
-						", this one "+got.String())
-				}
+		for _, s := range a.Sizes {
+			if got := bySize[s.SizeCode]; !got.Equal(s.UnitsPerCarton) {
+				reject(rulePackingRatio, at+"/contents", "A full carton holds "+s.UnitsPerCarton.String()+" of size "+s.SizeCode+
+					", this one "+got.String())
 			}
 		}
 	}
@@ -308,21 +307,16 @@ func checkAssortment(a plugin.PackingAssortment, ordered []plugin.PackingLine, l
 		}
 		return out, nil
 	}
-	var colors []string
-	for v := range remainder {
-		if !slices.Contains(colors, v.color) {
-			colors = append(colors, v.color)
-		}
+	left := map[string]kernel.Decimal{}
+	for v, q := range remainder {
+		left[v.size] = left[v.size].Add(q)
 	}
-	slices.Sort(colors)
-	for _, color := range colors {
-		whole := true
-		for _, s := range a.Sizes {
-			whole = whole && remainder[variant{color, s.SizeCode}].Cmp(s.UnitsPerCarton) >= 0
-		}
-		if whole {
-			reject(rulePackingRemainder, "/args/packages", "The remainder cartons of "+color+" hold a full carton or more")
-		}
+	whole := len(remainder) > 0
+	for _, s := range a.Sizes {
+		whole = whole && left[s.SizeCode].Cmp(s.UnitsPerCarton) >= 0
+	}
+	if whole {
+		reject(rulePackingRemainder, "/args/packages", "The remainder cartons hold a full carton or more")
 	}
 	return out, nil
 }

@@ -110,12 +110,18 @@ func TestPackingRatioAndPieceConservation(t *testing.T) {
 		Packages: []plugin.PackingPackage{pack(5, "S1=6 S2=12 S3=6")}})
 	wantFindings(t, "two packages of full cartons", plugin.PackingValidationInput{Kind: plugin.PackingPlan, Lines: red, Assortment: rule,
 		Packages: []plugin.PackingPackage{pack(2, "S1=6 S2=12 S3=6"), pack(3, "S3=6 S1=6 S2=12")}})
-	// Two colours in one order: each carton holds one colour's set, or a set of each.
+	// Two colours in one order: each carton holds one colour's set, or the two colours share the
+	// units of every size. A carton holds the 24 pieces the rule states whatever its colours: a set
+	// of each colour in one carton is 48, twice the rule, and is refused size by size.
 	both := packLines("S1 RED S 12", "S2 RED M 24", "S3 RED L 12", "S4 BLUE S 12", "S5 BLUE M 24", "S6 BLUE L 12")
 	wantFindings(t, "a carton per colour", plugin.PackingValidationInput{Lines: both, Assortment: rule,
 		Packages: []plugin.PackingPackage{pack(2, "S1=6 S2=12 S3=6"), pack(2, "S4=6 S5=12 S6=6")}})
-	wantFindings(t, "a set of each colour per carton", plugin.PackingValidationInput{Lines: both, Assortment: rule,
-		Packages: []plugin.PackingPackage{pack(2, "S1=6 S2=12 S3=6 S4=6 S5=12 S6=6")}})
+	wantFindings(t, "two colours sharing a carton", plugin.PackingValidationInput{Lines: both, Assortment: rule,
+		Packages: []plugin.PackingPackage{pack(4, "S1=3 S2=6 S3=3 S4=3 S5=6 S6=3")}})
+	wantFindings(t, "a set of each colour in one carton", plugin.PackingValidationInput{Lines: both, Assortment: rule,
+		Packages: []plugin.PackingPackage{pack(2, "S1=6 S2=12 S3=6 S4=6 S5=12 S6=6")}},
+		"APP-PACK-02 PACKING_RATIO_MISMATCH /args/packages/0/contents", "APP-PACK-02 PACKING_RATIO_MISMATCH /args/packages/0/contents",
+		"APP-PACK-02 PACKING_RATIO_MISMATCH /args/packages/0/contents")
 
 	// The pieces add up, the ratio is broken: 7 S and 5 L in a carton.
 	wantFindings(t, "a carton that breaks the ratio", plugin.PackingValidationInput{Lines: packLines("S1 RED S 35", "S2 RED M 60", "S3 RED L 25"),
@@ -173,6 +179,16 @@ func TestPackingRemainderCarton(t *testing.T) {
 		Lines: packLines("S1 RED S 36", "S2 RED M 72", "S3 RED L 36"), Assortment: ratio("S=6 M=12 L=6", true),
 		Packages: []plugin.PackingPackage{full, remainder("S1=3 S2=6 S3=3"), remainder("S1=3 S2=6 S3=3")}},
 		"APP-PACK-03 PACKING_RATIO_MISMATCH /args/packages")
+	// The remainders of two colours that would fill a carton between them are a full carton too.
+	wantFindings(t, "remainders of two colours that make a full carton", plugin.PackingValidationInput{
+		Lines:      packLines("S1 RED S 33", "S2 RED M 66", "S3 RED L 33", "S4 BLUE S 3", "S5 BLUE M 6", "S6 BLUE L 3"),
+		Assortment: ratio("S=6 M=12 L=6", true),
+		Packages:   []plugin.PackingPackage{full, remainder("S1=3 S2=6 S3=3"), remainder("S4=3 S5=6 S6=3")}},
+		"APP-PACK-03 PACKING_RATIO_MISMATCH /args/packages")
+	wantFindings(t, "remainders of two colours short of a carton", plugin.PackingValidationInput{
+		Lines:      packLines("S1 RED S 33", "S2 RED M 66", "S3 RED L 33", "S4 BLUE S 2", "S5 BLUE M 6", "S6 BLUE L 3"),
+		Assortment: ratio("S=6 M=12 L=6", true),
+		Packages:   []plugin.PackingPackage{full, remainder("S1=3 S2=6 S3=3"), remainder("S4=2 S5=6 S6=3")}})
 }
 
 // Design 5.4: solid colour and size, one colour and size per carton at the stated units.
