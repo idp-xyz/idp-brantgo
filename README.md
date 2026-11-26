@@ -100,6 +100,10 @@ internal/contexts/ful/            FUL (S5): shipments, packing and the order ful
 internal/contexts/tsk/            TSK (S4): business tasks (thirteen states; AI and manual control; goal verification against
                                   TRD's GoalReadiness v1), action executions with reconciliation and the stop barrier;
                                   consumer of TRD's facts for task progress
+internal/plugins/apparel/         industry.apparel (S7-03; trade-extension.v1): pure functions only. cost.estimate.v1 costs a
+                                  garment from a verified cost BOM (consumption by size, width and weight formulas, minimum
+                                  surcharges, one-off fees) inside cost_scenario.evaluate; quote.validate.v1 judges an apparel
+                                  quote at quote.freeze and quote.activate (APP-VAL-01..05), its findings stored per revision
 internal/ai/                      the AI layer (S4; schema brant_ai): delegations, approval grants, the model-call ledger and
                                   ExecutionBundle; subpackages capability, gateway, policy, approvalgrant, proposal,
                                   execution (executor and agent runner), ingest and locate (restricted file extraction and

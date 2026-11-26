@@ -120,6 +120,18 @@ type DecideReview struct {
 	Reason          string
 	Evidence        []Evidence
 	MarginException *MarginException
+	// PluginApproval approves, with the revision, the findings of its plugin snapshot that require
+	// approval (WBS S7-03; design 5.2): it restates the snapshot's hash and exactly the rule IDs
+	// of those findings, as the quote view shows them. A revision with such findings is approved
+	// only with it (APPROVAL_REQUIRED); one without takes none. Approve only. Left out of the
+	// request hash when nil, so a decision without it replays as it did.
+	PluginApproval *PluginApproval `json:",omitempty"`
+}
+
+// PluginApproval restates the plugin snapshot a decision approves and the rules it approves of it.
+type PluginApproval struct {
+	SnapshotSHA256 string
+	RuleIDs        []string
 }
 
 // RevokeApproval revokes approval ApprovalID of the quote at its effectivity version (Python
@@ -189,9 +201,24 @@ func (c DecideReview) Validate() error {
 			return schema("/args/reason")
 		case c.MarginException != nil:
 			return schema("/args/margin_exception")
+		case c.PluginApproval != nil:
+			return schema("/args/plugin_approval")
 		}
 	default:
 		return schema("/args/decision")
+	}
+	if p := c.PluginApproval; p != nil {
+		if !hash64.MatchString(p.SnapshotSHA256) {
+			return schema("/args/plugin_approval/snapshot_sha256")
+		}
+		if len(p.RuleIDs) < 1 || len(p.RuleIDs) > 100 {
+			return schema("/args/plugin_approval/rule_ids")
+		}
+		for _, id := range p.RuleIDs {
+			if !kernel.ValidIdentifier(id) {
+				return schema("/args/plugin_approval/rule_ids")
+			}
+		}
 	}
 	if c.Evidence != nil {
 		if err := evidence(c.Evidence, "/args/evidence"); err != nil {
@@ -307,6 +334,8 @@ type ApprovalView struct {
 	RevokeReason           string
 	RevokeEvidence         []Evidence
 	MarginException        *MarginExceptionView
+	// PluginApproval is the plugin snapshot and the rules of it this approval covers; nil for none.
+	PluginApproval *PluginApproval
 }
 
 // MarginExceptionView is an approved margin exception and what it binds.

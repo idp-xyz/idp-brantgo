@@ -12,6 +12,9 @@ type Registration struct {
 	Quote      QuoteValidator
 	Packing    PackingValidator
 	Inspection InspectionValidator
+	// Bridges are the optional bridges of the manifest this process loaded (apparel.crm.bridge
+	// only while CRM is composed). A bridge that is not loaded is absent, never forced on.
+	Bridges []string
 }
 
 // Registry is the process-local plugin table. It rejects a duplicate plugin, a duplicate check

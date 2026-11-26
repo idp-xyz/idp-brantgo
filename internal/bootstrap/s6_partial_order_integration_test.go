@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/bootstrap"
+	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
@@ -323,6 +324,11 @@ func (q *trdWorld) freezeBasis(suffix, quantity, profile string) (int64, cstapi.
 	scenario := q.scenario("offer."+suffix, "log.1")
 	scenario.ContextRef = &cstapi.ContextRef{ContextID: "context." + suffix, Revision: 1}
 	scenario.Allocations[0].PurchaseQuantity = quantity
+	if profile == "apparel" {
+		// S7-03: an apparel costing is estimated from the cost BOM it cites (ADR-BR-EXT-005).
+		bom := q.apparelBasis()
+		scenario.CostBOMRef = &bom
+	}
 	_, err = q.saveScenario(q.author, "scenario."+suffix, 0, scenario)
 	q.must(err)
 	ev, err := q.evaluate(q.reviewer, "scenario."+suffix, 1)
@@ -332,8 +338,21 @@ func (q *trdWorld) freezeBasis(suffix, quantity, profile string) (int64, cstapi.
 	return ready.RowVersion, snap
 }
 
-// apparelData is the fixture quote on an apparel RFQ and the cost snapshot of that RFQ.
+// apparelData is the fixture quote on an apparel RFQ and the cost snapshot of that RFQ, with what
+// the apparel validation needs since S7-03: sku.1 is a cell of a confirmed apparel style
+// (apparelBasis) and its pp_sample is approved, as the default company policy requires.
 func (q *trdWorld) apparelData() trdapi.QuoteData {
+	q.t.Helper()
+	d := q.apparelDraft()
+	if !q.apparelSample {
+		q.approvedSample("sample.pp.sku1", "sku.1", q.spec, catapi.StagePPSample)
+		q.apparelSample = true
+	}
+	return d
+}
+
+// apparelDraft is apparelData without the sample approval.
+func (q *trdWorld) apparelDraft() trdapi.QuoteData {
 	q.t.Helper()
 	if q.apparelRfqVersion == 0 {
 		q.apparelRfqVersion, q.apparelSnap = q.freezeBasis("apparel", "120", "apparel")

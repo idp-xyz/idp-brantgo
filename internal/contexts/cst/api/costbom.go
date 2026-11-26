@@ -148,6 +148,13 @@ type RequestSubstitution struct {
 	LeadDaysDelta          int
 	SampleImpact           bool
 	Reason                 string
+	// SubstituteMeasured says the substitute material's parameters were measured, on
+	// SubstituteEvidenceID, an EVD source the requester reads (WBS S7-03). False is an estimate:
+	// the line of the revision an approval writes is then unmeasured, whatever the material it
+	// replaces was. Both are left out of the request hash while unset, so a request without them
+	// replays as it did.
+	SubstituteMeasured   bool   `json:",omitempty"`
+	SubstituteEvidenceID string `json:",omitempty"`
 }
 
 // DecideSubstitution approves or rejects a request. Approve writes a new BOM revision.
@@ -390,6 +397,11 @@ func substitutionBody(c RequestSubstitution, path string) error {
 		return schema(path + "/lead_days_delta")
 	case !text(c.Reason, maxText):
 		return schema(path + "/reason")
+	case c.SubstituteEvidenceID != "" && !kernel.ValidIdentifier(c.SubstituteEvidenceID):
+		return schema(path + "/substitute_evidence_id")
+	case c.SubstituteMeasured && c.SubstituteEvidenceID == "":
+		// A measurement is stated on evidence or not at all.
+		return schema(path + "/substitute_evidence_id")
 	}
 	return money(c.CostDeltaMinor, c.Currency, c.MinorUnits, path+"/cost_delta_minor")
 }

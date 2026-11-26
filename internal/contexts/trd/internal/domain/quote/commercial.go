@@ -72,6 +72,10 @@ type Terms struct {
 	// ConversionMode is sealed only for multi_order (TRD-INV-024). Empty is omitted, so a default
 	// quote's commercial document is unchanged.
 	ConversionMode string `json:"conversion_mode,omitempty"`
+	// Waivers are the relaxations an apparel quote asks for (WBS S7-03, APP-VAL-05), sealed so the
+	// approval that covers their findings is of this content. Omitted when the quote asks for none,
+	// so every other commercial document is unchanged.
+	Waivers []Waiver `json:"apparel_waivers,omitempty"`
 }
 
 // Commercial is the commercial document a freeze seals (Python commercial.schema.json, on TRD's
@@ -573,6 +577,7 @@ func sealedTerms(d Data) Terms {
 	if d.ConversionMode == ModeMultiOrder {
 		t.ConversionMode = ModeMultiOrder
 	}
+	t.Waivers = slices.Clone(d.Waivers)
 	for i := range t.Lines {
 		if t.Lines[i].BaseQuantity != "" {
 			t.Lines[i].BaseQuantity = trimDecimal(t.Lines[i].BaseQuantity)

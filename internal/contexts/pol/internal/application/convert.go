@@ -61,6 +61,9 @@ func content(cmd api.SaveDraft) config.Content {
 		c.PricingPolicy = &config.PricingPolicy{Name: p.Name, CalculationCurrency: p.CalculationCurrency, MinimumMargin: p.MinimumMargin,
 			QuoteValidDays: p.QuoteValidDays, MaxFXAgeSeconds: p.MaxFXAgeSeconds, TaxProfile: config.Ref(p.TaxProfile),
 			TargetMargin: p.TargetMargin}
+		if a := p.Apparel; a != nil {
+			c.PricingPolicy.Apparel = ptr(config.ApparelPolicy(*a))
+		}
 	case d.SalesPrice != nil:
 		c.SalesPrice = ptr(config.SalesPrice(*d.SalesPrice))
 	case d.BankAccount != nil:
@@ -187,6 +190,9 @@ func data(c config.Content) api.ConfigData {
 		d.PricingPolicy = &api.PricingPolicy{Name: p.Name, CalculationCurrency: p.CalculationCurrency, MinimumMargin: p.MinimumMargin,
 			QuoteValidDays: p.QuoteValidDays, MaxFXAgeSeconds: p.MaxFXAgeSeconds, TaxProfile: api.ConfigRef(p.TaxProfile),
 			TargetMargin: p.TargetMargin}
+		if a := p.Apparel; a != nil {
+			d.PricingPolicy.Apparel = ptr(api.ApparelPolicy(*a))
+		}
 	case c.SalesPrice != nil:
 		d.SalesPrice = ptr(api.SalesPrice(*c.SalesPrice))
 	case c.BankAccount != nil:

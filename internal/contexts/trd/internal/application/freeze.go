@@ -40,6 +40,9 @@ import (
 //
 //  1. the quote root FOR UPDATE (the handler's Lock), which also holds its object control;
 //  2. the company's authority guard row FOR SHARE (the ledger's Authorize);
+//     for a quote of the apparel profile (WBS S7-01 to S7-03; industry.go), next the plugin's
+//     activation FOR SHARE (brant_ext) and CAT's SampleGuard v1 for the sample stages the lines
+//     require, and CST's CostBOMGuard v1 inside step 3, after AdoptabilityGuard;
 //  3. after the domain judged the draft and the server calculation computed it (quote.SealDraft,
 //     Calculator), the upstream guard rows FOR SHARE through their guard functions, in context
 //     code order (guardUpstream): CAT (SkuGuard v1 per specification revision), CST
@@ -47,7 +50,9 @@ import (
 //     (RfqGuard v1), POL (ConfigGuard v1 per adopted revision in kind, ID and revision order), PTY
 //     (TradingProfileGuard v1, which also locks the party and the pinned contacts, then
 //     AddressRoleGuard v1 per address);
-//  4. the revision, the action result, the audit entry and QuoteFrozen in the Outbox.
+//  4. for the apparel profile, quote.validate.v1 on what the guards and Prepare read; a rejecting
+//     finding refuses the freeze, and the findings are kept with the revision (quote/plugin.go);
+//  5. the revision, the action result, the audit entry and QuoteFrozen in the Outbox.
 //
 // An upstream change that ends what the freeze binds (a source denial, an RFQ cancellation, a
 // configuration retirement, a party or specification revision) either committed before its guard
@@ -74,6 +79,7 @@ type facts struct {
 func (s Service) Freeze(ctx context.Context, cmd api.Freeze) (api.FreezeReceipt, error) {
 	h := &quoteCommand{s: s, id: cmd.QuoteID}
 	var f facts
+	var industry industryFacts
 	var seen int64 // the root version the upstream facts were read for; 0: nothing was read
 	h.prepare = func(ctx context.Context) error {
 		var stored *quote.Quote
@@ -89,7 +95,19 @@ func (s Service) Freeze(ctx context.Context, cmd api.Freeze) (api.FreezeReceipt,
 			return err // Apply refuses what is missing, in the contract's order
 		}
 		seen = stored.RootVersion
-		f, err = s.facts(ctx, stored.Working().Data, s.Clock.Now())
+		at := s.Clock.Now()
+		if f, err = s.facts(ctx, stored.Working().Data, at); err != nil {
+			return err
+		}
+		if stored.DocumentProfile == string(plugin.ProfileApparel) {
+			// What the industry validator reads, before the transaction (industry.go).
+			d := stored.Working().Data
+			var policy *polapi.PricingPolicy
+			if r := d.PricingPolicy; r != nil {
+				policy = f.configs[polapi.ConfigRef{Kind: r.Kind, ConfigID: r.ID, Revision: r.Revision}].Data.PricingPolicy
+			}
+			industry, err = s.industryFacts(ctx, d, policy, f.rfq, f.snapshot, at)
+		}
 		return err
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
@@ -125,29 +143,49 @@ func (s Service) Freeze(ctx context.Context, cmd api.Freeze) (api.FreezeReceipt,
 			}
 		}
 		guards := freezeGuards(w.Data, seal, f.Profile.ContentHash)
+		var run industryRun
+		var samples map[int][]plugin.SampleFact
 		if profile == plugin.ProfileApparel {
-			// After the quote root FOR UPDATE and the authority guard FOR SHARE, before CAT/CST/INQ/POL/PTY.
-			if err = plugin.RequireActive(ctx, exec, plugin.ApparelPluginID, string(plugin.ProfileApparel), "/args/data/document_profile"); err != nil {
+			// After the quote root FOR UPDATE and the authority guard FOR SHARE, before CAT/CST/INQ/POL/PTY:
+			// the plugin's activation FOR SHARE, and the validator bound to the profile.
+			if run, err = s.industryActive(ctx, exec, quote.StageFreeze, "/args/data/document_profile"); err != nil {
 				return action.Outcome{}, err
 			}
-			// SampleGuard v1 for lines that name a sample stage. SkuGuard still runs next, inside
-			// guardUpstream, and CST's guards stay after that CAT section.
-			if err = guardSampleApprovals(ctx, exec, w.Data, "/args/data"); err != nil {
+			if industry.refusal != nil {
+				return action.Outcome{}, industry.refusal("/args/data")
+			}
+			// SampleGuard v1 for the stage the company's policy requires of every line and the stage a
+			// line names itself. SkuGuard still runs next, inside guardUpstream, and CST's guards stay
+			// after that CAT section.
+			if samples, err = guardSamples(ctx, exec, w.Data, industry.policy.RequiredSampleStage, "/args/data"); err != nil {
 				return action.Outcome{}, err
 			}
-			// CostBOMGuard v1 is bound here; its FOR SHARE lock runs inside guardUpstream, after CAT
-			// SkuGuard and CST AdoptabilityGuard.
-			bindCostBOMGuard(&guards, w.Data.CostBOM)
-		} else if err = refuseApparelCitations(w.Data, "/args/data"); err != nil {
-			// Only an apparel freeze runs SampleGuard and CostBOMGuard. Another profile that carried
-			// these citations would seal them unchecked, so it is refused.
+			// CostBOMGuard v1 is bound here; its FOR SHARE locks run inside guardUpstream, after CAT
+			// SkuGuard and CST AdoptabilityGuard, once per size of the lines' style cells.
+			guards.bindCostBOM(industry, w.Data)
+		} else if err = refuseIndustryCitations(w.Data, "/args/data"); err != nil {
+			// Only an apparel freeze runs SampleGuard, CostBOMGuard and the validator. Another profile
+			// that carried these citations would seal them unchecked, so it is refused.
 			return action.Outcome{}, err
 		}
 		if _, err = s.guardUpstream(ctx, exec, guards, now); err != nil {
 			return action.Outcome{}, err
 		}
+		var snapshot *quote.PluginSnapshot
+		if profile == plugin.ProfileApparel {
+			// quote.validate.v1, after every check of TRD's own (design 5.2).
+			if snapshot, err = run.judge(h.q.ID, w.Number, w.Data, seal.Calculation, seal.BusinessHash, quote.StageFreeze, "/args/data", industry,
+				samples, guards.bom); err != nil {
+				return action.Outcome{}, err
+			}
+		}
 		if _, err = h.q.Freeze(cmd.WorkingRevision, seal, d.Actor, d.Epoch, now); err != nil {
 			return action.Outcome{}, err
+		}
+		if snapshot != nil {
+			if err = h.q.RecordPlugin(snapshot, d.Actor, d.Epoch, now); err != nil {
+				return action.Outcome{}, err
+			}
 		}
 		c := seal.Calculation
 		event := action.Event{Type: api.EventQuoteFrozen, AggregateType: "QuoteRoot", AggregateID: h.q.ID, AggregateVersion: h.q.RootVersion,
@@ -202,9 +240,14 @@ type guarded struct {
 	// legal is where refusals of the legal terms the freeze adopted from the issuer's default point
 	// (quote/legal.go): the draft names none, so they are refused at its issuer_ref; "" otherwise.
 	legal string
-	// costBOM is set by quote.freeze when an apparel draft cites a cost BOM. guardUpstream locks it
-	// FOR SHARE after CAT's SkuGuard and CST's AdoptabilityGuard.
-	costBOM *quote.CostBOMRef
+	// costBOM is set by quote.freeze and by a formalization for the cost BOM revision an apparel quote
+	// is guarded against. guardUpstream locks it FOR SHARE after CAT's SkuGuard and CST's
+	// AdoptabilityGuard, once for the revision and once per size of bomSizes; bomPath is where its
+	// refusals point, and bom receives what the validator judges of it (cost_bom_guard.go).
+	costBOM  *quote.CostBOMRef
+	bomSizes []string
+	bomPath  string
+	bom      *plugin.QuoteBOM
 	// notify is the notify party an order's revision binds (S5R-D40), guarded with the addresses at
 	// notifyPath; nil for none (a quote binds none).
 	notify     *ptyapi.AddressRoleRef
@@ -307,9 +350,12 @@ func (s Service) checkUpstream(ctx context.Context, exec bentopg.Executor, g gua
 	}
 	// CST CostBOMGuard v1, after AdoptabilityGuard, when the apparel draft cites a BOM.
 	if g.costBOM != nil {
-		if err = guardCostBOM(ctx, exec, *g.costBOM, p+"/cost_bom_ref"); err != nil {
+		judged, err := guardCostBOM(ctx, exec, *g.costBOM, g.bomSizes, p+g.bomPath)
+		if err != nil {
 			return none, err
 		}
+		judged.Path = g.bomPath
+		*g.bom = judged
 	}
 	// INQ (R12): RfqGuard v1 on the RFQ at its row version with its line set.
 	rfq := inqapi.RfqBinding{RfqID: g.rfq.ID, RowVersion: g.rfq.Version, LinesHash: g.rfq.ContentHash}

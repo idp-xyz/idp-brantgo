@@ -176,9 +176,21 @@ func (s Service) RequestSubstitution(ctx context.Context, cmd api.RequestSubstit
 		return api.Receipt{}, kernel.Reject(kernel.CodeSchemaInvalid, "/args/cost_delta_minor", "")
 	}
 	h := &bomCommand{s: s, id: cmd.BomID}
+	// The evidence a measured substitute rests on is read in EVD before the transaction: the
+	// requester reads it, or the measurement is not stated (REFERENCE_INVALID).
+	var readable map[string]bool
+	prepare := func(ctx context.Context) (err error) {
+		if cmd.SubstituteEvidenceID != "" {
+			readable, err = s.sources(ctx, []string{cmd.SubstituteEvidenceID})
+		}
+		return err
+	}
 	h.run = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 		if err := costbom.Check(h.bom, h.visible(d), cmd.ExpectedVersion); err != nil {
 			return action.Outcome{}, err
+		}
+		if cmd.SubstituteEvidenceID != "" && !readable[cmd.SubstituteEvidenceID] {
+			return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/substitute_evidence_id", "Source is not accessible")
 		}
 		active := h.bom.Active()
 		if active == nil || active.Status != costbom.StatusVerified || !lineMatches(active, cmd.OriginalLineID, cmd.OriginalMaterialCode) {
@@ -190,14 +202,15 @@ func (s Service) RequestSubstitution(ctx context.Context, cmd api.RequestSubstit
 		}
 		row := postgres.SubstitutionRow{ID: cmd.SubstitutionID, BomID: cmd.BomID, LineID: cmd.OriginalLineID, FromCode: cmd.OriginalMaterialCode,
 			ToCode: cmd.SubstituteMaterialCode, Quantity: qty, SpecRevision: cmd.TargetSpecRevision, CostDeltaMinor: delta,
-			Currency: cmd.Currency, MinorUnits: cmd.MinorUnits, LeadDays: cmd.LeadDaysDelta, SampleImpact: cmd.SampleImpact, Reason: cmd.Reason}
+			Currency: cmd.Currency, MinorUnits: cmd.MinorUnits, LeadDays: cmd.LeadDaysDelta, SampleImpact: cmd.SampleImpact, Reason: cmd.Reason,
+			Measured: cmd.SubstituteMeasured, EvidenceID: cmd.SubstituteEvidenceID}
 		if err := postgres.InsertSubstitution(ctx, exec, scope(ctx), row, d.Actor, kernel.Instant(s.Clock.Now())); err != nil {
 			return action.Outcome{}, err
 		}
 		return action.Outcome{ObjectID: h.bom.ID, RowVersion: h.bom.RootVersion, Status: "requested"}, nil
 	}
 	return s.run(ctx, action.Command{Name: api.CommandRequestSubstitution, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.BomID},
-		cmd, cmd.Validate(), h)
+		cmd, cmd.Validate(), &preparedBOM{bomCommand: h, prepare: prepare})
 }
 
 // DecideSubstitution approves or rejects. Approval appends a verified revision and does not rewrite the old one.
@@ -220,7 +233,7 @@ func (s Service) DecideSubstitution(ctx context.Context, cmd api.DecideSubstitut
 		var decided int64
 		status := "rejected"
 		if cmd.Decision == api.DecisionApprove {
-			rev, err := h.bom.ApproveSubstitution(row.LineID, row.FromCode, row.ToCode, row.RequestedByID, d.Actor, d.Epoch, s.Clock.Now())
+			rev, err := h.bom.ApproveSubstitution(row.LineID, row.FromCode, row.ToCode, row.RequestedByID, row.Measured, d.Actor, d.Epoch, s.Clock.Now())
 			if err != nil {
 				return action.Outcome{}, err
 			}
@@ -242,6 +255,14 @@ func (s Service) DecideSubstitution(ctx context.Context, cmd api.DecideSubstitut
 	return s.run(ctx, action.Command{Name: api.CommandDecideSubstitution, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.BomID},
 		cmd, cmd.Validate(), h)
 }
+
+// preparedBOM is a cost BOM command that reads another context before its transaction.
+type preparedBOM struct {
+	*bomCommand
+	prepare func(ctx context.Context) error
+}
+
+func (p *preparedBOM) Prepare(ctx context.Context) error { return p.prepare(ctx) }
 
 func lineMatches(r *costbom.Revision, lineID, material string) bool {
 	for _, l := range r.Lines {

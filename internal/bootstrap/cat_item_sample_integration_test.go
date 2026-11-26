@@ -167,40 +167,43 @@ func TestItemMatrixAndSampleGuard(t *testing.T) {
 	}
 }
 
+// S7-03 changed what this test states (APP-D01, S7-02 review finding "sample_stage is opt-in per
+// line"): the company policy decides the stage every line of an apparel quote needs, pp_sample when
+// the company published none, and a line can only ask for more. Before, a line that named no stage
+// froze without any approval.
 func TestApparelFreezeRequiresTheNamedSample(t *testing.T) {
 	q := newTrdWorld(t)
 	q.frozenQuote("quote.generic")
 	_, err := q.c.EXT.Enable(q.author, plugin.EnablePlugin{IdempotencyKey: q.key(), PluginID: plugin.ApparelPluginID})
 	q.must(err)
-	d := q.apparelData()
-	d.Lines[0].SampleStage = catapi.StagePPSample
+	// The policy's pp_sample is required of a line that names no stage.
+	plain := q.apparelDraft()
+	_, err = q.saveQuote(q.author, "quote.apparel.plain", 0, plain)
+	q.must(err)
+	_, err = q.freezeQuote(q.author, "quote.apparel.plain", 1, 1)
+	q.want(err, catapi.CodeSampleApprovalRequired)
+	approved := q.approvedSample("sample.pp", "sku.1", q.spec, catapi.StagePPSample)
+	if _, err = q.freezeQuote(q.author, "quote.apparel.plain", 1, 1); err != nil {
+		t.Fatalf("freeze after the pp_sample approval: %v", err)
+	}
+
+	// A line that asks for more than the policy needs that approval too.
+	d := q.apparelDraft()
+	d.Lines[0].SampleStage = catapi.StageShipment
 	_, err = q.saveQuote(q.author, "quote.apparel", 0, d)
 	q.must(err)
 	_, err = q.freezeQuote(q.author, "quote.apparel", 1, 1)
 	q.want(err, catapi.CodeSampleApprovalRequired)
-	pack := strings.Repeat("cd", 32)
-	saved, err := q.c.CAT.SaveSample(q.author, catapi.SaveSample{IdempotencyKey: q.key(), SampleApprovalID: "sample.pp",
-		SkuID: "sku.1", SpecRevision: q.spec, SampleStage: catapi.StagePPSample, TechPackSHA256: pack, EvidenceIDs: []string{"evidence"}})
-	q.must(err)
-	approved, err := q.c.CAT.ApproveSample(q.reviewer, catapi.ApproveSample{IdempotencyKey: q.key(), SampleApprovalID: "sample.pp",
-		ExpectedVersion: saved.RowVersion, Revision: 1, EvidenceIDs: []string{"evidence"}})
-	q.must(err)
+	q.approvedSample("sample.shipment", "sku.1", q.spec, catapi.StageShipment)
 	if _, err = q.freezeQuote(q.author, "quote.apparel", 1, 1); err != nil {
-		t.Fatalf("freeze after approval: %v", err)
+		t.Fatalf("freeze after the shipment sample approval: %v", err)
 	}
 
-	// An apparel quote that names no stage freezes without an approval.
-	plain, err := q.saveQuote(q.author, "quote.apparel.plain", 0, q.apparelData())
-	q.must(err)
-	if _, err = q.freezeQuote(q.author, "quote.apparel.plain", plain.RowVersion, 1); err != nil {
-		t.Fatalf("apparel quote that names no stage: %v", err)
-	}
-
-	// After the approval is revoked a new quote that names the stage does not freeze.
+	// After the pp_sample approval is revoked a new quote does not freeze, whatever it names.
 	_, err = q.c.CAT.RevokeSample(q.reviewer, catapi.RevokeSample{IdempotencyKey: q.key(), SampleApprovalID: "sample.pp",
 		ExpectedVersion: approved.RowVersion, Reason: "面料变更"})
 	q.must(err)
-	again, err := q.saveQuote(q.author, "quote.apparel.revoked", 0, d)
+	again, err := q.saveQuote(q.author, "quote.apparel.revoked", 0, plain)
 	q.must(err)
 	_, err = q.freezeQuote(q.author, "quote.apparel.revoked", again.RowVersion, 1)
 	q.want(err, catapi.CodeSampleApprovalRequired)
