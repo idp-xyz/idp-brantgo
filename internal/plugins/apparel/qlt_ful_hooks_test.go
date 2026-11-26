@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -332,6 +333,27 @@ func TestPackingValidatorRefusesWhatItCannotJudge(t *testing.T) {
 		if got, err := NewPackingValidator().ValidatePacking(in); err == nil {
 			t.Errorf("%s: %+v, want an error", name, got)
 		}
+	}
+}
+
+// One format of a dye lot number in QLT and FUL: a lot the inspection recorded can be packed, and a
+// lot the packing states can have been inspected. Each api package states the rule (an api package
+// imports only the kernel); this keeps the two equal on every vector.
+func TestDyeLotNumberIsOneFormatInInspectionAndPacking(t *testing.T) {
+	for lot, want := range map[string]bool{
+		"LOT-A": true, "LOT 42/A": true, "缸号 2311-07": true, "a": true, strings.Repeat("x", 64): true, "D.23:11_b": true,
+		"": false, " ": false, " LOT-A": false, "LOT-A ": false, "LOT\tA": false, "LOT\nA": false, "LOT\x00A": false,
+		strings.Repeat("x", 65): false, "\u00a0LOT": false, "LOT\xff": false,
+	} {
+		if got := qltapi.DyeLotNo(lot); got != want {
+			t.Errorf("qltapi.DyeLotNo(%q) = %v, want %v", lot, got, want)
+		}
+		if got := fulapi.DyeLotNo(lot); got != want {
+			t.Errorf("fulapi.DyeLotNo(%q) = %v, want %v", lot, got, want)
+		}
+	}
+	if qltapi.MaxDyeLotNo != fulapi.MaxDyeLotNo {
+		t.Errorf("the longest dye lot number: QLT %d, FUL %d", qltapi.MaxDyeLotNo, fulapi.MaxDyeLotNo)
 	}
 }
 
