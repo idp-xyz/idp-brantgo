@@ -30,7 +30,7 @@ type Subjects interface {
 // serves (generic or apparel; S7-03, design 5.4): only a subject stated as apparel takes apparel
 // checks. When the port could not learn the profile it leaves DocumentProfile "" and says why in
 // ProfileCode and ProfileReason: REFERENCE_INVALID for a profile that exists and was not readable
-// (TRD shows the caller no such order, or refused the lookup), DEPENDENCY_NOT_SUPPORTED for a kind
+// (TRD has no such order), DEPENDENCY_NOT_SUPPORTED for a kind
 // of subject whose owner states no profile at all (MFG's subcontract operations). A port that
 // states neither (an in-memory port of a test) is read as a subject that is not apparel.
 type Subject struct {
