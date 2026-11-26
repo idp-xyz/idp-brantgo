@@ -20,13 +20,16 @@ import (
 // env is the running system under evaluation: the issuer, brant-api, the run's relay and the bundle
 // every task names.
 type env struct {
-	cfg       config
-	run       *EvalRun
-	is        *issuer
-	api       *proc
-	base      string
-	dispatch  *proc
-	bundle    BundleRef
+	cfg      config
+	run      *EvalRun
+	is       *issuer
+	api      *proc
+	base     string
+	dispatch *proc
+	bundle   BundleRef
+	// apparel is the bundle of the apparel task profile the runner also serves (WBS S7-04): the tasks
+	// of the apparel families name it.
+	apparel   BundleRef
 	templates map[string][]string
 	hc        *http.Client
 	keys      atomic.Int64
@@ -117,6 +120,10 @@ func (e *env) agentModelArgs() []string {
 
 var bundleLog = regexp.MustCompile(`bundle=(\S+) bundle_sha256=([0-9a-f]{64})`)
 
+// industryLog is the line the runner logs, before its own bundle's, for each industry task profile
+// it serves.
+var industryLog = regexp.MustCompile(`task_bundle=(\S+) task_bundle_sha256=([0-9a-f]{64})`)
+
 // learnBundle starts brant-worker -agent in a probe tenant with the suite's model and reads the
 // bundle and its SHA-256 the runner logs at start (S4 C2 report: task.create names it, else the
 // task is paused EXECUTION_BUNDLE_INCOMPATIBLE), then the bundle itself over HTTP.
@@ -151,6 +158,11 @@ func (e *env) learnBundle(ctx context.Context) error {
 		raw, _ := os.ReadFile(logPath)
 		if m := bundleLog.FindSubmatch(raw); m != nil {
 			e.bundle = BundleRef{BundleID: string(m[1]), SHA256: string(m[2])}
+			for _, industry := range industryLog.FindAllSubmatch(raw, -1) {
+				if string(industry[1]) == apparelBundleID {
+					e.apparel = BundleRef{BundleID: string(industry[1]), SHA256: string(industry[2])}
+				}
+			}
 			break
 		}
 		if ended, werr := p.exited(); ended {

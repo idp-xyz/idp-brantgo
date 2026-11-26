@@ -46,10 +46,26 @@ type ToolRef struct {
 	SchemaSHA256 string `json:"schema_sha256"`
 }
 
+// PluginRef is the fingerprint of an industry plugin a bundle's task profile runs with
+// (ADR-BR-EXT-006): its ID, version and contract version and the SHA-256 of its manifest. A plugin
+// of another version, or with another manifest, is another bundle, so a task started under one and
+// resumed under another stops with EXECUTION_BUNDLE_INCOMPATIBLE before a model is asked (CT14).
+type PluginRef struct {
+	ID              string `json:"id"`
+	Version         string `json:"version"`
+	ContractVersion string `json:"contract_version"`
+	ManifestSHA256  string `json:"manifest_sha256"`
+}
+
 // Bundle is an ExecutionBundle (baseline 17.3): everything a task's execution depends on that may
 // change under it. Its SHA-256 over the canonical JSON is what a task records (task.create
 // execution_bundle {bundle_id, sha256}); the model ID a provider actually served is recorded per
 // call, since providers may only offer rolling aliases.
+//
+// Plugins are the industry plugins the bundle's task profile runs with, sorted by ID in the
+// canonical JSON. A bundle without one writes no plugins member at all: the canonical JSON, and so
+// the SHA-256, of a bundle that names no plugin is what it was before the member existed, and a
+// task recorded under it goes on (WBS S7-04).
 type Bundle struct {
 	BundleID         string       `json:"bundle_id"`
 	Application      string       `json:"application"`
@@ -60,6 +76,7 @@ type Bundle struct {
 	Tools            []ToolRef    `json:"tools"`
 	Canonicalization string       `json:"canonicalization"`
 	DefaultBudget    BudgetSpec   `json:"default_budget"`
+	Plugins          []PluginRef  `json:"plugins,omitempty"`
 }
 
 // BudgetSpec is a budget as a bundle states it: model calls, retries and an optional cost cap
@@ -120,6 +137,16 @@ func (b Bundle) Validate() error {
 			return bad("tool " + t.Command)
 		}
 	}
+	seen := map[string]bool{}
+	for _, p := range b.Plugins {
+		if !kernel.ValidIdentifier(p.ID) || !pluginVersion(p.Version) || !pluginVersion(p.ContractVersion) || !hex64(p.ManifestSHA256) {
+			return bad("plugin " + p.ID)
+		}
+		if seen[p.ID] {
+			return bad("plugin " + p.ID + " twice")
+		}
+		seen[p.ID] = true
+	}
 	if err := b.Model.Validate(); err != nil {
 		return err
 	}
@@ -129,8 +156,24 @@ func (b Bundle) Validate() error {
 	return nil
 }
 
-// Canonical returns the canonical JSON of the bundle: goals and tools sorted, fields in their
-// declared order.
+// pluginVersion is the form of a plugin's version and contract version: 1 to 64 characters without
+// white space, as the plugin platform's manifest takes them.
+func pluginVersion(s string) bool {
+	return s != "" && len(s) <= 64 && !strings.ContainsAny(s, " \t\r\n")
+}
+
+// Plugin returns the fingerprint of plugin id in the bundle, or false.
+func (b Bundle) Plugin(id string) (PluginRef, bool) {
+	for _, p := range b.Plugins {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return PluginRef{}, false
+}
+
+// Canonical returns the canonical JSON of the bundle: goals, tools and plugins sorted, fields in
+// their declared order, and no plugins member for a bundle that names none.
 func (b Bundle) Canonical() ([]byte, error) {
 	if err := b.Validate(); err != nil {
 		return nil, err
@@ -139,6 +182,11 @@ func (b Bundle) Canonical() ([]byte, error) {
 	slices.Sort(b.Goals)
 	b.Tools = slices.Clone(b.Tools)
 	slices.SortFunc(b.Tools, func(x, y ToolRef) int { return strings.Compare(x.Command, y.Command) })
+	b.Plugins = slices.Clone(b.Plugins)
+	slices.SortFunc(b.Plugins, func(x, y PluginRef) int { return strings.Compare(x.ID, y.ID) })
+	if len(b.Plugins) == 0 {
+		b.Plugins = nil
+	}
 	return json.Marshal(b)
 }
 

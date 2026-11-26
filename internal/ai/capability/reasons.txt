@@ -899,6 +899,7 @@
 "The plugin is not disabled"
 "The plugin is not draining"
 "The plugin version is not a tested combination with this core"
+"The plugin's activation changed while the command was prepared; send plugin.disable again"
 "The policy's calculation currency is not the snapshot's"
 "The predecessors form a cycle"
 "The preflight and the target are of different revisions"

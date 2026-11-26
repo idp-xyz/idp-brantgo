@@ -291,28 +291,52 @@ func guardSamples(ctx context.Context, exec bentopg.Executor, d quote.Data, poli
 // command's refusal at prefix (the request's /args/data or the stored document's /data).
 func (r industryRun) judge(id string, rev int64, d quote.Data, c *quote.Calculation, businessHash, stage, prefix string, f industryFacts,
 	samples map[int][]plugin.SampleFact, bom *plugin.QuoteBOM) (*quote.PluginSnapshot, error) {
+	if bom == nil || f.basis == nil {
+		// No cost BOM was guarded: an industry quote is never validated without one (ADR-BR-EXT-005).
+		return nil, ineligible("The quote has no cost basis to validate")(prefix)
+	}
+	in, err := r.input(d, c, stage, prefix, f, samples, bom)
+	if err != nil {
+		return nil, err
+	}
+	snap, err := r.validate(id, rev, businessHash, stage, f, in)
+	if err != nil {
+		return nil, err
+	}
+	if x := snap.Rejection(); x != nil {
+		return nil, findingRejection(*x, prefix)
+	}
+	return snap, nil
+}
+
+// input is what quote.validate.v1 and outcome.check.v1 read of data d with calculation c at stage:
+// the lines as the calculation bound them, with the style cells and the sample verdicts, the RFQ's
+// matrix, the cost BOM as CostBOMGuard v1 judged it (nil: none was guarded) with what the estimate
+// itself says is an estimate, the waivers and the company's policy.
+func (r industryRun) input(d quote.Data, c *quote.Calculation, stage, prefix string, f industryFacts, samples map[int][]plugin.SampleFact,
+	bom *plugin.QuoteBOM) (plugin.QuoteValidationInput, error) {
+	var none plugin.QuoteValidationInput
 	if c == nil {
-		return nil, kernel.Reject(kernel.CodeInvalidState, prefix, "The revision carries no server calculation")
+		return none, kernel.Reject(kernel.CodeInvalidState, prefix, "The revision carries no server calculation")
 	}
 	bound := map[string]quote.LineBinding{}
 	for _, b := range c.CostScope.Lines {
 		bound[b.LineID] = b
 	}
-	if bom == nil || f.basis == nil {
-		// No cost BOM was guarded: an industry quote is never validated without one (ADR-BR-EXT-005).
-		return nil, ineligible("The quote has no cost basis to validate")(prefix)
-	}
-	// What the estimate itself says is an estimate, besides what the guard found on the BOM's lines.
-	judged := *bom
-	for _, input := range f.basis.Unmeasured {
-		if strings.HasPrefix(input, "cost_bom_line:") {
-			judged.Unmeasured = true
-		} else {
-			judged.UnmeasuredInputs = append(judged.UnmeasuredInputs, input)
+	if bom != nil && f.basis != nil {
+		// What the estimate itself says is an estimate, besides what the guard found on the BOM's lines.
+		judged := *bom
+		for _, input := range f.basis.Unmeasured {
+			if strings.HasPrefix(input, "cost_bom_line:") {
+				judged.Unmeasured = true
+			} else {
+				judged.UnmeasuredInputs = append(judged.UnmeasuredInputs, input)
+			}
 		}
+		bom = &judged
+	} else {
+		bom = nil
 	}
-	bom = &judged
-	policy := quote.PluginPolicy{RequiredSampleStage: f.policy.RequiredSampleStage, SampleMissing: f.policy.SampleMissing, Unmeasured: f.policy.Unmeasured}
 	in := plugin.QuoteValidationInput{Stage: stage, RfqLines: f.rfq, BOM: bom, Policy: plugin.QuotePolicy{
 		RequiredSampleStage:        f.policy.RequiredSampleStage,
 		SampleMissingNeedsApproval: f.policy.SampleMissing == polapi.ApparelRequiresApproval,
@@ -320,12 +344,12 @@ func (r industryRun) judge(id string, rev int64, d quote.Data, c *quote.Calculat
 	for i, l := range d.Lines {
 		b, ok := bound[l.LineID]
 		if !ok {
-			return nil, kernel.Reject(kernel.CodeInvalidState, fmt.Sprintf("%s/lines/%d", prefix, i), "The calculation binds no such line")
+			return none, kernel.Reject(kernel.CodeInvalidState, fmt.Sprintf("%s/lines/%d", prefix, i), "The calculation binds no such line")
 		}
 		quantity, err1 := kernel.ParseDecimal(b.Quantity, kernel.FactorFormat)
 		converted, err2 := kernel.ParseDecimal(b.NormalizedQuantity, kernel.FactorFormat)
 		if err1 != nil || err2 != nil {
-			return nil, kernel.Reject(kernel.CodeInvalidState, fmt.Sprintf("%s/lines/%d/quantity", prefix, i), "The calculation's quantity does not parse")
+			return none, kernel.Reject(kernel.CodeInvalidState, fmt.Sprintf("%s/lines/%d/quantity", prefix, i), "The calculation's quantity does not parse")
 		}
 		line := plugin.QuoteLine{Index: i, LineID: l.LineID, RfqLineID: l.RfqLineID, SkuID: l.Sku.SkuID, SpecRevision: l.Sku.SpecRevision,
 			Quantity: quantity, Unit: b.Unit, Converted: converted, BaseUnit: b.CostUnit, Samples: samples[i]}
@@ -338,6 +362,13 @@ func (r industryRun) judge(id string, rev int64, d quote.Data, c *quote.Calculat
 	for i, w := range d.Waivers {
 		in.Waivers = append(in.Waivers, plugin.QuoteWaiver{Index: i, Kind: w.Kind, Reason: w.Reason})
 	}
+	return in, nil
+}
+
+// validate runs the validator on in and returns the plugin snapshot of every finding, rejecting
+// ones included: the caller decides what a rejection means (a command refuses, a goal is not met).
+func (r industryRun) validate(id string, rev int64, businessHash, stage string, f industryFacts, in plugin.QuoteValidationInput) (*quote.PluginSnapshot, error) {
+	policy := quote.PluginPolicy{RequiredSampleStage: f.policy.RequiredSampleStage, SampleMissing: f.policy.SampleMissing, Unmeasured: f.policy.Unmeasured}
 	findings, err := r.reg.Quote.ValidateQuote(in)
 	if err != nil {
 		return nil, fmt.Errorf("trd: the quote validator of %s refused its input: %w", r.run.PluginID, err)
@@ -347,14 +378,7 @@ func (r industryRun) judge(id string, rev int64, d quote.Data, c *quote.Calculat
 		stored[i] = quote.PluginFinding{RuleID: x.RuleID, Verdict: string(x.Verdict), Code: x.Code, Path: "/data" + x.Path, Subject: x.Subject, Message: x.Message,
 			Waivable: x.Waivable, ApprovalScope: x.ApprovalScope, EvidenceIDs: slices.Clone(x.EvidenceIDs)}
 	}
-	snap, err := quote.NewPluginSnapshot(id, rev, stage, businessHash, r.run, policy, f.basis, stored)
-	if err != nil {
-		return nil, err
-	}
-	if x := snap.Rejection(); x != nil {
-		return nil, findingRejection(*x, prefix)
-	}
-	return snap, nil
+	return quote.NewPluginSnapshot(id, rev, stage, businessHash, r.run, policy, f.basis, stored)
 }
 
 // findingRejection is a rejecting finding as the command's refusal: its registered code with the

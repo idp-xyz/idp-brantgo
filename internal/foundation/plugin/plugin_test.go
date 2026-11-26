@@ -133,6 +133,17 @@ func TestDisableApplyOnlyFromDraining(t *testing.T) {
 	h.busy = true
 	_, err = h.Apply(context.Background(), nil, authorization.Decision{})
 	wantDisable(t, err, CodePluginInUse, "The industry plugin still has work in flight")
+
+	// Review of S7-04, point 5: Prepare saw the plugin active and read no in-flight work, and
+	// plugin.enter_readonly committed before Apply locked the row. Apply sees a draining row it has
+	// no read for: it decides nothing (VERSION_CONFLICT), it does not disable with busy false.
+	h.busy, h.checked, h.row.RowVersion = false, 0, 3
+	_, err = h.Apply(context.Background(), nil, authorization.Decision{})
+	wantDisable(t, err, kernel.CodeVersionConflict, "The plugin's activation changed while the command was prepared; send plugin.disable again")
+	// So does a read made for an earlier version of the draining row.
+	h.checked = 2
+	_, err = h.Apply(context.Background(), nil, authorization.Decision{})
+	wantDisable(t, err, kernel.CodeVersionConflict, "The plugin's activation changed while the command was prepared; send plugin.disable again")
 }
 
 func wantDisable(t *testing.T, err error, code, reason string) {

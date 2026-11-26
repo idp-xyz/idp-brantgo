@@ -6,11 +6,12 @@ import (
 	"go.idp.xyz/idp-brant/internal/ai/capability"
 	"go.idp.xyz/idp-brant/internal/ai/executionevidence"
 	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 )
 
 // The Q01 task profile the runner executes (baseline 15.4, 17.3, 17.4; decision D-7).
 const (
-	Q01BundleID    = "q01.agent"
+	Q01BundleID    = plugin.TaskBundleBase // "q01.agent"
 	Q01TaskProfile = "q01.v1"
 )
 

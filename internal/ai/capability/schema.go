@@ -21,7 +21,7 @@ import (
 // Every string of the contracts has at least one character (the gateway refuses an empty one), so
 // the schema does not repeat it on each member.
 func (c Capability) Schema() (json.RawMessage, error) {
-	s, err := schemaOf(c.input, Rule{}, true, map[reflect.Type]bool{})
+	s, err := schemaOf(c.input, Rule{}, true, map[reflect.Type]bool{}, c.offered)
 	if err != nil {
 		return nil, fmt.Errorf("capability: schema of %s: %w", c.Command, err)
 	}
@@ -30,7 +30,7 @@ func (c Capability) Schema() (json.RawMessage, error) {
 
 var timeType = reflect.TypeFor[time.Time]()
 
-func schemaOf(t reflect.Type, r Rule, top bool, open map[reflect.Type]bool) (map[string]any, error) {
+func schemaOf(t reflect.Type, r Rule, top bool, open map[reflect.Type]bool, offered map[string]bool) (map[string]any, error) {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
@@ -73,7 +73,7 @@ func schemaOf(t reflect.Type, r Rule, top bool, open map[reflect.Type]bool) (map
 		}
 		return described(s), nil
 	case reflect.Slice, reflect.Array:
-		items, err := schemaOf(t.Elem(), Rule{}, false, open)
+		items, err := schemaOf(t.Elem(), Rule{}, false, open, offered)
 		if err != nil {
 			return nil, err
 		}
@@ -91,7 +91,7 @@ func schemaOf(t reflect.Type, r Rule, top bool, open map[reflect.Type]bool) (map
 		if t.Key().Kind() != reflect.String {
 			return nil, fmt.Errorf("map key %s is not a string", t.Key())
 		}
-		values, err := schemaOf(t.Elem(), Rule{}, false, open)
+		values, err := schemaOf(t.Elem(), Rule{}, false, open, offered)
 		if err != nil {
 			return nil, err
 		}
@@ -104,7 +104,7 @@ func schemaOf(t reflect.Type, r Rule, top bool, open map[reflect.Type]bool) (map
 		defer delete(open, t)
 		props := map[string]any{}
 		var required []string
-		if err := structProperties(t, top, open, props, &required); err != nil {
+		if err := structProperties(t, top, open, props, &required, offered); err != nil {
 			return nil, err
 		}
 		if r.Kind != "" {
@@ -127,13 +127,16 @@ func schemaOf(t reflect.Type, r Rule, top bool, open map[reflect.Type]bool) (map
 
 // structProperties adds the members of struct t to props and the names of its required members to
 // required, promoting the members of untagged embedded structs as encoding/json does.
-func structProperties(t reflect.Type, top bool, open map[reflect.Type]bool, props map[string]any, required *[]string) error {
+func structProperties(t reflect.Type, top bool, open map[reflect.Type]bool, props map[string]any, required *[]string, offered map[string]bool) error {
 	for i := range t.NumField() {
 		f := t.Field(i)
 		// ai:"-" keeps a member on the api type, and in request hashes, without offering it to the
 		// model. rfq.save_draft's OpportunityID is one (S6-D04): the tool schema, and therefore
 		// q01.agent's bundle hash, stays the schema of the members the model already had.
-		if f.Tag.Get("json") == "-" || f.Tag.Get("ai") == "-" || (top && f.Name == KeyField) {
+		// A task profile's capability may offer a member another profile's schema leaves out
+		// (Offering): never one the gateway cannot decode.
+		hidden := f.Tag.Get("ai") == "-" && !offered[t.Name()+"."+f.Name]
+		if f.Tag.Get("json") == "-" || hidden || (top && f.Name == KeyField) {
 			continue
 		}
 		ft := f.Type
@@ -141,7 +144,7 @@ func structProperties(t reflect.Type, top bool, open map[reflect.Type]bool, prop
 			ft = ft.Elem()
 		}
 		if f.Anonymous && ft.Kind() == reflect.Struct && jsonName(f) == f.Name {
-			if err := structProperties(ft, false, open, props, required); err != nil {
+			if err := structProperties(ft, false, open, props, required, offered); err != nil {
 				return err
 			}
 			continue
@@ -157,7 +160,7 @@ func structProperties(t reflect.Type, top bool, open map[reflect.Type]bool, prop
 		if err != nil {
 			return fmt.Errorf("%s: %w", t.Name(), err)
 		}
-		s, err := schemaOf(f.Type, rule, false, open)
+		s, err := schemaOf(f.Type, rule, false, open, offered)
 		if err != nil {
 			return fmt.Errorf("%s.%s: %w", t.Name(), f.Name, err)
 		}

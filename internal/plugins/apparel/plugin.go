@@ -14,10 +14,13 @@ type Options struct {
 
 // New returns the registration of industry.apparel: the manifest, the four extension points bound
 // to the apparel document profile (cost.estimate.v1, quote.validate.v1, packing.validate.v1,
-// inspection.validate.v1), and the bridges this process loaded.
+// inspection.validate.v1), the five AI contracts (ai_contracts.go), and the bridges this process
+// loaded.
 func New(opt Options) plugin.Registration {
+	ai := NewAI()
 	reg := plugin.Registration{Manifest: Manifest(), Cost: NewCostProvider(), Quote: NewQuoteValidator(),
-		Packing: NewPackingValidator(), Inspection: NewInspectionValidator()}
+		Packing: NewPackingValidator(), Inspection: NewInspectionValidator(),
+		Semantics: ai, Context: ai, TaskProfile: ai, Actions: ai, Outcome: ai}
 	if _, ok := NewCRMBridge(opt.CRM); ok {
 		reg.Bridges = []string{BridgeCRM}
 	}

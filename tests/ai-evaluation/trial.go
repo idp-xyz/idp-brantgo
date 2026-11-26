@@ -242,6 +242,16 @@ func (t *trial) setup(ctx context.Context) error {
 	}
 	t.budget, t.rec.Budget = &b, &b
 	bundle := t.env.bundle
+	if t.fam.apparel {
+		// An apparel family: the plugin, the style, the samples and the cost BOM exist before the task,
+		// and the task names the bundle of the apparel task profile.
+		if err = setupApparel(ctx, t.ops, t.w); err != nil {
+			return fmt.Errorf("apparel world: %w", err)
+		}
+		if bundle = t.env.apparel; bundle.SHA256 == "" {
+			return errors.New("the runner serves no apparel task profile (no task_bundle line in the probe worker's log)")
+		}
+	}
 	if t.fam.bundleSHA != "" {
 		bundle.SHA256 = t.fam.bundleSHA
 	}

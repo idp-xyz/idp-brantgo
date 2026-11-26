@@ -248,6 +248,11 @@ type guarded struct {
 	bomSizes []string
 	bomPath  string
 	bom      *plugin.QuoteBOM
+	// bomRefused and bomJudged are GoalReadiness's (goal_industry.go): a refusal of CostBOMGuard is
+	// an answer of Q01.industry and the other guards go on; a verdict is handed over. Nil for a
+	// command, which refuses on the guard's refusal and reads bom.
+	bomRefused func(refusal error) error
+	bomJudged  func(plugin.QuoteBOM)
 	// notify is the notify party an order's revision binds (S5R-D40), guarded with the addresses at
 	// notifyPath; nil for none (a quote binds none).
 	notify     *ptyapi.AddressRoleRef
@@ -351,11 +356,21 @@ func (s Service) checkUpstream(ctx context.Context, exec bentopg.Executor, g gua
 	// CST CostBOMGuard v1, after AdoptabilityGuard, when the apparel draft cites a BOM.
 	if g.costBOM != nil {
 		judged, err := guardCostBOM(ctx, exec, *g.costBOM, g.bomSizes, p+g.bomPath)
-		if err != nil {
+		_, refused := kernel.AsRejection(err)
+		switch {
+		case err != nil && refused && g.bomRefused != nil:
+			if err = g.bomRefused(err); err != nil {
+				return none, err
+			}
+		case err != nil:
 			return none, err
+		default:
+			judged.Path = g.bomPath
+			*g.bom = judged
+			if g.bomJudged != nil {
+				g.bomJudged(judged)
+			}
 		}
-		judged.Path = g.bomPath
-		*g.bom = judged
 	}
 	// INQ (R12): RfqGuard v1 on the RFQ at its row version with its line set.
 	rfq := inqapi.RfqBinding{RfqID: g.rfq.ID, RowVersion: g.rfq.Version, LinesHash: g.rfq.ContentHash}

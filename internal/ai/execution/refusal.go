@@ -55,10 +55,10 @@ const maxRefusalFacts = 8
 // hand: a refusal read back from the ledger).
 func (t *turn) noteOf(tool string, args json.RawMessage, code, path, reason string) refusalNote {
 	n := refusalNote{Code: code, Path: path, Reason: capability.StatedReason(code, reason)}
-	if t.r.Gateway.Registry == nil || path == "" {
+	if t.p.gateway.Registry == nil || path == "" {
 		return n
 	}
-	c, err := t.r.Gateway.Registry.Lookup(t.scope.Tenant, tool, "/command")
+	c, err := t.p.gateway.Registry.Lookup(t.scope.Tenant, tool, "/command")
 	if err != nil {
 		return n
 	}

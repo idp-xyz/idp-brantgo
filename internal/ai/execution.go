@@ -80,6 +80,22 @@ func (l *Layer) Bundle(cfg RunnerConfig) (executionevidence.Bundle, error) {
 	return execution.Q01Bundle(l.Registry, cfg.Profile, cfg.Budget)
 }
 
+// Profiles returns the industry task profiles the runner of cfg serves beside the Q01 profile: for
+// each, the bundle over the profile's registry with the plugin's fingerprint, its prompt, its
+// gateway and its context (execution.IndustryBundle).
+func (l *Layer) Profiles(cfg RunnerConfig) ([]execution.Profile, error) {
+	var out []execution.Profile
+	for _, p := range l.Industry {
+		bundle, prompt, err := execution.IndustryBundle(p.Registry, p.Registration, cfg.Profile, cfg.Budget)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, execution.Profile{Bundle: bundle, Prompt: prompt, Gateway: l.gatewayOf(p),
+			MaxSteps: p.Registration.TaskProfile.TaskProfile().MaxSteps, Context: execution.IndustryContext(p.Registration, p.Reads)})
+	}
+	return out, nil
+}
+
 // Runner assembles the agent runner over the layer.
 func (l *Layer) Runner(cfg RunnerConfig) (*execution.Runner, error) {
 	if l.tasks == nil {
@@ -89,9 +105,14 @@ func (l *Layer) Runner(cfg RunnerConfig) (*execution.Runner, error) {
 	if err != nil {
 		return nil, err
 	}
+	profiles, err := l.Profiles(cfg)
+	if err != nil {
+		return nil, err
+	}
 	return &execution.Runner{Executor: l.Execution, Tasks: l.tasks, Gateway: l.Gateway, DB: l.ledger.DB, Evidence: l.Evidence,
 		Model: cfg.Model, Bundle: bundle, Prompt: execution.Q01Prompt, Accepts: cfg.Accepts, Sources: cfg.Sources, Scopes: cfg.Scopes,
-		Agents: cfg.Agents, MaxSteps: cfg.MaxSteps, Clock: l.Evidence.Clock, Logger: cfg.Logger, Runtime: cfg.Runtime, Trace: cfg.Trace}, nil
+		Agents: cfg.Agents, MaxSteps: cfg.MaxSteps, Clock: l.Evidence.Clock, Logger: cfg.Logger, Runtime: cfg.Runtime, Trace: cfg.Trace,
+		Profiles: profiles, Rfqs: l.Inquiries}, nil
 }
 
 // ModelCalls returns the model and tool calls of a task (ai.read), audited as ai.model_call.list,
