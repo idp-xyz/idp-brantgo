@@ -3,6 +3,7 @@
 package bootstrap_test
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
+	"go.idp.xyz/idp-brant/internal/contexts/stl"
 	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
@@ -463,5 +465,208 @@ func TestTwoApparelConfirmationsDoNotShareTheOverShipmentCredit(t *testing.T) {
 		if got, err := w.shipped("company.A", o.ObjectID); err != nil || len(got) != 1 || !strings.Contains(got[0], " 62 ") {
 			t.Fatalf("round %d: shipped %q %v", round, got, err)
 		}
+	}
+}
+
+// confirmBySQL is the UPDATE a confirmation writes on shipment id, for the schema owner: it reaches
+// brant_ful.guard_shipment() without FUL's own rules.
+func confirmBySQL(id string) string {
+	return `UPDATE brant_ful.shipment SET status = 'confirmed', row_version = row_version + 1, confirmed_by_kind = 'human', confirmed_by_id = 'x',
+		confirm_epoch = 1, confirmed_at = now(), confirm_evidence_ids = '{}', guard_entries = '[]',
+		guard_entries_sha256 = encode(sha256(convert_to('[]', 'UTF8')), 'hex'), unchecked_guards = '{}' WHERE shipment_id = '` + id + `'`
+}
+
+// The per-line cap where the order cap does not bind (design 5.3, ADR-BR-EXT-007): total +10 % and
+// per line +5 % on the 120 PCS line give an order cap of 132 and a line cap of 126, so 127 is over
+// the line and within the order. shipment.prepare refuses it at the line; two shipments of 64 and 63
+// are each prepared, the first confirms, and commercial_release.evaluate then blocks the second with
+// DELIVERY_TOLERANCE_EXCEEDED at its line, as shipment.confirm does. The database holds the same
+// caps on its own: brant_ful.guard_shipment_line_quantity() refuses a line of 127 and
+// brant_ful.guard_shipment() refuses the confirmation that takes the line to 127, each written as
+// the schema owner past FUL's rules; on total +3 % and per line +10 % it is the order cap (123) that
+// refuses 124 while the line cap (132) does not.
+func TestApparelLineCapBindsWhereTheOrderCapDoesNot(t *testing.T) {
+	w := newToleranceWorld(t, nil)
+	o := w.apparelOrder("line", &trdapi.DeliveryTolerance{OverPct: "0.1", PerLineOverPct: "0.05"})
+	_, err := w.shipmentOf("line.over", "120", "7")
+	if code(err) != fulapi.CodeDeliveryToleranceExceeded || path(err) != "/args/lines/1/quantity" || !strings.Contains(reason(err), "may ship 126") {
+		t.Fatalf("127 of a line capped at 126: %s at %s: %s", code(err), path(err), reason(err))
+	}
+	_, err = w.shipmentOf("line.a", "64")
+	w.must(err)
+	_, err = w.shipmentOf("line.b", "63")
+	w.must(err)
+	w.granted("line.a")
+	_, err = w.confirm(w.merch, "line.a", 1)
+	w.must(err)
+
+	// The release of the second shipment is judged on the same rule as its confirmation.
+	r, err := w.evaluateRelease(w.ful, "line.b", fulapi.ScopeShipment)
+	if err != nil || r.Status != fulapi.ReleaseBlocked || r.Code != fulapi.CodeDeliveryToleranceExceeded ||
+		!strings.Contains(r.Reason, "Order line L1 orders 120 and may ship 126") {
+		t.Fatalf("the release of 63 after 64: %+v %v", r, err)
+	}
+	// Its confirmation is refused too. On this order, paid before shipment, the first unmet guard in
+	// FUL's order is STL's credit for the seven pieces over, and the line cap follows it.
+	_, err = w.confirm(w.merch, "line.b", 1)
+	if code(err) != fulapi.CodeCommercialReleaseBlocked && code(err) != fulapi.CodeDeliveryToleranceExceeded {
+		t.Fatalf("confirming 63 after 64: %s at %s", code(err), path(err))
+	}
+	if v := w.shipment("line.b"); v.Status != fulapi.StatusPrepared {
+		t.Fatalf("the refused shipment is %s", v.Status)
+	}
+
+	// The same caps in SQL, past FUL's rules.
+	err = w.world.asOwner("company.A", confirmBySQL("line.b"))
+	if sqlCode(err) != "23000" || !strings.Contains(err.Error(), "ships more of order line L1 than the line orders (FUL-INV-001)") {
+		t.Fatalf("guard_shipment() on the line cap: %v", err)
+	}
+	line := func(quantity string) string {
+		return `INSERT INTO brant_ful.shipment_line SELECT (jsonb_populate_record(l, '{"line_id": "SX", "line_no": 9, "quantity": ` + quantity + `}'::jsonb)).*
+			FROM brant_ful.shipment_line l WHERE l.shipment_id = 'line.b' AND l.line_id = 'S1'`
+	}
+	err = w.world.asOwner("company.A", line("127"))
+	if sqlCode(err) != "23514" || !strings.Contains(err.Error(), "ships 127.000000 of an order line that orders 120.000000") {
+		t.Fatalf("guard_shipment_line_quantity() on 127: %v", err)
+	}
+	if err = w.world.asOwner("company.A", line("126")); err != nil && strings.Contains(err.Error(), "an order line that orders") {
+		t.Fatalf("guard_shipment_line_quantity() on 126: %v", err)
+	}
+	if got, err := w.shipped("company.A", o.ObjectID); err != nil || len(got) != 1 || !strings.Contains(got[0], " 64 ") {
+		t.Fatalf("shipped %q %v", got, err)
+	}
+
+	// The other way round: the order cap binds, the line cap does not.
+	w.apparelOrder("whole", &trdapi.DeliveryTolerance{OverPct: "0.03", PerLineOverPct: "0.1"})
+	_, err = w.shipmentOf("whole.a", "62")
+	w.must(err)
+	_, err = w.shipmentOf("whole.b", "62")
+	w.must(err)
+	w.granted("whole.a")
+	_, err = w.confirm(w.merch, "whole.a", 1)
+	w.must(err)
+	if r, err = w.evaluateRelease(w.ful, "whole.b", fulapi.ScopeShipment); err != nil || r.Status != fulapi.ReleaseBlocked ||
+		r.Code != fulapi.CodeDeliveryToleranceExceeded || !strings.Contains(r.Reason, "The order orders 120 and may ship 123") {
+		t.Fatalf("the release of 62 after 62: %+v %v", r, err)
+	}
+	err = w.world.asOwner("company.A", confirmBySQL("whole.b"))
+	if sqlCode(err) != "23000" || !strings.Contains(err.Error(), "ships 124.000000 of an order that orders 120.000000") {
+		t.Fatalf("guard_shipment() on the order cap: %v", err)
+	}
+}
+
+// order.prepare_partial carries the delivery tolerance of the quote it converts (ADR-BR-EXT-007): a
+// multi_order apparel quote of total ±3 % and per line ±5 % gives a partial order of 60 whose row,
+// OrderGuard v1 and order facts state the same ratios.
+func TestPartialOrderCarriesTheDeliveryTolerance(t *testing.T) {
+	w := newToleranceWorld(t, nil)
+	d := w.apparelData()
+	d.ConversionMode, d.DeliveryTolerance = "multi_order", tolerance("0.03", "0.05")
+	a := w.acceptedOn("tol.multi", d)
+	o := w.partial(a, "order.tol.partial", "60")
+	guard := w.orderGuard(trdapi.OrderBinding{OrderID: o.ObjectID, OrderRevision: o.OrderRevision, OrderHash: o.OrderHash})
+	if r, ok := guard.Tolerance.Ratios(); !guard.Known || guard.DocumentProfile != "apparel" || !ok || r.Short.String() != "0.03" ||
+		r.Over.String() != "0.03" || r.LineShort.String() != "0.05" || r.LineOver.String() != "0.05" {
+		t.Fatalf("OrderGuard v1 on the partial order: %+v", guard)
+	}
+	if snap := w.snapshots(w.author, o.ObjectID)[o.ObjectID]; snap.DeliveryTolerance != *tolerance("0.03", "0.05") {
+		t.Fatalf("the partial order's terms %+v", snap.DeliveryTolerance)
+	}
+	plain := w.apparelData()
+	plain.ConversionMode = "multi_order"
+	b := w.partial(w.acceptedOn("plain.multi", plain), "order.plain.partial", "60")
+	if g := w.orderGuard(trdapi.OrderBinding{OrderID: b.ObjectID, OrderRevision: b.OrderRevision, OrderHash: b.OrderHash}); !g.Known ||
+		!g.Tolerance.IsZero() {
+		t.Fatalf("a partial order of a quote without a tolerance: %+v", g)
+	}
+}
+
+// The allowance follows the order's revisions (ADR-BR-EXT-007, S5 D-9): on 30 % + 70 % terms and a
+// per-line over ratio of 5 %, revision 1 of 960.00 states an allowance of 48.00; an approved
+// amendment to 100 PCS proposes a revision of 800.00 whose credit portion is 560.00 and whose
+// allowance is 40.00, before it is applied, so that STL can reserve or carry it for that revision.
+func TestProposedRevisionStatesItsOverShipmentAllowance(t *testing.T) {
+	w := newToleranceWorld(t, creditPlan)
+	o := w.apparelOrder("prop", tolerance("0.03", "0.05"))
+	if snap := w.snapshots(w.author, o.ObjectID)[o.ObjectID]; snap.OverShipmentAllowanceMinor != "4800" || len(snap.Proposed) != 0 {
+		t.Fatalf("revision 1: allowance %q, proposed %+v", snap.OverShipmentAllowanceMinor, snap.Proposed)
+	}
+	w.approvedAmendment(o.ObjectID, "amend.prop", o.OrderRevision, o.OrderHash, "100")
+	p := w.proposed(o.ObjectID, "amend.prop")
+	if p.Binding.OrderRevision != 2 || p.PayableMinor != "80000" || p.CreditPortionMinor != "56000" || p.OverShipmentAllowanceMinor != "4000" {
+		t.Fatalf("the proposed revision: payable %s portion %s allowance %q", p.PayableMinor, p.CreditPortionMinor, p.OverShipmentAllowanceMinor)
+	}
+}
+
+// overShipmentGuard runs STL's OverShipmentCreditGuard v1 for excessMinor of order revision b, as FUL
+// does inside its transaction.
+func overShipmentGuard(cw *creditWorld, scope kernel.Scope, b stl.OrderBinding, excessMinor string) stlapi.OverShipmentVerdict {
+	cw.t.Helper()
+	q := stlapi.OverShipmentQuery{OrderID: b.OrderID, OrderRevision: b.OrderRevision, ExcessMinor: excessMinor, At: time.Now()}
+	var v stlapi.OverShipmentVerdict
+	err := newDownstream(cw.world).in(scope, func(ctx context.Context, exec bentopg.Executor) error {
+		var err error
+		v, err = stlapi.ScanOverShipmentCredit(q, exec.QueryRow(ctx, stlapi.OverShipmentCreditSQL, stlapi.OverShipmentCreditArgs(q)...).Scan)
+		return err
+	})
+	cw.must(err)
+	return v
+}
+
+// The allowance through the credit carry-over on an amendment (ADR-BR-EXT-007 with S5R-D08), on
+// STL's consumer of OrderAmended: revision 1 reserves 9,200.00 on credit with an allowance of 460.00
+// (9,660.00 held). The order is amended to 8,280.00 with an allowance of 414.00 and asks no more
+// credit, so the system carries the reservation over at 8,694.00, of which 414.00 are the allowance,
+// and OverShipmentCreditGuard v1 covers exactly that much on revision 2. A further revision that
+// states a larger allowance than the carried reservation holds beyond its portion is carried at
+// what was held, no more: a carry-over reserves nothing new.
+func TestCreditCarryOverKeepsTheOverShipmentAllowance(t *testing.T) {
+	cw := newCreditWorld(t)
+	cw.limit()
+	cr := newCreditRelay(cw)
+	o := cw.onCredit("order.tol", "920000")
+	o.OverShipmentAllowanceMinor = "46000"
+	cw.orders.put(o)
+	_, err := cw.reserve(cw.sales, "res.order.tol.r1", o)
+	cw.must(err)
+	if r1 := cw.reservation("res.order.tol.r1"); r1.PortionMinor != "966000" || r1.OverShipmentAllowanceMinor != "46000" || r1.ExposureMinor != "966000" {
+		t.Fatalf("revision 1's reservation: %+v", r1)
+	}
+	cw.orders.setStatus("order.tol", stl.OrderActive)
+	o.Status = stl.OrderActive
+	a, _ := activation(cr.scope, o, 5)
+	cr.relay(a)
+
+	o2 := cw.onCreditAt("order.tol", 2, "828000")
+	o2.OverShipmentAllowanceMinor = "41400"
+	cw.orders.put(o2)
+	cr.relay(amendment(cr.scope, o2, 6, ""))
+	held := cw.held("order.tol")
+	if len(held) != 1 || len(held[2]) != 1 {
+		t.Fatalf("held after revision 2: %+v", held)
+	}
+	c2 := held[2][0]
+	if c2.Basis != stlapi.BasisCarriedOver || c2.CarriedFrom != "res.order.tol.r1" || c2.PortionMinor != "869400" ||
+		c2.OverShipmentAllowanceMinor != "41400" || c2.ExposureMinor != "869400" || cw.exposureNow() != "869400" {
+		t.Fatalf("revision 2's carried-over reservation: %+v, exposure %s", c2, cw.exposureNow())
+	}
+	if v := overShipmentGuard(cw, cr.scope, o2.Binding, "41400"); !v.Satisfied() || v.ReservationID != c2.ReservationID || v.AllowanceMinor != "41400" {
+		t.Fatalf("the guard on revision 2 for the whole allowance: %+v", v)
+	}
+	if v := overShipmentGuard(cw, cr.scope, o2.Binding, "41401"); v.Satisfied() || v.Status != stlapi.CreditInsufficient ||
+		v.Code != stlapi.CodeCreditReservationRequired {
+		t.Fatalf("the guard on revision 2 for one minor unit more: %+v", v)
+	}
+	if v := overShipmentGuard(cw, cr.scope, o.Binding, "1"); v.Satisfied() || v.Status != stlapi.CreditMissing {
+		t.Fatalf("the guard on the superseded revision 1: %+v", v)
+	}
+
+	o3 := cw.onCreditAt("order.tol", 3, "828000")
+	o3.OverShipmentAllowanceMinor = "200000"
+	cw.orders.put(o3)
+	cr.relay(amendment(cr.scope, o3, 7, ""))
+	c3 := cw.held("order.tol")[3]
+	if len(c3) != 1 || c3[0].PortionMinor != "869400" || c3[0].OverShipmentAllowanceMinor != "41400" || c3[0].CarriedFrom != c2.ReservationID {
+		t.Fatalf("revision 3 carries no more than was held: %+v", c3)
 	}
 }

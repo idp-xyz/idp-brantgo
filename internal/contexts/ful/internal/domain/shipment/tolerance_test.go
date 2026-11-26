@@ -143,3 +143,53 @@ func TestOverCap(t *testing.T) {
 		}
 	}
 }
+
+// Two lines of 1000 PCS each (design 5.3, ADR-BR-EXT-007): with +10 % in all and +5 % per line the
+// order may ship 2200 and a line 1050, so 1051 of L1 beside 1000 of L2 is over the line while the
+// order's cap is far (2051 of 2200); with +3 % in all and +10 % per line it is the order's cap
+// (2060) that 1061 + 1000 exceed while the line's (1100) holds. The preparation and the
+// confirmation name the cap that binds.
+func TestLineCapAndOrderCapBindApartOnATwoLineOrder(t *testing.T) {
+	two := func(over, lineOver string) Inputs {
+		in := apparel()
+		in.Order.Tolerance = Tolerance{Over: dec(over), LineOver: dec(lineOver)}
+		in.Order.Lines = append(in.Order.Lines, OrderLine{LineID: "L2", SkuID: "sku.2", SpecRevision: 1, UnitID: "pcs", UnitRevision: 1,
+			Quantity: dec("1000")})
+		s2 := Scope{CommitmentID: "commitment.2", SupplierID: "supplier.1", OrderID: "order.1", OrderLineID: "L2", SkuID: "sku.2", SpecRevision: 1,
+			UnitID: "pcs", UnitRevision: 1}
+		ref2 := DeliveryRef{DeliveryID: "delivery.2", LineID: "L2"}
+		in.Releases["rel.2"] = ReleaseFact{ID: "rel.2", State: "granted", SubjectKind: SubjectCommitmentLine, Scope: s2, Quantity: dec("2000")}
+		in.Deliveries[ref2] = DeliveryFact{Ref: ref2, Version: 1, Status: "verified", Scope: s2, Verified: dec("2000"),
+			Line: CommitmentLineTotals{Verified: dec("2000")}}
+		return in
+	}
+	l2 := RequestLine{ID: "S2", OrderLineID: "L2", Quantity: dec("1000"), Delivery: DeliveryRef{DeliveryID: "delivery.2", LineID: "L2"}, Version: 1,
+		ReleaseID: "rel.2"}
+
+	if _, err := Prepare(request(shipLine("1051"), l2), two("0.1", "0.05")); outcome(err) != "DELIVERY_TOLERANCE_EXCEEDED /args/lines/0/quantity" {
+		t.Fatalf("1051 of L1 under a line cap of 1050: %s", outcome(err))
+	}
+	s, err := Prepare(request(shipLine("1050"), l2), two("0.1", "0.05"))
+	if err != nil || s.OrderTotal.String() != "2000" || s.Quantity().String() != "2050" {
+		t.Fatalf("1050 + 1000: %+v %v", s, err)
+	}
+	line := Tolerance{Over: dec("0.1"), LineOver: dec("0.05")}
+	if err = s.CheckDeliveryTolerance(map[string]kernel.Decimal{"L1": dec("1")}, line); outcome(err) != "DELIVERY_TOLERANCE_EXCEEDED /shipment/lines/0/quantity" {
+		t.Fatalf("one piece of L1 confirmed before: %s", outcome(err))
+	}
+	if err = s.CheckDeliveryTolerance(map[string]kernel.Decimal{"L2": dec("50")}, line); err != nil {
+		t.Fatalf("50 of L2 confirmed before, both caps hold: %v", err)
+	}
+
+	if _, err = Prepare(request(shipLine("1061"), l2), two("0.03", "0.1")); outcome(err) != "DELIVERY_TOLERANCE_EXCEEDED /args/lines" {
+		t.Fatalf("2061 under an order cap of 2060: %s", outcome(err))
+	}
+	s, err = Prepare(request(shipLine("1060"), l2), two("0.03", "0.1"))
+	if err != nil {
+		t.Fatalf("2060 under an order cap of 2060: %v", err)
+	}
+	whole := Tolerance{Over: dec("0.03"), LineOver: dec("0.1")}
+	if err = s.CheckDeliveryTolerance(map[string]kernel.Decimal{"L1": dec("1")}, whole); outcome(err) != "DELIVERY_TOLERANCE_EXCEEDED /args/shipment_id" {
+		t.Fatalf("one piece confirmed before, over the order's cap only: %s", outcome(err))
+	}
+}
