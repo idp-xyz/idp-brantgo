@@ -591,8 +591,11 @@ type Risk struct {
 // document of a revision after the first, "" at revision 1), its state and row version, who
 // prepared it, its reviews, the commit evidence of its activation, its closure as a draft, and, once
 // active (WBS S3-15), its later revisions, amendments, their commit evidence and how it ended.
+// DocumentProfile is the document profile the order took from its quote when it was prepared
+// (generic or apparel; ADR-BR-EXT-003), which never changes.
 type OrderView struct {
 	OrderID           string
+	DocumentProfile   string
 	QuoteID           string
 	BusinessRevision  int64
 	BusinessHash      string

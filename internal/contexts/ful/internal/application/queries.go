@@ -43,7 +43,7 @@ func (s Service) GetShipment(ctx context.Context, id string) (api.ShipmentView, 
 }
 
 func shipmentView(s *shipment.Shipment) api.ShipmentView {
-	v := api.ShipmentView{ShipmentID: s.ID, Status: s.Status, RowVersion: s.RowVersion, Route: s.Route, Order: api.OrderBinding{OrderID: s.Order.OrderID,
+	v := api.ShipmentView{ShipmentID: s.ID, DocumentProfile: profileOf(s), Status: s.Status, RowVersion: s.RowVersion, Route: s.Route, Order: api.OrderBinding{OrderID: s.Order.OrderID,
 		OrderRevision: s.Order.OrderRevision, OrderHash: s.Order.OrderHash}, CustomerID: s.CustomerID, Lines: []api.ShipmentLineView{},
 		Parties: []api.ShipmentParty{}, PreparedBy: s.Prepared.By, PreparedAt: s.Prepared.At, AuthorityEpoch: s.Prepared.Epoch}
 	for _, l := range s.Lines {
@@ -237,4 +237,13 @@ func (s Service) ResolveOrderShipped(ctx context.Context, orderIDs []string) (ma
 		return nil
 	})
 	return out, err
+}
+
+// profileOf is the document profile of shipment s as the read shows it: a shipment stored before
+// the profile existed is generic.
+func profileOf(s *shipment.Shipment) string {
+	if s.DocumentProfile == "" {
+		return shipment.ProfileGeneric
+	}
+	return s.DocumentProfile
 }

@@ -96539,6 +96539,10 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "document_profile": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "document_sha256": {
                       "minLength": 1,
                       "type": "string"

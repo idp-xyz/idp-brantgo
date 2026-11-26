@@ -704,23 +704,25 @@ type CancellationView struct {
 	AuthorityEpoch int64
 }
 
-// ShipmentView is a shipment as the reads show it.
+// ShipmentView is a shipment as the reads show it. DocumentProfile is the document profile of the
+// order it ships (generic or apparel; ADR-BR-EXT-003), stored when the shipment was prepared.
 type ShipmentView struct {
-	ShipmentID     string
-	Status         string
-	RowVersion     int64
-	Route          string
-	Order          OrderBinding
-	CustomerID     string
-	Lines          []ShipmentLineView
-	Parties        []ShipmentParty
-	PackingPlan    *PackingView
-	ActualPacking  *PackingView
-	PreparedBy     kernel.ActorRef
-	PreparedAt     time.Time
-	AuthorityEpoch int64
-	Confirmation   *ConfirmationView
-	Cancellation   *CancellationView
+	ShipmentID      string
+	DocumentProfile string
+	Status          string
+	RowVersion      int64
+	Route           string
+	Order           OrderBinding
+	CustomerID      string
+	Lines           []ShipmentLineView
+	Parties         []ShipmentParty
+	PackingPlan     *PackingView
+	ActualPacking   *PackingView
+	PreparedBy      kernel.ActorRef
+	PreparedAt      time.Time
+	AuthorityEpoch  int64
+	Confirmation    *ConfirmationView
+	Cancellation    *CancellationView
 }
 
 // FulfilmentLine is an order line's fulfilment now: its quantity at the order's current revision
