@@ -305,21 +305,32 @@ func (q *trdWorld) ensureMultiBasis(quantity string) {
 func (q *trdWorld) freezeBasis(suffix, quantity, profile string) (int64, cstapi.SnapshotReceipt) {
 	q.t.Helper()
 	rfqID := "rfq." + suffix
+	// A generic document sells sku.1; an apparel one the fixture's apparel SKU, a cell of style ST01,
+	// which exists before the inquiry names it (design 5.1 rule 1).
+	sku, line, bom := "sku.1", q.line(), cstapi.ScenarioBOMRef{}
+	if profile == "apparel" {
+		bom = q.apparelBasis()
+		sku = apparelSKU
+		line.Sku, line.TaxApplicationRef = &supapi.SkuRef{SkuID: sku, SpecRevision: 1}, cref(q.apparelGoods)
+	}
 	saved, err := q.c.INQ.SaveRfq(q.author, inqapi.SaveRfq{IdempotencyKey: q.key(), RfqID: rfqID,
 		CustomerID: "customer.1", ContactID: "contact.1", SourceIDs: []string{"src.1"}, UnresolvedFields: []string{},
 		DocumentProfile: profile,
-		Lines:           []inqapi.RfqLine{{LineID: "L1", SkuID: "sku.1", Quantity: quantity, UOM: "PCS", SourceID: "src.1", Locator: "第1段"}}})
+		Lines:           []inqapi.RfqLine{{LineID: "L1", SkuID: sku, Quantity: quantity, UOM: "PCS", SourceID: "src.1", Locator: "第1段"}}})
 	q.must(err)
 	ready, err := q.c.INQ.ConfirmRfqScope(q.author, inqapi.ConfirmRfqScope{IdempotencyKey: q.key(), RfqID: rfqID,
 		ExpectedVersion: saved.RowVersion, EvidenceIDs: []string{"src.1"}})
 	q.must(err)
 	offer := q.offer()
-	offer.Lines = []supapi.ConditionLine{q.line()}
+	offer.Lines = []supapi.ConditionLine{line}
 	offer.Rfq = &supapi.RfqRef{RfqID: rfqID, RowVersion: ready.RowVersion}
 	q.verified(supapi.KindSupplierOffer, "offer."+suffix, offer)
 	ctxData := q.contextData()
 	ctxData.RfqRef = &cstapi.RfqRef{RfqID: rfqID, RowVersion: ready.RowVersion}
 	ctxData.Lines[0].Quantity = quantity
+	if profile == "apparel" {
+		ctxData.Lines[0].SkuID, ctxData.Lines[0].SkuSpecRevision = sku, 1
+	}
 	q.verifiedContext("context."+suffix, ctxData)
 	scenario := q.scenario("offer."+suffix, "log.1")
 	scenario.ContextRef = &cstapi.ContextRef{ContextID: "context." + suffix, Revision: 1}
@@ -328,7 +339,6 @@ func (q *trdWorld) freezeBasis(suffix, quantity, profile string) (int64, cstapi.
 		// S7-03: an apparel costing cites its cost BOM (ADR-BR-EXT-005) and states how the garment is
 		// sourced. The fixture buys a full package: its cost is the offer's 5.00 a piece and the
 		// freight, 660.00 on 120 pieces, and the BOM contributes no component.
-		bom := q.apparelBasis()
 		scenario.CostBOMRef, scenario.SourcingMode = &bom, cstapi.SourcingFullPackage
 	}
 	_, err = q.saveScenario(q.author, "scenario."+suffix, 0, scenario)
@@ -341,13 +351,13 @@ func (q *trdWorld) freezeBasis(suffix, quantity, profile string) (int64, cstapi.
 }
 
 // apparelData is the fixture quote on an apparel RFQ and the cost snapshot of that RFQ, with what
-// the apparel validation needs since S7-03: sku.1 is a cell of a confirmed apparel style
-// (apparelBasis) and its pp_sample is approved, as the default company policy requires.
+// the apparel validation needs since S7-03: its line sells apparelSKU, a cell of a confirmed apparel
+// style (apparelBasis), whose pp_sample is approved, as the default company policy requires.
 func (q *trdWorld) apparelData() trdapi.QuoteData {
 	q.t.Helper()
 	d := q.apparelDraft()
 	if !q.apparelSample {
-		q.approvedSample("sample.pp.sku1", "sku.1", q.spec, catapi.StagePPSample)
+		q.approvedSample("sample.pp.sku1", apparelSKU, 1, catapi.StagePPSample)
 		q.apparelSample = true
 	}
 	return d
@@ -361,6 +371,7 @@ func (q *trdWorld) apparelDraft() trdapi.QuoteData {
 	}
 	d := q.data()
 	d.DocumentProfile = "apparel"
+	d.Lines[0].Sku, d.Lines[0].TaxApplicationRef = trdapi.SkuRef{SkuID: apparelSKU, SpecRevision: 1}, tref(q.apparelSale)
 	d.RfqRef = &trdapi.RfqRef{RfqID: "rfq.apparel", RowVersion: q.apparelRfqVersion}
 	d.CostSnapshotRef = &trdapi.CostSnapshotRef{SnapshotID: q.apparelSnap.SnapshotID, ResultHash: q.apparelSnap.ResultHash}
 	return d

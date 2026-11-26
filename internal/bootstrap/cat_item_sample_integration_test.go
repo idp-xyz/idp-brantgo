@@ -182,7 +182,7 @@ func TestApparelFreezeRequiresTheNamedSample(t *testing.T) {
 	q.must(err)
 	_, err = q.freezeQuote(q.author, "quote.apparel.plain", 1, 1)
 	q.want(err, catapi.CodeSampleApprovalRequired)
-	approved := q.approvedSample("sample.pp", "sku.1", q.spec, catapi.StagePPSample)
+	approved := q.approvedSample("sample.pp", apparelSKU, 1, catapi.StagePPSample)
 	if _, err = q.freezeQuote(q.author, "quote.apparel.plain", 1, 1); err != nil {
 		t.Fatalf("freeze after the pp_sample approval: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestApparelFreezeRequiresTheNamedSample(t *testing.T) {
 	q.must(err)
 	_, err = q.freezeQuote(q.author, "quote.apparel", 1, 1)
 	q.want(err, catapi.CodeSampleApprovalRequired)
-	q.approvedSample("sample.shipment", "sku.1", q.spec, catapi.StageShipment)
+	q.approvedSample("sample.shipment", apparelSKU, 1, catapi.StageShipment)
 	if _, err = q.freezeQuote(q.author, "quote.apparel", 1, 1); err != nil {
 		t.Fatalf("freeze after the shipment sample approval: %v", err)
 	}

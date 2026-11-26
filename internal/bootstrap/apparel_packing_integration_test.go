@@ -87,12 +87,18 @@ func newPackingWorld(t *testing.T, profile string) *packingWorld {
 	_, err = q.file(w.qc, "report", "final-inspection.txt", evdapi.MimeText, "合成验货报告", "")
 	w.must(err)
 
-	// The style the packing names: sku.1 is its RED / M cell, confirmed (S7-02). The apparel quote of
-	// this world already has the style ST01 its cost BOM is of (item.st01); a style code is a
-	// business key, so this one has its own.
-	style := styleTech("RED", "M", w.line.Sku.SkuID)
+	// The style the packing names: the apparel order's SKU is its RED / M cell, confirmed (S7-02). The
+	// apparel quote of this world already has the style ST01 its cost BOM is of (item.st01); a style
+	// code is a business key, so this one has its own. In the generic world the style holds a SKU of
+	// its own: a generic order does not sell the SKU of an apparel style (design 5.1 rule 1).
+	cell, spec := w.line.Sku.SkuID, w.line.Sku.SpecRevision
+	if profile != "apparel" {
+		cell, spec = "sku.styled", 1
+		q.sku(q.author, cell, true, "src.1")
+	}
+	style := styleTech("RED", "M", cell)
 	style.StyleCode = "ST01P"
-	style.IdempotencyKey, style.ItemID, style.Variants[0].SpecRevision = q.key(), "style.st01", w.line.Sku.SpecRevision
+	style.IdempotencyKey, style.ItemID, style.Variants[0].SpecRevision = q.key(), "style.st01", spec
 	saved, err := q.c.CAT.SaveItem(q.author, style)
 	w.must(err)
 	_, err = q.c.CAT.ConfirmItem(q.author, catapi.ConfirmItem{IdempotencyKey: q.key(), ItemID: "style.st01", ExpectedVersion: saved.RowVersion,

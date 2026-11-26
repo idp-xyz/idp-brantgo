@@ -24,8 +24,9 @@ import (
 //	APP-VAL-02  reject             the quantities are the RFQ's verified matrix, line by line and in total
 //	APP-VAL-03  reject or          a required sample stage is approved for the quoted specification,
 //	            requires_approval  and after the last substitution with sample impact that made the
-//	                               cost BOM revision; an approval of another specification revision
-//	                               always rejects
+//	                               cost BOM revision — which requires an approval of every line,
+//	                               at the default stage where the policy and the line name none;
+//	                               an approval of another specification revision always rejects
 //	APP-VAL-04  reject or          the cited cost BOM has a grade for every size, no blocking
 //	            requires_approval  substitution without a decision, and measured parameters
 //	APP-VAL-05  requires_approval  a relaxation the quote asks for is approved explicitly (waivable)
@@ -162,14 +163,37 @@ func rfqMatrix(in plugin.QuoteValidationInput) []plugin.Finding {
 }
 
 // samples is APP-VAL-03.
+//
+// A line is judged at the stage the company's policy requires and at the stage it names itself.
+// When the cost BOM requires a sample approval to date from an instant (a substitution with sample
+// impact made the revision, design 4.3), every line needs an approval given after it, whatever the
+// policy: a line of which neither the policy nor the line requires a stage is judged at the
+// fallback fact for plugin.DefaultSampleStage, and a line without any fact is a finding, never a
+// pass. Without such a requirement a fallback fact is not read.
 func samples(in plugin.QuoteValidationInput) []plugin.Finding {
 	var out []plugin.Finding
+	dated := in.BOM != nil && !in.BOM.SampleRequiredFrom.IsZero()
+	// missing is the finding for a stage without an approval that counts: by the company's policy
+	// for a missing approval.
+	missing := func(p, subject, message string, approvalID string) plugin.Finding {
+		x := reject(RuleSampleCurrent, catapi.CodeSampleApprovalRequired, p, message)
+		if in.Policy.SampleMissingNeedsApproval {
+			x = needsApproval(RuleSampleCurrent, catapi.CodeSampleApprovalRequired, p, message+"; the company's policy lets a reviewer accept that")
+		}
+		x.Subject, x.EvidenceIDs = subject, evidence(approvalID)
+		return x
+	}
 	for _, l := range in.Lines {
 		p := linePath(l, "sample_stage")
 		required := in.Policy.RequiredSampleStage
 		judged := required == plugin.SampleNone
+		read := false
 		facts := slices.SortedFunc(slices.Values(l.Samples), func(a, b plugin.SampleFact) int { return cmp.Compare(a.Stage, b.Stage) })
 		for _, f := range facts {
+			if f.Fallback && !dated {
+				continue // nothing requires a sample of this line
+			}
+			read = true
 			if f.Stage == required {
 				judged = true
 			}
@@ -180,18 +204,18 @@ func samples(in plugin.QuoteValidationInput) []plugin.Finding {
 				// is of the material that was replaced, so the stage has no approval that counts; the
 				// company's policy for a missing approval decides, and the finding has a subject of its
 				// own so that an approval of "no sample" does not cover "a sample of the old material".
-				message := fmt.Sprintf("The %s sample approval of %s was given before the substitution with sample impact approved at %s; approve a new sample",
-					f.Stage, kernel.FormatTimestamp(f.ApprovedAt), kernel.FormatTimestamp(in.BOM.SampleRequiredFrom))
-				x := reject(RuleSampleCurrent, catapi.CodeSampleApprovalRequired, p, message)
-				if in.Policy.SampleMissingNeedsApproval {
-					x = needsApproval(RuleSampleCurrent, catapi.CodeSampleApprovalRequired, p, message+"; the company's policy lets a reviewer accept that")
-				}
-				x.Subject, x.EvidenceIDs = f.Stage+SubjectAfterSubstitution, evidence(f.SampleApprovalID)
-				out = append(out, x)
+				out = append(out, missing(p, f.Stage+SubjectAfterSubstitution, fmt.Sprintf(
+					"The %s sample approval of %s was given before the substitution with sample impact approved at %s; approve a new sample",
+					f.Stage, kernel.FormatTimestamp(f.ApprovedAt), kernel.FormatTimestamp(in.BOM.SampleRequiredFrom)), f.SampleApprovalID))
 			case f.Code == catapi.CodeSampleSpecMismatch:
 				out = append(out, plugin.Finding{RuleID: RuleSampleCurrent, Verdict: plugin.VerdictReject, Code: f.Code, Path: p, Subject: f.Stage,
 					Message:     fmt.Sprintf("The %s sample approval binds specification revision %d, not revision %d", f.Stage, f.ApprovedSpecRevision, l.SpecRevision),
 					EvidenceIDs: evidence(f.SampleApprovalID)})
+			case f.Fallback:
+				// Neither the policy nor the line names a stage, and the substitution requires a sample.
+				out = append(out, missing(p, f.Stage+SubjectAfterSubstitution, fmt.Sprintf(
+					"No approved %s sample, which the substitution with sample impact approved at %s requires", f.Stage,
+					kernel.FormatTimestamp(in.BOM.SampleRequiredFrom)), ""))
 			case in.Policy.SampleMissingNeedsApproval:
 				// The stage is the finding's subject: an approval of "no fit sample" is not one of "no pp_sample".
 				x := needsApproval(RuleSampleCurrent, catapi.CodeSampleApprovalRequired, p, "No approved "+f.Stage+" sample; the company's policy lets a reviewer accept that")
@@ -207,6 +231,15 @@ func samples(in plugin.QuoteValidationInput) []plugin.Finding {
 			// The stage the policy requires was not checked: that is never taken as approved.
 			x := reject(RuleSampleCurrent, catapi.CodeSampleApprovalRequired, p, "The "+required+" sample the company's policy requires was not checked")
 			x.Subject = required
+			out = append(out, x)
+		}
+		if dated && !read {
+			// The substitution requires a sample approval and none was checked for the line: the
+			// caller handed over no fact. That is never taken as approved.
+			x := reject(RuleSampleCurrent, catapi.CodeSampleApprovalRequired, p, fmt.Sprintf(
+				"The sample approval the substitution with sample impact approved at %s requires was not checked",
+				kernel.FormatTimestamp(in.BOM.SampleRequiredFrom)))
+			x.Subject = plugin.DefaultSampleStage + SubjectAfterSubstitution
 			out = append(out, x)
 		}
 	}

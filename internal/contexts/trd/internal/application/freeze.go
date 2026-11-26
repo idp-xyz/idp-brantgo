@@ -167,6 +167,9 @@ func (s Service) Freeze(ctx context.Context, cmd api.Freeze) (api.FreezeReceipt,
 			// Only an apparel freeze runs SampleGuard, CostBOMGuard and the validator. Another profile
 			// that carried these citations would seal them unchecked, so it is refused.
 			return action.Outcome{}, err
+		} else {
+			// Nor does a generic quote sell the SKU of an apparel style (design 5.1 rule 1).
+			guards.genericLines = true
 		}
 		if _, err = s.guardUpstream(ctx, exec, guards, now); err != nil {
 			return action.Outcome{}, err
@@ -257,6 +260,11 @@ type guarded struct {
 	// notifyPath; nil for none (a quote binds none).
 	notify     *ptyapi.AddressRoleRef
 	notifyPath string
+	// genericLines is set by the freeze and the formalization of a quote that is not an apparel
+	// document: no line's SKU may be a cell of a confirmed apparel style (design 5.1 rule 1). It is
+	// asked of CAT's SkuStyleProfile v1 after SkuGuard, in the CAT section. An apparel quote's lines
+	// are judged by its validator (APP-VAL-01).
+	genericLines bool
 }
 
 // freezeGuards is what the freeze guards for draft d with seal s, the profile read as profileHash.
@@ -333,6 +341,11 @@ func (s Service) checkUpstream(ctx context.Context, exec bentopg.Executor, g gua
 			skus[i] = l.Sku
 		}
 		if err := guardSpecs(ctx, exec, skus, p, lapsed); err != nil {
+			return none, err
+		}
+	}
+	if g.genericLines {
+		if err := genericLines(ctx, exec, d, p); err != nil {
 			return none, err
 		}
 	}
@@ -706,4 +719,44 @@ func config(rc polapi.ResolvedConfig) quote.Config {
 		c.Renderer = d.QuoteDocumentTemplate.RendererVersion
 	}
 	return c
+}
+
+// genericLines is apparel plugin design 5.1 rule 1 for a quote that is not an apparel document: a
+// line whose SKU is a cell of a confirmed apparel style is 422 DOCUMENT_PROFILE_MISMATCH at its
+// sku_ref, with the instruction to split the documents by profile. Sold on a generic quote, the
+// SKU would step around the sample approval, the cost BOM and the validation its style requires.
+// INQ refuses such a line when the inquiry is saved and confirmed; the quote asks again, for a style
+// may have been confirmed since, and a quote's lines are the quote's own. CAT's SkuStyleProfile v1
+// answers whoever asks and takes no lock (migrations/cat/000009).
+func genericLines(ctx context.Context, exec bentopg.Executor, d quote.Data, prefix string) error {
+	skus := make([]string, 0, len(d.Lines))
+	for _, l := range d.Lines {
+		skus = append(skus, l.Sku.SkuID)
+	}
+	if len(skus) == 0 {
+		return nil
+	}
+	slices.Sort(skus)
+	rows, err := exec.Query(ctx, catapi.StyleProfileSQL, catapi.StyleProfileArgs(slices.Compact(skus))...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	apparel := map[string]bool{}
+	for rows.Next() {
+		p, err := catapi.ScanStyleProfile(rows.Scan)
+		if err != nil {
+			return err
+		}
+		apparel[p.SkuID] = !p.Fits(string(plugin.ProfileGeneric))
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for i, l := range d.Lines {
+		if apparel[l.Sku.SkuID] {
+			return plugin.ProfileMismatch(fmt.Sprintf("%s/lines/%d/sku_ref", prefix, i))
+		}
+	}
+	return nil
 }

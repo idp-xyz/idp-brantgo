@@ -143,6 +143,11 @@ type SaveRfq struct {
 	OpportunityID string `json:"opportunity_id,omitempty" contract:"id" ai:"-" doc:"optional CRM opportunity; not a Q01 tool argument"`
 	// DocumentProfile is generic or apparel. Empty is generic, which is every Q01 save. json:"-"
 	// keeps it out of the Q01 tool schema; MarshalJSON adds it to the request hash only for apparel.
+	// The profile is set by the first save of the RFQ and never after (ADR-BR-EXT-003): a later save
+	// states the same profile — an omitted one on a generic RFQ — or is DOCUMENT_PROFILE_MISMATCH at
+	// /args/document_profile. Every line inherits it (design 5.1 rule 1): a line of an apparel RFQ
+	// names a SKU that is a cell of a confirmed apparel style, a line of a generic RFQ no such SKU,
+	// or the save and the confirmation are DOCUMENT_PROFILE_MISMATCH at /args/lines/<i>/sku_id.
 	DocumentProfile string `json:"-" contract:"enum=generic|apparel" ai:"-" doc:"generic or apparel; omitted means generic"`
 }
 

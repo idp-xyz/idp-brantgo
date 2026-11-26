@@ -195,6 +195,7 @@ func (c *industryChecks) orderSamples(o *order.Order, cur *orderrev.Revision) (m
 		index      int
 		ref        catapi.SampleRef
 		fromPolicy bool
+		fallback   bool
 	}
 	var facts []named
 	for i, l := range c.rev.Data.Lines {
@@ -203,10 +204,16 @@ func (c *industryChecks) orderSamples(o *order.Order, cur *orderrev.Revision) (m
 			sku = now
 		}
 		if required {
-			facts = append(facts, named{i, ref(sku, stage), true})
+			facts = append(facts, named{index: i, ref: ref(sku, stage), fromPolicy: true})
 		}
 		if l.SampleStage != "" && l.SampleStage != stage {
-			facts = append(facts, named{i, ref(sku, l.SampleStage), false})
+			facts = append(facts, named{index: i, ref: ref(sku, l.SampleStage)})
+		}
+		if !required && l.SampleStage == "" {
+			// As guardSamples does for a quote: a line of which neither the policy nor the line requires
+			// a stage is asked for the default stage, which the plugin reads only when the cost BOM
+			// came from a substitution with sample impact (design 4.3).
+			facts = append(facts, named{index: i, ref: ref(sku, plugin.DefaultSampleStage), fallback: true})
 		}
 	}
 	if required {
@@ -229,7 +236,7 @@ func (c *industryChecks) orderSamples(o *order.Order, cur *orderrev.Revision) (m
 	for _, f := range facts {
 		v := verdicts[f.ref]
 		out[f.index] = append(out[f.index], plugin.SampleFact{Stage: f.ref.Stage, FromPolicy: f.fromPolicy, Approved: v.Approved && v.Code == "",
-			Code: v.Code, ApprovedSpecRevision: v.ApprovedSpec, SampleApprovalID: v.ApprovalID, ApprovedAt: v.ApprovedAt})
+			Code: v.Code, ApprovedSpecRevision: v.ApprovedSpec, SampleApprovalID: v.ApprovalID, ApprovedAt: v.ApprovedAt, Fallback: f.fallback})
 	}
 	held := true
 	if required {

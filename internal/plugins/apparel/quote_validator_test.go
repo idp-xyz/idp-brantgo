@@ -216,6 +216,61 @@ func TestASampleApprovedBeforeASubstitutionWithSampleImpactDoesNotCount(t *testi
 		RuleSampleCurrent, plugin.VerdictReject, catapi.CodeSampleSpecMismatch)
 }
 
+// Design 4.3 where the policy requires no sample stage and the line names none (the review of unit
+// C, point 2): a substitution with sample impact requires a new sample approval all the same. The
+// line is judged at the fallback fact for the default stage, pp_sample: no approval, or one given
+// before the decision, is SAMPLE_APPROVAL_REQUIRED by the policy for a missing approval, never a
+// silent pass; and a line the caller handed no fact for is rejected. Without such a substitution
+// the fallback fact is not read: the policy that requires no sample still requires none.
+func TestASubstitutionWithSampleImpactRequiresASampleWhateverThePolicy(t *testing.T) {
+	decided := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
+	matrix := []plugin.QuoteRfqLine{rfqLine("L1", "sku.1", "24")}
+	none := plugin.QuotePolicy{RequiredSampleStage: plugin.SampleNone}
+	lenient := plugin.QuotePolicy{RequiredSampleStage: plugin.SampleNone, SampleMissingNeedsApproval: true}
+	line := func(facts ...plugin.SampleFact) []plugin.QuoteLine {
+		l := quoteLine(0, "L1", "sku.1", "24", "PCS", "24")
+		l.Samples = facts
+		return []plugin.QuoteLine{l}
+	}
+	absent := plugin.SampleFact{Stage: plugin.DefaultSampleStage, Fallback: true, Code: catapi.CodeSampleApprovalRequired}
+	given := func(at time.Time) plugin.SampleFact {
+		return plugin.SampleFact{Stage: plugin.DefaultSampleStage, Fallback: true, Approved: true, ApprovedSpecRevision: 1, SampleApprovalID: "sample.1", ApprovedAt: at}
+	}
+	substituted := &plugin.QuoteBOM{BomID: "bom.1", Revision: 2, SampleRequiredFrom: decided}
+	plain := &plugin.QuoteBOM{BomID: "bom.1", Revision: 1}
+	subject := plugin.DefaultSampleStage + SubjectAfterSubstitution
+	for name, facts := range map[string][]plugin.SampleFact{"no approval": {absent}, "an approval before the decision": {given(decided.Add(-time.Hour))},
+		"no fact at all": nil} {
+		got := validate(t, plugin.QuoteValidationInput{Policy: none, Lines: line(facts...), RfqLines: matrix, BOM: substituted})
+		wantRule(t, got, RuleSampleCurrent, plugin.VerdictReject, catapi.CodeSampleApprovalRequired)
+		if f := of(got, RuleSampleCurrent)[0]; f.Subject != subject || f.Path != "/lines/0/sample_stage" {
+			t.Fatalf("%s: finding %+v", name, f)
+		}
+		got = validate(t, plugin.QuoteValidationInput{Policy: lenient, Lines: line(facts...), RfqLines: matrix, BOM: substituted})
+		want := plugin.VerdictRequiresApproval
+		if facts == nil {
+			want = plugin.VerdictReject // nothing was checked: no reviewer accepts that
+		}
+		wantRule(t, got, RuleSampleCurrent, want, catapi.CodeSampleApprovalRequired)
+		if f := of(got, RuleSampleCurrent)[0]; f.Subject != subject {
+			t.Fatalf("%s under the lenient policy: finding %+v", name, f)
+		}
+	}
+	// A sample approved after the decision: the line passes.
+	wantRule(t, validate(t, plugin.QuoteValidationInput{Policy: none, Lines: line(given(decided.Add(time.Second))), RfqLines: matrix, BOM: substituted}),
+		RuleSampleCurrent, plugin.VerdictPass, "")
+	// An approval of another specification revision is no approval of this one.
+	other := given(decided.Add(time.Second))
+	other.Approved, other.Code = false, catapi.CodeSampleSpecMismatch
+	wantRule(t, validate(t, plugin.QuoteValidationInput{Policy: lenient, Lines: line(other), RfqLines: matrix, BOM: substituted}),
+		RuleSampleCurrent, plugin.VerdictReject, catapi.CodeSampleSpecMismatch)
+	// No substitution with sample impact: the policy requires no sample, and the fallback is not read.
+	for _, facts := range [][]plugin.SampleFact{{absent}, {given(decided.Add(-time.Hour))}, nil} {
+		wantRule(t, validate(t, plugin.QuoteValidationInput{Policy: none, Lines: line(facts...), RfqLines: matrix, BOM: plain}),
+			RuleSampleCurrent, plugin.VerdictPass, "")
+	}
+}
+
 // APP-VAL-04, APP-D03 and APP-VAL-05.
 func TestCostBOMFindingsAndWaivers(t *testing.T) {
 	matrix := []plugin.QuoteRfqLine{rfqLine("L1", "sku.1", "24")}

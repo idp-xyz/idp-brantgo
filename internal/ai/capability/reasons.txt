@@ -698,6 +698,7 @@
 "The disposition ID is taken"
 "The document exceeds the business file limit"
 "The document is another order's"
+"The document profile of an inquiry is set at its first save and does not change; a new inquiry is needed"
 "The draft already holds an allocation of this line"
 "The draft changed since the evaluation; evaluate it again"
 "The draft has another hash"

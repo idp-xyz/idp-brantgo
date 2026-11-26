@@ -309,6 +309,9 @@ type brc001 struct {
 	// quote.1's data.
 	rfqExtra, scenarioExtra, quoteExtra map[string]any
 	fig                                 brcFigures
+	// beforeRfq, when set, runs in front once the four SKUs are confirmed and before rfq.1 is saved:
+	// an apparel inquiry names SKUs that are already cells of a confirmed apparel style.
+	beforeRfq func()
 }
 
 func newBRC001(t *testing.T) *brc001 { return newBRC001With(t, bootstrap.PlatformConfig{}) }
@@ -592,6 +595,10 @@ func (b *brc001) front() {
 		b.cmd(brcSales, "cat", catapi.Contract, "sku.confirm", map[string]any{"id": l.sku, "expected_version": 1, "evidence_ids": []string{"source.1"}})
 		lines = append(lines, map[string]any{"line_id": l.id, "sku_id": l.sku, "quantity": l.qty, "uom": "PCS", "source_id": "source.1",
 			"locator": fmt.Sprintf("第1段，第%d项", i+1)})
+	}
+	if b.beforeRfq != nil {
+		b.beforeRfq()
+		b.phase = "S1 front"
 	}
 	draft := map[string]any{"id": "rfq.1", "expected_version": 0, "customer_id": "customer.1",
 		"contact_id": "contact.1", "source_ids": []string{"source.1"}, "lines": lines}
