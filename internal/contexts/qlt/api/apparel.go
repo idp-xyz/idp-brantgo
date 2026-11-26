@@ -13,20 +13,29 @@ import (
 //
 // inspection.record accepts apparel_checks only when the inspected subject serves an apparel order
 // (DOCUMENT_PROFILE_MISMATCH otherwise) and the process holds the apparel inspection validator
-// (PLUGIN_NOT_ENABLED otherwise): one check per dye lot of the inspected goods. With them it names
-// apparel_item_id, the CAT style whose confirmed revision holds the subject's SKU specification;
-// the inspection binds that style cell — colour, size, dye lot policy and the warp and weft
-// shrinkage specification — as CAT shows it then (REFERENCE_INVALID at /args/apparel_item_id for a
-// style the recorder does not read, that is not apparel or does not hold the SKU specification).
+// (PLUGIN_NOT_ENABLED otherwise): one check per dye lot of the inspected goods. A subject whose
+// profile could not be learned is refused for what happened, not as a mismatch: REFERENCE_INVALID
+// when the order exists and its profile was not readable (TRD shows the recorder no such order),
+// DEPENDENCY_NOT_SUPPORTED on an MFG subcontract operation, whose InspectionSubject v1 states no
+// profile. With the checks the request names apparel_item_id, the CAT style whose confirmed
+// revision holds the subject's SKU specification; the inspection binds that style cell — colour,
+// size, dye lot policy and the warp and weft shrinkage specification — as CAT shows it then
+// (REFERENCE_INVALID at /args/apparel_item_id for a style the recorder does not read, that is not
+// apparel or does not hold the SKU specification).
 //
 // A value that was not measured is left out of the request and stored as not measured. It is never
-// zero and never a pass: quality_release.grant refuses a release that rests on it.
+// zero and never a pass: quality_release.grant refuses a release that rests on it. The checks are
+// optional on the recording and not at the release.
 //
-// quality_release.grant hands the apparel checks of the subject's valid inspections to the
-// validator (inspection.validate.v1), which only adds refusals to QLT-INV-001:
-// QUALITY_RELEASE_EXCEEDS_CONFORMING for a dye lot whose shrinkage or measurement tolerance was not
-// measured or is outside the style's specification, and for mixed dye lots of one colour under a
-// same-lot policy, unless the inspection's disposition accepts the goods by concession.
+// quality_release.grant of an apparel subject hands EVERY valid inspection of the subject to the
+// validator (inspection.validate.v1), which only adds refusals to QLT-INV-001, each
+// QUALITY_RELEASE_EXCEEDS_CONFORMING: an inspection that states no apparel checks (nothing was
+// measured, its dye lot is unknown), a dye lot whose shrinkage or measurement tolerance was not
+// measured or is outside the style's specification, and mixed dye lots of one colour under a
+// same-lot policy. A concession on an inspection covers the dye lots it states and nothing else:
+// it waives no value. Without the validator nothing of an apparel subject is released
+// (PLUGIN_NOT_ENABLED at /args/subject), and a subject whose profile was not readable is not
+// released on the assumption that its order is generic (REFERENCE_INVALID at /args/subject).
 const (
 	// MaxApparelChecks is the most dye lots one inspection states.
 	MaxApparelChecks = 50
