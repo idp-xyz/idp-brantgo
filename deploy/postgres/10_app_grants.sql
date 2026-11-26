@@ -271,6 +271,9 @@ GRANT SELECT, INSERT ON brant_trd.sales_order_document, brant_trd.sales_order_do
 -- TRD 000010 (S4 B3): the risk records a denied cost source leaves on active orders are only inserted
 -- (trigger); its holds go to quote_risk_hold, granted above (WF-03, decision D-9).
 GRANT SELECT, INSERT ON brant_trd.sales_order_risk TO brant_app;
+-- TRD plugin snapshots (S7-03): the findings of an industry quote validator per revision and stage,
+-- and the approval of those that need one; only inserted (trigger).
+GRANT SELECT, INSERT ON brant_trd.quote_plugin_snapshot, brant_trd.quote_plugin_approval TO brant_app;
 
 -- PUR: a purchase draft is inserted prepared with its lines and only voided, once (trigger); its
 -- lines never change; a DemandAllocation root moves its balance, order revision and version by one

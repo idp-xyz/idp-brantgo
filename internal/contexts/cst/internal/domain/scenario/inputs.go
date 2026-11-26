@@ -5,6 +5,7 @@ import (
 
 	"go.idp.xyz/idp-brant/internal/contexts/cst/internal/domain/costing"
 	"go.idp.xyz/idp-brant/internal/contexts/cst/internal/domain/measurement"
+	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
 // Inputs are what an evaluation reads, resolved by the application before CST's transaction:
@@ -27,6 +28,59 @@ type Inputs struct {
 	// Sources are the EVD sources the inputs rest on that the caller reads (Context Map R64), with
 	// CST's standing of each; a source absent from the map is one the caller does not read.
 	Sources map[string]Source
+	// Estimate is what the cost provider of the RFQ's document profile estimated from the cost BOM
+	// the scenario cites (WBS S7-03); nil for a generic costing. The application calls the provider
+	// before the evaluation and never evaluates an industry costing without it.
+	Estimate *Estimate
+}
+
+// Estimate is an industry cost estimate as the evaluation adds it: the provider, the cost BOM
+// revision it read (bound as an input), the supply condition revisions the material prices came
+// from (bound as inputs, in force), the style revision that gave the demand lines their colour and
+// size, and the components with their shares of the demand lines.
+type Estimate struct {
+	ProviderID string
+	BOM        BOMRef
+	BOMHash    string
+	Supplies   []Ref
+	StyleID    string
+	StyleRev   int64
+	StyleHash  string
+	Lines      []EstimateLine
+	Components []EstimateComponent
+	Skipped    []string
+}
+
+// EstimateLine is the colour and size a demand line was estimated for.
+type EstimateLine struct {
+	LineID    string `json:"line_id"`
+	SkuID     string `json:"sku_id"`
+	ColorCode string `json:"color_code,omitempty"`
+	SizeCode  string `json:"size_code,omitempty"`
+}
+
+// EstimateComponent is one component of an estimate in the calculation currency.
+type EstimateComponent struct {
+	ID           string
+	Kind         string
+	SourceLineID string
+	ObligationID string
+	MaterialCode string
+	ColorCode    string
+	Usage        kernel.Decimal
+	Unit         string
+	Threshold    *kernel.Decimal
+	Allocation   string
+	RawAmount    kernel.Decimal
+	Amount       kernel.Money
+	Shares       []EstimateShare
+}
+
+// EstimateShare is what one demand line receives of an estimate component.
+type EstimateShare struct {
+	LineID string
+	Weight kernel.Decimal
+	Amount kernel.Money
 }
 
 // Source is an EVD source as the evaluation reads it: its content hash (SourceRef v1) and whether
@@ -58,6 +112,9 @@ type Rfq struct {
 	RowVersion int64
 	Ready      bool
 	LinesHash  string
+	// DocumentProfile is the RFQ's industry template (generic or apparel). The evaluation does not
+	// read it: the application decides with it whether a cost provider must estimate.
+	DocumentProfile string
 }
 
 // Standing is CAT's standing of a specification revision: Check is nil when it is current.

@@ -23,6 +23,14 @@ const (
 
 	ComponentPurchase = "purchase"
 	ComponentCharge   = "charge"
+
+	// Components an industry cost provider estimated from a cost BOM (WBS S7-03): a material and
+	// a labour component are goods; a minimum surcharge and a one-off fee are other cost.
+	ComponentMaterial  = "material"
+	ComponentLabour    = "labour"
+	ComponentSurcharge = "surcharge"
+	ComponentOneOffFee = "one_off_fee"
+	CategoryOther      = "other"
 )
 
 // CategorizedComponent is one payable component of a frozen snapshot with its cost category: its

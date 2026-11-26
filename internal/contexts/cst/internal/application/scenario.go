@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/cst/internal/domain/scenario"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -146,6 +147,7 @@ func (s Service) SaveScenario(ctx context.Context, cmd api.SaveScenario) (api.Re
 func (s Service) EvaluateScenario(ctx context.Context, cmd api.EvaluateScenario) (api.EvaluationReceipt, error) {
 	h := &scenarioHandler{s: s, id: cmd.ScenarioID}
 	var in scenario.Inputs
+	var industry estimated
 	var seen int64 // the root version the inputs were read for; 0: nothing was read
 	h.prepare = func(ctx context.Context) error {
 		var stored *scenario.Scenario
@@ -161,8 +163,13 @@ func (s Service) EvaluateScenario(ctx context.Context, cmd api.EvaluateScenario)
 			return err // Apply refuses what is missing, in the contract's order
 		}
 		seen = stored.RootVersion
-		in, err = s.inputs(ctx, stored.ID, stored.Data, s.Clock.Now())
-		return err
+		if in, err = s.inputs(ctx, stored.ID, stored.Data, s.Clock.Now()); err != nil {
+			return err
+		}
+		// An industry RFQ is estimated by its profile's cost provider before the transaction; what
+		// it refuses is answered in Apply, after the checks every evaluation runs first.
+		industry = s.industryEstimate(ctx, &in, stored.Data, in.Now)
+		return nil
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 		if err := scenario.Check(h.sc, h.visible(d), cmd.ExpectedVersion); err != nil {
@@ -175,8 +182,21 @@ func (s Service) EvaluateScenario(ctx context.Context, cmd api.EvaluateScenario)
 			// The draft changed after its inputs were read; evaluating would compute on stale facts.
 			return action.Outcome{}, kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
 		}
+		if industry.industry() {
+			// After the scenario root FOR UPDATE and the authority guard FOR SHARE, before CST's
+			// own rows and the upstream guards: the industry plugin is active (ADR-BR-011).
+			if err := plugin.RequireActive(ctx, exec, plugin.ApparelPluginID, string(industry.profile), "/context/rfq_ref"); err != nil {
+				return action.Outcome{}, err
+			}
+		}
+		if err := industry.admit(&in); err != nil {
+			return action.Outcome{}, err
+		}
 		computed, err := scenario.Evaluate(in)
 		if err != nil {
+			return action.Outcome{}, err
+		}
+		if err = industry.estimatedBy(computed); err != nil {
 			return action.Outcome{}, err
 		}
 		if err = GuardInputs(ctx, exec, d, computed.Input.Inputs, in.Now); err != nil {
@@ -316,6 +336,12 @@ func readableOwn(ctx context.Context, exec bentopg.Executor, d authorization.Dec
 				return false, err
 			}
 			owner, team = m.OwnerActor, m.OwnerTeam
+		case scenario.KindCostBOM:
+			bom, err := postgres.LoadBOM(ctx, exec, scope(ctx), b.ID, postgres.NoLock)
+			if err != nil || bom == nil {
+				return false, err
+			}
+			owner, team = bom.OwnerActor, bom.OwnerTeam
 		}
 		if !d.Sees(owner, team) {
 			return false, nil
@@ -392,6 +418,9 @@ func scenarioData(d api.ScenarioData) scenario.Data {
 	for _, r := range d.FXRefs {
 		out.FX = append(out.FX, scenario.Ref{Kind: r.Kind, ID: r.ID, Revision: r.Revision})
 	}
+	if r := d.CostBOMRef; r != nil {
+		out.CostBOM = &scenario.BOMRef{BomID: r.BomID, Revision: r.Revision}
+	}
 	return out
 }
 
@@ -412,6 +441,9 @@ func scenarioDataView(d scenario.Data) api.ScenarioData {
 	}
 	for _, r := range d.FX {
 		out.FXRefs = append(out.FXRefs, api.ConfigRef{Kind: r.Kind, ID: r.ID, Revision: r.Revision})
+	}
+	if r := d.CostBOM; r != nil {
+		out.CostBOMRef = &api.ScenarioBOMRef{BomID: r.BomID, Revision: r.Revision}
 	}
 	return out
 }
@@ -440,6 +472,7 @@ func evaluationView(e *scenario.Evaluation) (api.EvaluationView, error) {
 
 // draftFacts are what the owners of a draft's references said about them before the transaction.
 type draftFacts struct {
+	bom     bool // the cost BOM revision exists and is visible
 	context bool // the costing context revision exists and is visible
 	supply  map[scenario.Ref]bool
 	configs map[scenario.Ref]bool
@@ -453,6 +486,16 @@ func (s Service) draftFacts(ctx context.Context, d scenario.Data) (draftFacts, e
 		err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, dec authorization.Decision) error {
 			cc, err := postgres.LoadContext(ctx, exec, scope(ctx), r.ContextID, postgres.NoLock)
 			f.context = cc != nil && dec.Sees(cc.OwnerActor, cc.OwnerTeam) && cc.Revision(r.Revision) != nil
+			return err
+		})
+		if err != nil {
+			return f, err
+		}
+	}
+	if r := d.CostBOM; r != nil {
+		err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, dec authorization.Decision) error {
+			bom, err := postgres.LoadBOM(ctx, exec, scope(ctx), r.BomID, postgres.NoLock)
+			f.bom = bom != nil && dec.Sees(bom.OwnerActor, bom.OwnerTeam) && bom.Revision(r.Revision) != nil
 			return err
 		})
 		if err != nil {
@@ -510,6 +553,9 @@ func (f draftFacts) check(d scenario.Data) error {
 		if !f.configs[r] {
 			return kernel.Reject(kernel.CodeReferenceInvalid, index(p+"/fx_refs", i), "")
 		}
+	}
+	if d.CostBOM != nil && !f.bom {
+		return kernel.Reject(kernel.CodeReferenceInvalid, p+"/cost_bom_ref", "")
 	}
 	return nil
 }

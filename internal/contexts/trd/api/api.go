@@ -327,6 +327,23 @@ type QuoteData struct {
 	// CostBOMRef cites a CST cost BOM. json:"-" and ai:"-" keep it out of the Q01 tool schema.
 	// MarshalJSON records it in the request hash only when it is set.
 	CostBOMRef *CostBOMRef `json:"-" ai:"-"`
+	// ApparelWaivers are the relaxations an apparel quote asks for (WBS S7-03, APP-VAL-05): each
+	// yields a finding that the quote's approval must cover explicitly. json:"-" and ai:"-" keep
+	// them out of the Q01 tool schema; MarshalJSON records them in the request hash when set.
+	ApparelWaivers []ApparelWaiver `json:"-" ai:"-"`
+}
+
+// Kinds of an apparel waiver.
+const (
+	WaiverDyeLotTolerance = "dye_lot_tolerance" // the style's dye lot rule is relaxed for this quote
+	WaiverSizeSurcharge   = "size_surcharge"    // a size premium is waived for this quote
+	MaxWaivers            = 20
+)
+
+// ApparelWaiver is one relaxation and the reason the customer or the company gives for it.
+type ApparelWaiver struct {
+	Kind   string `contract:"required,enum=dye_lot_tolerance|size_surcharge"`
+	Reason string `contract:"required"`
 }
 
 // CostBOMRef cites one cost BOM revision. An empty hash or size skips that guard check.
@@ -547,6 +564,18 @@ func (d QuoteData) conversionRules(path string) error {
 	case "", "generic", "apparel":
 	default:
 		return schema(path + "/document_profile")
+	}
+	if len(d.ApparelWaivers) > MaxWaivers {
+		return schema(path + "/apparel_waivers")
+	}
+	for i, w := range d.ApparelWaivers {
+		wp := path + "/apparel_waivers/" + strconv.Itoa(i)
+		if w.Kind != WaiverDyeLotTolerance && w.Kind != WaiverSizeSurcharge {
+			return schema(wp + "/kind")
+		}
+		if !text(w.Reason, maxText) {
+			return schema(wp + "/reason")
+		}
 	}
 	if r := d.CostBOMRef; r != nil {
 		switch {

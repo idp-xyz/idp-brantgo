@@ -49,6 +49,7 @@ type trdWorld struct {
 	multiSnap         cstapi.SnapshotReceipt
 	apparelRfqVersion int64
 	apparelSnap       cstapi.SnapshotReceipt
+	apparelSample     bool // the pp_sample of sku.1 is approved (S7-03, APP-D01)
 }
 
 func newTrdWorld(t *testing.T) *trdWorld {

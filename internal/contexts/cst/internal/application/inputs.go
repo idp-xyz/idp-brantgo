@@ -75,7 +75,8 @@ func (s Service) inputs(ctx context.Context, id string, d scenario.Data, now tim
 			return in, err
 		}
 		if r, ok := rfqs[seal.Rfq.RfqID]; ok {
-			in.Rfq = &scenario.Rfq{RfqID: r.RfqID, RowVersion: r.RowVersion, Ready: r.Ready(), LinesHash: r.LinesHash}
+			in.Rfq = &scenario.Rfq{RfqID: r.RfqID, RowVersion: r.RowVersion, Ready: r.Ready(), LinesHash: r.LinesHash,
+				DocumentProfile: r.DocumentProfile}
 		}
 	}
 	var specs []catapi.SpecRef
@@ -457,6 +458,14 @@ func GuardInputs(ctx context.Context, exec bentopg.Executor, d authorization.Dec
 			o, ok := foundMeasurements[postgres.MeasurementRevisionKey{MeasurementID: b.ID, Revision: b.Revision}]
 			if !ok || !d.Sees(o.OwnerActor, o.OwnerTeam) || string(o.Revision.Status) != api.StatusActive || o.Revision.Hash != b.ContentHash {
 				return stale(b)
+			}
+		}
+	}
+	// The cost BOM revisions an industry estimate rests on (WBS S7-03), after CST's other rows.
+	for _, b := range bound {
+		if b.Context == scenario.FromCST && b.Kind == scenario.KindCostBOM && b.Use == scenario.UseInput {
+			if err = guardBOMInput(ctx, exec, b, path(b)); err != nil {
+				return err
 			}
 		}
 	}

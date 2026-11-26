@@ -17,6 +17,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/domain/quote"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -97,15 +98,38 @@ func (s Service) formalize(ctx context.Context, f formalCmd, req api.Command, va
 	var plan *document.Plan
 	var number string
 	var fx salesFX
+	var industry *industryFacts
 	h.prepare = func(ctx context.Context) error {
 		var rev *quote.Revision
 		var doc quote.Commercial
+		// An industry quote: what its validator reads, before any transaction (industry.go).
+		var sealed *quote.Data
 		err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+			q, err := postgres.LoadQuote(ctx, exec, scope(ctx), f.quoteID, postgres.NoLock)
+			if err != nil || q == nil || !d.Sees(q.OwnerActor, q.OwnerTeam) || q.DocumentProfile != string(plugin.ProfileApparel) {
+				return err
+			}
+			if r := q.Revision(f.release.Revision); r != nil && r.Seal != nil {
+				sealed = &r.Data
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if sealed != nil {
+			facts, err := s.industryFacts(ctx, *sealed, nil, nil, nil, s.Clock.Now())
+			if err != nil {
+				return err
+			}
+			industry = &facts
+		}
+		err = s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 			q, err := postgres.LoadQuote(ctx, exec, scope(ctx), f.quoteID, postgres.NoLock)
 			if err != nil {
 				return err
 			}
-			in, err := s.admitFormal(ctx, exec, &quoteCommand{s: s, id: f.quoteID, q: q}, d, f, nil, s.Clock.Now())
+			in, err := s.admitFormal(ctx, exec, &quoteCommand{s: s, id: f.quoteID, q: q}, d, f, nil, industry, s.Clock.Now())
 			rev, doc = in.revision, in.commercial
 			return err
 		})
@@ -134,7 +158,7 @@ func (s Service) formalize(ctx context.Context, f formalCmd, req api.Command, va
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 		now := s.Clock.Now()
-		in, err := s.admitFormal(ctx, exec, h, d, f, &fx, now)
+		in, err := s.admitFormal(ctx, exec, h, d, f, &fx, industry, now)
 		if err != nil {
 			return action.Outcome{}, err
 		}
@@ -162,6 +186,12 @@ func (s Service) formalize(ctx context.Context, f formalCmd, req api.Command, va
 		if err != nil {
 			return action.Outcome{}, err
 		}
+		if in.plugin != nil {
+			// The findings of the validator at activation, kept with the revision (design 5.2).
+			if err = h.q.RecordPlugin(in.plugin, d.Actor, d.Epoch, now); err != nil {
+				return action.Outcome{}, err
+			}
+		}
 		fields := map[string]any{"quote_id": h.q.ID, "business_revision": rev.Number, "business_hash": rev.Seal.BusinessHash,
 			"approval_id": in.approval.ID, "number": doc.Number, "file_name": doc.FileName, "mime_type": doc.MimeType,
 			"file_sha256": doc.ContentSHA256, "file_size": doc.SizeBytes, "template_ref": doc.Template.String(),
@@ -186,6 +216,9 @@ type admitted struct {
 	revision   *quote.Revision
 	commercial quote.Commercial
 	adoptable  cstapi.AdoptabilityVerdict
+	// plugin is the plugin snapshot of an industry quote at activation, not recorded yet; nil for a
+	// generic quote.
+	plugin *quote.PluginSnapshot
 }
 
 // admitFormal runs every check of an activation or a replacement on h.q at instant at, in the order
@@ -193,8 +226,14 @@ type admitted struct {
 // (replacement), Releasable, the sales exchange rate's age (fx; nil before the facts are read), the
 // upstream guards. Prepare runs it on the root as read before the transaction, Apply on the root as
 // locked.
+//
+// For an industry quote (WBS S7-03; design 5.2, 6.2; industry is what Prepare read) the same guards
+// and the same validator as its freeze run again, in the freeze's order: the plugin's activation
+// FOR SHARE (active or draining) after Releasable, SampleGuard v1, then the upstream guards with
+// CostBOMGuard v1 after AdoptabilityGuard, then quote.validate.v1. A rejecting finding refuses the
+// activation; a finding that requires approval must be one the approval covers (APPROVAL_STALE).
 func (s Service) admitFormal(ctx context.Context, exec bentopg.Executor, h *quoteCommand, d authorization.Decision, f formalCmd, fx *salesFX,
-	at time.Time) (admitted, error) {
+	industry *industryFacts, at time.Time) (admitted, error) {
 	if err := h.admit(ctx, exec, d, false); err != nil {
 		return admitted{}, err
 	}
@@ -218,11 +257,43 @@ func (s Service) admitFormal(ctx context.Context, exec bentopg.Executor, h *quot
 			return admitted{}, err
 		}
 	}
-	adoptable, err := s.guardUpstream(ctx, exec, sealedGuards(rev, c), at)
+	guards := sealedGuards(rev, c)
+	if h.q.DocumentProfile != string(plugin.ProfileApparel) {
+		adoptable, err := s.guardUpstream(ctx, exec, guards, at)
+		if err != nil {
+			return admitted{}, err
+		}
+		return admitted{approval: approval, revision: rev, commercial: c, adoptable: adoptable}, nil
+	}
+	if industry == nil {
+		// Prepare read nothing for this revision: it is refused rather than activated unchecked.
+		return admitted{}, plugin.NotEnabled("/data/document_profile")
+	}
+	run, err := s.industryActive(ctx, exec, quote.StageActivate, "/data/document_profile")
 	if err != nil {
 		return admitted{}, err
 	}
-	return admitted{approval: approval, revision: rev, commercial: c, adoptable: adoptable}, nil
+	if industry.refusal != nil {
+		return admitted{}, industry.refusal("/data")
+	}
+	samples, err := guardSamples(ctx, exec, rev.Data, industry.policy.RequiredSampleStage, "/data")
+	if err != nil {
+		return admitted{}, err
+	}
+	guards.bindCostBOM(*industry, rev.Data)
+	adoptable, err := s.guardUpstream(ctx, exec, guards, at)
+	if err != nil {
+		return admitted{}, err
+	}
+	snapshot, err := run.judge(h.q.ID, rev.Number, rev.Data, c.Calculation, rev.Seal.BusinessHash, quote.StageActivate, "/data", *industry,
+		samples, guards.bom)
+	if err != nil {
+		return admitted{}, err
+	}
+	if err = h.q.CoversPlugin(approval, snapshot, "/args/approval_id"); err != nil {
+		return admitted{}, err
+	}
+	return admitted{approval: approval, revision: rev, commercial: c, adoptable: adoptable, plugin: snapshot}, nil
 }
 
 // salesFX is what a formalization re-checks of the sales exchange rate a revision was calculated

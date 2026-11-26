@@ -88,6 +88,16 @@ type ScenarioData struct {
 	LogisticsOfferRefs []SupplyRef // kind logistics_offer
 	FXRefs             []ConfigRef // POL fx_rate revisions
 	SelectionReason    string
+	// CostBOMRef cites the cost BOM revision the cost provider of the RFQ's document profile
+	// estimates from (WBS S7-03; design 4.2). A scenario of an apparel RFQ needs it; a generic one is
+	// refused with it. Omitted from the request hash when nil, so a request without it replays as it did.
+	CostBOMRef *ScenarioBOMRef `json:",omitempty"`
+}
+
+// ScenarioBOMRef names one revision of a cost BOM.
+type ScenarioBOMRef struct {
+	BomID    string
+	Revision int64
 }
 
 // SaveScenario creates a scenario at ExpectedVersion 0 or replaces its draft whole at the current
@@ -189,6 +199,14 @@ func (d ScenarioData) validate(p string) error {
 	}
 	if d.SelectionReason != "" && !text(d.SelectionReason, maxText) {
 		return schema(p + "/selection_reason")
+	}
+	if r := d.CostBOMRef; r != nil {
+		if !kernel.ValidIdentifier(r.BomID) {
+			return schema(p + "/cost_bom_ref/bom_id")
+		}
+		if err := revision(r.Revision, p+"/cost_bom_ref/revision"); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -313,6 +331,52 @@ type EvaluationResult struct {
 	Lines                  []LineTotal           `json:"lines"`
 	Purchases              []PurchaseLine        `json:"purchases"`
 	Charges                []ChargeDecision      `json:"charges"`
+	// Estimate is the evidence of the industry estimate the result includes (WBS S7-03): absent
+	// for a generic costing.
+	Estimate *EvaluatedEstimate `json:"estimate,omitempty"`
+}
+
+// EvaluatedEstimate records an industry estimate in a result: the provider, the cost BOM revision
+// and style revision it read, the colour and size each demand line was costed for, what triggered
+// each surcharge and fee, and the obligations that were not charged a second time. Its components
+// are among the result's, with kind material, labour, surcharge or one_off_fee and source kind
+// cost_bom.
+type EvaluatedEstimate struct {
+	ProviderID string             `json:"provider_id"`
+	BOM        EvaluatedBOM       `json:"cost_bom_ref"`
+	BOMHash    string             `json:"cost_bom_content_sha256"`
+	StyleID    string             `json:"style_item_id,omitempty"`
+	StyleRev   int64              `json:"style_revision,omitempty"`
+	StyleHash  string             `json:"style_content_hash,omitempty"`
+	Lines      []EstimatedLine    `json:"lines"`
+	Triggers   []EstimatedTrigger `json:"triggers"`
+	Skipped    []string           `json:"skipped_obligations"`
+}
+
+// EvaluatedBOM is the cost BOM revision an estimate read.
+type EvaluatedBOM struct {
+	BomID    string `json:"bom_id"`
+	Revision int64  `json:"revision"`
+}
+
+// EstimatedLine is the colour and size a demand line was estimated for.
+type EstimatedLine struct {
+	LineID    string `json:"line_id"`
+	SkuID     string `json:"sku_id"`
+	ColorCode string `json:"color_code,omitempty"`
+	SizeCode  string `json:"size_code,omitempty"`
+}
+
+// EstimatedTrigger keeps why a surcharge or fee was charged.
+type EstimatedTrigger struct {
+	ComponentID  string `json:"component_id"`
+	Kind         string `json:"kind"`
+	MaterialCode string `json:"material_code,omitempty"`
+	ColorCode    string `json:"color_code,omitempty"`
+	Usage        string `json:"usage,omitempty"`
+	Threshold    string `json:"threshold,omitempty"`
+	Unit         string `json:"unit,omitempty"`
+	Allocation   string `json:"allocation"`
 }
 
 // EvaluatedContext is the costing context revision an evaluation costed.

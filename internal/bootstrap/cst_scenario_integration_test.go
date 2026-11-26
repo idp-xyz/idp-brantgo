@@ -33,6 +33,10 @@ type scenWorld struct {
 	*supWorld
 	policy, eur, dozen polapi.ConfigRef
 	serial             int
+	// The apparel fixture (S7-03, s7_apparel_fixture_integration_test.go): the unit M and the cost
+	// BOM of style ST01, made on first use.
+	m          polapi.ConfigRef
+	apparelBOM *cstapi.ScenarioBOMRef
 }
 
 var deham = cstapi.BusinessRef{Kind: cstapi.PlaceKind, ID: "DEHAM", Revision: 1}

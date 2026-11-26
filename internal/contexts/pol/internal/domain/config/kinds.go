@@ -234,6 +234,17 @@ type PricingPolicy struct {
 	MaxFXAgeSeconds     int64  `json:"max_fx_age_seconds"`
 	TaxProfile          Ref    `json:"tax_profile"`
 	TargetMargin        string `json:"target_margin,omitempty"`
+	// Apparel is the company's apparel policy (WBS S7-03, APP-D01 and APP-D03), omitted when the
+	// policy states none.
+	Apparel *ApparelPolicy `json:"apparel,omitempty"`
+}
+
+// ApparelPolicy is the sample stage an apparel quote needs approved, and whether a missing
+// approval and an unmeasured cost BOM parameter block or need approval.
+type ApparelPolicy struct {
+	RequiredSampleStage string `json:"required_sample_stage"`
+	SampleMissing       string `json:"sample_missing"`
+	Unmeasured          string `json:"unmeasured"`
 }
 
 // SalesPrice is one price of the sales price list (owner decision 2026-11-18): UnitPrice of

@@ -52,6 +52,7 @@ const (
 	KindFXRate         = "fx_rate"
 	KindUnit           = "unit"
 	KindMeasurement    = "measurement"
+	KindCostBOM        = "cost_bom" // the cost BOM revision an industry estimate rests on (WBS S7-03)
 )
 
 // Ref is a typed reference to an exact revision: a POL configuration or a SUP supply condition.
@@ -103,6 +104,15 @@ type Data struct {
 	LogisticsOffers []Ref        `json:"logistics_offer_refs,omitempty"`
 	FX              []Ref        `json:"fx_refs,omitempty"`
 	SelectionReason string       `json:"selection_reason,omitempty"`
+	// CostBOM cites the cost BOM revision an industry cost provider estimates from (WBS S7-03). It
+	// is omitted when absent, so a scenario that cites none hashes and normalizes as it did.
+	CostBOM *BOMRef `json:"cost_bom_ref,omitempty"`
+}
+
+// BOMRef names one revision of a cost BOM.
+type BOMRef struct {
+	BomID    string `json:"bom_id"`
+	Revision int64  `json:"revision"`
 }
 
 // Hash returns the content hash of the draft as saved: the SHA-256 of its canonical JSON.
@@ -138,7 +148,7 @@ func (d Data) Supplies() []Ref {
 // revision) and decimals without trailing fractional zeros, so the same business selection
 // spelled differently normalizes equally. Text is kept as given.
 func (d Data) Normalized() Data {
-	out := Data{Context: d.Context, SelectionReason: d.SelectionReason}
+	out := Data{Context: d.Context, SelectionReason: d.SelectionReason, CostBOM: d.CostBOM}
 	for _, a := range d.Allocations {
 		a.PurchaseQuantity = trimDecimal(a.PurchaseQuantity)
 		out.Allocations = append(out.Allocations, a)

@@ -71,7 +71,9 @@ type Quote struct {
 	Reviews         []*Review   // in the order they were requested
 	Approvals       []*Approval // in the order they were given
 	Holds           []*Hold     // risk holds, in the order they were registered
-	Slot            *Slot       // the full_v1 conversion slot, once taken
+	// Plugins are the plugin snapshots of the root's revisions (plugin.go), in the order recorded.
+	Plugins []*PluginSnapshot
+	Slot    *Slot // the full_v1 conversion slot, once taken
 	// Consumed is true once any quote_order_consumption row exists (TRD-INV-024). It is derived
 	// when the root is loaded and set when a partial order is prepared. Cancelling an order does
 	// not clear it. It is not the full_v1 slot: GoalReadiness v1 still reads Slot only.

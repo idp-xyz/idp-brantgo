@@ -9,30 +9,64 @@ import (
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 )
 
-// bindCostBOMGuard records the cost BOM a freeze will lock. The SQL runs later, after CAT's
-// SkuGuard and CST's AdoptabilityGuard, so the lock order stays CAT then CST.
-func bindCostBOMGuard(g *guarded, ref *quote.CostBOMRef) {
-	if ref != nil {
-		g.costBOM = ref
+// bindCostBOM records the cost BOM revision an apparel quote with data d is guarded against and the
+// sizes of its lines. The SQL runs later, inside guardUpstream after CAT's SkuGuard and CST's
+// AdoptabilityGuard, so the lock order stays CAT then CST. A quote without a BOM binds none.
+func (g *guarded) bindCostBOM(f industryFacts, d quote.Data) {
+	if f.bom != nil {
+		g.costBOM, g.bomSizes, g.bomPath, g.bom = f.bom, f.sizes(d), f.bomPath, &plugin.QuoteBOM{}
 	}
 }
 
-// guardCostBOM calls CostBOMGuard v1. An apparel quote that cites a BOM of another profile is
-// DOCUMENT_PROFILE_MISMATCH. Draft, withdrawn and unmeasured revisions are BOM_UNVERIFIED.
-func guardCostBOM(ctx context.Context, exec bentopg.Executor, ref quote.CostBOMRef, path string) error {
-	cited := cstapi.CostBOMRef{BomID: ref.BomID, Revision: ref.Revision, ContentSHA256: ref.ContentSHA256, SizeCode: ref.SizeCode}
-	verdict, err := cstapi.ScanCostBOMGuard(cited, exec.QueryRow(ctx, cstapi.CostBOMGuardSQL, cstapi.CostBOMGuardArgs(cited)...).Scan)
-	if err != nil {
-		return err
-	}
-	if verdict.Known {
-		profile := verdict.DocumentProfile
-		if profile == "" {
-			profile = string(plugin.ProfileGeneric)
+// guardCostBOM calls CostBOMGuard v1 for the cost BOM revision an apparel quote is guarded against:
+// once for the revision (and the size the quote names itself), then once for every size of the
+// quote's lines in the style matrix, in size order. TRD refuses what is not a matter of policy: an
+// unknown BOM or a hash that is not the frozen one (REFERENCE_INVALID), a BOM of another profile
+// (DOCUMENT_PROFILE_MISMATCH), a revision that is not verified (BOM_UNVERIFIED). What the validator
+// decides is returned as facts: a size without a grade, a blocking substitution without a decision,
+// and a verified revision with an unmeasured line (the guard's last check, status verified with
+// BOM_UNVERIFIED).
+func guardCostBOM(ctx context.Context, exec bentopg.Executor, ref quote.CostBOMRef, sizes []string, path string) (plugin.QuoteBOM, error) {
+	facts := plugin.QuoteBOM{BomID: ref.BomID, Revision: ref.Revision}
+	ask := func(size string) error {
+		cited := cstapi.CostBOMRef{BomID: ref.BomID, Revision: ref.Revision, ContentSHA256: ref.ContentSHA256, SizeCode: size}
+		verdict, err := cstapi.ScanCostBOMGuard(cited, exec.QueryRow(ctx, cstapi.CostBOMGuardSQL, cstapi.CostBOMGuardArgs(cited)...).Scan)
+		if err != nil {
+			return err
 		}
-		if profile != string(plugin.ProfileApparel) {
-			return plugin.ProfileMismatch(path)
+		if verdict.Known {
+			profile := verdict.DocumentProfile
+			if profile == "" {
+				profile = string(plugin.ProfileGeneric)
+			}
+			if profile != string(plugin.ProfileApparel) {
+				return plugin.ProfileMismatch(path)
+			}
+		}
+		switch {
+		case !verdict.Known || verdict.Status != cstapi.StatusVerifiedBOM:
+			return verdict.Check(path)
+		case verdict.Code == cstapi.CodeBOMSizeGradeMissing:
+			facts.MissingSizes = append(facts.MissingSizes, size)
+		case verdict.Code == cstapi.CodeBOMSubstitutionUnapproved:
+			facts.SubstitutionUnapproved = true
+		case verdict.Code == cstapi.CodeBOMUnverified:
+			facts.Unmeasured = true
+		case verdict.Code != "":
+			return verdict.Check(path)
+		}
+		return nil
+	}
+	if err := ask(ref.SizeCode); err != nil {
+		return facts, err
+	}
+	for _, size := range sizes {
+		if size == ref.SizeCode {
+			continue
+		}
+		if err := ask(size); err != nil {
+			return facts, err
 		}
 	}
-	return verdict.Check(path)
+	return facts, nil
 }

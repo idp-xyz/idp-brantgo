@@ -384,10 +384,11 @@ func LoadSubstitution(ctx context.Context, exec bentopg.Executor, scope kernel.S
 	var row SubstitutionRow
 	err := exec.QueryRow(ctx, `SELECT substitution_id, bom_id, original_line_id, original_material_code, substitute_material_code,
 		applicable_quantity, target_spec_revision, cost_delta_minor, currency, minor_units, lead_days_delta, sample_impact, reason,
-		status, requested_by_kind, requested_by_id
+		status, requested_by_kind, requested_by_id, substitute_measured, coalesce(substitute_evidence_id, '')
 		FROM brant_cst.cost_bom_substitution WHERE tenant_id = $1 AND company_id = $2 AND substitution_id = $3`, t, c, id).
 		Scan(&row.ID, &row.BomID, &row.LineID, &row.FromCode, &row.ToCode, &row.Quantity, &row.SpecRevision, &row.CostDeltaMinor,
-			&row.Currency, &row.MinorUnits, &row.LeadDays, &row.SampleImpact, &row.Reason, &row.Status, &row.RequestedByKind, &row.RequestedByID)
+			&row.Currency, &row.MinorUnits, &row.LeadDays, &row.SampleImpact, &row.Reason, &row.Status, &row.RequestedByKind, &row.RequestedByID,
+			&row.Measured, &row.EvidenceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -401,16 +402,21 @@ type SubstitutionRow struct {
 	MinorUnits                                                                                              int
 	LeadDays                                                                                                int
 	SampleImpact                                                                                            bool
+	// Measured and EvidenceID are what the request says of the substitute's parameters.
+	Measured   bool
+	EvidenceID string
 }
 
 // InsertSubstitution inserts a requested row.
 func InsertSubstitution(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, row SubstitutionRow, by kernel.ActorRef, at time.Time) error {
 	_, err := exec.Exec(ctx, `INSERT INTO brant_cst.cost_bom_substitution (tenant_id, company_id, substitution_id, bom_id, original_line_id,
 		original_material_code, substitute_material_code, applicable_quantity, target_spec_revision, cost_delta_minor, currency, minor_units,
-		lead_days_delta, sample_impact, reason, status, requested_by_kind, requested_by_id, requested_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'requested',$16,$17,$18)`,
+		lead_days_delta, sample_impact, reason, status, requested_by_kind, requested_by_id, requested_at, substitute_measured,
+		substitute_evidence_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'requested',$16,$17,$18,$19, nullif($20,''))`,
 		string(scope.Tenant), string(scope.Company), row.ID, row.BomID, row.LineID, row.FromCode, row.ToCode, row.Quantity, row.SpecRevision,
-		minorArg(strconv.FormatInt(row.CostDeltaMinor, 10)), row.Currency, row.MinorUnits, row.LeadDays, row.SampleImpact, row.Reason, string(by.Kind), by.ID, at)
+		minorArg(strconv.FormatInt(row.CostDeltaMinor, 10)), row.Currency, row.MinorUnits, row.LeadDays, row.SampleImpact, row.Reason, string(by.Kind), by.ID, at,
+		row.Measured, row.EvidenceID)
 	return err
 }
 

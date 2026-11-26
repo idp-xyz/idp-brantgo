@@ -90,6 +90,7 @@ func snapshotRequest(cmd api.Command) (name, key string, args any) {
 func (s Service) FreezeSnapshot(ctx context.Context, cmd api.FreezeSnapshot) (api.SnapshotReceipt, error) {
 	h := &scenarioHandler{s: s, id: cmd.ScenarioID}
 	var in scenario.Inputs
+	var industry estimated
 	var seen int64 // the root version the inputs were read for; 0: nothing was read
 	h.prepare = func(ctx context.Context) error {
 		var stored *scenario.Scenario
@@ -105,8 +106,13 @@ func (s Service) FreezeSnapshot(ctx context.Context, cmd api.FreezeSnapshot) (ap
 			return err // Apply refuses what is missing, in the contract's order
 		}
 		seen = stored.RootVersion
-		in, err = s.inputs(ctx, stored.ID, stored.Data, s.Clock.Now())
-		return err
+		if in, err = s.inputs(ctx, stored.ID, stored.Data, s.Clock.Now()); err != nil {
+			return err
+		}
+		// The freeze computes the evaluation again and compares: an industry costing is estimated
+		// again by its profile's cost provider, from the inputs as they are now (estimate.go).
+		industry = s.industryEstimate(ctx, &in, stored.Data, in.Now)
+		return nil
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 		if err := scenarioArg(scenario.Check(h.sc, h.visible(d), cmd.ExpectedVersion)); err != nil {
@@ -124,8 +130,14 @@ func (s Service) FreezeSnapshot(ctx context.Context, cmd api.FreezeSnapshot) (ap
 			// The draft changed after its inputs were read; freezing would judge stale facts.
 			return action.Outcome{}, kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
 		}
+		if err = industry.admit(&in); err != nil {
+			return action.Outcome{}, err
+		}
 		computed, err := scenario.Evaluate(in)
 		if err != nil {
+			return action.Outcome{}, err
+		}
+		if err = industry.estimatedBy(computed); err != nil {
 			return action.Outcome{}, err
 		}
 		if err = snapshot.CheckCurrent(e, computed); err != nil {
@@ -557,7 +569,7 @@ func (s Service) ResolveSnapshots(ctx context.Context, refs []api.CostSnapshotRe
 			out[r] = api.ResolvedSnapshot{Ref: r, ScenarioID: snap.ScenarioID, Context: api.ContextRef{ContextID: snap.Context.ContextID,
 				Revision: snap.Context.Revision}, Rfq: api.RfqBinding{RfqID: snap.Rfq.RfqID, RowVersion: snap.Rfq.RowVersion,
 				LinesHash: snap.Rfq.LinesHash}, EvidenceHash: snap.EvidenceHash, Currency: snap.Currency, TotalMinor: snap.TotalMinor,
-				Lines: result.Lines, Components: result.Components, Adoptability: a}
+				Lines: result.Lines, Components: result.Components, Adoptability: a, Estimate: result.Estimate}
 		}
 		return nil
 	})

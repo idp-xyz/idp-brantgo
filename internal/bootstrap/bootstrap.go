@@ -49,6 +49,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/foundation/messaging"
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
+	"go.idp.xyz/idp-brant/internal/plugins/apparel"
 	"go.idp.xyz/idp-brant/internal/reference"
 	"go.idp.xyz/idp-brant/internal/transport/httpapi"
 )
@@ -208,6 +209,9 @@ type Contexts struct {
 	TSK *tsk.Module
 	AI  *ai.Layer      // internal/ai: not a bounded context (ADR-BR-003)
 	EXT *plugin.Module // industry plugin platform; not a bounded context (ADR-BR-EXT-001)
+	// Plugins is the registry of the industry plugins compiled into this process (S7-03): the
+	// apparel implementation, with apparel.crm.bridge among its bridges only when CRM is composed.
+	Plugins *plugin.Registry
 }
 
 // Contexts wires reference data and every bounded context, upstream first, with CRM enabled.
@@ -264,6 +268,17 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		}
 	}
 	if err == nil {
+		// The industry plugins (S7-03), loaded once CRM is or is not composed and before the contexts
+		// that take an extension point: industry.apparel with its cost provider and quote validator.
+		// apparel.crm.bridge is loaded only with CRM and nothing requires it (design 1.3).
+		var opt apparel.Options
+		if c.CRM != nil {
+			opt.CRM = c.CRM
+		}
+		c.Plugins = plugin.NewRegistry()
+		err = c.Plugins.Register(apparel.New(opt))
+	}
+	if err == nil {
 		db, err = p.newDB()
 	}
 	if err == nil {
@@ -283,6 +298,10 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 	}
 	if err == nil {
 		c.CST, err = cst.New(db, c.EVD, c.INQ, c.CAT, c.POL, c.SUP)
+		if err == nil {
+			// cost.estimate.v1: the cost provider of an RFQ's document profile, and CAT's style cells.
+			c.CST.UsePlugins(c.Plugins, c.CAT)
+		}
 	}
 	if err == nil {
 		db, err = p.newDB()
@@ -293,6 +312,10 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		c.TRD, err = trd.New(db, trd.Upstream{Sources: c.EVD, Parties: c.PTY, Profiles: c.PTY, Skus: c.CAT, Configs: c.POL, Numbers: c.POL,
 			Rfqs: c.INQ, Snapshots: c.CST, Contexts: c.CST, Prices: c.POL, Credit: trd.STLCreditGuard(), TradeCompliance: trd.CNXTradeComplianceGuard(),
 			Shipments: trd.FULShipmentFacts(), Commitments: trd.PURDownstreamCommitments()})
+		if err == nil {
+			// quote.validate.v1: the quote validator of a quote's document profile, and CAT's style cells.
+			c.TRD.UsePlugins(c.Plugins, c.CAT)
+		}
 	}
 	if err == nil {
 		db, err = p.newDB()
@@ -415,8 +438,9 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 	}
 	if err == nil {
 		// EXT (S7-01) after the contexts whose open documents plugin.disable reads. It is not a
-		// bounded context. The apparel declaration is registered; the apparel implementation is S7-03.
-		c.EXT, err = plugin.New(db, nil, plugin.InFlightFunc(func(ctx context.Context, profile plugin.DocumentProfile) (bool, error) {
+		// bounded context. It shares the registry the contexts take their extension points from, so
+		// a company enables exactly the implementation this process runs (S7-03).
+		c.EXT, err = plugin.New(db, c.Plugins, plugin.InFlightFunc(func(ctx context.Context, profile plugin.DocumentProfile) (bool, error) {
 			if c.INQ != nil {
 				if open, err := c.INQ.OpenProfile(ctx, string(profile)); err != nil || open {
 					return open, err

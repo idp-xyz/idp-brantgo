@@ -698,6 +698,24 @@
       "pol.pricing_policy": {
         "additionalProperties": false,
         "properties": {
+          "apparel": {
+            "additionalProperties": false,
+            "properties": {
+              "required_sample_stage": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sample_missing": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "unmeasured": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
           "calculation_currency": {
             "minLength": 1,
             "type": "string"
@@ -20657,9 +20675,16 @@
                       "sample_impact": {
                         "type": "boolean"
                       },
+                      "substitute_evidence_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "substitute_material_code": {
                         "minLength": 1,
                         "type": "string"
+                      },
+                      "substitute_measured": {
+                        "type": "boolean"
                       },
                       "substitution_id": {
                         "minLength": 1,
@@ -20851,9 +20876,16 @@
                           "sample_impact": {
                             "type": "boolean"
                           },
+                          "substitute_evidence_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "substitute_material_code": {
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "substitute_measured": {
+                            "type": "boolean"
                           },
                           "substitution_id": {
                             "minLength": 1,
@@ -22066,6 +22098,19 @@
                             },
                             "type": "object"
                           },
+                          "cost_bom_ref": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "bom_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "fx_refs": {
                             "items": {
                               "additionalProperties": false,
@@ -22337,6 +22382,19 @@
                                 "additionalProperties": false,
                                 "properties": {
                                   "context_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "revision": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "cost_bom_ref": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "bom_id": {
                                     "minLength": 1,
                                     "type": "string"
                                   },
@@ -91676,6 +91734,23 @@
                         },
                         "type": "object"
                       },
+                      "plugin_approval": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "rule_ids": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "snapshot_sha256": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
                       "quote_id": {
                         "minLength": 1,
                         "type": "string"
@@ -91915,6 +91990,23 @@
                                 "type": "string"
                               },
                               "shortfall": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "plugin_approval": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "rule_ids": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "snapshot_sha256": {
                                 "minLength": 1,
                                 "type": "string"
                               }
@@ -92414,6 +92506,23 @@
                       "data": {
                         "additionalProperties": false,
                         "properties": {
+                          "apparel_waivers": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "kind": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "charges": {
                             "items": {
                               "additionalProperties": false,
@@ -93222,6 +93331,23 @@
                           "data": {
                             "additionalProperties": false,
                             "properties": {
+                              "apparel_waivers": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
                               "charges": {
                                 "items": {
                                   "additionalProperties": false,
@@ -97221,6 +97347,23 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "plugin_approval": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "rule_ids": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "snapshot_sha256": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "pricing_policy_ref": {
                             "additionalProperties": false,
                             "properties": {
@@ -97534,6 +97677,139 @@
                     },
                     "ok": {
                       "type": "boolean"
+                    },
+                    "plugin_snapshots": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "approval_rule_ids": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "business_hash": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "business_revision": {
+                            "type": "integer"
+                          },
+                          "contract_version": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "findings": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "approval_scope": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "code": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "evidence_ids": {
+                                  "items": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "message": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "rule_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "verdict": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "waivable": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "manifest_sha256": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "plugin_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "plugin_version": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "policy": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "required_sample_stage": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sample_missing": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "unmeasured": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "recorded_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "recorded_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "snapshot_sha256": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "stage": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "verdict": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
                     },
                     "quote_id": {
                       "minLength": 1,
@@ -97850,6 +98126,23 @@
                           "data": {
                             "additionalProperties": false,
                             "properties": {
+                              "apparel_waivers": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
                               "charges": {
                                 "items": {
                                   "additionalProperties": false,

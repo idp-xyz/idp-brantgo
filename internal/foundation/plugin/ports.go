@@ -80,13 +80,32 @@ func MergeFindings(findings []Finding) Verdict {
 	return out
 }
 
-// CostEstimateInput and CostEstimateOutput are the cost.estimate.v1 shapes. S7-03 fills the
-// garment inputs. Money stays in minor units.
-type CostEstimateInput struct{}
+// CostEstimateInput is what cost.estimate.v1 reads (design 4.2): the verified cost BOM revision with
+// the supply price of each line, the demand lines in pieces with the colour and size the style
+// matrix gives their SKU, and the company's measurement policy. The context read every value before
+// the call; pricing.go declares the parts. Money stays in minor units.
+type CostEstimateInput struct {
+	// Currency is the calculation currency. Every price, labour delta and fee is stated in it.
+	Currency kernel.Currency
+	BOM      CostBOM
+	Lines    []CostDemandLine
+	// RequireMeasured is the company policy APP-D03: an unmeasured required parameter makes the
+	// estimate not adoptable.
+	RequireMeasured bool
+	// Charged are the obligation IDs other components of the costing already pay. An obligation
+	// is never charged twice.
+	Charged []string
+}
 
-// CostEstimateOutput is the deterministic estimate. It is not a selling price.
+// CostEstimateOutput is the deterministic estimate. It is not a selling price. Adoptable false
+// carries the findings that say why (BOM_UNVERIFIED) and no amount.
 type CostEstimateOutput struct {
-	Amount kernel.Money
+	Amount     kernel.Money
+	Adoptable  bool
+	Findings   []Finding
+	Components []CostComponent
+	// Skipped are the surcharges whose obligation was already charged.
+	Skipped []string
 }
 
 // CostProvider is cost.estimate.v1 bound to one document profile. It does not touch a database.
@@ -96,10 +115,20 @@ type CostProvider interface {
 	Estimate(in CostEstimateInput) (CostEstimateOutput, error)
 }
 
-// QuoteValidationInput is quote.validate.v1. S7-03 fills it.
-type QuoteValidationInput struct{}
+// QuoteValidationInput is what quote.validate.v1 reads (design 5.2): the quote's lines with the
+// style cells and the sample verdicts TRD read for them, the RFQ's verified matrix, the cited cost
+// BOM as CostBOMGuard v1 judged it, the waivers the quote asks for and the company policy.
+// pricing.go declares the parts. Paths in the findings are relative to the quote's data.
+type QuoteValidationInput struct {
+	Stage    string // StageFreeze or StageActivate
+	Policy   QuotePolicy
+	Lines    []QuoteLine
+	RfqLines []QuoteRfqLine
+	BOM      *QuoteBOM
+	Waivers  []QuoteWaiver
+}
 
-// QuoteValidator runs after TRD's own checks on a freeze.
+// QuoteValidator runs after TRD's own checks on a freeze and on an activation.
 type QuoteValidator interface {
 	PluginID() string
 	DocumentProfile() DocumentProfile

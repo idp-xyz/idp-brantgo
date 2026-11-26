@@ -66,6 +66,31 @@ func RequireActive(ctx context.Context, exec bentopg.Executor, pluginID, profile
 	return v.Require(path)
 }
 
+// ReadActivation runs GuardSQL on exec inside the caller's transaction and returns the row, which stays
+// locked FOR SHARE until the transaction ends. The caller decides what it admits: a new document
+// needs Require; a document already in flight goes on while the plugin drains (InFlight).
+func ReadActivation(ctx context.Context, exec bentopg.Executor, pluginID, profile string) (GuardVerdict, error) {
+	return ScanGuard(exec.QueryRow(ctx, GuardSQL, GuardArgs(pluginID, profile)...).Scan)
+}
+
+// InFlight reports PLUGIN_NOT_ENABLED unless the plugin is active or draining: a quote frozen
+// before plugin.enter_readonly is still approved and activated (design 7.1).
+func (v GuardVerdict) InFlight(path string) error {
+	if v.Status == StatusActive || v.Status == StatusDraining {
+		return nil
+	}
+	return NotEnabled(path)
+}
+
+// Runs refuses a registration that is not the version and manifest the company activated: the
+// rules that ran are the ones the activation names, or nothing ran (PLUGIN_VERSION_INCOMPATIBLE).
+func (v GuardVerdict) Runs(m PluginManifest) error {
+	if v.Version != m.Version || v.ManifestSHA256 != m.SHA256() {
+		return VersionIncompatible()
+	}
+	return nil
+}
+
 // Active reports whether profile is the apparel profile the apparel plugin guards.
 func Active(profile DocumentProfile) bool { return profile == ProfileApparel }
 

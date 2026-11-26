@@ -120,12 +120,17 @@ func TestCostBOMGuardVerificationSizeGradeAndSubstitution(t *testing.T) {
 	if code(w.costBOMGuard("company.A", cstapi.CostBOMRef{BomID: "bom.size", Revision: 1, SizeCode: "S"}).Check("/bom")) != cstapi.CodeBOMUnverified {
 		t.Fatal("superseded revision stayed adoptable")
 	}
-	if err = w.costBOMGuard("company.A", cstapi.CostBOMRef{BomID: "bom.size", Revision: 2, SizeCode: "S"}).Check("/bom"); err != nil {
-		t.Fatalf("approved revision: %v", err)
+	// S7-03 (S7-02 review finding): the request said nothing of the substitute's measurement, so
+	// the approved revision's line is an estimate. The guard reports that last, with status
+	// verified: every other check of the revision passed. Before, the substitute inherited
+	// measured = true and this revision was adoptable.
+	approvedRev := w.costBOMGuard("company.A", cstapi.CostBOMRef{BomID: "bom.size", Revision: 2, SizeCode: "S"})
+	if approvedRev.Status != cstapi.StatusVerifiedBOM || approvedRev.Code != cstapi.CodeBOMUnverified {
+		t.Fatalf("approved revision: %+v", approvedRev)
 	}
 	named := cstapi.CostBOMRef{BomID: "bom.size", Revision: 2, SizeCode: "S", SubstitutionID: "sub.1"}
-	if err = w.costBOMGuard("company.A", named).Check("/bom"); err != nil {
-		t.Fatalf("the approved substitution, named: %v", err)
+	if v := w.costBOMGuard("company.A", named); v.Status != cstapi.StatusVerifiedBOM || v.Code != cstapi.CodeBOMUnverified {
+		t.Fatalf("the approved substitution, named: %+v", v)
 	}
 	named.SubstitutionID = "sub.none"
 	if got := code(w.costBOMGuard("company.A", named).Check("/bom")); got != cstapi.CodeBOMSubstitutionUnapproved {
@@ -146,8 +151,10 @@ func TestCostBOMGuardVerificationSizeGradeAndSubstitution(t *testing.T) {
 	if rejected.Status != "rejected" {
 		t.Fatalf("decision %s", rejected.Status)
 	}
-	if err = w.costBOMGuard("company.A", cstapi.CostBOMRef{BomID: "bom.size", Revision: 2, SizeCode: "S"}).Check("/bom"); err != nil {
-		t.Fatalf("after a rejected request: %v", err)
+	// The rejected request stops blocking. What is left is revision 2's unmeasured substitute (S7-03).
+	if v := w.costBOMGuard("company.A", cstapi.CostBOMRef{BomID: "bom.size", Revision: 2, SizeCode: "S"}); v.Status != cstapi.StatusVerifiedBOM ||
+		v.Code != cstapi.CodeBOMUnverified {
+		t.Fatalf("after a rejected request: %+v", v)
 	}
 }
 
@@ -191,6 +198,10 @@ func TestTwoConcurrentCostBOMVerifiesHaveOneWinner(t *testing.T) {
 	}
 }
 
+// S7-03 changed what these two tests state: an apparel quote is guarded against the cost BOM its
+// cost snapshot was estimated from (cost.estimate.v1, design 4.2), so a citation of any other BOM is
+// REFERENCE_INVALID whatever that BOM's state. Before, the quote could cite any apparel BOM and the
+// snapshot knew none.
 func TestApparelQuoteFreezeRefusesAnUnverifiedCostBOM(t *testing.T) {
 	q := newTrdWorld(t)
 	generic, err := q.saveQuote(q.author, "quote.generic", 0, q.data())
@@ -200,11 +211,12 @@ func TestApparelQuoteFreezeRefusesAnUnverifiedCostBOM(t *testing.T) {
 	}
 	_, err = q.c.EXT.Enable(q.author, plugin.EnablePlugin{IdempotencyKey: q.key(), PluginID: plugin.ApparelPluginID})
 	q.must(err)
-	if _, err = q.c.CST.SaveCostBOM(q.author, bomDraft("bom.quote", "apparel", true, cstapi.GradingUniform, nil)); err != nil {
-		t.Fatal(err)
-	}
 	d := q.apparelData()
-	d.CostBOMRef = &trdapi.CostBOMRef{BomID: "bom.quote", Revision: 1}
+	d.CostBOMRef = &trdapi.CostBOMRef{BomID: "bom.apparel", Revision: 1}
+	// The BOM the snapshot was estimated from is withdrawn (verified at root version 2).
+	_, err = q.c.CST.WithdrawCostBOM(q.reviewer, cstapi.WithdrawCostBOM{IdempotencyKey: q.key(), BomID: "bom.apparel", ExpectedVersion: 2,
+		Revision: 1, Reason: "口径作废"})
+	q.must(err)
 	if _, err = q.saveQuote(q.author, "quote.apparel", 0, d); err != nil {
 		t.Fatal(err)
 	}
@@ -212,8 +224,9 @@ func TestApparelQuoteFreezeRefusesAnUnverifiedCostBOM(t *testing.T) {
 	q.want(err, cstapi.CodeBOMUnverified)
 }
 
-// The freeze accepts a verified apparel BOM, refuses a size the BOM does not store and a BOM of
-// another profile, and refuses a generic quote that cites a BOM at all: nothing would check it.
+// The freeze accepts a citation of the cost BOM the snapshot was estimated from, refuses a citation
+// of any other BOM and a hash that is not the estimated revision's, and refuses a generic quote that
+// cites a BOM at all: nothing would check it.
 func TestQuoteFreezeChecksTheCitedCostBOM(t *testing.T) {
 	q := newTrdWorld(t)
 	_, err := q.c.EXT.Enable(q.author, plugin.EnablePlugin{IdempotencyKey: q.key(), PluginID: plugin.ApparelPluginID})
@@ -226,7 +239,6 @@ func TestQuoteFreezeChecksTheCitedCostBOM(t *testing.T) {
 		q.must(err)
 	}
 	verified("bom.ok", "apparel", cstapi.GradingUniform, nil)
-	verified("bom.sized", "apparel", cstapi.GradingSized, []cstapi.SizeGrade{{SizeCode: "S", ConsumptionPerUnit: "1.45"}})
 	verified("bom.generic", "generic", cstapi.GradingUniform, nil)
 
 	freeze := func(quoteID string, d trdapi.QuoteData) error {
@@ -241,11 +253,12 @@ func TestQuoteFreezeChecksTheCitedCostBOM(t *testing.T) {
 		d.CostBOMRef = &ref
 		return d
 	}
-	q.want(freeze("quote.sized", cite(trdapi.CostBOMRef{BomID: "bom.sized", Revision: 1, SizeCode: "3XL"})), cstapi.CodeBOMSizeGradeMissing)
-	q.want(freeze("quote.profile", cite(trdapi.CostBOMRef{BomID: "bom.generic", Revision: 1})), plugin.CodeDocumentProfileMismatch)
+	q.want(freeze("quote.other", cite(trdapi.CostBOMRef{BomID: "bom.ok", Revision: 1})), kernel.CodeReferenceInvalid)
+	q.want(freeze("quote.profile", cite(trdapi.CostBOMRef{BomID: "bom.generic", Revision: 1})), kernel.CodeReferenceInvalid)
 	q.want(freeze("quote.missing", cite(trdapi.CostBOMRef{BomID: "bom.none", Revision: 1})), kernel.CodeReferenceInvalid)
-	if err = freeze("quote.ok", cite(trdapi.CostBOMRef{BomID: "bom.ok", Revision: 1})); err != nil {
-		t.Fatalf("apparel quote citing a verified BOM: %v", err)
+	q.want(freeze("quote.hash", cite(trdapi.CostBOMRef{BomID: "bom.apparel", Revision: 1, ContentSHA256: strings.Repeat("0", 64)})), kernel.CodeReferenceInvalid)
+	if err = freeze("quote.ok", cite(trdapi.CostBOMRef{BomID: "bom.apparel", Revision: 1})); err != nil {
+		t.Fatalf("apparel quote citing the BOM its snapshot was estimated from: %v", err)
 	}
 
 	d := q.data()
