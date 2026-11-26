@@ -91,15 +91,36 @@ func TestPURSubjectsSayWhenTheProfileWasNotReadable(t *testing.T) {
 	}
 }
 
-type subcontracts struct{ mfgapi.Queries }
-
-func (subcontracts) ResolveInspectionSubject(context.Context, string, string) (mfgapi.InspectionSubject, error) {
-	return mfgapi.InspectionSubject{SubcontractID: "sub.1", OperationID: "op.1", Status: "issued", Revision: 1, OrderID: "order.1", Quantity: "1"}, nil
+type subcontracts struct {
+	mfgapi.Queries
+	profile, code, reason string
 }
 
-// Review point 5 (S7-03, design 5.4): MFG's InspectionSubject v1 states the order of a subcontract
-// operation and not its document profile, and nothing QLT may ask knows it. The subject says so
-// (DEPENDENCY_NOT_SUPPORTED with the reason) instead of leaving a blank that reads as generic.
+func (s subcontracts) ResolveInspectionSubject(context.Context, string, string) (mfgapi.InspectionSubject, error) {
+	return mfgapi.InspectionSubject{SubcontractID: "sub.1", OperationID: "op.1", Status: "issued", Revision: 1, OrderID: "order.1", Quantity: "1",
+		DocumentProfile: s.profile, ProfileCode: s.code, ProfileReason: s.reason}, nil
+}
+
+// S7-03 unit C, gap 1 (design 5.4, which names subcontract orders beside purchase commitments): the
+// subject of a subcontract operation carries the document profile MFG states of its order, so QLT
+// takes apparel checks on it and judges its release like a purchase commitment line.
+func TestMFGSubjectsCarryTheOrdersDocumentProfile(t *testing.T) {
+	ref := api.SubjectRef{Kind: api.SubjectSubcontractOperation, ID: "sub.1", LineID: "op.1"}
+	for _, profile := range []string{"apparel", "generic"} {
+		got, err := MFG{Subjects: subcontracts{profile: profile}}.ResolveSubjects(context.Background(), []api.SubjectRef{ref})
+		if err != nil || len(got) != 1 {
+			t.Fatalf("%v, %v", got, err)
+		}
+		if s := got[ref]; s.DocumentProfile != profile || s.ProfileCode != "" || s.ProfileReason != "" || s.OrderID != "order.1" {
+			t.Fatalf("%s: %+v", profile, s)
+		}
+	}
+}
+
+// A subcontract operation that states no profile is never a blank that reads as generic: an MFG
+// composed without TRD's OrderProfile v1 (the review's point 5 of S7-03) and a subcontract whose
+// order TRD does not have both say DEPENDENCY_NOT_SUPPORTED with the reason, and no profile name
+// even if one were carried beside the code.
 func TestMFGSubjectsSayThatTheyStateNoDocumentProfile(t *testing.T) {
 	ref := api.SubjectRef{Kind: api.SubjectSubcontractOperation, ID: "sub.1", LineID: "op.1"}
 	got, err := MFG{Subjects: subcontracts{}}.ResolveSubjects(context.Background(), []api.SubjectRef{ref})
@@ -108,6 +129,15 @@ func TestMFGSubjectsSayThatTheyStateNoDocumentProfile(t *testing.T) {
 	}
 	if s := got[ref]; s.DocumentProfile != "" || s.ProfileCode != api.CodeDependencyNotSupported || s.ProfileReason != MFGProfileReason ||
 		s.OrderID != "order.1" {
+		t.Fatalf("%+v", s)
+	}
+	got, err = MFG{Subjects: subcontracts{profile: "apparel", code: "REFERENCE_INVALID", reason: "TRD has no order order.1"}}.ResolveSubjects(
+		context.Background(), []api.SubjectRef{ref})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%v, %v", got, err)
+	}
+	if s := got[ref]; s.DocumentProfile != "" || s.ProfileCode != api.CodeDependencyNotSupported ||
+		s.ProfileReason != MFGNoOrderReason+" (TRD has no order order.1)" {
 		t.Fatalf("%+v", s)
 	}
 }

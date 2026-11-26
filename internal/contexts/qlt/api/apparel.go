@@ -16,8 +16,9 @@ import (
 // (PLUGIN_NOT_ENABLED otherwise): one check per dye lot of the inspected goods. A subject whose
 // profile could not be learned is refused for what happened, not as a mismatch: REFERENCE_INVALID
 // when the order exists and its profile was not readable (TRD shows the recorder no such order),
-// DEPENDENCY_NOT_SUPPORTED on an MFG subcontract operation, whose InspectionSubject v1 states no
-// profile. With the checks the request names apparel_item_id, the CAT style whose confirmed
+// DEPENDENCY_NOT_SUPPORTED on a subject whose owner states no profile (an MFG subcontract operation
+// that serves no sales order TRD has). A subcontract operation of an apparel order takes the checks
+// like a purchase commitment line (design 5.4). With the checks the request names apparel_item_id, the CAT style whose confirmed
 // revision holds the subject's SKU specification; the inspection binds that style cell — colour,
 // size, dye lot policy and the warp and weft shrinkage specification — as CAT shows it then
 // (REFERENCE_INVALID at /args/apparel_item_id for a style the recorder does not read, that is not

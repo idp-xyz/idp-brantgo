@@ -10,6 +10,7 @@ import (
 	"time"
 
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
+	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
@@ -251,6 +252,8 @@ var reads = []readRoute{
 	{"/api/brant/v1/cst/cost_snapshots/{id}/adoptability", "cst.cost_snapshot.query", "cst",
 		"Whether the snapshot may be adopted now, as AdoptabilityGuard v1 decides it (Python snapshot_query)", []string{"id"}, false},
 	{"/api/brant/v1/cst/source_attestations/{id}", "cst.source_attestation.get", "cst", "A source attestation or denial", []string{"id"}, false},
+	{"/api/brant/v1/cst/cost_boms/{id}", "cst.cost_bom.get", "cst",
+		"A cost BOM with every revision — its lines, size grades and surcharges, the hash verification froze, and from when a sample approval must date — and the substitutions requested of it", []string{"id"}, false},
 	{"/api/brant/v1/trd/quotes", "trd.quote.list", "trd",
 		"A page of the quotes the caller sees, most recently changed first; status, customer and RFQ are those of the latest revision; awaiting_response keeps the quotes whose active revision has no customer response (?status=, ?customer_id=, ?rfq_id=, ?awaiting_response=true, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/trd/customer_responses", "trd.customer_response.list", "trd",
@@ -406,6 +409,7 @@ var apiViews = map[string]reflect.Type{
 	"/api/brant/v1/cnx/trade_compliance_checks/{id}":              reflect.TypeFor[cnxapi.CheckView](),
 	"/api/brant/v1/stl/customers/{id}/credit":                     reflect.TypeFor[stlapi.CustomerCreditView](),
 	"/api/brant/v1/stl/credit_reservations/{id}":                  reflect.TypeFor[stlapi.ReservationView](),
+	"/api/brant/v1/cst/cost_boms/{id}":                            reflect.TypeFor[cstapi.CostBOMView](),
 }
 
 // memberViews are the reads that answer {"ok", "<owner>": "<id>", "<member>": [...]}: the list of

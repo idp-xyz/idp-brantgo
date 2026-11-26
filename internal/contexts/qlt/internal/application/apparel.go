@@ -109,7 +109,7 @@ func (s Service) validator() plugin.InspectionValidator {
 // subjectProfile is what the Subjects port said of the document profile of the subject's order:
 // its name (generic or apparel, "" when not stated) and, when the port could not learn it, why
 // (code REFERENCE_INVALID: it exists and was not readable; DEPENDENCY_NOT_SUPPORTED: the subject's
-// owner states none).
+// owner states none: an MFG subcontract operation that serves no sales order TRD has).
 type subjectProfile struct{ name, code, reason string }
 
 func profileOf(s Subject) subjectProfile {
@@ -122,8 +122,8 @@ func (p subjectProfile) apparel() bool {
 
 // admitApparel decides whether a recording may state apparel checks on a subject of profile p. A
 // profile the port could not learn is refused for what it is, never as a mismatch:
-// DEPENDENCY_NOT_SUPPORTED for a kind of subject whose owner states none (MFG's subcontract
-// operations), REFERENCE_INVALID for one that was not readable (TRD shows the recorder no such
+// DEPENDENCY_NOT_SUPPORTED for a subject whose owner states none (an MFG subcontract operation
+// that serves no sales order TRD has), REFERENCE_INVALID for one that was not readable (TRD shows the recorder no such
 // order). Then DOCUMENT_PROFILE_MISMATCH for a subject that is not apparel, PLUGIN_NOT_ENABLED
 // without the validator, DEPENDENCY_NOT_SUPPORTED without CAT's styles.
 func (s Service) admitApparel(p subjectProfile) error {
@@ -176,7 +176,9 @@ func apparelInput(i *inspection.Inspection, own bool) plugin.ApparelInspection {
 //   - A subject whose profile exists and was not readable (TRD shows the granter no such order) is
 //     not released on the assumption that it is generic (REFERENCE_INVALID at /args/subject).
 //   - A subject that is not apparel, or whose owner states no profile at all (an in-memory port,
-//     MFG's subcontract operations), is not judged: QLT-INV-001 decided.
+//     an MFG subcontract operation that serves no sales order TRD has), is not judged: QLT-INV-001
+//     decided. A subcontract operation of an apparel order is judged like a purchase commitment
+//     line (design 5.4).
 //
 // The first finding that is not a pass refuses the release with its code when QLT declares it,
 // INVALID_STATE otherwise. The validator only adds refusals.

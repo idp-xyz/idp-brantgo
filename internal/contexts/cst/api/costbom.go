@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"time"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -173,6 +174,79 @@ type CostBOMCommands interface {
 	WithdrawCostBOM(ctx context.Context, cmd WithdrawCostBOM) (Receipt, error)
 	RequestSubstitution(ctx context.Context, cmd RequestSubstitution) (Receipt, error)
 	DecideSubstitution(ctx context.Context, cmd DecideSubstitution) (Receipt, error)
+}
+
+// CostBOMQueries is the cost BOM read (apparel plugin design 8.2: GET cst/cost_boms/{id}, cst.read).
+type CostBOMQueries interface {
+	// GetCostBOM returns a cost BOM the caller sees with every revision and the substitutions
+	// requested of it, audited as cost_bom.get.
+	GetCostBOM(ctx context.Context, bomID string) (CostBOMView, error)
+}
+
+// CostBOMView is a cost BOM as the read shows it: what it is bound to (a style or one SKU
+// specification), its state, every revision oldest first, and the substitutions requested of it
+// in ID order, decided or not.
+type CostBOMView struct {
+	BomID           string
+	DocumentProfile string
+	BaseSizeCode    string
+	ItemID          string
+	SkuID           string
+	SpecRevision    int64
+	Status          string
+	RootVersion     int64
+	ActiveRevision  int64 // 0: no revision is verified
+	LastRevision    int64
+	Revisions       []CostBOMRevisionView
+	Substitutions   []SubstitutionView
+}
+
+// CostBOMRevisionView is one revision: its content as cost_bom.save_draft takes it, the SHA-256
+// that verification froze (the hash CostBOMGuard v1 answers), who saved and who verified it, and
+// how it ended. SampleRequiredFrom is the instant from which a sample approval must date for a
+// document costed from this revision (design 4.3): the latest approved substitution with sample
+// impact that produced this revision or an earlier one; zero when there is none.
+type CostBOMRevisionView struct {
+	Revision           int64
+	Status             string
+	ContentSHA256      string
+	Lines              []CostBOMLine
+	Surcharges         []CostBOMSurcharge
+	Contributors       []string
+	SavedBy            kernel.ActorRef
+	SavedAt            time.Time
+	VerifiedBy         *kernel.ActorRef
+	VerifiedAt         time.Time
+	SupersededAt       time.Time
+	WithdrawnBy        *kernel.ActorRef
+	WithdrawnAt        time.Time
+	WithdrawReason     string
+	SampleRequiredFrom time.Time
+}
+
+// SubstitutionView is a substitution request and its decision (design 4.3, baseline 5.8).
+// DecidedRevision is the revision an approval appended; 0 while requested and when rejected.
+type SubstitutionView struct {
+	SubstitutionID         string
+	OriginalLineID         string
+	OriginalMaterialCode   string
+	SubstituteMaterialCode string
+	ApplicableQuantity     string
+	TargetSpecRevision     int64
+	CostDeltaMinor         string
+	Currency               string
+	MinorUnits             int
+	LeadDaysDelta          int
+	SampleImpact           bool
+	SubstituteMeasured     bool
+	SubstituteEvidenceID   string
+	Reason                 string
+	Status                 string
+	RequestedBy            kernel.ActorRef
+	RequestedAt            time.Time
+	DecidedBy              *kernel.ActorRef
+	DecidedAt              time.Time
+	DecidedRevision        int64
 }
 
 func (SaveCostBOM) cstCommand()         {}

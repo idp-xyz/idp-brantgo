@@ -22,8 +22,10 @@ import (
 //	APP-VAL-01  reject             every SKU is one cell of a confirmed apparel style, and a
 //	                               quantity in another unit converts to whole pieces exactly
 //	APP-VAL-02  reject             the quantities are the RFQ's verified matrix, line by line and in total
-//	APP-VAL-03  reject or          a required sample stage is approved for the quoted specification;
-//	            requires_approval  an approval of another specification revision always rejects
+//	APP-VAL-03  reject or          a required sample stage is approved for the quoted specification,
+//	            requires_approval  and after the last substitution with sample impact that made the
+//	                               cost BOM revision; an approval of another specification revision
+//	                               always rejects
 //	APP-VAL-04  reject or          the cited cost BOM has a grade for every size, no blocking
 //	            requires_approval  substitution without a decision, and measured parameters
 //	APP-VAL-05  requires_approval  a relaxation the quote asks for is approved explicitly (waivable)
@@ -172,7 +174,20 @@ func samples(in plugin.QuoteValidationInput) []plugin.Finding {
 				judged = true
 			}
 			switch {
+			case f.Approved && f.Code == "" && !predates(f, in.BOM):
 			case f.Approved && f.Code == "":
+				// Design 4.3: the approval was given before a substitution that affects the sample. It
+				// is of the material that was replaced, so the stage has no approval that counts; the
+				// company's policy for a missing approval decides, and the finding has a subject of its
+				// own so that an approval of "no sample" does not cover "a sample of the old material".
+				message := fmt.Sprintf("The %s sample approval of %s was given before the substitution with sample impact approved at %s; approve a new sample",
+					f.Stage, kernel.FormatTimestamp(f.ApprovedAt), kernel.FormatTimestamp(in.BOM.SampleRequiredFrom))
+				x := reject(RuleSampleCurrent, catapi.CodeSampleApprovalRequired, p, message)
+				if in.Policy.SampleMissingNeedsApproval {
+					x = needsApproval(RuleSampleCurrent, catapi.CodeSampleApprovalRequired, p, message+"; the company's policy lets a reviewer accept that")
+				}
+				x.Subject, x.EvidenceIDs = f.Stage+SubjectAfterSubstitution, evidence(f.SampleApprovalID)
+				out = append(out, x)
 			case f.Code == catapi.CodeSampleSpecMismatch:
 				out = append(out, plugin.Finding{RuleID: RuleSampleCurrent, Verdict: plugin.VerdictReject, Code: f.Code, Path: p, Subject: f.Stage,
 					Message:     fmt.Sprintf("The %s sample approval binds specification revision %d, not revision %d", f.Stage, f.ApprovedSpecRevision, l.SpecRevision),
@@ -196,6 +211,16 @@ func samples(in plugin.QuoteValidationInput) []plugin.Finding {
 		}
 	}
 	return passed(RuleSampleCurrent, "/lines", out)
+}
+
+// SubjectAfterSubstitution is appended to the stage in the subject of an APP-VAL-03 finding about
+// an approval that predates a substitution with sample impact.
+const SubjectAfterSubstitution = ":after_substitution"
+
+// predates reports whether approval f was given at or before the instant from which the cost BOM
+// requires a sample approval to date. Without a cost BOM or a requirement nothing predates.
+func predates(f plugin.SampleFact, bom *plugin.QuoteBOM) bool {
+	return bom != nil && !bom.SampleRequiredFrom.IsZero() && !f.ApprovedAt.After(bom.SampleRequiredFrom)
 }
 
 func evidence(ids ...string) []string {

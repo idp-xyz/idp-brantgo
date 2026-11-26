@@ -26,6 +26,14 @@ var (
 	_ api.Reconciler = (*Module)(nil)
 )
 
+// OrderProfiles is MFG's port to TRD's OrderProfile v1 (S7-03).
+type OrderProfiles = application.OrderProfiles
+
+// UseOrderProfiles binds TRD's OrderProfile v1: InspectionSubject v1 then states the document
+// profile of the order a subcontract operation serves (apparel plugin design 5.4). Without it the
+// subject states no profile and QLT takes no apparel checks on a subcontract operation.
+func (m *Module) UseOrderProfiles(profiles OrderProfiles) { m.Profiles = profiles }
+
 // New wires MFG to db, a transaction owner that belongs to MFG alone. demands is PUR's
 // SubcontractDemand v1 (R23); nil refuses an issue that cites a commitment. handovers is the
 // composition root's port to STK (R42); nil refuses a material handover. MFG does not import STK.

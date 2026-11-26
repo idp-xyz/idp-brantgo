@@ -1,6 +1,10 @@
 package plugin
 
-import "go.idp.xyz/idp-brant/internal/kernel"
+import (
+	"time"
+
+	"go.idp.xyz/idp-brant/internal/kernel"
+)
 
 // The parts of CostEstimateInput, CostEstimateOutput and QuoteValidationInput (ports.go). A context
 // reads every value before it calls the plugin and hands it over typed: decimals are exact
@@ -225,7 +229,9 @@ type StyleCell struct {
 }
 
 // SampleFact is SampleGuard v1's answer for one stage a line requires. FromPolicy tells the stage
-// the company policy requires from one the line asked for.
+// the company policy requires from one the line asked for. ApprovedAt is when the approval was
+// given (zero when there is none): after a substitution with sample impact an approval counts only
+// when it was given after the substitution (QuoteBOM.SampleRequiredFrom).
 type SampleFact struct {
 	Stage                string
 	FromPolicy           bool
@@ -233,6 +239,7 @@ type SampleFact struct {
 	Code                 string
 	ApprovedSpecRevision int64
 	SampleApprovalID     string
+	ApprovedAt           time.Time
 }
 
 // QuoteLine is one quoted line: its quantity in the quoted unit, the quantity TRD's calculation
@@ -275,6 +282,11 @@ type QuoteBOM struct {
 	// UnmeasuredInputs names what of the estimate rests on an estimate rather than a measurement
 	// besides the BOM's own lines (the style's fabric width): it is judged like Unmeasured.
 	UnmeasuredInputs []string
+	// SampleRequiredFrom is the instant of the latest approved substitution with sample impact that
+	// produced the revision or an earlier one (design 4.3); zero when there is none. A sample
+	// approval given at or before it is of the material the substitution replaced: it does not
+	// satisfy the quote (APP-VAL-03).
+	SampleRequiredFrom time.Time
 }
 
 // QuoteWaiver is a relaxation the quote asks for; it needs an explicit approval.
