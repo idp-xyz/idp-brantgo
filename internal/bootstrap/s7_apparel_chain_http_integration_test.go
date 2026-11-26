@@ -865,3 +865,211 @@ func (a *apparelChain) disabled() {
 	}
 	a.fact("plugin", plugin.StatusDisabled, "quote_snapshots", 2, "inspection_checks", "kept", "packing", "kept")
 }
+
+// APP-T04 (baseline 2.3, ADR-BR-EXT-003, design 5.1) on the chain's objects, with the apparel order
+// active: documents of two profiles do not mix, and every refusal is 422 DOCUMENT_PROFILE_MISMATCH
+// with the instruction to split the documents by document profile.
+//
+//   - An apparel quote that answers a generic inquiry, and a generic quote that answers the chain's
+//     apparel inquiry (design 5.1 rule 2).
+//   - A generic costing that cites the apparel cost BOM and states a sourcing mode.
+//   - One shipment of the chain's apparel order and a generic order of the same customer (rule 3).
+//
+// The profile is the document's: a line has none of its own (ADR-BR-EXT-003, "同一单据全行继承该模
+// 板"). What design 5.1 rule 1 calls a generic line in an apparel inquiry — a SKU that belongs to a
+// generic style — is accepted by INQ, which does not read CAT's styles; the inquiry cannot be
+// costed (the SKU is no cell of the cost BOM's style: REFERENCE_INVALID at the costing's
+// cost_bom_ref), so no quote on it exists. The test states that as it is.
+func TestApparelAndGenericDocumentsDoNotMixOnTheChainAPPT04(t *testing.T) {
+	a := newApparelChain(t, cstapi.SourcingFullPackage, bootstrap.PlatformConfig{})
+	a.foundation()
+	a.enablePlugin()
+	a.front()
+	a.style()
+	a.customerReady()
+	a.sourcing()
+	a.costBOM()
+	a.costing()
+	a.estimate()
+	a.samples()
+	a.quote()
+	a.acceptance()
+	a.order()
+	a.phase = "APP-T04: profiles do not mix"
+	mismatch := func(actor, bc, contract, command string, args map[string]any, path string) {
+		t.Helper()
+		status, out := a.post(actor, bc, contract, command, args)
+		if status != http.StatusUnprocessableEntity || out["code"] != plugin.CodeDocumentProfileMismatch || !httpHasPath(out, path) ||
+			brcDig(out, "field_errors", 0, "reason") != "Split the documents by document profile" {
+			t.Fatalf("%s %s: want 422 DOCUMENT_PROFILE_MISMATCH at %s, got %d %v", bc, command, path, status, out)
+		}
+		a.fact("code", out["code"], "field_errors", out["field_errors"])
+	}
+
+	// A generic inquiry of the same customer for ten pieces of the red S, and its costing.
+	a.cmd(brcSales, "inq", inqapi.Contract, "rfq.save_draft", map[string]any{"id": "rfq.g", "expected_version": 0, "customer_id": "customer.1",
+		"contact_id": "contact.1", "source_ids": []string{"source.1"}, "lines": []any{map[string]any{"line_id": "L1", "sku_id": "ST01.red.S",
+			"quantity": "10", "uom": "PCS", "source_id": "source.1", "locator": "补充询价"}}})
+	a.cmd(brcSales, "inq", inqapi.Contract, "rfq.confirm_scope", map[string]any{"id": "rfq.g", "expected_version": 1, "evidence_ids": []string{"source.1"}})
+	generic := map[string]any{"rfq_id": "rfq.g", "row_version": 2}
+	line := brcMap(a.offerLines("5.00")[0])
+	line["moq"] = map[string]any{"quantity": "1", "unit_ref": a.pcs, "scope": supapi.MOQScopeSKU}
+	a.cmd(brcBuyer, "sup", supapi.Contract, "supplier_offer.save_draft", map[string]any{"id": "offer.G", "expected_version": 0,
+		"data": map[string]any{"supplier": map[string]any{"party_id": "supplier.A", "row_version": 2}, "rfq": generic, "rfq_line_ids": []string{"L1"},
+			"origin": map[string]any{"kind": supapi.OriginUnsolicited}, "valid_from": kernel.FormatTimestamp(a.from),
+			"valid_until": kernel.FormatTimestamp(a.until), "lines": []any{line},
+			"evidence": []any{map[string]any{"source_id": "supplier.quotes", "locator": "supplier.A 报价"}}}})
+	a.cmd(brcCostChecker, "sup", supapi.Contract, "supplier_offer.verify", map[string]any{"id": "offer.G", "expected_version": 1,
+		"working_revision": 1, "evidence": []any{map[string]any{"source_id": "evidence", "locator": "核实依据 offer.G"}}})
+	a.cmd(brcBuyer, "cst", cstapi.Contract, "costing_context.save_draft", map[string]any{"id": "context.g", "expected_version": 0,
+		"data": map[string]any{"rfq_ref": map[string]any{"id": "rfq.g", "row_version": 2}, "context_kind": cstapi.ContextActual,
+			"lines":                    []any{map[string]any{"line_id": "L1", "sku_id": "ST01.red.S", "sku_spec_revision": 1, "quantity": "10", "unit_ref": a.pcs}},
+			"calculation_currency_ref": a.usd, "pricing_policy_ref": a.policy,
+			"comparison_basis": map[string]any{"specification_basis": "TECH-01-r1", "named_place_ref": a.place,
+				"required_fee_type_refs": []any{}, "tax_basis": "synthetic_zero_nonrecoverable", "cost_basis": cstapi.CostBasisNominalDirect,
+				"sales_trade_terms_ref": a.trade, "sales_payment_terms_ref": a.payment,
+				"delivery": map[string]any{"kind": cstapi.DeliveryFixed, "date": "2027-01-31", "milestone": cstapi.MilestoneHandover,
+					"place_ref": a.place, "time_zone": "Asia/Shanghai"}}}})
+	a.cmd(brcCostChecker, "cst", cstapi.Contract, "costing_context.verify", map[string]any{"id": "context.g", "expected_version": 1,
+		"working_revision": 1, "evidence": []any{map[string]any{"source_id": "source.1", "locator": "补充询价"}}})
+	scenario := func() map[string]any {
+		return map[string]any{"context_ref": map[string]any{"context_id": "context.g", "revision": 1},
+			"allocations": []any{map[string]any{"rfq_line_id": "L1", "purchase_quantity": "10", "purchase_unit_ref": a.pcs,
+				"source": map[string]any{"kind": cstapi.SupplySupplierOffer, "id": "offer.G", "revision": 1, "condition_line_id": "OL1"}}},
+			"logistics_offer_refs": []any{}, "selection_reason": "补充询价：supplier.A 报价"}
+	}
+	// A generic costing that cites the apparel cost BOM.
+	crossed := scenario()
+	crossed["cost_bom_ref"], crossed["sourcing_mode"] = map[string]any{"bom_id": apparelBOM, "revision": 1}, cstapi.SourcingFullPackage
+	a.cmd(brcBuyer, "cst", cstapi.Contract, "cost_scenario.save_draft", map[string]any{"id": "scenario.g", "expected_version": 0, "data": crossed})
+	mismatch(brcCostChecker, "cst", cstapi.Contract, "cost_scenario.evaluate", map[string]any{"id": "scenario.g", "expected_version": 1}, "/args/data/cost_bom_ref")
+	a.cmd(brcBuyer, "cst", cstapi.Contract, "cost_scenario.save_draft", map[string]any{"id": "scenario.g", "expected_version": 1, "data": scenario()})
+	e := a.cmd(brcCostChecker, "cst", cstapi.Contract, "cost_scenario.evaluate", map[string]any{"id": "scenario.g", "expected_version": 2})
+	evaluation := a.get(brcCostChecker, "/api/brant/v1/cst/cost_evaluations/"+brcStr(e["object_id"]))
+	f := a.cmd(brcCostChecker, "cst", cstapi.Contract, "cost_snapshot.freeze", map[string]any{"scenario_id": "scenario.g", "expected_version": 2,
+		"evaluation_id": evaluation["evaluation_id"], "result_hash": evaluation["result_hash"], "selection_reason": "补充询价成本已核实"})
+	snapshot := map[string]any{"snapshot_id": f["object_id"], "result_hash": evaluation["result_hash"]}
+
+	// The quotes. data is quote.1's apparel draft; small is the same on the generic inquiry.
+	small := func(profile string) map[string]any {
+		data, _ := a.quoteData()
+		data["rfq_ref"], data["cost_snapshot_ref"] = generic, snapshot
+		first := brcMap(brcList(data["lines"])[0])
+		first["quantity"] = "10"
+		data["lines"] = []any{first}
+		if profile == "" {
+			delete(data, "document_profile")
+		}
+		return data
+	}
+	mismatch(brcSales, "trd", trdapi.Contract, "quote.save_draft", map[string]any{"quote_id": "quote.x1", "expected_version": 0, "data": small("apparel")},
+		"/args/data/document_profile")
+	onApparel, proof := a.quoteData()
+	delete(onApparel, "document_profile")
+	mismatch(brcSales, "trd", trdapi.Contract, "quote.save_draft", map[string]any{"quote_id": "quote.x2", "expected_version": 0, "data": onApparel},
+		"/args/data/document_profile")
+	for _, id := range []string{"quote.x1", "quote.x2"} {
+		a.read(brcSales, "/api/brant/v1/trd/quotes/"+id, http.StatusNotFound)
+	}
+
+	// The generic quote, its acceptance and the generic order of the same customer.
+	const trd = trdapi.Contract
+	a.cmd(brcSales, "trd", trd, "quote.save_draft", map[string]any{"quote_id": "quote.g", "expected_version": 0, "data": small("")})
+	a.cmd(brcSales, "trd", trd, "quote.freeze", map[string]any{"quote_id": "quote.g", "expected_version": 1, "working_revision": 1})
+	q := a.get(brcSales, "/api/brant/v1/trd/quotes/quote.g")
+	hash := brcStr(brcDig(q, "revisions", 0, "business_hash"))
+	if q["document_profile"] != "generic" || len(brcList(q["plugin_snapshots"])) != 0 {
+		t.Fatalf("the generic quote %v with the plugin snapshots %v", q["document_profile"], q["plugin_snapshots"])
+	}
+	a.cmd(brcSales, "trd", trd, "quote.submit_review", map[string]any{"quote_id": "quote.g", "expected_version": 2, "business_revision": 1,
+		"review_request_id": "review.quote.g", "target_command": trdapi.TargetActivate})
+	a.cmd(brcQuoteReviewer, "trd", trd, "quote.review.decide", map[string]any{"quote_id": "quote.g", "expected_version": 3,
+		"review_request_id": "review.quote.g", "business_hash": hash, "decision": trdapi.DecisionApprove, "approval_id": "approval.quote.g",
+		"expires_at": kernel.FormatTimestamp(time.Now().Add(24 * time.Hour)), "reason": "内容核对无误", "evidence": proof})
+	a.cmd(brcSales, "trd", trd, "quote.activate", map[string]any{"quote_id": "quote.g", "expected_version": 4, "business_revision": 1,
+		"approval_id": "approval.quote.g", "expected_approval_effectivity_version": 1})
+	a.source(brcSales, "mail.g", "合成客户邮件：确认接受补充报价（ST01 红 S，10 PCS）。")
+	a.cmd(brcSales, "trd", trd, "quote.response.record", map[string]any{"response_id": "response.g", "quote_id": "quote.g",
+		"business_revision": 1, "business_hash": hash, "classification": trdapi.ClassificationFullUnconditional, "summary": "客户回复：全部接受",
+		"source_ref": map[string]any{"source_id": "mail.g", "locator": "response.g"}, "received_at": kernel.FormatTimestamp(time.Now()),
+		"received_at_basis": trdapi.ArrivalChannelServer})
+	a.cmd(brcVerifier, "trd", trd, "quote.response.verify", map[string]any{"response_id": "response.g", "acceptance_id": "acceptance.g",
+		"business_revision": 1, "business_hash": hash, "customer_ref": map[string]any{"party_id": "customer.1", "revision": a.customerRevision},
+		"contact_ref": map[string]any{"contact_id": "contact.1", "row_version": 2}, "line_ids": []string{"L1"}})
+	a.cmd(brcSales, "trd", trd, "order.prepare", map[string]any{"order_id": "order.g", "quote_id": "quote.g", "business_revision": 1,
+		"business_hash": hash, "acceptance_id": "acceptance.g"})
+	if o := a.get(brcSales, "/api/brant/v1/trd/orders/order.g"); o["document_profile"] != "generic" {
+		t.Fatalf("order.g is %v", o["document_profile"])
+	}
+
+	// One shipment of the apparel order and the generic order: refused before anything is prepared.
+	mismatch(brcMerchandiser, "ful", fulapi.Contract, fulapi.CommandPrepareShipment, map[string]any{"shipment_id": "shipment.mix", "order_id": "order.1",
+		"order_ids": []string{"order.1", "order.g"}, "route": fulapi.RouteSupplierDirect, "lines": []any{map[string]any{"line_id": "S1",
+			"order_line_id": "L1", "quantity": "1", "supplier_delivery": map[string]any{"delivery_id": "delivery.1", "line_id": "L1", "version": 1},
+			"quality_release_id": "rel.L1"}}}, "/args/order_id")
+	a.read(brcMerchandiser, "/api/brant/v1/ful/shipments/shipment.mix", http.StatusNotFound)
+
+	// Design 5.1 rule 1 as the code has it: GEN01 is a cell of a generic style. INQ takes it into an
+	// apparel inquiry; the inquiry's costing is refused, for the SKU is no cell of the cost BOM's
+	// style, so nothing is ever quoted on it. The refusal is not DOCUMENT_PROFILE_MISMATCH.
+	a.cmd(brcSales, "cat", catapi.Contract, "sku.save_draft", map[string]any{"id": "GEN01", "expected_version": 0, "name": "GEN01", "base_uom": "PCS"})
+	a.cmd(brcSales, "cat", catapi.Contract, "sku.confirm", map[string]any{"id": "GEN01", "expected_version": 1, "evidence_ids": []string{"source.1"}})
+	// CAT asks the fabric parameters of every style, whatever its profile.
+	value := func(v, unit string) map[string]any {
+		return map[string]any{"value": v, "unit": unit, "measured": true, "source_evidence_id": "tech.pack"}
+	}
+	a.cmd(brcSales, "cat", catapi.Contract, "item.save_draft", map[string]any{"id": "item.gen", "expected_version": 0,
+		"document_profile": catapi.ProfileGeneric, "style_code": "GEN", "fabric_composition": "polyester", "fabric_width": value("150", catapi.UnitCentimetre),
+		"fabric_gsm": value("120", catapi.UnitGSM), "warp_shrinkage": value("1", catapi.UnitPercent), "weft_shrinkage": value("1", catapi.UnitPercent),
+		"dye_lot_policy": catapi.DyeLotNone, "variants": []any{map[string]any{"color_code": "one", "size_code": "one", "sku_id": "GEN01",
+			"spec_revision": 1}}})
+	a.cmd(brcMerchandiser, "cat", catapi.Contract, "item.confirm", map[string]any{"id": "item.gen", "expected_version": 1, "revision": 1,
+		"evidence_ids": []string{"source.1"}})
+	a.cmd(brcSales, "inq", inqapi.Contract, "rfq.save_draft", map[string]any{"id": "rfq.mix", "expected_version": 0, "customer_id": "customer.1",
+		"contact_id": "contact.1", "source_ids": []string{"source.1"}, "document_profile": "apparel", "lines": []any{
+			map[string]any{"line_id": "L1", "sku_id": "ST01.red.S", "quantity": "5", "uom": "PCS", "source_id": "source.1", "locator": "混单一"},
+			map[string]any{"line_id": "L2", "sku_id": "GEN01", "quantity": "5", "uom": "PCS", "source_id": "source.1", "locator": "混单二"}}})
+	mixed := a.cmd(brcSales, "inq", inqapi.Contract, "rfq.confirm_scope", map[string]any{"id": "rfq.mix", "expected_version": 1,
+		"evidence_ids": []string{"source.1"}})
+	if mixed["status"] != inqapi.StatusReady {
+		t.Fatalf("the inquiry with a SKU of a generic style: %v", mixed)
+	}
+	gen := brcMap(a.offerLines("5.00")[0])
+	gen["id"], gen["sku"], gen["moq"] = "OL2", map[string]any{"sku_id": "GEN01", "spec_revision": 1}, line["moq"]
+	gen["tax_application_ref"] = a.config("tax_application", "purchase.GEN01", map[string]any{"name": "purchase GEN01", "side": polapi.TaxSidePurchase,
+		"subject_kind": polapi.SubjectSKU, "subject_id": "GEN01", "tax_profile": a.zero, "jurisdiction": "CN", "basis_note": "synthetic"})
+	a.cmd(brcBuyer, "sup", supapi.Contract, "supplier_offer.save_draft", map[string]any{"id": "offer.mix", "expected_version": 0,
+		"data": map[string]any{"supplier": map[string]any{"party_id": "supplier.A", "row_version": 2},
+			"rfq": map[string]any{"rfq_id": "rfq.mix", "row_version": mixed["row_version"]}, "rfq_line_ids": []string{"L1", "L2"},
+			"origin": map[string]any{"kind": supapi.OriginUnsolicited}, "valid_from": kernel.FormatTimestamp(a.from),
+			"valid_until": kernel.FormatTimestamp(a.until), "lines": []any{line, gen},
+			"evidence": []any{map[string]any{"source_id": "supplier.quotes", "locator": "supplier.A 报价"}}}})
+	a.cmd(brcCostChecker, "sup", supapi.Contract, "supplier_offer.verify", map[string]any{"id": "offer.mix", "expected_version": 1,
+		"working_revision": 1, "evidence": []any{map[string]any{"source_id": "evidence", "locator": "核实依据 offer.mix"}}})
+	a.cmd(brcBuyer, "cst", cstapi.Contract, "costing_context.save_draft", map[string]any{"id": "context.mix", "expected_version": 0,
+		"data": map[string]any{"rfq_ref": map[string]any{"id": "rfq.mix", "row_version": mixed["row_version"]}, "context_kind": cstapi.ContextActual,
+			"lines": []any{map[string]any{"line_id": "L1", "sku_id": "ST01.red.S", "sku_spec_revision": 1, "quantity": "5", "unit_ref": a.pcs},
+				map[string]any{"line_id": "L2", "sku_id": "GEN01", "sku_spec_revision": 1, "quantity": "5", "unit_ref": a.pcs}},
+			"calculation_currency_ref": a.usd, "pricing_policy_ref": a.policy,
+			"comparison_basis": map[string]any{"specification_basis": "TECH-01-r1", "named_place_ref": a.place,
+				"required_fee_type_refs": []any{}, "tax_basis": "synthetic_zero_nonrecoverable", "cost_basis": cstapi.CostBasisNominalDirect,
+				"sales_trade_terms_ref": a.trade, "sales_payment_terms_ref": a.payment,
+				"delivery": map[string]any{"kind": cstapi.DeliveryFixed, "date": "2027-01-31", "milestone": cstapi.MilestoneHandover,
+					"place_ref": a.place, "time_zone": "Asia/Shanghai"}}}})
+	a.cmd(brcCostChecker, "cst", cstapi.Contract, "costing_context.verify", map[string]any{"id": "context.mix", "expected_version": 1,
+		"working_revision": 1, "evidence": []any{map[string]any{"source_id": "source.1", "locator": "混单"}}})
+	a.cmd(brcBuyer, "cst", cstapi.Contract, "cost_scenario.save_draft", map[string]any{"id": "scenario.mix", "expected_version": 0,
+		"data": map[string]any{"context_ref": map[string]any{"context_id": "context.mix", "revision": 1},
+			"allocations": []any{
+				map[string]any{"rfq_line_id": "L1", "purchase_quantity": "5", "purchase_unit_ref": a.pcs,
+					"source": map[string]any{"kind": cstapi.SupplySupplierOffer, "id": "offer.mix", "revision": 1, "condition_line_id": "OL1"}},
+				map[string]any{"rfq_line_id": "L2", "purchase_quantity": "5", "purchase_unit_ref": a.pcs,
+					"source": map[string]any{"kind": cstapi.SupplySupplierOffer, "id": "offer.mix", "revision": 1, "condition_line_id": "OL2"}}},
+			"logistics_offer_refs": []any{}, "selection_reason": "混单询价",
+			"cost_bom_ref": map[string]any{"bom_id": apparelBOM, "revision": 1}, "sourcing_mode": cstapi.SourcingFullPackage}})
+	status, out := a.post(brcCostChecker, "cst", cstapi.Contract, "cost_scenario.evaluate", map[string]any{"id": "scenario.mix", "expected_version": 1})
+	if status != http.StatusUnprocessableEntity || out["code"] != kernel.CodeReferenceInvalid || !httpHasPath(out, "/args/data/cost_bom_ref") {
+		t.Fatalf("the costing of an apparel inquiry that holds a SKU of a generic style: %d %v", status, out)
+	}
+	a.fact("code", out["code"], "field_errors", out["field_errors"], "design_5_1_rule_1", "not DOCUMENT_PROFILE_MISMATCH; INQ accepted the inquiry")
+}
