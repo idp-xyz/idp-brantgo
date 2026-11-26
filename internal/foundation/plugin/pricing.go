@@ -232,6 +232,11 @@ type StyleCell struct {
 // the company policy requires from one the line asked for. ApprovedAt is when the approval was
 // given (zero when there is none): after a substitution with sample impact an approval counts only
 // when it was given after the substitution (QuoteBOM.SampleRequiredFrom).
+//
+// Fallback marks the answer for DefaultSampleStage on a line of which neither the policy nor the
+// line itself requires a stage. Nothing requires that sample as long as the cost BOM requires none;
+// when QuoteBOM.SampleRequiredFrom is set, design 4.3 requires a new sample approval whatever the
+// policy says, and this is the stage it is judged at. The caller supplies it for every such line.
 type SampleFact struct {
 	Stage                string
 	FromPolicy           bool
@@ -240,7 +245,12 @@ type SampleFact struct {
 	ApprovedSpecRevision int64
 	SampleApprovalID     string
 	ApprovedAt           time.Time
+	Fallback             bool
 }
+
+// DefaultSampleStage is the stage a new sample approval is required at after a substitution with
+// sample impact when neither the company's policy nor the line names a stage: the default policy's.
+const DefaultSampleStage = SamplePP
 
 // QuoteLine is one quoted line: its quantity in the quoted unit, the quantity TRD's calculation
 // converted it to in the RFQ's unit, the confirmed style cells that hold its SKU and the sample

@@ -248,6 +248,10 @@ func (s Service) industryActive(ctx context.Context, exec bentopg.Executor, stag
 
 // guardSamples calls CAT's SampleGuard v1 for every sample stage the lines of d require: the stage
 // the company's policy requires of every line, and the stage a line names itself, which only adds.
+// A line of which neither requires a stage is asked for plugin.DefaultSampleStage as a fallback
+// fact: SampleGuard v1 runs before CostBOMGuard v1 (CAT before CST), so TRD cannot yet know whether
+// the cost BOM revision requires a new sample after a substitution (design 4.3), and the validator,
+// which learns it, must have an answer to judge — never none.
 // The calls run in (SKU, stage, specification, line) order so two commands lock the approval rows
 // in the same order. An unknown or inactive SKU is refused here; whether a missing approval or an
 // approval of another specification revision blocks is the validator's decision (APP-VAL-03), so
@@ -257,14 +261,21 @@ func guardSamples(ctx context.Context, exec bentopg.Executor, d quote.Data, poli
 		index      int
 		ref        catapi.SampleRef
 		fromPolicy bool
+		fallback   bool
 	}
 	var rows []named
 	for i, l := range d.Lines {
-		if policyStage != polapi.ApparelSampleNone && policyStage != "" {
-			rows = append(rows, named{i, catapi.SampleRef{SkuID: l.Sku.SkuID, SpecRevision: l.Sku.SpecRevision, Stage: policyStage}, true})
+		policy := policyStage != polapi.ApparelSampleNone && policyStage != ""
+		own := l.SampleStage != "" && l.SampleStage != policyStage
+		if policy {
+			rows = append(rows, named{index: i, ref: catapi.SampleRef{SkuID: l.Sku.SkuID, SpecRevision: l.Sku.SpecRevision, Stage: policyStage}, fromPolicy: true})
 		}
-		if l.SampleStage != "" && l.SampleStage != policyStage {
-			rows = append(rows, named{i, catapi.SampleRef{SkuID: l.Sku.SkuID, SpecRevision: l.Sku.SpecRevision, Stage: l.SampleStage}, false})
+		if own {
+			rows = append(rows, named{index: i, ref: catapi.SampleRef{SkuID: l.Sku.SkuID, SpecRevision: l.Sku.SpecRevision, Stage: l.SampleStage}})
+		}
+		if !policy && l.SampleStage == "" {
+			rows = append(rows, named{index: i, ref: catapi.SampleRef{SkuID: l.Sku.SkuID, SpecRevision: l.Sku.SpecRevision, Stage: plugin.DefaultSampleStage},
+				fallback: true})
 		}
 	}
 	slices.SortFunc(rows, func(a, b named) int {
@@ -281,7 +292,7 @@ func guardSamples(ctx context.Context, exec bentopg.Executor, d quote.Data, poli
 			return nil, v.Check(fmt.Sprintf("%s/lines/%d/sample_stage", prefix, row.index))
 		}
 		out[row.index] = append(out[row.index], plugin.SampleFact{Stage: row.ref.Stage, FromPolicy: row.fromPolicy, Approved: v.Approved && v.Code == "",
-			Code: v.Code, ApprovedSpecRevision: v.ApprovedSpec, SampleApprovalID: v.ApprovalID, ApprovedAt: v.ApprovedAt})
+			Code: v.Code, ApprovedSpecRevision: v.ApprovedSpec, SampleApprovalID: v.ApprovalID, ApprovedAt: v.ApprovedAt, Fallback: row.fallback})
 	}
 	return out, nil
 }
