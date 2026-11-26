@@ -593,8 +593,8 @@ func TestApparelInspectionOnTheComposedProcess(t *testing.T) {
 	q.must(err)
 	sku := lines[purapi.CommitmentLineRef{CommitmentID: "commitment.apparel", OrderLineID: "L1"}]
 	if g := lines[purapi.CommitmentLineRef{CommitmentID: "commitment.generic", OrderLineID: "L1"}]; g.DocumentProfile != "generic" ||
-		sku.DocumentProfile != "apparel" || sku.Code != "" {
-		t.Fatalf("PUR states %q and %q", g.DocumentProfile, sku.DocumentProfile)
+		sku.DocumentProfile != "apparel" || sku.Code != "" || g.ProfileCode != "" || sku.ProfileCode != "" {
+		t.Fatalf("PUR states %q and %q (%q, %q)", g.DocumentProfile, sku.DocumentProfile, g.ProfileCode, sku.ProfileCode)
 	}
 
 	// CAT: the style the inspection names holds the order line's SKU specification as RED M, warp
