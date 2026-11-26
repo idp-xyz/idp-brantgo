@@ -22182,6 +22182,10 @@
                           "selection_reason": {
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "sourcing_mode": {
+                            "minLength": 1,
+                            "type": "string"
                           }
                         },
                         "type": "object"
@@ -22473,6 +22477,10 @@
                                 "type": "array"
                               },
                               "selection_reason": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sourcing_mode": {
                                 "minLength": 1,
                                 "type": "string"
                               }
@@ -98275,6 +98283,10 @@
                               },
                               "revision": {
                                 "type": "integer"
+                              },
+                              "sourcing_mode": {
+                                "minLength": 1,
+                                "type": "string"
                               },
                               "style_content_hash": {
                                 "minLength": 1,

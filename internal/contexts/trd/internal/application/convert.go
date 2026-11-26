@@ -345,7 +345,7 @@ func quoteView(q *quote.Quote) (api.QuoteView, error) {
 			sv.ApprovalRuleIDs = []string{}
 		}
 		if b := s.Basis; b != nil {
-			sv.CostBasis = &api.PluginCostBasisView{BomID: b.BomID, Revision: b.Revision, ContentSHA256: b.ContentSHA256, StyleItemID: b.StyleID,
+			sv.CostBasis = &api.PluginCostBasisView{SourcingMode: b.SourcingMode, BomID: b.BomID, Revision: b.Revision, ContentSHA256: b.ContentSHA256, StyleItemID: b.StyleID,
 				StyleRevision: b.StyleRevision, StyleContentHash: b.StyleHash, UnmeasuredInputs: slices.Clone(b.Unmeasured)}
 			if sv.CostBasis.UnmeasuredInputs == nil {
 				sv.CostBasis.UnmeasuredInputs = []string{}

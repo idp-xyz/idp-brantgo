@@ -156,15 +156,21 @@ type Result struct {
 // cost BOM revision and style revision, for which colour and size each demand line was costed,
 // what triggered each surcharge and fee, and the obligations that were not charged a second time.
 type EstimateRecord struct {
-	ProviderID string            `json:"provider_id"`
-	BOM        BOMRef            `json:"cost_bom_ref"`
-	BOMHash    string            `json:"cost_bom_content_sha256"`
-	StyleID    string            `json:"style_item_id,omitempty"`
-	StyleRev   int64             `json:"style_revision,omitempty"`
-	StyleHash  string            `json:"style_content_hash,omitempty"`
-	Lines      []EstimateLine    `json:"lines"`
-	Triggers   []EstimateTrigger `json:"triggers"`
-	Skipped    []string          `json:"skipped_obligations"`
+	ProviderID string `json:"provider_id"`
+	// SourcingMode is how the garment is sourced. full_package: the record tells usage and
+	// minimums and the result holds no component of the cost BOM. cut_make_trim: its components are
+	// among the result's.
+	SourcingMode string            `json:"sourcing_mode"`
+	Usages       []EstimateUsage   `json:"usage"`
+	Minimums     []EstimateMinimum `json:"minimums"`
+	BOM          BOMRef            `json:"cost_bom_ref"`
+	BOMHash      string            `json:"cost_bom_content_sha256"`
+	StyleID      string            `json:"style_item_id,omitempty"`
+	StyleRev     int64             `json:"style_revision,omitempty"`
+	StyleHash    string            `json:"style_content_hash,omitempty"`
+	Lines        []EstimateLine    `json:"lines"`
+	Triggers     []EstimateTrigger `json:"triggers"`
+	Skipped      []string          `json:"skipped_obligations"`
 	// Unmeasured names what of the estimate rests on an estimate rather than a measurement
 	// ("cost_bom_line:<id>", "style:fabric_width"), whatever the policy it was computed under.
 	Unmeasured []string `json:"unmeasured_inputs"`

@@ -51,6 +51,32 @@ type Estimate struct {
 	Skipped    []string
 	// Unmeasured names the inputs of the estimate that are estimates, not measurements.
 	Unmeasured []string
+	// SourcingMode is the mode the provider estimated under: the scenario's. Usages and Minimums are
+	// what the cost BOM tells in either mode; in full_package they are all it contributes.
+	SourcingMode string
+	Usages       []EstimateUsage
+	Minimums     []EstimateMinimum
+}
+
+// EstimateUsage is what one cost BOM line uses over every demand line.
+type EstimateUsage struct {
+	SourceLineID string `json:"cost_bom_line_id"`
+	MaterialKind string `json:"material_kind"`
+	MaterialCode string `json:"material_code"`
+	Usage        string `json:"usage"`
+	Unit         string `json:"unit"`
+}
+
+// EstimateMinimum is a minimum of the cost BOM against the usage of one group of demand lines.
+type EstimateMinimum struct {
+	SurchargeID  string `json:"surcharge_id"`
+	Kind         string `json:"kind"`
+	MaterialCode string `json:"material_code"`
+	ColorCode    string `json:"color_code,omitempty"`
+	Usage        string `json:"usage"`
+	Threshold    string `json:"threshold"`
+	Unit         string `json:"unit"`
+	Triggered    bool   `json:"triggered"`
 }
 
 // EstimateLine is the colour and size a demand line was estimated for.

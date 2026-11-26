@@ -45,6 +45,9 @@ func estimate(t *testing.T, in plugin.CostEstimateInput) plugin.CostEstimateOutp
 	if in.BOM.Status == "" {
 		in.BOM.Status = plugin.BOMVerified
 	}
+	if in.SourcingMode == "" {
+		in.SourcingMode = plugin.SourcingCutMakeTrim // the mode in which the BOM is cost
+	}
 	out, err := NewCostProvider().Estimate(in)
 	if err != nil {
 		t.Fatalf("estimate: %v", err)
@@ -57,6 +60,9 @@ func refused(t *testing.T, in plugin.CostEstimateInput, code string) {
 	in.Currency = usd
 	if in.BOM.Status == "" {
 		in.BOM.Status = plugin.BOMVerified
+	}
+	if in.SourcingMode == "" {
+		in.SourcingMode = plugin.SourcingCutMakeTrim
 	}
 	_, err := NewCostProvider().Estimate(in)
 	if plugin.CodeOf(err) != code {
@@ -214,10 +220,10 @@ func TestFormulaBasesWastageShrinkageAndRounding(t *testing.T) {
 	knit := plugin.CostBOMLine{LineID: "knit", MaterialKind: cstapi.MaterialShell, MaterialCode: "fabric.knit", Unit: "KG", Consumption: dec("1.5"),
 		Wastage: dec("0.05"), Shrinkage: dec("1.02"), Formula: plugin.FormulaGSM, GSM: decp("180"), Measured: true,
 		Price: &plugin.SupplyPrice{UnitPrice: dec("42"), Basis: dec("10")}}
-	labour := plugin.CostBOMLine{LineID: "cm", MaterialKind: cstapi.MaterialLabor, MaterialCode: "cm.basic", Unit: "PCS", SizeGraded: true,
-		Grades:  []plugin.CostSizeGrade{{SizeCode: "M", Consumption: dec("1")}, {SizeCode: "3XL", Consumption: dec("1"), LabourDelta: money(35)}},
+	box := plugin.CostBOMLine{LineID: "box", MaterialKind: cstapi.MaterialPackaging, MaterialCode: "pack.box", Unit: "PCS", SizeGraded: true,
+		Grades:  []plugin.CostSizeGrade{{SizeCode: "M", Consumption: dec("1")}, {SizeCode: "3XL", Consumption: dec("1")}},
 		Wastage: dec("0"), Shrinkage: dec("1"), Formula: plugin.FormulaDirect, Measured: true, Price: price("1.10")}
-	out := estimate(t, plugin.CostEstimateInput{BOM: plugin.CostBOM{Lines: []plugin.CostBOMLine{width, knit, labour}},
+	out := estimate(t, plugin.CostEstimateInput{BOM: plugin.CostBOM{Lines: []plugin.CostBOMLine{width, knit, box}},
 		Lines: []plugin.CostDemandLine{demand("L1", "red", "M", "7"), demand("L2", "red", "3XL", "3")}})
 	checkShares(t, out)
 
@@ -236,13 +242,8 @@ func TestFormulaBasesWastageShrinkageAndRounding(t *testing.T) {
 	if !k.Usage.Equal(dec("2.8917")) || k.Unit != "KG" || k.Shares[0].Amount.MinorString() != "850" || k.Shares[1].Amount.MinorString() != "364" {
 		t.Fatalf("knit %s %+v", k.Usage, k.Shares) // 7 × 0.28917 × 4.2 = 8.501598; 3 × ... = 3.643542
 	}
-	// The make price is a labour component; the 3XL premium is a labour component of its own.
-	if cm := component(t, out, "bom:cm"); cm.Kind != plugin.ComponentLabour || cm.Amount.MinorString() != "1100" {
-		t.Fatalf("make %+v", cm)
-	}
-	premium := component(t, out, "bom:cm:size_cm")
-	if premium.Kind != plugin.ComponentLabour || premium.Amount.MinorString() != "105" || len(premium.Shares) != 1 || premium.Shares[0].LineID != "L2" {
-		t.Fatalf("size premium %+v", premium)
+	if b := component(t, out, "bom:box"); b.Kind != plugin.ComponentMaterial || b.Amount.MinorString() != "1100" {
+		t.Fatalf("packaging %+v", b)
 	}
 
 	// A width formula without the effective width, a line without a price: refused, never guessed.
@@ -405,5 +406,78 @@ func TestASecondValidatorOfAProfileIsRefused(t *testing.T) {
 	bare.Manifest.ID, bare.Manifest.Checks = "industry.other", nil
 	if err := r.Register(bare); err != nil {
 		t.Fatalf("a plugin without validators: %v", err)
+	}
+}
+
+// Owner decision 2026-11-26, the two sourcing modes. full_package: the supplier's price holds the
+// materials and the labour, so the cost BOM yields no component and no amount; it still tells the
+// usage of each line and each minimum against its threshold, and needs no supply price.
+// cut_make_trim: the purchase price is the processing fee and the BOM lists what the company
+// supplies; a labor_cm line or a size labour premium would count the fee's labour twice and is
+// refused. The mode is stated: without it nothing is estimated.
+func TestTheSourcingModeDecidesWhatTheCostBOMContributes(t *testing.T) {
+	fabric := shell(grade("S", "1.5"), grade("M", "1.5"))
+	lines := []plugin.CostDemandLine{demand("R1", "red", "S", "200"), demand("B1", "blue", "S", "70"), demand("B2", "blue", "M", "50")}
+	pattern := plugin.CostBOMSurcharge{SurchargeID: "pattern", Kind: plugin.SurchargePattern, Scope: plugin.ScopePerStyle, Amount: money(12000),
+		Allocation: plugin.AllocationQty}
+	bom := plugin.CostBOM{Lines: []plugin.CostBOMLine{fabric}, Surcharges: []plugin.CostBOMSurcharge{mcq("300", money(20000)), pattern}}
+
+	cmt := estimate(t, plugin.CostEstimateInput{BOM: bom, Lines: lines, SourcingMode: plugin.SourcingCutMakeTrim})
+	checkShares(t, cmt)
+	// 480 M at 2.00, the blue surcharge (180 M under 300 M) and the pattern fee.
+	if cmt.Amount.MinorString() != "128000" || len(cmt.Components) != 3 {
+		t.Fatalf("cut_make_trim: %s in %d components", cmt.Amount, len(cmt.Components))
+	}
+
+	// The same BOM without any price or amount, bought as a full package.
+	unpriced := bom
+	free := fabric
+	free.Price = nil
+	unpriced.Lines = []plugin.CostBOMLine{free}
+	unpriced.Surcharges = []plugin.CostBOMSurcharge{mcq("300", nil), pattern}
+	for name, b := range map[string]plugin.CostBOM{"priced": bom, "unpriced": unpriced} {
+		full := estimate(t, plugin.CostEstimateInput{BOM: b, Lines: lines, SourcingMode: plugin.SourcingFullPackage})
+		if !full.Adoptable || len(full.Components) != 0 || !full.Amount.IsZero() {
+			t.Fatalf("full_package, %s BOM: %s in %d components", name, full.Amount, len(full.Components))
+		}
+		if len(full.Usages) != 1 || full.Usages[0].SourceLineID != "shell" || !full.Usages[0].Usage.Equal(dec("480")) || full.Usages[0].Unit != "M" {
+			t.Fatalf("full_package, %s BOM: usage %+v", name, full.Usages)
+		}
+		// blue, then red: the minimum it would have triggered is told, not charged.
+		if len(full.Minimums) != 2 || full.Minimums[0].ColorCode != "blue" || !full.Minimums[0].Triggered || !full.Minimums[0].Usage.Equal(dec("180")) ||
+			!full.Minimums[0].Threshold.Equal(dec("300")) || full.Minimums[1].ColorCode != "red" || full.Minimums[1].Triggered {
+			t.Fatalf("full_package, %s BOM: minimums %+v", name, full.Minimums)
+		}
+	}
+	// cut_make_trim tells the same usage and minimums beside its components.
+	if len(cmt.Usages) != 1 || len(cmt.Minimums) != 2 || !cmt.Minimums[0].Triggered {
+		t.Fatalf("cut_make_trim: usage %+v minimums %+v", cmt.Usages, cmt.Minimums)
+	}
+	// A size without a grade is refused in either mode: the usage would be a guess.
+	refused(t, plugin.CostEstimateInput{BOM: bom, Lines: []plugin.CostDemandLine{demand("X1", "red", "3XL", "5")}, SourcingMode: plugin.SourcingFullPackage},
+		cstapi.CodeBOMSizeGradeMissing)
+
+	labour := plugin.CostBOMLine{LineID: "cm", MaterialKind: cstapi.MaterialLabor, MaterialCode: "cm.basic", Unit: "PCS", Consumption: dec("1"),
+		Wastage: dec("0"), Shrinkage: dec("1"), Formula: plugin.FormulaDirect, Measured: true, Price: price("1.10")}
+	premium := shell(grade("S", "1.5"), plugin.CostSizeGrade{SizeCode: "M", Consumption: dec("1.5"), LabourDelta: money(35)})
+	for name, b := range map[string]plugin.CostBOM{"a labor_cm line": {Lines: []plugin.CostBOMLine{fabric, labour}}, "a size labour premium": {Lines: []plugin.CostBOMLine{premium}}} {
+		_, err := NewCostProvider().Estimate(plugin.CostEstimateInput{Currency: usd, SourcingMode: plugin.SourcingCutMakeTrim, Lines: lines,
+			BOM: plugin.CostBOM{Status: plugin.BOMVerified, Lines: b.Lines}})
+		if plugin.CodeOf(err) != cstapi.CodeChargeDoubleCount {
+			t.Fatalf("cut_make_trim with %s: %v", name, err)
+		}
+		// Bought as a full package the same BOM is read without objection: nothing of it is cost.
+		full := estimate(t, plugin.CostEstimateInput{BOM: b, Lines: lines, SourcingMode: plugin.SourcingFullPackage})
+		if len(full.Components) != 0 || !full.Amount.IsZero() {
+			t.Fatalf("full_package with %s: %+v", name, full.Components)
+		}
+	}
+
+	for _, mode := range []string{"", "subcontract"} {
+		_, err := NewCostProvider().Estimate(plugin.CostEstimateInput{Currency: usd, SourcingMode: mode, Lines: lines,
+			BOM: plugin.CostBOM{Status: plugin.BOMVerified, Lines: bom.Lines}})
+		if plugin.CodeOf(err) != cstapi.CodeCostInputNotReady {
+			t.Fatalf("mode %q: %v", mode, err)
+		}
 	}
 }

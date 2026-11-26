@@ -42,6 +42,19 @@ const (
 	AllocationQty  = "allocate_by_qty"
 )
 
+// Sourcing modes of a garment (owner decision 2026-11-26): how it is bought decides what the cost
+// BOM contributes. There is no third mode and no default.
+const (
+	// SourcingFullPackage: the supplier delivers the finished garment, materials and labour in its
+	// price. The cost is what the supply conditions say; the cost BOM is read for what it tells
+	// (usage, the minimums it would reach) and contributes no component.
+	SourcingFullPackage = "full_package"
+	// SourcingCutMakeTrim: the company supplies the materials and the purchase price is the
+	// processing fee. The cost BOM lists what the company supplies and its components are added; a
+	// labour line or a size labour premium in it would count the fee's labour twice and is refused.
+	SourcingCutMakeTrim = "cut_make_trim"
+)
+
 // Kinds of an estimated component.
 const (
 	ComponentMaterial  = "material"    // one cost BOM line over every demand line
@@ -162,6 +175,30 @@ type CostComponent struct {
 	RawAmount    kernel.Decimal
 	Amount       kernel.Money
 	Shares       []CostShare
+}
+
+// CostUsage is what one cost BOM line uses over every demand line, in the line's unit: information
+// in both sourcing modes, the basis of a material component only in cut_make_trim.
+type CostUsage struct {
+	SourceLineID string
+	MaterialKind string
+	MaterialCode string
+	Unit         string
+	Usage        kernel.Decimal
+}
+
+// CostMinimum is a minimum (dye lot, trim) as the estimate judged it for one group of demand lines:
+// the usage against the threshold and whether it is below it. In cut_make_trim a triggered minimum
+// is also a surcharge component; in full_package it is information only (the supplier bears it).
+type CostMinimum struct {
+	SurchargeID  string
+	Kind         string
+	MaterialCode string
+	ColorCode    string
+	Usage        kernel.Decimal
+	Threshold    kernel.Decimal
+	Unit         string
+	Triggered    bool
 }
 
 // QuotePolicy is the company policy an apparel quote is validated under (APP-D01, APP-D03).

@@ -94,7 +94,23 @@ type ScenarioData struct {
 	// did. ai:"-" keeps it out of the Q01 tool schema (the wave's rule: S7-04 changes the bundle on
 	// purpose); the HTTP decoder and the gateway's Go type still take it.
 	CostBOMRef *ScenarioBOMRef `json:",omitempty" ai:"-"`
+	// SourcingMode states how the garment of an apparel scenario is sourced: full_package or
+	// cut_make_trim. An apparel scenario must state it (no default, no inference from the BOM); a
+	// generic one is refused with it. Out of the Q01 tool schema and of the request hash when empty,
+	// like CostBOMRef.
+	SourcingMode string `json:",omitempty" ai:"-"`
 }
+
+// Sourcing modes of an industry scenario (owner decision 2026-11-26). full_package: the supplier
+// delivers the finished garment, and the cost is what the supply conditions say; the cost BOM is
+// cited, guarded and read for what it tells (usage, the minimums it would reach) and contributes no
+// cost component. cut_make_trim: the purchase allocation's price is the processing fee and the cost
+// BOM lists what the company itself supplies; its components are added, and a labor_cm line or a
+// size labour premium in it is refused (CHARGE_DOUBLE_COUNT).
+const (
+	SourcingFullPackage = "full_package"
+	SourcingCutMakeTrim = "cut_make_trim"
+)
 
 // ScenarioBOMRef names one revision of a cost BOM.
 type ScenarioBOMRef struct {
@@ -201,6 +217,9 @@ func (d ScenarioData) validate(p string) error {
 	}
 	if d.SelectionReason != "" && !text(d.SelectionReason, maxText) {
 		return schema(p + "/selection_reason")
+	}
+	if d.SourcingMode != "" && d.SourcingMode != SourcingFullPackage && d.SourcingMode != SourcingCutMakeTrim {
+		return schema(p + "/sourcing_mode")
 	}
 	if r := d.CostBOMRef; r != nil {
 		if !kernel.ValidIdentifier(r.BomID) {
@@ -344,18 +363,45 @@ type EvaluationResult struct {
 // are among the result's, with kind material, labour, surcharge or one_off_fee and source kind
 // cost_bom.
 type EvaluatedEstimate struct {
-	ProviderID string             `json:"provider_id"`
-	BOM        EvaluatedBOM       `json:"cost_bom_ref"`
-	BOMHash    string             `json:"cost_bom_content_sha256"`
-	StyleID    string             `json:"style_item_id,omitempty"`
-	StyleRev   int64              `json:"style_revision,omitempty"`
-	StyleHash  string             `json:"style_content_hash,omitempty"`
-	Lines      []EstimatedLine    `json:"lines"`
-	Triggers   []EstimatedTrigger `json:"triggers"`
-	Skipped    []string           `json:"skipped_obligations"`
+	ProviderID string `json:"provider_id"`
+	// SourcingMode is full_package or cut_make_trim. In full_package the result holds no component
+	// of the cost BOM: Usages and Minimums are what the BOM tells.
+	SourcingMode string             `json:"sourcing_mode"`
+	Usages       []EstimatedUsage   `json:"usage"`
+	Minimums     []EstimatedMinimum `json:"minimums"`
+	BOM          EvaluatedBOM       `json:"cost_bom_ref"`
+	BOMHash      string             `json:"cost_bom_content_sha256"`
+	StyleID      string             `json:"style_item_id,omitempty"`
+	StyleRev     int64              `json:"style_revision,omitempty"`
+	StyleHash    string             `json:"style_content_hash,omitempty"`
+	Lines        []EstimatedLine    `json:"lines"`
+	Triggers     []EstimatedTrigger `json:"triggers"`
+	Skipped      []string           `json:"skipped_obligations"`
 	// Unmeasured names what of the estimate rests on an estimate rather than a measurement
 	// ("cost_bom_line:<id>", "style:fabric_width"); a quote on the snapshot is judged on it.
 	Unmeasured []string `json:"unmeasured_inputs"`
+}
+
+// EstimatedUsage is what one cost BOM line uses over every demand line.
+type EstimatedUsage struct {
+	SourceLineID string `json:"cost_bom_line_id"`
+	MaterialKind string `json:"material_kind"`
+	MaterialCode string `json:"material_code"`
+	Usage        string `json:"usage"`
+	Unit         string `json:"unit"`
+}
+
+// EstimatedMinimum is a minimum of the cost BOM against the usage of one group of demand lines:
+// triggered means the usage is below the threshold. Only cut_make_trim charges it.
+type EstimatedMinimum struct {
+	SurchargeID  string `json:"surcharge_id"`
+	Kind         string `json:"kind"`
+	MaterialCode string `json:"material_code"`
+	ColorCode    string `json:"color_code,omitempty"`
+	Usage        string `json:"usage"`
+	Threshold    string `json:"threshold"`
+	Unit         string `json:"unit"`
+	Triggered    bool   `json:"triggered"`
 }
 
 // EvaluatedBOM is the cost BOM revision an estimate read.

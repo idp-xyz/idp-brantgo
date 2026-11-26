@@ -88,6 +88,9 @@ func MergeFindings(findings []Finding) Verdict {
 // matrix gives their SKU, and the company's measurement policy. The context read every value before
 // the call; pricing.go declares the parts. Money stays in minor units.
 type CostEstimateInput struct {
+	// SourcingMode is how the garment is sourced, SourcingFullPackage or SourcingCutMakeTrim: the
+	// context states it, the provider never infers it from the BOM.
+	SourcingMode string
 	// Currency is the calculation currency. Every price, labour delta and fee is stated in it.
 	Currency kernel.Currency
 	BOM      CostBOM
@@ -109,6 +112,10 @@ type CostEstimateOutput struct {
 	Components []CostComponent
 	// Skipped are the surcharges whose obligation was already charged.
 	Skipped []string
+	// Usages and Minimums are what the cost BOM tells in either sourcing mode: the usage of each
+	// line, and each minimum against its threshold.
+	Usages   []CostUsage
+	Minimums []CostMinimum
 }
 
 // CostProvider is cost.estimate.v1 bound to one document profile. It does not touch a database.

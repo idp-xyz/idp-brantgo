@@ -62,6 +62,9 @@ type PluginPolicy struct {
 // activation guards exactly this, whatever the activating actor may read in CST, and a style that
 // moved since is a stale cost.
 type PluginBasis struct {
+	// SourcingMode is how the cost snapshot says the garment is sourced (full_package or
+	// cut_make_trim): what the cost the quote is priced on consists of.
+	SourcingMode  string            `json:"sourcing_mode"`
 	BomID         string            `json:"bom_id"`
 	Revision      int64             `json:"revision"`
 	ContentSHA256 string            `json:"content_sha256"`

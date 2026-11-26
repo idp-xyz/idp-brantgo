@@ -132,7 +132,7 @@ func (s Service) industryFacts(ctx context.Context, d quote.Data, policy *polapi
 		f.refusal = ineligible("The cost snapshot carries no estimate of the document profile's cost provider; evaluate and freeze the costing again")
 	default:
 		e := snapshot.Estimate
-		f.basis = &quote.PluginBasis{BomID: e.BOM.BomID, Revision: e.BOM.Revision, ContentSHA256: e.BOMHash, Path: "/cost_snapshot_ref",
+		f.basis = &quote.PluginBasis{SourcingMode: e.SourcingMode, BomID: e.BOM.BomID, Revision: e.BOM.Revision, ContentSHA256: e.BOMHash, Path: "/cost_snapshot_ref",
 			StyleID: e.StyleID, StyleRevision: e.StyleRev, StyleHash: e.StyleHash, Lines: []quote.PluginBasisLine{},
 			Unmeasured: slices.Sorted(slices.Values(e.Unmeasured))}
 		if f.basis.Unmeasured == nil {

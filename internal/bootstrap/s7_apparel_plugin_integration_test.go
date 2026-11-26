@@ -90,9 +90,14 @@ func fabricLine(material string, offer supapi.SupplyConditionRef, mode, consumpt
 		FormulaBasis: cstapi.FormulaWidth, Supply: &cstapi.SupplyRef{Kind: offer.Kind, ID: offer.ID, Revision: offer.Revision}, Grades: grades}
 }
 
+// evaluatedWith evaluates d citing cost BOM bom (none for ""), as a cut_make_trim scenario unless d
+// states its sourcing mode: the mode in which the BOM is cost.
 func (q *trdWorld) evaluatedWith(d cstapi.ScenarioData, bom string) (cstapi.EvaluationReceipt, error) {
 	if bom != "" {
 		d.CostBOMRef = &cstapi.ScenarioBOMRef{BomID: bom, Revision: 1}
+	}
+	if d.SourcingMode == "" {
+		d.SourcingMode = cstapi.SourcingCutMakeTrim
 	}
 	return q.evaluated(d)
 }
@@ -729,7 +734,7 @@ func TestApparelActivationGuardsTheSealedCostBOMWhateverTheActorReads(t *testing
 		Lines: []cstapi.CostBOMLine{{LineID: "T1", MaterialKind: cstapi.MaterialTrim, MaterialCode: "trim.1", Unit: "M", GradingMode: cstapi.GradingUniform,
 			ConsumptionPerUnit: "0.05", WastageRatio: "0", ShrinkageFactor: "1", Measured: true, FormulaBasis: cstapi.FormulaDirect,
 			Supply: &cstapi.SupplyRef{Kind: supapi.KindSupplierOffer, ID: "offer.trim", Revision: 1}}}})
-	scenario.CostBOMRef = &cstapi.ScenarioBOMRef{BomID: "bom.a1", Revision: 1}
+	scenario.CostBOMRef, scenario.SourcingMode = &cstapi.ScenarioBOMRef{BomID: "bom.a1", Revision: 1}, cstapi.SourcingCutMakeTrim
 	_, err := q.c.CST.SaveScenario(costing, cstapi.SaveScenario{IdempotencyKey: q.key(), ScenarioID: "scenario.a1", Data: scenario})
 	q.must(err)
 	ev, err := q.evaluate(checker, "scenario.a1", 1)
@@ -873,4 +878,125 @@ func TestApparelActivationWhileThePluginDrainsAndAfterASubstitutionRequest(t *te
 	q.must(err)
 	_, err = q.c.TRD.Activate(q.author, q.activateCmd("quote.d2", second.RowVersion, 1, "approval.quote.d2"))
 	q.want(err, cstapi.CodeBOMSubstitutionUnapproved)
+}
+
+// Owner decision 2026-11-26: an apparel scenario states how the garment is sourced and the cost
+// follows from that. full_package: the cost is what the supply conditions say, and the cost BOM,
+// still cited, guarded and estimated, contributes no component (design test APP-T01's figures:
+// 960.00 sold, 660.00 cost, 300.00 profit). cut_make_trim: the purchase price is the processing fee
+// and the BOM's components are added; a labor_cm line would count the labour twice. The mode is in
+// the evaluation, in its hashes and in the cost basis the quote seals. No default, no inference.
+func TestApparelSourcingModeDecidesWhatTheCostBOMCosts(t *testing.T) {
+	q := newTrdWorld(t)
+	q.enableApparel()
+
+	// The fixture's apparel quote is a full package: 120 × 5.00 and 60.00 freight, nothing from the BOM.
+	d := q.apparelData()
+	fixture := q.snapshot(q.apparelSnap.SnapshotID)
+	if fixture.TotalMinor != "66000" {
+		t.Fatalf("the full-package fixture costs %s, not 660.00", fixture.TotalMinor)
+	}
+	view, err := q.c.CST.GetEvaluation(q.reviewer, fixture.EvaluationID)
+	q.must(err)
+	est := view.Result.Estimate
+	if est == nil || est.SourcingMode != cstapi.SourcingFullPackage || est.BOM.BomID != "bom.apparel" || len(est.Usages) != 1 ||
+		est.Usages[0].SourceLineID != "T1" || est.Usages[0].Usage != "6" || est.Usages[0].Unit != "M" {
+		t.Fatalf("the estimate of a full package: %+v", est)
+	}
+	fromBOM := func(r cstapi.EvaluationResult) int {
+		n := 0
+		for _, c := range r.Components {
+			if c.Source.Kind == "cost_bom" {
+				n++
+			}
+		}
+		return n
+	}
+	bound := func(v cstapi.EvaluationView, context, id string) bool {
+		return slices.ContainsFunc(v.Inputs, func(b cstapi.BoundInput) bool { return b.Context == context && b.ID == id && b.Use == cstapi.UseInput })
+	}
+	// The BOM is still a guarded input; its material prices are not read, so the trim's offer is none.
+	if fromBOM(view.Result) != 0 || !bound(view, cstapi.InputFromCST, "bom.apparel") || bound(view, cstapi.InputFromSUP, "offer.trim") {
+		t.Fatalf("full package: %d components of the BOM, inputs %+v", fromBOM(view.Result), view.Inputs)
+	}
+	saved, err := q.saveQuote(q.author, "quote.full", 0, d)
+	q.must(err)
+	_, err = q.freezeQuote(q.author, "quote.full", saved.RowVersion, 1)
+	q.must(err)
+	quoted := q.getQuote("quote.full")
+	if calc := quoted.Revisions[0].Calculation; calc == nil || calc.NetMinor != "96000" || calc.CostMinor != "66000" || calc.ProfitMinor != "30000" {
+		t.Fatalf("APP-T01's 960.00 / 660.00 / 300.00: %+v", quoted.Revisions[0].Calculation)
+	}
+	if basis := snapshotOf(t, quoted, 1, "freeze").CostBasis; basis == nil || basis.SourcingMode != cstapi.SourcingFullPackage || basis.BomID != "bom.apparel" {
+		t.Fatalf("the sealed cost basis: %+v", basis)
+	}
+
+	// One chain, one BOM (a fabric under its dye house's minimum), both modes.
+	scenario, _ := q.apparelChain("sm", []apparelCell{{sku: "sku.sm", color: "red", size: "M", qty: "120"}})
+	q.sku(q.author, "fabric.sm", true, "src.1")
+	fabric := q.materialOffer("offer.fabricsm", "fabric.sm", "2", q.metre())
+	dye := cstapi.CostBOMSurcharge{SurchargeID: "dye", Kind: cstapi.SurchargeDyeLot, Scope: cstapi.SurchargePerColor, MaterialCode: "fabric.sm",
+		MCQThreshold: "300", MCQUnit: "M", AmountMinor: "20000", Currency: "USD", MinorUnits: 2, Allocation: cstapi.AllocationQty}
+	data := cstapi.CostBOMData{DocumentProfile: "apparel", BaseSizeCode: "M", ItemID: "item.sm",
+		Lines: []cstapi.CostBOMLine{fabricLine("fabric.sm", fabric, cstapi.GradingUniform, "1.5", true)}, Surcharges: []cstapi.CostBOMSurcharge{dye}}
+	q.verifiedBOM("bom.sm", data)
+	scenario.CostBOMRef = &cstapi.ScenarioBOMRef{BomID: "bom.sm", Revision: 1}
+
+	// No default and no inference: an apparel scenario without a mode is refused.
+	_, err = q.evaluated(scenario)
+	if code(err) != cstapi.CodeCostInputNotReady || path(err) != "/args/data/sourcing_mode" {
+		t.Fatalf("an apparel scenario without a sourcing mode: %s at %s", code(err), path(err))
+	}
+	scenario.SourcingMode = cstapi.SourcingFullPackage
+	full, err := q.evaluated(scenario)
+	q.must(err)
+	fullView, err := q.c.CST.GetEvaluation(q.reviewer, full.EvaluationID)
+	q.must(err)
+	fe := fullView.Result.Estimate
+	// 180 M is under the minimum of 300 M: told, not charged; the cost is the offer's and the freight.
+	if full.TotalMinor != "66000" || fromBOM(fullView.Result) != 0 || fe.SourcingMode != cstapi.SourcingFullPackage || len(fe.Usages) != 1 ||
+		fe.Usages[0].Usage != "180" || len(fe.Minimums) != 1 || !fe.Minimums[0].Triggered || fe.Minimums[0].Usage != "180" ||
+		fe.Minimums[0].Threshold != "300" || fe.Minimums[0].ColorCode != "red" || bound(fullView, cstapi.InputFromSUP, "offer.fabricsm") {
+		t.Fatalf("full package: total %s, estimate %+v", full.TotalMinor, fe)
+	}
+	scenario.SourcingMode = cstapi.SourcingCutMakeTrim
+	cmt, err := q.evaluated(scenario)
+	q.must(err)
+	cmtView, err := q.c.CST.GetEvaluation(q.reviewer, cmt.EvaluationID)
+	q.must(err)
+	// The same fee and freight, plus 180 M at 2.00 and the 200.00 surcharge.
+	if cmt.TotalMinor != "122000" || fromBOM(cmtView.Result) != 2 || cmtView.Result.Estimate.SourcingMode != cstapi.SourcingCutMakeTrim ||
+		!bound(cmtView, cstapi.InputFromSUP, "offer.fabricsm") {
+		t.Fatalf("cut make trim: total %s, %d components of the BOM", cmt.TotalMinor, fromBOM(cmtView.Result))
+	}
+	if cmt.ResultHash == full.ResultHash || cmt.InputHash == full.InputHash {
+		t.Fatal("the two modes hash alike")
+	}
+
+	// cut_make_trim: the labour is the purchase price; a labor_cm line of the BOM is refused. The
+	// same BOM is read without objection for a full package, where nothing of it is cost.
+	labour := data
+	labour.Surcharges = nil
+	labour.Lines = append([]cstapi.CostBOMLine{}, data.Lines...)
+	labour.Lines = append(labour.Lines, cstapi.CostBOMLine{LineID: "cm", MaterialKind: cstapi.MaterialLabor, MaterialCode: "cm.basic", Unit: "PCS",
+		GradingMode: cstapi.GradingUniform, ConsumptionPerUnit: "1", WastageRatio: "0", ShrinkageFactor: "1", Measured: true, FormulaBasis: cstapi.FormulaDirect})
+	q.verifiedBOM("bom.sm.labour", labour)
+	scenario.CostBOMRef = &cstapi.ScenarioBOMRef{BomID: "bom.sm.labour", Revision: 1}
+	_, err = q.evaluated(scenario)
+	q.want(err, cstapi.CodeChargeDoubleCount)
+	scenario.SourcingMode = cstapi.SourcingFullPackage
+	if again, err := q.evaluated(scenario); err != nil || again.TotalMinor != "66000" {
+		t.Fatalf("a full package with a labour line in its BOM: %v, %s", err, again.TotalMinor)
+	}
+
+	// A generic scenario that states a sourcing mode is refused, as one that cites a cost BOM is.
+	generic := q.scenario("offer.1", "log.1")
+	generic.SourcingMode = cstapi.SourcingFullPackage
+	_, err = q.evaluated(generic)
+	if code(err) != plugin.CodeDocumentProfileMismatch || path(err) != "/args/data/sourcing_mode" {
+		t.Fatalf("a generic scenario with a sourcing mode: %s at %s", code(err), path(err))
+	}
+	generic.SourcingMode = "subcontract"
+	_, err = q.saveScenario(q.author, "scenario.badmode", 0, generic)
+	q.want(err, kernel.CodeSchemaInvalid)
 }

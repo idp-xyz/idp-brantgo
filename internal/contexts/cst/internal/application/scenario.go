@@ -421,6 +421,7 @@ func scenarioData(d api.ScenarioData) scenario.Data {
 	if r := d.CostBOMRef; r != nil {
 		out.CostBOM = &scenario.BOMRef{BomID: r.BomID, Revision: r.Revision}
 	}
+	out.SourcingMode = d.SourcingMode
 	return out
 }
 
@@ -445,6 +446,7 @@ func scenarioDataView(d scenario.Data) api.ScenarioData {
 	if r := d.CostBOM; r != nil {
 		out.CostBOMRef = &api.ScenarioBOMRef{BomID: r.BomID, Revision: r.Revision}
 	}
+	out.SourcingMode = d.SourcingMode
 	return out
 }
 

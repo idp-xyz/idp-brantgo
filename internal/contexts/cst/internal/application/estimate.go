@@ -38,7 +38,10 @@ import (
 // the style's effective fabric width; from POL the measurement policy of the costing context's
 // pricing policy. The provider itself reads nothing.
 
-const bomRefPath = "/args/data/cost_bom_ref"
+const (
+	bomRefPath = "/args/data/cost_bom_ref"
+	modePath   = "/args/data/sourcing_mode"
+)
 
 // estimated is what prepare read and computed for an industry costing.
 type estimated struct {
@@ -110,8 +113,11 @@ func (s Service) industryEstimate(ctx context.Context, in *scenario.Inputs, d sc
 	}
 	out := estimated{profile: profile}
 	if profile == plugin.ProfileGeneric {
-		if d.CostBOM != nil {
+		switch {
+		case d.CostBOM != nil:
 			out.err = plugin.ProfileMismatch(bomRefPath)
+		case d.SourcingMode != "":
+			out.err = plugin.ProfileMismatch(modePath)
 		}
 		return out
 	}
@@ -124,6 +130,10 @@ func (s Service) estimate(ctx context.Context, in *scenario.Inputs, d scenario.D
 	if provider == nil {
 		// ADR-BR-EXT-005: no provider for the profile is a refusal, never the generic calculation.
 		return nil, plugin.NotEnabled("/context/rfq_ref")
+	}
+	if d.SourcingMode != scenario.SourcingFullPackage && d.SourcingMode != scenario.SourcingCutMakeTrim {
+		// No default and no inference from the BOM: the scenario states how the garment is sourced.
+		return nil, notReady(modePath, "A costing of this document profile states its sourcing mode: full_package or cut_make_trim")
 	}
 	if d.CostBOM == nil {
 		return nil, notReady(bomRefPath, "A costing of this document profile is estimated from the cost BOM it cites")
@@ -158,7 +168,10 @@ func (s Service) estimate(ctx context.Context, in *scenario.Inputs, d scenario.D
 	if err != nil {
 		return nil, err
 	}
-	est := &scenario.Estimate{ProviderID: provider.PluginID(), BOM: *d.CostBOM, BOMHash: content.Hash}
+	est := &scenario.Estimate{ProviderID: provider.PluginID(), BOM: *d.CostBOM, BOMHash: content.Hash, SourcingMode: d.SourcingMode}
+	// cut_make_trim costs the company's materials, so each line needs its supply price. A full
+	// package is costed by its supply conditions: the BOM's prices are not read and not bound.
+	costed := d.SourcingMode == scenario.SourcingCutMakeTrim
 	demand, cell, err := s.demandLines(ctx, in, bom, est)
 	if err != nil {
 		return nil, err
@@ -166,7 +179,7 @@ func (s Service) estimate(ctx context.Context, in *scenario.Inputs, d scenario.D
 
 	var refs []scenario.Ref
 	for _, l := range content.Lines {
-		if r := l.Supply; r != nil {
+		if r := l.Supply; r != nil && costed {
 			refs = append(refs, scenario.Ref{Kind: r.Kind, ID: r.ID, Revision: r.Revision})
 		}
 	}
@@ -194,14 +207,15 @@ func (s Service) estimate(ctx context.Context, in *scenario.Inputs, d scenario.D
 		return nil, err
 	}
 
-	input := plugin.CostEstimateInput{Currency: currency, Lines: demand, RequireMeasured: policy.Unmeasured != polapi.ApparelRequiresApproval,
-		BOM: plugin.CostBOM{BomID: bom.ID, Revision: content.Number, ContentSHA256: content.Hash, Status: string(content.Status)}}
+	input := plugin.CostEstimateInput{SourcingMode: d.SourcingMode, Currency: currency, Lines: demand,
+		RequireMeasured: policy.Unmeasured != polapi.ApparelRequiresApproval,
+		BOM:             plugin.CostBOM{BomID: bom.ID, Revision: content.Number, ContentSHA256: content.Hash, Status: string(content.Status)}}
 	for _, l := range content.Lines {
-		line, err := bomLine(l, cell, supply, configs, currency)
+		line, err := bomLine(l, cell, supply, configs, currency, costed)
 		if err != nil {
 			return nil, err
 		}
-		if l.Supply != nil {
+		if l.Supply != nil && costed {
 			est.Supplies = append(est.Supplies, scenario.Ref{Kind: l.Supply.Kind, ID: l.Supply.ID, Revision: l.Supply.Revision})
 		}
 		// What of this line is an estimate, recorded with the evaluation whatever the policy: the
@@ -246,6 +260,15 @@ func (s Service) estimate(ctx context.Context, in *scenario.Inputs, d scenario.D
 		return nil, kernel.RejectAs(api.CodeBOMUnverified, kernel.CategoryInvalid, bomRefPath, reason)
 	}
 	est.Skipped = result.Skipped
+	for _, u := range result.Usages {
+		est.Usages = append(est.Usages, scenario.EstimateUsage{SourceLineID: u.SourceLineID, MaterialKind: u.MaterialKind, MaterialCode: u.MaterialCode,
+			Usage: u.Usage.RoundHalfUp(6).String(), Unit: u.Unit})
+	}
+	for _, m := range result.Minimums {
+		est.Minimums = append(est.Minimums, scenario.EstimateMinimum{SurchargeID: m.SurchargeID, Kind: m.Kind, MaterialCode: m.MaterialCode,
+			ColorCode: m.ColorCode, Usage: m.Usage.RoundHalfUp(6).String(), Threshold: m.Threshold.RoundHalfUp(6).String(), Unit: m.Unit,
+			Triggered: m.Triggered})
+	}
 	for _, c := range result.Components {
 		out := scenario.EstimateComponent{ID: c.ID, Kind: c.Kind, SourceLineID: c.SourceLineID, ObligationID: c.ObligationID,
 			MaterialCode: c.MaterialCode, ColorCode: c.ColorCode, Usage: c.Usage, Unit: c.Unit, Threshold: c.Threshold, Allocation: c.Allocation,
@@ -371,7 +394,7 @@ func moneyOf(minor, currency string, units int, path string) (*kernel.Money, err
 // width its consumption was planned for, the style revision the width the fabric has. A style
 // width that is an estimate makes the line unmeasured.
 func bomLine(l costbom.Line, cell *catapi.StyleCell, supply map[scenario.Ref]scenario.Supply, configs map[scenario.Ref]scenario.Config,
-	currency kernel.Currency) (plugin.CostBOMLine, error) {
+	currency kernel.Currency, costed bool) (plugin.CostBOMLine, error) {
 	p := bomRefPath + "/lines/" + l.LineID
 	out := plugin.CostBOMLine{LineID: l.LineID, MaterialKind: l.MaterialKind, MaterialCode: l.MaterialCode, Unit: l.Unit,
 		SizeGraded: l.GradingMode == costbom.GradeSizeGraded, Formula: l.FormulaBasis, Measured: l.Measured}
@@ -418,8 +441,8 @@ func bomLine(l costbom.Line, cell *catapi.StyleCell, supply map[scenario.Ref]sce
 		}
 		out.Grades = append(out.Grades, grade)
 	}
-	if l.Supply == nil {
-		return out, nil // the provider refuses a line without a price
+	if l.Supply == nil || !costed {
+		return out, nil // cut_make_trim: the provider refuses a line without a price; full_package reads none
 	}
 	out.Price, err = supplyPrice(l, supply, configs, currency, p+"/supply_ref")
 	return out, err

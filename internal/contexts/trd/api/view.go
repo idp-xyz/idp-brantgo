@@ -67,6 +67,9 @@ type PluginPolicyView struct {
 // estimated from, the style revision that gave the lines their colour and size, and the inputs of
 // the estimate that are estimates rather than measurements.
 type PluginCostBasisView struct {
+	// SourcingMode is full_package (the cost is the supply conditions'; the cost BOM adds no
+	// component) or cut_make_trim (a processing fee plus the company's materials from the BOM).
+	SourcingMode     string
 	BomID            string
 	Revision         int64
 	ContentSHA256    string

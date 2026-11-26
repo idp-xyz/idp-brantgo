@@ -325,9 +325,11 @@ func (q *trdWorld) freezeBasis(suffix, quantity, profile string) (int64, cstapi.
 	scenario.ContextRef = &cstapi.ContextRef{ContextID: "context." + suffix, Revision: 1}
 	scenario.Allocations[0].PurchaseQuantity = quantity
 	if profile == "apparel" {
-		// S7-03: an apparel costing is estimated from the cost BOM it cites (ADR-BR-EXT-005).
+		// S7-03: an apparel costing cites its cost BOM (ADR-BR-EXT-005) and states how the garment is
+		// sourced. The fixture buys a full package: its cost is the offer's 5.00 a piece and the
+		// freight, 660.00 on 120 pieces, and the BOM contributes no component.
 		bom := q.apparelBasis()
-		scenario.CostBOMRef = &bom
+		scenario.CostBOMRef, scenario.SourcingMode = &bom, cstapi.SourcingFullPackage
 	}
 	_, err = q.saveScenario(q.author, "scenario."+suffix, 0, scenario)
 	q.must(err)
