@@ -12,10 +12,11 @@
 --      BOM_UNVERIFIED) is last, so a caller whose company policy lets a reviewer accept estimates
 --      (design 10.2 APP-D03) knows every other check passed;
 --    * a requested substitution blocks only when it is a blocking one: it replaces the material of
---      a line the asked revision holds, and it requires the sample to be confirmed again
---      (sample_impact). A request without sample impact leaves the verified revision adoptable
---      until it is decided; its approval supersedes the revision, which the guard then refuses.
---      Before, every requested row of the BOM blocked every caller.
+--      a line the asked revision holds, and it changes what a quote on that revision states: the
+--      sample must be confirmed again (sample_impact) or the cost moves (cost_delta_minor is not
+--      zero). A request with neither leaves the verified revision adoptable until it is decided;
+--      its approval supersedes the revision, which the guard then refuses. Before, every requested
+--      row of the BOM blocked every caller.
 
 ALTER TABLE brant_cst.cost_snapshot_component DROP CONSTRAINT cost_snapshot_component_kind_check;
 ALTER TABLE brant_cst.cost_snapshot_component ADD CONSTRAINT cost_snapshot_component_kind_check
@@ -143,7 +144,7 @@ BEGIN
         FOR SHARE;
     IF EXISTS (SELECT 1 FROM brant_cst.cost_bom_substitution s
             WHERE s.tenant_id = t AND s.company_id = c AND s.bom_id = p_bom_id AND s.status = 'requested'
-              AND s.sample_impact
+              AND (s.sample_impact OR s.cost_delta_minor <> 0)
               AND EXISTS (SELECT 1 FROM brant_cst.cost_bom_line l
                   WHERE l.tenant_id = s.tenant_id AND l.company_id = s.company_id AND l.bom_id = s.bom_id
                     AND l.revision = p_revision AND l.line_id = s.original_line_id

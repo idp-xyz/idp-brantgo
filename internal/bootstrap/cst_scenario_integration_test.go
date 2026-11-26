@@ -37,6 +37,8 @@ type scenWorld struct {
 	// BOM of style ST01, made on first use.
 	m          polapi.ConfigRef
 	apparelBOM *cstapi.ScenarioBOMRef
+	// estimatedWidth makes style() state the fabric width as an estimate, not a measurement.
+	estimatedWidth bool
 }
 
 var deham = cstapi.BusinessRef{Kind: cstapi.PlaceKind, ID: "DEHAM", Revision: 1}

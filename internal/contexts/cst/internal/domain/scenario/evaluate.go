@@ -1813,6 +1813,13 @@ func (e *engine) estimate(est *Estimate, demand []rules.DemandLine, r *Result) (
 			return nil, err
 		}
 	}
+	switch {
+	case est.SourcingMode != SourcingFullPackage && est.SourcingMode != SourcingCutMakeTrim, est.SourcingMode != e.in.Data.SourcingMode:
+		return nil, fail(CodeCostInputNotReady, "/args/data/sourcing_mode", "The estimate is not of the sourcing mode the scenario states")
+	case est.SourcingMode == SourcingFullPackage && len(est.Components) > 0:
+		// A full package is costed by its supply conditions alone: the cost BOM adds nothing.
+		return nil, kernel.RejectAs(rules.CodeChargeDoubleCount, kernel.CategoryInvalid, p, "A full-package costing takes no cost component from the cost BOM")
+	}
 	e.bind(FromCST, KindCostBOM, est.BOM.BomID, est.BOM.Revision, est.BOMHash, UseInput)
 	if err := e.budget.ClaimComponents(len(est.Components)); err != nil {
 		return nil, err
@@ -1821,13 +1828,23 @@ func (e *engine) estimate(est *Estimate, demand []rules.DemandLine, r *Result) (
 	for _, l := range demand {
 		lines[l.LineID] = true
 	}
-	record := &EstimateRecord{ProviderID: est.ProviderID, BOM: est.BOM, BOMHash: est.BOMHash, StyleID: est.StyleID, StyleRev: est.StyleRev,
+	record := &EstimateRecord{SourcingMode: est.SourcingMode, Usages: slices.Clone(est.Usages), Minimums: slices.Clone(est.Minimums),
+		ProviderID: est.ProviderID, BOM: est.BOM, BOMHash: est.BOMHash, StyleID: est.StyleID, StyleRev: est.StyleRev,
 		StyleHash: est.StyleHash, Lines: slices.Clone(est.Lines), Triggers: []EstimateTrigger{}, Skipped: slices.Sorted(slices.Values(est.Skipped))}
 	if record.Lines == nil {
 		record.Lines = []EstimateLine{}
 	}
 	if record.Skipped == nil {
 		record.Skipped = []string{}
+	}
+	if record.Usages == nil {
+		record.Usages = []EstimateUsage{}
+	}
+	if record.Minimums == nil {
+		record.Minimums = []EstimateMinimum{}
+	}
+	if record.Unmeasured = slices.Sorted(slices.Values(est.Unmeasured)); record.Unmeasured == nil {
+		record.Unmeasured = []string{}
 	}
 	slices.SortFunc(record.Lines, func(a, b EstimateLine) int { return cmp.Compare(a.LineID, b.LineID) })
 	src := Ref{Kind: KindCostBOM, ID: est.BOM.BomID, Revision: est.BOM.Revision}

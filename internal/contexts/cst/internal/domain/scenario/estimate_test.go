@@ -22,8 +22,8 @@ func TestEvaluateAddsAnIndustryEstimate(t *testing.T) {
 	threshold := kernel.MustDecimal("300")
 	estimated := func() Inputs {
 		in := fixture()
-		in.Data.CostBOM = &BOMRef{BomID: "bom.1", Revision: 1}
-		in.Estimate = &Estimate{ProviderID: "industry.apparel", BOM: *in.Data.CostBOM, BOMHash: "h-bom", StyleID: "item.1", StyleRev: 1,
+		in.Data.CostBOM, in.Data.SourcingMode = &BOMRef{BomID: "bom.1", Revision: 1}, SourcingCutMakeTrim
+		in.Estimate = &Estimate{SourcingMode: SourcingCutMakeTrim, ProviderID: "industry.apparel", BOM: *in.Data.CostBOM, BOMHash: "h-bom", StyleID: "item.1", StyleRev: 1,
 			Lines: []EstimateLine{{LineID: "L1", SkuID: "sku.1", ColorCode: "red", SizeCode: "M"}},
 			Components: []EstimateComponent{
 				{ID: "bom:T1", Kind: ComponentMaterial, SourceLineID: "T1", ObligationID: "bom:T1", MaterialCode: "trim.1", Usage: kernel.MustDecimal("6"),
@@ -79,4 +79,55 @@ func TestEvaluateAddsAnIndustryEstimate(t *testing.T) {
 	unpriced.Estimate.Supplies = []Ref{{Kind: KindSupplierOffer, ID: "offer.none", Revision: 1}}
 	_, err = Evaluate(unpriced)
 	rejected(t, err, kernel.CodeReferenceInvalid, "/args/data/cost_bom_ref")
+}
+
+// Owner decision 2026-11-26: the sourcing mode is part of the normalized input, of the result and
+// of its hash. A full-package estimate adds no component: the total is the supply conditions'. Two
+// scenarios that differ only in mode do not hash alike, and an estimate of another mode than the
+// scenario states, or a full-package estimate that carries a component, is refused.
+func TestTheSourcingModeIsPartOfTheResult(t *testing.T) {
+	base, err := Evaluate(fixture())
+	ok(t, err)
+	usd := kernel.MustCurrency("USD", 2)
+	amount, err := kernel.NewMoney(usd, 1200)
+	ok(t, err)
+	component := EstimateComponent{ID: "bom:T1", Kind: ComponentMaterial, SourceLineID: "T1", ObligationID: "bom:T1", Usage: kernel.MustDecimal("6"), Unit: "M",
+		RawAmount: kernel.MustDecimal("12"), Amount: amount, Shares: []EstimateShare{{LineID: "L1", Weight: kernel.MustDecimal("6"), Amount: amount}}}
+	with := func(mode string, components ...EstimateComponent) Inputs {
+		in := fixture()
+		in.Data.CostBOM, in.Data.SourcingMode = &BOMRef{BomID: "bom.1", Revision: 1}, mode
+		in.Estimate = &Estimate{SourcingMode: mode, ProviderID: "industry.apparel", BOM: *in.Data.CostBOM, BOMHash: "h-bom", Components: components,
+			Usages:   []EstimateUsage{{SourceLineID: "T1", MaterialKind: "trim", MaterialCode: "trim.1", Usage: "6", Unit: "M"}},
+			Minimums: []EstimateMinimum{{SurchargeID: "dye", Kind: "dye_lot_mcq", MaterialCode: "trim.1", ColorCode: "red", Usage: "6", Threshold: "300", Unit: "M", Triggered: true}}}
+		return in
+	}
+	full, err := Evaluate(with(SourcingFullPackage))
+	ok(t, err)
+	r := full.Result
+	if r.TotalMinor != "66000" || len(r.Components) != len(base.Result.Components) || r.Estimate == nil || r.Estimate.SourcingMode != SourcingFullPackage ||
+		len(r.Estimate.Usages) != 1 || r.Estimate.Usages[0].Usage != "6" || len(r.Estimate.Minimums) != 1 || !r.Estimate.Minimums[0].Triggered ||
+		full.Input.Data.SourcingMode != SourcingFullPackage {
+		t.Fatalf("full package %s", full.ResultBytes)
+	}
+	cmt, err := Evaluate(with(SourcingCutMakeTrim, component))
+	ok(t, err)
+	if cmt.Result.TotalMinor != "67200" || cmt.Result.Estimate.SourcingMode != SourcingCutMakeTrim {
+		t.Fatalf("cut make trim %s", cmt.ResultBytes)
+	}
+	// The same selection and the same (empty) components in the other mode: other hashes.
+	bare, err := Evaluate(with(SourcingCutMakeTrim))
+	ok(t, err)
+	if bare.InputHash == full.InputHash || bare.ResultHash == full.ResultHash || full.ResultHash == base.ResultHash {
+		t.Fatal("two scenarios that differ only in sourcing mode hash alike")
+	}
+
+	_, err = Evaluate(with(SourcingFullPackage, component))
+	rejected(t, err, "CHARGE_DOUBLE_COUNT", "/args/data/cost_bom_ref")
+	crossed := with(SourcingFullPackage)
+	crossed.Estimate.SourcingMode = SourcingCutMakeTrim
+	_, err = Evaluate(crossed)
+	rejected(t, err, CodeCostInputNotReady, "/args/data/sourcing_mode")
+	unstated := with("")
+	_, err = Evaluate(unstated)
+	rejected(t, err, CodeCostInputNotReady, "/args/data/sourcing_mode")
 }

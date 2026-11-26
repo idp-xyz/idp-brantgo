@@ -107,7 +107,19 @@ type Data struct {
 	// CostBOM cites the cost BOM revision an industry cost provider estimates from (WBS S7-03). It
 	// is omitted when absent, so a scenario that cites none hashes and normalizes as it did.
 	CostBOM *BOMRef `json:"cost_bom_ref,omitempty"`
+	// SourcingMode states how the garment of an industry costing is sourced: full_package (the cost
+	// is what the supply conditions say; the cost BOM contributes no component) or cut_make_trim
+	// (the purchase price is the processing fee; the BOM's components are added). It is omitted when
+	// absent, so a generic scenario hashes and normalizes as it did; set, it is part of the
+	// normalized input and so of the input and result hashes.
+	SourcingMode string `json:"sourcing_mode,omitempty"`
 }
+
+// Sourcing modes (owner decision 2026-11-26).
+const (
+	SourcingFullPackage = "full_package"
+	SourcingCutMakeTrim = "cut_make_trim"
+)
 
 // BOMRef names one revision of a cost BOM.
 type BOMRef struct {
@@ -148,7 +160,7 @@ func (d Data) Supplies() []Ref {
 // revision) and decimals without trailing fractional zeros, so the same business selection
 // spelled differently normalizes equally. Text is kept as given.
 func (d Data) Normalized() Data {
-	out := Data{Context: d.Context, SelectionReason: d.SelectionReason, CostBOM: d.CostBOM}
+	out := Data{Context: d.Context, SelectionReason: d.SelectionReason, CostBOM: d.CostBOM, SourcingMode: d.SourcingMode}
 	for _, a := range d.Allocations {
 		a.PurchaseQuantity = trimDecimal(a.PurchaseQuantity)
 		out.Allocations = append(out.Allocations, a)

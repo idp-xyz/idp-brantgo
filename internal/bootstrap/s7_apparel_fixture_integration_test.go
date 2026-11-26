@@ -62,7 +62,8 @@ func (w *scenWorld) style(id, code, width string, cells ...catapi.ItemVariant) {
 		return catapi.MeasuredValue{Value: value, Unit: unit, Measured: true, SourceEvidenceID: "src.1"}
 	}
 	saved, err := w.c.CAT.SaveItem(w.author, catapi.SaveItem{IdempotencyKey: w.key(), ItemID: id, DocumentProfile: catapi.ProfileApparel,
-		StyleCode: code, FabricComposition: "棉针织", FabricWidth: param(width, catapi.UnitCentimetre), FabricGSM: param("180", catapi.UnitGSM),
+		StyleCode: code, FabricComposition: "棉针织", FabricWidth: catapi.MeasuredValue{Value: width, Unit: catapi.UnitCentimetre,
+			Measured: !w.estimatedWidth, SourceEvidenceID: "src.1"}, FabricGSM: param("180", catapi.UnitGSM),
 		WarpShrinkage: param("3", catapi.UnitPercent), WeftShrinkage: param("2", catapi.UnitPercent), DyeLotPolicy: catapi.DyeLotNone,
 		SizeChartEvidenceID: "src.1", Variants: cells})
 	w.must(err)
@@ -95,7 +96,8 @@ func (w *scenWorld) approvedSample(id, sku string, spec int64, stage string) cat
 
 // apparelBasis makes, once, what the fixture's apparel costing of sku.1 rests on: style ST01 with
 // sku.1 as its red M cell, a trim priced at 2.00 USD per metre, and the verified cost BOM
-// bom.apparel of the style (0.05 M per piece: 12.00 USD on 120 pieces beside the make price).
+// bom.apparel of the style (0.05 M per piece: 6 M on 120 pieces, 12.00 USD when the scenario is
+// cut_make_trim; the fixture's own scenario is a full package and takes no cost from it).
 func (w *scenWorld) apparelBasis() cstapi.ScenarioBOMRef {
 	w.t.Helper()
 	if w.apparelBOM != nil {

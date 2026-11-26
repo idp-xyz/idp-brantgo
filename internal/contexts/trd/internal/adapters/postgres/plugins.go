@@ -18,6 +18,7 @@ import (
 // storedSnapshot is the part of a snapshot document the row's columns do not repeat.
 type storedSnapshot struct {
 	Policy   quote.PluginPolicy    `json:"policy"`
+	Basis    *quote.PluginBasis    `json:"cost_basis"`
 	Findings []quote.PluginFinding `json:"findings"`
 }
 
@@ -41,7 +42,7 @@ func loadPlugins(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 		if err := json.Unmarshal([]byte(document), &content); err != nil {
 			return nil, err
 		}
-		s.Document, s.Policy, s.Findings = []byte(document), content.Policy, content.Findings
+		s.Document, s.Policy, s.Basis, s.Findings = []byte(document), content.Policy, content.Basis, content.Findings
 		s.Recorded.By.Kind, s.Recorded.At = kernel.ActorKind(kind), kernel.Instant(s.Recorded.At)
 		return &s, nil
 	})

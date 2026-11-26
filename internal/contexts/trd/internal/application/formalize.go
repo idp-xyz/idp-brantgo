@@ -104,6 +104,7 @@ func (s Service) formalize(ctx context.Context, f formalCmd, req api.Command, va
 		var doc quote.Commercial
 		// An industry quote: what its validator reads, before any transaction (industry.go).
 		var sealed *quote.Data
+		var basis *quote.PluginBasis
 		err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 			q, err := postgres.LoadQuote(ctx, exec, scope(ctx), f.quoteID, postgres.NoLock)
 			if err != nil || q == nil || !d.Sees(q.OwnerActor, q.OwnerTeam) || q.DocumentProfile != string(plugin.ProfileApparel) {
@@ -111,6 +112,10 @@ func (s Service) formalize(ctx context.Context, f formalCmd, req api.Command, va
 			}
 			if r := q.Revision(f.release.Revision); r != nil && r.Seal != nil {
 				sealed = &r.Data
+				// The cost basis the freeze sealed: the activation guards it and reads nothing of CST.
+				if frozen := q.PluginSnapshot(r.Number, quote.StageFreeze); frozen != nil {
+					basis = frozen.Basis
+				}
 			}
 			return nil
 		})
@@ -118,7 +123,7 @@ func (s Service) formalize(ctx context.Context, f formalCmd, req api.Command, va
 			return err
 		}
 		if sealed != nil {
-			facts, err := s.industryFacts(ctx, *sealed, nil, nil, nil, s.Clock.Now())
+			facts, err := s.industryFacts(ctx, *sealed, nil, nil, nil, basis, quote.StageActivate, s.Clock.Now())
 			if err != nil {
 				return err
 			}

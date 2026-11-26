@@ -29,6 +29,14 @@ import (
 // and fee is allocated to demand lines by pieces with the largest remainder, so its shares sum to
 // it to the minor unit, and one obligation is never charged twice.
 //
+// The sourcing mode decides what of this is cost (owner decision 2026-11-26). In cut_make_trim the
+// purchase price is the processing fee and the BOM lists what the company supplies: its lines and
+// charges are components, and a labor_cm line or a size labour premium is refused, because it would
+// count the fee's labour twice (CHARGE_DOUBLE_COUNT). In full_package the supplier's price holds
+// materials and labour: the estimate tells the usage of each line and each minimum against its
+// threshold and yields no component and no amount, and it needs no supply price. The mode is the
+// context's statement; the provider never infers it from the BOM.
+//
 // A cost BOM revision that is not verified, or one with an unmeasured line under a policy that
 // demands measurement, yields no amount: the estimate is not adoptable (BOM_UNVERIFIED). The
 // provider never produces a selling price.
@@ -67,6 +75,10 @@ func (CostProvider) Estimate(in plugin.CostEstimateInput) (plugin.CostEstimateOu
 	if len(in.BOM.Lines) == 0 {
 		return plugin.CostEstimateOutput{}, refuse(cstapi.CodeCostInputNotReady, bomPath+"/lines", "The cost BOM has no line")
 	}
+	if in.SourcingMode != plugin.SourcingFullPackage && in.SourcingMode != plugin.SourcingCutMakeTrim {
+		// No default and no inference from the BOM's content: the costing states how the garment is sourced.
+		return plugin.CostEstimateOutput{}, refuse(cstapi.CodeCostInputNotReady, "/sourcing_mode", "The estimate needs the sourcing mode: full_package or cut_make_trim")
+	}
 	if findings := unverified(in); len(findings) > 0 {
 		return plugin.CostEstimateOutput{Adoptable: false, Findings: findings}, nil
 	}
@@ -77,7 +89,12 @@ func (CostProvider) Estimate(in plugin.CostEstimateInput) (plugin.CostEstimateOu
 		}
 		seen[l.LineID] = true
 	}
-	e := estimator{in: in, zero: mustMoney(in.Currency, 0), charged: map[string]bool{}}
+	if in.SourcingMode == plugin.SourcingCutMakeTrim {
+		if err := noLabour(in.BOM); err != nil {
+			return plugin.CostEstimateOutput{}, err
+		}
+	}
+	e := estimator{in: in, zero: mustMoney(in.Currency, 0), charged: map[string]bool{}, costed: in.SourcingMode == plugin.SourcingCutMakeTrim}
 	for _, id := range in.Charged {
 		e.charged[id] = true
 	}
@@ -99,7 +116,7 @@ func (CostProvider) Estimate(in plugin.CostEstimateInput) (plugin.CostEstimateOu
 	for _, c := range e.components {
 		total, _ = total.Add(c.Amount)
 	}
-	return plugin.CostEstimateOutput{Amount: total, Adoptable: true, Components: e.components, Skipped: e.skipped,
+	return plugin.CostEstimateOutput{Amount: total, Adoptable: true, Components: e.components, Skipped: e.skipped, Usages: e.usages, Minimums: e.minimums,
 		Findings: []plugin.Finding{{RuleID: RuleCostBOMVerified, Verdict: plugin.VerdictPass, Path: bomPath}}}, nil
 }
 
@@ -124,11 +141,16 @@ func unverified(in plugin.CostEstimateInput) []plugin.Finding {
 }
 
 type estimator struct {
-	in         plugin.CostEstimateInput
-	zero       kernel.Money
-	charged    map[string]bool
+	in      plugin.CostEstimateInput
+	zero    kernel.Money
+	charged map[string]bool
+	// costed is true in cut_make_trim: the BOM's lines and charges become components. In
+	// full_package the estimate only tells usage and minimums.
+	costed     bool
 	components []plugin.CostComponent
 	skipped    []string
+	usages     []plugin.CostUsage
+	minimums   []plugin.CostMinimum
 	// usage is the usage of each cost BOM line by demand line, for the minimums.
 	usage []lineUsage
 }
@@ -206,25 +228,43 @@ func effective(l plugin.CostBOMLine, net kernel.Decimal) (kernel.Decimal, error)
 	return kernel.Decimal{}, kernel.Reject(kernel.CodeInvalidKnownValue, p+"/formula_basis", "The formula basis is direct_qty, width_length_m or gsm_weight_kg")
 }
 
-// material costs one cost BOM line over every demand line, and its size labour premiums.
+// noLabour refuses, in cut_make_trim, what would count labour twice: the purchase allocation's
+// price is the processing fee, so the cost BOM lists only what the company supplies. A labor_cm line
+// is labour; so is a size labour premium, which the factory prices in the fee of that size's SKU
+// (each SKU has its own condition line), not in the BOM.
+func noLabour(bom plugin.CostBOM) error {
+	for _, l := range slices.SortedFunc(slices.Values(bom.Lines), func(a, b plugin.CostBOMLine) int { return cmp.Compare(a.LineID, b.LineID) }) {
+		p := bomPath + "/lines/" + l.LineID
+		if l.MaterialKind == cstapi.MaterialLabor {
+			return refuse(cstapi.CodeChargeDoubleCount, p+"/material_kind", "In cut_make_trim the labour is the purchase price: a labor_cm line of the cost BOM would count it twice")
+		}
+		for _, g := range l.Grades {
+			if g.LabourDelta != nil {
+				return refuse(cstapi.CodeChargeDoubleCount, p+"/size_grades", "In cut_make_trim a size labour premium belongs to the processing fee of that size's SKU, not to the cost BOM")
+			}
+		}
+	}
+	return nil
+}
+
+// material computes what one cost BOM line uses over every demand line and, in cut_make_trim,
+// costs it as a material component.
 func (e *estimator) material(l plugin.CostBOMLine) error {
 	p := bomPath + "/lines/" + l.LineID
-	if l.Price == nil {
-		return refuse(cstapi.CodeCostInputNotReady, p+"/supply_ref", "The cost BOM line names no priced supply; a material is never costed at zero")
-	}
-	if l.Price.UnitPrice.Sign() < 0 || l.Price.Basis.Sign() <= 0 {
-		return kernel.Reject(kernel.CodeInvalidKnownValue, p+"/supply_ref", "A supply price is not negative and its basis quantity is positive")
+	if e.costed {
+		if l.Price == nil {
+			return refuse(cstapi.CodeCostInputNotReady, p+"/supply_ref", "The cost BOM line names no priced supply; a material is never costed at zero")
+		}
+		if l.Price.UnitPrice.Sign() <= 0 || l.Price.Basis.Sign() <= 0 {
+			// No silent zero: a supplier's free material is not a price the estimate may take for one.
+			return refuse(cstapi.CodeCostInputNotReady, p+"/supply_ref", "The supply price of a material is positive, per a positive basis quantity; a material is never costed at zero")
+		}
 	}
 	c := plugin.CostComponent{ID: "bom:" + l.LineID, Kind: plugin.ComponentMaterial, SourceLineID: l.LineID, ObligationID: "bom:" + l.LineID,
 		MaterialCode: l.MaterialCode, Unit: l.Unit, Amount: e.zero}
-	if l.MaterialKind == cstapi.MaterialLabor {
-		c.Kind = plugin.ComponentLabour
-	}
-	labour := plugin.CostComponent{ID: "bom:" + l.LineID + ":size_cm", Kind: plugin.ComponentLabour, SourceLineID: l.LineID,
-		ObligationID: "bom:" + l.LineID + ":size_cm", MaterialCode: l.MaterialCode, Unit: "PCS", Amount: e.zero}
 	usage := lineUsage{line: l, byLine: map[string]kernel.Decimal{}}
 	for _, d := range e.in.Lines {
-		net, delta, err := consumption(l, d.SizeCode)
+		net, _, err := consumption(l, d.SizeCode)
 		if err != nil {
 			return err
 		}
@@ -233,6 +273,11 @@ func (e *estimator) material(l plugin.CostBOMLine) error {
 			return err
 		}
 		used := d.Quantity.Mul(per)
+		usage.byLine[d.LineID] = used
+		c.Usage = c.Usage.Add(used)
+		if !e.costed {
+			continue
+		}
 		raw, err := used.Mul(l.Price.UnitPrice).Quo(l.Price.Basis)
 		if err != nil {
 			return err
@@ -241,32 +286,14 @@ func (e *estimator) material(l plugin.CostBOMLine) error {
 		if err != nil {
 			return err
 		}
-		usage.byLine[d.LineID] = used
-		c.Usage, c.RawAmount = c.Usage.Add(used), c.RawAmount.Add(raw)
+		c.RawAmount = c.RawAmount.Add(raw)
 		c.Amount, _ = c.Amount.Add(amount)
 		c.Shares = append(c.Shares, plugin.CostShare{LineID: d.LineID, Weight: used, Amount: amount})
-		if delta == nil {
-			continue
-		}
-		if delta.Currency() != e.in.Currency {
-			return refuse(cstapi.CodeDependencyNotSupported, p+"/size_grades", "A size labour premium is stated in the calculation currency")
-		}
-		if delta.Sign() < 0 {
-			return kernel.Reject(kernel.CodeInvalidKnownValue, p+"/size_grades", "A size labour premium is not negative")
-		}
-		rawDelta := d.Quantity.Mul(delta.Decimal())
-		premium, err := kernel.RoundMoney(e.in.Currency, rawDelta)
-		if err != nil {
-			return err
-		}
-		labour.Usage, labour.RawAmount = labour.Usage.Add(d.Quantity), labour.RawAmount.Add(rawDelta)
-		labour.Amount, _ = labour.Amount.Add(premium)
-		labour.Shares = append(labour.Shares, plugin.CostShare{LineID: d.LineID, Weight: d.Quantity, Amount: premium})
 	}
 	e.usage = append(e.usage, usage)
-	e.components = append(e.components, c)
-	if len(labour.Shares) > 0 {
-		e.components = append(e.components, labour)
+	e.usages = append(e.usages, plugin.CostUsage{SourceLineID: l.LineID, MaterialKind: l.MaterialKind, MaterialCode: l.MaterialCode, Unit: l.Unit, Usage: c.Usage})
+	if e.costed {
+		e.components = append(e.components, c)
 	}
 	return nil
 }
@@ -315,6 +342,10 @@ func (e *estimator) surcharge(s plugin.CostBOMSurcharge) error {
 		return refuse(cstapi.CodeChargeScopeUnresolved, p+"/mcq_threshold", "A minimum states the quantity below which it is charged")
 	case !minimum && s.Threshold != nil:
 		return refuse(cstapi.CodeChargeScopeUnresolved, p+"/mcq_threshold", "A one-off fee has no threshold")
+	case !e.costed && !minimum:
+		return nil // full_package: a one-off fee of the BOM is the supplier's and tells nothing of usage
+	case !e.costed:
+		// full_package: the minimum is judged for what it tells; its amount is not the company's.
 	case s.Amount == nil:
 		// A threshold or a fee without an amount is never taken as zero.
 		return refuse(cstapi.CodeChargeScopeUnresolved, p+"/amount_minor", "The charge states no amount")
@@ -347,8 +378,10 @@ func (e *estimator) surcharge(s plugin.CostBOMSurcharge) error {
 	}
 	for _, g := range groups {
 		c := plugin.CostComponent{ID: "surcharge:" + s.SurchargeID, Kind: plugin.ComponentOneOffFee, SourceLineID: s.SurchargeID,
-			ObligationID: s.SurchargeID, MaterialCode: s.MaterialCode, ColorCode: g.color, Allocation: s.Allocation,
-			RawAmount: s.Amount.Decimal(), Amount: *s.Amount}
+			ObligationID: s.SurchargeID, MaterialCode: s.MaterialCode, ColorCode: g.color, Allocation: s.Allocation}
+		if s.Amount != nil {
+			c.RawAmount, c.Amount = s.Amount.Decimal(), *s.Amount
+		}
 		if g.color != "" {
 			c.ID, c.ObligationID = c.ID+":"+g.color, c.ObligationID+":"+g.color
 		}
@@ -359,9 +392,15 @@ func (e *estimator) surcharge(s plugin.CostBOMSurcharge) error {
 					c.Usage = c.Usage.Add(u.byLine[d.LineID])
 				}
 			}
-			if c.Usage.Cmp(*s.Threshold) >= 0 {
+			triggered := c.Usage.Cmp(*s.Threshold) < 0
+			e.minimums = append(e.minimums, plugin.CostMinimum{SurchargeID: s.SurchargeID, Kind: s.Kind, MaterialCode: s.MaterialCode, ColorCode: g.color,
+				Usage: c.Usage, Threshold: *s.Threshold, Unit: s.ThresholdUnit, Triggered: triggered})
+			if !triggered {
 				continue // the usage reaches the minimum: nothing is charged
 			}
+		}
+		if !e.costed {
+			continue // full_package: told, not charged
 		}
 		if e.charged[c.ObligationID] {
 			e.skipped = append(e.skipped, c.ObligationID)

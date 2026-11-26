@@ -45,12 +45,15 @@ type PluginSnapshotView struct {
 	ManifestSHA256   string
 	BusinessHash     string
 	Policy           PluginPolicyView
-	Verdict          string
-	Findings         []PluginFindingView
-	SnapshotSHA256   string
-	ApprovalRuleIDs  []string // the rule IDs of the findings that require approval, sorted
-	RecordedBy       kernel.ActorRef
-	RecordedAt       time.Time
+	// CostBasis is the cost basis the revision was frozen on and its activation guards: nil only
+	// for a snapshot stored without one.
+	CostBasis       *PluginCostBasisView
+	Verdict         string
+	Findings        []PluginFindingView
+	SnapshotSHA256  string
+	ApprovalRuleIDs []string // the rule IDs of the findings that require approval, sorted
+	RecordedBy      kernel.ActorRef
+	RecordedAt      time.Time
 }
 
 // PluginPolicyView is the apparel policy of the quote's pricing policy revision as applied.
@@ -60,12 +63,30 @@ type PluginPolicyView struct {
 	Unmeasured          string
 }
 
-// PluginFindingView is one finding. Path points into the revision's commercial data.
+// PluginCostBasisView is the cost BOM revision and content hash the quote's cost snapshot was
+// estimated from, the style revision that gave the lines their colour and size, and the inputs of
+// the estimate that are estimates rather than measurements.
+type PluginCostBasisView struct {
+	// SourcingMode is full_package (the cost is the supply conditions'; the cost BOM adds no
+	// component) or cut_make_trim (a processing fee plus the company's materials from the BOM).
+	SourcingMode     string
+	BomID            string
+	Revision         int64
+	ContentSHA256    string
+	StyleItemID      string
+	StyleRevision    int64
+	StyleContentHash string
+	UnmeasuredInputs []string
+}
+
+// PluginFindingView is one finding. Path points into the revision's commercial data; Subject tells
+// two findings of one rule at one path apart (the sample stage, the size, the unmeasured input).
 type PluginFindingView struct {
 	RuleID        string
 	Verdict       string
 	Code          string
 	Path          string
+	Subject       string
 	Message       string
 	Waivable      bool
 	ApprovalScope string
