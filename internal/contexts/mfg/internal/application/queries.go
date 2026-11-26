@@ -69,6 +69,10 @@ func (s Service) GetSubcontract(ctx context.Context, id string) (api.Subcontract
 // ResolveInspectionSubject answers InspectionSubject v1 for kind mfg_subcontract_operation (R25).
 // A missing subcontract is NOT_FOUND. A cancelled subcontract is returned with Code INVALID_STATE:
 // the subject does not serve. A progress claim is not itself this answer.
+//
+// The subject states the document profile of the order it serves (S7-03, design 5.4), as TRD's
+// OrderProfile v1 answers with MFG's executor inside this read: generic or apparel. An order TRD
+// does not have is said so (ProfileCode REFERENCE_INVALID with the reason), never read as generic.
 func (s Service) ResolveInspectionSubject(ctx context.Context, subcontractID, operationID string) (api.InspectionSubject, error) {
 	if !kernel.ValidIdentifier(subcontractID) || !kernel.ValidIdentifier(operationID) {
 		return api.InspectionSubject{}, kernel.Reject(kernel.CodeSchemaInvalid, "/args/subject", "")
@@ -96,6 +100,18 @@ func (s Service) ResolveInspectionSubject(ctx context.Context, subcontractID, op
 			Quantity: postgres.Text(row.Order.Quantity)}
 		if row.Order.Status == subcontract.StatusCancelled {
 			view.Code = kernel.CodeInvalidState
+		}
+		if s.Profiles == nil {
+			return nil
+		}
+		profile, known, err := s.Profiles.OrderProfile(ctx, exec, row.OrderID)
+		if err != nil {
+			return err
+		}
+		if known && profile != "" {
+			view.DocumentProfile = profile
+		} else {
+			view.ProfileCode, view.ProfileReason = kernel.CodeReferenceInvalid, "TRD has no order "+row.OrderID
 		}
 		return nil
 	})

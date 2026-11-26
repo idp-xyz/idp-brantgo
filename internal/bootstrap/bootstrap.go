@@ -361,6 +361,10 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 			c.MFG, err = mfg.New(db, c.PUR, stkHandover{stock: c.STK})
 		}
 		if err == nil {
+			// S7-03: InspectionSubject v1 states the document profile of the order a subcontract
+			// operation serves (TRD's OrderProfile v1), so QLT judges a subcontractor's garments as
+			// apparel like a purchase commitment line's.
+			c.MFG.UseOrderProfiles(mfgOrderProfiles{})
 			factory.Bind(qlt.MFGSubjects(c.MFG))
 		}
 	}
