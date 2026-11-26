@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -18,6 +19,15 @@ func apparelPlan() PlanPacking {
 		ContainerSpecRef: &ConfigRef{Kind: KindContainerSpec, ID: "container.40hq", Revision: 1}}
 }
 
+// clearLots removes every dye lot the plan states.
+func clearLots(c *PlanPacking) {
+	for i := range c.Packages {
+		for j := range c.Packages[i].Contents {
+			c.Packages[i].Contents[j].DyeLotNo = ""
+		}
+	}
+}
+
 // The closed contract of the apparel members of packing.plan and packing.record_actual (apparel
 // design 5.4; unit file point 6): the assortment rule, the carton specification with gross not below
 // net, and the container type with the POL container_spec revision of a full container.
@@ -27,7 +37,13 @@ func TestApparelPackingContract(t *testing.T) {
 		want string
 	}{
 		{func(*PlanPacking) {}, "OK"},
-		{func(c *PlanPacking) { c.Assortment, c.Packages[1].Remainder = nil, false }, "OK"},
+		{func(c *PlanPacking) { c.Assortment, c.Packages[1].Remainder = nil, false; clearLots(c) }, "OK"},
+		// A dye lot stands on an assortment (design 5.4), as a remainder carton does.
+		{func(c *PlanPacking) { c.Assortment, c.Packages[1].Remainder = nil, false }, "SCHEMA_INVALID /args/packages/0/contents/0/dye_lot_no"},
+		{func(c *PlanPacking) {
+			c.Assortment, c.CartonSpec, c.ContainerType, c.ContainerSpecRef, c.Packages[1].Remainder = nil, nil, "", nil, false
+		},
+			"SCHEMA_INVALID /args/packages/0/contents/0/dye_lot_no"},
 		{func(c *PlanPacking) { c.CartonSpec, c.ContainerType, c.ContainerSpecRef = nil, "", nil }, "OK"},
 		{func(c *PlanPacking) { c.ContainerType, c.ContainerSpecRef = ContainerLCL, nil }, "OK"},
 		{func(c *PlanPacking) { c.ContainerType, c.ContainerSpecRef, c.CartonSpec = ContainerLCL, nil, nil }, "OK"},
@@ -46,8 +62,13 @@ func TestApparelPackingContract(t *testing.T) {
 		{func(c *PlanPacking) { c.Assortment.Sizes[1].UnitsPerCarton = "1.5e1" }, "SCHEMA_INVALID /args/assortment/sizes/1/units_per_carton"},
 		{func(c *PlanPacking) { c.Assortment.Mode = AssortmentSolid }, "SCHEMA_INVALID /args/assortment/sizes"},
 		{func(c *PlanPacking) { c.Assortment.Mode, c.Assortment.Sizes = AssortmentSolid, nil }, "SCHEMA_INVALID /args/assortment/units_per_carton"},
-		{func(c *PlanPacking) { c.Assortment = nil }, "SCHEMA_INVALID /args/packages/1/remainder"},
-		{func(c *PlanPacking) { c.Packages[0].Contents[1].DyeLotNo = "lot a" }, "SCHEMA_INVALID /args/packages/0/contents/1/dye_lot_no"},
+		{func(c *PlanPacking) { c.Assortment = nil; clearLots(c) }, "SCHEMA_INVALID /args/packages/1/remainder"},
+		// One dye lot format in FUL and QLT: what a mill writes, without white space at either end.
+		{func(c *PlanPacking) { c.Packages[0].Contents[1].DyeLotNo = "LOT 42/A" }, "OK"},
+		{func(c *PlanPacking) { c.Packages[0].Contents[1].DyeLotNo = " lot a" }, "SCHEMA_INVALID /args/packages/0/contents/1/dye_lot_no"},
+		{func(c *PlanPacking) { c.Packages[0].Contents[1].DyeLotNo = "lot\ta" }, "SCHEMA_INVALID /args/packages/0/contents/1/dye_lot_no"},
+		{func(c *PlanPacking) { c.Packages[0].Contents[1].DyeLotNo = strings.Repeat("x", MaxDyeLotNo+1) },
+			"SCHEMA_INVALID /args/packages/0/contents/1/dye_lot_no"},
 		{func(c *PlanPacking) { c.CartonSpec.LengthCm = "" }, "SCHEMA_INVALID /args/carton_spec/length_cm"},
 		{func(c *PlanPacking) { c.CartonSpec.WidthCm = "0" }, "SCHEMA_INVALID /args/carton_spec/width_cm"},
 		{func(c *PlanPacking) { c.CartonSpec.HeightCm = "30.0000001" }, "SCHEMA_INVALID /args/carton_spec/height_cm"},

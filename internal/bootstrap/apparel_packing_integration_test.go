@@ -146,8 +146,14 @@ func TestApparelPackingFollowsTheSizeRatioAPPT10(t *testing.T) {
 	plan := func(a *fulapi.Assortment, ps ...fulapi.Package) fulapi.PlanPacking {
 		return fulapi.PlanPacking{IdempotencyKey: w.key(), ShipmentID: "shipment.1", ExpectedVersion: 1, Assortment: a, Packages: ps}
 	}
+	// A lot number alone has nothing to stand on: the contract refuses it at the member, where the
+	// record's CHECK used to answer with a database error.
+	only := plan(nil, cartonsOf(5, "10"))
+	only.Packages[0].Contents[0].DyeLotNo = "LOT 42/A"
+	_, err := w.ful.PlanPacking(w.merch, only)
+	refusedAt(t, "a dye lot without an assortment on an apparel shipment", err, kernel.CodeSchemaInvalid, "/args/packages/0/contents/0/dye_lot_no")
 	// 5 cartons of 10: every piece is packed, no carton holds the 12 of the ratio.
-	_, err := w.ful.PlanPacking(w.merch, plan(ratioM("12", false), cartonsOf(5, "10")))
+	_, err = w.ful.PlanPacking(w.merch, plan(ratioM("12", false), cartonsOf(5, "10")))
 	refusedAt(t, "a carton that breaks the ratio (APP-T10)", err, fulapi.CodePackingRatioMismatch, "/args/packages/0/contents")
 	// 4 cartons of 12 are 48 of the 50 shipped.
 	_, err = w.ful.PlanPacking(w.merch, plan(ratioM("12", false), cartonsOf(4, "12")))
@@ -207,7 +213,7 @@ func TestApparelPackingFollowsTheSizeRatioAPPT10(t *testing.T) {
 	lots := ratioM("12", true)
 	lots.SameDyeLotPerCarton = true
 	carton := &fulapi.CartonSpec{LengthCm: "60", WidthCm: "40", HeightCm: "30", NetWeightKg: "11", GrossWeightKg: "12.5"}
-	full := fulapi.Package{Cartons: 4, CartonFrom: 1, Contents: []fulapi.PackageContent{{LineID: "S1", QuantityPerCarton: "12", DyeLotNo: "LOT-A"}},
+	full := fulapi.Package{Cartons: 4, CartonFrom: 1, Contents: []fulapi.PackageContent{{LineID: "S1", QuantityPerCarton: "12", DyeLotNo: "LOT 42/A"}},
 		GrossWeightKg: "12.5", NetWeightKg: "11", VolumeCbm: "0.072"}
 	rest := fulapi.Package{Cartons: 1, CartonFrom: 5, Remainder: true, Contents: []fulapi.PackageContent{{LineID: "S1", QuantityPerCarton: "2", DyeLotNo: "LOT-B"}},
 		GrossWeightKg: "3.4", NetWeightKg: "1.9", VolumeCbm: "0.072"}
@@ -233,7 +239,7 @@ func TestApparelPackingFollowsTheSizeRatioAPPT10(t *testing.T) {
 	v := w.shipment("shipment.1")
 	got := v.ActualPacking
 	if got == nil || got.CartonCount != 5 || got.VolumeCbm != "0.36" || got.GrossWeightKg != "53.4" || got.NetWeightKg != "45.9" ||
-		got.Packages[0].Contents[0].DyeLotNo != "LOT-A" || got.Packages[1].Contents[0].DyeLotNo != "LOT-B" || got.Apparel == nil ||
+		got.Packages[0].Contents[0].DyeLotNo != "LOT 42/A" || got.Packages[1].Contents[0].DyeLotNo != "LOT-B" || got.Apparel == nil ||
 		got.Apparel.CartonSpec == nil || *got.Apparel.CartonSpec != *carton || !got.Apparel.Assortment.SameDyeLotPerCarton {
 		t.Fatalf("actual packing %+v", got)
 	}
@@ -360,17 +366,25 @@ func TestGenericShipmentRefusesApparelPackingMembers(t *testing.T) {
 		{"a full container", func(p *fulapi.PlanPacking) {
 			p.CartonSpec, p.ContainerType, p.ContainerSpecRef = carton, fulapi.Container40HQ, w.hqRef()
 		}, "/args/carton_spec"},
-		{"a dye lot", func(p *fulapi.PlanPacking) { p.Packages[0].Contents[0].DyeLotNo = "LOT-A" }, "/args/packages/0/contents/0/dye_lot_no"},
 	} {
 		p := plain()
 		c.edit(&p)
 		_, err := w.ful.PlanPacking(w.merch, p)
 		refusedAt(t, c.name+" on a generic shipment", err, plugin.CodeDocumentProfileMismatch, c.path)
 	}
+	// A dye lot stands on an assortment (design 5.4): alone it is refused by the contract, on any
+	// shipment, and with an assortment a generic shipment refuses the assortment first.
+	lot := plain()
+	lot.Packages[0].Contents[0].DyeLotNo = "LOT-A"
+	_, err := w.ful.PlanPacking(w.merch, lot)
+	refusedAt(t, "a dye lot without an assortment", err, kernel.CodeSchemaInvalid, "/args/packages/0/contents/0/dye_lot_no")
+	lot.IdempotencyKey, lot.Assortment = w.key(), ratioM("10", false)
+	_, err = w.ful.PlanPacking(w.merch, lot)
+	refusedAt(t, "a dye lot under an assortment on a generic shipment", err, plugin.CodeDocumentProfileMismatch, "/args/assortment")
 	// As before: BT11's count, the plan, the actual packing.
 	short := plain()
 	short.Packages = []fulapi.Package{cartonsOf(4, "12")}
-	_, err := w.ful.PlanPacking(w.merch, short)
+	_, err = w.ful.PlanPacking(w.merch, short)
 	refusedAt(t, "48 of 50 on a generic shipment", err, kernel.CodeInvalidKnownValue, "/args/packages")
 	r, err := w.ful.PlanPacking(w.merch, plain())
 	if err != nil || r.RowVersion != 2 {

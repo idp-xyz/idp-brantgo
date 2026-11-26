@@ -501,7 +501,7 @@ func packages(ps []Package, actual bool) error {
 			if q, ok := Quantity(c.QuantityPerCarton); !ok || q.Sign() <= 0 {
 				return schema(cp + "/quantity_per_carton")
 			}
-			if c.DyeLotNo != "" && !kernel.ValidIdentifier(c.DyeLotNo) {
+			if c.DyeLotNo != "" && !DyeLotNo(c.DyeLotNo) {
 				return schema(cp + "/dye_lot_no")
 			}
 		}

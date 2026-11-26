@@ -25,7 +25,10 @@ ALTER TABLE brant_ful.shipment_package
     ADD COLUMN remainder boolean NOT NULL DEFAULT false;
 
 ALTER TABLE brant_ful.shipment_package_content
-    ADD COLUMN dye_lot_no text CHECK (dye_lot_no ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$');
+    -- A dye lot number as a mill states it, the format QLT records too (qlt/000004): 1 to 64
+    -- characters, no control character, no white space at either end.
+    ADD COLUMN dye_lot_no text CHECK (char_length(dye_lot_no) BETWEEN 1 AND 64 AND dye_lot_no !~ '[[:cntrl:]]'
+        AND dye_lot_no = btrim(dye_lot_no));
 
 CREATE TABLE brant_ful.packing_assortment_rule (
     tenant_id               text          NOT NULL,

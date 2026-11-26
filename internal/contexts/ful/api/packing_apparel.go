@@ -2,6 +2,9 @@ package api
 
 import (
 	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -85,6 +88,18 @@ type ApparelPacking struct {
 	ContainerSpecRef *ConfigRef
 }
 
+// MaxDyeLotNo is the longest dye lot number, in characters.
+const MaxDyeLotNo = 64
+
+// DyeLotNo reports whether s is a dye lot number as a mill states it: 1 to MaxDyeLotNo characters of
+// valid UTF-8, no control character, no white space at either end ("LOT 42/A" is one). QLT records
+// the lots it inspected in the same format (qltapi.DyeLotNo); a test of the apparel plugin keeps the
+// two rules equal, so a lot that was inspected can be packed.
+func DyeLotNo(s string) bool {
+	n := utf8.RuneCountInString(s)
+	return n >= 1 && n <= MaxDyeLotNo && utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0 && s == strings.TrimSpace(s)
+}
+
 // FullContainer reports whether kind is a container type with a capacity to check.
 func FullContainer(kind string) bool {
 	return kind == Container20GP || kind == Container40GP || kind == Container40HQ
@@ -144,8 +159,16 @@ func (a ApparelPacking) validate(ps []Package) error {
 		}
 	}
 	for i, p := range ps {
+		at := index("/args/packages", i)
 		if p.Remainder && a.Assortment == nil {
-			return schema(index("/args/packages", i) + "/remainder")
+			return schema(at + "/remainder")
+		}
+		// A dye lot is part of the assortment (design 5.4: the assortment's same-dye-lot check): a
+		// carton states one only under an assortment, as it declares a remainder only under one.
+		for j, c := range p.Contents {
+			if c.DyeLotNo != "" && a.Assortment == nil {
+				return schema(index(at+"/contents", j) + "/dye_lot_no")
+			}
 		}
 	}
 	if c := a.CartonSpec; c != nil {
