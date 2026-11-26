@@ -47,9 +47,12 @@ func TestApparelChecksOnASubcontractOperation(t *testing.T) {
 		q.must(err)
 		px.issued("commitment."+id, d)
 	}
-	lines, err := q.c.PUR.ResolveCommitmentLines(q.author, []purapi.CommitmentLineRef{{CommitmentID: "commitment.apparel", OrderLineID: "L1"}})
+	lines, err := q.c.PUR.ResolveCommitmentLines(q.author, []purapi.CommitmentLineRef{{CommitmentID: "commitment.apparel", OrderLineID: "L1"},
+		{CommitmentID: "commitment.generic", OrderLineID: "L1"}})
 	q.must(err)
 	sku := lines[purapi.CommitmentLineRef{CommitmentID: "commitment.apparel", OrderLineID: "L1"}]
+	// The generic order sells another SKU than the apparel one (design 5.1 rule 1).
+	plain := lines[purapi.CommitmentLineRef{CommitmentID: "commitment.generic", OrderLineID: "L1"}]
 
 	// MFG: one plan with an operation per subcontract, each sewing the order line's SKU (a demand caps
 	// what its operation issues): for the generic order and for the apparel order, each on its purchase
@@ -60,8 +63,12 @@ func TestApparelChecksOnASubcontractOperation(t *testing.T) {
 	q.must(err)
 	var operations []mfgapi.OperationInput
 	for i, id := range []string{"sc.generic", "sc.apparel", "sc.none"} {
-		operations = append(operations, mfgapi.OperationInput{OperationID: "op." + id, Name: "sew", Sequence: int64(i + 1), SkuID: sku.SkuID,
-			SpecRevision: sku.SpecRevision, Quantity: "120", UnitID: sku.UnitID, UnitRevision: sku.UnitRevision})
+		of := sku
+		if id == "sc.generic" {
+			of = plain
+		}
+		operations = append(operations, mfgapi.OperationInput{OperationID: "op." + id, Name: "sew", Sequence: int64(i + 1), SkuID: of.SkuID,
+			SpecRevision: of.SpecRevision, Quantity: "120", UnitID: of.UnitID, UnitRevision: of.UnitRevision})
 	}
 	_, err = q.c.MFG.PublishPlan(maker, mfgapi.PublishPlan{IdempotencyKey: q.key(), PlanID: "plan.1", Target: mfgapi.StatusPublished,
 		FactoryPartyID: "supplier.1", Operations: operations,

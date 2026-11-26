@@ -94,8 +94,14 @@ func (w *scenWorld) approvedSample(id, sku string, spec int64, stage string) cat
 	return approved
 }
 
-// apparelBasis makes, once, what the fixture's apparel costing of sku.1 rests on: style ST01 with
-// sku.1 as its red M cell, a trim priced at 2.00 USD per metre, and the verified cost BOM
+// apparelSKU is the SKU of the fixture's apparel documents: the red M cell of style ST01. The
+// generic documents of the worlds sell sku.1, which is a cell of no apparel style: a document has
+// one profile, and a SKU of an apparel style is sold on apparel documents only (design 5.1 rule 1).
+const apparelSKU = "sku.apparel"
+
+// apparelBasis makes, once, what the fixture's apparel costing rests on: the SKU apparelSKU
+// (specification revision 1), style ST01 with it as its red M cell, the purchase and sales tax
+// applications of the SKU, a trim priced at 2.00 USD per metre, and the verified cost BOM
 // bom.apparel of the style (0.05 M per piece: 6 M on 120 pieces, 12.00 USD when the scenario is
 // cut_make_trim; the fixture's own scenario is a full package and takes no cost from it).
 func (w *scenWorld) apparelBasis() cstapi.ScenarioBOMRef {
@@ -105,7 +111,21 @@ func (w *scenWorld) apparelBasis() cstapi.ScenarioBOMRef {
 	}
 	w.sku(w.author, "trim.1", true, "src.1")
 	terms := w.materialOffer("offer.trim", "trim.1", "2", w.metre())
-	w.style("item.st01", "ST01", "150", catapi.ItemVariant{ColorCode: "red", SizeCode: "M", SkuID: "sku.1", SpecRevision: w.spec})
+	w.sku(w.author, apparelSKU, true, "src.1")
+	w.style("item.st01", "ST01", "150", catapi.ItemVariant{ColorCode: "red", SizeCode: "M", SkuID: apparelSKU, SpecRevision: 1})
+	for side, id := range map[string]string{polapi.TaxSidePurchase: "tax.goods.apparel", polapi.TaxSideSales: "tax.sale.apparel"} {
+		app := polapi.TaxApplication{Name: side + " " + apparelSKU, Side: side, SubjectKind: polapi.SubjectSKU, SubjectID: apparelSKU,
+			TaxProfile: w.tax, Jurisdiction: "CN", BasisNote: "synthetic"}
+		if side == polapi.TaxSidePurchase {
+			app.PartyID = "supplier.1"
+		}
+		ref := w.configure(w.author, w.reviewer, polapi.KindTaxApplication, id, 0, w.win.from, time.Time{}, polapi.ConfigData{TaxApplication: &app}, true)
+		if side == polapi.TaxSidePurchase {
+			w.apparelGoods = ref
+		} else {
+			w.apparelSale = ref
+		}
+	}
 	w.verifiedBOM("bom.apparel", cstapi.CostBOMData{DocumentProfile: "apparel", BaseSizeCode: "M", ItemID: "item.st01",
 		Lines: []cstapi.CostBOMLine{{LineID: "T1", MaterialKind: cstapi.MaterialTrim, MaterialCode: "trim.1", Unit: "M",
 			GradingMode: cstapi.GradingUniform, ConsumptionPerUnit: "0.05", WastageRatio: "0", ShrinkageFactor: "1", Measured: true,

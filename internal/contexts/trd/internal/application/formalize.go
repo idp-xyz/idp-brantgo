@@ -264,6 +264,8 @@ func (s Service) admitFormal(ctx context.Context, exec bentopg.Executor, h *quot
 	}
 	guards := sealedGuards(rev, c)
 	if h.q.DocumentProfile != string(plugin.ProfileApparel) {
+		// A generic quote sells no SKU of an apparel style, at activation as at the freeze.
+		guards.genericLines = true
 		adoptable, err := s.guardUpstream(ctx, exec, guards, at)
 		if err != nil {
 			return admitted{}, err

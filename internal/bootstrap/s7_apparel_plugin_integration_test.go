@@ -66,6 +66,8 @@ func (q *trdWorld) apparelChain(s string, cells []apparelCell) (cstapi.ScenarioD
 		scenario.Allocations = append(scenario.Allocations, cstapi.ScenarioAllocation{RfqLineID: id, PurchaseQuantity: c.qty, PurchaseUnitRef: cfg(q.pcs),
 			Source: cstapi.SupplyLineRef{Kind: cstapi.SupplySupplierOffer, ID: "offer." + s, Revision: 1, ConditionLineID: l.ID}})
 	}
+	// The style is confirmed before the inquiry names its SKUs (design 5.1 rule 1).
+	q.style("item."+s, "ST."+s, "150", variants...)
 	saved, err := q.c.INQ.SaveRfq(q.author, inqapi.SaveRfq{IdempotencyKey: q.key(), RfqID: "rfq." + s, CustomerID: "customer.1", ContactID: "contact.1",
 		SourceIDs: []string{"src.1"}, UnresolvedFields: []string{}, DocumentProfile: "apparel", Lines: rfqLines})
 	q.must(err)
@@ -79,7 +81,6 @@ func (q *trdWorld) apparelChain(s string, cells []apparelCell) (cstapi.ScenarioD
 	ctxData := q.contextData()
 	ctxData.RfqRef, ctxData.Lines = &cstapi.RfqRef{RfqID: "rfq." + s, RowVersion: ready.RowVersion}, contextLines
 	q.verifiedContext("context."+s, ctxData)
-	q.style("item."+s, "ST."+s, "150", variants...)
 	return scenario, ready.RowVersion
 }
 

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.idp.xyz/idp-bento-go/application"
@@ -174,10 +175,24 @@ func (s Service) SaveRfq(ctx context.Context, cmd api.SaveRfq) (api.Receipt, err
 		if err := rfq.CheckDraft(content, h.facts); err != nil {
 			return action.Outcome{}, err
 		}
+		if h.rfq != nil {
+			// ADR-BR-EXT-003: the profile is set when the RFQ is first saved and never after. A save
+			// that states another profile, or none (which is generic) on an apparel RFQ, would turn
+			// the inquiry and everything downstream of it into a document of the other profile.
+			if stored, err := plugin.Canonical(h.rfq.DocumentProfile, "/args/document_profile"); err != nil || stored != profile {
+				return action.Outcome{}, kernel.RejectAs(plugin.CodeDocumentProfileMismatch, kernel.CategoryInvalid, "/args/document_profile",
+					"The inquiry was first saved as "+string(stored)+" and this save states "+string(profile)+
+						": the document profile of an inquiry does not change; a new inquiry is needed")
+			}
+		}
 		if profile == plugin.ProfileApparel {
 			if err := plugin.RequireActive(ctx, exec, plugin.ApparelPluginID, string(plugin.ProfileApparel), "/args/document_profile"); err != nil {
 				return action.Outcome{}, err
 			}
+		}
+		// Design 5.1 rule 1, at the first point a line enters the inquiry.
+		if err := lineProfiles(ctx, exec, profile, content.Lines); err != nil {
+			return action.Outcome{}, err
 		}
 		if h.rfq == nil {
 			h.rfq = rfq.New(cmd.RfqID, d.Actor.ID, d.Team)
@@ -251,6 +266,15 @@ func (s Service) ConfirmRfqScope(ctx context.Context, cmd api.ConfirmRfqScope) (
 		}
 		corrections, err := h.rfq.Confirm(cmd.EvidenceIDs, verified, h.facts, d.Actor, d.Epoch)
 		if err != nil {
+			return action.Outcome{}, err
+		}
+		// Design 5.1 rule 1 on the lines as confirmed: a verification may have named a line's SKU, and
+		// a style may have been confirmed since the draft was saved.
+		profile, err := plugin.Canonical(h.rfq.DocumentProfile, "/args/id")
+		if err != nil {
+			return action.Outcome{}, err
+		}
+		if err = lineProfiles(ctx, exec, profile, h.rfq.Lines); err != nil {
 			return action.Outcome{}, err
 		}
 		out, err := h.save(ctx, exec, true, api.EventRfqScopeConfirmed)
@@ -607,4 +631,51 @@ func nonNil(s []string) []string {
 // AuditRejected records a request an inbound adapter refused before it became a command.
 func (s Service) AuditRejected(ctx context.Context, command, objectID, code string) error {
 	return s.Ledger.AuditRejected(ctx, command, objectID, code)
+}
+
+// lineProfiles is apparel plugin design 5.1 rule 1 (ADR-BR-EXT-003) for the lines of an inquiry of
+// profile: a document has one profile and every line inherits it, so a line of an apparel inquiry
+// names a SKU that is a cell of a confirmed apparel style, and a line of a generic inquiry names no
+// such SKU — an apparel style's SKU on a generic document would be sold without the sample approval,
+// the cost BOM and the validation its style requires. The first line that does not fit is 422
+// DOCUMENT_PROFILE_MISMATCH at its sku_id, with the instruction to split the documents by profile.
+// A line that names no SKU yet is not judged; rfq.confirm_scope requires every line's SKU.
+//
+// It runs CAT's SkuStyleProfile v1 (brant_cat.sku_style_profile_v1) with INQ's executor inside
+// INQ's transaction, after the RFQ root is locked, the authority guard and the plugin's activation:
+// the answer does not depend on the caller's data scope, and it takes no lock, so INQ's lock order
+// is unchanged.
+func lineProfiles(ctx context.Context, exec bentopg.Executor, profile plugin.DocumentProfile, lines []rfq.Line) error {
+	var skus []string
+	for _, l := range lines {
+		if l.SkuID != "" {
+			skus = append(skus, l.SkuID)
+		}
+	}
+	if len(skus) == 0 {
+		return nil
+	}
+	slices.Sort(skus)
+	rows, err := exec.Query(ctx, catapi.StyleProfileSQL, catapi.StyleProfileArgs(slices.Compact(skus))...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	fits := map[string]bool{}
+	for rows.Next() {
+		p, err := catapi.ScanStyleProfile(rows.Scan)
+		if err != nil {
+			return err
+		}
+		fits[p.SkuID] = p.Fits(string(profile))
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for i, l := range lines {
+		if l.SkuID != "" && !fits[l.SkuID] {
+			return plugin.ProfileMismatch("/args/lines/" + strconv.Itoa(i) + "/sku_id")
+		}
+	}
+	return nil
 }

@@ -70,9 +70,23 @@ func (w *fulWorld) apparelOrder(id string, t *trdapi.DeliveryTolerance) trdapi.O
 	d := w.apparelData()
 	d.DeliveryTolerance = t
 	o := w.activeOrderFrom(id, d)
-	w.order = o
+	w.use(o)
 	w.payable(o)
 	return o
+}
+
+// use makes o the world's order and its line L1 the world's line: the in-memory releases and
+// deliveries of the FUL world state the SKU of that line, and an apparel order sells another SKU
+// than the world's generic order.
+func (w *fulWorld) use(o trdapi.OrderReceipt) {
+	w.t.Helper()
+	facts, err := w.c.TRD.ResolveActiveOrders(w.author, []string{o.ObjectID})
+	w.must(err)
+	f := facts[o.ObjectID]
+	if f.Code != "" || len(f.Lines) != 1 {
+		w.t.Fatalf("order %+v", f)
+	}
+	w.order, w.line = o, f.Lines[0]
 }
 
 // shipmentOf prepares shipment id of the world's order by merchandiser i: one shipment line per
@@ -203,7 +217,7 @@ func TestApparelDeliveryToleranceShipsOverWithinCapsAndCreditAPPT13(t *testing.T
 	}
 
 	// A generic order keeps zero tolerance, byte for byte: the code, the path and the words.
-	w.order = generic
+	w.use(generic)
 	_, err = w.shipmentOf("generic.over", "120", "1")
 	if code(err) != fulapi.CodeShipmentQuantityExceeded || path(err) != "/args/lines/1/quantity" ||
 		reason(err) != "Order line L1 orders 120; 0 shipped before and 121 in this shipment exceed it" {

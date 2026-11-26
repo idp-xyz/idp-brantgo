@@ -144,6 +144,15 @@ func (q *trdWorld) readyToActivate(id string) {
 	for _, c := range checks {
 		checked = checked || c.OrderRevision == v.OrderRevision
 	}
+	if q.apparelBOM != nil && !q.apparelDeclared {
+		// An apparel order sells the fixture's apparel SKU, which needs its own declaration profile.
+		cmd := declarationProfile(q.key(), "decl.sku.apparel", 0, apparelSKU, 1, codeTable)
+		cmd.Commodity.SourceIDs = nil
+		saved, err := q.c.CAT.SaveDeclarationProfile(w.doc1, cmd)
+		q.must(err)
+		w.verifyProfile("decl.sku.apparel", saved.RowVersion, 1)
+		q.apparelDeclared = true
+	}
 	if !checked {
 		w.cleared(id)
 	}

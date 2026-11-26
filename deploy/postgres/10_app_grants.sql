@@ -117,6 +117,8 @@ GRANT UPDATE (status, spec_revision, tech_pack_sha256, evidence_ids, saved_by_ki
               revoke_epoch, revoked_at, superseded_at)
     ON brant_cat.sample_approval_revision TO brant_app;
 GRANT EXECUTE ON FUNCTION brant_cat.guard_sample_approved_v1(text, bigint, text) TO brant_app;
+-- SkuStyleProfile v1 (S7-03, design 5.1 rule 1): INQ and TRD ask it with their own executor.
+GRANT EXECUTE ON FUNCTION brant_cat.sku_style_profile_v1(text[]) TO brant_app;
 
 -- POL: a root's version and a working revision change; a published revision changes only its status and
 -- end (trigger); counters count up; issued numbers, snapshots and the ledger only grow.
