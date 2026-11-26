@@ -51,7 +51,7 @@ R1 默认首发配置为 **`CN-M01`**（中国境内单一经营主体、B2B 自
 |---|---|---|---|
 | 交付路线 | 供应商直发（默认）；本仓出运（条件） | 本仓出运须公司开启 `STK`（`stk.module.configure`） | 未开 `STK` 时选择库存路线被拒 `DEPENDENCY_NOT_SUPPORTED`；直发路线严格不虚构本仓库存收发 |
 | 订单形成方式 | `full_v1` 报价唯一转单（默认）；`multi_order` 多次部分下单 | 报价冻结时显式选择 `multi_order`；人工专属命令 `order.prepare_partial` | 非 `multi_order` 草稿带行上限即拒 `INVALID_KNOWN_VALUE`；`8066e1c` 起 `multi_order` 订单变更增幅不得超剩余上限（`QUOTE_REMAINING_INSUFFICIENT`）；减少／取消不退回名额（TRD-INV-019） |
-| 行业模板 | 通用外贸模板；服装基础语义（款色码、单位换算、成本结构） | 同租户可分别创建通用与服装单据 | 同一单据跨行业模板混合、不同模板订单合并出运明确拒绝；独立可热插拔行业插件市场未交付 |
+| 行业模板 | 通用外贸模板（generic）；服装模板（apparel，行业插件 `industry.apparel` 0.1.0，2026-11-26 回写：S7-01、S7-02 在 `main`，S7-03、S7-04 只在本机分支，见 `F13`） | 公司由管理员执行 `plugin.enable`；单据携带不可变的 `document_profile`，同租户可分别创建通用与服装单据 | 同一单据跨模板混合、行的 SKU 与单据模板不符、不同模板订单合并出运都拒绝 `DOCUMENT_PROFILE_MISMATCH`；插件未激活拒绝 `PLUGIN_NOT_ENABLED`；一个询价只能是一个款式；独立可热插拔的第三方行业插件市场未交付 |
 | 轻量 CRM | 可选开启或整包关闭（BC-AT24） | `brant-api -disable-crm` 或 `BRANT_DISABLE_CRM=true` | 零值 `APIConfig` 默认开启 CRM；关闭时省略商机的询价完整走通，携带商机引用则拒绝 |
 | 计价与时间口径 | 整数最小单位精确算术（`kernel.Money`）；UTC 微秒时间（`kernel.Instant`） | 业务值禁用 `float32`/`float64`；显式 `HALF_UP` 逐行舍入 | 跨币种汇率按 `POL` 生效版本与用途（`cost_estimate`／`quotation`／`credit`／`settlement`）严格隔离 |
 

@@ -1359,36 +1359,38 @@ def inc_pm_evidence_dashboard(a):
 
 
 def inc_app_kpis(a):
+    on_main = sum(1 for m in APPAREL["migrations"] if m["where"].startswith("main"))
     return kpis([
-        (f"{len(APPAREL['adrs'])} 项 ADR", f"架构裁决（ADR-BR-EXT-001—00{len(APPAREL['adrs'])} · 候选待审）"),
-        (f"{len(APPAREL['migrations'])} 个迁移", "1 新平台 Schema (brant_ext) ＋ 7 上下文演进 · 全 FORCE RLS"),
-        (f"{len(APPAREL['commands'])} 命令 ／ {len(APPAREL['errors'])} 错误码", "覆盖插件、款色码、样衣、分码 BOM、MCQ、短溢装与装柜"),
-        (f"{len(APPAREL['tests'])} 组必测 ／ {len(APPAREL['slices'])} 切片", "完整覆盖基线 15.5 S-D、18.3 与服装实战核心风控"),
+        (f"{len(APPAREL['adrs'])} 项 ADR", f"ADR-BR-EXT-001—00{len(APPAREL['adrs'])}：已按代码实现，未经评审签核"),
+        (f"{len(APPAREL['migrations'])} 个迁移", f"{on_main} 个在 main（S7-01、S7-02），{len(APPAREL['migrations']) - on_main} 个在本机分支；新表全部 FORCE RLS"),
+        (f"{len(APPAREL['commands'])} 命令 ／ {len(APPAREL['errors'])} 错误码", "命令与错误码同设计；S7-03、S7-04 没有新增命令，也没有新增错误码"),
+        (f"{len(APPAREL['deviations'])} 处差异 ／ {len(APPAREL['notBuilt'])} 项未建成", "实现与设计的差异逐章列出；未建成与已知限制集中在第 11 章"),
     ])
 
 
 def inc_app_adrs(a):
-    rows = [[code(x["id"]), x["title"], x["decision"], x["rationale"], tag(x["status"], "cand")] for x in APPAREL["adrs"]]
-    return table(["裁决编号", "主题", "设计决定", "工程依据", "状态"], rows, "compact")
+    rows = [[code(x["id"]), x["title"], x["decision"], x["rationale"], x["implementation"], tag(x["status"], "cand")] for x in APPAREL["adrs"]]
+    return table(["裁决编号", "主题", "设计决定", "工程依据", "实现情况（2026-11-26）", "状态"], rows, "compact")
 
 
 def inc_app_migrations(a):
     rows = [
-        [code(m["seq"]), code(m["file"]), code(m["schema"]), m["manifestPos"], m["tables"], m["guard"], m["rls"]]
+        [code(m["seq"]), code(m["file"]), code(m["schema"]), m["wbs"], tag(m["where"], "ok" if m["where"].startswith("main") else "partial"),
+         m["tables"], m["guard"], m["design"]]
         for m in APPAREL["migrations"]
     ]
-    return table(["序号", "新增迁移文件", "Schema", "Manifest 位置", "新增表／列变更", "守卫与约束", "隔离策略"], rows, "compact")
+    return table(["序号", "迁移文件", "Schema", "WBS", "所在", "表与列", "守卫与约束", "与设计清单的关系"], rows, "compact")
 
 
 def inc_app_commands(a):
     tid = "app-cmds"
     rows = [
         [Raw(chip(c["bc"])) if c["bc"] in CTX else code(c["bc"]), code(c["command"]), code(c["route"]),
-         tag(c["actor"], "partial" if "仅人工" in c["actor"] else "ok"), c["roles"], c["purpose"]]
+         tag(c["actor"], "partial" if "仅人工" in c["actor"] else "ok"), c["roles"], c["purpose"], c["reconcile"], c["wbs"]]
         for c in APPAREL["commands"]
     ]
     return filter_bar(tid, "按上下文、命令名、人工专属或岗位过滤", len(rows)) + table(
-        ["归属", "命令", "HTTP 路由（F2 拒 AI 写）", "执行者", "岗位授权", "职责与核心不变量"], rows, "compact", tid
+        ["归属", "命令", "HTTP 路由（F2 拒 AI 写）", "执行者", "岗位授权（岗位模板）", "职责与规则（按代码）", "对账路由", "WBS"], rows, "compact", tid
     )
 
 
@@ -1397,23 +1399,33 @@ def inc_app_errors(a):
         [code(x["code"]), x["http"], x["category"], x["contexts"], x["trigger"]]
         for x in APPAREL["errors"]
     ]
-    return table(["错误码", "HTTP", "拒绝类别", "涉及上下文", "触发条件与语义"], rows, "compact")
+    return table(["错误码", "HTTP", "拒绝类别", "由谁返回（按代码）", "何时返回"], rows, "compact")
 
 
 def inc_app_tests(a):
     tid = "app-tests"
     rows = [
-        [code(t["id"]), t["basis"], t["level"], t["scenario"], t["expected"]]
+        [code(t["id"]), t["basis"], t["level"], t["scenario"], t["expected"], t["proof"], t["unproved"]]
         for t in APPAREL["tests"]
     ]
     return filter_bar(tid, "按测试编号、基线条款、层级或关键字过滤", len(rows)) + table(
-        ["用例组", "规范依据", "验证层级", "测试场景", "可证伪断言"], rows, "compact", tid
+        ["用例组", "规范依据", "设计的验证层级", "设计的测试场景", "设计的可证伪断言", "证明它的测试（本机）", "没有证明的部分"], rows, "compact", tid
     )
 
 
 def inc_app_slices(a):
-    rows = [[s["slice"], s["units"], s["deliverables"], s["gate"]] for s in APPAREL["slices"]]
-    return table(["实施切片", "单元拆分", "核心交付物", "退出门禁"], rows, "compact")
+    rows = [[s["slice"], s["units"], s["deliverables"], s["gate"], s["status"]] for s in APPAREL["slices"]]
+    return table(["实施切片", "单元拆分", "设计的核心交付物", "设计的退出门禁", "实际状态（2026-11-26）"], rows, "compact")
+
+
+def inc_app_deviations(a):
+    rows = [[d["topic"], d["design"], d["built"], d["why"]] for d in APPAREL["deviations"] if d["section"] == a.get("section")]
+    return table(["事项", "设计写的", "实际建成的", "为什么"], rows, "compact")
+
+
+def inc_app_not_built(a):
+    rows = [[code(n["id"]), n["what"], n["detail"], n["consequence"]] for n in APPAREL["notBuilt"]]
+    return table(["编号", "未建成或限制", "具体情况", "后果"], rows, "compact")
 
 
 def inc_app_arch_diagram(a):
