@@ -10,12 +10,7 @@ import (
 
 var usd = kernel.MustCurrency("USD", 2)
 
-func dec(s string) kernel.Decimal { return kernel.MustDecimal(s) }
-
-func decp(s string) *kernel.Decimal {
-	d := dec(s)
-	return &d
-}
+// dec and decp are in qlt_ful_hooks_test.go.
 
 func money(minor int64) *kernel.Money {
 	m, err := kernel.NewMoney(usd, minor)

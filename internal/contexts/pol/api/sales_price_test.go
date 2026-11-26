@@ -45,7 +45,8 @@ func TestG4ASalesPriceAndTargetMarginContracts(t *testing.T) {
 			t.Errorf("%s %+v%+v: %s, want %s", c.kind, d.SalesPrice, d.PricingPolicy, got, c.want)
 		}
 	}
-	if !KindKnown(KindSalesPrice) || !KindImplemented(KindSalesPrice) || len(kinds) != 23 || kinds[22] != KindSalesPrice {
+	// Later kinds follow it (container_spec: apparel design 5.4, container_spec_test.go).
+	if !KindKnown(KindSalesPrice) || !KindImplemented(KindSalesPrice) || len(kinds) < 23 || kinds[22] != KindSalesPrice {
 		t.Fatal("sales_price is the twenty-third kind")
 	}
 	// The role templates name no publisher of prices: the rule of the general kinds applies (S5R-D30).

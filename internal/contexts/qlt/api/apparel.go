@@ -1,0 +1,160 @@
+package api
+
+import (
+	"strconv"
+	"strings"
+
+	"go.idp.xyz/idp-brant/internal/kernel"
+)
+
+// Apparel checks of an inspection (WBS S7-03, apparel plugin design 5.4, APP-D02, APP-T10).
+//
+// inspection.record accepts apparel_checks only when the inspected subject serves an apparel order
+// (DOCUMENT_PROFILE_MISMATCH otherwise) and the process holds the apparel inspection validator
+// (PLUGIN_NOT_ENABLED otherwise): one check per dye lot of the inspected goods. With them it names
+// apparel_item_id, the CAT style whose confirmed revision holds the subject's SKU specification;
+// the inspection binds that style cell — colour, size, dye lot policy and the warp and weft
+// shrinkage specification — as CAT shows it then (REFERENCE_INVALID at /args/apparel_item_id for a
+// style the recorder does not read, that is not apparel or does not hold the SKU specification).
+//
+// A value that was not measured is left out of the request and stored as not measured. It is never
+// zero and never a pass: quality_release.grant refuses a release that rests on it.
+//
+// quality_release.grant hands the apparel checks of the subject's valid inspections to the
+// validator (inspection.validate.v1), which only adds refusals to QLT-INV-001:
+// QUALITY_RELEASE_EXCEEDS_CONFORMING for a dye lot whose shrinkage or measurement tolerance was not
+// measured or is outside the style's specification, and for mixed dye lots of one colour under a
+// same-lot policy, unless the inspection's disposition accepts the goods by concession.
+const (
+	// MaxApparelChecks is the most dye lots one inspection states.
+	MaxApparelChecks = 50
+	// MaxDyeLotNo is the longest dye lot number, in characters.
+	MaxDyeLotNo = 64
+)
+
+// ColorFastnessGrades are the grey scale grades a colour fastness check may state, worst first.
+func ColorFastnessGrades() []string {
+	return []string{"1", "1-2", "2", "2-3", "3", "3-4", "4", "4-5", "5"}
+}
+
+// ApparelCheck is what an inspection recorded of dye lot DyeLotNo of the inspected goods. JSON
+// members: dye_lot_no, color_fastness_grade (a grey scale grade), measured_warp_shrinkage_pct and
+// measured_weft_shrinkage_pct (percent, kernel.QuantityFormat, 0 to 100), measurement_tolerance_pass
+// and evidence_ids (1 to MaxEvidence EVD sources the recorder reads: the lot's test report). A
+// member that is absent was not measured.
+type ApparelCheck struct {
+	DyeLotNo                 string
+	ColorFastnessGrade       string `json:",omitempty"`
+	MeasuredWarpShrinkagePct string `json:",omitempty"`
+	MeasuredWeftShrinkagePct string `json:",omitempty"`
+	MeasurementTolerancePass *bool  `json:",omitempty"`
+	EvidenceIDs              []string
+}
+
+// ShrinkagePct parses s as a shrinkage in percent: a kernel.QuantityFormat decimal from 0 to 100.
+func ShrinkagePct(s string) (kernel.Decimal, bool) {
+	d, err := kernel.ParseDecimal(s, kernel.QuantityFormat)
+	if err != nil || d.Sign() < 0 || d.Cmp(kernel.DecimalFromInt(100)) > 0 {
+		return kernel.Decimal{}, false
+	}
+	return d, true
+}
+
+// apparel checks the apparel members of an inspection.record: none, or a style and 1 to
+// MaxApparelChecks checks of distinct dye lots (DUPLICATE_LINE_ID), each with a known grade, valid
+// percentages and its evidence.
+func (c RecordInspection) apparel() error {
+	if c.ApparelChecks == nil {
+		if c.ApparelItemID != "" {
+			return schema("/args/apparel_item_id")
+		}
+		return nil
+	}
+	switch {
+	case len(c.ApparelChecks) < 1 || len(c.ApparelChecks) > MaxApparelChecks:
+		return schema("/args/apparel_checks")
+	case !kernel.ValidIdentifier(c.ApparelItemID):
+		return schema("/args/apparel_item_id")
+	}
+	seen := map[string]bool{}
+	for i, k := range c.ApparelChecks {
+		p := "/args/apparel_checks/" + strconv.Itoa(i)
+		if !text(k.DyeLotNo, MaxDyeLotNo) || k.DyeLotNo != strings.TrimSpace(k.DyeLotNo) {
+			return schema(p + "/dye_lot_no")
+		}
+		if seen[k.DyeLotNo] {
+			return kernel.Reject(kernel.CodeDuplicateLineID, p+"/dye_lot_no", "")
+		}
+		seen[k.DyeLotNo] = true
+		if k.ColorFastnessGrade != "" && !contains(ColorFastnessGrades(), k.ColorFastnessGrade) {
+			return schema(p + "/color_fastness_grade")
+		}
+		if k.MeasuredWarpShrinkagePct != "" {
+			if _, ok := ShrinkagePct(k.MeasuredWarpShrinkagePct); !ok {
+				return schema(p + "/measured_warp_shrinkage_pct")
+			}
+		}
+		if k.MeasuredWeftShrinkagePct != "" {
+			if _, ok := ShrinkagePct(k.MeasuredWeftShrinkagePct); !ok {
+				return schema(p + "/measured_weft_shrinkage_pct")
+			}
+		}
+		if len(k.EvidenceIDs) < 1 {
+			return schema(p + "/evidence_ids")
+		}
+		if err := evidence(k.EvidenceIDs, p+"/evidence_ids"); err != nil {
+			return err
+		}
+		ids := map[string]bool{}
+		for n, id := range k.EvidenceIDs {
+			if ids[id] {
+				return schema(p + "/evidence_ids/" + strconv.Itoa(n))
+			}
+			ids[id] = true
+		}
+	}
+	return nil
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// ApparelItemBinding is the style cell an inspection with apparel checks bound when it was recorded:
+// the CAT style and its confirmed revision, the colour and size of the inspected SKU, the style's
+// dye lot policy and its warp and weft shrinkage specification in percent.
+type ApparelItemBinding struct {
+	ItemID               string
+	ItemRevision         int64
+	ColorCode            string
+	SizeCode             string
+	DyeLotPolicy         string
+	SpecWarpShrinkagePct string
+	SpecWeftShrinkagePct string
+}
+
+// ApparelCheckView is one apparel check as the reads show it. Each value states whether it was
+// measured: a value that was not is absent and its flag false.
+type ApparelCheckView struct {
+	DyeLotNo                     string
+	ColorFastnessMeasured        bool
+	ColorFastnessGrade           string
+	WarpShrinkageMeasured        bool
+	MeasuredWarpShrinkagePct     string
+	WeftShrinkageMeasured        bool
+	MeasuredWeftShrinkagePct     string
+	MeasurementToleranceMeasured bool
+	MeasurementTolerancePass     *bool
+	EvidenceIDs                  []string
+}
+
+// ApparelView is the apparel part of an inspection: the style cell it bound and its checks.
+type ApparelView struct {
+	Item   ApparelItemBinding
+	Checks []ApparelCheckView
+}

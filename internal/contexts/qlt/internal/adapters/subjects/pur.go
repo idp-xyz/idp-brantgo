@@ -45,5 +45,5 @@ func Subject(l purapi.CommitmentLine) application.Subject {
 	return application.Subject{Ref: api.SubjectRef{Kind: api.SubjectCommitmentLine, ID: l.Ref.CommitmentID, LineID: l.Ref.OrderLineID},
 		Revision: l.RowVersion, Hash: l.DraftHash, Status: l.Status, Code: l.Code, SupplierID: l.SupplierID, OrderID: l.OrderID,
 		OrderRevision: l.OrderRevision, OrderHash: l.OrderHash, OrderLineID: l.Ref.OrderLineID, SkuID: l.SkuID, SpecRevision: l.SpecRevision,
-		UnitID: l.UnitID, UnitRevision: l.UnitRevision, Quantity: l.PurchaseQuantity}
+		UnitID: l.UnitID, UnitRevision: l.UnitRevision, Quantity: l.PurchaseQuantity, DocumentProfile: l.DocumentProfile}
 }

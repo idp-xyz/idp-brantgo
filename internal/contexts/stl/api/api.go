@@ -641,6 +641,9 @@ type ReservationView struct {
 	ReleaseCause  string // S5R-D08; empty for releases before it
 	CarriedFrom   string // basis carried_over: the earlier revision's reservation it carries over (S5R-D08)
 	CheckedAt     time.Time
+	// OverShipmentAllowanceMinor is the part of PortionMinor reserved for what the order may ship
+	// over its ordered quantities (ADR-BR-EXT-007); empty for a reservation that holds none.
+	OverShipmentAllowanceMinor string
 }
 
 // DecisionView is a credit decision as the reads show it. State is its state now: expired for an

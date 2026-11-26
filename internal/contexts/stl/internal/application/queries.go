@@ -68,6 +68,9 @@ func reservationView(r *cc.Reservation, now time.Time) api.ReservationView {
 		PortionMinor: r.Amount.MinorString(), SecuredMinor: r.Secured.MinorString(), LimitCurrency: r.Exposure.Currency().Code(),
 		ExposureMinor: r.Exposure.MinorString(), CreditPolicy: configOf(r.Policy, api.KindCreditPolicy), Basis: r.Basis, DecisionID: r.DecisionID,
 		ExpiresAt: r.ExpiresAt, ReservedBy: r.Reserved.By, ReservedAt: r.Reserved.At, ActivatedAt: r.ActivatedAt, CheckedAt: now}
+	if r.Allowance.Sign() > 0 {
+		v.OverShipmentAllowanceMinor = r.Allowance.MinorString()
+	}
 	if r.FX != nil {
 		fx := configOf(*r.FX, api.KindFXRate)
 		v.FXRate = &fx

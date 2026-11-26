@@ -12,15 +12,17 @@ const (
 	KindActual = "actual"
 )
 
-// Content is what each carton of a package holds of shipment line LineID.
+// Content is what each carton of a package holds of shipment line LineID. DyeLot is the dye lot the
+// packer states for it (apparel only; "" when none).
 type Content struct {
 	LineID    string
 	PerCarton kernel.Decimal
+	DyeLot    string
 }
 
 // Package is a group of Cartons equal cartons, numbered CartonFrom to CartonFrom+Cartons−1 (0: not
 // numbered), each holding Contents; Gross, Net (kg) and Volume (cbm) are per carton, nil when a
-// plan leaves them out.
+// plan leaves them out. Remainder declares it a remainder carton of an apparel assortment.
 type Package struct {
 	Cartons    int64
 	CartonFrom int64
@@ -28,10 +30,14 @@ type Package struct {
 	Gross      *kernel.Decimal
 	Net        *kernel.Decimal
 	Volume     *kernel.Decimal
+	Remainder  bool
 }
 
 // Packing is one packing record of a shipment: number Seq of its Kind, written at the shipment's
 // row version ShipmentVersion.
+//
+// Apparel is what an apparel packing record stated and the industry plugin validated
+// (packing_apparel.go); nil for a record without apparel members.
 type Packing struct {
 	Kind            string
 	Seq             int64
@@ -39,6 +45,7 @@ type Packing struct {
 	Packages        []Package
 	Evidence        []string
 	Recorded        Act
+	Apparel         *ApparelPacking
 }
 
 // Cartons is the number of cartons of the record.

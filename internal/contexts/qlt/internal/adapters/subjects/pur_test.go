@@ -46,3 +46,22 @@ func TestPURSubjectsMapCommitmentLines(t *testing.T) {
 		t.Fatalf("%v, %v", got, err)
 	}
 }
+
+// S7-03, design 5.4: the subject carries the document profile PUR states of its order, and none
+// when PUR states none — QLT takes apparel checks only on a subject stated as apparel.
+func TestPURSubjectsCarryTheOrdersDocumentProfile(t *testing.T) {
+	apparel := purapi.CommitmentLineRef{CommitmentID: "commitment.a", OrderLineID: "L1"}
+	unknown := purapi.CommitmentLineRef{CommitmentID: "commitment.u", OrderLineID: "L1"}
+	l := &lines{have: map[purapi.CommitmentLineRef]purapi.CommitmentLine{
+		apparel: {Ref: apparel, Status: "issued", PurchaseQuantity: "1", DocumentProfile: "apparel"},
+		unknown: {Ref: unknown, Status: "issued", PurchaseQuantity: "1"}}}
+	got, err := PUR{Lines: l}.ResolveSubjects(context.Background(), []api.SubjectRef{
+		{Kind: api.SubjectCommitmentLine, ID: "commitment.a", LineID: "L1"}, {Kind: api.SubjectCommitmentLine, ID: "commitment.u", LineID: "L1"}})
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%v, %v", got, err)
+	}
+	if a, u := got[api.SubjectRef{Kind: api.SubjectCommitmentLine, ID: "commitment.a", LineID: "L1"}],
+		got[api.SubjectRef{Kind: api.SubjectCommitmentLine, ID: "commitment.u", LineID: "L1"}]; a.DocumentProfile != "apparel" || u.DocumentProfile != "" {
+		t.Fatalf("%q, %q", a.DocumentProfile, u.DocumentProfile)
+	}
+}

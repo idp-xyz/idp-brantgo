@@ -21,7 +21,12 @@
 //	                       release (R44) — are the customer, the address roles, the order's notify
 //	                       party and the end user the request may state (end_user_party, D40), which
 //	                       CNX's licence check takes first; a line records whether its quality release
-//	                       was granted on a concession (D18).
+//	                       was granted on a concession (D18). S7-03 (ADR-BR-EXT-007): a shipment of
+//	                       an apparel order ships within the order's delivery tolerance — a line up
+//	                       to floor(ordered × (1 + per_line_over_pct)), the order up to floor(total
+//	                       ordered × (1 + over_pct)), over its confirmed shipments
+//	                       (DELIVERY_TOLERANCE_EXCEEDED) — and binds those ratios and the order's
+//	                       total; a generic shipment never exceeds its order line.
 //	packing.plan           human or AI: the planned packing of a prepared shipment — groups of equal
 //	                       cartons with their contents per shipment line.
 //	packing.record_actual  human or AI: the actual packing — carton numbers, contents per carton (the
@@ -42,7 +47,13 @@
 //	                       unit C1 it also runs CNX's trade compliance and export licence guards and
 //	                       STL's payment condition guard, needs a granted shipment release
 //	                       (COMMERCIAL_RELEASE_BLOCKED) and consumes it (release.go); unchecked_guards
-//	                       stays empty.
+//	                       stays empty. S7-03 (ADR-BR-EXT-007): an apparel shipment is judged against
+//	                       the delivery tolerance OrderGuard v1 answers (DELIVERY_TOLERANCE_EXCEEDED
+//	                       for a line or the whole order), and when the confirmation takes a line
+//	                       beyond its ordered quantity, STL's OverShipmentCreditGuard v1 must cover
+//	                       what the order's lines have then shipped over (after the payment
+//	                       condition, before STK and TRD; COMMERCIAL_RELEASE_BLOCKED otherwise, which
+//	                       no payment-condition exception covers).
 //
 // TRD reads what an order shipped through ShipmentFacts v1 (facts.go, R70).
 //
@@ -51,8 +62,12 @@
 // stock {location_id, batch_id, custody_kind, reservation_id}}]},
 // end_user_party {party_id, revision} (optional, S5R-D40)};
 // packing.plan and packing.record_actual {shipment_id, expected_version, packages [{cartons,
-// carton_from, contents [{line_id, quantity_per_carton}], gross_weight_kg, net_weight_kg,
-// volume_cbm}], evidence_ids}; shipment.cancel {shipment_id, expected_version, reason};
+// carton_from, contents [{line_id, quantity_per_carton, dye_lot_no}], gross_weight_kg, net_weight_kg,
+// volume_cbm, remainder}], evidence_ids, assortment {item_id, mode, sizes [{size_code,
+// units_per_carton}], units_per_carton, allow_remainder_carton, same_dye_lot_per_carton}, carton_spec
+// {length_cm, width_cm, height_cm, net_weight_kg, gross_weight_kg}, container_type, container_spec_ref
+// {kind, id, revision}} — dye_lot_no, remainder and the members from assortment on for an apparel
+// shipment only (packing_apparel.go; S7-03); shipment.cancel {shipment_id, expected_version, reason};
 // shipment.confirm {shipment_id, expected_version, evidence_ids}.
 package api
 
@@ -210,16 +225,22 @@ type PrepareShipment struct {
 	OrderIDs []string `json:"-"`
 }
 
-// PackageContent is what each carton of a package holds of shipment line LineID.
+// PackageContent is what each carton of a package holds of shipment line LineID. DyeLotNo is the dye
+// lot the packer states for it (apparel only, packing_apparel.go); omitted when empty, so a content
+// without one keeps the request hash it had.
 type PackageContent struct {
 	LineID            string
 	QuantityPerCarton string
+	DyeLotNo          string `json:",omitempty"`
 }
 
 // Package is a group of Cartons equal cartons. CartonFrom is the number of its first carton (the
 // cartons are numbered CartonFrom to CartonFrom+Cartons−1); GrossWeightKg, NetWeightKg and VolumeCbm
 // are per carton (kernel.QuantityFormat). A plan may leave the numbers, weights and volume out; an
 // actual packing states them all.
+//
+// Remainder declares the package a remainder carton of an apparel assortment (packing_apparel.go);
+// omitted when false.
 type Package struct {
 	Cartons       int64
 	CartonFrom    int64
@@ -227,25 +248,38 @@ type Package struct {
 	GrossWeightKg string
 	NetWeightKg   string
 	VolumeCbm     string
+	Remainder     bool `json:",omitempty"`
 }
 
 // PlanPacking records the planned packing of shipment ShipmentID at ExpectedVersion. Human or AI.
+// Assortment, CartonSpec, ContainerType and ContainerSpecRef are the apparel members
+// (packing_apparel.go): a generic shipment states none (DOCUMENT_PROFILE_MISMATCH otherwise), and
+// each is omitted from the request hash when absent.
 type PlanPacking struct {
-	IdempotencyKey  string
-	ShipmentID      string
-	ExpectedVersion int64
-	Packages        []Package
-	EvidenceIDs     []string
+	IdempotencyKey   string
+	ShipmentID       string
+	ExpectedVersion  int64
+	Packages         []Package
+	EvidenceIDs      []string
+	Assortment       *Assortment `json:",omitempty"`
+	CartonSpec       *CartonSpec `json:",omitempty"`
+	ContainerType    string      `json:",omitempty"`
+	ContainerSpecRef *ConfigRef  `json:",omitempty"`
 }
 
 // RecordPacking records the actual packing of shipment ShipmentID at ExpectedVersion; EvidenceIDs
-// are EVD sources such as the factory's packing list (R74). Human or AI.
+// are EVD sources such as the factory's packing list (R74). Human or AI. The apparel members are
+// PlanPacking's.
 type RecordPacking struct {
-	IdempotencyKey  string
-	ShipmentID      string
-	ExpectedVersion int64
-	Packages        []Package
-	EvidenceIDs     []string
+	IdempotencyKey   string
+	ShipmentID       string
+	ExpectedVersion  int64
+	Packages         []Package
+	EvidenceIDs      []string
+	Assortment       *Assortment `json:",omitempty"`
+	CartonSpec       *CartonSpec `json:",omitempty"`
+	ContainerType    string      `json:",omitempty"`
+	ContainerSpecRef *ConfigRef  `json:",omitempty"`
 }
 
 // CancelShipment cancels prepared shipment ShipmentID at ExpectedVersion for Reason. Human or AI.
@@ -467,6 +501,9 @@ func packages(ps []Package, actual bool) error {
 			if q, ok := Quantity(c.QuantityPerCarton); !ok || q.Sign() <= 0 {
 				return schema(cp + "/quantity_per_carton")
 			}
+			if c.DyeLotNo != "" && !kernel.ValidIdentifier(c.DyeLotNo) {
+				return schema(cp + "/dye_lot_no")
+			}
 		}
 		gross, err := measure(p.GrossWeightKg, at+"/gross_weight_kg", actual)
 		if err != nil {
@@ -509,6 +546,9 @@ func (c PlanPacking) Validate() error {
 	if err := packages(c.Packages, false); err != nil {
 		return err
 	}
+	if err := (ApparelPacking{c.Assortment, c.CartonSpec, c.ContainerType, c.ContainerSpecRef}).validate(c.Packages); err != nil {
+		return err
+	}
 	return evidence(c.EvidenceIDs, "/args/evidence_ids")
 }
 
@@ -522,6 +562,9 @@ func (c RecordPacking) Validate() error {
 		return err
 	}
 	if err := packages(c.Packages, true); err != nil {
+		return err
+	}
+	if err := (ApparelPacking{c.Assortment, c.CartonSpec, c.ContainerType, c.ContainerSpecRef}).validate(c.Packages); err != nil {
 		return err
 	}
 	return evidence(c.EvidenceIDs, "/args/evidence_ids")
@@ -616,6 +659,9 @@ type ShipmentParty struct {
 
 // PackingView is a packing record: its kind and version, the packages, the totals derived from them
 // and who recorded it.
+//
+// Apparel is what an apparel packing record stated and was validated on (packing_apparel.go); nil
+// for a record without apparel members, which reads as it did.
 type PackingView struct {
 	Kind           string
 	Version        int64
@@ -628,6 +674,7 @@ type PackingView struct {
 	RecordedBy     kernel.ActorRef
 	RecordedAt     time.Time
 	AuthorityEpoch int64
+	Apparel        *ApparelPackingView
 }
 
 // GuardEvidence is one named value of a confirmation's evidence.

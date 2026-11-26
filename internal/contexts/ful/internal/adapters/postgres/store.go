@@ -95,7 +95,7 @@ func LockFulfilment(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 const shipmentColumns = `shipment_id, status, row_version, route, order_id, order_revision, order_hash, customer_id, packing_records, request_hash, document_profile,
 	owner_actor_id, coalesce(owner_team_id, ''), prepared_by_kind, prepared_by_id, prepare_epoch, prepared_at, confirmed_by_kind, confirmed_by_id,
 	confirm_epoch, confirmed_at, confirm_evidence_ids, guard_entries, guard_entries_sha256, unchecked_guards, cancelled_by_kind, cancelled_by_id,
-	cancel_epoch, cancelled_at, cancel_reason`
+	cancel_epoch, cancelled_at, cancel_reason, tolerance_over_pct::text, tolerance_line_over_pct::text, trim_scale(order_total_quantity)::text`
 
 func scanShipment(row pgx.Row) (*shipment.Shipment, error) {
 	var s shipment.Shipment
@@ -104,11 +104,25 @@ func scanShipment(row pgx.Row) (*shipment.Shipment, error) {
 	var cEpoch, xEpoch *int64
 	var cAt, xAt *time.Time
 	var evidence, unchecked []string
+	var over, lineOver string
+	var total *string
 	err := row.Scan(&s.ID, &s.Status, &s.RowVersion, &s.Route, &s.Order.OrderID, &s.Order.OrderRevision, &s.Order.OrderHash, &s.CustomerID,
 		&s.PackingRecords, &s.RequestHash, &s.DocumentProfile, &s.OwnerActor, &s.OwnerTeam, &preparedKind, &s.Prepared.By.ID, &s.Prepared.Epoch, &s.Prepared.At,
-		&cKind, &cID, &cEpoch, &cAt, &evidence, &entries, &sum, &unchecked, &xKind, &xID, &xEpoch, &xAt, &reason)
+		&cKind, &cID, &cEpoch, &cAt, &evidence, &entries, &sum, &unchecked, &xKind, &xID, &xEpoch, &xAt, &reason, &over, &lineOver, &total)
 	if err != nil {
 		return nil, err
+	}
+	// The delivery tolerance the shipment bound and its order's total (ADR-BR-EXT-007, ful/000014).
+	if s.Tolerance.Over, err = kernel.ParseDecimal(over, kernel.PriceFormat); err != nil {
+		return nil, fmt.Errorf("ful: stored over tolerance of %s: %w", s.ID, err)
+	}
+	if s.Tolerance.LineOver, err = kernel.ParseDecimal(lineOver, kernel.PriceFormat); err != nil {
+		return nil, fmt.Errorf("ful: stored line over tolerance of %s: %w", s.ID, err)
+	}
+	if total != nil {
+		if s.OrderTotal, err = quantity(*total); err != nil {
+			return nil, err
+		}
 	}
 	s.Prepared.By.Kind, s.Prepared.At = kernel.ActorKind(preparedKind), kernel.Instant(s.Prepared.At)
 	if cAt != nil && cKind != nil && cID != nil && cEpoch != nil && entries != nil && sum != nil {
@@ -219,7 +233,8 @@ func loadPacking(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 		return nil, err
 	}
 	p.Recorded.By.Kind, p.Recorded.At, p.Evidence = kernel.ActorKind(by), kernel.Instant(p.Recorded.At), strs(p.Evidence)
-	rows, err := exec.Query(ctx, `SELECT package_no, cartons, coalesce(carton_from, 0), gross_weight_kg::text, net_weight_kg::text, volume_cbm::text
+	rows, err := exec.Query(ctx, `SELECT package_no, cartons, coalesce(carton_from, 0), gross_weight_kg::text, net_weight_kg::text, volume_cbm::text,
+		remainder
 		FROM brant_ful.shipment_package WHERE tenant_id = $1 AND company_id = $2 AND shipment_id = $3 AND kind = $4 AND seq = $5 ORDER BY package_no`,
 		t, c, id, kind, p.Seq)
 	if err != nil {
@@ -229,7 +244,7 @@ func loadPacking(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 		var k shipment.Package
 		var no int
 		var gross, net, volume *string
-		if err := row.Scan(&no, &k.Cartons, &k.CartonFrom, &gross, &net, &volume); err != nil {
+		if err := row.Scan(&no, &k.Cartons, &k.CartonFrom, &gross, &net, &volume, &k.Remainder); err != nil {
 			return k, err
 		}
 		for _, m := range []struct {
@@ -249,7 +264,7 @@ func loadPacking(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	if err != nil {
 		return nil, err
 	}
-	rows, err = exec.Query(ctx, `SELECT c.package_no, c.line_id, c.quantity_per_carton::text FROM brant_ful.shipment_package_content c
+	rows, err = exec.Query(ctx, `SELECT c.package_no, c.line_id, c.quantity_per_carton::text, c.dye_lot_no FROM brant_ful.shipment_package_content c
 		JOIN brant_ful.shipment_line l ON l.tenant_id = c.tenant_id AND l.company_id = c.company_id AND l.shipment_id = c.shipment_id AND l.line_id = c.line_id
 		WHERE c.tenant_id = $1 AND c.company_id = $2 AND c.shipment_id = $3 AND c.kind = $4 AND c.seq = $5 ORDER BY c.package_no, l.line_no`,
 		t, c, id, kind, p.Seq)
@@ -260,7 +275,8 @@ func loadPacking(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	for rows.Next() {
 		var no int
 		var line, per string
-		if err = rows.Scan(&no, &line, &per); err != nil {
+		var lot *string
+		if err = rows.Scan(&no, &line, &per, &lot); err != nil {
 			return nil, err
 		}
 		d, err := quantity(per)
@@ -270,9 +286,69 @@ func loadPacking(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 		if no < 1 || no > len(p.Packages) {
 			return nil, fmt.Errorf("ful: package %d of %s %s %d", no, id, kind, p.Seq)
 		}
-		p.Packages[no-1].Contents = append(p.Packages[no-1].Contents, shipment.Content{LineID: line, PerCarton: d})
+		p.Packages[no-1].Contents = append(p.Packages[no-1].Contents, shipment.Content{LineID: line, PerCarton: d, DyeLot: str(lot)})
 	}
-	return p, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	p.Apparel, err = loadApparelPacking(ctx, exec, scope, id, kind, p.Seq)
+	return p, err
+}
+
+// orderTotal is the order total an apparel shipment bound, nil for a shipment that bound none.
+func orderTotal(s *shipment.Shipment) any {
+	if s.OrderTotal.Sign() <= 0 {
+		return nil
+	}
+	return Text(s.OrderTotal)
+}
+
+// LoadOrderLineAmounts returns, for every order line of order orderID that a confirmed shipment or
+// shipment shipmentID ships, the line's ordered quantity and its net and tax amounts as the latest
+// of those shipments kept them (ADR-BR-EXT-007: what FUL values an over shipment at). A shipment
+// prepared before FUL kept prices gives none for its lines.
+func LoadOrderLineAmounts(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, orderID, shipmentID string) (map[string]shipment.LineAmounts,
+	string, error) {
+	t, c := scope2(scope)
+	rows, err := exec.Query(ctx, `SELECT DISTINCT ON (l.order_line_id) l.order_line_id, trim_scale(l.order_line_quantity)::text,
+			p.net_minor::text, p.tax_minor::text, p.currency_id
+		FROM brant_ful.shipment_line l
+		JOIN brant_ful.shipment s ON s.tenant_id = l.tenant_id AND s.company_id = l.company_id AND s.shipment_id = l.shipment_id
+		JOIN brant_ful.shipment_line_price p ON p.tenant_id = l.tenant_id AND p.company_id = l.company_id AND p.shipment_id = l.shipment_id
+			AND p.line_id = l.line_id
+		WHERE l.tenant_id = $1 AND l.company_id = $2 AND s.order_id = $3 AND (s.status = 'confirmed' OR s.shipment_id = $4)
+		ORDER BY l.order_line_id, s.order_revision DESC, (s.shipment_id = $4) DESC, s.shipment_id`, t, c, orderID, shipmentID)
+	if err != nil {
+		return nil, "", err
+	}
+	defer rows.Close()
+	out := map[string]shipment.LineAmounts{}
+	currency := ""
+	for rows.Next() {
+		var id, ordered, net, tax, cur string
+		if err = rows.Scan(&id, &ordered, &net, &tax, &cur); err != nil {
+			return nil, "", err
+		}
+		a := shipment.LineAmounts{}
+		if a.Ordered, err = quantity(ordered); err != nil {
+			return nil, "", err
+		}
+		var okNet, okTax bool
+		if a.Net, okNet = shipment.Minor(net); !okNet {
+			return nil, "", fmt.Errorf("ful: stored net amount of order %s line %s", orderID, id)
+		}
+		if a.Tax, okTax = shipment.Minor(tax); !okTax {
+			return nil, "", fmt.Errorf("ful: stored tax amount of order %s line %s", orderID, id)
+		}
+		out[id] = a
+		if currency == "" {
+			currency = cur
+		} else if currency != cur {
+			return nil, "", fmt.Errorf("ful: order %s is priced in %s and %s", orderID, currency, cur)
+		}
+	}
+	return out, currency, rows.Err()
 }
 
 // InsertShipment stores a new prepared shipment with its lines and parties.
@@ -284,11 +360,12 @@ func InsertShipment(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 	}
 	if _, err := exec.Exec(ctx, `INSERT INTO brant_ful.shipment (tenant_id, company_id, shipment_id, status, row_version, route, order_id,
 		order_revision, order_hash, customer_id, line_count, party_count, packing_records, request_hash, document_profile, owner_actor_id, owner_team_id,
-		prepared_by_kind, prepared_by_id, prepare_epoch, prepared_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
+		prepared_by_kind, prepared_by_id, prepare_epoch, prepared_at, tolerance_over_pct, tolerance_line_over_pct, order_total_quantity)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22::text::numeric,
+			$23::text::numeric, $24::text::numeric)`,
 		t, c, s.ID, s.Status, s.RowVersion, s.Route, s.Order.OrderID, s.Order.OrderRevision, s.Order.OrderHash, s.CustomerID, len(s.Lines),
 		len(s.Parties), s.PackingRecords, s.RequestHash, profile, s.OwnerActor, nullable(s.OwnerTeam), string(s.Prepared.By.Kind), s.Prepared.By.ID,
-		s.Prepared.Epoch, s.Prepared.At); err != nil {
+		s.Prepared.Epoch, s.Prepared.At, s.Tolerance.Over.String(), s.Tolerance.LineOver.String(), orderTotal(s)); err != nil {
 		return err
 	}
 	for i, l := range s.Lines {
@@ -347,19 +424,20 @@ func InsertPacking(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 			from = &k.CartonFrom
 		}
 		if _, err = exec.Exec(ctx, `INSERT INTO brant_ful.shipment_package (tenant_id, company_id, shipment_id, kind, seq, package_no, cartons,
-			carton_from, gross_weight_kg, net_weight_kg, volume_cbm) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::numeric, $10::numeric, $11::numeric)`,
-			t, c, s.ID, p.Kind, p.Seq, i+1, k.Cartons, from, text(k.Gross), text(k.Net), text(k.Volume)); err != nil {
+			carton_from, gross_weight_kg, net_weight_kg, volume_cbm, remainder)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::numeric, $10::numeric, $11::numeric, $12)`,
+			t, c, s.ID, p.Kind, p.Seq, i+1, k.Cartons, from, text(k.Gross), text(k.Net), text(k.Volume), k.Remainder); err != nil {
 			return err
 		}
 		for _, x := range k.Contents {
 			if _, err = exec.Exec(ctx, `INSERT INTO brant_ful.shipment_package_content (tenant_id, company_id, shipment_id, kind, seq, package_no,
-				line_id, quantity_per_carton) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric)`,
-				t, c, s.ID, p.Kind, p.Seq, i+1, x.LineID, Text(x.PerCarton)); err != nil {
+				line_id, quantity_per_carton, dye_lot_no) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9)`,
+				t, c, s.ID, p.Kind, p.Seq, i+1, x.LineID, Text(x.PerCarton), nullable(x.DyeLot)); err != nil {
 				return err
 			}
 		}
 	}
-	return nil
+	return insertApparelPacking(ctx, exec, scope, s.ID, p)
 }
 
 // CancelShipment writes s's cancellation if the stored row is still at version from.

@@ -122,7 +122,7 @@ func LoadInspection(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 	if err = loadItems(ctx, exec, scope, []*inspection.Inspection{i}); err != nil {
 		return nil, err
 	}
-	return i, nil
+	return i, loadApparel(ctx, exec, scope, []*inspection.Inspection{i})
 }
 
 // LockSubject locks every inspection of subject ref FOR UPDATE, in inspection ID order: the lock a
@@ -154,7 +154,10 @@ func LoadSubjectInspections(ctx context.Context, exec bentopg.Executor, scope ke
 	if err != nil {
 		return nil, err
 	}
-	return out, loadItems(ctx, exec, scope, out)
+	if err = loadItems(ctx, exec, scope, out); err != nil {
+		return nil, err
+	}
+	return out, loadApparel(ctx, exec, scope, out)
 }
 
 // loadItems fills in the disposition items of the disposed inspections among is.
@@ -231,7 +234,10 @@ func InsertInspection(ctx context.Context, exec bentopg.Executor, scope kernel.S
 		i.Inspector.Kind, nullable(i.Inspector.ActorID), nullable(i.Inspector.PartyID), nullable(i.Inspector.ServiceRoleID), role, i.Report.ID,
 		i.Report.SHA256, i.Report.MimeType, i.InspectedAt, nullable(i.Supersedes), nullable(i.Reason), evidence, i.RequestHash, i.OwnerActor,
 		nullable(i.OwnerTeam), string(i.Recorded.By.Kind), i.Recorded.By.ID, i.Recorded.Epoch, i.Recorded.At)
-	return err
+	if err != nil {
+		return err
+	}
+	return insertApparel(ctx, exec, scope, i)
 }
 
 // SupersedeInspection writes i's supersession if the stored row is still at version from.

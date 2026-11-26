@@ -45,7 +45,9 @@
 // Request members in snake_case: inspection.record {inspection_id, subject {kind, id, line_id},
 // inspected_quantity, conforming_quantity, nonconforming_quantity, sampling {method, sample_size,
 // plan}, standard {source_id}, inspector {kind, agency {party_id, service_role_id, revision}},
-// report_file_id, inspected_at, supersedes_inspection_id, reason, evidence_ids};
+// report_file_id, inspected_at, supersedes_inspection_id, reason, evidence_ids, apparel_item_id,
+// apparel_checks [{dye_lot_no, color_fastness_grade, measured_warp_shrinkage_pct,
+// measured_weft_shrinkage_pct, measurement_tolerance_pass, evidence_ids}] (apparel.go, S7-03)};
 // disposition.decide {inspection_id, expected_version, items [{action, quantity}], reason,
 // evidence_ids}; quality_release.grant {release_id, subject {kind, id, line_id}, quantity,
 // valid_from, valid_until, evidence_ids}; quality_release.revoke {release_id, reason,
@@ -189,6 +191,8 @@ type Inspector struct {
 // when the inspection took place. SupersedesInspectionID names the valid inspection of the same
 // subject this one replaces (re-inspection or correction), with Reason. EvidenceIDs are further
 // EVD sources. Human or AI; an internal inspection is recorded by its human inspector.
+// ApparelItemID and ApparelChecks are the apparel members (apparel.go, S7-03): absent for every
+// other inspection, and then no part of the request hash.
 type RecordInspection struct {
 	IdempotencyKey         string
 	InspectionID           string
@@ -204,6 +208,8 @@ type RecordInspection struct {
 	SupersedesInspectionID string
 	Reason                 string
 	EvidenceIDs            []string
+	ApparelItemID          string         `json:",omitempty"`
+	ApparelChecks          []ApparelCheck `json:",omitempty"`
 }
 
 // DispositionItem disposes Quantity of the nonconforming quantity by Action.
@@ -373,7 +379,10 @@ func (c RecordInspection) Validate() error {
 	case !Reason(c.Reason):
 		return schema("/args/reason")
 	}
-	return evidence(c.EvidenceIDs, "/args/evidence_ids")
+	if err := evidence(c.EvidenceIDs, "/args/evidence_ids"); err != nil {
+		return err
+	}
+	return c.apparel()
 }
 
 // Validate checks the closed contract: 1 to MaxDispositions items of known, distinct actions with
@@ -570,6 +579,9 @@ type InspectionView struct {
 	RecordedAt             time.Time
 	AuthorityEpoch         int64
 	Disposition            *DispositionView
+	// Apparel is the style cell and the apparel checks the inspection bound (S7-03); nil for an
+	// inspection without apparel checks.
+	Apparel *ApparelView
 }
 
 // RevocationView is the revocation of a release: ShippedQuantity is what FUL had shipped on the

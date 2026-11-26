@@ -86,6 +86,8 @@ type OrderDelivery struct {
 
 // Order is what TRD says of an order now (TRD ActiveOrderFact). Code is "" when it serves new
 // purchase work, otherwise OrderNotActive, OrderApprovalRequired, OrderApprovalRevoked or OrderStale.
+// DocumentProfile is the order's document profile as TRD states it (generic or apparel, S7-01); ""
+// from a port that does not state one.
 type Order struct {
 	Binding          OrderBinding
 	Status           string
@@ -99,6 +101,7 @@ type Order struct {
 	CostSnapshot     *OrderSnapshot
 	Delivery         *OrderDelivery
 	Lines            []OrderLine
+	DocumentProfile  string
 }
 
 // OrderVerdict is OrderGuard v1's answer: Known false for an order not in the caller's company;

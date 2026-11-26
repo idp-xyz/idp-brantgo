@@ -76,6 +76,10 @@ type Terms struct {
 	// approval that covers their findings is of this content. Omitted when the quote asks for none,
 	// so every other commercial document is unchanged.
 	Waivers []Waiver `json:"apparel_waivers,omitempty"`
+	// DeliveryTolerance is the short and over shipment the revision offers (ADR-BR-EXT-007,
+	// tolerance.go): part of what the customer accepts and the reviewers approve. Omitted when the
+	// revision states none, so its commercial document is unchanged.
+	DeliveryTolerance *DeliveryTolerance `json:"delivery_tolerance,omitempty"`
 }
 
 // Commercial is the commercial document a freeze seals (Python commercial.schema.json, on TRD's
@@ -578,6 +582,13 @@ func sealedTerms(d Data) Terms {
 		t.ConversionMode = ModeMultiOrder
 	}
 	t.Waivers = slices.Clone(d.Waivers)
+	// A tolerance of zeros is no tolerance: the document omits it (tolerance.go).
+	// CheckDraft refused a ratio that is not one, so the error branch keeps what the draft holds.
+	if r, err := d.DeliveryTolerance.Ratios(""); err == nil {
+		t.DeliveryTolerance = r.Tolerance()
+	} else {
+		t.DeliveryTolerance = d.DeliveryTolerance
+	}
 	for i := range t.Lines {
 		if t.Lines[i].BaseQuantity != "" {
 			t.Lines[i].BaseQuantity = trimDecimal(t.Lines[i].BaseQuantity)

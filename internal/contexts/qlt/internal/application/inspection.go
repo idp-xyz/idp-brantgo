@@ -52,11 +52,13 @@ func recordRequest(cmd api.RecordInspection) inspection.Request {
 		r.Agency = &inspection.Inspector{Kind: inspection.InspectorAgency, PartyID: a.PartyID, ServiceRoleID: a.ServiceRoleID, RoleRevision: a.Revision}
 	}
 	r.InspectedAt, _ = kernel.ParseTimestamp(cmd.InspectedAt)
+	r.ApparelItemID, r.ApparelChecks = cmd.ApparelItemID, apparelChecks(cmd)
 	return r
 }
 
 // recordCommand runs inspection.record. Before the transaction it reads the subject from PUR, the
-// standard, evidence and report from EVD and the agency from PTY (QLT's port Agencies, S5R-D36);
+// standard, evidence and report from EVD, the agency from PTY (QLT's port Agencies, S5R-D36) and,
+// for a recording with apparel checks, the style cell from CAT (QLT's port ApparelItems, S7-03);
 // inside it, it locks the
 // inspection its ID names, or else every inspection of the subject FOR UPDATE, decides and writes
 // the inspection and, for a re-inspection or correction, the supersession of the one it cites.
@@ -69,6 +71,8 @@ type recordCommand struct {
 	sources  map[string]string
 	report   *inspection.Binding
 	agency   *inspection.Agency
+	profile  string                      // the document profile PUR states of the subject's order
+	item     *inspection.ApparelItemFact // CAT's style cell, for a recording with apparel checks
 	existing *inspection.Inspection
 	others   []*inspection.Inspection
 	replay   bool
@@ -93,10 +97,22 @@ func (h *recordCommand) Prepare(ctx context.Context) error {
 		if h.subject, err = subjectOf(s); err != nil {
 			return err
 		}
-		h.code = s.Code
+		h.code, h.profile = s.Code, s.DocumentProfile
 	}
-	if h.sources, err = h.s.sources(ctx, append([]string{h.req.StandardID}, h.req.Evidence...)); err != nil {
+	cited := append([]string{h.req.StandardID}, h.req.Evidence...)
+	for _, c := range h.req.ApparelChecks {
+		cited = append(cited, c.Evidence...)
+	}
+	if h.sources, err = h.s.sources(ctx, cited); err != nil {
 		return err
+	}
+	if len(h.req.ApparelChecks) > 0 && h.subject != nil && h.s.admitApparel(h.profile) == nil {
+		// Asked only for a recording that may state apparel checks at all.
+		got, err := h.s.Upstream.Items.ResolveApparelItem(ctx, h.req.ApparelItemID, h.subject.SkuID, h.subject.SpecRevision)
+		if err != nil {
+			return err
+		}
+		h.item = apparelFact(got)
 	}
 	file, err := h.s.Upstream.Sources.GetFile(ctx, h.req.ReportFileID)
 	switch {
@@ -156,9 +172,14 @@ func (h *recordCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 		h.replay = true
 		return action.Outcome{ObjectID: i.ID, RowVersion: i.RowVersion, Status: i.Status}, nil
 	}
+	if len(h.req.ApparelChecks) > 0 && h.subject != nil && h.code == "" {
+		if err := h.s.admitApparel(h.profile); err != nil {
+			return action.Outcome{}, err
+		}
+	}
 	in := inspection.Inputs{Subject: h.subject, SubjectCode: h.code, Existing: h.others,
 		Visible: func(i *inspection.Inspection) bool { return d.Sees(i.OwnerActor, i.OwnerTeam) }, Sources: h.sources, Report: h.report,
-		Agency: h.agency, Recorder: d.Actor, Epoch: d.Epoch, Team: d.Team, Now: h.s.Clock.Now()}
+		Agency: h.agency, ApparelItem: h.item, Recorder: d.Actor, Epoch: d.Epoch, Team: d.Team, Now: h.s.Clock.Now()}
 	i, old, err := inspection.Record(h.req, in)
 	if err != nil {
 		return action.Outcome{}, err

@@ -12,11 +12,12 @@ type Options struct {
 	CRM crmapi.OpportunityLookups
 }
 
-// New returns the registration of industry.apparel: the manifest, the cost provider and the quote
-// validator bound to the apparel document profile, and the bridges this process loaded. The
-// packing and inspection validators are added by the composition root when it has them.
+// New returns the registration of industry.apparel: the manifest, the four extension points bound
+// to the apparel document profile (cost.estimate.v1, quote.validate.v1, packing.validate.v1,
+// inspection.validate.v1), and the bridges this process loaded.
 func New(opt Options) plugin.Registration {
-	reg := plugin.Registration{Manifest: Manifest(), Cost: NewCostProvider(), Quote: NewQuoteValidator()}
+	reg := plugin.Registration{Manifest: Manifest(), Cost: NewCostProvider(), Quote: NewQuoteValidator(),
+		Packing: NewPackingValidator(), Inspection: NewInspectionValidator()}
 	if _, ok := NewCRMBridge(opt.CRM); ok {
 		reg.Bridges = []string{BridgeCRM}
 	}

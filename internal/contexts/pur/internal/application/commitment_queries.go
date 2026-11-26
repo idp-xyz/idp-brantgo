@@ -244,7 +244,39 @@ func (s Service) ResolveCommitmentLines(ctx context.Context, refs []api.Commitme
 		}
 		return nil
 	})
-	return out, err
+	if err != nil || len(out) == 0 {
+		return out, err
+	}
+	return out, s.orderProfiles(ctx, out)
+}
+
+// orderProfiles states on each line the document profile of the order it serves (S7-03, design 5.4:
+// QLT accepts apparel checks only on a subject of an apparel order). It asks TRD's ActiveOrderRef v1
+// after PUR's own lookup transaction ended — PUR never calls TRD inside a transaction of its own —
+// with the caller's grant and data scope. An order TRD does not show the caller, and a refusal of
+// the lookup, leave the profile empty: not known.
+func (s Service) orderProfiles(ctx context.Context, lines map[api.CommitmentLineRef]api.CommitmentLine) error {
+	var ids []string
+	for _, l := range lines {
+		if !slices.Contains(ids, l.OrderID) {
+			ids = append(ids, l.OrderID)
+		}
+	}
+	slices.Sort(ids)
+	orders, err := s.Upstream.Orders.ResolveOrders(ctx, ids)
+	if err != nil {
+		if _, refused := kernel.AsRejection(err); refused {
+			return nil
+		}
+		return err
+	}
+	for ref, l := range lines {
+		if o, ok := orders[l.OrderID]; ok {
+			l.DocumentProfile = o.DocumentProfile
+			lines[ref] = l
+		}
+	}
+	return nil
 }
 
 // commitmentLine is line dl of the document of commitment c's draft as InspectionSubject v1 shows

@@ -35,6 +35,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/bento"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -64,6 +65,12 @@ type Upstream struct {
 	Sources     evdapi.Queries     // EVD SourceRef v1 and FileRef v1 (R72)
 	Agencies    Agencies           // PTY ServiceRoleRef v1 of inspection agencies (R73, S5R-D36), QLT's port
 	Consumption ReleaseConsumption // FUL ReleaseConsumption v1 (R79, S5R-D18)
+	// Items and Inspection serve apparel inspections only (apparel.go, S7-03) and may be nil: CAT's
+	// styles through QLT's port, and the apparel plugin's inspection.validate.v1, which the
+	// composition root injects. Without them a command that states apparel checks, and a release
+	// that rests on some, is refused.
+	Items      ApparelItems
+	Inspection plugin.InspectionValidator
 }
 
 // Complete reports whether every upstream is wired.

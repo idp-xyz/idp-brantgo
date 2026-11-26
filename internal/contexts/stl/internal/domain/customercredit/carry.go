@@ -37,6 +37,10 @@ type Carry struct {
 	Exposure  kernel.Money
 	AppliedAt time.Time
 	By        Act
+	// Allowance is the over-shipment allowance carried with the portion (ADR-BR-EXT-007): the new
+	// revision's, never more than what From holds beyond the new portion. Exposure then is the
+	// portion and the allowance in the limit currency. The zero Money carries none.
+	Allowance kernel.Money
 }
 
 // CarryOver returns the consumed reservation that carries c.From over to c.Binding (S5R-D08,
@@ -66,9 +70,21 @@ func CarryOver(c Carry) (*Reservation, error) {
 		return nil, state("/args/carried_from", fmt.Sprintf("The amended revision's credit portion %s exceeds the %s reservation %s holds: "+
 			"a larger portion is reserved before the amendment is applied (D-9)", c.Portion, f.Amount, f.ID))
 	}
+	amount, allowance := c.Portion, kernel.Money{}
+	if c.Allowance.Sign() > 0 && c.Portion.Sign() > 0 {
+		total, err := c.Portion.Add(c.Allowance)
+		if err != nil {
+			return nil, Reject(CodeFXScopeMismatch, "/args/carried_from", "The over-shipment allowance is not in the reservation's currency")
+		}
+		if x, _ := total.Cmp(f.Amount); x > 0 {
+			return nil, state("/args/carried_from", fmt.Sprintf("The amended revision's credit portion and over-shipment allowance %s exceed the %s reservation %s holds",
+				total, f.Amount, f.ID))
+		}
+		amount, allowance = total, c.Allowance
+	}
 	exposure := c.Exposure
 	if f.FX == nil {
-		exposure = c.Portion
+		exposure = amount
 	}
 	if x, _ := exposure.Cmp(f.Exposure); x > 0 {
 		exposure = f.Exposure // rounding never carries more than was held
@@ -77,7 +93,7 @@ func CarryOver(c Carry) (*Reservation, error) {
 		exposure, _ = kernel.NewMoney(f.Exposure.Currency(), 0)
 	}
 	by := c.By
-	return &Reservation{ID: c.ID, PartyID: f.PartyID, Binding: c.Binding, Amount: c.Portion, Secured: c.Secured, Exposure: exposure, FX: f.FX,
+	return &Reservation{ID: c.ID, PartyID: f.PartyID, Binding: c.Binding, Amount: amount, Allowance: allowance, Secured: c.Secured, Exposure: exposure, FX: f.FX,
 		Basis: BasisCarriedOver, Policy: f.Policy, Status: ReservationConsumed, Version: 1, ExpiresAt: f.ExpiresAt, OwnerActor: f.OwnerActor,
 		OwnerTeam: f.OwnerTeam, Reserved: by, Consumed: &by, ActivatedAt: kernel.Instant(c.AppliedAt), CarriedFrom: f.ID}, nil
 }

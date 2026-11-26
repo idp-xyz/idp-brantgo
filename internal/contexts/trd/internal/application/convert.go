@@ -91,6 +91,16 @@ func quoteData(a api.QuoteData) quote.Data {
 	for _, w := range a.ApparelWaivers {
 		d.Waivers = append(d.Waivers, quote.Waiver(w))
 	}
+	if t := a.DeliveryTolerance; t != nil {
+		// The contract checked the ratios. A tolerance of zeros is stored as none.
+		stated := &quote.DeliveryTolerance{ShortPct: t.ShortPct, OverPct: t.OverPct, PerLineShortPct: t.PerLineShortPct,
+			PerLineOverPct: t.PerLineOverPct}
+		if normal, err := quote.NormalizeTolerance(stated, "/args/data/delivery_tolerance"); err == nil {
+			d.DeliveryTolerance = normal
+		} else {
+			d.DeliveryTolerance = stated
+		}
+	}
 	if r := a.NamedPlaceRef; r != nil {
 		p := business(*r)
 		d.NamedPlace = &p
@@ -171,6 +181,10 @@ func apiData(d quote.Data) api.QuoteData {
 	}
 	for _, w := range d.Waivers {
 		a.ApparelWaivers = append(a.ApparelWaivers, api.ApparelWaiver(w))
+	}
+	if t := d.DeliveryTolerance; t != nil {
+		a.DeliveryTolerance = &api.DeliveryTolerance{ShortPct: t.ShortPct, OverPct: t.OverPct, PerLineShortPct: t.PerLineShortPct,
+			PerLineOverPct: t.PerLineOverPct}
 	}
 	if r := d.NamedPlace; r != nil {
 		p := apiBusiness(*r)

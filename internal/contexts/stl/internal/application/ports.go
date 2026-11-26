@@ -82,8 +82,12 @@ type Order struct {
 	Currency           CurrencyRef
 	Stages             []OrderStage
 	CreditPortionMinor string
-	Proposed           []ProposedRevision
-	Analysis           *OrderAnalysis // TRD AnalysisFX (C8: the basis of a cross-currency application's FX difference)
+	// OverShipmentAllowanceMinor is what an over shipment within the order's delivery tolerance can
+	// add to the customer's debt at the current revision (TRD OrderTerms, ADR-BR-EXT-007): "" for
+	// none.
+	OverShipmentAllowanceMinor string
+	Proposed                   []ProposedRevision
+	Analysis                   *OrderAnalysis // TRD AnalysisFX (C8: the basis of a cross-currency application's FX difference)
 	// C9 (order result): how TRD ended the order (order.close, order.close_remainder, order.cancel, ...; "" while
 	// it is a draft or active) and the current revision's net sales in minor units of the order currency.
 	Ended    string
@@ -109,6 +113,26 @@ type ProposedRevision struct {
 	Binding            OrderBinding
 	Stages             []OrderStage
 	CreditPortionMinor string
+	// OverShipmentAllowanceMinor is the proposed revision's allowance (ADR-BR-EXT-007).
+	OverShipmentAllowanceMinor string
+}
+
+// allowance returns the over-shipment allowance of the order revision b binds, in minor units of
+// the order currency: "" when TRD states none or b is neither the current revision nor one an
+// amendment of an active order proposes.
+func (o Order) allowance(b OrderBinding) string {
+	if b == o.Binding {
+		return o.OverShipmentAllowanceMinor
+	}
+	if o.Status != OrderActive {
+		return ""
+	}
+	for _, p := range o.Proposed {
+		if p.Binding == b {
+			return p.OverShipmentAllowanceMinor
+		}
+	}
+	return ""
 }
 
 // revision returns the stages and credit portion of the order revision b binds: the current

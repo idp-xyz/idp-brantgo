@@ -602,7 +602,10 @@ type CommitmentLineRef struct {
 // version and purchase order number, the draft at its hash, the order at its revision and hash, the
 // supplier, the order line's SKU specification revision and unit, the quantity allocated to the
 // draft and the quantity bought (allocated plus overbuy), the supplier's delivery date, and Code ""
-// when the line is an inspection subject now.
+// when the line is an inspection subject now. DocumentProfile is the document profile of the sales
+// order the line serves, as TRD's ActiveOrderRef v1 states it to the caller now (generic or
+// apparel; WBS S7-03, design 5.4): "" when TRD shows the caller no such order, which a reader takes
+// as not known, never as apparel.
 type CommitmentLine struct {
 	Ref               CommitmentLineRef
 	Status            string
@@ -622,6 +625,7 @@ type CommitmentLine struct {
 	PurchaseQuantity  string
 	SupplierDate      string
 	Code              string
+	DocumentProfile   string
 }
 
 // Check returns nil for a line that is an inspection subject now and INVALID_STATE at path otherwise.

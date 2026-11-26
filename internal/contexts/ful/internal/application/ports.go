@@ -129,6 +129,14 @@ func orderFact(f trdapi.ActiveOrderFact, rev *trdapi.OrderRevisionFact) *shipmen
 		o.Code = kernel.CodeReferenceInvalid
 		return o
 	}
+	// The order's delivery tolerance (ADR-BR-EXT-007). One FUL cannot read leaves the order not
+	// intact for FUL: it is never taken for an order without a tolerance.
+	t, ok := tolerance(f.Terms.DeliveryTolerance)
+	if !ok {
+		o.Code = kernel.CodeReferenceInvalid
+		return o
+	}
+	o.Tolerance = t
 	for _, l := range rev.Lines {
 		q, ok := api.Quantity(l.Quantity)
 		if !ok {
@@ -185,6 +193,22 @@ func deliveryVerdict(l DeliveryLine) shipment.DeliveryVerdict {
 
 func orderVerdict(v trdapi.OrderVerdict) shipment.OrderVerdict {
 	return shipment.OrderVerdict{Known: v.Known, Status: v.Status, OrderRevision: v.OrderRevision, ApprovalRevoked: v.ApprovalRevoked, Code: v.Code}
+}
+
+// tolerance is the over shipment TRD's delivery tolerance allows, as the shipment rules judge it;
+// ok is false for a tolerance FUL cannot read.
+func tolerance(t trdapi.DeliveryTolerance) (shipment.Tolerance, bool) {
+	r, ok := t.Ratios()
+	return shipment.Tolerance{Over: r.Over, LineOver: r.LineOver}, ok
+}
+
+// Credits is FUL's port to STL's OverShipmentCreditGuard v1 (ADR-BR-EXT-007, R45): whether the
+// credit reserved for an order revision covers what its shipments ship beyond the ordered
+// quantities, which locks the revision's live reservation FOR SHARE with FUL's executor until FUL's
+// transaction ends. Nil refuses every confirmation that ships over: an excess is never confirmed
+// unchecked.
+type Credits interface {
+	GuardOverShipmentCredit(ctx context.Context, exec bentopg.Executor, q stlapi.OverShipmentQuery) (stlapi.OverShipmentVerdict, error)
 }
 
 func binding(b shipment.OrderBinding) trdapi.OrderBinding {

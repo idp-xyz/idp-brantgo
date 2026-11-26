@@ -112,8 +112,12 @@ func PreparePartial(p PartialPreparation, q *quote.Quote, a *acceptance.Acceptan
 		qty, _ := kernel.ParseDecimal(l.Quantity, kernel.QuantityFormat)
 		consumed[i] = Consumption{LineID: l.LineID, Quantity: exactDec(qty), OrderRevision: 1}
 	}
+	tolerance, err := sealedTolerance(sealed, q.DocumentProfile)
+	if err != nil {
+		return nil, err
+	}
 	return &Order{ID: p.OrderID, Source: src, Slot: quote.SlotMultiOrder, OrderRevision: 1, Snapshot: snapshot, SnapshotHash: hash,
-		OrderHash: hash, Status: Draft, RowVersion: 1, DocumentProfile: profileOrGeneric(q.DocumentProfile),
+		OrderHash: hash, Status: Draft, RowVersion: 1, DocumentProfile: profileOrGeneric(q.DocumentProfile), Tolerance: tolerance,
 		Prepared: quote.Act{By: by, Epoch: epoch, At: at}, Fresh: true, Consumption: consumed}, nil
 }
 
