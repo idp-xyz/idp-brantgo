@@ -213,17 +213,19 @@ func TestAnApparelAgentIsToldTheVocabularyAndTheContextAndDraftsApparel(t *testi
 	w.apparelDraft() // rfq.apparel with its costing and style, without a sample approval
 	rfq := func(id string) inqapi.SaveRfq {
 		return inqapi.SaveRfq{RfqID: id, CustomerID: "customer.1", ContactID: "contact.1", SourceIDs: []string{"src.1"}, UnresolvedFields: []string{},
-			Lines: []inqapi.RfqLine{{LineID: "L1", SkuID: "sku.1", Quantity: "24", UOM: "PCS", SourceID: "src.1", Locator: "第1段"}}}
+			Lines: []inqapi.RfqLine{{LineID: "L1", SkuID: apparelSKU, Quantity: "24", UOM: "PCS", SourceID: "src.1", Locator: "第1段"}}}
 	}
-	args := func(id string) map[string]any {
+	// A line of an apparel inquiry is a cell of a confirmed apparel style (apparelSKU, the fixture's
+	// red M of ST01); a line of a generic inquiry is not (sku.1): design 5.1 rule 1, held by INQ.
+	args := func(id, sku string) map[string]any {
 		return map[string]any{"RfqID": id, "CustomerID": "customer.1", "ContactID": "contact.1", "SourceIDs": []string{"src.1"},
-			"Lines": []map[string]any{{"LineID": "L1", "SkuID": "sku.1", "Quantity": "24", "UOM": "PCS", "SourceID": "src.1", "Locator": "第1段"}}}
+			"Lines": []map[string]any{{"LineID": "L1", "SkuID": sku, "Quantity": "24", "UOM": "PCS", "SourceID": "src.1", "Locator": "第1段"}}}
 	}
 	// The quote draft names no profile either (the api type hides it from JSON): the platform marks it.
 	quote := trdapi.SaveDraft{QuoteID: "quote.agent.apparel", Data: w.apparelDraft()}
 	quote.Data.DocumentProfile = ""
-	m := model.NewScripted("scripted-q01-v1", calls(tc("c1", inqapi.CommandSaveRfq, args("rfq.agent.apparel")), tc("cq", trdapi.CommandSaveDraft, quote)),
-		done("询价与报价草稿已保存。"), calls(tc("c2", inqapi.CommandSaveRfq, args("rfq.agent.generic"))), done("询价草稿已保存。"))
+	m := model.NewScripted("scripted-q01-v1", calls(tc("c1", inqapi.CommandSaveRfq, args("rfq.agent.apparel", apparelSKU)), tc("cq", trdapi.CommandSaveDraft, quote)),
+		done("询价与报价草稿已保存。"), calls(tc("c2", inqapi.CommandSaveRfq, args("rfq.agent.generic", "sku.1"))), done("询价草稿已保存。"))
 	r := w.runner(m)
 	w.aiTask("task.app", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1", RfqID: "rfq.apparel"}, nil, apparelRef(t, r), inqapi.CommandSaveRfq,
 		cstapi.CommandSaveScenario, trdapi.CommandSaveDraft)
@@ -331,12 +333,20 @@ func TestTheRunnerDoesNotActForATaskOfAnotherProfileThanItsInquiry(t *testing.T)
 	w := newAgentWorld(t, false)
 	w.enableApparel()
 	w.apparelDraft() // rfq.apparel, an apparel inquiry a person saved; the fixture's rfq.1 is generic
-	args := func(id string) map[string]any {
+	args := func(id, sku string) map[string]any {
 		return map[string]any{"RfqID": id, "CustomerID": "customer.1", "ContactID": "contact.1", "SourceIDs": []string{"src.1"},
-			"Lines": []map[string]any{{"LineID": "L1", "SkuID": "sku.1", "Quantity": "24", "UOM": "PCS", "SourceID": "src.1", "Locator": "第1段"}}}
+			"Lines": []map[string]any{{"LineID": "L1", "SkuID": sku, "Quantity": "24", "UOM": "PCS", "SourceID": "src.1", "Locator": "第1段"}}}
 	}
-	m := model.NewScripted("scripted-q01-v1", done("一"), done("二"), calls(tc("c1", inqapi.CommandSaveRfq, args("rfq.new.apparel"))), done("三"),
-		calls(tc("c2", inqapi.CommandSaveRfq, args("rfq.new.generic"))), done("四"))
+	// A draft apparel inquiry a person saved and has not confirmed yet: what a draft could overwrite.
+	person, err := w.c.INQ.SaveRfq(w.author, inqapi.SaveRfq{IdempotencyKey: w.key(), RfqID: "rfq.person.apparel", CustomerID: "customer.1",
+		ContactID: "contact.1", SourceIDs: []string{"src.1"}, UnresolvedFields: []string{}, DocumentProfile: "apparel",
+		Lines: []inqapi.RfqLine{{LineID: "L1", SkuID: apparelSKU, Quantity: "24", UOM: "PCS", SourceID: "src.1", Locator: "第1段"}}})
+	w.must(err)
+	over := args("rfq.person.apparel", "sku.1")
+	over["ExpectedVersion"] = person.RowVersion
+	m := model.NewScripted("scripted-q01-v1", done("一"), done("二"), calls(tc("c1", inqapi.CommandSaveRfq, args("rfq.new.apparel", apparelSKU))), done("三"),
+		calls(tc("c2", inqapi.CommandSaveRfq, args("rfq.new.generic", "sku.1"))), done("四"),
+		calls(tc("c3", inqapi.CommandSaveRfq, over)), done("五"), calls(tc("c4", inqapi.CommandSaveRfq, args("rfq.new.wrong", "sku.1"))), done("六"))
 	r := w.runner(m)
 	apparel, generic := apparelRef(t, r), bundleRef(r)
 	mismatch := func(task string, bundle *tskapi.BundleRef, rfq string) {
@@ -385,6 +395,61 @@ func TestTheRunnerDoesNotActForATaskOfAnotherProfileThanItsInquiry(t *testing.T)
 		if p, _ := plugin.Canonical(got.DocumentProfile, "/"); string(p) != want {
 			t.Fatalf("%s was created %q", id, got.DocumentProfile)
 		}
+	}
+
+	// Which of the two rules refuses. The runner's check compares the bundle with the RFQ the task
+	// TARGETS and stops before the model (above). A generic task that targets no RFQ and whose model
+	// drafts over the person's apparel inquiry is not the runner's to stop: the model is asked, and
+	// INQ refuses the draft, because an inquiry's profile is fixed at its first save.
+	refusal := func(task string) executionevidence.Call {
+		t.Helper()
+		var refused []executionevidence.Call
+		for _, c := range w.ledger(task) {
+			if c.Kind == executionevidence.KindTool && c.State == executionevidence.StateFailed {
+				refused = append(refused, c)
+			}
+		}
+		if len(refused) != 1 {
+			t.Fatalf("%s: %d refused tool calls in %+v", task, len(refused), w.ledger(task))
+		}
+		return refused[0]
+	}
+	w.aiTask("task.generic.over.apparel", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, nil, generic, inqapi.CommandSaveRfq)
+	res := w.turnOn(r, "task.generic.over.apparel")
+	if c := refusal("task.generic.over.apparel"); res.Paused != "" || res.ModelCalls != 2 || len(res.Receipts) != 0 || c.ToolCommand != inqapi.CommandSaveRfq ||
+		c.Code != plugin.CodeDocumentProfileMismatch || c.RefusalPath != "/args/document_profile" ||
+		c.RefusalReason != "The document profile of an inquiry is set at its first save and does not change; a new inquiry is needed" {
+		t.Fatalf("a generic draft over an apparel inquiry: turn %+v, refusal %+v", res, c)
+	}
+	if after, err := w.c.INQ.GetRfq(w.clerk, "rfq.person.apparel"); err != nil || after.DocumentProfile != "apparel" || after.RowVersion != person.RowVersion ||
+		after.Lines[0].SkuID != apparelSKU {
+		t.Fatalf("the person's apparel inquiry after the refused draft: %+v, %v", after, err)
+	}
+
+	// An apparel task whose model drafts a line that is no cell of an apparel style: INQ refuses the
+	// draft at the line (design 5.1 rule 1). The model is told the code, the member and the reason;
+	// it answers, the goal is verified and not met, and the task waits for a person. Nothing was
+	// written, and the next pass asks no model.
+	w.aiTask("task.apparel.wrong.sku", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1", RfqID: "rfq.new.wrong"}, nil, apparel,
+		inqapi.CommandSaveRfq)
+	res = w.turnOn(r, "task.apparel.wrong.sku")
+	c := refusal("task.apparel.wrong.sku")
+	if res.ModelCalls != 2 || len(res.Receipts) != 0 || res.Lifecycle != tskapi.StateWaitingInput || !res.Verified ||
+		c.Code != plugin.CodeDocumentProfileMismatch || c.RefusalPath != "/args/lines/0/sku_id" {
+		t.Fatalf("an apparel draft of a SKU that is no apparel cell: turn %+v, refusal %+v", res, c)
+	}
+	requests := m.Requests()
+	told := requests[len(requests)-1].Messages
+	if answer := told[len(told)-1].Content; !strings.Contains(answer, `"code":"DOCUMENT_PROFILE_MISMATCH"`) || !strings.Contains(answer, `"path":"/args/lines/0/sku_id"`) ||
+		!strings.Contains(answer, `Lines[0].SkuID`) {
+		t.Fatalf("what the model was told of the refusal: %s", answer)
+	}
+	if _, err = w.c.INQ.GetRfq(w.clerk, "rfq.new.wrong"); code(err) != kernel.CodeNotFound {
+		t.Fatalf("the refused apparel draft left an RFQ: %v", err)
+	}
+	left := m.Remaining()
+	if again := w.turnOn(r, "task.apparel.wrong.sku"); again.ModelCalls != 0 || again.Lifecycle != tskapi.StateWaitingInput || m.Remaining() != left {
+		t.Fatalf("the waiting task was worked on again: %+v", again)
 	}
 }
 

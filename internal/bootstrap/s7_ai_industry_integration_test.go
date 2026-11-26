@@ -128,17 +128,8 @@ func TestQ01IndustryOfAnApparelQuoteIsTheUnionAPPT06(t *testing.T) {
 
 	// APP-T06: the SKU moves to specification revision 2 and the sample approval follows it, while the
 	// quote still binds revision 1: the approval binds another revision than the quoted one.
-	sku, err := w.c.CAT.GetSku(w.author, "sku.1")
-	w.must(err)
-	revised, err := w.c.CAT.ReviseSpec(w.author, catapi.ReviseSpec{IdempotencyKey: w.key(), SkuID: "sku.1", ExpectedVersion: sku.RowVersion, Reason: "面料变更"})
-	w.must(err)
-	resaved, err := w.c.CAT.SaveSku(w.author, catapi.SaveSku{IdempotencyKey: w.key(), SkuID: "sku.1", ExpectedVersion: revised.RowVersion, Name: "sku.1 r2",
-		BaseUnit: catapi.UnitPCS})
-	w.must(err)
-	_, err = w.c.CAT.ConfirmSku(w.author, catapi.ConfirmSku{IdempotencyKey: w.key(), SkuID: "sku.1", ExpectedVersion: resaved.RowVersion,
-		EvidenceIDs: []string{"src.1"}})
-	w.must(err)
-	w.reapproved("sample.pp.sku1", "sku.1", w.spec+1, catapi.StagePPSample)
+	w.moveSkuToRevision2()
+	w.reapproved("sample.pp.sku1", apparelSKU, 2, catapi.StagePPSample)
 	checks, a = w.industryOf(trdapi.GoalQuoteReady, "quote.g1")
 	if !slices.Contains(checks, "apparel.sample=unsatisfied:"+catapi.CodeSampleSpecMismatch) || a.Outcome != trdapi.AnswerUnsatisfied {
 		t.Fatalf("after the SKU moved to revision 2: %v, outcome %s", checks, a.Outcome)
@@ -260,7 +251,7 @@ func TestARequiredIndustryCheckThatCannotAnswerMakesTheTaskWaitAPPT08(t *testing
 		t.Fatalf("a checker that leaves the finding out: %v, outcome %s", checks, a.Outcome)
 	}
 	restore()
-	w.reapproved("sample.pp.sku1", "sku.1", w.spec, catapi.StagePPSample)
+	w.reapproved("sample.pp.sku1", apparelSKU, 1, catapi.StagePPSample)
 	if checks, a = w.industryOf(trdapi.GoalQuoteReady, "quote.h1"); a.Outcome != trdapi.AnswerSatisfied {
 		t.Fatalf("with a new approval: %v, %s", checks, a.Outcome)
 	}
@@ -434,17 +425,19 @@ func (w *tskWorld) revokeSample(id string) {
 	w.must(err)
 }
 
-// moveSkuToRevision2 revises and confirms sku.1's specification: revision 2 is the confirmed one.
+// moveSkuToRevision2 revises and confirms the specification of apparelSKU, the fixture's apparel
+// cell: revision 2 is the confirmed one.
 func (w *tskWorld) moveSkuToRevision2() {
 	w.t.Helper()
-	sku, err := w.c.CAT.GetSku(w.author, "sku.1")
+	sku, err := w.c.CAT.GetSku(w.author, apparelSKU)
 	w.must(err)
-	revised, err := w.c.CAT.ReviseSpec(w.author, catapi.ReviseSpec{IdempotencyKey: w.key(), SkuID: "sku.1", ExpectedVersion: sku.RowVersion, Reason: "面料变更"})
+	revised, err := w.c.CAT.ReviseSpec(w.author, catapi.ReviseSpec{IdempotencyKey: w.key(), SkuID: apparelSKU, ExpectedVersion: sku.RowVersion, Reason: "面料变更"})
 	w.must(err)
-	resaved, err := w.c.CAT.SaveSku(w.author, catapi.SaveSku{IdempotencyKey: w.key(), SkuID: "sku.1", ExpectedVersion: revised.RowVersion, Name: "sku.1 r2",
-		BaseUnit: catapi.UnitPCS})
+	resaved, err := w.c.CAT.SaveSku(w.author, catapi.SaveSku{IdempotencyKey: w.key(), SkuID: apparelSKU, ExpectedVersion: revised.RowVersion,
+		Name: apparelSKU + " r2", BaseUnit: catapi.UnitPCS})
 	w.must(err)
-	_, err = w.c.CAT.ConfirmSku(w.author, catapi.ConfirmSku{IdempotencyKey: w.key(), SkuID: "sku.1", ExpectedVersion: resaved.RowVersion, EvidenceIDs: []string{"src.1"}})
+	_, err = w.c.CAT.ConfirmSku(w.author, catapi.ConfirmSku{IdempotencyKey: w.key(), SkuID: apparelSKU, ExpectedVersion: resaved.RowVersion,
+		EvidenceIDs: []string{"src.1"}})
 	w.must(err)
 }
 
@@ -468,7 +461,7 @@ func TestAnApparelOrderHoldsTheSampleOfItsCurrentLinesAPPT06(t *testing.T) {
 	if check, err := w.c.TRD.CheckOrder(w.author, o.ObjectID, "review.oa"); err != nil || check.Activatable || check.Code != catapi.CodeSampleApprovalRequired {
 		t.Fatalf("order.check without the sample approval: %+v, %v", check, err)
 	}
-	w.reapproved("sample.pp.sku1", "sku.1", w.spec, catapi.StagePPSample)
+	w.reapproved("sample.pp.sku1", apparelSKU, 1, catapi.StagePPSample)
 	active, err := w.c.TRD.ActivateOrder(w.author, w.activateOrderCmd(o.ObjectID, decided.RowVersion, "review.oa"))
 	if err != nil {
 		t.Fatalf("order.activate with the sample approved: %v", err)
@@ -480,13 +473,16 @@ func TestAnApparelOrderHoldsTheSampleOfItsCurrentLinesAPPT06(t *testing.T) {
 	// The SKU moves to specification revision 2; the approval still binds revision 1. An amendment
 	// that moves the order's line to revision 2 is approved, and its application is refused.
 	w.moveSkuToRevision2()
-	w.spec = 2
-	amended := w.approvedAmendment(o.ObjectID, "amend.oa", 1, active.OrderHash, "120")
+	amend := w.amendCmd(o.ObjectID, "amend.oa", 0, 1, active.OrderHash, "120")
+	amend.Lines[0].Sku, amend.Lines[0].TaxApplicationRef = trdapi.SkuRef{SkuID: apparelSKU, SpecRevision: 2}, tref(w.apparelSale)
+	prepared, err := w.c.TRD.PrepareAmendment(w.author, amend)
+	w.must(err)
+	amended := w.decidedAmendment(o.ObjectID, "amend.oa", prepared.RowVersion)
 	_, err = w.c.TRD.ApplyAmendment(w.author, w.applyCmd(o.ObjectID, "amend.oa", amended.RowVersion))
 	wantRefused(t, "applying an amendment to a revision without its sample", err, catapi.CodeSampleSpecMismatch, "/proposal/lines/0/sku_ref")
 	// With the sample approved for revision 2 it is applied, and the goal judges revision 2: the
 	// approval no longer binds revision 1, which the converted quote revision still names.
-	w.reapproved("sample.pp.sku1", "sku.1", 2, catapi.StagePPSample)
+	w.reapproved("sample.pp.sku1", apparelSKU, 2, catapi.StagePPSample)
 	if _, err = w.c.TRD.ApplyAmendment(w.author, w.applyCmd(o.ObjectID, "amend.oa", amended.RowVersion)); err != nil {
 		t.Fatalf("applying the amendment with the sample of revision 2: %v", err)
 	}
@@ -554,7 +550,7 @@ func TestQ01IndustryRefusesAStaleStyle(t *testing.T) {
 		DocumentProfile: catapi.ProfileApparel, StyleCode: "ST01", FabricComposition: "棉针织", FabricWidth: param("150", catapi.UnitCentimetre),
 		FabricGSM: param("180", catapi.UnitGSM), WarpShrinkage: param("3", catapi.UnitPercent), WeftShrinkage: param("2", catapi.UnitPercent),
 		DyeLotPolicy: catapi.DyeLotNone, SizeChartEvidenceID: "src.1",
-		Variants: []catapi.ItemVariant{{ColorCode: "red", SizeCode: "3XL", SkuID: "sku.1", SpecRevision: w.spec}}})
+		Variants: []catapi.ItemVariant{{ColorCode: "red", SizeCode: "3XL", SkuID: apparelSKU, SpecRevision: 1}}})
 	w.must(err)
 	_, err = w.c.CAT.ConfirmItem(w.reviewer, catapi.ConfirmItem{IdempotencyKey: w.key(), ItemID: "item.st01", ExpectedVersion: resaved.RowVersion,
 		Revision: 2, EvidenceIDs: []string{"src.1"}})
