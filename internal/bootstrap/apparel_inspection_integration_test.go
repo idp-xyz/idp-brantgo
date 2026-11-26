@@ -548,6 +548,13 @@ func TestApparelChecksAreImmutableAndScoped(t *testing.T) {
 			t.Errorf("%s: %v", columns, err)
 		}
 	}
+	// A dye lot number with a leading blank, a control character or more than 64 characters (review
+	// point 6: the table holds the format the contract states).
+	for _, lot := range []string{`' LOT-Z'`, `'LOT-Z '`, `E'LOT\tZ'`, `repeat('9', 65)`, `''`} {
+		if err := a.exec("company.A", strings.Replace(strings.Replace(copyRow, "'LOT-Z'", lot, 1), "%s", measured, 1)); sqlCode(err) != "23514" {
+			t.Errorf("dye lot number %s: %v", lot, err)
+		}
+	}
 	// A check of another style cell on the same inspection, and a check added once the inspection
 	// was disposed.
 	other := strings.Replace(strings.Replace(copyRow, "color_code,\n", "'BLUE',\n", 1), "%s", measured, 1)

@@ -28,7 +28,10 @@ CREATE TABLE brant_qlt.inspection_apparel_check (
     dye_lot_policy                 text          NOT NULL CHECK (dye_lot_policy IN ('none', 'same_lot_per_color', 'same_lot_per_order')),
     spec_warp_shrinkage_pct        numeric(18,6) NOT NULL CHECK (spec_warp_shrinkage_pct BETWEEN 0 AND 100),
     spec_weft_shrinkage_pct        numeric(18,6) NOT NULL CHECK (spec_weft_shrinkage_pct BETWEEN 0 AND 100),
-    dye_lot_no                     text          NOT NULL CHECK (char_length(dye_lot_no) BETWEEN 1 AND 64),
+    -- The dye lot number as the test report states it: text, 1 to 64 characters, no control character,
+    -- no leading or trailing blank (qltapi.DyeLotNo; brant_ful.shipment_package_content holds the same).
+    dye_lot_no                     text          NOT NULL CHECK (char_length(dye_lot_no) BETWEEN 1 AND 64
+                                                     AND dye_lot_no = btrim(dye_lot_no) AND dye_lot_no !~ '[[:cntrl:]]'),
     color_fastness_measured        boolean       NOT NULL,
     color_fastness_grade           text          CHECK (color_fastness_grade IN ('1', '1-2', '2', '2-3', '3', '3-4', '4', '4-5', '5')),
     warp_shrinkage_measured        boolean       NOT NULL,

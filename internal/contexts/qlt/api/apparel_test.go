@@ -90,3 +90,20 @@ func TestApparelMembersLeaveOtherRequestsAsTheyWere(t *testing.T) {
 		t.Fatalf("%s", raw)
 	}
 }
+
+// Review point 6 (S7-03): one format of a dye lot number in QLT and FUL — 1 to 64 characters of
+// valid UTF-8, no control character, no leading or trailing white space. It is text as a mill
+// writes it, not an identifier.
+func TestDyeLotNoFormat(t *testing.T) {
+	for _, ok := range []string{"A", "LOT-A", "LOT 42/A", "D-2311 #7", "缸号 12", strings.Repeat("9", MaxDyeLotNo), strings.Repeat("缸", MaxDyeLotNo)} {
+		if !DyeLotNo(ok) {
+			t.Errorf("%q is refused", ok)
+		}
+	}
+	for _, bad := range []string{"", " ", " A", "A ", "\tA", "A\n", "LOT\tA", "LOT\x00A", "LOT\u0085A", "\u00a0A", strings.Repeat("9", MaxDyeLotNo+1),
+		"\xff\xfe"} {
+		if DyeLotNo(bad) {
+			t.Errorf("%q is accepted", bad)
+		}
+	}
+}

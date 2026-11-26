@@ -3,6 +3,8 @@ package api
 import (
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -31,6 +33,16 @@ const (
 	// MaxDyeLotNo is the longest dye lot number, in characters.
 	MaxDyeLotNo = 64
 )
+
+// DyeLotNo reports whether s is a dye lot number: 1 to MaxDyeLotNo characters of valid UTF-8, no
+// control character, no leading or trailing white space ("LOT 42/A" is one). It is what a mill's
+// test report and a carton label state, so it is text, not an identifier. FUL's packing contract
+// states the same format (fulapi.DyeLotNo), so a lot an inspection records can be packed under its
+// number; a test of the apparel plugin keeps the two equal.
+func DyeLotNo(s string) bool {
+	n := utf8.RuneCountInString(s)
+	return n >= 1 && n <= MaxDyeLotNo && utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0 && s == strings.TrimSpace(s)
+}
 
 // ColorFastnessGrades are the grey scale grades a colour fastness check may state, worst first.
 func ColorFastnessGrades() []string {
@@ -79,7 +91,7 @@ func (c RecordInspection) apparel() error {
 	seen := map[string]bool{}
 	for i, k := range c.ApparelChecks {
 		p := "/args/apparel_checks/" + strconv.Itoa(i)
-		if !text(k.DyeLotNo, MaxDyeLotNo) || k.DyeLotNo != strings.TrimSpace(k.DyeLotNo) {
+		if !DyeLotNo(k.DyeLotNo) {
 			return schema(p + "/dye_lot_no")
 		}
 		if seen[k.DyeLotNo] {
