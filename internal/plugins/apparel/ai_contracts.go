@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
+	"time"
 
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
@@ -11,6 +12,7 @@ import (
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
+	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
 // The five AI industry contracts of industry.apparel (design 7.2; baseline 8.8, 18.1, appendix B;
@@ -197,14 +199,26 @@ func (AI) Context(in plugin.ContextInput) ([]plugin.ContextResult, error) {
 		}
 		out = append(out, r)
 		if in.RequiredSampleStage != "" && in.RequiredSampleStage != plugin.SampleNone {
-			out = append(out, sampleContext(l, in.RequiredSampleStage))
+			out = append(out, sampleContext(l, in.RequiredSampleStage, requiredFrom(in)))
 		}
 	}
 	out = append(out, costContext(in, styles))
 	return out, nil
 }
 
-func sampleContext(l plugin.ContextLine, stage string) plugin.ContextResult {
+// requiredFrom is the latest instant from which a sample approval must date for the inquiry's
+// adoptable cost bases: the decision of a substitution with sample impact (design 4.3).
+func requiredFrom(in plugin.ContextInput) time.Time {
+	var out time.Time
+	for _, b := range in.CostBases {
+		if b.Adoptable && b.SampleRequiredFrom.After(out) {
+			out = b.SampleRequiredFrom
+		}
+	}
+	return out
+}
+
+func sampleContext(l plugin.ContextLine, stage string, from time.Time) plugin.ContextResult {
 	r := plugin.ContextResult{Subject: plugin.SubjectSampleApproval, Key: l.LineID + ":" + stage,
 		Values: map[string]string{"sku_id": l.SkuID, "stage": stage}}
 	if !l.SamplesRead {
@@ -231,6 +245,11 @@ func sampleContext(l plugin.ContextLine, stage string) plugin.ContextResult {
 	case approved[0].SpecRevision != l.SpecRevision:
 		r.Freshness, r.Reason = plugin.FreshStale, "approval_binds_another_specification_revision"
 		r.Values["approved_specification_revision"] = strconv.FormatInt(approved[0].SpecRevision, 10)
+	case !from.IsZero() && !approved[0].ApprovedAt.After(from):
+		// The approval is of the material a substitution replaced, or its instant is not known: it
+		// does not count for the cost BOM revision the inquiry is costed from (design 4.3).
+		r.Freshness, r.Reason = plugin.FreshStale, "approved_before_substitution_with_sample_impact"
+		r.Values["sample_required_from"] = kernel.FormatTimestamp(from)
 	default:
 		r.Freshness = plugin.FreshCurrent
 	}
@@ -261,6 +280,10 @@ func costContext(in plugin.ContextInput, styles map[string]plugin.ContextStyle) 
 	b := adoptable[len(adoptable)-1]
 	r.Values["bom_id"], r.Values["revision"], r.Values["sourcing_mode"] = b.BomID, strconv.FormatInt(b.Revision, 10), b.SourcingMode
 	r.Values["unmeasured_inputs"] = strconv.Itoa(len(b.Unmeasured))
+	if !b.SampleRequiredFrom.IsZero() {
+		// The revision came from a substitution with sample impact: only a sample approved after it counts.
+		r.Values["sample_required_from"] = kernel.FormatTimestamp(b.SampleRequiredFrom)
+	}
 	for _, other := range adoptable {
 		if other.BomID != b.BomID || other.Revision != b.Revision || other.ContentSHA256 != b.ContentSHA256 {
 			r.Freshness, r.Reason = plugin.FreshConflict, "several_cost_boms"

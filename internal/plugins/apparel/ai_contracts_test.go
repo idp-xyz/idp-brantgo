@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
@@ -270,5 +271,60 @@ func TestOutcomeChecksAnswerEveryRequiredCheckAPPT06(t *testing.T) {
 	got = outcome(t, plugin.QuoteValidationInput{Lines: lines, RfqLines: rfq, BOM: &plugin.QuoteBOM{BomID: "bom.1", Revision: 1, Unmeasured: true}, Policy: policy})
 	if rs := got[CheckCostBOM]; len(rs) != 1 || rs[0].Result != plugin.ResultSatisfied || !rs[0].NeedsApproval {
 		t.Fatalf("apparel.cost_bom under an approval policy = %+v", rs)
+	}
+}
+
+// Design 4.3 through the AI contracts (S7-03 unit C's rule, WBS S7-04): a sample approval given at
+// or before a substitution with sample impact of the cost BOM does not count. outcome.check.v1
+// answers apparel.sample unsatisfied on it, exactly as quote.validate.v1 refuses the freeze, and
+// satisfied on an approval given after the decision; context.provider.v1 tells the old approval as
+// stale, never current.
+func TestASampleApprovedBeforeASubstitutionDoesNotCount(t *testing.T) {
+	decided := time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC)
+	rfq := []plugin.QuoteRfqLine{rfqLine("L1", "sku.red.s", "100")}
+	bom := &plugin.QuoteBOM{BomID: "bom.1", Revision: 2, SampleRequiredFrom: decided}
+	line := func(approvedAt time.Time) plugin.QuoteLine {
+		l := quoteLine(0, "L1", "sku.red.s", "100", "PCS", "100")
+		l.Samples[0].ApprovedAt = approvedAt
+		return l
+	}
+	old := outcome(t, plugin.QuoteValidationInput{Lines: []plugin.QuoteLine{line(decided.Add(-time.Hour))}, RfqLines: rfq, BOM: bom})
+	if rs := old[CheckSample]; len(rs) != 1 || rs[0].Result != plugin.ResultUnsatisfied || rs[0].Code != catapi.CodeSampleApprovalRequired ||
+		rs[0].Subject != plugin.SamplePP+SubjectAfterSubstitution || rs[0].Path != "/lines/0/sample_stage" {
+		t.Fatalf("apparel.sample on an approval given before the substitution = %+v", rs)
+	}
+	if rs := outcome(t, plugin.QuoteValidationInput{Lines: []plugin.QuoteLine{line(decided)}, RfqLines: rfq, BOM: bom})[CheckSample]; rs[0].Result != plugin.ResultUnsatisfied {
+		t.Fatalf("an approval at the very instant of the decision = %+v", rs)
+	}
+	if rs := outcome(t, plugin.QuoteValidationInput{Lines: []plugin.QuoteLine{line(decided.Add(time.Hour))}, RfqLines: rfq, BOM: bom})[CheckSample]; len(rs) != 1 ||
+		rs[0].Result != plugin.ResultSatisfied || rs[0].NeedsApproval {
+		t.Fatalf("apparel.sample on an approval given after the substitution = %+v", rs)
+	}
+	// The company's policy may let a reviewer accept it: then it holds only under an approval.
+	lenient := plugin.QuotePolicy{RequiredSampleStage: plugin.SamplePP, SampleMissingNeedsApproval: true}
+	if rs := outcome(t, plugin.QuoteValidationInput{Lines: []plugin.QuoteLine{line(decided.Add(-time.Hour))}, RfqLines: rfq, BOM: bom, Policy: lenient})[CheckSample]; len(rs) != 1 || rs[0].Result != plugin.ResultSatisfied || !rs[0].NeedsApproval {
+		t.Fatalf("under the lenient policy = %+v", rs)
+	}
+
+	// The agent's context: the same approval is stale against the cost basis of the substituted revision.
+	basis := plugin.ContextCostBasis{SnapshotID: "snap.1", Adoptable: true, BomID: "bom.1", Revision: 2, ContentSHA256: "b2", StyleID: "item.st01",
+		StyleRevision: 1, StyleHash: "h1", SourcingMode: plugin.SourcingFullPackage, SampleRequiredFrom: decided}
+	sample := func(at time.Time) plugin.ContextSample {
+		return plugin.ContextSample{ApprovalID: "sample.1", Stage: plugin.SamplePP, Status: "approved", SpecRevision: 1, ApprovedAt: at}
+	}
+	told := func(at time.Time) plugin.ContextResult {
+		return contextOf(t, plugin.ContextInput{Lines: []plugin.ContextLine{contextLine(1, sample(at))}, CostBases: []plugin.ContextCostBasis{basis}})[plugin.SubjectSampleApproval]
+	}
+	for name, at := range map[string]time.Time{"before the decision": decided.Add(-time.Hour), "at an unknown instant": {}} {
+		if r := told(at); r.Freshness != plugin.FreshStale || r.Reason != "approved_before_substitution_with_sample_impact" || r.Values["sample_required_from"] == "" {
+			t.Errorf("an approval %s: %+v", name, r)
+		}
+	}
+	if r := told(decided.Add(time.Hour)); r.Freshness != plugin.FreshCurrent {
+		t.Fatalf("an approval after the decision: %+v", r)
+	}
+	cost := contextOf(t, plugin.ContextInput{Lines: []plugin.ContextLine{contextLine(1)}, CostBases: []plugin.ContextCostBasis{basis}})[plugin.SubjectCostBOM]
+	if cost.Values["sample_required_from"] != "2026-11-20T08:00:00.000000Z" {
+		t.Fatalf("the cost BOM's context does not say from when a sample must date: %+v", cost.Values)
 	}
 }

@@ -7,9 +7,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
@@ -325,5 +327,78 @@ func TestQ01IndustryOfAnApparelOrderHoldsTheSealedCostBasis(t *testing.T) {
 	// The same on the quote's own goal: the guard runs at its place among the upstream guards there.
 	if checks, _ = w.industryOf(trdapi.GoalQuoteReady, "quote.o1"); !slices.Contains(checks, "industry_cost_bom=unsatisfied:"+cstapi.CodeBOMUnverified) {
 		t.Fatalf("quote_ready after the cost BOM was withdrawn: %v", checks)
+	}
+}
+
+// Design 4.3 (S7-03 unit C's rule) in Q01.industry: the goal hands SampleGuard's approved_at and
+// CostBOMGuard's sample_required_from to the checks as the freeze and the activation do, so it
+// never accepts a sample the freeze refuses. A sample approved before a substitution with sample
+// impact does not count for the revision that substitution made.
+func TestQ01IndustryRequiresASampleApprovedAfterTheSubstitution(t *testing.T) {
+	// The default policy (a missing sample approval blocks). With only the old approval the quote
+	// does not freeze, so no formal revision exists and the goal is not met; with an approval given
+	// after the decision it freezes, activates, and every check of the union is satisfied.
+	w := newGoalWorld(t)
+	w.enableApparel()
+	d, sample, _ := w.substitutedChain("s1")
+	saved, err := w.saveQuote(w.author, "quote.s1", 0, d)
+	w.must(err)
+	_, err = w.freezeQuote(w.author, "quote.s1", saved.RowVersion, 1)
+	w.want(err, catapi.CodeSampleApprovalRequired)
+	if _, a := w.industryOf(trdapi.GoalQuoteReady, "quote.s1"); a.Outcome != trdapi.AnswerUnsatisfied || !slices.Contains(a.Unmet(), trdapi.AssertionIndustry) {
+		t.Fatalf("a quote that cannot freeze on the old sample: %s, unmet %v", a.Outcome, a.Unmet())
+	}
+	w.newSample("sample.s1", "sku.s1", sample.RowVersion)
+	frozen, err := w.freezeQuote(w.author, "quote.s1", saved.RowVersion, 1)
+	w.must(err)
+	_, err = w.submit(w.author, "quote.s1", frozen.RowVersion, 1, "review.s1")
+	w.must(err)
+	decided, err := w.c.TRD.DecideReview(w.reviewer, w.approval("quote.s1", frozen.RowVersion+1, "review.s1", frozen.BusinessHash, "approval.s1"))
+	w.must(err)
+	_, err = w.c.TRD.Activate(w.author, w.activateCmd("quote.s1", decided.RowVersion, 1, "approval.s1"))
+	w.must(err)
+	if checks, a := w.industryOf(trdapi.GoalQuoteReady, "quote.s1"); !slices.Equal(checks, satisfiedUnion) || a.Outcome != trdapi.AnswerSatisfied {
+		t.Fatalf("with a sample approved after the substitution: %v, %s", checks, a.Outcome)
+	}
+
+	// The one way a formal quote rests on the old approval alone: the company's policy lets a
+	// reviewer accept a missing sample, and the reviewer did. The goal sees the same finding the
+	// activation saw: it holds only under that approval.
+	w.policy = w.configure(w.author, w.reviewer, polapi.KindPricingPolicy, "policy.lenient", 0, w.win.from, time.Time{}, polapi.ConfigData{
+		PricingPolicy: &polapi.PricingPolicy{Name: "lenient apparel policy", CalculationCurrency: "USD", MinimumMargin: "0.1", QuoteValidDays: 7,
+			MaxFXAgeSeconds: 3600, TaxProfile: w.tax, Apparel: &polapi.ApparelPolicy{RequiredSampleStage: "pp_sample",
+				SampleMissing: polapi.ApparelRequiresApproval, Unmeasured: polapi.ApparelBlock}}}, true)
+	d, sample, _ = w.substitutedChain("s2")
+	saved, err = w.saveQuote(w.author, "quote.s2", 0, d)
+	w.must(err)
+	frozen, err = w.freezeQuote(w.author, "quote.s2", saved.RowVersion, 1)
+	w.must(err)
+	_, err = w.submit(w.author, "quote.s2", frozen.RowVersion, 1, "review.s2")
+	w.must(err)
+	approve := w.approval("quote.s2", frozen.RowVersion+1, "review.s2", frozen.BusinessHash, "approval.s2")
+	approve.PluginApproval = &trdapi.PluginApproval{SnapshotSHA256: snapshotOf(t, w.getQuote("quote.s2"), 1, "freeze").SnapshotSHA256,
+		RuleIDs: []string{"APP-VAL-03"}}
+	decided, err = w.c.TRD.DecideReview(w.reviewer, approve)
+	w.must(err)
+	_, err = w.c.TRD.Activate(w.author, w.activateCmd("quote.s2", decided.RowVersion, 1, "approval.s2"))
+	w.must(err)
+	checks, a := w.industryOf(trdapi.GoalQuoteReady, "quote.s2")
+	if a.Outcome != trdapi.AnswerSatisfied || !slices.Contains(checks, "apparel.sample=satisfied") || !slices.Contains(checks, "industry_approval=satisfied") {
+		t.Fatalf("the old sample accepted by the reviewer: %v, %s (%v)", checks, a.Outcome, a.Unmet())
+	}
+	// Without the approval that covers it, the old sample satisfies nothing: Q01.industry is unsatisfied.
+	_, err = w.c.TRD.RevokeApproval(w.reviewer, trdapi.RevokeApproval{IdempotencyKey: w.key(), QuoteID: "quote.s2", ApprovalID: "approval.s2",
+		ExpectedEffectivityVersion: 1, Reason: "复核撤销", Evidence: w.proof})
+	w.must(err)
+	checks, a = w.industryOf(trdapi.GoalQuoteReady, "quote.s2")
+	x, _ := a.Assertion(trdapi.AssertionIndustry)
+	if x.Answer != trdapi.AnswerUnsatisfied || !slices.Contains(checks, "industry_approval=unsatisfied:"+trdapi.CodeApprovalStale) {
+		t.Fatalf("the old sample with no approval covering it: Q01.industry %s, %v", x.Answer, checks)
+	}
+	// An approval given after the decision: the sample counts by itself, and nothing needs approval.
+	w.newSample("sample.s2", "sku.s2", sample.RowVersion)
+	checks, a = w.industryOf(trdapi.GoalQuoteReady, "quote.s2")
+	if x, _ = a.Assertion(trdapi.AssertionIndustry); x.Answer != trdapi.AnswerSatisfied || !slices.Equal(checks, satisfiedUnion) {
+		t.Fatalf("with a sample approved after the substitution: Q01.industry %s, %v", x.Answer, checks)
 	}
 }

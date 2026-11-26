@@ -47,7 +47,7 @@ func newAI(db *bentopg.DB, c *Contexts) (*ai.Layer, error) {
 			return nil, err
 		}
 		opts = append(opts, ai.WithIndustry(ai.IndustryProfile{Registration: industry, Registry: apparel.Registry,
-			Reads: execution.IndustryReads{Rfqs: c.INQ, Skus: c.CAT, Styles: c.CAT, Snapshots: c.CST, Estimates: c.CST}}))
+			Reads: execution.IndustryReads{Rfqs: c.INQ, Skus: c.CAT, Styles: c.CAT, Snapshots: c.CST, Estimates: c.CST, BOMs: c.CST}}))
 	}
 	return ai.New(db, reg, opts...)
 }

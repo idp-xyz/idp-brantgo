@@ -264,6 +264,9 @@ type IndustryReads struct {
 	Styles    catapi.StyleLookups
 	Snapshots cstapi.RfqSnapshotQueries
 	Estimates cstapi.SnapshotLookups
+	// BOMs reads a cost BOM (cost_bom.get) for the instant from which a sample approval must date
+	// after a substitution with sample impact (design 4.3); nil leaves that instant unread.
+	BOMs cstapi.CostBOMQueries
 }
 
 // industryFacts is the industry member of a task's facts.
@@ -402,9 +405,23 @@ func costBases(ctx context.Context, reads IndustryReads, rfq string, now time.Ti
 			continue
 		}
 		e := r.Estimate
-		out = append(out, plugin.ContextCostBasis{SnapshotID: s.SnapshotID, Adoptable: s.Adoptability == cstapi.AdoptionAdoptable, BomID: e.BOM.BomID,
+		basis := plugin.ContextCostBasis{SnapshotID: s.SnapshotID, Adoptable: s.Adoptability == cstapi.AdoptionAdoptable, BomID: e.BOM.BomID,
 			Revision: e.BOM.Revision, ContentSHA256: e.BOMHash, StyleID: e.StyleID, StyleRevision: e.StyleRev, StyleHash: e.StyleHash,
-			SourcingMode: e.SourcingMode, Unmeasured: slices.Clone(e.Unmeasured)})
+			SourcingMode: e.SourcingMode, Unmeasured: slices.Clone(e.Unmeasured)}
+		if reads.BOMs != nil {
+			// The revision the estimate was computed from says from when a sample approval must date. A
+			// cost BOM the agent may not read leaves the instant unread (the goal's checks still compare it).
+			if bom, err := reads.BOMs.GetCostBOM(ctx, e.BOM.BomID); err == nil {
+				for _, rev := range bom.Revisions {
+					if rev.Revision == e.BOM.Revision {
+						basis.SampleRequiredFrom = rev.SampleRequiredFrom
+					}
+				}
+			} else if ctx.Err() != nil {
+				return nil, err
+			}
+		}
+		out = append(out, basis)
 	}
 	return out, nil
 }

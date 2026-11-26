@@ -311,6 +311,11 @@ func (g goalJudge) quoteReady(f facts, inputs error) (api.GoalAssessment, error)
 	if approval.check(api.CheckApproval, err, api.AnswerUnsatisfied) != nil {
 		return api.GoalAssessment{}, err
 	}
+	if err != nil {
+		// An approval that no longer releases the revision (revoked, lapsed, its reviewer unqualified)
+		// covers no industry finding either: what held only under it holds under nothing.
+		approved = nil
+	}
 	c, err := quote.ParseCommercial(rev.Seal.Commercial, rev.Seal.BusinessHash)
 	if err != nil {
 		if document.check(api.CheckDocument, err, api.AnswerError) != nil {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -217,12 +218,16 @@ type ContextStyle struct {
 	SpecRevision    int64
 }
 
-// ContextSample is a sample approval the platform read for a SKU, as the agent.
+// ContextSample is a sample approval the platform read for a SKU, as the agent. ApprovedAt is when
+// it was approved (zero when the read does not say): an approval given at or before a substitution
+// with sample impact of the cost BOM does not count (design 4.3), and a zero instant is never
+// taken as "after".
 type ContextSample struct {
 	ApprovalID   string
 	Stage        string
 	Status       string // approved, draft, superseded or revoked
 	SpecRevision int64
+	ApprovedAt   time.Time
 }
 
 // ContextLine is one line of the inquiry: its SKU, the SKU's confirmed specification revision now
@@ -250,6 +255,10 @@ type ContextCostBasis struct {
 	StyleHash     string
 	SourcingMode  string
 	Unmeasured    []string
+	// SampleRequiredFrom is the instant of the approved substitution with sample impact that made
+	// this cost BOM revision: a sample approval counts only when it was given after it. Zero when no
+	// such substitution made the revision.
+	SampleRequiredFrom time.Time
 }
 
 // ContextInput is what context.provider.v1 judges: the inquiry's lines, the sample stage the
