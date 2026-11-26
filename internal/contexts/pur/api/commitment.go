@@ -603,11 +603,10 @@ type CommitmentLineRef struct {
 // supplier, the order line's SKU specification revision and unit, the quantity allocated to the
 // draft and the quantity bought (allocated plus overbuy), the supplier's delivery date, and Code ""
 // when the line is an inspection subject now. DocumentProfile is the document profile of the sales
-// order the line serves, as TRD's ActiveOrderRef v1 states it to the caller now (generic or
-// apparel; WBS S7-03, design 5.4). When TRD does not state it, DocumentProfile is "" and ProfileCode
-// and ProfileReason say what happened: REFERENCE_INVALID when TRD shows the caller no such order,
-// or the code of TRD's refusal of the lookup. A reader takes that as not known — never as apparel
-// and never as generic.
+// order the line serves, as TRD's OrderProfile v1 states it (generic or apparel; WBS S7-03, design
+// 5.4): the order's own, whoever asks — the caller's data scope on the order plays no part. When TRD
+// has no such order, DocumentProfile is "" and ProfileCode and ProfileReason say so
+// (REFERENCE_INVALID). A reader takes that as not known — never as apparel and never as generic.
 type CommitmentLine struct {
 	Ref               CommitmentLineRef
 	Status            string

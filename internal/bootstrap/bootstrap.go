@@ -327,7 +327,7 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		db, err = p.newDB()
 	}
 	if err == nil {
-		c.PUR, err = pur.New(db, pur.Upstream{Orders: pur.TRDOrders(c.TRD), Supply: c.SUP, Snapshots: c.CST, Parties: c.PTY, Configs: c.POL,
+		c.PUR, err = pur.New(db, pur.Upstream{Orders: pur.TRDOrders(c.TRD), Profiles: pur.TRDProfiles(), Supply: c.SUP, Snapshots: c.CST, Parties: c.PTY, Configs: c.POL,
 			Numbers: c.POL, Skus: c.CAT, Sources: c.EVD})
 	}
 	if err == nil {

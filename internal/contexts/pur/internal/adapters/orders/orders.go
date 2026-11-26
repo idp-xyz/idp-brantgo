@@ -68,3 +68,9 @@ func orderOf(f trdapi.ActiveOrderFact) application.Order {
 	}
 	return o
 }
+
+// OrderProfile runs TRD's OrderProfile v1 (brant_trd.order_profile_v1) with PUR's executor: the
+// document profile of order orderID, without a lock and without the caller's data scope.
+func (TRD) OrderProfile(ctx context.Context, exec bentopg.Executor, orderID string) (string, bool, error) {
+	return trdapi.ScanOrderProfile(exec.QueryRow(ctx, trdapi.OrderProfileSQL, trdapi.OrderProfileArgs(orderID)...).Scan)
+}

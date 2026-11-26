@@ -79,3 +79,32 @@ END
 $$;
 
 REVOKE ALL ON FUNCTION brant_trd.guard_order_active_v1(text, bigint, text) FROM PUBLIC;
+
+-- OrderProfile v1 (S7-03, design 5.1 and 5.4): the document profile of an order, for a downstream
+-- context that must know whether its own record serves an apparel order — PUR states it on
+-- InspectionSubject v1 for QLT. Like order_state_v1 (000008) it takes no lock and applies no data
+-- scope: the profile is set when the order is prepared and never changes, and whether the goods of
+-- an order are judged as apparel must not depend on who asks. SECURITY DEFINER, fixed search_path,
+-- qualified names; brant_app alone may execute it (deploy/postgres/10_app_grants.sql).
+CREATE FUNCTION brant_trd.order_profile_v1(p_order_id text)
+    RETURNS TABLE (known boolean, document_profile text)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_tenant  text := pg_catalog.current_setting('app.tenant_id', true);
+    v_company text := pg_catalog.current_setting('app.company_id', true);
+BEGIN
+    IF p_order_id IS NULL THEN
+        RAISE EXCEPTION 'brant_trd.order_profile_v1: order_id is required' USING ERRCODE = 'null_value_not_allowed';
+    END IF;
+    RETURN QUERY
+    SELECT true, o.document_profile
+    FROM brant_trd.sales_order o
+    WHERE o.tenant_id = v_tenant AND o.company_id = v_company AND o.order_id = p_order_id;
+    IF NOT FOUND THEN
+        RETURN QUERY SELECT false, NULL::text;
+    END IF;
+END
+$$;
+
+REVOKE ALL ON FUNCTION brant_trd.order_profile_v1(text) FROM PUBLIC;

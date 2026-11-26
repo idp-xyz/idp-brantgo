@@ -670,3 +670,38 @@ func TestCreditCarryOverKeepsTheOverShipmentAllowance(t *testing.T) {
 		t.Fatalf("revision 3 carries no more than was held: %+v", c3)
 	}
 }
+
+// OrderProfile v1 (design 5.1 and 5.4): the document profile of an order is the order's, whoever
+// asks. brant_trd.order_profile_v1 answers it in the caller's company without a data scope — what
+// PUR states on InspectionSubject v1, so that an inspector to whom TRD shows no order still learns
+// that the goods are apparel, and a generic order stays generic for every inspector — and knows no
+// order of another company.
+func TestOrderProfileIsTheOrdersWhoeverAsks(t *testing.T) {
+	w := newToleranceWorld(t, nil)
+	generic := w.order
+	apparel := w.apparelOrder("profile", nil)
+	read := func(company, id string) (string, bool) {
+		t.Helper()
+		var profile string
+		var known bool
+		err := newDownstream(w.world).in(w.scope(company), func(ctx context.Context, exec bentopg.Executor) error {
+			var err error
+			profile, known, err = trdapi.ScanOrderProfile(exec.QueryRow(ctx, trdapi.OrderProfileSQL, trdapi.OrderProfileArgs(id)...).Scan)
+			return err
+		})
+		w.must(err)
+		return profile, known
+	}
+	if p, known := read("company.A", apparel.ObjectID); !known || p != "apparel" {
+		t.Fatalf("the apparel order: %q %v", p, known)
+	}
+	if p, known := read("company.A", generic.ObjectID); !known || p != "generic" {
+		t.Fatalf("the generic order: %q %v", p, known)
+	}
+	if p, known := read("company.A", "order.none"); known || p != "" {
+		t.Fatalf("an order TRD does not have: %q %v", p, known)
+	}
+	if p, known := read("company.B", apparel.ObjectID); known || p != "" {
+		t.Fatalf("another company's order: %q %v", p, known)
+	}
+}

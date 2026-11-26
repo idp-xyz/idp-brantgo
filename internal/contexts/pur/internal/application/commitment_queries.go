@@ -242,45 +242,40 @@ func (s Service) ResolveCommitmentLines(ctx context.Context, refs []api.Commitme
 			}
 			out[ref] = commitmentLine(l.c, doc.Lines[i], lines[q])
 		}
-		return nil
+		return s.orderProfiles(ctx, exec, out)
 	})
-	if err != nil || len(out) == 0 {
-		return out, err
-	}
-	return out, s.orderProfiles(ctx, out)
+	return out, err
 }
 
 // orderProfiles states on each line the document profile of the order it serves (S7-03, design 5.4:
-// QLT accepts apparel checks only on a subject of an apparel order). It asks TRD's ActiveOrderRef v1
-// after PUR's own lookup transaction ended — PUR never calls TRD inside a transaction of its own —
-// with the caller's grant and data scope. What TRD does not state is never passed off as a profile:
-// a line whose order TRD does not show the caller says so (ProfileCode REFERENCE_INVALID), a lookup
-// TRD refused gives every line TRD's code, and an error that is not a refusal is returned.
-func (s Service) orderProfiles(ctx context.Context, lines map[api.CommitmentLineRef]api.CommitmentLine) error {
-	var ids []string
-	for _, l := range lines {
-		if !slices.Contains(ids, l.OrderID) {
-			ids = append(ids, l.OrderID)
-		}
+// QLT accepts apparel checks, and judges a release, by it), as TRD's OrderProfile v1 answers with
+// PUR's executor: the profile is the order's, whoever asks, so the caller's data scope on the order
+// neither hides an apparel order nor turns a generic one into an unknown. A line whose order TRD
+// does not have says so (ProfileCode REFERENCE_INVALID with the reason); nothing TRD did not say is
+// passed off as a profile. A PUR composed without the port states no profile.
+func (s Service) orderProfiles(ctx context.Context, exec bentopg.Executor, lines map[api.CommitmentLineRef]api.CommitmentLine) error {
+	if s.Upstream.Profiles == nil {
+		return nil
 	}
-	slices.Sort(ids)
-	orders, err := s.Upstream.Orders.ResolveOrders(ctx, ids)
-	refusal := ""
-	if err != nil {
-		rej, refused := kernel.AsRejection(err)
-		if !refused {
-			return err
-		}
-		refusal = rej.Code
+	type answer struct {
+		profile string
+		known   bool
 	}
+	orders := map[string]answer{}
 	for ref, l := range lines {
-		switch o, ok := orders[l.OrderID]; {
-		case refusal != "":
-			l.ProfileCode, l.ProfileReason = refusal, "TRD refused the lookup of order "+l.OrderID+" ("+refusal+")"
-		case !ok:
-			l.ProfileCode, l.ProfileReason = kernel.CodeReferenceInvalid, "TRD shows the caller no order "+l.OrderID
-		default:
-			l.DocumentProfile = o.DocumentProfile
+		a, asked := orders[l.OrderID]
+		if !asked {
+			profile, known, err := s.Upstream.Profiles.OrderProfile(ctx, exec, l.OrderID)
+			if err != nil {
+				return err
+			}
+			a = answer{profile, known}
+			orders[l.OrderID] = a
+		}
+		if a.known && a.profile != "" {
+			l.DocumentProfile = a.profile
+		} else {
+			l.ProfileCode, l.ProfileReason = kernel.CodeReferenceInvalid, "TRD has no order "+l.OrderID
 		}
 		lines[ref] = l
 	}
