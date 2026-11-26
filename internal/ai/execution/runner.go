@@ -99,25 +99,31 @@ type Sources interface {
 // runtime to cancel it and finishes the stop only once the runtime shows it ended or never had it
 // (runtime.Barrier; IG-10).
 type Runner struct {
-	Executor    Executor
-	Tasks       RunnerTasks
-	Gateway     gateway.Gateway
-	DB          *bentopg.DB // brant_ai: delegations and approval grants
-	Evidence    executionevidence.Ledger
-	Model       model.Port
-	Bundle      executionevidence.Bundle
-	Prompt      string    // the system prompt template; its SHA-256 is the bundle's
-	Accepts     []string  // SHA-256s of earlier bundles this runtime still runs (baseline 17.3)
-	Sources     Sources   // optional: the text of the task's source, or of its file's registered extract, goes into the facts
-	Trace       *TraceDir // optional, off by default: the local diagnostic trace of every turn (trace.go)
-	Scopes      []kernel.Scope
-	Agents      []string     // AI actor IDs the runner acts as
-	MaxSteps    int          // model turns per task and pass (default 8)
-	Runtime     runtime.Port // optional external runtime (EER) holding operations of the tasks; nil: none (S4)
+	Executor Executor
+	Tasks    RunnerTasks
+	Gateway  gateway.Gateway
+	DB       *bentopg.DB // brant_ai: delegations and approval grants
+	Evidence executionevidence.Ledger
+	Model    model.Port
+	Bundle   executionevidence.Bundle
+	Prompt   string    // the system prompt template; its SHA-256 is the bundle's
+	Accepts  []string  // SHA-256s of earlier bundles this runtime still runs (baseline 17.3)
+	Sources  Sources   // optional: the text of the task's source, or of its file's registered extract, goes into the facts
+	Trace    *TraceDir // optional, off by default: the local diagnostic trace of every turn (trace.go)
+	Scopes   []kernel.Scope
+	Agents   []string     // AI actor IDs the runner acts as
+	MaxSteps int          // model turns per task and pass (default 8)
+	Runtime  runtime.Port // optional external runtime (EER) holding operations of the tasks; nil: none (S4)
+	// Profiles are the industry task profiles the runner serves beside its own, each under a bundle
+	// of its own (industry.go; WBS S7-04). Empty: only Bundle is served, as before.
+	Profiles    []Profile
 	Clock       application.Clock
 	Logger      *slog.Logger
 	ref         executionevidence.Ref
 	defaults    executionevidence.Limits
+	own         served          // the runner's own task profile
+	profiles    []served        // the industry task profiles, in the order of Profiles
+	recorded    map[string]bool // industry bundles recorded, by scope and bundle ID
 	mu          sync.Mutex
 	ended       map[string]bool
 	initialized bool
@@ -174,7 +180,12 @@ func (r *Runner) Init(ctx context.Context) error {
 	if r.Logger == nil {
 		r.Logger = slog.New(slog.DiscardHandler)
 	}
-	r.ref, r.ended, r.initialized = ref, map[string]bool{}, true
+	// An industry bundle is not recorded here: a scope holds it once a task of the profile runs in a
+	// company whose activation of the plugin is the bundle's (checkPlugins).
+	if err = r.initProfiles(ref); err != nil {
+		return err
+	}
+	r.ref, r.ended, r.recorded, r.initialized = ref, map[string]bool{}, map[string]bool{}, true
 	return nil
 }
 
@@ -299,7 +310,10 @@ func (r *Runner) issuedGrants(ctx context.Context, scope kernel.Scope, dels []po
 
 // turn is the state of one turn on one task.
 type turn struct {
-	r      *Runner
+	r *Runner
+	// p is the task profile the turn runs under: the runner's own until the task's bundle named
+	// another one the runner serves (servedFor).
+	p      served
 	scope  kernel.Scope
 	agent  context.Context // the AI agent's Principal
 	system context.Context // RunnerActor's Principal
@@ -319,7 +333,7 @@ func (r *Runner) Turn(ctx context.Context, scope kernel.Scope, agent, task strin
 	if err := r.Init(ctx); err != nil {
 		return TurnResult{}, err
 	}
-	t := &turn{r: r, scope: scope, res: TurnResult{TaskID: task}, others: map[string]bool{}}
+	t := &turn{r: r, p: r.own, scope: scope, res: TurnResult{TaskID: task}, others: map[string]bool{}}
 	var err error
 	if t.agent, err = withPrincipal(ctx, kernel.ActorAI, agent, scope); err != nil {
 		return t.res, err
@@ -377,10 +391,20 @@ func (t *turn) run() error {
 		t.res.Skipped = "the task is " + v.Lifecycle
 		return nil
 	}
-	if err := t.r.CheckBundle(v); err != nil {
+	p, err := t.r.servedFor(v)
+	if err != nil {
 		return t.pause(tskapi.PauseConflict, reasonOf(err), "A runner whose ExecutionBundle is compatible resumes the task, or the owner takes control (baseline 17.3).")
 	}
-	var err error
+	t.p = p
+	// A task of an industry profile: the plugin the company activated is the one the bundle names,
+	// checked before anything is reconciled, sent or asked of a model (ADR-BR-EXT-006, CT14).
+	if err = t.checkPlugins(); err != nil {
+		if _, refused := kernel.AsRejection(err); !refused {
+			return err
+		}
+		return t.pause(tskapi.PauseConflict, reasonOf(err),
+			"The industry plugin the task was started under is active again at that version, or the owner takes control and migrates the task (baseline 17.3).")
+	}
 	if t.dels, err = t.r.delegations(t.agent, t.scope, actorID(t.agent), v.TaskID); err != nil {
 		return err
 	}
@@ -400,7 +424,7 @@ func (t *turn) run() error {
 			return err
 		}
 	}
-	if t.limits, err = executionevidence.LimitsOf(v.Budget, t.r.defaults); err != nil {
+	if t.limits, err = executionevidence.LimitsOf(v.Budget, t.p.defaults); err != nil {
 		return err
 	}
 	// 恢复前核查已有副作用: what an earlier turn left in flight is settled before the model is asked.
@@ -436,14 +460,8 @@ func (t *turn) run() error {
 // SHA-256 the runner lists as compatible; a task without a bundle is not run (Q01 V0.1
 // tests/test_execution.py::test_incompatible_persisted_bundle_stops_actions; CT14).
 func (r *Runner) CheckBundle(v tskapi.TaskView) error {
-	b := v.ExecutionBundle
-	switch {
-	case b == nil:
-		return codes.Reject(codes.ExecutionBundleIncompatible, "/execution_bundle")
-	case b.BundleID == r.ref.BundleID && b.SHA256 == r.ref.SHA256, slices.Contains(r.Accepts, b.SHA256):
-		return nil
-	}
-	return codes.Reject(codes.ExecutionBundleIncompatible, "/execution_bundle/sha256")
+	_, err := r.servedFor(v)
+	return err
 }
 
 // resumeOnGrant resumes a task waiting for this runner's proposed approval once a person issued a
@@ -501,11 +519,11 @@ func (t *turn) converse(actions []tskapi.ActionView) error {
 	if err != nil {
 		return err
 	}
-	t.trace = t.r.Trace.begin(t.scope, actorID(t.agent), t.view, traceBundle{BundleID: t.r.ref.BundleID, SHA256: t.r.ref.SHA256,
-		Profile: t.r.Bundle.Model.ProfileID, Model: t.r.Bundle.Model.Model, PromptSHA256: t.r.Bundle.PromptSHA256}, t.r.Prompt, tools, t.r.Clock.Now())
+	t.trace = t.r.Trace.begin(t.scope, actorID(t.agent), t.view, traceBundle{BundleID: t.p.ref.BundleID, SHA256: t.p.ref.SHA256,
+		Profile: t.p.bundle.Model.ProfileID, Model: t.p.bundle.Model.Model, PromptSHA256: t.p.bundle.PromptSHA256}, t.p.prompt, tools, t.r.Clock.Now())
 	t.trace.facts(t.r.Clock.Now(), facts, false)
-	messages := []model.Message{{Role: model.RoleSystem, Content: t.r.Prompt}, {Role: model.RoleUser, Content: facts}}
-	for step := 0; step < t.r.MaxSteps; step++ {
+	messages := []model.Message{{Role: model.RoleSystem, Content: t.p.prompt}, {Role: model.RoleUser, Content: facts}}
+	for step := 0; step < t.steps(); step++ {
 		resp, stop, err := t.ask(messages, tools)
 		if err != nil || stop {
 			return err
@@ -541,7 +559,7 @@ func (t *turn) converse(actions []tskapi.ActionView) error {
 				return err
 			}
 			if t.source != "" {
-				messages = []model.Message{{Role: model.RoleSystem, Content: t.r.Prompt}, {Role: model.RoleUser, Content: facts}}
+				messages = []model.Message{{Role: model.RoleSystem, Content: t.p.prompt}, {Role: model.RoleUser, Content: facts}}
 				t.trace.facts(t.r.Clock.Now(), facts, true)
 			}
 		}
@@ -612,7 +630,7 @@ func (t *turn) tools() ([]model.Tool, map[string]policy.Delegation, error) {
 	var out []model.Tool
 	by := map[string]policy.Delegation{}
 	for _, d := range t.dels {
-		tools, err := t.r.Gateway.Tools(t.agent, d)
+		tools, err := t.p.gateway.Tools(t.agent, d)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -632,11 +650,11 @@ func (t *turn) tools() ([]model.Tool, map[string]policy.Delegation, error) {
 // then the task pauses (BC-AT26). A call that does not succeed is logged once, with its class and
 // the port's status facts, and traced the same way.
 func (t *turn) ask(messages []model.Message, tools []model.Tool) (model.Response, bool, error) {
-	req := model.Request{Profile: t.r.Bundle.Model.ProfileID, Messages: messages, Tools: tools, MaxOutputTokens: t.r.Bundle.Model.MaxOutputTokens}
-	profile := t.r.Bundle.Model
+	req := model.Request{Profile: t.p.bundle.Model.ProfileID, Messages: messages, Tools: tools, MaxOutputTokens: t.p.bundle.Model.MaxOutputTokens}
+	profile := t.p.bundle.Model
 	for retry := false; ; retry = true {
 		call, err := t.r.Evidence.Reserve(t.agent, t.limits, executionevidence.Reservation{TaskID: t.view.TaskID, TaskVersion: t.view.TaskVersion,
-			Kind: executionevidence.KindModel, Retry: retry, Bundle: t.r.ref, Profile: &profile, PromptSHA: t.r.Bundle.PromptSHA256})
+			Kind: executionevidence.KindModel, Retry: retry, Bundle: t.p.ref, Profile: &profile, PromptSHA: t.p.bundle.PromptSHA256})
 		if err != nil {
 			return model.Response{}, true, t.exhausted(err, retry, tskapi.PauseModelUnavailable)
 		}
@@ -703,7 +721,7 @@ func (t *turn) settleModel(call executionevidence.Call, req model.Request, resp 
 	switch {
 	case callErr == nil:
 		in, out := resp.Usage.InputTokens, resp.Usage.OutputTokens
-		cost, err := t.r.Bundle.Model.Cost(t.limits.Currency, in, out)
+		cost, err := t.p.bundle.Model.Cost(t.limits.Currency, in, out)
 		if err != nil {
 			return call, err
 		}
@@ -727,7 +745,7 @@ func (t *turn) toolCall(call model.ToolCall, toolDel map[string]policy.Delegatio
 	name := auditName(call.Name)
 	for retry := false; ; retry = true {
 		reserved, err := t.r.Evidence.Reserve(t.agent, t.limits, executionevidence.Reservation{TaskID: t.view.TaskID,
-			TaskVersion: t.view.TaskVersion, Kind: executionevidence.KindTool, Retry: retry, Bundle: t.r.ref, ToolCommand: name})
+			TaskVersion: t.view.TaskVersion, Kind: executionevidence.KindTool, Retry: retry, Bundle: t.p.ref, ToolCommand: name})
 		if err != nil {
 			return "", true, t.exhausted(err, retry, tskapi.PauseToolUnavailable)
 		}
@@ -793,17 +811,17 @@ var errWaiting = errors.New("execution: the task waits")
 
 // isRead reports whether name is a registered read. An unregistered name is not.
 func (t *turn) isRead(name string) bool {
-	if t.r.Gateway.Registry == nil {
+	if t.p.gateway.Registry == nil {
 		return false
 	}
-	c, err := t.r.Gateway.Registry.Lookup(t.scope.Tenant, name, "/command")
+	c, err := t.p.gateway.Registry.Lookup(t.scope.Tenant, name, "/command")
 	return err == nil && c.SideEffect == capability.Read
 }
 
 // readCall admits and runs a read. The answer is the bounded projection; the ledger keeps its
 // hashes. There is no TSK action and no approval grant.
 func (t *turn) readCall(b gateway.Binding, c gateway.Call) (string, Receipt, error) {
-	admitted, err := t.r.Gateway.Admit(t.agent, b, c, "rd.1")
+	admitted, err := t.p.gateway.Admit(t.agent, b, c, "rd.1")
 	if err != nil {
 		return "", Receipt{}, err
 	}
@@ -833,7 +851,7 @@ func (t *turn) runTool(call model.ToolCall, toolDel map[string]policy.Delegation
 		d = t.dels[0] // the gateway refuses the call and audits it under this delegation's agent
 	}
 	b := gateway.Binding{TaskID: t.view.TaskID, DelegationID: d.DelegationID}
-	c, err := t.r.Gateway.Decode(t.agent, b, call)
+	c, err := t.p.gateway.Decode(t.agent, b, call)
 	if err != nil {
 		return "", Receipt{}, err
 	}
@@ -858,7 +876,7 @@ func (t *turn) runTool(call model.ToolCall, toolDel map[string]policy.Delegation
 		}
 		// The owning context judges the request, writing nothing, before a person is asked to approve
 		// it (S4 G7b): a refusal is the call's, in this turn, with no proposal, no wait and no grant.
-		if err := t.r.Gateway.Judge(t.agent, c); err != nil {
+		if err := t.p.gateway.Judge(t.agent, c); err != nil {
 			return "", Receipt{}, err
 		}
 		p, err := t.propose(d, c)
@@ -1092,6 +1110,7 @@ func (t *turn) facts(actions []tskapi.ActionView) (string, error) {
 		Actions            []actionFact      `json:"actions"`
 		Refusals           []refusalNote     `json:"refusals,omitempty"`
 		ApprovalGrants     []grantFact       `json:"approval_grants,omitempty"`
+		Industry           any               `json:"industry,omitempty"`
 		Rules              string            `json:"rules"`
 	}{TaskID: v.TaskID, Goal: v.GoalCode, Now: kernel.FormatTimestamp(t.r.Clock.Now()), Target: v.Target, Source: v.Source,
 		Rules: "Use only the tools offered; their arguments are the members the tool's schema names, an unknown one left out. " +
@@ -1157,6 +1176,13 @@ func (t *turn) facts(actions []tskapi.ActionView) (string, error) {
 				f.SourceTruncated = true
 				f.SourceSHA256 = src.ContentSHA256
 			}
+		}
+	}
+	if p := t.p.industry; p != nil && p.Context != nil {
+		// What the platform read for the agent of the industry's records, with its freshness
+		// (context.provider.v1): read now, as the agent, on every turn.
+		if f.Industry, err = p.Context(t.agent, v, t.r.Clock.Now()); err != nil {
+			return "", err
 		}
 	}
 	raw, err := json.Marshal(f)

@@ -112,9 +112,10 @@ var checkOfRule = map[string]string{RuleStyleMatrix: CheckStyleMatrix, RuleRfqMa
 // the approvals are the platform's.
 const Instruction = `This task is an apparel inquiry. The platform marks your RFQ and quote drafts as apparel; you never name a profile.
 
-Each requested item is one cell of a style: a style code, a colour and a size stand for one SKU. State each line's
-quantity and unit as the inquiry states them (2 DOZEN stays 2 DOZEN): the platform converts to pieces exactly and
-people verify. Never state a quantity you converted yourself.
+Each requested item is one cell of a style: a style code, a colour and a size stand for one SKU. An RFQ line
+counts pieces (UOM PCS). When the inquiry states a quantity in another unit, such as dozens, do not convert it: leave
+that line's Quantity out and name it in UnresolvedFields in the inquiry's own words ("L1 quantity: 2 dozen"), so a
+person verifies the pieces. Never state a quantity you converted yourself.
 
 The facts' industry member is what the platform read for you of the style matrix, the cost BOM and the sample
 approvals, each with a freshness: current, stale, conflict or unconfirmed. Unconfirmed means nothing was found. It is
@@ -123,20 +124,21 @@ say current. On stale or conflict, name it in your answer and leave the decision
 
 A cost scenario of an apparel inquiry states CostBOMRef (the verified cost BOM revision it is estimated from) and
 SourcingMode (full_package or cut_make_trim). Take both from the facts or from what people recorded; without them the
-scenario is not yours to guess. cost_bom.save_draft saves a cost BOM draft that a person verifies. Confirming a
-style, approving or revoking a sample and verifying a cost BOM are people's commands.
+scenario is not yours to guess. Drafting, confirming and verifying a style, a sample approval or a cost BOM are
+people's commands: you are offered none of them.
 
 The goal is verified against the style matrix, the sample approval of the quoted specification revision and the cost
 BOM the cost was estimated from. Nothing you say about them changes that.`
 
 // TaskProfile is task.profile.apparel.q01@0.1.0: both Q01 goals; the Q01 agent's writing commands
-// plus the cost BOM draft (reads are the platform's and are not listed); the five checks above; the
-// instruction with its hash; and the step limit of a turn.
+// (reads are the platform's and are not listed; the apparel drafts of Actions are not allowed here
+// until the platform can execute them as task actions); the five checks above; the instruction
+// with its hash; and the step limit of a turn.
 func (AI) TaskProfile() plugin.TaskProfile {
 	return plugin.TaskProfile{ProfileID: TaskProfileID, ProfileVersion: plugin.ContractVersionAI,
 		Goals: []string{"quote_ready", "order_active"},
 		AllowedActions: []string{evdapi.CommandRegisterSource, evdapi.CommandRegisterFile, inqapi.CommandSaveRfq, cstapi.CommandSaveContext,
-			cstapi.CommandSaveScenario, cstapi.CommandEvaluateScenario, cstapi.CommandSaveCostBOM, trdapi.CommandSaveDraft, trdapi.CommandRevise,
+			cstapi.CommandSaveScenario, cstapi.CommandEvaluateScenario, trdapi.CommandSaveDraft, trdapi.CommandRevise,
 			trdapi.CommandUpdateMetadata, trdapi.CommandRecordResponse, trdapi.CommandPrepareOrder, trdapi.CommandRequestOrderReview},
 		RequiredChecks: []string{CheckStyleMatrix, CheckRfqMatrix, CheckSample, CheckCostBOM, CheckWaiver},
 		InstructionRef: InstructionRef, Instruction: Instruction, InstructionSHA256: plugin.InstructionHash(Instruction), MaxSteps: MaxSteps}

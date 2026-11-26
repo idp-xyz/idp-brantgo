@@ -32,6 +32,10 @@ const (
 // ContractVersionAI is the version of the appendix B shapes the five contracts follow.
 const ContractVersionAI = "0.1.0"
 
+// TaskBundleBase is the ID of the ExecutionBundle of the Q01 task profile, which the bundle IDs of
+// the industry task profiles extend. The AI layer's execution.Q01BundleID is this value.
+const TaskBundleBase = "q01.agent"
+
 // TaskBundleID is the ID of the ExecutionBundle of profile's task profile over the bundle base:
 // "<base>.<profile>" (q01.agent.apparel). The generic profile runs under base itself.
 func TaskBundleID(base string, profile DocumentProfile) string {

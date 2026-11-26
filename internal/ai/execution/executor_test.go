@@ -368,7 +368,7 @@ func TestRunnerActorAndBundleCheck(t *testing.T) {
 			t.Errorf("the runner holds the human-only %s", p)
 		}
 	}
-	r := &Runner{ref: executionevidenceRef("q01.agent", hash), Accepts: []string{"ff" + hash[2:]}}
+	r := &Runner{own: served{ref: executionevidenceRef("q01.agent", hash)}, Accepts: []string{"ff" + hash[2:]}}
 	for b, want := range map[*tskapi.BundleRef]string{
 		nil: "/execution_bundle",
 		{BundleID: "q01.agent", SHA256: "ee" + hash[2:]}: "/execution_bundle/sha256",

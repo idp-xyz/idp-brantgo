@@ -91,11 +91,16 @@ type industryChecks struct {
 	bom     *plugin.QuoteBOM
 }
 
-// unreachable records err, which is no refusal, as an error answer of check: a dependency of a
-// required check did not answer (a timeout, a failed read). The goal is then not decided, and the
+// unread records why the facts of check could not be read: a refusal is unknown with its code; an
+// error that is no refusal — a dependency that did not answer, a timeout, a failed read — is an
+// error answer with REQUIRED_CHECK_UNKNOWN at path. Either way the goal is not decided, and the
 // task waits for an external answer.
-func (v *verdict) unreachable(check, path string) {
+func (v *verdict) unread(check string, cause error, path string) error {
+	if _, refused := kernel.AsRejection(cause); refused {
+		return v.check(check, cause, api.AnswerUnknown)
+	}
 	v.a.Checks = append(v.a.Checks, api.GoalCheck{Check: check, Answer: api.AnswerError, Code: api.CodeRequiredCheckUnknown, Path: path})
+	return nil
 }
 
 // industryStart begins the industry checks of rev inside the read's transaction, before CAT's
@@ -122,12 +127,8 @@ func (g goalJudge) industryStart(v *verdict, rev *quote.Revision, read *industry
 	}
 	_ = v.check(api.CheckIndustryPlugin, nil, "")
 	c.run = run
-	switch _, refused := kernel.AsRejection(read.err); {
-	case read.err != nil && refused:
-		return c, v.check(api.CheckIndustryInputs, read.err, api.AnswerUnknown)
-	case read.err != nil:
-		v.unreachable(api.CheckIndustryInputs, "/data")
-		return c, nil
+	if read.err != nil {
+		return c, v.unread(api.CheckIndustryInputs, read.err, "/data")
 	}
 	_ = v.check(api.CheckIndustryInputs, nil, "")
 	if read.facts.refusal != nil {

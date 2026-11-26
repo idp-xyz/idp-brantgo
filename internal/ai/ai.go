@@ -37,6 +37,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/bento"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -73,8 +74,47 @@ type Layer struct {
 	Evidence executionevidence.Ledger
 	// Execution is the execution entry of task-bound steps; WithTasks wires it.
 	Execution execution.Executor
-	ledger    *action.Ledger
-	tasks     execution.RunnerTasks
+	// Industry are the industry task profiles of the process (WBS S7-04): each has its own
+	// capability registry and gateway, beside Registry and Gateway, which stay the Q01 profile's.
+	Industry []IndustryProfile
+	ledger   *action.Ledger
+	tasks    execution.RunnerTasks
+}
+
+// IndustryProfile is an industry task profile: the plugin registration that declares it, the
+// capabilities the platform offers its agents, and the reads its context is built from.
+type IndustryProfile struct {
+	Registration plugin.Registration
+	Registry     *capability.Registry
+	Reads        execution.IndustryReads
+}
+
+// WithIndustry adds industry task profiles. A delegation may name, and an approval grant may bind,
+// a capability of any profile, so the registry the delegations and grants are checked against
+// becomes the union of the Q01 registry and the profiles'; the Q01 gateway and the Q01 bundle keep
+// the Q01 registry alone.
+func WithIndustry(profiles ...IndustryProfile) Option {
+	return func(l *Layer) {
+		l.Industry = append(l.Industry, profiles...)
+		all := []*capability.Registry{l.Registry}
+		for _, p := range l.Industry {
+			all = append(all, p.Registry)
+		}
+		union, err := capability.Union(all...)
+		if err != nil {
+			// Every registry was built by NewRegistry and the union keeps one capability per command.
+			panic("ai: the union of valid registries is invalid: " + err.Error())
+		}
+		l.Delegations.Registry, l.Grants.Registry = union, union
+		l.Gateway.Policy, l.Gateway.Grants = l.Delegations, l.Grants
+	}
+}
+
+// gatewayOf returns the gateway of an industry profile: the layer's, over the profile's registry.
+func (l *Layer) gatewayOf(p IndustryProfile) gateway.Gateway {
+	g := l.Gateway
+	g.Registry = p.Registry
+	return g
 }
 
 // Option changes the assembly; the tests use it.

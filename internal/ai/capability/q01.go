@@ -18,10 +18,12 @@ type Q01Targets struct {
 	EVD evdapi.Commands
 	// Extracts reads sources and file extracts for the source locating of rfq.save_draft (unit
 	// B4); without it, a line that places fields in a source is REFERENCE_INVALID.
-	Extracts      locate.Extracts
-	INQ           inqapi.Commands
-	CST           cstapi.Commands
-	CSTScenarios  cstapi.ScenarioCommands
+	Extracts     locate.Extracts
+	INQ          inqapi.Commands
+	CST          cstapi.Commands
+	CSTScenarios cstapi.ScenarioCommands
+	// CSTBOMs saves cost BOM drafts: a capability of the apparel task profile only (industry.go).
+	CSTBOMs       cstapi.CostBOMCommands
 	TRD           trdapi.Commands
 	TRDAcceptance trdapi.AcceptanceCommands
 	TRDOrders     trdapi.OrderCommands

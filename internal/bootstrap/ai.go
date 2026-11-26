@@ -16,6 +16,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/ai/execution"
 	"go.idp.xyz/idp-brant/internal/ai/executionevidence"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -36,7 +37,19 @@ func newAI(db *bentopg.DB, c *Contexts) (*ai.Layer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ai.New(db, reg, ai.WithTasks(c.TSK, execution.Requests{EVD: c.EVD, INQ: c.INQ, SUP: c.SUP, CST: c.CST, TRD: c.TRD}))
+	opts := []ai.Option{ai.WithTasks(c.TSK, execution.Requests{EVD: c.EVD, INQ: c.INQ, SUP: c.SUP, CST: c.CST, TRD: c.TRD})}
+	// The apparel task profile (WBS S7-04), when the apparel plugin of this process registers one:
+	// its own capability registry beside the Q01 one, and the reads its context is built from, each
+	// made as the task's agent.
+	if industry, ok := c.Plugins.IndustryFor(plugin.ProfileApparel); ok {
+		apparel, err := capability.Apparel(q01Targets(c), industry)
+		if err != nil {
+			return nil, err
+		}
+		opts = append(opts, ai.WithIndustry(ai.IndustryProfile{Registration: industry, Registry: apparel.Registry,
+			Reads: execution.IndustryReads{Rfqs: c.INQ, Skus: c.CAT, Styles: c.CAT, Snapshots: c.CST, Estimates: c.CST}}))
+	}
+	return ai.New(db, reg, opts...)
 }
 
 // AgentConfig configures the agent runner of brant-worker -agent.
