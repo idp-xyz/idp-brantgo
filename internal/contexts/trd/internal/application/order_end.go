@@ -78,8 +78,19 @@ func (s Service) endOrder(ctx context.Context, name, key, id string, expected in
 		if err != nil {
 			return action.Outcome{}, err
 		}
+		// order.close reads no downstream commitment, unless the order's contract states a delivery
+		// tolerance: it may then close on a line that shipped short, and that remainder is given up
+		// under the rule of order.close_remainder (TRD-INV-019, ADR-BR-EXT-007).
+		asked := name != api.CommandCloseOrder
+		if !asked && h.o.Status == order.Active {
+			contract, err := h.o.DeliveryTolerance()
+			if err != nil {
+				return action.Outcome{}, err
+			}
+			asked = !contract.IsZero()
+		}
 		open := orderrev.Downstream{Source: orderrev.NotRequired}
-		if name != api.CommandCloseOrder && h.o.Status == order.Active {
+		if asked && h.o.Status == order.Active {
 			if open, err = s.downstream(ctx, exec, h.o.ID); err != nil {
 				return action.Outcome{}, err
 			}
@@ -87,6 +98,12 @@ func (s Service) endOrder(ctx context.Context, name, key, id string, expected in
 		e, err := h.o.EndActive(name, f, open, nil, act)
 		if err != nil {
 			return action.Outcome{}, err
+		}
+		// A close that gives up a remainder is published as a remainder closed, the event PUR, FUL
+		// and STL consume for one; end_command still says order.close, and the order's end records it.
+		published := endEvents[name]
+		if name == api.CommandCloseOrder && e.Remainder() {
+			published = api.EventOrderRemainderClosed
 		}
 		if err = checkCited(evidenced, readable, "/args/evidence"); err != nil {
 			return action.Outcome{}, err
@@ -102,7 +119,7 @@ func (s Service) endOrder(ctx context.Context, name, key, id string, expected in
 				settled = append(settled, c.Kind+":"+c.ID+"="+c.Disposition)
 			}
 		}
-		return h.save(ctx, exec, string(e.Status), h.event(endEvents[name], map[string]any{"conversion_slot": h.o.Slot, "ended_from": string(order.Active),
+		return h.save(ctx, exec, string(e.Status), h.event(published, map[string]any{"conversion_slot": h.o.Slot, "ended_from": string(order.Active),
 			"lines": lines, "fulfilment_source": e.Fulfilment, "downstream_source": e.Downstream, "end_command": name,
 			"downstream_settled": strings.Join(settled, ","), "stock_reservations": api.NotEnabled}))
 	}

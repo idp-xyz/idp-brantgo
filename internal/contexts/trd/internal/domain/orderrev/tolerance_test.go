@@ -34,11 +34,11 @@ func TestAPPT13OrderClosesWithinItsDeliveryTolerance(t *testing.T) {
 		"L4 at 51 of 48":                 {[]string{"L1", "24", "L2", "36", "L3", "12", "L4", "51"}, "INVALID_STATE at /args/order_id"},
 		"124 of 120":                     {[]string{"L1", "25", "L2", "37", "L3", "12", "L4", "50"}, "INVALID_STATE at /args/order_id"},
 	} {
-		e, err := CloseWithin(Active, r, shipped(c.shipped...), tol, act(""))
+		e, err := CloseWithin(Active, r, shipped(c.shipped...), tol, Downstream{Source: "pur.downstream_commitments.v1"}, act(""))
 		if code(err) != c.want {
 			t.Errorf("%s: %s, want %s", name, code(err), c.want)
 		}
-		if err == nil && (e.Command != CommandClose || e.Status != Closed || e.Downstream != NotRequired) {
+		if err == nil && (e.Command != CommandClose || e.Status != Closed) {
 			t.Errorf("%s: ending %+v", name, e)
 		}
 	}
@@ -46,8 +46,44 @@ func TestAPPT13OrderClosesWithinItsDeliveryTolerance(t *testing.T) {
 	if _, err := Close(Active, r, short, nil, act("")); code(err) != "ORDER_NOT_FULFILLED at /args/order_id" {
 		t.Fatalf("without a tolerance 117 of 120 closes: %s", code(err))
 	}
-	if _, err := CloseWithin(Draft, r, short, tol, act("")); code(err) != "ORDER_NOT_ACTIVE at /args/order_id" {
+	if _, err := CloseWithin(Draft, r, short, tol, Downstream{}, act("")); code(err) != "ORDER_NOT_ACTIVE at /args/order_id" {
 		t.Fatalf("a draft: %s", code(err))
+	}
+}
+
+// TRD-INV-019 on a close within tolerance (ADR-BR-EXT-007): 117 of 120 gives up three pieces of L2
+// and L4, a remainder, so what PUR lists against the order must be released or settled as for
+// order.close_remainder — an issued commitment or goods allocated and not shipped refuse it
+// (DOWNSTREAM_COMMITMENT_OPEN) — and the ending names the contract that answered. A close with
+// nothing unshipped asks nothing of the downstream answer.
+func TestCloseWithinToleranceSettlesTheRemainderDownstream(t *testing.T) {
+	r := revisionOne(t)
+	tol := ratios("0.03", "0.05")
+	short := shipped("L1", "24", "L2", "35", "L3", "12", "L4", "46")
+	issued := Downstream{Source: "pur.downstream_commitments.v1", Open: []Commitment{{Context: "PUR", Kind: KindPurchaseCommitment, ID: "commitment.1",
+		State: "issued"}}}
+	if _, err := CloseWithin(Active, r, short, tol, issued, act("")); code(err) != "DOWNSTREAM_COMMITMENT_OPEN at /args/order_id" {
+		t.Fatalf("a remainder with an issued commitment: %s", code(err))
+	}
+	allocated := Downstream{Source: "pur.downstream_commitments.v1", Open: []Commitment{{Context: "PUR", Kind: KindDemandAllocation, ID: "L4",
+		LineID: "L4", Quantity: "48"}}}
+	if _, err := CloseWithin(Active, r, short, tol, allocated, act("")); code(err) != "DOWNSTREAM_COMMITMENT_OPEN at /args/order_id" {
+		t.Fatalf("a remainder with 48 allocated and 46 shipped: %s", code(err))
+	}
+	settled := Downstream{Source: "pur.downstream_commitments.v1", Open: []Commitment{{Context: "PUR", Kind: KindPurchaseCommitment, ID: "commitment.1",
+		State: StateFulfilled}, {Context: "PUR", Kind: KindDemandAllocation, ID: "L4", LineID: "L4", Quantity: "46"}}}
+	e, err := CloseWithin(Active, r, short, tol, settled, act(""))
+	if err != nil || !e.Remainder() || e.Downstream != "pur.downstream_commitments.v1" || e.Command != CommandClose {
+		t.Fatalf("a settled remainder: %v %+v", err, e)
+	}
+	all := shipped("L1", "24", "L2", "36", "L3", "12", "L4", "48")
+	e, err = CloseWithin(Active, r, all, tol, issued, act(""))
+	if err != nil || e.Remainder() || e.Downstream != NotRequired {
+		t.Fatalf("nothing unshipped: %v %+v", err, e)
+	}
+	over := shipped("L1", "25", "L2", "37", "L3", "12", "L4", "49")
+	if e, err = CloseWithin(Active, r, over, tol, issued, act("")); err != nil || e.Remainder() || e.Downstream != NotRequired {
+		t.Fatalf("shipped over: %v %+v", err, e)
 	}
 }
 

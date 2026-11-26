@@ -236,7 +236,7 @@ func (o *Order) EndActive(command string, f orderrev.Fulfilment, d orderrev.Down
 		if contract.IsZero() {
 			e, err = orderrev.Close(from, r, f, tolerances, act)
 		} else {
-			e, err = orderrev.CloseWithin(from, r, f, contract, act)
+			e, err = orderrev.CloseWithin(from, r, f, contract, d, act)
 		}
 	default:
 		_, err = orderrev.Transition(from, command)

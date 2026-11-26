@@ -374,9 +374,15 @@ func source(s string) string {
 // Below a floor the order is not fulfilled (ORDER_NOT_FULFILLED: the short close is
 // order.close_remainder); above a cap FUL would have refused the shipment, and the order is amended
 // first (INVALID_STATE). The order then completes as delivered within tolerance: its lines keep
-// what they ordered and shipped, and STL settles what shipped. act needs no reason; the downstream
-// answer is NotRequired, as for Close.
-func CloseWithin(from Status, r *Revision, f Fulfilment, t quote.Ratios, act quote.Act) (*Ending, error) {
+// what they ordered and shipped, and STL settles what shipped. act needs no reason.
+//
+// A close that leaves a line with an unshipped remainder gives that remainder up, as
+// order.close_remainder does, so TRD-INV-019 holds for it too: every downstream commitment d lists
+// against the order is released or settled by an approved disposition (DOWNSTREAM_COMMITMENT_OPEN),
+// and the ending names the contract that answered. The caller then tells the downstream contexts
+// as it does for a remainder (Remainder). A close with nothing unshipped reads no commitment: its
+// downstream answer is NotRequired, as for Close.
+func CloseWithin(from Status, r *Revision, f Fulfilment, t quote.Ratios, d Downstream, act quote.Act) (*Ending, error) {
 	if from != Active {
 		return nil, fail(CodeOrderNotActive, "/args/order_id", "The order is "+string(from))
 	}
@@ -408,5 +414,20 @@ func CloseWithin(from Status, r *Revision, f Fulfilment, t quote.Ratios, act quo
 		return nil, kernel.Reject(kernel.CodeInvalidState, "/args/order_id", "The order shipped "+shipped.String()+" beyond its "+
 			ordered.String()+" and delivery tolerance; amend the order first")
 	}
-	return ending(CommandClose, Closed, r, f, Downstream{Source: NotRequired}, act), nil
+	e := ending(CommandClose, Closed, r, f, Downstream{Source: NotRequired}, act)
+	if !e.Remainder() {
+		return e, nil
+	}
+	if err := d.unsettled(f); err != nil {
+		return nil, err
+	}
+	e.Downstream = source(d.Source)
+	return e, nil
+}
+
+// Remainder reports whether the ending gives up an unshipped remainder of any line: what
+// order.close_remainder does, and order.close within a delivery tolerance when a line shipped short.
+// The downstream contexts are then told of a remainder closed (TRD-INV-019).
+func (e *Ending) Remainder() bool {
+	return slices.ContainsFunc(e.Lines, func(l LineEnd) bool { return l.Remainder != "0" })
 }

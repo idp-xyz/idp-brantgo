@@ -12,6 +12,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/ful"
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
+	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
@@ -242,27 +243,77 @@ func TestApparelOverShipmentNeedsCreditOnAPrepaidOrder(t *testing.T) {
 	}
 }
 
-// APP-T13 "−2.5 % completes within tolerance" (design 5.3, TRD-INV-019): on total ±3 % and per line
-// ±5 %, 116 of 120 is below the order's short floor ceil(120 × 0.97) = 117 and order.close stays
-// ORDER_NOT_FULFILLED; one more piece reaches the floor and the order closes as delivered within
-// tolerance, 117 shipped of 120 ordered. An apparel order without a tolerance closes only on its
-// full quantity, as a generic one does.
+// APP-T13 "−2.5 % completes within tolerance" (design 5.3, ADR-BR-EXT-007, TRD-INV-019): on total
+// ±3 % and per line ±5 %, 116 of 120 is below the order's short floor ceil(120 × 0.97) = 117 and
+// order.close stays ORDER_NOT_FULFILLED. At 117 the order may close, giving up three pieces: that is
+// a remainder, so the close runs the downstream rule of order.close_remainder — a purchase draft
+// still prepared against the order refuses it (DOWNSTREAM_COMMITMENT_OPEN) — and, once the draft is
+// voided, is published as a remainder closed, the event PUR, FUL and STL consume, with end_command
+// order.close; the order records its end by order.close, 117 shipped of 120. A close that leaves
+// nothing unshipped reads no commitment and publishes OrderClosed as before. An apparel order
+// without a tolerance closes only on its full quantity.
 func TestApparelOrderClosesWithinTheShortTolerance(t *testing.T) {
 	w := newToleranceWorld(t, nil)
-	o := w.apparelOrder("short", tolerance("0.03", "0.05"))
-	w.confirmedOf("short.1", "116")
 	closeOrder := func(id string) error {
 		_, err := w.c.TRD.CloseOrder(w.author, trdapi.CloseOrder{IdempotencyKey: w.key(), OrderID: id, ExpectedVersion: w.orderVersion(id)})
 		return err
 	}
+	draft := func(id, order string) {
+		t.Helper()
+		_, err := w.c.PUR.PrepareDraft(w.author, purapi.PrepareDraft{IdempotencyKey: w.key(), DraftID: id, OrderID: order,
+			Lines: []purapi.DraftLine{purLine("120", purSource("offer.apparel"))}, SelectionReason: purReason})
+		w.must(err)
+	}
+	lastEnd := func(order string) (string, map[string]any) {
+		t.Helper()
+		evs := w.events("company.A", trdapi.Source)
+		for i := len(evs) - 1; i >= 0; i-- {
+			if evs[i].Payload["order_id"] == order && (evs[i].Type == trdapi.EventOrderClosed || evs[i].Type == trdapi.EventOrderRemainderClosed) {
+				return evs[i].Type, evs[i].Payload
+			}
+		}
+		t.Fatalf("order %s published no end", order)
+		return "", nil
+	}
+
+	o := w.apparelOrder("short", tolerance("0.03", "0.05"))
+	draft("purchase.short", o.ObjectID)
+	w.confirmedOf("short.1", "116")
 	err := closeOrder(o.ObjectID)
 	if code(err) != trdapi.CodeOrderNotFulfilled || !strings.Contains(reason(err), "needs at least 117") {
 		t.Fatalf("closing at 116 of 120: %s: %s", code(err), reason(err))
 	}
 	w.confirmedOf("short.2", "1")
+	err = closeOrder(o.ObjectID)
+	if code(err) != trdapi.CodeDownstreamCommitmentOpen || !strings.Contains(reason(err), "purchase_draft purchase.short") {
+		t.Fatalf("closing at 117 of 120 with a purchase draft open: %s: %s", code(err), reason(err))
+	}
+	if v := w.getOrder(o.ObjectID); v.Status != trdapi.OrderActive {
+		t.Fatalf("the refused close left the order %s", v.Status)
+	}
+	_, err = w.c.PUR.VoidDraft(w.author, purapi.VoidDraft{IdempotencyKey: w.key(), DraftID: "purchase.short", ExpectedVersion: 1, Reason: "容差内结案，余量不再采购"})
+	w.must(err)
 	w.must(closeOrder(o.ObjectID))
-	if v := w.getOrder(o.ObjectID); v.Status != trdapi.OrderClosed {
-		t.Fatalf("the order is %s", v.Status)
+	line, end := w.ended(o.ObjectID)
+	if v := w.getOrder(o.ObjectID); v.Status != trdapi.OrderClosed || line != "120 117 3" || end.Command != trdapi.CommandCloseOrder ||
+		end.DownstreamSource != trdapi.GuardDownstream {
+		t.Fatalf("closed within tolerance: %s %s %+v", v.Status, line, end)
+	}
+	if typ, payload := lastEnd(o.ObjectID); typ != trdapi.EventOrderRemainderClosed || payload["end_command"] != trdapi.CommandCloseOrder ||
+		payload["downstream_source"] != trdapi.GuardDownstream {
+		t.Fatalf("the close that gave up three pieces published %s %v", typ, payload)
+	}
+
+	// Nothing unshipped: no downstream rule, OrderClosed, as before — also with a draft still prepared.
+	full := w.apparelOrder("full", tolerance("0.03", "0.05"))
+	draft("purchase.full", full.ObjectID)
+	w.confirmedOf("full.1", "120")
+	w.must(closeOrder(full.ObjectID))
+	if line, end := w.ended(full.ObjectID); line != "120 120 0" || end.DownstreamSource != trdapi.GuardNotRequired {
+		t.Fatalf("closed in full: %s %+v", line, end)
+	}
+	if typ, _ := lastEnd(full.ObjectID); typ != trdapi.EventOrderClosed {
+		t.Fatalf("the close in full published %s", typ)
 	}
 
 	strict := w.apparelOrder("strict", nil)
