@@ -256,7 +256,7 @@ func brcTruth() map[string]map[string]string {
 // the RFQ is ready and the cost snapshot frozen (no consumer tells TSK, D1-D06).
 func (t *trial) costQuote(ctx context.Context) error {
 	var err error
-	t.snap, err = costing(ctx, t.ops, t.w, costTag, t.rfqVersion, t.sourceID)
+	t.snap, err = costing(ctx, t.ops, t.w, costTag, t.rfqVersion, t.sourceID, t.fam.apparel)
 	t.human(actorBuyer, "costing (supplier RFQ, offers, costing context, scenario)", "plain", true, err)
 	t.human(actorCostChecker, "cost_snapshot.freeze", "plain", true, err)
 	if err != nil {

@@ -52,8 +52,9 @@ clm
 crm
 # tsk (S4) after its upstreams trd (R18 GoalReadiness v1 and TRD's object control, R17) and evd, inq,
 # sup, cst (R66-R69 ActionReconciliation v1): it reads them before its transactions and calls no guard
-# function of theirs.
+# function of theirs. task.create of an industry task profile calls ext's guard (S7-04), and ext precedes it.
 tsk
-# ai (S4): internal/ai, the AI layer's delegations, approval grants and execution evidence (brant_ai; plan S4 D-6). It calls
-# no guard function and publishes none; its checks read brant_auth at run time only.
+# ai (S4): internal/ai, the AI layer's delegations, approval grants and execution evidence (brant_ai; plan S4 D-6). It
+# publishes no guard function; its checks read brant_auth at run time only, and the runner reads a company's plugin
+# activation through ext's guard before it runs a task of an industry task profile (S7-04).
 ai

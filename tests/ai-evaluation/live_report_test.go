@@ -14,8 +14,10 @@ func TestEveryFamilyStatesWhetherItRunsOnALiveModel(t *testing.T) {
 		"normal": applicable, "an01": applicable, "an03": applicable, "an04": applicable, "an05": applicable,
 		"an06": applicable, "an07": applicable, "an08": scriptedOnly, "an09": applicable, "an10": applicable,
 		"an11": applicable, "ct14": applicable, "reads": scriptedOnly, "feedback": scriptedOnly,
+		// WBS S7-04: the apparel task profile's families. None prescribes a mistake to the model.
+		"apparel": applicable, "apparel_sample": applicable, "apparel_ct14": applicable,
 	}
-	if len(want) != 14 || len(fixedSet) != len(want) {
+	if len(want) != 17 || len(fixedSet) != len(want) {
 		t.Fatalf("families %d", len(fixedSet))
 	}
 	for _, f := range fixedSet {
