@@ -14,10 +14,14 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
+// CommandGetCostBOM is the audited read of a cost BOM (design 8.2), on cst.read.
+const CommandGetCostBOM = "cost_bom.get"
+
 // costBOMRules are the cost BOM commands. verify, withdraw and substitution.decide are human only.
 // save_draft and substitution.request admit an AI actor at the gateway; HTTP still refuses one.
 func costBOMRules() []authorization.Rule {
 	return []authorization.Rule{
+		{Command: CommandGetCostBOM, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandSaveCostBOM, Permission: api.CommandSaveCostBOM, ActorKinds: humanOrAgent},
 		authorization.HumanOnly(api.CommandVerifyCostBOM, api.CommandVerifyCostBOM),
 		authorization.HumanOnly(api.CommandWithdrawCostBOM, api.CommandWithdrawCostBOM),
@@ -358,4 +362,85 @@ func canonMinor(minor, currency string, units int) (string, error) {
 
 func parseMinor(s string) (int64, error) {
 	return strconv.ParseInt(s, 10, 64)
+}
+
+// GetCostBOM returns a cost BOM the caller sees with every revision and the substitutions requested
+// of it, audited (design 8.2). A BOM of another company, or one the caller's data scope does not
+// reach, is NOT_FOUND.
+func (s Service) GetCostBOM(ctx context.Context, id string) (api.CostBOMView, error) {
+	var v api.CostBOMView
+	err := s.Ledger.Read(ctx, CommandGetCostBOM, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		b, err := postgres.LoadBOM(ctx, exec, scope(ctx), id, postgres.NoLock)
+		if err != nil {
+			return err
+		}
+		if b == nil || !d.Sees(b.OwnerActor, b.OwnerTeam) {
+			return kernel.Reject(kernel.CodeNotFound, "/id", "")
+		}
+		subs, err := postgres.LoadSubstitutions(ctx, exec, scope(ctx), id)
+		if err != nil {
+			return err
+		}
+		v = costBOMView(b, subs)
+		return nil
+	})
+	return v, err
+}
+
+func costBOMView(b *costbom.BOM, subs []postgres.SubstitutionRecord) api.CostBOMView {
+	v := api.CostBOMView{BomID: b.ID, DocumentProfile: b.Profile, BaseSizeCode: b.BaseSize, ItemID: b.ItemID, SkuID: b.SkuID,
+		SpecRevision: b.SpecRevision, Status: string(b.Status), RootVersion: b.RootVersion, ActiveRevision: b.ActiveRevision,
+		LastRevision: b.LastRevision, Revisions: []api.CostBOMRevisionView{}, Substitutions: []api.SubstitutionView{}}
+	for _, r := range b.Revisions {
+		rev := api.CostBOMRevisionView{Revision: r.Number, Status: string(r.Status), ContentSHA256: r.Hash, Lines: []api.CostBOMLine{},
+			Surcharges: []api.CostBOMSurcharge{}, Contributors: append([]string{}, r.Contributors...), SavedBy: r.SavedBy, SavedAt: r.SavedAt,
+			VerifiedAt: r.VerifiedAt, SupersededAt: r.SupersededAt}
+		if r.VerifiedBy.ID != "" {
+			by := r.VerifiedBy
+			rev.VerifiedBy = &by
+		}
+		if e := r.End; e != nil {
+			by := e.By
+			rev.WithdrawnBy, rev.WithdrawnAt, rev.WithdrawReason = &by, e.At, e.Reason
+		}
+		for _, l := range r.Lines {
+			line := api.CostBOMLine{LineID: l.LineID, MaterialKind: l.MaterialKind, MaterialCode: l.MaterialCode, Unit: l.Unit,
+				GradingMode: l.GradingMode, ConsumptionPerUnit: l.ConsumptionPerUnit, WastageRatio: l.WastageRatio, ShrinkageFactor: l.ShrinkageFactor,
+				FabricWidthCM: l.FabricWidthCM, FabricGSM: l.FabricGSM, Measured: l.Measured, FormulaBasis: l.FormulaBasis}
+			if l.Supply != nil {
+				line.Supply = &api.SupplyRef{Kind: l.Supply.Kind, ID: l.Supply.ID, Revision: l.Supply.Revision}
+			}
+			for _, g := range l.Grades {
+				line.Grades = append(line.Grades, api.SizeGrade{SizeCode: g.SizeCode, ConsumptionPerUnit: g.ConsumptionPerUnit,
+					SizeCMDeltaMinor: g.SizeCMDeltaMinor, Currency: g.Currency, MinorUnits: g.MinorUnits})
+			}
+			rev.Lines = append(rev.Lines, line)
+		}
+		for _, c := range r.Surcharges {
+			rev.Surcharges = append(rev.Surcharges, api.CostBOMSurcharge{SurchargeID: c.SurchargeID, Kind: c.Kind, Scope: c.Scope, ColorCode: c.ColorCode,
+				MaterialCode: c.MaterialCode, MCQThreshold: c.MCQThreshold, MCQUnit: c.MCQUnit, AmountMinor: c.AmountMinor, Currency: c.Currency,
+				MinorUnits: c.MinorUnits, Allocation: c.Allocation, FeeCategory: c.FeeCategory})
+		}
+		// What CostBOMGuard v1 answers of the revision (cst/000007): the latest approved substitution
+		// with sample impact that produced it or an earlier revision.
+		for _, x := range subs {
+			if x.Status == "approved" && x.SampleImpact && x.DecidedRevision > 0 && x.DecidedRevision <= r.Number && x.DecidedAt.After(rev.SampleRequiredFrom) {
+				rev.SampleRequiredFrom = x.DecidedAt
+			}
+		}
+		v.Revisions = append(v.Revisions, rev)
+	}
+	for _, x := range subs {
+		sub := api.SubstitutionView{SubstitutionID: x.ID, OriginalLineID: x.LineID, OriginalMaterialCode: x.FromCode, SubstituteMaterialCode: x.ToCode,
+			ApplicableQuantity: x.Quantity, TargetSpecRevision: x.SpecRevision, CostDeltaMinor: strconv.FormatInt(x.CostDeltaMinor, 10),
+			Currency: x.Currency, MinorUnits: x.MinorUnits, LeadDaysDelta: x.LeadDays, SampleImpact: x.SampleImpact, SubstituteMeasured: x.Measured,
+			SubstituteEvidenceID: x.EvidenceID, Reason: x.Reason, Status: x.Status,
+			RequestedBy: kernel.ActorRef{Kind: kernel.ActorKind(x.RequestedByKind), ID: x.RequestedByID}, RequestedAt: x.RequestedAt,
+			DecidedAt: x.DecidedAt, DecidedRevision: x.DecidedRevision}
+		if x.DecidedByID != "" {
+			sub.DecidedBy = &kernel.ActorRef{Kind: kernel.ActorHuman, ID: x.DecidedByID}
+		}
+		v.Substitutions = append(v.Substitutions, sub)
+	}
+	return v
 }

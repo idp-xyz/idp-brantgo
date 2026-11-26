@@ -375,7 +375,18 @@ func (a *apparelChain) costBOM() {
 	if r["status"] != cstapi.StatusVerifiedBOM {
 		a.t.Fatalf("cost_bom.verify %v", r)
 	}
-	a.fact("status", r["status"])
+	// cost.checker reads what it verified (design 8.2): the revision's content and frozen hash.
+	v := a.get(brcCostChecker, "/api/brant/v1/cst/cost_boms/"+apparelBOM)
+	rev := brcMap(brcDig(v, "revisions", 0))
+	a.bomHash = brcStr(rev["content_sha256"])
+	if v["document_profile"] != "apparel" || v["item_id"] != apparelStyle || v["status"] != cstapi.StatusVerifiedBOM || v["active_revision"] != float64(1) ||
+		len(a.bomHash) != 64 || rev["status"] != cstapi.StatusVerifiedBOM || len(brcList(rev["lines"])) != 2 || len(brcList(rev["surcharges"])) != 1 ||
+		brcDig(rev, "lines", 1, "line_id") != "shell" || len(brcList(brcDig(rev, "lines", 1, "grades"))) != 2 ||
+		brcDig(rev, "verified_by", "id") != brcCostChecker || rev["sample_required_from"] != nil ||
+		len(brcList(v["substitutions"])) != 0 {
+		a.t.Fatalf("cost BOM %v", v)
+	}
+	a.fact("content_sha256", a.bomHash, "status", v["status"], "lines", len(brcList(rev["lines"])))
 }
 
 // estimate reads what cost.estimate.v1 gave scenario.A's evaluation (design 4.2): the sizes of the
@@ -390,8 +401,7 @@ func (a *apparelChain) estimate() {
 	}
 	e := a.get(brcCostChecker, "/api/brant/v1/cst/cost_evaluations/"+brcStr(brcDig(evaluations, 0, "evaluation_id")))
 	est := brcMap(brcDig(e, "result", "estimate"))
-	a.bomHash = brcStr(est["cost_bom_content_sha256"])
-	if len(a.bomHash) != 64 || est["provider_id"] != plugin.ApparelPluginID || est["sourcing_mode"] != a.mode || brcDig(est, "cost_bom_ref", "bom_id") != apparelBOM ||
+	if est["provider_id"] != plugin.ApparelPluginID || est["sourcing_mode"] != a.mode || brcDig(est, "cost_bom_ref", "bom_id") != apparelBOM ||
 		est["cost_bom_content_sha256"] != a.bomHash || est["style_item_id"] != apparelStyle || est["style_revision"] != float64(1) ||
 		len(brcList(est["lines"])) != len(brcLines) {
 		a.t.Fatalf("estimate %v", est)

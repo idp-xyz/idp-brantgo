@@ -13,6 +13,7 @@ import (
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
+	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
 // WBS S7-03 unit C, gap 2 of the reviews (apparel plugin design 4.3: "若 sample_impact = true，批准后
@@ -54,6 +55,23 @@ func (q *trdWorld) substitutedChain(s string) (trdapi.QuoteData, catapi.Receipt,
 	v := q.costBOMGuard("company.A", cstapi.CostBOMRef{BomID: "bom." + s, Revision: 2})
 	if !v.Adoptable() || v.SampleRequiredFrom.Before(before.Add(-time.Second)) || v.SampleRequiredFrom.After(time.Now().Add(time.Second)) {
 		q.t.Fatalf("revision 2 after the substitution with sample impact: %+v (decided between %s and now)", v, before)
+	}
+	// The read shows it (design 8.2): the superseded revision, the revision the approval appended with
+	// the instant from which a sample approval must date, and the substitution with its decision.
+	read, err := q.c.CST.GetCostBOM(q.author, "bom."+s)
+	q.must(err)
+	if len(read.Revisions) != 2 || read.ActiveRevision != 2 || read.Revisions[0].Status != "superseded" || !read.Revisions[0].SampleRequiredFrom.IsZero() ||
+		read.Revisions[1].Status != cstapi.StatusVerifiedBOM || !read.Revisions[1].SampleRequiredFrom.Equal(v.SampleRequiredFrom) ||
+		read.Revisions[1].ContentSHA256 != v.ContentSHA256 || read.Revisions[1].Lines[0].MaterialCode != "trim.2" || len(read.Substitutions) != 1 {
+		q.t.Fatalf("the read of bom.%s: %+v", s, read)
+	}
+	if x := read.Substitutions[0]; x.SubstitutionID != "sub."+s || x.Status != "approved" || !x.SampleImpact || x.DecidedRevision != 2 ||
+		x.DecidedBy == nil || x.DecidedBy.ID != "reviewer" || !x.DecidedAt.Equal(v.SampleRequiredFrom) || x.RequestedBy.ID != "editor" ||
+		x.OriginalMaterialCode != "trim.1" || x.SubstituteMaterialCode != "trim.2" || !x.SubstituteMeasured {
+		q.t.Fatalf("the substitution as the read shows it: %+v", x)
+	}
+	if _, err = q.c.CST.GetCostBOM(q.companyHuman("company.B", "other."+s), "bom."+s); code(err) != kernel.CodeNotFound {
+		q.t.Fatalf("another company reads the cost BOM: %s", code(err))
 	}
 	scenario.CostBOMRef, scenario.SourcingMode = &cstapi.ScenarioBOMRef{BomID: "bom." + s, Revision: 2}, cstapi.SourcingFullPackage
 	ev, err := q.evaluated(scenario)
