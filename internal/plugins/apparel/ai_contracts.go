@@ -1,0 +1,334 @@
+package apparel
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+
+	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
+	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
+	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
+	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
+	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
+)
+
+// The five AI industry contracts of industry.apparel (design 7.2; baseline 8.8, 18.1, appendix B;
+// WBS S7-04): what an agent on an apparel inquiry is told, may do and is held to. Everything here
+// is a value or a pure function: the platform reads the records, as the agent or under its guards,
+// and hands them over typed. Nothing here grants a permission or completes a task.
+
+// AI is the apparel implementation of the five AI contract ports of the plugin platform.
+type AI struct{}
+
+// NewAI returns the AI contracts of the apparel document profile.
+func NewAI() AI { return AI{} }
+
+// PluginID is the plugin the contracts belong to.
+func (AI) PluginID() string { return PluginID }
+
+// DocumentProfile is the profile the contracts are bound to.
+func (AI) DocumentProfile() plugin.DocumentProfile { return plugin.ProfileApparel }
+
+// --- industry.semantics.v1 ---------------------------------------------------------------------
+
+// SemanticsID names the apparel vocabulary.
+const SemanticsID = "semantics.apparel.q01"
+
+func member(id string) plugin.SourceRef { return plugin.SourceRef{Kind: "contract_member", ID: id} }
+
+// Semantics is the garment vocabulary: style, colour, size and the SKU they stand for; pieces and
+// dozens; the sample stages; the fabric parameters; the cost BOM and how a garment is sourced. Each
+// term names the contract member it comes from. The one conversion a mapping names is the
+// platform's uom.convert_dozen_to_pcs.
+func (AI) Semantics() plugin.Semantics {
+	return plugin.Semantics{SemanticsID: SemanticsID, Version: plugin.ContractVersionAI,
+		Terms: []plugin.Term{
+			{TermID: "apparel.style", Label: "style", Aliases: []string{"style no", "style code", "article", "款号", "款式"},
+				Concept: plugin.ConceptStyle, Source: member("brant.cat/0.1.0:item.style_code")},
+			{TermID: "apparel.color", Label: "colour", Aliases: []string{"color", "colour code", "colorway", "色号", "颜色"},
+				Concept: plugin.ConceptColor, Source: member("brant.cat/0.1.0:item.variants.color_code")},
+			{TermID: "apparel.size", Label: "size", Aliases: []string{"size code", "尺码", "码"},
+				Concept: plugin.ConceptSize, Source: member("brant.cat/0.1.0:item.variants.size_code")},
+			{TermID: "apparel.sku", Label: "SKU of one style, colour and size", Aliases: []string{"style-colour-size", "款色码"},
+				Concept: plugin.ConceptSku, Source: member("brant.cat/0.1.0:item.variants.sku_id")},
+			{TermID: "apparel.piece", Label: "piece", Aliases: []string{"PCS", "pc", "pcs", "件"},
+				Concept: plugin.ConceptUOM, Source: member("brant.pol/0.1.0:unit.PCS")},
+			{TermID: "apparel.dozen", Label: "dozen, 12 pieces", Aliases: []string{"DOZEN", "DZ", "doz", "打"},
+				Concept: plugin.ConceptUOM, Source: member("brant.pol/0.1.0:unit.DOZEN")},
+			{TermID: "apparel.proto_sample", Label: "proto sample", Aliases: []string{"proto", "初样"},
+				Concept: plugin.ConceptSample, Source: member("brant.cat/0.1.0:sample.stage.proto")},
+			{TermID: "apparel.fit_sample", Label: "fit sample", Aliases: []string{"fit", "size set", "尺寸样"},
+				Concept: plugin.ConceptSample, Source: member("brant.cat/0.1.0:sample.stage.fit")},
+			{TermID: "apparel.pp_sample", Label: "pre-production sample", Aliases: []string{"pp sample", "PP", "PPS", "产前样", "产前封样"},
+				Concept: plugin.ConceptSample, Source: member("brant.cat/0.1.0:sample.stage.pp_sample")},
+			{TermID: "apparel.shipment_sample", Label: "shipment sample", Aliases: []string{"TOP sample", "船头样", "大货样"},
+				Concept: plugin.ConceptSample, Source: member("brant.cat/0.1.0:sample.stage.shipment")},
+			{TermID: "apparel.fabric_width", Label: "fabric width in cm", Aliases: []string{"width", "cuttable width", "幅宽"},
+				Concept: plugin.ConceptSpecification, Source: member("brant.cat/0.1.0:item.fabric_width")},
+			{TermID: "apparel.fabric_weight", Label: "fabric weight in g/m2", Aliases: []string{"weight", "GSM", "gram weight", "克重"},
+				Concept: plugin.ConceptSpecification, Source: member("brant.cat/0.1.0:item.fabric_gsm")},
+			{TermID: "apparel.shrinkage", Label: "shrinkage in percent, warp and weft", Aliases: []string{"warp shrinkage", "weft shrinkage", "缩水率", "缩水"},
+				Concept: plugin.ConceptSpecification, Source: member("brant.cat/0.1.0:item.shrinkage")},
+			{TermID: "apparel.cost_bom", Label: "cost BOM", Aliases: []string{"BOM", "consumption", "单耗", "用料"},
+				Concept: plugin.ConceptCost, Source: member("brant.cst/0.1.0:cost_bom")},
+			{TermID: "apparel.sourcing_mode", Label: "sourcing mode: full_package or cut_make_trim",
+				Aliases: []string{"FOB", "full package", "CMT", "cut make trim", "包工包料", "来料加工"},
+				Concept: plugin.ConceptCost, Source: member("brant.cst/0.1.0:cost_scenario.sourcing_mode")},
+		},
+		Mappings: []plugin.Mapping{
+			{IndustryPath: "apparel.style_colour_size", CorePath: "inq.rfq.lines.sku_id", Transform: plugin.TransformIdentity},
+			{IndustryPath: "apparel.quantity_in_dozens", CorePath: "trd.quote.calculation.lines.normalized_quantity", Transform: plugin.TransformDozenToPieces},
+			{IndustryPath: "apparel.sample_stage", CorePath: "trd.quote.lines.sample_stage", Transform: plugin.TransformIdentity},
+		},
+		RequiredFields: []string{"inq.rfq.lines.sku_id", "inq.rfq.lines.quantity", "inq.rfq.lines.uom"},
+	}
+}
+
+// --- task.profile.v1 ---------------------------------------------------------------------------
+
+// The apparel task profile and its instruction.
+const (
+	TaskProfileID  = "task.profile.apparel.q01"
+	InstructionRef = "instruction.apparel.q01@0.1.0"
+	MaxSteps       = 8
+)
+
+// Outcome checks the apparel profile requires of a goal, one per rule of quote.validate.v1.
+const (
+	CheckStyleMatrix = "apparel.style_matrix" // APP-VAL-01
+	CheckRfqMatrix   = "apparel.rfq_matrix"   // APP-VAL-02
+	CheckSample      = "apparel.sample"       // APP-VAL-03
+	CheckCostBOM     = "apparel.cost_bom"     // APP-VAL-04
+	CheckWaiver      = "apparel.waiver"       // APP-VAL-05
+)
+
+var checkOfRule = map[string]string{RuleStyleMatrix: CheckStyleMatrix, RuleRfqMatrix: CheckRfqMatrix, RuleSampleCurrent: CheckSample,
+	RuleCostBOM: CheckCostBOM, RuleWaiver: CheckWaiver}
+
+// Instruction is the versioned instruction of the apparel task profile. The platform appends it,
+// with the vocabulary, to the instruction every Q01 agent gets; its hash is part of the task
+// profile and of the execution bundle. It widens nothing: the tools offered, the delegation and
+// the approvals are the platform's.
+const Instruction = `This task is an apparel inquiry. The platform marks your RFQ and quote drafts as apparel; you never name a profile.
+
+Each requested item is one cell of a style: a style code, a colour and a size stand for one SKU. State each line's
+quantity and unit as the inquiry states them (2 DOZEN stays 2 DOZEN): the platform converts to pieces exactly and
+people verify. Never state a quantity you converted yourself.
+
+The facts' industry member is what the platform read for you of the style matrix, the cost BOM and the sample
+approvals, each with a freshness: current, stale, conflict or unconfirmed. Unconfirmed means nothing was found. It is
+never "approved" and never "confirmed": do not write that a sample is approved or a style confirmed unless the facts
+say current. On stale or conflict, name it in your answer and leave the decision to people.
+
+A cost scenario of an apparel inquiry states CostBOMRef (the verified cost BOM revision it is estimated from) and
+SourcingMode (full_package or cut_make_trim). Take both from the facts or from what people recorded; without them the
+scenario is not yours to guess. cost_bom.save_draft saves a cost BOM draft that a person verifies. Confirming a
+style, approving or revoking a sample and verifying a cost BOM are people's commands.
+
+The goal is verified against the style matrix, the sample approval of the quoted specification revision and the cost
+BOM the cost was estimated from. Nothing you say about them changes that.`
+
+// TaskProfile is task.profile.apparel.q01@0.1.0: both Q01 goals; the Q01 agent's writing commands
+// plus the cost BOM draft (reads are the platform's and are not listed); the five checks above; the
+// instruction with its hash; and the step limit of a turn.
+func (AI) TaskProfile() plugin.TaskProfile {
+	return plugin.TaskProfile{ProfileID: TaskProfileID, ProfileVersion: plugin.ContractVersionAI,
+		Goals: []string{"quote_ready", "order_active"},
+		AllowedActions: []string{evdapi.CommandRegisterSource, evdapi.CommandRegisterFile, inqapi.CommandSaveRfq, cstapi.CommandSaveContext,
+			cstapi.CommandSaveScenario, cstapi.CommandEvaluateScenario, cstapi.CommandSaveCostBOM, trdapi.CommandSaveDraft, trdapi.CommandRevise,
+			trdapi.CommandUpdateMetadata, trdapi.CommandRecordResponse, trdapi.CommandPrepareOrder, trdapi.CommandRequestOrderReview},
+		RequiredChecks: []string{CheckStyleMatrix, CheckRfqMatrix, CheckSample, CheckCostBOM, CheckWaiver},
+		InstructionRef: InstructionRef, Instruction: Instruction, InstructionSHA256: plugin.InstructionHash(Instruction), MaxSteps: MaxSteps}
+}
+
+// --- action.provider.v1 ------------------------------------------------------------------------
+
+// Actions are the apparel drafts an agent may write: a style draft and a sample submission (CAT),
+// a cost BOM draft (CST), and the cost BOM citation and the sourcing mode of a cost scenario. The
+// platform binds what it can execute as a task action; a declaration alone offers nothing.
+func (AI) Actions() []plugin.ActionSpec {
+	return []plugin.ActionSpec{
+		{Command: catapi.CommandSaveItem, Context: "cat", SideEffect: plugin.ActionDraft},
+		{Command: catapi.CommandSaveSample, Context: "cat", SideEffect: plugin.ActionDraft},
+		{Command: cstapi.CommandSaveCostBOM, Context: "cst", SideEffect: plugin.ActionDraft},
+		{Command: cstapi.CommandSaveScenario, Context: "cst", SideEffect: plugin.ActionDraft, Members: []string{"cost_bom_ref", "sourcing_mode"}},
+	}
+}
+
+// --- context.provider.v1 -----------------------------------------------------------------------
+
+// Context says, for every line of the inquiry, what the platform read of the style matrix and of
+// the sample approval of the stage the company requires, and for the inquiry what cost BOM its
+// cost was estimated from, each with its freshness. Nothing found is unconfirmed.
+func (AI) Context(in plugin.ContextInput) ([]plugin.ContextResult, error) {
+	var out []plugin.ContextResult
+	styles := map[string]plugin.ContextStyle{} // the one apparel cell of each line that has exactly one
+	for _, l := range in.Lines {
+		r := plugin.ContextResult{Subject: plugin.SubjectStyleMatrix, Key: l.LineID, Values: map[string]string{"sku_id": l.SkuID}}
+		var apparel []plugin.ContextStyle
+		for _, c := range l.Styles {
+			if c.DocumentProfile == string(plugin.ProfileApparel) {
+				apparel = append(apparel, c)
+			}
+			r.Refs = append(r.Refs, plugin.ContextRef{Kind: "style", ID: c.ItemID, Version: c.Revision, Hash: c.ContentHash})
+		}
+		switch {
+		case len(l.Styles) == 0:
+			r.Freshness, r.Reason = plugin.FreshUnconfirmed, "no_confirmed_style"
+		case len(apparel) == 0:
+			r.Freshness, r.Reason = plugin.FreshConflict, "style_of_another_profile"
+		case len(apparel) > 1:
+			r.Freshness, r.Reason = plugin.FreshConflict, "several_styles"
+		default:
+			c := apparel[0]
+			styles[l.LineID] = c
+			r.Values["style_code"], r.Values["color_code"], r.Values["size_code"] = c.StyleCode, c.ColorCode, c.SizeCode
+			switch {
+			case l.SpecRevision == 0:
+				r.Freshness, r.Reason = plugin.FreshUnconfirmed, "sku_specification_not_read"
+			case c.SpecRevision != l.SpecRevision:
+				r.Freshness, r.Reason = plugin.FreshStale, "specification_revision_moved"
+			default:
+				r.Freshness = plugin.FreshCurrent
+			}
+		}
+		out = append(out, r)
+		if in.RequiredSampleStage != "" && in.RequiredSampleStage != plugin.SampleNone {
+			out = append(out, sampleContext(l, in.RequiredSampleStage))
+		}
+	}
+	out = append(out, costContext(in, styles))
+	return out, nil
+}
+
+func sampleContext(l plugin.ContextLine, stage string) plugin.ContextResult {
+	r := plugin.ContextResult{Subject: plugin.SubjectSampleApproval, Key: l.LineID + ":" + stage,
+		Values: map[string]string{"sku_id": l.SkuID, "stage": stage}}
+	if !l.SamplesRead {
+		r.Freshness, r.Reason = plugin.FreshUnconfirmed, "not_readable"
+		return r
+	}
+	var approved []plugin.ContextSample
+	for _, s := range l.Samples {
+		if s.Stage != stage {
+			continue
+		}
+		r.Refs = append(r.Refs, plugin.ContextRef{Kind: "sample_approval", ID: s.ApprovalID, Version: s.SpecRevision})
+		if s.Status == "approved" {
+			approved = append(approved, s)
+		}
+	}
+	switch {
+	case len(approved) == 0:
+		r.Freshness, r.Reason = plugin.FreshUnconfirmed, "no_approval_found"
+	case len(approved) > 1:
+		r.Freshness, r.Reason = plugin.FreshConflict, "several_approvals"
+	case l.SpecRevision == 0:
+		r.Freshness, r.Reason = plugin.FreshUnconfirmed, "sku_specification_not_read"
+	case approved[0].SpecRevision != l.SpecRevision:
+		r.Freshness, r.Reason = plugin.FreshStale, "approval_binds_another_specification_revision"
+		r.Values["approved_specification_revision"] = strconv.FormatInt(approved[0].SpecRevision, 10)
+	default:
+		r.Freshness = plugin.FreshCurrent
+	}
+	return r
+}
+
+func costContext(in plugin.ContextInput, styles map[string]plugin.ContextStyle) plugin.ContextResult {
+	r := plugin.ContextResult{Subject: plugin.SubjectCostBOM, Key: "inquiry", Values: map[string]string{}}
+	var adoptable []plugin.ContextCostBasis
+	for _, b := range in.CostBases {
+		r.Refs = append(r.Refs, plugin.ContextRef{Kind: "cost_bom", ID: b.BomID, Version: b.Revision, Hash: b.ContentSHA256})
+		if b.Adoptable {
+			adoptable = append(adoptable, b)
+		}
+	}
+	slices.SortStableFunc(r.Refs, func(a, b plugin.ContextRef) int {
+		return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.Version, b.Version))
+	})
+	r.Refs = slices.Compact(r.Refs)
+	switch {
+	case len(in.CostBases) == 0:
+		r.Freshness, r.Reason = plugin.FreshUnconfirmed, "no_cost_basis"
+		return r
+	case len(adoptable) == 0:
+		r.Freshness, r.Reason = plugin.FreshStale, "no_adoptable_cost_snapshot"
+		return r
+	}
+	b := adoptable[len(adoptable)-1]
+	r.Values["bom_id"], r.Values["revision"], r.Values["sourcing_mode"] = b.BomID, strconv.FormatInt(b.Revision, 10), b.SourcingMode
+	r.Values["unmeasured_inputs"] = strconv.Itoa(len(b.Unmeasured))
+	for _, other := range adoptable {
+		if other.BomID != b.BomID || other.Revision != b.Revision || other.ContentSHA256 != b.ContentSHA256 {
+			r.Freshness, r.Reason = plugin.FreshConflict, "several_cost_boms"
+			return r
+		}
+	}
+	r.Freshness = plugin.FreshCurrent
+	if b.StyleID != "" {
+		for _, l := range in.Lines {
+			c, ok := styles[l.LineID]
+			if !ok || c.ItemID != b.StyleID || c.Revision != b.StyleRevision || c.ContentHash != b.StyleHash {
+				r.Freshness, r.Reason = plugin.FreshStale, "style_changed_since_estimate"
+				break
+			}
+		}
+	}
+	return r
+}
+
+// --- outcome.check.v1 --------------------------------------------------------------------------
+
+// CheckOutcome answers the apparel profile's required checks of a goal from the facts the platform
+// read under its guards: the rules of quote.validate.v1, one check per rule. A rule that finds
+// nothing is satisfied; a rejecting finding is unsatisfied with its code and path; a finding that
+// requires approval is satisfied only under an approval that covers it (NeedsApproval). What was
+// not read is unknown, never satisfied: the sample stage the policy requires without SampleGuard's
+// answer for a line, and a quote without a guarded cost BOM.
+func (AI) CheckOutcome(in plugin.OutcomeInput) ([]plugin.CheckResult, error) {
+	q := in.Quote
+	findings, err := NewQuoteValidator().ValidateQuote(q)
+	if err != nil {
+		return nil, err
+	}
+	var out []plugin.CheckResult
+	unread := map[string]bool{} // check, path and subject answered unknown: the validator's finding there is dropped
+	if stage := q.Policy.RequiredSampleStage; stage != plugin.SampleNone {
+		for _, l := range q.Lines {
+			if !slices.ContainsFunc(l.Samples, func(f plugin.SampleFact) bool { return f.Stage == stage }) {
+				p := linePath(l, "sample_stage")
+				unread[CheckSample+"\x1f"+p+"\x1f"+stage] = true
+				out = append(out, plugin.CheckResult{CheckID: CheckSample, Required: true, Result: plugin.ResultUnknown, Code: plugin.CodeCheckUnknown,
+					Path: p, Subject: stage, RuleID: RuleSampleCurrent})
+			}
+		}
+	}
+	if q.BOM == nil {
+		unread[CheckCostBOM+"\x1f/cost_snapshot_ref\x1f"] = true
+		out = append(out, plugin.CheckResult{CheckID: CheckCostBOM, Required: true, Result: plugin.ResultUnknown, Code: plugin.CodeCheckUnknown,
+			Path: "/cost_snapshot_ref", RuleID: RuleCostBOM})
+	}
+	for _, f := range findings {
+		check, ok := checkOfRule[f.RuleID]
+		if !ok || unread[check+"\x1f"+f.Path+"\x1f"+f.Subject] {
+			continue
+		}
+		r := plugin.CheckResult{CheckID: check, Required: true, Code: f.Code, Path: f.Path, Subject: f.Subject, RuleID: f.RuleID}
+		switch f.Verdict {
+		case plugin.VerdictPass:
+			r.Result = plugin.ResultSatisfied
+		case plugin.VerdictRequiresApproval:
+			r.Result, r.NeedsApproval = plugin.ResultSatisfied, true
+		default:
+			r.Result = plugin.ResultUnsatisfied
+		}
+		out = append(out, r)
+	}
+	slices.SortStableFunc(out, func(a, b plugin.CheckResult) int { return cmp.Compare(rank(a.CheckID), rank(b.CheckID)) })
+	return out, nil
+}
+
+func rank(check string) int {
+	return slices.Index([]string{CheckStyleMatrix, CheckRfqMatrix, CheckSample, CheckCostBOM, CheckWaiver}, check)
+}
