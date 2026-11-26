@@ -2,6 +2,7 @@ package apparel
 
 import (
 	"testing"
+	"time"
 
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	crmapi "go.idp.xyz/idp-brant/internal/contexts/crm/api"
@@ -166,6 +167,53 @@ func TestSampleApprovalOfAnotherRevisionAPPT06(t *testing.T) {
 	if _, err := NewQuoteValidator().ValidateQuote(plugin.QuoteValidationInput{Stage: plugin.StageFreeze, Lines: []plugin.QuoteLine{l}}); err == nil {
 		t.Fatal("a policy without a stage was read as one")
 	}
+}
+
+// Design 4.3 (S7-03 unit C, gap 2 of the reviews), APP-VAL-03: after a substitution with sample
+// impact was approved, a sample approval counts only when it was given after that decision. An
+// approval of the right specification revision given before it, or at the same instant, is of the
+// material that was replaced: SAMPLE_APPROVAL_REQUIRED, by the company's policy for a missing
+// approval, with a subject of its own. An approval given later passes, and so does every approval
+// on a cost BOM no such substitution made. An approval of another specification revision still
+// rejects first.
+func TestASampleApprovedBeforeASubstitutionWithSampleImpactDoesNotCount(t *testing.T) {
+	decided := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
+	matrix := []plugin.QuoteRfqLine{rfqLine("L1", "sku.1", "24")}
+	line := func(approvedAt time.Time) []plugin.QuoteLine {
+		l := quoteLine(0, "L1", "sku.1", "24", "PCS", "24")
+		f := approved(plugin.SamplePP)
+		f.ApprovedAt = approvedAt
+		l.Samples = []plugin.SampleFact{f}
+		return []plugin.QuoteLine{l}
+	}
+	bom := func(from time.Time) *plugin.QuoteBOM {
+		return &plugin.QuoteBOM{BomID: "bom.1", Revision: 2, SampleRequiredFrom: from}
+	}
+	lenient := plugin.QuotePolicy{RequiredSampleStage: plugin.SamplePP, SampleMissingNeedsApproval: true}
+	for name, at := range map[string]time.Time{"an hour before": decided.Add(-time.Hour), "the same instant": decided} {
+		got := validate(t, plugin.QuoteValidationInput{Lines: line(at), RfqLines: matrix, BOM: bom(decided)})
+		wantRule(t, got, RuleSampleCurrent, plugin.VerdictReject, catapi.CodeSampleApprovalRequired)
+		f := of(got, RuleSampleCurrent)[0]
+		if f.Subject != plugin.SamplePP+SubjectAfterSubstitution || f.Path != "/lines/0/sample_stage" || len(f.EvidenceIDs) != 1 || f.EvidenceIDs[0] != "sample.1" {
+			t.Fatalf("%s: finding %+v", name, f)
+		}
+		needs := validate(t, plugin.QuoteValidationInput{Policy: lenient, Lines: line(at), RfqLines: matrix, BOM: bom(decided)})
+		wantRule(t, needs, RuleSampleCurrent, plugin.VerdictRequiresApproval, catapi.CodeSampleApprovalRequired)
+		if f := of(needs, RuleSampleCurrent)[0]; !f.Waivable || f.Subject != plugin.SamplePP+SubjectAfterSubstitution {
+			t.Fatalf("%s under the lenient policy: finding %+v", name, f)
+		}
+	}
+	// Given after the decision, by a microsecond: it counts.
+	wantRule(t, validate(t, plugin.QuoteValidationInput{Lines: line(decided.Add(time.Microsecond)), RfqLines: matrix, BOM: bom(decided)}),
+		RuleSampleCurrent, plugin.VerdictPass, "")
+	// No substitution with sample impact made the revision: when the approval was given does not matter.
+	wantRule(t, validate(t, plugin.QuoteValidationInput{Lines: line(decided.Add(-time.Hour)), RfqLines: matrix, BOM: bom(time.Time{})}),
+		RuleSampleCurrent, plugin.VerdictPass, "")
+	// An approval of another specification revision is SAMPLE_SPEC_MISMATCH whenever it was given.
+	stale := line(decided.Add(time.Hour))
+	stale[0].Samples[0].Approved, stale[0].Samples[0].Code = false, catapi.CodeSampleSpecMismatch
+	wantRule(t, validate(t, plugin.QuoteValidationInput{Policy: lenient, Lines: stale, RfqLines: matrix, BOM: bom(decided)}),
+		RuleSampleCurrent, plugin.VerdictReject, catapi.CodeSampleSpecMismatch)
 }
 
 // APP-VAL-04, APP-D03 and APP-VAL-05.

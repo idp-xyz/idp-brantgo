@@ -28,8 +28,9 @@ func (g *guarded) bindCostBOM(f industryFacts, d quote.Data) {
 // unknown BOM or a hash that is not the frozen one (REFERENCE_INVALID), a BOM of another profile
 // (DOCUMENT_PROFILE_MISMATCH), a revision that is not verified (BOM_UNVERIFIED). What the validator
 // decides is returned as facts: a size without a grade, a blocking substitution without a decision,
-// and a verified revision with an unmeasured line (the guard's last check, status verified with
-// BOM_UNVERIFIED).
+// a verified revision with an unmeasured line (the guard's last check, status verified with
+// BOM_UNVERIFIED), and the instant from which a sample approval must date when an approved
+// substitution with sample impact made the revision (design 4.3).
 func guardCostBOM(ctx context.Context, exec bentopg.Executor, ref quote.CostBOMRef, sizes []string, path string) (plugin.QuoteBOM, error) {
 	facts := plugin.QuoteBOM{BomID: ref.BomID, Revision: ref.Revision}
 	ask := func(size string) error {
@@ -37,6 +38,9 @@ func guardCostBOM(ctx context.Context, exec bentopg.Executor, ref quote.CostBOMR
 		verdict, err := cstapi.ScanCostBOMGuard(cited, exec.QueryRow(ctx, cstapi.CostBOMGuardSQL, cstapi.CostBOMGuardArgs(cited)...).Scan)
 		if err != nil {
 			return err
+		}
+		if verdict.SampleRequiredFrom.After(facts.SampleRequiredFrom) {
+			facts.SampleRequiredFrom = verdict.SampleRequiredFrom
 		}
 		if verdict.Known {
 			profile := verdict.DocumentProfile
