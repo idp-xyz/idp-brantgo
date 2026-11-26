@@ -35,3 +35,31 @@ func TestQ01ToolListIsPinned(t *testing.T) {
 			len(b.Tools), got, q01ToolsSHA256)
 	}
 }
+
+// q01BundleSHA256 is the SHA-256 of the whole Q01 bundle (q01.agent) with the scripted model
+// profile "scripted-q01-v1" and the default budget, measured on the tree before S7-04 (base
+// 8005df9) and unchanged by it. It is what a generic task in flight recorded as its
+// execution_bundle: while this value holds, the runner still runs that task and nothing pauses it
+// (CT14). S7-04 added the plugin fingerprint to the bundle's format (ADR-BR-EXT-006) and kept this
+// hash by writing no plugins member for a bundle that names no plugin; the apparel task profile
+// has a bundle of its own beside it (apparel.go).
+const q01BundleSHA256 = "145cf2ae0bfa319c568745adfdb43f49fd849f56432ee307da32dc5776251c21"
+
+func TestGenericQ01BundleHashIsTheOneTasksInFlightRecorded(t *testing.T) {
+	reg, err := capability.Q01Registry(capability.Q01Targets{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Q01Bundle(reg, ScriptedProfile("scripted-q01-v1"), Q01DefaultBudget())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := b.Ref()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref.BundleID != Q01BundleID || ref.SHA256 != q01BundleSHA256 || len(b.Plugins) != 0 {
+		t.Fatalf("the generic Q01 bundle changed: %s %s with %d plugins, pinned %s; every generic AI task in flight would pause with EXECUTION_BUNDLE_INCOMPATIBLE",
+			ref.BundleID, ref.SHA256, len(b.Plugins), q01BundleSHA256)
+	}
+}
