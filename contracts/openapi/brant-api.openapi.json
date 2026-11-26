@@ -331,6 +331,28 @@
         },
         "type": "object"
       },
+      "pol.container_spec": {
+        "additionalProperties": false,
+        "properties": {
+          "container_type": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "net_volume_cbm": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "payload_kg": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "pol.credit_policy": {
         "additionalProperties": false,
         "properties": {
@@ -32530,6 +32552,97 @@
                   "args": {
                     "additionalProperties": false,
                     "properties": {
+                      "assortment": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "allow_remainder_carton": {
+                            "type": "boolean"
+                          },
+                          "item_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "mode": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "same_dye_lot_per_carton": {
+                            "type": "boolean"
+                          },
+                          "sizes": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "size_code": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "units_per_carton": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "units_per_carton": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "carton_spec": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "gross_weight_kg": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "height_cm": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "length_cm": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "net_weight_kg": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "width_cm": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "container_spec_ref": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "type": "object"
+                      },
+                      "container_type": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "evidence_ids": {
                         "items": {
                           "minLength": 1,
@@ -32554,6 +32667,10 @@
                               "items": {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "dye_lot_no": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
                                   "line_id": {
                                     "minLength": 1,
                                     "type": "string"
@@ -32574,6 +32691,9 @@
                             "net_weight_kg": {
                               "minLength": 1,
                               "type": "string"
+                            },
+                            "remainder": {
+                              "type": "boolean"
                             },
                             "volume_cbm": {
                               "minLength": 1,
@@ -32728,6 +32848,97 @@
                   "args": {
                     "additionalProperties": false,
                     "properties": {
+                      "assortment": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "allow_remainder_carton": {
+                            "type": "boolean"
+                          },
+                          "item_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "mode": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "same_dye_lot_per_carton": {
+                            "type": "boolean"
+                          },
+                          "sizes": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "size_code": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "units_per_carton": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "units_per_carton": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "carton_spec": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "gross_weight_kg": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "height_cm": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "length_cm": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "net_weight_kg": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "width_cm": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "container_spec_ref": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "type": "object"
+                      },
+                      "container_type": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "evidence_ids": {
                         "items": {
                           "minLength": 1,
@@ -32752,6 +32963,10 @@
                               "items": {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "dye_lot_no": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
                                   "line_id": {
                                     "minLength": 1,
                                     "type": "string"
@@ -32772,6 +32987,9 @@
                             "net_weight_kg": {
                               "minLength": 1,
                               "type": "string"
+                            },
+                            "remainder": {
+                              "type": "boolean"
                             },
                             "volume_cbm": {
                               "minLength": 1,
@@ -32916,6 +33134,97 @@
                   "args": {
                     "additionalProperties": false,
                     "properties": {
+                      "assortment": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "allow_remainder_carton": {
+                            "type": "boolean"
+                          },
+                          "item_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "mode": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "same_dye_lot_per_carton": {
+                            "type": "boolean"
+                          },
+                          "sizes": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "size_code": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "units_per_carton": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "units_per_carton": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "carton_spec": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "gross_weight_kg": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "height_cm": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "length_cm": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "net_weight_kg": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "width_cm": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "container_spec_ref": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "type": "object"
+                      },
+                      "container_type": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "evidence_ids": {
                         "items": {
                           "minLength": 1,
@@ -32940,6 +33249,10 @@
                               "items": {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "dye_lot_no": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
                                   "line_id": {
                                     "minLength": 1,
                                     "type": "string"
@@ -32960,6 +33273,9 @@
                             "net_weight_kg": {
                               "minLength": 1,
                               "type": "string"
+                            },
+                            "remainder": {
+                              "type": "boolean"
                             },
                             "volume_cbm": {
                               "minLength": 1,
@@ -33114,6 +33430,97 @@
                   "args": {
                     "additionalProperties": false,
                     "properties": {
+                      "assortment": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "allow_remainder_carton": {
+                            "type": "boolean"
+                          },
+                          "item_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "mode": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "same_dye_lot_per_carton": {
+                            "type": "boolean"
+                          },
+                          "sizes": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "size_code": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "units_per_carton": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "units_per_carton": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "carton_spec": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "gross_weight_kg": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "height_cm": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "length_cm": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "net_weight_kg": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "width_cm": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "container_spec_ref": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "type": "object"
+                      },
+                      "container_type": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "evidence_ids": {
                         "items": {
                           "minLength": 1,
@@ -33138,6 +33545,10 @@
                               "items": {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "dye_lot_no": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
                                   "line_id": {
                                     "minLength": 1,
                                     "type": "string"
@@ -33158,6 +33569,9 @@
                             "net_weight_kg": {
                               "minLength": 1,
                               "type": "string"
+                            },
+                            "remainder": {
+                              "type": "boolean"
                             },
                             "volume_cbm": {
                               "minLength": 1,
@@ -34817,6 +35231,10 @@
                               "items": {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "dye_lot_no": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
                                   "line_id": {
                                     "minLength": 1,
                                     "type": "string"
@@ -34837,6 +35255,9 @@
                             "net_weight_kg": {
                               "minLength": 1,
                               "type": "string"
+                            },
+                            "remainder": {
+                              "type": "boolean"
                             },
                             "volume_cbm": {
                               "minLength": 1,
@@ -35272,6 +35693,10 @@
                               "items": {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "dye_lot_no": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
                                   "line_id": {
                                     "minLength": 1,
                                     "type": "string"
@@ -35292,6 +35717,9 @@
                             "net_weight_kg": {
                               "minLength": 1,
                               "type": "string"
+                            },
+                            "remainder": {
+                              "type": "boolean"
                             },
                             "volume_cbm": {
                               "minLength": 1,
@@ -41245,6 +41673,10 @@
                           {
                             "$ref": "#/components/schemas/pol.company_profile",
                             "title": "company_profile"
+                          },
+                          {
+                            "$ref": "#/components/schemas/pol.container_spec",
+                            "title": "container_spec"
                           },
                           {
                             "$ref": "#/components/schemas/pol.credit_policy",
@@ -51736,6 +52168,45 @@
                   "args": {
                     "additionalProperties": false,
                     "properties": {
+                      "apparel_checks": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "color_fastness_grade": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "dye_lot_no": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "evidence_ids": {
+                              "items": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "measured_warp_shrinkage_pct": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "measured_weft_shrinkage_pct": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "measurement_tolerance_pass": {
+                              "type": "boolean"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "apparel_item_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "conforming_quantity": {
                         "minLength": 1,
                         "type": "string"
@@ -51988,6 +52459,45 @@
                   "args": {
                     "additionalProperties": false,
                     "properties": {
+                      "apparel_checks": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "color_fastness_grade": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "dye_lot_no": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "evidence_ids": {
+                              "items": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "measured_warp_shrinkage_pct": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "measured_weft_shrinkage_pct": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "measurement_tolerance_pass": {
+                              "type": "boolean"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "apparel_item_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "conforming_quantity": {
                         "minLength": 1,
                         "type": "string"
@@ -66128,6 +66638,10 @@
                     "order_revision": {
                       "type": "integer"
                     },
+                    "over_shipment_allowance_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "party_id": {
                       "minLength": 1,
                       "type": "string"
@@ -66860,6 +67374,10 @@
                           },
                           "order_revision": {
                             "type": "integer"
+                          },
+                          "over_shipment_allowance_minor": {
+                            "minLength": 1,
+                            "type": "string"
                           },
                           "party_id": {
                             "minLength": 1,
@@ -92698,6 +93216,28 @@
                             },
                             "type": "object"
                           },
+                          "delivery_tolerance": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "over_pct": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "per_line_over_pct": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "per_line_short_pct": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "short_pct": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "document_profile": {
                             "minLength": 1,
                             "type": "string"
@@ -93500,6 +94040,28 @@
                                     "type": "object"
                                   },
                                   "time_zone": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "delivery_tolerance": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "over_pct": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "per_line_over_pct": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "per_line_short_pct": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "short_pct": {
                                     "minLength": 1,
                                     "type": "string"
                                   }
@@ -98128,6 +98690,28 @@
                                     "type": "object"
                                   },
                                   "time_zone": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "delivery_tolerance": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "over_pct": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "per_line_over_pct": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "per_line_short_pct": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "short_pct": {
                                     "minLength": 1,
                                     "type": "string"
                                   }

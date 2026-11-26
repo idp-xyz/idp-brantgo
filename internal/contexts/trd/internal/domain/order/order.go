@@ -43,6 +43,7 @@
 package order
 
 import (
+	"encoding/json"
 	"slices"
 	"time"
 
@@ -213,6 +214,10 @@ type Order struct {
 	OrderHash       string // the current revision's order hash (SnapshotHash at revision 1)
 	Status          Status
 	DocumentProfile string
+	// Tolerance is the delivery tolerance the source quote revision sealed (ADR-BR-EXT-007), set
+	// when the order is prepared and written to the order's row for OrderGuard v1. It is not
+	// reloaded: DeliveryTolerance reads it from the snapshot, which the order hash covers.
+	Tolerance       quote.Ratios
 	RowVersion      int64
 	Prepared        quote.Act
 	ActivatedReview string
@@ -295,13 +300,53 @@ func Prepare(p Preparation, q *quote.Quote, a *acceptance.Acceptance, scope kern
 	if err != nil {
 		return nil, err
 	}
+	tolerance, err := sealedTolerance(sealed, q.DocumentProfile)
+	if err != nil {
+		return nil, err
+	}
 	if _, err = q.TakeSlot(p.Revision, p.BusinessHash, p.OrderID, by, epoch, now); err != nil {
 		return nil, err
 	}
 	at := kernel.Instant(now)
 	hash := quote.Hash(snapshot)
 	return &Order{ID: p.OrderID, Source: src, Slot: quote.SlotFullV1, OrderRevision: 1, Snapshot: snapshot, SnapshotHash: hash, OrderHash: hash,
-		Status: Draft, RowVersion: 1, DocumentProfile: profileOrGeneric(q.DocumentProfile), Prepared: quote.Act{By: by, Epoch: epoch, At: at}, Fresh: true}, nil
+		Status: Draft, RowVersion: 1, DocumentProfile: profileOrGeneric(q.DocumentProfile), Tolerance: tolerance,
+		Prepared: quote.Act{By: by, Epoch: epoch, At: at}, Fresh: true}, nil
+}
+
+// sealedTolerance is the delivery tolerance the sealed revision states (ADR-BR-EXT-007): the zero
+// Ratios when it states none. Only an apparel revision states one; another profile that does is not
+// a revision the freeze sealed (REFERENCE_INVALID).
+func sealedTolerance(sealed quote.Commercial, profile string) (quote.Ratios, error) {
+	r, err := sealed.Data.DeliveryTolerance.Ratios("/args/business_revision")
+	if err != nil {
+		return quote.Ratios{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/business_revision", "The revision's delivery tolerance is not readable")
+	}
+	if !r.IsZero() && profileOrGeneric(profile) != "apparel" {
+		return quote.Ratios{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/business_revision", "Only an apparel revision states a delivery tolerance")
+	}
+	return r, nil
+}
+
+// DeliveryTolerance returns the delivery tolerance of the order as its snapshot seals it (the
+// source quote revision's commercial document, which the order hash covers): the zero Ratios for an
+// order without one.
+func (o *Order) DeliveryTolerance() (quote.Ratios, error) {
+	var s struct {
+		Commercial struct {
+			Data struct {
+				DeliveryTolerance *quote.DeliveryTolerance `json:"delivery_tolerance"`
+			} `json:"data"`
+		} `json:"source_quote_snapshot"`
+	}
+	if err := json.Unmarshal(o.Snapshot, &s); err != nil {
+		return quote.Ratios{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", "The order's snapshot is not readable")
+	}
+	r, err := s.Commercial.Data.DeliveryTolerance.Ratios("/args/order_id")
+	if err != nil {
+		return quote.Ratios{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", "The order's delivery tolerance is not readable")
+	}
+	return r, nil
 }
 
 // Check admits a command on order o at the expected row version (VERSION_CONFLICT).

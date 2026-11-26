@@ -160,7 +160,7 @@ func TestOrderGuardVerdict(t *testing.T) {
 	b := OrderBinding{OrderID: "order.1", OrderRevision: 1, OrderHash: someHash}
 	row := func(known bool, code *string, revoked bool) func(dest ...any) error {
 		return func(dest ...any) error {
-			if len(dest) != 11 {
+			if len(dest) != 15 { // 11 columns and the four of the delivery tolerance (trd/000015)
 				t.Fatalf("%d targets", len(dest))
 			}
 			*dest[0].(*bool) = known

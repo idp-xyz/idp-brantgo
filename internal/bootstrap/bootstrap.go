@@ -49,6 +49,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/foundation/messaging"
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
+	"go.idp.xyz/idp-brant/internal/plugins/apparel"
 	"go.idp.xyz/idp-brant/internal/reference"
 	"go.idp.xyz/idp-brant/internal/transport/httpapi"
 )
@@ -318,7 +319,10 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		// is a SQL function QLT's revocation reads; FUL is composed later (S5R-D18).
 		factory := qlt.NewFactorySlot()
 		c.QLT, err = qlt.New(db, qlt.Upstream{Subjects: qlt.JoinedSubjects(qlt.PURSubjects(c.PUR), factory), Sources: c.EVD,
-			Agencies: qlt.PTYAgencies(c.PTY), Consumption: qlt.FULReleaseConsumption()})
+			Agencies: qlt.PTYAgencies(c.PTY), Consumption: qlt.FULReleaseConsumption(),
+			// S7-03: apparel inspections read the style cell from CAT and are judged by the apparel
+			// plugin's inspection.validate.v1.
+			Items: qltItems{Items: c.CAT}, Inspection: apparel.NewInspectionValidator()})
 		if err == nil {
 			db, err = p.newDB()
 		}
@@ -387,8 +391,12 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 			Screening: ful.PTYScreening(), Sources: c.EVD, Compliance: ful.CNXCompliance(), Payments: ful.STLPayments(),
 			// S5-08: bookings and shipment documents; S5 C5: CNX's certificate results (R56)
 			Documents: ful.DocumentPorts(c.POL, c.PTY, c.TRD).WithCertificates(c.CNX),
-			Costs:     c.CST, // S5-16: the costing's insurance component (R78)
-			Stock:     c.STK, // S6-D02: availability before prepare; confirm calls the SQL function
+			Costs:     c.CST,            // S5-16: the costing's insurance component (R78)
+			Stock:     c.STK,            // S6-D02: availability before prepare; confirm calls the SQL function
+			Credits:   ful.STLCredits(), // S7-03, ADR-BR-EXT-007: credit for what an apparel order ships over
+			// S7-03: the apparel plugin's packing.validate.v1 and CAT's style matrix it is given.
+			Packing: apparel.NewPackingValidator(),
+			Styles:  fulStyles{Items: c.CAT},
 		})
 	}
 	if err == nil {

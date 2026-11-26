@@ -112,6 +112,7 @@ type Content struct {
 	ShipmentDocumentTemplate *ShipmentDocumentTemplate
 	ExportTaxPolicy          *ExportTaxPolicy
 	SalesPrice               *SalesPrice
+	ContainerSpec            *ContainerSpec
 }
 
 // Validity returns the revision's validity interval.
@@ -176,6 +177,8 @@ func (c Content) Data() any {
 		return present(c.ExportTaxPolicy)
 	case KindSalesPrice:
 		return present(c.SalesPrice)
+	case KindContainerSpec:
+		return present(c.ContainerSpec)
 	}
 	return nil
 }
@@ -271,6 +274,8 @@ func (c *Content) DecodeData(raw []byte) error {
 		return decode(raw, &c.ExportTaxPolicy)
 	case KindSalesPrice:
 		return decode(raw, &c.SalesPrice)
+	case KindContainerSpec:
+		return decode(raw, &c.ContainerSpec)
 	}
 	return fmt.Errorf("pol: no data of kind %q", c.Kind)
 }
@@ -410,6 +415,9 @@ func sameDefinition(a, b Content) bool {
 	case KindSalesPrice:
 		x, y := a.SalesPrice, b.SalesPrice
 		return x.SkuID == y.SkuID && x.PartyID == y.PartyID && x.Currency == y.Currency
+	case KindContainerSpec:
+		// A configuration stays the specification of one container type (APP-D06).
+		return a.ContainerSpec.ContainerType == b.ContainerSpec.ContainerType
 	}
 	return true
 }

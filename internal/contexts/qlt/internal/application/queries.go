@@ -57,6 +57,7 @@ func (s Service) GetInspection(ctx context.Context, id string) (api.InspectionVi
 		if stored.Disposition != nil {
 			cited = append(cited, stored.Disposition.Evidence...)
 		}
+		cited = append(cited, stored.Apparel.Sources()...)
 		found, err := s.sources(ctx, cited)
 		if err != nil {
 			return api.InspectionView{}, err
@@ -111,6 +112,7 @@ func inspectionView(i *inspection.Inspection) api.InspectionView {
 		}
 		v.Disposition = dv
 	}
+	v.Apparel = apparelView(i.Apparel)
 	return v
 }
 

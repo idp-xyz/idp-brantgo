@@ -356,6 +356,8 @@ GRANT UPDATE (status, row_version, disposed_by_kind, disposed_by_id, dispose_epo
 GRANT UPDATE (status, row_version, revoked_by_kind, revoked_by_id, revoke_epoch, revoked_at, revoke_reason, revoke_evidence_ids,
     shipped_quantity, frozen_quantity) ON brant_qlt.quality_release TO brant_app;
 GRANT EXECUTE ON FUNCTION brant_qlt.guard_quality_release_v1(text, timestamptz) TO brant_app;
+-- S7-03: the apparel checks of an inspection are written with it and never change (trigger).
+GRANT SELECT, INSERT ON brant_qlt.inspection_apparel_check TO brant_app;
 
 -- STL customer credit (S5-12a): a credit root moves its version and its count of limit versions by
 -- one per command (trigger); a limit request and a decision change only their state, version and
@@ -373,6 +375,8 @@ GRANT UPDATE (status, version, decided_by_kind, decided_by_id, decide_epoch, dec
 GRANT UPDATE (status, version, consumed_by_kind, consumed_by_id, consume_epoch, consumed_at, activated_at, released_by_kind, released_by_id,
               release_epoch, released_at, release_reason) ON brant_stl.credit_reservation TO brant_app;
 GRANT EXECUTE ON FUNCTION brant_stl.guard_credit_reservation_v1(text, bigint, numeric, text, timestamptz) TO brant_app;
+-- S7-03 (ADR-BR-EXT-007): OverShipmentCreditGuard v1, which FUL calls in shipment.confirm.
+GRANT EXECUTE ON FUNCTION brant_stl.guard_over_shipment_credit_v1(text, bigint, numeric, timestamptz) TO brant_app;
 
 -- STL funds and applications (S5-04a, S5-07): a fund record moves only a receipt's state and version
 -- by one per resolution (trigger); resolutions, order accounts, their stages and unapplies are only
@@ -584,6 +588,10 @@ GRANT UPDATE (status, row_version, settled_by_kind, settled_by_id, settle_epoch,
 GRANT UPDATE (disposition, disposition_shipment_id, disposition_revision, disposition_ref, disposition_status, disposition_at,
               disposition_reason)
     ON brant_ful.shipment_review_item TO brant_app;
+
+-- FUL apparel packing (S7-03, design 5.4): the assortment rule, carton specification and container of
+-- a packing record are inserted with it and never change (trigger); nothing is deleted.
+GRANT SELECT, INSERT ON brant_ful.packing_assortment_rule TO brant_app;
 
 -- CLM claims (S6-03): a claim is inserted open and moves only its version, and once to closed
 -- (trigger); returns and remedies are only inserted; the shipment-line lock row is only inserted

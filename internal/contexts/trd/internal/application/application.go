@@ -551,6 +551,9 @@ func (s Service) SaveDraft(ctx context.Context, cmd api.SaveDraft) (api.Receipt,
 			if err := plugin.RequireActive(ctx, exec, plugin.ApparelPluginID, string(plugin.ProfileApparel), "/args/data/document_profile"); err != nil {
 				return action.Outcome{}, err
 			}
+		} else if data.DeliveryTolerance != nil {
+			// A generic contract ships exactly what it orders (ADR-BR-EXT-007).
+			return action.Outcome{}, plugin.ProfileMismatch("/args/data/delivery_tolerance")
 		}
 		created := h.q == nil
 		if created {

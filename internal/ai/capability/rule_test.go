@@ -422,7 +422,9 @@ func q01Schema(t *testing.T, command string) (Capability, json.RawMessage) {
 // An enumeration of a tool schema is exactly the api's constants (unit item 1): the values the
 // model is offered are the ones the context's contract names, no more and no fewer.
 func TestSchemaEnumerationsAreTheApisConstants(t *testing.T) {
-	lookupKinds := slices.DeleteFunc(polapi.Kinds(), func(k string) bool { return k == polapi.KindBankAccount })
+	// container_spec (S7-03, apparel design 5.4) is not offered to the Q01 agent: config.lookup's
+	// enumeration is part of the q01.agent bundle, which S7-03 must not change (S7-04 does, on purpose).
+	lookupKinds := slices.DeleteFunc(polapi.Kinds(), func(k string) bool { return k == polapi.KindBankAccount || k == polapi.KindContainerSpec })
 	for _, c := range []struct {
 		command string
 		path    []string
@@ -502,6 +504,9 @@ func TestSchemaStatesWhatADraftNeeds(t *testing.T) {
 	if strings.Contains(string(quote), "sample_stage") || strings.Contains(string(quote), "SampleStage") {
 		t.Fatalf("a Q01 tool schema names sample_stage, which would change the q01.agent bundle")
 	}
+	if strings.Contains(string(quote), "delivery_tolerance") || strings.Contains(string(quote), "DeliveryTolerance") {
+		t.Fatalf("a Q01 tool schema names delivery_tolerance, which would change the q01.agent bundle (S7-03, ADR-BR-EXT-007)")
+	}
 	if got := strs(schemaAt(t, rfq)["required"]); !slices.Equal(got, []string{"RfqID"}) {
 		t.Errorf("rfq.save_draft requires %v", got)
 	}
@@ -571,7 +576,8 @@ func TestMemberOfARejectionsPath(t *testing.T) {
 		t.Errorf("source.register /args/id resolves to %q", m.Path)
 	}
 	lookup, _ := q01Schema(t, ReadConfig)
-	if m, ok := lookup.Member("/args/Kind"); !ok || len(m.Rule.Allowed()) != len(polapi.Kinds())-1 {
+	// Every kind but bank_account and, until S7-04 changes the bundle, container_spec (S7-03).
+	if m, ok := lookup.Member("/args/Kind"); !ok || len(m.Rule.Allowed()) != len(polapi.Kinds())-2 {
 		t.Errorf("config.lookup Kind allows %v", m.Rule.Allowed())
 	}
 }

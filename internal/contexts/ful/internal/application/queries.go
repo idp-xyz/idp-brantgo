@@ -91,14 +91,46 @@ func packingView(p *shipment.Packing) *api.PackingView {
 	v := &api.PackingView{Kind: p.Kind, Version: p.Seq, Packages: []api.Package{}, CartonCount: p.Cartons(), EvidenceIDs: slices.Clone(p.Evidence),
 		RecordedBy: p.Recorded.By, RecordedAt: p.Recorded.At, AuthorityEpoch: p.Recorded.Epoch}
 	for _, k := range p.Packages {
-		pk := api.Package{Cartons: k.Cartons, CartonFrom: k.CartonFrom, GrossWeightKg: text(k.Gross), NetWeightKg: text(k.Net), VolumeCbm: text(k.Volume)}
+		pk := api.Package{Cartons: k.Cartons, CartonFrom: k.CartonFrom, GrossWeightKg: text(k.Gross), NetWeightKg: text(k.Net), VolumeCbm: text(k.Volume),
+			Remainder: k.Remainder}
 		for _, c := range k.Contents {
-			pk.Contents = append(pk.Contents, api.PackageContent{LineID: c.LineID, QuantityPerCarton: postgres.Text(c.PerCarton)})
+			pk.Contents = append(pk.Contents, api.PackageContent{LineID: c.LineID, QuantityPerCarton: postgres.Text(c.PerCarton), DyeLotNo: c.DyeLot})
 		}
 		v.Packages = append(v.Packages, pk)
 	}
 	if gross, net, volume, ok := p.Totals(); ok {
 		v.GrossWeightKg, v.NetWeightKg, v.VolumeCbm = postgres.Text(gross), postgres.Text(net), postgres.Text(volume)
+	}
+	v.Apparel = apparelPackingView(p.Apparel)
+	return v
+}
+
+// apparelPackingView is what an apparel packing record stated and was validated on (S7-03); nil for a
+// record without apparel members.
+func apparelPackingView(a *shipment.ApparelPacking) *api.ApparelPackingView {
+	if a == nil {
+		return nil
+	}
+	v := &api.ApparelPackingView{PluginID: a.PluginID, ContainerType: a.ContainerType}
+	if r := a.Assortment; r != nil {
+		as := &api.Assortment{ItemID: r.ItemID, Mode: r.Mode, AllowRemainderCarton: r.AllowRemainder, SameDyeLotPerCarton: r.SameDyeLot}
+		for _, z := range r.Sizes {
+			as.Sizes = append(as.Sizes, api.AssortmentSize{SizeCode: z.SizeCode, UnitsPerCarton: postgres.Text(z.Units)})
+		}
+		if r.Units != nil {
+			as.UnitsPerCarton = postgres.Text(*r.Units)
+		}
+		v.Assortment, v.ItemRevision = as, r.ItemRevision
+		for _, x := range a.Variants {
+			v.LineVariants = append(v.LineVariants, api.LineVariant(x))
+		}
+	}
+	if k := a.Carton; k != nil {
+		v.CartonSpec = &api.CartonSpec{LengthCm: postgres.Text(k.Length), WidthCm: postgres.Text(k.Width), HeightCm: postgres.Text(k.Height),
+			NetWeightKg: postgres.Text(k.Net), GrossWeightKg: postgres.Text(k.Gross)}
+	}
+	if k := a.Container; k != nil {
+		v.ContainerSpec, v.ContainerSpecHash = &api.ConfigRef{Kind: api.KindContainerSpec, ID: k.ID, Revision: k.Revision}, k.Hash
 	}
 	return v
 }

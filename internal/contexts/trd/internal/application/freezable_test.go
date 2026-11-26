@@ -59,6 +59,8 @@ var freezeOptional = []struct {
 	{"DocumentProfile", func(d *api.QuoteData) { d.DocumentProfile = "" }},
 	// A cost BOM citation is optional. Omitted, freeze does not call CostBOMGuard (S7-02).
 	{"CostBOMRef", func(d *api.QuoteData) { d.CostBOMRef = nil }},
+	// A delivery tolerance is optional. Omitted, the contract ships exactly what it orders (S7-03).
+	{"DeliveryTolerance", func(d *api.QuoteData) { d.DeliveryTolerance = nil }},
 }
 
 // completeQuote has every member of QuoteData. Only presence matters to either rule: the values are

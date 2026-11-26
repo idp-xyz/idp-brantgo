@@ -119,3 +119,31 @@ func minor(s string) *big.Int {
 	}
 	return n
 }
+
+// OverShipmentAllowance is the most an over shipment within the per-line over ratio lineOver can add
+// to what revision r's customer owes (ADR-BR-EXT-007), in integer minor units of the order
+// currency: Σ over the lines of HALF_UP(net × lineOver) + HALF_UP(tax × lineOver). FUL prices what
+// a line ships over as its net and tax × over ÷ ordered, each rounded HALF_UP, and a line never
+// ships more than ordered × lineOver over, so the excess of a line never exceeds its term here. It
+// is "0" when the ratio is 0 or the plan has no credit portion: an order paid before shipment or
+// held by its documents has no credit for an excess, and STL reserves none for it.
+func OverShipmentAllowance(r *Revision, lineOver kernel.Decimal) (string, error) {
+	portion, err := CreditPortion(r.Amounts.Payments)
+	if err != nil {
+		return "", err
+	}
+	sum := new(big.Int)
+	if lineOver.Sign() <= 0 || minor(portion).Sign() == 0 {
+		return "0", nil
+	}
+	for _, l := range r.Lines {
+		a, ok := r.LineAmounts(l.LineID)
+		if !ok || !minorAmount.MatchString(a.NetMinor) || !minorAmount.MatchString(a.TaxMinor) {
+			return "", kernel.Reject(kernel.CodeReferenceInvalid, "/lines/"+l.LineID, "The line has no amounts in minor units")
+		}
+		for _, part := range []string{a.NetMinor, a.TaxMinor} {
+			sum.Add(sum, kernel.DecimalFromBigInt(minor(part)).Mul(lineOver).ScaledHalfUp(0))
+		}
+	}
+	return sum.String(), nil
+}

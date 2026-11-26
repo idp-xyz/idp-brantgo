@@ -72,6 +72,10 @@ type Terms struct {
 	// ConversionMode is sealed only for multi_order (TRD-INV-024). Empty is omitted, so a default
 	// quote's commercial document is unchanged.
 	ConversionMode string `json:"conversion_mode,omitempty"`
+	// DeliveryTolerance is the short and over shipment the revision offers (ADR-BR-EXT-007,
+	// tolerance.go): part of what the customer accepts and the reviewers approve. Omitted when the
+	// revision states none, so its commercial document is unchanged.
+	DeliveryTolerance *DeliveryTolerance `json:"delivery_tolerance,omitempty"`
 }
 
 // Commercial is the commercial document a freeze seals (Python commercial.schema.json, on TRD's
@@ -572,6 +576,13 @@ func sealedTerms(d Data) Terms {
 	// members byte-for-byte what it was.
 	if d.ConversionMode == ModeMultiOrder {
 		t.ConversionMode = ModeMultiOrder
+	}
+	// A tolerance of zeros is no tolerance: the document omits it (tolerance.go).
+	// CheckDraft refused a ratio that is not one, so the error branch keeps what the draft holds.
+	if r, err := d.DeliveryTolerance.Ratios(""); err == nil {
+		t.DeliveryTolerance = r.Tolerance()
+	} else {
+		t.DeliveryTolerance = d.DeliveryTolerance
 	}
 	for i := range t.Lines {
 		if t.Lines[i].BaseQuantity != "" {

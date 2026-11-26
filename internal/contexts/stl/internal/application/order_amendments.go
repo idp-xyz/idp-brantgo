@@ -386,7 +386,12 @@ func (s Service) strayFits(r cc.Reservation, e OrderEvent, b CreditBasis, bindin
 	if err != nil || !known {
 		return !known && err == nil, err
 	}
-	return portion.Equal(r.Amount) && secured.Equal(r.Secured), nil
+	// The reservation holds its over-shipment allowance on top of the portion (ADR-BR-EXT-007).
+	held := r.Amount
+	if r.Allowance.Sign() > 0 {
+		held, _ = r.Amount.Sub(r.Allowance)
+	}
+	return portion.Equal(held) && secured.Equal(r.Secured), nil
 }
 
 // orderMoved checks an amendment whose revision TRD no longer shows active (amended again, or ended,

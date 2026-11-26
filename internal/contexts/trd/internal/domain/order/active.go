@@ -225,7 +225,19 @@ func (o *Order) EndActive(command string, f orderrev.Fulfilment, d orderrev.Down
 	case orderrev.CommandCloseRemainder:
 		e, err = orderrev.CloseRemainder(from, r, f, d, act)
 	case orderrev.CommandClose:
-		e, err = orderrev.Close(from, r, f, tolerances, act)
+		// An order whose contract states a delivery tolerance completes within it (ADR-BR-EXT-007);
+		// one without is judged as before, on the approved line tolerances the caller names.
+		var contract quote.Ratios
+		if r != nil && tolerances == nil {
+			if contract, err = o.DeliveryTolerance(); err != nil {
+				return nil, err
+			}
+		}
+		if contract.IsZero() {
+			e, err = orderrev.Close(from, r, f, tolerances, act)
+		} else {
+			e, err = orderrev.CloseWithin(from, r, f, contract, act)
+		}
 	default:
 		_, err = orderrev.Transition(from, command)
 	}

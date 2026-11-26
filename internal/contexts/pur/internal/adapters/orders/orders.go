@@ -52,7 +52,7 @@ func (TRD) GuardOrder(ctx context.Context, exec bentopg.Executor, b application.
 func orderOf(f trdapi.ActiveOrderFact) application.Order {
 	o := application.Order{Binding: application.OrderBinding{OrderID: f.Binding.OrderID, OrderRevision: f.Binding.OrderRevision,
 		OrderHash: f.Binding.OrderHash}, Status: f.Status, Code: f.Code, QuoteID: f.QuoteID, BusinessRevision: f.BusinessRevision,
-		BusinessHash: f.BusinessHash, ReviewID: f.ReviewID, CustomerID: f.CustomerRef.PartyID}
+		BusinessHash: f.BusinessHash, ReviewID: f.ReviewID, CustomerID: f.CustomerRef.PartyID, DocumentProfile: f.DocumentProfile}
 	if r := f.RfqRef; r.RfqID != "" {
 		o.Rfq = &application.OrderRfq{RfqID: r.RfqID, RowVersion: r.RowVersion}
 	}

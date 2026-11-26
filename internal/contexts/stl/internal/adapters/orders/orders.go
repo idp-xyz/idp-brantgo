@@ -75,7 +75,7 @@ func orderOf(f trdapi.OrderSnapshotFact) application.Order {
 	o := application.Order{Binding: application.OrderBinding{OrderID: f.Binding.OrderID, OrderRevision: f.Binding.OrderRevision,
 		OrderHash: f.Binding.OrderHash}, Status: f.Status, Code: f.Code, CustomerID: f.CustomerRef.PartyID,
 		Currency: application.CurrencyRef{ID: f.CurrencyRef.ID, Revision: f.CurrencyRef.Revision}, CreditPortionMinor: f.CreditPortionMinor,
-		Ended: f.Ended, NetMinor: f.NetMinor, Incoterm: f.TradeTerms.Incoterm}
+		OverShipmentAllowanceMinor: f.OverShipmentAllowanceMinor, Ended: f.Ended, NetMinor: f.NetMinor, Incoterm: f.TradeTerms.Incoterm}
 	o.Stages = stagesOf(f.Stages)
 	if a := f.AnalysisFX; a.OrderCurrency != "" {
 		o.Analysis = &application.OrderAnalysis{OrderCurrency: a.OrderCurrency, Currency: a.ComparisonCurrencyRef.ID, Rate: a.Rate,
@@ -87,7 +87,7 @@ func orderOf(f trdapi.OrderSnapshotFact) application.Order {
 		}
 		o.Proposed = append(o.Proposed, application.ProposedRevision{AmendmentID: p.AmendmentID, Binding: application.OrderBinding{
 			OrderID: p.Binding.OrderID, OrderRevision: p.Binding.OrderRevision, OrderHash: p.Binding.OrderHash}, Stages: stagesOf(p.Stages),
-			CreditPortionMinor: p.CreditPortionMinor})
+			CreditPortionMinor: p.CreditPortionMinor, OverShipmentAllowanceMinor: p.OverShipmentAllowanceMinor})
 	}
 	return o
 }

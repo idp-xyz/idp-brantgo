@@ -86,6 +86,16 @@ func quoteData(a api.QuoteData) quote.Data {
 	if r := a.CostBOMRef; r != nil {
 		d.CostBOM = &quote.CostBOMRef{BomID: r.BomID, Revision: r.Revision, ContentSHA256: r.ContentSHA256, SizeCode: r.SizeCode}
 	}
+	if t := a.DeliveryTolerance; t != nil {
+		// The contract checked the ratios. A tolerance of zeros is stored as none.
+		stated := &quote.DeliveryTolerance{ShortPct: t.ShortPct, OverPct: t.OverPct, PerLineShortPct: t.PerLineShortPct,
+			PerLineOverPct: t.PerLineOverPct}
+		if normal, err := quote.NormalizeTolerance(stated, "/args/data/delivery_tolerance"); err == nil {
+			d.DeliveryTolerance = normal
+		} else {
+			d.DeliveryTolerance = stated
+		}
+	}
 	if r := a.NamedPlaceRef; r != nil {
 		p := business(*r)
 		d.NamedPlace = &p
@@ -163,6 +173,10 @@ func apiData(d quote.Data) api.QuoteData {
 	}
 	if r := d.CostBOM; r != nil {
 		a.CostBOMRef = &api.CostBOMRef{BomID: r.BomID, Revision: r.Revision, ContentSHA256: r.ContentSHA256, SizeCode: r.SizeCode}
+	}
+	if t := d.DeliveryTolerance; t != nil {
+		a.DeliveryTolerance = &api.DeliveryTolerance{ShortPct: t.ShortPct, OverPct: t.OverPct, PerLineShortPct: t.PerLineShortPct,
+			PerLineOverPct: t.PerLineOverPct}
 	}
 	if r := d.NamedPlace; r != nil {
 		p := apiBusiness(*r)

@@ -216,7 +216,14 @@ func (s Service) stateProposed(ctx context.Context, orders map[string]*order.Ord
 				continue
 			}
 			p.Binding = api.OrderBinding{OrderID: id, OrderRevision: next.Number, OrderHash: next.Hash}
-			if p.Stages, p.CreditPortionMinor, err = paymentPlan(next); err != nil {
+			if p.Stages, p.CreditPortionMinor, err = paymentPlan(next); err == nil {
+				// The allowance of the proposed revision, under the order's tolerance (ADR-BR-EXT-007).
+				var t quote.Ratios
+				if t, err = o.DeliveryTolerance(); err == nil {
+					p.OverShipmentAllowanceMinor, err = overShipmentAllowance(next, t)
+				}
+			}
+			if err != nil {
 				p = api.ProposedRevision{AmendmentID: a.ID, AmendmentHash: a.Hash, AmendmentStatus: string(a.Status), Code: kernel.CodeReferenceInvalid}
 			} else {
 				p.NetMinor, p.TaxMinor, p.PayableMinor = next.Amounts.Net, next.Amounts.Tax, next.Amounts.Payable
@@ -307,6 +314,17 @@ func orderLines(r *orderrev.Revision) []api.OrderLine {
 	return out
 }
 
+// overShipmentAllowance is revision r's over-shipment allowance under tolerance t as the order facts
+// state it (orderrev.OverShipmentAllowance): empty when there is none, so the facts of an order
+// without a tolerance, or without a credit portion, are what they were before the member existed.
+func overShipmentAllowance(r *orderrev.Revision, t quote.Ratios) (string, error) {
+	minor, err := orderrev.OverShipmentAllowance(r, t.LineOver)
+	if err != nil || minor == "0" {
+		return "", err
+	}
+	return minor, nil
+}
+
 // orderTerms are the terms of revision r of the order whose snapshot is snap (api.OrderTerms): its
 // trade terms reference and named place, the customer addresses the source revision sealed with
 // their roles, its payment terms reference and the payment plan its amounts hold, with the credit
@@ -325,6 +343,19 @@ func orderTerms(snap order.Snapshot, r *orderrev.Revision) (api.OrderTerms, erro
 	}
 	t := api.OrderTerms{TradeTerms: api.TradeTerms{Ref: apiRef(r.Terms.TradeTerms), NamedPlace: apiBusiness(r.Terms.NamedPlace)},
 		PaymentTerms: apiRef(r.Terms.PaymentTerms), Stages: stages, CreditPortionMinor: portion}
+	// The delivery tolerance the source revision sealed and what an over shipment within it can add
+	// to the customer's debt at this revision (ADR-BR-EXT-007).
+	tolerance, err := snap.Commercial.Data.DeliveryTolerance.Ratios("/order_ids")
+	if err != nil {
+		return api.OrderTerms{}, kernel.Reject(kernel.CodeReferenceInvalid, "/order_ids", "The order's delivery tolerance is not readable")
+	}
+	if sealed := tolerance.Tolerance(); sealed != nil {
+		t.DeliveryTolerance = api.DeliveryTolerance{ShortPct: sealed.ShortPct, OverPct: sealed.OverPct, PerLineShortPct: sealed.PerLineShortPct,
+			PerLineOverPct: sealed.PerLineOverPct}
+	}
+	if t.OverShipmentAllowanceMinor, err = overShipmentAllowance(r, tolerance); err != nil {
+		return api.OrderTerms{}, err
+	}
 	for _, a := range addresses {
 		country, _ := r.Seal.Country(a.Ref.AddressID)
 		t.Addresses = append(t.Addresses, api.OrderAddress{Role: a.Role, PartyID: a.Ref.PartyID, PartyRevision: a.Ref.PartyRevision,

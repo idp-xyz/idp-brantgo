@@ -92,6 +92,10 @@ func (h *grantCommand) Apply(ctx context.Context, exec bentopg.Executor, d autho
 	if err != nil {
 		return action.Outcome{}, err
 	}
+	// S7-03: the apparel checks the release rests on, after QLT-INV-001 (apparel.go).
+	if err = h.s.judgeApparel(ctx, exec, h.subject, h.inspections); err != nil {
+		return action.Outcome{}, err
+	}
 	if err = postgres.InsertRelease(ctx, exec, scope(ctx), r); err != nil {
 		return action.Outcome{}, err
 	}

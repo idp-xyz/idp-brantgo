@@ -215,6 +215,9 @@ type Data struct {
 	LegalTerms       *Ref         `json:"legal_terms_ref,omitempty"`
 	// CostBOM cites a cost BOM. Omitted when absent, so a draft that does not cite one hashes as it did.
 	CostBOM *CostBOMRef `json:"cost_bom_ref,omitempty"`
+	// DeliveryTolerance is the short and over shipment the contract allows (tolerance.go). Omitted
+	// when the draft states none, so such a draft hashes as it did.
+	DeliveryTolerance *DeliveryTolerance `json:"delivery_tolerance,omitempty"`
 	// ConversionMode is how the sealed quote converts into orders (TRD-INV-024): empty or
 	// single_full is today's one full_v1 order and is omitted; multi_order opts into
 	// order.prepare_partial. Omitted from the draft hash when it is the default.
@@ -359,6 +362,9 @@ func CheckDraft(d Data, sources map[string]bool) error {
 		}
 	}
 	if err := d.checkConversion(); err != nil {
+		return err
+	}
+	if _, err := d.DeliveryTolerance.Ratios(p + "/delivery_tolerance"); err != nil {
 		return err
 	}
 	return readable(d, sources)

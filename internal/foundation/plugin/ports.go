@@ -106,8 +106,99 @@ type QuoteValidator interface {
 	ValidateQuote(in QuoteValidationInput) ([]Finding, error)
 }
 
-// PackingValidationInput is packing.validate.v1. S7-03 fills it.
-type PackingValidationInput struct{}
+// PackingValidationInput is packing.validate.v1 (apparel design 5.4): one packing record of a
+// shipment as FUL read it, in typed values. FUL reads every fact before the call — the shipment's
+// lines with the colour and size CAT's style matrix gives each, the packages of the request, the
+// assortment rule and carton specification it states, and the container capacity of the POL
+// container_spec revision it names — so the validator touches no database, clock or network.
+//
+// Kind is plan or actual. Assortment, Carton and Container are nil when the record states none;
+// Container is also nil for a load that does not take a whole container (LCL). A finding's Path is
+// a JSON pointer into the command's arguments (/args/packages/0/contents).
+type PackingValidationInput struct {
+	Kind       string
+	Lines      []PackingLine
+	Packages   []PackingPackage
+	Assortment *PackingAssortment
+	Carton     *PackingCarton
+	Container  *PackingContainer
+}
+
+// Kinds of a packing record and modes of an assortment rule.
+const (
+	PackingPlan   = "plan"
+	PackingActual = "actual"
+
+	// AssortmentRatio: every full carton holds, of each colour in it, the stated units of every size.
+	AssortmentRatio = "ratio"
+	// AssortmentSolid: every full carton holds one colour and one size, UnitsPerCarton pieces.
+	AssortmentSolid = "solid"
+)
+
+// PackingLine is a shipment line: what it ships, and the colour and size of its SKU in the style
+// the assortment names (both empty when the record states no assortment, or the style's matrix
+// does not hold the SKU).
+type PackingLine struct {
+	LineID    string
+	ColorCode string
+	SizeCode  string
+	Quantity  kernel.Decimal
+}
+
+// PackingContent is what each carton of a package holds of one shipment line, and the dye lot the
+// packer states for it ("" when none).
+type PackingContent struct {
+	LineID            string
+	QuantityPerCarton kernel.Decimal
+	DyeLotNo          string
+}
+
+// PackingPackage is a group of Cartons equal cartons. Remainder declares it a remainder carton,
+// which does not follow the ratio. GrossWeightKg, NetWeightKg and VolumeCbm are per carton as
+// stated, nil when a plan leaves them out.
+type PackingPackage struct {
+	Cartons       int64
+	Remainder     bool
+	Contents      []PackingContent
+	GrossWeightKg *kernel.Decimal
+	NetWeightKg   *kernel.Decimal
+	VolumeCbm     *kernel.Decimal
+}
+
+// PackingSizeUnits is the units of one size a full ratio carton holds of each colour.
+type PackingSizeUnits struct {
+	SizeCode       string
+	UnitsPerCarton kernel.Decimal
+}
+
+// PackingAssortment is the assortment rule: Mode ratio with Sizes, or Mode solid with
+// UnitsPerCarton; whether a declared remainder carton is allowed; whether one carton holds one dye
+// lot.
+type PackingAssortment struct {
+	Mode                 string
+	Sizes                []PackingSizeUnits
+	UnitsPerCarton       kernel.Decimal
+	AllowRemainderCarton bool
+	SameDyeLotPerCarton  bool
+}
+
+// PackingCarton is the carton specification: outer dimensions in centimetres and the net and gross
+// weight of a full carton in kilograms.
+type PackingCarton struct {
+	LengthCm      kernel.Decimal
+	WidthCm       kernel.Decimal
+	HeightCm      kernel.Decimal
+	NetWeightKg   kernel.Decimal
+	GrossWeightKg kernel.Decimal
+}
+
+// PackingContainer is the capacity of the full container the load is planned for, as the POL
+// container_spec revision the record names states it.
+type PackingContainer struct {
+	ContainerType string
+	NetVolumeCbm  kernel.Decimal
+	PayloadKg     kernel.Decimal
+}
 
 // PackingValidator checks assortment and carton rules.
 type PackingValidator interface {
@@ -116,8 +207,52 @@ type PackingValidator interface {
 	ValidatePacking(in PackingValidationInput) ([]Finding, error)
 }
 
-// InspectionValidationInput is inspection.validate.v1. S7-03 fills it.
-type InspectionValidationInput struct{}
+// Dye lot policies of a style as an inspection binds them (CAT item dye_lot_policy).
+const (
+	DyeLotNone      = "none"
+	DyeLotSameColor = "same_lot_per_color"
+	DyeLotSameOrder = "same_lot_per_order"
+)
+
+// InspectionValidationInput is inspection.validate.v1: the apparel checks a quality release is
+// judged on. QLT reads them from its own records inside its transaction and hands them over; the
+// validator reads nothing itself. Inspections are the valid (not superseded) inspections that carry
+// apparel checks: those of the subject being released (Own) and those of other subjects of the same
+// order, style and colour (Own false), which only the dye lot rule reads.
+type InspectionValidationInput struct {
+	Inspections []ApparelInspection
+}
+
+// ApparelInspection is one valid inspection with apparel checks, and the style cell and
+// specification it bound when it was recorded: the order, the style revision, the colour and size
+// of the inspected SKU, the style's dye lot policy and its warp and weft shrinkage specification in
+// percent. Concession says that the inspection's disposition accepts goods by concession, on the
+// customer's consent.
+type ApparelInspection struct {
+	InspectionID         string
+	Own                  bool
+	OrderID              string
+	ItemID               string
+	ItemRevision         int64
+	ColorCode            string
+	SizeCode             string
+	DyeLotPolicy         string
+	SpecWarpShrinkagePct kernel.Decimal
+	SpecWeftShrinkagePct kernel.Decimal
+	Concession           bool
+	Checks               []ApparelCheck
+}
+
+// ApparelCheck is what an inspection recorded of one dye lot. A value that was not measured is
+// absent: an empty grade, a nil shrinkage, a nil pass. Absent is never zero and never a pass.
+type ApparelCheck struct {
+	DyeLotNo                 string
+	ColorFastnessGrade       string
+	WarpShrinkagePct         *kernel.Decimal
+	WeftShrinkagePct         *kernel.Decimal
+	MeasurementTolerancePass *bool
+	EvidenceIDs              []string
+}
 
 // InspectionValidator checks apparel inspection parameters.
 type InspectionValidator interface {

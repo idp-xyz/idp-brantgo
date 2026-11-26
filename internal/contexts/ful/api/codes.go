@@ -20,6 +20,11 @@ const (
 	// CodeShipmentQuantityExceeded (409): the confirmed shipments of an order line and this one
 	// exceed the line's quantity (FUL-INV-001; zero tolerance in S5).
 	CodeShipmentQuantityExceeded = "SHIPMENT_QUANTITY_EXCEEDED"
+	// CodeDeliveryToleranceExceeded (409): the confirmed shipments of an apparel order and this one
+	// exceed what its delivery tolerance allows of a line, floor(ordered × (1 + per_line_over_pct)), or
+	// of the whole order, floor(total ordered × (1 + over_pct)) (ADR-BR-EXT-007; a generic order keeps
+	// SHIPMENT_QUANTITY_EXCEEDED).
+	CodeDeliveryToleranceExceeded = "DELIVERY_TOLERANCE_EXCEEDED"
 	// CodeQualityReleaseRequired (409): a line's quality release is unknown, revoked or outside its
 	// validity (QLT's QualityReleaseGuard v1).
 	CodeQualityReleaseRequired = "QUALITY_RELEASE_REQUIRED"
@@ -75,6 +80,13 @@ const (
 	// exception evaluated the release (S5R-D28; role templates' independence row of
 	// commercial_release.grant_exception).
 	CodeIndependentReviewRequired = "INDEPENDENT_REVIEW_REQUIRED"
+	// CodePackingRatioMismatch (422): an apparel packing breaks its assortment rule, does not add up
+	// to the pieces shipped, or states a volume or weight the carton specification does not give
+	// (apparel design 5.4; packing_apparel.go).
+	CodePackingRatioMismatch = "PACKING_RATIO_MISMATCH"
+	// CodeContainerCapacityExceeded (422): the cartons' total volume or gross weight is beyond the
+	// net volume or payload of the container booked (apparel design 5.4, APP-D06).
+	CodeContainerCapacityExceeded = "CONTAINER_CAPACITY_EXCEEDED"
 )
 
 var codes = map[string]kernel.Category{
@@ -82,6 +94,7 @@ var codes = map[string]kernel.Category{
 	CodeTradeComplianceNotClear:      kernel.CategoryConflict,
 	CodeExportLicenseRequired:        kernel.CategoryConflict,
 	CodeShipmentQuantityExceeded:     kernel.CategoryConflict,
+	CodeDeliveryToleranceExceeded:    kernel.CategoryConflict,
 	CodeQualityReleaseRequired:       kernel.CategoryConflict,
 	CodeQualityReleaseInsufficient:   kernel.CategoryConflict,
 	CodeSupplierDeliveryUnverified:   kernel.CategoryConflict,
@@ -104,6 +117,9 @@ var codes = map[string]kernel.Category{
 	CodeCertificateNotApplicable: kernel.CategoryConflict,
 	// S5R-D28
 	CodeIndependentReviewRequired: kernel.CategoryInvalid,
+	// S7-03 packing
+	CodePackingRatioMismatch:      kernel.CategoryInvalid,
+	CodeContainerCapacityExceeded: kernel.CategoryInvalid,
 }
 
 // Category returns the category of a code FUL declares.

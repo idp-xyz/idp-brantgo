@@ -135,11 +135,16 @@ type Shipment struct {
 	Actual          *Packing // the current actual packing
 	RequestHash     string
 	DocumentProfile string
-	OwnerActor      string
-	OwnerTeam       string
-	Prepared        Act
-	Confirmation    *Confirmation
-	Cancellation    *Cancellation
+	// Tolerance is the over shipment the order's contract allows and OrderTotal what the order
+	// revision the shipment binds orders of all its lines together (ADR-BR-EXT-007; tolerance.go).
+	// A generic shipment holds neither: it ships at most what each line orders (FUL-INV-001).
+	Tolerance    Tolerance
+	OrderTotal   kernel.Decimal
+	OwnerActor   string
+	OwnerTeam    string
+	Prepared     Act
+	Confirmation *Confirmation
+	Cancellation *Cancellation
 }
 
 // OrderLine is a line of the order's current revision as TRD shows it.
@@ -162,9 +167,12 @@ type OrderFact struct {
 	CustomerID      string
 	Customer        int64 // the customer's party revision
 	DocumentProfile string
-	Lines           []OrderLine
-	Addresses       []Party
-	Notify          *Party
+	// Tolerance is the over shipment the order's delivery tolerance allows (ADR-BR-EXT-007): zero
+	// for an order without one.
+	Tolerance Tolerance
+	Lines     []OrderLine
+	Addresses []Party
+	Notify    *Party
 }
 
 // PartyRef names a PTY party at a confirmed revision (PartyRef v1).
@@ -388,7 +396,7 @@ func Prepare(req Request, in Inputs) (*Shipment, error) {
 				"The supplier delivery and the quality release are of different suppliers or purchase commitments")
 		}
 		shipping[ol.LineID] = shipping[ol.LineID].Add(l.Quantity)
-		if err := WithinOrderLine(ol.LineID, in.Consumed.OrderLines[ol.LineID], shipping[ol.LineID], ol.Quantity, linePath(i, "quantity")); err != nil {
+		if err := s.withinLine(ol, in.Consumed.OrderLines[ol.LineID], shipping[ol.LineID], linePath(i, "quantity")); err != nil {
 			return nil, err
 		}
 		fromDelivery[l.Delivery] = fromDelivery[l.Delivery].Add(l.Quantity)
@@ -410,6 +418,9 @@ func Prepare(req Request, in Inputs) (*Shipment, error) {
 	}
 	if len(s.Lines) == 0 {
 		return nil, Reject(kernel.CodeSchemaInvalid, "/args/lines", "")
+	}
+	if err := s.CheckOrderTolerance(in.Consumed.OrderLines, "/args/lines"); err != nil {
+		return nil, err
 	}
 	if err := bindParties(s, req, in, o); err != nil {
 		return nil, err
@@ -437,6 +448,14 @@ func openShipment(req Request, in Inputs) (*Shipment, *OrderFact, error) {
 	s := &Shipment{ID: req.ID, Status: StatusPrepared, RowVersion: 1, Route: req.Route, Order: o.Binding, CustomerID: o.CustomerID,
 		RequestHash: req.RequestHash, DocumentProfile: profile, OwnerActor: in.Preparer.ID, OwnerTeam: in.Team,
 		Prepared: Act{By: in.Preparer, Epoch: in.Epoch, At: now}}
+	if s.Apparel() {
+		// An apparel shipment binds the order's tolerance and what its revision orders in all
+		// (ADR-BR-EXT-007). A generic one binds neither, whatever the fact says.
+		s.Tolerance = o.Tolerance
+		for _, l := range o.Lines {
+			s.OrderTotal = s.OrderTotal.Add(l.Quantity)
+		}
+	}
 	return s, o, nil
 }
 
@@ -476,7 +495,7 @@ func prepareStock(req Request, in Inputs) (*Shipment, error) {
 			return nil, Reject(CodeStockInsufficient, linePath(i, "quantity"), "The stock on hand does not cover the shipment line")
 		}
 		shipping[ol.LineID] = shipping[ol.LineID].Add(l.Quantity)
-		if err := WithinOrderLine(ol.LineID, in.Consumed.OrderLines[ol.LineID], shipping[ol.LineID], ol.Quantity, linePath(i, "quantity")); err != nil {
+		if err := s.withinLine(ol, in.Consumed.OrderLines[ol.LineID], shipping[ol.LineID], linePath(i, "quantity")); err != nil {
 			return nil, err
 		}
 		s.Lines = append(s.Lines, Line{ID: l.ID, OrderLineID: ol.LineID, SkuID: ol.SkuID, SpecRevision: ol.SpecRevision, UnitID: ol.UnitID,
@@ -485,6 +504,9 @@ func prepareStock(req Request, in Inputs) (*Shipment, error) {
 	}
 	if len(s.Lines) == 0 {
 		return nil, Reject(kernel.CodeSchemaInvalid, "/args/lines", "")
+	}
+	if err := s.CheckOrderTolerance(in.Consumed.OrderLines, "/args/lines"); err != nil {
+		return nil, err
 	}
 	if err := bindParties(s, req, in, o); err != nil {
 		return nil, err

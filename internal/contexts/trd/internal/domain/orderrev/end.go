@@ -364,3 +364,49 @@ func source(s string) string {
 	}
 	return s
 }
+
+// CloseWithin decides order.close of an active order whose contract states a delivery tolerance
+// (ADR-BR-EXT-007, design 5.3; TRD-INV-019), at its current revision r: every line shipped at least
+// quote.ShortFloor of its quantity under the per-line short ratio and no more than quote.OverCap
+// under the per-line over ratio, and the lines together at least the short floor and no more than
+// the over cap of their ordered total under the whole-order ratios. The quantities of the lines are
+// added as numbers, as FUL adds them for its cap: the lines of an apparel order are in pieces.
+// Below a floor the order is not fulfilled (ORDER_NOT_FULFILLED: the short close is
+// order.close_remainder); above a cap FUL would have refused the shipment, and the order is amended
+// first (INVALID_STATE). The order then completes as delivered within tolerance: its lines keep
+// what they ordered and shipped, and STL settles what shipped. act needs no reason; the downstream
+// answer is NotRequired, as for Close.
+func CloseWithin(from Status, r *Revision, f Fulfilment, t quote.Ratios, act quote.Act) (*Ending, error) {
+	if from != Active {
+		return nil, fail(CodeOrderNotActive, "/args/order_id", "The order is "+string(from))
+	}
+	if err := ended(r, f, act, false); err != nil {
+		return nil, err
+	}
+	var ordered, shipped kernel.Decimal
+	for _, l := range r.Lines {
+		q, err := kernel.ParseDecimal(l.Quantity, wide)
+		if err != nil {
+			return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/revision/lines", "Line "+l.LineID+" has no readable quantity")
+		}
+		got := f.Shipped[l.LineID]
+		switch least, most := quote.ShortFloor(q, t.LineShort), quote.OverCap(q, t.LineOver); {
+		case got.Cmp(least) < 0:
+			return nil, fail(CodeOrderNotFulfilled, "/args/order_id", "Line "+l.LineID+" shipped "+got.String()+" of "+l.Quantity+" "+
+				l.Unit.ID+"; its delivery tolerance needs at least "+least.String())
+		case got.Cmp(most) > 0:
+			return nil, kernel.Reject(kernel.CodeInvalidState, "/args/order_id", "Line "+l.LineID+" shipped "+got.String()+
+				" beyond its "+l.Quantity+" "+l.Unit.ID+" and delivery tolerance; amend the order first")
+		}
+		ordered, shipped = ordered.Add(q), shipped.Add(got)
+	}
+	switch least, most := quote.ShortFloor(ordered, t.Short), quote.OverCap(ordered, t.Over); {
+	case shipped.Cmp(least) < 0:
+		return nil, fail(CodeOrderNotFulfilled, "/args/order_id", "The order shipped "+shipped.String()+" of "+ordered.String()+
+			"; its delivery tolerance needs at least "+least.String())
+	case shipped.Cmp(most) > 0:
+		return nil, kernel.Reject(kernel.CodeInvalidState, "/args/order_id", "The order shipped "+shipped.String()+" beyond its "+
+			ordered.String()+" and delivery tolerance; amend the order first")
+	}
+	return ending(CommandClose, Closed, r, f, Downstream{Source: NotRequired}, act), nil
+}

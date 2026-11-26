@@ -145,3 +145,112 @@ func (v CreditVerdict) Check(path string) error {
 	}
 	return Reject(CodeCreditReservationRequired, path, reason)
 }
+
+// OverShipmentCreditGuard v1 (ADR-BR-EXT-007; Context Map R45 STL→FUL with guardLock) lets FUL
+// re-check, inside its own transaction, that the credit STL reserved for an order revision covers
+// what the order's shipments ship beyond the ordered quantities, and keeps it so until that
+// transaction ends. STL checks a customer's limit when credit is reserved, not when goods leave:
+// credit.reserve reserves, with the credit portion, the most an over shipment within the order's
+// delivery tolerance can add to the customer's debt (TRD's OverShipmentAllowanceMinor), within the
+// limit or under a credit decision like the rest. The guard is a SECURITY DEFINER function in STL's
+// schema with a fixed search_path (migrations/stl/000011_stl_over_shipment_credit.sql):
+//
+//	brant_stl.guard_over_shipment_credit_v1(p_order_id text, p_order_revision bigint, p_excess_minor numeric,
+//	        p_at timestamptz)
+//	    RETURNS TABLE (status text, reservation_id text, reservation_status text, currency text, reserved_minor numeric,
+//	                   allowance_minor numeric, basis text, expires_at timestamptz, code text)
+//
+// It always returns one row in the caller's scope and locks the order revision's live (reserved or
+// consumed) reservation row FOR SHARE, as CreditGuard v1 does, and no other row. Its status is
+// covered (the reservation's allowance is at least p_excess_minor, both in the order currency: a
+// revision has one currency, the reservation's own), missing (no live reservation of the order
+// revision: an order paid before shipment has none), expired, or insufficient (a smaller allowance:
+// also a reservation whose stages are secured by documents, which holds none). Code is empty for covered
+// and CREDIT_RESERVATION_REQUIRED otherwise.
+//
+// FUL calls it in shipment.confirm, after PaymentConditionGuard v1 and before TRD's OrderGuard v1,
+// only when the confirmation takes an order line beyond its ordered quantity, with the amount the
+// order's lines have then shipped over (each line's net and tax × over ÷ ordered, HALF_UP):
+//
+//	q := stlapi.OverShipmentQuery{OrderID: id, OrderRevision: rev, ExcessMinor: "2880", At: now}
+//	row := exec.QueryRow(ctx, stlapi.OverShipmentCreditSQL, stlapi.OverShipmentCreditArgs(q)...)
+//	verdict, err := stlapi.ScanOverShipmentCredit(q, row.Scan)
+const (
+	OverShipmentCreditFunction = "brant_stl.guard_over_shipment_credit_v1"
+	OverShipmentCreditSQL      = `SELECT status, reservation_id, reservation_status, currency, reserved_minor::text, allowance_minor::text,
+		basis, expires_at, code FROM brant_stl.guard_over_shipment_credit_v1($1, $2, $3::text::numeric, $4)`
+)
+
+// OverShipmentQuery asks whether order OrderID's revision OrderRevision has a live reservation whose
+// over-shipment allowance covers ExcessMinor (minor units of the order currency) at At.
+type OverShipmentQuery struct {
+	OrderID       string
+	OrderRevision int64
+	ExcessMinor   string
+	At            time.Time
+}
+
+// OverShipmentCreditArgs returns the arguments of OverShipmentCreditSQL for q.
+func OverShipmentCreditArgs(q OverShipmentQuery) []any {
+	return []any{q.OrderID, q.OrderRevision, q.ExcessMinor, kernel.Instant(q.At)}
+}
+
+// OverShipmentVerdict is the guard's answer for Query: its status and code, and the reservation it
+// found (empty for missing): its ID, state, currency, reserved amount and the over-shipment
+// allowance within it in minor units, its basis and expiry.
+type OverShipmentVerdict struct {
+	Query             OverShipmentQuery
+	Status            string
+	ReservationID     string
+	ReservationStatus string
+	Currency          string
+	ReservedMinor     string
+	AllowanceMinor    string
+	Basis             string
+	ExpiresAt         time.Time
+	Code              string
+}
+
+// ScanOverShipmentCredit reads the row of OverShipmentCreditSQL for q through scan.
+func ScanOverShipmentCredit(q OverShipmentQuery, scan func(dest ...any) error) (OverShipmentVerdict, error) {
+	v := OverShipmentVerdict{Query: q}
+	var id, state, currency, reserved, allowance, basis, code *string
+	var expires *time.Time
+	if err := scan(&v.Status, &id, &state, &currency, &reserved, &allowance, &basis, &expires, &code); err != nil {
+		return OverShipmentVerdict{}, err
+	}
+	for _, f := range []struct {
+		from *string
+		to   *string
+	}{{id, &v.ReservationID}, {state, &v.ReservationStatus}, {currency, &v.Currency}, {reserved, &v.ReservedMinor},
+		{allowance, &v.AllowanceMinor}, {basis, &v.Basis}, {code, &v.Code}} {
+		if f.from != nil {
+			*f.to = *f.from
+		}
+	}
+	if expires != nil {
+		v.ExpiresAt = kernel.Instant(*expires)
+	}
+	return v, nil
+}
+
+// Satisfied reports whether the reservation's allowance covers the excess.
+func (v OverShipmentVerdict) Satisfied() bool { return v.Code == "" && v.Status == CreditCovered }
+
+// Evidence is the value a confirmation records for the guard.
+func (v OverShipmentVerdict) Evidence() string {
+	return v.Status + "/" + v.ReservationID + "/excess=" + v.Query.ExcessMinor + "/allowance=" + v.AllowanceMinor + "/" + v.Currency
+}
+
+// Reason says why the allowance does not cover the excess.
+func (v OverShipmentVerdict) Reason() string {
+	switch v.Status {
+	case CreditMissing:
+		return fmt.Sprintf("The order has no credit reservation; %s minor units shipped over the ordered quantities are not covered by the customer's credit",
+			v.Query.ExcessMinor)
+	case CreditInsufficient:
+		return fmt.Sprintf("Credit reservation %s allows %s %s for an over shipment; the order ships %s over", v.ReservationID,
+			v.AllowanceMinor, v.Currency, v.Query.ExcessMinor)
+	}
+	return "The credit reservation is " + v.Status
+}
