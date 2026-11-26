@@ -1,6 +1,9 @@
 package apparel
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -326,5 +329,69 @@ func TestASampleApprovedBeforeASubstitutionDoesNotCount(t *testing.T) {
 	cost := contextOf(t, plugin.ContextInput{Lines: []plugin.ContextLine{contextLine(1)}, CostBases: []plugin.ContextCostBasis{basis}})[plugin.SubjectCostBOM]
 	if cost.Values["sample_required_from"] != "2026-11-20T08:00:00.000000Z" {
 		t.Fatalf("the cost BOM's context does not say from when a sample must date: %+v", cost.Values)
+	}
+}
+
+// Review of S7-04, point 6: a rule of the validator that has no outcome check is an error of
+// outcome.check.v1, not a finding left out, and every rule of the manifest that the validator
+// runs has one.
+func TestARuleWithoutAnOutcomeCheckIsAnError(t *testing.T) {
+	in := plugin.OutcomeInput{Goal: "quote_ready", Quote: plugin.QuoteValidationInput{Stage: plugin.StageActivate, Policy: plugin.DefaultQuotePolicy(),
+		Lines: []plugin.QuoteLine{quoteLine(0, "L1", "sku.red.s", "100", "PCS", "100")}, RfqLines: []plugin.QuoteRfqLine{rfqLine("L1", "sku.red.s", "100")},
+		BOM: &plugin.QuoteBOM{BomID: "bom.1", Revision: 1}}}
+	without := map[string]string{}
+	for rule, check := range checkOfRule {
+		if rule != RuleWaiver {
+			without[rule] = check
+		}
+	}
+	if out, err := checkOutcome(in, without); err == nil || out != nil || !strings.Contains(err.Error(), RuleWaiver) {
+		t.Fatalf("a rule without a check: %v, %v", out, err)
+	}
+	for _, rule := range Manifest().Checks {
+		if _, ok := checkOfRule[rule]; !ok && rule != RuleCostBOMVerified { // APP-COST-01 is cost.estimate.v1's, not the validator's
+			t.Errorf("rule %s has no outcome check", rule)
+		}
+	}
+}
+
+// ruleSetSHA256 is the SHA-256 of what industry.apparel answers that a task or a goal is judged by
+// and that the manifest's hash does not cover: the rule IDs, the outcome check of each rule, the
+// task profile (goals, allowed actions, required checks, instruction hash, step limit), the
+// semantics' mappings and required fields, and the declared actions. It stands beside the version
+// it was computed for. Review of S7-04, point 7: a company's activation and an apparel task's
+// bundle record the plugin's version and manifest hash, so a change of any of this under the same
+// version would go unnoticed by both. When this test fails, the plugin changed what it holds a
+// quote or an agent to: RAISE Version (and the compatibility matrix in internal/foundation/plugin),
+// then replace both values here. It does not see a change of a rule's Go code that keeps the IDs.
+const (
+	ruleSetVersion = "0.1.0"
+	ruleSetSHA256  = "36236bb4b74c331e96b4dec2f7dd4edca3ec6490ec548541312992509bf43bd2"
+)
+
+func TestTheRuleSetIsPinnedToThePluginVersion(t *testing.T) {
+	ai := NewAI()
+	p := ai.TaskProfile()
+	sem := ai.Semantics()
+	var rules []string
+	for rule, check := range checkOfRule {
+		rules = append(rules, rule+"="+check)
+	}
+	slices.Sort(rules)
+	raw, err := json.Marshal(struct {
+		Rules, Checks, Goals, Allowed, Required []string
+		InstructionSHA256                       string
+		MaxSteps                                int
+		Mappings                                []plugin.Mapping
+		RequiredFields                          []string
+		Actions                                 []plugin.ActionSpec
+	}{rules, Manifest().Checks, p.Goals, p.AllowedActions, p.RequiredChecks, p.InstructionSHA256, p.MaxSteps, sem.Mappings, sem.RequiredFields, ai.Actions()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	if got := hex.EncodeToString(sum[:]); got != ruleSetSHA256 || Version != ruleSetVersion {
+		t.Fatalf("the rule set of industry.apparel is %s at version %s; pinned %s at %s. Raise the plugin's Version when the rule set changes, then update the pin.",
+			got, Version, ruleSetSHA256, ruleSetVersion)
 	}
 }

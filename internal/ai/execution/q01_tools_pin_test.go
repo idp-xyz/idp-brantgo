@@ -45,6 +45,25 @@ func TestQ01ToolListIsPinned(t *testing.T) {
 // has a bundle of its own beside it (apparel.go).
 const q01BundleSHA256 = "145cf2ae0bfa319c568745adfdb43f49fd849f56432ee307da32dc5776251c21"
 
+// q01BundleStrataSHA256 is the same bundle with the profile of the local model service,
+// StrataProfile("qwen3.8-flash-next-iq3_xxs"), also measured on the tree before S7-04 and unchanged
+// by it: the hash a task of the owner's live runs recorded.
+const q01BundleStrataSHA256 = "6cc7ec7757aafda44a942d4d66cdd623e5d1f460f39fb9850a6f41d9e9d5fd78"
+
+func TestGenericQ01BundleHashOfTheLiveProfileIsUnchanged(t *testing.T) {
+	reg, err := capability.Q01Registry(capability.Q01Targets{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Q01Bundle(reg, StrataProfile("qwen3.8-flash-next-iq3_xxs"), Q01DefaultBudget())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref, err := b.Ref(); err != nil || ref.SHA256 != q01BundleStrataSHA256 {
+		t.Fatalf("the generic Q01 bundle of the live profile changed: %s, %v, pinned %s", ref.SHA256, err, q01BundleStrataSHA256)
+	}
+}
+
 func TestGenericQ01BundleHashIsTheOneTasksInFlightRecorded(t *testing.T) {
 	reg, err := capability.Q01Registry(capability.Q01Targets{})
 	if err != nil {

@@ -38,6 +38,11 @@ func newAI(db *bentopg.DB, c *Contexts) (*ai.Layer, error) {
 		return nil, err
 	}
 	opts := []ai.Option{ai.WithTasks(c.TSK, execution.Requests{EVD: c.EVD, INQ: c.INQ, SUP: c.SUP, CST: c.CST, TRD: c.TRD})}
+	if c.INQ != nil {
+		// The runner reads a task's target RFQ as the agent to compare its document profile with the
+		// task's bundle (review of S7-04, point 1).
+		opts = append(opts, ai.WithInquiries(c.INQ))
+	}
 	// The apparel task profile (WBS S7-04), when the apparel plugin of this process registers one:
 	// its own capability registry beside the Q01 one, and the reads its context is built from, each
 	// made as the task's agent.
@@ -46,7 +51,7 @@ func newAI(db *bentopg.DB, c *Contexts) (*ai.Layer, error) {
 		if err != nil {
 			return nil, err
 		}
-		opts = append(opts, ai.WithIndustry(ai.IndustryProfile{Registration: industry, Registry: apparel.Registry,
+		opts = append(opts, ai.WithIndustry(ai.IndustryProfile{Registration: industry, Registry: apparel.Registry, Unbound: apparel.Unbound,
 			Reads: execution.IndustryReads{Rfqs: c.INQ, Skus: c.CAT, Styles: c.CAT, Snapshots: c.CST, Estimates: c.CST, BOMs: c.CST}}))
 	}
 	return ai.New(db, reg, opts...)
@@ -86,6 +91,16 @@ func (c *Contexts) Agent(cfg AgentConfig) (*execution.Runner, error) {
 		var err error
 		if trace, err = execution.NewTraceDir(cfg.TraceDir, cfg.TraceSecrets...); err != nil {
 			return nil, err
+		}
+	}
+	if cfg.Logger != nil {
+		// An action a plugin declares and the platform offers no agent is said once, at start, so that
+		// "declared" is never mistaken for "available".
+		for _, p := range c.AI.Industry {
+			if len(p.Unbound) > 0 {
+				cfg.Logger.Warn("industry actions declared by the plugin and not offered to agents", "plugin", p.Registration.Manifest.ID,
+					"actions", strings.Join(p.Unbound, ","))
+			}
 		}
 	}
 	return c.AI.Runner(ai.RunnerConfig{Scopes: cfg.Scopes, Agents: cfg.Agents, Model: cfg.Model, Profile: cfg.Profile,

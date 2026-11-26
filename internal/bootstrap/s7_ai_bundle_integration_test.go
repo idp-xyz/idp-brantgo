@@ -5,17 +5,21 @@ package bootstrap_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"go.idp.xyz/idp-brant/internal/ai"
 	"go.idp.xyz/idp-brant/internal/ai/adapters/model"
 	"go.idp.xyz/idp-brant/internal/ai/capability"
 	"go.idp.xyz/idp-brant/internal/ai/execution"
 	"go.idp.xyz/idp-brant/internal/ai/executionevidence"
+	"go.idp.xyz/idp-brant/internal/ai/policy"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
+	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -40,10 +44,10 @@ func apparelRef(t *testing.T, r *execution.Runner) *tskapi.BundleRef {
 
 // upgradedRunner is the runner of a process whose apparel plugin is version: the same capabilities
 // and model, the apparel bundle fingerprinting that plugin version.
-func (w *agentWorld) upgradedRunner(m model.Port, version string) *execution.Runner {
+func (w *agentWorld) upgradedRunner(m model.Port, version string, accepts ...string) *execution.Runner {
 	w.t.Helper()
 	cfg := ai.RunnerConfig{Scopes: []kernel.Scope{w.scope("company.A")}, Agents: []string{agentID}, Model: m,
-		Profile: execution.ScriptedProfile("scripted-q01-v1"), Budget: execution.Q01DefaultBudget(), Sources: w.c.EVD}
+		Profile: execution.ScriptedProfile("scripted-q01-v1"), Budget: execution.Q01DefaultBudget(), Sources: w.c.EVD, Accepts: accepts}
 	r, err := w.c.AI.Runner(cfg)
 	w.must(err)
 	industry := w.c.AI.Industry[0]
@@ -215,13 +219,19 @@ func TestAnApparelAgentIsToldTheVocabularyAndTheContextAndDraftsApparel(t *testi
 		return map[string]any{"RfqID": id, "CustomerID": "customer.1", "ContactID": "contact.1", "SourceIDs": []string{"src.1"},
 			"Lines": []map[string]any{{"LineID": "L1", "SkuID": "sku.1", "Quantity": "24", "UOM": "PCS", "SourceID": "src.1", "Locator": "第1段"}}}
 	}
-	m := model.NewScripted("scripted-q01-v1", calls(tc("c1", inqapi.CommandSaveRfq, args("rfq.agent.apparel"))), done("询价草稿已保存。"),
-		calls(tc("c2", inqapi.CommandSaveRfq, args("rfq.agent.generic"))), done("询价草稿已保存。"))
+	// The quote draft names no profile either (the api type hides it from JSON): the platform marks it.
+	quote := trdapi.SaveDraft{QuoteID: "quote.agent.apparel", Data: w.apparelDraft()}
+	quote.Data.DocumentProfile = ""
+	m := model.NewScripted("scripted-q01-v1", calls(tc("c1", inqapi.CommandSaveRfq, args("rfq.agent.apparel")), tc("cq", trdapi.CommandSaveDraft, quote)),
+		done("询价与报价草稿已保存。"), calls(tc("c2", inqapi.CommandSaveRfq, args("rfq.agent.generic"))), done("询价草稿已保存。"))
 	r := w.runner(m)
 	w.aiTask("task.app", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1", RfqID: "rfq.apparel"}, nil, apparelRef(t, r), inqapi.CommandSaveRfq,
-		cstapi.CommandSaveScenario)
+		cstapi.CommandSaveScenario, trdapi.CommandSaveDraft)
 	res := w.turnOn(r, "task.app")
-	if res.ModelCalls != 2 || len(res.Receipts) != 1 || res.Receipts[0].Stage != execution.Verified || len(res.Refusals) != 0 {
+	if q := w.getQuote("quote.agent.apparel"); q.DocumentProfile != "apparel" {
+		t.Fatalf("the apparel agent's quote draft is %q", q.DocumentProfile)
+	}
+	if res.ModelCalls != 2 || len(res.Receipts) != 2 || res.Receipts[0].Stage != execution.Verified || len(res.Refusals) != 0 {
 		for _, c := range w.ledger("task.app") {
 			t.Logf("call %s %s %s at %s: %s", c.Kind, c.ToolCommand, c.Code, c.RefusalPath, c.RefusalReason)
 		}
@@ -272,7 +282,7 @@ func TestAnApparelAgentIsToldTheVocabularyAndTheContextAndDraftsApparel(t *testi
 
 	// The same call under the generic profile: a generic RFQ, the Q01 prompt, no industry facts,
 	// and a scenario tool without the two members.
-	w.aiTask("task.gen", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1", RfqID: "rfq.apparel"}, nil, bundleRef(r), inqapi.CommandSaveRfq,
+	w.aiTask("task.gen", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, nil, bundleRef(r), inqapi.CommandSaveRfq,
 		cstapi.CommandSaveScenario)
 	if res = w.turnOn(r, "task.gen"); len(res.Receipts) != 1 || len(res.Refusals) != 0 {
 		t.Fatalf("generic turn %+v", res)
@@ -308,5 +318,206 @@ func TestAnApparelAgentIsToldTheVocabularyAndTheContextAndDraftsApparel(t *testi
 	w.want(err, kernel.CodeIdempotencyPayloadConflict)
 	if sends != 1 {
 		t.Fatalf("%d sends for one intent", sends)
+	}
+}
+
+// Review of S7-04, point 1: a task is of a document profile because task.create named that
+// profile's bundle; the runner does not act for a task whose bundle profile is not its target
+// RFQ's. A generic task pointed at an apparel inquiry would save it back as a generic one, and an
+// apparel task would mark a generic inquiry apparel: both are paused with
+// DOCUMENT_PROFILE_MISMATCH at /target/rfq_id before any model call. A task whose RFQ does not
+// exist yet creates it in its bundle's profile.
+func TestTheRunnerDoesNotActForATaskOfAnotherProfileThanItsInquiry(t *testing.T) {
+	w := newAgentWorld(t, false)
+	w.enableApparel()
+	w.apparelDraft() // rfq.apparel, an apparel inquiry a person saved; the fixture's rfq.1 is generic
+	args := func(id string) map[string]any {
+		return map[string]any{"RfqID": id, "CustomerID": "customer.1", "ContactID": "contact.1", "SourceIDs": []string{"src.1"},
+			"Lines": []map[string]any{{"LineID": "L1", "SkuID": "sku.1", "Quantity": "24", "UOM": "PCS", "SourceID": "src.1", "Locator": "第1段"}}}
+	}
+	m := model.NewScripted("scripted-q01-v1", done("一"), done("二"), calls(tc("c1", inqapi.CommandSaveRfq, args("rfq.new.apparel"))), done("三"),
+		calls(tc("c2", inqapi.CommandSaveRfq, args("rfq.new.generic"))), done("四"))
+	r := w.runner(m)
+	apparel, generic := apparelRef(t, r), bundleRef(r)
+	mismatch := func(task string, bundle *tskapi.BundleRef, rfq string) {
+		t.Helper()
+		w.aiTask(task, tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1", RfqID: rfq}, nil, bundle, inqapi.CommandSaveRfq)
+		left := m.Remaining()
+		res := w.turnOn(r, task)
+		v := w.taskView(task)
+		if res.Paused != tskapi.PauseConflict || res.ModelCalls != 0 || res.ToolCalls != 0 || v.Pause == nil ||
+			!strings.Contains(v.Pause.Reason, plugin.CodeDocumentProfileMismatch+" at /target/rfq_id") || len(w.ledger(task)) != 0 || m.Remaining() != left {
+			t.Fatalf("%s (%s on %s): turn %+v, pause %+v", task, bundle.BundleID, rfq, res, v.Pause)
+		}
+	}
+	mismatch("task.generic.on.apparel", generic, "rfq.apparel")
+	mismatch("task.apparel.on.generic", apparel, "rfq.1")
+	// The inquiry the person saved is what it was: nothing wrote it in the other profile.
+	for id, want := range map[string]string{"rfq.apparel": "apparel", "rfq.1": "generic"} {
+		got, err := w.c.INQ.GetRfq(w.clerk, id)
+		w.must(err)
+		if p, _ := plugin.Canonical(got.DocumentProfile, "/"); string(p) != want {
+			t.Fatalf("%s is %q", id, got.DocumentProfile)
+		}
+	}
+	// The same profile on both sides runs.
+	runs := func(task string, bundle *tskapi.BundleRef, rfq string) execution.TurnResult {
+		t.Helper()
+		w.aiTask(task, tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1", RfqID: rfq}, nil, bundle, inqapi.CommandSaveRfq)
+		res := w.turnOn(r, task)
+		if res.Paused != "" || res.ModelCalls == 0 {
+			t.Fatalf("%s (%s on %s): %+v", task, bundle.BundleID, rfq, res)
+		}
+		return res
+	}
+	runs("task.generic.on.generic", generic, "rfq.1")
+	runs("task.apparel.on.apparel", apparel, "rfq.apparel")
+	// An inquiry that does not exist yet is created by the agent's draft, in the bundle's profile.
+	if res := runs("task.apparel.new", apparel, "rfq.new.apparel"); len(res.Receipts) != 1 {
+		t.Fatalf("apparel task creating its RFQ: %+v", res)
+	}
+	if res := runs("task.generic.new", generic, "rfq.new.generic"); len(res.Receipts) != 1 {
+		t.Fatalf("generic task creating its RFQ: %+v", res)
+	}
+	for id, want := range map[string]string{"rfq.new.apparel": "apparel", "rfq.new.generic": "generic"} {
+		got, err := w.c.INQ.GetRfq(w.clerk, id)
+		w.must(err)
+		if p, _ := plugin.Canonical(got.DocumentProfile, "/"); string(p) != want {
+			t.Fatalf("%s was created %q", id, got.DocumentProfile)
+		}
+	}
+}
+
+// Review of S7-04, point 4: listing an earlier apparel bundle's hash in Accepts bridges a change
+// of the model profile or the prompt, not a change of the plugin. A task recorded under plugin
+// 0.1.0 is run by a runner of another model profile that accepts its hash, and is paused by a
+// runner of plugin 0.2.0 that accepts the same hash; an accepted hash this company never recorded
+// says nothing about its plugin and is not run.
+func TestAnAcceptedHashDoesNotCarryATaskToAnotherPlugin(t *testing.T) {
+	w := newAgentWorld(t, false)
+	w.enableApparel()
+	src := func(id string) evdapi.RegisterSource {
+		return evdapi.RegisterSource{SourceID: id, SourceKind: evdapi.KindManualText, ContentText: "合成询价：" + id}
+	}
+	m := model.NewScripted("scripted-q01-v1", calls(tc("c1", evdapi.CommandRegisterSource, src("src.acc.1"))),
+		calls(tc("c2", evdapi.CommandRegisterSource, src("src.acc.2"))), done("不应被调用"))
+	r := w.runner(m)
+	r.MaxSteps = 1
+	old := apparelRef(t, r)
+	w.aiTask("task.acc", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, nil, old, evdapi.CommandRegisterSource)
+	if res := w.turnOn(r, "task.acc"); res.ModelCalls != 1 || res.Lifecycle != tskapi.StateRunning {
+		t.Fatalf("the first turn under plugin 0.1.0: %+v", res)
+	}
+	// Another model profile, the same plugin: the old hash is accepted and the task goes on.
+	other, err := w.c.AI.Runner(ai.RunnerConfig{Scopes: []kernel.Scope{w.scope("company.A")}, Agents: []string{agentID}, Model: m,
+		Profile: execution.ScriptedProfile("scripted-q01-v2"), Budget: execution.Q01DefaultBudget(), Sources: w.c.EVD, Accepts: []string{old.SHA256}})
+	w.must(err)
+	other.MaxSteps = 1
+	w.must(other.Init(context.Background()))
+	if ref := apparelRef(t, other); ref.SHA256 == old.SHA256 {
+		t.Fatal("another model profile gave the same apparel bundle")
+	}
+	if res := w.turnOn(other, "task.acc"); res.ModelCalls != 1 || res.Paused != "" || res.Lifecycle != tskapi.StateRunning {
+		t.Fatalf("an accepted hash under the same plugin: %+v", res)
+	}
+	// Plugin 0.2.0 with the same hash accepted, and the company's activation already at 0.2.0 (written
+	// directly: this tree has no 0.2.0 to enable), so the activation is the runner's plugin and only
+	// the bundle the task recorded still names 0.1.0.
+	upgraded := w.upgradedRunner(m, "0.2.0", old.SHA256)
+	next := plugin.ApparelManifest()
+	next.Version = "0.2.0"
+	activation := func(version, manifest string) {
+		t.Helper()
+		w.must(w.exec("company.A", `UPDATE brant_ext.plugin_activation SET version = '`+version+`', manifest_sha256 = '`+manifest+
+			`' WHERE plugin_id = 'industry.apparel'`))
+	}
+	activation("0.2.0", next.SHA256())
+	left, rows := m.Remaining(), len(w.ledger("task.acc"))
+	res := w.turnOn(upgraded, "task.acc")
+	v := w.taskView("task.acc")
+	if res.Paused != tskapi.PauseConflict || res.ModelCalls != 0 || v.Pause == nil ||
+		!strings.Contains(v.Pause.Reason, "EXECUTION_BUNDLE_INCOMPATIBLE at /execution_bundle/plugins/industry.apparel") ||
+		m.Remaining() != left || len(w.ledger("task.acc")) != rows {
+		t.Fatalf("an accepted hash under another plugin version: %+v, pause %+v", res, v.Pause)
+	}
+	// An accepted hash no runner ever recorded here: its plugin is not known, and it is not run.
+	activation("0.1.0", plugin.ApparelManifest().SHA256())
+	unknown := strings.Repeat("7", 64)
+	w.aiTask("task.acc.unknown", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, nil,
+		&tskapi.BundleRef{BundleID: old.BundleID, SHA256: unknown}, evdapi.CommandRegisterSource)
+	accepting, err := w.c.AI.Runner(ai.RunnerConfig{Scopes: []kernel.Scope{w.scope("company.A")}, Agents: []string{agentID}, Model: m,
+		Profile: execution.ScriptedProfile("scripted-q01-v1"), Budget: execution.Q01DefaultBudget(), Sources: w.c.EVD, Accepts: []string{unknown}})
+	w.must(err)
+	w.must(accepting.Init(context.Background()))
+	w.pausedIncompatible(w.turnOn(accepting, "task.acc.unknown"), "task.acc.unknown", "/execution_bundle/plugins/industry.apparel")
+}
+
+// The runner and the companies' activations (review of S7-04, missing tests): one runner serves
+// two companies, one with the plugin and one without. The company without it holds no apparel
+// bundle and takes no apparel task, and its generic task runs; and when the activation of the
+// other is disabled under a task that is still open (which the commands refuse, so it is written
+// directly), the runner pauses that task before any model call.
+func TestTheRunnerReadsEachCompanysOwnActivation(t *testing.T) {
+	w := newAgentWorld(t, false)
+	w.enableApparel()
+	b := w.scope("company.B")
+	inB := func(id string, kind kernel.ActorKind, permissions ...string) context.Context {
+		g := grantOf(w.trdWorld, id, kind, "company", permissions...)
+		g.Scope = b
+		return w.provision(g)
+	}
+	every := append(append(slices.Clone(allPermissions), tskPermissions...), "action.record_attempt", "action.reconcile")
+	sysB, clerkB := inB("tsk", kernel.ActorSystem, every...), inB("clerk.b", kernel.ActorHuman, append(slices.Clone(every), templatePermissions(t, "sales_clerk")...)...)
+	inB(agentID, kernel.ActorAI, templatePermissions(t, "ai_q01_agent")...)
+	if _, err := w.platform.ProvisionAgentRunner(context.Background(), b); err != nil {
+		t.Fatal(err)
+	}
+	m := model.NewScripted("scripted-q01-v1", done("一"), done("二"), done("不应被调用"))
+	r, err := w.c.AI.Runner(ai.RunnerConfig{Scopes: []kernel.Scope{w.scope("company.A"), b}, Agents: []string{agentID}, Model: m,
+		Profile: execution.ScriptedProfile("scripted-q01-v1"), Budget: execution.Q01DefaultBudget(), Sources: w.c.EVD})
+	w.must(err)
+	w.must(r.Init(context.Background()))
+	apparel := apparelRef(t, r)
+	create := func(task string, bundle *tskapi.BundleRef) error {
+		created, err := w.c.TSK.CreateTask(clerkB, tskapi.CreateTask{IdempotencyKey: w.key(), TaskID: task, GoalCode: tskapi.GoalQuoteReady,
+			ControlMode: tskapi.ModeAI, AgentID: agentID, Target: tskapi.Target{}, ExecutionBundle: bundle})
+		if err != nil {
+			return err
+		}
+		scoped, err := w.c.TSK.ScopeTask(sysB, tskapi.ScopeTask{IdempotencyKey: w.key(), TaskID: task, ExpectedVersion: created.RowVersion})
+		w.must(err)
+		_, err = w.c.TSK.ScopeTask(clerkB, tskapi.ScopeTask{IdempotencyKey: w.key(), TaskID: task, ExpectedVersion: scoped.RowVersion, Note: "范围确认"})
+		w.must(err)
+		_, err = w.c.AI.GrantDelegation(clerkB, policy.GrantDelegation{IdempotencyKey: w.key(), DelegationID: "del." + task, AgentID: agentID, TaskID: task,
+			Capabilities: []string{evdapi.CommandRegisterSource}, Autonomy: "draft", ExpiresAt: time.Now().Add(24 * time.Hour)})
+		return err
+	}
+	w.want(create("task.b.apparel", apparel), plugin.CodePluginNotEnabled)
+	w.must(create("task.b.generic", bundleRef(r)))
+	w.aiTask("task.a.apparel", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, nil, apparel, evdapi.CommandRegisterSource)
+	for task, scope := range map[string]kernel.Scope{"task.a.apparel": w.scope("company.A"), "task.b.generic": b} {
+		res, err := r.Turn(context.Background(), scope, agentID, task)
+		w.must(err)
+		if res.ModelCalls != 1 || res.Paused != "" {
+			t.Fatalf("%s: %+v", task, res)
+		}
+	}
+	ref := executionevidence.Ref{BundleID: apparel.BundleID, SHA256: apparel.SHA256}
+	if _, err = w.c.AI.ExecutionBundle(w.clerk, ref); err != nil {
+		t.Fatalf("company.A, which runs an apparel task, holds no apparel bundle: %v", err)
+	}
+	if _, err = w.c.AI.ExecutionBundle(clerkB, ref); err == nil {
+		t.Fatal("company.B, which never enabled the plugin, holds the apparel bundle")
+	}
+	if _, err = w.c.AI.ExecutionBundle(clerkB, r.Ref()); err != nil {
+		t.Fatalf("company.B's generic bundle: %v", err)
+	}
+	// The activation is disabled under an open apparel task. plugin.disable refuses that, so the row
+	// is written directly: the runner must not rely on the commands having kept the invariant.
+	w.aiTask("task.a.open", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, nil, apparel, evdapi.CommandRegisterSource)
+	w.must(w.exec("company.A", `UPDATE brant_ext.plugin_activation SET status = 'disabled' WHERE plugin_id = 'industry.apparel'`))
+	w.pausedIncompatible(w.turnOn(r, "task.a.open"), "task.a.open", "/execution_bundle/plugins/industry.apparel")
+	if m.Remaining() != 1 {
+		t.Fatal("a model was asked for a task whose plugin is disabled")
 	}
 }

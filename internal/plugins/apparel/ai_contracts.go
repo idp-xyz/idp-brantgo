@@ -2,6 +2,7 @@ package apparel
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strconv"
 	"time"
@@ -312,6 +313,14 @@ func costContext(in plugin.ContextInput, styles map[string]plugin.ContextStyle) 
 // not read is unknown, never satisfied: the sample stage the policy requires without SampleGuard's
 // answer for a line, and a quote without a guarded cost BOM.
 func (AI) CheckOutcome(in plugin.OutcomeInput) ([]plugin.CheckResult, error) {
+	return checkOutcome(in, checkOfRule)
+}
+
+// checkOutcome is CheckOutcome with the rule-to-check map given. A finding of a rule the map does
+// not hold is an error, never a finding left out: a rule added to the validator without a check
+// would otherwise refuse an activation and leave the goal satisfied. The platform answers every
+// registered check unknown on that error.
+func checkOutcome(in plugin.OutcomeInput, checks map[string]string) ([]plugin.CheckResult, error) {
 	q := in.Quote
 	findings, err := NewQuoteValidator().ValidateQuote(q)
 	if err != nil {
@@ -335,8 +344,11 @@ func (AI) CheckOutcome(in plugin.OutcomeInput) ([]plugin.CheckResult, error) {
 			Path: "/cost_snapshot_ref", RuleID: RuleCostBOM})
 	}
 	for _, f := range findings {
-		check, ok := checkOfRule[f.RuleID]
-		if !ok || unread[check+"\x1f"+f.Path+"\x1f"+f.Subject] {
+		check, ok := checks[f.RuleID]
+		if !ok {
+			return nil, fmt.Errorf("apparel: rule %s of quote.validate.v1 answers no outcome check", f.RuleID)
+		}
+		if unread[check+"\x1f"+f.Path+"\x1f"+f.Subject] {
 			continue
 		}
 		r := plugin.CheckResult{CheckID: check, Required: true, Code: f.Code, Path: f.Path, Subject: f.Subject, RuleID: f.RuleID}

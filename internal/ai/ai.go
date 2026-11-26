@@ -77,8 +77,11 @@ type Layer struct {
 	// Industry are the industry task profiles of the process (WBS S7-04): each has its own
 	// capability registry and gateway, beside Registry and Gateway, which stay the Q01 profile's.
 	Industry []IndustryProfile
-	ledger   *action.Ledger
-	tasks    execution.RunnerTasks
+	// Inquiries reads the RFQ a task targets as its agent (execution.Runner.Rfqs); nil: the runner
+	// does not compare a task's profile with its inquiry's.
+	Inquiries execution.Inquiries
+	ledger    *action.Ledger
+	tasks     execution.RunnerTasks
 }
 
 // IndustryProfile is an industry task profile: the plugin registration that declares it, the
@@ -87,6 +90,14 @@ type IndustryProfile struct {
 	Registration plugin.Registration
 	Registry     *capability.Registry
 	Reads        execution.IndustryReads
+	// Unbound are the actions the plugin declares that the platform offers no agent
+	// (capability.Industry.Unbound); the composition root logs them when the runner starts.
+	Unbound []string
+}
+
+// WithInquiries wires the read of a task's target RFQ, made as the task's agent.
+func WithInquiries(rfqs execution.Inquiries) Option {
+	return func(l *Layer) { l.Inquiries = rfqs }
 }
 
 // WithIndustry adds industry task profiles. A delegation may name, and an approval grant may bind,

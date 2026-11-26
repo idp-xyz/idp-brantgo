@@ -112,7 +112,7 @@ func (l *Layer) Runner(cfg RunnerConfig) (*execution.Runner, error) {
 	return &execution.Runner{Executor: l.Execution, Tasks: l.tasks, Gateway: l.Gateway, DB: l.ledger.DB, Evidence: l.Evidence,
 		Model: cfg.Model, Bundle: bundle, Prompt: execution.Q01Prompt, Accepts: cfg.Accepts, Sources: cfg.Sources, Scopes: cfg.Scopes,
 		Agents: cfg.Agents, MaxSteps: cfg.MaxSteps, Clock: l.Evidence.Clock, Logger: cfg.Logger, Runtime: cfg.Runtime, Trace: cfg.Trace,
-		Profiles: profiles}, nil
+		Profiles: profiles, Rfqs: l.Inquiries}, nil
 }
 
 // ModelCalls returns the model and tool calls of a task (ai.read), audited as ai.model_call.list,

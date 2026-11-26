@@ -212,10 +212,6 @@ func (h *createCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 	}
 	if e := c.ExecutionBundle; e != nil {
 		r.Bundle = &task.Bundle{ID: e.BundleID, SHA256: e.SHA256}
-		// A task of an industry task profile starts only while the profile's plugin is active.
-		if err := requireProfile(ctx, exec, e.BundleID); err != nil {
-			return action.Outcome{}, err
-		}
 	}
 	if r.Owner == "" && d.Actor.Kind == kernel.ActorHuman {
 		r.Owner = d.Actor.ID
@@ -229,6 +225,14 @@ func (h *createCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 	}
 	if r.Agent != "" {
 		if _, err := qualify(ctx, exec, r.Agent, kernel.ActorAI, "/args/agent_id"); err != nil {
+			return action.Outcome{}, err
+		}
+	}
+	if r.Bundle != nil {
+		// A task of an industry task profile starts only while the profile's plugin is active. The
+		// activation is locked FOR SHARE after the authority rows of the owner and the agent, as every
+		// command locks them (ADR-BR-011: own root, authority, the plugin's activation).
+		if err := requireProfile(ctx, exec, r.Bundle.ID); err != nil {
 			return action.Outcome{}, err
 		}
 	}

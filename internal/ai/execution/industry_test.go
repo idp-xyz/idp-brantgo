@@ -1,7 +1,10 @@
 package execution
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
 	"go.idp.xyz/idp-brant/internal/ai/capability"
 	"go.idp.xyz/idp-brant/internal/ai/executionevidence"
@@ -101,5 +104,66 @@ func TestATaskOfAnotherPluginVersionIsNotRunAPPT09(t *testing.T) {
 		if err = bad.initProfiles(genericRef); err == nil {
 			t.Errorf("%s: the profile is served", name)
 		}
+	}
+}
+
+// Review of S7-04, point 6: a task profile's step limit lowers the operator's (-max-steps), it
+// never raises it; the runner's own profile takes the operator's.
+func TestTheSmallerStepLimitApplies(t *testing.T) {
+	for _, c := range []struct{ operator, profile, want int }{{3, 8, 3}, {20, 8, 8}, {8, 8, 8}, {5, 0, 5}} {
+		tr := &turn{r: &Runner{MaxSteps: c.operator}, p: served{maxSteps: c.profile}}
+		if got := tr.steps(); got != c.want {
+			t.Errorf("operator %d, profile %d: %d steps, want %d", c.operator, c.profile, got, c.want)
+		}
+	}
+}
+
+// Review of S7-04: a hash the operator accepts does not make the runner serve a bundle of an
+// industry profile it has no profile for; only an earlier bundle of its own Q01 profile is accepted
+// by hash alone.
+func TestAnAcceptedHashDoesNotServeAnUnservedIndustryBundle(t *testing.T) {
+	q01, _ := capability.Q01Registry(capability.Q01Targets{})
+	generic, _ := Q01Bundle(q01, ScriptedProfile("scripted-q01-v1"), Q01DefaultBudget())
+	ref, _ := generic.Ref()
+	old := executionevidence.SHA256Hex([]byte("an earlier bundle"))
+	r := &Runner{Bundle: generic, Prompt: Q01Prompt, Accepts: []string{old}}
+	if err := r.initProfiles(ref); err != nil {
+		t.Fatal(err)
+	}
+	served := func(id string) error {
+		_, err := r.servedFor(tskapi.TaskView{ExecutionBundle: &tskapi.BundleRef{BundleID: id, SHA256: old}})
+		return err
+	}
+	if err := served(Q01BundleID); err != nil {
+		t.Fatalf("an accepted earlier Q01 bundle: %v", err)
+	}
+	if err := served("q01.agent.v0"); err != nil {
+		t.Fatalf("an accepted earlier bundle of the generic profile under another ID: %v", err)
+	}
+	if err := served(ApparelBundleID); err == nil {
+		t.Fatal("an accepted hash made a runner without the apparel profile serve an apparel task")
+	}
+}
+
+type badContext struct{ industry }
+
+func (badContext) Context(plugin.ContextInput) ([]plugin.ContextResult, error) {
+	return []plugin.ContextResult{{Subject: plugin.SubjectStyleMatrix, Key: "L1", Freshness: "fresh"},
+		{Subject: plugin.SubjectCostBOM, Key: "inquiry", Freshness: plugin.FreshStale, Reason: "no_adoptable_cost_snapshot"}}, nil
+}
+
+// Design 7.2, context.provider.v1: what a provider answers that is not one of the four freshness
+// values is told to the agent as unconfirmed, never passed on and never read as current.
+func TestAnInvalidFreshnessIsToldAsUnconfirmed(t *testing.T) {
+	reg := plugin.Registration{Manifest: plugin.ApparelManifest(), TaskProfile: industry{}, Context: badContext{}}
+	facts, err := IndustryContext(reg, IndustryReads{})(t.Context(), tskapi.TaskView{}, time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(facts)
+	got := string(raw)
+	if strings.Contains(got, "fresh\"") || !strings.Contains(got, `"subject":"style_matrix","key":"L1","freshness":"unconfirmed","reason":"provider_answer_invalid"`) ||
+		!strings.Contains(got, `"freshness":"stale","reason":"no_adoptable_cost_snapshot"`) {
+		t.Fatalf("industry facts %s", got)
 	}
 }

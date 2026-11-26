@@ -92,6 +92,9 @@ type act struct {
 	reg  Registration
 	row  *postgres.Activation
 	busy bool
+	// checked is the row version of the draining activation whose in-flight work Prepare read; 0
+	// when Prepare did not find the activation draining and so read none.
+	checked int64
 }
 
 func (h *act) Lock(ctx context.Context, exec bentopg.Executor) error {
@@ -199,9 +202,16 @@ func (s Service) Disable(ctx context.Context, cmd DisablePlugin) (Receipt, error
 type disableHandler struct{ *act }
 
 func (h disableHandler) Prepare(ctx context.Context) error {
-	profile, check, err := h.prepareRow(ctx)
-	if err != nil || !check || h.s.InFlight == nil {
+	h.busy, h.checked = false, 0
+	profile, version, err := h.prepareRow(ctx)
+	if err != nil || version == 0 {
 		return err
+	}
+	// The in-flight work is read for this draining row and no other: Apply disables only the row
+	// version this read was made for.
+	h.checked = version
+	if h.s.InFlight == nil {
+		return nil
 	}
 	// InFlight opens the downstream contexts' own transactions. It must not run on the context
 	// that still carries this platform's executor. In draining_readonly the guard refuses every
@@ -231,6 +241,14 @@ func (h disableHandler) Apply(ctx context.Context, exec bentopg.Executor, d auth
 	if h.busy {
 		return action.Outcome{}, InUse()
 	}
+	if h.checked != h.row.RowVersion {
+		// Prepare read the in-flight work for another state of the activation than the one locked now:
+		// it saw the plugin active (and read nothing) and plugin.enter_readonly committed in between,
+		// or the row moved otherwise. Disabling on that read could leave apparel documents or tasks
+		// open under a disabled plugin, so nothing is decided; the command is sent again.
+		return action.Outcome{}, kernel.Reject(kernel.CodeVersionConflict, "/args/plugin_id",
+			"The plugin's activation changed while the command was prepared; send plugin.disable again")
+	}
 	now := h.s.Clock.Now()
 	next := *h.row
 	next.Status = StatusDisabled
@@ -244,9 +262,10 @@ func (h disableHandler) Apply(ctx context.Context, exec bentopg.Executor, d auth
 	return action.Outcome{ObjectID: h.id, RowVersion: next.RowVersion, Status: StatusDisabled}, nil
 }
 
-// prepareRow reads the activation in its own transaction and returns the profile to check.
-// The in-flight read happens after this returns, outside any transaction.
-func (h disableHandler) prepareRow(ctx context.Context) (profile DocumentProfile, check bool, err error) {
+// prepareRow reads the activation in its own transaction and returns, for a draining activation,
+// the profile to check and the row version the check is made for (0 otherwise). The in-flight
+// read happens after this returns, outside any transaction.
+func (h disableHandler) prepareRow(ctx context.Context) (profile DocumentProfile, version int64, err error) {
 	err = h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
 		row, err := postgres.Load(ctx, exec, h.s.scope(ctx), h.id, postgres.NoLock)
 		if err != nil || row == nil {
@@ -254,11 +273,11 @@ func (h disableHandler) prepareRow(ctx context.Context) (profile DocumentProfile
 		}
 		if row.Status == StatusDraining {
 			profile = DocumentProfile(row.DocumentProfile)
-			check = true
+			version = row.RowVersion
 		}
 		return nil
 	})
-	return profile, check, err
+	return profile, version, err
 }
 
 // ListPlugins returns every registered plugin with the company's activation. A plugin that was

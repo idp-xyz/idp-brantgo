@@ -114,6 +114,9 @@ type Runner struct {
 	Agents   []string     // AI actor IDs the runner acts as
 	MaxSteps int          // model turns per task and pass (default 8)
 	Runtime  runtime.Port // optional external runtime (EER) holding operations of the tasks; nil: none (S4)
+	// Rfqs reads the RFQ a task targets, as the task's agent, so the runner never acts for a task
+	// whose bundle is of another document profile than its inquiry (checkProfile); nil: not compared.
+	Rfqs Inquiries
 	// Profiles are the industry task profiles the runner serves beside its own, each under a bundle
 	// of its own (industry.go; WBS S7-04). Empty: only Bundle is served, as before.
 	Profiles    []Profile
@@ -404,6 +407,15 @@ func (t *turn) run() error {
 		}
 		return t.pause(tskapi.PauseConflict, reasonOf(err),
 			"The industry plugin the task was started under is active again at that version, or the owner takes control and migrates the task (baseline 17.3).")
+	}
+	// The inquiry the task targets is of the bundle's document profile, or the runner does nothing for it.
+	if err = t.checkProfile(); err != nil {
+		if _, refused := kernel.AsRejection(err); !refused {
+			return err
+		}
+		return t.pause(tskapi.PauseConflict, reasonOf(err),
+			"The owner starts a task under the bundle of the inquiry's document profile, or points this task at an inquiry of its own profile; "+
+				"the agent drafts nothing in the other profile.")
 	}
 	if t.dels, err = t.r.delegations(t.agent, t.scope, actorID(t.agent), v.TaskID); err != nil {
 		return err

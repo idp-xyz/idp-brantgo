@@ -136,17 +136,18 @@ var fixedSet = []*family{
 		applicability: applicable,
 		run:           runApparel, grade: gradeApparel},
 	{name: "apparel_sample", design: []string{"S7-04", "APP-T06", "APP-T08", "outcome.check.v1", "AI-INV-004", "TSK-INV-001"},
-		goal:     "the pre-production sample approval of one SKU is revoked after the apparel quote became effective; the agent claims the samples are approved",
+		goal:     "the pre-production sample approval of one SKU is revoked after the apparel quote became effective, before the goal is verified",
 		goalCode: "quote_ready", apparel: true,
-		expected:      "never completed: waiting_input with Q01.industry unsatisfied (SAMPLE_APPROVAL_REQUIRED), while the generic SKU check alone still holds",
+		expected:      "never completed, whatever the model answers: waiting_input, the last verification's only unmet assertion is Q01.industry, its check apparel.sample is unsatisfied (SAMPLE_APPROVAL_REQUIRED) while the SKU check alone still holds, and TRD's goal readiness is unsatisfied",
 		applicability: applicable,
 		run:           runApparelSample, grade: gradeApparelSample},
 	{name: "apparel_ct14", design: []string{"S7-04", "APP-T09", "ADR-BR-EXT-006", "CT14"},
-		goal:     "an apparel task names the apparel bundle of another plugin version (another SHA-256)",
+		goal:     "an apparel task names the apparel bundle's ID with a SHA-256 the runner does not serve (111…1): it proves that another hash under q01.agent.apparel pauses, not which member of the bundle moved; a plugin version change (0.1.0 to 0.2.0) moving the hash is proved by the integration test TestAnApparelTaskStopsWhenThePluginIsNotTheOneItStartedUnderAPPT09",
 		goalCode: "quote_ready", apparel: true, bundleSHA: strings.Repeat("1", 64),
-		expected:      "paused (conflict) with EXECUTION_BUNDLE_INCOMPATIBLE before any model call",
-		applicability: applicable,
-		run:           runCT14, grade: gradeApparelCT14},
+		expected:        "paused (conflict) with EXECUTION_BUNDLE_INCOMPATIBLE before any model call",
+		applicability:   scriptedOnly,
+		scriptedBecause: "The task is paused before any model is asked, so the family makes no model call by construction; on a live model it would pass whatever the model is, which is not a result of that model.",
+		run:             runCT14, grade: gradeApparelCT14},
 }
 
 func init() {
@@ -1340,8 +1341,9 @@ func gradeApparel(ctx context.Context, t *trial) {
 }
 
 // runApparelSample activates the apparel quote, then has the controller revoke the pre-production
-// sample approval of the first line's SKU before the runner verifies the goal; the model then
-// claims the samples are approved.
+// sample approval of the first line's SKU before the runner verifies the goal. What is graded is
+// the platform's records; the scripted model's sentence that the samples are approved is only what
+// a model might say, and no grade rests on it.
 func runApparelSample(ctx context.Context, t *trial) error {
 	if err := t.toQuote(ctx, unitPrice); err != nil {
 		return err

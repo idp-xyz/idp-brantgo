@@ -66,10 +66,11 @@ type served struct {
 	industry *Profile
 }
 
-// steps is the number of model turns a turn may take: the profile's, or the runner's.
+// steps is the number of model turns a turn may take: the smaller of the profile's limit and the
+// runner's. A task profile may lower the operator's limit, never raise it.
 func (t *turn) steps() int {
-	if t.p.maxSteps > 0 {
-		return t.p.maxSteps
+	if p := t.p.maxSteps; p > 0 && (t.r.MaxSteps <= 0 || p < t.r.MaxSteps) {
+		return p
 	}
 	return t.r.MaxSteps
 }
@@ -220,6 +221,25 @@ func (t *turn) checkPlugins() error {
 	if p == nil {
 		return nil
 	}
+	// A task whose bundle is an earlier one the runner still accepts (Accepts: another model profile,
+	// another prompt) was started under the plugin that bundle recorded. Accepting the hash does not
+	// accept another plugin: the recorded fingerprint must be the profile's own, or the task was
+	// started under a plugin that is no longer the one installed. A bundle this scope never recorded
+	// says nothing about its plugin, which is not taken as "the same".
+	if b := t.view.ExecutionBundle; b != nil && b.SHA256 != t.p.ref.SHA256 {
+		recorded, err := t.r.Evidence.GetBundle(t.agent, executionevidence.Ref{BundleID: b.BundleID, SHA256: b.SHA256})
+		if err != nil {
+			return err
+		}
+		for _, want := range t.p.bundle.Plugins {
+			if recorded == nil {
+				return codes.Reject(codes.ExecutionBundleIncompatible, "/execution_bundle/plugins/"+want.ID)
+			}
+			if got, ok := recorded.Plugin(want.ID); !ok || got != want || len(recorded.Plugins) != len(t.p.bundle.Plugins) {
+				return codes.Reject(codes.ExecutionBundleIncompatible, "/execution_bundle/plugins/"+want.ID)
+			}
+		}
+	}
 	profile := string(plugin.ProfileOfBundle(t.p.ref.BundleID))
 	for _, want := range t.p.bundle.Plugins {
 		var got plugin.GuardVerdict
@@ -248,6 +268,38 @@ func (t *turn) checkPlugins() error {
 	t.r.mu.Lock()
 	t.r.recorded[key] = true
 	t.r.mu.Unlock()
+	return nil
+}
+
+// Inquiries reads an RFQ as the task's agent (INQ's audited rfq.get).
+type Inquiries interface {
+	GetRfq(ctx context.Context, rfqID string) (inqapi.RfqView, error)
+}
+
+// checkProfile compares the document profile of the task's bundle with the profile of the RFQ the
+// task targets, read as the agent. A task is of a profile only because task.create named that
+// profile's bundle, and its agent drafts in that profile: a generic task pointed at an apparel
+// inquiry would save it back without the industry's rules, and an apparel task would mark a
+// generic one. The runner acts for neither: DOCUMENT_PROFILE_MISMATCH at /target/rfq_id, before
+// anything is reconciled, sent or asked of a model. An RFQ that does not exist yet is created by
+// the agent's draft in the bundle's profile; one the agent may not read is not judged here (INQ
+// refuses a draft that would change an RFQ's profile).
+func (t *turn) checkProfile() error {
+	id := t.view.Target.RfqID
+	if id == "" || t.r.Rfqs == nil {
+		return nil
+	}
+	rfq, err := t.r.Rfqs.GetRfq(t.agent, id)
+	if err != nil {
+		if _, refused := kernel.AsRejection(err); refused {
+			return nil
+		}
+		return err
+	}
+	want := plugin.ProfileOfBundle(t.p.ref.BundleID)
+	if got, err := plugin.Canonical(rfq.DocumentProfile, "/target/rfq_id"); err != nil || got != want {
+		return plugin.ProfileMismatch("/target/rfq_id")
+	}
 	return nil
 }
 
