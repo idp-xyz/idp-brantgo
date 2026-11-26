@@ -165,6 +165,31 @@ var brcLines = []struct{ id, sku, qty, net, purchase string }{
 
 var brcUSD = kernel.MustCurrency("USD", 2)
 
+// brcFigures are the cost side of the chain in minor units of USD: what the suppliers ask a piece,
+// what each scenario costs, what the quote earns on its 960.00 and what is bought from supplier.A.
+// They are BRC-001's (brc001Figures) unless a variant of the chain states its own before it runs:
+// the apparel chain in cut_make_trim buys a processing fee, not a garment (WBS S7-03,
+// s7_apparel_chain_http_integration_test.go).
+type brcFigures struct {
+	priceA, priceB string   // unit prices of offer.A and offer.B, USD per PCS
+	costA, costB   string   // the totals of scenario.A (the frozen snapshot) and scenario.B
+	profit, margin string   // 960.00 less costA, and that as a percentage of 960.00
+	purchase       string   // the net of the purchase from supplier.A
+	linePurchase   []string // the same by line of brcLines
+	inputTax       string   // the VAT of supplier.A's invoice, 13 % of purchase, in USD
+}
+
+// brc001Figures are BRC-001's: 5.00 and 5.30 a piece, 660.00 and 696.00, profit 300.00 (31.25 %),
+// purchase 600.00, input VAT 78.00.
+func brc001Figures() brcFigures {
+	f := brcFigures{priceA: "5.00", priceB: "5.30", costA: "66000", costB: "69600", profit: "30000", margin: "31.25", purchase: "60000",
+		inputTax: "78.00"}
+	for _, l := range brcLines {
+		f.linePurchase = append(f.linePurchase, l.purchase)
+	}
+	return f
+}
+
 // brcMajor is minor in major units of USD ("96000" → "960.00").
 func brcMajor(t *testing.T, minor string) string {
 	t.Helper()
@@ -277,6 +302,13 @@ type brc001 struct {
 	// (8.00 otherwise): the price proposal's, in trd_price_proposal_integration_test.go.
 	targetMargin string
 	unitPrices   map[string]string
+
+	// What a variant of the chain adds or changes (the apparel chain, WBS S7-03). BRC-001 itself
+	// leaves the three maps nil and the figures its own, and every step is what it was: rfqExtra is
+	// merged into rfq.1's draft, scenarioExtra into the data of both cost scenarios, quoteExtra into
+	// quote.1's data.
+	rfqExtra, scenarioExtra, quoteExtra map[string]any
+	fig                                 brcFigures
 }
 
 func newBRC001(t *testing.T) *brc001 { return newBRC001With(t, bootstrap.PlatformConfig{}) }
@@ -290,7 +322,7 @@ func newBRC001With(t *testing.T, opt bootstrap.PlatformConfig) *brc001 {
 	t.Cleanup(srv.Close)
 	from := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 	b := &brc001{t: t, w: w, base: srv.URL, is: is, report: "BRANT_BRC001_REPORT", from: from, until: from.Add(24 * time.Hour),
-		goods: map[string]map[string]any{}, sale: map[string]map[string]any{},
+		goods: map[string]map[string]any{}, sale: map[string]map[string]any{}, fig: brc001Figures(),
 		place: map[string]any{"kind": trdapi.PlaceKind, "id": "DEHAM", "revision": 1}}
 	var version string
 	if err = pgtest.AppPool(t).QueryRow(context.Background(), "SHOW server_version").Scan(&version); err != nil {
@@ -561,8 +593,12 @@ func (b *brc001) front() {
 		lines = append(lines, map[string]any{"line_id": l.id, "sku_id": l.sku, "quantity": l.qty, "uom": "PCS", "source_id": "source.1",
 			"locator": fmt.Sprintf("第1段，第%d项", i+1)})
 	}
-	b.cmd(brcSales, "inq", inqapi.Contract, "rfq.save_draft", map[string]any{"id": "rfq.1", "expected_version": 0, "customer_id": "customer.1",
-		"contact_id": "contact.1", "source_ids": []string{"source.1"}, "lines": lines})
+	draft := map[string]any{"id": "rfq.1", "expected_version": 0, "customer_id": "customer.1",
+		"contact_id": "contact.1", "source_ids": []string{"source.1"}, "lines": lines}
+	for k, v := range b.rfqExtra {
+		draft[k] = v
+	}
+	b.cmd(brcSales, "inq", inqapi.Contract, "rfq.save_draft", draft)
 	ready := b.cmd(brcSales, "inq", inqapi.Contract, "rfq.confirm_scope", map[string]any{"id": "rfq.1", "expected_version": 1,
 		"evidence_ids": []string{"source.1"}})
 	if ready["status"] != inqapi.StatusReady || ready["row_version"] != float64(2) {
@@ -634,8 +670,8 @@ func (b *brc001) sourcing() {
 	b.phase = "SUP supply conditions"
 	b.source(brcBuyer, "supplier.quotes", "合成供应商报价：supplier.A 5.00 USD/PCS，supplier.B 5.30 USD/PCS，ST01 四个规格，"+
 		"MOQ 100 PCS 按 ST01 款号合计；provider.1 海运 CNSHA→DEHAM 60.00 USD。")
-	for _, s := range []struct{ supplier, request, offer, price string }{{"supplier.A", "request.A", "offer.A", "5.00"},
-		{"supplier.B", "request.B", "offer.B", "5.30"}} {
+	for _, s := range []struct{ supplier, request, offer, price string }{{"supplier.A", "request.A", "offer.A", b.fig.priceA},
+		{"supplier.B", "request.B", "offer.B", b.fig.priceB}} {
 		b.party(brcBuyer, s.supplier, []string{ptyapi.RoleSupplier}, "evidence")
 		supplier := map[string]any{"party_id": s.supplier, "row_version": 2}
 		rfq := map[string]any{"rfq_id": "rfq.1", "row_version": b.rfqVersion}
@@ -687,9 +723,13 @@ func (b *brc001) scenario(offer, reason string) map[string]any {
 		allocations = append(allocations, map[string]any{"rfq_line_id": l.id, "purchase_quantity": l.qty, "purchase_unit_ref": b.pcs,
 			"source": map[string]any{"kind": cstapi.SupplySupplierOffer, "id": offer, "revision": 1, "condition_line_id": fmt.Sprintf("OL%d", i+1)}})
 	}
-	return map[string]any{"context_ref": map[string]any{"context_id": "context.1", "revision": 1}, "allocations": allocations,
+	data := map[string]any{"context_ref": map[string]any{"context_id": "context.1", "revision": 1}, "allocations": allocations,
 		"logistics_offer_refs": []any{map[string]any{"kind": cstapi.SupplyLogisticsOffer, "id": "log.1", "revision": 1}},
 		"selection_reason":     reason}
+	for k, v := range b.scenarioExtra {
+		data[k] = v
+	}
+	return data
 }
 
 // costing is ES-01 steps 8–10: the buyer drafts costing context.1 and both scenarios, cost.checker
@@ -712,7 +752,7 @@ func (b *brc001) costing() {
 		"working_revision": 1, "evidence": []any{map[string]any{"source_id": "source.1", "locator": "第1段：四个SKU合计120 PCS"}}})
 
 	evaluations := map[string]map[string]any{}
-	for _, s := range []struct{ scenario, offer, total string }{{"scenario.A", "offer.A", "66000"}, {"scenario.B", "offer.B", "69600"}} {
+	for _, s := range []struct{ scenario, offer, total string }{{"scenario.A", "offer.A", b.fig.costA}, {"scenario.B", "offer.B", b.fig.costB}} {
 		b.cmd(brcBuyer, "cst", cstapi.Contract, "cost_scenario.save_draft", map[string]any{"id": s.scenario, "expected_version": 0,
 			"data": b.scenario(s.offer, "同规格同条款："+s.offer+" 全部四行，含 log.1 海运费")})
 		r := b.cmd(brcCostChecker, "cst", cstapi.Contract, "cost_scenario.evaluate", map[string]any{"id": s.scenario, "expected_version": 1})
@@ -727,19 +767,19 @@ func (b *brc001) costing() {
 	a := evaluations["scenario.A"]
 	f := b.cmd(brcCostChecker, "cst", cstapi.Contract, "cost_snapshot.freeze", map[string]any{"scenario_id": "scenario.A", "expected_version": 1,
 		"evaluation_id": a["evaluation_id"], "result_hash": a["result_hash"],
-		"selection_reason": "同口径成本已核实：supplier.A 660.00 USD 低于 supplier.B 696.00 USD"})
+		"selection_reason": "同口径成本已核实：supplier.A " + brcMajor(b.t, b.fig.costA) + " USD 低于 supplier.B " + brcMajor(b.t, b.fig.costB) + " USD"})
 	b.snapshotID = brcStr(f["object_id"])
 	snap := b.get(brcCostChecker, "/api/brant/v1/cst/cost_snapshots/"+b.snapshotID)
-	if snap["total_minor"] != "66000" || snap["currency"] != "USD" || snap["result_hash"] != a["result_hash"] || snap["scenario_id"] != "scenario.A" {
+	if snap["total_minor"] != b.fig.costA || snap["currency"] != "USD" || snap["result_hash"] != a["result_hash"] || snap["scenario_id"] != "scenario.A" {
 		b.t.Fatalf("snapshot %v", snap)
 	}
 	b.resultHash = brcStr(snap["result_hash"])
 	b.record.Amounts["cost_snapshot_minor"] = brcStr(snap["total_minor"])
 	b.record.Amounts["cost_snapshot"] = brcMajor(b.t, brcStr(snap["total_minor"])) + " USD"
-	if b.record.Amounts["cost_snapshot"] != "660.00 USD" {
+	if b.record.Amounts["cost_snapshot"] != brcMajor(b.t, b.fig.costA)+" USD" {
 		b.t.Fatalf("cost snapshot %s", b.record.Amounts["cost_snapshot"])
 	}
-	b.record.Amounts["scenario_B_minor"] = "69600"
+	b.record.Amounts["scenario_B_minor"] = b.fig.costB
 	b.fact("snapshot_id", b.snapshotID, "result_hash", b.resultHash, "total_minor", snap["total_minor"],
 		"total", b.record.Amounts["cost_snapshot"])
 	adopt := b.get(brcSales, "/api/brant/v1/cst/cost_snapshots/"+b.snapshotID+"/adoptability")
@@ -777,6 +817,9 @@ func (b *brc001) quoteData() (data map[string]any, proof []any) {
 		"payment_terms_ref": b.payment, "document_template_ref": b.template, "sequence_ref": b.seq,
 		"expires_at":     kernel.FormatTimestamp(time.Now().Add(72 * time.Hour)),
 		"customer_notes": "客户可见说明：BRC-001 合成样例，ST01 红/蓝 × S/M。", "evidence": proof}
+	for k, v := range b.quoteExtra {
+		data[k] = v
+	}
 	return data, proof
 }
 
@@ -798,7 +841,7 @@ func (b *brc001) quote() {
 	b.quoteHash = brcStr(rev["business_hash"])
 	calc := brcMap(rev["calculation"])
 	if len(b.quoteHash) != 64 || calc["net_minor"] != "96000" || calc["tax_minor"] != "0" || calc["payable_minor"] != "96000" ||
-		calc["cost_minor"] != "66000" || calc["profit_minor"] != "30000" || calc["margin_rule"] != "pass" ||
+		calc["cost_minor"] != b.fig.costA || calc["profit_minor"] != b.fig.profit || calc["margin_rule"] != "pass" ||
 		brcDig(calc, "payments", 0, "amount_minor") != "28800" || brcDig(calc, "payments", 1, "amount_minor") != "67200" {
 		b.t.Fatalf("frozen calculation %v", calc)
 	}
@@ -818,7 +861,7 @@ func (b *brc001) quote() {
 		"review_request_id": "review.quote.1", "target_command": trdapi.TargetActivate})
 	decide := map[string]any{"quote_id": "quote.1", "expected_version": 3, "review_request_id": "review.quote.1", "business_hash": b.quoteHash,
 		"decision": trdapi.DecisionApprove, "approval_id": "approval.quote.1", "expires_at": kernel.FormatTimestamp(time.Now().Add(24 * time.Hour)),
-		"reason": "内容核对无误：毛利率 31.25% 不低于 25%", "evidence": proof}
+		"reason": "内容核对无误：毛利率 " + b.fig.margin + "% 不低于 25%", "evidence": proof}
 	// The author froze and submitted the revision: it cannot approve it (TRD-INV-004).
 	b.refused(brcSales, "trd", trd, "quote.review.decide", decide, http.StatusUnprocessableEntity, trdapi.CodeIndependentReviewRequired)
 	b.cmd(brcQuoteReviewer, "trd", trd, "quote.review.decide", decide)
@@ -1108,13 +1151,13 @@ func (b *brc001) readBack() {
 	d := b.get(brcPurchaser, "/api/brant/v1/pur/purchase_drafts/purchase.1")
 	if d["state"] != purapi.StatusPrepared || d["order_id"] != "order.1" || d["order_hash"] != b.orderHash ||
 		d["order_revision"] != float64(b.orderRevision) || d["supplier_id"] != "supplier.A" || d["currency"] != "USD" ||
-		d["net_minor"] != "60000" || d["tax_minor"] != "0" || d["gross_minor"] != "60000" ||
+		d["net_minor"] != b.fig.purchase || d["tax_minor"] != "0" || d["gross_minor"] != b.fig.purchase ||
 		d["commitment_state"] != purapi.CommitmentNotCommitted || len(brcList(d["lines"])) != len(brcLines) {
 		b.t.Fatalf("draft %v", d)
 	}
 	for i, l := range brcLines {
 		line := brcMap(brcDig(d, "lines", i))
-		if line["order_line_id"] != l.id || line["net_minor"] != l.purchase || line["purchase_quantity"] != l.qty || line["same_source"] != true ||
+		if line["order_line_id"] != l.id || line["net_minor"] != b.fig.linePurchase[i] || line["purchase_quantity"] != l.qty || line["same_source"] != true ||
 			line["cost_variance_minor"] != "0" {
 			b.t.Fatalf("draft line %d %v", i, line)
 		}
@@ -1127,12 +1170,12 @@ func (b *brc001) readBack() {
 	}
 	b.record.Amounts["purchase_draft_net_minor"] = brcStr(d["net_minor"])
 	b.record.Amounts["purchase_draft"] = brcMajor(b.t, brcStr(d["net_minor"])) + " USD"
-	if b.record.Amounts["purchase_draft"] != "600.00 USD" {
+	if b.record.Amounts["purchase_draft"] != brcMajor(b.t, b.fig.purchase)+" USD" {
 		b.t.Fatalf("purchase draft %s", b.record.Amounts["purchase_draft"])
 	}
 	b.fact("order_id", d["order_id"], "order_revision", d["order_revision"], "order_hash", d["order_hash"], "draft_hash", d["draft_hash"],
 		"supplier_id", d["supplier_id"], "net_minor", d["net_minor"], "gross_minor", d["gross_minor"], "net", b.record.Amounts["purchase_draft"],
-		"commitment_state", d["commitment_state"], "line_net_minor", []string{"12000", "18000", "6000", "24000"})
+		"commitment_state", d["commitment_state"], "line_net_minor", b.fig.linePurchase)
 
 	b.allocations("allocations")
 }

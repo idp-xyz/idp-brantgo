@@ -41,7 +41,10 @@ import (
 // lines' style cells), INQ, POL, PTY. The guards' verdicts that are a matter of policy
 // (SAMPLE_APPROVAL_REQUIRED, SAMPLE_SPEC_MISMATCH, BOM_SIZE_GRADE_MISSING,
 // BOM_SUBSTITUTION_UNAPPROVED, an unmeasured BOM) are facts for the validator; an unknown reference
-// and a BOM that is not verified stay TRD's refusals.
+// and a BOM that is not verified stay TRD's refusals. So are the two instants design 4.3 compares:
+// when each sample approval was given (SampleGuard v1) and from when a sample approval must date
+// because an approved substitution with sample impact made the cost BOM revision (CostBOMGuard v1).
+// An approval given before such a substitution does not satisfy the quote (APP-VAL-03).
 //
 // The findings merge as reject > requires_approval > pass. A rejecting finding refuses the command
 // with its code at its path. Otherwise all of them are stored with the revision as a plugin
@@ -278,7 +281,7 @@ func guardSamples(ctx context.Context, exec bentopg.Executor, d quote.Data, poli
 			return nil, v.Check(fmt.Sprintf("%s/lines/%d/sample_stage", prefix, row.index))
 		}
 		out[row.index] = append(out[row.index], plugin.SampleFact{Stage: row.ref.Stage, FromPolicy: row.fromPolicy, Approved: v.Approved && v.Code == "",
-			Code: v.Code, ApprovedSpecRevision: v.ApprovedSpec, SampleApprovalID: v.ApprovalID})
+			Code: v.Code, ApprovedSpecRevision: v.ApprovedSpec, SampleApprovalID: v.ApprovalID, ApprovedAt: v.ApprovedAt})
 	}
 	return out, nil
 }
