@@ -243,11 +243,12 @@ const (
 	DyeLotSameOrder = "same_lot_per_order"
 )
 
-// InspectionValidationInput is inspection.validate.v1: the apparel checks a quality release is
-// judged on. QLT reads them from its own records inside its transaction and hands them over; the
-// validator reads nothing itself. Inspections are the valid (not superseded) inspections that carry
-// apparel checks: those of the subject being released (Own) and those of other subjects of the same
-// order, style and colour (Own false), which only the dye lot rule reads.
+// InspectionValidationInput is inspection.validate.v1: the inspections a quality release of an
+// apparel subject is judged on. QLT reads them from its own records inside its transaction and
+// hands them over; the validator reads nothing itself. Inspections are every valid (not superseded)
+// inspection of the subject being released (Own), whether it states apparel checks or not, and the
+// valid inspections with apparel checks of other subjects of the same order, style and colour (Own
+// false), which only the dye lot rule reads.
 type InspectionValidationInput struct {
 	Inspections []ApparelInspection
 }
@@ -256,7 +257,9 @@ type InspectionValidationInput struct {
 // specification it bound when it was recorded: the order, the style revision, the colour and size
 // of the inspected SKU, the style's dye lot policy and its warp and weft shrinkage specification in
 // percent. Concession says that the inspection's disposition accepts goods by concession, on the
-// customer's consent.
+// customer's consent: it covers the dye lots the inspection states and nothing else. Unchecked says
+// that the inspection states no apparel checks: nothing was measured, its dye lot is unknown and it
+// bound no style cell (ItemID, the colour, the size, the policy and the specification are empty).
 type ApparelInspection struct {
 	InspectionID         string
 	Own                  bool
@@ -270,6 +273,7 @@ type ApparelInspection struct {
 	SpecWeftShrinkagePct kernel.Decimal
 	Concession           bool
 	Checks               []ApparelCheck
+	Unchecked            bool
 }
 
 // ApparelCheck is what an inspection recorded of one dye lot. A value that was not measured is

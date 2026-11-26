@@ -494,10 +494,14 @@ func TestInspectionValidatorRefusesMixedDyeLots(t *testing.T) {
 	}
 }
 
-// "unless a concession disposition covers it": the dye lots of an inspection whose disposition
-// accepts goods by concession are covered, and so are its values; one lot besides them may remain.
-func TestConcessionCoversWhatTheInspectionFound(t *testing.T) {
-	conceded := inspected("insp.2", plugin.DyeLotSameColor, plugin.ApparelCheck{DyeLotNo: "B", WarpShrinkagePct: pct("9"), EvidenceIDs: []string{"report.B"}})
+// Design 5.4 "同色出现混缸且无让步处置": a concession covers mixed dye lots and nothing else. The dye lots
+// of an inspection whose disposition accepts goods by concession are covered, and one lot besides
+// them may remain. Its values are not: a shrinkage that was not measured or is above the
+// specification, and a measurement tolerance that failed or was not judged, refuse the release
+// with the concession as without it (ten stained pieces conceded do not waive an unmeasured
+// shrinkage on the thousand).
+func TestConcessionCoversMixedDyeLotsOnly(t *testing.T) {
+	conceded := inspected("insp.2", plugin.DyeLotSameColor, lot("B"))
 	conceded.Concession = true
 	if got := validateInspections(t, inspected("insp.1", plugin.DyeLotSameColor, lot("A")), conceded); len(got) != 0 {
 		t.Fatalf("a concession covers lot B: %s", rules(got))
@@ -512,6 +516,59 @@ func TestConcessionCoversWhatTheInspectionFound(t *testing.T) {
 	got := validateInspections(t, inspected("insp.1", plugin.DyeLotSameColor, lot("A")), inspected("insp.3", plugin.DyeLotSameColor, lot("C")), conceded)
 	if rules(got) != "APP-INSP-DYE-LOT /inspections/insp.1/apparel_checks" || !strings.Contains(got[0].Message, "A, C") {
 		t.Fatalf("%s", rules(got))
+	}
+	// The values of the conceded inspection are judged like any other's.
+	over := lot("B")
+	over.WarpShrinkagePct = pct("9")
+	failed := lot("C")
+	failed.MeasurementTolerancePass = toleranceOK(false)
+	bare := plugin.ApparelCheck{DyeLotNo: "D", EvidenceIDs: []string{"report.D"}}
+	values := inspected("insp.2", plugin.DyeLotSameColor, over, failed, bare)
+	values.Concession = true
+	got = validateInspections(t, inspected("insp.1", plugin.DyeLotSameColor, lot("A")), values)
+	want := "APP-INSP-SHRINKAGE /inspections/insp.2/apparel_checks/0/measured_warp_shrinkage_pct\n" +
+		"APP-INSP-MEASUREMENT /inspections/insp.2/apparel_checks/1/measurement_tolerance_pass\n" +
+		"APP-INSP-SHRINKAGE /inspections/insp.2/apparel_checks/2/measured_warp_shrinkage_pct\n" +
+		"APP-INSP-SHRINKAGE /inspections/insp.2/apparel_checks/2/measured_weft_shrinkage_pct\n" +
+		"APP-INSP-MEASUREMENT /inspections/insp.2/apparel_checks/2/measurement_tolerance_pass"
+	if rules(got) != want {
+		t.Fatalf("a concession waived a value: %s", rules(got))
+	}
+}
+
+// The apparel checks are optional on inspection.record and not at the release: an inspection of the
+// subject that states none measured nothing and names no dye lot, and refuses the release — alone,
+// beside an inspection that states checks, and with a concession. An unchecked inspection that
+// states checks or a style is an input the validator cannot judge.
+func TestAnInspectionWithoutApparelChecksRefusesTheRelease(t *testing.T) {
+	unchecked := func(id string) plugin.ApparelInspection {
+		return plugin.ApparelInspection{InspectionID: id, Own: true, OrderID: "order.1", Unchecked: true}
+	}
+	const refused = "APP-INSP-CHECKS /inspections/insp.1/apparel_checks"
+	got := validateInspections(t, unchecked("insp.1"))
+	if rules(got) != refused || got[0].Verdict != plugin.VerdictReject || got[0].Code != qltapi.CodeQualityReleaseExceedsConforming ||
+		!strings.Contains(got[0].Message, "states no apparel checks") {
+		t.Fatalf("%s %+v", rules(got), got)
+	}
+	if got = validateInspections(t, inspected("insp.2", plugin.DyeLotSameColor, lot("A")), unchecked("insp.1")); rules(got) != refused {
+		t.Fatalf("beside a checked inspection: %s", rules(got))
+	}
+	conceded := unchecked("insp.1")
+	conceded.Concession = true
+	if got = validateInspections(t, conceded); rules(got) != refused {
+		t.Fatalf("with a concession: %s", rules(got))
+	}
+	v := NewInspectionValidator()
+	for name, mod := range map[string]func(*plugin.ApparelInspection){
+		"with checks":   func(i *plugin.ApparelInspection) { i.Checks = []plugin.ApparelCheck{lot("A")} },
+		"with a style":  func(i *plugin.ApparelInspection) { i.ItemID = "style.1" },
+		"with a policy": func(i *plugin.ApparelInspection) { i.DyeLotPolicy = plugin.DyeLotNone },
+	} {
+		in := unchecked("insp.1")
+		mod(&in)
+		if got, err := v.ValidateInspection(plugin.InspectionValidationInput{Inspections: []plugin.ApparelInspection{in}}); err == nil {
+			t.Errorf("%s: %s", name, rules(got))
+		}
 	}
 }
 

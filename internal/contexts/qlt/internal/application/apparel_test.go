@@ -32,28 +32,47 @@ func refusal(err error) string {
 
 // WBS S7-03, design 5.4: apparel checks are admitted only on a subject PUR states as apparel, and
 // only while the apparel inspection validator and CAT's styles are wired — never unchecked. A
-// profile that is not known is not apparel.
+// profile the port does not state is not apparel. A profile the port could not learn is refused for
+// what it is and with the port's reason, never as a mismatch: REFERENCE_INVALID when it was not
+// readable (TRD shows the recorder no such order), DEPENDENCY_NOT_SUPPORTED when the subject's
+// owner states none (MFG's subcontract operations).
 func TestApparelChecksAreAdmittedOnlyForAnApparelSubjectWithAValidator(t *testing.T) {
 	wired := Service{Upstream: Upstream{Items: struct{ ApparelItems }{}, Inspection: fakeValidator{plugin.ProfileApparel}}}
+	named := func(name string) subjectProfile { return subjectProfile{name: name} }
+	unread := subjectProfile{code: kernel.CodeReferenceInvalid, reason: "TRD shows the caller no order order.1"}
+	unstated := subjectProfile{code: api.CodeDependencyNotSupported, reason: "MFG states none"}
 	for _, c := range []struct {
 		s       Service
-		profile string
+		profile subjectProfile
 		want    string
 	}{
-		{wired, "apparel", "OK"},
-		{wired, "generic", "DOCUMENT_PROFILE_MISMATCH invalid /args/apparel_checks"},
-		{wired, "", "DOCUMENT_PROFILE_MISMATCH invalid /args/apparel_checks"},
-		{Service{Upstream: Upstream{Items: wired.Upstream.Items}}, "apparel", "PLUGIN_NOT_ENABLED invalid /args/apparel_checks"},
-		{Service{Upstream: Upstream{Items: wired.Upstream.Items, Inspection: fakeValidator{plugin.ProfileGeneric}}}, "apparel",
+		{wired, named("apparel"), "OK"},
+		{wired, named("generic"), "DOCUMENT_PROFILE_MISMATCH invalid /args/apparel_checks"},
+		{wired, named(""), "DOCUMENT_PROFILE_MISMATCH invalid /args/apparel_checks"},
+		{wired, unread, "REFERENCE_INVALID invalid /args/apparel_checks"},
+		{wired, unstated, "DEPENDENCY_NOT_SUPPORTED invalid /args/apparel_checks"},
+		// A reason outranks a name: a port that names apparel and says it could not read it is not believed.
+		{wired, subjectProfile{name: "apparel", code: kernel.CodeReferenceInvalid, reason: "x"}, "REFERENCE_INVALID invalid /args/apparel_checks"},
+		{Service{Upstream: Upstream{Items: wired.Upstream.Items}}, named("apparel"), "PLUGIN_NOT_ENABLED invalid /args/apparel_checks"},
+		{Service{Upstream: Upstream{Items: wired.Upstream.Items, Inspection: fakeValidator{plugin.ProfileGeneric}}}, named("apparel"),
 			"PLUGIN_NOT_ENABLED invalid /args/apparel_checks"},
-		{Service{Upstream: Upstream{Inspection: fakeValidator{plugin.ProfileApparel}}}, "apparel",
+		{Service{Upstream: Upstream{Inspection: fakeValidator{plugin.ProfileApparel}}}, named("apparel"),
 			"DEPENDENCY_NOT_SUPPORTED invalid /args/apparel_item_id"},
 		// The profile is judged first: a generic subject is told so whatever is wired.
-		{Service{}, "generic", "DOCUMENT_PROFILE_MISMATCH invalid /args/apparel_checks"},
+		{Service{}, named("generic"), "DOCUMENT_PROFILE_MISMATCH invalid /args/apparel_checks"},
 	} {
 		if got := refusal(c.s.admitApparel(c.profile)); got != c.want {
-			t.Errorf("%q: %s, want %s", c.profile, got, c.want)
+			t.Errorf("%+v: %s, want %s", c.profile, got, c.want)
 		}
+	}
+	// The refusal carries the port's reason, so the recorder reads what happened.
+	rej, _ := kernel.AsRejection(wired.admitApparel(unread))
+	if rej == nil || rej.Fields[0].Reason != "The document profile of the subject's order is not known: TRD shows the caller no order order.1" {
+		t.Fatalf("%+v", rej)
+	}
+	rej, _ = kernel.AsRejection(wired.admitApparel(unstated))
+	if rej == nil || rej.Fields[0].Reason != "Apparel checks are not recorded on this subject: MFG states none" {
+		t.Fatalf("%+v", rej)
 	}
 	// Neither port is needed by a process that records no apparel checks.
 	if (Upstream{}).Complete() || !(Upstream{Subjects: NotWired{}, Sources: struct{ evdapi.Queries }{}, Agencies: struct{ Agencies }{},

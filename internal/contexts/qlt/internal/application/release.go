@@ -27,6 +27,7 @@ type grantCommand struct {
 	req         release.Request
 	subject     *inspection.Subject
 	code        string
+	profile     subjectProfile // what the Subjects port says of the subject's document profile (S7-03)
 	sources     map[string]string
 	existing    *release.Release
 	inspections []*inspection.Inspection
@@ -52,7 +53,7 @@ func (h *grantCommand) Prepare(ctx context.Context) error {
 		if h.subject, err = subjectOf(s); err != nil {
 			return err
 		}
-		h.code = s.Code
+		h.code, h.profile = s.Code, profileOf(s)
 	}
 	h.sources, err = h.s.sources(ctx, h.req.Evidence)
 	return err
@@ -93,7 +94,7 @@ func (h *grantCommand) Apply(ctx context.Context, exec bentopg.Executor, d autho
 		return action.Outcome{}, err
 	}
 	// S7-03: the apparel checks the release rests on, after QLT-INV-001 (apparel.go).
-	if err = h.s.judgeApparel(ctx, exec, h.subject, h.inspections); err != nil {
+	if err = h.s.judgeApparel(ctx, exec, h.subject, h.profile, h.inspections); err != nil {
 		return action.Outcome{}, err
 	}
 	if err = postgres.InsertRelease(ctx, exec, scope(ctx), r); err != nil {

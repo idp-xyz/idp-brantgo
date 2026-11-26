@@ -253,8 +253,9 @@ func (s Service) ResolveCommitmentLines(ctx context.Context, refs []api.Commitme
 // orderProfiles states on each line the document profile of the order it serves (S7-03, design 5.4:
 // QLT accepts apparel checks only on a subject of an apparel order). It asks TRD's ActiveOrderRef v1
 // after PUR's own lookup transaction ended — PUR never calls TRD inside a transaction of its own —
-// with the caller's grant and data scope. An order TRD does not show the caller, and a refusal of
-// the lookup, leave the profile empty: not known.
+// with the caller's grant and data scope. What TRD does not state is never passed off as a profile:
+// a line whose order TRD does not show the caller says so (ProfileCode REFERENCE_INVALID), a lookup
+// TRD refused gives every line TRD's code, and an error that is not a refusal is returned.
 func (s Service) orderProfiles(ctx context.Context, lines map[api.CommitmentLineRef]api.CommitmentLine) error {
 	var ids []string
 	for _, l := range lines {
@@ -264,17 +265,24 @@ func (s Service) orderProfiles(ctx context.Context, lines map[api.CommitmentLine
 	}
 	slices.Sort(ids)
 	orders, err := s.Upstream.Orders.ResolveOrders(ctx, ids)
+	refusal := ""
 	if err != nil {
-		if _, refused := kernel.AsRejection(err); refused {
-			return nil
+		rej, refused := kernel.AsRejection(err)
+		if !refused {
+			return err
 		}
-		return err
+		refusal = rej.Code
 	}
 	for ref, l := range lines {
-		if o, ok := orders[l.OrderID]; ok {
+		switch o, ok := orders[l.OrderID]; {
+		case refusal != "":
+			l.ProfileCode, l.ProfileReason = refusal, "TRD refused the lookup of order "+l.OrderID+" ("+refusal+")"
+		case !ok:
+			l.ProfileCode, l.ProfileReason = kernel.CodeReferenceInvalid, "TRD shows the caller no order "+l.OrderID
+		default:
 			l.DocumentProfile = o.DocumentProfile
-			lines[ref] = l
 		}
+		lines[ref] = l
 	}
 	return nil
 }

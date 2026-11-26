@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	"go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 )
@@ -63,5 +64,50 @@ func TestPURSubjectsCarryTheOrdersDocumentProfile(t *testing.T) {
 	if a, u := got[api.SubjectRef{Kind: api.SubjectCommitmentLine, ID: "commitment.a", LineID: "L1"}],
 		got[api.SubjectRef{Kind: api.SubjectCommitmentLine, ID: "commitment.u", LineID: "L1"}]; a.DocumentProfile != "apparel" || u.DocumentProfile != "" {
 		t.Fatalf("%q, %q", a.DocumentProfile, u.DocumentProfile)
+	}
+}
+
+// Review point 8 (S7-03): a profile PUR could not read from TRD is not passed off as a profile.
+// Whatever code PUR carries, QLT's subject says REFERENCE_INVALID with PUR's reason and no profile
+// name, so QLT refuses apparel checks for what happened and not as a profile mismatch.
+func TestPURSubjectsSayWhenTheProfileWasNotReadable(t *testing.T) {
+	hidden := purapi.CommitmentLineRef{CommitmentID: "commitment.h", OrderLineID: "L1"}
+	refused := purapi.CommitmentLineRef{CommitmentID: "commitment.r", OrderLineID: "L1"}
+	l := &lines{have: map[purapi.CommitmentLineRef]purapi.CommitmentLine{
+		hidden:  {Ref: hidden, Status: "issued", PurchaseQuantity: "1", ProfileCode: "REFERENCE_INVALID", ProfileReason: "TRD shows the caller no order order.h"},
+		refused: {Ref: refused, Status: "issued", PurchaseQuantity: "1", DocumentProfile: "apparel", ProfileCode: "PERMISSION_DENIED", ProfileReason: "TRD refused the lookup of order order.r (PERMISSION_DENIED)"}}}
+	got, err := PUR{Lines: l}.ResolveSubjects(context.Background(), []api.SubjectRef{
+		{Kind: api.SubjectCommitmentLine, ID: "commitment.h", LineID: "L1"}, {Kind: api.SubjectCommitmentLine, ID: "commitment.r", LineID: "L1"}})
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%v, %v", got, err)
+	}
+	h := got[api.SubjectRef{Kind: api.SubjectCommitmentLine, ID: "commitment.h", LineID: "L1"}]
+	if h.DocumentProfile != "" || h.ProfileCode != "REFERENCE_INVALID" || h.ProfileReason != "TRD shows the caller no order order.h" {
+		t.Fatalf("%+v", h)
+	}
+	r := got[api.SubjectRef{Kind: api.SubjectCommitmentLine, ID: "commitment.r", LineID: "L1"}]
+	if r.DocumentProfile != "" || r.ProfileCode != "REFERENCE_INVALID" || r.ProfileReason != "TRD refused the lookup of order order.r (PERMISSION_DENIED)" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+type subcontracts struct{ mfgapi.Queries }
+
+func (subcontracts) ResolveInspectionSubject(context.Context, string, string) (mfgapi.InspectionSubject, error) {
+	return mfgapi.InspectionSubject{SubcontractID: "sub.1", OperationID: "op.1", Status: "issued", Revision: 1, OrderID: "order.1", Quantity: "1"}, nil
+}
+
+// Review point 5 (S7-03, design 5.4): MFG's InspectionSubject v1 states the order of a subcontract
+// operation and not its document profile, and nothing QLT may ask knows it. The subject says so
+// (DEPENDENCY_NOT_SUPPORTED with the reason) instead of leaving a blank that reads as generic.
+func TestMFGSubjectsSayThatTheyStateNoDocumentProfile(t *testing.T) {
+	ref := api.SubjectRef{Kind: api.SubjectSubcontractOperation, ID: "sub.1", LineID: "op.1"}
+	got, err := MFG{Subjects: subcontracts{}}.ResolveSubjects(context.Background(), []api.SubjectRef{ref})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%v, %v", got, err)
+	}
+	if s := got[ref]; s.DocumentProfile != "" || s.ProfileCode != api.CodeDependencyNotSupported || s.ProfileReason != MFGProfileReason ||
+		s.OrderID != "order.1" {
+		t.Fatalf("%+v", s)
 	}
 }

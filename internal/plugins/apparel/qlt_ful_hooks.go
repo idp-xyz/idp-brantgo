@@ -333,6 +333,9 @@ const (
 	RuleInspectionMeasurement = "APP-INSP-MEASUREMENT"
 	// RuleInspectionDyeLot: under a same-lot policy the goods of one colour come from one dye lot.
 	RuleInspectionDyeLot = "APP-INSP-DYE-LOT"
+	// RuleInspectionChecks: every inspection the release rests on states apparel checks. One that
+	// states none measured nothing and names no dye lot.
+	RuleInspectionChecks = "APP-INSP-CHECKS"
 )
 
 // NewInspectionValidator returns the apparel inspection validator (inspection.validate.v1).
@@ -344,12 +347,13 @@ func (inspectionValidator) PluginID() string { return PluginID }
 
 func (inspectionValidator) DocumentProfile() plugin.DocumentProfile { return plugin.ProfileApparel }
 
-// ValidateInspection judges the apparel checks a quality release rests on. It only adds refusals:
-// what QLT-INV-001 and QualityReleaseGuard v1 decide stays theirs.
+// ValidateInspection judges the inspections a quality release of an apparel subject rests on. It
+// only adds refusals: what QLT-INV-001 and QualityReleaseGuard v1 decide stays theirs.
 //
-// Of the inspections of the subject being released (Own), unless the inspection's disposition
-// accepts goods by concession (the customer's consent covers what it found):
+// Of every inspection of the subject being released (Own), with or without a concession:
 //
+//   - one that states no apparel checks (Unchecked) is refused (RuleInspectionChecks): nothing was
+//     measured and the dye lot is unknown. Leaving the checks out is not a way around the rules;
 //   - a dye lot whose warp or weft shrinkage was not measured, or was measured above the style's
 //     specification, is refused (RuleInspectionShrinkage). Not measured is never read as zero;
 //   - a dye lot whose measurement tolerance was not judged, or failed, is refused
@@ -357,12 +361,15 @@ func (inspectionValidator) DocumentProfile() plugin.DocumentProfile { return plu
 //
 // Under the dye lot policy same_lot_per_color or same_lot_per_order, the valid inspections of one
 // order, style and colour, over every size, may state one dye lot besides those an inspection with
-// a concession states; a second one is mixed lots and is refused (RuleInspectionDyeLot). The colour
-// fastness grade is recorded evidence: the style states no grade to judge it against.
+// a concession states; a second one is mixed lots and is refused (RuleInspectionDyeLot). That is
+// all a concession covers (design 5.4): the customer's consent to mixed lots waives no value that
+// was not measured or is outside the specification. The colour fastness grade is recorded
+// evidence: the style states no grade to judge it against.
 //
 // Every finding rejects with QUALITY_RELEASE_EXCEEDS_CONFORMING. The findings come in inspection ID
 // order, then check order, then by colour. A policy the validator does not know, a negative
-// specification and an inspection without an ID are errors, never a pass.
+// specification, an inspection without an ID and an unchecked inspection that states checks or a
+// style are errors, never a pass.
 func (inspectionValidator) ValidateInspection(in plugin.InspectionValidationInput) ([]plugin.Finding, error) {
 	inspections := slices.Clone(in.Inspections)
 	slices.SortStableFunc(inspections, func(a, b plugin.ApparelInspection) int { return strings.Compare(a.InspectionID, b.InspectionID) })
@@ -370,6 +377,9 @@ func (inspectionValidator) ValidateInspection(in plugin.InspectionValidationInpu
 		switch {
 		case i.InspectionID == "":
 			return nil, errors.New("apparel: an inspection has no ID")
+		case i.Unchecked && (len(i.Checks) > 0 || i.ItemID != "" || i.ColorCode != "" || i.DyeLotPolicy != ""):
+			return nil, fmt.Errorf("apparel: inspection %s is unchecked and states checks or a style", i.InspectionID)
+		case i.Unchecked:
 		case i.DyeLotPolicy != plugin.DyeLotNone && i.DyeLotPolicy != plugin.DyeLotSameColor && i.DyeLotPolicy != plugin.DyeLotSameOrder:
 			return nil, fmt.Errorf("apparel: inspection %s binds the unknown dye lot policy %q", i.InspectionID, i.DyeLotPolicy)
 		case i.SpecWarpShrinkagePct.Sign() < 0 || i.SpecWeftShrinkagePct.Sign() < 0:
@@ -382,7 +392,12 @@ func (inspectionValidator) ValidateInspection(in plugin.InspectionValidationInpu
 			Path: path, Message: message, EvidenceIDs: slices.Clone(evidence)})
 	}
 	for _, i := range inspections {
-		if !i.Own || i.Concession {
+		if !i.Own {
+			continue
+		}
+		if i.Unchecked {
+			reject(RuleInspectionChecks, "/inspections/"+i.InspectionID+"/apparel_checks", "Inspection "+i.InspectionID+
+				" states no apparel checks: the shrinkage and the measurement tolerance of its goods were not measured and their dye lot is unknown", nil)
 			continue
 		}
 		for n, c := range i.Checks {
@@ -417,6 +432,9 @@ func (inspectionValidator) ValidateInspection(in plugin.InspectionValidationInpu
 	groups := map[colour]*lots{}
 	var keys []colour
 	for _, i := range inspections {
+		if i.Unchecked {
+			continue // it names no style, colour or lot; RuleInspectionChecks refused it above
+		}
 		k := colour{i.OrderID, i.ItemID, i.ColorCode}
 		g, ok := groups[k]
 		if !ok {

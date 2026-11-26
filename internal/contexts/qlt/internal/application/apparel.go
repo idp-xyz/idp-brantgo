@@ -15,16 +15,17 @@ import (
 // Apparel inspections (WBS S7-03, apparel plugin design 5.4, ADR-BR-EXT-004, APP-D02, APP-T10).
 //
 // inspection.record takes apparel_checks only for a subject PUR states as serving an apparel order
-// (DOCUMENT_PROFILE_MISMATCH otherwise) and only while the process holds the apparel inspection
-// validator (PLUGIN_NOT_ENABLED otherwise: checks nothing would judge are not accepted). It reads
-// the style cell from CAT through the port ApparelItems before its transaction and binds it with
-// the checks. The command does not ask the plugin platform whether the plugin is active: a plugin
-// that drains lets work in flight finish (design 7.1).
+// (DOCUMENT_PROFILE_MISMATCH otherwise; a profile that could not be learned is refused for what it
+// is, admitApparel) and only while the process holds the apparel inspection validator
+// (PLUGIN_NOT_ENABLED otherwise: checks nothing would judge are not accepted). It reads the style
+// cell from CAT through the port ApparelItems before its transaction and binds it with the checks.
+// The command does not ask the plugin platform whether the plugin is active: a plugin that drains
+// lets work in flight finish (design 7.1). The checks are optional on the recording.
 //
-// quality_release.grant, after QLT-INV-001 passed, hands the apparel checks of the subject's valid
-// inspections — and the dye lots of the valid inspections of the same order, style and colour on
-// other subjects, read without a lock inside the transaction — to the validator, a pure function,
-// and refuses on its first finding that is not a pass. The validator only adds refusals.
+// quality_release.grant, after QLT-INV-001 passed, hands every valid inspection of an apparel
+// subject — with or without apparel checks — and the dye lots of the valid inspections of the same
+// order, style and colour on other subjects to the validator, a pure function, and refuses on its
+// first finding that is not a pass (judgeApparel). The validator only adds refusals.
 
 // ApparelItems is QLT's port for the style a recording with apparel checks names. QLT has no
 // Context Map edge to CAT, so the composition root adapts CAT's style read to it; QLT asks before
@@ -105,13 +106,34 @@ func (s Service) validator() plugin.InspectionValidator {
 	return v
 }
 
-// admitApparel decides whether a recording may state apparel checks on a subject of profile:
-// DOCUMENT_PROFILE_MISMATCH for a subject PUR does not state as apparel, PLUGIN_NOT_ENABLED without
-// the validator, DEPENDENCY_NOT_SUPPORTED without CAT's styles.
-func (s Service) admitApparel(profile string) error {
+// subjectProfile is what the Subjects port said of the document profile of the subject's order:
+// its name (generic or apparel, "" when not stated) and, when the port could not learn it, why
+// (code REFERENCE_INVALID: it exists and was not readable; DEPENDENCY_NOT_SUPPORTED: the subject's
+// owner states none).
+type subjectProfile struct{ name, code, reason string }
+
+func profileOf(s Subject) subjectProfile {
+	return subjectProfile{name: s.DocumentProfile, code: s.ProfileCode, reason: s.ProfileReason}
+}
+
+func (p subjectProfile) apparel() bool {
+	return p.code == "" && p.name == string(plugin.ProfileApparel)
+}
+
+// admitApparel decides whether a recording may state apparel checks on a subject of profile p. A
+// profile the port could not learn is refused for what it is, never as a mismatch:
+// DEPENDENCY_NOT_SUPPORTED for a kind of subject whose owner states none (MFG's subcontract
+// operations), REFERENCE_INVALID for one that was not readable (TRD shows the recorder no such
+// order). Then DOCUMENT_PROFILE_MISMATCH for a subject that is not apparel, PLUGIN_NOT_ENABLED
+// without the validator, DEPENDENCY_NOT_SUPPORTED without CAT's styles.
+func (s Service) admitApparel(p subjectProfile) error {
 	const at = "/args/apparel_checks"
 	switch {
-	case profile != string(plugin.ProfileApparel):
+	case p.code == api.CodeDependencyNotSupported:
+		return api.Reject(api.CodeDependencyNotSupported, at, "Apparel checks are not recorded on this subject: "+p.reason)
+	case p.code != "":
+		return kernel.Reject(kernel.CodeReferenceInvalid, at, "The document profile of the subject's order is not known: "+p.reason)
+	case !p.apparel():
 		return kernel.RejectAs(plugin.CodeDocumentProfileMismatch, kernel.CategoryInvalid, at,
 			"Apparel checks are recorded on a subject of an apparel order")
 	case s.validator() == nil:
@@ -122,8 +144,15 @@ func (s Service) admitApparel(profile string) error {
 	return nil
 }
 
+// apparelInput is inspection i as the validator reads it. An inspection that states no apparel
+// checks bound no style cell: it is handed over as Unchecked, which the validator reads as nothing
+// measured and the dye lot unknown.
 func apparelInput(i *inspection.Inspection, own bool) plugin.ApparelInspection {
 	a := i.Apparel
+	if a == nil {
+		return plugin.ApparelInspection{InspectionID: i.ID, Own: own, OrderID: i.Subject.OrderID, Unchecked: true,
+			Concession: i.Conceded().Sign() > 0}
+	}
 	out := plugin.ApparelInspection{InspectionID: i.ID, Own: own, OrderID: i.Subject.OrderID, ItemID: a.Item.ItemID, ItemRevision: a.Item.Revision,
 		ColorCode: a.Item.ColorCode, SizeCode: a.Item.SizeCode, DyeLotPolicy: a.Item.DyeLotPolicy, SpecWarpShrinkagePct: a.Item.SpecWarp,
 		SpecWeftShrinkagePct: a.Item.SpecWeft, Concession: i.Conceded().Sign() > 0}
@@ -135,31 +164,55 @@ func apparelInput(i *inspection.Inspection, own bool) plugin.ApparelInspection {
 }
 
 // judgeApparel runs inspection.validate.v1 for a release of subject on its inspections, which the
-// caller holds FOR UPDATE: the valid inspections at the subject's specification that carry apparel
-// checks, with the valid inspections of the same order, style and colour on other subjects. A
-// subject without such an inspection is not judged. Without the validator the release is refused
-// (PLUGIN_NOT_ENABLED): checks nobody judges never count as passed. The first finding that is not a
-// pass refuses the release with its code when QLT declares it, INVALID_STATE otherwise.
-func (s Service) judgeApparel(ctx context.Context, exec bentopg.Executor, subject *inspection.Subject, inspections []*inspection.Inspection) error {
+// caller holds FOR UPDATE. A subject is judged as apparel when the Subjects port states its order
+// as apparel or one of the inspections the release rests on carries apparel checks; then EVERY
+// valid inspection at the subject's specification is handed to the validator — one that states no
+// apparel checks as Unchecked, never left out — together with the valid inspections of the same
+// order, style and colour on other subjects (read without a lock inside the transaction). Stating
+// apparel checks is optional on inspection.record and is not a way around the rules at release.
+//
+//   - Without the validator an apparel release is refused (PLUGIN_NOT_ENABLED at /args/subject):
+//     nothing is released unchecked.
+//   - A subject whose profile exists and was not readable (TRD shows the granter no such order) is
+//     not released on the assumption that it is generic (REFERENCE_INVALID at /args/subject).
+//   - A subject that is not apparel, or whose owner states no profile at all (an in-memory port,
+//     MFG's subcontract operations), is not judged: QLT-INV-001 decided.
+//
+// The first finding that is not a pass refuses the release with its code when QLT declares it,
+// INVALID_STATE otherwise. The validator only adds refusals.
+func (s Service) judgeApparel(ctx context.Context, exec bentopg.Executor, subject *inspection.Subject, p subjectProfile,
+	inspections []*inspection.Inspection) error {
 	spec := subject.Spec()
-	var in plugin.InspectionValidationInput
-	type colour struct{ item, color string }
-	var colours []colour
+	var counted []*inspection.Inspection
+	carries := false
 	for _, i := range inspections {
-		if !i.Counts(spec) || i.Apparel == nil {
-			continue
-		}
-		in.Inspections = append(in.Inspections, apparelInput(i, true))
-		if k := (colour{i.Apparel.Item.ItemID, i.Apparel.Item.ColorCode}); !slices.Contains(colours, k) {
-			colours = append(colours, k)
+		if i.Counts(spec) {
+			counted = append(counted, i)
+			carries = carries || i.Apparel != nil
 		}
 	}
-	if len(in.Inspections) == 0 {
+	if !p.apparel() && !carries {
+		if p.code == kernel.CodeReferenceInvalid {
+			return kernel.Reject(kernel.CodeReferenceInvalid, "/args/subject", "The document profile of the subject's order is not known: "+
+				p.reason+"; a release is not granted on it unchecked")
+		}
 		return nil
 	}
 	v := s.validator()
 	if v == nil {
 		return plugin.NotEnabled("/args/subject")
+	}
+	var in plugin.InspectionValidationInput
+	type colour struct{ item, color string }
+	var colours []colour
+	for _, i := range counted {
+		in.Inspections = append(in.Inspections, apparelInput(i, true))
+		if i.Apparel == nil {
+			continue
+		}
+		if k := (colour{i.Apparel.Item.ItemID, i.Apparel.Item.ColorCode}); !slices.Contains(colours, k) {
+			colours = append(colours, k)
+		}
 	}
 	for _, k := range colours {
 		others, err := postgres.LoadColourInspections(ctx, exec, scope(ctx), subject.OrderID, k.item, k.color, subject.Ref)

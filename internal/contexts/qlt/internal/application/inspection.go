@@ -71,7 +71,7 @@ type recordCommand struct {
 	sources  map[string]string
 	report   *inspection.Binding
 	agency   *inspection.Agency
-	profile  string                      // the document profile PUR states of the subject's order
+	profile  subjectProfile              // what the Subjects port says of the subject's document profile
 	item     *inspection.ApparelItemFact // CAT's style cell, for a recording with apparel checks
 	existing *inspection.Inspection
 	others   []*inspection.Inspection
@@ -97,7 +97,7 @@ func (h *recordCommand) Prepare(ctx context.Context) error {
 		if h.subject, err = subjectOf(s); err != nil {
 			return err
 		}
-		h.code, h.profile = s.Code, s.DocumentProfile
+		h.code, h.profile = s.Code, profileOf(s)
 	}
 	cited := append([]string{h.req.StandardID}, h.req.Evidence...)
 	for _, c := range h.req.ApparelChecks {

@@ -144,11 +144,15 @@ func (a *apparelQlt) refused(err error, wantCode, wantPath string) {
 }
 
 // Design 5.4 "仅当所检采购承诺／委外单归属 apparel 订单时接受，否则拒 DOCUMENT_PROFILE_MISMATCH": apparel checks
-// on a subject of a generic order, of an order whose profile PUR does not state, and on an MFG
-// subcontract operation are refused (422) and nothing is recorded; on an apparel subject they are
-// refused without the validator (PLUGIN_NOT_ENABLED, never accepted unchecked), for a style that does
-// not hold the SKU specification and for evidence the recorder does not read. A generic inspection,
-// and an apparel subject's inspection without apparel checks, record and release as before.
+// on a subject of a generic order and of an order whose profile the port does not state are refused
+// (422) and nothing is recorded. A profile the port could not learn is refused for what happened,
+// not as a mismatch (review points 5 and 8): REFERENCE_INVALID with the port's reason when TRD
+// shows the recorder no such order, DEPENDENCY_NOT_SUPPORTED on an MFG subcontract operation, whose
+// owner states no profile. On an apparel subject the checks are refused without the validator
+// (PLUGIN_NOT_ENABLED, never accepted unchecked), for a style that does not hold the SKU
+// specification and for evidence the recorder does not read. A generic inspection records and
+// releases as before. The checks stay optional on the recording of an apparel subject, and are not
+// optional at its release (review point 1): TestApparelReleaseIsJudgedOnEveryInspection.
 func TestApparelChecksNeedAnApparelSubject(t *testing.T) {
 	a := newApparelQlt(t)
 	generic := commitmentLine("commitment.generic", "120")
@@ -163,12 +167,26 @@ func TestApparelChecksNeedAnApparelSubject(t *testing.T) {
 			t.Fatalf("%s: category %s", id, rej.Category)
 		}
 	}
+	// An MFG subcontract operation, as QLT's MFG adapter answers it: no profile, and why.
 	operation := qltapi.SubjectRef{Kind: qltapi.SubjectSubcontractOperation, ID: "subcontract.1", LineID: "OP1"}
 	op := commitmentLine("subcontract.1", "120")
-	op.Ref = operation
+	op.Ref, op.ProfileCode = operation, qltapi.CodeDependencyNotSupported
+	op.ProfileReason = "MFG's InspectionSubject v1 does not state the document profile of the order a subcontract operation serves"
 	a.subjects.put(op)
 	_, err := a.inspect(a.qc, "insp.x", operation, "120", "120", checks(washed("A")))
-	a.refused(err, plugin.CodeDocumentProfileMismatch, "/args/apparel_checks")
+	a.refused(err, qltapi.CodeDependencyNotSupported, "/args/apparel_checks")
+	if got := reasonOf(err); got != "Apparel checks are not recorded on this subject: "+op.ProfileReason {
+		t.Fatalf("reason %q", got)
+	}
+	// A commitment line whose order TRD does not show the recorder, as PUR answers it.
+	hiddenOrder := commitmentLine("commitment.hidden", "120")
+	hiddenOrder.ProfileCode, hiddenOrder.ProfileReason = kernel.CodeReferenceInvalid, "TRD shows the caller no order "+hiddenOrder.OrderID
+	a.subjects.put(hiddenOrder)
+	_, err = a.inspect(a.qc, "insp.x", subjectOf("commitment.hidden"), "120", "120", checks(washed("A")))
+	a.refused(err, kernel.CodeReferenceInvalid, "/args/apparel_checks")
+	if got := reasonOf(err); got != "The document profile of the subject's order is not known: "+hiddenOrder.ProfileReason {
+		t.Fatalf("reason %q", got)
+	}
 
 	// No validator in the process: refused, never stored unchecked.
 	_, err = a.bare.RecordInspection(a.qc, a.inspection("insp.x", subjectOf("commitment.1"), "120", "120", checks(washed("A"))))
@@ -200,11 +218,13 @@ func TestApparelChecksNeedAnApparelSubject(t *testing.T) {
 		t.Fatalf("audited refusals %s", got)
 	}
 
-	// A generic subject, and an apparel subject without apparel checks: as before S7-03.
-	for _, id := range []string{"commitment.generic", "commitment.1"} {
-		_, err = a.inspect(a.qc, "insp."+id, subjectOf(id), "120", "120")
+	// A generic subject, a subject whose port states no profile and an MFG subcontract operation
+	// record and release as before S7-03.
+	for _, ref := range []qltapi.SubjectRef{subjectOf("commitment.generic"), subjectOf("commitment.unknown"), operation} {
+		id := ref.ID
+		_, err = a.inspect(a.qc, "insp."+id, ref, "120", "120")
 		a.must(err)
-		r, err := a.grant(a.qc, "rel."+id, subjectOf(id), "120")
+		r, err := a.grant(a.qc, "rel."+id, ref, "120")
 		a.must(err)
 		if r.Status != qltapi.StatusGranted || r.Quantity != "120" || r.Concession {
 			t.Fatalf("%s: %+v", id, r)
@@ -215,15 +235,76 @@ func TestApparelChecksNeedAnApparelSubject(t *testing.T) {
 			t.Fatalf("%s binds %+v", id, v.Apparel)
 		}
 	}
-	// Also in the process without the validator: there is nothing for it to judge.
+	// A subject whose profile was not readable records an inspection without apparel checks as
+	// before, and is not released on the assumption that its order is generic.
+	_, err = a.inspect(a.qc, "insp.hidden", subjectOf("commitment.hidden"), "120", "120")
+	a.must(err)
+	_, err = a.grant(a.qc, "rel.hidden", subjectOf("commitment.hidden"), "120")
+	a.refused(err, kernel.CodeReferenceInvalid, "/args/subject")
+	if got := reasonOf(err); !strings.Contains(got, hiddenOrder.ProfileReason) || !strings.Contains(got, "not granted on it unchecked") {
+		t.Fatalf("reason %q", got)
+	}
+	if n := a.count("company.A", "brant_qlt.inspection_apparel_check"); n != 0 {
+		t.Fatalf("%d apparel checks of inspections that stated none", n)
+	}
+}
+
+// Review point 1 (design 5.4, "no silent zero"): stating apparel checks is optional on
+// inspection.record and is not a way around the rules at quality_release.grant. The release of an
+// apparel subject is judged on every valid inspection it rests on: one that states no apparel
+// checks measured nothing and names no dye lot, and refuses the release — alone, and beside a
+// re-inspection of part of the goods that states them. A process without the validator records the
+// inspection and releases nothing of an apparel subject (PLUGIN_NOT_ENABLED). Once every valid
+// inspection states checks within the specification, the release is granted.
+func TestApparelReleaseIsJudgedOnEveryInspection(t *testing.T) {
+	a := newApparelQlt(t)
+	a.subjects.put(apparelLine("commitment.1", "120", "sku.1"))
+	r, err := a.inspect(a.qc, "insp.1", subjectOf("commitment.1"), "120", "120")
+	a.must(err)
+	if r.Status != qltapi.StatusRecorded {
+		t.Fatalf("an inspection of an apparel subject without apparel checks: %+v", r)
+	}
+	if v, err := a.q.GetInspection(a.qc, "insp.1"); err != nil || v.Apparel != nil {
+		t.Fatalf("%+v %v", v.Apparel, err)
+	}
+	_, err = a.grant(a.qc, "rel.1", subjectOf("commitment.1"), "120")
+	a.refused(err, qltapi.CodeQualityReleaseExceedsConforming, "/inspections/insp.1/apparel_checks")
+	if got := reasonOf(err); !strings.Contains(got, "states no apparel checks") || !strings.Contains(got, "dye lot is unknown") {
+		t.Fatalf("reason %q", got)
+	}
+	_, err = a.grant(a.qc, "rel.1", subjectOf("commitment.1"), "1")
+	a.refused(err, qltapi.CodeQualityReleaseExceedsConforming, "/inspections/insp.1/apparel_checks")
+	// Without the validator nothing of an apparel subject is released, checks or no checks.
+	_, err = a.bare.GrantRelease(a.qc, a.grantCmd("rel.1", subjectOf("commitment.1"), "120"))
+	a.refused(err, plugin.CodePluginNotEnabled, "/args/subject")
 	a.subjects.put(apparelLine("commitment.bare", "120", "sku.1"))
 	_, err = a.bare.RecordInspection(a.qc, a.inspection("insp.bare", subjectOf("commitment.bare"), "120", "120"))
 	a.must(err)
 	_, err = a.bare.GrantRelease(a.qc, a.grantCmd("rel.bare", subjectOf("commitment.bare"), "120"))
-	a.must(err)
-	if n := a.count("company.A", "brant_qlt.inspection_apparel_check"); n != 0 {
-		t.Fatalf("%d apparel checks of inspections that stated none", n)
+	a.refused(err, plugin.CodePluginNotEnabled, "/args/subject")
+	if a.count("company.A", "brant_qlt.quality_release") != 0 {
+		t.Fatal("released on an inspection that states nothing")
 	}
+	// The re-inspection states the checks: the release rests on it alone.
+	_, err = a.inspect(a.qc, "insp.2", subjectOf("commitment.1"), "120", "120", supersedes("insp.1"), checks(washed("LOT-A")))
+	a.must(err)
+	rel, err := a.grant(a.qc, "rel.1", subjectOf("commitment.1"), "120")
+	a.must(err)
+	if rel.Status != qltapi.StatusGranted || rel.Concession {
+		t.Fatalf("%+v", rel)
+	}
+
+	// Two valid inspections of one subject, one with checks and one without: the one without refuses.
+	a.subjects.put(apparelLine("commitment.2", "120", "sku.1"))
+	two := apparelLine("commitment.2", "120", "sku.1")
+	two.OrderID = "order.two"
+	a.subjects.put(two)
+	_, err = a.inspect(a.qc, "insp.a", subjectOf("commitment.2"), "60", "60", checks(washed("LOT-A")))
+	a.must(err)
+	_, err = a.inspect(a.qc, "insp.b", subjectOf("commitment.2"), "60", "60")
+	a.must(err)
+	_, err = a.grant(a.qc, "rel.2", subjectOf("commitment.2"), "60")
+	a.refused(err, qltapi.CodeQualityReleaseExceedsConforming, "/inspections/insp.b/apparel_checks")
 }
 
 // APP-T10 "未测缩水率冒充实测值 → 未测数据拦截" and design 5.4 (migration qlt/000004 "未测标记 measured=false
@@ -294,8 +375,9 @@ func TestUnmeasuredValuesAreStoredAsNotMeasuredAndNeverRelease(t *testing.T) {
 
 // Design 5.4 "InspectionValidator 校验实测值是否在规格公差内": a dye lot washed above the style's warp
 // shrinkage of 3 %, or outside the measurement tolerance, releases nothing — also not the quantity
-// the inspection reports conforming — until the customer's concession covers what the inspection
-// found; the release then carries the concession.
+// the inspection reports conforming. A concession does not change that (review point 2): the
+// customer's consent covers mixed dye lots, not a value outside the specification or one that was
+// not measured. The re-inspection that measures within the specification releases.
 func TestShrinkageOutsideTheSpecificationRefusesTheRelease(t *testing.T) {
 	a := newApparelQlt(t)
 	a.subjects.put(apparelLine("commitment.1", "120", "sku.1"))
@@ -311,13 +393,17 @@ func TestShrinkageOutsideTheSpecificationRefusesTheRelease(t *testing.T) {
 	// QLT-INV-001 keeps its place: the validator only adds refusals.
 	_, err = a.grant(a.qc, "rel.1", subjectOf("commitment.1"), "101")
 	a.refused(err, qltapi.CodeQualityReleaseExceedsConforming, "/args/quantity")
+	// Twenty pieces conceded: the shrinkage of the lot is still above the specification.
 	a.concede("insp.1", "20")
-	rel, err := a.grant(a.qc, "rel.1", subjectOf("commitment.1"), "120")
-	a.must(err)
-	if !rel.Concession || rel.ConcessionQuantity != "20" {
-		t.Fatalf("%+v", rel)
+	for _, quantity := range []string{"120", "100", "1"} {
+		_, err = a.grant(a.qc, "rel.1", subjectOf("commitment.1"), quantity)
+		a.refused(err, qltapi.CodeQualityReleaseExceedsConforming, "/inspections/insp.1/apparel_checks/0/measured_warp_shrinkage_pct")
+	}
+	if a.count("company.A", "brant_qlt.quality_release") != 0 {
+		t.Fatal("a concession released a lot above the specification")
 	}
 
+	// A failed measurement tolerance and an unmeasured shrinkage: refused, with the concession too.
 	a.subjects.put(apparelLine("commitment.2", "120", "sku.1"))
 	failed := washed("LOT-B")
 	failed.MeasurementTolerancePass = yes(false)
@@ -325,6 +411,22 @@ func TestShrinkageOutsideTheSpecificationRefusesTheRelease(t *testing.T) {
 	a.must(err)
 	_, err = a.grant(a.qc, "rel.2", subjectOf("commitment.2"), "120")
 	a.refused(err, qltapi.CodeQualityReleaseExceedsConforming, "/inspections/insp.2/apparel_checks/0/measurement_tolerance_pass")
+	a.subjects.put(apparelLine("commitment.3", "1000", "sku.1"))
+	unmeasured := washed("LOT-C")
+	unmeasured.MeasuredWeftShrinkagePct = ""
+	_, err = a.inspect(a.qc, "insp.3", subjectOf("commitment.3"), "1000", "990", checks(unmeasured))
+	a.must(err)
+	a.concede("insp.3", "10") // ten stained pieces
+	_, err = a.grant(a.qc, "rel.3", subjectOf("commitment.3"), "1000")
+	a.refused(err, qltapi.CodeQualityReleaseExceedsConforming, "/inspections/insp.3/apparel_checks/0/measured_weft_shrinkage_pct")
+	// The re-inspection of commitment.2 measured within the tolerance: released.
+	_, err = a.inspect(a.qc, "insp.2b", subjectOf("commitment.2"), "120", "120", supersedes("insp.2"), checks(washed("LOT-B")))
+	a.must(err)
+	rel, err := a.grant(a.qc, "rel.2", subjectOf("commitment.2"), "120")
+	a.must(err)
+	if rel.Status != qltapi.StatusGranted || rel.Concession {
+		t.Fatalf("%+v", rel)
+	}
 }
 
 // APP-D02 and design 5.4 "若 dye_lot_policy = same_lot_per_color 且同色出现混缸且无让步处置，拒绝放行": two

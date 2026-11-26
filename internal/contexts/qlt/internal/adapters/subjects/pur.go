@@ -8,6 +8,7 @@ import (
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	"go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	"go.idp.xyz/idp-brant/internal/contexts/qlt/internal/application"
+	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
 // PUR answers QLT's subjects from PUR's InspectionSubject v1.
@@ -40,8 +41,18 @@ func (p PUR) ResolveSubjects(ctx context.Context, refs []api.SubjectRef) (map[ap
 	return out, nil
 }
 
-// Subject is QLT's view of a PUR commitment line.
+// Subject is QLT's view of a PUR commitment line. A profile PUR could not read from TRD (whatever
+// TRD's code) is REFERENCE_INVALID for QLT, with PUR's reason: the order exists for PUR and its
+// profile is not known to this caller.
 func Subject(l purapi.CommitmentLine) application.Subject {
+	s := subject(l)
+	if l.ProfileCode != "" {
+		s.DocumentProfile, s.ProfileCode, s.ProfileReason = "", kernel.CodeReferenceInvalid, l.ProfileReason
+	}
+	return s
+}
+
+func subject(l purapi.CommitmentLine) application.Subject {
 	return application.Subject{Ref: api.SubjectRef{Kind: api.SubjectCommitmentLine, ID: l.Ref.CommitmentID, LineID: l.Ref.OrderLineID},
 		Revision: l.RowVersion, Hash: l.DraftHash, Status: l.Status, Code: l.Code, SupplierID: l.SupplierID, OrderID: l.OrderID,
 		OrderRevision: l.OrderRevision, OrderHash: l.OrderHash, OrderLineID: l.Ref.OrderLineID, SkuID: l.SkuID, SpecRevision: l.SpecRevision,
