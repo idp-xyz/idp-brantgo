@@ -1,13 +1,19 @@
 package application
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/trd/api"
+	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/domain/order"
+	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/domain/orderrev"
 	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/domain/quote"
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -26,6 +32,8 @@ import (
 //	                              still the confirmed one (REFERENCE_STALE otherwise)
 //	industry_sample     platform  CAT's SampleGuard v1 answered for every stage a line requires
 //	industry_cost_bom   platform  CST's CostBOMGuard v1 on the sealed cost basis
+//	industry_rules      platform  the profile's validator, run on the same facts as at activation, rejects
+//	                              nothing (a rule the plugin answers no check for is still held)
 //	<plugin check>      plugin    outcome.check.v1's answers to the checks the plugin registered as required
 //	                              (apparel.style_matrix, .rfq_matrix, .sample, .cost_bom, .waiver)
 //	industry_approval   platform  an answer that holds only under an approval is covered by the revision's approval
@@ -106,7 +114,11 @@ func (v *verdict) unread(check string, cause error, path string) error {
 // industryStart begins the industry checks of rev inside the read's transaction, before CAT's
 // SkuGuard: the plugin's activation FOR SHARE, the facts read before the transaction, the sealed
 // cost basis and the style, then CAT's SampleGuard. It returns nil for a generic quote.
-func (g goalJudge) industryStart(v *verdict, rev *quote.Revision, read *industryRead) (*industryChecks, error) {
+//
+// ord, when not nil, is the order an order_active goal judges: the sample stage the policy
+// requires is then judged on the order's current lines (orderSamples), not on the lines of the
+// revision the order converts, which an amendment may have left behind.
+func (g goalJudge) industryStart(v *verdict, rev *quote.Revision, read *industryRead, ord *order.Order) (*industryChecks, error) {
 	if g.q.DocumentProfile != string(plugin.ProfileApparel) || rev == nil || rev.Seal == nil {
 		return nil, nil
 	}
@@ -136,6 +148,15 @@ func (g goalJudge) industryStart(v *verdict, rev *quote.Revision, read *industry
 		return c, v.check(api.CheckIndustryBasis, read.facts.refusal("/data"), api.AnswerUnsatisfied)
 	}
 	_ = v.check(api.CheckIndustryBasis, nil, "")
+	if ord != nil {
+		if cur, err := ord.Revision(); err == nil && cur != nil {
+			if c.samples, err = c.orderSamples(ord, cur); err != nil {
+				return nil, err
+			}
+			c.ready = true
+			return c, nil
+		}
+	}
 	samples, err := guardSamples(g.ctx, g.exec, rev.Data, read.facts.policy.RequiredSampleStage, "/data")
 	if err != nil {
 		// An unknown or inactive SKU: the sample stages of the other lines were not all read.
@@ -144,6 +165,93 @@ func (g goalJudge) industryStart(v *verdict, rev *quote.Revision, read *industry
 	_ = v.check(api.CheckIndustrySample, nil, "")
 	c.samples, c.ready = samples, true
 	return c, nil
+}
+
+// orderSamples calls CAT's SampleGuard v1 for an active order: for every line of the order's
+// current revision cur, the stage the company's policy requires at the line's own SKU
+// specification revision, and for the lines of the converted revision the stages they name
+// themselves, each guard once in (SKU, stage, specification) order. It records industry_sample
+// with the verdict order.activate gives (order_industry.go): an approval of another revision, an
+// unknown SKU, and a missing approval under the blocking policy are unsatisfied at the order's
+// line; a missing approval the policy lets a person accept holds only when the review that
+// activated the order acknowledged it at that line. It returns the facts for the plugin's own
+// sample check, by line of the converted revision: a line the order still has is judged at the
+// specification revision the order has now.
+func (c *industryChecks) orderSamples(o *order.Order, cur *orderrev.Revision) (map[int][]plugin.SampleFact, error) {
+	policy := c.read.facts.policy
+	stage := policy.RequiredSampleStage
+	required := stage != "" && stage != polapi.ApparelSampleNone
+	ordered := map[string]quote.SkuRef{}
+	for _, l := range cur.Lines {
+		ordered[l.LineID] = l.Sku
+	}
+	var refs []catapi.SampleRef
+	ref := func(sku quote.SkuRef, stage string) catapi.SampleRef {
+		r := catapi.SampleRef{SkuID: sku.SkuID, SpecRevision: sku.SpecRevision, Stage: stage}
+		refs = append(refs, r)
+		return r
+	}
+	type named struct {
+		index      int
+		ref        catapi.SampleRef
+		fromPolicy bool
+	}
+	var facts []named
+	for i, l := range c.rev.Data.Lines {
+		sku := l.Sku
+		if now, ok := ordered[l.LineID]; ok {
+			sku = now
+		}
+		if required {
+			facts = append(facts, named{i, ref(sku, stage), true})
+		}
+		if l.SampleStage != "" && l.SampleStage != stage {
+			facts = append(facts, named{i, ref(sku, l.SampleStage), false})
+		}
+	}
+	if required {
+		for _, l := range cur.Lines {
+			ref(l.Sku, stage)
+		}
+	}
+	slices.SortFunc(refs, func(a, b catapi.SampleRef) int {
+		return cmp.Or(cmp.Compare(a.SkuID, b.SkuID), cmp.Compare(a.Stage, b.Stage), cmp.Compare(a.SpecRevision, b.SpecRevision))
+	})
+	verdicts := map[catapi.SampleRef]catapi.SampleGuardVerdict{}
+	for _, r := range slices.Compact(refs) {
+		v, err := catapi.ScanSampleGuard(r, c.g.exec.QueryRow(c.g.ctx, catapi.SampleGuardSQL, catapi.SampleGuardArgs(r)...).Scan)
+		if err != nil {
+			return nil, err
+		}
+		verdicts[r] = v
+	}
+	out := map[int][]plugin.SampleFact{}
+	for _, f := range facts {
+		v := verdicts[f.ref]
+		out[f.index] = append(out[f.index], plugin.SampleFact{Stage: f.ref.Stage, FromPolicy: f.fromPolicy, Approved: v.Approved && v.Code == "",
+			Code: v.Code, ApprovedSpecRevision: v.ApprovedSpec, SampleApprovalID: v.ApprovalID, ApprovedAt: v.ApprovedAt})
+	}
+	held := true
+	if required {
+		review := o.Review(o.ActivatedReview)
+		for i, l := range cur.Lines {
+			v := verdicts[catapi.SampleRef{SkuID: l.Sku.SkuID, SpecRevision: l.Sku.SpecRevision, Stage: stage}]
+			path := index("/order/lines", i) + "/sku_ref"
+			accepted := v.Code == catapi.CodeSampleApprovalRequired && policy.SampleMissing == polapi.ApparelRequiresApproval && review != nil &&
+				slices.ContainsFunc(review.Acknowledged, func(r order.Risk) bool { return r.Code == v.Code && r.Path == path })
+			if (v.Approved && v.Code == "") || accepted {
+				continue
+			}
+			held = false
+			if err := c.v.check(api.CheckIndustrySample, v.Check(path), api.AnswerUnsatisfied); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if held {
+		_ = c.v.check(api.CheckIndustrySample, nil, "")
+	}
+	return out, nil
 }
 
 // bind makes guards call CostBOMGuard v1 on the sealed cost basis at its place among the upstream
@@ -193,7 +301,8 @@ func (c *industryChecks) finish(calculation *quote.Calculation, approval *quote.
 	var answers []plugin.CheckResult
 	var in plugin.QuoteValidationInput
 	checker, registered := c.g.s.Plugins.OutcomeCheckerFor(plugin.ProfileApparel)
-	if c.ready && registered {
+	var snapshot *quote.PluginSnapshot
+	if c.ready {
 		var err error
 		if in, err = c.run.input(c.rev.Data, calculation, quote.StageActivate, "/data", c.read.facts, c.samples, c.bom); err != nil {
 			if _, refused := kernel.AsRejection(err); !refused {
@@ -201,9 +310,25 @@ func (c *industryChecks) finish(calculation *quote.Calculation, approval *quote.
 			}
 			return c.v.check(api.CheckIndustryInputs, err, api.AnswerError)
 		}
-		if answers, err = checker.Outcome.CheckOutcome(plugin.OutcomeInput{Goal: c.g.gq.Goal, Quote: in}); err != nil {
-			// The checker refused its input: its checks are not answered.
-			answers = nil
+		// The validator itself, on the same facts, as the activation runs it: what it rejects is
+		// unsatisfied here whatever outcome.check.v1 answers, so a rule the plugin maps to no check
+		// (or a checker that leaves a finding out) cannot leave the goal satisfied where the
+		// activation refuses.
+		if snapshot, err = c.run.validate(c.g.q.ID, c.rev.Number, c.rev.Seal.BusinessHash, quote.StageActivate, c.read.facts, in); err != nil {
+			return fmt.Errorf("trd: the industry findings of revision %d: %w", c.rev.Number, err)
+		}
+		var rejected error
+		if x := snapshot.Rejection(); x != nil {
+			rejected = findingRejection(*x, "/data")
+		}
+		if err = c.v.check(api.CheckIndustryRules, rejected, api.AnswerUnsatisfied); err != nil {
+			return err
+		}
+		if registered {
+			if answers, err = checker.Outcome.CheckOutcome(plugin.OutcomeInput{Goal: c.g.gq.Goal, Quote: in}); err != nil {
+				// The checker refused its input, or a rule has no check: its checks are not answered.
+				answers = nil
+			}
 		}
 	}
 	if len(required) == 0 {
@@ -227,9 +352,8 @@ func (c *industryChecks) finish(calculation *quote.Calculation, approval *quote.
 	}
 	// What holds only under an approval: the validator's findings of this revision now must be ones
 	// the revision's approval covers, as at its activation.
-	snapshot, err := c.run.validate(c.g.q.ID, c.rev.Number, c.rev.Seal.BusinessHash, quote.StageActivate, c.read.facts, in)
-	if err != nil {
-		return fmt.Errorf("trd: the industry findings of revision %d: %w", c.rev.Number, err)
+	if snapshot == nil {
+		return nil
 	}
 	return c.v.check(api.CheckIndustryApproval, c.g.q.CoversPlugin(approval, snapshot, "/data"), api.AnswerUnsatisfied)
 }

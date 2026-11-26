@@ -60,6 +60,9 @@ type orderCommand struct {
 	apply     func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error)
 	reviewID  string // the review the command acted on, for the receipt
 	preparing bool
+	// industry is what the command read before its transaction for an order of an industry profile
+	// (order_industry.go); nil for a generic order, and then the default policy for an apparel one.
+	industry *orderIndustry
 }
 
 func (h *orderCommand) Lock(ctx context.Context, exec bentopg.Executor) error {
@@ -322,7 +325,10 @@ func (s Service) DecideOrderReview(ctx context.Context, cmd api.DecideOrderRevie
 		if !decision.Approve {
 			return nil
 		}
-		fx, err = s.orderFX(ctx, cmd.OrderID)
+		if fx, err = s.orderFX(ctx, cmd.OrderID); err != nil {
+			return err
+		}
+		h.industry, err = s.orderIndustryOf(ctx, cmd.OrderID)
 		return err
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {

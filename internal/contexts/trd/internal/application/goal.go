@@ -330,7 +330,7 @@ func (g goalJudge) quoteReady(f facts, inputs error) (api.GoalAssessment, error)
 		skus[i] = l.Sku
 	}
 	// An industry quote: the plugin's activation and CAT's SampleGuard before SkuGuard, as its freeze.
-	checks, err := g.industryStart(industry, rev, g.industry)
+	checks, err := g.industryStart(industry, rev, g.industry, nil)
 	if err != nil {
 		return api.GoalAssessment{}, err
 	}
@@ -519,7 +519,7 @@ func (g goalJudge) orderActive() (api.GoalAssessment, error) {
 		}
 	}
 	// An industry order: the industry checks of the revision it converts, in the freeze's order.
-	checks, err := g.industryStart(industry, rev, g.industry)
+	checks, err := g.industryStart(industry, rev, g.industry, o)
 	if err != nil {
 		return api.GoalAssessment{}, err
 	}
@@ -574,7 +574,7 @@ func (g goalJudge) orderlessRevision(out *api.GoalAssessment, finish func() (api
 		skus[i] = l.Sku
 	}
 	// An industry quote without its order: what the revision's own checks can say.
-	checks, err := g.industryStart(industry, rev, g.industry)
+	checks, err := g.industryStart(industry, rev, g.industry, nil)
 	if err != nil {
 		return api.GoalAssessment{}, err
 	}

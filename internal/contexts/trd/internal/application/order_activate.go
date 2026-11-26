@@ -18,6 +18,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/domain/quote"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -213,6 +214,24 @@ func (s Service) orderUpstream(ctx context.Context, exec bentopg.Executor, h *or
 			return found.record(s.credit(ctx, exec, o, need, nil, rev.Currency.ID, now, path))
 		}
 	}
+	if h.o.DocumentProfile == string(plugin.ProfileApparel) {
+		// An apparel order (order_industry.go): the plugin's activation, then SampleGuard for the
+		// policy's stage on the order's current lines, before CAT's SkuGuard. A missing approval the
+		// policy lets a person accept is a risk the order approval acknowledges; anything else that
+		// does not hold refuses the activation, and no approval overrides it.
+		lines, err := orderSampleLines(h.o)
+		if err != nil {
+			return found, err
+		}
+		samples, err := s.guardOrderSamples(ctx, exec, h.industry, lines, "/args/order_id")
+		if err != nil {
+			return found, err
+		}
+		found.risks = append(found.risks, samples.risks...)
+		if activating && samples.refusal != nil && found.refusal == nil {
+			found.refusal = samples.refusal
+		}
+	}
 	found.adoptable, err = s.checkUpstream(ctx, exec, g, now, func(refusal error, detail string) error {
 		rej, ok := kernel.AsRejection(refusal)
 		if !ok {
@@ -321,7 +340,10 @@ func (s Service) ActivateOrder(ctx context.Context, cmd api.ActivateOrder) (api.
 	var fx salesFX
 	h.prepare = func(ctx context.Context) error {
 		var err error
-		fx, err = s.orderFX(ctx, cmd.OrderID)
+		if fx, err = s.orderFX(ctx, cmd.OrderID); err != nil {
+			return err
+		}
+		h.industry, err = s.orderIndustryOf(ctx, cmd.OrderID)
 		return err
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
@@ -365,9 +387,13 @@ func (s Service) CheckOrder(ctx context.Context, orderID, reviewID string) (api.
 	if _, refused := kernel.AsRejection(err); err != nil && !refused {
 		return api.OrderCheck{}, err
 	}
+	industry, err := s.orderIndustryOf(ctx, orderID)
+	if _, refused := kernel.AsRejection(err); err != nil && !refused {
+		return api.OrderCheck{}, err
+	}
 	var v api.OrderCheck
 	err = s.Ledger.Read(ctx, CommandCheckOrder, orderID, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		h := &orderCommand{s: s, orderID: orderID}
+		h := &orderCommand{s: s, orderID: orderID, industry: industry}
 		quoteID, err := postgres.OrderQuote(ctx, exec, scope(ctx), orderID)
 		if err != nil {
 			return err

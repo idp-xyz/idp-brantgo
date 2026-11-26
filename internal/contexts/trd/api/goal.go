@@ -50,11 +50,16 @@ import (
 // the union of the platform's checks and the plugin's: besides SkuGuard, the plugin's activation
 // (industry_plugin), the facts read (industry_inputs), the sealed cost basis and the style it was
 // estimated for (industry_basis), CAT's SampleGuard (industry_sample), CST's CostBOMGuard on the
-// sealed basis (industry_cost_bom), the checks the plugin registered as required, by their own
+// sealed basis (industry_cost_bom), the profile's validator run as at activation (industry_rules:
+// whatever it rejects is unsatisfied, whether or not the plugin answers a check for the rule), the
+// checks the plugin registered as required, by their own
 // names (apparel.style_matrix, apparel.rfq_matrix, apparel.sample, apparel.cost_bom,
 // apparel.waiver), and the approval of what holds only under one (industry_approval). Whether a
 // check is required is the platform's registration, never the plugin's answer; a check that cannot
-// be answered is unknown or error, never satisfied.
+// be answered is unknown or error, never satisfied. For order_active the sample checks judge the
+// order's current lines (an amendment may have moved a line to another specification revision),
+// with the verdict order.activate gives; the other industry checks judge the revision the order
+// converts.
 //
 // The query is an audited read (goal.readiness, permission trd.read, any actor kind: TSK's system
 // actor verifies a goal, an AI agent or a human reads it). It authorizes the caller now and refuses
@@ -112,6 +117,7 @@ const (
 	CheckIndustryBasis    = "industry_basis"    // the sealed cost basis and the style it was estimated for
 	CheckIndustrySample   = "industry_sample"   // CAT's SampleGuard answered for every required stage
 	CheckIndustryCostBOM  = "industry_cost_bom" // CST's CostBOMGuard on the sealed cost basis
+	CheckIndustryRules    = "industry_rules"    // the profile's validator, run as at activation, rejects nothing
 	CheckIndustryApproval = "industry_approval" // the approval covers what holds only under one
 )
 

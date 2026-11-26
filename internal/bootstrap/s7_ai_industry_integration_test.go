@@ -85,7 +85,7 @@ func (w *tskWorld) reapproved(id, sku string, spec int64, stage string) {
 }
 
 var satisfiedUnion = []string{"industry_plugin=satisfied", "industry_inputs=satisfied", "industry_basis=satisfied", "industry_sample=satisfied",
-	"industry=satisfied", "industry_cost_bom=satisfied", "apparel.style_matrix=satisfied", "apparel.rfq_matrix=satisfied", "apparel.sample=satisfied",
+	"industry=satisfied", "industry_cost_bom=satisfied", "industry_rules=satisfied", "apparel.style_matrix=satisfied", "apparel.rfq_matrix=satisfied", "apparel.sample=satisfied",
 	"apparel.cost_bom=satisfied", "apparel.waiver=satisfied"}
 
 // Design 7.2 and APP-T06, second half: Q01.industry of an apparel quote is the union of the
@@ -173,6 +173,18 @@ func (l lenient) CheckOutcome(in plugin.OutcomeInput) ([]plugin.CheckResult, err
 	return out, err
 }
 
+// forgetful answers every check satisfied whatever the facts: a checker that leaves a finding out,
+// as one would whose rule has no check.
+type forgetful struct{ plugin.OutcomeChecker }
+
+func (f forgetful) CheckOutcome(in plugin.OutcomeInput) ([]plugin.CheckResult, error) {
+	out, err := f.OutcomeChecker.CheckOutcome(in)
+	for i := range out {
+		out[i].Result, out[i].Code, out[i].NeedsApproval = plugin.ResultSatisfied, "", false
+	}
+	return out, err
+}
+
 // silent answers nothing: the checker is there and says nothing about any check.
 type silent struct{ plugin.OutcomeChecker }
 
@@ -236,6 +248,16 @@ func TestARequiredIndustryCheckThatCannotAnswerMakesTheTaskWaitAPPT08(t *testing
 	checks, a := w.industryOf(trdapi.GoalQuoteReady, "quote.h1")
 	if !slices.Contains(checks, "apparel.sample=unsatisfied:"+catapi.CodeSampleApprovalRequired) || a.Outcome != trdapi.AnswerUnsatisfied {
 		t.Fatalf("required=false took the check out of the goal: %v, outcome %s", checks, a.Outcome)
+	}
+	restore()
+	// Review of S7-04, point 6: a checker that answers every check satisfied while the sample is
+	// revoked. The validator itself runs in the goal as at activation, and what it rejects is
+	// unsatisfied whatever the checker says.
+	restore = w.usePlugins(func(c plugin.OutcomeChecker) plugin.OutcomeChecker { return forgetful{c} })
+	checks, a = w.industryOf(trdapi.GoalQuoteReady, "quote.h1")
+	if !slices.Contains(checks, "industry_rules=unsatisfied:"+catapi.CodeSampleApprovalRequired) || !slices.Contains(checks, "apparel.sample=satisfied") ||
+		a.Outcome != trdapi.AnswerUnsatisfied {
+		t.Fatalf("a checker that leaves the finding out: %v, outcome %s", checks, a.Outcome)
 	}
 	restore()
 	w.reapproved("sample.pp.sku1", "sku.1", w.spec, catapi.StagePPSample)
@@ -400,5 +422,146 @@ func TestQ01IndustryRequiresASampleApprovedAfterTheSubstitution(t *testing.T) {
 	checks, a = w.industryOf(trdapi.GoalQuoteReady, "quote.s2")
 	if x, _ = a.Assertion(trdapi.AssertionIndustry); x.Answer != trdapi.AnswerSatisfied || !slices.Equal(checks, satisfiedUnion) {
 		t.Fatalf("with a sample approved after the substitution: Q01.industry %s, %v", x.Answer, checks)
+	}
+}
+
+// revokeSample revokes sample approval id at its current version.
+func (w *tskWorld) revokeSample(id string) {
+	w.t.Helper()
+	v, err := w.c.CAT.GetSampleApproval(w.author, id)
+	w.must(err)
+	_, err = w.c.CAT.RevokeSample(w.reviewer, catapi.RevokeSample{IdempotencyKey: w.key(), SampleApprovalID: id, ExpectedVersion: v.RootVersion, Reason: "复核撤销"})
+	w.must(err)
+}
+
+// moveSkuToRevision2 revises and confirms sku.1's specification: revision 2 is the confirmed one.
+func (w *tskWorld) moveSkuToRevision2() {
+	w.t.Helper()
+	sku, err := w.c.CAT.GetSku(w.author, "sku.1")
+	w.must(err)
+	revised, err := w.c.CAT.ReviseSpec(w.author, catapi.ReviseSpec{IdempotencyKey: w.key(), SkuID: "sku.1", ExpectedVersion: sku.RowVersion, Reason: "面料变更"})
+	w.must(err)
+	resaved, err := w.c.CAT.SaveSku(w.author, catapi.SaveSku{IdempotencyKey: w.key(), SkuID: "sku.1", ExpectedVersion: revised.RowVersion, Name: "sku.1 r2",
+		BaseUnit: catapi.UnitPCS})
+	w.must(err)
+	_, err = w.c.CAT.ConfirmSku(w.author, catapi.ConfirmSku{IdempotencyKey: w.key(), SkuID: "sku.1", ExpectedVersion: resaved.RowVersion, EvidenceIDs: []string{"src.1"}})
+	w.must(err)
+}
+
+// Review of S7-04, point 3 (APP-T06 订单生效, APP-D01): an apparel order becomes active only while
+// the sample stage the company's policy requires is approved for the specification revision of
+// its lines; an amendment that moves a line to another specification revision is applied only
+// with the approval for that revision; and order_active judges the sample on the order's current
+// lines, not on the lines of the quote revision the order converted.
+func TestAnApparelOrderHoldsTheSampleOfItsCurrentLinesAPPT06(t *testing.T) {
+	w := newGoalWorld(t)
+	w.enableApparel()
+	a := w.acceptedOn("quote.oa", w.apparelData())
+	o, err := w.c.TRD.PrepareOrder(w.author, w.prepareCmd("order.quote.oa", a))
+	w.must(err)
+	decided := w.reviewed(o, "review.oa")
+	// The sample approval is revoked before the order is activated: a person's order.activate is
+	// refused, and order.check says so beforehand. No order approval overrides it.
+	w.revokeSample("sample.pp.sku1")
+	_, err = w.c.TRD.ActivateOrder(w.author, w.activateOrderCmd(o.ObjectID, decided.RowVersion, "review.oa"))
+	wantRefused(t, "order.activate without the pp_sample approval", err, catapi.CodeSampleApprovalRequired, "/order/lines/0/sku_ref")
+	if check, err := w.c.TRD.CheckOrder(w.author, o.ObjectID, "review.oa"); err != nil || check.Activatable || check.Code != catapi.CodeSampleApprovalRequired {
+		t.Fatalf("order.check without the sample approval: %+v, %v", check, err)
+	}
+	w.reapproved("sample.pp.sku1", "sku.1", w.spec, catapi.StagePPSample)
+	active, err := w.c.TRD.ActivateOrder(w.author, w.activateOrderCmd(o.ObjectID, decided.RowVersion, "review.oa"))
+	if err != nil {
+		t.Fatalf("order.activate with the sample approved: %v", err)
+	}
+	if checks, g := w.industryOf(trdapi.GoalOrderActive, "quote.oa"); !slices.Equal(checks, satisfiedUnion) || g.Outcome != trdapi.AnswerSatisfied {
+		t.Fatalf("order_active of the active apparel order: %v, %s (%v)", checks, g.Outcome, g.Unmet())
+	}
+
+	// The SKU moves to specification revision 2; the approval still binds revision 1. An amendment
+	// that moves the order's line to revision 2 is approved, and its application is refused.
+	w.moveSkuToRevision2()
+	w.spec = 2
+	amended := w.approvedAmendment(o.ObjectID, "amend.oa", 1, active.OrderHash, "120")
+	_, err = w.c.TRD.ApplyAmendment(w.author, w.applyCmd(o.ObjectID, "amend.oa", amended.RowVersion))
+	wantRefused(t, "applying an amendment to a revision without its sample", err, catapi.CodeSampleSpecMismatch, "/proposal/lines/0/sku_ref")
+	// With the sample approved for revision 2 it is applied, and the goal judges revision 2: the
+	// approval no longer binds revision 1, which the converted quote revision still names.
+	w.reapproved("sample.pp.sku1", "sku.1", 2, catapi.StagePPSample)
+	if _, err = w.c.TRD.ApplyAmendment(w.author, w.applyCmd(o.ObjectID, "amend.oa", amended.RowVersion)); err != nil {
+		t.Fatalf("applying the amendment with the sample of revision 2: %v", err)
+	}
+	checks, _ := w.industryOf(trdapi.GoalOrderActive, "quote.oa")
+	for _, want := range []string{"industry_sample=satisfied", "apparel.sample=satisfied", "industry=satisfied"} {
+		if !slices.Contains(checks, want) {
+			t.Fatalf("order_active after the amendment moved the line to revision 2: no %s in %v", want, checks)
+		}
+	}
+	// And when that approval is revoked the order's goal says so at the order's line.
+	w.revokeSample("sample.pp.sku1")
+	_, g := w.industryOf(trdapi.GoalOrderActive, "quote.oa")
+	x, _ := g.Assertion(trdapi.AssertionIndustry)
+	if !slices.ContainsFunc(x.Checks, func(c trdapi.GoalCheck) bool {
+		return c.Check == trdapi.CheckIndustrySample && c.Answer == trdapi.AnswerUnsatisfied && c.Code == catapi.CodeSampleApprovalRequired &&
+			c.Path == "/order/lines/0/sku_ref"
+	}) || x.Answer != trdapi.AnswerUnsatisfied {
+		t.Fatalf("order_active after the sample of revision 2 was revoked: %+v", x.Checks)
+	}
+}
+
+// The policy that lets a person accept a missing sample (APP-D01): at order activation it is a risk
+// of the order, which the order approval must acknowledge; the goal then holds it as accepted.
+func TestAMissingSampleIsAnAcknowledgedRiskUnderTheLenientPolicy(t *testing.T) {
+	w := newGoalWorld(t)
+	w.enableApparel()
+	w.policy = w.configure(w.author, w.reviewer, polapi.KindPricingPolicy, "policy.lenient", 0, w.win.from, time.Time{}, polapi.ConfigData{
+		PricingPolicy: &polapi.PricingPolicy{Name: "lenient apparel policy", CalculationCurrency: "USD", MinimumMargin: "0.1", QuoteValidDays: 7,
+			MaxFXAgeSeconds: 3600, TaxProfile: w.tax, Apparel: &polapi.ApparelPolicy{RequiredSampleStage: "pp_sample",
+				SampleMissing: polapi.ApparelRequiresApproval, Unmeasured: polapi.ApparelBlock}}}, true)
+	a := w.acceptedOn("quote.ol", w.apparelData())
+	o, err := w.c.TRD.PrepareOrder(w.author, w.prepareCmd("order.quote.ol", a))
+	w.must(err)
+	w.revokeSample("sample.pp.sku1")
+	r, err := w.c.TRD.RequestOrderReview(w.author, w.requestCmd(o.ObjectID, w.orderVersion(o.ObjectID), "review.ol"))
+	w.must(err)
+	_, err = w.c.TRD.DecideOrderReview(w.reviewer, w.decideCmd(o.ObjectID, r.RowVersion, "review.ol", o.OrderHash))
+	w.want(err, trdapi.CodeOrderRiskUnacknowledged)
+	decided, err := w.c.TRD.DecideOrderReview(w.reviewer, w.decideCmd(o.ObjectID, r.RowVersion, "review.ol", o.OrderHash,
+		trdapi.RiskAcknowledgement{Path: "/order/lines/0/sku_ref", Code: catapi.CodeSampleApprovalRequired, Detail: "pp_sample"}))
+	w.must(err)
+	w.readyToActivate(o.ObjectID)
+	if _, err = w.c.TRD.ActivateOrder(w.author, w.activateOrderCmd(o.ObjectID, decided.RowVersion, "review.ol")); err != nil {
+		t.Fatalf("order.activate with the missing sample acknowledged: %v", err)
+	}
+	checks, _ := w.industryOf(trdapi.GoalOrderActive, "quote.ol")
+	if !slices.Contains(checks, "industry_sample=satisfied") {
+		t.Fatalf("order_active with the missing sample acknowledged by the order approval: %v", checks)
+	}
+}
+
+// Review of S7-04 (missing test): the style a cost was estimated for is confirmed again with
+// another size for the SKU after the quote became effective. industry_basis is unsatisfied
+// (REFERENCE_STALE) and the plugin's checks, whose facts no longer hold together, are not answered.
+func TestQ01IndustryRefusesAStaleStyle(t *testing.T) {
+	w := newGoalWorld(t)
+	w.enableApparel()
+	w.apparelActive("quote.b1")
+	item, err := w.c.CAT.GetItem(w.author, "item.st01")
+	w.must(err)
+	param := func(value, unit string) catapi.MeasuredValue {
+		return catapi.MeasuredValue{Value: value, Unit: unit, Measured: true, SourceEvidenceID: "src.1"}
+	}
+	resaved, err := w.c.CAT.SaveItem(w.author, catapi.SaveItem{IdempotencyKey: w.key(), ItemID: "item.st01", ExpectedVersion: item.RootVersion,
+		DocumentProfile: catapi.ProfileApparel, StyleCode: "ST01", FabricComposition: "棉针织", FabricWidth: param("150", catapi.UnitCentimetre),
+		FabricGSM: param("180", catapi.UnitGSM), WarpShrinkage: param("3", catapi.UnitPercent), WeftShrinkage: param("2", catapi.UnitPercent),
+		DyeLotPolicy: catapi.DyeLotNone, SizeChartEvidenceID: "src.1",
+		Variants: []catapi.ItemVariant{{ColorCode: "red", SizeCode: "3XL", SkuID: "sku.1", SpecRevision: w.spec}}})
+	w.must(err)
+	_, err = w.c.CAT.ConfirmItem(w.reviewer, catapi.ConfirmItem{IdempotencyKey: w.key(), ItemID: "item.st01", ExpectedVersion: resaved.RowVersion,
+		Revision: 2, EvidenceIDs: []string{"src.1"}})
+	w.must(err)
+	checks, a := w.industryOf(trdapi.GoalQuoteReady, "quote.b1")
+	if a.Outcome != trdapi.AnswerUnsatisfied || !slices.Contains(checks, "industry_basis=unsatisfied:"+trdapi.CodeReferenceStale) ||
+		!slices.Contains(checks, "apparel.sample=unknown:"+trdapi.CodeRequiredCheckUnknown) {
+		t.Fatalf("a style confirmed again with another size: %v, %s", checks, a.Outcome)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/domain/quote"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -537,7 +538,10 @@ func (s Service) ApplyAmendment(ctx context.Context, cmd api.ApplyAmendment) (ap
 		if a == nil {
 			return nil
 		}
-		in, err = s.amendmentInputs(ctx, cmd.OrderID, a.Content.Proposal, "/proposal", s.Clock.Now())
+		if in, err = s.amendmentInputs(ctx, cmd.OrderID, a.Content.Proposal, "/proposal", s.Clock.Now()); err != nil {
+			return err
+		}
+		h.industry, err = s.orderIndustryOf(ctx, cmd.OrderID)
 		return err
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
@@ -557,6 +561,19 @@ func (s Service) ApplyAmendment(ctx context.Context, cmd api.ApplyAmendment) (ap
 		if a := h.o.Amendment(cmd.AmendmentID); a != nil && a.Status == amendment.Approved && a.Version == cmd.ExpectedVersion &&
 			h.o.Status == order.Active && !a.Stale(amendment.Order{Status: orderrev.Active, Current: current(h.o)}) {
 			var err error
+			if h.o.DocumentProfile == string(plugin.ProfileApparel) {
+				// An apparel order (order_industry.go): the lines the order has once the amendment is
+				// applied need the sample approval the policy requires, for their specification revision,
+				// before CAT's SkuGuard. A missing approval the policy lets a person accept goes on with
+				// the amendment a reviewer approved; anything else refuses the application.
+				samples, err := s.guardOrderSamples(ctx, exec, h.industry, proposalSampleLines(a.Content.Proposal.Lines, "/proposal"), "/args/order_id")
+				if err != nil {
+					return action.Outcome{}, err
+				}
+				if samples.refusal != nil {
+					return action.Outcome{}, samples.refusal
+				}
+			}
 			if upstream, err = guardAdopted(ctx, exec, in, now); err != nil {
 				return action.Outcome{}, err
 			}
