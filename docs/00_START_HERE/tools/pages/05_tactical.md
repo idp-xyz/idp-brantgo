@@ -112,6 +112,18 @@ SUP 拥有供应条件的已核实修订；CST 拥有场景、评估与冻结快
 
 {{td_aggregates context=CRM}}
 
+### S7 服装插件补录（2026-11-26，按代码）
+
+服装行业插件落地后，本模型按已实现的代码补录，补录项的状态写作 IMPLEMENTED（本机 E2，未经模拟评审与真人签核），与其余 ACCEPTED 项分开：
+
+- 两个原为“轮廓聚合，待详细设计”的聚合现已存在：`CAT-AGG-Item`（款式与款色码矩阵）与 `CAT-AGG-SampleApproval`（样衣批准与 SampleGuard v1），见第 06 章 CAT 的聚合表。
+- 新增聚合 `CST-AGG-CostBOM`（版本化成本 BOM、分码单耗、起染量与版费附加、替代申请、CostBOMGuard v1），见第 05 章。
+- 新增 12 条不变量（第 11 章）：`CAT-INV-003`、`CAT-INV-004`、`INQ-INV-003`、`CST-INV-008`、`CST-INV-009`、`TRD-INV-025`、`TRD-INV-026`、`QLT-INV-003`、`FUL-INV-006`、`FUL-INV-007`、`STL-INV-015`、`TSK-INV-005`。每条的正向、负向与并发栏写的是已有测试覆盖的情形；没有测试的并发情形在栏内写明。
+- 插件激活状态（brant_ext）属于平台扩展底座，不是限界上下文，没有聚合条目；它的规则写在服装插件设计文件第 07 章。
+- 锁序补一条（第 10 章）：平台插件守卫排在授权行之后、业务上下文守卫之前；TRD 先调 SampleGuard v1 再调 SkuGuard v1。
+
+设计与实现的逐项差异不在本文件重复，见 [服装行业插件设计文件](07_IDP_Brant_Apparel_Industry_Plugin_Detailed_Design_V0.1.html)。
+
 ## 09 其余状态机 {#s9}
 
 {{td_state_tables skip=SM-TRD-REVISION,SM-TRD-ORDER,SM-TRD-CONTROL,SM-SUP-OFFER,SM-INQ-RFQ,SM-TSK-TASK}}

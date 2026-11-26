@@ -4,25 +4,34 @@ PTY,pty.party.get,GET /api/brant/v1/pty/parties/{id},pty.read,是
 PTY,pty.party_screening.get,GET /api/brant/v1/pty/parties/{id}/screening,pty.read,是
 PTY,pty.trading_profile.get,GET /api/brant/v1/pty/parties/{id}/trading_profile,pty.read,是
 PTY,pty.party_screening.due,GET /api/brant/v1/pty/screenings/due,pty.read,是
+PTY,pty.contact.list,GET /api/brant/v1/pty/contacts,pty.read,是
+PTY,pty.party.list,GET /api/brant/v1/pty/parties,pty.read,是
 CAT,cat.declaration_profile.get,GET /api/brant/v1/cat/declaration_profiles/{id},cat.read,是
 CAT,cat.item_code_mapping.get,GET /api/brant/v1/cat/item_code_mappings/{id},cat.read,是
+CAT,cat.item.get,GET /api/brant/v1/cat/items/{id},cat.read,是
+CAT,cat.sample_approval.get,GET /api/brant/v1/cat/sample_approvals/{id},cat.read,是
 CAT,cat.sku.get,GET /api/brant/v1/cat/skus/{id},cat.read,是
 CAT,cat.declaration_profile.list,GET /api/brant/v1/cat/skus/{id}/declaration_profiles,cat.read,是
+CAT,cat.sku.list,GET /api/brant/v1/cat/skus,cat.read,是
 POL,pol.config.get,GET /api/brant/v1/pol/configs/{kind}/{id},pol.read,是
 POL,pol.snapshot.get,GET /api/brant/v1/pol/snapshots/{id},pol.read,是
 POL,pol.fx.convert,—（进程内查询，POL api）,—,否
 POL,pol.unit.convert,—（进程内查询，POL api）,—,否
 POL,pol.tax.preview,—（进程内查询，POL api）,—,否
 POL,pol.config.at,—（进程内查询，POL api，ConfigAt v1）,—,否
+POL,pol.config.list,GET /api/brant/v1/pol/configs/{kind},pol.read,是
 EVD,evd.file.get,GET /api/brant/v1/evd/files/{id},evd.read,是
 EVD,evd.source.get,GET /api/brant/v1/evd/sources/{id},evd.read,是
 EVD,evd.source.extract.get,GET /api/brant/v1/evd/sources/{id}/extract,evd.read,是
 EVD,file.formal.get,—（进程内查询，EVD api）,evd.read,是
 INQ,inq.rfq.get,GET /api/brant/v1/inq/rfqs/{id},inq.read,是
+INQ,inq.rfq.list,GET /api/brant/v1/inq/rfqs,inq.read,是
 SUP,sup.logistics_offer.get,GET /api/brant/v1/sup/logistics_offers/{id},sup.read,是
 SUP,sup.purchase_terms.get,GET /api/brant/v1/sup/purchase_terms/{id},sup.read,是
 SUP,sup.supplier_offer.get,GET /api/brant/v1/sup/supplier_offers/{id},sup.read,是
 SUP,sup.supplier_rfq.get,GET /api/brant/v1/sup/supplier_rfqs/{id},sup.read,是
+SUP,sup.supplier_offer.list,GET /api/brant/v1/sup/supplier_offers,sup.read,是
+SUP,sup.supplier_rfq.list,GET /api/brant/v1/sup/supplier_rfqs,sup.read,是
 CST,cst.cost_evaluation.get,GET /api/brant/v1/cst/cost_evaluations/{id},cst.read,是
 CST,cst.cost_scenario.get,GET /api/brant/v1/cst/cost_scenarios/{id},cst.read,是
 CST,cst.cost_snapshot.get,GET /api/brant/v1/cst/cost_snapshots/{id},cst.read,是
@@ -30,6 +39,7 @@ CST,cst.cost_snapshot.query,GET /api/brant/v1/cst/cost_snapshots/{id}/adoptabili
 CST,cst.costing_context.get,GET /api/brant/v1/cst/costing_contexts/{id},cst.read,是
 CST,cst.measurement.get,GET /api/brant/v1/cst/measurements/{id},cst.read,是
 CST,cst.source_attestation.get,GET /api/brant/v1/cst/source_attestations/{id},cst.read,是
+CST,cst.cost_bom.get,GET /api/brant/v1/cst/cost_boms/{id},cst.read,是
 TRD,trd.acceptance.get,GET /api/brant/v1/trd/acceptances/{id},trd.read,是
 TRD,trd.customer_response.get,GET /api/brant/v1/trd/customer_responses/{id},trd.read,是
 TRD,trd.order.get,GET /api/brant/v1/trd/orders/{id},trd.read,是
@@ -52,6 +62,10 @@ TRD,trd.goal.readiness,GET /api/brant/v1/trd/quotes/{id}/goal_readiness,trd.read
 TRD,trd.quote.price_proposal,GET /api/brant/v1/trd/rfqs/{id}/price_proposal,trd.read,是
 TRD,trd.order.revision.get,—（进程内查询，TRD api，OrderRevisionRef v1）,—,否
 TRD,trd.order.request_checks,—（进程内查询，TRD api，OrderRequestChecks；审计名 order.prepare.check 与 order.review.request.check）,—,是
+TRD,trd.customer_response.list,GET /api/brant/v1/trd/customer_responses,trd.read,是
+TRD,trd.order.list,GET /api/brant/v1/trd/orders,trd.read,是
+TRD,trd.quote.list,GET /api/brant/v1/trd/quotes,trd.read,是
+TRD,trd.quote.rfq_coverage,GET /api/brant/v1/trd/rfq_coverage,trd.read,是
 PUR,pur.allocation_review.get,GET /api/brant/v1/pur/allocation_reviews/{id},pur.read,是
 PUR,pur.allocation_review.list,GET /api/brant/v1/pur/orders/{id}/allocation_reviews,pur.read,是
 PUR,pur.demand_allocation.get,GET /api/brant/v1/pur/orders/{id}/allocations,pur.read,是
@@ -119,6 +133,7 @@ TSK,tsk.task.get,GET /api/brant/v1/tsk/tasks/{id},tsk.read,是
 TSK,tsk.task.verification.list,GET /api/brant/v1/tsk/tasks/{id}/verifications,tsk.read,是
 TSK,tsk.action.list,GET /api/brant/v1/tsk/tasks/{id}/actions,tsk.read,是
 TSK,tsk.action.get,GET /api/brant/v1/tsk/actions/{id},tsk.read,是
+TSK,tsk.task.list,GET /api/brant/v1/tsk/tasks,tsk.read,是
 REF,ref.country_programme_list.get,GET /api/brant/v1/ref/country_programme_lists/{id},ref.read,是
 REF,ref.country_programme_list_version.get,GET /api/brant/v1/ref/country_programme_lists/{id}/versions/{version},ref.read,是
 REF,ref.screening_list.get,GET /api/brant/v1/ref/screening_lists/{id},ref.read,是
@@ -129,3 +144,4 @@ AI,ai.approval_grant.get,GET /api/brant/v1/ai/approval_grants/{id},ai.read,是
 AI,ai.proposal.get,GET /api/brant/v1/ai/proposals/{id},ai.read,是
 AI,ai.model_call.list,GET /api/brant/v1/ai/tasks/{id}/model_calls,ai.read,是
 AI,ai.execution_bundle.get,GET /api/brant/v1/ai/execution_bundles/{id}/{sha256},ai.read,是
+EXT,ext.plugins,GET /api/brant/v1/ext/plugins,ext.read,是

@@ -5,7 +5,7 @@ POL,brant_pol,migrations/pol,idp-brant.pol,ConfigurationRoot；FoundationSnapsho
 EVD,brant_evd,migrations/evd,idp-brant.evd,Source；BusinessFile,S1
 INQ,brant_inq,migrations/inq,idp-brant.inq,CustomerRfq,S1
 SUP,brant_sup,migrations/sup,idp-brant.sup,SupplierRfq；SupplierOffer；PurchaseTerms；LogisticsOffer,S2
-CST,brant_cst,migrations/cst,idp-brant.cst,CostingContext；MeasurementSnapshot；CostScenario；CostSnapshot,S2
+CST,brant_cst,migrations/cst,idp-brant.cst,CostingContext；MeasurementSnapshot；CostScenario；CostSnapshot；CostBOM,S2
 TRD,brant_trd,migrations/trd,idp-brant.trd,QuoteRoot；CustomerResponse；Acceptance；SalesOrder,S3
 PUR,brant_pur,migrations/pur,idp-brant.pur,PurchaseDraft；PurchaseCommitment；DemandAllocation；SupplierDelivery,S3
 MFG,brant_mfg,migrations/mfg,idp-brant.mfg,CollaborationPlan；SubcontractOrder,S6

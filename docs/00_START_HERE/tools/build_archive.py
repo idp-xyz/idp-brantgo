@@ -28,8 +28,8 @@ import svg  # noqa: E402
 DOCS = TOOLS.parents[1]
 GO_REPO = DOCS.parent  # the idp-brantgo Go module that holds this archive in docs/
 PY_PACKAGE_NAME = "IDP_Brant_T04_A46采购准备_V0.50"  # Python V0.50 reference package, archived in 90_ORIGINAL_SOURCES
-ARCHIVE_VERSION = "1.14"
-ARCHIVE_DATE = "2026-11-24"
+ARCHIVE_VERSION = "1.15"
+ARCHIVE_DATE = "2026-11-26"
 M0_REPORT = "10_M0_ENGINEERING_BASELINE/05_IDP_Brant_M0_Execution_Report_V1.0.html"
 M0_EVIDENCE = "10_M0_ENGINEERING_BASELINE/06_M0_EVIDENCE"
 S1_EVIDENCE = "09_IMPLEMENTATION_PLAN/05_S1_EVIDENCE"
@@ -44,6 +44,10 @@ S4_FOLLOWUP_EVIDENCE = S4_EVIDENCE + "/10_followup_20261120"
 # V1.11 (2026-11-23): S6 local evidence. This snapshot is the one current Go sources must match.
 # The V1.10 follow-up file stays the record of 2026-11-20.
 S6_EVIDENCE = "09_IMPLEMENTATION_PLAN/15_S6_EVIDENCE"
+# V1.15 (2026-11-26): the apparel plugin (S7-01..S7-04) as built. This snapshot (local branch
+# s7/03-apparel-plugin at 4e0926b, not on main) is the one current Go sources must match; the S6 file
+# stays the record of 8066e1c.
+S7_EVIDENCE = "09_IMPLEMENTATION_PLAN/17_S7_EVIDENCE"
 M0_EVIDENCE_FILES = [
     "README.md", "01_environment.json", "02_go_source_manifest.txt", "03_make_ci_go1.26.5.txt", "04_make_ci_go1.26.8.txt",
     "05_integration_verbose_go1.26.5.txt", "06_kernel_fuzz.txt", "07_migrate_first_run.txt", "08_migrate_second_run.txt",
@@ -98,6 +102,13 @@ S6_EVIDENCE_FILES = [
     "07_live-20261123T110243Z/summary.md", "07_live-20261123T110243Z/report.json",
     "08_load-20261123T075618Z/summary.md", "08_load-20261123T075618Z/report.json",
     "08_load-20261123T075819Z/summary.md", "08_load-20261123T075819Z/report.json",
+]
+# S7 (apparel plugin): the archive unit runs no database and no evaluation. 03 states the local gates as
+# the unit reports and the lead recorded them, 04 the remote runs of what is on main (S7-01, S7-02), 05 is
+# the scripted evaluation run on the snapshot's commit (summary and report only; no trace, no process log).
+S7_EVIDENCE_FILES = [
+    "README.md", "01_environment.json", "02_go_source_manifest.txt", "03_local_gates.md", "04_github_actions.md",
+    "05_scripted_eval-20261126T191836Z/summary.md", "05_scripted_eval-20261126T191836Z/report.json",
 ]
 # Spike outcomes the M0 report states; the build fails if the evidence says otherwise.
 SPIKE_EXPECTED = {
@@ -337,6 +348,8 @@ ROLES = load("05_TACTICAL_DDD/06_IDP_Brant_Role_Templates_V0.1.json")
 # upstream of a relationship; a context depends on them only through a registered relationship.
 PLATFORM = {p["id"]: p for p in CM.get("platformProviders", [])}
 PLATFORM_API = {"REF": "internal/reference/api"}
+# EXT (internal/foundation/plugin, S7) is a foundation package: every context may import it, so a relationship
+# with EXT upstream registers a guard lock on the activation row and gives no import line.
 # System consumers (S4-06a, S5R-D29): the system actors the Inbox dispatcher runs, with their grants.
 CONSUMERS = CM.get("consumers", [])
 OPENAPI_PATH = GO_REPO / "contracts/openapi/brant-api.openapi.json"
@@ -467,7 +480,10 @@ def whitelist_lines():
         if u:
             lines.append(f"allow internal/contexts/{c['id'].lower()}/... -> internal/contexts/{target}/api")
         for x in p:
-            lines.append(f"allow internal/contexts/{c['id'].lower()}/... -> {PLATFORM_API[x]}            # 平台提供方 {x}（S5R-D34）")
+            if x in PLATFORM_API:
+                lines.append(f"allow internal/contexts/{c['id'].lower()}/... -> {PLATFORM_API[x]}            # 平台提供方 {x}（S5R-D34）")
+            else:
+                lines.append(f"# {c['id'].lower()}：平台提供方 {x} 属于 foundation 层（{PLATFORM[x]['package']}），上下文本可导入；该关系登记的是守卫锁，不产生放行行")
         if not u and not p:
             lines.append(f"# {c['id'].lower()}：无已登记上游（只依赖 kernel 与 foundation）")
     lines += [
@@ -1995,14 +2011,15 @@ def validate(pages: list[str]) -> list[dict]:
     check("S5 证据文件齐全", [f for f in S5_EVIDENCE_FILES if not (DOCS / S5_EVIDENCE / f).exists()], f"{len(S5_EVIDENCE_FILES)} 个文件")
     check("S4 证据文件齐全", [f for f in S4_EVIDENCE_FILES if not (DOCS / S4_EVIDENCE / f).exists()], f"{len(S4_EVIDENCE_FILES)} 个文件")
     check("S6 证据文件齐全", [f for f in S6_EVIDENCE_FILES if not (DOCS / S6_EVIDENCE / f).exists()], f"{len(S6_EVIDENCE_FILES)} 个文件")
+    check("S7 证据文件齐全", [f for f in S7_EVIDENCE_FILES if not (DOCS / S7_EVIDENCE / f).exists()], f"{len(S7_EVIDENCE_FILES)} 个文件")
     got = {r["id"]: r["verdict"] for r in SPIKE["results"]}
     check("M0 一致性实测结论与报告一致", [f"{k}: {got.get(k)}≠{v}" for k, v in SPIKE_EXPECTED.items() if got.get(k) != v] + sorted(set(got) - set(SPIKE_EXPECTED)),
           f"{len(got)} 个场景")
     check("M0 实测场景均有中文说明", sorted(set(got) - set(SPIKE_CN)) + [f"{r['id']}: {k}" for r in SPIKE["results"] for k in list(r["outcomes"]) + list(r["outcomes"].values()) if k not in SPIKE_WORDS and not k.isdigit()])
     # Evidence was produced from the sources listed in the manifest; code that changed since then needs new evidence.
-    # The latest evidence snapshot is the one the current code must match: S6, else the V1.10 follow-up, else S4, else S5, else S3, else S2, else S1, else M0.
+    # The latest evidence snapshot is the one the current code must match: S7, else S6, else the V1.10 follow-up, else S4, else S5, else S3, else S2, else S1, else M0.
     drift = []
-    manifest = next((DOCS / e / "02_go_source_manifest.txt" for e in (S6_EVIDENCE, S4_FOLLOWUP_EVIDENCE, S4_EVIDENCE, S5_EVIDENCE, S3_EVIDENCE, S2_EVIDENCE, S1_EVIDENCE, M0_EVIDENCE)
+    manifest = next((DOCS / e / "02_go_source_manifest.txt" for e in (S7_EVIDENCE, S6_EVIDENCE, S4_FOLLOWUP_EVIDENCE, S4_EVIDENCE, S5_EVIDENCE, S3_EVIDENCE, S2_EVIDENCE, S1_EVIDENCE, M0_EVIDENCE)
                      if (DOCS / e / "02_go_source_manifest.txt").exists()), DOCS / M0_EVIDENCE / "02_go_source_manifest.txt")
     if manifest.exists():
         for ln in manifest.read_text(encoding="utf-8").splitlines():
@@ -2065,8 +2082,8 @@ def main() -> int:
         "archive_version": ARCHIVE_VERSION, "as_of": ARCHIVE_DATE, "builder": "00_START_HERE/tools/build_archive.py",
         "scope": "结构与交叉引用校验：JSON 可解析、术语／上下文／关系／聚合／不变量／状态机／WBS／测试映射的引用完整性、生成页面的本地链接与锚点；"
                  "读取目录与 OpenAPI 候选的读取路由一致、系统消费方只订阅上游事件、S5R 模拟签核的签核角色与来源已登记；"
-                 "M0、S1、S2、S3、S4、S5、S6 证据文件齐全、一致性实测结论与报告一致、最新证据快照对应当前 Go 源码；页面内联的品牌标志与品牌包 QA 清单逐字节一致。",
-        "not_in_scope": "构建器不执行 Go 测试或 PostgreSQL 16（证据见 10 阶段 06_M0_EVIDENCE 与 09 阶段 05_S1_EVIDENCE、07_S2_EVIDENCE、09_S3_EVIDENCE、11_S4_EVIDENCE、13_S5_EVIDENCE、15_S6_EVIDENCE）；不验证业务正确性、真实身份提供方或任何外部集成，这些仍为 G1 待办。",
+                 "M0、S1、S2、S3、S4、S5、S6、S7 证据文件齐全、一致性实测结论与报告一致、最新证据快照对应当前 Go 源码；页面内联的品牌标志与品牌包 QA 清单逐字节一致。",
+        "not_in_scope": "构建器不执行 Go 测试或 PostgreSQL 16（证据见 10 阶段 06_M0_EVIDENCE 与 09 阶段 05_S1_EVIDENCE、07_S2_EVIDENCE、09_S3_EVIDENCE、11_S4_EVIDENCE、13_S5_EVIDENCE、15_S6_EVIDENCE、17_S7_EVIDENCE）；不验证业务正确性、真实身份提供方或任何外部集成，这些仍为 G1 待办。",
         "result": "PASS" if not failed else "FAIL", "checks": results, "counts": counts(),
     }
     (DOCS / "00_START_HERE/05_VALIDATION_REPORT.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
