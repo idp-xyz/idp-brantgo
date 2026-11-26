@@ -3,6 +3,7 @@
 package bootstrap_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -497,7 +498,8 @@ func TestApparelSampleOfAnotherSpecificationAPPT06(t *testing.T) {
 		t.Fatalf("refusal %+v", rej)
 	}
 
-	// The size comes from the matrix: sku.t8 is M when it is costed, and the BOM grades M only.
+	// Review finding 3: the style revision an estimate was computed from is checked. sku.t8 is M
+	// when it is costed; the BOM grades M and 3XL, so the guard alone would accept either size.
 	cells = []apparelCell{{sku: "sku.t8", color: "red", size: "M", qty: "120"}}
 	scenario, rfq = q.apparelChain("t8", cells)
 	q.approvedSample("sample.t8", "sku.t8", 1, catapi.StagePPSample)
@@ -505,7 +507,7 @@ func TestApparelSampleOfAnotherSpecificationAPPT06(t *testing.T) {
 		Lines: []cstapi.CostBOMLine{{LineID: "T1", MaterialKind: cstapi.MaterialTrim, MaterialCode: "trim.1", Unit: "M", GradingMode: cstapi.GradingSized,
 			ConsumptionPerUnit: "0.05", WastageRatio: "0", ShrinkageFactor: "1", Measured: true, FormulaBasis: cstapi.FormulaDirect,
 			Supply: &cstapi.SupplyRef{Kind: supapi.KindSupplierOffer, ID: "offer.trim", Revision: 1},
-			Grades: []cstapi.SizeGrade{{SizeCode: "M", ConsumptionPerUnit: "0.05"}}}}})
+			Grades: []cstapi.SizeGrade{{SizeCode: "M", ConsumptionPerUnit: "0.05"}, {SizeCode: "3XL", ConsumptionPerUnit: "0.07"}}}}})
 	ev, err := q.evaluatedWith(scenario, "bom.t8")
 	q.must(err)
 	snap, err = q.freeze(q.reviewer, ev, 1)
@@ -513,28 +515,55 @@ func TestApparelSampleOfAnotherSpecificationAPPT06(t *testing.T) {
 	d := q.quoteOn("t8", rfq, snap, cells)
 	saved, err = q.saveQuote(q.author, "quote.t8", 0, d)
 	q.must(err)
-	if _, err = q.freezeQuote(q.author, "quote.t8", saved.RowVersion, 1); err != nil {
-		t.Fatalf("freeze while the style's size is graded: %v", err)
+	frozen, err := q.freezeQuote(q.author, "quote.t8", saved.RowVersion, 1)
+	if err != nil {
+		t.Fatalf("freeze while the style is the one estimated: %v", err)
 	}
-	// The style's next revision makes sku.t8 its 3XL.
-	item, err := q.c.CAT.GetItem(q.author, "item.t8")
-	q.must(err)
-	param := func(value, unit string) catapi.MeasuredValue {
-		return catapi.MeasuredValue{Value: value, Unit: unit, Measured: true, SourceEvidenceID: "src.1"}
+	basis := snapshotOf(t, q.getQuote("quote.t8"), 1, "freeze").CostBasis
+	if basis == nil || basis.BomID != "bom.t8" || basis.StyleItemID != "item.t8" || basis.StyleRevision != 1 || basis.ContentSHA256 == "" {
+		t.Fatalf("the freeze did not seal its cost basis: %+v", basis)
 	}
-	resaved, err := q.c.CAT.SaveItem(q.author, catapi.SaveItem{IdempotencyKey: q.key(), ItemID: "item.t8", ExpectedVersion: item.RootVersion,
-		DocumentProfile: catapi.ProfileApparel, StyleCode: "ST.t8", FabricComposition: "棉针织", FabricWidth: param("150", catapi.UnitCentimetre),
-		FabricGSM: param("180", catapi.UnitGSM), WarpShrinkage: param("3", catapi.UnitPercent), WeftShrinkage: param("2", catapi.UnitPercent),
-		DyeLotPolicy: catapi.DyeLotNone, SizeChartEvidenceID: "src.1",
-		Variants: []catapi.ItemVariant{{ColorCode: "red", SizeCode: "3XL", SkuID: "sku.t8", SpecRevision: 1}}})
+	_, err = q.submit(q.author, "quote.t8", frozen.RowVersion, 1, "review.t8")
 	q.must(err)
-	_, err = q.c.CAT.ConfirmItem(q.reviewer, catapi.ConfirmItem{IdempotencyKey: q.key(), ItemID: "item.t8", ExpectedVersion: resaved.RowVersion,
-		Revision: 2, EvidenceIDs: []string{"src.1"}})
+	decided, err := q.c.TRD.DecideReview(q.reviewer, q.approval("quote.t8", frozen.RowVersion+1, "review.t8", frozen.BusinessHash, "approval.t8"))
 	q.must(err)
-	saved, err = q.saveQuote(q.author, "quote.t8.3xl", 0, d)
-	q.must(err)
-	_, err = q.freezeQuote(q.author, "quote.t8.3xl", saved.RowVersion, 1)
-	q.want(err, cstapi.CodeBOMSizeGradeMissing)
+	// restyle confirms the style's next revision with sku.t8 as size and the fabric at width.
+	restyle := func(revision int64, size, width string) {
+		t.Helper()
+		item, err := q.c.CAT.GetItem(q.author, "item.t8")
+		q.must(err)
+		param := func(value, unit string) catapi.MeasuredValue {
+			return catapi.MeasuredValue{Value: value, Unit: unit, Measured: true, SourceEvidenceID: "src.1"}
+		}
+		resaved, err := q.c.CAT.SaveItem(q.author, catapi.SaveItem{IdempotencyKey: q.key(), ItemID: "item.t8", ExpectedVersion: item.RootVersion,
+			DocumentProfile: catapi.ProfileApparel, StyleCode: "ST.t8", FabricComposition: "棉针织", FabricWidth: param(width, catapi.UnitCentimetre),
+			FabricGSM: param("180", catapi.UnitGSM), WarpShrinkage: param("3", catapi.UnitPercent), WeftShrinkage: param("2", catapi.UnitPercent),
+			DyeLotPolicy: catapi.DyeLotNone, SizeChartEvidenceID: "src.1",
+			Variants: []catapi.ItemVariant{{ColorCode: "red", SizeCode: size, SkuID: "sku.t8", SpecRevision: 1}}})
+		q.must(err)
+		_, err = q.c.CAT.ConfirmItem(q.reviewer, catapi.ConfirmItem{IdempotencyKey: q.key(), ItemID: "item.t8", ExpectedVersion: resaved.RowVersion,
+			Revision: revision, EvidenceIDs: []string{"src.1"}})
+		q.must(err)
+	}
+	stale := func(id string) {
+		t.Helper()
+		saved, err := q.saveQuote(q.author, id, 0, d)
+		q.must(err)
+		_, err = q.freezeQuote(q.author, id, saved.RowVersion, 1)
+		q.want(err, trdapi.CodeReferenceStale)
+		if rej, _ := kernel.AsRejection(err); rej.Fields[0].Path != "/args/data/cost_snapshot_ref" {
+			t.Fatalf("refusal at %s", rej.Fields[0].Path)
+		}
+	}
+	// Revision 2 makes sku.t8 the 3XL: the BOM grades 3XL, and the cost was computed for M.
+	restyle(2, "3XL", "150")
+	stale("quote.t8.3xl")
+	// The quote frozen and approved before is not activated on the stale cost either.
+	_, err = q.c.TRD.Activate(q.author, q.activateCmd("quote.t8", decided.RowVersion, 1, "approval.t8"))
+	q.want(err, trdapi.CodeReferenceStale)
+	// Revision 3 gives the size back and narrows the fabric from 150 to 140 cm: stale too.
+	restyle(3, "M", "140")
+	stale("quote.t8.width")
 }
 
 // APP-T05 (baseline 15.5 S-D): 2 DOZEN at 96.00 USD a dozen are 24 PCS at 8.00 USD, 192.00 USD
@@ -578,7 +607,7 @@ func TestApparelDozenQuoteIsExactAPPT05(t *testing.T) {
 
 // The S7-02 findings on substitutions (design 4.3): a substitute material is measured only when
 // the request says so on evidence the requester reads; a pending substitution blocks only when it
-// requires the sample to be confirmed again.
+// requires the sample to be confirmed again or moves the cost.
 func TestSubstituteIsMeasuredOnlyOnEvidenceAndBlocksOnlyWithSampleImpact(t *testing.T) {
 	q := newTrdWorld(t)
 	line := func(code string) cstapi.CostBOMRef { return cstapi.CostBOMRef{BomID: code, Revision: 1} }
@@ -587,7 +616,7 @@ func TestSubstituteIsMeasuredOnlyOnEvidenceAndBlocksOnlyWithSampleImpact(t *test
 	}
 	version := verified("bom.sub")
 	request := substitution("bom.sub", "sub.plain", version)
-	request.IdempotencyKey, request.SampleImpact = q.key(), false
+	request.IdempotencyKey, request.SampleImpact, request.CostDeltaMinor = q.key(), false, "0"
 	_, err := q.c.CST.RequestSubstitution(q.author, request)
 	q.must(err)
 	if err = q.costBOMGuard("company.A", line("bom.sub")).Check("/bom"); err != nil {
@@ -599,6 +628,16 @@ func TestSubstituteIsMeasuredOnlyOnEvidenceAndBlocksOnlyWithSampleImpact(t *test
 	v := q.costBOMGuard("company.A", cstapi.CostBOMRef{BomID: "bom.sub", Revision: 2})
 	if v.Status != cstapi.StatusVerifiedBOM || v.Code != cstapi.CodeBOMUnverified {
 		t.Fatalf("the substitute inherited measured = true: %+v", v)
+	}
+
+	// A request that moves the cost blocks as one with sample impact does (review finding 5).
+	version = verified("bom.delta")
+	request = substitution("bom.delta", "sub.delta", version)
+	request.IdempotencyKey, request.SampleImpact = q.key(), false
+	_, err = q.c.CST.RequestSubstitution(q.author, request)
+	q.must(err)
+	if got := code(q.costBOMGuard("company.A", line("bom.delta")).Check("/bom")); got != cstapi.CodeBOMSubstitutionUnapproved {
+		t.Fatalf("a pending substitution with a cost delta: %s", got)
 	}
 
 	version = verified("bom.measured")
@@ -668,4 +707,170 @@ func TestApparelCRMBridgeIsLoadedOnlyWithCRM(t *testing.T) {
 	if without.c.CRM != nil || len(bridges(without)) != 0 {
 		t.Fatalf("without CRM: CRM %v, bridges %v", without.c.CRM != nil, bridges(without))
 	}
+}
+
+// Review finding 1 (ADR-BR-EXT-005): the activation guards the cost BOM its freeze sealed, whatever
+// the activating actor may read in CST. The snapshot belongs to the costing team; an actor of the
+// trade team sees the quote and not the snapshot; after the BOM is withdrawn his activation is
+// refused as a company-wide actor's is. Before the fix it activated with APP-VAL-04 pass.
+func TestApparelActivationGuardsTheSealedCostBOMWhateverTheActorReads(t *testing.T) {
+	q := newTrdWorld(t)
+	q.enableApparel()
+	grant := func(id, scope, team string) context.Context {
+		return q.provision(bootstrap.Grant{Scope: q.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: id},
+			Permissions: allPermissions, DataScope: authorizationScope(scope), Team: team})
+	}
+	costing, checker := grant("costing.1", "company", "costing"), grant("costing.2", "company", "costing")
+	cells := []apparelCell{{sku: "sku.a1", color: "red", size: "M", qty: "120"}}
+	scenario, rfq := q.apparelChain("a1", cells)
+	q.approvedSample("sample.a1", "sku.a1", 1, catapi.StagePPSample)
+	q.apparelBasis()
+	bomVersion := q.verifiedBOM("bom.a1", cstapi.CostBOMData{DocumentProfile: "apparel", BaseSizeCode: "M", ItemID: "item.a1",
+		Lines: []cstapi.CostBOMLine{{LineID: "T1", MaterialKind: cstapi.MaterialTrim, MaterialCode: "trim.1", Unit: "M", GradingMode: cstapi.GradingUniform,
+			ConsumptionPerUnit: "0.05", WastageRatio: "0", ShrinkageFactor: "1", Measured: true, FormulaBasis: cstapi.FormulaDirect,
+			Supply: &cstapi.SupplyRef{Kind: supapi.KindSupplierOffer, ID: "offer.trim", Revision: 1}}}})
+	scenario.CostBOMRef = &cstapi.ScenarioBOMRef{BomID: "bom.a1", Revision: 1}
+	_, err := q.c.CST.SaveScenario(costing, cstapi.SaveScenario{IdempotencyKey: q.key(), ScenarioID: "scenario.a1", Data: scenario})
+	q.must(err)
+	ev, err := q.evaluate(checker, "scenario.a1", 1)
+	q.must(err)
+	snap, err := q.freeze(checker, ev, 1)
+	q.must(err)
+
+	saved, err := q.saveQuote(q.author, "quote.a1", 0, q.quoteOn("a1", rfq, snap, cells))
+	q.must(err)
+	f, err := q.freezeQuote(q.author, "quote.a1", saved.RowVersion, 1)
+	q.must(err)
+	_, err = q.submit(q.author, "quote.a1", f.RowVersion, 1, "review.a1")
+	q.must(err)
+	decided, err := q.c.TRD.DecideReview(q.reviewer, q.approval("quote.a1", f.RowVersion+1, "review.a1", f.BusinessHash, "approval.a1"))
+	q.must(err)
+
+	// The premise: the trade team's actor sees the quote and reads nothing of the costing team's snapshot.
+	sales := grant("sales.1", "team", "trade")
+	ref := cstapi.CostSnapshotRef{SnapshotID: snap.SnapshotID, ResultHash: snap.ResultHash}
+	seen, err := q.c.CST.ResolveSnapshots(sales, []cstapi.CostSnapshotRef{ref}, time.Now())
+	q.must(err)
+	if _, err = q.c.TRD.GetQuote(sales, "quote.a1"); err != nil || len(seen) != 0 {
+		t.Fatalf("premise: sales reads the quote (%v) and %d snapshots", err, len(seen))
+	}
+	_, err = q.c.CST.WithdrawCostBOM(q.reviewer, cstapi.WithdrawCostBOM{IdempotencyKey: q.key(), BomID: "bom.a1", ExpectedVersion: bomVersion,
+		Revision: 1, Reason: "口径作废"})
+	q.must(err)
+	_, err = q.c.TRD.Activate(sales, q.activateCmd("quote.a1", decided.RowVersion, 1, "approval.a1"))
+	q.want(err, cstapi.CodeBOMUnverified)
+	_, err = q.c.TRD.Activate(q.author, q.activateCmd("quote.a1", decided.RowVersion, 1, "approval.a1"))
+	q.want(err, cstapi.CodeBOMUnverified)
+	if n := q.scalar(`SELECT count(*)::text FROM brant_trd.quote_plugin_snapshot WHERE quote_id = 'quote.a1' AND stage = 'activate'`); n != "0" {
+		t.Fatalf("%s activation snapshots of a refused activation", n)
+	}
+}
+
+// Review findings 2 and 4, and APP-D01 / APP-D03 through the whole path: under a policy that lets a
+// reviewer accept a missing sample and an estimated parameter, each such finding is raised, needs
+// the approval that restates it, and an approval covers the finding it saw and no other. The style's
+// fabric width is an estimate although every BOM line is measured: APP-VAL-04 raises it. The line
+// also names a fit sample that is missing; the reviewer accepts that; when the pp_sample approval
+// is then revoked, "no approved pp_sample" on the same line is a finding nobody approved.
+func TestApparelPolicyVariantsNeedApprovalOfEachFinding(t *testing.T) {
+	q := newTrdWorld(t)
+	q.enableApparel()
+	q.policy = q.configure(q.author, q.reviewer, polapi.KindPricingPolicy, "policy.lenient", 0, q.win.from, time.Time{}, polapi.ConfigData{
+		PricingPolicy: &polapi.PricingPolicy{Name: "lenient apparel policy", CalculationCurrency: "USD", MinimumMargin: "0.1", QuoteValidDays: 7,
+			MaxFXAgeSeconds: 3600, TaxProfile: q.tax, Apparel: &polapi.ApparelPolicy{RequiredSampleStage: "pp_sample",
+				SampleMissing: polapi.ApparelRequiresApproval, Unmeasured: polapi.ApparelRequiresApproval}}}, true)
+	q.estimatedWidth = true
+	cells := []apparelCell{{sku: "sku.p2", color: "red", size: "M", qty: "120"}}
+	scenario, rfq := q.apparelChain("p2", cells)
+	q.sku(q.author, "fabric.p2", true, "src.1")
+	fabric := q.materialOffer("offer.fabricp2", "fabric.p2", "0.1", q.metre())
+	q.verifiedBOM("bom.p2", cstapi.CostBOMData{DocumentProfile: "apparel", BaseSizeCode: "M", ItemID: "item.p2",
+		Lines: []cstapi.CostBOMLine{fabricLine("fabric.p2", fabric, cstapi.GradingUniform, "0.5", true)}})
+	ev, err := q.evaluatedWith(scenario, "bom.p2")
+	q.must(err)
+	view, err := q.c.CST.GetEvaluation(q.reviewer, ev.EvaluationID)
+	q.must(err)
+	if got := fmt.Sprint(view.Result.Estimate.Unmeasured); got != "[style:fabric_width]" {
+		t.Fatalf("the estimate records %s as unmeasured", got)
+	}
+	snap, err := q.freeze(q.reviewer, ev, 1)
+	q.must(err)
+	pp := q.approvedSample("sample.p2", "sku.p2", 1, catapi.StagePPSample)
+
+	d := q.quoteOn("p2", rfq, snap, cells)
+	d.Lines[0].SampleStage = catapi.StageFit
+	saved, err := q.saveQuote(q.author, "quote.p2", 0, d)
+	q.must(err)
+	f, err := q.freezeQuote(q.author, "quote.p2", saved.RowVersion, 1)
+	q.must(err)
+	s := snapshotOf(t, q.getQuote("quote.p2"), 1, "freeze")
+	var needs []string
+	for _, x := range s.Findings {
+		if x.Verdict == "requires_approval" {
+			needs = append(needs, x.RuleID+"/"+x.Subject+"/"+x.Code)
+		}
+	}
+	if s.Verdict != "requires_approval" || fmt.Sprint(s.ApprovalRuleIDs) != "[APP-VAL-03 APP-VAL-04]" ||
+		fmt.Sprint(needs) != "[APP-VAL-03/fit/SAMPLE_APPROVAL_REQUIRED APP-VAL-04/unmeasured:style:fabric_width/BOM_UNVERIFIED]" ||
+		s.CostBasis == nil || fmt.Sprint(s.CostBasis.UnmeasuredInputs) != "[style:fabric_width]" {
+		t.Fatalf("freeze snapshot %+v, findings %v", s, needs)
+	}
+	_, err = q.submit(q.author, "quote.p2", f.RowVersion, 1, "review.p2")
+	q.must(err)
+	approve := q.approval("quote.p2", f.RowVersion+1, "review.p2", f.BusinessHash, "approval.p2")
+	approve.PluginApproval = &trdapi.PluginApproval{SnapshotSHA256: s.SnapshotSHA256, RuleIDs: []string{"APP-VAL-03"}}
+	_, err = q.c.TRD.DecideReview(q.reviewer, approve)
+	q.want(err, trdapi.CodeApprovalReferenceMismatch) // the estimated width is not approved by silence
+	approve.IdempotencyKey = q.key()
+	approve.PluginApproval = &trdapi.PluginApproval{SnapshotSHA256: s.SnapshotSHA256, RuleIDs: []string{"APP-VAL-03", "APP-VAL-04"}}
+	decided, err := q.c.TRD.DecideReview(q.reviewer, approve)
+	q.must(err)
+
+	_, err = q.c.CAT.RevokeSample(q.reviewer, catapi.RevokeSample{IdempotencyKey: q.key(), SampleApprovalID: "sample.p2",
+		ExpectedVersion: pp.RowVersion, Reason: "面料变更"})
+	q.must(err)
+	_, err = q.c.TRD.Activate(q.author, q.activateCmd("quote.p2", decided.RowVersion, 1, "approval.p2"))
+	q.want(err, trdapi.CodeApprovalStale)
+}
+
+// Design 7.1 (a quote frozen before plugin.enter_readonly is still activated while the plugin
+// drains; nothing new is frozen), and review finding 5 through a quote: a substitution with a cost
+// delta requested between freeze and activation blocks the activation.
+func TestApparelActivationWhileThePluginDrainsAndAfterASubstitutionRequest(t *testing.T) {
+	q := newTrdWorld(t)
+	q.enableApparel()
+	d := q.apparelData()
+	approved := func(id string) trdapi.ReviewReceipt {
+		t.Helper()
+		saved, err := q.saveQuote(q.author, id, 0, d)
+		q.must(err)
+		f, err := q.freezeQuote(q.author, id, saved.RowVersion, 1)
+		q.must(err)
+		_, err = q.submit(q.author, id, f.RowVersion, 1, "review."+id)
+		q.must(err)
+		decided, err := q.c.TRD.DecideReview(q.reviewer, q.approval(id, f.RowVersion+1, "review."+id, f.BusinessHash, "approval."+id))
+		q.must(err)
+		return decided
+	}
+	first, second := approved("quote.d1"), approved("quote.d2")
+	draft, err := q.saveQuote(q.author, "quote.d3", 0, d)
+	q.must(err)
+	_, err = q.c.EXT.EnterReadOnly(q.author, plugin.EnterReadOnlyPlugin{IdempotencyKey: q.key(), PluginID: plugin.ApparelPluginID})
+	q.must(err)
+	if _, err = q.c.TRD.Activate(q.author, q.activateCmd("quote.d1", first.RowVersion, 1, "approval.quote.d1")); err != nil {
+		t.Fatalf("activation while the plugin drains: %v", err)
+	}
+	if s := snapshotOf(t, q.getQuote("quote.d1"), 1, "activate"); s.Verdict != "pass" || s.CostBasis == nil || s.CostBasis.BomID != "bom.apparel" {
+		t.Fatalf("activation snapshot %+v", s)
+	}
+	_, err = q.freezeQuote(q.author, "quote.d3", draft.RowVersion, 1)
+	q.want(err, plugin.CodePluginNotEnabled)
+
+	// bom.apparel was verified at root version 2. The request moves the cost and has no sample impact.
+	_, err = q.c.CST.RequestSubstitution(q.author, cstapi.RequestSubstitution{IdempotencyKey: q.key(), BomID: "bom.apparel", ExpectedVersion: 2,
+		SubstitutionID: "sub.trim", OriginalLineID: "T1", OriginalMaterialCode: "trim.1", SubstituteMaterialCode: "trim.2", ApplicableQuantity: "6",
+		TargetSpecRevision: 1, CostDeltaMinor: "500", Currency: "USD", MinorUnits: 2, Reason: "辅料停产"})
+	q.must(err)
+	_, err = q.c.TRD.Activate(q.author, q.activateCmd("quote.d2", second.RowVersion, 1, "approval.quote.d2"))
+	q.want(err, cstapi.CodeBOMSubstitutionUnapproved)
 }

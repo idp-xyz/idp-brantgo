@@ -353,6 +353,9 @@ type EvaluatedEstimate struct {
 	Lines      []EstimatedLine    `json:"lines"`
 	Triggers   []EstimatedTrigger `json:"triggers"`
 	Skipped    []string           `json:"skipped_obligations"`
+	// Unmeasured names what of the estimate rests on an estimate rather than a measurement
+	// ("cost_bom_line:<id>", "style:fabric_width"); a quote on the snapshot is judged on it.
+	Unmeasured []string `json:"unmeasured_inputs"`
 }
 
 // EvaluatedBOM is the cost BOM revision an estimate read.

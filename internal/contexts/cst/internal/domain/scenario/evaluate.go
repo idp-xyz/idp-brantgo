@@ -1829,6 +1829,9 @@ func (e *engine) estimate(est *Estimate, demand []rules.DemandLine, r *Result) (
 	if record.Skipped == nil {
 		record.Skipped = []string{}
 	}
+	if record.Unmeasured = slices.Sorted(slices.Values(est.Unmeasured)); record.Unmeasured == nil {
+		record.Unmeasured = []string{}
+	}
 	slices.SortFunc(record.Lines, func(a, b EstimateLine) int { return cmp.Compare(a.LineID, b.LineID) })
 	src := Ref{Kind: KindCostBOM, ID: est.BOM.BomID, Revision: est.BOM.Revision}
 	var amounts []kernel.Money

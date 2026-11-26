@@ -35,11 +35,14 @@ const (
 )
 
 // PluginFinding is one finding as stored. Path is relative to the commercial document ("/data/...").
+// Subject tells two findings of one rule at one path apart: the sample stage, the size, the
+// unmeasured input, the waiver kind. A finding's identity is its rule, code, path and subject.
 type PluginFinding struct {
 	RuleID        string   `json:"rule_id"`
 	Verdict       string   `json:"verdict"`
 	Code          string   `json:"code,omitempty"`
 	Path          string   `json:"path"`
+	Subject       string   `json:"subject,omitempty"`
 	Message       string   `json:"message,omitempty"`
 	Waivable      bool     `json:"waivable"`
 	ApprovalScope string   `json:"approval_scope,omitempty"`
@@ -53,6 +56,31 @@ type PluginPolicy struct {
 	Unmeasured          string `json:"unmeasured"`
 }
 
+// PluginBasis is the cost basis an industry revision was frozen on, sealed in its freeze snapshot:
+// the cost BOM revision and content hash its cost snapshot was estimated from, the style revision
+// that gave the lines their colour and size, and the inputs of the estimate that are estimates. The
+// activation guards exactly this, whatever the activating actor may read in CST, and a style that
+// moved since is a stale cost.
+type PluginBasis struct {
+	BomID         string            `json:"bom_id"`
+	Revision      int64             `json:"revision"`
+	ContentSHA256 string            `json:"content_sha256"`
+	Path          string            `json:"path"` // the member of the data the BOM's findings point at
+	StyleID       string            `json:"style_item_id,omitempty"`
+	StyleRevision int64             `json:"style_revision,omitempty"`
+	StyleHash     string            `json:"style_content_hash,omitempty"`
+	Lines         []PluginBasisLine `json:"lines"`
+	Unmeasured    []string          `json:"unmeasured_inputs"`
+}
+
+// PluginBasisLine is the colour and size an RFQ line was estimated for.
+type PluginBasisLine struct {
+	RfqLineID string `json:"rfq_line_id"`
+	SkuID     string `json:"sku_id"`
+	ColorCode string `json:"color_code,omitempty"`
+	SizeCode  string `json:"size_code,omitempty"`
+}
+
 // pluginDocument is the canonical content of a snapshot; its SHA-256 identifies the snapshot.
 type pluginDocument struct {
 	PluginID         string          `json:"plugin_id"`
@@ -64,6 +92,7 @@ type pluginDocument struct {
 	BusinessRevision int64           `json:"business_revision"`
 	BusinessHash     string          `json:"business_hash"`
 	Policy           PluginPolicy    `json:"policy"`
+	Basis            *PluginBasis    `json:"cost_basis,omitempty"`
 	Verdict          string          `json:"verdict"`
 	Findings         []PluginFinding `json:"findings"`
 }
@@ -78,6 +107,7 @@ type PluginSnapshot struct {
 	ManifestSHA256  string
 	BusinessHash    string
 	Policy          PluginPolicy
+	Basis           *PluginBasis
 	Verdict         string
 	Findings        []PluginFinding
 	Document        []byte
@@ -109,22 +139,36 @@ func MergeVerdict(findings []PluginFinding) string {
 	return out
 }
 
+// compareFinding is a total order of findings: two findings that compare equal are equal in every
+// member that is stored, so the snapshot's document and hash do not depend on the order the
+// validator returned them in.
 func compareFinding(a, b PluginFinding) int {
-	return cmp.Or(cmp.Compare(a.RuleID, b.RuleID), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Code, b.Code), cmp.Compare(a.Verdict, b.Verdict))
+	return cmp.Or(cmp.Compare(a.RuleID, b.RuleID), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Subject, b.Subject), cmp.Compare(a.Code, b.Code),
+		cmp.Compare(a.Verdict, b.Verdict), cmp.Compare(a.Message, b.Message), cmp.Compare(a.ApprovalScope, b.ApprovalScope),
+		cmp.Compare(boolRank(a.Waivable), boolRank(b.Waivable)), slices.Compare(a.EvidenceIDs, b.EvidenceIDs))
+}
+
+func boolRank(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // NewPluginSnapshot builds the snapshot of revision rev of quote id at stage: the findings in
 // rule, path and code order, their merged verdict, and the canonical document with its hash.
-func NewPluginSnapshot(id string, rev int64, stage, businessHash string, run PluginRun, policy PluginPolicy, findings []PluginFinding) (*PluginSnapshot, error) {
+func NewPluginSnapshot(id string, rev int64, stage, businessHash string, run PluginRun, policy PluginPolicy, basis *PluginBasis,
+	findings []PluginFinding) (*PluginSnapshot, error) {
 	sorted := slices.SortedFunc(slices.Values(findings), compareFinding)
 	if sorted == nil {
 		sorted = []PluginFinding{}
 	}
 	s := &PluginSnapshot{Revision: rev, Stage: stage, PluginID: run.PluginID, PluginVersion: run.PluginVersion, ContractVersion: run.ContractVersion,
-		ManifestSHA256: run.ManifestSHA256, BusinessHash: businessHash, Policy: policy, Verdict: MergeVerdict(sorted), Findings: sorted, Fresh: true}
+		ManifestSHA256: run.ManifestSHA256, BusinessHash: businessHash, Policy: policy, Basis: basis, Verdict: MergeVerdict(sorted), Findings: sorted,
+		Fresh: true}
 	tree, err := TreeOf(pluginDocument{PluginID: s.PluginID, PluginVersion: s.PluginVersion, ContractVersion: s.ContractVersion,
 		ManifestSHA256: s.ManifestSHA256, Stage: stage, QuoteID: id, BusinessRevision: rev, BusinessHash: businessHash, Policy: policy,
-		Verdict: s.Verdict, Findings: sorted})
+		Basis: basis, Verdict: s.Verdict, Findings: sorted})
 	if err != nil {
 		return nil, err
 	}
@@ -217,8 +261,9 @@ func (q *Quote) ackPlugin(claim *PluginAck, review *Review) (*PluginAck, error) 
 
 // CoversPlugin decides whether approval a covers what the validator found when revision rev is
 // activated (now): every finding that requires approval is one the freeze snapshot a approved
-// holds, with the same rule, code and path (APPROVAL_STALE otherwise, at path). A rejecting
-// finding is the caller's refusal, not judged here.
+// holds, with the same rule, code, path and subject (APPROVAL_STALE otherwise, at path): an
+// approval of "no approved fit sample" on a line does not cover "no approved pp_sample" on it. A
+// rejecting finding is the caller's refusal, not judged here.
 func (q *Quote) CoversPlugin(a *Approval, now *PluginSnapshot, path string) error {
 	frozen := q.PluginSnapshot(now.Revision, StageFreeze)
 	for _, f := range now.Findings {
@@ -227,10 +272,10 @@ func (q *Quote) CoversPlugin(a *Approval, now *PluginSnapshot, path string) erro
 		}
 		covered := frozen != nil && a != nil && a.Plugin != nil && a.Plugin.SnapshotSHA256 == frozen.SHA256 &&
 			slices.Contains(a.Plugin.RuleIDs, f.RuleID) && slices.ContainsFunc(frozen.Findings, func(o PluginFinding) bool {
-			return o.Verdict == PluginRequiresApproval && o.RuleID == f.RuleID && o.Code == f.Code && o.Path == f.Path
+			return o.Verdict == PluginRequiresApproval && o.RuleID == f.RuleID && o.Code == f.Code && o.Path == f.Path && o.Subject == f.Subject
 		})
 		if !covered {
-			return fail(CodeApprovalStale, path, "The approval does not cover the industry finding "+f.RuleID+" at "+f.Path+" raised at activation")
+			return fail(CodeApprovalStale, path, "The approval does not cover the industry finding "+f.RuleID+" ("+f.Subject+") at "+f.Path+" raised at activation")
 		}
 	}
 	return nil

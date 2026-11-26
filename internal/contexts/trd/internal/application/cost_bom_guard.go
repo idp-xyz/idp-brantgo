@@ -13,8 +13,12 @@ import (
 // sizes of its lines. The SQL runs later, inside guardUpstream after CAT's SkuGuard and CST's
 // AdoptabilityGuard, so the lock order stays CAT then CST. A quote without a BOM binds none.
 func (g *guarded) bindCostBOM(f industryFacts, d quote.Data) {
-	if f.bom != nil {
-		g.costBOM, g.bomSizes, g.bomPath, g.bom = f.bom, f.sizes(d), f.bomPath, &plugin.QuoteBOM{}
+	if b := f.basis; b != nil {
+		ref := &quote.CostBOMRef{BomID: b.BomID, Revision: b.Revision, ContentSHA256: b.ContentSHA256}
+		if d.CostBOM != nil {
+			ref.SizeCode = d.CostBOM.SizeCode
+		}
+		g.costBOM, g.bomSizes, g.bomPath, g.bom = ref, f.sizes(), b.Path, &plugin.QuoteBOM{}
 	}
 }
 

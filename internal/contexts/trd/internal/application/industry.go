@@ -53,20 +53,30 @@ type industryFacts struct {
 	policy polapi.ApparelPolicy
 	cells  map[string][]catapi.StyleCell
 	rfq    []plugin.QuoteRfqLine
-	// bom is the cost BOM revision the quote is guarded against: the one its cost snapshot was
-	// estimated from, pinned by hash, or the one the quote cites; nil for none. bomPath is the
-	// member of the data it comes from.
-	bom     *quote.CostBOMRef
-	bomPath string
-	// refusal is what the facts already decide (a citation that is not the snapshot's BOM).
+	// basis is the cost basis the quote is guarded against: the cost BOM revision and content hash
+	// its cost snapshot was estimated from, the style revision and the sizes the estimate used. At a
+	// freeze it is read from CST's snapshot and sealed with the revision; at an activation it is the
+	// sealed one and nothing is read from CST, so the guard does not depend on what the activating
+	// actor may read there. An industry quote without one is refused (ADR-BR-EXT-005).
+	basis *quote.PluginBasis
+	// refusal is what the facts already decide: no cost basis, a citation that is not the
+	// snapshot's BOM, or a style that changed since the cost was estimated.
 	refusal func(prefix string) error
 }
 
-// industryFacts reads the facts of data d of an industry quote. policy, rfq and snapshot are what
-// the caller already read of POL's pricing policy revision, INQ's RFQ and CST's cost snapshot; a
-// nil one is read here at instant at.
+func ineligible(reason string) func(prefix string) error {
+	return func(prefix string) error {
+		return kernel.RejectAs(cstapi.CodeCostSnapshotIneligible, kernel.CategoryInvalid, prefix+"/cost_snapshot_ref", reason)
+	}
+}
+
+// industryFacts reads the facts of data d of an industry quote at stage. policy, rfq and snapshot
+// are what the caller already read of POL's pricing policy revision, INQ's RFQ and CST's cost
+// snapshot; a nil policy or RFQ is read here at instant at. A freeze takes its cost basis from
+// snapshot (the caller's read: a snapshot the freezer does not read, or one without an estimate,
+// is a refusal); an activation takes sealed, the basis its freeze sealed, and reads nothing of CST.
 func (s Service) industryFacts(ctx context.Context, d quote.Data, policy *polapi.PricingPolicy, rfq *inqapi.RfqRef,
-	snapshot *cstapi.ResolvedSnapshot, at time.Time) (industryFacts, error) {
+	snapshot *cstapi.ResolvedSnapshot, sealed *quote.PluginBasis, stage string, at time.Time) (industryFacts, error) {
 	f := industryFacts{policy: polapi.DefaultApparelPolicy(), cells: map[string][]catapi.StyleCell{}}
 	if policy == nil && d.PricingPolicy != nil {
 		ref := polapi.ConfigRef{Kind: d.PricingPolicy.Kind, ConfigID: d.PricingPolicy.ID, Revision: d.PricingPolicy.Revision}
@@ -113,52 +123,85 @@ func (s Service) industryFacts(ctx context.Context, d quote.Data, policy *polapi
 			f.cells = cells
 		}
 	}
-	if snapshot == nil && d.Snapshot != nil {
-		ref := cstapi.CostSnapshotRef{SnapshotID: d.Snapshot.SnapshotID, ResultHash: d.Snapshot.ResultHash}
-		if ref.Validate("/") == nil {
-			got, err := s.Upstream.Snapshots.ResolveSnapshots(ctx, []cstapi.CostSnapshotRef{ref}, at)
-			if err != nil {
-				return f, err
-			}
-			if rs, ok := got[ref]; ok {
-				snapshot = &rs
-			}
-		}
-	}
-	cited := d.CostBOM
-	var estimated *cstapi.EvaluatedEstimate
-	if snapshot != nil {
-		estimated = snapshot.Estimate
-	}
 	switch {
-	case estimated != nil && cited != nil:
-		if cited.BomID != estimated.BOM.BomID || cited.Revision != estimated.BOM.Revision ||
-			(cited.ContentSHA256 != "" && cited.ContentSHA256 != estimated.BOMHash) {
-			f.refusal = func(prefix string) error {
-				return kernel.Reject(kernel.CodeReferenceInvalid, prefix+"/cost_bom_ref", "The quote cites another cost BOM revision than its cost snapshot was estimated from")
+	case stage == quote.StageActivate && sealed == nil:
+		f.refusal = ineligible("The revision was frozen without a sealed cost basis; revise and freeze it again")
+	case stage == quote.StageActivate:
+		f.basis = sealed
+	case snapshot == nil || snapshot.Estimate == nil:
+		f.refusal = ineligible("The cost snapshot carries no estimate of the document profile's cost provider; evaluate and freeze the costing again")
+	default:
+		e := snapshot.Estimate
+		f.basis = &quote.PluginBasis{BomID: e.BOM.BomID, Revision: e.BOM.Revision, ContentSHA256: e.BOMHash, Path: "/cost_snapshot_ref",
+			StyleID: e.StyleID, StyleRevision: e.StyleRev, StyleHash: e.StyleHash, Lines: []quote.PluginBasisLine{},
+			Unmeasured: slices.Sorted(slices.Values(e.Unmeasured))}
+		if f.basis.Unmeasured == nil {
+			f.basis.Unmeasured = []string{}
+		}
+		for _, l := range e.Lines {
+			f.basis.Lines = append(f.basis.Lines, quote.PluginBasisLine{RfqLineID: l.LineID, SkuID: l.SkuID, ColorCode: l.ColorCode, SizeCode: l.SizeCode})
+		}
+		if cited := d.CostBOM; cited != nil {
+			f.basis.Path = "/cost_bom_ref"
+			if cited.BomID != e.BOM.BomID || cited.Revision != e.BOM.Revision || (cited.ContentSHA256 != "" && cited.ContentSHA256 != e.BOMHash) {
+				f.refusal = func(prefix string) error {
+					return kernel.Reject(kernel.CodeReferenceInvalid, prefix+"/cost_bom_ref", "The quote cites another cost BOM revision than its cost snapshot was estimated from")
+				}
 			}
 		}
-		f.bom = &quote.CostBOMRef{BomID: cited.BomID, Revision: cited.Revision, ContentSHA256: estimated.BOMHash, SizeCode: cited.SizeCode}
-		f.bomPath = "/cost_bom_ref"
-	case estimated != nil:
-		f.bom = &quote.CostBOMRef{BomID: estimated.BOM.BomID, Revision: estimated.BOM.Revision, ContentSHA256: estimated.BOMHash}
-		f.bomPath = "/cost_snapshot_ref"
-	case cited != nil:
-		f.bom, f.bomPath = cited, "/cost_bom_ref"
+	}
+	if f.refusal == nil {
+		f.refusal = f.staleStyle(d)
 	}
 	return f, nil
 }
 
-// sizes returns the sizes of d's lines in the confirmed apparel style matrix, each once, sorted: the
-// sizes the cited cost BOM must have a grade for (a line's size comes from its SKU's cell, never
-// from the request).
-func (f industryFacts) sizes(d quote.Data) []string {
-	var out []string
-	for _, l := range d.Lines {
+// staleStyle compares the cost basis with the style cells as CAT answers them now: every line was
+// estimated, for the SKU it quotes, and, when the estimate read a style, that style's confirmed
+// revision is still the one estimated, with the same content hash, and still gives the SKU the
+// colour and size the cost was computed for. A difference is a stale cost (REFERENCE_STALE at the
+// cost snapshot): a new evaluation is needed, never a quote on a cost of another size or width. A
+// style the caller does not read has no cell and is stale too.
+func (f industryFacts) staleStyle(d quote.Data) func(prefix string) error {
+	stale := func(line int, why string) func(prefix string) error {
+		return func(prefix string) error {
+			return kernel.RejectAs(api.CodeReferenceStale, kernel.CategoryConflict, prefix+"/cost_snapshot_ref",
+				fmt.Sprintf("Line %d: %s since the cost was estimated; evaluate and freeze the costing again", line, why))
+		}
+	}
+	b := f.basis
+	estimated := map[string]quote.PluginBasisLine{}
+	for _, l := range b.Lines {
+		estimated[l.RfqLineID] = l
+	}
+	for i, l := range d.Lines {
+		e, ok := estimated[l.RfqLineID]
+		if !ok || e.SkuID != l.Sku.SkuID {
+			return stale(i, "the line was not estimated for this SKU")
+		}
+		if b.StyleID == "" {
+			continue
+		}
+		current := false
 		for _, c := range f.cells[l.Sku.SkuID] {
-			if c.DocumentProfile == string(plugin.ProfileApparel) && c.SizeCode != "" {
-				out = append(out, c.SizeCode)
+			if c.ItemID == b.StyleID {
+				current = c.Revision == b.StyleRevision && c.ContentHash == b.StyleHash && c.SizeCode == e.SizeCode && c.ColorCode == e.ColorCode
 			}
+		}
+		if !current {
+			return stale(i, "the style's confirmed revision, its content or the SKU's colour and size changed")
+		}
+	}
+	return nil
+}
+
+// sizes returns the sizes the lines were estimated for, each once, sorted: the sizes the cost BOM
+// must still have a grade for. They are the style matrix's (staleStyle), never the request's.
+func (f industryFacts) sizes() []string {
+	var out []string
+	for _, l := range f.basis.Lines {
+		if l.SizeCode != "" {
+			out = append(out, l.SizeCode)
 		}
 	}
 	slices.Sort(out)
@@ -252,6 +295,20 @@ func (r industryRun) judge(id string, rev int64, d quote.Data, c *quote.Calculat
 	for _, b := range c.CostScope.Lines {
 		bound[b.LineID] = b
 	}
+	if bom == nil || f.basis == nil {
+		// No cost BOM was guarded: an industry quote is never validated without one (ADR-BR-EXT-005).
+		return nil, ineligible("The quote has no cost basis to validate")(prefix)
+	}
+	// What the estimate itself says is an estimate, besides what the guard found on the BOM's lines.
+	judged := *bom
+	for _, input := range f.basis.Unmeasured {
+		if strings.HasPrefix(input, "cost_bom_line:") {
+			judged.Unmeasured = true
+		} else {
+			judged.UnmeasuredInputs = append(judged.UnmeasuredInputs, input)
+		}
+	}
+	bom = &judged
 	policy := quote.PluginPolicy{RequiredSampleStage: f.policy.RequiredSampleStage, SampleMissing: f.policy.SampleMissing, Unmeasured: f.policy.Unmeasured}
 	in := plugin.QuoteValidationInput{Stage: stage, RfqLines: f.rfq, BOM: bom, Policy: plugin.QuotePolicy{
 		RequiredSampleStage:        f.policy.RequiredSampleStage,
@@ -284,10 +341,10 @@ func (r industryRun) judge(id string, rev int64, d quote.Data, c *quote.Calculat
 	}
 	stored := make([]quote.PluginFinding, len(findings))
 	for i, x := range findings {
-		stored[i] = quote.PluginFinding{RuleID: x.RuleID, Verdict: string(x.Verdict), Code: x.Code, Path: "/data" + x.Path, Message: x.Message,
+		stored[i] = quote.PluginFinding{RuleID: x.RuleID, Verdict: string(x.Verdict), Code: x.Code, Path: "/data" + x.Path, Subject: x.Subject, Message: x.Message,
 			Waivable: x.Waivable, ApprovalScope: x.ApprovalScope, EvidenceIDs: slices.Clone(x.EvidenceIDs)}
 	}
-	snap, err := quote.NewPluginSnapshot(id, rev, stage, businessHash, r.run, policy, stored)
+	snap, err := quote.NewPluginSnapshot(id, rev, stage, businessHash, r.run, policy, f.basis, stored)
 	if err != nil {
 		return nil, err
 	}

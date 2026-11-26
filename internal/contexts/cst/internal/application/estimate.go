@@ -204,6 +204,16 @@ func (s Service) estimate(ctx context.Context, in *scenario.Inputs, d scenario.D
 		if l.Supply != nil {
 			est.Supplies = append(est.Supplies, scenario.Ref{Kind: l.Supply.Kind, ID: l.Supply.ID, Revision: l.Supply.Revision})
 		}
+		// What of this line is an estimate, recorded with the evaluation whatever the policy: the
+		// line's own parameters, and the style's fabric width when the line is costed with it. A
+		// quote on the snapshot is judged on this record, so an estimated width cannot pass as
+		// measured because every BOM line says measured.
+		if !l.Measured {
+			est.Unmeasured = append(est.Unmeasured, "cost_bom_line:"+l.LineID)
+		}
+		if usesStyleWidth(l, cell) && !cell.FabricWidth.Measured && !slices.Contains(est.Unmeasured, "style:fabric_width") {
+			est.Unmeasured = append(est.Unmeasured, "style:fabric_width")
+		}
 		input.BOM.Lines = append(input.BOM.Lines, line)
 	}
 	for _, c := range content.Surcharges {
@@ -310,6 +320,11 @@ func (s Service) demandLines(ctx context.Context, in *scenario.Inputs, bom *cost
 		if err != nil || q.Sign() <= 0 {
 			return nil, nil, kernel.Reject(kernel.CodeInvalidKnownValue, p+"/quantity", "")
 		}
+		// The provider's contract counts pieces (design 4.2: 订单行数量已换算至基础单位 PCS); a demand
+		// line in another unit is refused, never read as pieces.
+		if u := in.Configs[scenario.Ref{Kind: l.Unit.Kind, ID: l.Unit.ID, Revision: l.Unit.Revision}].Unit; u == nil || u.Code != "PCS" {
+			return nil, nil, unsupported(p+"/unit_ref", "An apparel estimate counts pieces: the demand line's unit is PCS")
+		}
 		line := plugin.CostDemandLine{LineID: l.LineID, SkuID: l.SkuID, Quantity: q}
 		switch {
 		case bom.ItemID != "":
@@ -376,7 +391,7 @@ func bomLine(l costbom.Line, cell *catapi.StyleCell, supply map[scenario.Ref]sce
 			return out, err
 		}
 		actual := w
-		if cell != nil && l.MaterialKind == api.MaterialShell && l.FormulaBasis == api.FormulaWidth {
+		if usesStyleWidth(l, cell) {
 			if actual, err = decimalOf(cell.FabricWidth.Value, kernel.QuantityFormat, p+"/fabric_width_cm"); err != nil {
 				return out, err
 			}
@@ -408,6 +423,12 @@ func bomLine(l costbom.Line, cell *catapi.StyleCell, supply map[scenario.Ref]sce
 	}
 	out.Price, err = supplyPrice(l, supply, configs, currency, p+"/supply_ref")
 	return out, err
+}
+
+// usesStyleWidth reports whether line l is costed with the style's effective fabric width: a shell
+// fabric costed by length, of a BOM bound to a style.
+func usesStyleWidth(l costbom.Line, cell *catapi.StyleCell) bool {
+	return cell != nil && l.MaterialKind == api.MaterialShell && l.FormulaBasis == api.FormulaWidth
 }
 
 // supplyPrice reads the price of BOM line l from the supply condition revision it names: the one

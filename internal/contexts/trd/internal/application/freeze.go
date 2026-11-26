@@ -106,7 +106,7 @@ func (s Service) Freeze(ctx context.Context, cmd api.Freeze) (api.FreezeReceipt,
 			if r := d.PricingPolicy; r != nil {
 				policy = f.configs[polapi.ConfigRef{Kind: r.Kind, ConfigID: r.ID, Revision: r.Revision}].Data.PricingPolicy
 			}
-			industry, err = s.industryFacts(ctx, d, policy, f.rfq, f.snapshot, at)
+			industry, err = s.industryFacts(ctx, d, policy, f.rfq, f.snapshot, nil, quote.StageFreeze, at)
 		}
 		return err
 	}

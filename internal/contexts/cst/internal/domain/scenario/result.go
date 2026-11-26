@@ -165,6 +165,9 @@ type EstimateRecord struct {
 	Lines      []EstimateLine    `json:"lines"`
 	Triggers   []EstimateTrigger `json:"triggers"`
 	Skipped    []string          `json:"skipped_obligations"`
+	// Unmeasured names what of the estimate rests on an estimate rather than a measurement
+	// ("cost_bom_line:<id>", "style:fabric_width"), whatever the policy it was computed under.
+	Unmeasured []string `json:"unmeasured_inputs"`
 }
 
 // EstimateTrigger keeps why a surcharge or fee was charged: the colour, the material, the usage

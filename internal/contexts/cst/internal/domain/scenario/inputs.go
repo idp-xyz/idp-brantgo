@@ -49,6 +49,8 @@ type Estimate struct {
 	Lines      []EstimateLine
 	Components []EstimateComponent
 	Skipped    []string
+	// Unmeasured names the inputs of the estimate that are estimates, not measurements.
+	Unmeasured []string
 }
 
 // EstimateLine is the colour and size a demand line was estimated for.

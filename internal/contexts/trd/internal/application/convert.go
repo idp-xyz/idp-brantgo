@@ -344,8 +344,15 @@ func quoteView(q *quote.Quote) (api.QuoteView, error) {
 		if sv.ApprovalRuleIDs == nil {
 			sv.ApprovalRuleIDs = []string{}
 		}
+		if b := s.Basis; b != nil {
+			sv.CostBasis = &api.PluginCostBasisView{BomID: b.BomID, Revision: b.Revision, ContentSHA256: b.ContentSHA256, StyleItemID: b.StyleID,
+				StyleRevision: b.StyleRevision, StyleContentHash: b.StyleHash, UnmeasuredInputs: slices.Clone(b.Unmeasured)}
+			if sv.CostBasis.UnmeasuredInputs == nil {
+				sv.CostBasis.UnmeasuredInputs = []string{}
+			}
+		}
 		for _, f := range s.Findings {
-			sv.Findings = append(sv.Findings, api.PluginFindingView{RuleID: f.RuleID, Verdict: f.Verdict, Code: f.Code, Path: f.Path,
+			sv.Findings = append(sv.Findings, api.PluginFindingView{RuleID: f.RuleID, Verdict: f.Verdict, Code: f.Code, Path: f.Path, Subject: f.Subject,
 				Message: f.Message, Waivable: f.Waivable, ApprovalScope: f.ApprovalScope, EvidenceIDs: slices.Clone(f.EvidenceIDs)})
 		}
 		v.PluginSnapshots = append(v.PluginSnapshots, sv)

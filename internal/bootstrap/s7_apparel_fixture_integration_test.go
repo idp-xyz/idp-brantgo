@@ -62,7 +62,8 @@ func (w *scenWorld) style(id, code, width string, cells ...catapi.ItemVariant) {
 		return catapi.MeasuredValue{Value: value, Unit: unit, Measured: true, SourceEvidenceID: "src.1"}
 	}
 	saved, err := w.c.CAT.SaveItem(w.author, catapi.SaveItem{IdempotencyKey: w.key(), ItemID: id, DocumentProfile: catapi.ProfileApparel,
-		StyleCode: code, FabricComposition: "棉针织", FabricWidth: param(width, catapi.UnitCentimetre), FabricGSM: param("180", catapi.UnitGSM),
+		StyleCode: code, FabricComposition: "棉针织", FabricWidth: catapi.MeasuredValue{Value: width, Unit: catapi.UnitCentimetre,
+			Measured: !w.estimatedWidth, SourceEvidenceID: "src.1"}, FabricGSM: param("180", catapi.UnitGSM),
 		WarpShrinkage: param("3", catapi.UnitPercent), WeftShrinkage: param("2", catapi.UnitPercent), DyeLotPolicy: catapi.DyeLotNone,
 		SizeChartEvidenceID: "src.1", Variants: cells})
 	w.must(err)
