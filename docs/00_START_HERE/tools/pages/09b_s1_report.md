@@ -63,7 +63,7 @@ foot: S1 Execution Report V0.1 · 2026-11-10
 | S1-D11 | POL 每个配置根只有一个编制中修订，保存为整稿替换；修订号单调且不复用 | SM-POL-REVISION | Python 每次保存产生新草稿修订 |
 | S1-D12 | POL 配置类型按战术模型命名（fx_rate、number_sequence 等）；每个修订都有有效区间，fx_rate 必须有截止 | 05 阶段战术模型 | Python 为 fx、sequence，只有部分类型有有效期 |
 | S1-D13 | 汇率以币种代码引用币种（币种语义按 POL-INV-002 不可变）；不设汇率上限；缺少交叉汇率返回 FX_SCOPE_MISMATCH，使用时过期返回 FX_STALE；换算由调用方用 kernel.ExchangeRate 一次舍入 | POL-INV-002、003；错误码目录 | Python 固定币种修订、汇率上限 1000、DRAFT_NOT_READY、CONFIG_EXPIRED，并提供 fx.convert 命令 |
-| S1-D14 | 同一业务引用在同一编号序列下返回原编号；序列的年份按其时区计算 | POL-INV-005 | Python 对重复业务引用返回 BUSINESS_KEY_CONFLICT，年份取公司档案 |
+| S1-D14 | 同一业务引用在同一编号序列下返回原编号；序列的年份按其时区计算（自 S7-10 起是序列的周期：年、季、月、日或不重置，仍按其时区；实现在本机分支 s7/10-platform-numbering（提交 31dd7b3），写入时不在 main） | POL-INV-005 | Python 对重复业务引用返回 BUSINESS_KEY_CONFLICT，年份取公司档案 |
 | S1-D15 | 配置、编号与快照属于公司，不设数据范围归属；下游查询只需有效授权 | 事实权威：POL 为公司级配置 | Python 对编号与快照记录归属 |
 | S1-D16 | Context Map 新增 R63 EVD→POL；发布时（在状态、独立性与有效期检查之后）发布人须能读取所引证据，否则 REFERENCE_INVALID；无 EVD 读权限为 PERMISSION_DENIED | 负责人决定（2026-11-10）；Python publish | Python 在配置被使用时还会重查证据可读，Go 未实现 |
 | S1-D17 | ConfigGuard v1（brant_pol.guard_config_in_force_v1，SECURITY DEFINER，固定 search_path）对确切修订行加 FOR SHARE，一次只判一个修订；下游对所采用快照的每一项分别调用 | ADR-BR-004 方案 B；ADR-BR-011 | Python 每次使用时递归重查全部依赖 |

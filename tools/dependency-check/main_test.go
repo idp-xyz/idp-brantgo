@@ -172,6 +172,31 @@ func TestRestrictedPackagesHaveTheirImportersOnly(t *testing.T) {
 	}
 }
 
+// S7-10: the platform library is imported by POL's number adapter alone; another package of POL, a
+// foundation package, the bootstrap and a test file elsewhere are findings, whichever of the
+// library's packages they import.
+func TestConfinedModulesHaveOneImporter(t *testing.T) {
+	const numbering, store = "go.idp.xyz/idp-platform-go/numbering", "go.idp.xyz/idp-platform-go/numbering/postgres"
+	found := checkImports(mod, []listedPackage{
+		{ImportPath: mod + "/internal/contexts/pol/internal/adapters/docnumber", Imports: []string{numbering}, TestImports: []string{numbering}},
+		{ImportPath: mod + "/internal/contexts/pol/internal/application", Imports: []string{numbering}},
+		{ImportPath: mod + "/internal/contexts/pol/internal/adapters/postgres", Imports: []string{store}},
+		{ImportPath: mod + "/internal/foundation/action", Imports: []string{"go.idp.xyz/idp-platform-go"}},
+		{ImportPath: mod + "/internal/bootstrap", XTestImports: []string{numbering}},
+		{ImportPath: mod + "/internal/contexts/trd/internal/application", Imports: []string{"go.idp.xyz/idp-bento-go/application"}},
+	}, nil)
+	var got []string
+	for _, f := range found {
+		if f.rule != "confined" {
+			t.Errorf("finding %v", f)
+		}
+		got = append(got, f.pkg)
+	}
+	if fmt.Sprint(got) != "[internal/bootstrap internal/contexts/pol/internal/adapters/postgres internal/contexts/pol/internal/application internal/foundation/action]" {
+		t.Fatalf("findings = %v", found)
+	}
+}
+
 func TestShardToolUsesTheStandardLibraryOnly(t *testing.T) {
 	found := checkImports(mod, []listedPackage{
 		{ImportPath: mod + "/tools/testshard", Imports: []string{"crypto/sha256", "os/exec"}, TestImports: []string{"testing"}},

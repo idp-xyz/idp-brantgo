@@ -166,3 +166,29 @@ func TestS5RConfigDataOverHTTP(t *testing.T) {
 		t.Fatalf("terms without an insurance percentage: %s %v", dataJSON(d), err)
 	}
 }
+
+// A number_sequence states a prefix and a width or a template (S7-10); both decode from the wire,
+// and what GET shows of each is a request POL admits again: a template sequence shows width 0,
+// which is "no width".
+func TestNumberSequenceShapesOnTheWire(t *testing.T) {
+	for in, view := range map[string]string{
+		`{"document_type":"quote","prefix":"QT-","width":5,"reset":"annual","time_zone":"Asia/Shanghai"}`:                                               `{"document_type":"quote","prefix":"QT-","width":5,"reset":"annual","time_zone":"Asia/Shanghai"}`,
+		`{"document_type":"invoice","reset":"monthly","time_zone":"Asia/Shanghai","template":"INV-{yyyy}{mm}-{seq:5}{check}","check_algorithm":"luhn"}`: `{"document_type":"invoice","width":0,"reset":"monthly","time_zone":"Asia/Shanghai","template":"INV-{yyyy}{mm}-{seq:5}{check}","check_algorithm":"luhn"}`,
+	} {
+		d, err := configData("number_sequence", json.RawMessage(in))
+		if err != nil {
+			t.Fatal(in, err)
+		}
+		if got := string(dataJSON(d)); got != view {
+			t.Fatalf("view %s", got)
+		}
+		back, err := configData("number_sequence", dataJSON(d))
+		if err != nil || !reflect.DeepEqual(back, d) {
+			t.Fatalf("the view of %s does not read back: %+v, %v", in, back, err)
+		}
+		cmd := polapi.SaveDraft{IdempotencyKey: "k1", Kind: polapi.KindNumberSequence, ConfigID: "seq", ValidFrom: "2026-12-02T00:00:00Z", Data: back}
+		if err = cmd.Validate(); err != nil {
+			t.Fatalf("the view of %s is not a request: %v", in, err)
+		}
+	}
+}

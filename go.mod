@@ -9,6 +9,7 @@ require (
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/jackc/pgx/v5 v5.10.0
 	go.idp.xyz/idp-bento-go v0.1.0-rc.2
+	go.idp.xyz/idp-platform-go v0.1.0-rc.1
 	golang.org/x/text v0.29.0
 )
 

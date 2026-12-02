@@ -8,6 +8,8 @@
 //   - test-support packages (pgtest) imported from test files only;
 //   - restricted packages (the AI layer's approval-grant proof, foundation/aigrant) imported outside
 //     test files only by the packages named for them;
+//   - confined external modules (the platform library, go.idp.xyz/idp-platform-go) imported by the
+//     one package named for each, test files included;
 //   - tools that run before or around the test suite (tools/testshard) importing the standard
 //     library only.
 //
@@ -187,6 +189,23 @@ var restricted = map[string][]string{
 	"internal/foundation/aigrant": {"internal/ai/gateway", "internal/foundation/action"},
 }
 
+// confined lists external modules that one package alone imports, test files included. The platform
+// library forms document numbers (S7-10) and POL owns everything around it, so there is one adapter
+// and no second place where a template or a period could be handled.
+var confined = map[string]string{
+	"go.idp.xyz/idp-platform-go": "internal/contexts/pol/internal/adapters/docnumber",
+}
+
+// confinedTo returns the package that alone may import imp, if imp belongs to a confined module.
+func confinedTo(imp string) (string, bool) {
+	for module, only := range confined {
+		if imp == module || strings.HasPrefix(imp, module+"/") {
+			return only, true
+		}
+	}
+	return "", false
+}
+
 // stdlibTools lists tools that import the standard library only, test files included.
 var stdlibTools = []string{"tools/testshard"}
 
@@ -291,6 +310,10 @@ func checkImports(module string, pkgs []listedPackage, allow map[[2]string]bool)
 				seen[imp] = true
 				if from.part == partStdlib && !isStandard(imp) {
 					out = append(out, finding{"stdlib", name, "imports " + imp + "; this tool uses the standard library only"})
+					continue
+				}
+				if only, ok := confinedTo(imp); ok && name != only {
+					out = append(out, finding{"confined", name, "imports " + imp + ", which only " + only + " imports"})
 					continue
 				}
 				if isTestSupport(module, imp) {

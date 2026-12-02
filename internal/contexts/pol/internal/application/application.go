@@ -1,13 +1,15 @@
 // Package application runs POL's commands and queries on the command ledger. Configuration rules
 // live in domain/config, numbering in domain/numbering and snapshots in domain/snapshot; SQL lives
-// in adapters/postgres. POL's only upstream is EVD (Context Map R63: a publication's evidence must
-// be readable), read before POL's transaction; the queries serve POL's downstream contexts, which
-// re-check adopted revisions inside their own transactions through ConfigGuard v1 (package api).
+// in adapters/postgres, and adapters/docnumber has the platform library form document numbers.
+// POL's only upstream is EVD (Context Map R63: a publication's evidence must be readable), read
+// before POL's transaction; the queries serve POL's downstream contexts, which re-check adopted
+// revisions inside their own transactions through ConfigGuard v1 (package api).
 package application
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"strconv"
 	"time"
@@ -16,6 +18,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/api"
+	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/adapters/docnumber"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/domain/config"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/domain/numbering"
@@ -77,6 +80,9 @@ type Service struct {
 	Ledger  *action.Ledger
 	Clock   application.Clock
 	Sources evdapi.Queries // the evidence a publication cites (Context Map R63)
+	// NumberSkips bounds how many counter values one number.issue passes over because their numbers
+	// exist; zero means DefaultNumberSkips.
+	NumberSkips int
 }
 
 func (s Service) run(ctx context.Context, cmd action.Command, args any, validation error, h action.Handler) (api.Receipt, error) {
@@ -109,8 +115,7 @@ func (s Service) SaveDraft(ctx context.Context, cmd api.SaveDraft) (api.Receipt,
 	if validation == nil {
 		c = content(cmd)
 	}
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
+	args := draftArgs(cmd)
 	h := &configCommand{kind: cmd.Kind, id: cmd.ConfigID}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 		if err := config.CheckSave(h.root, cmd.ExpectedVersion); err != nil {
@@ -118,6 +123,12 @@ func (s Service) SaveDraft(ctx context.Context, cmd api.SaveDraft) (api.Receipt,
 		}
 		if err := config.Validate(cmd.ConfigID, c); err != nil {
 			return action.Outcome{}, err
+		}
+		if c.Kind == config.KindNumberSequence {
+			// The numbering library judges what the domain may not import it to judge.
+			if err := docnumber.Check(ctx, c.NumberSequence); err != nil {
+				return action.Outcome{}, err
+			}
 		}
 		now := s.Clock.Now()
 		f, err := facts(ctx, exec, c, now)
@@ -152,6 +163,14 @@ func (s Service) SaveDraft(ctx context.Context, cmd api.SaveDraft) (api.Receipt,
 		args, validation, h)
 }
 
+// draftArgs is what a config.save_draft request is hashed as: the command without its key and its
+// expected version. A member added to a kind's data is left out of it when empty (its json tag in
+// package api), so a request that does not state it hashes as it did before the member existed.
+func draftArgs(cmd api.SaveDraft) api.SaveDraft {
+	cmd.IdempotencyKey, cmd.ExpectedVersion = "", 0
+	return cmd
+}
+
 // Publish makes the working revision active and supersedes the active one (Python
 // foundation.publish).
 func (s Service) Publish(ctx context.Context, cmd api.Publish) (api.Receipt, error) {
@@ -182,6 +201,9 @@ func (s Service) Publish(ctx context.Context, cmd api.Publish) (api.Receipt, err
 			return action.Outcome{}, err
 		}
 		if err = singleSalesPrice(ctx, exec, h.root); err != nil {
+			return action.Outcome{}, err
+		}
+		if err = distinctNumberFormat(ctx, exec, h.root); err != nil {
 			return action.Outcome{}, err
 		}
 		// The publisher must be able to read every source it cites (Python publish: _sources after
@@ -314,30 +336,35 @@ func (s Service) IssueNumber(ctx context.Context, cmd api.IssueNumber) (api.Rece
 		args, cmd.Validate(), &numberCommand{s: s, cmd: cmd})
 }
 
-// numberCommand locks the counter of the sequence's document type and year, then issues.
+// numberCommand locks the counter of the sequence's document type and period, then issues. The
+// numbering library forms the number (adapters/docnumber); POL keeps the counter, the capacity and
+// the record of what was issued.
 type numberCommand struct {
 	s       Service
 	cmd     api.IssueNumber
 	now     time.Time
 	seq     *config.Revision
+	format  *docnumber.Sequence
 	counter *numbering.Counter
 	from    int64
 }
 
+// Lock locks the counter of the period the library names for now in the sequence's time zone: the
+// command's own root, before the ledger's authority guard (ADR-BR-011).
 func (h *numberCommand) Lock(ctx context.Context, exec bentopg.Executor) error {
-	h.now, h.seq, h.counter, h.from = h.s.Clock.Now(), nil, nil, 0
+	h.now, h.seq, h.format, h.counter, h.from = h.s.Clock.Now(), nil, nil, nil, 0
 	sc := scope(ctx)
 	seq, err := postgres.LoadRevision(ctx, exec, sc, postgres.Key(h.cmd.Sequence))
 	if err != nil || seq == nil {
 		return err
 	}
 	n := seq.Content.NumberSequence
-	year, err := numbering.Year(h.now, n.TimeZone)
+	format, err := docnumber.Compile(n)
 	if err != nil {
 		return err
 	}
-	h.seq = seq
-	h.counter, err = postgres.LockCounter(ctx, exec, sc, n.DocumentType, year)
+	h.seq, h.format = seq, format
+	h.counter, err = postgres.LockCounter(ctx, exec, sc, n.DocumentType, format.Period(h.now))
 	if h.counter != nil {
 		h.from = h.counter.Last
 	}
@@ -362,20 +389,131 @@ func (h *numberCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 	if err = config.InForce(h.seq, h.now); err != nil {
 		return action.Outcome{}, config.Repath(err, "/args/sequence")
 	}
-	issued, err := h.counter.Next(n.Prefix, n.Width)
+	// The register of document types is package api's list alone since the counter's table holds
+	// none (migrations/pol/000010): a revision of a type that is not registered numbers nothing.
+	if !api.DocumentTypeKnown(n.DocumentType) {
+		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/sequence", "The sequence's document type is not one POL numbers")
+	}
+	number, skipped, err := h.next(ctx, exec, sc)
 	if err != nil {
 		return action.Outcome{}, err
 	}
-	issued.BusinessRef, issued.SequenceID, issued.SequenceRevision = h.cmd.BusinessRef, h.cmd.Sequence.ConfigID, h.cmd.Sequence.Revision
-	if err = postgres.SaveCounter(ctx, exec, sc, h.counter, h.from, h.now); err == nil {
-		err = postgres.InsertIssued(ctx, exec, sc, issued, d.Actor, d.Epoch, h.now)
+	if err = postgres.SaveCounter(ctx, exec, sc, h.counter, h.from, h.now); err != nil {
+		return action.Outcome{}, err
 	}
-	year := strconv.Itoa(issued.Year)
+	issued := numbering.Issued{Number: number, DocumentType: n.DocumentType, Period: h.counter.Period, Value: h.counter.Last,
+		BusinessRef: h.cmd.BusinessRef, SequenceID: h.cmd.Sequence.ConfigID, SequenceRevision: h.cmd.Sequence.Revision}
+	err = postgres.InsertIssued(ctx, exec, sc, issued, d.Actor, d.Epoch, h.now)
+	// year is the calendar year of the issue in the sequence's time zone, as it always was; period is
+	// the counter's, which is the same year for a sequence that resets annually.
+	fields := map[string]any{"document_number": issued.Number, "document_type": issued.DocumentType,
+		"year": h.format.Local(h.now).Year(), "period": issued.Period, "sequence_value": issued.Value, "business_ref": issued.BusinessRef,
+		"sequence_config_id": issued.SequenceID, "sequence_revision": issued.SequenceRevision}
+	if skipped != nil {
+		fields["skipped_values"], fields["skipped_for_sequence"] = skipped.values, skipped.holder
+	}
 	return action.Outcome{ObjectID: issued.Number, RowVersion: 1, Status: api.StatusIssued, Events: []action.Event{{
-		Type: api.EventNumberIssued, AggregateType: "DocumentNumberSequence", AggregateID: issued.DocumentType + ":" + year,
-		AggregateVersion: issued.Value, Fields: map[string]any{"document_number": issued.Number, "document_type": issued.DocumentType,
-			"year": issued.Year, "sequence_value": issued.Value, "business_ref": issued.BusinessRef,
-			"sequence_config_id": issued.SequenceID, "sequence_revision": issued.SequenceRevision}}}}, err
+		Type: api.EventNumberIssued, AggregateType: "DocumentNumberSequence", AggregateID: issued.DocumentType + ":" + issued.Period,
+		AggregateVersion: issued.Value, Fields: fields}}}, err
+}
+
+// DefaultNumberSkips is how many counter values one number.issue passes over at most because
+// their numbers exist (Service.NumberSkips).
+const DefaultNumberSkips = 10000
+
+// skippedNumbers says how many counter values an issue passed over and which sequence holds the
+// last of their numbers.
+type skippedNumbers struct {
+	values int64
+	holder string
+}
+
+// next takes the counter's next value whose number does not exist yet and has the library form
+// it. A number is unique in the company, across document types and formats. A format is published
+// only when it cannot form another format's numbers (distinctNumberFormat), but formats published
+// before that rule can: two document types with one prefix and width. When the next value's number
+// exists, it is not issued twice and the sequence does not stop: the value is passed over, which
+// leaves a gap like the gap a downstream rollback leaves, and the next one is tried. The values
+// passed over are counted in the event. The search ends at the sequence's capacity
+// (SEQUENCE_EXHAUSTED) or after NumberSkips values (BUSINESS_KEY_CONFLICT at the sequence), with a
+// reason that names the sequence holding those numbers: publishing a revision with a distinct
+// format is what ends it, and neither reads as "try again". A refusal takes nothing.
+func (h *numberCommand) next(ctx context.Context, exec bentopg.Executor, sc kernel.Scope) (string, *skippedNumbers, error) {
+	limit := int64(h.s.NumberSkips)
+	if limit < 1 {
+		limit = DefaultNumberSkips
+	}
+	var skipped *skippedNumbers
+	taken := func(code string) error {
+		return kernel.RejectAs(code, numbering.Categories[code], "/args/sequence", "The next "+strconv.FormatInt(skipped.values, 10)+
+			" numbers of this format are numbers of "+skipped.holder+"; publish a revision with a distinct format")
+	}
+	for {
+		// The library asks for the value of the period it computes from the same instant; it is the
+		// period of the counter Lock locked.
+		number, err := h.format.Number(ctx, sc, h.now, func(_ context.Context, period string) (int64, error) {
+			if period != h.counter.Period {
+				return 0, fmt.Errorf("pol: the number is of period %q and the locked counter of %q", period, h.counter.Period)
+			}
+			return h.counter.Take(h.format.Capacity())
+		})
+		if rej, ok := kernel.AsRejection(err); ok && rej.Code == numbering.CodeSequenceExhausted && skipped != nil {
+			return "", nil, taken(numbering.CodeSequenceExhausted)
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		holder, err := postgres.IssuedNumber(ctx, exec, sc, number)
+		if err != nil {
+			return "", nil, err
+		}
+		if holder == nil {
+			return number, skipped, nil
+		}
+		if skipped == nil {
+			skipped = &skippedNumbers{}
+		}
+		skipped.values, skipped.holder = skipped.values+1, holder.SequenceID+" revision "+strconv.FormatInt(holder.SequenceRevision, 10)
+		if skipped.values > limit {
+			return "", nil, taken(numbering.CodeBusinessKeyConflict)
+		}
+	}
+}
+
+// distinctNumberFormat refuses the publication that made root's working revision active when its
+// numbers can equal those of another number_sequence revision the company ever published, in force
+// or not (numbers issued under a retired format exist for good): BUSINESS_KEY_CONFLICT at the
+// member that states the format, with the other sequence in the reason. The rule is
+// config.CanCollide: equally long numbers with a common character at every position, unless both
+// are of one document type with the same template and check algorithm, which share a counter and
+// render alike. An earlier revision of the same sequence is another format like any other: base 10
+// to base 36 at one width is refused, a new width or literal is not. Publications of number
+// sequences of one company wait for each other (postgres.LockNumberFormats), so two formats that
+// collide are never both admitted for want of seeing the other. This is the check for colliding
+// prefixes, for templates and for the formats of all document types at once.
+func distinctNumberFormat(ctx context.Context, exec bentopg.Executor, root *config.Root) error {
+	if root.Kind != config.KindNumberSequence || root.Active == nil {
+		return nil
+	}
+	sc, candidate := scope(ctx), root.Active.Content.NumberSequence
+	if err := postgres.LockNumberFormats(ctx, exec, sc); err != nil {
+		return err
+	}
+	published, err := postgres.PublishedNumberSequences(ctx, exec, sc)
+	if err != nil {
+		return err
+	}
+	for _, other := range published {
+		if other.Key.ConfigID == root.ID && other.Key.Revision == root.Active.Number {
+			continue
+		}
+		if config.CanCollide(candidate, other.Rev.Content.NumberSequence) {
+			return kernel.RejectAs(api.CodeBusinessKeyConflict, kernel.CategoryConflict, "/args/data/"+candidate.FormatMember(),
+				"Numbers of this format can equal numbers of "+other.Key.ConfigID+" revision "+strconv.FormatInt(other.Key.Revision, 10)+
+					"; change the width or a literal character")
+		}
+	}
+	return nil
 }
 
 // CaptureSnapshot records the exact revisions a calculation adopts (Python foundation.snapshot).

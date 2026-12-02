@@ -64,7 +64,7 @@ foot: Go Migration Readiness V0.1 · 2026-11-06
 |---|---|---|
 | Go 工具链 | go.mod toolchain go1.26.5（与 CI 相同）；本机默认 go1.26.8，两者均运行过 make ci | 10 阶段 06_M0_EVIDENCE 03、04 |
 | idp-bento-go | v0.1.0-rc.2 由 go.mod 精确引用，h1 与 Cargo 记录一致；Outbox Store 与 testkit 已在 M0 使用 | go.sum；06_M0_EVIDENCE 01 |
-| idp-platform-go | v0.1.0-rc.1 在本机模块缓存中，尚未引用 | 待 IG-09 |
+| idp-platform-go | v0.1.0-rc.1，go.mod 精确引用；它的 numbering 形成全部单据编号，只有 POL 的 `adapters/docnumber` 引用它（2026-12-02 负责人决定；实现在本机分支 s7/10-platform-numbering（提交 31dd7b3），写入时不在 main）。此前这里写的是“在本机模块缓存中，尚未引用” | `IG-09` 的选择已定：采用（`ADR-BR-NUM-001`，05 阶段《单据编号设计 V0.1》） |
 | 事务语义 | 另一 owner 的事务中返回 transactionConflict（AC4 已在 PG16 实测）；隔离级别 READ COMMITTED | internal/foundation/bento 集成测试 |
 | 产品仓库 | idp-brantgo 根目录为 Go Module（M0 完成；S1 完成：EVD、PTY（主体筛查、交易档案、地址与服务方角色）、CAT（货号映射）、INQ、POL、筛查名单参考数据、HTTP 入口、OIDC、岗位模板与 brant-cli 演示；S2 完成：SUP 供应条件与 CST 核价；S3 完成：TRD 报价、确认、订单与订单变更，PUR 采购草稿；S5 完成（先于 S4）：QLT、STL、CNX、FUL，PUR 采购承诺与直发交付，信用与贸易合规守卫接入订单生效，Inbox 分发）；docs/ 为本主档案；公开远程仓库 idp-xyz/idp-brantgo（2026-11-11 由 idpxyz 转入），GitHub Actions 通过 | [S1 执行报告](../09_IMPLEMENTATION_PLAN/04_IDP_Brant_S1_Execution_Report_V0.1.html)、[S3 执行报告](../09_IMPLEMENTATION_PLAN/08_IDP_Brant_S3_Execution_Report_V0.1.html)、[S5 执行报告](../09_IMPLEMENTATION_PLAN/12_IDP_Brant_S5_Execution_Report_V0.1.html) |
 | PostgreSQL 16 | 专用开发容器 brant-pg16（16.12，与 CI 同一 digest）；迁移、角色与 RLS 已实测 | 06_M0_EVIDENCE 05、07、08 |

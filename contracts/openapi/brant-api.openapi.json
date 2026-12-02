@@ -589,6 +589,10 @@
       "pol.number_sequence": {
         "additionalProperties": false,
         "properties": {
+          "check_algorithm": {
+            "minLength": 1,
+            "type": "string"
+          },
           "document_type": {
             "minLength": 1,
             "type": "string"
@@ -598,6 +602,10 @@
             "type": "string"
           },
           "reset": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "template": {
             "minLength": 1,
             "type": "string"
           },

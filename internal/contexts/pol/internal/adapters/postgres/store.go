@@ -120,6 +120,25 @@ func Revisions(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, k
 		string(scope.Tenant), string(scope.Company), kind, id))
 }
 
+// LockNumberFormats makes the publications of number sequences of one company wait for each other
+// until the transaction ends, so that two formats that can form the same number are never both
+// judged against a set that lacks the other (application.distinctNumberFormat). It is an advisory
+// lock named by the scope: a publication holds its own root already, and there is no row all
+// number sequences of a company share.
+func LockNumberFormats(ctx context.Context, exec bentopg.Executor, scope kernel.Scope) error {
+	_, err := exec.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('brant_pol.number_sequence/' || $1 || '/' || $2, 0))`,
+		string(scope.Tenant), string(scope.Company))
+	return err
+}
+
+// PublishedNumberSequences returns every number_sequence revision of the company that was ever
+// published: in force, superseded or retired. Numbers issued under each of them exist for good.
+func PublishedNumberSequences(ctx context.Context, exec bentopg.Executor, scope kernel.Scope) ([]Stored, error) {
+	return collectRevisions(exec.Query(ctx, `SELECT `+revisionColumns+` FROM brant_pol.config_revision
+		WHERE tenant_id = $1 AND company_id = $2 AND kind = 'number_sequence' AND status IN ('active', 'superseded', 'retired')
+		ORDER BY config_id, revision`, string(scope.Tenant), string(scope.Company)))
+}
+
 // RevisionsByKey returns the revisions among keys that exist, without locks.
 func RevisionsByKey(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, keys []Key) (map[Key]*config.Revision, error) {
 	kinds, ids, numbers := make([]string, len(keys)), make([]string, len(keys)), make([]int64, len(keys))
@@ -244,13 +263,13 @@ func UpdateRevision(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 	return err
 }
 
-// LockCounter locks the counter of a document type and year FOR UPDATE; a year without numbers
-// yet returns an unstored counter at 0.
-func LockCounter(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, documentType string, year int) (*numbering.Counter, error) {
-	c := &numbering.Counter{DocumentType: documentType, Year: year}
+// LockCounter locks the counter of a document type and period FOR UPDATE; a period without numbers
+// yet returns an unstored counter at 0. The period is the key the numbering library gives it.
+func LockCounter(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, documentType, period string) (*numbering.Counter, error) {
+	c := &numbering.Counter{DocumentType: documentType, Period: period}
 	err := exec.QueryRow(ctx, `SELECT last_value FROM brant_pol.number_counter
-		WHERE tenant_id = $1 AND company_id = $2 AND document_type = $3 AND year = $4 FOR UPDATE`,
-		string(scope.Tenant), string(scope.Company), documentType, year).Scan(&c.Last)
+		WHERE tenant_id = $1 AND company_id = $2 AND document_type = $3 AND period = $4 FOR UPDATE`,
+		string(scope.Tenant), string(scope.Company), documentType, period).Scan(&c.Last)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, nil
 	}
@@ -258,31 +277,31 @@ func LockCounter(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	return c, err
 }
 
-// SaveCounter stores c, which was at value from when it was locked. Two first numbers of a year
+// SaveCounter stores c, which was at value from when it was locked. Two first numbers of a period
 // racing to insert the counter collide on its key; the ledger retries the loser, which then locks
 // the stored counter.
 func SaveCounter(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, c *numbering.Counter, from int64, at time.Time) error {
 	t, co := string(scope.Tenant), string(scope.Company)
 	if !c.Stored {
-		_, err := exec.Exec(ctx, `INSERT INTO brant_pol.number_counter (tenant_id, company_id, document_type, year, last_value, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6)`, t, co, c.DocumentType, c.Year, c.Last, at)
+		_, err := exec.Exec(ctx, `INSERT INTO brant_pol.number_counter (tenant_id, company_id, document_type, period, last_value, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6)`, t, co, c.DocumentType, c.Period, c.Last, at)
 		c.Stored = err == nil
 		return err
 	}
 	tag, err := exec.Exec(ctx, `UPDATE brant_pol.number_counter SET last_value = $5, updated_at = $6
-		WHERE tenant_id = $1 AND company_id = $2 AND document_type = $3 AND year = $4 AND last_value = $7`,
-		t, co, c.DocumentType, c.Year, c.Last, at, from)
+		WHERE tenant_id = $1 AND company_id = $2 AND document_type = $3 AND period = $4 AND last_value = $7`,
+		t, co, c.DocumentType, c.Period, c.Last, at, from)
 	if err == nil && tag.RowsAffected() != 1 {
 		err = ErrConflict
 	}
 	return err
 }
 
-const issuedColumns = `document_number, document_type, year, sequence_value, business_ref, sequence_config_id, sequence_revision`
+const issuedColumns = `document_number, document_type, period, sequence_value, business_ref, sequence_config_id, sequence_revision`
 
 func scanIssued(row pgx.Row) (*numbering.Issued, error) {
 	var n numbering.Issued
-	err := row.Scan(&n.Number, &n.DocumentType, &n.Year, &n.Value, &n.BusinessRef, &n.SequenceID, &n.SequenceRevision)
+	err := row.Scan(&n.Number, &n.DocumentType, &n.Period, &n.Value, &n.BusinessRef, &n.SequenceID, &n.SequenceRevision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -304,10 +323,10 @@ func IssuedNumber(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 
 // InsertIssued stores an issued number for good.
 func InsertIssued(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, n numbering.Issued, by kernel.ActorRef, epoch int64, at time.Time) error {
-	_, err := exec.Exec(ctx, `INSERT INTO brant_pol.issued_number (tenant_id, company_id, document_number, document_type, year,
+	_, err := exec.Exec(ctx, `INSERT INTO brant_pol.issued_number (tenant_id, company_id, document_number, document_type, period,
 		sequence_value, business_ref, sequence_kind, sequence_config_id, sequence_revision, issued_by_kind, issued_by_id,
 		authority_epoch, issued_at) VALUES ($1, $2, $3, $4, $5, $6, $7, 'number_sequence', $8, $9, $10, $11, $12, $13)`,
-		string(scope.Tenant), string(scope.Company), n.Number, n.DocumentType, n.Year, n.Value, n.BusinessRef, n.SequenceID,
+		string(scope.Tenant), string(scope.Company), n.Number, n.DocumentType, n.Period, n.Value, n.BusinessRef, n.SequenceID,
 		n.SequenceRevision, string(by.Kind), by.ID, epoch, at)
 	return err
 }

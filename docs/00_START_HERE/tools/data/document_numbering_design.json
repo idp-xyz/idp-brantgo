@@ -1,0 +1,1025 @@
+{
+ "artifact": "IDP Brant Document Numbering Design Data",
+ "version": "0.1",
+ "date": "2026-12-02",
+ "status": "机制已建成于本机分支（不在 main；独立代理的评审已完成）；其余单据的正式编号与界面自维护：已定、未建",
+ "code": {
+  "branch": "s7/10-platform-numbering",
+  "commit": "31dd7b3",
+  "base": "main 3361089",
+  "onMain": false,
+  "pushed": false,
+  "commits": [
+   "81bd4db",
+   "d2c9b64",
+   "40c041c",
+   "5ed9b5a",
+   "e66cb9b",
+   "31dd7b3"
+  ],
+  "review": "独立评审已完成：一个独立代理的只读评审（不是人的评审），提出的问题在一轮修改里全部处理（提交 5ed9b5a、e66cb9b、31dd7b3）"
+ },
+ "library": {
+  "module": "go.idp.xyz/idp-platform-go",
+  "version": "v0.1.0-rc.1",
+  "sum": "h1:o+oytSOn+EC5/3iiiSWOdL+CzXTwUeol1Br0ERLH1VQ=",
+  "importedBy": "internal/contexts/pol/internal/adapters/docnumber（只有这一个包；tools/dependency-check 自评审轮起强制这一点）",
+  "note": "不带入其他模块；模块里没有许可证文件"
+ },
+ "ownerWords": [
+  {
+   "n": 1,
+   "said": "我们先看看 https://github.com/idp-xyz/idp-platform-go 的 document numbering 接入了的吗",
+   "meaning": "当时没有接入：IG-09 按负责人决定 E-9 以 POL 自己的编号关闭"
+  },
+  {
+   "n": 2,
+   "said": "我觉得所有的业务单据都需要使用平台库的numbering",
+   "meaning": "推翻 E-9 里“不接入平台编号服务”的结论"
+  },
+  {
+   "n": 3,
+   "said": "都需要",
+   "meaning": "回答的问题是：只把已有编号的七种改走平台库，还是其余单据也要有正式编号"
+  },
+  {
+   "n": 4,
+   "said": "你作为业务和系统专家，你能够帮我确定这18种的做法吗",
+   "meaning": "委托主导者定方案（18 指代码单元调查出的 18 类还没有编号的单据）"
+  },
+  {
+   "n": 5,
+   "said": "落一个文档吧，而且这个是用户在ui中自己可以自定义和维护的",
+   "meaning": "方案落成本文件；编号规则由用户在界面里自己定义和维护"
+  }
+ ],
+ "adrs": [
+  {
+   "id": "ADR-BR-NUM-001",
+   "title": "全部单据编号由平台库 idp-platform-go 的 numbering 形成；POL 持有数据",
+   "decision": "经平台库的公共 API 采用：模板校验、计数所属的周期、号码的渲染与校验位都由平台库给出，只有 POL 的适配器 adapters/docnumber 引用它。POL 保留计数行（租户、公司、FORCE RLS、只增不减）、同一业务引用只有一个号、发号记录、SEQUENCE_EXHAUSTED、时区、NumberIssue v1 与须第二人发布的 number_sequence 配置。平台库自带的表不建。",
+   "by": "负责人决定（2026-12-02，原话第 2 句）；做法由代码单元实现，经一个独立代理评审",
+   "supersedes": "IG-09 按决定 E-9（S4-D21）“以 POL 编号关闭；idp-platform-go 编号服务没有接入”；战术模型 DocumentNumberSequence 备注里的“若采用 idp-platform-go 编号能力……待 ADR”",
+   "state": "BUILT"
+  },
+  {
+   "id": "ADR-BR-NUM-002",
+   "title": "每一种会被人引用的业务单据都有正式编号",
+   "decision": "已有编号的五种之外，再给 21 类单据正式编号（含启用已登记而无人取号的 rfq，以及让订单取自己的号）。取号时机、默认模板与重置周期、前缀与不编号的范围见第 02 章的原则与表。",
+   "by": "负责人决定范围（原话第 3 句“都需要”）；原则、逐单据的表与不编号的清单由主导者受负责人委托拟定（原话第 4 句），负责人看过后要求落成文档，没有提出异议",
+   "supersedes": "—",
+   "state": "DECIDED"
+  },
+  {
+   "id": "ADR-BR-NUM-003",
+   "title": "编号规则由用户在界面里定义和维护；系统只保证不变量",
+   "decision": "每种单据的前缀、位宽、进制、重置周期、时区、校验位与生效日期都是公司自己的配置，在工作台“单据编号”页面维护，草稿由第二人发布。第 02 章的表只是默认值。系统保证的不变量不随配置改变，见第 05 章。",
+   "by": "负责人的要求（原话第 5 句）；不变量清单与页面要求由主导者拟定",
+   "supersedes": "—",
+   "state": "DECIDED"
+  },
+  {
+   "id": "ADR-BR-NUM-004",
+   "title": "不提供财年重置与加扰流水",
+   "decision": "模板里的 {fy}、{fyyy} 与 {seqx}、{seqx36} 一律拒绝（TEMPLATE_INVALID）。前者因为平台库 v0.1.0-rc.1 把财年模板按日历年计数，会发出重号；后者因为加扰的密钥一旦变更或丢失，新号会与已发的号重合，而平台库检测不出，Brant 目前没有安全保管这个密钥的办法。不绕过平台库自己实现。",
+   "by": "代码单元的决定（其报告 D6、D7），评审没有提出异议",
+   "supersedes": "—",
+   "state": "NOT_OFFERED"
+  },
+  {
+   "id": "ADR-BR-NUM-005",
+   "title": "能形成同样号码的两份规则不予发布；发号时遇到已被占用的号就取下一个空号",
+   "decision": "发布 number_sequence 时，新规则的号码如果可能与本公司发布过的任何一份规则（现行、已被取代、已退役，含同一序列的旧修订）的号码相同，就拒绝：BUSINESS_KEY_CONFLICT，指向 /args/data/template 或 /args/data/prefix。判定按位置比较：两种格式的号码一样长，并且每一位上可取的字符有交集，就算会相撞；同一单据类型、同一模板、同一校验位算法的规则除外（它们共用一个计数）。发号时形成的号如果已经存在，跳过这个计数值取下一个空号，事件里记下跳过了几个、被谁占着；一次请求最多跳过 10000 个。",
+   "by": "独立代理的评审指出原来的做法会让一个序列卡死；主导者定了做法，代码单元在评审轮里实现",
+   "supersedes": "代码单元原先的 D14（相撞时以 VERSION_CONFLICT 失败，序列从此发不出号）",
+   "state": "BUILT"
+  }
+ ],
+ "principles": [
+  {
+   "n": 1,
+   "title": "取号时机",
+   "text": "单据正式生效的那一刻取号。例外是号码必须先印在纸面上再发出去的单据（发给供应商的询价、订舱用的出运单），第一次保存时取。"
+  },
+  {
+   "n": 2,
+   "title": "重置周期的默认值",
+   "text": "交易类单据按年，默认模板是 前缀-{yyyy}-{seq:6}（如 QT-2026-000009）；财务与库存类单据按月，与记账期间一致，默认模板是 前缀-{yyyy}{mm}-{seq:5}（如 RV-202612-00001）。时区是公司的时区。"
+  },
+  {
+   "n": 3,
+   "title": "前缀",
+   "text": "每种单据一个前缀，公司内不重复。号码在公司内跨单据类型唯一（发号记录的唯一键）；两份规则的格式能形成同样的文字时，后一份不予发布（见第 03 章 3.4）。"
+  },
+  {
+   "n": 4,
+   "title": "不是每条记录都编号",
+   "text": "只给会被人拿着号码去问、去引用、去归档的单据编号；审批记录、内部闸口、计算结果不编。"
+  },
+  {
+   "n": 5,
+   "title": "由用户维护",
+   "text": "表里的前缀、位宽、重置周期都是默认值，不是写死的规则。公司在界面里自己定义和维护每种单据的编号规则；系统保证的只是不变量。",
+   "owner": true
+  }
+ ],
+ "types": [
+  {
+   "no": "—",
+   "name": "报价",
+   "context": "TRD",
+   "code": "quote",
+   "prefix": "QT",
+   "reset": "annual",
+   "command": [
+    "quote.activate",
+    "quote.replace"
+   ],
+   "state": "ISSUED",
+   "runBy": [
+    "sales_clerk"
+   ],
+   "lackNumberIssue": [],
+   "today": "已取号：报价正式化（生效或替代）时在 Prepare 里取，业务引用是 报价ID:业务修订号",
+   "toBuild": "无",
+   "note": "",
+   "template": "QT-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "—",
+   "name": "采购订单",
+   "context": "PUR",
+   "code": "purchase_order",
+   "prefix": "PO",
+   "reset": "annual",
+   "command": [
+    "purchase.commitment.issue"
+   ],
+   "state": "ISSUED",
+   "runBy": [
+    "purchaser"
+   ],
+   "lackNumberIssue": [],
+   "today": "已取号：采购承诺下达时取，业务引用是承诺 ID",
+   "toBuild": "无",
+   "note": "",
+   "template": "PO-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "—",
+   "name": "商业发票",
+   "context": "FUL",
+   "code": "invoice",
+   "prefix": "CI",
+   "reset": "annual",
+   "command": [
+    "shipment_document.prepare"
+   ],
+   "state": "ISSUED",
+   "runBy": [
+    "documentation"
+   ],
+   "lackNumberIssue": [],
+   "today": "已取号：出运单证编制时取，业务引用是单证套 ID",
+   "toBuild": "无",
+   "note": "",
+   "template": "CI-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "—",
+   "name": "装箱单",
+   "context": "FUL",
+   "code": "packing_list",
+   "prefix": "PL",
+   "reset": "annual",
+   "command": [
+    "shipment_document.prepare"
+   ],
+   "state": "ISSUED",
+   "runBy": [
+    "documentation"
+   ],
+   "lackNumberIssue": [],
+   "today": "已取号：同上，与商业发票各用各的序列",
+   "toBuild": "无",
+   "note": "",
+   "template": "PL-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "—",
+   "name": "形式发票",
+   "context": "TRD",
+   "code": "proforma_invoice",
+   "prefix": "PI",
+   "reset": "annual",
+   "command": [
+    "order.document.generate"
+   ],
+   "state": "ISSUED",
+   "runBy": [
+    "sales_clerk",
+    "merchandiser",
+    "documentation"
+   ],
+   "lackNumberIssue": [
+    "merchandiser"
+   ],
+   "today": "已取号：订单文件生成时取，业务引用是订单 ID",
+   "toBuild": "无（跟单持有 order.document.generate 却没有 number.issue，见配套工作 1）",
+   "note": "",
+   "template": "PI-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "1",
+   "name": "客户询价",
+   "context": "INQ",
+   "code": "rfq",
+   "prefix": "INQ",
+   "reset": "annual",
+   "command": [
+    "rfq.confirm_scope"
+   ],
+   "state": "REGISTERED",
+   "runBy": [
+    "sales_clerk"
+   ],
+   "lackNumberIssue": [],
+   "today": "类型已登记，没有任何命令取号；INQ 不引用 POL（允许清单已允许）",
+   "toBuild": "INQ 的取号端口与装配；ConfirmRfqScope 加 sequence_ref；customer_rfq 加号码列（INQ 的下一个迁移）；RfqView、RfqSummary 显示",
+   "note": "",
+   "template": "INQ-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "2",
+   "name": "供应商询价",
+   "context": "SUP",
+   "code": "supplier_rfq",
+   "prefix": "RFQ",
+   "reset": "annual",
+   "command": [
+    "supplier_rfq.save_draft"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "purchaser"
+   ],
+   "lackNumberIssue": [],
+   "today": "没有编号；supplier_rfq.record_issued 记的是“已经发出”，号码要在发出之前就有",
+   "toBuild": "第一次保存时取号（号码要印在发给供应商的询价上）；SUP 的取号端口；成员、列（UPDATE 授权）、迁移；SupplierRfqView、SupplierRfqSummary",
+   "note": "",
+   "template": "RFQ-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "3",
+   "name": "销售订单（销售合同）",
+   "context": "TRD",
+   "code": "order",
+   "prefix": "SC",
+   "reset": "annual",
+   "command": [
+    "order.activate"
+   ],
+   "state": "REGISTERED",
+   "runBy": [
+    "sales_clerk"
+   ],
+   "lackNumberIssue": [],
+   "today": "类型已登记。sales_order.number 现在是来源报价的号（trd/000005 的触发器）；order 类型的号只在生成销售合同文件（order.document.generate）时才取，业务引用是订单 ID",
+   "toBuild": "订单生效时取自己的号，存在新列里；业务引用仍是订单 ID，所以之后生成的销售合同文件拿到同一个号（两处须指同一个序列，否则 BUSINESS_KEY_CONFLICT）；迁移、UPDATE 授权与 sales_order_guard；OrderView、OrderSummary",
+   "note": "外贸里销售合同号与报价单号是两个号；一份报价可以分批下多张订单，各有各的号",
+   "template": "SC-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "4",
+   "name": "合同变更",
+   "context": "TRD",
+   "code": "order_amendment",
+   "prefix": "SCA",
+   "reset": "annual",
+   "command": [
+    "order.amendment.apply"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "order_reviewer"
+   ],
+   "lackNumberIssue": [
+    "order_reviewer"
+   ],
+   "today": "没有编号",
+   "toBuild": "成员；列（UPDATE）；迁移；OrderAmendmentView",
+   "note": "",
+   "template": "SCA-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "5",
+   "name": "采购订单变更",
+   "context": "PUR",
+   "code": "purchase_order_change",
+   "prefix": "POA",
+   "reset": "annual",
+   "command": [
+    "purchase.commitment.change.apply"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "purchaser"
+   ],
+   "lackNumberIssue": [],
+   "today": "没有编号",
+   "toBuild": "成员（PUR 已有取号端口）；列（UPDATE）；迁移；ChangeView、RevisionView",
+   "note": "采购订单取消不单独编号，引用原采购订单号",
+   "template": "POA-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "6",
+   "name": "供应商交货单",
+   "context": "PUR",
+   "code": "supplier_delivery",
+   "prefix": "SDN",
+   "reset": "annual",
+   "command": [
+    "supplier_delivery.verify"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "purchaser"
+   ],
+   "lackNumberIssue": [],
+   "today": "没有我方编号；表里的 supplier_reference 是供应商自己的号",
+   "toBuild": "成员；列；迁移；DeliveryView",
+   "note": "",
+   "template": "SDN-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "7",
+   "name": "验货报告",
+   "context": "QLT",
+   "code": "inspection",
+   "prefix": "QC",
+   "reset": "annual",
+   "command": [
+    "inspection.record"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "quality_inspector"
+   ],
+   "lackNumberIssue": [
+    "quality_inspector"
+   ],
+   "today": "没有编号；QLT 与 POL 没有关系",
+   "toBuild": "Context Map 新增 POL→QLT 并 make allowlist；取号端口；成员；INSERT 时写列；迁移；InspectionView",
+   "note": "",
+   "template": "QC-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "8a",
+   "name": "客户对账单",
+   "context": "STL",
+   "code": "sales_statement",
+   "prefix": "ARS",
+   "reset": "monthly",
+   "command": [
+    "settlement.confirm"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "treasury"
+   ],
+   "lackNumberIssue": [
+    "treasury"
+   ],
+   "today": "没有编号",
+   "toBuild": "STL 的取号端口；成员；INSERT 时写列；迁移；StatementView",
+   "note": "",
+   "template": "ARS-{yyyy}{mm}-{seq:5}"
+  },
+  {
+   "no": "8b",
+   "name": "供应商对账单",
+   "context": "STL",
+   "code": "purchase_statement",
+   "prefix": "APS",
+   "reset": "monthly",
+   "command": [
+    "settlement.confirm"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "treasury"
+   ],
+   "lackNumberIssue": [
+    "treasury"
+   ],
+   "today": "没有编号",
+   "toBuild": "同 8a，另一个计数",
+   "note": "",
+   "template": "APS-{yyyy}{mm}-{seq:5}"
+  },
+  {
+   "no": "9",
+   "name": "贷项通知",
+   "context": "STL",
+   "code": "credit_note",
+   "prefix": "CN",
+   "reset": "monthly",
+   "command": [
+    "credit.confirm"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "credit_manager"
+   ],
+   "lackNumberIssue": [
+    "credit_manager"
+   ],
+   "today": "没有编号；confirmCredit 只有 Lock 与 Apply，没有 Prepare",
+   "toBuild": "加 Prepare；成员；列（UPDATE）；CreditNoteView",
+   "note": "",
+   "template": "CN-{yyyy}{mm}-{seq:5}"
+  },
+  {
+   "no": "10a",
+   "name": "收款单",
+   "context": "STL",
+   "code": "fund_receipt",
+   "prefix": "RV",
+   "reset": "monthly",
+   "command": [
+    "fund.record"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "treasury"
+   ],
+   "lackNumberIssue": [
+    "treasury"
+   ],
+   "today": "没有我方编号；bank_reference 是银行的号",
+   "toBuild": "成员；列；FundRecordView",
+   "note": "",
+   "template": "RV-{yyyy}{mm}-{seq:5}"
+  },
+  {
+   "no": "10b",
+   "name": "付款单",
+   "context": "STL",
+   "code": "fund_payment",
+   "prefix": "PV",
+   "reset": "monthly",
+   "command": [
+    "fund.record"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "treasury"
+   ],
+   "lackNumberIssue": [
+    "treasury"
+   ],
+   "today": "没有我方编号",
+   "toBuild": "同 10a，另一个计数",
+   "note": "",
+   "template": "PV-{yyyy}{mm}-{seq:5}"
+  },
+  {
+   "no": "11",
+   "name": "费用单",
+   "context": "STL",
+   "code": "charge",
+   "prefix": "CHG",
+   "reset": "monthly",
+   "command": [
+    "charge.confirm"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "treasury"
+   ],
+   "lackNumberIssue": [
+    "treasury"
+   ],
+   "today": "没有我方编号；source_reference 是开票方的号",
+   "toBuild": "成员；列（UPDATE）；ChargeView",
+   "note": "",
+   "template": "CHG-{yyyy}{mm}-{seq:5}"
+  },
+  {
+   "no": "12",
+   "name": "应付调整",
+   "context": "STL",
+   "code": "payable_adjustment",
+   "prefix": "APA",
+   "reset": "monthly",
+   "command": [
+    "payable_adjustment.confirm"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "credit_manager"
+   ],
+   "lackNumberIssue": [
+    "credit_manager"
+   ],
+   "today": "没有编号；confirmAdjustment 没有 Prepare",
+   "toBuild": "加 Prepare；成员；列（UPDATE）；PayableAdjustmentView",
+   "note": "",
+   "template": "APA-{yyyy}{mm}-{seq:5}"
+  },
+  {
+   "no": "13",
+   "name": "报关资料",
+   "context": "CNX",
+   "code": "export_declaration",
+   "prefix": "DEC",
+   "reset": "annual",
+   "command": [
+    "declaration_case.confirm"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "documentation"
+   ],
+   "lackNumberIssue": [],
+   "today": "没有我方编号；declaration_number 是海关的报关单号",
+   "toBuild": "CNX 的取号端口；成员；另起名字的列；迁移；DeclarationView、DeclarationSummary",
+   "note": "海关的报关单号另存，不变",
+   "template": "DEC-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "14",
+   "name": "出运单",
+   "context": "FUL",
+   "code": "shipment",
+   "prefix": "SH",
+   "reset": "annual",
+   "command": [
+    "shipment.prepare"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "merchandiser"
+   ],
+   "lackNumberIssue": [
+    "merchandiser"
+   ],
+   "today": "没有编号",
+   "toBuild": "成员（FUL 已有取号端口）；INSERT 时写列；迁移；ShipmentView",
+   "note": "出运一建立就取号（订舱要用）；取消的出运留下空号",
+   "template": "SH-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "15a",
+   "name": "入库单",
+   "context": "STK",
+   "code": "stock_receipt",
+   "prefix": "GRN",
+   "reset": "monthly",
+   "command": [
+    "stock.receive"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "purchaser"
+   ],
+   "lackNumberIssue": [],
+   "today": "没有编号；STK 与 POL 没有关系",
+   "toBuild": "Context Map 新增 POL→STK 并 make allowlist；取号端口；成员；INSERT 时写列；迁移；MovementView",
+   "note": "",
+   "template": "GRN-{yyyy}{mm}-{seq:5}"
+  },
+  {
+   "no": "15b",
+   "name": "出库单",
+   "context": "STK",
+   "code": "stock_issue",
+   "prefix": "GIN",
+   "reset": "monthly",
+   "command": [
+    "stock.issue"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "purchaser"
+   ],
+   "lackNumberIssue": [],
+   "today": "没有编号；issueCmd 没有 Prepare",
+   "toBuild": "同 15a，并加 Prepare",
+   "note": "出运确认时 FUL 在自己事务里写的出库记录不单独取号，以出运单号为准",
+   "template": "GIN-{yyyy}{mm}-{seq:5}"
+  },
+  {
+   "no": "15c",
+   "name": "库存调整单",
+   "context": "STK",
+   "code": "stock_adjustment",
+   "prefix": "SAJ",
+   "reset": "monthly",
+   "command": [
+    "stock.adjust"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "administrator"
+   ],
+   "lackNumberIssue": [],
+   "today": "没有编号；adjustCmd 没有 Prepare",
+   "toBuild": "同 15a，并加 Prepare",
+   "note": "",
+   "template": "SAJ-{yyyy}{mm}-{seq:5}"
+  },
+  {
+   "no": "16",
+   "name": "委外加工单",
+   "context": "MFG",
+   "code": "subcontract_order",
+   "prefix": "SUB",
+   "reset": "annual",
+   "command": [
+    "subcontract_order.issue"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "purchaser"
+   ],
+   "lackNumberIssue": [],
+   "today": "没有编号；MFG 与 POL 没有关系",
+   "toBuild": "Context Map 新增 POL→MFG 并 make allowlist；取号端口；成员；INSERT 时写列；迁移；SubcontractView",
+   "note": "",
+   "template": "SUB-{yyyy}-{seq:6}"
+  },
+  {
+   "no": "18",
+   "name": "索赔",
+   "context": "CLM",
+   "code": "claim",
+   "prefix": "CLM",
+   "reset": "annual",
+   "command": [
+    "claim.open"
+   ],
+   "state": "NEW",
+   "runBy": [
+    "sales_clerk",
+    "merchandiser"
+   ],
+   "lackNumberIssue": [
+    "merchandiser"
+   ],
+   "today": "没有编号；CLM 与 POL 没有关系",
+   "toBuild": "Context Map 新增 POL→CLM 并 make allowlist；取号端口；成员；INSERT 时写列；迁移；ClaimView",
+   "note": "",
+   "template": "CLM-{yyyy}-{seq:6}"
+  }
+ ],
+ "notNumbered": [
+  {
+   "what": "成本快照、成本 BOM",
+   "why": "内部计算结果与类主数据；报价按 ID 与哈希绑定"
+  },
+  {
+   "what": "样衣批准",
+   "why": "对外部样衣的批准记录，按 SKU 与阶段唯一"
+  },
+  {
+   "what": "客户回复",
+   "why": "是客户的文件；已记录客户的订单号"
+  },
+  {
+   "what": "质量放行、商业放行",
+   "why": "内部闸口"
+  },
+  {
+   "what": "供应商报盘、物流报盘、采购条款",
+   "why": "报盘是对方的文件；采购条款是我方发布的条件，不是一张单据"
+  },
+  {
+   "what": "采购草稿、处置决定、信用决定、核销",
+   "why": "内部计划、审批与分配"
+  },
+  {
+   "what": "合规筛查、退税案、单证包、出口批次",
+   "why": "控制与核对记录、内部分组"
+  },
+  {
+   "what": "线索、商机",
+   "why": "销售管道记录；CRM 是可选模块"
+  },
+  {
+   "what": "协同计划（生产进度计划）",
+   "why": "挂在订单上、反复修订；大家引用的是采购订单号或加工单号（调查表第 17 项）"
+  },
+  {
+   "what": "提单、原产地证、保险单",
+   "why": "外部单据，号码是签发方的，系统只记录"
+  }
+ ],
+ "deferred": [
+  {
+   "what": "冲销凭证",
+   "until": "随财务凭证导出（WBS S7-08）一起定"
+  },
+  {
+   "what": "委外发料单",
+   "until": "由系统身份执行，而 POL 不让系统身份取号；随来料加工的物料流转补全（服装插件设计 NB-07）再定"
+  }
+ ],
+ "shapes": [
+  {
+   "shape": "前缀＋位宽（原有，不变）",
+   "members": "document_type、prefix、width（4—12）、reset = annual、time_zone",
+   "number": "等于模板 prefix{yyyy}-{seq:width}：前缀、序列时区里的年份、“-”、当年流水。已发布的修订的 JSON 与内容哈希都不变"
+  },
+  {
+   "shape": "模板（新）",
+   "members": "document_type、template（1—64 个字符）、reset、time_zone，模板含 {check} 时另有 check_algorithm；不得再写 prefix 与 width",
+   "number": "由平台库按模板渲染。reset 必须写出，并且等于平台库从模板的日期令牌推出的周期，否则 INVALID_KNOWN_VALUE（/args/data/reset）"
+  }
+ ],
+ "tokens": [
+  {
+   "token": "{yyyy} {yy} {mm} {dd} {q}",
+   "state": "BUILT",
+   "meaning": "序列时区里的日期；出现的最细一级就是重置周期。号码必须把周期写全：{dd} 要有 {mm}，{mm} 与 {q} 要有年"
+  },
+  {
+   "token": "{seq:N} {seq36:N}",
+   "state": "BUILT",
+   "meaning": "流水，十进制或 36 进制，N 为 4—12。必须有且只有一个；容量是 10^N−1 或 36^N−1，超过即 SEQUENCE_EXHAUSTED"
+  },
+  {
+   "token": "{check}",
+   "state": "BUILT",
+   "meaning": "校验位，算法 mod10、luhn 或 mod11；只能在末尾、只能跟十进制流水，并且必须写明 check_algorithm"
+  },
+  {
+   "token": "字面文字",
+   "state": "BUILT",
+   "meaning": "大写字母、数字与“-”，不以“-”开头；整个号码符合 ^[A-Z0-9][A-Z0-9-]{0,63}$"
+  },
+  {
+   "token": "{fy} {fyyy}（财年）",
+   "state": "NOT_OFFERED",
+   "meaning": "平台库缺陷：财年模板按日历年计数。财年从 4 月起时，2026 年 4 月与 2027 年 1 月都渲染 FY2026，却落在 2026、2027 两个计数里，{fyyy}-{seq:4} 会两次发出 FY2026-0001"
+  },
+  {
+   "token": "{seqx} {seqx36}（加扰流水）",
+   "state": "NOT_OFFERED",
+   "meaning": "加扰由密钥决定；密钥变更或丢失后，新的计数值会映射到同一周期里已经发出的号上，平台库没有办法发现密钥不对。要提供它，先要有：密钥的保管与每个进程一致的下发、按租户存放的密钥指纹、永不轮换的运维规则，以及负责人确认需要猜不出的号码"
+  },
+  {
+   "token": "{hh} {mi} {ss} {ms}（时刻）",
+   "state": "NOT_OFFERED",
+   "meaning": "不属于周期，不能让号码唯一；同一个计数值重试两次会得到两个不同的号"
+  },
+  {
+   "token": "{rand}",
+   "state": "NOT_OFFERED",
+   "meaning": "号码不能从发号记录重新形成"
+  },
+  {
+   "token": "{type} {site} {owner} {region} {le}（上下文）",
+   "state": "NOT_OFFERED",
+   "meaning": "{type} 渲染小写的类型代码，其余四个在平台库的发号入口里是空的"
+  }
+ ],
+ "polKeeps": [
+  {
+   "what": "计数行：租户与公司、FORCE RLS、只增不减的触发器、在账本的 Lock 步骤里 FOR UPDATE",
+   "why": "平台库的表只有一个文本 scope，没有租户与公司列，发号记录也无从引用；它在取值时才 upsert，而 Brant 的锁序要求先锁自己的根（ADR-BR-011）。所以 POL 在自己的行上实现平台库的分配端口，平台库的表不建"
+  },
+  {
+   "what": "序列时区里的时刻",
+   "why": "平台库按给它的时间取日期，默认 UTC；POL 把时刻换到序列的时区再交给它"
+  },
+  {
+   "what": "耗尽（SEQUENCE_EXHAUSTED）",
+   "why": "平台库在流水超出位宽时会悄悄多渲染一位"
+  },
+  {
+   "what": "同一业务引用只有一个号；发号记录（谁、何时、权限纪元、依据哪一版规则）；已发的号不改不删",
+   "why": "平台库没有这些"
+  },
+  {
+   "what": "模板里允许哪些令牌、只有一个带位宽的流水、周期写全、校验位的位置",
+   "why": "平台库接受全部令牌，把不认识的花括号内容当字面文字，也接受不写周期的模板"
+  },
+  {
+   "what": "两份规则的格式不相撞（发布时判定）；发号时跳过已被占用的号；拒绝未登记的单据类型",
+   "why": "平台库只管一个模板自己的渲染，不知道公司里还有哪些规则，也不知道哪些号已经发出"
+  },
+  {
+   "what": "NumberIssue v1（命令、回执、调用方）与须第二人发布的 number_sequence",
+   "why": "没有变；TRD、PUR、FUL 的文件一个都没有改"
+  }
+ ],
+ "companion": [
+  {
+   "n": 1,
+   "what": "取号权限",
+   "text": "number.issue 现在只有 sales_clerk、purchaser、documentation、administrator 持有。表里的命令由跟单、质检、资金、信用经理、订单审核人执行的，这五个岗位模板要加这项权限；发布后已分配岗位的人要重新分配才拿到（同 V1.17 的升级须知）。",
+   "state": "DECIDED"
+  },
+  {
+   "n": 2,
+   "what": "格式防撞（原“前缀防撞”）",
+   "text": "已随评审轮建成，范围比原计划的“前缀”更宽：发布 number_sequence 时，凡号码可能与本公司发布过的任何一份规则相同的，一律拒绝（BUSINESS_KEY_CONFLICT，/args/data/template 或 /args/data/prefix，理由里写出与哪一份规则的哪一个修订相撞）。判定只在发布时做，保存草稿时不做：编制人要等第二人去发布才知道会相撞，页面需要的“发布前就告诉我”的预览读取还没有（第 05 章）。",
+   "state": "BUILT"
+  },
+  {
+   "n": 3,
+   "what": "标准编号方案",
+   "text": "逐种去配太繁琐。提供一套按第 02 章的表（含默认模板）预置的标准方案，公司一步采用（生成的仍是草稿，由第二人发布），以后想改哪个再单独改。表里的 26 个默认模板按发布规则两两不相撞。",
+   "state": "DECIDED"
+  },
+  {
+   "n": 4,
+   "what": "AI",
+   "text": "config.lookup 查 number_sequence 时要给出单据类型，否则序列多了以后 Q01 代理分不清哪个是报价的（现在只返回编号与修订，选错了要到冻结才被拒）。Q01 的工具 rfq.save_draft、quote.save_draft、quote.response.record、order.prepare、order.review.request 不新增必填成员，钉住的工具清单不动。",
+   "state": "DECIDED"
+  },
+  {
+   "n": 5,
+   "what": "Context Map",
+   "text": "SUP（R07）、STL（R33）、INQ（R47）、CNX（R50）已有 POL 上游，关系的契约里加 NumberIssue v1，允许清单不变。QLT、STK、MFG、CLM 与 POL 没有关系：各新增一条并执行 make allowlist，模块得到取号端口并在 internal/bootstrap 装配。",
+   "state": "DECIDED"
+  }
+ ],
+ "ui": {
+  "userCan": [
+   "前缀与字面文字",
+   "流水位宽（4—12）",
+   "进制（十进制或 36 进制）",
+   "重置周期（年、季、月、日、不重置）",
+   "时区",
+   "校验位算法（mod10、luhn、mod11）",
+   "生效日期"
+  ],
+  "invariants": [
+   "一种单据类型在哪个命令上取号",
+   "号码在公司内唯一（跨单据类型）",
+   "两份规则的格式不能形成同样的号码：会相撞的规则在发布时被拒绝（已建成）",
+   "一个业务引用只有一个号",
+   "已发的号不改不删",
+   "计数只增不减",
+   "模板必须含且只含一个流水令牌，并且把它的重置周期完整地写进号码里",
+   "规则须由编制人以外的第二人发布"
+  ],
+  "page": [
+   "一张表列出全部单据类型：中文名、类型代码、现行规则（模板或前缀＋位宽）、重置周期、时区、下一个号的样子、本期已发到几号、有没有待发布的草稿。",
+   "编辑一种单据的规则：选“前缀＋位宽”或写模板；选重置周期、时区、校验位算法。保存为草稿，由另一个人发布（编制人不能自己发布，现有规则）。",
+   "预览由服务端给，页面不自己拼号码：给定一份草稿，服务端回答“现在发会是什么号”“本期最后一个号是什么”“下一期第一个号是什么”，以及它拒绝的理由（代码与指向的成员）。预览还要回答“这份草稿会不会与别的规则相撞、与哪一份”：这是用户最常遇到的拒绝，而现在只有第二人点了发布才知道。",
+   "采用标准方案：一步生成全部缺失类型的草稿。",
+   "看得见后果：改规则只影响以后发的号，已发的号不变；换前缀或换重置周期会开一个新的计数；新规则不能与本公司发布过的任何规则（包括已退役的和本序列的旧修订）形成同样的号，所以“改回原来的格式”只有在单据类型、模板与校验位算法都相同时才行。页面在发布前说清楚。",
+   "查号：按号码或业务引用查到是哪张单据、谁在何时依据哪一版规则发的。"
+  ],
+  "backend": [
+   {
+    "what": "保存草稿、发布、退役、丢弃草稿",
+    "name": "config.save_draft、config.publish、config.retire、config.discard_draft（kind = number_sequence）",
+    "exists": true,
+    "where": "main；两种写法、模板校验与发布时的格式防撞在分支 31dd7b3"
+   },
+   {
+    "what": "按种类列出配置、按编号读取配置",
+    "name": "pol.config.list（GET /pol/configs/{kind}）、pol.config.get（GET /pol/configs/{kind}/{id}）",
+    "exists": true,
+    "where": "main"
+   },
+   {
+    "what": "编号规则的预览（现在的号、本期最后一个号、下一期第一个号、拒绝理由，以及会与哪一份规则相撞）",
+    "name": "未命名",
+    "exists": false,
+    "where": "待建"
+   },
+   {
+    "what": "计数的读取（每种单据本期已发到几号）",
+    "name": "未命名",
+    "exists": false,
+    "where": "待建"
+   },
+   {
+    "what": "已发号码的读取（按号码或业务引用查号）",
+    "name": "未命名",
+    "exists": false,
+    "where": "待建"
+   },
+   {
+    "what": "单据类型目录（代码、中文名、取号的命令）",
+    "name": "未命名",
+    "exists": false,
+    "where": "待建；现在类型只登记在 pol/api/api.go 的 documentTypes"
+   },
+   {
+    "what": "采用标准方案的命令",
+    "name": "未命名",
+    "exists": false,
+    "where": "待建"
+   },
+   {
+    "what": "发布时的格式防撞校验",
+    "name": "config.publish：BUSINESS_KEY_CONFLICT（/args/data/template 或 /args/data/prefix）",
+    "exists": true,
+    "where": "分支 31dd7b3（不在 main）"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "n": 0,
+   "what": "地基：已有编号的类型改走平台库；格式防撞与发号时跳过占用的号",
+   "scope": "POL（七种已登记的类型）",
+   "state": "BUILT"
+  },
+  {
+   "n": 1,
+   "what": "配置与界面：预览（含相撞提示）、类型目录、计数与发号读取、标准方案、取号权限；工作台“单据编号”页面",
+   "scope": "POL、岗位模板、工作台",
+   "state": "DECIDED"
+  },
+  {
+   "n": 2,
+   "what": "销售链：客户询价、销售合同、合同变更",
+   "scope": "INQ、TRD",
+   "state": "DECIDED"
+  },
+  {
+   "n": 3,
+   "what": "采购与生产：供应商询价、采购订单变更、供应商交货单、委外加工单",
+   "scope": "SUP、PUR、MFG",
+   "state": "DECIDED"
+  },
+  {
+   "n": 4,
+   "what": "质检、出运、报关、库存、索赔",
+   "scope": "QLT、FUL、CNX、STK、CLM",
+   "state": "DECIDED"
+  },
+  {
+   "n": 5,
+   "what": "结算：对账单、收付款单、费用单、贷项通知、应付调整",
+   "scope": "STL",
+   "state": "DECIDED"
+  }
+ ],
+ "libraryFindings": [
+  {
+   "n": 1,
+   "kind": "缺陷",
+   "text": "财年模板发重号：Granularity() 对 {fy}／{fyyy} 是 Yearly，而 Yearly 的周期键是日历年。"
+  },
+  {
+   "n": 2,
+   "kind": "缺失",
+   "text": "没有容量：{seq:N} 超出 N 位时悄悄多渲染一位。"
+  },
+  {
+   "n": 3,
+   "kind": "缺失",
+   "text": "模板不暴露自己的令牌，注册表不暴露模板与将要使用的周期；必须先锁后取的使用方只好把模板解析两遍。"
+  },
+  {
+   "n": 4,
+   "kind": "宽松",
+   "text": "花括号里不是令牌的内容被当作字面文字（QT-{YYYY}-{seq:4} 渲染成 QT-{YYYY}-0001）；不带位宽的令牌写了位宽也被接受并忽略。"
+  },
+  {
+   "n": 5,
+   "kind": "宽松",
+   "text": "模板可以不含自己的重置周期：QT-{mm}-{seq:4} 按月重置，每年一月都发 QT-01-0001。"
+  },
+  {
+   "n": 6,
+   "kind": "缺失",
+   "text": "{check} 没有算法时什么都不渲染；算法只读十进制数字，36 进制流水不受保护；{check} 可以放在任何位置，而算法假定它在末尾。"
+  },
+  {
+   "n": 7,
+   "kind": "缺失",
+   "text": "加扰检测不出密钥变更。"
+  },
+  {
+   "n": 8,
+   "kind": "观察",
+   "text": "默认时钟是 UTC，时区归使用方；仓库没有许可证文件；README 的使用者里没有 Brant。"
+  }
+ ],
+ "gates": [
+  {
+   "cmd": "CI=true make check",
+   "result": "退出 0",
+   "seen": "lint 0 issues；153 个包 ok；dependency-check 无违规（含“平台库只许 adapters/docnumber 引用”这条新规则）。主导者在 31dd7b3 上另跑了一次，退出 0"
+  },
+  {
+   "cmd": "CI=true make integration PG_PORT=56780 SHARDS=4",
+   "result": "退出 0",
+   "seen": "internal/bootstrap 900 个测试分 4 片（236＋213＋211＋240）全部通过，每个恰好一次；其余 222 个包退出 0；墙钟 8 分 54 秒"
+  },
+  {
+   "cmd": "CI=true make ai-eval PG_PORT=56780（脚本化）",
+   "result": "退出 0",
+   "seen": "85 次试次 85 次通过；执行包 q01.agent 的哈希仍是钉住的 145cf2ae…；没有钉住值移动"
+  }
+ ]
+}
