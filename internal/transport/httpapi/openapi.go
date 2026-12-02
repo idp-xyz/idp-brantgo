@@ -9,12 +9,14 @@ import (
 	"strings"
 	"time"
 
+	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/foundation/strictjson"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -422,6 +424,15 @@ var apiViews = map[string]reflect.Type{
 	"/api/brant/v1/stl/customers/{id}/credit":                     reflect.TypeFor[stlapi.CustomerCreditView](),
 	"/api/brant/v1/stl/credit_reservations/{id}":                  reflect.TypeFor[stlapi.ReservationView](),
 	"/api/brant/v1/cst/cost_boms/{id}":                            reflect.TypeFor[cstapi.CostBOMView](),
+	"/api/brant/v1/cst/costing_contexts/{id}":                     reflect.TypeFor[cstapi.ContextView](),
+	"/api/brant/v1/cst/cost_scenarios/{id}":                       reflect.TypeFor[cstapi.ScenarioView](),
+	"/api/brant/v1/cst/cost_evaluations/{id}":                     reflect.TypeFor[cstapi.EvaluationView](),
+	"/api/brant/v1/cst/cost_snapshots/{id}":                       reflect.TypeFor[cstapi.SnapshotView](),
+	"/api/brant/v1/cst/cost_snapshots/{id}/adoptability":          reflect.TypeFor[cstapi.SnapshotQuery](),
+	"/api/brant/v1/cat/items/{id}":                                reflect.TypeFor[catapi.ItemView](),
+	"/api/brant/v1/cat/sample_approvals/{id}":                     reflect.TypeFor[catapi.SampleApprovalView](),
+	"/api/brant/v1/trd/rfqs/{id}/price_proposal":                  reflect.TypeFor[trdapi.PriceProposal](),
+	"/api/brant/v1/ext/plugins":                                   reflect.TypeFor[plugin.PluginList](),
 }
 
 // memberViews are the reads that answer {"ok", "<owner>": "<id>", "<member>": [...]}: the list of
