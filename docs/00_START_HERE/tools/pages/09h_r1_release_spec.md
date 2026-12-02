@@ -126,6 +126,8 @@ G5 要求的「授权」包含两个不可混淆的层面：第一层是**软件
 
 下表由主档案机器可读源 `docs/05_TACTICAL_DDD/06_IDP_Brant_Role_Templates_V0.1.json` 与 `Context Map` 直接生成（Go 侧由 `tools/rolegen` 生成 `internal/foundation/authorization/roles_gen.go`，确保设计与运行代码逐条一致）。此外，`brant-admin agent` 单独为 AI 运行器授予系统操作者 `system:ai.runner`（持有推动任务流转与只读核验所需权限，**不持有任何人工专属业务写命令**）。
 
+下表的“命令与能力权限”不含读取与审计权限。2026-12-02 更新（档案 V1.17，负责人决定）：人持有的 15 个岗位模板都持有 `ext.read`，可读取行业插件的状态；`ai_q01_agent` 不持有；插件的启用、只读与停用仍只在管理员。岗位的权限在 `brant-admin assign` 时写入操作者的授权：模板在某个版本里变了，已分配岗位的操作者要重新分配之后才随之改变。
+
 {{role_templates}}
 
 ::: details 展开全部 128 条人工专属命令清单（按上下文分组）

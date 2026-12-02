@@ -192,6 +192,18 @@
           "route": "GET /api/brant/v1/cat/skus",
           "permission": "cat.read",
           "audited": true
+        },
+        {
+          "name": "cat.item.list",
+          "route": "GET /api/brant/v1/cat/items",
+          "permission": "cat.read",
+          "audited": true
+        },
+        {
+          "name": "cat.sample_approval.list",
+          "route": "GET /api/brant/v1/cat/sample_approvals",
+          "permission": "cat.read",
+          "audited": true
         }
       ],
       "invariants": [
@@ -573,6 +585,30 @@
         {
           "name": "cst.cost_bom.get",
           "route": "GET /api/brant/v1/cst/cost_boms/{id}",
+          "permission": "cst.read",
+          "audited": true
+        },
+        {
+          "name": "cst.costing_context.list",
+          "route": "GET /api/brant/v1/cst/costing_contexts",
+          "permission": "cst.read",
+          "audited": true
+        },
+        {
+          "name": "cst.cost_scenario.list",
+          "route": "GET /api/brant/v1/cst/cost_scenarios",
+          "permission": "cst.read",
+          "audited": true
+        },
+        {
+          "name": "cst.cost_snapshot.list",
+          "route": "GET /api/brant/v1/cst/cost_snapshots",
+          "permission": "cst.read",
+          "audited": true
+        },
+        {
+          "name": "cst.cost_bom.list",
+          "route": "GET /api/brant/v1/cst/cost_boms",
           "permission": "cst.read",
           "audited": true
         }
@@ -3947,7 +3983,7 @@
           "audited": true
         }
       ],
-      "note": "S7 登记（ADR-BR-EXT-001）：行业插件平台扩展底座不是限界上下文，不增加第 19 个上下文。人工专属命令登记在 platformCommands。GET /api/brant/v1/ext/plugins 已在 OpenAPI 登记，权限 ext.read，已审计。审计读取走通用 GET /api/brant/v1/{bc}/audit（ext.audit），不单列。 S7-03、S7-04 登记（2026-12-01，按已合并的代码补录）：以 EXT 为上游的四条守卫锁关系 R86（INQ）、R87（CST）、R88（TRD）、R89（TSK）。internal/foundation/plugin 属于 foundation 层，任何上下文都可以导入，因此这些关系不产生允许清单行；它们登记的是事务内对激活行的 FOR SHARE。EXT 自身不调用任何上下文的守卫：plugin.disable 在事务前读取各上下文的在途单据与任务，事务内只锁自己的激活行并核对所读的行版本（不一致答 VERSION_CONFLICT），所以这些边不构成环。QLT 与 FUL 不调用本守卫：它们的 PLUGIN_NOT_ENABLED 表示进程没有登记对应的校验器。AI 运行器（internal/ai/execution，不是上下文，不能作关系的下游）在运行行业任务档案的任务之前，以自己的短事务经同一守卫读取公司的激活，不在模型调用期间持锁。"
+      "note": "S7 登记（ADR-BR-EXT-001）：行业插件平台扩展底座不是限界上下文，不增加第 19 个上下文。人工专属命令登记在 platformCommands。GET /api/brant/v1/ext/plugins 已在 OpenAPI 登记，权限 ext.read，已审计；ext.read 自 2026-12-02 起由人持有的全部 15 个岗位模板持有（负责人决定；此前只有 administrator），ai_q01_agent 不持有，插件的启用、只读与停用仍只在 administrator。审计读取走通用 GET /api/brant/v1/{bc}/audit（ext.audit），不单列。 S7-03、S7-04 登记（2026-12-01，按已合并的代码补录）：以 EXT 为上游的四条守卫锁关系 R86（INQ）、R87（CST）、R88（TRD）、R89（TSK）。internal/foundation/plugin 属于 foundation 层，任何上下文都可以导入，因此这些关系不产生允许清单行；它们登记的是事务内对激活行的 FOR SHARE。EXT 自身不调用任何上下文的守卫：plugin.disable 在事务前读取各上下文的在途单据与任务，事务内只锁自己的激活行并核对所读的行版本（不一致答 VERSION_CONFLICT），所以这些边不构成环。QLT 与 FUL 不调用本守卫：它们的 PLUGIN_NOT_ENABLED 表示进程没有登记对应的校验器。AI 运行器（internal/ai/execution，不是上下文，不能作关系的下游）在运行行业任务档案的任务之前，以自己的短事务经同一守卫读取公司的激活，不在模型调用期间持锁。"
     }
   ],
   "consumers": [

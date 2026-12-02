@@ -388,6 +388,29 @@ $$;
 
 5.4 第 4 点（箱规供 `CST MeasurementSnapshot` 引用）没有建，见第 11 章。
 
+**5.1 第一条与代码不同，负责人 2026-12-02 决定以代码为准，不加门禁。** 5.1 写的是六个命令（`rfq.save_draft`、`costing_context.save_draft`、`cost_bom.save_draft`、`quote.save_draft`、`order.prepare`、`shipment.prepare`）各有可选输入 `document_profile`，传入 `apparel` 时前置校验插件守卫处于 `active`。建成的是：交易链上的命令调用守卫，款式、样衣批准与成本 BOM 的命令不调用。起因是 2026-12-02 工作台在一个真实租户上的走查：`industry.apparel` 处于 `disabled` 时，apparel 成本 BOM 的保存与核实、apparel 款式的保存与确认、样衣的登记与批准都提交成功，apparel 询价的保存答 `422 PLUGIN_NOT_ENABLED`（`/args/document_profile`）。逐命令对照代码的结果（走查看到的与代码一致）：
+
+| 命令 | apparel 从哪里来 | 调用插件守卫 | 在哪里、要求什么 |
+|---|---|---|---|
+| `rfq.save_draft` | 输入 `document_profile` | 是 | `INQ` 每次保存 apparel 询价；要求 `active`；`PLUGIN_NOT_ENABLED`，`/args/document_profile` |
+| `costing_context.save_draft` 及核价上下文的其余命令 | 核价上下文没有模板成员，只绑定询价 | 否 | — |
+| `cost_scenario.save_draft` | 由场景所引核价上下文的询价得出 | 否 | — |
+| `cost_scenario.evaluate` | 同上 | 是 | `CST` 评估 apparel 场景；要求 `active`；`/context/rfq_ref` |
+| `cost_snapshot.freeze` | 同上 | 否 | 冻结按该模板的成本提供者重算并与评估比对，不读激活行（Context Map `R87`） |
+| `cost_bom.save_draft`、`cost_bom.verify`、`cost_bom.withdraw`、`cost_bom.substitution.request`、`cost_bom.substitution.decide` | 输入 `document_profile`（保存时） | 否 | — |
+| `item.save_draft`、`item.confirm` | 输入 `document_profile`（保存时） | 否 | `CAT` 不引用插件平台 |
+| `sample.save_draft`、`sample.approve`、`sample.revoke` | 样衣批准按 SKU，没有模板成员 | 否 | 同上 |
+| `quote.save_draft` | 输入 `document_profile` | 是 | `TRD`；要求 `active`；`/args/data/document_profile` |
+| `quote.revise`、`quote.freeze` | 报价根上已存的模板 | 是 | 要求 `active`；冻结另核对进程登记的插件是已激活的版本与清单哈希 |
+| `quote.activate`、`quote.replace` | 同上 | 是 | 接受 `active` 或 `draining_readonly`，`disabled` 时拒绝；同样核对版本与哈希 |
+| `order.prepare`、`order.prepare_partial` | 订单的模板取自报价，没有输入成员 | 否 | 草稿订单要生效须过下一行 |
+| `order.activate`、`order.amendment.apply` | 订单上已存的模板 | 是 | 接受 `active` 或 `draining_readonly`，`disabled` 时拒绝。订单复核与 `order.check` 也读激活行，但只在生效时据此拒绝 |
+| `shipment.prepare` | 出运的模板取自订单，没有输入成员 | 否 | 只核对各订单模板一致 |
+| apparel 装箱记录、`inspection.record` 的 apparel 检验项、`quality_release.grant` | 出运或受检对象所属订单的模板 | 否 | `FUL` 与 `QLT` 不读公司的激活行；它们的 `PLUGIN_NOT_ENABLED` 表示本进程没有登记对应的校验器 |
+| `task.create`（执行包 `q01.agent.apparel`） | 执行包 | 是 | `TSK`；要求 `active`；`/args/execution_bundle/bundle_id`。AI 运行器在运行行业任务之前另以自己的短事务读激活行（接受 `active` 或 `draining_readonly`，并核对版本与哈希） |
+
+负责人的决定与理由（2026-12-02，“同意，改文档”）：**不加门禁。** 款式、样衣批准与成本 BOM 是准备工作，公司可以在开启插件之前把它们备好；插件关闭时没有 apparel 单据能成交、核价或出运。后半句在代码里是这样成立的：进入交易链的每一步（询价保存、场景评估、报价保存、修订与冻结、新建 AI 任务）在插件不是 `active` 时被拒；报价生效与替代、订单生效与订单变更应用在 `disabled` 时被拒；`plugin.disable` 在 `INQ`、`TRD`、`FUL`、`TSK` 仍有未终态 apparel 单据或任务时答 `PLUGIN_IN_USE`，所以插件处于 `disabled` 时没有生效中的 apparel 订单可供出运、装箱或检验。上表里答“否”的交易命令（`costing_context.save_draft`、`cost_scenario.save_draft`、`cost_snapshot.freeze`、`order.prepare`、`shipment.prepare`、装箱与检验）靠的是这两点，不是各自的门禁。
+
 {{app_deviations section=05}}
 
 ## 06 数据库 Schema、PostgreSQL 16 迁移与无环锁序设计 {#s6}
@@ -444,7 +467,7 @@ Manifest 的位置与设计一致（`ext` 在 `ref` 之后、`evd` 之前）；`
 
 ### 7.3 实现情况与差异（代码 2026-11-27，回写 2026-12-01）
 
-生命周期按 7.1 实现（S7-01）；AI 一侧按 7.2 实现（S7-04），实际的名称：
+生命周期按 7.1 实现（S7-01）；AI 一侧按 7.2 实现（S7-04）。7.1 说排空与停用时守卫拒绝“一切新建 apparel 单据”，建成的范围是交易链上的命令；款式、样衣批准与成本 BOM 的命令不看激活状态，在任何状态下都能保存（负责人 2026-12-02 决定保持如此，逐命令的表见 5.5）。实际的名称：
 
 - 任务档案 `task.profile.apparel.q01@0.1.0`，指令 `instruction.apparel.q01@0.1.0`，步数上限 8（与运行方配置的上限取小），目标 `quote_ready` 与 `order_active`；必需检查 `apparel.style_matrix`、`apparel.rfq_matrix`、`apparel.sample`、`apparel.cost_bom`、`apparel.waiver`（对应 `APP-VAL-01`—`05`）。
 - 执行包 `q01.agent.apparel`：23 个工具，与 `q01.agent` 的差别只有三处——`cost_scenario.save_draft` 多了 `cost_bom_ref` 与 `sourcing_mode` 两个成员，`rfq.save_draft` 与 `quote.save_draft` 由平台把草稿标为 apparel。通用执行包 `q01.agent` 的工具清单与整包哈希都由测试钉住，没有变，所以部署不会暂停在途的通用任务。
@@ -464,7 +487,7 @@ Manifest 的位置与设计一致（`ext` 在 `ref` 之后、`evd` 之前）；`
 
 {{app_commands}}
 
-### 8.2 只读路由清单（四条都在 OpenAPI 里）
+### 8.2 只读路由清单（七条，都在 OpenAPI 与 Context Map 的读取目录里）
 
 | 上下文 | 读取路由（`GET`） | 权限 | 返回内容 |
 |---|---|---|---|
@@ -472,6 +495,11 @@ Manifest 的位置与设计一致（`ext` 在 `ref` 之后、`evd` 之前）；`
 | `CAT` | `GET /api/brant/v1/cat/items/{id}` | `cat.read` | 商品款式、色码-SKU 矩阵与服装技术参数（含 `measured` 标记与证据引用） |
 | `CAT` | `GET /api/brant/v1/cat/sample_approvals/{id}` | `cat.read` | 样衣批准详情、所绑 `spec_revision`、当前效力与历史撤销记录 |
 | `CST` | `GET /api/brant/v1/cst/cost_boms/{id}` | `cst.read` | 版本化成本 BOM 明细、单耗公式依据、实测标记与替代物料变更历史 |
+| `CAT` | `GET /api/brant/v1/cat/items` | `cat.read` | 款式的分页列表（可按 `status`、`document_profile`、`q` 过滤）；2026-12-02 随拉取请求 #25 |
+| `CAT` | `GET /api/brant/v1/cat/sample_approvals` | `cat.read` | 样衣批准的分页列表（可按 `sku_id`、`status`、`stage` 过滤）；同上 |
+| `CST` | `GET /api/brant/v1/cst/cost_boms` | `cst.read` | 成本 BOM 的分页列表（可按 `status`、`item_id`、`sku_id`、`document_profile`、`q` 过滤），条目不含金额；同上 |
+
+`ext.read` 自 2026-12-02 起由人持有的全部 15 个岗位模板持有（负责人决定：工作台的核价、成本 BOM 与款式页面要在填表之前告诉经办人服装插件是否启用；此前只有 `administrator`）。`ai_q01_agent` 不持有，`plugin.enable`、`plugin.enter_readonly`、`plugin.disable` 与 `ext.audit` 仍只在 `administrator`。此前已分配岗位的操作者要重新分配岗位（`brant-admin assign`）之后才持有它，见岗位模板文件原则 9。
 
 ### 8.3 错误码（13 个，已登记并都由代码返回）
 
@@ -533,8 +561,9 @@ Manifest 的位置与设计一致（`ext` 在 `ref` 之后、`evd` 之前）；`
 
 {{app_not_built}}
 
-另有三处行为值得读者事先知道：
+另有四处行为值得读者事先知道：
 
+- 插件没有启用（或已停用）时，款式、样衣批准与成本 BOM 照样可以保存、确认、批准与核实：它们是准备性资料，不是交易单据。这是负责人 2026-12-02 的决定，不是待补的门禁；哪些命令调用插件守卫见 5.5 的表。
 - 一个通用执行包的任务，如果它没有指定目标询价，而模型去改一份别人起草的 apparel 询价，运行器不拦它，由 INQ 以“模板在首次保存时确定”拒绝；指定了目标询价的任务由运行器在模型调用前暂停。
 - 目标核验对已处于 verifying 的任务不看执行包，用进程里装着的那个插件判定，不发起模型调用。
 - 宽松政策（`sample_missing = requires_approval`）下，订单变更应用时缺样衣会随获批的变更继续，没有另记；`order_active` 的核验更严，会判为不满足。
