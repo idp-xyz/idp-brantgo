@@ -353,8 +353,8 @@ func (s Service) IssueNumber(ctx context.Context, cmd api.IssueNumber) (api.Rece
 //
 // A request that names no sequence (S7-12; api.IssueNumber) is settled in Lock, before the counter
 // can be locked: the number the business reference has of the document type, or the company's one
-// sequence in force for the type. What Lock finds wrong is answered in Apply, after the ledger
-// authorized the actor.
+// rule in force for the type — never anything in its place. What Lock finds wrong is answered in
+// Apply, after the ledger authorized the actor.
 type numberCommand struct {
 	s        Service
 	cmd      api.IssueNumber
@@ -404,11 +404,14 @@ func (h *numberCommand) Lock(ctx context.Context, exec bentopg.Executor) error {
 	return err
 }
 
-// sequenceInForce returns the one number sequence in force at now for documentType among the
-// company's sequences (roots, as the catalogue of document types reads them and by the catalogue's
-// own test, config.InForce on the active revision), or the refusal of a request that named none:
-// CONFIG_NOT_ACTIVE when no sequence is in force for the type and BUSINESS_KEY_CONFLICT when
-// several are, at /args/document_type, each with what a person does about it.
+// sequenceInForce returns the document type's numbering rule: the one number sequence in force at
+// now for documentType among the company's sequences (roots, as the catalogue of document types
+// reads them and by the catalogue's own test, config.InForce on the active revision), or the
+// refusal of a request that named none. There is no falling back (the owner's decision of
+// 2026-12-02): with no rule in force the request is CONFIG_NOT_ACTIVE — not the standard template,
+// not a retired or expired revision, not another type's rule — and with several, which only a
+// company from before soleRule can have, BUSINESS_KEY_CONFLICT naming them: POL does not choose.
+// Both are at /args/document_type and say what a person does about it, and where.
 func sequenceInForce(roots []postgres.SequenceRoot, documentType string, now time.Time) (postgres.Key, *config.Revision, error) {
 	var found []postgres.SequenceRoot
 	for _, r := range roots {
@@ -419,7 +422,7 @@ func sequenceInForce(roots []postgres.SequenceRoot, documentType string, now tim
 	switch len(found) {
 	case 0:
 		return postgres.Key{}, nil, kernel.RejectAs(api.CodeConfigNotActive, config.Categories[api.CodeConfigNotActive], "/args/document_type",
-			"No number sequence is in force for document type "+documentType+"; publish one, or name the sequence to use")
+			"This company has no numbering rule in force for "+documentName(documentType)+"; publish one in 设置 › 单据编号")
 	case 1:
 		r := found[0]
 		return postgres.Key{Kind: api.KindNumberSequence, ConfigID: r.ID, Revision: r.Active.Number}, r.Active, nil
@@ -429,8 +432,18 @@ func sequenceInForce(roots []postgres.SequenceRoot, documentType string, now tim
 		names[i] = r.ID + " revision " + strconv.FormatInt(r.Active.Number, 10)
 	}
 	return postgres.Key{}, nil, kernel.RejectAs(numbering.CodeBusinessKeyConflict, numbering.Categories[numbering.CodeBusinessKeyConflict], "/args/document_type",
-		strconv.Itoa(len(found))+" number sequences are in force for document type "+documentType+" ("+strings.Join(names, ", ")+
-			"); name the sequence to use, or retire the others")
+		"This company has "+strconv.Itoa(len(found))+" numbering rules in force for "+documentName(documentType)+" ("+strings.Join(names, ", ")+
+			"); retire all but one in 设置 › 单据编号")
+}
+
+// documentName names a document type for a person: its name in the catalogue and its code.
+func documentName(documentType string) string {
+	for _, d := range api.DocumentTypes() {
+		if d.Code == documentType {
+			return d.Name + " (document type " + documentType + ")"
+		}
+	}
+	return "document type " + documentType
 }
 
 func (h *numberCommand) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
@@ -452,9 +465,11 @@ func (h *numberCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 		return action.Outcome{}, err
 	}
 	if existing != nil {
-		// A request that named no sequence gets the number back whichever sequence issued it: another
-		// request for the reference issued it since Lock looked.
-		if h.cmd.Sequence != (api.ConfigRef{}) {
+		// The number a document took stays its number whatever happens to the rule afterwards: a
+		// request that states the document type gets it back whichever sequence issued it (the rule
+		// may have been retired and replaced since). A request that names a sequence alone is judged
+		// as it always was: the same sequence, or BUSINESS_KEY_CONFLICT.
+		if h.cmd.DocumentType == "" {
 			if err = numbering.Reuse(*existing, h.key.ConfigID); err != nil {
 				return action.Outcome{}, err
 			}
@@ -586,17 +601,24 @@ func nextNumber(ctx context.Context, issued issuedLookup, sc kernel.Scope, forma
 	}
 }
 
-// distinctNumberFormat refuses the publication that made root's working revision active when its
-// numbers can equal those of another number_sequence revision the company ever published, in force
-// or not (numbers issued under a retired format exist for good): BUSINESS_KEY_CONFLICT at the
-// member that states the format, with the other sequence in the reason. The rule is
-// config.CanCollide: equally long numbers with a common character at every position, unless both
-// are of one document type with the same template and check algorithm, which share a counter and
-// render alike. An earlier revision of the same sequence is another format like any other: base 10
-// to base 36 at one width is refused, a new width or literal is not. Publications of number
-// sequences of one company wait for each other (postgres.LockNumberFormats), so two formats that
-// collide are never both admitted for want of seeing the other. This is the check for colliding
-// prefixes, for templates and for the formats of all document types at once.
+// distinctNumberFormat refuses the publication that made root's working revision active when the
+// company's other number sequences forbid it, read under one lock:
+//
+//   - another sequence is the rule of its document type (soleRule; the owner's decision of
+//     2026-12-02: which rule numbers a document is determinate): BUSINESS_KEY_CONFLICT at the
+//     document type, with that sequence in the reason;
+//   - its numbers can equal those of another number_sequence revision the company ever published, in
+//     force or not (numbers issued under a retired format exist for good): BUSINESS_KEY_CONFLICT at
+//     the member that states the format, with the other sequence in the reason. The rule is
+//     config.CanCollide: equally long numbers with a common character at every position, unless
+//     both are of one document type with the same template and check algorithm, which share a
+//     counter and render alike. An earlier revision of the same sequence is another format like any
+//     other: base 10 to base 36 at one width is refused, a new width or literal is not.
+//
+// Publications of number sequences of one company wait for each other (postgres.LockNumberFormats),
+// so two rules of one type, or two formats that collide, are never both admitted for want of seeing
+// the other. This is the check for colliding prefixes, for templates and for the formats of all
+// document types at once.
 func distinctNumberFormat(ctx context.Context, exec bentopg.Executor, root *config.Root) error {
 	if root.Kind != config.KindNumberSequence || root.Active == nil {
 		return nil
@@ -605,20 +627,35 @@ func distinctNumberFormat(ctx context.Context, exec bentopg.Executor, root *conf
 	if err := postgres.LockNumberFormats(ctx, exec, sc); err != nil {
 		return err
 	}
-	_, err := formatCollision(ctx, exec, sc, root.Active.Content.NumberSequence, root.ID, root.Active.Number)
+	published, err := postgres.PublishedNumberSequences(ctx, exec, sc)
+	if err != nil {
+		return err
+	}
+	if _, err = soleRule(published, root.Active.Content.NumberSequence, root.ID); err != nil {
+		return err
+	}
+	_, err = collision(published, root.Active.Content.NumberSequence, root.ID, root.Active.Number)
 	return err
 }
 
-// formatCollision judges the format of revision of the number sequence id against every
-// number_sequence revision the company ever published (collision), read now.
-func formatCollision(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, candidate *config.NumberSequence, id string,
-	revision int64) (*postgres.Key, error) {
-	published, err := postgres.PublishedNumberSequences(ctx, exec, sc)
-	if err != nil {
-		return nil, err
+// soleRule judges candidate, a revision of the number sequence id, against published, every
+// number_sequence revision the company ever published: a document type has one numbering rule in a
+// company (the owner's decision of 2026-12-02), so while another configuration holds a published
+// revision of candidate's document type — in force, or active with a validity that has not begun or
+// has ended — candidate is not published. It returns that revision's key with the rejection
+// config.publish answers, BUSINESS_KEY_CONFLICT at the document type, or neither. A rule is changed
+// by a new revision of its own configuration, or replaced after it is retired. The publication
+// refuses with it, and the reads that state what a publication would answer state it before.
+func soleRule(published []postgres.Stored, candidate *config.NumberSequence, id string) (*postgres.Key, error) {
+	for _, other := range published {
+		if other.Key.ConfigID == id || other.Rev.Status != config.Active || other.Rev.Content.NumberSequence.DocumentType != candidate.DocumentType {
+			continue
+		}
+		return &other.Key, kernel.RejectAs(api.CodeBusinessKeyConflict, kernel.CategoryConflict, "/args/data/document_type",
+			"Document type "+candidate.DocumentType+" is numbered by "+other.Key.ConfigID+" revision "+strconv.FormatInt(other.Key.Revision, 10)+
+				"; a document type has one numbering rule: change that rule with a new revision of it, or retire it first")
 	}
-	other, collides := collision(published, candidate, id, revision)
-	return other, collides
+	return nil, nil
 }
 
 // collision judges the format of revision of the number sequence id against published, every

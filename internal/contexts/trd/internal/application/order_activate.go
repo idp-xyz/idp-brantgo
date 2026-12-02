@@ -34,7 +34,9 @@ import (
 //  2. reads the quote root and the order in a TRD transaction of its own and runs every check the
 //     command transaction will run (admitActivation and Order.Activate, on the order as read), so a
 //     refusal costs no number (S7-12), as a formalization does (formalize.go);
-//  3. has POL issue the order's own number (number.issue as the activating human, NumberIssue v1,
+//  3. has POL issue the order's own number by the company's rule in force for orders (no sequence
+//     is named; with no rule in force the activation is refused and nothing stands in for the
+//     number: number.issue as the activating human, NumberIssue v1,
 //     R15; document type order, business reference the order ID — the reference
 //     order.document.generate numbers the S/C with). POL returns the number a business reference
 //     already has: an activation that is rolled back and sent again activates with the same number,
@@ -352,26 +354,16 @@ func (s Service) admitActivation(ctx context.Context, exec bentopg.Executor, h *
 	return in, in.upstream.refusal
 }
 
-// orderNumber has POL issue the number of order orderID for the command name sent with key (document
-// type order, business reference the order ID), from the sequence named or, without one, as POL
-// settles it: the number the order has, or the company's one sequence in force for the type. POL's
-// refusals of a sequence come back at /args/sequence_ref.
-func (s Service) orderNumber(ctx context.Context, name, key, orderID string, sequence *api.ConfigRef) (string, error) {
-	return s.issueNumber(ctx, name, key, polapi.DocumentTypeOrder, orderID, sequence)
-}
-
-// issueNumber is NumberIssue v1 for a command that names its sequence optionally (S7-12).
-func (s Service) issueNumber(ctx context.Context, name, key, documentType, businessRef string, sequence *api.ConfigRef) (string, error) {
-	cmd := polapi.IssueNumber{IdempotencyKey: numberKey(name, key), DocumentType: documentType, BusinessRef: businessRef}
-	if sequence != nil {
-		cmd.Sequence = polapi.ConfigRef{Kind: sequence.Kind, ConfigID: sequence.ID, Revision: sequence.Revision}
-	}
-	issued, err := s.Upstream.Numbers.IssueNumber(ctx, cmd)
+// issueNumber is NumberIssue v1 for a command that names no sequence (S7-12; the owner's decision
+// of 2026-12-02): POL numbers businessRef by the company's rule in force for documentType, or
+// returns the number the reference has, for the command name sent with key. POL's refusal — no
+// rule in force for the type, or several — comes back at path, the document the command names: the
+// command has no member that chooses a rule.
+func (s Service) issueNumber(ctx context.Context, name, key, documentType, businessRef, path string) (string, error) {
+	issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(name, key), DocumentType: documentType,
+		BusinessRef: businessRef})
 	if err != nil {
-		for _, from := range []string{"/args/sequence", "/args/document_type", "/args/business_ref"} {
-			err = moved(err, from, "/args/sequence_ref")
-		}
-		return "", err
+		return "", moved(err, "/args/document_type", path)
 	}
 	return issued.ObjectID, nil
 }
@@ -427,7 +419,7 @@ func (s Service) ActivateOrder(ctx context.Context, cmd api.ActivateOrder) (api.
 		if err != nil {
 			return err
 		}
-		number, err = s.orderNumber(ctx, api.CommandActivateOrder, cmd.IdempotencyKey, cmd.OrderID, cmd.SequenceRef)
+		number, err = s.issueNumber(ctx, api.CommandActivateOrder, cmd.IdempotencyKey, polapi.DocumentTypeOrder, cmd.OrderID, "/args/order_id")
 		return err
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {

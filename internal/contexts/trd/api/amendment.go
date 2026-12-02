@@ -248,15 +248,14 @@ type DecideAmendment struct {
 // again gets the same number. It is asked only for an amendment that is approved at
 // ExpectedVersion on an active order it is not stale for; what the transaction refuses after that
 // (the shipments, the credit, a sample approval) leaves the number with the amendment for its next
-// application. SequenceRef names the POL number_sequence revision to number from; without it the
-// company's one sequence in force for document type order_amendment numbers it. POL's refusals
-// come back at /args/sequence_ref, as ActivateOrder says. Left out of the request hash while absent.
+// application. The command names no sequence: the company's numbering rule in force for document
+// type order_amendment numbers it, and a company without one (or, from before the one-rule
+// invariant, with several) is refused at /args/amendment_id as ActivateOrder says.
 type ApplyAmendment struct {
 	IdempotencyKey  string
 	OrderID         string
 	AmendmentID     string
 	ExpectedVersion int64
-	SequenceRef     *ConfigRef `json:",omitempty"`
 }
 
 // AmendmentRef is the business reference POL numbers amendment amendmentID of order orderID for
@@ -461,10 +460,7 @@ func (c ApplyAmendment) Validate() error {
 	if err := amendmentHead(c.IdempotencyKey, c.OrderID, c.AmendmentID); err != nil {
 		return err
 	}
-	if err := positive(c.ExpectedVersion, "/args/expected_version"); err != nil {
-		return err
-	}
-	return sequenceRef(c.SequenceRef)
+	return positive(c.ExpectedVersion, "/args/expected_version")
 }
 
 // Validate checks the closed contract: a reason and 0–200 evidence entries.

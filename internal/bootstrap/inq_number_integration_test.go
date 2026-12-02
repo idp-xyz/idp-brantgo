@@ -5,7 +5,6 @@ package bootstrap_test
 import (
 	"context"
 	"regexp"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -116,13 +115,19 @@ func TestAConfirmedInquiryTakesItsNumber(t *testing.T) {
 	}
 }
 
-// Which sequence numbers an inquiry. A confirmation that names none uses the company's one
-// sequence in force for inquiries; with none in force it is refused CONFIG_NOT_ACTIVE and with
-// several BUSINESS_KEY_CONFLICT, each at /args/sequence_ref with a reason that says what to do, and
-// the draft stays a draft with no number taken. A confirmation that names one uses it, in whatever
-// format it has (here one that counts months); a sequence of another document type is
-// REFERENCE_INVALID. The number is issued as the confirming human, who needs number.issue.
-func TestWhichSequenceNumbersAnInquiry(t *testing.T) {
+// An inquiry is numbered by the company's numbering rule in force for inquiries and by nothing else
+// (the owner's decision of 2026-12-02: which rule numbers a document is determinate, and there is
+// no falling back). The confirmation names no sequence. With no rule in force it is refused
+// CONFIG_NOT_ACTIVE at the RFQ with a reason an administrator can act on — a standard rule that is
+// only drafted, a rule that was retired and another document type's rule in force stand in for
+// nothing — and the draft stays a draft with no number taken. With a rule in force it takes that
+// rule's number, in whatever format the rule has (here one that counts months). A rule is changed
+// by a new revision of its own configuration: the next inquiry follows it, and an inquiry already
+// numbered keeps its number. A company that has two rules in force for the type, from rows that
+// predate the one-rule invariant, is refused BUSINESS_KEY_CONFLICT naming both until one is
+// retired: nothing is chosen for it. The number is issued as the confirming human, who needs
+// number.issue.
+func TestAnInquiryIsNumberedByTheCompanysRuleAndNothingElse(t *testing.T) {
 	w := newWorld(t)
 	editor, reviewer := w.polActors()
 	ctx := w.actor("human.1", allPermissions...)
@@ -130,12 +135,8 @@ func TestWhichSequenceNumbersAnInquiry(t *testing.T) {
 	for _, id := range []string{"rfq.1", "rfq.2", "rfq.3", "rfq.4"} {
 		w.draftRfq(ctx, args, id)
 	}
-	confirm := func(as context.Context, id string, seq *polapi.ConfigRef) error {
-		cmd := inqapi.ConfirmRfqScope{IdempotencyKey: w.key(), RfqID: id, ExpectedVersion: 1, EvidenceIDs: []string{"src.1"}}
-		if seq != nil {
-			cmd.SequenceRef = &inqapi.ConfigRef{Kind: seq.Kind, ID: seq.ConfigID, Revision: seq.Revision}
-		}
-		_, err := w.c.INQ.ConfirmRfqScope(as, cmd)
+	confirm := func(as context.Context, id string) error {
+		_, err := w.c.INQ.ConfirmRfqScope(as, inqapi.ConfirmRfqScope{IdempotencyKey: w.key(), RfqID: id, ExpectedVersion: 1, EvidenceIDs: []string{"src.1"}})
 		return err
 	}
 	untouched := func(id, when string) {
@@ -144,62 +145,81 @@ func TestWhichSequenceNumbersAnInquiry(t *testing.T) {
 			t.Fatalf("%s: %s is %s with number %q, POL holds %v", when, id, status, n, w.issuedFor(ctx, polapi.DocumentTypeRfq, id))
 		}
 	}
-	// No sequence in force for inquiries.
-	err := confirm(ctx, "rfq.1", nil)
-	if code(err) != polapi.CodeConfigNotActive || path(err) != "/args/sequence_ref" || !strings.Contains(reason(err), "document type rfq") {
-		t.Fatalf("no sequence in force: %v (%s)", err, reason(err))
+	const noRule = "This company has no numbering rule in force for 客户询价 (document type rfq); publish one in 设置 › 单据编号"
+	refused := func(when string) {
+		t.Helper()
+		err := confirm(ctx, "rfq.1")
+		if code(err) != polapi.CodeConfigNotActive || path(err) != "/args/id" || reason(err) != noRule {
+			t.Fatalf("%s: %v (%s)", when, err, reason(err))
+		}
+		untouched("rfq.1", when)
 	}
-	untouched("rfq.1", "no sequence in force")
-	// A sequence of another document type, named.
 	win := newWindow()
-	quotes := w.configure(editor, reviewer, polapi.KindNumberSequence, "quote.seq", 0, win.from, time.Time{},
-		polapi.ConfigData{NumberSequence: ptr(templateSequence(polapi.DocumentTypeQuote, "QT-{yyyy}-{seq:5}", polapi.ResetAnnual, "Asia/Shanghai"))}, true)
-	if err = confirm(ctx, "rfq.1", &quotes); code(err) != kernel.CodeReferenceInvalid || path(err) != "/args/sequence_ref" {
-		t.Fatalf("a quote sequence for an inquiry: %v", err)
+	sequence := func(id, documentType, template, reset string, publish bool) polapi.ConfigRef {
+		return w.configure(editor, reviewer, polapi.KindNumberSequence, id, 0, win.from, time.Time{},
+			polapi.ConfigData{NumberSequence: ptr(templateSequence(documentType, template, reset, "Asia/Shanghai"))}, publish)
 	}
-	untouched("rfq.1", "a sequence of another type")
-	// One in force, counting months: the confirmation that names none uses it.
-	monthly := w.configure(editor, reviewer, polapi.KindNumberSequence, "rfq.monthly", 0, win.from, time.Time{},
-		polapi.ConfigData{NumberSequence: ptr(templateSequence(polapi.DocumentTypeRfq, "RQ-{yyyy}{mm}-{seq:4}", polapi.ResetMonthly, "Asia/Shanghai"))}, true)
-	w.must(confirm(ctx, "rfq.1", nil))
+	// No rule at all; then the standard rule as a draft nobody published; then a rule that was
+	// retired; then another document type's rule in force: nothing stands in.
+	refused("no rule")
+	sequence("number.rfq", polapi.DocumentTypeRfq, "INQ-{yyyy}-{seq:6}", polapi.ResetAnnual, false)
+	refused("the standard rule drafted, not published")
+	old := sequence("rfq.old", polapi.DocumentTypeRfq, "RO-{yyyy}-{seq:5}", polapi.ResetAnnual, true)
+	_, err := w.c.POL.Retire(reviewer, polapi.Retire{IdempotencyKey: w.key(), Kind: old.Kind, ConfigID: old.ConfigID, ExpectedVersion: 2, Reason: "停用"})
+	w.must(err)
+	refused("a retired rule")
+	sequence("quote.seq", polapi.DocumentTypeQuote, "QT-{yyyy}-{seq:5}", polapi.ResetAnnual, true)
+	refused("the quotes' rule in force")
+	if n := w.count("company.A", "brant_pol.issued_number"); n != 0 {
+		t.Fatalf("refused confirmations took %d numbers", n)
+	}
+	// The rule in force, counting months.
+	monthly := sequence("rfq.monthly", polapi.DocumentTypeRfq, "RQ-{yyyy}{mm}-{seq:4}", polapi.ResetMonthly, true)
+	w.must(confirm(ctx, "rfq.1"))
 	first, _ := w.rfqNumber(ctx, "rfq.1")
 	issued := w.issuedFor(ctx, polapi.DocumentTypeRfq, "rfq.1")
 	if !regexp.MustCompile(`^RQ-\d{6}-0001$`).MatchString(first) || len(issued) != 1 || issued[0].Number != first || issued[0].Sequence != monthly ||
 		first != "RQ-"+issued[0].Period+"-0001" {
-		t.Fatalf("numbered by the one sequence in force, monthly: %q, %+v", first, issued)
+		t.Fatalf("numbered by the rule in force, monthly: %q, %+v", first, issued)
 	}
-	// Two in force: a confirmation that names none is refused and told which they are.
-	w.salesNumbers()
-	annual := polapi.ConfigRef{Kind: polapi.KindNumberSequence, ConfigID: "rfq.seq", Revision: 1}
-	err = confirm(ctx, "rfq.2", nil)
-	if code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/sequence_ref" || !strings.Contains(reason(err), "rfq.monthly revision 1") ||
-		!strings.Contains(reason(err), "rfq.seq revision 1") {
-		t.Fatalf("two sequences in force: %v (%s)", err, reason(err))
-	}
-	untouched("rfq.2", "two sequences in force")
-	// Naming one settles it, either of them.
-	w.must(confirm(ctx, "rfq.2", &annual))
-	w.must(confirm(ctx, "rfq.3", &monthly))
+	period := issued[0].Period
+	// The rule is changed by a new revision of its own configuration: the next inquiry follows the
+	// rule as it is now, and the inquiry already numbered keeps its number.
+	changed := templateSequence(polapi.DocumentTypeRfq, "RQ-{yyyy}{mm}-{seq:6}", polapi.ResetMonthly, "Asia/Shanghai")
+	saved, err := w.saveConfig(editor, polapi.KindNumberSequence, "rfq.monthly", 2, win.from, time.Time{}, polapi.ConfigData{NumberSequence: &changed})
+	w.must(err)
+	_, err = w.publish(reviewer, polapi.KindNumberSequence, "rfq.monthly", saved.RowVersion, 2)
+	w.must(err)
+	w.must(confirm(ctx, "rfq.2"))
 	second, _ := w.rfqNumber(ctx, "rfq.2")
-	third, _ := w.rfqNumber(ctx, "rfq.3")
-	if second != "INQ-"+shanghaiYear()+"-00001" || third != "RQ-"+issued[0].Period+"-0002" {
-		t.Fatalf("named sequences: %q, %q", second, third)
+	if again, _ := w.rfqNumber(ctx, "rfq.1"); second != "RQ-"+period+"-000002" || again != first {
+		t.Fatalf("after the rule's new revision: the next inquiry %q, the first %q (was %q)", second, again, first)
 	}
-	// The number is issued as the confirming human: without number.issue there is no confirmation.
+	// A company from before the one-rule invariant: a second rule of the type in force, stored as
+	// such a company has it. Nothing is chosen for it.
+	w.publishedBeforeTheRule("rfq.legacy", `{"document_type":"rfq","prefix":"RL-","width":5,"reset":"annual","time_zone":"Asia/Shanghai"}`)
+	err = confirm(ctx, "rfq.3")
+	if code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/id" || reason(err) !=
+		"This company has 2 numbering rules in force for 客户询价 (document type rfq) (rfq.legacy revision 1, rfq.monthly revision 2); retire all but one in 设置 › 单据编号" {
+		t.Fatalf("two rules in force: %v (%s)", err, reason(err))
+	}
+	untouched("rfq.3", "two rules in force")
+	// Without number.issue there is no confirmation, and nothing is said of the company's rules.
 	plain := w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: actorRef("human", "human.2"),
 		Permissions: without(allPermissions, "number.issue"), DataScope: "company"})
-	if err = confirm(plain, "rfq.4", &annual); code(err) != kernel.CodePermissionDenied {
+	if err = confirm(plain, "rfq.4"); code(err) != kernel.CodePermissionDenied {
 		t.Fatalf("a confirmation without number.issue: %v", err)
 	}
 	untouched("rfq.4", "without number.issue")
-	// The closed contract of the member.
-	for want, ref := range map[string]inqapi.ConfigRef{"/args/sequence_ref/kind": {Kind: polapi.KindCurrency, ID: "USD", Revision: 1},
-		"/args/sequence_ref/id": {Kind: polapi.KindNumberSequence, ID: "", Revision: 1}, "/args/sequence_ref/revision": {Kind: polapi.KindNumberSequence, ID: "rfq.seq"}} {
-		_, err = w.c.INQ.ConfirmRfqScope(ctx, inqapi.ConfirmRfqScope{IdempotencyKey: w.key(), RfqID: "rfq.4", ExpectedVersion: 1, EvidenceIDs: []string{"src.1"},
-			SequenceRef: &ref})
-		if code(err) != kernel.CodeSchemaInvalid || path(err) != want {
-			t.Errorf("sequence_ref %+v: %v, want SCHEMA_INVALID at %s", ref, err, want)
-		}
+	// One of the two retired: the other is the rule, and the numbered inquiries keep their numbers.
+	_, err = w.c.POL.Retire(reviewer, polapi.Retire{IdempotencyKey: w.key(), Kind: monthly.Kind, ConfigID: monthly.ConfigID, ExpectedVersion: 4, Reason: "改用旧规则"})
+	w.must(err)
+	w.must(confirm(ctx, "rfq.3"))
+	third, _ := w.rfqNumber(ctx, "rfq.3")
+	a, _ := w.rfqNumber(ctx, "rfq.1")
+	b, _ := w.rfqNumber(ctx, "rfq.2")
+	if third != "RL-"+shanghaiYear()+"-00001" || a != first || b != second {
+		t.Fatalf("after one rule was retired: %q; the numbered inquiries %q and %q", third, a, b)
 	}
 }
 

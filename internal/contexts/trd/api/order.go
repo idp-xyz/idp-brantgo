@@ -268,33 +268,19 @@ type DecideOrderReview struct {
 // number, on the order and on its S/C alike, whichever of the two commands runs first; an
 // activation tried again gets the same one; several orders converted from one quote get one each.
 //
-// SequenceRef names the POL number_sequence revision to number from. Without it, the order keeps
-// the number it has (its S/C was generated first) or the company's one sequence in force for
-// document type order numbers it. POL's refusals come back at /args/sequence_ref:
-// CONFIG_NOT_ACTIVE when no sequence is in force for the type (or the one named is not),
-// BUSINESS_KEY_CONFLICT when several are in force and none is named, or when the order has a
-// number from another sequence than the one named, REFERENCE_INVALID for a sequence of another
-// document type. Left out of the request hash while absent.
+// The command names no sequence: the company's numbering rule in force for document type order
+// numbers the order, and there is no other way (the owner's decision of 2026-12-02) — not the
+// quote's number in its place, not the standard template, not a retired rule. An order that has
+// its number (its S/C was generated first, or an activation was rolled back after POL answered)
+// keeps it whatever happened to the rule since. A company with no rule in force for orders is
+// refused CONFIG_NOT_ACTIVE, and one that has several from before that invariant
+// BUSINESS_KEY_CONFLICT, at /args/order_id, each with a reason that says what an administrator
+// does (设置 › 单据编号); the order stays a draft and nothing is taken.
 type ActivateOrder struct {
 	IdempotencyKey  string
 	OrderID         string
 	ExpectedVersion int64
 	ReviewID        string
-	SequenceRef     *ConfigRef `json:",omitempty"`
-}
-
-// KindNumberSequence is the POL kind a SequenceRef names.
-const KindNumberSequence = "number_sequence"
-
-// sequenceRef checks an optional reference to a number sequence at /args/sequence_ref.
-func sequenceRef(r *ConfigRef) error {
-	if err := optionalRef(r, "/args/sequence_ref"); err != nil {
-		return err
-	}
-	if r != nil && r.Kind != KindNumberSequence {
-		return schema("/args/sequence_ref/kind")
-	}
-	return nil
 }
 
 // RevokeOrderApproval revokes the approval of review ReviewID of order OrderID (Python
@@ -537,7 +523,7 @@ func (c ActivateOrder) Validate() error {
 	if !kernel.ValidIdentifier(c.ReviewID) {
 		return schema("/args/review_id")
 	}
-	return sequenceRef(c.SequenceRef)
+	return nil
 }
 
 // Validate checks the closed contract: a reason of 1–2000 characters, not only white space and

@@ -145,6 +145,7 @@ type SequenceState struct {
 type DraftPublication struct {
 	Revision           int64
 	PublicationRefusal *Refusal
+	RuleOfType         *ConfigRef
 	CollidesWith       *ConfigRef
 }
 
@@ -247,7 +248,14 @@ type NumberPreview struct {
 	LastNumber         string
 	NextPeriod         *NextPeriod
 	PublicationRefusal *Refusal
-	CollidesWith       *ConfigRef
+	// RuleOfType is, for a draft, the published revision of another sequence that is the numbering
+	// rule of the draft's document type: a document type has one rule in a company (the owner's
+	// decision of 2026-12-02), so the draft is not published while it stands — BUSINESS_KEY_CONFLICT
+	// at /args/data/document_type — until that rule is retired; the rule itself is changed by a new
+	// revision of its own configuration. Stated, like CollidesWith, also when an earlier rejection
+	// is the one PublicationRefusal answers.
+	RuleOfType   *ConfigRef
+	CollidesWith *ConfigRef
 }
 
 // NextNumber is a number an issue would form and the counter value it takes. SkippedValues counts

@@ -84,21 +84,17 @@ func numberKey(key string) string {
 	return "inq." + hex.EncodeToString(sum[:])[:56]
 }
 
-// numbered returns POL's refusal of a number at the member of rfq.confirm_scope a person changes
-// to get one: the sequence, named or not.
+// numbered returns POL's refusal of a number — the company has no numbering rule in force for
+// inquiries, or several — at the RFQ the confirmation names: the command has no member that chooses
+// a rule, and the reason says what an administrator does.
 func numbered(err error) error {
 	rej, ok := kernel.AsRejection(err)
-	if !ok || len(rej.Fields) == 0 || rej.Code == kernel.CodePermissionDenied {
+	if !ok || len(rej.Fields) == 0 || rej.Fields[0].Path != "/args/document_type" {
 		return err
 	}
 	out := *rej
 	out.Fields = slices.Clone(rej.Fields)
-	for _, from := range []string{"/args/sequence", "/args/document_type", "/args/business_ref"} {
-		if p := out.Fields[0].Path; strings.HasPrefix(p, from) {
-			out.Fields[0].Path = "/args/sequence_ref" + p[len(from):]
-			break
-		}
-	}
+	out.Fields[0].Path = "/args/id"
 	return &out
 }
 
@@ -250,7 +246,9 @@ func (s Service) SaveRfq(ctx context.Context, cmd api.SaveRfq) (api.Receipt, err
 // Before INQ's transaction — after the ledger authorized the command and found no stored result
 // for its key — Prepare reads the draft and what PTY, CAT and EVD say of its references, runs on
 // the draft as read every check the transaction will run (so a refusal costs no number), and has
-// POL issue the number for the RFQ (number.issue as the confirming human, NumberIssue v1, R47;
+// POL issue the number for the RFQ by the company's rule in force for inquiries (number.issue as
+// the confirming human, NumberIssue v1, R47; no sequence is named, and with no rule in force the
+// confirmation is refused: nothing stands in for it;
 // business reference the RFQ ID: POL returns the number a reference already has, so a
 // confirmation that is rolled back and sent again confirms with the same number, and an RFQ never
 // confirmed leaves a gap in the sequence and nothing else). In the transaction the RFQ is locked,
@@ -332,11 +330,9 @@ func (s Service) ConfirmRfqScope(ctx context.Context, cmd api.ConfirmRfqScope) (
 		if err != nil {
 			return err
 		}
-		issue := polapi.IssueNumber{IdempotencyKey: numberKey(cmd.IdempotencyKey), DocumentType: polapi.DocumentTypeRfq, BusinessRef: cmd.RfqID}
-		if r := cmd.SequenceRef; r != nil {
-			issue.Sequence = polapi.ConfigRef{Kind: r.Kind, ConfigID: r.ID, Revision: r.Revision}
-		}
-		issued, err := s.Upstream.Numbers.IssueNumber(ctx, issue)
+		// No sequence is named: POL numbers the inquiry by the company's rule in force for the type.
+		issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(cmd.IdempotencyKey),
+			DocumentType: polapi.DocumentTypeRfq, BusinessRef: cmd.RfqID})
 		if err != nil {
 			return numbered(err)
 		}

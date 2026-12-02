@@ -11,16 +11,20 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
-// number.issue for a document type (S7-12): a request that names no sequence is numbered by the
-// company's one sequence in force for the type, the sequence the catalogue of document types
-// states as in force.
+// number.issue for a document type (S7-12; the owner's decision of 2026-12-02): a document type has
+// one numbering rule in a company, a request that names no sequence is numbered by it, and nothing
+// stands in for it.
 
-// A request that names the document type alone: refused while no sequence is in force for the type
-// (CONFIG_NOT_ACTIVE) or several are (BUSINESS_KEY_CONFLICT), at /args/document_type, with what to
-// do; numbered by the one in force otherwise — which is the sequence the catalogue shows in force,
-// and the number the catalogue shows as its next. A business reference that has its number gets it
-// back whatever is in force now. A request that names both is numbered by the sequence, which must
-// be of the type. A refusal takes nothing.
+// A request that names the document type alone is numbered by the type's rule in force — the
+// sequence the catalogue of document types shows in force, with the number the catalogue shows as
+// its next — and refused CONFIG_NOT_ACTIVE at /args/document_type while there is none. A business
+// reference that has its number gets it back whatever happened to the rule since. A second rule of
+// a type is not published: BUSINESS_KEY_CONFLICT at the document type, naming the rule that stands,
+// which is what the preview of the draft and the catalogue's row state beforehand; the rule is
+// changed by a new revision of its own configuration, or replaced once it is retired. A company
+// that has two in force from rows that predate this is refused BUSINESS_KEY_CONFLICT naming both
+// until one is retired. A request that names both is numbered by the sequence, which must be of the
+// type. A refusal takes nothing.
 func TestNumberIssueForADocumentType(t *testing.T) {
 	w := newWorld(t)
 	editor, reviewer := w.polActors()
@@ -53,20 +57,20 @@ func TestNumberIssueForADocumentType(t *testing.T) {
 		return ids, next
 	}
 	w.at(at)
-	// None in force.
+	// No rule in force.
+	const noRule = "This company has no numbering rule in force for 索赔 (document type claim); publish one in 设置 › 单据编号"
 	_, err := issue(polapi.DocumentTypeClaim, "claim.1", nil)
-	if ids, _ := inForce(); code(err) != polapi.CodeConfigNotActive || path(err) != "/args/document_type" || len(ids) != 0 ||
-		reason(err) != "No number sequence is in force for document type claim; publish one, or name the sequence to use" {
-		t.Fatalf("no sequence in force (the catalogue: %v): %v (%s)", ids, err, reason(err))
+	if ids, _ := inForce(); code(err) != polapi.CodeConfigNotActive || path(err) != "/args/document_type" || len(ids) != 0 || reason(err) != noRule {
+		t.Fatalf("no rule in force (the catalogue: %v): %v (%s)", ids, err, reason(err))
 	}
-	// One in force: it numbers, and it is the one the catalogue states, with the number it states.
+	// The rule in force: it numbers, and it is the one the catalogue states, with the number it states.
 	a := w.numberSequence(editor, reviewer, "claim.a", templateSequence(polapi.DocumentTypeClaim, "CLM-{yyyy}-{seq:5}", polapi.ResetAnnual, "UTC"))
 	quotes := w.numberSequence(editor, reviewer, "quote.seq", templateSequence(polapi.DocumentTypeQuote, "QT-{yyyy}-{seq:5}", polapi.ResetAnnual, "UTC"))
 	w.at(at)
 	ids, next := inForce()
 	first, err := issue(polapi.DocumentTypeClaim, "claim.1", nil)
 	if err != nil || first != "CLM-2026-00001" || !slices.Equal(ids, []string{"claim.a"}) || next != first {
-		t.Fatalf("one sequence in force (the catalogue: %v, next %s): %s, %v", ids, next, first, err)
+		t.Fatalf("the rule in force (the catalogue: %v, next %s): %s, %v", ids, next, first, err)
 	}
 	if issued := w.issuedFor(editor, polapi.DocumentTypeClaim, "claim.1"); len(issued) != 1 || issued[0].Sequence != a {
 		t.Fatalf("POL's record: %+v", issued)
@@ -83,40 +87,105 @@ func TestNumberIssueForADocumentType(t *testing.T) {
 		reason(err) != "The sequence numbers document type quote, not claim" {
 		t.Fatalf("the type and a sequence of another: %v (%s)", err, reason(err))
 	}
-	// Two in force.
-	b := w.numberSequence(editor, reviewer, "claim.b", templateSequence(polapi.DocumentTypeClaim, "CL-{yyyy}{mm}-{seq:4}", polapi.ResetMonthly, "UTC"))
+
+	// A second rule of the type is not published while the first stands. The preview of the draft
+	// and the catalogue's row say so before anybody is asked to publish, with the rule that stands.
+	second := templateSequence(polapi.DocumentTypeClaim, "CL-{yyyy}{mm}-{seq:4}", polapi.ResetMonthly, "UTC")
+	_, err = w.saveConfig(editor, polapi.KindNumberSequence, "claim.b", 0, longAgo, time.Time{}, polapi.ConfigData{NumberSequence: &second})
+	w.must(err)
+	b := polapi.ConfigRef{Kind: polapi.KindNumberSequence, ConfigID: "claim.b", Revision: 1}
+	const taken = "Document type claim is numbered by claim.a revision 1; a document type has one numbering rule: change that rule with a new revision of it, or retire it first"
+	stated := w.preview(editor, b)
+	_, err = w.publish(reviewer, b.Kind, b.ConfigID, 1, 1)
+	if code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/data/document_type" || reason(err) != taken ||
+		!sameRefusal(stated.PublicationRefusal, err) || stated.RuleOfType == nil || *stated.RuleOfType != a || stated.CollidesWith != nil {
+		t.Fatalf("a second rule of the type: the publication answers %v (%s), the preview %+v with rule %+v", err, reason(err), stated.PublicationRefusal,
+			stated.RuleOfType)
+	}
+	s, err := w.c.POL.DocumentTypeScheme(editor)
+	w.must(err)
+	for _, d := range s.DocumentTypes {
+		for _, q := range d.Sequences {
+			if q.ConfigID == "claim.b" && (q.Draft == nil || q.Draft.RuleOfType == nil || *q.Draft.RuleOfType != a || q.Draft.PublicationRefusal == nil ||
+				*q.Draft.PublicationRefusal != *stated.PublicationRefusal) {
+				t.Fatalf("the catalogue's row of the draft: %+v", q.Draft)
+			}
+		}
+	}
+	if ids, _ := inForce(); !slices.Equal(ids, []string{"claim.a"}) {
+		t.Fatalf("after the refused publication the catalogue states %v in force", ids)
+	}
+	// The rule itself is changed by a new revision of its own configuration.
+	w.at(longAgo)
+	wider := templateSequence(polapi.DocumentTypeClaim, "CLM-{yyyy}-{seq:6}", polapi.ResetAnnual, "UTC")
+	saved, err := w.saveConfig(editor, polapi.KindNumberSequence, "claim.a", 2, longAgo, time.Time{}, polapi.ConfigData{NumberSequence: &wider})
+	w.must(err)
+	_, err = w.publish(reviewer, polapi.KindNumberSequence, "claim.a", saved.RowVersion, 2)
+	w.must(err)
 	w.at(at)
-	_, err = issue(polapi.DocumentTypeClaim, "claim.3", nil)
-	if ids, _ := inForce(); code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/document_type" || !slices.Equal(ids, []string{"claim.a", "claim.b"}) ||
-		reason(err) != "2 number sequences are in force for document type claim (claim.a revision 1, claim.b revision 1); name the sequence to use, or retire the others" {
-		t.Fatalf("two sequences in force (the catalogue: %v): %v (%s)", ids, err, reason(err))
+	if n, err := issue(polapi.DocumentTypeClaim, "claim.3", nil); err != nil || n != "CLM-2026-000003" {
+		t.Fatalf("after the rule's new revision: %s, %v", n, err)
 	}
-	// A reference that has its number is answered whatever is in force; naming another sequence than
-	// the one that numbered it is the conflict it always was.
+
+	// A company from before the invariant: a second rule of the type in force, as its rows have it.
+	w.publishedBeforeTheRule("claim.old", `{"document_type":"claim","prefix":"CO-","width":4,"reset":"annual","time_zone":"UTC"}`)
+	_, err = issue(polapi.DocumentTypeClaim, "claim.4", nil)
+	if ids, _ := inForce(); code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/document_type" || !slices.Equal(ids, []string{"claim.a", "claim.old"}) ||
+		reason(err) != "This company has 2 numbering rules in force for 索赔 (document type claim) (claim.a revision 2, claim.old revision 1); retire all but one in 设置 › 单据编号" {
+		t.Fatalf("two rules in force (the catalogue: %v): %v (%s)", ids, err, reason(err))
+	}
+	// A reference that has its number is answered while the company is ambiguous, also when the
+	// request states the other sequence with the type; a request that names a sequence alone and
+	// not the one that numbered the reference is the conflict it always was.
+	legacy := polapi.ConfigRef{Kind: polapi.KindNumberSequence, ConfigID: "claim.old", Revision: 1}
 	if again, err := issue(polapi.DocumentTypeClaim, "claim.1", nil); err != nil || again != first {
-		t.Fatalf("a numbered reference while two sequences are in force: %s, %v", again, err)
+		t.Fatalf("a numbered reference while two rules are in force: %s, %v", again, err)
 	}
-	if _, err = issue(polapi.DocumentTypeClaim, "claim.1", &b); code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/business_ref" {
-		t.Fatalf("a numbered reference from another sequence: %v", err)
+	if again, err := issue(polapi.DocumentTypeClaim, "claim.1", &legacy); err != nil || again != first {
+		t.Fatalf("a numbered reference, the type stated with another sequence: %s, %v", again, err)
 	}
-	if !slices.Equal(w.counters(), []string{"claim 2026 2"}) {
+	if _, err = w.issue(editor, legacy, "claim.1"); code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/business_ref" ||
+		reason(err) != "The reference has number "+first+" from sequence claim.a; a number is not issued for it from another sequence" {
+		t.Fatalf("a numbered reference from another sequence alone: %v (%s)", err, reason(err))
+	}
+	if !slices.Equal(w.counters(), []string{"claim 2026 3"}) {
 		t.Fatalf("the refusals took something: %v", w.counters())
 	}
-	// One of the two retired: the other numbers, in its format, the number the catalogue states.
+	// One of the two retired: the other is the rule and numbers in its format, the number the
+	// catalogue states; and the references the retired rule numbered keep their numbers.
 	w.at(at.Add(-time.Hour))
-	_, err = w.c.POL.Retire(reviewer, polapi.Retire{IdempotencyKey: w.key(), Kind: a.Kind, ConfigID: a.ConfigID, ExpectedVersion: 2, Reason: "改用按月编号"})
+	_, err = w.c.POL.Retire(reviewer, polapi.Retire{IdempotencyKey: w.key(), Kind: a.Kind, ConfigID: a.ConfigID, ExpectedVersion: 4, Reason: "改用旧规则"})
 	w.must(err)
 	w.at(at)
 	ids, next = inForce()
-	third, err := issue(polapi.DocumentTypeClaim, "claim.3", nil)
-	if err != nil || third != "CL-202612-0001" || !slices.Equal(ids, []string{"claim.b"}) || next != third {
-		t.Fatalf("after one was retired (the catalogue: %v, next %s): %s, %v", ids, next, third, err)
+	fourth, err := issue(polapi.DocumentTypeClaim, "claim.4", nil)
+	if err != nil || fourth != "CO-2026-0004" || !slices.Equal(ids, []string{"claim.old"}) || next != fourth {
+		t.Fatalf("after one was retired (the catalogue: %v, next %s): %s, %v", ids, next, fourth, err)
 	}
-	// The reference the retired sequence numbered keeps its number.
 	if again, err := issue(polapi.DocumentTypeClaim, "claim.1", nil); err != nil || again != first {
-		t.Fatalf("the reference of a retired sequence: %s, %v", again, err)
+		t.Fatalf("the reference of a retired rule: %s, %v", again, err)
 	}
-	// Without number.issue nothing is said of the company's sequences.
+	// The draft still waits: another configuration is the type's rule. Once that is retired too,
+	// there is no rule — nothing is issued from the draft, the retired rules or the standard — and
+	// the draft is published and numbers.
+	if _, err = w.publish(reviewer, b.Kind, b.ConfigID, 1, 1); code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/data/document_type" {
+		t.Fatalf("the second rule while the legacy one stands: %v", err)
+	}
+	w.at(at.Add(-30 * time.Minute))
+	_, err = w.c.POL.Retire(reviewer, polapi.Retire{IdempotencyKey: w.key(), Kind: legacy.Kind, ConfigID: legacy.ConfigID, ExpectedVersion: 2, Reason: "停用"})
+	w.must(err)
+	w.at(at)
+	if _, err = issue(polapi.DocumentTypeClaim, "claim.5", nil); code(err) != polapi.CodeConfigNotActive || reason(err) != noRule {
+		t.Fatalf("no rule in force after both were retired: %v (%s)", err, reason(err))
+	}
+	w.at(longAgo)
+	_, err = w.publish(reviewer, b.Kind, b.ConfigID, 1, 1)
+	w.must(err)
+	w.at(at)
+	if n, err := issue(polapi.DocumentTypeClaim, "claim.5", nil); err != nil || n != "CL-202612-0001" {
+		t.Fatalf("the rule published after the others were retired: %s, %v", n, err)
+	}
+	// Without number.issue nothing is said of the company's rules.
 	plain := w.actor("human.plain", without(allPermissions, "number.issue")...)
 	if _, err = w.c.POL.IssueNumber(plain, polapi.IssueNumber{IdempotencyKey: w.key(), DocumentType: polapi.DocumentTypeShipment, BusinessRef: "s.1"}); code(err) != kernel.CodePermissionDenied {
 		t.Fatalf("an issue without number.issue: %v", err)
@@ -126,8 +195,9 @@ func TestNumberIssueForADocumentType(t *testing.T) {
 // The catalogue states, for a sequence with a draft, what the publication of that draft would
 // answer — the verdict the preview of the draft states, from the same function — so the page that
 // lists drafts asks no preview per draft: nothing for a draft that can be published, the refusal
-// of one whose validity has not begun, the refusal and the rule of one whose format collides. A
-// sequence without a draft has no verdict. And a revision that issues nothing more states no
+// of one whose validity has not begun, the refusal and the other revision of one whose format
+// collides, the refusal and the standing rule of one whose document type has its rule. A sequence
+// without a draft has no verdict. And a revision that issues nothing more states no
 // counter value and no instant of its numbers.
 func TestTheCatalogueStatesADraftsPublicationVerdict(t *testing.T) {
 	w := newWorld(t)
@@ -147,6 +217,7 @@ func TestTheCatalogueStatesADraftsPublicationVerdict(t *testing.T) {
 	fine := draft("number.claim", polapi.DocumentTypeClaim, "CLM-{yyyy}-{seq:5}", win.from)
 	later := draft("number.shipment", polapi.DocumentTypeShipment, "SH-{yyyy}-{seq:5}", time.Now().AddDate(1, 0, 0).UTC().Truncate(time.Second))
 	colliding := draft("number.proforma_invoice", polapi.DocumentTypeProformaInvoice, "QT-{yyyy}-{seq36:6}", win.from)
+	second := draft("quote.second", polapi.DocumentTypeQuote, "QX-{yyyy}-{seq:6}", win.from) // quotes have their rule
 	s, err := w.c.POL.DocumentTypeScheme(editor)
 	w.must(err)
 	verdicts := map[string]*polapi.DraftPublication{}
@@ -160,27 +231,31 @@ func TestTheCatalogueStatesADraftsPublicationVerdict(t *testing.T) {
 			}
 		}
 	}
-	if len(verdicts) != 3 {
+	if len(verdicts) != 4 {
 		t.Fatalf("the drafts of the catalogue: %v", verdicts)
 	}
+	same := func(a, b *polapi.ConfigRef) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 	for _, c := range []struct {
-		ref      polapi.ConfigRef
-		code     string
-		collides bool
-	}{{fine, "", false}, {later, polapi.CodeConfigExpired, false}, {colliding, polapi.CodeBusinessKeyConflict, true}} {
+		ref            polapi.ConfigRef
+		code, path     string
+		rule, collides bool
+	}{{fine, "", "", false, false}, {later, polapi.CodeConfigExpired, "/args/revision", false, false},
+		{colliding, polapi.CodeBusinessKeyConflict, "/args/data/template", false, true},
+		{second, polapi.CodeBusinessKeyConflict, "/args/data/document_type", true, false}} {
 		got, p := verdicts[c.ref.ConfigID], w.preview(editor, c.ref)
 		if got == nil || got.Revision != c.ref.Revision {
 			t.Fatalf("%s: the catalogue states %+v", c.ref.ConfigID, got)
 		}
-		if (got.PublicationRefusal == nil) != (c.code == "") || (c.code != "" && got.PublicationRefusal.Code != c.code) ||
-			(got.CollidesWith != nil) != c.collides || (c.collides && *got.CollidesWith != published) {
-			t.Errorf("%s: the catalogue states %+v, %+v", c.ref.ConfigID, got.PublicationRefusal, got.CollidesWith)
+		if (got.PublicationRefusal == nil) != (c.code == "") || (c.code != "" && (got.PublicationRefusal.Code != c.code || got.PublicationRefusal.Path != c.path)) ||
+			(got.CollidesWith != nil) != c.collides || (c.collides && *got.CollidesWith != published) ||
+			(got.RuleOfType != nil) != c.rule || (c.rule && *got.RuleOfType != published) {
+			t.Errorf("%s: the catalogue states %+v, rule %+v, collision %+v", c.ref.ConfigID, got.PublicationRefusal, got.RuleOfType, got.CollidesWith)
 		}
 		// The catalogue's verdict is the preview's, member for member.
 		if (got.PublicationRefusal == nil) != (p.PublicationRefusal == nil) || (got.PublicationRefusal != nil && *got.PublicationRefusal != *p.PublicationRefusal) ||
-			(got.CollidesWith == nil) != (p.CollidesWith == nil) || (got.CollidesWith != nil && *got.CollidesWith != *p.CollidesWith) {
-			t.Errorf("%s: the catalogue states %+v and %+v, the preview %+v and %+v", c.ref.ConfigID, got.PublicationRefusal, got.CollidesWith,
-				p.PublicationRefusal, p.CollidesWith)
+			!same(got.CollidesWith, p.CollidesWith) || !same(got.RuleOfType, p.RuleOfType) {
+			t.Errorf("%s: the catalogue states %+v, %+v and %+v, the preview %+v, %+v and %+v", c.ref.ConfigID, got.PublicationRefusal, got.RuleOfType,
+				got.CollidesWith, p.PublicationRefusal, p.RuleOfType, p.CollidesWith)
 		}
 		// And what the publication answers.
 		_, err := w.publish(reviewer, c.ref.Kind, c.ref.ConfigID, 1, c.ref.Revision)

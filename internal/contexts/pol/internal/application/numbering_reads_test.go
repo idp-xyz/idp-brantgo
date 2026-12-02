@@ -166,8 +166,39 @@ func TestDocumentTypeStates(t *testing.T) {
 	two := append(slices.Clone(roots), root("quote.seq.9", 2, 1, rev(1, config.Active, "quote", day(1), none)))
 	_, _, err := sequenceInForce(two, "quote", now)
 	if rej, _ := kernel.AsRejection(err); rej == nil || rej.Code != api.CodeBusinessKeyConflict || rej.Fields[0].Path != "/args/document_type" ||
-		rej.Fields[0].Reason != "2 number sequences are in force for document type quote (quote.seq revision 2, quote.seq.9 revision 1); name the sequence to use, or retire the others" {
+		rej.Fields[0].Reason != "This company has 2 numbering rules in force for 报价 (document type quote) (quote.seq revision 2, quote.seq.9 revision 1); retire all but one in 设置 › 单据编号" {
 		t.Fatalf("two sequences in force: %+v", rej)
+	}
+	// A document type has one rule: a candidate is refused while another configuration holds a
+	// published revision of its type, in force or not; its own configuration's revisions, drafts,
+	// ended revisions and other types' rules do not count.
+	var published []postgres.Stored
+	for _, r := range two {
+		for _, v := range []*config.Revision{r.Active, r.Last} {
+			if v != nil && v.Status != config.Working && v.Status != config.Discarded {
+				published = append(published, postgres.Stored{Key: postgres.Key{Kind: api.KindNumberSequence, ConfigID: r.ID, Revision: v.Number}, Rev: v})
+			}
+		}
+	}
+	for want, c := range map[string]struct{ id, documentType string }{
+		"quote.seq 2":           {"quote.new", "quote"},
+		"quote.seq.2 1":         {"quote.seq", "quote"},     // its own revisions do not count; another's, published and not yet valid, does
+		"number.packing_list 1": {"claim.new", "claim"},     // a rule under an ID that names another type
+		"":                      {"invoice.new", "invoice"}, // only a retired rule
+		" ":                     {"rfq.seq", "rfq"},         // only its own draft
+		"x.seq 4":               {"order.new", "order"},
+		"  ":                    {"x.seq", "order"},
+	} {
+		key, err := soleRule(published, &config.NumberSequence{DocumentType: c.documentType}, c.id)
+		got := ""
+		if key != nil {
+			got = key.ConfigID + " " + strconv.FormatInt(key.Revision, 10)
+		}
+		rej, refused := kernel.AsRejection(err)
+		if got != strings.TrimSpace(want) || refused != (key != nil) || (refused && (rej.Code != api.CodeBusinessKeyConflict || rej.Fields[0].Path != "/args/data/document_type" ||
+			!strings.Contains(rej.Fields[0].Reason, "is numbered by "+key.ConfigID+" revision "))) {
+			t.Errorf("a rule of %s published as %s: stands %q (%v), want %q", c.documentType, c.id, got, err, want)
+		}
 	}
 	// A standard is offered where no sequence is in force, published or drafted: also where the only
 	// ones ended.

@@ -408,16 +408,23 @@ type Retire struct {
 // 10000 of them the request is BUSINESS_KEY_CONFLICT at the sequence, and at the sequence's last
 // value SEQUENCE_EXHAUSTED, each naming the sequence that holds those numbers.
 //
-// Which sequence (S7-12). A request names the sequence, the document type, or both:
+// Which rule (S7-12; the owner's decision of 2026-12-02: which rule numbers a document is
+// determinate, and there is no falling back). A document type has one numbering rule in a company:
+// config.publish admits no second sequence of a type. A request names the sequence, the document
+// type, or both:
 //
-//   - Sequence alone: that revision issues, as it always did.
-//   - DocumentType alone: the business reference gets the number it has of that type, whichever
-//     sequence issued it; when it has none, the company's one number sequence in force for the
-//     type issues — the sequence the catalogue of document types (DocumentTypeScheme) states as in
-//     force. None in force is CONFIG_NOT_ACTIVE and more than one BUSINESS_KEY_CONFLICT, both at
-//     /args/document_type with a reason that says what to do: publish a rule for the type, or
-//     name the sequence to use.
-//   - Both: the sequence issues and must number that document type (REFERENCE_INVALID at
+//   - Sequence alone: that revision issues, as it always did; a business reference numbered from
+//     another sequence is BUSINESS_KEY_CONFLICT.
+//   - DocumentType alone: the business reference gets the number it has of that type — the number
+//     a document took stays its number whatever happened to the rule since — and when it has none,
+//     the type's rule in force issues: the sequence the catalogue of document types
+//     (DocumentTypeScheme) states as in force. With no rule in force the request is
+//     CONFIG_NOT_ACTIVE: nothing is issued in its place. A company that has several in force from
+//     before the one-rule invariant is BUSINESS_KEY_CONFLICT with their names until all but one are
+//     retired: POL does not choose. Both are at /args/document_type with a reason that says what to
+//     do and where.
+//   - Both: the business reference gets the number it has of the type; when it has none the
+//     sequence issues, and it must number that document type (REFERENCE_INVALID at
 //     /args/sequence), so a caller that numbers one kind of document cannot be handed a number of
 //     another.
 //

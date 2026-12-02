@@ -20,7 +20,7 @@ import (
 
 // The reads of the workbench's 单据编号 page (api/numbering.go), each audited under pol.read. They
 // decide nothing of their own: what a rule would issue is nextNumber's answer, what number.issue
-// asks of a revision is issuable's, and whether a publication would be refused is formatCollision's,
+// asks of a revision is issuable's, and whether a publication would be refused is soleRule's and collision's,
 // the functions the commands decide with.
 const (
 	CommandListDocumentTypes = "document_type.list"
@@ -340,37 +340,55 @@ func (s Service) previewPublication(ctx context.Context, exec bentopg.Executor, 
 	if err != nil {
 		return err
 	}
-	out.PublicationRefusal, out.CollidesWith, err = publicationVerdict(ctx, exec, root, published, now)
+	v, err := publicationVerdict(ctx, exec, root, published, now)
+	out.PublicationRefusal, out.RuleOfType, out.CollidesWith = v.refusal, v.rule, v.collides
 	return err
+}
+
+// verdict is what a publication of a draft would answer: the rejection, the other sequence that is
+// the rule of the draft's document type and the revision its format collides with.
+type verdict struct {
+	refusal  *api.Refusal
+	rule     *api.ConfigRef
+	collides *api.ConfigRef
 }
 
 // publicationVerdict is what config.publish would answer for root's working revision at now,
 // whoever published it: the judgement of the command itself, in its order — config.Root.Publishable,
 // which is Root.Publish without the two checks that need the publisher, on the facts the command
-// reads (workingFacts), and then the collision of its format with published, every number sequence
-// revision the company ever published (collision). The collision is stated also when an earlier
+// reads (workingFacts), and then, against published, every number sequence revision the company ever
+// published, that no other sequence is the rule of its document type (soleRule) and that its format
+// collides with none (collision). The other rule and the collision are stated also when an earlier
 // rejection is the one the publication answers today. The preview of a draft and the catalogue's
 // row of a sequence with a draft both state this.
-func publicationVerdict(ctx context.Context, exec bentopg.Executor, root *config.Root, published []postgres.Stored, now time.Time) (*api.Refusal,
-	*api.ConfigRef, error) {
+func publicationVerdict(ctx context.Context, exec bentopg.Executor, root *config.Root, published []postgres.Stored, now time.Time) (verdict, error) {
 	f, err := workingFacts(ctx, exec, root, now)
 	if err != nil {
-		return nil, nil, err
+		return verdict{}, err
 	}
 	judged := root.Publishable(root.Working.Number, f, now)
 	if judged != nil && refusal(judged) == nil {
-		return nil, nil, judged
+		return verdict{}, judged
 	}
-	other, collides := collision(published, root.Working.Content.NumberSequence, root.ID, root.Working.Number)
-	var with *api.ConfigRef
-	if other != nil {
-		ref := api.ConfigRef(*other)
-		with = &ref
+	var v verdict
+	ref := func(k *postgres.Key) *api.ConfigRef {
+		if k == nil {
+			return nil
+		}
+		r := api.ConfigRef(*k)
+		return &r
 	}
-	if judged == nil {
-		judged = collides
+	candidate := root.Working.Content.NumberSequence
+	rule, taken := soleRule(published, candidate, root.ID)
+	other, collides := collision(published, candidate, root.ID, root.Working.Number)
+	v.rule, v.collides = ref(rule), ref(other)
+	for _, next := range []error{taken, collides} {
+		if judged == nil {
+			judged = next
+		}
 	}
-	return refusal(judged), with, nil
+	v.refusal = refusal(judged)
+	return v, nil
 }
 
 // draftVerdicts returns, by sequence ID, the publication verdict of every working revision among
@@ -396,12 +414,11 @@ func draftVerdicts(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, 
 		}
 		root := &config.Root{Kind: config.Kind(api.KindNumberSequence), ID: r.ID, Version: r.RootVersion, LastRevision: r.LastRevision, Working: r.Working,
 			Active: r.Active, Definition: r.Active}
-		d := &api.DraftPublication{Revision: r.Working.Number}
-		var err error
-		if d.PublicationRefusal, d.CollidesWith, err = publicationVerdict(ctx, exec, root, published, now); err != nil {
+		v, err := publicationVerdict(ctx, exec, root, published, now)
+		if err != nil {
 			return nil, err
 		}
-		out[r.ID] = d
+		out[r.ID] = &api.DraftPublication{Revision: r.Working.Number, PublicationRefusal: v.refusal, RuleOfType: v.rule, CollidesWith: v.collides}
 	}
 	return out, nil
 }

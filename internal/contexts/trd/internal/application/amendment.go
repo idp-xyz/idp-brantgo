@@ -567,7 +567,7 @@ func (s Service) ApplyAmendment(ctx context.Context, cmd api.ApplyAmendment) (ap
 			return nil // the transaction refuses it; no number is taken
 		}
 		number, err = s.issueNumber(ctx, api.CommandApplyAmendment, cmd.IdempotencyKey, polapi.DocumentTypeOrderAmendment,
-			api.AmendmentRef(cmd.OrderID, cmd.AmendmentID), cmd.SequenceRef)
+			api.AmendmentRef(cmd.OrderID, cmd.AmendmentID), "/args/amendment_id")
 		return err
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {

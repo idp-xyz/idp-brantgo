@@ -168,29 +168,18 @@ type SaveRfq struct {
 // The confirmation gives the inquiry its formal number (S7-12; document type rfq): POL issues it
 // before INQ's transaction, as the confirming human (number.issue, NumberIssue v1, Context Map
 // R47), for the RFQ ID as business reference, so a confirmation tried again gets the same number.
-// SequenceRef names the POL number_sequence revision to number from; without it the company's one
-// sequence in force for customer inquiries numbers it. POL's refusals come back at
-// /args/sequence_ref: CONFIG_NOT_ACTIVE when no sequence is in force for the type (or the one named
-// is not), BUSINESS_KEY_CONFLICT when several are and none is named, REFERENCE_INVALID for a
-// sequence of another document type. Left out of the request hash while absent.
+// The command names no sequence: the company's numbering rule in force for customer inquiries
+// numbers it, and there is no other way (the owner's decision of 2026-12-02). A company with no
+// rule in force for inquiries is refused CONFIG_NOT_ACTIVE, and one that has several from before
+// that invariant BUSINESS_KEY_CONFLICT, at /args/id, each with a reason that says what an
+// administrator does (设置 › 单据编号); the draft stays a draft and nothing is taken.
 type ConfirmRfqScope struct {
 	IdempotencyKey  string
 	RfqID           string
 	ExpectedVersion int64
 	EvidenceIDs     []string
 	VerifiedLines   []LineVerification `json:",omitempty"`
-	SequenceRef     *ConfigRef         `json:",omitempty"`
 }
-
-// ConfigRef names a POL configuration revision (ConfigRef v1): here a number_sequence.
-type ConfigRef struct {
-	Kind     string
-	ID       string
-	Revision int64
-}
-
-// KindNumberSequence is the POL kind a SequenceRef names.
-const KindNumberSequence = "number_sequence"
 
 // LineVerification is the human's verification of one draft line; no fields verifies the line as
 // it is.
@@ -332,16 +321,6 @@ func (c ConfirmRfqScope) Validate() error {
 	}
 	if err := uniqueIDs(c.EvidenceIDs, 1, "/args/evidence_ids"); err != nil {
 		return err
-	}
-	if r := c.SequenceRef; r != nil {
-		switch {
-		case r.Kind != KindNumberSequence:
-			return schema("/args/sequence_ref/kind")
-		case !kernel.ValidIdentifier(r.ID):
-			return schema("/args/sequence_ref/id")
-		case r.Revision < 1 || r.Revision > 2147483647:
-			return schema("/args/sequence_ref/revision")
-		}
 	}
 	if len(c.VerifiedLines) > MaxLines {
 		return schema("/args/verified_lines")

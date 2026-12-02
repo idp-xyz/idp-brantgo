@@ -102,8 +102,12 @@ func (s Service) GenerateOrderDocument(ctx context.Context, cmd api.GenerateOrde
 			return moved(err, "/facts/sequence", "/args/sequence_ref") // a sequence of another document type
 		}
 		seq := in.plan.Number.Sequence
+		// The document type is stated with the sequence (S7-12): an order that has its number — its
+		// activation took it, or an earlier revision's document — keeps it on every document of the
+		// kind whatever happened to the rule since, also when the sequence named here, the type's
+		// rule in force now, is another configuration than the one that numbered it.
 		issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(api.CommandGenerateOrderDocument,
-			cmd.IdempotencyKey), Sequence: polRef(seq), BusinessRef: in.plan.Number.BusinessRef})
+			cmd.IdempotencyKey), Sequence: polRef(seq), DocumentType: in.plan.Number.DocumentType, BusinessRef: in.plan.Number.BusinessRef})
 		if err != nil {
 			return moved(err, "/args/sequence", "/args/sequence_ref")
 		}

@@ -157,101 +157,98 @@ func TestTheSalesContractGeneratedFirstGivesTheOrderItsNumber(t *testing.T) {
 	}
 }
 
-// Which sequence numbers an order, as for an inquiry (TestWhichSequenceNumbersAnInquiry): the one
-// in force for orders when the activation names none; refused with none in force
-// (CONFIG_NOT_ACTIVE) or several (BUSINESS_KEY_CONFLICT), at /args/sequence_ref, with the order
-// left a draft at its row version and no number taken; the one the activation names, in whatever
-// format (here one that counts months); never one of another document type (REFERENCE_INVALID). An
-// order that has its number keeps it: an activation that names another sequence than the one it
-// came from is refused, and one that names none takes the number the order has, however many
-// sequences are in force.
-func TestWhichSequenceNumbersAnOrder(t *testing.T) {
+// An order is numbered by the company's numbering rule in force for orders and by nothing else, as
+// an inquiry is (TestAnInquiryIsNumberedByTheCompanysRuleAndNothingElse; the owner's decision of
+// 2026-12-02). The activation names no sequence. With no rule in force it is refused
+// CONFIG_NOT_ACTIVE at the order, and the order stays a draft at its row version without a number
+// of its own: the quote's number does not stand in for it. With a rule in force it takes that
+// rule's number, in the rule's format (here one that counts months). A company with two rules in
+// force for orders, from rows that predate the one-rule invariant, is refused BUSINESS_KEY_CONFLICT
+// naming both until one is retired. An order that has its number keeps it whatever happens to the
+// rule: retired and replaced by another, the order is activated with the number it has.
+func TestAnOrderIsNumberedByTheCompanysRuleAndNothingElse(t *testing.T) {
 	q := newOrderWorld(t)
-	activate := func(as context.Context, o, decided trdapi.OrderReceipt, review string, seq *polapi.ConfigRef) error {
-		cmd := q.activateOrderCmd(o.ObjectID, decided.RowVersion, review)
-		if seq != nil {
-			cmd.SequenceRef = trefp(*seq)
-		}
-		_, err := q.c.TRD.ActivateOrder(as, cmd)
+	activate := func(as context.Context, o, decided trdapi.OrderReceipt, review string) error {
+		_, err := q.c.TRD.ActivateOrder(as, q.activateOrderCmd(o.ObjectID, decided.RowVersion, review))
 		return err
 	}
 	untouched := func(o, decided trdapi.OrderReceipt, when string) {
 		t.Helper()
 		v := q.getOrder(o.ObjectID)
-		if v.OrderNumber != "" || v.Status != trdapi.OrderDraft || v.RowVersion != decided.RowVersion ||
+		if v.OrderNumber != "" || v.QuoteNumber == "" || v.Status != trdapi.OrderDraft || v.RowVersion != decided.RowVersion ||
 			len(q.issuedFor(q.author, polapi.DocumentTypeOrder, o.ObjectID)) != 0 {
-			t.Fatalf("%s: the order is %s at row version %d with number %q", when, v.Status, v.RowVersion, v.OrderNumber)
+			t.Fatalf("%s: the order is %s at row version %d with number %q (its quote's: %q)", when, v.Status, v.RowVersion, v.OrderNumber, v.QuoteNumber)
 		}
+	}
+	retire := func(id string, version int64) {
+		t.Helper()
+		_, err := q.c.POL.Retire(q.reviewer, polapi.Retire{IdempotencyKey: q.key(), Kind: polapi.KindNumberSequence, ConfigID: id, ExpectedVersion: version,
+			Reason: "停用"})
+		q.must(err)
+	}
+	rule := func(id, template, reset string) polapi.ConfigRef {
+		return q.configure(q.author, q.reviewer, polapi.KindNumberSequence, id, 0, q.win.from, time.Time{},
+			polapi.ConfigData{NumberSequence: ptr(templateSequence(polapi.DocumentTypeOrder, template, reset, "Asia/Shanghai"))}, true)
 	}
 	_, first := q.prepared("s1")
 	decided := q.reviewed(first, "review.s1")
-	// No sequence in force for orders.
-	_, err := q.c.POL.Retire(q.reviewer, polapi.Retire{IdempotencyKey: q.key(), Kind: orderSeq.Kind, ConfigID: orderSeq.ConfigID, ExpectedVersion: 2,
-		Reason: "停用"})
-	q.must(err)
-	err = activate(q.author, first, decided, "review.s1", nil)
-	if code(err) != polapi.CodeConfigNotActive || path(err) != "/args/sequence_ref" || !strings.Contains(reason(err), "document type order") {
-		t.Fatalf("no sequence in force: %v (%s)", err, reason(err))
+	// No rule in force for orders: the fixture's is retired. The quotes' rule is in force, and the
+	// order's quote has a number; neither stands in.
+	retire(orderSeq.ConfigID, 2)
+	err := activate(q.author, first, decided, "review.s1")
+	if code(err) != polapi.CodeConfigNotActive || path(err) != "/args/order_id" ||
+		reason(err) != "This company has no numbering rule in force for 销售订单（销售合同） (document type order); publish one in 设置 › 单据编号" {
+		t.Fatalf("no rule in force: %v (%s)", err, reason(err))
 	}
-	untouched(first, decided, "no sequence in force")
-	// The retired one, named; and the quotes' sequence, named.
-	if err = activate(q.author, first, decided, "review.s1", &orderSeq); code(err) != polapi.CodeConfigNotActive || path(err) != "/args/sequence_ref" {
-		t.Fatalf("a retired sequence: %v", err)
-	}
-	if err = activate(q.author, first, decided, "review.s1", &q.seq); code(err) != kernel.CodeReferenceInvalid || path(err) != "/args/sequence_ref" {
-		t.Fatalf("the quotes' sequence for an order: %v", err)
-	}
-	untouched(first, decided, "a sequence that cannot number it")
-	// One in force, counting months: the activation that names none uses it.
-	monthly := q.configure(q.author, q.reviewer, polapi.KindNumberSequence, "order.monthly", 0, q.win.from, time.Time{},
-		polapi.ConfigData{NumberSequence: ptr(templateSequence(polapi.DocumentTypeOrder, "SO-{yyyy}{mm}-{seq:4}", polapi.ResetMonthly, "Asia/Shanghai"))}, true)
-	q.must(activate(q.author, first, decided, "review.s1", nil))
+	untouched(first, decided, "no rule in force")
+	// The rule in force, counting months.
+	monthly := rule("order.monthly", "SO-{yyyy}{mm}-{seq:4}", polapi.ResetMonthly)
+	q.must(activate(q.author, first, decided, "review.s1"))
 	issued := q.issuedFor(q.author, polapi.DocumentTypeOrder, first.ObjectID)
 	if v := q.getOrder(first.ObjectID); !regexp.MustCompile(`^SO-\d{6}-0001$`).MatchString(v.OrderNumber) || len(issued) != 1 ||
 		issued[0].Number != v.OrderNumber || issued[0].Sequence != monthly || v.OrderNumber != "SO-"+issued[0].Period+"-0001" {
-		t.Fatalf("numbered by the one sequence in force, monthly: %q, %+v", v.OrderNumber, issued)
+		t.Fatalf("numbered by the rule in force, monthly: %q, %+v", v.OrderNumber, issued)
 	}
-	// Two in force.
-	other := q.configure(q.author, q.reviewer, polapi.KindNumberSequence, "order.b", 0, q.win.from, time.Time{},
-		polapi.ConfigData{NumberSequence: ptr(templateSequence(polapi.DocumentTypeOrder, "SCB-{yyyy}-{seq:5}", polapi.ResetAnnual, "Asia/Shanghai"))}, true)
+	period := issued[0].Period
+	// A company from before the one-rule invariant: a second rule of the type in force.
+	q.publishedBeforeTheRule("order.legacy", `{"document_type":"order","prefix":"SL-","width":5,"reset":"annual","time_zone":"Asia/Shanghai"}`)
 	_, second := q.prepared("s2")
 	decided = q.reviewed(second, "review.s2")
-	err = activate(q.author, second, decided, "review.s2", nil)
-	if code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/sequence_ref" || !strings.Contains(reason(err), "order.b revision 1") ||
-		!strings.Contains(reason(err), "order.monthly revision 1") {
-		t.Fatalf("two sequences in force: %v (%s)", err, reason(err))
+	err = activate(q.author, second, decided, "review.s2")
+	if code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/order_id" || reason(err) !=
+		"This company has 2 numbering rules in force for 销售订单（销售合同） (document type order) (order.legacy revision 1, order.monthly revision 1); retire all but one in 设置 › 单据编号" {
+		t.Fatalf("two rules in force: %v (%s)", err, reason(err))
 	}
-	untouched(second, decided, "two sequences in force")
+	untouched(second, decided, "two rules in force")
 	// The number is issued as the activating human: without number.issue there is no activation.
 	plain := q.provision(bootstrap.Grant{Scope: q.scope("company.A"), Actor: actorRef("human", "human.plain"),
 		Permissions: without(allPermissions, "number.issue"), DataScope: "company"})
-	if err = activate(plain, second, decided, "review.s2", &other); code(err) != kernel.CodePermissionDenied {
+	if err = activate(plain, second, decided, "review.s2"); code(err) != kernel.CodePermissionDenied {
 		t.Fatalf("an activation without number.issue: %v", err)
 	}
 	untouched(second, decided, "without number.issue")
-	q.must(activate(q.author, second, decided, "review.s2", &other))
-	if v := q.getOrder(second.ObjectID); v.OrderNumber != "SCB-"+shanghaiYear()+"-00001" {
-		t.Fatalf("numbered by the sequence named: %q", v.OrderNumber)
+	retire("order.legacy", 2)
+	q.must(activate(q.author, second, decided, "review.s2"))
+	if v := q.getOrder(second.ObjectID); v.OrderNumber != "SO-"+period+"-0002" {
+		t.Fatalf("after one rule was retired: %q", v.OrderNumber)
 	}
-	// An order that has its number — POL issued it from the monthly sequence, and TRD's transaction
-	// did not commit — is not renumbered from another sequence, and takes its own when none is named.
+	// An order that has its number — POL issued it by the monthly rule, and TRD's transaction did not
+	// commit — keeps it when the rule is retired and another takes its place.
 	_, third := q.prepared("s3")
 	decided = q.reviewed(third, "review.s3")
-	held, err := q.issue(q.author, monthly, third.ObjectID)
+	r, err := q.c.POL.IssueNumber(q.author, polapi.IssueNumber{IdempotencyKey: q.key(), DocumentType: polapi.DocumentTypeOrder, BusinessRef: third.ObjectID})
 	q.must(err)
-	if err = activate(q.author, third, decided, "review.s3", &other); code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/sequence_ref" {
-		t.Fatalf("an order numbered from one sequence, activated naming another: %v", err)
+	held := r.ObjectID
+	retire("order.monthly", 2)
+	rule("number.order", "SC-{yyyy}-{seq:6}", polapi.ResetAnnual)
+	q.must(activate(q.author, third, decided, "review.s3"))
+	if v := q.getOrder(third.ObjectID); v.OrderNumber != held || held != "SO-"+period+"-0003" || q.orderNumbers() != 3 {
+		t.Fatalf("the order that had its number: %q, POL held %q, %d order numbers", v.OrderNumber, held, q.orderNumbers())
 	}
-	untouchedButHeld := q.getOrder(third.ObjectID)
-	q.must(activate(q.author, third, decided, "review.s3", nil))
-	if v := q.getOrder(third.ObjectID); untouchedButHeld.OrderNumber != "" || v.OrderNumber != held || held != "SO-"+issued[0].Period+"-0002" || q.orderNumbers() != 3 {
-		t.Fatalf("the order that had its number: %q then %q, POL held %q, %d order numbers", untouchedButHeld.OrderNumber, v.OrderNumber, held, q.orderNumbers())
-	}
-	// The closed contract of the member.
-	bad := q.activateOrderCmd(third.ObjectID, decided.RowVersion, "review.s3")
-	bad.SequenceRef = &trdapi.ConfigRef{Kind: polapi.KindCurrency, ID: "USD", Revision: 1}
-	if _, err = q.c.TRD.ActivateOrder(q.author, bad); code(err) != kernel.CodeSchemaInvalid || path(err) != "/args/sequence_ref/kind" {
-		t.Fatalf("a currency as the sequence: %v", err)
+	// And the next order follows the rule in force now.
+	fourth := q.activeOrder("s4")
+	if v := q.getOrder(fourth.ObjectID); v.OrderNumber != "SC-"+shanghaiYear()+"-000001" {
+		t.Fatalf("the next order: %q", v.OrderNumber)
 	}
 }
 
@@ -345,7 +342,8 @@ func TestPartialOrdersOfOneQuoteEachTakeANumber(t *testing.T) {
 // An applied amendment has its number: the order's read shows it on the amendment, the event of
 // the amendment carries it, and POL holds it for the amendment's business reference. An amendment
 // that is not applied has none, and one whose application TRD refuses before asking POL takes
-// none. The sequence is settled as for the order.
+// none. It is numbered by the company's rule in force for amendments and by nothing else; an
+// amendment numbered under a rule that was retired since keeps its number.
 func TestAnAppliedAmendmentTakesItsNumber(t *testing.T) {
 	q := newOrderWorld(t)
 	o := q.activeOrder("a1")
@@ -375,12 +373,6 @@ func TestAnAppliedAmendmentTakesItsNumber(t *testing.T) {
 	}
 	if _, err = q.c.TRD.ApplyAmendment(q.author, q.applyCmd(id, "amendment.1", decided.RowVersion+3)); code(err) != kernel.CodeVersionConflict || amendmentNumbers() != 0 {
 		t.Fatalf("an application at another version: %v, %d numbers", err, amendmentNumbers())
-	}
-	// The quotes' sequence does not number an amendment.
-	wrong := q.applyCmd(id, "amendment.1", decided.RowVersion)
-	wrong.SequenceRef = trefp(q.seq)
-	if _, err = q.c.TRD.ApplyAmendment(q.author, wrong); code(err) != kernel.CodeReferenceInvalid || path(err) != "/args/sequence_ref" || amendmentNumbers() != 0 {
-		t.Fatalf("the quotes' sequence for an amendment: %v", err)
 	}
 	apply := q.applyCmd(id, "amendment.1", decided.RowVersion)
 	applied, err := q.c.TRD.ApplyAmendment(q.author, apply)
@@ -415,14 +407,13 @@ func TestAnAppliedAmendmentTakesItsNumber(t *testing.T) {
 		Reason: "停用"})
 	q.must(err)
 	if _, err = q.c.TRD.ApplyAmendment(q.author, q.applyCmd(id, "amendment.2", decided.RowVersion)); code(err) != polapi.CodeConfigNotActive ||
-		path(err) != "/args/sequence_ref" || amendment("amendment.2").Status != trdapi.AmendmentApproved {
-		t.Fatalf("no sequence in force for amendments: %v", err)
+		path(err) != "/args/amendment_id" || amendment("amendment.2").Status != trdapi.AmendmentApproved || amendmentNumbers() != 1 ||
+		reason(err) != "This company has no numbering rule in force for 合同变更 (document type order_amendment); publish one in 设置 › 单据编号" {
+		t.Fatalf("no rule in force for amendments: %v (%s)", err, reason(err))
 	}
-	monthly := q.configure(q.author, q.reviewer, polapi.KindNumberSequence, "amendment.monthly", 0, q.win.from, time.Time{}, polapi.ConfigData{
+	q.configure(q.author, q.reviewer, polapi.KindNumberSequence, "amendment.monthly", 0, q.win.from, time.Time{}, polapi.ConfigData{
 		NumberSequence: ptr(templateSequence(polapi.DocumentTypeOrderAmendment, "AM-{yyyy}{mm}-{seq:4}", polapi.ResetMonthly, "Asia/Shanghai"))}, true)
-	named := q.applyCmd(id, "amendment.2", decided.RowVersion)
-	named.SequenceRef = trefp(monthly)
-	_, err = q.c.TRD.ApplyAmendment(q.author, named)
+	_, err = q.c.TRD.ApplyAmendment(q.author, q.applyCmd(id, "amendment.2", decided.RowVersion))
 	q.must(err)
 	if a := amendment("amendment.2"); !regexp.MustCompile(`^AM-\d{6}-0001$`).MatchString(a.Number) || amendment("amendment.1").Number != want {
 		t.Fatalf("the second amendment: %q; the first: %q", a.Number, amendment("amendment.1").Number)
@@ -526,28 +517,28 @@ func TestOrdersFromBeforeOrdersWereNumbered(t *testing.T) {
 	}
 }
 
-// A company without a number sequence for a document of the sales chain is refused that
-// document's number and with it the command — the fixture of every other test of the chain puts
-// the three sequences in force (salesNumbers) — and is told at /args/sequence_ref what to do.
-func TestACompanyWithoutASequenceIsRefusedItsNumber(t *testing.T) {
+// A company without a numbering rule for a document of the sales chain is refused that document's
+// number and with it the command — the fixture of every other test of the chain puts the three
+// rules in force (salesNumbers) — and is told what to do, at the document the command names.
+func TestACompanyWithoutARuleIsRefusedItsNumber(t *testing.T) {
 	w := newWorld(t)
 	ctx := w.actor("human.1", allPermissions...)
 	args := w.readyArgs(ctx)
 	w.draftRfq(ctx, args, "rfq.1")
 	_, err := w.c.INQ.ConfirmRfqScope(ctx, inqapi.ConfirmRfqScope{IdempotencyKey: w.key(), RfqID: "rfq.1", ExpectedVersion: 1, EvidenceIDs: []string{"src.1"}})
-	if code(err) != polapi.CodeConfigNotActive || path(err) != "/args/sequence_ref" ||
-		reason(err) != "No number sequence is in force for document type rfq; publish one, or name the sequence to use" {
-		t.Fatalf("an inquiry confirmed in a company without a sequence: %v (%s)", err, reason(err))
+	if code(err) != polapi.CodeConfigNotActive || path(err) != "/args/id" ||
+		reason(err) != "This company has no numbering rule in force for 客户询价 (document type rfq); publish one in 设置 › 单据编号" {
+		t.Fatalf("an inquiry confirmed in a company without a rule: %v (%s)", err, reason(err))
 	}
 	if n, status := w.rfqNumber(ctx, "rfq.1"); n != "" || status != "draft" || w.count("company.A", "brant_pol.issued_number") != 0 {
 		t.Fatalf("the inquiry after the refusal: %q, %s", n, status)
 	}
 }
 
-// Over HTTP: the three commands take sequence_ref as an optional member, the reads carry the
-// numbers under the member names the contract states, the lists find a document by its number, and
-// a refusal of the sequence is answered at /args/sequence_ref. The read of an inquiry answers what
-// its 200 schema says, number included.
+// Over HTTP: the three commands name no sequence — sequence_ref is no member of theirs, and a
+// request that sends one is refused as any unknown member is — the reads carry the numbers under
+// the member names the contract states, and the lists find a document by its number. The read of
+// an inquiry answers what its 200 schema says, number included.
 func TestTheSalesNumbersOverHTTP(t *testing.T) {
 	d := newDocWorld(t, true)
 	base, is := e2eListen(t, d.platform, false)
@@ -558,26 +549,30 @@ func TestTheSalesNumbersOverHTTP(t *testing.T) {
 		return map[string]any{"kind": "number_sequence", "id": id, "revision": 1}
 	}
 	year := shanghaiYear()
+	unknown := func(bc, contract, command string, args map[string]any, sequence string) {
+		t.Helper()
+		with := map[string]any{"sequence_ref": seq(sequence)}
+		for k, v := range args {
+			with[k] = v
+		}
+		if status, out := ed.try(bc, contract, command, with); status != 422 || out["code"] != kernel.CodeSchemaInvalid ||
+			brcDig(out, "field_errors", 0, "path") != "/args/sequence_ref" {
+			t.Fatalf("%s with a sequence_ref: %d %v", command, status, out)
+		}
+	}
 
-	// An inquiry: the fixture's is confirmed and numbered; a second one is confirmed over HTTP naming
-	// the sequence.
+	// An inquiry: the fixture's is confirmed and numbered; a second one is confirmed over HTTP.
 	stored, err := d.c.INQ.GetRfq(d.author, "rfq.1")
 	d.must(err)
-	draft := inqapi.SaveRfq{RfqID: "rfq.http", CustomerID: stored.CustomerID, ContactID: stored.ContactID, SourceIDs: stored.SourceIDs,
-		UnresolvedFields: []string{}}
+	draft := inqapi.SaveRfq{IdempotencyKey: d.key(), RfqID: "rfq.http", CustomerID: stored.CustomerID, ContactID: stored.ContactID,
+		SourceIDs: stored.SourceIDs, UnresolvedFields: []string{}}
 	for _, l := range stored.Lines {
 		draft.Lines = append(draft.Lines, l.RfqLine)
 	}
-	draft.IdempotencyKey = d.key()
 	_, err = d.c.INQ.SaveRfq(d.author, draft)
 	d.must(err)
 	args := map[string]any{"id": "rfq.http", "expected_version": 1, "evidence_ids": stored.SourceIDs}
-	wrong := map[string]any{"id": "rfq.http", "expected_version": 1, "evidence_ids": stored.SourceIDs, "sequence_ref": seq("order.seq")}
-	if status, out := ed.try("inq", inqapi.Contract, "rfq.confirm_scope", wrong); status != 422 || out["code"] != kernel.CodeReferenceInvalid ||
-		brcDig(out, "field_errors", 0, "path") != "/args/sequence_ref" {
-		t.Fatalf("an inquiry numbered from the orders' sequence: %d %v", status, out)
-	}
-	args["sequence_ref"] = seq("rfq.seq")
+	unknown("inq", inqapi.Contract, "rfq.confirm_scope", args, "rfq.seq")
 	ed.command("inq", inqapi.Contract, "rfq.confirm_scope", args)
 	const rfqRoute = api + "/inq/rfqs/{id}"
 	first, second := p.get(rfqRoute, api+"/inq/rfqs/rfq.1"), p.get(rfqRoute, api+"/inq/rfqs/rfq.http")
@@ -589,15 +584,11 @@ func TestTheSalesNumbersOverHTTP(t *testing.T) {
 		t.Fatalf("the list of inquiries by number: %v", out)
 	}
 
-	// An order: activated over HTTP naming the sequence.
+	// An order: activated over HTTP.
 	o := d.legalDraftOrder("quote.h1")
 	rvw := d.reviewed(o, "review.h1")
-	activate := map[string]any{"order_id": o.ObjectID, "expected_version": rvw.RowVersion, "review_id": "review.h1", "sequence_ref": seq("quote.seq")}
-	if status, out := ed.try("trd", trdapi.Contract, "order.activate", activate); status != 422 || out["code"] != kernel.CodeReferenceInvalid ||
-		brcDig(out, "field_errors", 0, "path") != "/args/sequence_ref" {
-		t.Fatalf("an order numbered from the quotes' sequence: %d %v", status, out)
-	}
-	activate["sequence_ref"] = seq("order.seq")
+	activate := map[string]any{"order_id": o.ObjectID, "expected_version": rvw.RowVersion, "review_id": "review.h1"}
+	unknown("trd", trdapi.Contract, "order.activate", activate, "order.seq")
 	ed.command("trd", trdapi.Contract, "order.activate", activate)
 	_, order := ed.do("GET", api+"/trd/orders/"+o.ObjectID, nil)
 	want := orderNumber(1)
@@ -610,16 +601,65 @@ func TestTheSalesNumbersOverHTTP(t *testing.T) {
 		t.Fatalf("the list of orders by number: %v", out)
 	}
 
-	// An amendment: applied over HTTP naming the sequence.
+	// An amendment: applied over HTTP.
 	v := d.getOrder(o.ObjectID)
 	prepared, err := d.c.TRD.PrepareAmendment(d.author, d.amendCmd(o.ObjectID, "amendment.h1", 0, v.OrderRevision, v.OrderHash, "110"))
 	d.must(err)
 	decided := d.decidedAmendment(o.ObjectID, "amendment.h1", prepared.RowVersion)
 	d.readyToApply(o.ObjectID, "amendment.h1")
-	ed.command("trd", trdapi.Contract, "order.amendment.apply", map[string]any{"order_id": o.ObjectID, "amendment_id": "amendment.h1",
-		"expected_version": decided.RowVersion, "sequence_ref": seq("amendment.seq")})
+	apply := map[string]any{"order_id": o.ObjectID, "amendment_id": "amendment.h1", "expected_version": decided.RowVersion}
+	unknown("trd", trdapi.Contract, "order.amendment.apply", apply, "amendment.seq")
+	ed.command("trd", trdapi.Contract, "order.amendment.apply", apply)
 	_, order = ed.do("GET", api+"/trd/orders/"+o.ObjectID, nil)
 	if brcDig(order, "amendments", 0, "number") != "SCA-"+year+"-00001" || order["order_number"] != want {
 		t.Fatalf("the amended order over HTTP: %v, amendment %v", order["order_number"], brcDig(order, "amendments", 0, "number"))
+	}
+}
+
+// The number a document took stays its number whatever happens to the rule afterwards. An order
+// numbered by a rule that was then retired and replaced by another keeps its number: its sales
+// contract, generated naming the rule in force now, carries the order's number and issues nothing,
+// and so does the S/C of its next revision; the next order follows the new rule.
+func TestADocumentKeepsItsNumberWhenTheRuleIsReplaced(t *testing.T) {
+	d := newDocWorld(t, true)
+	activated := func(n string) trdapi.OrderView {
+		t.Helper()
+		o := d.legalDraftOrder("quote." + n)
+		rvw := d.reviewed(o, "review."+n)
+		_, err := d.c.TRD.ActivateOrder(d.author, d.activateOrderCmd(o.ObjectID, rvw.RowVersion, "review."+n))
+		d.must(err)
+		return d.getOrder(o.ObjectID)
+	}
+	old := activated("k1")
+	if old.OrderNumber != orderNumber(1) {
+		t.Fatalf("the order under the first rule: %q", old.OrderNumber)
+	}
+	_, err := d.c.POL.Retire(d.reviewer, polapi.Retire{IdempotencyKey: d.key(), Kind: orderSeq.Kind, ConfigID: orderSeq.ConfigID, ExpectedVersion: 2, Reason: "改用标准方案"})
+	d.must(err)
+	rule := d.configure(d.author, d.reviewer, polapi.KindNumberSequence, "number.order", 0, d.win.from, time.Time{},
+		polapi.ConfigData{NumberSequence: ptr(templateSequence(polapi.DocumentTypeOrder, "SO-{yyyy}-{seq:6}", polapi.ResetAnnual, "Asia/Shanghai"))}, true)
+	// The retired rule is no rule to generate with; the rule in force is, and the S/C carries the
+	// order's number.
+	_, err = d.c.TRD.GenerateOrderDocument(d.author, d.generateCmd(old.OrderID, 1, old.OrderHash, trdapi.DocumentSalesContract, d.sc, orderSeq))
+	if code(err) != polapi.CodeConfigNotActive || path(err) != "/args/sequence_ref" {
+		t.Fatalf("an S/C generated naming the retired rule: %v", err)
+	}
+	sc, err := d.c.TRD.GenerateOrderDocument(d.author, d.generateCmd(old.OrderID, 1, old.OrderHash, trdapi.DocumentSalesContract, d.sc, rule))
+	d.must(err)
+	if v := d.getOrder(old.OrderID); sc.Number != old.OrderNumber || v.OrderNumber != old.OrderNumber || d.orderNumbers() != 1 {
+		t.Fatalf("the S/C %q of order %q after the rule was replaced (%d order numbers)", sc.Number, v.OrderNumber, d.orderNumbers())
+	}
+	// Amended: the next revision's S/C carries the same number, and the amendment its own.
+	d.applied(d.amendCmd(old.OrderID, "amendment.k1", 0, old.OrderRevision, old.OrderHash, "110"))
+	v := d.getOrder(old.OrderID)
+	sc2, err := d.c.TRD.GenerateOrderDocument(d.author, d.generateCmd(old.OrderID, 2, v.OrderHash, trdapi.DocumentSalesContract, d.sc, rule))
+	d.must(err)
+	if sc2.Number != old.OrderNumber || v.OrderNumber != old.OrderNumber || d.orderNumbers() != 1 {
+		t.Fatalf("the S/C of revision 2: %q, the order %q", sc2.Number, v.OrderNumber)
+	}
+	// The next order follows the rule in force: its format, on the document type's counter of the
+	// year, which goes on from the number the retired rule issued.
+	if next := activated("k2"); next.OrderNumber != "SO-"+shanghaiYear()+"-000002" {
+		t.Fatalf("the next order: %q", next.OrderNumber)
 	}
 }
