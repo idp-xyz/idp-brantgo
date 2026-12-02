@@ -502,6 +502,13 @@ func (e *engine) run() (Result, error) {
 		return Result{}, err
 	}
 	amounts = append(amounts, charges...)
+	if est := e.in.Estimate; est != nil {
+		extra, err := e.estimate(est, demand, &r)
+		if err != nil {
+			return Result{}, err
+		}
+		amounts = append(amounts, extra...)
+	}
 	if err = e.assumptions(&r); err != nil {
 		return Result{}, err
 	}
@@ -1777,4 +1784,104 @@ func ContextSources(r *costing.Revision) []string {
 		}
 	}
 	return out
+}
+
+// Kinds of the components an industry estimate adds, and the bases of their shares.
+const (
+	ComponentMaterial  = "material"
+	ComponentLabour    = "labour"
+	ComponentSurcharge = "surcharge"
+	ComponentOneOffFee = "one_off_fee"
+
+	BasisUsage    = "usage"
+	BasisQuantity = "quantity"
+)
+
+// estimate adds the components of an industry estimate to the result (WBS S7-03; design 4.2): the
+// cost BOM revision is bound as an input, each supply condition revision a material price came from
+// is admitted in force and bound like an allocation's source, and every component, in the
+// calculation currency and fully allocated to demand lines, joins the purchases and charges. The
+// estimate's own arithmetic is the provider's; the evaluation checks what it can without it: known
+// demand lines, the currency, non-negative amounts and shares that sum (checkOutput).
+func (e *engine) estimate(est *Estimate, demand []rules.DemandLine, r *Result) ([]kernel.Money, error) {
+	const p = "/args/data/cost_bom_ref"
+	if e.in.Data.CostBOM == nil || *e.in.Data.CostBOM != est.BOM {
+		return nil, fail(kernel.CodeReferenceInvalid, p, "The estimate is not of the cost BOM revision the scenario cites")
+	}
+	for _, s := range slices.SortedFunc(slices.Values(est.Supplies), compareRef) {
+		if _, err := e.supply(s, p); err != nil {
+			return nil, err
+		}
+	}
+	switch {
+	case est.SourcingMode != SourcingFullPackage && est.SourcingMode != SourcingCutMakeTrim, est.SourcingMode != e.in.Data.SourcingMode:
+		return nil, fail(CodeCostInputNotReady, "/args/data/sourcing_mode", "The estimate is not of the sourcing mode the scenario states")
+	case est.SourcingMode == SourcingFullPackage && len(est.Components) > 0:
+		// A full package is costed by its supply conditions alone: the cost BOM adds nothing.
+		return nil, kernel.RejectAs(rules.CodeChargeDoubleCount, kernel.CategoryInvalid, p, "A full-package costing takes no cost component from the cost BOM")
+	}
+	e.bind(FromCST, KindCostBOM, est.BOM.BomID, est.BOM.Revision, est.BOMHash, UseInput)
+	if err := e.budget.ClaimComponents(len(est.Components)); err != nil {
+		return nil, err
+	}
+	lines := map[string]bool{}
+	for _, l := range demand {
+		lines[l.LineID] = true
+	}
+	record := &EstimateRecord{SourcingMode: est.SourcingMode, Usages: slices.Clone(est.Usages), Minimums: slices.Clone(est.Minimums),
+		ProviderID: est.ProviderID, BOM: est.BOM, BOMHash: est.BOMHash, StyleID: est.StyleID, StyleRev: est.StyleRev,
+		StyleHash: est.StyleHash, Lines: slices.Clone(est.Lines), Triggers: []EstimateTrigger{}, Skipped: slices.Sorted(slices.Values(est.Skipped))}
+	if record.Lines == nil {
+		record.Lines = []EstimateLine{}
+	}
+	if record.Skipped == nil {
+		record.Skipped = []string{}
+	}
+	if record.Usages == nil {
+		record.Usages = []EstimateUsage{}
+	}
+	if record.Minimums == nil {
+		record.Minimums = []EstimateMinimum{}
+	}
+	if record.Unmeasured = slices.Sorted(slices.Values(est.Unmeasured)); record.Unmeasured == nil {
+		record.Unmeasured = []string{}
+	}
+	slices.SortFunc(record.Lines, func(a, b EstimateLine) int { return cmp.Compare(a.LineID, b.LineID) })
+	src := Ref{Kind: KindCostBOM, ID: est.BOM.BomID, Revision: est.BOM.Revision}
+	var amounts []kernel.Money
+	for _, c := range est.Components {
+		if c.Amount.Currency() != e.currency || c.Amount.Sign() < 0 {
+			return nil, fail(CodeComparisonBasisMismatch, p, "An estimated component is a non-negative amount in the calculation currency")
+		}
+		if err := e.budget.Tick(); err != nil {
+			return nil, err
+		}
+		basis := BasisUsage
+		if c.Kind == ComponentSurcharge || c.Kind == ComponentOneOffFee {
+			basis = BasisQuantity
+			t := EstimateTrigger{ComponentID: c.ID, Kind: c.Kind, MaterialCode: c.MaterialCode, ColorCode: c.ColorCode, Allocation: c.Allocation}
+			if c.Threshold != nil {
+				t.Usage, t.Threshold, t.Unit = c.Usage.RoundHalfUp(6).String(), c.Threshold.RoundHalfUp(6).String(), c.Unit
+			}
+			record.Triggers = append(record.Triggers, t)
+		}
+		amount := c.Amount.MinorString()
+		out := Component{ComponentID: c.ID, Kind: c.Kind, Source: src, SourceLineID: c.SourceLineID, ObligationID: c.ObligationID,
+			Quantity: c.Usage.RoundHalfUp(6).String(), Unit: c.Unit, Currency: e.currency.Code(), RawAmount: c.RawAmount.RoundHalfUp(8).String(),
+			NetMinor: amount, TaxMinor: "0", GrossMinor: amount, RecoveredMinor: "0", CostMinor: amount, AmountMinor: amount,
+			Allocations: []LineAmount{}}
+		for _, s := range c.Shares {
+			if !lines[s.LineID] || s.Amount.Currency() != e.currency {
+				return nil, fail(kernel.CodeReferenceInvalid, p, "An estimated component is shared among the costing context's demand lines")
+			}
+			out.Allocations = append(out.Allocations, LineAmount{LineID: s.LineID, Basis: basis, BaseInteger: s.Weight.ScaledHalfUp(6).String(),
+				AmountMinor: s.Amount.MinorString()})
+		}
+		r.Components = append(r.Components, out)
+		r.Charges = append(r.Charges, ChargeObligation{ComponentID: c.ID, ObligationID: c.ObligationID, Status: "payable"})
+		amounts = append(amounts, c.Amount)
+	}
+	slices.SortFunc(record.Triggers, func(a, b EstimateTrigger) int { return cmp.Compare(a.ComponentID, b.ComponentID) })
+	r.Estimate = record
+	return amounts, nil
 }

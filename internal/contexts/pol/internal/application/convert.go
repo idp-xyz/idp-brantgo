@@ -61,8 +61,13 @@ func content(cmd api.SaveDraft) config.Content {
 		c.PricingPolicy = &config.PricingPolicy{Name: p.Name, CalculationCurrency: p.CalculationCurrency, MinimumMargin: p.MinimumMargin,
 			QuoteValidDays: p.QuoteValidDays, MaxFXAgeSeconds: p.MaxFXAgeSeconds, TaxProfile: config.Ref(p.TaxProfile),
 			TargetMargin: p.TargetMargin}
+		if a := p.Apparel; a != nil {
+			c.PricingPolicy.Apparel = ptr(config.ApparelPolicy(*a))
+		}
 	case d.SalesPrice != nil:
 		c.SalesPrice = ptr(config.SalesPrice(*d.SalesPrice))
+	case d.ContainerSpec != nil:
+		c.ContainerSpec = ptr(config.ContainerSpec(*d.ContainerSpec))
 	case d.BankAccount != nil:
 		c.BankAccount = ptr(config.BankAccount(*d.BankAccount))
 	case d.NumberSequence != nil:
@@ -187,8 +192,13 @@ func data(c config.Content) api.ConfigData {
 		d.PricingPolicy = &api.PricingPolicy{Name: p.Name, CalculationCurrency: p.CalculationCurrency, MinimumMargin: p.MinimumMargin,
 			QuoteValidDays: p.QuoteValidDays, MaxFXAgeSeconds: p.MaxFXAgeSeconds, TaxProfile: api.ConfigRef(p.TaxProfile),
 			TargetMargin: p.TargetMargin}
+		if a := p.Apparel; a != nil {
+			d.PricingPolicy.Apparel = ptr(api.ApparelPolicy(*a))
+		}
 	case c.SalesPrice != nil:
 		d.SalesPrice = ptr(api.SalesPrice(*c.SalesPrice))
+	case c.ContainerSpec != nil:
+		d.ContainerSpec = ptr(api.ContainerSpec(*c.ContainerSpec))
 	case c.BankAccount != nil:
 		d.BankAccount = ptr(api.BankAccount(*c.BankAccount))
 	case c.NumberSequence != nil:

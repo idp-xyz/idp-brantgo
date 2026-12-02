@@ -1,11 +1,21 @@
 package api
 
-import "go.idp.xyz/idp-brant/internal/kernel"
+import (
+	"time"
+
+	"go.idp.xyz/idp-brant/internal/kernel"
+)
 
 // SampleGuard v1 (ADR-BR-004 option B) lets a downstream context re-check, inside its own
 // transaction, that a SKU specification revision still has a current approval for a sample stage.
-// CAT publishes it as brant_cat.guard_sample_approved_v1 (migrations/cat/000006_cat_sample_approvals.sql).
-// It locks the approval FOR SHARE and then the SKU FOR SHARE, in the caller's scope.
+// CAT publishes it as brant_cat.guard_sample_approved_v1 (migrations/cat/000006_cat_sample_approvals.sql;
+// its last column, approved_at, is 000008's). It locks the approval FOR SHARE and then the SKU FOR
+// SHARE, in the caller's scope.
+//
+// approved_at (WBS S7-03, design 4.3) is the instant the current approval was given. A caller whose
+// document rests on a cost BOM revision that an approved substitution with sample impact produced
+// accepts the approval only when it was given after that substitution (CST's CostBOMGuard v1
+// answers that instant).
 //
 // A downstream command locks its own root FOR UPDATE first. quote.freeze calls the guard when the
 // quote's profile is apparel and a line names a stage, after the plugin guard and before SkuGuard:
@@ -16,7 +26,7 @@ import "go.idp.xyz/idp-brant/internal/kernel"
 //	}
 const (
 	SampleGuardFunction = "brant_cat.guard_sample_approved_v1"
-	SampleGuardSQL      = `SELECT known, approved, sample_approval_id, approved_spec_revision, code FROM brant_cat.guard_sample_approved_v1($1, $2, $3)`
+	SampleGuardSQL      = `SELECT known, approved, sample_approval_id, approved_spec_revision, code, approved_at FROM brant_cat.guard_sample_approved_v1($1, $2, $3)`
 
 	// CodeSampleApprovalRequired is SAMPLE_APPROVAL_REQUIRED (422): no current approval for the stage.
 	CodeSampleApprovalRequired = "SAMPLE_APPROVAL_REQUIRED"
@@ -36,7 +46,8 @@ func SampleGuardArgs(ref SampleRef) []any {
 	return []any{ref.SkuID, ref.SpecRevision, ref.Stage}
 }
 
-// SampleGuardVerdict is the guard's one row. Approved is true only when Code is empty.
+// SampleGuardVerdict is the guard's one row. Approved is true only when Code is empty. ApprovedAt
+// is when the current approval was given (kernel.Instant); zero when none is current.
 type SampleGuardVerdict struct {
 	Ref          SampleRef
 	Known        bool
@@ -44,6 +55,7 @@ type SampleGuardVerdict struct {
 	ApprovalID   string
 	ApprovedSpec int64
 	Code         string
+	ApprovedAt   time.Time
 }
 
 // ScanSampleGuard reads the row of SampleGuardSQL for ref.
@@ -51,8 +63,12 @@ func ScanSampleGuard(ref SampleRef, scan func(dest ...any) error) (SampleGuardVe
 	v := SampleGuardVerdict{Ref: ref}
 	var id, code *string
 	var spec *int64
-	if err := scan(&v.Known, &v.Approved, &id, &spec, &code); err != nil {
+	var at *time.Time
+	if err := scan(&v.Known, &v.Approved, &id, &spec, &code, &at); err != nil {
 		return SampleGuardVerdict{}, err
+	}
+	if at != nil {
+		v.ApprovedAt = kernel.Instant(*at)
 	}
 	if id != nil {
 		v.ApprovalID = *id

@@ -145,6 +145,9 @@ type Upstream struct {
 	Contexts  cstapi.Lookups         // the costing context a snapshot froze (R11)
 	// Prices is POL's sales price list as the price proposal reads it (R15; owner decision 2026-11-18).
 	Prices polapi.SalesPriceQueries
+	// Styles reads CAT's confirmed style cells for the validation of an industry quote (WBS S7-03;
+	// R14). Nil in a process that does not wire it: the validator then finds no style for a SKU.
+	Styles catapi.StyleLookups
 }
 
 // Numbers is POL's NumberIssue v1 (Context Map R15): number.issue, which POL runs as the actor in
@@ -167,6 +170,10 @@ type Service struct {
 	// Facts are FUL's ShipmentFacts v1 and PUR's DownstreamCommitments v1 as the active order's
 	// commands read them (order_facts.go); a nil read is a recorded gap, never a check.
 	Facts OrderFacts
+	// Plugins is the registry the composition root loaded the industry plugins into (WBS S7-03).
+	// TRD asks it for the quote validator of a document profile and never imports a plugin; a
+	// quote of an industry profile without a registered validator is refused (industry.go).
+	Plugins *plugin.Registry
 }
 
 func scope(ctx context.Context) kernel.Scope {
@@ -551,6 +558,9 @@ func (s Service) SaveDraft(ctx context.Context, cmd api.SaveDraft) (api.Receipt,
 			if err := plugin.RequireActive(ctx, exec, plugin.ApparelPluginID, string(plugin.ProfileApparel), "/args/data/document_profile"); err != nil {
 				return action.Outcome{}, err
 			}
+		} else if data.DeliveryTolerance != nil {
+			// A generic contract ships exactly what it orders (ADR-BR-EXT-007).
+			return action.Outcome{}, plugin.ProfileMismatch("/args/data/delivery_tolerance")
 		}
 		created := h.q == nil
 		if created {

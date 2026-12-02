@@ -114,10 +114,12 @@ type ProposedRevision struct {
 	Binding            OrderBinding
 	Stages             []PaymentStage
 	CreditPortionMinor string
-	NetMinor           string
-	TaxMinor           string
-	PayableMinor       string
-	Code               string
+	// OverShipmentAllowanceMinor is OrderTerms.OverShipmentAllowanceMinor of the proposed revision.
+	OverShipmentAllowanceMinor string
+	NetMinor                   string
+	TaxMinor                   string
+	PayableMinor               string
+	Code                       string
 }
 
 // ProposedAt returns the proposed revision with binding b, if TRD states one.
@@ -155,13 +157,23 @@ func (t OrderTerms) Address(role string) []OrderAddress {
 // addresses with their roles, the POL payment_terms revision and the payment plan it produced, the
 // credit portion of that plan (TRD-INV-022) in minor units of the order currency, and the notify
 // party the revision binds (S5R-D40; nil when none): its address of the role notify, as sealed.
+//
+// DeliveryTolerance is the order's delivery tolerance (ADR-BR-EXT-007; the zero value on an order
+// without one), the same for every revision. OverShipmentAllowanceMinor is the most an over
+// shipment within it can add to what the customer owes at this revision, in minor units of the order
+// currency: Σ over the lines of HALF_UP(net × per_line_over_pct) + HALF_UP(tax × per_line_over_pct),
+// empty when the tolerance allows no line over or the plan has no credit portion. STL reserves it
+// with the credit portion (credit.reserve), and FUL asks CreditGuard v1 for the portion plus what
+// actually shipped over before it confirms such a shipment.
 type OrderTerms struct {
-	TradeTerms         TradeTerms
-	Addresses          []OrderAddress
-	PaymentTerms       ConfigRef
-	Stages             []PaymentStage
-	CreditPortionMinor string
-	NotifyParty        *OrderAddress
+	TradeTerms                 TradeTerms
+	Addresses                  []OrderAddress
+	PaymentTerms               ConfigRef
+	Stages                     []PaymentStage
+	CreditPortionMinor         string
+	NotifyParty                *OrderAddress
+	DeliveryTolerance          DeliveryTolerance
+	OverShipmentAllowanceMinor string
 }
 
 // TradeTerms are the order's trade terms: the POL trade_terms revision it binds (Ref) with the

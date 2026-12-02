@@ -87,6 +87,9 @@ func LoadQuote(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, i
 	if q.Approvals, err = loadApprovals(ctx, exec, scope, id); err != nil {
 		return nil, err
 	}
+	if err = loadPlugins(ctx, exec, scope, q); err != nil {
+		return nil, err
+	}
 	if err = loadFormal(ctx, exec, scope, q); err != nil {
 		return nil, err
 	}
@@ -211,6 +214,13 @@ func SaveQuote(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q
 	// Reviews after the revisions they move, approvals after the reviews that approved them,
 	// exceptions after their approvals, risk holds after the revocation that registers them: the
 	// triggers check each against what it binds.
+	for _, s := range q.Plugins {
+		if s.Fresh {
+			if err := writePlugin(ctx, exec, t, c, q.ID, s); err != nil {
+				return err
+			}
+		}
+	}
 	for _, r := range q.Reviews {
 		if err := writeReview(ctx, exec, t, c, q.ID, r); err != nil {
 			return err
@@ -219,6 +229,11 @@ func SaveQuote(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q
 	for _, a := range q.Approvals {
 		if err := writeApproval(ctx, exec, t, c, q.ID, a); err != nil {
 			return err
+		}
+		if a.Plugin != nil && a.Plugin.Fresh {
+			if err := writePluginAck(ctx, exec, t, c, q.ID, a); err != nil {
+				return err
+			}
 		}
 	}
 	for _, h := range q.Holds {

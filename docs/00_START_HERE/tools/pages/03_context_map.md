@@ -93,9 +93,32 @@ foot: Context Map V0.1 Draft · 2026-11-06 · 主档案 V1.0
 > [!decision] 白名单上线前的前置条件
 > 关系表是 tools/dependency-check 的唯一来源。如果实现中出现未登记的依赖，先在本表登记并签核，再修改代码；不能为了让检查通过而绕开白名单。
 
+### S7 服装插件补登记的运行时关系（2026-12-01，按代码）
+
+服装行业插件（S7-01 至 S7-04）落地后，代码里有一批运行时关系在本表没有名字。其中三条读取（QLT 与 FUL 读 CAT 的款式、MFG 读 TRD 的订单模板）当时经 internal/bootstrap 的适配器接通，使 dependency-check 通过：这守住了上一条规则的字面，没有守住它的本意。本版按已合并的代码逐条核对后补登记，是事后登记，不是事先签核；适配器原样保留，是否改为直接导入待后续决定。
+
+| 关系 | 上游 → 下游 | 发布什么 | 是否持锁 |
+|---|---|---|---|
+| R83（新） | TRD → MFG | OrderProfile v1（brant_trd.order_profile_v1）：订单的 document_profile | 不加锁；MFG 以自身 executor 在读取里调用 |
+| R84（新） | CAT → QLT | 款式读取 item.get：受检 SKU 的格子、色批策略、缩水规格 | 不加锁；QLT 事务前读取 |
+| R85（新） | CAT → FUL | 款式读取 item.get：配比所指款式各 SKU 的颜色与尺码 | 不加锁；FUL 事务前读取 |
+| R86—R89（新） | EXT → INQ、CST、TRD、TSK | PluginGuard v1（brant_ext.guard_plugin_active_v1） | 是：公司的激活行 FOR SHARE |
+| R02、R14（补契约） | CAT → INQ、TRD | SkuStyleProfile v1（brant_cat.sku_style_profile_v1） | 不加锁 |
+| R14（补契约） | CAT → TRD | SampleGuard v1（brant_cat.guard_sample_approved_v1），另答 approved_at | 是：SKU 行与样衣批准行 FOR SHARE（R14 原已是守卫锁边） |
+| R11（补契约） | CST → TRD | CostBOMGuard v1（brant_cst.guard_cost_bom_current_v1），另答 sample_required_from | 是：成本 BOM 根、修订、分档与替代申请行 FOR SHARE（R11 原已是守卫锁边） |
+| R19（补契约） | TRD → PUR | OrderProfile v1 | 不加锁（R19 的 ActiveOrderRef 守卫锁不变） |
+| R45（补契约） | STL → FUL | OverShipmentCreditGuard v1（brant_stl.guard_over_shipment_credit_v1） | 是：订单的信用占用行 FOR SHARE（R45 原已是守卫锁边，这是它的第二个守卫） |
+| R15（补事实）、R18、R24、R25、R27、R32、R49、R51（补契约） | 见关系表 | 核价政策里的服装公司政策 pricing_policy.apparel、Q01.industry 的并集检查、InspectionSubject v1 的 document_profile、OrderGuard v1 的容差列、订单条款的溢装金额、container_spec、款式格子读取 | R49 的 container_spec 经 ConfigGuard v1 持锁，其余不加锁 |
+
+登记后关系共 {{=relationships}} 条，守卫锁边由 26 条增至 30 条，新增的四条都以 EXT 为上游；EXT 不调用任何上下文的守卫，构建器的环检测仍然无环。允许清单经 `make allowlist` 重新生成，多出三行：ful→cat、mfg→trd、qlt→cat。TRD 的目标核验（GoalReadiness v1 的 Q01.industry）与 apparel 订单命令对 EXT、CAT、CST 守卫的调用，都落在 R88、R14、R11 上，不另立关系。
+
+没有登记成关系的两处，原因是下游不是限界上下文：AI 运行器（internal/ai/execution）在运行行业任务之前经 PluginGuard v1 读取公司的激活，并以代理身份读取询价（rfq.get）与成本 BOM（cost_bom.get）。它们写在下表 EXT 与 AI 两个平台提供方的说明里。
+
 ### 平台提供方与系统消费方
 
 参考数据（internal/reference，schema brant_ref）不是限界上下文，而是平台提供方（S5R-D34，2026-11-13 模拟签核 E0）。读取筛查名单或国别项目的上下文，必须有一条以 REF 为上游的关系（R80 REF→PTY、R81 REF→CNX），Inbox 订阅检查也只对这些下游放行 idp-brant.ref。Go 的允许清单生成器只为 internal/contexts 下的上下文生成行，REF 关系不进 allowlist.txt；R1 把订阅检查与 reference/api 的导入规则收紧到这两条关系。
+
+行业插件平台扩展底座（internal/foundation/plugin，schema brant_ext）同样不是限界上下文（ADR-BR-008、ADR-BR-EXT-001）。以 EXT 为上游的四条关系（R86—R89）登记的是事务内对激活行的 FOR SHARE；internal/foundation/plugin 属于 foundation 层，上下文本来就可以导入，所以这些关系不产生允许清单行。
 
 系统消费方由 Inbox 分发器以系统操作者 system:inbox.<bc>.<purpose> 运行，权限由 brant-admin inbox 按下表授予，不用岗位模板。只由系统执行的命令（订单变更复核的开启）只授予消费方（S5R-D29）。构建器校验每个消费方只订阅其上游的事件，且不持人工专属命令。
 

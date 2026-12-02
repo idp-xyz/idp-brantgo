@@ -294,6 +294,8 @@ type Charge struct {
 // costing's comparison basis (Python T03 A27). CustomerNotes are customer-visible and part of the
 // business hash. LegalTermsRef (legal_terms, optional) names the quote's legal terms; without it
 // the freeze adopts the issuer's default legal terms, if its company profile names one.
+// delivery_tolerance (optional, apparel quotes only) is the short and over shipment the contract
+// allows (DeliveryTolerance; ADR-BR-EXT-007): part of the business hash and of the order.
 type QuoteData struct {
 	IssuerRef           *ConfigRef `contract:"kind=company_profile"`
 	CustomerRef         *PartyRef
@@ -327,6 +329,74 @@ type QuoteData struct {
 	// CostBOMRef cites a CST cost BOM. json:"-" and ai:"-" keep it out of the Q01 tool schema.
 	// MarshalJSON records it in the request hash only when it is set.
 	CostBOMRef *CostBOMRef `json:"-" ai:"-"`
+	// ApparelWaivers are the relaxations an apparel quote asks for (WBS S7-03, APP-VAL-05): each
+	// yields a finding that the quote's approval must cover explicitly. json:"-" and ai:"-" keep
+	// them out of the Q01 tool schema; MarshalJSON records them in the request hash when set.
+	ApparelWaivers []ApparelWaiver `json:"-" ai:"-"`
+	// DeliveryTolerance is the short and over shipment the contract allows (ADR-BR-EXT-007). Only
+	// an apparel quote states one. json:"-" and ai:"-" keep it out of the Q01 tool schema; HTTP
+	// accepts delivery_tolerance, and MarshalJSON records it in the request hash only when it is set.
+	DeliveryTolerance *DeliveryTolerance `json:"-" ai:"-"`
+}
+
+// Kinds of an apparel waiver.
+const (
+	WaiverDyeLotTolerance = "dye_lot_tolerance" // the style's dye lot rule is relaxed for this quote
+	WaiverSizeSurcharge   = "size_surcharge"    // a size premium is waived for this quote
+	MaxWaivers            = 20
+)
+
+// ApparelWaiver is one relaxation and the reason the customer or the company gives for it.
+type ApparelWaiver struct {
+	Kind   string `contract:"required,enum=dye_lot_tolerance|size_surcharge"`
+	Reason string `contract:"required"`
+}
+
+// MaxDeliveryTolerance is the largest ratio a delivery tolerance may state (20 %).
+const MaxDeliveryTolerance = "0.2"
+
+// DeliveryTolerance {short_pct, over_pct, per_line_short_pct, per_line_over_pct} is the short and
+// over shipment an apparel contract allows (ADR-BR-EXT-007, design 5.3): ratios of the whole
+// order's quantity and of each line's, PriceFormat decimals (8 places) from 0 to
+// MaxDeliveryTolerance; an omitted ratio is 0. "0.03" is 3 %. FUL ships a line up to
+// floor(ordered × (1 + per_line_over_pct)) and the order up to floor(total ordered × (1 + over_pct))
+// (DELIVERY_TOLERANCE_EXCEEDED beyond either); order.close completes an order of which every line
+// shipped at least ceil(ordered × (1 − per_line_short_pct)) and the whole at least
+// ceil(total ordered × (1 − short_pct)). The tolerance is sealed in the commercial document, so it
+// is part of the business hash, of the order made from the quote and of what OrderGuard v1 answers.
+// A generic quote states none (DOCUMENT_PROFILE_MISMATCH).
+type DeliveryTolerance struct {
+	ShortPct        string `contract:"ratio" doc:"of the whole order, at most 0.2"`
+	OverPct         string `contract:"ratio" doc:"of the whole order, at most 0.2"`
+	PerLineShortPct string `contract:"ratio" doc:"of each line, at most 0.2"`
+	PerLineOverPct  string `contract:"ratio" doc:"of each line, at most 0.2"`
+}
+
+// toleranceRatio reports whether s is empty or a PriceFormat ratio from 0 to MaxDeliveryTolerance.
+func toleranceRatio(s string) bool {
+	if s == "" {
+		return true
+	}
+	d, err := kernel.ParseDecimal(s, kernel.PriceFormat)
+	max, _ := kernel.ParseDecimal(MaxDeliveryTolerance, kernel.PriceFormat)
+	return err == nil && d.Sign() >= 0 && d.Cmp(max) <= 0
+}
+
+func (t *DeliveryTolerance) validate(path string) error {
+	if t == nil {
+		return nil
+	}
+	switch {
+	case !toleranceRatio(t.ShortPct):
+		return schema(path + "/short_pct")
+	case !toleranceRatio(t.OverPct):
+		return schema(path + "/over_pct")
+	case !toleranceRatio(t.PerLineShortPct):
+		return schema(path + "/per_line_short_pct")
+	case !toleranceRatio(t.PerLineOverPct):
+		return schema(path + "/per_line_over_pct")
+	}
+	return nil
 }
 
 // CostBOMRef cites one cost BOM revision. An empty hash or size skips that guard check.
@@ -548,6 +618,18 @@ func (d QuoteData) conversionRules(path string) error {
 	default:
 		return schema(path + "/document_profile")
 	}
+	if len(d.ApparelWaivers) > MaxWaivers {
+		return schema(path + "/apparel_waivers")
+	}
+	for i, w := range d.ApparelWaivers {
+		wp := path + "/apparel_waivers/" + strconv.Itoa(i)
+		if w.Kind != WaiverDyeLotTolerance && w.Kind != WaiverSizeSurcharge {
+			return schema(wp + "/kind")
+		}
+		if !text(w.Reason, maxText) {
+			return schema(wp + "/reason")
+		}
+	}
 	if r := d.CostBOMRef; r != nil {
 		switch {
 		case !kernel.ValidIdentifier(r.BomID):
@@ -559,6 +641,9 @@ func (d QuoteData) conversionRules(path string) error {
 		case r.SizeCode != "" && !kernel.ValidIdentifier(r.SizeCode):
 			return schema(path + "/cost_bom_ref/size_code")
 		}
+	}
+	if err := d.DeliveryTolerance.validate(path + "/delivery_tolerance"); err != nil {
+		return err
 	}
 	for i, l := range d.Lines {
 		if l.MaxOrderQuantity != "" && !decimal(l.MaxOrderQuantity, kernel.QuantityFormat, true) {

@@ -52,7 +52,7 @@ func (TRD) GuardOrder(ctx context.Context, exec bentopg.Executor, b application.
 func orderOf(f trdapi.ActiveOrderFact) application.Order {
 	o := application.Order{Binding: application.OrderBinding{OrderID: f.Binding.OrderID, OrderRevision: f.Binding.OrderRevision,
 		OrderHash: f.Binding.OrderHash}, Status: f.Status, Code: f.Code, QuoteID: f.QuoteID, BusinessRevision: f.BusinessRevision,
-		BusinessHash: f.BusinessHash, ReviewID: f.ReviewID, CustomerID: f.CustomerRef.PartyID}
+		BusinessHash: f.BusinessHash, ReviewID: f.ReviewID, CustomerID: f.CustomerRef.PartyID, DocumentProfile: f.DocumentProfile}
 	if r := f.RfqRef; r.RfqID != "" {
 		o.Rfq = &application.OrderRfq{RfqID: r.RfqID, RowVersion: r.RowVersion}
 	}
@@ -67,4 +67,10 @@ func orderOf(f trdapi.ActiveOrderFact) application.Order {
 			Quantity: l.Quantity, Unit: application.OrderUnit{ID: l.UnitRef.ID, Revision: l.UnitRef.Revision}})
 	}
 	return o
+}
+
+// OrderProfile runs TRD's OrderProfile v1 (brant_trd.order_profile_v1) with PUR's executor: the
+// document profile of order orderID, without a lock and without the caller's data scope.
+func (TRD) OrderProfile(ctx context.Context, exec bentopg.Executor, orderID string) (string, bool, error) {
+	return trdapi.ScanOrderProfile(exec.QueryRow(ctx, trdapi.OrderProfileSQL, trdapi.OrderProfileArgs(orderID)...).Scan)
 }

@@ -242,9 +242,44 @@ func (s Service) ResolveCommitmentLines(ctx context.Context, refs []api.Commitme
 			}
 			out[ref] = commitmentLine(l.c, doc.Lines[i], lines[q])
 		}
-		return nil
+		return s.orderProfiles(ctx, exec, out)
 	})
 	return out, err
+}
+
+// orderProfiles states on each line the document profile of the order it serves (S7-03, design 5.4:
+// QLT accepts apparel checks, and judges a release, by it), as TRD's OrderProfile v1 answers with
+// PUR's executor: the profile is the order's, whoever asks, so the caller's data scope on the order
+// neither hides an apparel order nor turns a generic one into an unknown. A line whose order TRD
+// does not have says so (ProfileCode REFERENCE_INVALID with the reason); nothing TRD did not say is
+// passed off as a profile. A PUR composed without the port states no profile.
+func (s Service) orderProfiles(ctx context.Context, exec bentopg.Executor, lines map[api.CommitmentLineRef]api.CommitmentLine) error {
+	if s.Upstream.Profiles == nil {
+		return nil
+	}
+	type answer struct {
+		profile string
+		known   bool
+	}
+	orders := map[string]answer{}
+	for ref, l := range lines {
+		a, asked := orders[l.OrderID]
+		if !asked {
+			profile, known, err := s.Upstream.Profiles.OrderProfile(ctx, exec, l.OrderID)
+			if err != nil {
+				return err
+			}
+			a = answer{profile, known}
+			orders[l.OrderID] = a
+		}
+		if a.known && a.profile != "" {
+			l.DocumentProfile = a.profile
+		} else {
+			l.ProfileCode, l.ProfileReason = kernel.CodeReferenceInvalid, "TRD has no order "+l.OrderID
+		}
+		lines[ref] = l
+	}
+	return nil
 }
 
 // commitmentLine is line dl of the document of commitment c's draft as InspectionSubject v1 shows

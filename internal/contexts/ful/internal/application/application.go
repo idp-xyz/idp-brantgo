@@ -21,7 +21,10 @@
 // line in (delivery, line) order (SupplierDeliveryGuard v2, S5R-D05), QLT's release per release in ID order, STL's order account, TRD's order.
 // shipment.prepare calls TRD's OrderGuard only. packing.plan, packing.record_actual and
 // shipment.cancel lock the shipment alone: they change nothing an order's other shipments are
-// judged on.
+// judged on. S7-03: an apparel packing record that names a full container then holds, after the
+// authority guard, the POL container_spec revision it was checked against FOR SHARE (ConfigGuard
+// v1, R49; packing_apparel.go); it calls no other guard, and reads CAT's style matrix before the
+// transaction.
 //
 // S5 C1b (owner decision 2026-11-12): the documents release of a confirmed shipment (evaluate and
 // grant_exception of scope documents, document_release.record) takes the same FUL locks — for
@@ -50,6 +53,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/bento"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -108,6 +112,15 @@ type Upstream struct {
 	// Stock is STK's availability read (R29). Nil refuses the stock route at prepare. Confirm posts
 	// stock with the SQL function, not through this port.
 	Stock Stock
+	// Credits is STL's OverShipmentCreditGuard v1 (ADR-BR-EXT-007). Nil refuses a confirmation that
+	// takes an order line beyond its ordered quantity.
+	Credits Credits
+	// Packing is the industry plugin's packing.validate.v1 (S7-03, apparel design 5.4), injected by
+	// internal/bootstrap; FUL never imports a plugin. Nil refuses every packing record of an apparel
+	// shipment (PLUGIN_NOT_ENABLED). Styles is the read of CAT's style matrix an assortment needs
+	// (packing_apparel.go); nil refuses an assortment (DEPENDENCY_NOT_SUPPORTED).
+	Packing plugin.PackingValidator
+	Styles  Styles
 }
 
 // Complete reports whether every upstream is wired.

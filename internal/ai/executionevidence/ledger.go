@@ -168,13 +168,34 @@ func (l Ledger) PutBundle(ctx context.Context, b Bundle) (Ref, error) {
 	if err != nil {
 		return Ref{}, err
 	}
+	// plugins_json restates the plugins member of the content (migrations/ai/000006): the column's
+	// CHECK holds it to the hashed document, so it can be read and indexed but never differ.
+	plugins, err := pluginsJSON(raw)
+	if err != nil {
+		return Ref{}, err
+	}
 	err = l.within(ctx, func(ctx context.Context, exec bentopg.Executor, p identity.Principal) error {
-		_, err := exec.Exec(ctx, `INSERT INTO brant_ai.execution_bundle (tenant_id, company_id, bundle_id, sha256, content, recorded_by_id,
-			recorded_at) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`, string(p.Scope.Tenant), string(p.Scope.Company),
-			ref.BundleID, ref.SHA256, string(raw), p.Actor.ID, kernel.Instant(l.Clock.Now()))
+		_, err := exec.Exec(ctx, `INSERT INTO brant_ai.execution_bundle (tenant_id, company_id, bundle_id, sha256, content, plugins_json,
+			recorded_by_id, recorded_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING`, string(p.Scope.Tenant),
+			string(p.Scope.Company), ref.BundleID, ref.SHA256, string(raw), plugins, p.Actor.ID, kernel.Instant(l.Clock.Now()))
 		return err
 	})
 	return ref, err
+}
+
+// pluginsJSON returns the plugins member of a bundle's canonical JSON as stored in plugins_json:
+// the array as the canonical JSON writes it, or [] for a bundle that names no plugin.
+func pluginsJSON(canonical []byte) (string, error) {
+	var doc struct {
+		Plugins json.RawMessage `json:"plugins"`
+	}
+	if err := json.Unmarshal(canonical, &doc); err != nil {
+		return "", err
+	}
+	if len(doc.Plugins) == 0 {
+		return "[]", nil
+	}
+	return string(doc.Plugins), nil
 }
 
 // GetBundle returns the bundle ref names as recorded in the caller's scope, or nil.

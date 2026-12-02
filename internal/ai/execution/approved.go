@@ -176,7 +176,7 @@ func (t *turn) sendProposal(p proposal.Proposal) (bool, error) {
 		return false, err
 	}
 	b := gateway.Binding{TaskID: task, DelegationID: d.DelegationID, GrantID: g.GrantID}
-	c, err := t.r.Gateway.Reload(t.agent, b, p.Command, p.Arguments, p.RequestHash,
+	c, err := t.p.gateway.Reload(t.agent, b, p.Command, p.Arguments, p.RequestHash,
 		capability.ObjectRef{Type: p.ObjectType, ID: p.ObjectID, Version: p.ObjectVersion})
 	if err != nil {
 		code, path := codeAndPath(err)
@@ -187,7 +187,7 @@ func (t *turn) sendProposal(p proposal.Proposal) (bool, error) {
 		var reserveErr error
 		res, err := t.dispatch(p.ProposalID, d, *g, c, func() error {
 			reserved, reserveErr = t.r.Evidence.Reserve(t.agent, t.limits, executionevidence.Reservation{TaskID: task, TaskVersion: t.view.TaskVersion,
-				Kind: executionevidence.KindTool, Retry: retry || p.Sends > 0, Bundle: t.r.ref, ToolCommand: p.Command})
+				Kind: executionevidence.KindTool, Retry: retry || p.Sends > 0, Bundle: t.p.ref, ToolCommand: p.Command})
 			return reserveErr
 		})
 		if reserveErr != nil {
@@ -275,7 +275,7 @@ func (t *turn) stepOf(b gateway.Binding, c gateway.Call, admitted *gateway.Admit
 		Context: c.Capability.Context, Command: c.Command, RequestHash: c.RequestHash, DelegationID: b.DelegationID, GrantID: b.GrantID,
 		Admit: func(ctx context.Context, key string) error {
 			var err error
-			*admitted, err = t.r.Gateway.Admit(ctx, b, c, key)
+			*admitted, err = t.p.gateway.Admit(ctx, b, c, key)
 			return err
 		},
 		Send: func(ctx context.Context, _ any) (capability.Result, error) { return admitted.Run(ctx) }}

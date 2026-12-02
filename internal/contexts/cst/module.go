@@ -20,6 +20,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/bento"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 )
 
 // Module is CST wired to PostgreSQL through its own IDP-Bento-Go transaction owner.
@@ -49,6 +50,16 @@ var (
 
 	_ api.CostBOMCommands = (*Module)(nil)
 )
+
+// UsePlugins gives CST the registry of industry plugins and CAT's style cells (WBS S7-03). The
+// composition root calls it once, before CST serves a command: CST asks the registry for the cost
+// provider of an RFQ's document profile and never imports a plugin. Without it an industry
+// costing is refused.
+func (m *Module) UsePlugins(registry *plugin.Registry, styles catapi.StyleLookups) {
+	if m != nil {
+		m.Plugins, m.Upstream.Styles = registry, styles
+	}
+}
 
 // New wires CST to db, a transaction owner that belongs to CST alone, and to the lookups of its
 // upstream contexts EVD (SourceRef v1, R64: the sources cited evidence names), INQ (RfqRef v1,

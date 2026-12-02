@@ -131,6 +131,9 @@ const (
 	// KindSalesPrice is one price of the sales price list: the price of one SKU in one currency,
 	// for every customer or for one (owner decision 2026-11-18; sales_price.go).
 	KindSalesPrice = "sales_price"
+	// KindContainerSpec is the usable volume and payload of one container type as the company plans
+	// loads with it (apparel design 5.4, APP-D06; container_spec.go). FUL's packing check reads it.
+	KindContainerSpec = "container_spec"
 )
 
 // Closed values of configuration data.
@@ -206,7 +209,7 @@ var (
 	kinds = []string{KindCompanyProfile, KindCurrency, KindUnit, KindUnitConversion, KindFXRate, KindCalendar, KindTradeTerms,
 		KindPaymentTerms, KindTaxProfile, KindTaxApplication, KindFeeCategory, KindPricingPolicy, KindBankAccount,
 		KindNumberSequence, KindDocumentTemplate, KindQuoteDocumentTemplate, KindScreeningRegulation, KindCreditPolicy, KindLegalTerms,
-		KindOrderDocumentTemplate, KindShipmentDocumentTemplate, KindExportTaxPolicy, KindSalesPrice}
+		KindOrderDocumentTemplate, KindShipmentDocumentTemplate, KindExportTaxPolicy, KindSalesPrice, KindContainerSpec}
 	implemented      = slices.Clone(kinds)
 	purposes         = []string{PurposeCostEstimate, PurposeQuotation, PurposeCredit, PurposeSettlement}
 	snapshotPurposes = []string{PurposeCostEstimate, PurposeQuotation}
@@ -221,7 +224,7 @@ var (
 // PercentFormat is the lexical form of a payment stage's percentage.
 var PercentFormat = kernel.DecimalFormat{IntDigits: 3, Scale: 6}
 
-// KindKnown reports whether kind is one of the twenty-three configuration kinds.
+// KindKnown reports whether kind is one of the configuration kinds.
 func KindKnown(kind string) bool { return slices.Contains(kinds, kind) }
 
 // Kinds returns the configuration kinds, in the order KindKnown uses. sales_price is the twenty-third.

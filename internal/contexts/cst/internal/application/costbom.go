@@ -14,10 +14,14 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
+// CommandGetCostBOM is the audited read of a cost BOM (design 8.2), on cst.read.
+const CommandGetCostBOM = "cost_bom.get"
+
 // costBOMRules are the cost BOM commands. verify, withdraw and substitution.decide are human only.
 // save_draft and substitution.request admit an AI actor at the gateway; HTTP still refuses one.
 func costBOMRules() []authorization.Rule {
 	return []authorization.Rule{
+		{Command: CommandGetCostBOM, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandSaveCostBOM, Permission: api.CommandSaveCostBOM, ActorKinds: humanOrAgent},
 		authorization.HumanOnly(api.CommandVerifyCostBOM, api.CommandVerifyCostBOM),
 		authorization.HumanOnly(api.CommandWithdrawCostBOM, api.CommandWithdrawCostBOM),
@@ -176,9 +180,21 @@ func (s Service) RequestSubstitution(ctx context.Context, cmd api.RequestSubstit
 		return api.Receipt{}, kernel.Reject(kernel.CodeSchemaInvalid, "/args/cost_delta_minor", "")
 	}
 	h := &bomCommand{s: s, id: cmd.BomID}
+	// The evidence a measured substitute rests on is read in EVD before the transaction: the
+	// requester reads it, or the measurement is not stated (REFERENCE_INVALID).
+	var readable map[string]bool
+	prepare := func(ctx context.Context) (err error) {
+		if cmd.SubstituteEvidenceID != "" {
+			readable, err = s.sources(ctx, []string{cmd.SubstituteEvidenceID})
+		}
+		return err
+	}
 	h.run = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 		if err := costbom.Check(h.bom, h.visible(d), cmd.ExpectedVersion); err != nil {
 			return action.Outcome{}, err
+		}
+		if cmd.SubstituteEvidenceID != "" && !readable[cmd.SubstituteEvidenceID] {
+			return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/substitute_evidence_id", "Source is not accessible")
 		}
 		active := h.bom.Active()
 		if active == nil || active.Status != costbom.StatusVerified || !lineMatches(active, cmd.OriginalLineID, cmd.OriginalMaterialCode) {
@@ -190,14 +206,15 @@ func (s Service) RequestSubstitution(ctx context.Context, cmd api.RequestSubstit
 		}
 		row := postgres.SubstitutionRow{ID: cmd.SubstitutionID, BomID: cmd.BomID, LineID: cmd.OriginalLineID, FromCode: cmd.OriginalMaterialCode,
 			ToCode: cmd.SubstituteMaterialCode, Quantity: qty, SpecRevision: cmd.TargetSpecRevision, CostDeltaMinor: delta,
-			Currency: cmd.Currency, MinorUnits: cmd.MinorUnits, LeadDays: cmd.LeadDaysDelta, SampleImpact: cmd.SampleImpact, Reason: cmd.Reason}
+			Currency: cmd.Currency, MinorUnits: cmd.MinorUnits, LeadDays: cmd.LeadDaysDelta, SampleImpact: cmd.SampleImpact, Reason: cmd.Reason,
+			Measured: cmd.SubstituteMeasured, EvidenceID: cmd.SubstituteEvidenceID}
 		if err := postgres.InsertSubstitution(ctx, exec, scope(ctx), row, d.Actor, kernel.Instant(s.Clock.Now())); err != nil {
 			return action.Outcome{}, err
 		}
 		return action.Outcome{ObjectID: h.bom.ID, RowVersion: h.bom.RootVersion, Status: "requested"}, nil
 	}
 	return s.run(ctx, action.Command{Name: api.CommandRequestSubstitution, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.BomID},
-		cmd, cmd.Validate(), h)
+		cmd, cmd.Validate(), &preparedBOM{bomCommand: h, prepare: prepare})
 }
 
 // DecideSubstitution approves or rejects. Approval appends a verified revision and does not rewrite the old one.
@@ -220,7 +237,7 @@ func (s Service) DecideSubstitution(ctx context.Context, cmd api.DecideSubstitut
 		var decided int64
 		status := "rejected"
 		if cmd.Decision == api.DecisionApprove {
-			rev, err := h.bom.ApproveSubstitution(row.LineID, row.FromCode, row.ToCode, row.RequestedByID, d.Actor, d.Epoch, s.Clock.Now())
+			rev, err := h.bom.ApproveSubstitution(row.LineID, row.FromCode, row.ToCode, row.RequestedByID, row.Measured, d.Actor, d.Epoch, s.Clock.Now())
 			if err != nil {
 				return action.Outcome{}, err
 			}
@@ -242,6 +259,14 @@ func (s Service) DecideSubstitution(ctx context.Context, cmd api.DecideSubstitut
 	return s.run(ctx, action.Command{Name: api.CommandDecideSubstitution, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.BomID},
 		cmd, cmd.Validate(), h)
 }
+
+// preparedBOM is a cost BOM command that reads another context before its transaction.
+type preparedBOM struct {
+	*bomCommand
+	prepare func(ctx context.Context) error
+}
+
+func (p *preparedBOM) Prepare(ctx context.Context) error { return p.prepare(ctx) }
 
 func lineMatches(r *costbom.Revision, lineID, material string) bool {
 	for _, l := range r.Lines {
@@ -337,4 +362,85 @@ func canonMinor(minor, currency string, units int) (string, error) {
 
 func parseMinor(s string) (int64, error) {
 	return strconv.ParseInt(s, 10, 64)
+}
+
+// GetCostBOM returns a cost BOM the caller sees with every revision and the substitutions requested
+// of it, audited (design 8.2). A BOM of another company, or one the caller's data scope does not
+// reach, is NOT_FOUND.
+func (s Service) GetCostBOM(ctx context.Context, id string) (api.CostBOMView, error) {
+	var v api.CostBOMView
+	err := s.Ledger.Read(ctx, CommandGetCostBOM, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		b, err := postgres.LoadBOM(ctx, exec, scope(ctx), id, postgres.NoLock)
+		if err != nil {
+			return err
+		}
+		if b == nil || !d.Sees(b.OwnerActor, b.OwnerTeam) {
+			return kernel.Reject(kernel.CodeNotFound, "/id", "")
+		}
+		subs, err := postgres.LoadSubstitutions(ctx, exec, scope(ctx), id)
+		if err != nil {
+			return err
+		}
+		v = costBOMView(b, subs)
+		return nil
+	})
+	return v, err
+}
+
+func costBOMView(b *costbom.BOM, subs []postgres.SubstitutionRecord) api.CostBOMView {
+	v := api.CostBOMView{BomID: b.ID, DocumentProfile: b.Profile, BaseSizeCode: b.BaseSize, ItemID: b.ItemID, SkuID: b.SkuID,
+		SpecRevision: b.SpecRevision, Status: string(b.Status), RootVersion: b.RootVersion, ActiveRevision: b.ActiveRevision,
+		LastRevision: b.LastRevision, Revisions: []api.CostBOMRevisionView{}, Substitutions: []api.SubstitutionView{}}
+	for _, r := range b.Revisions {
+		rev := api.CostBOMRevisionView{Revision: r.Number, Status: string(r.Status), ContentSHA256: r.Hash, Lines: []api.CostBOMLine{},
+			Surcharges: []api.CostBOMSurcharge{}, Contributors: append([]string{}, r.Contributors...), SavedBy: r.SavedBy, SavedAt: r.SavedAt,
+			VerifiedAt: r.VerifiedAt, SupersededAt: r.SupersededAt}
+		if r.VerifiedBy.ID != "" {
+			by := r.VerifiedBy
+			rev.VerifiedBy = &by
+		}
+		if e := r.End; e != nil {
+			by := e.By
+			rev.WithdrawnBy, rev.WithdrawnAt, rev.WithdrawReason = &by, e.At, e.Reason
+		}
+		for _, l := range r.Lines {
+			line := api.CostBOMLine{LineID: l.LineID, MaterialKind: l.MaterialKind, MaterialCode: l.MaterialCode, Unit: l.Unit,
+				GradingMode: l.GradingMode, ConsumptionPerUnit: l.ConsumptionPerUnit, WastageRatio: l.WastageRatio, ShrinkageFactor: l.ShrinkageFactor,
+				FabricWidthCM: l.FabricWidthCM, FabricGSM: l.FabricGSM, Measured: l.Measured, FormulaBasis: l.FormulaBasis}
+			if l.Supply != nil {
+				line.Supply = &api.SupplyRef{Kind: l.Supply.Kind, ID: l.Supply.ID, Revision: l.Supply.Revision}
+			}
+			for _, g := range l.Grades {
+				line.Grades = append(line.Grades, api.SizeGrade{SizeCode: g.SizeCode, ConsumptionPerUnit: g.ConsumptionPerUnit,
+					SizeCMDeltaMinor: g.SizeCMDeltaMinor, Currency: g.Currency, MinorUnits: g.MinorUnits})
+			}
+			rev.Lines = append(rev.Lines, line)
+		}
+		for _, c := range r.Surcharges {
+			rev.Surcharges = append(rev.Surcharges, api.CostBOMSurcharge{SurchargeID: c.SurchargeID, Kind: c.Kind, Scope: c.Scope, ColorCode: c.ColorCode,
+				MaterialCode: c.MaterialCode, MCQThreshold: c.MCQThreshold, MCQUnit: c.MCQUnit, AmountMinor: c.AmountMinor, Currency: c.Currency,
+				MinorUnits: c.MinorUnits, Allocation: c.Allocation, FeeCategory: c.FeeCategory})
+		}
+		// What CostBOMGuard v1 answers of the revision (cst/000007): the latest approved substitution
+		// with sample impact that produced it or an earlier revision.
+		for _, x := range subs {
+			if x.Status == "approved" && x.SampleImpact && x.DecidedRevision > 0 && x.DecidedRevision <= r.Number && x.DecidedAt.After(rev.SampleRequiredFrom) {
+				rev.SampleRequiredFrom = x.DecidedAt
+			}
+		}
+		v.Revisions = append(v.Revisions, rev)
+	}
+	for _, x := range subs {
+		sub := api.SubstitutionView{SubstitutionID: x.ID, OriginalLineID: x.LineID, OriginalMaterialCode: x.FromCode, SubstituteMaterialCode: x.ToCode,
+			ApplicableQuantity: x.Quantity, TargetSpecRevision: x.SpecRevision, CostDeltaMinor: strconv.FormatInt(x.CostDeltaMinor, 10),
+			Currency: x.Currency, MinorUnits: x.MinorUnits, LeadDaysDelta: x.LeadDays, SampleImpact: x.SampleImpact, SubstituteMeasured: x.Measured,
+			SubstituteEvidenceID: x.EvidenceID, Reason: x.Reason, Status: x.Status,
+			RequestedBy: kernel.ActorRef{Kind: kernel.ActorKind(x.RequestedByKind), ID: x.RequestedByID}, RequestedAt: x.RequestedAt,
+			DecidedAt: x.DecidedAt, DecidedRevision: x.DecidedRevision}
+		if x.DecidedByID != "" {
+			sub.DecidedBy = &kernel.ActorRef{Kind: kernel.ActorHuman, ID: x.DecidedByID}
+		}
+		v.Substitutions = append(v.Substitutions, sub)
+	}
+	return v
 }

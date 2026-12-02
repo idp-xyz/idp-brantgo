@@ -307,6 +307,9 @@ type ResolvedSnapshot struct {
 	Lines        []LineTotal
 	Components   []CostComponent
 	Adoptability Adoptability
+	// Estimate is the industry estimate the snapshot's evaluation includes (WBS S7-03), nil for a
+	// generic costing: the cost BOM revision and hash a quote on this snapshot is guarded against.
+	Estimate *EvaluatedEstimate
 }
 
 // SnapshotLookups answers CostSnapshotRef v1 lookups. It needs no permission beyond an active grant

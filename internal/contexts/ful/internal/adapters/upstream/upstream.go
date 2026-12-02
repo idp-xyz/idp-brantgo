@@ -144,6 +144,12 @@ func (STL) GuardPaymentCondition(ctx context.Context, exec bentopg.Executor, q s
 	return stlapi.ScanPaymentCondition(q, exec.QueryRow(ctx, stlapi.PaymentConditionSQL, stlapi.PaymentConditionArgs(q)...).Scan)
 }
 
+// GuardOverShipmentCredit runs OverShipmentCreditGuard v1 for q (ADR-BR-EXT-007), which locks the
+// order revision's live credit reservation FOR SHARE until FUL's transaction ends.
+func (STL) GuardOverShipmentCredit(ctx context.Context, exec bentopg.Executor, q stlapi.OverShipmentQuery) (stlapi.OverShipmentVerdict, error) {
+	return stlapi.ScanOverShipmentCredit(q, exec.QueryRow(ctx, stlapi.OverShipmentCreditSQL, stlapi.OverShipmentCreditArgs(q)...).Scan)
+}
+
 // PTY is FUL's port to PTY's party screening (R44): PartyScreeningGuard v1.
 type PTY struct{}
 

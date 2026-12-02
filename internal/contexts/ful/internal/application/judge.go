@@ -205,6 +205,13 @@ func (s Service) judgeAt(ctx context.Context, exec bentopg.Executor, sh *shipmen
 	if err = s.judgePayment(ctx, exec, j, scope, rel, now); err != nil {
 		return nil, err
 	}
+	if issue && sh.Apparel() {
+		// ADR-BR-EXT-007: what the confirmation ships over the ordered quantities is covered by the
+		// credit STL reserved for the order. After STL's payment condition, before STK and TRD.
+		if err = s.judgeOverShipment(ctx, exec, j, sh, before.OrderLines, now); err != nil {
+			return nil, err
+		}
+	}
 	if issue && sh.Route == shipment.RouteStock {
 		if err = s.issueStock(ctx, exec, j, sh, d, now); err != nil {
 			return nil, err
@@ -221,10 +228,70 @@ func (s Service) judgeAt(ctx context.Context, exec bentopg.Executor, sh *shipmen
 	if err = j.note(shipment.GuardOrder, refused); err != nil {
 		return nil, err
 	}
-	if err = j.note(release.GuardFulfilment, sh.CheckOrderLines(before.OrderLines)); err != nil {
+	if !sh.Apparel() {
+		// A generic shipment ships at most what each line orders (FUL-INV-001), as before.
+		if err = j.note(release.GuardFulfilment, sh.CheckOrderLines(before.OrderLines)); err != nil {
+			return nil, err
+		}
+		return j, nil
+	}
+	// An apparel shipment ships within the delivery tolerance OrderGuard v1 just answered, which
+	// holds the order row FOR SHARE until FUL commits (ADR-BR-EXT-007).
+	t, ok := tolerance(ov.Tolerance)
+	if ov.Known && ov.DocumentProfile != shipment.ProfileApparel {
+		ok = false
+	}
+	j.entries = append(j.entries, shipment.Entry{Name: "delivery_tolerance", Value: t.String() + "/total=" + sh.OrderTotal.String()})
+	var over error
+	switch {
+	case !ov.Known:
+		// CheckOrder refused the unknown order above; no tolerance is judged on it.
+	case !ok:
+		over = shipment.Reject(kernel.CodeReferenceInvalid, at, "The order's delivery tolerance is not readable")
+	default:
+		over = sh.CheckDeliveryTolerance(before.OrderLines, t)
+	}
+	if err = j.note(release.GuardFulfilment, over); err != nil {
 		return nil, err
 	}
 	return j, nil
+}
+
+// judgeOverShipment asks, for a confirmation of an apparel shipment that takes an order line beyond
+// its ordered quantity, STL's OverShipmentCreditGuard v1 whether the credit reserved for the order
+// revision covers what the order's lines have then shipped over (ADR-BR-EXT-007), and records its
+// answer. An excess no reservation covers — an order paid before shipment or held by its documents
+// has none — is COMMERCIAL_RELEASE_BLOCKED under the guard's own name, so no payment-condition
+// exception stands in for it. A confirmation that ships nothing over asks nothing.
+func (s Service) judgeOverShipment(ctx context.Context, exec bentopg.Executor, j *judgement, sh *shipment.Shipment,
+	before map[string]kernel.Decimal, now time.Time) error {
+	const at = "/args/shipment_id"
+	prices, _, err := postgres.LoadOrderLineAmounts(ctx, exec, scope(ctx), sh.Order.OrderID, sh.ID)
+	if err != nil {
+		return err
+	}
+	excess, taken, refused := sh.OverShipped(before, prices)
+	if !taken {
+		return nil
+	}
+	if refused != nil {
+		return j.note(shipment.GuardCredit, refused)
+	}
+	if s.Upstream.Credits == nil {
+		j.entries = append(j.entries, shipment.Entry{Name: shipment.GuardCredit, Value: shipment.NotWired + "/excess=" + excess.String()})
+		return j.note(shipment.GuardCredit, shipment.Reject(shipment.CodeCommercialReleaseBlocked, at,
+			"The shipment ships over the ordered quantities and no credit guard answers for the excess"))
+	}
+	q := stlapi.OverShipmentQuery{OrderID: sh.Order.OrderID, OrderRevision: sh.Order.OrderRevision, ExcessMinor: excess.String(), At: now}
+	v, err := s.Upstream.Credits.GuardOverShipmentCredit(ctx, exec, q)
+	if err != nil {
+		return err
+	}
+	j.entries = append(j.entries, shipment.Entry{Name: shipment.GuardCredit, Value: v.Evidence()})
+	if v.Satisfied() {
+		return nil
+	}
+	return j.note(shipment.GuardCredit, shipment.Reject(shipment.CodeCommercialReleaseBlocked, at, v.Reason()))
 }
 
 // screen asks PTY's PartyScreeningGuard v1 (R44) with FUL's executor on every party of sh, in party

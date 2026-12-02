@@ -38,3 +38,27 @@ func TestReceiptOfUnwrapsTheEmbeddedReceipt(t *testing.T) {
 		t.Fatalf("%+v, %v", r, err)
 	}
 }
+
+// quote.save_draft accepts delivery_tolerance over HTTP although the api member is json:"-" and
+// ai:"-" for the Q01 tool schema (S7-03, ADR-BR-EXT-007): the transport names the member by its
+// field, and a request that omits it leaves it nil, so its request hash is what it was.
+func TestQuoteSaveDraftCarriesTheDeliveryTolerance(t *testing.T) {
+	route := trdCommands(struct{ TRD }{}).commands[trdapi.CommandSaveDraft]
+	built, err := route.build("k1", []byte(`{"quote_id":"quote.1","expected_version":0,"data":{"document_profile":"apparel",
+		"delivery_tolerance":{"short_pct":"0.03","over_pct":"0.03","per_line_short_pct":"0.05","per_line_over_pct":"0.05"}}}`), 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := built.(trdapi.SaveDraft)
+	want := trdapi.DeliveryTolerance{ShortPct: "0.03", OverPct: "0.03", PerLineShortPct: "0.05", PerLineOverPct: "0.05"}
+	if got.Data.DeliveryTolerance == nil || *got.Data.DeliveryTolerance != want || got.Data.DocumentProfile != "apparel" {
+		t.Fatalf("command %+v", got.Data)
+	}
+	built, err = route.build("k2", []byte(`{"quote_id":"quote.1","expected_version":0,"data":{}}`), 1000)
+	if err != nil || built.(trdapi.SaveDraft).Data.DeliveryTolerance != nil {
+		t.Fatalf("a draft without a tolerance: %+v %v", built, err)
+	}
+	if _, err = route.build("k3", []byte(`{"quote_id":"quote.1","expected_version":0,"data":{"delivery_tolerance":{"extra_pct":"0.1"}}}`), 1000); err == nil {
+		t.Fatal("an unknown tolerance member is accepted")
+	}
+}

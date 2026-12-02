@@ -68,3 +68,33 @@ func ScanOrderState(orderID string, scan func(dest ...any) error) (OrderState, e
 func (s OrderState) ActiveFrom(revision int64) bool {
 	return s.Known && s.Status == OrderActive && s.OrderRevision >= revision
 }
+
+// OrderProfile v1 (S7-03, design 5.1 and 5.4) is the document profile of an order for a downstream
+// context whose own record serves the order — PUR states it on InspectionSubject v1 for QLT:
+//
+//	brant_trd.order_profile_v1(p_order_id text) RETURNS TABLE (known boolean, document_profile text)
+//
+// (migrations/trd/000016_trd_delivery_tolerance.sql). Like order_state_v1 it takes no lock and
+// applies no data scope: the profile is set when the order is prepared and never changes, and
+// whether goods are judged as apparel does not depend on who asks. known is false for an order that
+// does not exist in the caller's company.
+const (
+	OrderProfileFunction = "brant_trd.order_profile_v1"
+	OrderProfileSQL      = `SELECT known, document_profile FROM brant_trd.order_profile_v1($1)`
+)
+
+// OrderProfileArgs returns the arguments of OrderProfileSQL for order orderID.
+func OrderProfileArgs(orderID string) []any { return []any{orderID} }
+
+// ScanOrderProfile reads the row of OrderProfileSQL through scan: the order's document profile
+// (generic or apparel) and whether TRD has the order.
+func ScanOrderProfile(scan func(dest ...any) error) (profile string, known bool, err error) {
+	var p *string
+	if err = scan(&known, &p); err != nil {
+		return "", false, err
+	}
+	if p != nil {
+		profile = *p
+	}
+	return profile, known, nil
+}

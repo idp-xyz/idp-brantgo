@@ -116,6 +116,7 @@ type Approval struct {
 	EffectivityVersion int64
 	Revocation         *Act
 	Exception          *MarginException
+	Plugin             *PluginAck // the approved findings of the revision's plugin snapshot, nil for none
 	Fresh              bool
 	Changed            bool
 }
@@ -285,6 +286,7 @@ type ReviewDecision struct {
 	Reason       string
 	Evidence     []Evidence
 	Exception    *ExceptionClaim // approve
+	Plugin       *PluginAck      // approve: the plugin snapshot hash and rule IDs restated (plugin.go)
 }
 
 // Decider is the human who decides: the actor, its authority epoch and whether its grant holds
@@ -363,7 +365,11 @@ func (q *Quote) Decide(d ReviewDecision, by Decider, now time.Time) (*Review, *A
 	if err = timely(at, rev.Seal.ExpiresAt, d.ExpiresAt); err != nil {
 		return nil, nil, err
 	}
-	a := &Approval{ID: d.ApprovalID, ReviewID: review.ID, Revision: review.Revision, BusinessHash: review.BusinessHash, Target: review.Target,
+	ack, err := q.ackPlugin(d.Plugin, review)
+	if err != nil {
+		return nil, nil, err
+	}
+	a := &Approval{Plugin: ack, ID: d.ApprovalID, ReviewID: review.ID, Revision: review.Revision, BusinessHash: review.BusinessHash, Target: review.Target,
 		ExpectedActive: review.ExpectedActive, Rules: rulesOf(calc), Approved: act, ExpiresAt: kernel.Instant(d.ExpiresAt),
 		Effectivity: Valid, EffectivityVersion: 1, Fresh: true}
 	if d.Exception != nil {

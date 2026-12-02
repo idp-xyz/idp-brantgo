@@ -179,6 +179,9 @@ type Inspection struct {
 	OwnerTeam     string
 	Recorded      Act
 	Disposition   *Disposition
+	// Apparel is the style cell and the apparel checks the inspection bound (apparel.go); nil for an
+	// inspection without apparel checks.
+	Apparel *Apparel
 }
 
 // Valid reports whether the result counts: the inspection is not superseded.
@@ -212,6 +215,10 @@ type Request struct {
 	Reason        string
 	Evidence      []string
 	RequestHash   string
+	// ApparelItemID and ApparelChecks are the apparel members (apparel.go); none for every other
+	// recording.
+	ApparelItemID string
+	ApparelChecks []ApparelCheck
 }
 
 // Inputs are the facts a recording is judged on.
@@ -223,6 +230,7 @@ type Inputs struct {
 	Sources     map[string]string      // the EVD sources the recorder reads: ID → content SHA-256
 	Report      *Binding               // the report file EVD showed the recorder; nil when none
 	Agency      *Agency                // PTY's answer for the cited agency; nil when PTY has none
+	ApparelItem *ApparelItemFact       // CAT's answer for the style a recording with apparel checks names; nil when none
 	Recorder    kernel.ActorRef
 	Epoch       int64
 	Team        string
@@ -238,7 +246,8 @@ type Inputs struct {
 // inspected quantity that would make the subject's valid inspections cover more than its quantity
 // (INSPECTION_QUANTITY_EXCEEDED: inspect again by superseding); an agency PTY does not show or whose
 // role is not an inspection agency's (REFERENCE_INVALID) or that is not current (REFERENCE_STALE); a
-// standard, evidence or report the recorder does not read (REFERENCE_INVALID).
+// standard, evidence or report the recorder does not read (REFERENCE_INVALID); for a recording with
+// apparel checks, a style or evidence of a check it cannot bind (bindApparel, REFERENCE_INVALID).
 func Record(req Request, in Inputs) (*Inspection, *Inspection, error) {
 	s := in.Subject
 	switch {
@@ -297,12 +306,17 @@ func Record(req Request, in Inputs) (*Inspection, *Inspection, error) {
 	if in.Report == nil || in.Report.ID != req.ReportFileID {
 		return nil, nil, fail(kernel.CodeReferenceInvalid, "/args/report_file_id", "File is not accessible")
 	}
+	apparel, err := bindApparel(req, in)
+	if err != nil {
+		return nil, nil, err
+	}
 	now := kernel.Instant(in.Now)
 	i := &Inspection{ID: req.ID, Status: StatusRecorded, RowVersion: 1, Seq: seq + 1, Subject: *s, Inspected: req.Inspected,
 		Conforming: req.Conforming, Nonconforming: req.Nonconforming, Sampling: req.Sampling,
 		Standard: Binding{ID: req.StandardID, SHA256: standard}, Inspector: inspector, Report: *in.Report,
 		InspectedAt: kernel.Instant(req.InspectedAt), Supersedes: req.Supersedes, Reason: req.Reason, Evidence: slices.Clone(req.Evidence),
-		RequestHash: req.RequestHash, OwnerActor: in.Recorder.ID, OwnerTeam: in.Team, Recorded: Act{By: in.Recorder, Epoch: in.Epoch, At: now}}
+		RequestHash: req.RequestHash, OwnerActor: in.Recorder.ID, OwnerTeam: in.Team, Recorded: Act{By: in.Recorder, Epoch: in.Epoch, At: now},
+		Apparel: apparel}
 	if old != nil {
 		old.Status, old.RowVersion, old.SupersededBy, old.SupersededAt = StatusSuperseded, old.RowVersion+1, i.ID, now
 	}

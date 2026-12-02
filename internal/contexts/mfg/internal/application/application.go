@@ -61,12 +61,25 @@ func Rules() []authorization.Rule {
 
 // Service runs MFG's use cases. Demands is PUR's SubcontractDemand v1; nil refuses an issue that
 // cites a commitment. Handovers is the composition root's port to STK's MaterialHandover v1 (R42);
-// nil refuses a handover. MFG does not import STK.
+// nil refuses a handover. MFG does not import STK. Profiles is TRD's OrderProfile v1 (S7-03): the
+// document profile InspectionSubject v1 states of the order a subcontract operation serves; nil
+// states none.
 type Service struct {
 	Ledger    *action.Ledger
 	Clock     application.Clock
 	Demands   purapi.SubcontractDemands
 	Handovers api.Handovers
+	Profiles  OrderProfiles
+}
+
+// OrderProfiles is MFG's port to TRD's OrderProfile v1 (brant_trd.order_profile_v1; WBS S7-03,
+// apparel plugin design 5.4): the document profile of an order, read with MFG's own executor inside
+// the read that answers InspectionSubject v1, without a lock and without the caller's data scope —
+// whether garments a subcontractor made are judged as apparel does not depend on who asks. known is
+// false for an order TRD does not have in the caller's company. MFG has no Context Map edge to TRD
+// yet, so the composition root implements the port on TRD's published SQL; MFG does not import TRD.
+type OrderProfiles interface {
+	OrderProfile(ctx context.Context, exec bentopg.Executor, orderID string) (profile string, known bool, err error)
 }
 
 func scopeOf(ctx context.Context) kernel.Scope {

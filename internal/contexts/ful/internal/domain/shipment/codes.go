@@ -9,6 +9,7 @@ const (
 	CodeTradeComplianceNotClear      = "TRADE_COMPLIANCE_NOT_CLEAR"
 	CodeExportLicenseRequired        = "EXPORT_LICENSE_REQUIRED"
 	CodeShipmentQuantityExceeded     = "SHIPMENT_QUANTITY_EXCEEDED"
+	CodeDeliveryToleranceExceeded    = "DELIVERY_TOLERANCE_EXCEEDED"
 	CodeQualityReleaseRequired       = "QUALITY_RELEASE_REQUIRED"
 	CodeQualityReleaseInsufficient   = "QUALITY_RELEASE_INSUFFICIENT"
 	CodeSupplierDeliveryUnverified   = "SUPPLIER_DELIVERY_UNVERIFIED"
@@ -25,6 +26,10 @@ const (
 	// CodeIndependentReviewRequired (422): the credit manager evaluated the release an exception
 	// would grant (S5R-D28; role templates' independence of commercial_release.grant_exception).
 	CodeIndependentReviewRequired = "INDEPENDENT_REVIEW_REQUIRED"
+	// CodePackingRatioMismatch and CodeContainerCapacityExceeded (422): what the industry plugin's
+	// packing.validate.v1 found of an apparel packing record (apparel design 5.4; packing_apparel.go).
+	CodePackingRatioMismatch      = "PACKING_RATIO_MISMATCH"
+	CodeContainerCapacityExceeded = "CONTAINER_CAPACITY_EXCEEDED"
 )
 
 // Codes maps every code of the shipment rules to its category.
@@ -33,6 +38,7 @@ var Codes = map[string]kernel.Category{
 	CodeTradeComplianceNotClear:      kernel.CategoryConflict,
 	CodeExportLicenseRequired:        kernel.CategoryConflict,
 	CodeShipmentQuantityExceeded:     kernel.CategoryConflict,
+	CodeDeliveryToleranceExceeded:    kernel.CategoryConflict,
 	CodeQualityReleaseRequired:       kernel.CategoryConflict,
 	CodeQualityReleaseInsufficient:   kernel.CategoryConflict,
 	CodeSupplierDeliveryUnverified:   kernel.CategoryConflict,
@@ -47,6 +53,8 @@ var Codes = map[string]kernel.Category{
 	CodeStockInsufficient:            kernel.CategoryConflict,
 	CodeStockReservationConflict:     kernel.CategoryConflict,
 	CodeIndependentReviewRequired:    kernel.CategoryInvalid,
+	CodePackingRatioMismatch:         kernel.CategoryInvalid,
+	CodeContainerCapacityExceeded:    kernel.CategoryInvalid,
 }
 
 // Reject returns a rejection with a code of the shipment rules or a shared kernel code, at path.

@@ -39,6 +39,8 @@ const (
 	KindExportTaxPolicy          Kind = "export_tax_policy"
 	// One price of the sales price list (owner decision 2026-11-18).
 	KindSalesPrice Kind = "sales_price"
+	// The usable volume and payload of one container type (apparel design 5.4, APP-D06).
+	KindContainerSpec Kind = "container_spec"
 )
 
 // Closed values the rules below compare.
@@ -234,6 +236,17 @@ type PricingPolicy struct {
 	MaxFXAgeSeconds     int64  `json:"max_fx_age_seconds"`
 	TaxProfile          Ref    `json:"tax_profile"`
 	TargetMargin        string `json:"target_margin,omitempty"`
+	// Apparel is the company's apparel policy (WBS S7-03, APP-D01 and APP-D03), omitted when the
+	// policy states none.
+	Apparel *ApparelPolicy `json:"apparel,omitempty"`
+}
+
+// ApparelPolicy is the sample stage an apparel quote needs approved, and whether a missing
+// approval and an unmeasured cost BOM parameter block or need approval.
+type ApparelPolicy struct {
+	RequiredSampleStage string `json:"required_sample_stage"`
+	SampleMissing       string `json:"sample_missing"`
+	Unmeasured          string `json:"unmeasured"`
 }
 
 // SalesPrice is one price of the sales price list (owner decision 2026-11-18): UnitPrice of
@@ -499,6 +512,8 @@ func Validate(id string, c Content) error {
 		return checkTargetMargin(c.PricingPolicy)
 	case KindSalesPrice:
 		return checkSalesPrice(c.SalesPrice)
+	case KindContainerSpec:
+		return checkContainerSpec(c.ContainerSpec)
 	case KindNumberSequence:
 		if !zone(c.NumberSequence.TimeZone) {
 			return invalid("/args/data/time_zone")
@@ -554,6 +569,29 @@ func checkSalesPrice(p *SalesPrice) error {
 	}
 	if basis, err := kernel.ParseDecimal(p.PriceBasisQuantity, kernel.QuantityFormat); err != nil || basis.Sign() <= 0 {
 		return kernel.Reject(kernel.CodeInvalidKnownValue, "/args/data/price_basis_quantity", "A price basis quantity is positive")
+	}
+	return nil
+}
+
+// ContainerSpec is what the company plans a full container load with (apparel design 5.4, APP-D06):
+// the net volume a container of ContainerType takes in CBM and the payload it carries in KG. The
+// numbers are the company's, by carrier or customer; the design's example is 40HQ at 68 CBM and
+// 26,000 KG. ContainerType is fixed by the first publication.
+type ContainerSpec struct {
+	Name          string `json:"name"`
+	ContainerType string `json:"container_type"`
+	NetVolumeCbm  string `json:"net_volume_cbm"`
+	PayloadKg     string `json:"payload_kg"`
+}
+
+// checkContainerSpec requires a positive net volume and a positive payload: a container that takes
+// nothing is not a specification.
+func checkContainerSpec(p *ContainerSpec) error {
+	if v, err := kernel.ParseDecimal(p.NetVolumeCbm, kernel.QuantityFormat); err != nil || v.Sign() <= 0 {
+		return kernel.Reject(kernel.CodeInvalidKnownValue, "/args/data/net_volume_cbm", "A container's net volume is positive")
+	}
+	if v, err := kernel.ParseDecimal(p.PayloadKg, kernel.QuantityFormat); err != nil || v.Sign() <= 0 {
+		return kernel.Reject(kernel.CodeInvalidKnownValue, "/args/data/payload_kg", "A container's payload is positive")
 	}
 	return nil
 }

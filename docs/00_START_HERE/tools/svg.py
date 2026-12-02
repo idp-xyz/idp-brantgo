@@ -1113,10 +1113,10 @@ def apparel_plugin_architecture() -> str:
     body.append(_text(46, 360, "四大核心上下文扩展点 ＋ AI 层（单写者事实权威留在既有 Context · 严禁上下文反向导入 internal/plugins）", 12.0, TEAL, "700", "start"))
 
     ext_cols = [
-        ("CAT", "Core/Supp", "款色码 ＋ 样衣批准", "Item 矩阵 · SampleApproval", "发布 SampleGuard v1", "brant_cat 000005–06"),
-        ("CST", "Core", "成本 BOM ＋ 替代审批", "CostBOM · 消耗公式 · 替代", "发布 CostBOMGuard v1", "brant_cst 000004–05"),
+        ("CAT", "Core/Supp", "款色码 ＋ 样衣批准", "Item 矩阵 · SampleApproval", "发布 SampleGuard v1", "cat 000005–06、08–09"),
+        ("CST", "Core", "成本 BOM ＋ 替代审批", "CostBOM · 消耗公式 · 替代", "发布 CostBOMGuard v1", "brant_cst 000004–07"),
         ("INQ / TRD", "Core", "模板绑定 ＋ 校验合并", "document_profile 防混单", "Q01.industry 接 SampleGuard", "inq/000005 · trd/000013"),
-        ("QLT / FUL", "Supp", "质检参数 ＋ 尺码配比", "色差缩水 · Assortment 配比", "禁跨模板订单合并出运", "qlt/000004 · ful/000012"),
+        ("QLT / FUL", "Supp", "质检参数 ＋ 尺码配比", "色差缩水 · Assortment 配比", "禁跨模板订单合并出运", "qlt/000004 · ful/000012–14"),
         ("TSK / AI", "AI", "语义 ＋ 断言 ＋ 指纹", "ExecutionBundle 绑插件版本", "升级触发 CT14 暂停", "ai/000006"),
     ]
     ew, egap = 196, 17
@@ -1172,7 +1172,7 @@ def apparel_domain_er() -> str:
             "dye_lot_policy（同缸策略引用）",
         ]),
         (302, 162, 244, 154, "sample_approval & revision", [
-            "PK (tenant, company, sample_id)",
+            "PK (…, sample_approval_id)",
             "绑定 sku_id ＋ spec_revision",
             "stage: proto/fit/pp_sample/ship",
             "status: draft→approved→revoked",
@@ -1244,8 +1244,8 @@ def apparel_domain_er() -> str:
 
     # Bottom Lock Order Strip
     body.append(_box(28, 492, W - 56, 50, NAVY, NAVY, 8))
-    body.append(_text(W / 2, 513, "事务内确定性无环锁序（ADR-BR-011 扩展）：本聚合根 FOR UPDATE → brant_auth → brant_ext → brant_cat (SkuGuard ＋ SampleGuard) → brant_cst (Adoptability ＋ CostBOM) → inq → pol → pty", 10.3, "#ffffff", "700"))
-    body.append(_text(W / 2, 532, "全部 10 个新迁移表强制启用 FORCE ROW LEVEL SECURITY（app.tenant_id / app.company_id），最小授权写入 deploy/postgres/10_app_grants.sql", 9.8, "#bdd5dd", "400"))
+    body.append(_text(W / 2, 513, "事务内确定性无环锁序（ADR-BR-011 扩展）：本聚合根 FOR UPDATE → brant_auth → brant_ext → brant_cat (SampleGuard → SkuGuard) → brant_cst (Adoptability ＋ CostBOM) → inq → pol → pty", 10.3, "#ffffff", "700"))
+    body.append(_text(W / 2, 532, "全部新表强制启用 FORCE ROW LEVEL SECURITY（app.tenant_id / app.company_id），最小授权写入 deploy/postgres/10_app_grants.sql", 9.8, "#bdd5dd", "400"))
 
     return _svg(W, H, "".join(body), "服装插件领域聚合、Schema 归属与无环锁序图")
 

@@ -215,10 +215,22 @@ type Data struct {
 	LegalTerms       *Ref         `json:"legal_terms_ref,omitempty"`
 	// CostBOM cites a cost BOM. Omitted when absent, so a draft that does not cite one hashes as it did.
 	CostBOM *CostBOMRef `json:"cost_bom_ref,omitempty"`
+	// DeliveryTolerance is the short and over shipment the contract allows (tolerance.go). Omitted
+	// when the draft states none, so such a draft hashes as it did.
+	DeliveryTolerance *DeliveryTolerance `json:"delivery_tolerance,omitempty"`
 	// ConversionMode is how the sealed quote converts into orders (TRD-INV-024): empty or
 	// single_full is today's one full_v1 order and is omitted; multi_order opts into
 	// order.prepare_partial. Omitted from the draft hash when it is the default.
 	ConversionMode string `json:"conversion_mode,omitempty"`
+	// Waivers are the relaxations an apparel quote asks for (WBS S7-03, APP-VAL-05): each needs an
+	// explicit approval. Omitted when absent, so a draft without them hashes as it did.
+	Waivers []Waiver `json:"apparel_waivers,omitempty"`
+}
+
+// Waiver is one relaxation: its kind (dye_lot_tolerance or size_surcharge) and why.
+type Waiver struct {
+	Kind   string `json:"kind"`
+	Reason string `json:"reason"`
 }
 
 // Hash returns the content hash of the draft as saved: the SHA-256 of its canonical JSON (the
@@ -359,6 +371,9 @@ func CheckDraft(d Data, sources map[string]bool) error {
 		}
 	}
 	if err := d.checkConversion(); err != nil {
+		return err
+	}
+	if _, err := d.DeliveryTolerance.Ratios(p + "/delivery_tolerance"); err != nil {
 		return err
 	}
 	return readable(d, sources)

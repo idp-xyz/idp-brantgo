@@ -1,4 +1,4 @@
-# IDP Brant · Go + DDD + Bento-Go · S1–S6 local on 2026-11-23 (archive V1.11); S6-06 partial; G5 simulated NO-GO
+# IDP Brant · Go + DDD + Bento-Go · S1–S6 (S6-06 partial); apparel plugin S7-01 to S7-04 built, S7-03 and S7-04 on a local branch, not on main (archive V1.15, 2026-12-01); G5 simulated NO-GO
 
 **IDP Brant is one product repository and one Go module. Business code will be organized by DDD bounded context; IDP-Bento-Go stays a separate repository referenced as a Go module version.**
 
@@ -9,6 +9,8 @@
 - The master archive (DDD, contracts, plans, gates, ADRs) lives in `docs/` and is published with the repository. `docs/00_START_HERE/00_INDEX.html` is its entry page.
 
 M0 built the engineering baseline. S1 (master data and inquiry) is done: EVD, PTY with party screening, trading profiles, address roles and service roles, CAT with item-code mappings, INQ, POL (all eighteen configuration kinds and ConfigGuard) and the screening lists of reference data run on PostgreSQL 16 behind an HTTP API that accepts OIDC access tokens. Role templates with separation of duties are generated from the archive, and the candidate OpenAPI document is generated from the transport. `brant-cli foundation-demo` publishes a synthetic foundation. S2 (sourcing and costing) is done too: SUP supply conditions with SupplyConditionGuard v1, and CST costing contexts, measurements, deterministic scenario evaluation, frozen cost snapshots, source denial and AdoptabilityGuard v1; T02's 660.00 USD baseline freezes on PostgreSQL 16. S3 (quotes, acceptance, orders, purchase drafts) is done as well: TRD quotes freeze with the server calculation and a business hash, pass an independent review (with margin exceptions), are formalized with a number, document bytes and commit evidence, and become contracts when a verified acceptance arrives in time under the governing law's rule; sales orders activate after an independent review acknowledges every upstream risk and move through hashed revisions by amendment; PUR prepares purchase drafts from active order lines against a demand allocation. BRC-001 runs end to end over HTTP on PostgreSQL 16 (quote 960.00, order 960.00, purchase draft 600.00). S5 (the B0 pilot extension, run before S4 by the owner's decision) is done: four new contexts, QLT (inspections and quality releases by our own QC), STL (customer credit and CreditGuard, fund records and applications, order accounts and PaymentConditionGuard, settlement statements with business receivables and payables, credit notes, reversals and cross-currency applications, charges and the order operating result, opening balances), CNX (trade compliance and TradeComplianceGuard, export licences, customs declarations, purchase invoices, tax refund cases, certificates, document bundles and external reconciliation, all as manual paths) and FUL (shipments with the order fulfilment root, milestones, export lots, the commercial release, bookings, shipment documents and insurance); PUR purchase commitments, supplier direct deliveries and commitment changes; TRD activation and amendment behind STL's credit and CNX's trade compliance guards, and order ends and amendments on FUL's and PUR's facts; CAT declaration profiles; the Inbox dispatcher (S4-06a) carries order events to STL, CNX, PUR and FUL. BRC-001 runs over HTTP from the active order to shipment, documents, settlement, write-off and China materials (operating result 300.00 USD, 31.25 %). External professional systems are manual paths and credit, compliance, licence and tax data are synthetic; G3 and G4 are NO-GO (simulated review). The connection to a real identity provider is deferred to the B0 pilot gate. S4 (business tasks and AI-native operation) and the S5R revision round that ran inside it are done, with a partial live-model arm: TSK keeps business tasks (thirteen states, AI and manual control, goal verification against TRD's GoalReadiness v1, action executions with reconciliation, and the stop barrier), and `internal/ai` (schema `brant_ai`) holds the capability gateway, delegations, approval grants, budgets, the model-call ledger, the executor and agent runner, restricted file extraction with source locators, the EER adapter and the BIP port. The Q01 evaluation suite passes 70 of 70 scripted trials locally and in GitHub Actions; on the live model only the normal family ran (4 of 4), and 13 families, a real, redacted RFQ with a manual baseline (AN12) and the owner-operated trials did not. G2 is NO-GO by the owner's decision E-9 (simulated; the review was not held). The 47 S5R decisions are implemented by units R1–R13; S5R-11's reference-load target is unmeasured. The follow-up of 2026-11-20 (archive V1.10) is on the integration branch: R14 reads confirmed shipped quantity by commitment line (Context Map R82), and F2 refuses actor kind `ai` on every writing HTTP route. A full live run on 74743b8, `live-20261120T054323Z`, started all 70 trials and passed 15 (normal 5/5, ct14 5/5, the 2 an06 trials and the 3 an11 trials that ran to the end); 40 were not executed in substance because the model service refused or did not answer, and the run is not evidence that the other families passed. ADR-BR-IMP-003 is registered with simulated review SR-86. Unit L1 is merged (e9966e9, merge ad704e3): on the live suite a trial the model service did not let run is NOT EXECUTED, and the scripted-only families reads, feedback and an08 are NOT APPLICABLE, never a pass and never a failure. On 224ffcf the re-run `live-20261120T122849Z` finished: 45 trials, 35 passed, 0 not executed; seven families passed 5/5, and `an01` and `an03` failed 0/5. Together with `normal` 5/5 from `live-20261120T054323Z`, 8 of 10 live-applicable families are 5/5. `an05` was left out of that finished run after `live-20261120T120042Z` stopped on `maxSteps: 1`. AN12 and the owner-operated trials are still not executed. G2 stays NO-GO (simulated).
+
+The apparel industry plugin `industry.apparel` (WBS S7-01 to S7-04; design and what was built in `docs/05_TACTICAL_DDD/07_IDP_Brant_Apparel_Industry_Plugin_Detailed_Design_V0.1.html`) is built. S7-01 (the plugin platform `brant_ext`, the immutable `document_profile` of RFQs, quotes, orders and shipments) is on `main` with pull request #17, and the deliverables of S7-02 (CAT styles with their colour and size matrix, sample approvals and SampleGuard v1; CST versioned cost BOMs with size grades, minimum surcharges, substitutions and CostBOMGuard v1) with #18. S7-03 (the plugin itself: the cost estimate under a sourcing mode `full_package` or `cut_make_trim`, quote validation with stored findings, delivery tolerance with caps and credit for an over shipment, apparel inspection checks, ratio packing and the container check) and S7-04 (the AI industry contracts, a second execution bundle `q01.agent.apparel` with the plugin's fingerprint, `Q01.industry` as the union of the platform's checks and the plugin's) are on the local branch `s7/03-apparel-plugin` at `4e0926b`: as of 2026-12-01 **not pushed and not on `main`**, with no remote CI run. On that commit `CI=true make check`, `CI=true make integration SHARDS=4` (881 bootstrap tests) and the scripted evaluation (17 families, 85 of 85 trials) pass locally; `make race` and the live suites did not run, and the three new evaluation families have never run on a live model. What is not built (three declared agent actions that are not bound, one style per RFQ, and eleven more) is chapter 11 of the design page. Six business parameters (`APP-D01` to `APP-D06`) still wait for a person of the trade.
 
 ## Layout
 
@@ -27,7 +29,9 @@ internal/contexts/pty/            PTY: parties with role sets and contacts; conf
                                   lists and PartyScreeningGuard v1; TradingProfileGuard v1 and AddressRoleGuard v1 for TRD;
                                   PartyGuard v1 for PUR
 internal/contexts/cat/            CAT: SKUs and specification revisions, item-code mappings; SkuRef and ItemCodeMappingRef lookups;
-                                  SkuGuard v1 for TRD
+                                  SkuGuard v1 for TRD; styles (items) with their colour and size matrix and measured
+                                  parameters, sample approvals and SampleGuard v1 (S7-02); SkuStyleProfile v1 for INQ and
+                                  TRD (S7-03)
 internal/contexts/inq/            INQ: customer RFQs draft, ready, cancelled, closed; RfqLineRef and RfqRef (with customer and
                                   contact) lookups, RfqGuard v1
 internal/contexts/sup/            SUP: supplier RFQs; supplier offers, purchase terms and logistics offers in sealed
@@ -40,7 +44,10 @@ internal/contexts/pol/            POL: twenty configuration kinds (S3 adds legal
                                   configuration, with its lookup) and the pricing policy's target margin (S4 G4a)
 internal/contexts/cst/            CST: costing contexts and measurements in sealed revisions, the calculation rules, cost
                                   scenarios with deterministic evaluations, frozen cost snapshots (once per scenario),
-                                  source attestations and denials; CostSnapshotRef lookup and AdoptabilityGuard v1
+                                  source attestations and denials; CostSnapshotRef lookup and AdoptabilityGuard v1;
+                                  versioned cost BOMs with size grades, minimum surcharges and substitutions, and
+                                  CostBOMGuard v1 (S7-02); an apparel scenario cites a cost BOM, states its sourcing mode
+                                  and is estimated by the profile's cost provider (S7-03)
 internal/contexts/trd/            TRD (S3; S5 wiring): QuoteRoot working drafts, the human freeze with the server calculation
                                   (calc), its commercial document and business hash (Python protocol.py, golden vectors),
                                   internal metadata, the root's object control and control epoch fence; review requests,
@@ -100,6 +107,15 @@ internal/contexts/ful/            FUL (S5): shipments, packing and the order ful
 internal/contexts/tsk/            TSK (S4): business tasks (thirteen states; AI and manual control; goal verification against
                                   TRD's GoalReadiness v1), action executions with reconciliation and the stop barrier;
                                   consumer of TRD's facts for task progress
+internal/plugins/apparel/         industry.apparel 0.1.0 (S7-03, S7-04; trade-extension.v1): pure functions only, no database,
+                                  network or clock. cost.estimate.v1 reads a verified cost BOM (consumption by size, width
+                                  and weight formulas, minimum surcharges, one-off fees) inside cost_scenario.evaluate: in
+                                  cut_make_trim it adds components, in full_package it states usage only; quote.validate.v1
+                                  judges an apparel quote at quote.freeze and quote.activate (APP-VAL-01..05), its findings
+                                  stored per revision; inspection.validate.v1 judges apparel checks at quality_release.grant;
+                                  packing.validate.v1 judges ratio packing, the carton and the container (APP-PACK-01..06);
+                                  the AI contracts (semantics, context, task profile, declared actions, outcome checks);
+                                  the optional apparel.crm.bridge, loaded only when CRM is composed
 internal/ai/                      the AI layer (S4; schema brant_ai): delegations, approval grants, the model-call ledger and
                                   ExecutionBundle; subpackages capability, gateway, policy, approvalgrant, proposal,
                                   execution (executor and agent runner), ingest and locate (restricted file extraction and
@@ -121,13 +137,20 @@ internal/foundation/authorization/ command rules (human-only commands), authorit
 internal/foundation/messaging/    Outbox relay, HTTP webhook publisher, dead letters with alerts and human replay (ADR-BR-015);
                                   Inbox consumer that deduplicates by event ID; subscriptions the contexts declare and
                                   the Dispatcher that delivers to them in process, each in its context's own transaction
+internal/foundation/plugin/       the plugin platform (S7-01; schema brant_ext, not a bounded context): manifest and the tested
+                                  version combinations, the registry of extension points (one cost provider and one
+                                  validator of each kind per document profile), the company's activation with
+                                  plugin.enable, plugin.enter_readonly and plugin.disable, PluginGuard v1, and the ports of
+                                  the five AI industry contracts (S7-04)
 internal/foundation/strictjson/   closed-structure request decoding (C7): 1 MiB, 64 levels, 100,000 values; no duplicate keys, null, floats, unknown fields
 migrations/manifest/contexts.txt  order of migration directories
 migrations/auth/                  brant_auth: authority guard row per scope, local authorization projection (FORCE RLS)
 migrations/msg/                   brant_msg: dead letters of the Outbox relay (FORCE RLS)
 migrations/ref/                   brant_ref: screening and country programme list versions and entries, immutable (FORCE RLS)
 migrations/{evd,pty,cat,pol,inq,sup,cst,trd,pur,qlt,stl,cnx,ful,tsk}/ brant_<bc>: each context's tables and command ledger (FORCE RLS, immutability triggers)
-migrations/ai/                    brant_ai: delegations, model calls and proposals (FORCE RLS)
+migrations/ext/                   brant_ext: plugin activations and their history (FORCE RLS); after ref, before the contexts
+migrations/ai/                    brant_ai: delegations, model calls, proposals and execution bundles with their plugin
+                                  fingerprint (FORCE RLS)
 deploy/postgres/                  roles (brant_migrator, brant_app) and application grants
 scripts/dev-postgres.sh           development PostgreSQL 16 container brant-pg16 on 127.0.0.1:55471 (optional WAL archiving)
 scripts/pg-prepare.sh             one database ready for the tests: roles, migrations (twice: idempotent), grants; CI and make
@@ -135,7 +158,8 @@ scripts/test-shards.sh            internal/bootstrap in shards, the other packag
 scripts/backup-restore.sh         logical, PITR and upgrade drills with consistency checks (make drill)
 tests/load/                       black-box load generator over the HTTP API with a local OIDC issuer (make load); 2 dispatch
                                   workers by default and the S5R-D07 / S5-11 threshold checks (-assert)
-tests/ai-evaluation/              Q01 evaluation suite (S4-07, BC-AT28): 14 families; the scripted model (make ai-eval, also a
+tests/ai-evaluation/              Q01 evaluation suite (S4-07, BC-AT28): 17 families since S7-04 (13 applicable on a live
+                                  model, 4 scripted-only; the three apparel families have run on the scripted model only); the scripted model (make ai-eval, also a
                                   CI job) or a live model service behind a build tag (make ai-eval-live, never under CI=true)
 ops/runbook-outbox-relay.md       operations runbook: relay latency targets and alerts (S5R-D07), metrics, lag, dead letters
 contracts/openapi/                candidate OpenAPI 3.1 document, generated by tools/openapigen
@@ -203,6 +227,8 @@ Against another PostgreSQL 16:
 4. `IDP_BRANT_POSTGRES_DSN` (as `brant_app`) and `IDP_BRANT_MIGRATOR_DSN` for the integration tests; `IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-worker -sink https://...` to relay events, or `-dispatch` to deliver them in process to the subscriptions of the contexts (each consumer's system actor `system:inbox.<consumer>` needs `go run ./cmd/brant-admin inbox -tenant t -company c` once per company). Run at least two `-dispatch` workers; `-metrics-listen 127.0.0.1:9464` serves their relay metrics, and `ops/runbook-outbox-relay.md` covers lag and dead letters.
 
 ## Status of evidence
+
+S7 apparel plugin (archive V1.15, built 2026-12-01; the code and its gates are of 2026-11-27 in UTC+8, 2026-11-26 19:10 to 19:20 UTC): S7-01 is DONE_CI (pull request #17, merge `d536161`, GitHub Actions push run 45388078660). The deliverables of S7-02 are on `main` (pull request #18, merge `f209800`, push run 45808514661); the estimate and the dye-lot allocation its acceptance names are S7-03's, so S7-02 is DONE_LOCAL. S7-03 and S7-04 are DONE_LOCAL on the local branch `s7/03-apparel-plugin` at `4e0926b`, which is not pushed and not on `main`: no GitHub Actions run exists for them. Local gates on that commit (WSL Ubuntu 24.04, PostgreSQL 16 container `brant-pg16-s703m`, port 56748): `CI=true make check` 0; `CI=true make integration SHARDS=4` 0 with 881 bootstrap tests (228+212+206+235) and 221 other packages; `CI=true make ai-eval` 0 with 85 of 85 scripted trials in 17 families. Not executed: `make race`, `make ai-eval-live`, `make eer-live`; no live-model run of the families `apparel`, `apparel_sample` and `apparel_ct14` exists. Evidence: `docs/09_IMPLEMENTATION_PLAN/17_S7_EVIDENCE/`. S7-06 (the web workbench) is in progress in another repository; this repository holds only the list reads and read schemas made for it (pull requests #18 to #22), and the archive holds no evidence of the workbench.
 
 S6, 2026-11-23 (archive V1.11, branch `s6/business`, tip `9e2502a`, pushed): S6-07, S6-01, S6-02, S6-03, S6-04 and S6-05 are DONE_LOCAL. S6-06 is PARTIAL. The local tip gate on PostgreSQL 16 container `brant-pg16`, port 55471, is db 0 (106 migrations already recorded) and integration 0 (795 tests, SHARDS=4, 208+193+184+210, wall 8m04s) for the regression at `95e011a` merged as `9e2502a`. G5 is a simulated NO-GO: no real customer, no human sign-off, no release metric, and no live Single Window or Golden Tax. A GitHub Actions conclusion for `9e2502a` is not in this archive, so none of S6 is DONE_CI. `make race`, `make ai-eval-live` and `make eer-live` were not run for this version. The report and evidence are `docs/09_IMPLEMENTATION_PLAN/14_IDP_Brant_S6_Execution_Report_V0.1.html` and `15_S6_EVIDENCE/`. This version does not change product behaviour.
 

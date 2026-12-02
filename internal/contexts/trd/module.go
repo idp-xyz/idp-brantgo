@@ -37,6 +37,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/bento"
 	"go.idp.xyz/idp-brant/internal/foundation/messaging"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 )
 
 // Module is TRD wired to PostgreSQL through its own IDP-Bento-Go transaction owner.
@@ -126,6 +127,16 @@ func STLCreditGuard() CreditGuard { return guards.STLCredit }
 // CNXTradeComplianceGuard is CNX's TradeComplianceGuard v1 (R58, TRD-INV-023) on CNX's published
 // contract: brant_cnx.guard_trade_compliance_v1, called with TRD's executor.
 func CNXTradeComplianceGuard() TradeComplianceGuard { return guards.CNXTradeCompliance }
+
+// UsePlugins gives TRD the registry of industry plugins and CAT's style cells (WBS S7-03). The
+// composition root calls it once, before TRD serves a command: TRD asks the registry for the quote
+// validator of a quote's document profile and never imports a plugin. Without it a quote of an
+// industry profile is refused at freeze and at activation, never accepted unchecked.
+func (m *Module) UsePlugins(registry *plugin.Registry, styles catapi.StyleLookups) {
+	if m != nil {
+		m.Plugins, m.Upstream.Styles = registry, styles
+	}
+}
 
 // New wires TRD to db, a transaction owner that belongs to TRD alone, to the lookups of its
 // upstream contexts and to the guards of STL and CNX. The freeze calls the guard functions of CAT,

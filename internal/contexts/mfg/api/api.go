@@ -276,6 +276,16 @@ type SubcontractView struct {
 // InspectionSubject is InspectionSubject v1 for kind mfg_subcontract_operation (R25). Code is
 // empty when the subcontract can be inspected. Quantity is the subcontracted quantity, a source
 // claim's completion is not a release, and this value is not a stock receipt.
+//
+// DocumentProfile is the document profile of the sales order the operation serves, as TRD's
+// OrderProfile v1 states it (generic or apparel; WBS S7-03, apparel plugin design 5.4: QLT takes
+// apparel checks on a subcontract operation of an apparel order and judges its release by them, as
+// for a purchase commitment line). The profile is the order's, whoever asks. A subcontract issued
+// without a demand commitment names its order unverified, so TRD may have no such order: then
+// DocumentProfile is "" and ProfileCode (REFERENCE_INVALID) and ProfileReason ("TRD has no order
+// <id>") say so, and QLT grants no release on the operation until TRD has the order. An MFG
+// composed without the port to TRD states neither. Nothing TRD did not say is passed off as a
+// profile.
 type InspectionSubject struct {
 	SubcontractID string
 	OperationID   string
@@ -294,6 +304,11 @@ type InspectionSubject struct {
 	UnitRevision  int64
 	Quantity      string
 	Code          string
+	// DocumentProfile and the two members after it are last so that a value written without them
+	// stays valid.
+	DocumentProfile string
+	ProfileCode     string
+	ProfileReason   string
 }
 
 // Queries are the in-process reads. They are not HTTP routes.

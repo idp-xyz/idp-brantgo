@@ -35,12 +35,17 @@ func (s Service) GoalReadiness(ctx context.Context, gq api.GoalQuery) (api.GoalA
 		var read int64 // the sealed revision whose inputs were read; 0: none
 		var f facts
 		var inputs error
-		if gq.Validate() == nil && gq.Goal == api.GoalQuoteReady {
+		var industry *industryRead
+		if gq.Validate() == nil {
 			q, err := s.preRead(ctx, gq.QuoteID)
 			if err != nil {
 				return api.GoalAssessment{}, err
 			}
-			if q != nil {
+			// What the industry checks of an industry quote read, before the transaction (goal_industry.go).
+			if industry, err = s.readIndustry(ctx, q, gq, now); err != nil {
+				return api.GoalAssessment{}, err
+			}
+			if q != nil && gq.Goal == api.GoalQuoteReady {
 				if rev := judged(q, gq.BusinessRevision); rev != nil && rev.Seal != nil {
 					read = rev.Number
 					if f, inputs = s.facts(ctx, withoutSources(rev.Data), now); inputs != nil {
@@ -53,19 +58,20 @@ func (s Service) GoalReadiness(ctx context.Context, gq api.GoalQuery) (api.GoalA
 		}
 		err := s.readQuote(ctx, api.QueryGoalReadiness, gq.QuoteID, gq.Validate(),
 			func(ctx context.Context, exec bentopg.Executor, d authorization.Decision, q *quote.Quote) error {
-				g := goalJudge{s: s, ctx: ctx, exec: exec, q: q, gq: gq, at: kernel.Instant(now)}
+				g := goalJudge{s: s, ctx: ctx, exec: exec, q: q, gq: gq, at: kernel.Instant(now), industry: industry}
 				var err error
 				if gq.Goal == api.GoalOrderActive {
 					out, err = g.orderActive()
-					return err
-				}
-				if rev := judged(q, gq.BusinessRevision); rev != nil && rev.Seal != nil && rev.Number != read {
-					if attempt < attempts {
-						return errMoved
+				} else {
+					if rev := judged(q, gq.BusinessRevision); rev != nil && rev.Seal != nil && rev.Number != read {
+						err = errMoved
+					} else {
+						out, err = g.quoteReady(f, inputs)
 					}
+				}
+				if errors.Is(err, errMoved) && attempt >= attempts {
 					return kernel.Reject(kernel.CodeVersionConflict, "/quote_id", "The quote changed while it was judged")
 				}
-				out, err = g.quoteReady(f, inputs)
 				return err
 			})
 		if errors.Is(err, errMoved) {
@@ -83,6 +89,9 @@ type goalJudge struct {
 	q    *quote.Quote
 	gq   api.GoalQuery
 	at   time.Time
+	// industry is what was read before the transaction for the industry checks of an industry
+	// quote's revision (goal_industry.go); nil for a generic quote.
+	industry *industryRead
 }
 
 // verdict is one assertion being judged.
@@ -226,9 +235,9 @@ func specEvidence(skus []quote.SkuRef) []api.EvidenceRef {
 	return out
 }
 
-// industry judges Q01.industry: CAT's SkuGuard (R14) on every SKU specification revision of skus
-// (lines under prefix), each refusal an unsatisfied check.
-func (g goalJudge) industry(v *verdict, skus []quote.SkuRef, prefix string) error {
+// skuSpecs judges the part of Q01.industry every profile has: CAT's SkuGuard (R14) on every SKU
+// specification revision of skus (lines under prefix), each refusal an unsatisfied check.
+func (g goalJudge) skuSpecs(v *verdict, skus []quote.SkuRef, prefix string) error {
 	v.evidence(specEvidence(skus)...)
 	refused := false
 	err := guardSpecs(g.ctx, g.exec, skus, prefix, func(refusal error, _ string) error {
@@ -298,8 +307,14 @@ func (g goalJudge) quoteReady(f facts, inputs error) (api.GoalAssessment, error)
 	}
 	// The approval the commit evidence names, with its approvers' standings now.
 	approval.evidence(api.EvidenceRef{Kind: api.EvidenceApproval, ID: rev.Formal.Commit.ApprovalID, Version: rev.Formal.Commit.EffectivityVersion})
-	if _, err = q.ReadyApproval(rev, g.at, g.s.standings(g.ctx, g.exec, q)); approval.check(api.CheckApproval, err, api.AnswerUnsatisfied) != nil {
+	approved, err := q.ReadyApproval(rev, g.at, g.s.standings(g.ctx, g.exec, q))
+	if approval.check(api.CheckApproval, err, api.AnswerUnsatisfied) != nil {
 		return api.GoalAssessment{}, err
+	}
+	if err != nil {
+		// An approval that no longer releases the revision (revoked, lapsed, its reviewer unqualified)
+		// covers no industry finding either: what held only under it holds under nothing.
+		approved = nil
 	}
 	c, err := quote.ParseCommercial(rev.Seal.Commercial, rev.Seal.BusinessHash)
 	if err != nil {
@@ -314,7 +329,12 @@ func (g goalJudge) quoteReady(f facts, inputs error) (api.GoalAssessment, error)
 	for i, l := range rev.Data.Lines {
 		skus[i] = l.Sku
 	}
-	if err = g.industry(industry, skus, "/data"); err != nil {
+	// An industry quote: the plugin's activation and CAT's SampleGuard before SkuGuard, as its freeze.
+	checks, err := g.industryStart(industry, rev, g.industry, nil)
+	if err != nil {
+		return api.GoalAssessment{}, err
+	}
+	if err = g.skuSpecs(industry, skus, "/data"); err != nil {
 		return api.GoalAssessment{}, err
 	}
 	if s := rev.Data.Snapshot; s != nil {
@@ -327,6 +347,8 @@ func (g goalJudge) quoteReady(f facts, inputs error) (api.GoalAssessment, error)
 	// before any guard (a bound fact missing) ends them.
 	guards := sealedGuards(rev, c)
 	guards.skipSpecs = true
+	// CostBOMGuard on the sealed cost basis runs at its place among the guards, after AdoptabilityGuard.
+	checks.bind(&guards)
 	refused := false
 	_, err = g.s.checkUpstream(g.ctx, g.exec, guards, g.at, func(r error, _ string) error {
 		refused = true
@@ -336,6 +358,10 @@ func (g goalJudge) quoteReady(f facts, inputs error) (api.GoalAssessment, error)
 		if err = lines.check(api.CheckUpstream, err, api.AnswerUnsatisfied); err != nil {
 			return api.GoalAssessment{}, err
 		}
+	}
+	// The plugin's required checks on what the guards answered (outcome.check.v1).
+	if err = checks.finish(c.Calculation, approved); err != nil {
+		return api.GoalAssessment{}, err
 	}
 	if inputs != nil {
 		_ = lines.check(api.CheckInputs, inputs, api.AnswerUnknown)
@@ -492,8 +518,26 @@ func (g goalJudge) orderActive() (api.GoalAssessment, error) {
 			skus = append(skus, l.Sku)
 		}
 	}
-	if err = g.industry(industry, skus, prefix); err != nil {
+	// An industry order: the industry checks of the revision it converts, in the freeze's order.
+	checks, err := g.industryStart(industry, rev, g.industry, o)
+	if err != nil {
 		return api.GoalAssessment{}, err
+	}
+	if err = g.skuSpecs(industry, skus, prefix); err != nil {
+		return api.GoalAssessment{}, err
+	}
+	if err = checks.guardBOM(); err != nil {
+		return api.GoalAssessment{}, err
+	}
+	if checks != nil {
+		commercial, err := quote.ParseCommercial(rev.Seal.Commercial, rev.Seal.BusinessHash)
+		if err != nil {
+			return api.GoalAssessment{}, industry.check(api.CheckDocument, err, api.AnswerError)
+		}
+		// The approval that released the revision the order converts, as its activation recorded it.
+		if err = checks.finish(commercial.Calculation, q.Approval(rev.Formal.Commit.ApprovalID)); err != nil {
+			return api.GoalAssessment{}, err
+		}
 	}
 	return finish()
 }
@@ -529,8 +573,25 @@ func (g goalJudge) orderlessRevision(out *api.GoalAssessment, finish func() (api
 	for i, l := range rev.Data.Lines {
 		skus[i] = l.Sku
 	}
-	if err = g.industry(industry, skus, "/data"); err != nil {
+	// An industry quote without its order: what the revision's own checks can say.
+	checks, err := g.industryStart(industry, rev, g.industry, nil)
+	if err != nil {
 		return api.GoalAssessment{}, err
+	}
+	if err = g.skuSpecs(industry, skus, "/data"); err != nil {
+		return api.GoalAssessment{}, err
+	}
+	if err = checks.guardBOM(); err != nil {
+		return api.GoalAssessment{}, err
+	}
+	if checks != nil {
+		commercial, err := quote.ParseCommercial(rev.Seal.Commercial, rev.Seal.BusinessHash)
+		if err != nil {
+			return api.GoalAssessment{}, industry.check(api.CheckDocument, err, api.AnswerError)
+		}
+		if err = checks.finish(commercial.Calculation, q.Approval(rev.Formal.Commit.ApprovalID)); err != nil {
+			return api.GoalAssessment{}, err
+		}
 	}
 	return finish()
 }

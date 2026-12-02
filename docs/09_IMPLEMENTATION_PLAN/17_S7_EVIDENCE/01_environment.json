@@ -1,0 +1,62 @@
+{
+  "recorded_at": "2026-11-26T19:40:00Z",
+  "revised_at": "2026-12-02T02:38:00Z",
+  "dates": "The code (4e0926b) and its local gates are of 2026-11-26 19:10 to 19:20 UTC, which is 2026-11-27 in UTC+8, the zone the archive dates in. The archive version 1.15 is built on 2026-12-01 (host clock; 2026-12-02 UTC). That 4e0926b is not pushed and not on main was checked again on 2026-12-01.",
+  "recorded_by": "S7 documentation unit s7-04-docs. No database was opened, no evaluation was run, no process log and no trace directory was copied, no model service key was read.",
+  "archive_version": "1.15",
+  "archive_date": "2026-12-01",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20
+  },
+  "git": {
+    "branch": "s7/04-docs",
+    "base_described": "4e0926b32d02492090ec34ad336e7255c08255f5",
+    "base_branch": "s7/03-apparel-plugin",
+    "base_pushed": false,
+    "base_pushed_checked": "2026-12-01: GitHub has no commit 4e0926b and no branch s7/03-apparel-plugin; origin/main is 6d3e9a2",
+    "base_on_main": false,
+    "main": "6d3e9a232628ec146b1437c7e997e7e5d0e72f27",
+    "main_holds": "S7-01 (pull request #17, merge d536161) and S7-02 (pull request #18, merge f209800)",
+    "repository": "idp-xyz/idp-brantgo"
+  },
+  "go": {
+    "toolchain": "go version go1.26.8 linux/amd64",
+    "go_mod_toolchain": "go1.26.5"
+  },
+  "tip_gates": {
+    "commit": "4e0926b",
+    "date": "2026-11-26 19:10-19:20 UTC (2026-11-27 in UTC+8)",
+    "environment": "WSL Ubuntu 24.04, PostgreSQL 16 container brant-pg16-s703m, port 56748",
+    "rerun_by_this_unit": false,
+    "source": "the lead's record and the S7-04 unit report (addendum 3); the summaries of the logs in the handover scratch folder, which are not in the archive",
+    "make_check_exit": 0,
+    "integration_exit": 0,
+    "bootstrap_tests": 881,
+    "shards": "228+212+206+235",
+    "SHARDS": 4,
+    "other_packages": 221,
+    "wall": "7m56s",
+    "ai_eval_exit": 0,
+    "ai_eval_trials": "85 of 85",
+    "ai_eval_families": 17,
+    "ai_eval_run": "20261126T191836Z"
+  },
+  "not_executed": [
+    "GitHub Actions on any commit of S7-03 or S7-04 (the branch is not pushed)",
+    "make race",
+    "make ai-eval-live (no live-model run of the families apparel, apparel_sample, apparel_ct14 exists)",
+    "make eer-live",
+    "browser regression of the workbench (S7-06, another repository)",
+    "real apparel customer, human sign-off of APP-D01..APP-D06"
+  ],
+  "source_manifest": {
+    "file": "02_go_source_manifest.txt",
+    "commit": "4e0926b",
+    "files": 1657,
+    "go_files": 1514,
+    "sql_files": 136
+  }
+}

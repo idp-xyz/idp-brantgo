@@ -2,7 +2,7 @@
  "artifact": "IDP Brant Role Templates and Separation of Duties",
  "version": "0.1",
  "date": "2026-11-10",
- "status": "岗位模板与职责分离规则按模拟评审 SR-32（BC-D02）接受；岗位到命令权限的映射为候选（E0），真实客户开通时由租户确认或合并岗位；2026-11-13 按 S5R 模拟签核（E0，不是真人签核）修订：S5R-D01、D02、D05、D20—D23、D25、D26、D28—D30、D32、D47；2026-11-20 按 S6 负责人决定修订：S6-D01 的 order.prepare_partial 归销售经办且不授予 AI；S6-D02 的模块开关归管理员；S6-D03 将 remedy.decide 移出管理员",
+ "status": "岗位模板与职责分离规则按模拟评审 SR-32（BC-D02）接受；岗位到命令权限的映射为候选（E0），真实客户开通时由租户确认或合并岗位；2026-11-13 按 S5R 模拟签核（E0，不是真人签核）修订：S5R-D01、D02、D05、D20—D23、D25、D26、D28—D30、D32、D47；2026-11-20 按 S6 负责人决定修订：S6-D01 的 order.prepare_partial 归销售经办且不授予 AI；S6-D02 的模块开关归管理员；S6-D03 将 remedy.decide 移出管理员；2026-12-01 按 S7 已实现的代码补录三条独立性规则（sample.approve、cost_bom.verify、cost_bom.substitution.decide）：岗位、权限、禁止组合与专属权限都没有改，roles_gen.go 不变。服装命令的岗位归属自 S7-01、S7-02 起已在本文件：plugin.* 与 ext.read、ext.audit 只在 administrator；item.save_draft 不授予 ai_q01_agent",
  "source": "10_M0_ENGINEERING_BASELINE/07_IDP_Brant_Simulated_Review_V0.1.json SR-32",
  "principles": [
   "权限即命令名；读取与审计为 <bc>.read、<bc>.audit；能力权限（如毛利例外）由命令内部检查。",
@@ -1312,6 +1312,24 @@
    "independentOf": "客诉开案人（claim.open，S6-D03）",
    "context": "CLM",
    "state": "SPEC"
+  },
+  {
+   "command": "sample.approve",
+   "independentOf": "样衣草稿的登记人（INDEPENDENT_REVIEW_REQUIRED；S7-02）",
+   "context": "CAT",
+   "state": "IMPLEMENTED"
+  },
+  {
+   "command": "cost_bom.verify",
+   "independentOf": "该成本 BOM 修订的编制人（PERMISSION_DENIED；S7-02）",
+   "context": "CST",
+   "state": "IMPLEMENTED"
+  },
+  {
+   "command": "cost_bom.substitution.decide",
+   "independentOf": "替代申请人（PERMISSION_DENIED；S7-02）",
+   "context": "CST",
+   "state": "IMPLEMENTED"
   }
  ]
 }

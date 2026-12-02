@@ -494,11 +494,12 @@ const reservationColumns = `reservation_id, party_id, order_id, order_revision, 
 	secured_minor::text, limit_currency, limit_minor_units, exposure_minor::text, fx_id, fx_revision, fx_hash, basis, coalesce(decision_id, ''),
 	policy_id, policy_revision, policy_hash, status, version, expires_at, owner_actor_id, coalesce(owner_team_id, ''), reserved_by_kind,
 	reserved_by_id, reserve_epoch, reserved_at, consumed_by_kind, consumed_by_id, consume_epoch, consumed_at, activated_at, released_by_kind,
-	released_by_id, release_epoch, released_at, release_reason, coalesce(carried_from, ''), coalesce(release_cause, '')`
+	released_by_id, release_epoch, released_at, release_reason, coalesce(carried_from, ''), coalesce(release_cause, ''),
+	over_shipment_allowance_minor::text`
 
 func scanReservation(row pgx.Row) (*cc.Reservation, error) {
 	var r cc.Reservation
-	var code, limitCode, amount, secured, exposure, rKind string
+	var code, limitCode, amount, secured, exposure, rKind, allowance string
 	var units, limitUnits int16
 	var fxID, fxHash *string
 	var fxRev *int64
@@ -508,7 +509,7 @@ func scanReservation(row pgx.Row) (*cc.Reservation, error) {
 	err := row.Scan(&r.ID, &r.PartyID, &r.Binding.OrderID, &r.Binding.OrderRevision, &r.Binding.OrderHash, &code, &units, &amount, &secured,
 		&limitCode, &limitUnits, &exposure, &fxID, &fxRev, &fxHash, &r.Basis, &r.DecisionID, &r.Policy.ID, &r.Policy.Revision, &r.Policy.Hash,
 		&r.Status, &r.Version, &r.ExpiresAt, &r.OwnerActor, &r.OwnerTeam, &rKind, &r.Reserved.By.ID, &r.Reserved.Epoch, &r.Reserved.At,
-		&cKind, &cID, &cEpoch, &cAt, &activated, &lKind, &lID, &lEpoch, &lAt, &lReason, &r.CarriedFrom, &r.ReleaseCause)
+		&cKind, &cID, &cEpoch, &cAt, &activated, &lKind, &lID, &lEpoch, &lAt, &lReason, &r.CarriedFrom, &r.ReleaseCause, &allowance)
 	if err != nil {
 		return nil, err
 	}
@@ -525,6 +526,12 @@ func scanReservation(row pgx.Row) (*cc.Reservation, error) {
 	}
 	if r.Secured, err = money(oc, secured); err != nil {
 		return nil, err
+	}
+	if allowance != "0" {
+		// A reservation without an over-shipment allowance keeps the zero Money (ADR-BR-EXT-007).
+		if r.Allowance, err = money(oc, allowance); err != nil {
+			return nil, err
+		}
 	}
 	if r.Exposure, err = money(lc, exposure); err != nil {
 		return nil, err
@@ -587,14 +594,22 @@ func InsertReservation(ctx context.Context, exec bentopg.Executor, sc kernel.Sco
 		order_hash, currency, minor_units, amount_minor, secured_minor, limit_currency, limit_minor_units, exposure_minor, fx_id, fx_revision,
 		fx_hash, basis, decision_id, policy_id, policy_revision, policy_hash, status, version, expires_at, owner_actor_id, owner_team_id,
 		reserved_by_kind, reserved_by_id, reserve_epoch, reserved_at, consumed_by_kind, consumed_by_id, consume_epoch, consumed_at, activated_at,
-		carried_from) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::numeric,
+		carried_from, over_shipment_allowance_minor) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::numeric,
 		$11::text::numeric, $12, $13, $14::text::numeric, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, nullif($27, ''), $28, $29,
-		$30, $31, $32, $33, $34, $35, $36, nullif($37, ''))`,
+		$30, $31, $32, $33, $34, $35, $36, nullif($37, ''), $38::text::numeric)`,
 		t, c, r.ID, r.PartyID, r.Binding.OrderID, r.Binding.OrderRevision, r.Binding.OrderHash, oc.Code(), oc.MinorUnits(), r.Amount.MinorString(),
 		r.Secured.MinorString(), lc.Code(), lc.MinorUnits(), r.Exposure.MinorString(), fxID, fxRev, fxHash, r.Basis, decision, r.Policy.ID,
 		r.Policy.Revision, r.Policy.Hash, r.Status, r.Version, r.ExpiresAt, r.OwnerActor, r.OwnerTeam, string(r.Reserved.By.Kind), r.Reserved.By.ID,
-		r.Reserved.Epoch, r.Reserved.At, cKind, cID, cEpoch, cAt, activated, r.CarriedFrom)
+		r.Reserved.Epoch, r.Reserved.At, cKind, cID, cEpoch, cAt, activated, r.CarriedFrom, allowanceMinor(r))
 	return err
+}
+
+// allowanceMinor is the over-shipment allowance of r in minor units: 0 for a reservation without one.
+func allowanceMinor(r *cc.Reservation) string {
+	if r.Allowance.Sign() <= 0 {
+		return "0"
+	}
+	return r.Allowance.MinorString()
 }
 
 // UpdateReservation moves reservation r from version from to r.Version.

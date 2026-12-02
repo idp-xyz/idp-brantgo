@@ -414,7 +414,7 @@ func TestTheScriptedOwnerSettlesWhatAPersonWould(t *testing.T) {
 // goal code, its expected outcome, a flow and a grader; names are unique.
 func TestTheFixedSet(t *testing.T) {
 	names := familyNames()
-	if len(names) != 14 || names[0] != "normal" || names[len(names)-1] != "feedback" {
+	if len(names) != 17 || names[0] != "normal" || names[13] != "feedback" || names[len(names)-1] != "apparel_ct14" {
 		t.Fatal(names)
 	}
 	seen := map[string]bool{}
@@ -444,7 +444,7 @@ func TestFlags(t *testing.T) {
 	t.Setenv("CI", "")
 	base := []string{"-dsn", "postgres://a", "-migrator-dsn", "postgres://m"}
 	cfg, err := parseFlags(base)
-	if err != nil || cfg.suite != suiteScripted || cfg.trials != 5 || len(cfg.families) != 14 {
+	if err != nil || cfg.suite != suiteScripted || cfg.trials != 5 || len(cfg.families) != 17 {
 		t.Fatal(cfg, err)
 	}
 	// S4 G2: the scripted suite's phase timeout is 2 minutes unless -phase-timeout says otherwise (the

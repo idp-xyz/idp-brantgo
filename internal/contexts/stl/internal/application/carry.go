@@ -93,56 +93,81 @@ var errBasisChanged = fmt.Errorf("stl: the order's reservations changed since th
 // in the limit currency at r's credit rate. known is false when TRD does not show the order active and
 // intact at b now (the snapshot holds the current revision and those its amendments propose).
 func (cb CreditBasis) need(r *cc.Reservation, b cc.Binding) (portion, secured, exposure kernel.Money, known bool, err error) {
+	portion, secured, _, exposure, known, err = cb.needOf(r, b, false)
+	return portion, secured, exposure, known, err
+}
+
+// needOf is need. With allowed it also returns the over-shipment allowance the carried reservation
+// takes with the portion (ADR-BR-EXT-007): the revision's, as TRD states it, never more than what r
+// holds beyond the new portion (a carry-over reserves nothing new, S5R-D08), and exposure is then
+// the portion and that allowance in the limit currency.
+func (cb CreditBasis) needOf(r *cc.Reservation, b cc.Binding, allowed bool) (portion, secured, allowance, exposure kernel.Money, known bool,
+	err error) {
 	o := cb.Order
 	if o == nil || o.Code != "" || o.Status != OrderActive {
-		return portion, secured, exposure, false, nil
+		return portion, secured, allowance, exposure, false, nil
 	}
 	stages, _, ok := o.revision(OrderBinding(b))
 	if !ok {
-		return portion, secured, exposure, false, nil
+		return portion, secured, allowance, exposure, false, nil
 	}
 	cur := r.Amount.Currency()
 	policy, ok := cb.Configs[polapi.ConfigRef{Kind: polapi.KindCreditPolicy, ConfigID: r.Policy.ID, Revision: r.Policy.Revision}]
 	switch {
 	case !ok:
-		return portion, secured, exposure, false, errBasisChanged
+		return portion, secured, allowance, exposure, false, errBasisChanged
 	case policy.ContentHash != r.Policy.Hash || policy.Data.CreditPolicy == nil:
-		return portion, secured, exposure, false, kernel.Reject(kernel.CodeReferenceInvalid, "/args/carried_from",
+		return portion, secured, allowance, exposure, false, kernel.Reject(kernel.CodeReferenceInvalid, "/args/carried_from",
 			fmt.Sprintf("POL's credit policy %s revision %d is not the one reservation %s was made under", r.Policy.ID, r.Policy.Revision, r.ID))
 	}
 	in := make([]cc.Stage, 0, len(stages))
 	for _, s := range stages {
 		m, err := kernel.ParseMinor(cur, s.AmountMinor)
 		if err != nil {
-			return portion, secured, exposure, false, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id",
+			return portion, secured, allowance, exposure, false, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id",
 				"TRD's payment stage "+s.StageID+" has no amount in "+cur.Code())
 		}
 		in = append(in, cc.Stage{StageID: s.StageID, Trigger: s.Trigger, ReleaseControl: s.ReleaseControl, Amount: m})
 	}
 	if portion, secured, err = cc.Portion(cur, in, policy.Data.CreditPolicy.DocumentsSecured); err != nil {
-		return portion, secured, exposure, false, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", err.Error())
+		return portion, secured, allowance, exposure, false, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", err.Error())
+	}
+	total := portion
+	if minor := o.allowance(OrderBinding(b)); allowed && minor != "" && minor != "0" && portion.Sign() > 0 {
+		stated, err := kernel.ParseMinor(cur, minor)
+		if err != nil || stated.Sign() < 0 {
+			return portion, secured, allowance, exposure, false, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id",
+				"TRD's over-shipment allowance is not an amount in "+cur.Code())
+		}
+		if room, _ := r.Amount.Sub(portion); room.Sign() > 0 {
+			allowance = stated
+			if x, _ := stated.Cmp(room); x > 0 {
+				allowance = room
+			}
+			total, _ = portion.Add(allowance)
+		}
 	}
 	if r.FX == nil {
-		return portion, secured, portion, true, nil
+		return portion, secured, allowance, total, true, nil
 	}
 	rate, ok := cb.Configs[polapi.ConfigRef{Kind: polapi.KindFXRate, ConfigID: r.FX.ID, Revision: r.FX.Revision}]
 	switch {
 	case !ok:
-		return portion, secured, exposure, false, errBasisChanged
+		return portion, secured, allowance, exposure, false, errBasisChanged
 	case rate.ContentHash != r.FX.Hash || rate.Data.FXRate == nil:
-		return portion, secured, exposure, false, kernel.Reject(kernel.CodeReferenceInvalid, "/args/carried_from",
+		return portion, secured, allowance, exposure, false, kernel.Reject(kernel.CodeReferenceInvalid, "/args/carried_from",
 			fmt.Sprintf("POL's fx_rate %s revision %d is not the one reservation %s was made at", r.FX.ID, r.FX.Revision, r.ID))
 	}
 	value, err := kernel.ParseDecimal(rate.Data.FXRate.Rate, kernel.FactorFormat)
 	if err != nil {
-		return portion, secured, exposure, false, err
+		return portion, secured, allowance, exposure, false, err
 	}
 	x, err := kernel.NewExchangeRate(cur, r.Exposure.Currency(), value)
 	if err != nil {
-		return portion, secured, exposure, false, err
+		return portion, secured, allowance, exposure, false, err
 	}
-	exposure, err = x.Convert(portion)
-	return portion, secured, exposure, err == nil, err
+	exposure, err = x.Convert(total)
+	return portion, secured, allowance, exposure, err == nil, err
 }
 
 // CarriedID is the ID of the reservation the consumer carries over for OrderAmended eventID: the same
@@ -212,7 +237,7 @@ func (h *carryCredit) Apply(ctx context.Context, exec bentopg.Executor, d author
 	case o.Status != OrderActive:
 		return action.Outcome{}, api.Reject(api.CodeOrderNotActive, "/args/order_id", "The order is "+o.Status)
 	}
-	portion, secured, exposure, known, err := h.basis.need(f, b)
+	portion, secured, allowance, exposure, known, err := h.basis.needOf(f, b, true)
 	if err != nil {
 		return action.Outcome{}, err
 	}
@@ -221,7 +246,7 @@ func (h *carryCredit) Apply(ctx context.Context, exec bentopg.Executor, d author
 	}
 	applied, _ := kernel.ParseTimestamp(c.ActivatedAt)
 	r, err := cc.CarryOver(cc.Carry{ID: c.ReservationID, From: f, Binding: b, Portion: portion, Secured: secured, Exposure: exposure,
-		AppliedAt: applied, By: cc.Act{By: d.Actor, Epoch: d.Epoch, At: now}})
+		Allowance: allowance, AppliedAt: applied, By: cc.Act{By: d.Actor, Epoch: d.Epoch, At: now}})
 	if err != nil {
 		return action.Outcome{}, err
 	}

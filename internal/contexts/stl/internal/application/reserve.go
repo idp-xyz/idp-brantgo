@@ -208,6 +208,14 @@ func (h *reserveCredit) Apply(ctx context.Context, exec bentopg.Executor, d auth
 		}
 		stages = append(stages, cc.Stage{StageID: s.StageID, Trigger: s.Trigger, ReleaseControl: s.ReleaseControl, Amount: m})
 	}
+	// What an over shipment within the order's delivery tolerance can add to the customer's debt is
+	// reserved with the credit portion (ADR-BR-EXT-007).
+	var allowance kernel.Money
+	if minor := o.allowance(OrderBinding(b)); minor != "" && minor != "0" {
+		if allowance, err = kernel.ParseMinor(h.orderCur, minor); err != nil || allowance.Sign() < 0 {
+			return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", "TRD's over-shipment allowance is not an amount")
+		}
+	}
 	versions, err := postgres.LoadVersions(ctx, exec, sc, h.root.PartyID)
 	if err != nil {
 		return action.Outcome{}, err
@@ -225,7 +233,7 @@ func (h *reserveCredit) Apply(ctx context.Context, exec bentopg.Executor, d auth
 		return action.Outcome{}, err
 	}
 	h.out, err = cc.Reserve(cc.ReserveInput{ID: c.ReservationID, PartyID: h.root.PartyID, Binding: b, OrderCurrency: h.orderCur, Stages: stages,
-		Convert: convert, FX: fx, Policy: policy, Versions: versions, Reservations: reservations, Decisions: decisions, Receivables: receivables,
+		Allowance: allowance, Convert: convert, FX: fx, Policy: policy, Versions: versions, Reservations: reservations, Decisions: decisions, Receivables: receivables,
 		By: cc.Act{By: d.Actor, Epoch: d.Epoch, At: now}, Team: d.Team, NewDecisionID: action.NewID("cdec", now)})
 	if err != nil {
 		return action.Outcome{}, err

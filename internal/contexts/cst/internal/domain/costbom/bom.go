@@ -341,8 +341,10 @@ func (b *BOM) Withdraw(n int64, by kernel.ActorRef, epoch int64, now time.Time, 
 
 // ApproveSubstitution appends a verified revision with line's material changed from fromCode to
 // toCode, and supersedes the active revision. by is the decider and must not be the requester,
-// who is recorded as the drafter of the new revision.
-func (b *BOM) ApproveSubstitution(lineID, fromCode, toCode, requester string, by kernel.ActorRef, epoch int64, now time.Time) (*Revision, error) {
+// who is recorded as the drafter of the new revision. measured is what the request said, on
+// evidence, of the substitute's parameters: the new line is measured only then, never because the
+// material it replaces was (WBS S7-03).
+func (b *BOM) ApproveSubstitution(lineID, fromCode, toCode, requester string, measured bool, by kernel.ActorRef, epoch int64, now time.Time) (*Revision, error) {
 	if by.Kind != kernel.ActorHuman || by.ID == requester {
 		return nil, kernel.Reject(kernel.CodePermissionDenied, "/", "")
 	}
@@ -360,6 +362,7 @@ func (b *BOM) ApproveSubstitution(lineID, fromCode, toCode, requester string, by
 			return nil, kernel.Reject(kernel.CodeInvalidState, "/args/original_material_code", "")
 		}
 		lines[i].MaterialCode = toCode
+		lines[i].Measured = measured
 		lines[i].Grades = slices.Clone(lines[i].Grades)
 		found = true
 	}

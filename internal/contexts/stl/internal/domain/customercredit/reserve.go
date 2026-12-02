@@ -17,6 +17,10 @@ type ReserveInput struct {
 	Binding       Binding
 	OrderCurrency kernel.Currency
 	Stages        []Stage
+	// Allowance is what TRD says an over shipment within the order's delivery tolerance can add to
+	// the customer's debt at this revision (ADR-BR-EXT-007), in the order currency; the zero Money
+	// for none. It is reserved with the credit portion, never without one.
+	Allowance     kernel.Money
 	Convert       func(kernel.Money) (kernel.Money, error)
 	FX            *ConfigUse
 	Policy        Policy
@@ -41,6 +45,7 @@ type ReserveOutcome struct {
 	Decision     *Decision
 	NewDecision  bool
 	Portion      kernel.Money
+	Allowance    kernel.Money // the over-shipment allowance reserved with the portion (zero: none)
 	Secured      kernel.Money
 	Limit        kernel.Money
 	LimitVersion int64
@@ -82,6 +87,15 @@ func Reserve(in ReserveInput) (ReserveOutcome, error) {
 		res.Exposure, _ = kernel.NewMoney(in.Policy.Currency, 0)
 		out.Reservation = res
 		return out, nil
+	}
+	// The credit an over shipment may take is reserved with the portion and judged against the limit
+	// like it (ADR-BR-EXT-007): from here on the portion is what the reservation holds.
+	if in.Allowance.Sign() > 0 {
+		if in.Allowance.Currency() != in.OrderCurrency {
+			return out, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", "The over-shipment allowance is not in the order currency")
+		}
+		portion, _ = portion.Add(in.Allowance)
+		res.Amount, res.Allowance, out.Allowance = portion, in.Allowance, in.Allowance
 	}
 	converted := portion
 	if in.OrderCurrency != in.Policy.Currency {

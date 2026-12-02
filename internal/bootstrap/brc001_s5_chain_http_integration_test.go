@@ -191,6 +191,37 @@ type brcS5 struct {
 	releaseID, documentsReleaseID, declarationID      string
 	declarationNumber, exportedAt                     string
 	invoiceID, taxCaseID, bundleID, salesContract     string
+
+	// cargo is what the bill of lading and the shipping marks state of the shipment when a variant
+	// of the chain packs it otherwise (the apparel chain, WBS S7-03); zero in BRC-001. moreOutcomes
+	// are outcome events a variant publishes besides BRC-001's, by event type; nil in BRC-001.
+	cargo        brcCargo
+	moreOutcomes map[string]int
+}
+
+// brcCargo is the shipment as its bill of lading counts it. BRC-001's is ten cartons, 65 KG gross
+// and 0.5 CBM, marked C/NO. 1-10 (the zero value).
+type brcCargo struct {
+	packages      int
+	grossKg, cbm  string
+	cartonNumbers string
+}
+
+func (c *brcS5) cargoOf() brcCargo {
+	if c.cargo.packages == 0 {
+		return brcCargo{packages: 10, grossKg: "65", cbm: "0.5", cartonNumbers: "1-10"}
+	}
+	return c.cargo
+}
+
+// marks are the shipping marks of shipment.1's documents.
+func (c *brcS5) marks() string { return "CUSTOMER.1\nHAMBURG\nC/NO. " + c.cargoOf().cartonNumbers }
+
+// particulars are documentParticulars with the shipment's marks.
+func (c *brcS5) particulars() map[string]any {
+	p := documentParticulars()
+	p["marks"] = c.marks()
+	return p
 }
 
 func newBRC001S5(t *testing.T) *brcS5 { return newBRC001S5With(t, bootstrap.PlatformConfig{}) }
@@ -540,11 +571,11 @@ func (c *brcS5) commitment() {
 	c.refused(brcPurchaser, "pur", purapi.Contract, purapi.CommandVoidDraft, map[string]any{"draft_id": "purchase.1", "expected_version": 1,
 		"reason": "采购承诺已发出后试图作废草稿"}, http.StatusConflict, purapi.CodePurchaseDraftCommitted)
 	d = c.get(brcPurchaser, "/api/brant/v1/pur/purchase_drafts/purchase.1")
-	if d["commitment_state"] != purapi.CommitmentCommitted || d["net_minor"] != "60000" {
+	if d["commitment_state"] != purapi.CommitmentCommitted || d["net_minor"] != c.fig.purchase {
 		c.t.Fatalf("draft after the issue %v", d)
 	}
 	c.fact("commitment_state", d["commitment_state"], "net_minor", d["net_minor"])
-	c.record.Amounts["purchase_commitment"] = brcMajor(c.t, "60000") + " USD"
+	c.record.Amounts["purchase_commitment"] = brcMajor(c.t, c.fig.purchase) + " USD"
 }
 
 // quality is §5 step 9: the external agency's report of every commitment line and the quality
@@ -768,15 +799,16 @@ func (c *brcS5) documents() {
 		}
 		return c.cmd(brcDocumentation, "ful", fulapi.Contract, fulapi.CommandPrepareShipmentDocument, args)
 	}
+	cargo := c.cargoOf()
 	prepare(0, fulapi.DocumentCommercialInvoice, map[string]any{"templates": []any{c.ciEn}, "sequence_ref": c.ciSeq, "seller_ref": c.company,
-		"particulars": documentParticulars()})
+		"particulars": c.particulars()})
 	prepare(1, fulapi.DocumentPackingList, map[string]any{"templates": []any{c.plEn}, "sequence_ref": c.plSeq, "seller_ref": c.company,
-		"particulars": documentParticulars()})
+		"particulars": c.particulars()})
 	c.fileOf(brcDocumentation, "bl.scan", "bl-SYNSTAR026E0001.txt", "合成提单扫描件：SYNTHETIC STAR 026E，CNNGB→DEHAM，10 CTNS，65 KGS，0.5 CBM。")
 	r := prepare(2, fulapi.DocumentBillOfLading, map[string]any{"bill_of_lading": map[string]any{"number": "SYNSTAR026E0001", "file_id": "bl.scan",
 		"vessel": "SYNTHETIC STAR", "voyage": "026E", "port_of_loading": "CNNGB", "port_of_discharge": "DEHAM", "shipped_on_board": today(),
-		"consignee": map[string]any{"name": "customer.1", "address": "合成买方地址\n汉堡"}, "marks": "CUSTOMER.1\nHAMBURG\nC/NO. 1-10",
-		"packages": 10, "gross_weight_kg": "65", "volume_cbm": "0.5", "container_numbers": []string{"SYNU1234565"}}})
+		"consignee": map[string]any{"name": "customer.1", "address": "合成买方地址\n汉堡"}, "marks": c.marks(),
+		"packages": cargo.packages, "gross_weight_kg": cargo.grossKg, "volume_cbm": cargo.cbm, "container_numbers": []string{"SYNU1234565"}}})
 	set := c.get(brcDocumentation, "/api/brant/v1/ful/document_sets/"+c.documentSet)
 	if brcDig(set, "reconciliation", "state") != "reconciled" || len(brcList(brcDig(set, "reconciliation", "differences"))) != 0 {
 		c.t.Fatalf("reconciliation %v", set["reconciliation"])
@@ -995,33 +1027,39 @@ func (c *brcS5) payable() {
 	c.cmd(brcTreasury, "stl", stlapi.Contract, stlapi.CommandConfirmSettlement, map[string]any{"statement_id": "stmt.purchase.1",
 		"kind": stlapi.StatementPurchase, "sources": sources, "evidence_ids": []string{"supplier.ack"}})
 	v := c.get(brcTreasury, "/api/brant/v1/stl/payables/stmt.purchase.1")
-	if v["amount_minor"] != "60000" || v["open_minor"] != "60000" {
+	if v["amount_minor"] != c.fig.purchase || v["open_minor"] != c.fig.purchase {
 		c.t.Fatalf("payable %v", v)
 	}
+	purchase := brcMajor(c.t, c.fig.purchase)
 	c.fact("amount_minor", v["amount_minor"], "open_minor", v["open_minor"])
-	c.source(brcTreasury, "bank.pay", "合成银行付款回单：向 supplier.A 付款 600.00 USD，TT-BRC-PAY-1。")
+	c.source(brcTreasury, "bank.pay", "合成银行付款回单：向 supplier.A 付款 "+purchase+" USD，TT-BRC-PAY-1。")
 	c.cmd(brcTreasury, "stl", stlapi.Contract, stlapi.CommandRecordFund, map[string]any{"fund_record_id": "fund.pay.1", "kind": stlapi.FundPayment,
-		"counterparty_id": "supplier.A", "currency": cfgRef("currency", "USD", 1), "bank_account": c.bank, "received_amount": "600.00",
+		"counterparty_id": "supplier.A", "currency": cfgRef("currency", "USD", 1), "bank_account": c.bank, "received_amount": purchase,
 		"value_date": now(), "bank_reference": "TT-BRC-PAY-1", "evidence_ids": []string{"bank.pay"}})
 	c.cmd(brcTreasury, "stl", stlapi.Contract, stlapi.CommandApply, map[string]any{"application_id": "app.pay.1", "fund_record_id": "fund.pay.1",
-		"target": map[string]any{"kind": "payable", "statement_id": "stmt.purchase.1"}, "amount": "600.00"})
+		"target": map[string]any{"kind": "payable", "statement_id": "stmt.purchase.1"}, "amount": purchase})
 	v = c.get(brcTreasury, "/api/brant/v1/stl/payables/stmt.purchase.1")
-	if v["open_minor"] != "0" || v["applied_minor"] != "60000" {
+	if v["open_minor"] != "0" || v["applied_minor"] != c.fig.purchase {
 		c.t.Fatalf("payable after the payment %v", v)
 	}
 	c.fact("open_minor", v["open_minor"], "applied_minor", v["applied_minor"])
-	c.record.Amounts["payable"] = brcMajor(c.t, "60000") + " USD"
+	c.record.Amounts["payable"] = purchase + " USD"
 	c.record.Amounts["payable_open"] = brcMajor(c.t, "0") + " USD"
 }
 
-// invoiceFacts are supplier.A's synthetic VAT special invoice: one line of 120 PCS, 600.00 USD net at
-// 13 %, buyer the company profile's legal name and registration number.
-func invoiceFacts() map[string]any {
+// invoiceFacts are supplier.A's synthetic VAT special invoice: one line of 120 PCS, the purchase
+// (BRC-001: 600.00 USD) net at 13 % (78.00, gross 678.00), buyer the company profile's legal name
+// and registration number.
+func (c *brcS5) invoiceFacts() map[string]any {
+	net, tax := brcMajor(c.t, c.fig.purchase), c.fig.inputTax
+	taxMoney, err := kernel.ParseDecimal(tax, kernel.QuantityFormat)
+	c.w.must(err)
+	gross := kernel.MustDecimal(net).Add(taxMoney).StringFixed(2)
 	return map[string]any{"kind": "special_vat", "colour": "blue", "number": "33002611001", "issued_on": today(),
 		"supplier": map[string]any{"party_id": "supplier.A", "name": "supplier.A", "tax_id": "91330200SYNTHA0001"},
 		"buyer":    map[string]any{"name": "合成企业", "tax_id": "SYNTHETIC-NOT-REAL"}, "currency": map[string]any{"id": "USD", "revision": 1},
-		"lines": []any{map[string]any{"line_no": 1, "description": "棉制针织T恤衫 ST01", "quantity": "120", "unit": "PCS", "net_amount": "600.00",
-			"tax_rate": "0.13", "tax_amount": "78.00"}}, "net_total": "600.00", "tax_total": "78.00", "gross_total": "678.00"}
+		"lines": []any{map[string]any{"line_no": 1, "description": "棉制针织T恤衫 ST01", "quantity": "120", "unit": "PCS", "net_amount": net,
+			"tax_rate": "0.13", "tax_amount": tax}}, "net_total": net, "tax_total": tax, "gross_total": gross}
 }
 
 // invoice is §5 step 22 (CNX-INV-005, CN-AT18: a human verifies the candidate).
@@ -1030,14 +1068,14 @@ func (c *brcS5) invoice() {
 	c.fileOf(brcPurchaser, "invoice.scan", "vat-special-33002611001.txt", "合成增值税专用发票扫描件：supplier.A，No. 33002611001，ST01 120 PCS，"+
 		"金额 600.00，税率 13%，税额 78.00，价税合计 678.00（合成，非真实发票）。")
 	c.source(brcPurchaser, "invoice.received", "合成收票记录：收到 supplier.A 增值税专用发票 No. 33002611001 原件（ST01 120 PCS）。")
-	r := c.cmd(brcTaxOfficer, "cnx", cnxapi.Contract, cnxapi.CommandImportInvoice, map[string]any{"file_id": "invoice.scan", "candidate": invoiceFacts()})
+	r := c.cmd(brcTaxOfficer, "cnx", cnxapi.Contract, cnxapi.CommandImportInvoice, map[string]any{"file_id": "invoice.scan", "candidate": c.invoiceFacts()})
 	c.invoiceID = brcStr(r["object_id"])
 	var matches []any
 	for _, l := range brcLines {
 		matches = append(matches, map[string]any{"line_no": 1, "commitment_id": "commitment.1", "order_line_id": l.id, "quantity": l.qty})
 	}
 	r = c.cmd(brcTaxOfficer, "cnx", cnxapi.Contract, cnxapi.CommandVerifyInvoice, map[string]any{"purchase_invoice_id": c.invoiceID,
-		"expected_version": r["row_version"], "decision": "verify", "facts": invoiceFacts(), "matches": matches})
+		"expected_version": r["row_version"], "decision": "verify", "facts": c.invoiceFacts(), "matches": matches})
 	if r["status"] != "verified" {
 		c.t.Fatalf("verify %v", r)
 	}
@@ -1071,13 +1109,13 @@ func (c *brcS5) taxCase() {
 	c.fact("case_id", c.taxCaseID, "status", v["status"], "allocations", len(brcList(v["allocations"])), "amounts", v["amounts"],
 		"policy_revision", brcDig(v, "policy", "revision"))
 	r = c.cmd(brcTaxOfficer, "cnx", cnxapi.Contract, cnxapi.CommandRecordTaxResult, map[string]any{"case_id": c.taxCaseID,
-		"expected_version": r["row_version"], "stage": "expected", "currency": c.usdRef(), "amount": "78.00",
-		"reason": "预计可退（抵）税额以已核实专用发票所列进项税额 78.00 为上限登记，非退税计算结果（合成）"})
+		"expected_version": r["row_version"], "stage": "expected", "currency": c.usdRef(), "amount": c.fig.inputTax,
+		"reason": "预计可退（抵）税额以已核实专用发票所列进项税额 " + c.fig.inputTax + " 为上限登记，非退税计算结果（合成）"})
 	if r["status"] != "expected" {
 		c.t.Fatalf("record_result %v", r)
 	}
 	v = c.get(brcTaxOfficer, "/api/brant/v1/cnx/tax_refund_cases/"+c.taxCaseID)
-	if v["status"] != "expected" || brcDig(v, "amounts", "expected_minor") != "7800" || brcDig(v, "amounts", "approved_minor") != nil ||
+	if v["status"] != "expected" || brcMajor(c.t, brcStr(brcDig(v, "amounts", "expected_minor"))) != c.fig.inputTax || brcDig(v, "amounts", "approved_minor") != nil ||
 		brcDig(v, "amounts", "received_minor") != nil {
 		c.t.Fatalf("tax case after the expected result %v", v)
 	}
@@ -1202,7 +1240,7 @@ func (c *brcS5) charge() {
 func (c *brcS5) result() {
 	c.step(27, "STL order result")
 	r := c.cmd(brcTreasury, "stl", stlapi.Contract, stlapi.CommandReviewOrderResult, map[string]any{"order_id": "order.1", "expected_version": 0,
-		"note": "四项来源核对：销售 960.00、采购 600.00、运费 60.00（合成）"})
+		"note": "四项来源核对：销售 960.00、采购 " + brcMajor(c.t, c.fig.purchase) + "、运费 60.00（合成）"})
 	r = c.cmd(brcTreasury, "stl", stlapi.Contract, stlapi.CommandCloseOrderResult, map[string]any{"order_id": "order.1",
 		"expected_version": r["row_version"], "reason": "BRC-001 订单经营结果结清"})
 	if r["status"] != "settled" {
@@ -1217,7 +1255,7 @@ func (c *brcS5) result() {
 			claims = brcDig(cond, "status")
 		}
 	}
-	if v["status"] != "settled" || confirmed["result_minor"] != "30000" || confirmed["margin"] != "31.25" || snapshot["result_minor"] != "30000" ||
+	if v["status"] != "settled" || confirmed["result_minor"] != c.fig.profit || confirmed["margin"] != c.fig.margin || snapshot["result_minor"] != c.fig.profit ||
 		confirmed["net_sales_minor"] != "96000" || claims != "met" {
 		c.t.Fatalf("order result %v", v)
 	}
@@ -1228,7 +1266,7 @@ func (c *brcS5) result() {
 	if got := brcMajor(c.t, brcStr(confirmed["result_minor"])) + " USD"; got != c.record.Amounts["quote_profit"] {
 		c.t.Fatalf("confirmed result %s, the quote's profit %s", got, c.record.Amounts["quote_profit"])
 	}
-	c.record.Amounts["order_result"] = brcMajor(c.t, "30000") + " USD (31.25 %)"
+	c.record.Amounts["order_result"] = brcMajor(c.t, c.fig.profit) + " USD (" + c.fig.margin + " %)"
 }
 
 // finalAssertions are §5's final assertions, read again at the end of the chain.
@@ -1257,15 +1295,15 @@ func (c *brcS5) finalAssertions() {
 	}
 	rec := c.get(brcTreasury, "/api/brant/v1/stl/receivables/stmt.sales.1")
 	pay := c.get(brcTreasury, "/api/brant/v1/stl/payables/stmt.purchase.1")
-	if rec["amount_minor"] != "96000" || rec["open_minor"] != "0" || pay["amount_minor"] != "60000" || pay["open_minor"] != "0" {
+	if rec["amount_minor"] != "96000" || rec["open_minor"] != "0" || pay["amount_minor"] != c.fig.purchase || pay["open_minor"] != "0" {
 		c.t.Fatalf("receivable %v payable %v", rec, pay)
 	}
-	c.fact("receivable", "96000 → 0", "payable", "60000 → 0")
+	c.fact("receivable", "96000 → 0", "payable", c.fig.purchase+" → 0")
 	res := c.get(brcTreasury, "/api/brant/v1/stl/orders/order.1/result")
-	if res["status"] != "settled" || brcDig(res, "live", "confirmed", "result_minor") != "30000" {
+	if res["status"] != "settled" || brcDig(res, "live", "confirmed", "result_minor") != c.fig.profit {
 		c.t.Fatalf("order result %v", res)
 	}
-	c.fact("order_result", "settled 30000 (31.25 %)", "events_delivered", len(c.delivered))
+	c.fact("order_result", "settled "+c.fig.profit+" ("+c.fig.margin+" %)", "events_delivered", len(c.delivered))
 	// No unchecked guard in any commit evidence: no event names one (TRD's OrderActivated and
 	// OrderAmended, FUL's ShipmentConfirmed carry unchecked_guards), and no evidence entry the
 	// reads show is not_wired.
@@ -1337,8 +1375,8 @@ func (c *brcS5) finalAssertions() {
 		{25, stlapi.EventCreditReservationReleased, 1}, {26, "idp-brant.stl.charge_allocated.v1", 1}, {27, stlapi.EventOrderResultClosed, 1}}
 	var seen []string
 	for _, o := range outcomes {
-		if count[o.event] != o.n {
-			c.t.Fatalf("§5 step %d: %d × %s, want %d", o.step, count[o.event], o.event, o.n)
+		if want := o.n + c.moreOutcomes[o.event]; count[o.event] != want {
+			c.t.Fatalf("§5 step %d: %d × %s, want %d", o.step, count[o.event], o.event, want)
 		}
 		seen = append(seen, fmt.Sprintf("%d: %d × %s", o.step, o.n, o.event))
 	}

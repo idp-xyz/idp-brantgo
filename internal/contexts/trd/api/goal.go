@@ -34,8 +34,10 @@ import (
 //	                qualification)
 //	Q01.document    the formal document's stored bytes are the bound      same, and the order binds that document
 //	                ones for the revision's business hash
-//	Q01.industry    CAT's SkuGuard on every SKU specification revision    same, on the order's current revision's lines
-//	                the revision binds (技术资料; samples are not modelled)
+//	Q01.industry    CAT's SkuGuard on every SKU specification revision    same, on the order's current revision's lines;
+//	                the revision binds; for a revision of an industry     for an order of an industry profile the industry
+//	                document profile also the union of the platform's     checks of the revision it converts
+//	                and the plugin's required checks (below)
 //	Q01.acceptance  — (not a prerequisite; not claimed)                   the acceptance is valid and formed the contract on
 //	                                                                       the revision at its hash
 //	Q01.order       — (not a prerequisite)                                the root's full_v1 slot holds an order
@@ -43,6 +45,21 @@ import (
 //	                                                                       (ORDER_NOT_ACTIVE: a draft does not count)
 //
 // Q01.execution (no unsettled side effect) is TSK's own assertion: TRD does not judge it.
+//
+// Q01.industry of an apparel quote or order (WBS S7-04; apparel design 7.2; outcome.check.v1) is
+// the union of the platform's checks and the plugin's: besides SkuGuard, the plugin's activation
+// (industry_plugin), the facts read (industry_inputs), the sealed cost basis and the style it was
+// estimated for (industry_basis), CAT's SampleGuard (industry_sample), CST's CostBOMGuard on the
+// sealed basis (industry_cost_bom), the profile's validator run as at activation (industry_rules:
+// whatever it rejects is unsatisfied, whether or not the plugin answers a check for the rule), the
+// checks the plugin registered as required, by their own
+// names (apparel.style_matrix, apparel.rfq_matrix, apparel.sample, apparel.cost_bom,
+// apparel.waiver), and the approval of what holds only under one (industry_approval). Whether a
+// check is required is the platform's registration, never the plugin's answer; a check that cannot
+// be answered is unknown or error, never satisfied. For order_active the sample checks judge the
+// order's current lines (an amendment may have moved a line to another specification revision),
+// with the verdict order.activate gives; the other industry checks judge the revision the order
+// converts.
 //
 // The query is an audited read (goal.readiness, permission trd.read, any actor kind: TSK's system
 // actor verifies a goal, an AI agent or a human reads it). It authorizes the caller now and refuses
@@ -93,6 +110,15 @@ const (
 	CheckOrder         = "order"          // the order's existence and state
 	CheckOrderSnapshot = "order_snapshot" // the order's snapshot and current revision are intact and the revision's
 	CheckOrderApproval = "order_approval" // the approval that activated the order
+	// The platform's industry checks of a revision of an industry document profile (WBS S7-04). The
+	// plugin's own checks are named by the IDs it registered.
+	CheckIndustryPlugin   = "industry_plugin"   // the plugin is active or draining at the registered version and manifest
+	CheckIndustryInputs   = "industry_inputs"   // the facts the industry checks read
+	CheckIndustryBasis    = "industry_basis"    // the sealed cost basis and the style it was estimated for
+	CheckIndustrySample   = "industry_sample"   // CAT's SampleGuard answered for every required stage
+	CheckIndustryCostBOM  = "industry_cost_bom" // CST's CostBOMGuard on the sealed cost basis
+	CheckIndustryRules    = "industry_rules"    // the profile's validator, run as at activation, rejects nothing
+	CheckIndustryApproval = "industry_approval" // the approval covers what holds only under one
 )
 
 // Kinds of evidence an assertion rests on.

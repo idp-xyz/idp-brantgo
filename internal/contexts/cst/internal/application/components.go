@@ -119,8 +119,10 @@ func categorize(ref api.CostSnapshotRef, result api.EvaluationResult, bound []sc
 		cc := api.CategorizedComponent{ComponentID: c.ComponentID, Kind: c.Kind, Source: api.SupplyRef{Kind: c.Source.Kind, ID: c.Source.ID,
 			Revision: c.Source.Revision}, SourceLineID: c.SourceLineID, Currency: c.Currency, CostMinor: c.CostMinor, AmountMinor: c.AmountMinor}
 		switch c.Kind {
-		case api.ComponentPurchase:
+		case api.ComponentPurchase, api.ComponentMaterial, api.ComponentLabour:
 			cc.Category = api.CategoryGoods
+		case api.ComponentSurcharge, api.ComponentOneOffFee:
+			cc.Category = api.CategoryOther
 		case api.ComponentCharge:
 			if ft, category, ok := feeCategory(c, hashes, supply, configs); ok {
 				r := api.ConfigRef{Kind: ft.Kind, ID: ft.ID, Revision: ft.Revision}

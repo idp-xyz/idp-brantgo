@@ -62,6 +62,20 @@ func (d QuoteData) MarshalJSON() ([]byte, error) {
 		}
 		b = insertJSON(b, "CostBOMRef", raw)
 	}
+	if len(d.ApparelWaivers) > 0 {
+		raw, err := json.Marshal(d.ApparelWaivers)
+		if err != nil {
+			return nil, err
+		}
+		b = insertJSON(b, "ApparelWaivers", raw)
+	}
+	if d.DeliveryTolerance != nil {
+		raw, err := json.Marshal(d.DeliveryTolerance)
+		if err != nil {
+			return nil, err
+		}
+		b = insertJSON(b, "DeliveryTolerance", raw)
+	}
 	return b, nil
 }
 

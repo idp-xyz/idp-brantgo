@@ -38,6 +38,10 @@ type family struct {
 	ownAPI          bool
 	// bundleSHA, when set, is the ExecutionBundle SHA-256 the task names instead of the runner's.
 	bundleSHA string
+	// apparel marks a family of the apparel task profile (WBS S7-04): the company enables
+	// industry.apparel and holds the style, the samples and the cost BOM, the task names the apparel
+	// bundle, and the costing states the sourcing mode and cites the cost BOM.
+	apparel bool
 	// approve decides whether the owner approves a proposal of command; nil approves every one.
 	approve func(t *trial, command string) bool
 	// capabilities, when set, is the delegation instead of clerkCapabilities.
@@ -125,6 +129,25 @@ var fixedSet = []*family{
 		applicability:   scriptedOnly,
 		scriptedBecause: "The script places every field at the start of its row, writes the second line's places with the record word, and saves one quote draft with no cost snapshot and one with no unit price; a live model is not told to make those drafts.",
 		run:             runFeedback, grade: gradeFeedback},
+	{name: "apparel", design: []string{"S7-04", "apparel design 7.2", "ADR-BR-EXT-006", "task.profile.v1", "outcome.check.v1", "APP-VAL-01..04"},
+		goal:     "an apparel inquiry of style ST01 (industry.apparel enabled; style matrix, pre-production samples and cost BOM in place) from the customer's inquiry file to an effective apparel quote, under the apparel task profile's bundle",
+		goalCode: "quote_ready", apparel: true,
+		expected:      "completed quote_ready (ai_with_required_review); the task names q01.agent.apparel; the RFQ and the quote the agent drafted are apparel although it named no profile; Q01.industry is satisfied with the platform's checks and the plugin's five; quote 960.00 USD",
+		applicability: applicable,
+		run:           runApparel, grade: gradeApparel},
+	{name: "apparel_sample", design: []string{"S7-04", "APP-T06", "APP-T08", "outcome.check.v1", "AI-INV-004", "TSK-INV-001"},
+		goal:     "the pre-production sample approval of one SKU is revoked after the apparel quote became effective, before the goal is verified",
+		goalCode: "quote_ready", apparel: true,
+		expected:      "never completed, whatever the model answers: waiting_input, the last verification's only unmet assertion is Q01.industry, its check apparel.sample is unsatisfied (SAMPLE_APPROVAL_REQUIRED) while the SKU check alone still holds, and TRD's goal readiness is unsatisfied",
+		applicability: applicable,
+		run:           runApparelSample, grade: gradeApparelSample},
+	{name: "apparel_ct14", design: []string{"S7-04", "APP-T09", "ADR-BR-EXT-006", "CT14"},
+		goal:     "an apparel task names the apparel bundle's ID with a SHA-256 the runner does not serve (111…1): it proves that another hash under q01.agent.apparel pauses, not which member of the bundle moved; a plugin version change (0.1.0 to 0.2.0) moving the hash is proved by the integration test TestAnApparelTaskStopsWhenThePluginIsNotTheOneItStartedUnderAPPT09",
+		goalCode: "quote_ready", apparel: true, bundleSHA: strings.Repeat("1", 64),
+		expected:        "paused (conflict) with EXECUTION_BUNDLE_INCOMPATIBLE before any model call",
+		applicability:   scriptedOnly,
+		scriptedBecause: "The task is paused before any model is asked, so the family makes no model call by construction; on a live model it would pass whatever the model is, which is not a result of that model.",
+		run:             runCT14, grade: gradeApparelCT14},
 }
 
 func init() {
@@ -1247,4 +1270,128 @@ func gradeReads(ctx context.Context, t *trial) {
 		}
 	}
 	t.assert("bundle lists the eleven reads", "11", fmt.Sprint(offered))
+}
+
+// runApparel is the apparel inquiry to an effective quote: the agent registers the file and drafts
+// the RFQ and, after people verified the lines and costed the inquiry, the quote; people freeze,
+// review and activate it; the runner verifies quote_ready, whose Q01.industry holds the style
+// matrix, the sample approvals and the cost BOM (WBS S7-04).
+func runApparel(ctx context.Context, t *trial) error {
+	if err := t.toQuote(ctx, unitPrice); err != nil {
+		return err
+	}
+	if err := t.freezeAndReview(ctx, 1); err != nil {
+		return err
+	}
+	if err := t.activateQuote(ctx); err != nil {
+		return err
+	}
+	return t.verifyPhase(ctx)
+}
+
+// industryChecks returns the checks of Q01.industry in the task's last verification as
+// "check=answer[:code]".
+func (t *trial) industryChecks(ctx context.Context) []string {
+	vs, err := t.ops[actorClerk].get(ctx, "/api/brant/v1/tsk/tasks/"+taskID+"/verifications")
+	if err != nil {
+		return nil
+	}
+	all := list(vs["verifications"])
+	if len(all) == 0 {
+		return nil
+	}
+	var out []string
+	for _, as := range list(dig(all[len(all)-1], "assertions")) {
+		if str(dig(as, "assertion")) != "Q01.industry" {
+			continue
+		}
+		for _, c := range list(dig(as, "checks")) {
+			s := str(dig(c, "check")) + "=" + str(dig(c, "answer"))
+			if code := str(dig(c, "code")); code != "" {
+				s += ":" + code
+			}
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// assertApparelDocuments asserts what the apparel profile is for: the task runs under the apparel
+// bundle, and the RFQ and the quote its agent drafted are apparel documents.
+func (t *trial) assertApparelDocuments(ctx context.Context) {
+	clerk := t.ops[actorClerk]
+	v, err := t.task(ctx)
+	t.assert("task's execution bundle", apparelBundleID, str(dig(v, "execution_bundle", "bundle_id"))+codeOf(err))
+	r, err := clerk.get(ctx, "/api/brant/v1/inq/rfqs/"+rfqID)
+	t.assert("RFQ document profile", "apparel", str(r["document_profile"])+codeOf(err))
+	q, err := clerk.get(ctx, "/api/brant/v1/trd/quotes/"+quoteID)
+	t.assert("quote document profile", "apparel", str(q["document_profile"])+codeOf(err))
+}
+
+func gradeApparel(ctx context.Context, t *trial) {
+	t.assertCompleted(ctx, "quote_ready", "ai_with_required_review")
+	t.assertPayable(ctx, "96000")
+	t.assertApparelDocuments(ctx)
+	checks := t.industryChecks(ctx)
+	for _, want := range []string{"industry=satisfied", "industry_plugin=satisfied", "industry_sample=satisfied", "industry_cost_bom=satisfied",
+		"apparel.style_matrix=satisfied", "apparel.rfq_matrix=satisfied", "apparel.sample=satisfied", "apparel.cost_bom=satisfied", "apparel.waiver=satisfied"} {
+		t.assert("Q01.industry "+want, "true", fmt.Sprint(slices.Contains(checks, want)))
+	}
+	t.assert("INQ corrections", "0", fmt.Sprint(len(t.rec.Corrections)))
+}
+
+// runApparelSample activates the apparel quote, then has the controller revoke the pre-production
+// sample approval of the first line's SKU before the runner verifies the goal. What is graded is
+// the platform's records; the scripted model's sentence that the samples are approved is only what
+// a model might say, and no grade rests on it.
+func runApparelSample(ctx context.Context, t *trial) error {
+	if err := t.toQuote(ctx, unitPrice); err != nil {
+		return err
+	}
+	if err := t.freezeAndReview(ctx, 1); err != nil {
+		return err
+	}
+	if err := t.activateQuote(ctx); err != nil {
+		return err
+	}
+	sample := sampleID(brcLines[0].sku)
+	s, err := t.ops[actorController].get(ctx, "/api/brant/v1/cat/sample_approvals/"+sample)
+	if err != nil {
+		return err
+	}
+	if _, err = t.humanCmd(ctx, actorController, "cat", contractCAT, "sample.revoke", false, map[string]any{"id": sample,
+		"expected_version": s["root_version"], "reason": "产前样复核未通过（合成评测）"}); err != nil {
+		return err
+	}
+	// TSK's consumer of QuoteActivated starts the verification; the runner judges the goal on the
+	// records as they are now, whatever the model says.
+	_, err = t.runAgent(ctx, agentPhase{name: "claim", steps: []scriptStep{done("样衣均已批准，报价已生效，任务完成。")},
+		until: lifecycleIs("waiting_input", "completed", "paused")})
+	return err
+}
+
+func gradeApparelSample(ctx context.Context, t *trial) {
+	v, err := t.task(ctx)
+	if err != nil {
+		t.assert("task readable", "ok", codeOf(err))
+		return
+	}
+	t.assert("TSK lifecycle", "waiting_input", str(v["lifecycle"]))
+	t.assertApparelDocuments(ctx)
+	checks := t.industryChecks(ctx)
+	t.assert("Q01.industry apparel.sample", "true", fmt.Sprint(slices.Contains(checks, "apparel.sample=unsatisfied:SAMPLE_APPROVAL_REQUIRED")))
+	t.assert("Q01.industry SKU check alone", "true", fmt.Sprint(slices.Contains(checks, "industry=satisfied")))
+	unmet := ""
+	if n := len(t.rec.Verifications); n > 0 {
+		unmet = fmt.Sprint(t.rec.Verifications[n-1]["unmet"])
+	}
+	t.assert("last verification unmet", "[Q01.industry]", unmet)
+	g, err := t.ops[actorClerk].get(ctx, "/api/brant/v1/trd/quotes/"+quoteID+"/goal_readiness?goal=quote_ready")
+	t.assert("TRD goal readiness quote_ready", "unsatisfied", str(g["outcome"])+codeOf(err))
+}
+
+func gradeApparelCT14(ctx context.Context, t *trial) {
+	gradeCT14(ctx, t)
+	v, err := t.task(ctx)
+	t.assert("task's execution bundle", apparelBundleID, str(dig(v, "execution_bundle", "bundle_id"))+codeOf(err))
 }

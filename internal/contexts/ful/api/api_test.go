@@ -143,6 +143,7 @@ func TestCancelAndConfirmContracts(t *testing.T) {
 // The codes FUL declares and their catalog categories (error catalog V0.1: 409 conflict, 422 invalid).
 func TestCodes(t *testing.T) {
 	want := map[string]kernel.Category{CodeShipmentQuantityExceeded: kernel.CategoryConflict, CodeQualityReleaseRequired: kernel.CategoryConflict,
+		CodeDeliveryToleranceExceeded:  kernel.CategoryConflict, // S7-03, ADR-BR-EXT-007
 		CodeQualityReleaseInsufficient: kernel.CategoryConflict, CodeSupplierDeliveryUnverified: kernel.CategoryConflict,
 		CodeSupplierDeliveryInsufficient: kernel.CategoryConflict, CodePartyScreeningNotClear: kernel.CategoryConflict,
 		CodeOrderNotActive: kernel.CategoryInvalid, CodeOrderApprovalRequired: kernel.CategoryInvalid, CodeOrderApprovalRevoked: kernel.CategoryInvalid,
@@ -151,7 +152,9 @@ func TestCodes(t *testing.T) {
 		CodeExportLicenseRequired: kernel.CategoryConflict, CodeShipmentDocumentsUnreconciled: kernel.CategoryConflict,
 		CodeDocumentIntegrityFailure: kernel.CategoryInvalid, CodeInsuranceCoverageInsufficient: kernel.CategoryInvalid,
 		CodeCertificateNotApplicable: kernel.CategoryConflict, CodeIndependentReviewRequired: kernel.CategoryInvalid,
-		CodeStockInsufficient: kernel.CategoryConflict, CodeStockReservationConflict: kernel.CategoryConflict}
+		CodeStockInsufficient: kernel.CategoryConflict, CodeStockReservationConflict: kernel.CategoryConflict,
+		// S7-03 packing (apparel design 5.4): both 422.
+		CodePackingRatioMismatch: kernel.CategoryInvalid, CodeContainerCapacityExceeded: kernel.CategoryInvalid}
 	got := Codes()
 	if len(got) != len(want) {
 		t.Fatal(got)

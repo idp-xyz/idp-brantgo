@@ -271,3 +271,37 @@ func ReplaceItemVariants(ctx context.Context, exec bentopg.Executor, scope kerne
 	}
 	return nil
 }
+
+// StyleCellRow is one cell of a confirmed current style revision with its style's owner.
+type StyleCellRow struct {
+	SkuID, ItemID, Profile, StyleCode, ColorCode, SizeCode, ContentHash string
+	SpecRevision, Revision                                              int64
+	Width, GSM, DyeLotPolicy                                            string
+	WidthMeasured, GSMMeasured                                          bool
+	WidthSource, GSMSource                                              string
+	OwnerActor, OwnerTeam                                               string
+}
+
+// StyleCells returns the cells of the confirmed current revisions that hold skuIDs, in style,
+// colour and size order. A draft and a superseded revision hold no cell for this read.
+func StyleCells(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, skuIDs []string) ([]StyleCellRow, error) {
+	rows, err := exec.Query(ctx, `SELECT v.sku_id, v.spec_revision, i.item_id, r.revision, r.content_hash, i.document_profile, i.style_code,
+		v.color_code, v.size_code, r.fabric_width_cm, r.fabric_width_measured, r.fabric_width_source, r.fabric_gsm, r.fabric_gsm_measured,
+		r.fabric_gsm_source, r.dye_lot_policy, i.owner_actor_id, coalesce(i.owner_team_id, '')
+		FROM brant_cat.item i
+		JOIN brant_cat.item_revision r ON r.tenant_id = i.tenant_id AND r.company_id = i.company_id AND r.item_id = i.item_id
+			AND r.revision = i.current_revision AND r.status = 'confirmed'
+		JOIN brant_cat.item_sku_variant v ON v.tenant_id = r.tenant_id AND v.company_id = r.company_id AND v.item_id = r.item_id
+			AND v.revision = r.revision
+		WHERE i.tenant_id = $1 AND i.company_id = $2 AND v.sku_id = ANY($3)
+		ORDER BY i.item_id, v.color_code, v.size_code`, string(scope.Tenant), string(scope.Company), skuIDs)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (StyleCellRow, error) {
+		var c StyleCellRow
+		err := row.Scan(&c.SkuID, &c.SpecRevision, &c.ItemID, &c.Revision, &c.ContentHash, &c.Profile, &c.StyleCode, &c.ColorCode, &c.SizeCode,
+			&c.Width, &c.WidthMeasured, &c.WidthSource, &c.GSM, &c.GSMMeasured, &c.GSMSource, &c.DyeLotPolicy, &c.OwnerActor, &c.OwnerTeam)
+		return c, err
+	})
+}

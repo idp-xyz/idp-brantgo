@@ -128,6 +128,9 @@ type Capability struct {
 	run     func(context.Context, any) (any, error)
 	prepare func(context.Context, any) (any, error)
 	judge   func(context.Context, any) error
+	// offered names members ("<type>.<field>") the schema offers although the api type keeps them out
+	// of the tool schema of other task profiles (ai:"-"); Offering sets it.
+	offered map[string]bool
 }
 
 // KeyField is the api command field that carries the idempotency key. The execution entry sets it
@@ -211,6 +214,76 @@ func Judged[C any](c Capability, err error, judge func(context.Context, C) error
 		return Capability{}, fmt.Errorf("%w: %s: only a capability that needs an approval grant is judged before it waits", ErrInvalid, c.Command)
 	}
 	c.judge = func(ctx context.Context, cmd any) error { return judge(ctx, cmd.(C)) }
+	return c, nil
+}
+
+// Also returns c, built by Define or Prepared (with its error err), with one more preparation that
+// runs after the one it has: a task profile's completion of a command on top of the platform's
+// (the apparel profile marks an RFQ and a quote draft as apparel after the locators are verified
+// and the draft is found freezable).
+func Also[C any](c Capability, err error, prepare func(context.Context, C) (C, error)) (Capability, error) {
+	if err != nil {
+		return Capability{}, err
+	}
+	if c.input != reflect.TypeFor[C]() || prepare == nil {
+		return Capability{}, fmt.Errorf("%w: %s: the preparation does not take %s", ErrInvalid, c.Command, c.input)
+	}
+	first := c.prepare
+	c.prepare = func(ctx context.Context, cmd any) (any, error) {
+		if first != nil {
+			var err error
+			if cmd, err = first(ctx, cmd); err != nil {
+				return nil, err
+			}
+		}
+		return prepare(ctx, cmd.(C))
+	}
+	return c, nil
+}
+
+// Offering returns c at version, with the members named ("<api type>.<field>", such as
+// "ScenarioData.CostBOMRef") offered in its tool schema although the api type keeps them out of the
+// schema of other task profiles with ai:"-". Only a member the gateway can decode is offered: one
+// the api type hides from JSON (json:"-") is the platform's to set, never a tool argument. The
+// schema changes, so the version must: a capability offered with other members is another version.
+func Offering(c Capability, err error, version int, members ...string) (Capability, error) {
+	if err != nil {
+		return Capability{}, err
+	}
+	if version <= c.Version || len(members) == 0 {
+		return Capability{}, fmt.Errorf("%w: %s: offering members needs a new version and the members", ErrInvalid, c.Command)
+	}
+	c.Version, c.offered = version, map[string]bool{}
+	for _, m := range members {
+		c.offered[m] = true
+	}
+	found := map[string]bool{}
+	if err := walkFields(c.input, map[reflect.Type]bool{}, func(path string, f reflect.StructField) error {
+		if c.offered[path] {
+			found[path] = true
+		}
+		return nil
+	}); err != nil {
+		return Capability{}, err
+	}
+	for _, m := range members {
+		if !found[m] {
+			return Capability{}, fmt.Errorf("%w: %s: %s is not a member the gateway decodes", ErrInvalid, c.Command, m)
+		}
+	}
+	return c, nil
+}
+
+// Versioned returns c at version: the same arguments with another meaning (a task profile's
+// preparation changes what the command does with them).
+func Versioned(c Capability, err error, version int) (Capability, error) {
+	if err != nil {
+		return Capability{}, err
+	}
+	if version <= c.Version {
+		return Capability{}, fmt.Errorf("%w: %s: version %d is not after %d", ErrInvalid, c.Command, version, c.Version)
+	}
+	c.Version = version
 	return c, nil
 }
 

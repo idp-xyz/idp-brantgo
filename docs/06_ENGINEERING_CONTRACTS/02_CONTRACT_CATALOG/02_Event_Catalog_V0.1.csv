@@ -13,7 +13,9 @@ CAT,SkuConfirmed,idp-brant.cat.sku_confirmed.v1,idp-brant.cat,Sku,S1,—
 CAT,SpecificationRevised,idp-brant.cat.specification_revised.v1,idp-brant.cat,Sku,S1,—
 CAT,SkuDeactivated,idp-brant.cat.sku_deactivated.v1,idp-brant.cat,Sku,S1,—
 CAT,ItemCodeMappingPublished,idp-brant.cat.item_code_mapping_published.v1,idp-brant.cat,ItemCodeMapping,S1,mapping_id、revision、root_version、party_id、party_role、sku_id、spec_revision、superseded_revision
+CAT,ItemConfirmed,idp-brant.cat.item_confirmed.v1,idp-brant.cat,Item,S1,—
 CAT,SampleApproved,idp-brant.cat.sample_approved.v1,idp-brant.cat,SampleApproval,S1,—
+CAT,SampleRevoked,idp-brant.cat.sample_revoked.v1,idp-brant.cat,SampleApproval,S1,—
 CAT,DeclarationProfileVerified,idp-brant.cat.declaration_profile_verified.v1,idp-brant.cat,DeclarationProfile,S1,profile_id、revision、root_version、sku_id、spec_revision、code_table_version、content_hash、superseded_revision
 POL,ConfigPublished,idp-brant.pol.config_published.v1,idp-brant.pol,ConfigurationRoot,S1,—
 POL,ConfigRetired,idp-brant.pol.config_retired.v1,idp-brant.pol,ConfigurationRoot,S1,—

@@ -193,3 +193,78 @@ func TestReservationsAndOutcomesAreChecked(t *testing.T) {
 		t.Fatal("call IDs")
 	}
 }
+
+// ADR-BR-EXT-006 (WBS S7-04): a bundle's plugins are part of its hash, in ID order whatever order
+// they are listed in; and a bundle that names no plugin has the canonical JSON it had before the
+// member existed, so the hash of a bundle recorded before does not move.
+func TestBundleHashCoversItsPluginsAndOnlyWhenItNamesOne(t *testing.T) {
+	base, err := bundle().Ref()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := bundle().Canonical()
+	if err != nil || strings.Contains(string(raw), "plugins") {
+		t.Fatalf("a bundle without a plugin writes no plugins member: %s, %v", raw, err)
+	}
+	empty := bundle()
+	empty.Plugins = []PluginRef{}
+	if r, _ := empty.Ref(); r != base {
+		t.Fatalf("an empty plugin list changed the hash: %v vs %v", r, base)
+	}
+	apparel := PluginRef{ID: "industry.apparel", Version: "0.1.0", ContractVersion: "trade-extension.v1", ManifestSHA256: SHA256Hex([]byte("m1"))}
+	other := PluginRef{ID: "industry.other", Version: "0.3.0", ContractVersion: "trade-extension.v1", ManifestSHA256: SHA256Hex([]byte("m2"))}
+	with := bundle()
+	with.Plugins = []PluginRef{other, apparel}
+	one, err := with.Ref()
+	if err != nil || one == base {
+		t.Fatalf("plugins are not in the hash: %v, %v", one, err)
+	}
+	raw, _ = with.Canonical()
+	if !strings.HasSuffix(string(raw), `"plugins":[{"id":"industry.apparel","version":"0.1.0","contract_version":"trade-extension.v1","manifest_sha256":"`+
+		apparel.ManifestSHA256+`"},{"id":"industry.other","version":"0.3.0","contract_version":"trade-extension.v1","manifest_sha256":"`+other.ManifestSHA256+`"}]}`) {
+		t.Fatalf("canonical plugins: %s", raw)
+	}
+	with.Plugins = []PluginRef{apparel, other}
+	if r, _ := with.Ref(); r != one {
+		t.Fatalf("the order of the plugins changed the hash: %v vs %v", r, one)
+	}
+	if p, ok := with.Plugin("industry.apparel"); !ok || p != apparel {
+		t.Fatalf("Plugin = %+v, %v", p, ok)
+	}
+	// APP-T09: every member of the fingerprint moves the hash, the version first of all.
+	for name, change := range map[string]func(*PluginRef){
+		"version":  func(p *PluginRef) { p.Version = "0.2.0" },
+		"contract": func(p *PluginRef) { p.ContractVersion = "trade-extension.v2" },
+		"manifest": func(p *PluginRef) { p.ManifestSHA256 = SHA256Hex([]byte("m3")) },
+	} {
+		b := bundle()
+		p := apparel
+		change(&p)
+		b.Plugins = []PluginRef{p, other}
+		if r, err := b.Ref(); err != nil || r == one {
+			t.Errorf("%s: %v, %v", name, r, err)
+		}
+	}
+	for name, plugins := range map[string][]PluginRef{
+		"twice":    {apparel, apparel},
+		"id":       {{ID: "", Version: "0.1.0", ContractVersion: "c", ManifestSHA256: apparel.ManifestSHA256}},
+		"version":  {{ID: "p", Version: "0 1", ContractVersion: "c", ManifestSHA256: apparel.ManifestSHA256}},
+		"contract": {{ID: "p", Version: "0.1.0", ContractVersion: "", ManifestSHA256: apparel.ManifestSHA256}},
+		"hash":     {{ID: "p", Version: "0.1.0", ContractVersion: "c", ManifestSHA256: "abc"}},
+	} {
+		b := bundle()
+		b.Plugins = plugins
+		if _, err := b.Ref(); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for doc, want := range map[string]string{string(raw): string(raw[strings.Index(string(raw), `"plugins":`)+len(`"plugins":`) : len(raw)-1])} {
+		if got, err := pluginsJSON([]byte(doc)); err != nil || got != want {
+			t.Fatalf("pluginsJSON = %s, %v", got, err)
+		}
+	}
+	plain, _ := bundle().Canonical()
+	if got, err := pluginsJSON(plain); err != nil || got != "[]" {
+		t.Fatalf("pluginsJSON of a bundle without a plugin = %s, %v", got, err)
+	}
+}

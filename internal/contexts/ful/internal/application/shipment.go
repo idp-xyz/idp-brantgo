@@ -344,6 +344,11 @@ func (s Service) PrepareShipment(ctx context.Context, cmd api.PrepareShipment) (
 
 // packCommand runs packing.plan and packing.record_actual: it locks the shipment and records the
 // packing (UL FUL-ActualPackage; BT11 "箱至订单数量一致").
+//
+// S7-03: a record that states apparel members (apparel, stated: the packages as the request gave
+// them), and every record of an apparel shipment, is judged by the industry plugin's
+// packing.validate.v1 (packing_apparel.go); before the transaction the command then reads the
+// style of the assortment and the container specification (facts).
 type packCommand struct {
 	s        Service
 	kind     string
@@ -353,11 +358,20 @@ type packCommand struct {
 	evidence []string
 	sources  map[string]bool
 	existing *shipment.Shipment
+	apparel  api.ApparelPacking
+	stated   []api.Package
+	facts    apparelFacts
 }
 
 func (h *packCommand) Prepare(ctx context.Context) error {
 	var err error
-	h.sources, err = h.s.sources(ctx, h.evidence)
+	if h.sources, err = h.s.sources(ctx, h.evidence); err != nil {
+		return err
+	}
+	h.facts = apparelFacts{}
+	if h.apparel.Stated(h.stated) {
+		h.facts, err = h.s.readApparel(ctx, h.apparel)
+	}
 	return err
 }
 
@@ -373,7 +387,14 @@ func (h *packCommand) Apply(ctx context.Context, exec bentopg.Executor, d author
 		return action.Outcome{}, kernel.Reject(kernel.CodeNotFound, "/args/shipment_id", "")
 	}
 	from := s.RowVersion
-	rec, err := s.Pack(h.kind, h.expected, h.packages, h.evidence, h.sources, shipment.Act{By: d.Actor, Epoch: d.Epoch, At: h.s.Clock.Now()})
+	act := shipment.Act{By: d.Actor, Epoch: d.Epoch, At: h.s.Clock.Now()}
+	var rec *shipment.Packing
+	var err error
+	if s.Apparel() || h.apparel.Stated(h.stated) {
+		rec, err = h.packApparel(ctx, exec, s, act)
+	} else {
+		rec, err = s.Pack(h.kind, h.expected, h.packages, h.evidence, h.sources, act)
+	}
 	if err != nil {
 		return action.Outcome{}, err
 	}
@@ -394,10 +415,10 @@ func packages(ps []api.Package) []shipment.Package {
 	}
 	for _, p := range ps {
 		k := shipment.Package{Cartons: p.Cartons, CartonFrom: p.CartonFrom, Gross: measure(p.GrossWeightKg), Net: measure(p.NetWeightKg),
-			Volume: measure(p.VolumeCbm)}
+			Volume: measure(p.VolumeCbm), Remainder: p.Remainder}
 		for _, c := range p.Contents {
 			q, _ := api.Quantity(c.QuantityPerCarton)
-			k.Contents = append(k.Contents, shipment.Content{LineID: c.LineID, PerCarton: q})
+			k.Contents = append(k.Contents, shipment.Content{LineID: c.LineID, PerCarton: q, DyeLot: c.DyeLotNo})
 		}
 		out = append(out, k)
 	}
@@ -405,10 +426,10 @@ func packages(ps []api.Package) []shipment.Package {
 }
 
 func (s Service) pack(ctx context.Context, name, kind string, cmd api.Command, key, id string, expected int64, ps []api.Package, evidence []string,
-	validation error) (api.ShipmentReceipt, error) {
+	apparel api.ApparelPacking, validation error) (api.ShipmentReceipt, error) {
 	h := &packCommand{s: s, kind: kind, id: id, expected: expected, evidence: slices.Clone(evidence)}
 	if validation == nil {
-		h.packages = packages(ps)
+		h.packages, h.apparel, h.stated = packages(ps), apparel, ps
 	}
 	res, err := s.run(ctx, action.Command{Name: name, IdempotencyKey: key, ObjectID: id}, cmd, validation, h)
 	if err != nil {
@@ -420,14 +441,16 @@ func (s Service) pack(ctx context.Context, name, kind string, cmd api.Command, k
 // PlanPacking records the planned packing of a prepared shipment (packing.plan).
 func (s Service) PlanPacking(ctx context.Context, cmd api.PlanPacking) (api.ShipmentReceipt, error) {
 	return s.pack(ctx, api.CommandPlanPacking, shipment.KindPlan, cmd, cmd.IdempotencyKey, cmd.ShipmentID, cmd.ExpectedVersion, cmd.Packages,
-		cmd.EvidenceIDs, cmd.Validate())
+		cmd.EvidenceIDs, api.ApparelPacking{Assortment: cmd.Assortment, CartonSpec: cmd.CartonSpec, ContainerType: cmd.ContainerType,
+			ContainerSpecRef: cmd.ContainerSpecRef}, cmd.Validate())
 }
 
 // RecordPacking records the actual packing of a prepared shipment (packing.record_actual; UL
 // FUL-ActualPackage, R74).
 func (s Service) RecordPacking(ctx context.Context, cmd api.RecordPacking) (api.ShipmentReceipt, error) {
 	return s.pack(ctx, api.CommandRecordPacking, shipment.KindActual, cmd, cmd.IdempotencyKey, cmd.ShipmentID, cmd.ExpectedVersion, cmd.Packages,
-		cmd.EvidenceIDs, cmd.Validate())
+		cmd.EvidenceIDs, api.ApparelPacking{Assortment: cmd.Assortment, CartonSpec: cmd.CartonSpec, ContainerType: cmd.ContainerType,
+			ContainerSpecRef: cmd.ContainerSpecRef}, cmd.Validate())
 }
 
 // cancelCommand runs shipment.cancel: it locks the shipment and cancels it (SM-FUL-SHIPMENT

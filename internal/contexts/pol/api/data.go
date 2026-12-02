@@ -246,6 +246,9 @@ type ConfigData struct {
 	// SalesPrice (sales_price.go) is left out of a command's request hash when it is not the
 	// member set, so the stored requests of every other kind replay with the hash they had.
 	SalesPrice *SalesPrice `json:",omitempty"`
+	// ContainerSpec (container_spec.go) is left out of a command's request hash when it is not the
+	// member set, like SalesPrice.
+	ContainerSpec *ContainerSpec `json:",omitempty"`
 }
 
 // CompanyProfile is the company of the scope; its config_id is the company's ID (at most
@@ -431,6 +434,53 @@ type PricingPolicy struct {
 	MaxFXAgeSeconds     int64     // 1–31536000: how long before use an exchange rate may be observed
 	TaxProfile          ConfigRef // a tax_profile revision in force
 	TargetMargin        string    `json:",omitempty"` // "" (none) or kernel.FactorFormat, at least MinimumMargin and below 1
+	// Apparel is the company's policy for the apparel quotes and costings under this pricing policy
+	// (WBS S7-03; design 10.2 APP-D01, APP-D03). Nil states none and the defaults apply
+	// (ApparelPolicyOf). It is left out of the stored data and of the request hash when nil, so a
+	// pricing policy saved before it existed keeps its content hash.
+	Apparel *ApparelPolicy `json:",omitempty"`
+}
+
+// Values of an ApparelPolicy.
+const (
+	ApparelSampleNone       = "none" // no sample approval is required
+	ApparelBlock            = "block"
+	ApparelRequiresApproval = "requires_approval"
+)
+
+// ApparelPolicy is what a company decides for its apparel business, versioned with the pricing
+// policy a quote and its costing bind: RequiredSampleStage is the sample stage an apparel quote
+// needs approved for every line (proto, fit, pp_sample or shipment) or none (APP-D01);
+// SampleMissing says whether a missing approval blocks the quote or needs a reviewer's approval;
+// Unmeasured says the same of a cost BOM parameter that is an estimate (APP-D03). An approval of
+// another specification revision always blocks. Every member is stated: a policy has no half.
+type ApparelPolicy struct {
+	RequiredSampleStage string
+	SampleMissing       string
+	Unmeasured          string
+}
+
+// DefaultApparelPolicy is the policy of a company that published none: a pp_sample approval is
+// required, and a missing approval and an unmeasured parameter block.
+func DefaultApparelPolicy() ApparelPolicy {
+	return ApparelPolicy{RequiredSampleStage: "pp_sample", SampleMissing: ApparelBlock, Unmeasured: ApparelBlock}
+}
+
+// ApparelPolicyOf returns the apparel policy p states, or the default.
+func (p PricingPolicy) ApparelPolicyOf() ApparelPolicy {
+	if p.Apparel == nil {
+		return DefaultApparelPolicy()
+	}
+	return *p.Apparel
+}
+
+func (a *ApparelPolicy) valid() bool {
+	if a == nil {
+		return true
+	}
+	verdict := func(s string) bool { return s == ApparelBlock || s == ApparelRequiresApproval }
+	return slices.Contains([]string{"proto", "fit", "pp_sample", "shipment", ApparelSampleNone}, a.RequiredSampleStage) &&
+		verdict(a.SampleMissing) && verdict(a.Unmeasured)
 }
 
 // BankAccount is an account of the company or of a party. The account number is sensitive: readers
@@ -692,6 +742,7 @@ func (d ConfigData) validate(kind string) error {
 		KindScreeningRegulation: d.ScreeningRegulation != nil, KindLegalTerms: d.LegalTerms != nil,
 		KindOrderDocumentTemplate: d.OrderDocumentTemplate != nil, KindShipmentDocumentTemplate: d.ShipmentDocumentTemplate != nil,
 		KindExportTaxPolicy: d.ExportTaxPolicy != nil, KindSalesPrice: d.SalesPrice != nil,
+		KindContainerSpec: d.ContainerSpec != nil,
 	}
 	for k, present := range members {
 		if present != (k == kind) {
@@ -745,6 +796,8 @@ func (d ConfigData) validate(kind string) error {
 		return d.ExportTaxPolicy.validate()
 	case KindSalesPrice:
 		return d.SalesPrice.validate()
+	case KindContainerSpec:
+		return d.ContainerSpec.validate()
 	}
 	return schema("/args/kind")
 }
@@ -910,7 +963,8 @@ func (p *PricingPolicy) validate() error {
 		field{"minimum_margin", decimal(p.MinimumMargin, kernel.FactorFormat)},
 		field{"quote_valid_days", p.QuoteValidDays >= 1 && p.QuoteValidDays <= maxQuoteValidDays},
 		field{"max_fx_age_seconds", p.MaxFXAgeSeconds >= 1 && p.MaxFXAgeSeconds <= maxFXAgeSeconds},
-		field{"target_margin", p.TargetMargin == "" || decimal(p.TargetMargin, kernel.FactorFormat)}); err != nil {
+		field{"target_margin", p.TargetMargin == "" || decimal(p.TargetMargin, kernel.FactorFormat)},
+		field{"apparel", p.Apparel.valid()}); err != nil {
 		return err
 	}
 	return requiredRef(&p.TaxProfile, KindTaxProfile, "/args/data/tax_profile")

@@ -343,10 +343,14 @@ func (d *Decision) Covers(b Binding, portion kernel.Money, v Verdict, t time.Tim
 // (derived) at ExpiresAt. One the system carried over from an earlier revision (S5R-D08, CarriedFrom)
 // starts consumed. ReleaseCause says why it was released (empty for releases before S5R-D08).
 type Reservation struct {
-	ID           string
-	PartyID      string
-	Binding      Binding
-	Amount       kernel.Money // the portion, order currency
+	ID      string
+	PartyID string
+	Binding Binding
+	Amount  kernel.Money // the portion and the over-shipment allowance, order currency
+	// Allowance is the part of Amount reserved for what the order may ship over its ordered
+	// quantities (ADR-BR-EXT-007; TRD's OverShipmentAllowanceMinor of the order revision), order
+	// currency; the zero Money when the reservation holds none.
+	Allowance    kernel.Money
 	Secured      kernel.Money // document-controlled stages treated as secured, order currency
 	Exposure     kernel.Money // the portion in the limit currency
 	FX           *ConfigUse

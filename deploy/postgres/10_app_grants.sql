@@ -117,6 +117,8 @@ GRANT UPDATE (status, spec_revision, tech_pack_sha256, evidence_ids, saved_by_ki
               revoke_epoch, revoked_at, superseded_at)
     ON brant_cat.sample_approval_revision TO brant_app;
 GRANT EXECUTE ON FUNCTION brant_cat.guard_sample_approved_v1(text, bigint, text) TO brant_app;
+-- SkuStyleProfile v1 (S7-03, design 5.1 rule 1): INQ and TRD ask it with their own executor.
+GRANT EXECUTE ON FUNCTION brant_cat.sku_style_profile_v1(text[]) TO brant_app;
 
 -- POL: a root's version and a working revision change; a published revision changes only its status and
 -- end (trigger); counters count up; issued numbers, snapshots and the ledger only grow.
@@ -254,6 +256,8 @@ GRANT UPDATE (status, decided_by_kind, decided_by_id, decide_epoch, decided_at, 
 GRANT EXECUTE ON FUNCTION brant_trd.guard_order_active_v1(text, bigint, text) TO brant_app;
 -- TRD publishes the lock-free order-state read STL's credit.release calls inside its transaction (S5 B4).
 GRANT EXECUTE ON FUNCTION brant_trd.order_state_v1(text) TO brant_app;
+-- S7-03: OrderProfile v1, the document profile of an order without a lock or a data scope (PUR).
+GRANT EXECUTE ON FUNCTION brant_trd.order_profile_v1(text) TO brant_app;
 -- Active orders' amendments, revisions and ends (S3-15): an order moves to its next revision only
 -- with the revision row and the amendment's commit evidence (trigger), which, like the end of an
 -- active order, are only inserted; an amendment changes along SM-TRD-ORDER-AMENDMENT (trigger).
@@ -271,6 +275,9 @@ GRANT SELECT, INSERT ON brant_trd.sales_order_document, brant_trd.sales_order_do
 -- TRD 000010 (S4 B3): the risk records a denied cost source leaves on active orders are only inserted
 -- (trigger); its holds go to quote_risk_hold, granted above (WF-03, decision D-9).
 GRANT SELECT, INSERT ON brant_trd.sales_order_risk TO brant_app;
+-- TRD plugin snapshots (S7-03): the findings of an industry quote validator per revision and stage,
+-- and the approval of those that need one; only inserted (trigger).
+GRANT SELECT, INSERT ON brant_trd.quote_plugin_snapshot, brant_trd.quote_plugin_approval TO brant_app;
 
 -- PUR: a purchase draft is inserted prepared with its lines and only voided, once (trigger); its
 -- lines never change; a DemandAllocation root moves its balance, order revision and version by one
@@ -356,6 +363,8 @@ GRANT UPDATE (status, row_version, disposed_by_kind, disposed_by_id, dispose_epo
 GRANT UPDATE (status, row_version, revoked_by_kind, revoked_by_id, revoke_epoch, revoked_at, revoke_reason, revoke_evidence_ids,
     shipped_quantity, frozen_quantity) ON brant_qlt.quality_release TO brant_app;
 GRANT EXECUTE ON FUNCTION brant_qlt.guard_quality_release_v1(text, timestamptz) TO brant_app;
+-- S7-03: the apparel checks of an inspection are written with it and never change (trigger).
+GRANT SELECT, INSERT ON brant_qlt.inspection_apparel_check TO brant_app;
 
 -- STL customer credit (S5-12a): a credit root moves its version and its count of limit versions by
 -- one per command (trigger); a limit request and a decision change only their state, version and
@@ -373,6 +382,8 @@ GRANT UPDATE (status, version, decided_by_kind, decided_by_id, decide_epoch, dec
 GRANT UPDATE (status, version, consumed_by_kind, consumed_by_id, consume_epoch, consumed_at, activated_at, released_by_kind, released_by_id,
               release_epoch, released_at, release_reason) ON brant_stl.credit_reservation TO brant_app;
 GRANT EXECUTE ON FUNCTION brant_stl.guard_credit_reservation_v1(text, bigint, numeric, text, timestamptz) TO brant_app;
+-- S7-03 (ADR-BR-EXT-007): OverShipmentCreditGuard v1, which FUL calls in shipment.confirm.
+GRANT EXECUTE ON FUNCTION brant_stl.guard_over_shipment_credit_v1(text, bigint, numeric, timestamptz) TO brant_app;
 
 -- STL funds and applications (S5-04a, S5-07): a fund record moves only a receipt's state and version
 -- by one per resolution (trigger); resolutions, order accounts, their stages and unapplies are only
@@ -584,6 +595,10 @@ GRANT UPDATE (status, row_version, settled_by_kind, settled_by_id, settle_epoch,
 GRANT UPDATE (disposition, disposition_shipment_id, disposition_revision, disposition_ref, disposition_status, disposition_at,
               disposition_reason)
     ON brant_ful.shipment_review_item TO brant_app;
+
+-- FUL apparel packing (S7-03, design 5.4): the assortment rule, carton specification and container of
+-- a packing record are inserted with it and never change (trigger); nothing is deleted.
+GRANT SELECT, INSERT ON brant_ful.packing_assortment_rule TO brant_app;
 
 -- CLM claims (S6-03): a claim is inserted open and moves only its version, and once to closed
 -- (trigger); returns and remedies are only inserted; the shipment-line lock row is only inserted

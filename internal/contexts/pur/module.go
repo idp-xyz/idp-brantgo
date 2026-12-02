@@ -76,6 +76,13 @@ const (
 // OrderGuard v1 inside it with PUR's own executor.
 func TRDOrders(lookups trdapi.ActiveOrderLookups) Orders { return orders.TRD{Lookups: lookups} }
 
+// OrderProfiles is PUR's port to TRD's OrderProfile v1 (S7-03).
+type OrderProfiles = application.OrderProfiles
+
+// TRDProfiles is the port to TRD's OrderProfile v1 (brant_trd.order_profile_v1), the document
+// profile InspectionSubject v1 states.
+func TRDProfiles() OrderProfiles { return orders.TRD{} }
+
 // New wires PUR to db, a transaction owner that belongs to PUR alone, and to its upstreams.
 func New(db *bentopg.DB, upstream Upstream) (*Module, error) {
 	if !upstream.Complete() {

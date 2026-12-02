@@ -20,7 +20,7 @@ func refusalTurn(t *testing.T) *turn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &turn{r: &Runner{Gateway: gateway.Gateway{Registry: reg}}, agent: context.Background(),
+	return &turn{r: &Runner{}, p: served{gateway: gateway.Gateway{Registry: reg}}, agent: context.Background(),
 		scope: kernel.Scope{Tenant: "tenant.1", Company: "company.A"}}
 }
 

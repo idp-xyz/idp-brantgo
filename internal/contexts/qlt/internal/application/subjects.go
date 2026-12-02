@@ -26,7 +26,14 @@ type Subjects interface {
 // inspection and release now, otherwise PUR's reason (such as a commitment not issued yet or
 // cancelled) — the supplier, the sales order line it serves at the order revision and hash, the SKU
 // specification revision, the POL unit revision and the line's Quantity (kernel.QuantityFormat,
-// positive) in that unit.
+// positive) in that unit. DocumentProfile is the document profile of the sales order the subject
+// serves (generic or apparel; S7-03, design 5.4): only a subject stated as apparel takes apparel
+// checks. When the port could not learn the profile it leaves DocumentProfile "" and says why in
+// ProfileCode and ProfileReason: REFERENCE_INVALID for a profile that exists and was not readable
+// (TRD has no such order: a PUR line, or an MFG subcontract operation issued without a demand
+// commitment), DEPENDENCY_NOT_SUPPORTED for a subject whose owner states no profile at all (an MFG
+// composed without TRD's OrderProfile v1). A port that
+// states neither (an in-memory port of a test) is read as a subject that is not apparel.
 type Subject struct {
 	Ref           api.SubjectRef
 	Revision      int64
@@ -43,6 +50,11 @@ type Subject struct {
 	UnitID        string
 	UnitRevision  int64
 	Quantity      string
+	// DocumentProfile and the two members after it are last so that a Subject written without them
+	// stays valid.
+	DocumentProfile string
+	ProfileCode     string
+	ProfileReason   string
 }
 
 // ErrSubjectsNotWired is what a Subjects port answers when PUR's InspectionSubject v1 is not wired

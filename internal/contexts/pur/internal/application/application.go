@@ -97,6 +97,16 @@ type Upstream struct {
 	Numbers   Numbers                // POL NumberIssue v1 (R48)
 	Skus      catapi.Queries         // CAT SkuRef v1 (R52)
 	Sources   Sources                // EVD SourceRef v1 and FileRef v1 (R76)
+	// Profiles is TRD's OrderProfile v1 (S7-03): the document profile InspectionSubject v1 states of
+	// the order a commitment line serves. Optional: nil states no profile (a PUR composed without it).
+	Profiles OrderProfiles
+}
+
+// OrderProfiles is PUR's port to TRD's OrderProfile v1: the document profile of an order, read with
+// PUR's executor, without a lock and without the caller's data scope (the profile never changes and
+// does not depend on who asks). known is false for an order TRD does not have.
+type OrderProfiles interface {
+	OrderProfile(ctx context.Context, exec bentopg.Executor, orderID string) (profile string, known bool, err error)
 }
 
 // Complete reports whether every upstream is wired.

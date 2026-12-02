@@ -33,6 +33,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/bento"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -100,6 +101,9 @@ type Upstream struct {
 	Skus    catapi.Queries    // SkuRef v1 (R51)
 	Configs polapi.Queries    // ConfigRef v1 (R10)
 	Supply  supapi.Queries    // SupplyConditionRef v1 (R09)
+	// Styles reads CAT's confirmed style cells for an industry estimate (WBS S7-03; R51). Nil in a
+	// process that does not wire it: an estimate from a style-bound cost BOM is then refused.
+	Styles catapi.StyleLookups
 }
 
 // Service runs CST's use cases.
@@ -107,6 +111,9 @@ type Service struct {
 	Ledger   *action.Ledger
 	Clock    application.Clock
 	Upstream Upstream
+	// Plugins is the registry the composition root loaded the industry plugins into. CST asks it
+	// for the cost provider of a document profile and never imports a plugin. Nil holds none.
+	Plugins *plugin.Registry
 }
 
 func scope(ctx context.Context) kernel.Scope {

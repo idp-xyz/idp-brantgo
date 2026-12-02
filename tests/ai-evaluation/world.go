@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -70,6 +71,9 @@ var setupPermissions = []string{
 	"declaration_profile.save_draft", "declaration_profile.verify",
 	"trade_compliance.evaluate", "trade_compliance.decide", "cnx.read", "country_programme.import",
 	"credit_limit.request", "stl.read",
+	// The apparel families' master data (WBS S7-04): the plugin, the style, the samples, the cost BOM.
+	"plugin.enable", "ext.read", "item.save_draft", "item.confirm", "sample.save_draft", "sample.approve", "sample.revoke",
+	"cost_bom.save_draft", "cost_bom.verify",
 }
 
 // platformPermissions are the system transitions of SM-TSK-TASK the evaluation's platform actor
@@ -375,7 +379,11 @@ type costed struct {
 // costing has the buyer source supplier.A and provider.1 for the trial's ready RFQ and the cost
 // checker verify, evaluate and freeze the 660.00 USD snapshot (BRC-001 ES-01 steps 3–10), as
 // people do on their own pages (plain routes: the RFQ, offers and costing are not task roots).
-func costing(ctx context.Context, ops map[string]*actor, w *world, t string, rfqVersion int64, source string) (costed, error) {
+//
+// For an apparel inquiry the scenario also states how the garment is sourced (full_package: the
+// supplier delivers the finished garment, so the cost is the offer's, 660.00 USD as for a generic
+// inquiry) and cites the style's verified cost BOM, which the estimate is guarded against.
+func costing(ctx context.Context, ops map[string]*actor, w *world, t string, rfqVersion int64, source string, apparel bool) (costed, error) {
 	s := &setupRun{ctx: ctx, ops: ops}
 	supplier := map[string]any{"party_id": "supplier.A", "row_version": 2}
 	rfqID := "rfq." + t
@@ -423,10 +431,13 @@ func costing(ctx context.Context, ops map[string]*actor, w *world, t string, rfq
 					"place_ref": w.place, "time_zone": "Asia/Shanghai"}}}})
 	s.cmd(actorCostChecker, "cst", contractCST, "costing_context.verify", map[string]any{"id": ctxID, "expected_version": 1,
 		"working_revision": 1, "evidence": []any{map[string]any{"source_id": source, "locator": "inquiry: four SKUs, 120 PCS"}}})
-	s.cmd(actorBuyer, "cst", contractCST, "cost_scenario.save_draft", map[string]any{"id": scenario, "expected_version": 0,
-		"data": map[string]any{"context_ref": map[string]any{"context_id": ctxID, "revision": 1}, "allocations": allocations,
-			"logistics_offer_refs": []any{map[string]any{"kind": "logistics_offer", "id": logistics, "revision": 1}},
-			"selection_reason":     "同规格同条款：" + offer + " 全部四行，含 " + logistics + " 海运费"}})
+	data := map[string]any{"context_ref": map[string]any{"context_id": ctxID, "revision": 1}, "allocations": allocations,
+		"logistics_offer_refs": []any{map[string]any{"kind": "logistics_offer", "id": logistics, "revision": 1}},
+		"selection_reason":     "同规格同条款：" + offer + " 全部四行，含 " + logistics + " 海运费"}
+	if apparel {
+		data["sourcing_mode"], data["cost_bom_ref"] = "full_package", map[string]any{"bom_id": bomID, "revision": 1}
+	}
+	s.cmd(actorBuyer, "cst", contractCST, "cost_scenario.save_draft", map[string]any{"id": scenario, "expected_version": 0, "data": data})
 	r := s.cmd(actorCostChecker, "cst", contractCST, "cost_scenario.evaluate", map[string]any{"id": scenario, "expected_version": 1})
 	e := s.get(actorCostChecker, "/api/brant/v1/cst/cost_evaluations/"+str(r["object_id"]))
 	if s.err == nil && dig(e, "result", "total_minor") != "66000" {
@@ -435,6 +446,56 @@ func costing(ctx context.Context, ops map[string]*actor, w *world, t string, rfq
 	f := s.cmd(actorCostChecker, "cst", contractCST, "cost_snapshot.freeze", map[string]any{"scenario_id": scenario, "expected_version": 1,
 		"evaluation_id": e["evaluation_id"], "result_hash": e["result_hash"], "selection_reason": "同口径成本已核实：supplier.A 660.00 USD"})
 	return costed{snapshotID: str(f["object_id"]), resultHash: str(e["result_hash"])}, s.result()
+}
+
+// The apparel world (WBS S7-04): what an apparel inquiry of ST01 rests on.
+const (
+	contractEXT     = "brant.ext/0.1.0"
+	apparelPlugin   = "industry.apparel"
+	apparelBundleID = "q01.agent.apparel"
+	styleID         = "item.st01"
+	bomID           = "bom.st01"
+	sampleStage     = "pp_sample"
+)
+
+// sampleID is the pre-production sample approval of sku.
+func sampleID(sku string) string { return "sample.pp." + sku }
+
+// setupApparel has people prepare what an apparel inquiry of ST01 needs, on their own pages: the
+// administrator enables industry.apparel for the company; sales save the style ST01 with its
+// colour and size matrix over the four SKUs and its measured fabric parameters, and the controller
+// confirms it; sales submit a pre-production sample of every SKU and the controller approves each;
+// the buyer saves the style's cost BOM (one measured trim line) and the cost checker verifies it.
+func setupApparel(ctx context.Context, ops map[string]*actor, w *world) error {
+	s := &setupRun{ctx: ctx, ops: ops}
+	s.cmd(actorAdmin, "ext", contractEXT, "plugin.enable", map[string]any{"plugin_id": apparelPlugin})
+	measured := func(value, unit string) map[string]any {
+		return map[string]any{"value": value, "unit": unit, "measured": true, "source_evidence_id": w.setupSource}
+	}
+	var variants []any
+	for _, l := range brcLines {
+		parts := strings.Split(l.sku, ".") // ST01.<colour>.<size>
+		variants = append(variants, map[string]any{"color_code": parts[1], "size_code": parts[2], "sku_id": l.sku, "spec_revision": 1})
+	}
+	item := s.cmd(actorSales, "cat", contractCAT, "item.save_draft", map[string]any{"id": styleID, "expected_version": 0,
+		"document_profile": "apparel", "style_code": "ST01", "fabric_composition": "棉针织（合成评测）", "fabric_width": measured("150", "cm"),
+		"fabric_gsm": measured("180", "g/m2"), "warp_shrinkage": measured("3", "pct"), "weft_shrinkage": measured("2", "pct"),
+		"dye_lot_policy": "none", "size_chart_evidence_id": w.setupSource, "variants": variants})
+	s.cmd(actorController, "cat", contractCAT, "item.confirm", map[string]any{"id": styleID, "expected_version": item["row_version"], "revision": 1,
+		"evidence_ids": []string{w.setupSource}})
+	for _, l := range brcLines {
+		saved := s.cmd(actorSales, "cat", contractCAT, "sample.save_draft", map[string]any{"id": sampleID(l.sku), "expected_version": 0, "sku_id": l.sku,
+			"spec_revision": 1, "sample_stage": sampleStage, "tech_pack_sha256": strings.Repeat("cd", 32), "evidence_ids": []string{w.setupSource}})
+		s.cmd(actorController, "cat", contractCAT, "sample.approve", map[string]any{"id": sampleID(l.sku), "expected_version": saved["row_version"],
+			"revision": 1, "evidence_ids": []string{w.setupSource}})
+	}
+	bom := s.cmd(actorBuyer, "cst", contractCST, "cost_bom.save_draft", map[string]any{"id": bomID, "expected_version": 0,
+		"data": map[string]any{"document_profile": "apparel", "base_size_code": "M", "item_id": styleID,
+			"lines": []any{map[string]any{"line_id": "T1", "material_kind": "trim", "material_code": "trim.label", "unit": "M",
+				"grading_mode": "uniform", "consumption_per_unit": "0.05", "wastage_ratio": "0", "shrinkage_factor": "1", "measured": true,
+				"formula_basis": "direct_qty"}}}})
+	s.cmd(actorCostChecker, "cst", contractCST, "cost_bom.verify", map[string]any{"id": bomID, "expected_version": bom["row_version"], "revision": 1})
+	return s.result()
 }
 
 // stamp formats t as the API's timestamps (kernel.FormatTimestamp: UTC, six fractional digits).

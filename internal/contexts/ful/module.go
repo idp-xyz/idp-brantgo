@@ -81,8 +81,17 @@ type (
 	DeliveryLine = application.DeliveryLine
 	Compliance   = application.Compliance
 	Payments     = application.Payments
+	Credits      = application.Credits // STL's OverShipmentCreditGuard v1 (ADR-BR-EXT-007)
 	Costs        = application.Costs   // CST's cost snapshot by category (R78, S5-16)
 	TRDLookups   = upstream.TRDLookups // ActiveOrderRef v1 and OrderRevisionRef v1 (R27, S5R-D35)
+)
+
+// S7-03 (apparel design 5.4): the read of CAT's style matrix an apparel assortment needs. CAT is not
+// an upstream FUL imports, so internal/bootstrap adapts CAT's style read to this port.
+type (
+	Styles       = application.Styles
+	Style        = application.Style
+	StyleVariant = application.StyleVariant
 )
 
 // TRDOrders is the port to TRD over its ActiveOrderRef v1 and OrderRevisionRef v1 (S5R-D35) lookups,
@@ -106,6 +115,9 @@ func CNXCompliance() Compliance { return upstream.CNX{} }
 
 // STLPayments is the port to STL's PaymentConditionGuard v1 (R45).
 func STLPayments() Payments { return upstream.STL{} }
+
+// STLCredits is the port to STL's OverShipmentCreditGuard v1 (ADR-BR-EXT-007, R45).
+func STLCredits() Credits { return upstream.STL{} }
 
 // DocumentUpstream are the upstreams of bookings and shipment documents (S5-08).
 type DocumentUpstream = application.DocumentUpstream

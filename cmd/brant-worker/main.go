@@ -195,6 +195,11 @@ func run() error {
 		if acfg.TraceDir != "" {
 			trace = acfg.TraceDir
 		}
+		// The bundles of the industry task profiles the runner also serves, one line each before the
+		// line of the runner's own bundle: a task of the profile names that bundle.
+		for _, industry := range runner.Refs()[1:] {
+			logger.Info("serving industry task profile", "task_bundle", industry.BundleID, "task_bundle_sha256", industry.SHA256)
+		}
 		logger.Info("running agents", "agents", acfg.Agents, "scopes", len(acfg.Scopes), "model", *af.kind, "profile", acfg.Profile.ProfileID,
 			"bundle", ref.BundleID, "bundle_sha256", ref.SHA256, "poll", *af.poll, "trace", trace)
 		running++

@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -60,6 +61,9 @@ func (s Service) DecideReview(ctx context.Context, cmd api.DecideReview) (api.Re
 		ApprovalID: cmd.ApprovalID, Reason: cmd.Reason, Evidence: evidence(cmd.Evidence)}
 	if t, err := kernel.ParseTimestamp(cmd.ExpiresAt); err == nil {
 		decision.ExpiresAt = t
+	}
+	if p := cmd.PluginApproval; p != nil {
+		decision.Plugin = &quote.PluginAck{SnapshotSHA256: p.SnapshotSHA256, RuleIDs: slices.Clone(p.RuleIDs)}
 	}
 	var sources []string
 	for _, e := range cmd.Evidence {

@@ -228,6 +228,14 @@ func (h *createCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 			return action.Outcome{}, err
 		}
 	}
+	if r.Bundle != nil {
+		// A task of an industry task profile starts only while the profile's plugin is active. The
+		// activation is locked FOR SHARE after the authority rows of the owner and the agent, as every
+		// command locks them (ADR-BR-011: own root, authority, the plugin's activation).
+		if err := requireProfile(ctx, exec, r.Bundle.ID); err != nil {
+			return action.Outcome{}, err
+		}
+	}
 	t, ch, err := task.Create(r, task.Act{By: d.Actor, Epoch: d.Epoch, At: h.s.Clock.Now()})
 	if err != nil {
 		return action.Outcome{}, err
