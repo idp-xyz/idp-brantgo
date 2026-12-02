@@ -20,7 +20,7 @@ type Configs interface {
 // Numbers is POL's NumberIssue v1 (R49): number.issue, which POL runs as the acting actor in a POL
 // transaction before FUL's.
 type Numbers interface {
-	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.Receipt, error)
+	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.NumberReceipt, error)
 }
 
 // Parties is FUL's port to PTY (R44): a party's name at a confirmed revision (the audited party

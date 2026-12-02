@@ -104070,6 +104070,10 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "reason": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "review_id": {
                       "minLength": 1,
                       "type": "string"

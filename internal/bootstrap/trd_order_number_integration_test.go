@@ -4,8 +4,8 @@ package bootstrap_test
 
 import (
 	"context"
-	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -216,7 +216,7 @@ func TestAnOrderIsNumberedByTheCompanysRuleAndNothingElse(t *testing.T) {
 	decided = q.reviewed(second, "review.s2")
 	err = activate(q.author, second, decided, "review.s2")
 	if code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/order_id" || reason(err) !=
-		"This company has 2 numbering rules in force for 销售订单（销售合同） (document type order) (order.legacy revision 1, order.monthly revision 1); retire all but one in 设置 › 单据编号" {
+		"This company has 2 numbering rules in force for 销售订单（销售合同） (document type order); retire all but one in 设置 › 单据编号: order.legacy revision 1, order.monthly revision 1" {
 		t.Fatalf("two rules in force: %v (%s)", err, reason(err))
 	}
 	untouched(second, decided, "two rules in force")
@@ -260,22 +260,30 @@ func TestAnOrdersNumberAcrossARefusalARollbackAndARace(t *testing.T) {
 	q := newOrderWorld(t)
 	_, first := q.prepared("r1")
 	decided := q.reviewed(first, "review.r1")
-	// Refused by TRD: another row version, a review that does not exist, a review that is not approved.
-	for want, cmd := range map[string]trdapi.ActivateOrder{
-		kernel.CodeVersionConflict: q.activateOrderCmd(first.ObjectID, decided.RowVersion+5, "review.r1"),
-		kernel.CodeNotFound:        q.activateOrderCmd("order.none", 1, "review.r1"),
+	// Refused by TRD: another row version, an order that does not exist, a review that does not
+	// exist, a review that is not approved. Every one is judged on the order as read, before POL is
+	// asked.
+	_, pending := q.prepared("r0")
+	requested, err := q.c.TRD.RequestOrderReview(q.author, q.requestCmd(pending.ObjectID, q.orderVersion(pending.ObjectID), "review.r0"))
+	q.must(err)
+	for name, c := range map[string]struct {
+		cmd        trdapi.ActivateOrder
+		code, path string
+	}{
+		"another row version":           {q.activateOrderCmd(first.ObjectID, decided.RowVersion+5, "review.r1"), kernel.CodeVersionConflict, "/args/expected_version"},
+		"an order that does not exist":  {q.activateOrderCmd("order.none", 1, "review.r1"), kernel.CodeNotFound, "/args/order_id"},
+		"a review that does not exist":  {q.activateOrderCmd(first.ObjectID, decided.RowVersion, "review.unknown"), kernel.CodeNotFound, "/args/review_id"},
+		"a review that is not approved": {q.activateOrderCmd(pending.ObjectID, requested.RowVersion, "review.r0"), trdapi.CodeOrderApprovalRequired, "/args/review_id"},
 	} {
-		if _, err := q.c.TRD.ActivateOrder(q.author, cmd); code(err) != want {
-			t.Fatalf("an activation to be refused %s: %v", want, err)
+		if _, err := q.c.TRD.ActivateOrder(q.author, c.cmd); code(err) != c.code || path(err) != c.path {
+			t.Fatalf("%s: %v, want %s at %s", name, err, c.code, c.path)
 		}
-	}
-	if _, err := q.c.TRD.ActivateOrder(q.author, q.activateOrderCmd(first.ObjectID, decided.RowVersion, "review.unknown")); err == nil {
-		t.Fatal("an activation on a review that does not exist was accepted")
 	}
 	if n := q.orderNumbers(); n != 0 {
 		t.Fatalf("refused activations took %d numbers", n)
 	}
-	// Rolled back after POL answered (the state is made by asking POL as the preparation does).
+	// POL holds a number for the order and TRD nothing (what a transaction that did not commit
+	// leaves; TestTheSameCommandAfterARollbackKeepsItsNumber does it with the command itself).
 	held, err := q.issue(q.author, orderSeq, first.ObjectID)
 	q.must(err)
 	if v := q.getOrder(first.ObjectID); held != orderNumber(1) || v.OrderNumber != "" || v.Status != trdapi.OrderDraft {
@@ -387,7 +395,7 @@ func TestAnAppliedAmendmentTakesItsNumber(t *testing.T) {
 	}
 	ref := trdapi.AmendmentRef(id, "amendment.1")
 	issued := q.issuedFor(q.author, polapi.DocumentTypeOrderAmendment, ref)
-	if ref != id+":amendment.1" || len(issued) != 1 || issued[0].Number != want || issued[0].Sequence.ConfigID != "amendment.seq" {
+	if ref != strconv.Itoa(len(id))+":"+id+":amendment.1" || len(issued) != 1 || issued[0].Number != want || issued[0].Sequence.ConfigID != "amendment.seq" {
 		t.Fatalf("POL's record for %s: %+v", ref, issued)
 	}
 	if again, err := q.c.TRD.ApplyAmendment(q.author, apply); err != nil || !again.Replayed || again.RowVersion != applied.RowVersion || amendmentNumbers() != 1 {
@@ -420,14 +428,49 @@ func TestAnAppliedAmendmentTakesItsNumber(t *testing.T) {
 	}
 }
 
-// The business reference of an amendment's number: the two IDs joined while that is an identifier
-// POL takes, a digest of them otherwise, never the same for two amendments.
+// The business reference of an amendment's number is one reference per pair of an order ID and an
+// amendment ID: no two pairs share one, whatever the IDs hold — a colon is legal in both, so
+// order.c1 with z:am and order.c1:z with am must not meet, as they did when the IDs were joined by
+// a colon. Short pairs keep both IDs readable behind the order ID's length; pairs too long for an
+// identifier are a digest, which no readable reference can equal.
 func TestAmendmentRef(t *testing.T) {
-	long := strings.Repeat("o", 40)
-	a, b := trdapi.AmendmentRef(long, strings.Repeat("a", 40)), trdapi.AmendmentRef(long, strings.Repeat("b", 40))
-	if trdapi.AmendmentRef("order.1", "amendment.1") != "order.1:amendment.1" || a == b || !kernel.ValidIdentifier(a) || !strings.HasPrefix(a, "amd.") ||
-		len(a) != 64 || trdapi.AmendmentRef(strings.Repeat("o", 32), strings.Repeat("a", 31)) != strings.Repeat("o", 32)+":"+strings.Repeat("a", 31) {
-		t.Fatalf("%s, %s", a, b)
+	if a, b := trdapi.AmendmentRef("order.c1", "z:am"), trdapi.AmendmentRef("order.c1:z", "am"); a != "8:order.c1:z:am" || b != "10:order.c1:z:am" {
+		t.Fatalf("the two pairs a colon made one: %q and %q", a, b)
+	}
+	// Every pair over IDs made to collide: colons, digits that read as a length, one ID a prefix of
+	// another, the lengths at which the readable form no longer fits.
+	ids := []string{"a", "1", "1:a", "a:1", "a:", "a::", "1:1", "11", "11:1:1", "2:ab", "ab", "ab:2", "order.c1", "order.c1:z", "z:am", "am", "8:order.c1",
+		"amd.x", strings.Repeat("o", 30), strings.Repeat("o", 31), strings.Repeat("o", 32), strings.Repeat("o", 61), strings.Repeat("o", 64),
+		strings.Repeat("o", 30) + ":" + strings.Repeat("a", 30), strings.Repeat("a", 64), "o:" + strings.Repeat("a", 60)}
+	seen := map[string][2]string{}
+	for _, order := range ids {
+		for _, amendment := range ids {
+			if !kernel.ValidIdentifier(order) || !kernel.ValidIdentifier(amendment) {
+				t.Fatalf("%q or %q is no identifier", order, amendment)
+			}
+			ref := trdapi.AmendmentRef(order, amendment)
+			if other, taken := seen[ref]; taken {
+				t.Fatalf("%q is the reference of (%q, %q) and of (%q, %q)", ref, other[0], other[1], order, amendment)
+			}
+			seen[ref] = [2]string{order, amendment}
+			if !kernel.ValidIdentifier(ref) {
+				t.Fatalf("(%q, %q): %q is no business reference POL takes", order, amendment, ref)
+			}
+			// The readable form says both IDs back; the digest form is taken only when it must be.
+			readable := strconv.Itoa(len(order)) + ":" + order + ":" + amendment
+			switch {
+			case len(readable) <= 64 && ref != readable:
+				t.Fatalf("(%q, %q): %q, want %q", order, amendment, ref, readable)
+			case len(readable) > 64 && (!strings.HasPrefix(ref, "amd.") || len(ref) != 64):
+				t.Fatalf("(%q, %q), too long to be read back: %q", order, amendment, ref)
+			}
+			if n, rest, ok := strings.Cut(ref, ":"); len(readable) <= 64 {
+				size, err := strconv.Atoi(n)
+				if !ok || err != nil || size > len(rest) || rest[:size] != order || rest[size:] != ":"+amendment {
+					t.Fatalf("%q does not read back as (%q, %q)", ref, order, amendment)
+				}
+			}
+		}
 	}
 }
 
@@ -459,60 +502,38 @@ func (q *trdWorld) asMigrator(statements ...string) {
 	}))
 }
 
-// Orders from before orders were numbered (trd/000017). One that has a sales contract document has
-// its number already — POL issued it for the order ID — and the migration's own statement copies
-// it to the order. One that has none keeps none: its reads show no number of its own, the list does
-// not find it by one, it is amended and its amendment numbered like any other, and it takes its
-// number when its sales contract is generated. Its quote's number is shown as before.
-func TestOrdersFromBeforeOrdersWereNumbered(t *testing.T) {
+// An order from before orders were numbered that has no sales contract keeps no number (trd/000017
+// gives the orders that have a contract its number: TestTheOrderNumberMigrationAsItIsApplied, on
+// the file itself). Its reads show no number of its own, the list does not find it by one, it is
+// amended and its amendment numbered like any other, and it takes its number when its sales
+// contract is generated. Its quote's number is shown as before.
+func TestAnOrderFromBeforeOrdersWereNumbered(t *testing.T) {
 	d := newDocWorld(t, true)
-	activated := func(n string) trdapi.OrderView {
-		t.Helper()
-		o := d.legalDraftOrder("quote." + n)
-		rvw := d.reviewed(o, "review."+n)
-		_, err := d.c.TRD.ActivateOrder(d.author, d.activateOrderCmd(o.ObjectID, rvw.RowVersion, "review."+n))
-		d.must(err)
-		return d.getOrder(o.ObjectID)
-	}
-	withContract, without := activated("old1"), activated("old2")
-	sc, err := d.c.TRD.GenerateOrderDocument(d.author, d.generateCmd(withContract.OrderID, 1, withContract.OrderHash, trdapi.DocumentSalesContract, d.sc, d.scSeq))
+	o := d.legalDraftOrder("quote.old1")
+	rvw := d.reviewed(o, "review.old1")
+	_, err := d.c.TRD.ActivateOrder(d.author, d.activateOrderCmd(o.ObjectID, rvw.RowVersion, "review.old1"))
 	d.must(err)
-	d.unnumbered(withContract.OrderID)
-	d.unnumbered(without.OrderID)
-	for _, o := range []trdapi.OrderView{withContract, without} {
-		v := d.getOrder(o.OrderID)
-		row, listed := d.summaryOf(o.OrderID, trdapi.OrderListQuery{})
-		if v.OrderNumber != "" || v.QuoteNumber != o.QuoteNumber || v.Number != o.QuoteNumber || v.Status != trdapi.OrderActive || !listed ||
-			row.OrderNumber != "" || row.QuoteNumber != o.QuoteNumber {
-			t.Fatalf("an order from before: %q, quote %q, %s; in the list %+v", v.OrderNumber, v.QuoteNumber, v.Status, row)
-		}
-		if _, found := d.summaryOf(o.OrderID, trdapi.OrderListQuery{OrderNumber: o.OrderNumber}); found {
-			t.Fatalf("order %s is found by a number it does not have", o.OrderID)
-		}
+	numbered := d.getOrder(o.ObjectID)
+	d.unnumbered(o.ObjectID)
+	before := d.getOrder(o.ObjectID)
+	row, listed := d.summaryOf(o.ObjectID, trdapi.OrderListQuery{})
+	if before.OrderNumber != "" || before.QuoteNumber != numbered.QuoteNumber || before.Number != numbered.QuoteNumber || before.Status != trdapi.OrderActive ||
+		!listed || row.OrderNumber != "" || row.QuoteNumber != numbered.QuoteNumber {
+		t.Fatalf("an order from before: %q, quote %q, %s; in the list %+v", before.OrderNumber, before.QuoteNumber, before.Status, row)
 	}
-	// The migration's statement, as the file has it, on this company's rows.
-	raw, err := os.ReadFile("../../migrations/trd/000017_trd_order_numbers.sql")
-	d.must(err)
-	backfill := regexp.MustCompile(`(?s)UPDATE brant_trd\.sales_order o SET order_number = d\.number.*?;`).FindString(string(raw))
-	if backfill == "" {
-		t.Fatal("migrations/trd/000017 has no backfill statement")
+	if _, found := d.summaryOf(o.ObjectID, trdapi.OrderListQuery{OrderNumber: numbered.OrderNumber}); found {
+		t.Fatalf("order %s is found by a number it does not have", o.ObjectID)
 	}
-	d.asMigrator(`ALTER TABLE brant_trd.sales_order DISABLE TRIGGER sales_order_guard`, backfill,
-		`ALTER TABLE brant_trd.sales_order ENABLE TRIGGER sales_order_guard`)
-	if a, b := d.getOrder(withContract.OrderID), d.getOrder(without.OrderID); a.OrderNumber != sc.Number || sc.Number != withContract.OrderNumber ||
-		b.OrderNumber != "" {
-		t.Fatalf("after the migration's statement: the order with an S/C %q (its S/C %q), the one without %q", a.OrderNumber, sc.Number, b.OrderNumber)
-	}
-	// The order without a number lives on: it is amended, and its amendment is numbered.
-	applied := d.applied(d.amendCmd(without.OrderID, "amendment.old", 0, without.OrderRevision, without.OrderHash, "110"))
-	v := d.getOrder(without.OrderID)
+	// It lives on: it is amended, and its amendment is numbered.
+	applied := d.applied(d.amendCmd(o.ObjectID, "amendment.old", 0, before.OrderRevision, before.OrderHash, "110"))
+	v := d.getOrder(o.ObjectID)
 	if v.OrderNumber != "" || v.OrderRevision != 2 || len(v.Amendments) != 1 || !strings.HasPrefix(v.Amendments[0].Number, "SCA-") || applied.RowVersion == 0 {
 		t.Fatalf("the unnumbered order amended: number %q, revision %d, amendments %+v", v.OrderNumber, v.OrderRevision, v.Amendments)
 	}
-	// It takes its number when its sales contract is generated: nobody numbered it in between.
-	late, err := d.c.TRD.GenerateOrderDocument(d.author, d.generateCmd(without.OrderID, 2, v.OrderHash, trdapi.DocumentSalesContract, d.sc, d.scSeq))
+	// It takes its number when its sales contract is generated, by that act and no other.
+	late, err := d.c.TRD.GenerateOrderDocument(d.author, d.generateCmd(o.ObjectID, 2, v.OrderHash, trdapi.DocumentSalesContract, d.sc, d.scSeq))
 	d.must(err)
-	if after := d.getOrder(without.OrderID); after.OrderNumber != late.Number || late.Number == "" || after.RowVersion != v.RowVersion {
+	if after := d.getOrder(o.ObjectID); after.OrderNumber != late.Number || late.Number == "" || after.RowVersion != v.RowVersion {
 		t.Fatalf("the order after its S/C %q: %q", late.Number, after.OrderNumber)
 	}
 }
@@ -649,17 +670,35 @@ func TestADocumentKeepsItsNumberWhenTheRuleIsReplaced(t *testing.T) {
 	if v := d.getOrder(old.OrderID); sc.Number != old.OrderNumber || v.OrderNumber != old.OrderNumber || d.orderNumbers() != 1 {
 		t.Fatalf("the S/C %q of order %q after the rule was replaced (%d order numbers)", sc.Number, v.OrderNumber, d.orderNumbers())
 	}
+	// What the document stores as the sequence its number was issued from is the revision that
+	// issued it — the retired rule — and not the rule named at its generation, which could not have
+	// formed SC-…: in the binding, in the commit evidence and in the event. That the rule named was
+	// in force when the document was generated is the guard's evidence, beside it.
+	issuing, named := "number_sequence:order.seq@1", "pol:number_sequence:number.order@1"
+	doc := d.document(old.OrderID, 1, trdapi.DocumentSalesContract).Document
+	events := d.eventsOf(trdapi.EventOrderDocumentGenerated)
+	if doc.SequenceRef != tref(orderSeq) || doc.Entries["sequence_ref"] != issuing || !strings.HasPrefix(doc.Entries[named], "in_force/") ||
+		len(events) != 1 || events[0].Payload["sequence_ref"] != issuing || events[0].Payload["number"] != old.OrderNumber {
+		t.Fatalf("the S/C's binding names %+v (entries %q, guard %q); the event %v", doc.SequenceRef, doc.Entries["sequence_ref"], doc.Entries[named],
+			events[0].Payload["sequence_ref"])
+	}
 	// Amended: the next revision's S/C carries the same number, and the amendment its own.
 	d.applied(d.amendCmd(old.OrderID, "amendment.k1", 0, old.OrderRevision, old.OrderHash, "110"))
 	v := d.getOrder(old.OrderID)
 	sc2, err := d.c.TRD.GenerateOrderDocument(d.author, d.generateCmd(old.OrderID, 2, v.OrderHash, trdapi.DocumentSalesContract, d.sc, rule))
 	d.must(err)
-	if sc2.Number != old.OrderNumber || v.OrderNumber != old.OrderNumber || d.orderNumbers() != 1 {
-		t.Fatalf("the S/C of revision 2: %q, the order %q", sc2.Number, v.OrderNumber)
+	if doc2 := d.document(old.OrderID, 2, trdapi.DocumentSalesContract).Document; sc2.Number != old.OrderNumber || v.OrderNumber != old.OrderNumber ||
+		d.orderNumbers() != 1 || doc2.SequenceRef != tref(orderSeq) {
+		t.Fatalf("the S/C of revision 2: %q from %+v, the order %q", sc2.Number, doc2.SequenceRef, v.OrderNumber)
 	}
 	// The next order follows the rule in force: its format, on the document type's counter of the
-	// year, which goes on from the number the retired rule issued.
-	if next := activated("k2"); next.OrderNumber != "SO-"+shanghaiYear()+"-000002" {
-		t.Fatalf("the next order: %q", next.OrderNumber)
+	// year, which goes on from the number the retired rule issued. Its S/C, whose number that rule
+	// issues, names that rule.
+	next := activated("k2")
+	_, err = d.c.TRD.GenerateOrderDocument(d.author, d.generateCmd(next.OrderID, 1, next.OrderHash, trdapi.DocumentSalesContract, d.sc, rule))
+	d.must(err)
+	if doc := d.document(next.OrderID, 1, trdapi.DocumentSalesContract).Document; next.OrderNumber != "SO-"+shanghaiYear()+"-000002" ||
+		doc.Number != next.OrderNumber || doc.SequenceRef != tref(rule) {
+		t.Fatalf("the next order: %q, its S/C %q from %+v", next.OrderNumber, doc.Number, doc.SequenceRef)
 	}
 }

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"reflect"
@@ -125,7 +126,12 @@ func polCommands(c POL) *commandSet {
 		}, c.Retire),
 		polapi.CommandIssueNumber: handle(func(key string, a issueNumber) (polapi.IssueNumber, error) {
 			return polapi.IssueNumber{IdempotencyKey: key, Sequence: a.Sequence.api(), BusinessRef: a.BusinessRef, DocumentType: a.DocumentType}, nil
-		}, c.IssueNumber),
+		}, func(ctx context.Context, cmd polapi.IssueNumber) (polapi.Receipt, error) {
+			// The route answers the closed receipt of every command; which sequence issued a number is
+			// in the list of issued numbers.
+			r, err := c.IssueNumber(ctx, cmd)
+			return r.Receipt, err
+		}),
 		polapi.CommandCaptureSnapshot: handle(func(key string, a snapshot) (polapi.CaptureSnapshot, error) {
 			cmd := polapi.CaptureSnapshot{IdempotencyKey: key, SnapshotID: a.ID, Purpose: a.Purpose}
 			for _, r := range a.Refs {

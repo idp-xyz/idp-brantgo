@@ -455,6 +455,15 @@ func (s Service) ActivateOrder(ctx context.Context, cmd api.ActivateOrder) (api.
 
 // CheckOrder says what order.activate would decide now on review reviewID, audited as order.check
 // (trd.read), without changing anything. A refusal is its answer.
+//
+// The command's last step before its transaction is the order's number (S7-12), so an order that
+// passes everything TRD judges is activatable only if POL would number it: POL is asked what
+// number.issue would answer for the order now (CheckNumberIssue: the functions the command decides
+// with, on the counter as read, nothing issued) once TRD's own read has found the order visible
+// and nothing of TRD's refusing, outside that read's transaction; its refusal — no numbering rule
+// in force for orders, several, the rule exhausted — is then the check's answer. If POL does not
+// let the caller ask, that rejection is the answer: the check never calls an order activatable it
+// could not ask about.
 func (s Service) CheckOrder(ctx context.Context, orderID, reviewID string) (api.OrderCheck, error) {
 	fx, err := s.orderFX(ctx, orderID)
 	if _, refused := kernel.AsRejection(err); err != nil && !refused {
@@ -498,5 +507,20 @@ func (s Service) CheckOrder(ctx context.Context, orderID, reviewID string) (api.
 		v.Activatable = err == nil && reviewID != ""
 		return err
 	})
+	if err != nil || !v.Activatable {
+		return v, err
+	}
+	// Everything TRD judges passes: the number is what is left.
+	numbering, err := s.Upstream.NumberChecks.CheckNumberIssue(ctx, polapi.DocumentTypeOrder, orderID)
+	if rej, refused := kernel.AsRejection(err); refused {
+		v.Activatable, v.Code, v.Path = false, rej.Code, "/args/order_id"
+		if len(rej.Fields) > 0 {
+			v.Reason = rej.Fields[0].Reason
+		}
+		return v, nil
+	}
+	if r := numbering.Refusal; err == nil && r != nil {
+		v.Activatable, v.Code, v.Path, v.Reason = false, r.Code, "/args/order_id", r.Reason
+	}
 	return v, err
 }

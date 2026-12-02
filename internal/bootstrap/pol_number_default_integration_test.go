@@ -94,7 +94,7 @@ func TestNumberIssueForADocumentType(t *testing.T) {
 	_, err = w.saveConfig(editor, polapi.KindNumberSequence, "claim.b", 0, longAgo, time.Time{}, polapi.ConfigData{NumberSequence: &second})
 	w.must(err)
 	b := polapi.ConfigRef{Kind: polapi.KindNumberSequence, ConfigID: "claim.b", Revision: 1}
-	const taken = "Document type claim is numbered by claim.a revision 1; a document type has one numbering rule: change that rule with a new revision of it, or retire it first"
+	const taken = "Document type claim has one numbering rule; change it by a new revision of it, or retire it first: it is numbered by claim.a revision 1"
 	stated := w.preview(editor, b)
 	_, err = w.publish(reviewer, b.Kind, b.ConfigID, 1, 1)
 	if code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/data/document_type" || reason(err) != taken ||
@@ -131,7 +131,7 @@ func TestNumberIssueForADocumentType(t *testing.T) {
 	w.publishedBeforeTheRule("claim.old", `{"document_type":"claim","prefix":"CO-","width":4,"reset":"annual","time_zone":"UTC"}`)
 	_, err = issue(polapi.DocumentTypeClaim, "claim.4", nil)
 	if ids, _ := inForce(); code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/document_type" || !slices.Equal(ids, []string{"claim.a", "claim.old"}) ||
-		reason(err) != "This company has 2 numbering rules in force for 索赔 (document type claim) (claim.a revision 2, claim.old revision 1); retire all but one in 设置 › 单据编号" {
+		reason(err) != "This company has 2 numbering rules in force for 索赔 (document type claim); retire all but one in 设置 › 单据编号: claim.a revision 2, claim.old revision 1" {
 		t.Fatalf("two rules in force (the catalogue: %v): %v (%s)", ids, err, reason(err))
 	}
 	// A reference that has its number is answered while the company is ambiguous, also when the
@@ -277,5 +277,115 @@ func TestTheCatalogueStatesADraftsPublicationVerdict(t *testing.T) {
 	zone, _ := time.LoadLocation("Asia/Shanghai")
 	if live.LastValue == nil || *live.LastValue != 0 || live.NumbersAtLocal != live.NumbersAt.In(zone).Format(time.RFC3339) || live.NumbersAtLocal == "" {
 		t.Fatalf("the preview of a revision in force: %+v", live)
+	}
+}
+
+// What number.issue tells a request that named no sequence when the type's rule cannot issue
+// (the reviewer's defect 6), and what its receipt and its check say (defects 3 and 5). Every
+// refusal is at /args/document_type, the member such a request has, with what a person does: a
+// rule that is published but whose validity is over is named with that validity; a rule that has
+// issued its last number is named with the period, and the way out. The receipt states the
+// sequence revision that issued the number — for a number the reference already had, the one that
+// issued it then — and the check says beforehand, issuing nothing, what the issue then answers.
+func TestWhatAnIssueByTypeAnswersWhenTheRuleCannotIssue(t *testing.T) {
+	w := newWorld(t)
+	editor, reviewer := w.polActors()
+	at := time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC)
+	kind := polapi.KindNumberSequence
+	issue := func(ref string) (polapi.NumberReceipt, error) {
+		return w.c.POL.IssueNumber(editor, polapi.IssueNumber{IdempotencyKey: w.key(), DocumentType: polapi.DocumentTypeClaim, BusinessRef: ref})
+	}
+	check := func(ref string) polapi.NumberIssueCheck {
+		t.Helper()
+		c, err := w.c.POL.CheckNumberIssue(editor, polapi.DocumentTypeClaim, ref)
+		w.must(err)
+		return c
+	}
+	// The check and the issue answer alike: the same refusal, or the number the check announced
+	// from the sequence it named.
+	both := func(ref string) (polapi.NumberIssueCheck, polapi.NumberReceipt, error) {
+		t.Helper()
+		c := check(ref)
+		r, err := issue(ref)
+		switch {
+		case err != nil:
+			if !sameRefusal(c.Refusal, err) || c.Next != "" || c.Number != "" {
+				t.Fatalf("%s: the check says %+v (next %q), the issue %v (%s)", ref, c.Refusal, c.Next, err, reason(err))
+			}
+		case c.Refusal != nil || c.Sequence == nil || *c.Sequence != r.Sequence || (c.Next != r.ObjectID && c.Number != r.ObjectID):
+			t.Fatalf("%s: the check says %+v, the issue %+v", ref, c, r)
+		}
+		return c, r, err
+	}
+	// A rule that is published and no longer valid.
+	w.at(longAgo)
+	ended := templateSequence(polapi.DocumentTypeClaim, "CLM-{yyyy}-{seq:4}", polapi.ResetAnnual, "UTC")
+	saved, err := w.saveConfig(editor, kind, "claim.a", 0, longAgo, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), polapi.ConfigData{NumberSequence: &ended})
+	w.must(err)
+	_, err = w.publish(reviewer, kind, "claim.a", saved.RowVersion, 1)
+	w.must(err)
+	w.at(at)
+	_, _, err = both("claim.1")
+	if code(err) != polapi.CodeConfigNotActive || path(err) != "/args/document_type" || reason(err) != "This company has no numbering rule in force for 索赔 (document type claim); "+
+		"publish a revision valid now in 设置 › 单据编号: claim.a revision 1 is valid until 2026-06-01T00:00:00.000000Z" {
+		t.Fatalf("a rule whose validity is over: %v (%s)", err, reason(err))
+	}
+	// Its new revision, valid now: the check announces the number and the revision, the issue gives them.
+	w.at(longAgo)
+	open := ended
+	saved, err = w.saveConfig(editor, kind, "claim.a", 2, longAgo, time.Time{}, polapi.ConfigData{NumberSequence: &open})
+	w.must(err)
+	_, err = w.publish(reviewer, kind, "claim.a", saved.RowVersion, 2)
+	w.must(err)
+	w.at(at)
+	rule := polapi.ConfigRef{Kind: kind, ConfigID: "claim.a", Revision: 2}
+	announced, first, err := both("claim.1")
+	if err != nil || first.ObjectID != "CLM-2026-0001" || first.Sequence != rule || announced.Next != first.ObjectID || announced.Number != "" {
+		t.Fatalf("the rule in force: the check %+v, the issue %+v, %v", announced, first, err)
+	}
+	if again := check("claim.1"); again.Number != first.ObjectID || again.Next != "" || again.Sequence == nil || *again.Sequence != rule || again.Refusal != nil {
+		t.Fatalf("the check of a numbered reference: %+v", again)
+	}
+	// The rule's last number: the counter of the year at its capacity.
+	w.must(w.exec("company.A", `UPDATE brant_pol.number_counter SET last_value = 9999 WHERE document_type = 'claim'`))
+	_, _, err = both("claim.2")
+	if code(err) != polapi.CodeSequenceExhausted || path(err) != "/args/document_type" || reason(err) != "The numbering rule in force for 索赔 (document type claim) "+
+		"has issued the last number of period 2026; widen it or change its reset in 设置 › 单据编号: claim.a revision 2" {
+		t.Fatalf("an exhausted rule: %v (%s)", err, reason(err))
+	}
+	// A request that names the sequence is answered where it always was.
+	if _, err = w.issue(editor, rule, "claim.2"); code(err) != polapi.CodeSequenceExhausted || path(err) != "/args/sequence" {
+		t.Fatalf("an exhausted sequence, named: %v", err)
+	}
+	// The rule retired and another in its place: the numbered reference keeps its number, and the
+	// receipt names the revision that issued it, not the rule of today.
+	w.at(at.Add(-time.Hour))
+	_, err = w.c.POL.Retire(reviewer, polapi.Retire{IdempotencyKey: w.key(), Kind: kind, ConfigID: "claim.a", ExpectedVersion: 4, Reason: "改用新规则"})
+	w.must(err)
+	w.at(longAgo)
+	today := w.configure(editor, reviewer, kind, "claim.b", 0, longAgo, time.Time{},
+		polapi.ConfigData{NumberSequence: ptr(templateSequence(polapi.DocumentTypeClaim, "CL-{yyyy}{mm}-{seq:4}", polapi.ResetMonthly, "UTC"))}, true)
+	w.at(at)
+	_, kept, err := both("claim.1")
+	if err != nil || kept.ObjectID != first.ObjectID || kept.Sequence != rule {
+		t.Fatalf("the numbered reference after its rule was replaced: %+v, %v", kept, err)
+	}
+	named, err := w.c.POL.IssueNumber(editor, polapi.IssueNumber{IdempotencyKey: w.key(), Sequence: today, DocumentType: polapi.DocumentTypeClaim, BusinessRef: "claim.1"})
+	if err != nil || named.ObjectID != first.ObjectID || named.Sequence != rule {
+		t.Fatalf("the numbered reference, today's rule named: %+v, %v", named, err)
+	}
+	if _, next, err := both("claim.2"); err != nil || next.ObjectID != "CL-202612-0001" || next.Sequence != today {
+		t.Fatalf("the next reference: %+v, %v", next, err)
+	}
+	// A check is a read of POL's (pol.read) and takes nothing.
+	if !slices.Equal(w.counters(), []string{"claim 2026 9999", "claim 202612 1"}) || w.count("company.A", "brant_pol.issued_number") != 2 {
+		t.Fatalf("the checks and the refusals took something: %v, %d numbers", w.counters(), w.count("company.A", "brant_pol.issued_number"))
+	}
+	blind := w.actor("human.blind", without(allPermissions, "pol.read")...)
+	if _, err = w.c.POL.CheckNumberIssue(blind, polapi.DocumentTypeClaim, "claim.3"); code(err) != kernel.CodePermissionDenied {
+		t.Fatalf("a check without pol.read: %v", err)
+	}
+	if _, err = w.c.POL.CheckNumberIssue(editor, "ticket", "claim.3"); code(err) != kernel.CodeSchemaInvalid || path(err) != "/args/document_type" {
+		t.Fatalf("a check for a type POL does not number: %v", err)
 	}
 }

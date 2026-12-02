@@ -54,6 +54,16 @@ import (
 // CommandGetOrderDocument is the audited read of an order document and its bytes (trd.read).
 const CommandGetOrderDocument = "order.document.get"
 
+// documentNumberKey is the idempotency key of POL's number.issue for the order.document.generate
+// sent with key. It is not numberKey's: until S7-12 the generation asked POL with the sequence
+// alone under numberKey(order.document.generate, key), and a retry of such a command after the
+// change must not meet that stored action with a request of another shape
+// (IDEMPOTENCY_PAYLOAD_CONFLICT). Under a key of its own the request is new to POL, which returns
+// the number the business reference has.
+func documentNumberKey(key string) string {
+	return numberKey(api.CommandGenerateOrderDocument+"\ndocument_type", key)
+}
+
 // documentInputs is what a generation read before its transaction.
 type documentInputs struct {
 	plan   *orderdoc.Plan
@@ -106,10 +116,20 @@ func (s Service) GenerateOrderDocument(ctx context.Context, cmd api.GenerateOrde
 		// activation took it, or an earlier revision's document — keeps it on every document of the
 		// kind whatever happened to the rule since, also when the sequence named here, the type's
 		// rule in force now, is another configuration than the one that numbered it.
-		issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(api.CommandGenerateOrderDocument,
-			cmd.IdempotencyKey), Sequence: polRef(seq), DocumentType: in.plan.Number.DocumentType, BusinessRef: in.plan.Number.BusinessRef})
+		//
+		// The request to POL has its own key since it states the document type (documentNumberKey): a
+		// command whose key was in flight across that change asks POL afresh instead of replaying an
+		// action of the earlier shape, and POL answers with the number the order has.
+		issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: documentNumberKey(cmd.IdempotencyKey),
+			Sequence: polRef(seq), DocumentType: in.plan.Number.DocumentType, BusinessRef: in.plan.Number.BusinessRef})
 		if err != nil {
 			return moved(err, "/args/sequence", "/args/sequence_ref")
+		}
+		// The binding names the revision that issued the number, which POL's receipt states: the
+		// sequence named here when it issued now, and the rule of the day the order was numbered when
+		// the order had its number.
+		if err = in.plan.IssuedBy(quote.Ref{Kind: issued.Sequence.Kind, ID: issued.Sequence.ConfigID, Revision: issued.Sequence.Revision}); err != nil {
+			return err
 		}
 		in.number = issued.ObjectID
 		return nil

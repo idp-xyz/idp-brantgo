@@ -542,13 +542,23 @@ type Receipt struct {
 	Replayed   bool
 }
 
+// NumberReceipt is the receipt of number.issue (ObjectID the number) with Sequence, the
+// number_sequence revision that issued the number, from POL's record of the issued number: for a
+// number the business reference already had, the revision that issued it then, which need not be
+// the one the request names or the rule in force now. A caller that stores which sequence a number
+// came from stores this.
+type NumberReceipt struct {
+	Receipt
+	Sequence ConfigRef
+}
+
 // Commands is POL's command entry point. Errors are *kernel.Rejection for refusals.
 type Commands interface {
 	SaveDraft(ctx context.Context, cmd SaveDraft) (Receipt, error)
 	DiscardDraft(ctx context.Context, cmd DiscardDraft) (Receipt, error)
 	Publish(ctx context.Context, cmd Publish) (Receipt, error)
 	Retire(ctx context.Context, cmd Retire) (Receipt, error)
-	IssueNumber(ctx context.Context, cmd IssueNumber) (Receipt, error)
+	IssueNumber(ctx context.Context, cmd IssueNumber) (NumberReceipt, error)
 	CaptureSnapshot(ctx context.Context, cmd CaptureSnapshot) (Receipt, error)
 }
 

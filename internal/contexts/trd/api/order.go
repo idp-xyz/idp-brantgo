@@ -731,7 +731,15 @@ type OrderClosureView struct {
 // OrderCheck says what order.activate would decide now on review ReviewID ("" for no review),
 // without changing anything: the upstream risks found now (what an approval acknowledges, one by
 // one), the risks the review's approval does not acknowledge, and Code and Path, the first refusal
-// activation would give ("" when it would activate). CheckedAt is the instant.
+// activation would give ("" when it would activate), with Reason when the refusal states one.
+// CheckedAt is the instant.
+//
+// The refusals are the command's, from the functions the command decides with, in its order: what
+// TRD's transaction judges, and then the order's number (S7-12) — POL is asked what number.issue
+// would answer for the order now (NumberIssue v1's check; nothing is issued), so an order whose
+// company has no numbering rule in force for orders, several, or a rule that is exhausted is not
+// Activatable, with POL's code and reason at /args/order_id. What it does not say is whether the
+// caller may run order.activate or issue numbers: those are the command's authorizations.
 type OrderCheck struct {
 	OrderID        string
 	Status         string
@@ -744,6 +752,7 @@ type OrderCheck struct {
 	Activatable    bool
 	Code           string
 	Path           string
+	Reason         string
 	CheckedAt      time.Time
 }
 

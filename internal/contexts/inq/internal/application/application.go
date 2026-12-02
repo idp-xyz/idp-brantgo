@@ -73,7 +73,7 @@ type Upstream struct {
 // Numbers is POL's NumberIssue v1 (Context Map R47): number.issue, which POL runs as the actor in
 // the context, in its own transaction (polapi.Commands satisfies it).
 type Numbers interface {
-	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.Receipt, error)
+	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.NumberReceipt, error)
 }
 
 // numberKey is the idempotency key of POL's number.issue for the confirmation sent with key: a

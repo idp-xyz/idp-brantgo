@@ -525,19 +525,48 @@ func (s Service) DecideAmendment(ctx context.Context, cmd api.DecideAmendment) (
 	return s.runAmendment(ctx, api.CommandDecideAmendment, cmd.IdempotencyKey, cmd.OrderID, cmd.Reason, cmd, cmd.Validate(), h, cmd.AmendmentID)
 }
 
+// errNumberNotPrepared is how the transaction of order.amendment.apply says that the amendment is
+// applicable now and was not when the preparation read it, so that no number was taken for it. It
+// never leaves ApplyAmendment: the command is prepared again.
+var errNumberNotPrepared = errors.New("trd: the amendment became applicable after its number was to be prepared")
+
+// amendmentApplied is what applying an amendment decided, before anything is written.
+type amendmentApplied struct {
+	a         *amendment.Amendment
+	diff      *orderrev.Diff
+	f         orderrev.Fulfilment
+	unchecked []string
+	credit    []quote.Entry
+	grown     []order.Consumption
+}
+
 // ApplyAmendment applies an approved amendment: the order moves to its next revision
 // (order.amendment.apply).
 //
-// The application numbers the amendment (S7-12). Before TRD's transaction Prepare, after reading
-// what the application re-checks upstream, has POL issue the number (number.issue as the applying
-// human, NumberIssue v1, R15; document type order_amendment, business reference api.AmendmentRef)
-// — only for an amendment the transaction would go on to apply as far as the order as read says:
-// approved at the expected version, on an active order it is not stale for. What the transaction
-// decides beyond that needs its locks (the shipments FUL confirmed, the credit, the quantity
-// placed, a sample approval), so an application refused there has taken the number: it stays the
-// amendment's, POL returns it to the next application, and an amendment never applied leaves a gap
-// in the sequence and nothing else. The transaction stores the number as the amendment becomes
-// applied (Amendment.TakeNumber).
+// The application numbers the amendment (S7-12; document type order_amendment, business reference
+// api.AmendmentRef, the company's numbering rule in force for the type). Before TRD's transaction,
+// Prepare:
+//
+//  1. reads the quote root and the order in a TRD transaction of its own and judges whether the
+//     caller sees them (and the root's object control): an actor who does not see the order is
+//     answered NOT_FOUND before anything is read upstream or asked of POL in their name;
+//  2. reads what the application re-checks upstream (amendmentInputs, the industry policy);
+//  3. when the order as read says the amendment is one the transaction goes on to apply (approved
+//     at the expected version, on an active order it is not stale for), runs every check of the
+//     transaction on the order as read (apply, below), so that a refusal costs no number — the
+//     shipments, the quantity placed and the credit are read there without the locks the
+//     transaction reads them under, which the transaction then repeats;
+//  4. has POL issue the amendment's number (number.issue as the applying human, NumberIssue v1,
+//     R15). POL returns the number a business reference has, so an application that does not
+//     commit and is sent again applies with the same number.
+//
+// An amendment that is not applicable as read takes no number, and the transaction decides: it
+// refuses, as it always did — or it finds the amendment applicable after all, because the command
+// that approved it committed while this one waited for the order (a decision and an application
+// sent at once). That is no refusal and no error: the transaction is rolled back, the command is
+// prepared again on what has been committed since, takes its number and applies (ApplyAmendment's
+// loop). The transaction stores the number as the amendment becomes applied
+// (Amendment.TakeNumber).
 func (s Service) ApplyAmendment(ctx context.Context, cmd api.ApplyAmendment) (api.AmendmentReceipt, error) {
 	h := &orderCommand{s: s, orderID: cmd.OrderID}
 	var in amendmentInputs
@@ -547,125 +576,187 @@ func (s Service) ApplyAmendment(ctx context.Context, cmd api.ApplyAmendment) (ap
 		return a != nil && a.Status == amendment.Approved && a.Version == cmd.ExpectedVersion && o.Status == order.Active &&
 			!a.Stale(amendment.Order{Status: orderrev.Active, Current: current(o)})
 	}
+	// apply judges the application on x — the quote root and the order as read, or as locked — at
+	// now and applies the amendment to x's order: every check of the command, in its order.
+	apply := func(ctx context.Context, exec bentopg.Executor, d authorization.Decision, x *orderCommand, now time.Time) (amendmentApplied, error) {
+		var out amendmentApplied
+		if err := x.admit(ctx, exec, d, "/args/order_id"); err != nil {
+			return out, err
+		}
+		standings := s.standings(ctx, exec, x.q)
+		// The decider's grant first (the authority guard, the first upstream guard in lock order),
+		// then CAT and POL.
+		if a := x.o.Amendment(cmd.AmendmentID); a != nil && a.Decided != nil {
+			if _, err := standings(a.Decided.By.ID); err != nil {
+				return out, err
+			}
+		}
+		var upstream []quote.Entry
+		if a := x.o.Amendment(cmd.AmendmentID); applicable(x.o, a) {
+			var err error
+			if x.o.DocumentProfile == string(plugin.ProfileApparel) {
+				// An apparel order (order_industry.go): the lines the order has once the amendment is
+				// applied need the sample approval the policy requires, for their specification revision,
+				// before CAT's SkuGuard. A missing approval the policy lets a person accept goes on with
+				// the amendment a reviewer approved; anything else refuses the application.
+				samples, err := s.guardOrderSamples(ctx, exec, x.industry, proposalSampleLines(a.Content.Proposal.Lines, "/proposal"), "/args/order_id")
+				if err != nil {
+					return out, err
+				}
+				if samples.refusal != nil {
+					return out, samples.refusal
+				}
+			}
+			if upstream, err = guardAdopted(ctx, exec, in, now); err != nil {
+				return out, err
+			}
+		}
+		upstream = append([]quote.Entry{{Name: "upstream_checked_at", Value: kernel.FormatTimestamp(now)}}, upstream...)
+		upstream = append(upstream, quote.Entry{Name: api.GuardCNXTradeCompliance, Value: api.GuardNotCheckedAtApply},
+			quote.Entry{Name: api.GuardSTKReservations, Value: api.NotEnabled})
+		var err error
+		if out.f, err = s.activeFulfilment(ctx, exec, x.o); err != nil {
+			return out, err
+		}
+		if out.f.Source == orderrev.NotWired {
+			out.unchecked = append(out.unchecked, api.GuardFULShipments)
+		}
+		out.a, _, out.diff, err = x.o.ApplyAmendment(cmd.AmendmentID, amendment.Applying{ExpectedVersion: cmd.ExpectedVersion,
+			IdempotencyKey: cmd.IdempotencyKey, Fulfilment: out.f, Facts: in.facts, Upstream: upstream, ControlEpoch: x.q.Control.Epoch,
+			Guard: func(next *orderrev.Revision) ([]quote.Entry, error) {
+				// Next has accepted the proposal. In the transaction the quote root is locked FOR UPDATE,
+				// so the ledger sum is the quantity already placed. Credit follows the cap.
+				if am := x.o.Amendment(cmd.AmendmentID); am != nil {
+					var capErr error
+					out.grown, capErr = s.amendmentCap(ctx, exec, x.q, x.o, partialLines(am.Content.Proposal.Lines), "/proposal")
+					if capErr != nil {
+						return nil, capErr
+					}
+				}
+				c, err := s.amendedCredit(ctx, exec, x.o, next, now)
+				if err != nil {
+					return nil, err
+				}
+				if c.unchecked != "" {
+					out.unchecked = append(out.unchecked, c.unchecked)
+				}
+				out.credit = c.entries
+				return c.entries, c.refusal
+			}}, standings, d.Actor, d.Epoch, now)
+		return out, err
+	}
+	// read loads the quote root and the order as they stand, without locks.
+	read := func(ctx context.Context, exec bentopg.Executor) (*orderCommand, error) {
+		x := &orderCommand{s: s, orderID: cmd.OrderID, industry: h.industry}
+		quoteID, err := postgres.OrderQuote(ctx, exec, scope(ctx), cmd.OrderID)
+		if err != nil || quoteID == "" {
+			return x, err
+		}
+		if x.q, err = postgres.LoadQuote(ctx, exec, scope(ctx), quoteID, postgres.NoLock); err != nil {
+			return x, err
+		}
+		x.o, err = postgres.LoadOrder(ctx, exec, scope(ctx), cmd.OrderID, postgres.NoLock)
+		return x, err
+	}
 	h.prepare = func(ctx context.Context) error {
-		number = ""
-		o, _, err := s.orderOf(ctx, cmd.OrderID)
-		if err != nil || o == nil {
-			return err
-		}
-		a := o.Amendment(cmd.AmendmentID)
-		if a == nil {
+		number, in, h.industry = "", amendmentInputs{}, nil
+		// Who asks, first: nothing is read upstream and nothing asked of POL for an order the caller
+		// does not see.
+		var proposal *orderrev.Proposal
+		err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+			x, err := read(ctx, exec)
+			if err != nil {
+				return err
+			}
+			if err = x.admit(ctx, exec, d, "/args/order_id"); err != nil {
+				return err
+			}
+			if a := x.o.Amendment(cmd.AmendmentID); a != nil {
+				proposal = &a.Content.Proposal
+			}
 			return nil
+		})
+		if err != nil || proposal == nil {
+			return err // an amendment the order does not have: the transaction refuses it
 		}
-		if in, err = s.amendmentInputs(ctx, cmd.OrderID, a.Content.Proposal, "/proposal", s.Clock.Now()); err != nil {
+		if in, err = s.amendmentInputs(ctx, cmd.OrderID, *proposal, "/proposal", s.Clock.Now()); err != nil {
 			return err
 		}
 		if h.industry, err = s.orderIndustryOf(ctx, cmd.OrderID); err != nil {
 			return err
 		}
-		if !applicable(o, a) {
-			return nil // the transaction refuses it; no number is taken
+		// The application as the transaction will judge it, on the order as read: an amendment that
+		// is not applied takes no number.
+		wanted := false
+		err = s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+			x, err := read(ctx, exec)
+			if err != nil {
+				return err
+			}
+			if err = x.admit(ctx, exec, d, "/args/order_id"); err != nil {
+				return err
+			}
+			if !applicable(x.o, x.o.Amendment(cmd.AmendmentID)) {
+				return nil // the transaction decides, and takes no number
+			}
+			wanted = true
+			_, err = apply(ctx, exec, d, x, s.Clock.Now())
+			return err
+		})
+		if err != nil || !wanted {
+			return err
 		}
 		number, err = s.issueNumber(ctx, api.CommandApplyAmendment, cmd.IdempotencyKey, polapi.DocumentTypeOrderAmendment,
 			api.AmendmentRef(cmd.OrderID, cmd.AmendmentID), "/args/amendment_id")
 		return err
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
-		if err := h.admit(ctx, exec, d, "/args/order_id"); err != nil {
-			return action.Outcome{}, err
-		}
 		now := s.Clock.Now()
-		standings := s.standings(ctx, exec, h.q)
-		// The decider's grant first (the authority guard, the first upstream guard in lock order),
-		// then CAT and POL.
-		if a := h.o.Amendment(cmd.AmendmentID); a != nil && a.Decided != nil {
-			if _, err := standings(a.Decided.By.ID); err != nil {
-				return action.Outcome{}, err
-			}
-		}
-		var upstream []quote.Entry
-		if a := h.o.Amendment(cmd.AmendmentID); applicable(h.o, a) {
-			var err error
-			if h.o.DocumentProfile == string(plugin.ProfileApparel) {
-				// An apparel order (order_industry.go): the lines the order has once the amendment is
-				// applied need the sample approval the policy requires, for their specification revision,
-				// before CAT's SkuGuard. A missing approval the policy lets a person accept goes on with
-				// the amendment a reviewer approved; anything else refuses the application.
-				samples, err := s.guardOrderSamples(ctx, exec, h.industry, proposalSampleLines(a.Content.Proposal.Lines, "/proposal"), "/args/order_id")
-				if err != nil {
-					return action.Outcome{}, err
-				}
-				if samples.refusal != nil {
-					return action.Outcome{}, samples.refusal
-				}
-			}
-			if upstream, err = guardAdopted(ctx, exec, in, now); err != nil {
-				return action.Outcome{}, err
-			}
-		}
-		upstream = append([]quote.Entry{{Name: "upstream_checked_at", Value: kernel.FormatTimestamp(now)}}, upstream...)
-		upstream = append(upstream, quote.Entry{Name: api.GuardCNXTradeCompliance, Value: api.GuardNotCheckedAtApply},
-			quote.Entry{Name: api.GuardSTKReservations, Value: api.NotEnabled})
-		var unchecked []string
-		var credit []quote.Entry
-		var grown []order.Consumption
-		f, err := s.activeFulfilment(ctx, exec, h.o)
-		if err != nil {
-			return action.Outcome{}, err
-		}
-		if f.Source == orderrev.NotWired {
-			unchecked = append(unchecked, api.GuardFULShipments)
-		}
-		a, _, diff, err := h.o.ApplyAmendment(cmd.AmendmentID, amendment.Applying{ExpectedVersion: cmd.ExpectedVersion,
-			IdempotencyKey: cmd.IdempotencyKey, Fulfilment: f, Facts: in.facts, Upstream: upstream, ControlEpoch: h.q.Control.Epoch,
-			Guard: func(next *orderrev.Revision) ([]quote.Entry, error) {
-				// Next has accepted the proposal. The quote root is locked FOR UPDATE, so the
-				// ledger sum is the quantity already placed. Credit follows the cap.
-				if am := h.o.Amendment(cmd.AmendmentID); am != nil {
-					var capErr error
-					grown, capErr = s.amendmentCap(ctx, exec, h.q, h.o, partialLines(am.Content.Proposal.Lines), "/proposal")
-					if capErr != nil {
-						return nil, capErr
-					}
-				}
-				out, err := s.amendedCredit(ctx, exec, h.o, next, now)
-				if err != nil {
-					return nil, err
-				}
-				if out.unchecked != "" {
-					unchecked = append(unchecked, out.unchecked)
-				}
-				credit = out.entries
-				return out.entries, out.refusal
-			}}, standings, d.Actor, d.Epoch, now)
+		out, err := apply(ctx, exec, d, h, now)
 		if err != nil {
 			return action.Outcome{}, err
 		}
 		if number == "" {
-			// The amendment became applicable after Prepare read it: nothing was numbered for it.
-			return action.Outcome{}, errors.New("trd: the amendment's number was not prepared")
+			return action.Outcome{}, errNumberNotPrepared
 		}
+		a := out.a
 		if err = a.TakeNumber(number); err != nil {
 			return action.Outcome{}, err
 		}
-		if len(grown) > 0 {
-			for i := range grown {
-				grown[i].OrderRevision = h.o.OrderRevision
-				grown[i].Recorded = quote.Act{By: d.Actor, Epoch: d.Epoch, At: kernel.Instant(now)}
+		if len(out.grown) > 0 {
+			for i := range out.grown {
+				out.grown[i].OrderRevision = h.o.OrderRevision
+				out.grown[i].Recorded = quote.Act{By: d.Actor, Epoch: d.Epoch, At: kernel.Instant(now)}
 			}
-			h.o.Consumption = grown
+			h.o.Consumption = out.grown
 		}
-		fields := diffFields(diff)
+		fields := diffFields(out.diff)
 		fields["from_order_revision"], fields["from_order_hash"] = a.Applied.From.Revision, a.Applied.From.Hash
-		fields["fulfilment_source"] = f.Source
-		fields["unchecked_guards"] = joinGuards(unchecked)
+		fields["fulfilment_source"] = out.f.Source
+		fields["unchecked_guards"] = joinGuards(out.unchecked)
 		// As in OrderActivated: whether and which reservation covers the new revision (PL-12).
-		fields["credit_guard"], fields["credit_reservation_id"] = entryValue(credit, api.GuardSTLCredit), entryValue(credit, api.EvidenceCreditReservation)
+		fields["credit_guard"], fields["credit_reservation_id"] = entryValue(out.credit, api.GuardSTLCredit), entryValue(out.credit, api.EvidenceCreditReservation)
 		fields["applied_at"] = kernel.FormatTimestamp(a.Applied.Act.At)
 		fields["amendment_number"] = a.Number // the amendment's formal number (S7-12)
 		return h.saveAmendment(ctx, exec, a, h.amendmentEvent(api.EventOrderAmended, a, fields))
 	}
-	return s.runAmendment(ctx, api.CommandApplyAmendment, cmd.IdempotencyKey, cmd.OrderID, "", cmd, cmd.Validate(), h, cmd.AmendmentID)
+	// Prepared again when the transaction found the amendment applicable and the preparation had
+	// not (errNumberNotPrepared): the command that made it applicable has committed by then — the
+	// transaction waited for it on the order — so the second preparation reads it applicable. A
+	// third finding is not expected; it is answered as the conflict a caller retries on.
+	for attempt := 1; ; attempt++ {
+		r, err := s.runAmendment(ctx, api.CommandApplyAmendment, cmd.IdempotencyKey, cmd.OrderID, "", cmd, cmd.Validate(), h, cmd.AmendmentID)
+		if !errors.Is(err, errNumberNotPrepared) {
+			return r, err
+		}
+		if attempt == 3 {
+			conflict := kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
+			if auditErr := s.Ledger.AuditRejected(ctx, api.CommandApplyAmendment, cmd.OrderID, kernel.CodeVersionConflict); auditErr != nil {
+				return api.AmendmentReceipt{}, errors.Join(conflict, auditErr)
+			}
+			return api.AmendmentReceipt{}, conflict
+		}
+	}
 }
 
 // partialLines is a proposal's lines as the cap reads them, in proposal order.

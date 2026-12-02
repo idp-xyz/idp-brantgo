@@ -67,6 +67,7 @@ func Rules() []authorization.Rule {
 		{Command: CommandPreviewNumber, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListCounters, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListIssuedNumbers, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandCheckNumberIssue, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandGetSnapshot, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandAudit, Permission: PermissionAudit, ActorKinds: anyActor},
 		{Command: CommandReadSensitive, Permission: PermissionReadSensitive, ActorKinds: humanOrProcess},
@@ -339,65 +340,100 @@ func (h *configCommand) event(typ string, rev *config.Revision, fields map[strin
 		AggregateVersion: h.root.Version, Fields: f}
 }
 
-// IssueNumber issues the next document number of a sequence (Python foundation.number.issue).
-func (s Service) IssueNumber(ctx context.Context, cmd api.IssueNumber) (api.Receipt, error) {
+// IssueNumber issues the next document number of a sequence (Python foundation.number.issue). Its
+// receipt states the sequence revision that issued the number, from the record of the issued
+// number: for a number the business reference already had, the revision that issued it then,
+// whatever the request names now.
+func (s Service) IssueNumber(ctx context.Context, cmd api.IssueNumber) (api.NumberReceipt, error) {
 	args := cmd
 	args.IdempotencyKey = ""
-	return s.run(ctx, action.Command{Name: api.CommandIssueNumber, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.BusinessRef},
+	r, err := s.run(ctx, action.Command{Name: api.CommandIssueNumber, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.BusinessRef},
 		args, cmd.Validate(), &numberCommand{s: s, cmd: cmd})
+	if err != nil {
+		return api.NumberReceipt{}, err
+	}
+	out := api.NumberReceipt{Receipt: r}
+	err = s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
+		issued, err := postgres.IssuedNumber(ctx, exec, scope(ctx), r.ObjectID)
+		if err != nil {
+			return err
+		}
+		if issued == nil {
+			return errors.New("pol: the issued number has no record")
+		}
+		out.Sequence = api.ConfigRef{Kind: api.KindNumberSequence, ConfigID: issued.SequenceID, Revision: issued.SequenceRevision}
+		return nil
+	})
+	return out, err
 }
 
 // numberCommand locks the counter of the sequence's document type and period, then issues. The
 // numbering library forms the number (adapters/docnumber); POL keeps the counter, the capacity and
 // the record of what was issued.
 //
-// A request that names no sequence (S7-12; api.IssueNumber) is settled in Lock, before the counter
-// can be locked: the number the business reference has of the document type, or the company's one
-// rule in force for the type — never anything in its place. What Lock finds wrong is answered in
-// Apply, after the ledger authorized the actor.
+// What the command decides is in two functions that take no lock and write nothing, so that the
+// read that says what an issue would answer (CheckNumberIssue) decides with them too: settle, which
+// finds the number the business reference has or the sequence that issues, and judgeIssue, which
+// judges that sequence and forms the number. Lock runs settle and locks the counter; Apply runs
+// judgeIssue on the locked counter and stores what it formed.
 type numberCommand struct {
-	s        Service
-	cmd      api.IssueNumber
-	now      time.Time
-	key      postgres.Key      // the sequence revision that issues: the one named, or the one in force
-	seq      *config.Revision  // nil: no such revision
+	s       Service
+	cmd     api.IssueNumber
+	now     time.Time
+	st      settled
+	format  *docnumber.Sequence
+	counter *numbering.Counter
+	from    int64
+}
+
+// settled is how a request for a number stands before a counter is touched: the number its
+// business reference has (a request that names no sequence), or the sequence revision that issues
+// — the one named, or the document type's rule in force — or why there is none.
+type settled struct {
+	key      postgres.Key
+	seq      *config.Revision  // nil: no such revision, or refusal
 	existing *numbering.Issued // no sequence named: the number the business reference has
-	refusal  error             // no sequence named: none or several in force
-	format   *docnumber.Sequence
-	counter  *numbering.Counter
-	from     int64
+	refusal  error             // no sequence named: no rule in force, or several
+}
+
+// settle decides which sequence a request is numbered by (api.IssueNumber). A request that names no
+// sequence (S7-12) is numbered by the company's one rule in force for the document type — never
+// anything in its place — unless its business reference has its number already.
+func settle(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, cmd api.IssueNumber, now time.Time) (settled, error) {
+	st := settled{key: postgres.Key(cmd.Sequence)}
+	var err error
+	if cmd.Sequence != (api.ConfigRef{}) {
+		st.seq, err = postgres.LoadRevision(ctx, exec, sc, st.key)
+		return st, err
+	}
+	if st.existing, err = postgres.IssuedFor(ctx, exec, sc, cmd.DocumentType, cmd.BusinessRef); err != nil || st.existing != nil {
+		return st, err
+	}
+	roots, err := postgres.NumberSequences(ctx, exec, sc)
+	if err != nil {
+		return st, err
+	}
+	st.key, st.seq, st.refusal = sequenceInForce(roots, cmd.DocumentType, now)
+	return st, nil
 }
 
 // Lock locks the counter of the period the library names for now in the sequence's time zone: the
 // command's own root, before the ledger's authority guard (ADR-BR-011). A business reference that
-// has its number needs no counter.
+// has its number needs no counter, and what settle finds wrong is answered in Apply, once the
+// ledger authorized the actor.
 func (h *numberCommand) Lock(ctx context.Context, exec bentopg.Executor) error {
-	h.now, h.key, h.seq, h.existing, h.refusal, h.format, h.counter, h.from = h.s.Clock.Now(), postgres.Key(h.cmd.Sequence), nil, nil, nil, nil, nil, 0
+	h.now, h.st, h.format, h.counter, h.from = h.s.Clock.Now(), settled{}, nil, nil, 0
 	sc := scope(ctx)
-	var seq *config.Revision
-	var err error
-	if h.cmd.Sequence == (api.ConfigRef{}) {
-		if h.existing, err = postgres.IssuedFor(ctx, exec, sc, h.cmd.DocumentType, h.cmd.BusinessRef); err != nil || h.existing != nil {
-			return err
-		}
-		roots, err := postgres.NumberSequences(ctx, exec, sc)
-		if err != nil {
-			return err
-		}
-		// None or several in force: Apply answers the refusal, once the ledger authorized the actor.
-		if h.key, seq, h.refusal = sequenceInForce(roots, h.cmd.DocumentType, h.now); seq == nil {
-			return nil
-		}
-	} else if seq, err = postgres.LoadRevision(ctx, exec, sc, h.key); err != nil || seq == nil {
+	st, err := settle(ctx, exec, sc, h.cmd, h.now)
+	h.st = st
+	if err != nil || st.seq == nil {
 		return err
 	}
-	n := seq.Content.NumberSequence
-	format, err := docnumber.Compile(n)
-	if err != nil {
+	n := st.seq.Content.NumberSequence
+	if h.format, err = docnumber.Compile(n); err != nil {
 		return err
 	}
-	h.seq, h.format = seq, format
-	h.counter, err = postgres.LockCounter(ctx, exec, sc, n.DocumentType, format.Period(h.now))
+	h.counter, err = postgres.LockCounter(ctx, exec, sc, n.DocumentType, h.format.Period(h.now))
 	if h.counter != nil {
 		h.from = h.counter.Last
 	}
@@ -421,8 +457,25 @@ func sequenceInForce(roots []postgres.SequenceRoot, documentType string, now tim
 	}
 	switch len(found) {
 	case 0:
-		return postgres.Key{}, nil, kernel.RejectAs(api.CodeConfigNotActive, config.Categories[api.CodeConfigNotActive], "/args/document_type",
-			"This company has no numbering rule in force for "+documentName(documentType)+"; publish one in 设置 › 单据编号")
+		// A rule that is published but whose validity does not contain now is no rule in force; it
+		// is named, since what the administrator does about it is another thing than publishing one.
+		// A reason holds 200 characters: what to do comes first, the names last.
+		var waiting []string
+		for _, r := range roots {
+			if a := r.Active; a != nil && a.Content.NumberSequence.DocumentType == documentType {
+				at := "valid from " + kernel.FormatTimestamp(a.Content.ValidFrom)
+				if until := a.Content.ValidUntil; !until.IsZero() && !until.After(now) {
+					at = "valid until " + kernel.FormatTimestamp(until)
+				}
+				waiting = append(waiting, r.ID+" revision "+strconv.FormatInt(a.Number, 10)+" is "+at)
+			}
+		}
+		reason := "This company has no numbering rule in force for " + documentName(documentType) + "; publish one in 设置 › 单据编号"
+		if len(waiting) > 0 {
+			reason = "This company has no numbering rule in force for " + documentName(documentType) + "; publish a revision valid now in 设置 › 单据编号: " +
+				strings.Join(waiting, ", ")
+		}
+		return postgres.Key{}, nil, kernel.RejectAs(api.CodeConfigNotActive, config.Categories[api.CodeConfigNotActive], "/args/document_type", reason)
 	case 1:
 		r := found[0]
 		return postgres.Key{Kind: api.KindNumberSequence, ConfigID: r.ID, Revision: r.Active.Number}, r.Active, nil
@@ -432,8 +485,8 @@ func sequenceInForce(roots []postgres.SequenceRoot, documentType string, now tim
 		names[i] = r.ID + " revision " + strconv.FormatInt(r.Active.Number, 10)
 	}
 	return postgres.Key{}, nil, kernel.RejectAs(numbering.CodeBusinessKeyConflict, numbering.Categories[numbering.CodeBusinessKeyConflict], "/args/document_type",
-		"This company has "+strconv.Itoa(len(found))+" numbering rules in force for "+documentName(documentType)+" ("+strings.Join(names, ", ")+
-			"); retire all but one in 设置 › 单据编号")
+		"This company has "+strconv.Itoa(len(found))+" numbering rules in force for "+documentName(documentType)+
+			"; retire all but one in 设置 › 单据编号: "+strings.Join(names, ", "))
 }
 
 // documentName names a document type for a person: its name in the catalogue and its code.
@@ -446,48 +499,85 @@ func documentName(documentType string) string {
 	return "document type " + documentType
 }
 
-func (h *numberCommand) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
-	if h.existing != nil {
-		return action.Outcome{ObjectID: h.existing.Number, RowVersion: 1, Status: api.StatusIssued}, nil
+// judgeIssue decides a settled request on counter, which the caller locked (number.issue) or read
+// without a lock (CheckNumberIssue), and moves it in memory only: the number the business reference
+// has (existing), or the number formed for it, or the refusal. A refusal of a request that names no
+// sequence is at /args/document_type and says what a person does about it (forType).
+func (s Service) judgeIssue(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, cmd api.IssueNumber, st settled, format *docnumber.Sequence,
+	counter *numbering.Counter, now time.Time) (existing *numbering.Issued, number string, skipped *skippedNumbers, err error) {
+	if st.existing != nil {
+		return st.existing, "", nil, nil
 	}
-	if h.refusal != nil {
-		return action.Outcome{}, h.refusal
+	if st.refusal != nil {
+		return nil, "", nil, st.refusal
 	}
-	if h.seq == nil {
-		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/sequence", "")
+	if st.seq == nil {
+		return nil, "", nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/sequence", "")
 	}
-	sc, n := scope(ctx), h.seq.Content.NumberSequence
-	if t := h.cmd.DocumentType; t != "" && n.DocumentType != t {
-		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/sequence", "The sequence numbers document type "+n.DocumentType+", not "+t)
+	n := st.seq.Content.NumberSequence
+	if t := cmd.DocumentType; t != "" && n.DocumentType != t {
+		return nil, "", nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/sequence", "The sequence numbers document type "+n.DocumentType+", not "+t)
 	}
-	existing, err := postgres.IssuedFor(ctx, exec, sc, n.DocumentType, h.cmd.BusinessRef)
-	if err != nil {
-		return action.Outcome{}, err
+	if existing, err = postgres.IssuedFor(ctx, exec, sc, n.DocumentType, cmd.BusinessRef); err != nil {
+		return nil, "", nil, err
 	}
 	if existing != nil {
 		// The number a document took stays its number whatever happens to the rule afterwards: a
 		// request that states the document type gets it back whichever sequence issued it (the rule
 		// may have been retired and replaced since). A request that names a sequence alone is judged
 		// as it always was: the same sequence, or BUSINESS_KEY_CONFLICT.
-		if h.cmd.DocumentType == "" {
-			if err = numbering.Reuse(*existing, h.key.ConfigID); err != nil {
-				return action.Outcome{}, err
+		if cmd.DocumentType == "" {
+			if err = numbering.Reuse(*existing, st.key.ConfigID); err != nil {
+				return nil, "", nil, err
 			}
 		}
-		return action.Outcome{ObjectID: existing.Number, RowVersion: 1, Status: api.StatusIssued}, nil
+		return existing, "", nil, nil
 	}
-	if err = issuable(h.seq, h.now); err != nil {
-		return action.Outcome{}, err
+	if err = issuable(st.seq, now); err != nil {
+		return nil, "", nil, forType(cmd, st, counter, err)
 	}
-	number, skipped, err := nextNumber(ctx, storedNumbers(exec, sc), sc, h.format, h.counter, h.now, h.s.NumberSkips)
+	number, skipped, err = nextNumber(ctx, storedNumbers(exec, sc), sc, format, counter, now, s.NumberSkips)
+	return nil, number, skipped, forType(cmd, st, counter, err)
+}
+
+// forType returns the refusal of the rule in force as a request that named no sequence is told it:
+// at /args/document_type, the member such a request has, with what a person does about it and
+// where. A request that named its sequence keeps the refusal as it is, at /args/sequence.
+func forType(cmd api.IssueNumber, st settled, counter *numbering.Counter, err error) error {
+	rej, ok := kernel.AsRejection(err)
+	if !ok || cmd.Sequence != (api.ConfigRef{}) || len(rej.Fields) == 0 || !strings.HasPrefix(rej.Fields[0].Path, "/args/sequence") {
+		return err
+	}
+	// A reason holds 200 characters: what to do comes first, the rule's name last. A reason POL
+	// gave already (the numbers of another format stand in the way) says what to do and is kept.
+	rule := "The numbering rule in force for " + documentName(cmd.DocumentType)
+	name := ": " + st.key.ConfigID + " revision " + strconv.FormatInt(st.key.Revision, 10)
+	reason := rej.Fields[0].Reason
+	switch {
+	case reason != "" && reason != rej.Code: // a rejection without a reason states its code there
+	case rej.Code == numbering.CodeSequenceExhausted:
+		reason = rule + " has issued the last number of period " + counter.Period + "; widen it or change its reset in 设置 › 单据编号" + name
+	default:
+		reason = rule + " cannot issue now (" + rej.Code + "); publish a revision of it that can in 设置 › 单据编号" + name
+	}
+	return kernel.RejectAs(rej.Code, rej.Category, "/args/document_type", reason)
+}
+
+func (h *numberCommand) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+	sc := scope(ctx)
+	existing, number, skipped, err := h.s.judgeIssue(ctx, exec, sc, h.cmd, h.st, h.format, h.counter, h.now)
 	if err != nil {
 		return action.Outcome{}, err
 	}
+	if existing != nil {
+		return action.Outcome{ObjectID: existing.Number, RowVersion: 1, Status: api.StatusIssued}, nil
+	}
+	n := h.st.seq.Content.NumberSequence
 	if err = postgres.SaveCounter(ctx, exec, sc, h.counter, h.from, h.now); err != nil {
 		return action.Outcome{}, err
 	}
 	issued := numbering.Issued{Number: number, DocumentType: n.DocumentType, Period: h.counter.Period, Value: h.counter.Last,
-		BusinessRef: h.cmd.BusinessRef, SequenceID: h.key.ConfigID, SequenceRevision: h.key.Revision}
+		BusinessRef: h.cmd.BusinessRef, SequenceID: h.st.key.ConfigID, SequenceRevision: h.st.key.Revision}
 	err = postgres.InsertIssued(ctx, exec, sc, issued, d.Actor, d.Epoch, h.now)
 	// year is the calendar year of the issue in the sequence's time zone, as it always was; period is
 	// the counter's, which is the same year for a sequence that resets annually.
@@ -651,9 +741,10 @@ func soleRule(published []postgres.Stored, candidate *config.NumberSequence, id 
 		if other.Key.ConfigID == id || other.Rev.Status != config.Active || other.Rev.Content.NumberSequence.DocumentType != candidate.DocumentType {
 			continue
 		}
+		// What to do comes first and the name last: a reason holds 200 characters.
 		return &other.Key, kernel.RejectAs(api.CodeBusinessKeyConflict, kernel.CategoryConflict, "/args/data/document_type",
-			"Document type "+candidate.DocumentType+" is numbered by "+other.Key.ConfigID+" revision "+strconv.FormatInt(other.Key.Revision, 10)+
-				"; a document type has one numbering rule: change that rule with a new revision of it, or retire it first")
+			"Document type "+candidate.DocumentType+" has one numbering rule; change it by a new revision of it, or retire it first: it is numbered by "+
+				other.Key.ConfigID+" revision "+strconv.FormatInt(other.Key.Revision, 10))
 	}
 	return nil, nil
 }

@@ -27,6 +27,7 @@ const (
 	CommandPreviewNumber     = "number_sequence.preview"
 	CommandListCounters      = "number_counter.list"
 	CommandListIssuedNumbers = "issued_number.list"
+	CommandCheckNumberIssue  = "number.check"
 )
 
 // refusal states a rejection as a read's member; nil for no rejection.
@@ -421,6 +422,51 @@ func draftVerdicts(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, 
 		out[r.ID] = &api.DraftPublication{Revision: r.Working.Number, PublicationRefusal: v.refusal, RuleOfType: v.rule, CollidesWith: v.collides}
 	}
 	return out, nil
+}
+
+// CheckNumberIssue returns what a number.issue that names documentType and no sequence would
+// answer now for businessRef, issuing nothing: settle and judgeIssue, the two functions the command
+// decides with, on the counter read without a lock.
+func (s Service) CheckNumberIssue(ctx context.Context, documentType, businessRef string) (api.NumberIssueCheck, error) {
+	cmd := api.IssueNumber{IdempotencyKey: "check", DocumentType: documentType, BusinessRef: businessRef}
+	if err := cmd.Validate(); err != nil {
+		return api.NumberIssueCheck{}, s.refuseQuery(ctx, CommandCheckNumberIssue, err)
+	}
+	var out api.NumberIssueCheck
+	err := s.Ledger.Read(ctx, CommandCheckNumberIssue, businessRef, func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
+		sc, now := scope(ctx), kernel.Instant(s.Clock.Now())
+		out = api.NumberIssueCheck{DocumentType: documentType, BusinessRef: businessRef, At: now}
+		st, err := settle(ctx, exec, sc, cmd, now)
+		if err != nil {
+			return err
+		}
+		var format *docnumber.Sequence
+		var counter *numbering.Counter
+		if st.seq != nil {
+			n := st.seq.Content.NumberSequence
+			if format, err = docnumber.Compile(n); err != nil {
+				return err
+			}
+			if counter, err = postgres.ReadCounter(ctx, exec, sc, n.DocumentType, format.Period(now)); err != nil {
+				return err
+			}
+		}
+		existing, next, _, err := s.judgeIssue(ctx, exec, sc, cmd, st, format, counter, now)
+		switch {
+		case err != nil:
+			if out.Refusal = refusal(err); out.Refusal == nil {
+				return err
+			}
+		case existing != nil:
+			out.Number = existing.Number
+			out.Sequence = &api.ConfigRef{Kind: api.KindNumberSequence, ConfigID: existing.SequenceID, Revision: existing.SequenceRevision}
+		default:
+			ref := api.ConfigRef(st.key)
+			out.Next, out.Sequence = next, &ref
+		}
+		return nil
+	})
+	return out, err
 }
 
 // refuseQuery audits a list query that failed validation under command and returns its rejection.

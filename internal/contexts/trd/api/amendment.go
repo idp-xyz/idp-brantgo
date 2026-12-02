@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
+	"strconv"
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -259,11 +260,20 @@ type ApplyAmendment struct {
 }
 
 // AmendmentRef is the business reference POL numbers amendment amendmentID of order orderID for
-// (the business_ref of its issued number): "<order ID>:<amendment ID>" while that is an identifier
-// of at most 64 characters, as an amendment ID is unique in its order only; otherwise "amd." and
-// the first 60 hexadecimal digits of the SHA-256 of the two IDs joined by a line feed.
+// (the business_ref of its issued number). An amendment ID is unique in its order only, so the
+// reference is made of both IDs, and no two pairs of IDs share one:
+//
+//   - "<n>:<order ID>:<amendment ID>", n the length of the order ID in decimal, while that is at
+//     most the 64 characters of an identifier. The length says where the order ID ends, so the
+//     colons the two IDs may hold themselves separate nothing: order.c1 with z:am is
+//     8:order.c1:z:am, and order.c1:z with am is 10:order.c1:z:am.
+//   - otherwise "amd." and the first 60 hexadecimal digits of the SHA-256 of the two IDs joined by
+//     a line feed, which no identifier holds. It starts with a letter and the first form with a
+//     digit, so the two forms never meet; two long pairs share a reference only if SHA-256
+//     collides in its first 240 bits (64 characters cannot hold every pair of two 64-character IDs
+//     any other way).
 func AmendmentRef(orderID, amendmentID string) string {
-	if ref := orderID + ":" + amendmentID; len(ref) <= 64 {
+	if ref := strconv.Itoa(len(orderID)) + ":" + orderID + ":" + amendmentID; len(ref) <= 64 {
 		return ref
 	}
 	sum := sha256.Sum256([]byte(orderID + "\n" + amendmentID))

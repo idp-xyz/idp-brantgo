@@ -200,7 +200,7 @@ func TestAnInquiryIsNumberedByTheCompanysRuleAndNothingElse(t *testing.T) {
 	w.publishedBeforeTheRule("rfq.legacy", `{"document_type":"rfq","prefix":"RL-","width":5,"reset":"annual","time_zone":"Asia/Shanghai"}`)
 	err = confirm(ctx, "rfq.3")
 	if code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/id" || reason(err) !=
-		"This company has 2 numbering rules in force for 客户询价 (document type rfq) (rfq.legacy revision 1, rfq.monthly revision 2); retire all but one in 设置 › 单据编号" {
+		"This company has 2 numbering rules in force for 客户询价 (document type rfq); retire all but one in 设置 › 单据编号: rfq.legacy revision 1, rfq.monthly revision 2" {
 		t.Fatalf("two rules in force: %v (%s)", err, reason(err))
 	}
 	untouched("rfq.3", "two rules in force")

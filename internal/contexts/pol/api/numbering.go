@@ -373,6 +373,24 @@ type IssuedNumberPage struct {
 	Next    string
 }
 
+// NumberIssueCheck is what a number.issue that names a document type and no sequence would answer
+// now for a business reference, decided by the functions the command decides with and issuing
+// nothing: Number, the number the reference has, or Next, the number the type's rule in force
+// would issue, with Sequence the revision that issued or would issue; or Refusal, the command's
+// rejection — no rule in force, several, the rule exhausted — at /args/document_type, with what a
+// person does about it. A context whose command takes a number of the type states with it whether
+// that command would be refused for the number (TRD's order.check). It does not say whether the
+// caller may issue numbers: that is the command's authorization (number.issue).
+type NumberIssueCheck struct {
+	DocumentType string
+	BusinessRef  string
+	At           time.Time
+	Number       string
+	Next         string
+	Sequence     *ConfigRef
+	Refusal      *Refusal
+}
+
 // NumberingQueries are the reads of the numbering page (pol.read).
 type NumberingQueries interface {
 	// DocumentTypeScheme returns the catalogue with the company's sequences, audited as
@@ -385,6 +403,9 @@ type NumberingQueries interface {
 	ListCounters(ctx context.Context, q CounterQuery) (CounterPage, error)
 	// ListIssuedNumbers returns a page of the issued numbers, audited as issued_number.list.
 	ListIssuedNumbers(ctx context.Context, q IssuedNumberQuery) (IssuedNumberPage, error)
+	// CheckNumberIssue returns what a number.issue for businessRef that names documentType and no
+	// sequence would answer now, issuing nothing, audited as number.check.
+	CheckNumberIssue(ctx context.Context, documentType, businessRef string) (NumberIssueCheck, error)
 }
 
 // documentTypeCode reports whether s has the form of a document type code. A filter is not held

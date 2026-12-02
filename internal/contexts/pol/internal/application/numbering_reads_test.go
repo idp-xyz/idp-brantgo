@@ -166,7 +166,7 @@ func TestDocumentTypeStates(t *testing.T) {
 	two := append(slices.Clone(roots), root("quote.seq.9", 2, 1, rev(1, config.Active, "quote", day(1), none)))
 	_, _, err := sequenceInForce(two, "quote", now)
 	if rej, _ := kernel.AsRejection(err); rej == nil || rej.Code != api.CodeBusinessKeyConflict || rej.Fields[0].Path != "/args/document_type" ||
-		rej.Fields[0].Reason != "This company has 2 numbering rules in force for 报价 (document type quote) (quote.seq revision 2, quote.seq.9 revision 1); retire all but one in 设置 › 单据编号" {
+		rej.Fields[0].Reason != "This company has 2 numbering rules in force for 报价 (document type quote); retire all but one in 设置 › 单据编号: quote.seq revision 2, quote.seq.9 revision 1" {
 		t.Fatalf("two sequences in force: %+v", rej)
 	}
 	// A document type has one rule: a candidate is refused while another configuration holds a
