@@ -1,0 +1,86 @@
+{
+  "recorded_at": "2026-12-02T03:26:00Z",
+  "recorded_by": "Archive unit s7-07-status. One Go change (tests/ai-evaluation: ct14 scripted-only). One database container of its own for the scripted evaluation; no live suite; no process log, no trace directory and no model service key read or copied.",
+  "archive_version": "1.16",
+  "archive_date": "2026-12-01",
+  "dates": "Times are UTC. The host clock is EST: the merge of pull request #23 at 2026-12-02T03:05:46Z is 2026-12-01 22:05 on the host, the date the lead and the archive version use.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20
+  },
+  "git": {
+    "branch": "s7/07-plan-status-and-ct14",
+    "base": "ca71155406b048f01340cc99d49293f3475cbbad",
+    "base_is": "main, the merge of pull request #23",
+    "go_change": "d924d4d21a27e44ed80e18afaaa681fd3863e0b6",
+    "pushed": false,
+    "repository": "idp-xyz/idp-brantgo"
+  },
+  "go": {
+    "toolchain": "go version go1.26.8 linux/amd64",
+    "go_mod_toolchain": "go1.26.5"
+  },
+  "main": {
+    "pull_request": 23,
+    "pr_head": "fefcb94ffea6d772306ab189f8b7737e4bec915f",
+    "pr_checks": "32 of 32 SUCCESS",
+    "merged_at": "2026-12-02T03:05:46Z",
+    "merge_commit": "ca71155406b048f01340cc99d49293f3475cbbad",
+    "push_run": 46800008013,
+    "push_run_status": "completed",
+    "push_run_conclusion": "success",
+    "push_run_jobs": "16 of 16 success",
+    "push_run_finished": "2026-12-02T03:11:47Z"
+  },
+  "scripted_evaluation": {
+    "run": "20261202T031210Z",
+    "commit": "d924d4d",
+    "exit": 0,
+    "trials": "85 of 85",
+    "families": 17,
+    "database": "container brant-pg16-s707, port 56765"
+  },
+  "live_applicability": {
+    "applicable": [
+      "normal",
+      "an01",
+      "an03",
+      "an04",
+      "an05",
+      "an06",
+      "an07",
+      "an09",
+      "an10",
+      "an11",
+      "apparel",
+      "apparel_sample"
+    ],
+    "scripted_only": [
+      "an08",
+      "ct14",
+      "reads",
+      "feedback",
+      "apparel_ct14"
+    ]
+  },
+  "not_executed": [
+    "GitHub Actions on this version's own commits (not pushed)",
+    "make integration",
+    "make race",
+    "make ai-eval-live (no live run since ct14 became scripted-only; none of the apparel families)",
+    "make eer-live",
+    "real apparel customer, human sign-off of APP-D01..APP-D06"
+  ],
+  "source_manifest": {
+    "file": "02_go_source_manifest.txt",
+    "files": 1657,
+    "go_files": 1514,
+    "sql_files": 136,
+    "differs_from_4e0926b_in": [
+      "tests/ai-evaluation/families.go",
+      "tests/ai-evaluation/live_report_test.go"
+    ]
+  }
+}
