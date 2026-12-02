@@ -2,20 +2,28 @@
  "artifact": "IDP Brant Document Numbering Design Data",
  "version": "0.1",
  "date": "2026-12-02",
- "status": "机制已建成于本机分支（不在 main，独立评审进行中）；全部单据的正式编号与界面自维护：已定、未建",
+ "status": "机制已建成于本机分支（不在 main；独立代理的评审已完成）；其余单据的正式编号与界面自维护：已定、未建",
  "code": {
   "branch": "s7/10-platform-numbering",
-  "commit": "40c041c",
+  "commit": "31dd7b3",
   "base": "main 3361089",
   "onMain": false,
   "pushed": false,
-  "review": "独立评审进行中；评审后的修改不在本文件所记的提交里"
+  "commits": [
+   "81bd4db",
+   "d2c9b64",
+   "40c041c",
+   "5ed9b5a",
+   "e66cb9b",
+   "31dd7b3"
+  ],
+  "review": "独立评审已完成：一个独立代理的只读评审（不是人的评审），提出的问题在一轮修改里全部处理（提交 5ed9b5a、e66cb9b、31dd7b3）"
  },
  "library": {
   "module": "go.idp.xyz/idp-platform-go",
   "version": "v0.1.0-rc.1",
   "sum": "h1:o+oytSOn+EC5/3iiiSWOdL+CzXTwUeol1Br0ERLH1VQ=",
-  "importedBy": "internal/contexts/pol/internal/adapters/docnumber（只有这一个包）",
+  "importedBy": "internal/contexts/pol/internal/adapters/docnumber（只有这一个包；tools/dependency-check 自评审轮起强制这一点）",
   "note": "不带入其他模块；模块里没有许可证文件"
  },
  "ownerWords": [
@@ -50,14 +58,14 @@
    "id": "ADR-BR-NUM-001",
    "title": "全部单据编号由平台库 idp-platform-go 的 numbering 形成；POL 持有数据",
    "decision": "经平台库的公共 API 采用：模板校验、计数所属的周期、号码的渲染与校验位都由平台库给出，只有 POL 的适配器 adapters/docnumber 引用它。POL 保留计数行（租户、公司、FORCE RLS、只增不减）、同一业务引用只有一个号、发号记录、SEQUENCE_EXHAUSTED、时区、NumberIssue v1 与须第二人发布的 number_sequence 配置。平台库自带的表不建。",
-   "by": "负责人决定（2026-12-02，原话第 2 句）；做法由代码单元实现",
+   "by": "负责人决定（2026-12-02，原话第 2 句）；做法由代码单元实现，经一个独立代理评审",
    "supersedes": "IG-09 按决定 E-9（S4-D21）“以 POL 编号关闭；idp-platform-go 编号服务没有接入”；战术模型 DocumentNumberSequence 备注里的“若采用 idp-platform-go 编号能力……待 ADR”",
    "state": "BUILT"
   },
   {
    "id": "ADR-BR-NUM-002",
    "title": "每一种会被人引用的业务单据都有正式编号",
-   "decision": "已有编号的五种之外，再给 21 类单据正式编号（含启用已登记而无人取号的 rfq，以及让订单取自己的号）。取号时机、默认重置周期、前缀与不编号的范围见第 02 章的原则与表。",
+   "decision": "已有编号的五种之外，再给 21 类单据正式编号（含启用已登记而无人取号的 rfq，以及让订单取自己的号）。取号时机、默认模板与重置周期、前缀与不编号的范围见第 02 章的原则与表。",
    "by": "负责人决定范围（原话第 3 句“都需要”）；原则、逐单据的表与不编号的清单由主导者受负责人委托拟定（原话第 4 句），负责人看过后要求落成文档，没有提出异议",
    "supersedes": "—",
    "state": "DECIDED"
@@ -74,9 +82,17 @@
    "id": "ADR-BR-NUM-004",
    "title": "不提供财年重置与加扰流水",
    "decision": "模板里的 {fy}、{fyyy} 与 {seqx}、{seqx36} 一律拒绝（TEMPLATE_INVALID）。前者因为平台库 v0.1.0-rc.1 把财年模板按日历年计数，会发出重号；后者因为加扰的密钥一旦变更或丢失，新号会与已发的号重合，而平台库检测不出，Brant 目前没有安全保管这个密钥的办法。不绕过平台库自己实现。",
-   "by": "代码单元的决定（其报告 D6、D7），随独立评审",
+   "by": "代码单元的决定（其报告 D6、D7），评审没有提出异议",
    "supersedes": "—",
    "state": "NOT_OFFERED"
+  },
+  {
+   "id": "ADR-BR-NUM-005",
+   "title": "能形成同样号码的两份规则不予发布；发号时遇到已被占用的号就取下一个空号",
+   "decision": "发布 number_sequence 时，新规则的号码如果可能与本公司发布过的任何一份规则（现行、已被取代、已退役，含同一序列的旧修订）的号码相同，就拒绝：BUSINESS_KEY_CONFLICT，指向 /args/data/template 或 /args/data/prefix。判定按位置比较：两种格式的号码一样长，并且每一位上可取的字符有交集，就算会相撞；同一单据类型、同一模板、同一校验位算法的规则除外（它们共用一个计数）。发号时形成的号如果已经存在，跳过这个计数值取下一个空号，事件里记下跳过了几个、被谁占着；一次请求最多跳过 10000 个。",
+   "by": "独立代理的评审指出原来的做法会让一个序列卡死；主导者定了做法，代码单元在评审轮里实现",
+   "supersedes": "代码单元原先的 D14（相撞时以 VERSION_CONFLICT 失败，序列从此发不出号）",
+   "state": "BUILT"
   }
  ],
  "principles": [
@@ -88,12 +104,12 @@
   {
    "n": 2,
    "title": "重置周期的默认值",
-   "text": "交易类单据按年；财务与库存类单据按月，与记账期间一致。"
+   "text": "交易类单据按年，默认模板是 前缀-{yyyy}-{seq:6}（如 QT-2026-000009）；财务与库存类单据按月，与记账期间一致，默认模板是 前缀-{yyyy}{mm}-{seq:5}（如 RV-202612-00001）。时区是公司的时区。"
   },
   {
    "n": 3,
    "title": "前缀",
-   "text": "每种单据一个前缀，公司内不重复。号码在公司内跨单据类型唯一（发号记录的唯一键），两种单据的模板形成同样的文字就会相撞。"
+   "text": "每种单据一个前缀，公司内不重复。号码在公司内跨单据类型唯一（发号记录的唯一键）；两份规则的格式能形成同样的文字时，后一份不予发布（见第 03 章 3.4）。"
   },
   {
    "n": 4,
@@ -126,7 +142,8 @@
    "lackNumberIssue": [],
    "today": "已取号：报价正式化（生效或替代）时在 Prepare 里取，业务引用是 报价ID:业务修订号",
    "toBuild": "无",
-   "note": ""
+   "note": "",
+   "template": "QT-{yyyy}-{seq:6}"
   },
   {
    "no": "—",
@@ -145,7 +162,8 @@
    "lackNumberIssue": [],
    "today": "已取号：采购承诺下达时取，业务引用是承诺 ID",
    "toBuild": "无",
-   "note": ""
+   "note": "",
+   "template": "PO-{yyyy}-{seq:6}"
   },
   {
    "no": "—",
@@ -164,7 +182,8 @@
    "lackNumberIssue": [],
    "today": "已取号：出运单证编制时取，业务引用是单证套 ID",
    "toBuild": "无",
-   "note": ""
+   "note": "",
+   "template": "CI-{yyyy}-{seq:6}"
   },
   {
    "no": "—",
@@ -183,7 +202,8 @@
    "lackNumberIssue": [],
    "today": "已取号：同上，与商业发票各用各的序列",
    "toBuild": "无",
-   "note": ""
+   "note": "",
+   "template": "PL-{yyyy}-{seq:6}"
   },
   {
    "no": "—",
@@ -206,7 +226,8 @@
    ],
    "today": "已取号：订单文件生成时取，业务引用是订单 ID",
    "toBuild": "无（跟单持有 order.document.generate 却没有 number.issue，见配套工作 1）",
-   "note": ""
+   "note": "",
+   "template": "PI-{yyyy}-{seq:6}"
   },
   {
    "no": "1",
@@ -225,7 +246,8 @@
    "lackNumberIssue": [],
    "today": "类型已登记，没有任何命令取号；INQ 不引用 POL（允许清单已允许）",
    "toBuild": "INQ 的取号端口与装配；ConfirmRfqScope 加 sequence_ref；customer_rfq 加号码列（INQ 的下一个迁移）；RfqView、RfqSummary 显示",
-   "note": ""
+   "note": "",
+   "template": "INQ-{yyyy}-{seq:6}"
   },
   {
    "no": "2",
@@ -244,7 +266,8 @@
    "lackNumberIssue": [],
    "today": "没有编号；supplier_rfq.record_issued 记的是“已经发出”，号码要在发出之前就有",
    "toBuild": "第一次保存时取号（号码要印在发给供应商的询价上）；SUP 的取号端口；成员、列（UPDATE 授权）、迁移；SupplierRfqView、SupplierRfqSummary",
-   "note": ""
+   "note": "",
+   "template": "RFQ-{yyyy}-{seq:6}"
   },
   {
    "no": "3",
@@ -263,7 +286,8 @@
    "lackNumberIssue": [],
    "today": "类型已登记。sales_order.number 现在是来源报价的号（trd/000005 的触发器）；order 类型的号只在生成销售合同文件（order.document.generate）时才取，业务引用是订单 ID",
    "toBuild": "订单生效时取自己的号，存在新列里；业务引用仍是订单 ID，所以之后生成的销售合同文件拿到同一个号（两处须指同一个序列，否则 BUSINESS_KEY_CONFLICT）；迁移、UPDATE 授权与 sales_order_guard；OrderView、OrderSummary",
-   "note": "外贸里销售合同号与报价单号是两个号；一份报价可以分批下多张订单，各有各的号"
+   "note": "外贸里销售合同号与报价单号是两个号；一份报价可以分批下多张订单，各有各的号",
+   "template": "SC-{yyyy}-{seq:6}"
   },
   {
    "no": "4",
@@ -284,7 +308,8 @@
    ],
    "today": "没有编号",
    "toBuild": "成员；列（UPDATE）；迁移；OrderAmendmentView",
-   "note": ""
+   "note": "",
+   "template": "SCA-{yyyy}-{seq:6}"
   },
   {
    "no": "5",
@@ -303,7 +328,8 @@
    "lackNumberIssue": [],
    "today": "没有编号",
    "toBuild": "成员（PUR 已有取号端口）；列（UPDATE）；迁移；ChangeView、RevisionView",
-   "note": "采购订单取消不单独编号，引用原采购订单号"
+   "note": "采购订单取消不单独编号，引用原采购订单号",
+   "template": "POA-{yyyy}-{seq:6}"
   },
   {
    "no": "6",
@@ -322,7 +348,8 @@
    "lackNumberIssue": [],
    "today": "没有我方编号；表里的 supplier_reference 是供应商自己的号",
    "toBuild": "成员；列；迁移；DeliveryView",
-   "note": ""
+   "note": "",
+   "template": "SDN-{yyyy}-{seq:6}"
   },
   {
    "no": "7",
@@ -343,7 +370,8 @@
    ],
    "today": "没有编号；QLT 与 POL 没有关系",
    "toBuild": "Context Map 新增 POL→QLT 并 make allowlist；取号端口；成员；INSERT 时写列；迁移；InspectionView",
-   "note": ""
+   "note": "",
+   "template": "QC-{yyyy}-{seq:6}"
   },
   {
    "no": "8a",
@@ -364,7 +392,8 @@
    ],
    "today": "没有编号",
    "toBuild": "STL 的取号端口；成员；INSERT 时写列；迁移；StatementView",
-   "note": ""
+   "note": "",
+   "template": "ARS-{yyyy}{mm}-{seq:5}"
   },
   {
    "no": "8b",
@@ -385,7 +414,8 @@
    ],
    "today": "没有编号",
    "toBuild": "同 8a，另一个计数",
-   "note": ""
+   "note": "",
+   "template": "APS-{yyyy}{mm}-{seq:5}"
   },
   {
    "no": "9",
@@ -406,7 +436,8 @@
    ],
    "today": "没有编号；confirmCredit 只有 Lock 与 Apply，没有 Prepare",
    "toBuild": "加 Prepare；成员；列（UPDATE）；CreditNoteView",
-   "note": ""
+   "note": "",
+   "template": "CN-{yyyy}{mm}-{seq:5}"
   },
   {
    "no": "10a",
@@ -427,7 +458,8 @@
    ],
    "today": "没有我方编号；bank_reference 是银行的号",
    "toBuild": "成员；列；FundRecordView",
-   "note": ""
+   "note": "",
+   "template": "RV-{yyyy}{mm}-{seq:5}"
   },
   {
    "no": "10b",
@@ -448,7 +480,8 @@
    ],
    "today": "没有我方编号",
    "toBuild": "同 10a，另一个计数",
-   "note": ""
+   "note": "",
+   "template": "PV-{yyyy}{mm}-{seq:5}"
   },
   {
    "no": "11",
@@ -469,7 +502,8 @@
    ],
    "today": "没有我方编号；source_reference 是开票方的号",
    "toBuild": "成员；列（UPDATE）；ChargeView",
-   "note": ""
+   "note": "",
+   "template": "CHG-{yyyy}{mm}-{seq:5}"
   },
   {
    "no": "12",
@@ -490,7 +524,8 @@
    ],
    "today": "没有编号；confirmAdjustment 没有 Prepare",
    "toBuild": "加 Prepare；成员；列（UPDATE）；PayableAdjustmentView",
-   "note": ""
+   "note": "",
+   "template": "APA-{yyyy}{mm}-{seq:5}"
   },
   {
    "no": "13",
@@ -509,7 +544,8 @@
    "lackNumberIssue": [],
    "today": "没有我方编号；declaration_number 是海关的报关单号",
    "toBuild": "CNX 的取号端口；成员；另起名字的列；迁移；DeclarationView、DeclarationSummary",
-   "note": "海关的报关单号另存，不变"
+   "note": "海关的报关单号另存，不变",
+   "template": "DEC-{yyyy}-{seq:6}"
   },
   {
    "no": "14",
@@ -530,7 +566,8 @@
    ],
    "today": "没有编号",
    "toBuild": "成员（FUL 已有取号端口）；INSERT 时写列；迁移；ShipmentView",
-   "note": "出运一建立就取号（订舱要用）；取消的出运留下空号"
+   "note": "出运一建立就取号（订舱要用）；取消的出运留下空号",
+   "template": "SH-{yyyy}-{seq:6}"
   },
   {
    "no": "15a",
@@ -549,7 +586,8 @@
    "lackNumberIssue": [],
    "today": "没有编号；STK 与 POL 没有关系",
    "toBuild": "Context Map 新增 POL→STK 并 make allowlist；取号端口；成员；INSERT 时写列；迁移；MovementView",
-   "note": ""
+   "note": "",
+   "template": "GRN-{yyyy}{mm}-{seq:5}"
   },
   {
    "no": "15b",
@@ -568,7 +606,8 @@
    "lackNumberIssue": [],
    "today": "没有编号；issueCmd 没有 Prepare",
    "toBuild": "同 15a，并加 Prepare",
-   "note": "出运确认时 FUL 在自己事务里写的出库记录不单独取号，以出运单号为准"
+   "note": "出运确认时 FUL 在自己事务里写的出库记录不单独取号，以出运单号为准",
+   "template": "GIN-{yyyy}{mm}-{seq:5}"
   },
   {
    "no": "15c",
@@ -587,7 +626,8 @@
    "lackNumberIssue": [],
    "today": "没有编号；adjustCmd 没有 Prepare",
    "toBuild": "同 15a，并加 Prepare",
-   "note": ""
+   "note": "",
+   "template": "SAJ-{yyyy}{mm}-{seq:5}"
   },
   {
    "no": "16",
@@ -606,7 +646,8 @@
    "lackNumberIssue": [],
    "today": "没有编号；MFG 与 POL 没有关系",
    "toBuild": "Context Map 新增 POL→MFG 并 make allowlist；取号端口；成员；INSERT 时写列；迁移；SubcontractView",
-   "note": ""
+   "note": "",
+   "template": "SUB-{yyyy}-{seq:6}"
   },
   {
    "no": "18",
@@ -628,7 +669,8 @@
    ],
    "today": "没有编号；CLM 与 POL 没有关系",
    "toBuild": "Context Map 新增 POL→CLM 并 make allowlist；取号端口；成员；INSERT 时写列；迁移；ClaimView",
-   "note": ""
+   "note": "",
+   "template": "CLM-{yyyy}-{seq:6}"
   }
  ],
  "notNumbered": [
@@ -764,6 +806,10 @@
    "why": "平台库接受全部令牌，把不认识的花括号内容当字面文字，也接受不写周期的模板"
   },
   {
+   "what": "两份规则的格式不相撞（发布时判定）；发号时跳过已被占用的号；拒绝未登记的单据类型",
+   "why": "平台库只管一个模板自己的渲染，不知道公司里还有哪些规则，也不知道哪些号已经发出"
+  },
+  {
    "what": "NumberIssue v1（命令、回执、调用方）与须第二人发布的 number_sequence",
    "why": "没有变；TRD、PUR、FUL 的文件一个都没有改"
   }
@@ -777,14 +823,14 @@
   },
   {
    "n": 2,
-   "what": "前缀防撞",
-   "text": "发布 number_sequence 时，模板的字面前缀已被本公司另一种单据类型的现行序列占用，就拒绝。现在两种单据的模板形成同样的号时，后发的那次以 VERSION_CONFLICT（/args/id）失败、不占号，原因不明显。",
-   "state": "DECIDED"
+   "what": "格式防撞（原“前缀防撞”）",
+   "text": "已随评审轮建成，范围比原计划的“前缀”更宽：发布 number_sequence 时，凡号码可能与本公司发布过的任何一份规则相同的，一律拒绝（BUSINESS_KEY_CONFLICT，/args/data/template 或 /args/data/prefix，理由里写出与哪一份规则的哪一个修订相撞）。判定只在发布时做，保存草稿时不做：编制人要等第二人去发布才知道会相撞，页面需要的“发布前就告诉我”的预览读取还没有（第 05 章）。",
+   "state": "BUILT"
   },
   {
    "n": 3,
    "what": "标准编号方案",
-   "text": "逐种去配太繁琐。提供一套按第 02 章的表预置的标准方案，公司一步采用（生成的仍是草稿，由第二人发布），以后想改哪个再单独改。表里没有定的位宽与分隔符在做这套方案时定。",
+   "text": "逐种去配太繁琐。提供一套按第 02 章的表（含默认模板）预置的标准方案，公司一步采用（生成的仍是草稿，由第二人发布），以后想改哪个再单独改。表里的 26 个默认模板按发布规则两两不相撞。",
    "state": "DECIDED"
   },
   {
@@ -813,6 +859,7 @@
   "invariants": [
    "一种单据类型在哪个命令上取号",
    "号码在公司内唯一（跨单据类型）",
+   "两份规则的格式不能形成同样的号码：会相撞的规则在发布时被拒绝（已建成）",
    "一个业务引用只有一个号",
    "已发的号不改不删",
    "计数只增不减",
@@ -822,9 +869,9 @@
   "page": [
    "一张表列出全部单据类型：中文名、类型代码、现行规则（模板或前缀＋位宽）、重置周期、时区、下一个号的样子、本期已发到几号、有没有待发布的草稿。",
    "编辑一种单据的规则：选“前缀＋位宽”或写模板；选重置周期、时区、校验位算法。保存为草稿，由另一个人发布（编制人不能自己发布，现有规则）。",
-   "预览由服务端给，页面不自己拼号码：给定一份草稿，服务端回答“现在发会是什么号”“本期最后一个号是什么”“下一期第一个号是什么”，以及它拒绝的理由（代码与指向的成员）。",
+   "预览由服务端给，页面不自己拼号码：给定一份草稿，服务端回答“现在发会是什么号”“本期最后一个号是什么”“下一期第一个号是什么”，以及它拒绝的理由（代码与指向的成员）。预览还要回答“这份草稿会不会与别的规则相撞、与哪一份”：这是用户最常遇到的拒绝，而现在只有第二人点了发布才知道。",
    "采用标准方案：一步生成全部缺失类型的草稿。",
-   "看得见后果：改规则只影响以后发的号，已发的号不变；换前缀或换重置周期会开一个新的计数，页面在发布前说清楚。",
+   "看得见后果：改规则只影响以后发的号，已发的号不变；换前缀或换重置周期会开一个新的计数；新规则不能与本公司发布过的任何规则（包括已退役的和本序列的旧修订）形成同样的号，所以“改回原来的格式”只有在单据类型、模板与校验位算法都相同时才行。页面在发布前说清楚。",
    "查号：按号码或业务引用查到是哪张单据、谁在何时依据哪一版规则发的。"
   ],
   "backend": [
@@ -832,7 +879,7 @@
     "what": "保存草稿、发布、退役、丢弃草稿",
     "name": "config.save_draft、config.publish、config.retire、config.discard_draft（kind = number_sequence）",
     "exists": true,
-    "where": "main；两种写法与模板校验在分支 40c041c"
+    "where": "main；两种写法、模板校验与发布时的格式防撞在分支 31dd7b3"
    },
    {
     "what": "按种类列出配置、按编号读取配置",
@@ -841,7 +888,7 @@
     "where": "main"
    },
    {
-    "what": "编号规则的预览（现在的号、本期最后一个号、下一期第一个号、拒绝理由）",
+    "what": "编号规则的预览（现在的号、本期最后一个号、下一期第一个号、拒绝理由，以及会与哪一份规则相撞）",
     "name": "未命名",
     "exists": false,
     "where": "待建"
@@ -871,23 +918,23 @@
     "where": "待建"
    },
    {
-    "what": "发布时的前缀防撞校验",
-    "name": "config.publish 内",
-    "exists": false,
-    "where": "待建"
+    "what": "发布时的格式防撞校验",
+    "name": "config.publish：BUSINESS_KEY_CONFLICT（/args/data/template 或 /args/data/prefix）",
+    "exists": true,
+    "where": "分支 31dd7b3（不在 main）"
    }
   ]
  },
  "steps": [
   {
    "n": 0,
-   "what": "地基：已有编号的类型改走平台库",
+   "what": "地基：已有编号的类型改走平台库；格式防撞与发号时跳过占用的号",
    "scope": "POL（七种已登记的类型）",
    "state": "BUILT"
   },
   {
    "n": 1,
-   "what": "配置与界面：预览、类型目录、计数与发号读取、标准方案、前缀防撞、取号权限；工作台“单据编号”页面",
+   "what": "配置与界面：预览（含相撞提示）、类型目录、计数与发号读取、标准方案、取号权限；工作台“单据编号”页面",
    "scope": "POL、岗位模板、工作台",
    "state": "DECIDED"
   },
@@ -962,17 +1009,17 @@
   {
    "cmd": "CI=true make check",
    "result": "退出 0",
-   "seen": "lint 0 issues；153 个包 ok；dependency-check 223 个包、85 条关系、无违规"
+   "seen": "lint 0 issues；153 个包 ok；dependency-check 无违规（含“平台库只许 adapters/docnumber 引用”这条新规则）。主导者在 31dd7b3 上另跑了一次，退出 0"
   },
   {
    "cmd": "CI=true make integration PG_PORT=56780 SHARDS=4",
    "result": "退出 0",
-   "seen": "internal/bootstrap 897 个测试分 4 片（235＋213＋209＋240）全部通过，每个恰好一次；其余 222 个包退出 0；墙钟 9 分 21 秒"
+   "seen": "internal/bootstrap 900 个测试分 4 片（236＋213＋211＋240）全部通过，每个恰好一次；其余 222 个包退出 0；墙钟 8 分 54 秒"
   },
   {
    "cmd": "CI=true make ai-eval PG_PORT=56780（脚本化）",
    "result": "退出 0",
-   "seen": "85 次试次 85 次通过；执行包 q01.agent 的哈希仍是钉住的 145cf2ae…"
+   "seen": "85 次试次 85 次通过；执行包 q01.agent 的哈希仍是钉住的 145cf2ae…；没有钉住值移动"
   }
  ]
 }

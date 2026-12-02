@@ -68,7 +68,7 @@ foot: Repository Structure Baseline V1.0 · 2026-11-06
 | 仓库 | Module | Brant 的使用方式 | 版本 |
 |---|---|---|---|
 | idp-bento-go | go.idp.xyz/idp-bento-go | 事务机制、版本化仓储接口、Outbox／Inbox、testkit 合同；Brant 不修改框架 | v0.1.0-rc.2（RC，本机缓存可用） |
-| idp-platform-go | go.idp.xyz/idp-platform-go | 单据编号（numbering）：2026-12-02 负责人决定采用，经公共 API 接入，只有 `internal/contexts/pol/internal/adapters/docnumber` 引用，POL 持有计数与发号记录（`ADR-BR-NUM-001`；实现在本机分支 s7/10-platform-numbering（提交 40c041c），写入时不在 main）。此前写的是“是否采用待 IG-09” | v0.1.0-rc.1（go.mod 精确引用；h1 记在 go.sum 与 CI 工作流） |
+| idp-platform-go | go.idp.xyz/idp-platform-go | 单据编号（numbering）：2026-12-02 负责人决定采用，经公共 API 接入，只有 `internal/contexts/pol/internal/adapters/docnumber` 引用，POL 持有计数与发号记录（`ADR-BR-NUM-001`；实现在本机分支 s7/10-platform-numbering（提交 31dd7b3），写入时不在 main）。此前写的是“是否采用待 IG-09” | v0.1.0-rc.1（go.mod 精确引用；h1 记在 go.sum 与 CI 工作流） |
 | idp-brantgo | go.idp.xyz/idp-brant（候选） | 全部外贸业务模型、应用、接口与 AI 业务能力；docs/ 为主档案 | M0 已建立 go.mod 与工程基线（2026-11-07） |
 
 必须：go.mod 引用精确版本；go.sum 是 Go 1.26.x 执行 go mod tidy 生成的完整依赖图（Cargo V2.5 曾因 go.sum 只含两行而全部构建失败）。禁止：生产构建使用 replace；复制或 fork 框架源码；以 GitHub 源码路径代替 vanity import。待决定：go.idp.xyz/idp-brant 的 vanity 路由在验证前只作仓库内部导入路径（ADR-BR-REPO-09）。

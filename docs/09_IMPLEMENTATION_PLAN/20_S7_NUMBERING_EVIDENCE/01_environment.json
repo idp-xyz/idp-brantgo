@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-02T10:04:57Z",
+  "recorded_at": "2026-12-02T10:34:16Z",
   "recorded_by": "Archive unit s7-10b-docs. Documents only: it changed no Go file, test, migration or contract, opened no database and ran none of the gates recorded in 03_local_gates.md; those are the code unit's runs, read from its report and its logs.",
   "archive_version": "1.19",
   "archive_date": "2026-12-02",
@@ -13,17 +13,22 @@
   "git": {
     "archive_branch": "s7/10b-numbering-design",
     "code_branch": "s7/10-platform-numbering",
-    "code_commit": "40c041c6c8cba17d3b32714f61d741da0da10eaf",
+    "tree_commit_when_recorded": "40f0ddc2709cea65dcaede7795d8243a68dd2316",
+    "tree_is": "the merge of the code branch at 31dd7b3 into the archive branch; no file of the snapshot differs from 31dd7b3",
     "code_commits": [
       "81bd4db",
       "d2c9b64",
-      "40c041c"
+      "40c041c",
+      "5ed9b5a",
+      "e66cb9b",
+      "31dd7b3"
     ],
+    "code_tip": "31dd7b3d4809575c718f4ed7460dd0a9fb0e4be7",
     "base": "33610897eeaf08eb5ca663cb87795afd7ec59518",
     "base_is": "main, the merge of pull request #27 (archive V1.18)",
     "on_main": false,
     "pushed": false,
-    "review": "an independent review of the code was in progress when this was written; changes after it are not in this snapshot",
+    "review": "one independent review by an agent (read-only, not a person); its findings were addressed in one round (5ed9b5a, e66cb9b, 31dd7b3), which this snapshot includes",
     "repository": "idp-xyz/idp-brantgo"
   },
   "go": {
@@ -35,23 +40,24 @@
     "version": "v0.1.0-rc.1",
     "sum": "h1:o+oytSOn+EC5/3iiiSWOdL+CzXTwUeol1Br0ERLH1VQ=",
     "go_mod_sum": "h1:GNtiWs3x+t02hdq6QfuTCKebZwGrlcNiWK5QyEhnTks=",
-    "imported_by": "internal/contexts/pol/internal/adapters/docnumber",
+    "imported_by": "internal/contexts/pol/internal/adapters/docnumber (enforced by tools/dependency-check since the review round)",
     "adds_other_modules": false,
     "licence_file_in_module": false
   },
   "not_executed": [
     "GitHub Actions on the code branch or on this version (nothing was pushed); the CI step that pins the library ran nowhere",
-    "any gate by the archive unit itself except the archive builder and make check on its own commit (in the unit report)",
+    "any gate by the archive unit itself except the archive builder and make check on its own commits (in the unit report), and two throwaway unit tests, not committed, that ran the 26 default templates through config.CanCollide (325 pairs, none collides) and through the library's check",
     "make race",
     "make ai-eval-live",
     "make eer-live",
     "the workbench page (not built)",
     "any of the 21 documents still to be numbered (not built)"
   ],
+  "upgrade_note": "migrations/pol/000010 renames a column in place (year to period), the first rename in the repository: brant-api and every brant-worker are stopped while it is applied; the binary before it and the binary with it are not interchangeable; a binary rollback afterwards needs a database restore. SHA-256 of the file: 9456a20f… (it was edited in place in the review round, before any push)",
   "source_manifest": {
     "file": "02_go_source_manifest.txt",
-    "files": 1679,
-    "go_files": 1532,
+    "files": 1680,
+    "go_files": 1533,
     "sql_files": 140,
     "against_19_S7_READS_AND_ROLES_EVIDENCE": {
       "changed": [
@@ -65,7 +71,9 @@
         "internal/contexts/pol/internal/domain/config/kinds.go",
         "internal/contexts/pol/internal/domain/numbering/numbering.go",
         "internal/contexts/pol/internal/domain/numbering/numbering_test.go",
-        "internal/transport/httpapi/pol_test.go"
+        "internal/transport/httpapi/pol_test.go",
+        "tools/dependency-check/main.go",
+        "tools/dependency-check/main_test.go"
       ],
       "added": [
         "internal/bootstrap/pol_numbering_integration_test.go",
@@ -73,6 +81,7 @@
         "internal/contexts/pol/api/number_sequence_test.go",
         "internal/contexts/pol/internal/adapters/docnumber/docnumber.go",
         "internal/contexts/pol/internal/adapters/docnumber/docnumber_test.go",
+        "internal/contexts/pol/internal/application/request_hash_test.go",
         "internal/contexts/pol/internal/domain/config/number_sequence.go",
         "internal/contexts/pol/internal/domain/config/number_sequence_test.go",
         "migrations/pol/000010_pol_number_period.sql"

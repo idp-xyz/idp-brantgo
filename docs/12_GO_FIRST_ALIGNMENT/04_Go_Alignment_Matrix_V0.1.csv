@@ -2,7 +2,7 @@
 语言与工具链,Go 1.26.5 精确（与 idp-bento-go 一致）,go.mod：go 1.26.0、toolchain go1.26.5；本机以 GOTOOLCHAIN=go1.26.5 复跑 make ci,DONE_LOCAL
 架构,模块化单体＋六边形；13 个上下文,模块化单体＋六边形；18 个候选上下文,PROPOSED
 框架,go.idp.xyz/idp-bento-go v0.1.0-rc.2,go.mod 精确引用 v0.1.0-rc.2；go.sum 与 Cargo 逐字节一致；Outbox Store 与 testkit 已使用,DONE_LOCAL
-平台能力,idp-platform-go 编号（尚未引入）,2026-12-02 负责人决定采用：idp-platform-go v0.1.0-rc.1 的 numbering 形成全部单据编号，go.mod 精确引用，只有 POL 的 adapters/docnumber 引用；本机分支 s7/10-platform-numbering（40c041c），不在 main。此前：在本机缓存，是否采用待 IG-09,DONE_LOCAL
+平台能力,idp-platform-go 编号（尚未引入）,2026-12-02 负责人决定采用：idp-platform-go v0.1.0-rc.1 的 numbering 形成全部单据编号，go.mod 精确引用，只有 POL 的 adapters/docnumber 引用；本机分支 s7/10-platform-numbering（31dd7b3），不在 main。此前：在本机缓存，是否采用待 IG-09,DONE_LOCAL
 数据库,PostgreSQL 16，schema cargo_<bc>,PostgreSQL 16.12（与 Cargo CI 同一 digest）；bento、brant_auth、brant_migrations 已建；brant_<bc> 随 S1,PARTIAL
 事务,每上下文独立 owner；跨上下文只在事务外查询（T3）,每上下文独立 owner（AC4 实测）；资格守卫：M0-10 支持方案 B（SECURITY DEFINER 守卫函数），待 ADR-BR-004 裁决,PROPOSED
 隔离级别,READ COMMITTED＋行锁（PartyStore.Load FOR NO KEY UPDATE）,READ COMMITTED＋根行 FOR UPDATE 优先（SC-03 实测），待 ADR-BR-011 裁决,PROPOSED

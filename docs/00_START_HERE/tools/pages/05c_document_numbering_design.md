@@ -5,13 +5,13 @@ short: 单据编号设计 V0.1
 kicker: IDP BRANT / 05 TACTICAL DDD / DOCUMENT NUMBERING DESIGN V0.1
 doc_title: 单据编号设计 V0.1 · 平台库形成号码，POL 持有数据，规则由用户维护
 doc_desc: 负责人 2026-12-02 的决定 · 每种单据的默认编号 · idp-platform-go numbering 的接入 · 用户在界面里能改什么、系统保证什么 · 各单元要建的东西与顺序
-meta: 版本=V0.1; 日期=2026-12-02; 代码=分支 s7/10-platform-numbering 40c041c（不在 main）; 依据=负责人决定 2026-12-02 · IG-09 · POL-INV-005; 证据层级=E2 本机（代码单元的门禁），无远程 CI
+meta: 版本=V0.1; 日期=2026-12-02; 代码=分支 s7/10-platform-numbering 31dd7b3（不在 main）; 依据=负责人决定 2026-12-02 · IG-09 · POL-INV-005; 证据层级=E2 本机（代码单元的门禁），无远程 CI
 stage: 05 · 战术 DDD
 eyebrow: DOCUMENT NUMBERING
 search: 搜索单据、类型代码、前缀、令牌、ADR-BR-NUM、不变量或命令
 foot: Document Numbering Design V0.1 · mechanism built on a local branch, not on main · expansion and UI decided, not built · 2026-12-02
 ---
-<span class="scope-badge">DESIGN V0.1 · MECHANISM BUILT ON BRANCH s7/10-platform-numbering (40c041c), NOT ON MAIN, UNDER REVIEW · ALL DOCUMENTS AND THE UI PAGE: DECIDED, NOT BUILT · 2026-12-02</span>
+<span class="scope-badge">DESIGN V0.1 · MECHANISM BUILT ON BRANCH s7/10-platform-numbering (31dd7b3), NOT ON MAIN, REVIEWED BY AN INDEPENDENT AGENT · ALL DOCUMENTS AND THE UI PAGE: DECIDED, NOT BUILT · 2026-12-02</span>
 
 <h2>每一种业务单据都有正式编号：号码由平台库形成，规则由公司自己在界面里维护</h2>
 
@@ -19,7 +19,7 @@ foot: Document Numbering Design V0.1 · mechanism built on a local branch, not o
 
 ::: cover
 - 谁定的 | **负责人的决定有两项**：全部业务单据用平台库的 numbering（含今天还没有编号的单据）；规则由用户在界面里维护。原则、逐单据的表、不编号的清单与界面的不变量由**主导者受负责人委托拟定**，负责人看过之后要求落成文档，没有提出异议。原话见第 01 章。
-- 现在到哪一步 | **已建成**：已有编号的类型改由平台库形成号码（分支 `s7/10-platform-numbering`，提交 `40c041c`，基于 `main` `3361089`；写本文件时没有推送、不在 `main`，独立评审进行中）。**已定、未建**：其余 21 类单据的编号、配套工作、工作台的“单据编号”页面。**不提供**：财年重置与加扰流水，理由见第 03 章。
+- 现在到哪一步 | **已建成**：已有编号的类型改由平台库形成号码；会形成同样号码的两份规则不予发布（分支 `s7/10-platform-numbering`，提交 `31dd7b3`，基于 `main` `3361089`；写本文件时没有推送、不在 `main`）。这部分代码经过一轮独立评审：评审者是一个独立的代理，只读，不是人；它提出的问题在随后一轮修改里都已处理。**已定、未建**：其余 21 类单据的编号、其余配套工作、工作台的“单据编号”页面。**不提供**：财年重置与加扰流水，理由见第 03 章。
 - 读法 | 每张表都有一栏状态，只有三种：已建成（在哪个分支）、已定未建、不提供。第 02 章表里的前缀、位宽与重置周期是**默认值，公司可以在界面里改**，不是写死的规则。
 :::
 
@@ -33,16 +33,16 @@ foot: Document Numbering Design V0.1 · mechanism built on a local branch, not o
 
 **没有被推翻的。** `IG-09` 要求的原子分配、幂等与号段不回收仍由 POL 的计数行与发号记录保证，`main` 上的 CI 证据是这一部分的。
 
-### 本文件的四项裁决
+### 本文件的五项裁决
 
 {{num_adrs}}
 
-这四项写在本文件里，没有登记进 10 阶段的 ADR 登记表：那张表的每一项都要有一条模拟评审记录，而这里没有做过任何评审（代码的独立评审正在进行，那是另一回事）。战术模型 `DocumentNumberSequence` 备注里“若采用 idp-platform-go 编号能力……待 ADR”所等的就是 `ADR-BR-NUM-001`。
+这五项写在本文件里，不登记进 10 阶段的 ADR 登记表（主导者 2026-12-02 确认，做法同服装插件设计文件的 `ADR-BR-EXT-*`）：那张表的每一项都要有一条模拟评审记录，这里没有。战术模型 `DocumentNumberSequence` 备注里“若采用 idp-platform-go 编号能力……待 ADR”所等的就是 `ADR-BR-NUM-001`。
 
 ## 02 每种单据的编号（默认值，公司可在界面里改） {#s2}
 
 > [!warn] 这张表是默认值
-> 前缀、位宽与重置周期是系统预置的**默认值**。负责人的要求是编号规则由用户在界面里自己定义和维护（第 05 章）：一家公司可以把 `QT` 换成自己的前缀、把按年换成按月、加校验位。不能改的只有第 05 章的不变量，例如哪个命令取号。表里“默认的样子”一栏的位宽 N 与分隔符还没有定，随“标准编号方案”（第 06 章配套工作 3）一起定。
+> 前缀、位宽与重置周期是系统预置的**默认值**。负责人的要求是编号规则由用户在界面里自己定义和维护（第 05 章）：一家公司可以把 `QT` 换成自己的前缀、把按年换成按月、加校验位。不能改的只有第 05 章的不变量，例如哪个命令取号。默认模板由主导者定（2026-12-02）：按年的单据是 `前缀-{yyyy}-{seq:6}`，按月的单据是 `前缀-{yyyy}{mm}-{seq:5}`，时区取公司的时区。这 26 个默认模板两两不会形成同样的号码：按第 03 章 3.4 的发布规则逐对核对过（领域函数 `config.CanCollide`，325 对，0 对相撞；平台库也逐个接受这些模板与表里的重置周期），构建器每次构建再按同样的规则比一遍。
 
 ### 2.1 原则
 
@@ -60,7 +60,7 @@ foot: Document Numbering Design V0.1 · mechanism built on a local branch, not o
 
 ## 03 机制：平台库形成号码，POL 持有数据 {#s3}
 
-这一章说的都**已建成**，在分支 `s7/10-platform-numbering` 的提交 `40c041c`，写本文件时不在 `main`。
+这一章说的都**已建成**，在分支 `s7/10-platform-numbering` 的提交 `31dd7b3`（六个提交，其中后三个是评审之后的修改），写本文件时不在 `main`。
 
 ### 3.1 分工
 
@@ -76,32 +76,50 @@ foot: Document Numbering Design V0.1 · mechanism built on a local branch, not o
 
 {{num_tokens}}
 
-### 3.4 数据与契约上变了什么
+### 3.4 两份规则不能形成同样的号码
 
-- 迁移 `pol/000010`：计数与发号记录的 `year`（整数）原地变成 `period`（文本，平台库的周期键：`2026`、`2026Q4`、`202612`、`20261202`，不重置时为空）。只改类型与列名，没有 `UPDATE`；已发的号、正在用的计数、已发布的修订都不变，2026 年数到 9 的计数就是周期 `2026` 数到 9。
+号码在公司内唯一，不分单据类型。两份规则如果能拼出同样的文字，后发的那张单据就拿不到号。评审指出原来的做法会让这样的序列从此发不出号；评审轮里改成了下面两条。
+
+**发布时：会相撞的规则不予发布。** `config.publish` 一份 `number_sequence` 时，把它的号码与本公司发布过的每一份规则（现行的、已被取代的、已退役的，包括同一序列的旧修订）逐位比较：每种格式是一排位置，每个位置有它可能出现的字符（字面文字是它自己；`{yyyy}` 四位数字，`{yy}` 两位；`{mm}` 是 `[01][0-9]`；`{dd}` 是 `[0-3][0-9]`；`{q}` 是 `[1-4]`；`{seq:N}` N 位数字；`{seq36:N}` N 位 `[0-9A-Z]`；`{check}` 一位数字，mod11 时还可以是 `X`）。**两种格式的号码一样长，并且每一位上都有共同的字符，就算会相撞**，答 `409 BUSINESS_KEY_CONFLICT`，指向 `/args/data/template`（前缀＋位宽的写法指向 `/args/data/prefix`），理由里写出与哪一份规则的哪一个修订相撞；草稿留在原处。唯一的例外是同一单据类型、同一模板、同一校验位算法的两份规则：它们共用一个计数，渲染相同，不会重号（例如只改了时区的新修订）。同一公司的编号规则发布彼此排队，两份会相撞的草稿同时发布时只有一份成功。
+
+这条规则只在发布时判定，保存草稿时不判定。
+
+**发号时：遇到已被占用的号，取下一个空号。** 规则生效之前已经发布的、会相撞的规则仍然有效。`number.issue` 形成的号如果已经在发号记录里，就跳过这个计数值再试下一个，计数停在实际发出的那个值上。事件 `document_number_issued.v1` 在这种时候多带两个成员：`skipped_values`（跳过了几个）与 `skipped_for_sequence`（被哪一份规则占着）。一次请求最多跳过 10000 个，超过即 `BUSINESS_KEY_CONFLICT`（`/args/sequence`）；找到序列的最后一个值仍没有空号是 `SEQUENCE_EXHAUSTED`。两者都不占号。
+
+**已有两份相撞规则的公司会遇到什么**（从 `main` 升级时唯一可能的情形是两种单据类型用了同一个前缀与位宽）：部署时什么都不变；原来每次都以 `VERSION_CONFLICT` 失败的那个序列重新发得出号，两种单据像是共用一串号码，各自跳过对方的号，每个号仍然唯一；之后任何一方发布新修订都必须换成不相撞的格式（哪怕只是想改时区），换前缀或位宽之后接着原来的计数发。
+
+另外，`number.issue` 现在拒绝单据类型没有登记的规则（`REFERENCE_INVALID`，`/args/sequence`），在动计数之前。
+
+### 3.5 数据与契约上变了什么
+
+- 迁移 `pol/000010`：计数与发号记录的 `year`（整数）原地变成 `period`（文本，平台库的周期键：`2026`、`2026Q4`、`202612`、`20261202`，不重置时为空）。只改类型与列名，没有 `UPDATE`；已发的号、正在用的计数、已发布的修订都不变，2026 年数到 9 的计数就是周期 `2026` 数到 9。迁移先锁 `number_counter` 再锁 `issued_number`，与发号碰这两张表的顺序相同，所以正在进行的发号会先完成。
 - 计数的身份由（租户、公司、单据类型、年）变成（租户、公司、单据类型、周期）。同一单据类型的多个序列共用同一周期的计数，和以前共用同一年的计数一样。
 - 单据类型的封闭名单从数据库的 `CHECK` 里移到 `internal/contexts/pol/api/api.go` 的 `documentTypes`；数据库只约束类型代码的形式。**以后登记一个新类型只改这一处。**
 - 事件 `idp-brant.pol.document_number_issued.v1` 保留 `year`，增加 `period`。
-- `NumberIssue v1`（命令、回执、权限、拒绝码）没有变；TRD、PUR、FUL 没有一个文件改动。没有新增错误码：模板被拒是 `TEMPLATE_INVALID`（`/args/data/template`），`reset` 或 `check_algorithm` 不对是 `INVALID_KNOWN_VALUE`。
+- `NumberIssue v1` 的命令、回执与权限没有变；TRD、PUR、FUL 没有一个文件改动。没有新增错误码：模板被拒是 `TEMPLATE_INVALID`（`/args/data/template`），`reset` 或 `check_algorithm` 不对是 `INVALID_KNOWN_VALUE`，会相撞的规则与跳号超限是 `BUSINESS_KEY_CONFLICT`，未登记的类型是 `REFERENCE_INVALID`。
+- 前缀＋位宽写法的 `config.save_draft` 的请求哈希与 `main` 上相同（评审轮修正），已发布修订的内容哈希不变。
 - Q01 的工具清单与五个钉住值没有动。
 
-### 3.5 它是怎么验证的
+> [!warn] 升级须知（给运维）：迁移 `pol/000010`
+> 这是仓库里第一次给列改名。**应用这个迁移时 `brant-api` 与全部 `brant-worker` 必须停着。** 迁移之前的二进制读写 `year`，在新结构上发不出号；带着迁移的二进制读写 `period`，在旧结构上也发不出号：两者不能混用，要一起部署。迁移之后如果要把二进制退回去，只能恢复数据库。两张表在 `ACCESS EXCLUSIVE` 锁下重写。迁移工具不设 `lock_timeout`，仓库里也没有一份写明“先停服务”的部署流程，所以写在这里和迁移文件的开头。
 
-代码单元在自己的容器里执行、写在它的报告里的结果（档案单元没有重跑；没有推送，所以没有 GitHub Actions 运行）：
+### 3.6 它是怎么验证的
+
+代码单元在评审轮之后、在最后一个提交上执行并写在它的报告里的结果（档案单元没有重跑集成与评测；没有推送，所以没有 GitHub Actions 运行）：
 
 {{num_gates}}
 
-其中证明“旧号不变”的两项：2,430 个由改动前的代码写出的号码向量，平台库逐字节形成同样的号；一份由改动前的代码写入、原样导出的数据库（3 个序列、13 个号）经迁移后，13 个号按业务引用都找得回，下一个号接着发。记录在 [20_S7_NUMBERING_EVIDENCE](../09_IMPLEMENTATION_PLAN/20_S7_NUMBERING_EVIDENCE/README.md)。
+其中证明“旧号不变”的两项：2,430 个由改动前的代码写出的号码向量，平台库逐字节形成同样的号；一份由改动前的代码写入、原样导出的数据（3 个序列、13 个号，两个租户三家公司）经迁移后，13 个号按业务引用都找得回，下一个号接着发。评审轮新增的测试证明：会相撞的规则不予发布（含同时发布的两份）；早先已相撞的规则继续发号并在事件里记下跳过的数；迁移等待正在进行的发号。记录在 [20_S7_NUMBERING_EVIDENCE](../09_IMPLEMENTATION_PLAN/20_S7_NUMBERING_EVIDENCE/README.md)。
 
 ## 04 平台库的问题（要反馈给维护者） {#s4}
 
-版本 v0.1.0-rc.1；Brant 没有复制也没有修改它。第 1 项是缺陷，Brant 因此不提供财年重置；其余是缺失或宽松，由 POL 的规则补上，补在哪里见第 03 章。
+版本 v0.1.0-rc.1；Brant 没有复制也没有修改它，依赖检查只允许 POL 的 `adapters/docnumber` 一个包引用它。第 1 项是缺陷，Brant 因此不提供财年重置；其余是缺失或宽松，由 POL 的规则补上，补在哪里见第 03 章。
 
 {{num_library}}
 
 ## 05 由用户在界面里定义和维护 {#s5}
 
-这一章是负责人的要求（原话第 5 句）；清单与页面的做法由主导者拟定。**都还没有建。**
+这一章是负责人的要求（原话第 5 句）；清单与页面的做法由主导者拟定。页面与它需要的新读取**都还没有建**；不变量里“两份规则不能形成同样的号码”一条已经建成（第 03 章 3.4），用户在页面上最常遇到的拒绝会是它。
 
 ### 5.1 能改的与不能改的
 
@@ -137,11 +155,11 @@ foot: Document Numbering Design V0.1 · mechanism built on a local branch, not o
 
 {{num_steps}}
 
-每批做完，工作台的列表与详情页同步显示正式编号。这些工作在实施总计划里是 `S7-10`（第 0 批）、`S7-11`（第 1 批）与 `S7-12`（第 2 至 5 批），见[实施总计划的 S7 一节](../09_IMPLEMENTATION_PLAN/01_IDP_Brant_Implementation_Master_Plan_Go_V0.1.html#s9b)。
+每批做完，工作台的列表与详情页同步显示正式编号。这些工作在实施总计划里是 `S7-10`（第 0 批）、`S7-11`（第 1 批）与 `S7-12`（第 2 至 5 批；三个编号已由主导者确认），见[实施总计划的 S7 一节](../09_IMPLEMENTATION_PLAN/01_IDP_Brant_Implementation_Master_Plan_Go_V0.1.html#s9b)。
 
 ## 07 证据与关联 {#s7}
 
-- 机制的代码与测试：分支 `s7/10-platform-numbering`，三个提交 `81bd4db`、`d2c9b64`、`40c041c`；本机门禁与源码快照见 [20_S7_NUMBERING_EVIDENCE](../09_IMPLEMENTATION_PLAN/20_S7_NUMBERING_EVIDENCE/README.md)。
+- 机制的代码与测试：分支 `s7/10-platform-numbering`，六个提交 `81bd4db`、`d2c9b64`、`40c041c` 与评审轮的 `5ed9b5a`、`e66cb9b`、`31dd7b3`；本机门禁与源码快照见 [20_S7_NUMBERING_EVIDENCE](../09_IMPLEMENTATION_PLAN/20_S7_NUMBERING_EVIDENCE/README.md)。
 - 旧结论所在：[S4 执行报告](../09_IMPLEMENTATION_PLAN/10_IDP_Brant_S4_Execution_Report_V0.1.html)的 `IG-09` 一行与 `S4-D21`；[迁移就绪度](../08_ENGINEERING_READINESS/01_IDP_Brant_Go_Migration_Readiness_V0.1.html)的集成门禁表。
 - 规则所在：战术模型的 `POL-AGG-DocumentNumberSequence` 与 `POL-INV-005`（[战术 DDD](01_IDP_Brant_DDD_Domain_Design_Master_V0.1.html)）；`ADR-BR-IMP-001` 的平台复用一条（[12 阶段](../12_GO_FIRST_ALIGNMENT/01_ADR_BR_IMP_001_Go_Backend_Baseline.md)）。
 - 本文件的结构化数据：`00_START_HERE/tools/data/document_numbering_design.json`；构建器校验其中的类型登记、命令与岗位同代码和设计源一致。

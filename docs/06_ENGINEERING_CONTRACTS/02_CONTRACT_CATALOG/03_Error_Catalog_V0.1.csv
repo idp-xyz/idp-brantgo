@@ -8,7 +8,7 @@ PERMISSION_DENIED,授权,403,否,ALL,无权或 AI 执行人工命令；不泄露
 NOT_FOUND,授权,404,否,ALL,作用域内不存在
 VERSION_CONFLICT,并发与幂等,409,刷新后重试,ALL,CAS 过期；plugin.disable 读取在途情况时所见的排空行版本在事务内已变（重发 plugin.disable，S7-04）
 IDEMPOTENCY_PAYLOAD_CONFLICT,并发与幂等,409,否,ALL,同键异参
-BUSINESS_KEY_CONFLICT,并发与幂等,409,否,POL／CAT／TRD／QLT／FUL／STL／CNX／TSK／reference,业务键冲突
+BUSINESS_KEY_CONFLICT,并发与幂等,409,否,POL／CAT／TRD／QLT／FUL／STL／CNX／TSK／reference,业务键冲突；自 S7-10 起在 POL 也指：发布的 number_sequence 的号码可能与本公司另一份规则的号码相同（/args/data/template 或 /args/data/prefix），以及一次发号连续跳过的已占用号码超过上限（/args/sequence）
 OBJECT_CONTROL_CONFLICT,并发与幂等,409,否,TRD／PUR,根已被其他任务绑定或缺少当前控制上下文
 CONTROL_EPOCH_STALE,并发与幂等,409,否,TRD／TSK,旧控制代次提交（TRD 与 TSK 返回）
 CONVERSION_SLOT_CONFLICT,并发与幂等,409,否,TRD,同根 full_v1 已被占用

@@ -461,7 +461,7 @@
           ],
           "goPackage": "internal/contexts/pol/internal/domain/numbering",
           "pythonSource": "foundation.number_issue；document_counter／document_number",
-          "notes": "S7-10（2026-12-02 负责人决定，ADR-BR-NUM-001，见《单据编号设计 V0.1》；本机分支 s7/10-platform-numbering 的提交 40c041c，写入时不在 main）：号码由平台库 go.idp.xyz/idp-platform-go 的 numbering 形成（模板校验、周期键、渲染、校验位），只有 adapters/docnumber 引用它；POL 保留计数行、业务引用唯一、发号记录与审计、SEQUENCE_EXHAUSTED 与时区。计数的身份由年变成周期 period（平台库的周期键：2026、2026Q4、202612、20261202，不重置为空），迁移 pol/000010 原地改列，已发的号与计数不变。事件 DocumentNumberIssued 保留 year，增加 period。单据类型只登记在 pol/api/api.go 的 documentTypes。本备注此前写的是“若采用 idp-platform-go 编号能力，POL 保留业务引用唯一与审计；待 ADR”。编号在下游事务之前由 POL 分配，下游同事务绑定；下游回滚留号段空缺。 S5R-D16：invoice 单据类型专指商业发票，每公司每年一个计数器；形式发票（proforma_invoice）、装箱单（packing_list）已分开；其他发票类编号（贷项通知、借项通知等）须用自己的单据类型；增值税发票由税务系统编号。"
+          "notes": "S7-10（2026-12-02 负责人决定，ADR-BR-NUM-001，见《单据编号设计 V0.1》；本机分支 s7/10-platform-numbering 的提交 31dd7b3，写入时不在 main）：号码由平台库 go.idp.xyz/idp-platform-go 的 numbering 形成（模板校验、周期键、渲染、校验位），只有 adapters/docnumber 引用它；POL 保留计数行、业务引用唯一、发号记录与审计、SEQUENCE_EXHAUSTED 与时区。计数的身份由年变成周期 period（平台库的周期键：2026、2026Q4、202612、20261202，不重置为空），迁移 pol/000010 原地改列，已发的号与计数不变。事件 DocumentNumberIssued 保留 year，增加 period。单据类型只登记在 pol/api/api.go 的 documentTypes。两份规则的格式能形成同样的号码时，后一份在发布时被拒（BUSINESS_KEY_CONFLICT，/args/data/template 或 /args/data/prefix；同一类型、同一模板、同一校验位算法的除外）；发号遇到已被占用的号取下一个空号，事件带 skipped_values 与 skipped_for_sequence，一次最多跳过 10000 个；类型未登记的规则不发号（REFERENCE_INVALID）。本备注此前写的是“若采用 idp-platform-go 编号能力，POL 保留业务引用唯一与审计；待 ADR”。编号在下游事务之前由 POL 分配，下游同事务绑定；下游回滚留号段空缺。 S5R-D16：invoice 单据类型专指商业发票，每公司每年一个计数器；形式发票（proforma_invoice）、装箱单（packing_list）已分开；其他发票类编号（贷项通知、借项通知等）须用自己的单据类型；增值税发票由税务系统编号。"
         }
       ],
       "policies": [
