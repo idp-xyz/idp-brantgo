@@ -124,7 +124,7 @@ SUP 拥有供应条件的已核实修订；CST 拥有场景、评估与冻结快
 
 设计与实现的逐项差异不在本文件重复，见 [服装行业插件设计文件](07_IDP_Brant_Apparel_Industry_Plugin_Detailed_Design_V0.1.html)。
 
-单据编号（`POL-AGG-DocumentNumberSequence`、`POL-INV-005`）自 2026-12-02 起另有设计文件：号码由平台库 idp-platform-go 的 numbering 形成，POL 持有计数与发号记录，规则由用户在界面里维护；机制已建成于本机分支（写入时不在 `main`），其余单据的编号已定、未建。见 [单据编号设计 V0.1](08_IDP_Brant_Document_Numbering_Design_V0.1.html)。
+单据编号（`POL-AGG-DocumentNumberSequence`、`POL-INV-005`）自 2026-12-02 起另有设计文件：号码由平台库 idp-platform-go 的 numbering 形成，POL 持有计数与发号记录，规则由用户在界面里维护；机制已随拉取请求 #28 在 `main`；编号页面需要的读取（类型目录、规则预览、计数、已发号码）与配置的经过已建成于本机分支 `s7/11-numbering-config`（写入时不在 `main`）；其余单据在各自命令上取号已定、未建。见 [单据编号设计 V0.1](08_IDP_Brant_Document_Numbering_Design_V0.1.html)。
 
 ## 09 其余状态机 {#s9}
 

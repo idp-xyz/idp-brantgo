@@ -189,6 +189,29 @@ const (
 	// numbered as invoices (WBS S5-08, S5 D-12).
 	DocumentTypePackingList = "packing_list"
 
+	// The document types the numbering design registers for the documents that take no number yet
+	// (S7-11; DocumentTypes says which command is to take each and that none does today). A company
+	// may publish their number sequences now; the contexts take the numbers with S7-12.
+	DocumentTypeSupplierRfq         = "supplier_rfq"
+	DocumentTypeOrderAmendment      = "order_amendment"
+	DocumentTypePurchaseOrderChange = "purchase_order_change"
+	DocumentTypeSupplierDelivery    = "supplier_delivery"
+	DocumentTypeInspection          = "inspection"
+	DocumentTypeSalesStatement      = "sales_statement"
+	DocumentTypePurchaseStatement   = "purchase_statement"
+	DocumentTypeCreditNote          = "credit_note"
+	DocumentTypeFundReceipt         = "fund_receipt"
+	DocumentTypeFundPayment         = "fund_payment"
+	DocumentTypeCharge              = "charge"
+	DocumentTypePayableAdjustment   = "payable_adjustment"
+	DocumentTypeExportDeclaration   = "export_declaration"
+	DocumentTypeShipment            = "shipment"
+	DocumentTypeStockReceipt        = "stock_receipt"
+	DocumentTypeStockIssue          = "stock_issue"
+	DocumentTypeStockAdjustment     = "stock_adjustment"
+	DocumentTypeSubcontractOrder    = "subcontract_order"
+	DocumentTypeClaim               = "claim"
+
 	// Jurisdictions of a screening list a screening_regulation enables (ADR-BR-017).
 	JurisdictionCN      = "CN"
 	JurisdictionUN      = "UN"
@@ -230,7 +253,11 @@ var (
 	dimensions       = []string{DimensionCount, DimensionMass, DimensionLength, DimensionVolume}
 	triggers         = []string{TriggerOrderConfirmed, TriggerBeforeShipment, TriggerAfterShipment, TriggerAfterInvoice}
 	documentTypes    = []string{DocumentTypeRfq, DocumentTypeQuote, DocumentTypeOrder, DocumentTypePurchaseOrder, DocumentTypeInvoice,
-		DocumentTypeProformaInvoice, DocumentTypePackingList}
+		DocumentTypeProformaInvoice, DocumentTypePackingList, DocumentTypeSupplierRfq, DocumentTypeOrderAmendment,
+		DocumentTypePurchaseOrderChange, DocumentTypeSupplierDelivery, DocumentTypeInspection, DocumentTypeSalesStatement,
+		DocumentTypePurchaseStatement, DocumentTypeCreditNote, DocumentTypeFundReceipt, DocumentTypeFundPayment, DocumentTypeCharge,
+		DocumentTypePayableAdjustment, DocumentTypeExportDeclaration, DocumentTypeShipment, DocumentTypeStockReceipt,
+		DocumentTypeStockIssue, DocumentTypeStockAdjustment, DocumentTypeSubcontractOrder, DocumentTypeClaim}
 	jurisdictions = []string{JurisdictionCN, JurisdictionUN, JurisdictionForeign}
 	resets        = []string{ResetAnnual, ResetQuarterly, ResetMonthly, ResetDaily, ResetNever}
 	checks        = []string{CheckMod10, CheckLuhn, CheckMod11}
@@ -243,7 +270,8 @@ var PercentFormat = kernel.DecimalFormat{IntDigits: 3, Scale: 6}
 func KindKnown(kind string) bool { return slices.Contains(kinds, kind) }
 
 // DocumentTypeKnown reports whether documentType is a document type POL numbers. This list is the
-// only register of document types: a new type is a constant and an entry here.
+// register of document types: a new type is a constant, an entry here and its row in the catalogue
+// (numbering.go, DocumentTypes), which a test holds equal to this list.
 func DocumentTypeKnown(documentType string) bool { return slices.Contains(documentTypes, documentType) }
 
 // Kinds returns the configuration kinds, in the order KindKnown uses. sales_price is the twenty-third.
@@ -509,9 +537,16 @@ type RevisionView struct {
 	PublishedAt time.Time
 	EvidenceIDs []string  // the evidence the publisher verified
 	EndedAt     time.Time // when it was superseded, retired or discarded
+	// PublishReason is the reason its publisher gave. EndedBy is who retired or discarded it and
+	// EndReason the reason they gave; a superseded revision was ended by the publication of the
+	// next one and has neither. All three come from the configuration's History and are empty when
+	// the history does not account for the revision.
+	PublishReason string
+	EndedBy       kernel.ActorRef
+	EndReason     string
 }
 
-// ConfigView is a configuration and all its revisions, oldest first.
+// ConfigView is a configuration and all its revisions, oldest first, with its History.
 type ConfigView struct {
 	Kind            string
 	ConfigID        string
@@ -519,6 +554,23 @@ type ConfigView struct {
 	WorkingRevision int64 // 0: none
 	ActiveRevision  int64 // 0: none
 	Revisions       []RevisionView
+	History         []ConfigEvent
+}
+
+// ConfigEvent is one command that changed a configuration, as POL's audit trail recorded it in the
+// command's transaction: who ran which command when, under which authority epoch, and the reason
+// they gave (config.publish, config.retire and config.discard_draft take one; config.save_draft
+// takes none). Revision is the revision the command saved, published, retired or discarded. The
+// trail does not name it: it is the one the commands, taken in their order, led to, and it is 0 for
+// every entry when that order does not arrive at the configuration's revisions as they are (a
+// configuration that was not written by these commands alone).
+type ConfigEvent struct {
+	Command        string
+	Revision       int64
+	Actor          kernel.ActorRef
+	At             time.Time
+	Reason         string
+	AuthorityEpoch int64
 }
 
 // ResolvedConfig is what POL says about one ConfigRef at an instant. Code is empty when the
@@ -616,10 +668,13 @@ const MaxConfigsInForce = 40
 
 // ConfigInForce is one published revision in force now. The configuration body is not in it: a
 // lookup by kind never returns pol.read_sensitive content, and it does not return any other kind's
-// body either.
+// body either. DocumentType is stated for a number_sequence alone: which document the sequence
+// numbers is what tells one sequence from another when a company has one per document, and a
+// quote names the sequence of type quote.
 type ConfigInForce struct {
-	ID       string
-	Revision int64
+	ID           string
+	Revision     int64
+	DocumentType string `json:",omitempty"`
 }
 
 // ConfigsInForce is the answer of a lookup by kind.

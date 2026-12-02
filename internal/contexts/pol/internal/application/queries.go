@@ -15,7 +15,7 @@ import (
 )
 
 // ConfigsInForce returns the revisions of kind in force now, audited as config.lookup (S4 G1). The
-// revision body is never read. bank_account is refused: its content is pol.read_sensitive, which an
+// revision body is never returned; a number_sequence states which document type it numbers (S7-11). bank_account is refused: its content is pol.read_sensitive, which an
 // agent read does not return even as an account number.
 func (s Service) ConfigsInForce(ctx context.Context, kind string) (api.ConfigsInForce, error) {
 	var out api.ConfigsInForce
@@ -36,7 +36,7 @@ func (s Service) ConfigsInForce(ctx context.Context, kind string) (api.ConfigsIn
 				out.Truncated = true
 				break
 			}
-			out.Configs = append(out.Configs, api.ConfigInForce{ID: row.ID, Revision: row.Revision})
+			out.Configs = append(out.Configs, api.ConfigInForce(row))
 		}
 		return nil
 	})
@@ -84,9 +84,69 @@ func (s Service) GetConfig(ctx context.Context, kind, id string) (api.ConfigView
 		if len(v.Revisions) == 0 {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
+		rows, err := postgres.ConfigHistory(ctx, exec, sc, api.ObjectID(kind, id))
+		if err != nil {
+			return err
+		}
+		v.History = history(rows, root)
+		for i := range v.Revisions {
+			r := &v.Revisions[i]
+			for _, e := range v.History {
+				switch {
+				case e.Revision != r.Revision:
+				case e.Command == api.CommandPublish:
+					r.PublishReason = e.Reason
+				case e.Command == api.CommandRetire || e.Command == api.CommandDiscardDraft:
+					r.EndedBy, r.EndReason = e.Actor, e.Reason
+				}
+			}
+		}
 		return nil
 	})
 	return v, err
+}
+
+// history states the commands that changed a configuration (rows, oldest first) with the revision
+// each one touched. The audit trail names the configuration, not the revision; the revision
+// follows from the order of the commands: a save starts the next revision unless a draft is
+// waiting, a publication makes the draft the active revision, a retirement ends the active one and
+// a discard the draft. When that order arrives at the root as it is — its last revision number, its
+// draft and its active revision — the revisions are stated; when it does not, the configuration
+// was not written by these commands alone, and no entry names a revision rather than a wrong one.
+func history(rows []postgres.HistoryRow, root *config.Root) []api.ConfigEvent {
+	out := make([]api.ConfigEvent, 0, len(rows))
+	var last, working, active int64
+	for _, r := range rows {
+		e := api.ConfigEvent{Command: r.Command, Actor: kernel.ActorRef{Kind: kernel.ActorKind(r.ActorKind), ID: r.ActorID}, At: r.At, Reason: r.Reason,
+			AuthorityEpoch: r.Epoch}
+		switch r.Command {
+		case api.CommandSaveDraft:
+			if working == 0 {
+				last++
+				working = last
+			}
+			e.Revision = working
+		case api.CommandPublish:
+			e.Revision, active, working = working, working, 0
+		case api.CommandRetire:
+			e.Revision, active = active, 0
+		case api.CommandDiscardDraft:
+			e.Revision, working = working, 0
+		}
+		out = append(out, e)
+	}
+	number := func(r *config.Revision) int64 {
+		if r == nil {
+			return 0
+		}
+		return r.Number
+	}
+	if last != root.LastRevision || working != number(root.Working) || active != number(root.Active) {
+		for i := range out {
+			out[i].Revision = 0
+		}
+	}
+	return out
 }
 
 // accounts applies the read rules of bank accounts (Python foundation_get, historical_access): a

@@ -385,3 +385,45 @@ func TestWhatTheLibraryLeavesToPOL(t *testing.T) {
 		t.Error("the period is not read in the location of the instant")
 	}
 }
+
+// NextPeriod is where the library turns to another period, found by asking the library: the first
+// instant, to the microsecond, whose period is not the period of the instant given. Year, quarter,
+// month and day, in zones ahead of and behind UTC and across both daylight saving changes (a day of
+// 23 and of 25 hours); a sequence that never resets has no next period.
+func TestNextPeriodIsWhereTheLibraryTurns(t *testing.T) {
+	utc := func(y int, m time.Month, d, h, min int) time.Time { return time.Date(y, m, d, h, min, 0, 0, time.UTC) }
+	for _, c := range []struct {
+		n        *config.NumberSequence
+		at, want time.Time
+		period   string
+	}{
+		{prefixed("QT-", 5, "Asia/Shanghai"), utc(2026, 12, 2, 4, 0), utc(2026, 12, 31, 16, 0), "2027"},
+		{prefixed("QT-", 5, "Asia/Shanghai"), utc(2026, 12, 31, 16, 0), utc(2027, 12, 31, 16, 0), "2028"},
+		{prefixed("QT-", 5, "America/Los_Angeles"), utc(2026, 1, 1, 7, 59), utc(2026, 1, 1, 8, 0), "2026"},
+		{templated("STMT-{yyyy}{mm}-{seq:5}", config.ResetMonthly, "Asia/Shanghai"), utc(2026, 12, 2, 4, 0), utc(2026, 12, 31, 16, 0), "202701"},
+		{templated("STMT-{yyyy}{mm}-{seq:5}", config.ResetMonthly, "UTC"), utc(2028, 2, 10, 0, 0), utc(2028, 3, 1, 0, 0), "202803"},
+		{templated("Q{yy}{q}-{seq:4}", config.ResetQuarterly, "America/Los_Angeles"), utc(2026, 7, 4, 0, 0), utc(2026, 10, 1, 7, 0), "2026Q4"},
+		{templated("PL{yyyy}{mm}{dd}-{seq:4}", config.ResetDaily, "Europe/Berlin"), utc(2026, 3, 28, 23, 0), utc(2026, 3, 29, 22, 0), "20260330"},   // 23 hours
+		{templated("PL{yyyy}{mm}{dd}-{seq:4}", config.ResetDaily, "Europe/Berlin"), utc(2026, 10, 24, 22, 0), utc(2026, 10, 25, 23, 0), "20261026"}, // 25 hours
+		{templated("PL{yyyy}{mm}{dd}-{seq:4}", config.ResetDaily, "Asia/Shanghai"), utc(2026, 12, 2, 15, 59), utc(2026, 12, 2, 16, 0), "20261203"},
+	} {
+		s, err := Compile(c.n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		begins, ok := s.NextPeriod(c.at.Add(123 * time.Microsecond))
+		if !ok || !begins.Equal(c.want) || s.Period(begins) != c.period {
+			t.Errorf("%s%s after %s: %s (%v), period %s; want %s, %s", c.n.Prefix, c.n.Template, c.at, begins, ok, s.Period(begins), c.want, c.period)
+		}
+		if s.Period(begins.Add(-time.Microsecond)) != s.Period(c.at) || s.Period(begins) == s.Period(c.at) {
+			t.Errorf("%s%s: %s is not the first instant of another period", c.n.Prefix, c.n.Template, begins)
+		}
+	}
+	never, err := Compile(templated("PO-{seq:8}", config.ResetNever, "Asia/Shanghai"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if begins, ok := never.NextPeriod(utc(2026, 12, 2, 4, 0)); ok {
+		t.Fatalf("a sequence that never resets turns at %s", begins)
+	}
+}

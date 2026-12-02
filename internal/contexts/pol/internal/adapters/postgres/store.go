@@ -263,12 +263,51 @@ func UpdateRevision(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 	return err
 }
 
+// HistoryRow is one succeeded command on a configuration, from POL's audit trail.
+type HistoryRow struct {
+	Command, ActorKind, ActorID, Reason string
+	At                                  time.Time
+	Epoch                               int64
+}
+
+// ConfigHistory returns the succeeded commands that changed the configuration objectID
+// (api.ObjectID), oldest first (index audit_event_config_history): the ledger wrote each row in the
+// command's transaction.
+func ConfigHistory(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, objectID string) ([]HistoryRow, error) {
+	rows, err := exec.Query(ctx, `SELECT command, actor_kind, actor_id, coalesce(reason, ''), recorded_at, coalesce(authority_epoch, 0)
+		FROM brant_pol.audit_event
+		WHERE tenant_id = $1 AND company_id = $2 AND object_id = $3 AND outcome = 'succeeded'
+			AND command IN ('config.save_draft', 'config.publish', 'config.retire', 'config.discard_draft')
+		ORDER BY seq`, string(scope.Tenant), string(scope.Company), objectID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (HistoryRow, error) {
+		var h HistoryRow
+		return h, row.Scan(&h.Command, &h.ActorKind, &h.ActorID, &h.Reason, &h.At, &h.Epoch)
+	})
+}
+
 // LockCounter locks the counter of a document type and period FOR UPDATE; a period without numbers
 // yet returns an unstored counter at 0. The period is the key the numbering library gives it.
 func LockCounter(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, documentType, period string) (*numbering.Counter, error) {
 	c := &numbering.Counter{DocumentType: documentType, Period: period}
 	err := exec.QueryRow(ctx, `SELECT last_value FROM brant_pol.number_counter
 		WHERE tenant_id = $1 AND company_id = $2 AND document_type = $3 AND period = $4 FOR UPDATE`,
+		string(scope.Tenant), string(scope.Company), documentType, period).Scan(&c.Last)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, nil
+	}
+	c.Stored = err == nil
+	return c, err
+}
+
+// ReadCounter returns the counter of a document type and period as it stands, without a lock: for
+// a read that shows what an issue would do and takes nothing.
+func ReadCounter(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, documentType, period string) (*numbering.Counter, error) {
+	c := &numbering.Counter{DocumentType: documentType, Period: period}
+	err := exec.QueryRow(ctx, `SELECT last_value FROM brant_pol.number_counter
+		WHERE tenant_id = $1 AND company_id = $2 AND document_type = $3 AND period = $4`,
 		string(scope.Tenant), string(scope.Company), documentType, period).Scan(&c.Last)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, nil
@@ -382,16 +421,20 @@ func LoadSnapshot(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	return &s, err
 }
 
-// ConfigInForce is one active revision whose validity contains at. The revision's data is not read.
+// ConfigInForce is one active revision whose validity contains at. The revision's data is not
+// read, but for one member of one kind: the document type of a number_sequence.
 type ConfigInForce struct {
-	ID       string
-	Revision int64
+	ID           string
+	Revision     int64
+	DocumentType string
 }
 
 // ConfigsInForce returns the active revisions of kind in force at at, in id order, at most limit.
-// It never reads the revision body.
+// It never returns a revision body; of a number_sequence it states the document type.
 func ConfigsInForce(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, kind string, at time.Time, limit int) ([]ConfigInForce, error) {
-	rows, err := exec.Query(ctx, `SELECT config_id, revision FROM brant_pol.config_revision
+	rows, err := exec.Query(ctx, `SELECT config_id, revision,
+			CASE WHEN kind = 'number_sequence' THEN coalesce(data->>'document_type', '') ELSE '' END
+		FROM brant_pol.config_revision
 		WHERE tenant_id = $1 AND company_id = $2 AND kind = $3 AND status = 'active'
 			AND valid_from <= $4 AND (valid_until IS NULL OR valid_until > $4)
 		ORDER BY config_id
@@ -401,6 +444,6 @@ func ConfigsInForce(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ConfigInForce, error) {
 		var c ConfigInForce
-		return c, row.Scan(&c.ID, &c.Revision)
+		return c, row.Scan(&c.ID, &c.Revision, &c.DocumentType)
 	})
 }

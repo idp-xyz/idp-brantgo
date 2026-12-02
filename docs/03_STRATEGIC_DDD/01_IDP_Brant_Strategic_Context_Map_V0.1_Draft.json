@@ -286,6 +286,30 @@
           "route": "GET /api/brant/v1/pol/configs/{kind}",
           "permission": "pol.read",
           "audited": true
+        },
+        {
+          "name": "pol.document_type.list",
+          "route": "GET /api/brant/v1/pol/document_types",
+          "permission": "pol.read",
+          "audited": true
+        },
+        {
+          "name": "pol.number_sequence.preview",
+          "route": "GET /api/brant/v1/pol/number_sequences/{id}/revisions/{revision}/preview",
+          "permission": "pol.read",
+          "audited": true
+        },
+        {
+          "name": "pol.number_counter.list",
+          "route": "GET /api/brant/v1/pol/number_counters",
+          "permission": "pol.read",
+          "audited": true
+        },
+        {
+          "name": "pol.issued_number.list",
+          "route": "GET /api/brant/v1/pol/issued_numbers",
+          "permission": "pol.read",
+          "audited": true
         }
       ],
       "invariants": [
@@ -3444,7 +3468,7 @@
       "fact_authority": "POL（序列）",
       "write_owner": "POL",
       "consumers": "TRD、PUR、FUL",
-      "invariant": "按公司、类型、周期原子分配（周期是年、季、月、日或不重置，按序列的时区；S7-10 之前只有年）；号码不回收；在下游事务之前分配并由下游同事务绑定，回滚留号段空缺",
+      "invariant": "按公司、类型、周期原子分配（周期是年、季、月、日或不重置，按序列的时区；S7-10 之前只有年，S7-10 随拉取请求 #28 在 main）；号码不回收；在下游事务之前分配并由下游同事务绑定，回滚留号段空缺",
       "forbidden": "以连续号证明业务完整",
       "priority": "P0"
     },

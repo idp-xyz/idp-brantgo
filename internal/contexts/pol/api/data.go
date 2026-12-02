@@ -518,7 +518,7 @@ type BankAccount struct {
 // document type with the same template and check algorithm number alike and may coexist. Another
 // width or another literal character makes a format distinct.
 type NumberSequence struct {
-	DocumentType string // rfq, quote, order, purchase_order, invoice, proforma_invoice or packing_list
+	DocumentType string // a registered document type (DocumentTypes): quote, purchase_order, invoice, ...
 	Prefix       string // ^[A-Z0-9][A-Z0-9-]{0,15}$; not with Template
 	Width        int    // 4–12; not with Template
 	Reset        string // annual; with Template: annual, quarterly, monthly, daily or never, as the template implies

@@ -50,3 +50,29 @@ func TestTheQ01AgentTemplateIsWhatItsPinsWereTakenOn(t *testing.T) {
 		t.Fatalf("ai_q01_agent holds %v", tpl.Permissions)
 	}
 }
+
+// S7-11 (numbering design chapter 06): the jobs that run the commands at which a document takes its
+// number hold number.issue, since POL issues a number as the actor of the command. Before, the
+// sales clerk, the purchaser, documentation and the administrator held it; the merchandiser, the
+// order reviewer, the quality inspector, treasury and the credit manager run commands that are to
+// take numbers (shipments and claims, contract amendments, inspection reports, receipts, payments,
+// statements and charges, credit notes and payable adjustments) and get it once, for all of S7-12.
+// The jobs that run none of those commands do not. internal/bootstrap's
+// TestEveryJobThatRunsANumberedCommandIssuesNumbers holds this list against the catalogue of
+// document types; the Q01 agent's template is pinned above.
+func TestTheJobsThatRunNumberedCommandsHoldNumberIssue(t *testing.T) {
+	var holders []string
+	for _, tpl := range Templates() {
+		if slices.Contains(tpl.Permissions, "number.issue") {
+			holders = append(holders, tpl.Code)
+		}
+		if !slices.IsSorted(tpl.Permissions) {
+			t.Errorf("%s: permissions are not sorted", tpl.Code)
+		}
+	}
+	slices.Sort(holders)
+	if !slices.Equal(holders, []string{"administrator", "credit_manager", "documentation", "merchandiser", "order_reviewer", "purchaser",
+		"quality_inspector", "sales_clerk", "treasury"}) {
+		t.Fatalf("number.issue is held by %v", holders)
+	}
+}

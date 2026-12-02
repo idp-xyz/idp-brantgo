@@ -48015,6 +48015,290 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "active_revision": {
+                      "type": "integer"
+                    },
+                    "history": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "actor": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "authority_epoch": {
+                            "type": "integer"
+                          },
+                          "command": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "kind": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "revisions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "content_hash": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "data": {
+                            "description": "The closed structure of the configuration kind named by kind.",
+                            "oneOf": [
+                              {
+                                "$ref": "#/components/schemas/pol.bank_account",
+                                "title": "bank_account"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.calendar",
+                                "title": "calendar"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.company_profile",
+                                "title": "company_profile"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.container_spec",
+                                "title": "container_spec"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.credit_policy",
+                                "title": "credit_policy"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.currency",
+                                "title": "currency"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.document_template",
+                                "title": "document_template"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.export_tax_policy",
+                                "title": "export_tax_policy"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.fee_category",
+                                "title": "fee_category"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.fx_rate",
+                                "title": "fx_rate"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.legal_terms",
+                                "title": "legal_terms"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.number_sequence",
+                                "title": "number_sequence"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.order_document_template",
+                                "title": "order_document_template"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.payment_terms",
+                                "title": "payment_terms"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.pricing_policy",
+                                "title": "pricing_policy"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.quote_document_template",
+                                "title": "quote_document_template"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.sales_price",
+                                "title": "sales_price"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.screening_regulation",
+                                "title": "screening_regulation"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.shipment_document_template",
+                                "title": "shipment_document_template"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.tax_application",
+                                "title": "tax_application"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.tax_profile",
+                                "title": "tax_profile"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.trade_terms",
+                                "title": "trade_terms"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.unit",
+                                "title": "unit"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.unit_conversion",
+                                "title": "unit_conversion"
+                              }
+                            ]
+                          },
+                          "end_reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "ended_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "ended_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "evidence_ids": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "publish_reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "published_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "published_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          },
+                          "saved_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "saved_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "valid_from": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "valid_until": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "root_version": {
+                      "type": "integer"
+                    },
+                    "working_revision": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "The object as the caller may see it."
           },
           "401": {
@@ -48068,7 +48352,1004 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A configuration and its revisions",
+        "summary": "A configuration and its revisions, oldest first, each with its data (the structure of the kind), who saved it last and when, who published it when with which evidence and reason, when it ended and, for a retired or discarded revision, who ended it and why; and history, the commands that changed the configuration as POL's audit trail recorded them (config.save_draft, config.publish, config.retire, config.discard_draft: actor, at, authority_epoch, the reason given, and the revision the command touched, absent when the trail does not account for the configuration's revisions). Bank accounts follow their own read rules",
+        "tags": [
+          "pol"
+        ]
+      }
+    },
+    "/api/brant/v1/pol/document_types": {
+      "get": {
+        "operationId": "pol.document_type.list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "document_types": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "commands": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "context": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "numbered": {
+                            "type": "boolean"
+                          },
+                          "numbered_by": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "sequences": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "active_revision": {
+                                  "type": "integer"
+                                },
+                                "current": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "check_algorithm": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "last_value": {
+                                      "type": "integer"
+                                    },
+                                    "next": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "number": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "skipped_for": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "id": {
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "revision": {
+                                              "type": "integer"
+                                            }
+                                          },
+                                          "required": [
+                                            "id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "skipped_values": {
+                                          "type": "integer"
+                                        },
+                                        "value": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "next_refusal": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "code": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "reason": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "period": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "reset": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "revision": {
+                                      "type": "integer"
+                                    },
+                                    "template": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "time_zone": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "in_force": {
+                                  "type": "boolean"
+                                },
+                                "last_revision": {
+                                  "type": "integer"
+                                },
+                                "last_status": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "root_version": {
+                                  "type": "integer"
+                                },
+                                "state": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "working_revision": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "id"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "standard_draft": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "data": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "check_algorithm": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "document_type": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "prefix": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "reset": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "template": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "time_zone": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "width": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "expected_version": {
+                                "type": "integer"
+                              },
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "valid_from": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "standard_reset": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "standard_template": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "time_zone": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "The catalogue of the business documents that are numbered: each with its code, its name, its context, the commands at which its number is taken and those that take one today (numbered), its standard rule (standard_template, standard_reset), and every number sequence the company has of the type with what it is now (state: in_force, active when published and not valid now, draft, ended), the one in force first, the ended last; a sequence in force states in current what it produces at at (template, reset, time_zone, period, last_value, next or next_refusal), from the functions the preview of that revision uses; standard_draft, the arguments of the config.save_draft that adopts the standard rule, is present when no sequence of the type is in force, published or a draft and the company's profile in force states its time zone",
+        "tags": [
+          "pol"
+        ]
+      }
+    },
+    "/api/brant/v1/pol/issued_numbers": {
+      "get": {
+        "operationId": "pol.issued_number.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "number",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "document_type",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "business_ref",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sequence_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "numbers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "authority_epoch": {
+                            "type": "integer"
+                          },
+                          "business_ref": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "document_type": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "issued_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "issued_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "period": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sequence": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "value": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the company's issued document numbers, most recently issued first: the number, its document type, period and counter value, the business reference it numbers, the sequence revision it was issued from, who issued it and when; number keeps the one number with that text, business_ref with document_type the number of that reference (?number=, ?document_type=, ?business_ref=, ?period=, ?sequence_id=, ?after=, ?limit=)",
+        "tags": [
+          "pol"
+        ]
+      }
+    },
+    "/api/brant/v1/pol/number_counters": {
+      "get": {
+        "operationId": "pol.number_counter.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "document_type",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "counters": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "document_type": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "last_value": {
+                            "type": "integer"
+                          },
+                          "period": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the company's document number counters, most recently used first: per document type and period the last value issued and when (?document_type=, ?after=, ?limit=)",
+        "tags": [
+          "pol"
+        ]
+      }
+    },
+    "/api/brant/v1/pol/number_sequences/{id}/revisions/{revision}/preview": {
+      "get": {
+        "operationId": "pol.number_sequence.preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "capacity": {
+                      "type": "integer"
+                    },
+                    "check_algorithm": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "collides_with": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "type": "object"
+                    },
+                    "document_type": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "last_number": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "last_value": {
+                      "type": "integer"
+                    },
+                    "next": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "number": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "skipped_for": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ],
+                          "type": "object"
+                        },
+                        "skipped_values": {
+                          "type": "integer"
+                        },
+                        "value": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "next_period": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "begins_at": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "begins_at_local": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "first": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "number": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "skipped_for": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "revision": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "id"
+                              ],
+                              "type": "object"
+                            },
+                            "skipped_values": {
+                              "type": "integer"
+                            },
+                            "value": {
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "first_refusal": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "code": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "path": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "reason": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "period": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "next_refusal": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "path": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "reason": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "numbers_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "period": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "publication_refusal": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "path": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "reason": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "reset": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "sequence": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "sequence_refusal": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "path": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "reason": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "status": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "template": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "time_zone": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What a stored revision of a number sequence produces, a draft included, as number.issue and config.publish would decide and issuing nothing: the template the numbering library is given, the reset it derives, the capacity; sequence_refusal, what number.issue answers at at for the revision itself (a draft is CONFIG_NOT_ACTIVE); numbers_at, the instant the numbers are formed for (at, or the first instant of the revision's validity when that has not begun; absent with the numbers for a revision that will never issue again), and as of it the period, the counter's last_value, next (next_refusal when none can be formed), last_number of the period and next_period with its first instant and first number. For a draft, publication_refusal is what config.publish would answer at at whoever published it: the first rejection that depends on the stored draft and the company's state alone, from the command's own judgement (its content as today's rules judge it, CONFIG_EXPIRED at /args/revision while its validity does not contain at, its references, and BUSINESS_KEY_CONFLICT when another format the company published can form the same numbers, with that sequence revision in collides_with, which is stated also while an earlier rejection is the one answered). It does not cover what only a publication knows: the publisher's permission to publish the kind, the independence of the publisher from the draft's last editor (INDEPENDENT_REVIEW_REQUIRED), the expected version, and the evidence cited and whether the publisher reads it",
         "tags": [
           "pol"
         ]

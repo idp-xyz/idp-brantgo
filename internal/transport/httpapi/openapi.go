@@ -12,6 +12,7 @@ import (
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
@@ -52,17 +53,7 @@ func OpenAPI() ([]byte, error) {
 		for _, n := range names {
 			args := schemaOf(set.commands[n].args)
 			if set.bc == "pol" && n == "config.save_draft" {
-				types := configDataTypes()
-				kinds := make([]string, 0, len(types))
-				for k := range types {
-					kinds = append(kinds, k)
-				}
-				sort.Strings(kinds)
-				var oneOf []any
-				for _, k := range kinds {
-					oneOf = append(oneOf, map[string]any{"title": k, "$ref": "#/components/schemas/pol." + k})
-				}
-				args["properties"].(map[string]any)["data"] = map[string]any{"description": "The closed structure of the configuration kind named by kind.", "oneOf": oneOf}
+				args["properties"].(map[string]any)["data"] = polConfigData()
 			}
 			limit, values := MaxBody, strictjson.DefaultMaxValues
 			if l := set.limits[n]; l.MaxBytes > int64(limit) {
@@ -146,7 +137,13 @@ func OpenAPI() ([]byte, error) {
 			get["responses"] = listResponses(l.page)
 		}
 		if view, ok := readViews[r.path]; ok {
-			get["responses"] = viewResponses(view)
+			responses := viewResponses(view)
+			if r.path == polConfigPath {
+				schema := responses["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+				revision := schema["properties"].(map[string]any)["revisions"].(map[string]any)["items"].(map[string]any)
+				revision["properties"].(map[string]any)["data"] = polConfigData()
+			}
+			get["responses"] = responses
 		}
 		if view, ok := apiViews[r.path]; ok {
 			get["responses"] = apiViewResponses(view)
@@ -238,8 +235,17 @@ var reads = []readRoute{
 	{"/api/brant/v1/inq/rfqs/{id}", "inq.rfq.get", "inq", "A customer RFQ", []string{"id"}, false},
 	{"/api/brant/v1/pol/configs/{kind}", "pol.config.list", "pol",
 		"A page of the configurations of a kind, most recently changed first, each with its active revision and no body; bank_account is refused (?q=, ?active=, ?after=, ?limit=)", []string{"kind"}, false},
-	{"/api/brant/v1/pol/configs/{kind}/{id}", "pol.config.get", "pol", "A configuration and its revisions", []string{"kind", "id"}, false},
+	{"/api/brant/v1/pol/configs/{kind}/{id}", "pol.config.get", "pol",
+		"A configuration and its revisions, oldest first, each with its data (the structure of the kind), who saved it last and when, who published it when with which evidence and reason, when it ended and, for a retired or discarded revision, who ended it and why; and history, the commands that changed the configuration as POL's audit trail recorded them (config.save_draft, config.publish, config.retire, config.discard_draft: actor, at, authority_epoch, the reason given, and the revision the command touched, absent when the trail does not account for the configuration's revisions). Bank accounts follow their own read rules", []string{"kind", "id"}, false},
 	{"/api/brant/v1/pol/snapshots/{id}", "pol.snapshot.get", "pol", "A foundation snapshot", []string{"id"}, false},
+	{"/api/brant/v1/pol/document_types", "pol.document_type.list", "pol",
+		"The catalogue of the business documents that are numbered: each with its code, its name, its context, the commands at which its number is taken and those that take one today (numbered), its standard rule (standard_template, standard_reset), and every number sequence the company has of the type with what it is now (state: in_force, active when published and not valid now, draft, ended), the one in force first, the ended last; a sequence in force states in current what it produces at at (template, reset, time_zone, period, last_value, next or next_refusal), from the functions the preview of that revision uses; standard_draft, the arguments of the config.save_draft that adopts the standard rule, is present when no sequence of the type is in force, published or a draft and the company's profile in force states its time zone", nil, false},
+	{"/api/brant/v1/pol/number_sequences/{id}/revisions/{revision}/preview", "pol.number_sequence.preview", "pol",
+		"What a stored revision of a number sequence produces, a draft included, as number.issue and config.publish would decide and issuing nothing: the template the numbering library is given, the reset it derives, the capacity; sequence_refusal, what number.issue answers at at for the revision itself (a draft is CONFIG_NOT_ACTIVE); numbers_at, the instant the numbers are formed for (at, or the first instant of the revision's validity when that has not begun; absent with the numbers for a revision that will never issue again), and as of it the period, the counter's last_value, next (next_refusal when none can be formed), last_number of the period and next_period with its first instant and first number. For a draft, publication_refusal is what config.publish would answer at at whoever published it: the first rejection that depends on the stored draft and the company's state alone, from the command's own judgement (its content as today's rules judge it, CONFIG_EXPIRED at /args/revision while its validity does not contain at, its references, and BUSINESS_KEY_CONFLICT when another format the company published can form the same numbers, with that sequence revision in collides_with, which is stated also while an earlier rejection is the one answered). It does not cover what only a publication knows: the publisher's permission to publish the kind, the independence of the publisher from the draft's last editor (INDEPENDENT_REVIEW_REQUIRED), the expected version, and the evidence cited and whether the publisher reads it", []string{"id", "revision"}, false},
+	{"/api/brant/v1/pol/number_counters", "pol.number_counter.list", "pol",
+		"A page of the company's document number counters, most recently used first: per document type and period the last value issued and when (?document_type=, ?after=, ?limit=)", nil, false},
+	{"/api/brant/v1/pol/issued_numbers", "pol.issued_number.list", "pol",
+		"A page of the company's issued document numbers, most recently issued first: the number, its document type, period and counter value, the business reference it numbers, the sequence revision it was issued from, who issued it and when; number keeps the one number with that text, business_ref with document_type the number of that reference (?number=, ?document_type=, ?business_ref=, ?period=, ?sequence_id=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/sup/supplier_rfqs", "sup.supplier_rfq.list", "sup",
 		"A page of the supplier RFQs the caller sees, most recently changed first (?rfq_id=, ?supplier_id=, ?status=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/sup/supplier_offers", "sup.supplier_offer.list", "sup",
@@ -404,35 +410,59 @@ var readViews = map[string]reflect.Type{
 	"/api/brant/v1/pty/parties/{id}":  reflect.TypeFor[partyJSON](),
 	"/api/brant/v1/pty/contacts/{id}": reflect.TypeFor[contactJSON](),
 	"/api/brant/v1/cat/skus/{id}":     reflect.TypeFor[skuJSON](),
+	// A configuration of any kind: its revisions' data is one of the pol.<kind> components
+	// (polConfigData), which the document states in place of the object this type has there.
+	polConfigPath: reflect.TypeFor[polConfigJSON](),
+}
+
+// polConfigPath is the read of a configuration and its revisions.
+const polConfigPath = "/api/brant/v1/pol/configs/{kind}/{id}"
+
+// polConfigData is the schema of a revision's data in any place the document states one: the closed
+// structure of the configuration kind, one of the pol.<kind> components.
+func polConfigData() map[string]any {
+	types := configDataTypes()
+	kinds := make([]string, 0, len(types))
+	for k := range types {
+		kinds = append(kinds, k)
+	}
+	sort.Strings(kinds)
+	var oneOf []any
+	for _, k := range kinds {
+		oneOf = append(oneOf, map[string]any{"title": k, "$ref": "#/components/schemas/pol." + k})
+	}
+	return map[string]any{"description": "The closed structure of the configuration kind named by kind.", "oneOf": oneOf}
 }
 
 // apiViews are the reads that write an api structure through okView: its tagged form with "ok".
 var apiViews = map[string]reflect.Type{
-	"/api/brant/v1/trd/quotes/{id}":                               reflect.TypeFor[trdapi.QuoteView](),
-	"/api/brant/v1/trd/quotes/{id}/ready":                         reflect.TypeFor[trdapi.QuoteReadiness](),
-	"/api/brant/v1/trd/quotes/{id}/history":                       reflect.TypeFor[trdapi.QuoteHistoryPage](),
-	"/api/brant/v1/trd/quotes/{id}/approvals":                     reflect.TypeFor[trdapi.ApprovalHistoryPage](),
-	"/api/brant/v1/trd/quotes/{id}/approvals/{approval_id}/check": reflect.TypeFor[trdapi.ApprovalCheck](),
-	"/api/brant/v1/trd/customer_responses/{id}":                   reflect.TypeFor[trdapi.CustomerResponseView](),
-	"/api/brant/v1/trd/acceptances/{id}":                          reflect.TypeFor[trdapi.AcceptanceView](),
-	"/api/brant/v1/trd/orders/{id}":                               reflect.TypeFor[trdapi.OrderView](),
-	"/api/brant/v1/trd/orders/{id}/check":                         reflect.TypeFor[trdapi.OrderCheck](),
-	"/api/brant/v1/sup/supplier_rfqs/{id}":                        reflect.TypeFor[supapi.SupplierRfqView](),
-	"/api/brant/v1/sup/supplier_offers/{id}":                      reflect.TypeFor[supapi.ConditionView](),
-	"/api/brant/v1/tsk/tasks/{id}":                                reflect.TypeFor[tskapi.TaskView](),
-	"/api/brant/v1/cnx/trade_compliance_checks/{id}":              reflect.TypeFor[cnxapi.CheckView](),
-	"/api/brant/v1/stl/customers/{id}/credit":                     reflect.TypeFor[stlapi.CustomerCreditView](),
-	"/api/brant/v1/stl/credit_reservations/{id}":                  reflect.TypeFor[stlapi.ReservationView](),
-	"/api/brant/v1/cst/cost_boms/{id}":                            reflect.TypeFor[cstapi.CostBOMView](),
-	"/api/brant/v1/cst/costing_contexts/{id}":                     reflect.TypeFor[cstapi.ContextView](),
-	"/api/brant/v1/cst/cost_scenarios/{id}":                       reflect.TypeFor[cstapi.ScenarioView](),
-	"/api/brant/v1/cst/cost_evaluations/{id}":                     reflect.TypeFor[cstapi.EvaluationView](),
-	"/api/brant/v1/cst/cost_snapshots/{id}":                       reflect.TypeFor[cstapi.SnapshotView](),
-	"/api/brant/v1/cst/cost_snapshots/{id}/adoptability":          reflect.TypeFor[cstapi.SnapshotQuery](),
-	"/api/brant/v1/cat/items/{id}":                                reflect.TypeFor[catapi.ItemView](),
-	"/api/brant/v1/cat/sample_approvals/{id}":                     reflect.TypeFor[catapi.SampleApprovalView](),
-	"/api/brant/v1/trd/rfqs/{id}/price_proposal":                  reflect.TypeFor[trdapi.PriceProposal](),
-	"/api/brant/v1/ext/plugins":                                   reflect.TypeFor[plugin.PluginList](),
+	"/api/brant/v1/trd/quotes/{id}":                                        reflect.TypeFor[trdapi.QuoteView](),
+	"/api/brant/v1/trd/quotes/{id}/ready":                                  reflect.TypeFor[trdapi.QuoteReadiness](),
+	"/api/brant/v1/trd/quotes/{id}/history":                                reflect.TypeFor[trdapi.QuoteHistoryPage](),
+	"/api/brant/v1/trd/quotes/{id}/approvals":                              reflect.TypeFor[trdapi.ApprovalHistoryPage](),
+	"/api/brant/v1/trd/quotes/{id}/approvals/{approval_id}/check":          reflect.TypeFor[trdapi.ApprovalCheck](),
+	"/api/brant/v1/trd/customer_responses/{id}":                            reflect.TypeFor[trdapi.CustomerResponseView](),
+	"/api/brant/v1/trd/acceptances/{id}":                                   reflect.TypeFor[trdapi.AcceptanceView](),
+	"/api/brant/v1/trd/orders/{id}":                                        reflect.TypeFor[trdapi.OrderView](),
+	"/api/brant/v1/trd/orders/{id}/check":                                  reflect.TypeFor[trdapi.OrderCheck](),
+	"/api/brant/v1/sup/supplier_rfqs/{id}":                                 reflect.TypeFor[supapi.SupplierRfqView](),
+	"/api/brant/v1/sup/supplier_offers/{id}":                               reflect.TypeFor[supapi.ConditionView](),
+	"/api/brant/v1/tsk/tasks/{id}":                                         reflect.TypeFor[tskapi.TaskView](),
+	"/api/brant/v1/cnx/trade_compliance_checks/{id}":                       reflect.TypeFor[cnxapi.CheckView](),
+	"/api/brant/v1/stl/customers/{id}/credit":                              reflect.TypeFor[stlapi.CustomerCreditView](),
+	"/api/brant/v1/stl/credit_reservations/{id}":                           reflect.TypeFor[stlapi.ReservationView](),
+	"/api/brant/v1/cst/cost_boms/{id}":                                     reflect.TypeFor[cstapi.CostBOMView](),
+	"/api/brant/v1/cst/costing_contexts/{id}":                              reflect.TypeFor[cstapi.ContextView](),
+	"/api/brant/v1/cst/cost_scenarios/{id}":                                reflect.TypeFor[cstapi.ScenarioView](),
+	"/api/brant/v1/cst/cost_evaluations/{id}":                              reflect.TypeFor[cstapi.EvaluationView](),
+	"/api/brant/v1/cst/cost_snapshots/{id}":                                reflect.TypeFor[cstapi.SnapshotView](),
+	"/api/brant/v1/cst/cost_snapshots/{id}/adoptability":                   reflect.TypeFor[cstapi.SnapshotQuery](),
+	"/api/brant/v1/cat/items/{id}":                                         reflect.TypeFor[catapi.ItemView](),
+	"/api/brant/v1/cat/sample_approvals/{id}":                              reflect.TypeFor[catapi.SampleApprovalView](),
+	"/api/brant/v1/trd/rfqs/{id}/price_proposal":                           reflect.TypeFor[trdapi.PriceProposal](),
+	"/api/brant/v1/ext/plugins":                                            reflect.TypeFor[plugin.PluginList](),
+	"/api/brant/v1/pol/document_types":                                     reflect.TypeFor[polapi.DocumentTypeScheme](),
+	"/api/brant/v1/pol/number_sequences/{id}/revisions/{revision}/preview": reflect.TypeFor[polapi.NumberPreview](),
 }
 
 // memberViews are the reads that answer {"ok", "<owner>": "<id>", "<member>": [...]}: the list of

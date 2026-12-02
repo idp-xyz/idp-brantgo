@@ -15,6 +15,7 @@ type POL interface {
 	polapi.Commands
 	polapi.Queries
 	polapi.ListQueries
+	polapi.NumberingQueries
 	polapi.Auditor
 }
 
@@ -135,18 +136,45 @@ func polCommands(c POL) *commandSet {
 }
 
 type polRevisionJSON struct {
-	Revision    int64           `json:"revision"`
-	Status      string          `json:"status"`
-	ContentHash string          `json:"content_hash"`
-	ValidFrom   string          `json:"valid_from"`
-	ValidUntil  string          `json:"valid_until,omitempty"`
-	Data        json.RawMessage `json:"data"`
-	SavedBy     actorView       `json:"saved_by"`
-	SavedAt     string          `json:"saved_at"`
-	PublishedBy *actorView      `json:"published_by,omitempty"`
-	PublishedAt string          `json:"published_at,omitempty"`
-	EvidenceIDs []string        `json:"evidence_ids,omitempty"`
-	EndedAt     string          `json:"ended_at,omitempty"`
+	Revision      int64           `json:"revision"`
+	Status        string          `json:"status"`
+	ContentHash   string          `json:"content_hash"`
+	ValidFrom     string          `json:"valid_from"`
+	ValidUntil    string          `json:"valid_until,omitempty"`
+	Data          json.RawMessage `json:"data"`
+	SavedBy       actorView       `json:"saved_by"`
+	SavedAt       string          `json:"saved_at"`
+	PublishedBy   *actorView      `json:"published_by,omitempty"`
+	PublishedAt   string          `json:"published_at,omitempty"`
+	PublishReason string          `json:"publish_reason,omitempty"`
+	EvidenceIDs   []string        `json:"evidence_ids,omitempty"`
+	EndedAt       string          `json:"ended_at,omitempty"`
+	EndedBy       *actorView      `json:"ended_by,omitempty"`
+	EndReason     string          `json:"end_reason,omitempty"`
+}
+
+// polEventJSON is one command that changed a configuration (polapi.ConfigEvent). revision is
+// absent when the audit trail does not account for the configuration's revisions.
+type polEventJSON struct {
+	Command        string    `json:"command"`
+	Revision       int64     `json:"revision,omitempty"`
+	Actor          actorView `json:"actor"`
+	At             string    `json:"at"`
+	Reason         string    `json:"reason,omitempty"`
+	AuthorityEpoch int64     `json:"authority_epoch,omitempty"`
+}
+
+// polConfigJSON is what GET /pol/configs/<kind>/<id> answers, for every kind: data is the closed
+// structure of the kind (components pol.<kind> of the OpenAPI document).
+type polConfigJSON struct {
+	OK              bool              `json:"ok"`
+	Kind            string            `json:"kind"`
+	ID              string            `json:"id"`
+	RootVersion     int64             `json:"root_version"`
+	WorkingRevision int64             `json:"working_revision"`
+	ActiveRevision  int64             `json:"active_revision"`
+	Revisions       []polRevisionJSON `json:"revisions"`
+	History         []polEventJSON    `json:"history,omitempty"`
 }
 
 func dataJSON(d polapi.ConfigData) json.RawMessage {
@@ -166,11 +194,13 @@ func dataJSON(d polapi.ConfigData) json.RawMessage {
 	return json.RawMessage(`{}`)
 }
 
-func configView(v polapi.ConfigView) any {
-	revisions := []polRevisionJSON{}
+func configView(v polapi.ConfigView) polConfigJSON {
+	out := polConfigJSON{OK: true, Kind: v.Kind, ID: v.ConfigID, RootVersion: v.RootVersion, WorkingRevision: v.WorkingRevision,
+		ActiveRevision: v.ActiveRevision, Revisions: []polRevisionJSON{}}
 	for _, r := range v.Revisions {
 		j := polRevisionJSON{Revision: r.Revision, Status: r.Status, ContentHash: r.ContentHash, ValidFrom: timestamp(r.ValidFrom),
-			Data: dataJSON(r.Data), SavedBy: actorView{string(r.SavedBy.Kind), r.SavedBy.ID}, SavedAt: timestamp(r.SavedAt), EvidenceIDs: r.EvidenceIDs}
+			Data: dataJSON(r.Data), SavedBy: actorView{string(r.SavedBy.Kind), r.SavedBy.ID}, SavedAt: timestamp(r.SavedAt), EvidenceIDs: r.EvidenceIDs,
+			PublishReason: r.PublishReason, EndReason: r.EndReason}
 		if !r.ValidUntil.IsZero() {
 			j.ValidUntil = timestamp(r.ValidUntil)
 		}
@@ -180,10 +210,16 @@ func configView(v polapi.ConfigView) any {
 		if !r.EndedAt.IsZero() {
 			j.EndedAt = timestamp(r.EndedAt)
 		}
-		revisions = append(revisions, j)
+		if r.EndedBy.ID != "" {
+			j.EndedBy = &actorView{string(r.EndedBy.Kind), r.EndedBy.ID}
+		}
+		out.Revisions = append(out.Revisions, j)
 	}
-	return map[string]any{"ok": true, "kind": v.Kind, "id": v.ConfigID, "root_version": v.RootVersion,
-		"working_revision": v.WorkingRevision, "active_revision": v.ActiveRevision, "revisions": revisions}
+	for _, e := range v.History {
+		out.History = append(out.History, polEventJSON{Command: e.Command, Revision: e.Revision, Actor: actorView{string(e.Actor.Kind), e.Actor.ID},
+			At: timestamp(e.At), Reason: e.Reason, AuthorityEpoch: e.AuthorityEpoch})
+	}
+	return out
 }
 
 func snapshotView(v polapi.SnapshotView) any {
@@ -214,6 +250,65 @@ func (s *server) listConfigs(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		var page polapi.ConfigPage
 		if page, err = s.cfg.POL.ListConfigs(r.Context(), polapi.ConfigQuery{Kind: r.PathValue("kind"), Search: p["q"], Active: active, After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+// The reads of the workbench's 单据编号 page (S7-11, polapi.NumberingQueries).
+
+// documentTypes answers GET /api/brant/v1/pol/document_types.
+func (s *server) documentTypes(w http.ResponseWriter, r *http.Request) {
+	if len(r.URL.Query()) != 0 {
+		s.fail(w, r, kernel.Reject(kernel.CodeSchemaInvalid, "/", "no query parameter"))
+		return
+	}
+	v, err := s.cfg.POL.DocumentTypeScheme(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, okView(v))
+}
+
+// numberPreview answers GET /api/brant/v1/pol/number_sequences/<id>/revisions/<revision>/preview.
+func (s *server) numberPreview(w http.ResponseWriter, r *http.Request) {
+	revision, err := revisionParam(r)
+	if err == nil && len(r.URL.Query()) != 0 {
+		err = kernel.Reject(kernel.CodeSchemaInvalid, "/", "no query parameter")
+	}
+	if err == nil {
+		var v polapi.NumberPreview
+		if v, err = s.cfg.POL.PreviewNumber(r.Context(), r.PathValue("id"), revision); err == nil {
+			writeJSON(w, http.StatusOK, okView(v))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+// listCounters answers GET /api/brant/v1/pol/number_counters.
+func (s *server) listCounters(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes["/api/brant/v1/pol/number_counters"].params(r)
+	if err == nil {
+		var page polapi.CounterPage
+		if page, err = s.cfg.POL.ListCounters(r.Context(), polapi.CounterQuery{DocumentType: p["document_type"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+// listIssuedNumbers answers GET /api/brant/v1/pol/issued_numbers.
+func (s *server) listIssuedNumbers(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes["/api/brant/v1/pol/issued_numbers"].params(r)
+	if err == nil {
+		var page polapi.IssuedNumberPage
+		if page, err = s.cfg.POL.ListIssuedNumbers(r.Context(), polapi.IssuedNumberQuery{Number: p["number"], DocumentType: p["document_type"],
+			BusinessRef: p["business_ref"], Period: p["period"], SequenceID: p["sequence_id"], After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}

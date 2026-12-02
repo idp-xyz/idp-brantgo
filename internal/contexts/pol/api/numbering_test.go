@@ -1,0 +1,108 @@
+package api
+
+import (
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The catalogue is the register: the same document types, each once. And it is the table of the
+// numbering design (chapter 02), which the archive is built from: code, name, context, the commands
+// at which the number is taken, the standard template and its reset. Two places hold the 26; this
+// test holds them equal.
+func TestTheCatalogueIsTheRegisterAndTheDesignsTable(t *testing.T) {
+	catalogue := DocumentTypes()
+	var codes []string
+	for _, d := range catalogue {
+		codes = append(codes, d.Code)
+		if !DocumentTypeKnown(d.Code) || !documentTypeCode(d.Code) || d.Name == "" || len(d.Commands) == 0 || !slices.Contains(resets, d.StandardReset) {
+			t.Errorf("%+v", d)
+		}
+	}
+	registered := slices.Clone(documentTypes)
+	slices.Sort(codes)
+	slices.Sort(registered)
+	if !slices.Equal(codes, registered) || len(codes) != 26 {
+		t.Fatalf("the catalogue has %v, the register %v", codes, registered)
+	}
+
+	raw, err := os.ReadFile("../../../../docs/00_START_HERE/tools/data/document_numbering_design.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var design struct {
+		Types []struct {
+			Code, Name, Context, Reset, Template string
+			Command                              []string
+		}
+	}
+	if err = json.Unmarshal(raw, &design); err != nil {
+		t.Fatal(err)
+	}
+	if len(design.Types) != len(catalogue) {
+		t.Fatalf("the design numbers %d documents, the catalogue %d", len(design.Types), len(catalogue))
+	}
+	for i, want := range design.Types {
+		got := catalogue[i]
+		if got.Code != want.Code || got.Name != want.Name || got.Context != strings.ToLower(want.Context) || !slices.Equal(got.Commands, want.Command) ||
+			got.StandardTemplate != want.Template || got.StandardReset != want.Reset {
+			t.Errorf("row %d: the catalogue says %+v, the design %+v", i, got, want)
+		}
+	}
+}
+
+// Which documents take a number today, as the code of TRD, PUR and FUL has it (read for S7-11): the
+// quote at its formalization, the purchase order at its issue, the commercial invoice and the
+// packing list when the shipment documents are prepared, the proforma invoice and, as the number of
+// the sales contract document, the order when an order document is generated. Nothing else yet;
+// S7-12 changes this row by row.
+func TestWhatIsNumberedToday(t *testing.T) {
+	want := map[string][]string{
+		DocumentTypeQuote:           {"quote.activate", "quote.replace"},
+		DocumentTypePurchaseOrder:   {"purchase.commitment.issue"},
+		DocumentTypeInvoice:         {"shipment_document.prepare"},
+		DocumentTypePackingList:     {"shipment_document.prepare"},
+		DocumentTypeProformaInvoice: {"order.document.generate"},
+		DocumentTypeOrder:           {"order.document.generate"},
+	}
+	for _, d := range DocumentTypes() {
+		if !slices.Equal(d.NumberedBy, want[d.Code]) {
+			t.Errorf("%s is numbered by %v, want %v", d.Code, d.NumberedBy, want[d.Code])
+		}
+	}
+	// The catalogue is handed out as a copy.
+	DocumentTypes()[0].Commands[0] = "changed"
+	if DocumentTypes()[0].Commands[0] == "changed" {
+		t.Fatal("the catalogue is shared")
+	}
+}
+
+func TestNumberingQueryContracts(t *testing.T) {
+	for name, c := range map[string]struct {
+		err  error
+		want string
+	}{
+		"all counters":              {CounterQuery{}.Validate(), "OK"},
+		"counters of a type":        {CounterQuery{DocumentType: "fund_receipt", Limit: 200}.Validate(), "OK"},
+		"a type that is no code":    {CounterQuery{DocumentType: "Quote"}.Validate(), "SCHEMA_INVALID /document_type"},
+		"counters, a limit":         {CounterQuery{Limit: 201}.Validate(), "SCHEMA_INVALID /limit"},
+		"counters, a cursor":        {CounterQuery{After: "x"}.Validate(), "SCHEMA_INVALID /after"},
+		"all numbers":               {IssuedNumberQuery{}.Validate(), "OK"},
+		"a number":                  {IssuedNumberQuery{Number: "QT-2026-000001"}.Validate(), "OK"},
+		"a reference of a type":     {IssuedNumberQuery{DocumentType: "quote", BusinessRef: "quote.1:1"}.Validate(), "OK"},
+		"a reference without type":  {IssuedNumberQuery{BusinessRef: "quote.1:1"}.Validate(), "SCHEMA_INVALID /document_type"},
+		"a lower-case number":       {IssuedNumberQuery{Number: "qt-2026-1"}.Validate(), "SCHEMA_INVALID /number"},
+		"a number of 65 characters": {IssuedNumberQuery{Number: strings.Repeat("9", 65)}.Validate(), "SCHEMA_INVALID /number"},
+		"a reference with a space":  {IssuedNumberQuery{DocumentType: "quote", BusinessRef: "quote 1"}.Validate(), "SCHEMA_INVALID /business_ref"},
+		"a period":                  {IssuedNumberQuery{Period: "2026Q4", SequenceID: "number.quote"}.Validate(), "OK"},
+		"a period that is no key":   {IssuedNumberQuery{Period: "2026-12"}.Validate(), "SCHEMA_INVALID /period"},
+		"a sequence that is no ID":  {IssuedNumberQuery{SequenceID: "number quote"}.Validate(), "SCHEMA_INVALID /sequence_id"},
+		"numbers, a limit":          {IssuedNumberQuery{Limit: -1}.Validate(), "SCHEMA_INVALID /limit"},
+	} {
+		if got := code(c.err); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+}

@@ -63,6 +63,45 @@ func (s *Sequence) Local(at time.Time) time.Time { return at.In(s.zone) }
 // Period returns the library's key of the period the counter of a number issued at at belongs to.
 func (s *Sequence) Period(at time.Time) string { return s.template.PeriodKey(s.Local(at)) }
 
+// NextPeriod returns the first instant after at at which the library names another period for
+// the sequence, to the microsecond, and false for a sequence whose period never changes. POL does
+// not know how long a period is: it asks the library for the period of later instants, an hour
+// ahead and then twice as far each time until the key differs, and halves the gap between the last
+// instant of this period it found and the first of another. One microsecond before the answer the
+// library still names at's period; at the answer it names the next.
+func (s *Sequence) NextPeriod(at time.Time) (time.Time, bool) {
+	if s.template.Granularity() == numbering.Continuous {
+		return time.Time{}, false
+	}
+	at = at.UTC().Truncate(time.Microsecond)
+	key := s.Period(at)
+	in, out := at, at
+	for step := time.Hour; ; step *= 2 {
+		if out = at.Add(step); s.Period(out) != key {
+			break
+		}
+		if in = out; step > 800*24*time.Hour {
+			return time.Time{}, false // longer than any period the library has
+		}
+	}
+	for out.Sub(in) > time.Microsecond {
+		if mid := in.Add(out.Sub(in) / 2).Truncate(time.Microsecond); s.Period(mid) == key {
+			in = mid
+		} else {
+			out = mid
+		}
+	}
+	return out, true
+}
+
+// Template returns the template the library was given and the check algorithm of its {check}.
+func (s *Sequence) Template() (template, checkAlgorithm string) {
+	return s.format.Template, s.format.CheckAlgorithm
+}
+
+// Zone returns the sequence's time zone.
+func (s *Sequence) Zone() *time.Location { return s.zone }
+
 // Capacity returns the largest counter value the sequence holds.
 func (s *Sequence) Capacity() int64 { return s.format.Capacity }
 

@@ -192,3 +192,24 @@ func TestNumberSequenceShapesOnTheWire(t *testing.T) {
 		}
 	}
 }
+
+// The catalogue of document types (S7-11) names commands: those at which a document's number is
+// taken, and those that take one today. Each is a command of the document's context as the
+// transport has it, so the catalogue cannot name a command that does not exist.
+func TestTheCatalogueNamesCommandsOfItsContexts(t *testing.T) {
+	sets := map[string]*commandSet{"trd": trdCommands(struct{ TRD }{}), "pur": purCommands(struct{ PUR }{}), "ful": fulCommands(struct{ FUL }{}),
+		"inq": inqCommands(struct{ INQ }{}), "sup": supCommands(struct{ SUP }{}), "qlt": qltCommands(struct{ QLT }{}), "stl": stlCommands(struct{ STL }{}),
+		"cnx": cnxCommands(struct{ CNX }{}), "stk": stkCommands(struct{ STK }{}), "mfg": mfgCommands(struct{ MFG }{}), "clm": clmCommands(struct{ CLM }{})}
+	for _, d := range polapi.DocumentTypes() {
+		set := sets[d.Context]
+		if set == nil {
+			t.Errorf("%s: no context %q", d.Code, d.Context)
+			continue
+		}
+		for _, command := range append(append([]string{}, d.Commands...), d.NumberedBy...) {
+			if _, ok := set.commands[command]; !ok {
+				t.Errorf("%s: %s has no command %s", d.Code, d.Context, command)
+			}
+		}
+	}
+}
