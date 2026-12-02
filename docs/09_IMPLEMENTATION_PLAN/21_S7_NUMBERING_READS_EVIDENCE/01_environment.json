@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-02T11:38:33Z",
+  "recorded_at": "2026-12-02T12:45:07Z",
   "recorded_by": "Archive unit s7-11-docs. Documents only: it changed no Go file, test, migration or contract, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code unit's runs, read from its report and its logs.",
   "archive_version": "1.20",
   "archive_date": "2026-12-02",
@@ -16,10 +16,13 @@
       "37e6a30",
       "c98c305",
       "4a6dcdb",
-      "7ce1556"
+      "7ce1556",
+      "0e4c6f3",
+      "c5198f8"
     ],
-    "code_tip": "7ce1556",
-    "tree_commit_when_recorded": "7ce1556754c4d6e991cd39f1a2dfa1ba4d1c8da2",
+    "code_tip": "c5198f8",
+    "rounds": "two; the second (0e4c6f3, c5198f8) after the page's first real use, on top of the first cut of this archive version (0594b50)",
+    "tree_commit_when_recorded": "c5198f8b407194d39e0ce49286266395d3b170cf",
     "base": "d5d9eec6fb945c128c0d4406916ac66b18c58e6f",
     "base_is": "main, the merge of pull request #28 (the numbering mechanism and archive V1.19)",
     "on_main": false,
@@ -65,22 +68,26 @@
     "unchanged": "ai_q01_agent",
     "upgrade_note": "a template's permissions are stored in an actor's grant when its roles are assigned; an actor assigned before gets number.issue when its roles are assigned again (brant-admin assign) or its tenant role is defined again (brant-admin role), as with archive V1.17"
   },
-  "access_note": "pol.issued_number.list shows the business references of the whole company to any holder of pol.read, whatever their data scope; that was POL's stance already",
+  "access_notes": [
+    "pol.issued_number.list shows the business references of the whole company to any holder of pol.read, whatever their data scope; that was POL's stance already",
+    "the reasons given at the publication, retirement and discard of a configuration were readable only under pol.audit; pol.config.get now shows them to every holder of pol.read"
+  ],
+  "correction": "chapter 05 of the numbering design page said in V1.19 and in the first cut of V1.20 that a changed prefix starts a new counter; a counter belongs to (document type, period), a changed prefix or width continues it",
   "not_executed": [
     "GitHub Actions on the code branch or on this version (nothing was pushed)",
     "any gate by the archive unit itself except the archive builder and make check on its own commit (in the unit report)",
     "make race",
     "make ai-eval-live",
     "make eer-live",
-    "the workbench's numbering page (being built in the frontend repository; no page, test or browser run of it is evidence here)",
+    "the workbench's numbering page (built on a local branch of the frontend repository and walked on a real tenant by its developer; no page, test or browser run of it is evidence here)",
     "numbering any of the other 21 documents (S7-12, not started)",
-    "an upgrade of a real tenant: neither the re-assignment of roles nor migration pol/000011 was applied to a tenant's database"
+    "an upgrade of a real tenant: neither the re-assignment of roles nor migrations pol/000011 and pol/000012 were applied to a tenant's database"
   ],
   "source_manifest": {
     "file": "02_go_source_manifest.txt",
-    "files": 1689,
-    "go_files": 1541,
-    "sql_files": 141,
+    "files": 1691,
+    "go_files": 1542,
+    "sql_files": 142,
     "against_20_S7_NUMBERING_EVIDENCE": {
       "changed": [
         "cmd/brant-migrate/main_test.go",
@@ -92,6 +99,7 @@
         "internal/contexts/pol/internal/adapters/postgres/store.go",
         "internal/contexts/pol/internal/application/application.go",
         "internal/contexts/pol/internal/application/queries.go",
+        "internal/contexts/pol/internal/domain/config/config.go",
         "internal/contexts/pol/module.go",
         "internal/foundation/authorization/roles_gen.go",
         "internal/foundation/authorization/s7_roles_test.go",
@@ -108,9 +116,11 @@
         "internal/contexts/pol/api/numbering.go",
         "internal/contexts/pol/api/numbering_test.go",
         "internal/contexts/pol/internal/adapters/postgres/numbering_lists.go",
+        "internal/contexts/pol/internal/application/history_test.go",
         "internal/contexts/pol/internal/application/numbering_reads.go",
         "internal/contexts/pol/internal/application/numbering_reads_test.go",
-        "migrations/pol/000011_pol_number_listing.sql"
+        "migrations/pol/000011_pol_number_listing.sql",
+        "migrations/pol/000012_pol_config_history.sql"
       ],
       "removed": []
     }

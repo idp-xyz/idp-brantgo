@@ -304,7 +304,7 @@
     {
       "check": "最新证据快照对应当前 Go 源码",
       "result": "PASS",
-      "detail": "1541 个 Go 文件与 21_S7_NUMBERING_READS_EVIDENCE 快照一致"
+      "detail": "1542 个 Go 文件与 21_S7_NUMBERING_READS_EVIDENCE 快照一致"
     },
     {
       "check": "品牌标志与品牌包 QA 清单逐字节一致且各页均已使用",
@@ -344,9 +344,9 @@
     "sapReferenceGaps": 0,
     "sapReferencePartial": 4,
     "goPackages": 223,
-    "goSourceLines": 399465,
-    "goTestFunctions": 2610,
-    "goIntegrationTests": 1012,
+    "goSourceLines": 400422,
+    "goTestFunctions": 2614,
+    "goIntegrationTests": 1014,
     "goFuzzTargets": 9,
     "m0DoneLocal": 9,
     "m0Tasks": 11,

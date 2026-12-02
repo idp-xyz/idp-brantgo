@@ -5,13 +5,13 @@ short: 单据编号设计 V0.1
 kicker: IDP BRANT / 05 TACTICAL DDD / DOCUMENT NUMBERING DESIGN V0.1
 doc_title: 单据编号设计 V0.1 · 平台库形成号码，POL 持有数据，规则由用户维护
 doc_desc: 负责人 2026-12-02 的决定 · 每种单据的默认编号 · idp-platform-go numbering 的接入 · 用户在界面里能改什么、系统保证什么 · 各单元要建的东西与顺序
-meta: 版本=V0.1; 日期=2026-12-02; 代码=机制在 main d5d9eec（#28）；编号页面的后端在本机分支 s7/11-numbering-config 7ce1556（不在 main）; 依据=负责人决定 2026-12-02 · IG-09 · POL-INV-005; 证据层级=机制有远程 CI；页面后端 E2 本机
+meta: 版本=V0.1; 日期=2026-12-02; 代码=机制在 main d5d9eec（#28）；编号页面的后端在本机分支 s7/11-numbering-config c5198f8（不在 main）; 依据=负责人决定 2026-12-02 · IG-09 · POL-INV-005; 证据层级=机制有远程 CI；页面后端 E2 本机
 stage: 05 · 战术 DDD
 eyebrow: DOCUMENT NUMBERING
 search: 搜索单据、类型代码、前缀、令牌、ADR-BR-NUM、不变量或命令
 foot: Document Numbering Design V0.1 · mechanism on main (pull request #28) · backend of the numbering page built on a local branch, not on main · numbering the other documents decided, not built · 2026-12-02
 ---
-<span class="scope-badge">DESIGN V0.1 · MECHANISM ON MAIN (PULL REQUEST #28) · BACKEND OF THE NUMBERING PAGE BUILT ON BRANCH s7/11-numbering-config (7ce1556), NOT ON MAIN · THE PAGE ITSELF BEING BUILT ELSEWHERE · NUMBERING THE OTHER 21 DOCUMENTS: DECIDED, NOT BUILT · 2026-12-02</span>
+<span class="scope-badge">DESIGN V0.1 · MECHANISM ON MAIN (PULL REQUEST #28) · BACKEND OF THE NUMBERING PAGE BUILT ON BRANCH s7/11-numbering-config (c5198f8), NOT ON MAIN · THE PAGE ITSELF BEING BUILT ELSEWHERE · NUMBERING THE OTHER 21 DOCUMENTS: DECIDED, NOT BUILT · 2026-12-02</span>
 
 <h2>每一种业务单据都有正式编号：号码由平台库形成，规则由公司自己在界面里维护</h2>
 
@@ -19,7 +19,7 @@ foot: Document Numbering Design V0.1 · mechanism on main (pull request #28) · 
 
 ::: cover
 - 谁定的 | **负责人的决定有两项**：全部业务单据用平台库的 numbering（含今天还没有编号的单据）；规则由用户在界面里维护。原则、逐单据的表、不编号的清单与界面的不变量由**主导者受负责人委托拟定**，负责人看过之后要求落成文档，没有提出异议。原话见第 01 章。
-- 现在到哪一步 | **在 `main`**：号码由平台库形成，会形成同样号码的两份规则不予发布（拉取请求 #28，2026-12-02T10:52:18Z 合并为 `d5d9eec`，推送运行 46865538217 成功；合并前经一个独立代理只读评审，不是人的评审）。**已建成于本机分支，不在 `main`**：工作台“单据编号”页面需要的后端——单据类型目录、规则预览、计数与已发号码的读取、标准方案、五个岗位的取号权限、`config.lookup` 给出单据类型（分支 `s7/11-numbering-config`，提交 `7ce1556`，基于 `main` `d5d9eec`，没有推送）。**在建，不是本档案的证据**：页面本身，在前端仓库里。**已定、未建**：其余 21 类单据在各自的命令上取号（`S7-12`）。**不提供**：财年重置与加扰流水，理由见第 03 章。
+- 现在到哪一步 | **在 `main`**：号码由平台库形成，会形成同样号码的两份规则不予发布（拉取请求 #28，2026-12-02T10:52:18Z 合并为 `d5d9eec`，推送运行 46865538217 成功；合并前经一个独立代理只读评审，不是人的评审）。**已建成于本机分支，不在 `main`**：工作台“单据编号”页面需要的后端——单据类型目录、规则预览、计数与已发号码的读取、标准方案、五个岗位的取号权限、`config.lookup` 给出单据类型（分支 `s7/11-numbering-config`，提交 `c5198f8`，基于 `main` `d5d9eec`，没有推送）。**不是本档案的证据**：页面本身，在前端仓库的本机分支上已经建成并由它的开发者在一个真实租户上走查过，现在正按后端的第二轮修改调整。**已定、未建**：其余 21 类单据在各自的命令上取号（`S7-12`）。**不提供**：财年重置与加扰流水，理由见第 03 章。
 - 读法 | 每张表都有一栏状态，只有四种：已建成在 `main`、已建成于本机分支（不在 `main`）、已定未建、不提供。第 02 章表里的前缀、位宽与重置周期是**默认值，公司可以在界面里改**，不是写死的规则。
 :::
 
@@ -117,7 +117,7 @@ foot: Document Numbering Design V0.1 · mechanism on main (pull request #28) · 
 
 ## 05 由用户在界面里定义和维护 {#s5}
 
-这一章是负责人的要求（原话第 5 句）；清单与页面的做法由主导者拟定。页面需要的后端**已建成于本机分支 `s7/11-numbering-config`（提交 `7ce1556`），写本文件时不在 `main`**；页面本身在前端仓库里正在建，不是本档案的证据。不变量里“两份规则不能形成同样的号码”一条在 `main`（第 03 章 3.4），用户在页面上最常遇到的拒绝会是它，预览现在能在发布之前指出来。
+这一章是负责人的要求（原话第 5 句）；清单与页面的做法由主导者拟定。页面需要的后端**已建成于本机分支 `s7/11-numbering-config`（提交 `c5198f8`），写本文件时不在 `main`**；页面本身在前端仓库的本机分支上，不是本档案的证据。后端做了两轮，第二轮在页面第一次实际使用之后。不变量里“两份规则不能形成同样的号码”一条在 `main`（第 03 章 3.4），用户在页面上最常遇到的拒绝会是它，预览现在能在发布之前指出来。
 
 ### 5.1 能改的与不能改的
 
@@ -133,17 +133,19 @@ foot: Document Numbering Design V0.1 · mechanism on main (pull request #28) · 
 
 {{num_ui_backend}}
 
-### 5.4 四条读取怎么用
+### 5.4 这些读取怎么用
 
-四条都是 `GET`，权限 `pol.read`，只答调用方所在公司的数据，都记入审计；没有一条会发号、动计数或写事件。
+新增的四条与按编号读取配置都是 `GET`，权限 `pol.read`，只答调用方所在公司的数据，都记入审计；没有一条会发号、动计数或写事件。访问上有两点要知道，各写在它所属的读取下面。
 
-- **一次目录读取**给出 26 行：每行的中文名、类型代码、设计指定的取号命令、**今天实际取号的命令**（`numbered_by`；没有就是还没有任何命令取这个类型的号）、默认模板与重置周期、本公司这个类型的序列（现行修订、是否在效、有没有草稿）。还没有规则的类型另带 `standard_draft`。
+- **一次目录读取就够总览表用**：26 行，每行的中文名、类型代码、设计指定的取号命令、**今天实际取号的命令**（`numbered_by`；没有就是还没有任何命令取这个类型的号）、默认模板与重置周期，以及本公司这个类型的每一个序列。序列带 `state`：`in_force`（在效）、`active`（已发布，此刻不在有效期内）、`draft`（草稿）、`ended`（已退役，或草稿已丢弃）；所以“有一行序列”不等于“有规则”。在效的序列另带 `current`：平台库读出的规则、所在周期、已发到几号、下一个号。没有在效、已发布或草稿序列的类型带 `standard_draft`。代码单元实测：这一次读取 8 条 SQL，原先页面为同一张表要读 28 次、251 条。
 - **采用标准方案不是一条新命令。** `standard_draft` 就是 `config.save_draft` 的完整参数（配置编号、期望版本、生效时刻、公司时区下的默认模板），页面原样提交，得到的是草稿，仍由第二人发布。公司档案里没有时区时目录不给 `standard_draft`。
-- **预览**对任何已存的修订（草稿、现行的、已结束的）回答：平台库怎么读这份规则、下一个号、计数现在到几号、本期最后一个号、下一期何时开始与第一个号。三种拒绝分开给：这个修订今天能不能发号（`sequence_refusal`）、还有没有号（`next_refusal`）、草稿发布时会不会被拒（`publication_refusal`，连同 `collides_with` 指出与哪一份规则相撞）。**预览不自己判断**：下一个号、能否发号、会否相撞，用的就是 `number.issue` 与 `config.publish` 调用的那三个函数，测试逐个成员比较预览与命令的回答。下一期的起点也是向平台库问出来的。
+- **预览**对任何已存的修订（草稿、现行的、已结束的）回答：平台库怎么读这份规则、下一个号、计数到几号、本期最后一个号、下一期何时开始与第一个号。`numbers_at` 说这些号是哪个时刻的：有效期还没开始的修订，给的是它有效期第一刻的号（十二月预览一份明年三月生效的规则，看到的是三月的第一个号，测试证明三月发出的就是它）；不会再发号的修订没有 `numbers_at`，也没有这些成员。跳过的号由 `skipped_for` 指出被哪一份规则占着。
+- **预览里的三种拒绝**分开给：这个修订今天能不能发号（`sequence_refusal`）、还有没有号（`next_refusal`）、草稿发布时会不会被拒（`publication_refusal`）。发布的拒绝是 `config.publish` 会答的第一个，凡是不看发布人就能知道的都在：内容不合今天的规则、有效期不含此刻（`CONFIG_EXPIRED`）、引用、与另一份规则相撞（`BUSINESS_KEY_CONFLICT`）。预览无从知道的只有四样：发布人无权、发布人就是编制人、期望版本不符、所引的证据。草稿会相撞时 `collides_with` 总是给出，即使今天先答的是有效期。**预览不自己判断**：用的就是 `number.issue` 与 `config.publish` 调用的函数，测试逐个成员比较预览与命令的回答。下一期的起点也是向平台库问出来的。
+- **一份配置的经过**由按编号读取配置给出（对每一种配置都有，不只编号规则）：`history[]` 是谁在何时保存、发布、退役、丢弃，以及发布与结束时写的理由；每个修订另有 `publish_reason`、`ended_by`、`end_reason`。它取自 POL 的审计记录，没有新表。**访问上要知道的一点：这些理由原先只有持 `pol.audit` 的人读得到，现在随配置一起向每一个持有 `pol.read` 的人显示。** 这条读取现在也有 200 响应的 schema。
 - **计数**按单据类型与周期列出已发到几号。
-- **已发号码**按号码、单据类型、业务引用（须同时给单据类型）、周期或序列查。**访问上要知道的一点：持有 `pol.read` 的人在这里看到的是全公司的业务引用（单据标识），不按他的数据范围收窄。** 发号记录属于公司，这是 POL 一贯的立场（重放 `number.issue` 本来就看得到）；这个列表让人第一次直接看见它。由谁持有 `pol.read` 是分配岗位的人要考虑的事，这里不改。
+- **已发号码**按号码、单据类型、业务引用（须同时给单据类型）、周期或序列查。**访问上要知道的另一点：持有 `pol.read` 的人在这里看到的是全公司的业务引用（单据标识），不按他的数据范围收窄。** 发号记录属于公司，这是 POL 一贯的立场（重放 `number.issue` 本来就看得到）；这个列表让人第一次直接看见它。由谁持有 `pol.read` 是分配岗位的人要考虑的事，这里不改。
 
-代码单元在 `7ce1556` 上执行的本机门禁（档案单元没有重跑；没有推送，没有远程运行）：
+代码单元在 `c5198f8` 上执行的本机门禁（档案单元没有重跑；没有推送，没有远程运行）：
 
 {{num_reads_gates}}
 
@@ -167,12 +169,12 @@ foot: Document Numbering Design V0.1 · mechanism on main (pull request #28) · 
 
 {{num_steps}}
 
-每批做完，工作台的列表与详情页同步显示正式编号。这些工作在实施总计划里是 `S7-10`（第 0 批，`DONE_CI`）、`S7-11`（第 1 批，后端已建成于本机分支、页面在建）与 `S7-12`（第 2 至 5 批，未开始），见[实施总计划的 S7 一节](../09_IMPLEMENTATION_PLAN/01_IDP_Brant_Implementation_Master_Plan_Go_V0.1.html#s9b)。
+每批做完，工作台的列表与详情页同步显示正式编号。这些工作在实施总计划里是 `S7-10`（第 0 批，`DONE_CI`）、`S7-11`（第 1 批，后端已建成于本机分支；页面在前端仓库）与 `S7-12`（第 2 至 5 批，未开始），见[实施总计划的 S7 一节](../09_IMPLEMENTATION_PLAN/01_IDP_Brant_Implementation_Master_Plan_Go_V0.1.html#s9b)。
 
 ## 07 证据与关联 {#s7}
 
 - 机制的代码与测试：在 `main`，拉取请求 #28（合并提交 `d5d9eec`）；合并前的本机门禁与当时的源码快照见 [20_S7_NUMBERING_EVIDENCE](../09_IMPLEMENTATION_PLAN/20_S7_NUMBERING_EVIDENCE/README.md)。
-- 编号页面后端的代码与测试：本机分支 `s7/11-numbering-config`，四个提交 `37e6a30`、`c98c305`、`4a6dcdb`、`7ce1556`；#28 的远程运行、本机门禁与本版的源码快照见 [21_S7_NUMBERING_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/21_S7_NUMBERING_READS_EVIDENCE/README.md)。
+- 编号页面后端的代码与测试：本机分支 `s7/11-numbering-config`，四个提交 `37e6a30`、`c98c305`、`4a6dcdb`、`c5198f8`；#28 的远程运行、本机门禁与本版的源码快照见 [21_S7_NUMBERING_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/21_S7_NUMBERING_READS_EVIDENCE/README.md)。
 - 旧结论所在：[S4 执行报告](../09_IMPLEMENTATION_PLAN/10_IDP_Brant_S4_Execution_Report_V0.1.html)的 `IG-09` 一行与 `S4-D21`；[迁移就绪度](../08_ENGINEERING_READINESS/01_IDP_Brant_Go_Migration_Readiness_V0.1.html)的集成门禁表。
 - 规则所在：战术模型的 `POL-AGG-DocumentNumberSequence` 与 `POL-INV-005`（[战术 DDD](01_IDP_Brant_DDD_Domain_Design_Master_V0.1.html)）；`ADR-BR-IMP-001` 的平台复用一条（[12 阶段](../12_GO_FIRST_ALIGNMENT/01_ADR_BR_IMP_001_Go_Backend_Baseline.md)）。
 - 本文件的结构化数据：`00_START_HERE/tools/data/document_numbering_design.json`；构建器校验其中的类型登记、命令与岗位同代码和设计源一致。
