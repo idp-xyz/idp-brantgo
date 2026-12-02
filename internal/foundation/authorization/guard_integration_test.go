@@ -640,3 +640,105 @@ func TestTemplatesResolveAnActorsRoles(t *testing.T) {
 		t.Fatalf("bob's templates %v", got)
 	}
 }
+
+// A template's permissions are resolved when roles are assigned, not when a command is authorized:
+// AssignRoles stores the union in the actor's grant and the guard reads the stored list. So a
+// grant derived before a release gave a template a permission (ext.read to every human template,
+// owner decision 2026-12-02) keeps the old list after the new binary starts. It gets
+// the permission when the actor's roles are assigned again, the same roles included (brant-admin
+// assign), or, for a tenant role, when the role is defined again (brant-admin role), which
+// re-derives every holder. Each bumps the authority epoch; assigning a third time changes nothing.
+func TestATemplateChangeReachesAnActorWhenItsRolesAreAssignedAgain(t *testing.T) {
+	f := newFixture(t)
+	g := authorization.Grants{}
+	carol := kernel.ActorRef{Kind: kernel.ActorHuman, ID: "carol"}
+	var epoch int64
+	run := func(fn func(context.Context, bentopg.Executor) (int64, error)) {
+		t.Helper()
+		err := f.inScope(f.scope, func(ctx context.Context, exec bentopg.Executor) error {
+			var err error
+			epoch, err = fn(ctx, exec)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	holds := func(actor kernel.ActorRef) bool {
+		t.Helper()
+		var held bool
+		err := f.inScope(f.scope, func(ctx context.Context, exec bentopg.Executor) error {
+			return exec.QueryRow(ctx, `SELECT 'ext.read' = ANY (permissions) FROM brant_auth.actor_grant WHERE actor_id = $1`, actor.ID).Scan(&held)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return held
+	}
+	// before stores what the templates gave before the release: everything but ext.read. The
+	// actor's role rows stay as they are, which is the database an upgraded tenant has.
+	before := func(actor kernel.ActorRef, templates ...string) {
+		t.Helper()
+		var old []string
+		for _, code := range templates {
+			tpl, ok := authorization.TemplateByCode(code)
+			if !ok {
+				t.Fatalf("no template %s", code)
+			}
+			for _, p := range tpl.Permissions {
+				if p != "ext.read" {
+					old = append(old, p)
+				}
+			}
+		}
+		run(func(ctx context.Context, exec bentopg.Executor) (int64, error) {
+			return g.Put(ctx, exec, f.scope, actor, old, time.Now())
+		})
+		if holds(actor) {
+			t.Fatalf("%s still holds ext.read", actor.ID)
+		}
+	}
+	assign := func(actor kernel.ActorRef, roles ...string) {
+		t.Helper()
+		run(func(ctx context.Context, exec bentopg.Executor) (int64, error) {
+			return g.AssignRoles(ctx, exec, f.scope, actor, roles, time.Now())
+		})
+	}
+	define := func() {
+		t.Helper()
+		run(func(ctx context.Context, exec bentopg.Executor) (int64, error) {
+			return g.DefineRole(ctx, exec, f.scope, "trade.clerk", "外贸业务员", []string{"sales_clerk", "merchandiser"}, time.Now())
+		})
+	}
+
+	// A template assigned directly.
+	assign(bob, "sales_clerk")
+	before(bob, "sales_clerk")
+	// Another actor's assignment does not refresh bob's grant.
+	assign(carol, "costing")
+	if holds(bob) {
+		t.Fatal("bob's grant was refreshed by another actor's assignment")
+	}
+	stale := epoch
+	assign(bob, "sales_clerk")
+	if !holds(bob) || epoch <= stale {
+		t.Fatalf("after assigning the same role again: holds %v, epoch %d after %d", holds(bob), epoch, stale)
+	}
+	again := epoch
+	assign(bob, "sales_clerk")
+	if epoch != again {
+		t.Fatalf("a third assignment that changes nothing moved the epoch from %d to %d", again, epoch)
+	}
+
+	// A tenant role that merges templates: defining it again re-derives every holder.
+	define()
+	assign(bob, "trade.clerk")
+	assign(carol, "trade.clerk")
+	before(bob, "sales_clerk", "merchandiser")
+	before(carol, "sales_clerk", "merchandiser")
+	stale = epoch
+	define()
+	if !holds(bob) || !holds(carol) || epoch <= stale {
+		t.Fatalf("after defining the role again: bob %v, carol %v, epoch %d after %d", holds(bob), holds(carol), epoch, stale)
+	}
+}
