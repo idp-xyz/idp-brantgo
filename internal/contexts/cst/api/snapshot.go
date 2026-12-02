@@ -232,6 +232,12 @@ const MaxRfqSnapshots = 32
 // RfqSnapshot is one cost snapshot whose frozen costing-context revision binds an RFQ. It is the
 // identity a quote's CostSnapshotRef names, and whether the snapshot may be adopted now. The
 // snapshot document, the normalized input and the component graph are not in it.
+//
+// Restricted marks a snapshot the caller sees and cost_snapshot.get would refuse with
+// PERMISSION_DENIED (the caller does not read an input of its evaluation): the entry then holds
+// SnapshotID, ScenarioID and Restricted and nothing else — no result hash, so nothing a
+// CostSnapshotRef can bind, no total and no adoptability. Restricted is written only when it is
+// set, so an entry the caller may read is what it was before the member existed.
 type RfqSnapshot struct {
 	SnapshotID      string
 	ResultHash      string
@@ -243,6 +249,7 @@ type RfqSnapshot struct {
 	Currency        string
 	TotalMinor      string
 	Adoptability    string // adoptable, denied, superseded or not_current
+	Restricted      bool   `json:",omitempty"`
 }
 
 // RfqSnapshotList is the cost snapshots of one RFQ that the caller sees. Truncated is set when more
@@ -256,8 +263,9 @@ type RfqSnapshotList struct {
 // RfqSnapshotQueries is the audited read of the cost snapshots of an RFQ (cst.read).
 type RfqSnapshotQueries interface {
 	// SnapshotsOfRfq returns the snapshots whose frozen costing-context revision binds rfqID,
-	// audited as cost_snapshot.list. A snapshot outside the caller's data scope is absent. An id
-	// that is not an identifier is SCHEMA_INVALID.
+	// audited as cost_snapshot.list. A snapshot outside the caller's data scope is absent, and so
+	// is one whose costing context is outside it; one the caller sees and may not read is listed
+	// Restricted. An id that is not an identifier is SCHEMA_INVALID.
 	SnapshotsOfRfq(ctx context.Context, rfqID string) (RfqSnapshotList, error)
 }
 

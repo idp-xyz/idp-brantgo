@@ -439,6 +439,9 @@ func costBases(ctx context.Context, reads IndustryReads, rfq string, now time.Ti
 	if err != nil {
 		return nil, err
 	}
+	// A snapshot the agent sees and may not read (Restricted) has no result hash here and no cost
+	// basis in the facts: it is not asked about, since a reference without a hash would be resolved.
+	list.Snapshots = slices.DeleteFunc(slices.Clone(list.Snapshots), func(s cstapi.RfqSnapshot) bool { return s.Restricted })
 	var refs []cstapi.CostSnapshotRef
 	for _, s := range list.Snapshots {
 		refs = append(refs, cstapi.CostSnapshotRef{SnapshotID: s.SnapshotID, ResultHash: s.ResultHash})

@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
+	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
@@ -85,6 +86,14 @@ var listRoutes = map[string]listRoute{
 		page: reflect.TypeFor[trdapi.ResponsePage]()},
 	"/api/brant/v1/trd/rfq_coverage": {repeated: "rfq_id", max: trdapi.MaxCoverageRfqs, page: reflect.TypeFor[trdapi.RfqCoverage]()},
 	"/api/brant/v1/tsk/tasks":        {filters: []string{"lifecycle", "control_mode", "rfq_id", "quote_id"}, page: reflect.TypeFor[tskapi.TaskPage]()},
+
+	// The costing, cost BOM and style pages (S7-06 unit F).
+	"/api/brant/v1/cst/costing_contexts": {filters: []string{"rfq_id", "status"}, page: reflect.TypeFor[cstapi.ContextPage]()},
+	"/api/brant/v1/cst/cost_scenarios":   {filters: []string{"context_id", "rfq_id", "status"}, page: reflect.TypeFor[cstapi.ScenarioPage]()},
+	"/api/brant/v1/cst/cost_snapshots":   {filters: []string{"rfq_id", "scenario_id"}, page: reflect.TypeFor[cstapi.SnapshotPage]()},
+	"/api/brant/v1/cst/cost_boms":        {filters: []string{"status", "item_id", "sku_id", "document_profile", "q"}, page: reflect.TypeFor[cstapi.CostBOMPage]()},
+	"/api/brant/v1/cat/items":            {filters: []string{"status", "document_profile", "q"}, page: reflect.TypeFor[catapi.ItemPage]()},
+	"/api/brant/v1/cat/sample_approvals": {filters: []string{"sku_id", "status", "stage"}, page: reflect.TypeFor[catapi.SampleApprovalPage]()},
 }
 
 // params is listParams for the route at path, flags included.
@@ -239,6 +248,79 @@ func (s *server) listSupplierOffers(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		var page supapi.OfferPage
 		if page, err = s.cfg.SUP.ListOffers(r.Context(), supapi.OfferQuery{RfqID: p["rfq_id"], SupplierID: p["supplier_id"], Status: p["status"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listItems(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes["/api/brant/v1/cat/items"].params(r)
+	if err == nil {
+		var page catapi.ItemPage
+		if page, err = s.cfg.CAT.ListItems(r.Context(), catapi.ItemQuery{Status: p["status"], DocumentProfile: p["document_profile"], Search: p["q"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listSampleApprovals(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes["/api/brant/v1/cat/sample_approvals"].params(r)
+	if err == nil {
+		var page catapi.SampleApprovalPage
+		if page, err = s.cfg.CAT.ListSampleApprovals(r.Context(), catapi.SampleApprovalQuery{SkuID: p["sku_id"], Status: p["status"], Stage: p["stage"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listCostingContexts(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes["/api/brant/v1/cst/costing_contexts"].params(r)
+	if err == nil {
+		var page cstapi.ContextPage
+		if page, err = s.cfg.CST.ListContexts(r.Context(), cstapi.ContextListQuery{RfqID: p["rfq_id"], Status: p["status"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listCostScenarios(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes["/api/brant/v1/cst/cost_scenarios"].params(r)
+	if err == nil {
+		var page cstapi.ScenarioPage
+		if page, err = s.cfg.CST.ListScenarios(r.Context(), cstapi.ScenarioListQuery{ContextID: p["context_id"], RfqID: p["rfq_id"], Status: p["status"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listCostSnapshots(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes["/api/brant/v1/cst/cost_snapshots"].params(r)
+	if err == nil {
+		var page cstapi.SnapshotPage
+		if page, err = s.cfg.CST.ListSnapshots(r.Context(), cstapi.SnapshotListQuery{RfqID: p["rfq_id"], ScenarioID: p["scenario_id"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listCostBOMs(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes["/api/brant/v1/cst/cost_boms"].params(r)
+	if err == nil {
+		var page cstapi.CostBOMPage
+		if page, err = s.cfg.CST.ListCostBOMs(r.Context(), cstapi.CostBOMListQuery{Status: p["status"], ItemID: p["item_id"], SkuID: p["sku_id"],
+			DocumentProfile: p["document_profile"], Search: p["q"], After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}

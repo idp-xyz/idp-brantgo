@@ -118,6 +118,9 @@ type ItemCommands interface {
 // ItemQueries is the style read.
 type ItemQueries interface {
 	GetItem(ctx context.Context, itemID string) (ItemView, error)
+	// ListItems returns a page of the company's styles, most recently changed first, audited as
+	// item.list (cat.read); lists.go.
+	ListItems(ctx context.Context, q ItemQuery) (ItemPage, error)
 }
 
 func (c SaveItem) Validate() error {

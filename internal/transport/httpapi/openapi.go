@@ -9,12 +9,14 @@ import (
 	"strings"
 	"time"
 
+	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
+	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/foundation/strictjson"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -208,6 +210,10 @@ var reads = []readRoute{
 		"A page of the contacts the caller sees, most recently changed first (?party_id=, ?status=, ?q=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/cat/skus", "cat.sku.list", "cat",
 		"A page of the SKUs the caller sees, most recently changed first; q keeps those whose name or ID contains the text (?status=, ?q=, ?after=, ?limit=)", nil, false},
+	{"/api/brant/v1/cat/items", "cat.item.list", "cat",
+		"A page of the company's styles, most recently changed first, each with its latest revision's status; a style belongs to the company, so the data scope does not narrow the page; q keeps those whose style code or ID contains the text (?status=, ?document_profile=, ?q=, ?after=, ?limit=)", nil, false},
+	{"/api/brant/v1/cat/sample_approvals", "cat.sample_approval.list", "cat",
+		"A page of the company's sample approvals, most recently changed first; a sample approval belongs to the company, so the data scope does not narrow the page (?sku_id=, ?status=, ?stage=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/pty/parties/{id}", "pty.party.get", "pty", "A party and its confirmed revisions", []string{"id"}, false},
 	{"/api/brant/v1/pty/parties/{id}/screening", "pty.party_screening.get", "pty",
 		"A party's screening: its status now as the guard decides it, every conclusion, positive and negative list entries", []string{"id"}, false},
@@ -242,9 +248,17 @@ var reads = []readRoute{
 	{"/api/brant/v1/sup/supplier_offers/{id}", "sup.supplier_offer.get", "sup", "A supplier offer and every revision", []string{"id"}, false},
 	{"/api/brant/v1/sup/purchase_terms/{id}", "sup.purchase_terms.get", "sup", "Purchase terms and every revision", []string{"id"}, false},
 	{"/api/brant/v1/sup/logistics_offers/{id}", "sup.logistics_offer.get", "sup", "A logistics offer and every revision", []string{"id"}, false},
+	{"/api/brant/v1/cst/costing_contexts", "cst.costing_context.list", "cst",
+		"A page of the costing contexts the caller sees, most recently changed first; status and RFQ are those of the latest revision (?rfq_id=, ?status=, ?after=, ?limit=)", nil, false},
+	{"/api/brant/v1/cst/cost_scenarios", "cst.cost_scenario.list", "cst",
+		"A page of the cost scenarios the caller sees, most recently changed first; rfq_id keeps those whose costing context revision names the RFQ, when the caller sees that costing context (?context_id=, ?rfq_id=, ?status=, ?after=, ?limit=)", nil, false},
+	{"/api/brant/v1/cst/cost_snapshots", "cst.cost_snapshot.list", "cst",
+		"A page of the cost snapshots the caller sees, most recently frozen first, each with its scenario, result hash, total and what an industry costing states; a snapshot the read by ID would refuse the caller (PERMISSION_DENIED: an input the caller does not read) is listed with restricted true and only its ID, scenario, owner, freeze time and supersession links; whether one may be adopted now is its adoptability read (?rfq_id=, ?scenario_id=, ?after=, ?limit=)", nil, false},
+	{"/api/brant/v1/cst/cost_boms", "cst.cost_bom.list", "cst",
+		"A page of the cost BOMs the caller sees, most recently changed first; q keeps those whose ID contains the text (?status=, ?item_id=, ?sku_id=, ?document_profile=, ?q=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/cst/costing_contexts/{id}", "cst.costing_context.get", "cst", "A costing context and every revision", []string{"id"}, false},
 	{"/api/brant/v1/cst/measurements/{id}", "cst.measurement.get", "cst", "A measurement and every revision", []string{"id"}, false},
-	{"/api/brant/v1/cst/cost_scenarios/{id}", "cst.cost_scenario.get", "cst", "A cost scenario: its draft and the summaries of its evaluations", []string{"id"}, false},
+	{"/api/brant/v1/cst/cost_scenarios/{id}", "cst.cost_scenario.get", "cst", "A cost scenario: its draft and the summaries of its evaluations; the summary of an evaluation the read by ID would refuse the caller (PERMISSION_DENIED: an input the caller does not read) has restricted true and only its ID, number, scenario version, who made it and when", []string{"id"}, false},
 	{"/api/brant/v1/cst/cost_evaluations/{id}", "cst.cost_evaluation.get", "cst",
 		"One evaluation with its normalized input and result; access to every bound input is re-checked", []string{"id"}, false},
 	{"/api/brant/v1/cst/cost_snapshots/{id}", "cst.cost_snapshot.get", "cst",
@@ -410,6 +424,15 @@ var apiViews = map[string]reflect.Type{
 	"/api/brant/v1/stl/customers/{id}/credit":                     reflect.TypeFor[stlapi.CustomerCreditView](),
 	"/api/brant/v1/stl/credit_reservations/{id}":                  reflect.TypeFor[stlapi.ReservationView](),
 	"/api/brant/v1/cst/cost_boms/{id}":                            reflect.TypeFor[cstapi.CostBOMView](),
+	"/api/brant/v1/cst/costing_contexts/{id}":                     reflect.TypeFor[cstapi.ContextView](),
+	"/api/brant/v1/cst/cost_scenarios/{id}":                       reflect.TypeFor[cstapi.ScenarioView](),
+	"/api/brant/v1/cst/cost_evaluations/{id}":                     reflect.TypeFor[cstapi.EvaluationView](),
+	"/api/brant/v1/cst/cost_snapshots/{id}":                       reflect.TypeFor[cstapi.SnapshotView](),
+	"/api/brant/v1/cst/cost_snapshots/{id}/adoptability":          reflect.TypeFor[cstapi.SnapshotQuery](),
+	"/api/brant/v1/cat/items/{id}":                                reflect.TypeFor[catapi.ItemView](),
+	"/api/brant/v1/cat/sample_approvals/{id}":                     reflect.TypeFor[catapi.SampleApprovalView](),
+	"/api/brant/v1/trd/rfqs/{id}/price_proposal":                  reflect.TypeFor[trdapi.PriceProposal](),
+	"/api/brant/v1/ext/plugins":                                   reflect.TypeFor[plugin.PluginList](),
 }
 
 // memberViews are the reads that answer {"ok", "<owner>": "<id>", "<member>": [...]}: the list of
@@ -428,12 +451,13 @@ var memberViews = map[string]struct {
 }
 
 func memberViewResponses(owner, member string, elem reflect.Type, tagged bool) map[string]any {
+	items := schemaOf(elem)
 	if tagged {
-		elem = taggedType(elem)
+		items = wireSchemaOf(elem)
 	}
 	str := map[string]any{"type": "string", "minLength": 1}
 	schema := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ok", owner, member},
-		"properties": map[string]any{"ok": map[string]any{"type": "boolean"}, owner: str, member: map[string]any{"type": "array", "items": schemaOf(elem)}}}
+		"properties": map[string]any{"ok": map[string]any{"type": "boolean"}, owner: str, member: map[string]any{"type": "array", "items": items}}}
 	out := readResponses()
 	out["200"] = map[string]any{"description": "The list as the caller may see it; empty when there is nothing.",
 		"content": map[string]any{"application/json": map[string]any{"schema": schema}}}
@@ -442,7 +466,7 @@ func memberViewResponses(owner, member string, elem reflect.Type, tagged bool) m
 
 // apiViewResponses are viewResponses for an api structure written through okView.
 func apiViewResponses(view reflect.Type) map[string]any {
-	schema := schemaOf(taggedType(view))
+	schema := wireSchemaOf(view)
 	schema["properties"].(map[string]any)["ok"] = map[string]any{"type": "boolean"}
 	schema["required"] = []string{"ok"}
 	out := readResponses()
@@ -465,7 +489,7 @@ func viewResponses(view reflect.Type) map[string]any {
 // listResponses are a list read's responses: the page as it is written (okView), so the 200
 // response has a schema. Members with no value are omitted; an empty page is {"ok": true}.
 func listResponses(page reflect.Type) map[string]any {
-	schema := schemaOf(taggedType(page))
+	schema := wireSchemaOf(page)
 	schema["properties"].(map[string]any)["ok"] = map[string]any{"type": "boolean"}
 	schema["required"] = []string{"ok"}
 	out := readResponses()
@@ -489,8 +513,18 @@ func readResponses() map[string]any {
 	}
 }
 
+// wireSchemaOf describes an api structure as a read writes it (wire): its tagged form, in which a
+// member with no value is absent. A structure that is a member by value is the exception: it is
+// written even when it holds nothing ("verified_by": {} before a verification), so the schema
+// requires no member of it. An element of a list and a member behind a pointer are absent when
+// they hold nothing, and keep their required "id".
+func wireSchemaOf(t reflect.Type) map[string]any { return schemaFor(taggedType(t), true) }
+
 // schemaOf describes a request or response structure as JSON Schema.
-func schemaOf(t reflect.Type) map[string]any {
+func schemaOf(t reflect.Type) map[string]any { return schemaFor(t, false) }
+
+// schemaFor is schemaOf; written says the structure is one a read writes (wireSchemaOf).
+func schemaFor(t reflect.Type, written bool) map[string]any {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
@@ -508,7 +542,7 @@ func schemaOf(t reflect.Type) map[string]any {
 	case reflect.Int, reflect.Int32, reflect.Int64, reflect.Uint32:
 		return map[string]any{"type": "integer"}
 	case reflect.Slice:
-		return map[string]any{"type": "array", "items": schemaOf(t.Elem())}
+		return map[string]any{"type": "array", "items": schemaFor(t.Elem(), written)}
 	case reflect.Struct:
 		props := map[string]any{}
 		var required []string
@@ -517,7 +551,10 @@ func schemaOf(t reflect.Type) map[string]any {
 			if name == "" || name == "-" || !f.IsExported() {
 				continue
 			}
-			props[name] = schemaOf(f.Type)
+			props[name] = schemaFor(f.Type, written)
+			if written && f.Type.Kind() == reflect.Struct {
+				delete(props[name].(map[string]any), "required")
+			}
 			if name == "id" || (name == "expected_version" && f.Type.Kind() == reflect.Pointer) {
 				required = append(required, name)
 			}

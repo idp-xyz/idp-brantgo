@@ -340,6 +340,49 @@ func (h history) allowed(ctx context.Context, exec bentopg.Executor, d authoriza
 	return true, nil
 }
 
+// historiesOf is, for several evaluations at once, what snapshotHistory and GetEvaluation read
+// before their audited read for one: bound holds the inputs each evaluation bound, keyed by the ID
+// of the object a read lists it under (an evaluation or its snapshot), and the answer says which of
+// the upstream ones the caller reads. A read that lists what an evaluation computed (its total,
+// its hashes) asks it before its audited read and shows that only where history.allowed lets the
+// caller through, the check of cost_snapshot.get and cost_evaluation.get: one rule decides who
+// reads a cost. An upstream input several evaluations share is asked once, each answer of
+// readableUpstream being about that input alone.
+func (s Service) historiesOf(ctx context.Context, bound map[string][]scenario.BoundInput) (map[string]history, error) {
+	readable := map[scenario.BoundInput]bool{}
+	out := map[string]history{}
+	for id, inputs := range bound {
+		var ask []scenario.BoundInput
+		for _, b := range inputs {
+			if _, asked := readable[b]; !asked && b.Context != scenario.FromCST {
+				ask = append(ask, b)
+			}
+		}
+		if len(ask) > 0 {
+			answered, err := s.readableUpstream(ctx, ask)
+			if err != nil {
+				return nil, err
+			}
+			for _, b := range ask {
+				readable[b] = answered[b]
+			}
+		}
+		out[id] = history{bound: inputs, readable: readable}
+	}
+	return out, nil
+}
+
+// reads reports whether d's actor may read what the evaluation listed under id computed: it was
+// asked about before the audited read and history.allowed lets the actor through. An evaluation
+// made after the histories were asked is not among them and is not read: the next read decides.
+func reads(ctx context.Context, exec bentopg.Executor, d authorization.Decision, histories map[string]history, id string) (bool, error) {
+	h, asked := histories[id]
+	if !asked {
+		return false, nil
+	}
+	return h.allowed(ctx, exec, d)
+}
+
 // snapshotHistory reads, before the audited read, the inputs of snapshot id's evaluation and which
 // of them the caller reads upstream.
 func (s Service) snapshotHistory(ctx context.Context, id string) (history, error) {
@@ -478,7 +521,38 @@ func adoptability(ctx context.Context, exec bentopg.Executor, ref api.CostSnapsh
 // SnapshotsOfRfq returns the cost snapshots of rfqID the caller sees, audited as cost_snapshot.list.
 // The document, the normalized input and the component graph are not read. Adoptability is the
 // guard's verdict now, the same one a quote freeze would see.
+//
+// A snapshot is listed with its result hash, total and adoptability only when cost_snapshot.get
+// would show it to the caller (reads: history.allowed, asked before the audited read as get asks).
+// One get would refuse with PERMISSION_DENIED is listed restricted: its ID, its scenario and
+// Restricted, nothing else, and the guard is not run for it. A snapshot whose costing context the
+// caller does not see is not listed under the RFQ at all: the RFQ of a costing context is told
+// only to a caller who sees that costing context, as in the page of snapshots.
 func (s Service) SnapshotsOfRfq(ctx context.Context, rfqID string) (api.RfqSnapshotList, error) {
+	var histories map[string]history
+	if kernel.ValidIdentifier(rfqID) {
+		var bound map[string][]scenario.BoundInput
+		if err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+			rows, err := postgres.SnapshotsOfRfq(ctx, exec, scope(ctx), rfqID, api.MaxSnapshotLookup)
+			if err != nil {
+				return err
+			}
+			var ids []string
+			for _, row := range rows {
+				if d.Sees(row.OwnerActor, row.OwnerTeam) && d.Sees(row.ContextOwnerActor, row.ContextOwnerTeam) {
+					ids = append(ids, row.SnapshotID)
+				}
+			}
+			bound, err = postgres.SnapshotInputs(ctx, exec, scope(ctx), ids)
+			return err
+		}); err != nil {
+			return api.RfqSnapshotList{}, err
+		}
+		var err error
+		if histories, err = s.historiesOf(ctx, bound); err != nil {
+			return api.RfqSnapshotList{}, err
+		}
+	}
 	var out api.RfqSnapshotList
 	err := s.Ledger.Read(ctx, CommandListSnapshots, rfqID, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 		if !kernel.ValidIdentifier(rfqID) {
@@ -491,12 +565,20 @@ func (s Service) SnapshotsOfRfq(ctx context.Context, rfqID string) (api.RfqSnaps
 		at := kernel.Instant(s.Clock.Now())
 		out = api.RfqSnapshotList{RfqID: rfqID, Snapshots: []api.RfqSnapshot{}}
 		for _, row := range rows {
-			if !d.Sees(row.OwnerActor, row.OwnerTeam) {
+			if !d.Sees(row.OwnerActor, row.OwnerTeam) || !d.Sees(row.ContextOwnerActor, row.ContextOwnerTeam) {
 				continue
 			}
 			if len(out.Snapshots) == api.MaxRfqSnapshots {
 				out.Truncated = true
 				break
+			}
+			full, err := reads(ctx, exec, d, histories, row.SnapshotID)
+			if err != nil {
+				return err
+			}
+			if !full {
+				out.Snapshots = append(out.Snapshots, api.RfqSnapshot{SnapshotID: row.SnapshotID, ScenarioID: row.ScenarioID, Restricted: true})
+				continue
 			}
 			a, err := adoptability(ctx, exec, api.CostSnapshotRef{SnapshotID: row.SnapshotID, ResultHash: row.ResultHash}, at)
 			if err != nil {

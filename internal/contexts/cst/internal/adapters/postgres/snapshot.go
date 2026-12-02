@@ -86,17 +86,24 @@ type RfqSnapshotRow struct {
 	TotalMinor      string
 	OwnerActor      string
 	OwnerTeam       string
+	// The owner of the costing context whose revision binds the RFQ: who sees it may be told that
+	// the snapshot costs this RFQ.
+	ContextOwnerActor string
+	ContextOwnerTeam  string
 }
 
 // SnapshotsOfRfq returns the snapshots whose frozen costing-context revision binds rfqID, oldest
 // first, at most limit rows. The document and the component graph are not read.
 func SnapshotsOfRfq(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, rfqID string, limit int) ([]RfqSnapshotRow, error) {
 	rows, err := exec.Query(ctx, `SELECT s.snapshot_id, s.result_hash, s.scenario_id, s.context_id, s.context_revision,
-		r.rfq_id, coalesce(r.rfq_row_version, 0), s.currency, s.total_minor::text, s.owner_actor_id, coalesce(s.owner_team_id, '')
+		r.rfq_id, coalesce(r.rfq_row_version, 0), s.currency, s.total_minor::text, s.owner_actor_id, coalesce(s.owner_team_id, ''),
+		c.owner_actor_id, coalesce(c.owner_team_id, '')
 		FROM brant_cst.cost_snapshot s
 		JOIN brant_cst.costing_context_revision r
 			ON r.tenant_id = s.tenant_id AND r.company_id = s.company_id
 			AND r.context_id = s.context_id AND r.revision = s.context_revision
+		JOIN brant_cst.costing_context c
+			ON c.tenant_id = r.tenant_id AND c.company_id = r.company_id AND c.context_id = r.context_id
 		WHERE s.tenant_id = $1 AND s.company_id = $2 AND r.rfq_id = $3
 		ORDER BY s.frozen_at, s.snapshot_id
 		LIMIT $4`, string(scope.Tenant), string(scope.Company), rfqID, limit)
@@ -106,7 +113,7 @@ func SnapshotsOfRfq(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (RfqSnapshotRow, error) {
 		var s RfqSnapshotRow
 		return s, row.Scan(&s.SnapshotID, &s.ResultHash, &s.ScenarioID, &s.ContextID, &s.ContextRevision,
-			&s.RfqID, &s.RfqRowVersion, &s.Currency, &s.TotalMinor, &s.OwnerActor, &s.OwnerTeam)
+			&s.RfqID, &s.RfqRowVersion, &s.Currency, &s.TotalMinor, &s.OwnerActor, &s.OwnerTeam, &s.ContextOwnerActor, &s.ContextOwnerTeam)
 	})
 }
 

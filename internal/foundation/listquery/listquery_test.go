@@ -50,3 +50,17 @@ func TestAfterAndContains(t *testing.T) {
 		t.Fatalf("pattern %q", w.Args[2])
 	}
 }
+
+func TestSeesClauseIsWhatSeesAdds(t *testing.T) {
+	var w Where
+	w.Add("x = " + w.Arg(1))
+	if c := w.SeesClause(Sight{DataScope: "company", ActorID: "u"}, "c.o", "c.t"); c != "" || len(w.Args) != 1 {
+		t.Fatalf("company scope: %q %v", c, w.Args)
+	}
+	if c := w.SeesClause(Sight{DataScope: "team", ActorID: "u", Team: "east"}, "c.o", "c.t"); c != "(c.o = $2 OR c.t = $3)" || w.SQL() != "x = $1" {
+		t.Fatalf("team scope: %q, where %q", c, w.SQL())
+	}
+	if c := w.SeesClause(Sight{DataScope: "own", ActorID: "u"}, "c.o", "c.t"); c != "c.o = $4" || len(w.Args) != 4 {
+		t.Fatalf("own scope: %q %v", c, w.Args)
+	}
+}
