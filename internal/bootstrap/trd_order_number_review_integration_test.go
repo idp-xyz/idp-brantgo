@@ -4,6 +4,8 @@ package bootstrap_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"sync"
 	"testing"
@@ -369,5 +371,28 @@ func TestTheOrderCheckSaysWhatTheNumberWouldAnswer(t *testing.T) {
 	q.must(err)
 	if v := q.getOrder(held.ObjectID); v.OrderNumber != "SS-"+shanghaiYear()+"-10001" {
 		t.Fatalf("the order that had its number: %q", v.OrderNumber)
+	}
+}
+
+// A sales contract whose generation was in flight across the release that numbers orders: before
+// it, the generation asked POL with the sequence alone, under a key derived from its own; POL
+// issued, and TRD's transaction did not commit. Sent again with the same key after the release —
+// when the request to POL also states the document type — it is not answered
+// IDEMPOTENCY_PAYLOAD_CONFLICT for POL's stored action of the earlier shape: it asks POL under a
+// key of its own and is given the number the order has.
+func TestAContractGenerationInFlightAcrossTheReleaseIsSentAgain(t *testing.T) {
+	d := newDocWorld(t, true)
+	o := d.legalDraftOrder("quote.f1")
+	generate := d.generateCmd(o.ObjectID, 1, o.OrderHash, trdapi.DocumentSalesContract, d.sc, d.scSeq)
+	// What the earlier binary asked of POL for this command: number.issue of the sequence for the
+	// order ID, under "trd." and 56 hexadecimal digits of the SHA-256 of the command's name and key.
+	sum := sha256.Sum256([]byte(trdapi.CommandGenerateOrderDocument + "\n" + generate.IdempotencyKey))
+	before, err := d.c.POL.IssueNumber(d.author, polapi.IssueNumber{IdempotencyKey: "trd." + hex.EncodeToString(sum[:])[:56], Sequence: d.scSeq,
+		BusinessRef: o.ObjectID})
+	d.must(err)
+	sc, err := d.c.TRD.GenerateOrderDocument(d.author, generate)
+	d.must(err)
+	if v := d.getOrder(o.ObjectID); sc.Number != before.ObjectID || v.OrderNumber != before.ObjectID || d.orderNumbers() != 1 {
+		t.Fatalf("the generation sent again: %q, the order %q, POL had issued %q (%d order numbers)", sc.Number, v.OrderNumber, before.ObjectID, d.orderNumbers())
 	}
 }

@@ -18,6 +18,36 @@
 -- sales_order_amendment.number. order.amendment.apply takes a number of document type
 -- order_amendment for the amendment and stores it as the amendment becomes applied; an amendment
 -- is applied only with it. Amendments applied before this file keep none.
+--
+-- For the operator (with inq/000008, which adds the inquiry's number; the release of S7-12 batch 1).
+--
+--  1. Before the release, publish a numbering rule for customer inquiries (rfq), sales orders
+--     (order) and contract amendments (order_amendment) in every company: 设置 › 单据编号, or
+--     config.save_draft and config.publish of a number_sequence of each type. The commands take the
+--     number from the type's rule in force and from nothing else (the owner's decision of
+--     2026-12-02: no fallback). Without the rule, rfq.confirm_scope, order.activate and
+--     order.amendment.apply are refused CONFIG_NOT_ACTIVE and say which rule is missing; nothing
+--     else stops working. A company that has two sequences of one of these types in force is
+--     refused BUSINESS_KEY_CONFLICT until all but one are retired; no file repairs that.
+--  2. brant-api and every brant-worker are stopped while this file is applied, and the binary and
+--     the file are deployed together. The binary before this file does not run on the schema after
+--     it: the guards below refuse an order.activate that sets no order_number, a sales contract
+--     document of an order that has none, and an order.amendment.apply that sets no number. The
+--     binary with it does not run on the schema before it (the columns are missing). After this
+--     file, going back to the earlier binary needs a restore of the database.
+--  3. The file holds ACCESS EXCLUSIVE on sales_order, sales_order_amendment and
+--     sales_order_document from its first statement to its commit: through the copy of the contract
+--     numbers and the building of two indexes. Their size is the company's orders. brant-migrate
+--     sets no lock_timeout.
+--  4. Run deploy/postgres/10_app_grants.sql again after brant-migrate: the application role needs
+--     UPDATE (order_number) on sales_order and UPDATE (number) on sales_order_amendment. Without
+--     them every update of an amendment fails (submit, decide, apply, withdraw: each names the
+--     column), and so does every activation.
+--  5. The file stops, and applies nothing, if an order has sales contract documents with
+--     different numbers (POL keeps one per order; none is expected). Its message names the order.
+--  6. A command whose idempotency key was in flight across the release is safe to send again:
+--     order.document.generate asks POL under a key of its own from this release on, so its retry
+--     is answered with the number the order has and not IDEMPOTENCY_PAYLOAD_CONFLICT.
 
 ALTER TABLE brant_trd.sales_order
     ADD COLUMN order_number text CHECK (order_number ~ '^[A-Z0-9][A-Z0-9-]{0,63}$');

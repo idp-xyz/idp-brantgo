@@ -4,6 +4,13 @@
 -- business reference the RFQ ID) before INQ's transaction and stores it here as the RFQ becomes
 -- ready. The number is set by that step alone and never changes. An RFQ that was ready, cancelled
 -- or closed before this file keeps no number: none is issued for it afterwards.
+--
+-- For the operator: this file is released with trd/000017, whose header has the steps. Of this file
+-- alone: the binary before it names the column in no statement, so it leaves number empty on the
+-- schema after it (read from its statements, not run); the binary with it does not run on the
+-- schema before it; and a company needs a numbering rule in force for
+-- customer inquiries (document type rfq) before the release, or rfq.confirm_scope is refused
+-- CONFIG_NOT_ACTIVE.
 
 ALTER TABLE brant_inq.customer_rfq
     ADD COLUMN number text CHECK (number ~ '^[A-Z0-9][A-Z0-9-]{0,63}$'),
