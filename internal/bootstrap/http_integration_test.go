@@ -126,6 +126,7 @@ func (c *client) try(bc, contract, command string, args map[string]any) (int, ma
 // demo runs it, plus the refusals the transport owns.
 func TestBRC001FrontOverHTTPWithOIDCTokens(t *testing.T) {
 	w := newWorld(t)
+	w.salesNumbers() // the confirmed inquiry takes its number (S7-12)
 	is := newIssuer(t)
 	handler, err := w.platform.API(bootstrap.APIConfig{Issuer: is.srv.URL, Audience: "brant-api", AllowInsecureHTTP: true})
 	w.must(err)

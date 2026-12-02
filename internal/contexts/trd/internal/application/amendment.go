@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -526,10 +527,28 @@ func (s Service) DecideAmendment(ctx context.Context, cmd api.DecideAmendment) (
 
 // ApplyAmendment applies an approved amendment: the order moves to its next revision
 // (order.amendment.apply).
+//
+// The application numbers the amendment (S7-12). Before TRD's transaction Prepare, after reading
+// what the application re-checks upstream, has POL issue the number (number.issue as the applying
+// human, NumberIssue v1, R15; document type order_amendment, business reference api.AmendmentRef)
+// — only for an amendment the transaction would go on to apply as far as the order as read says:
+// approved at the expected version, on an active order it is not stale for. What the transaction
+// decides beyond that needs its locks (the shipments FUL confirmed, the credit, the quantity
+// placed, a sample approval), so an application refused there has taken the number: it stays the
+// amendment's, POL returns it to the next application, and an amendment never applied leaves a gap
+// in the sequence and nothing else. The transaction stores the number as the amendment becomes
+// applied (Amendment.TakeNumber).
 func (s Service) ApplyAmendment(ctx context.Context, cmd api.ApplyAmendment) (api.AmendmentReceipt, error) {
 	h := &orderCommand{s: s, orderID: cmd.OrderID}
 	var in amendmentInputs
+	var number string
+	// applicable says whether amendment a of order o is one the transaction goes on to apply.
+	applicable := func(o *order.Order, a *amendment.Amendment) bool {
+		return a != nil && a.Status == amendment.Approved && a.Version == cmd.ExpectedVersion && o.Status == order.Active &&
+			!a.Stale(amendment.Order{Status: orderrev.Active, Current: current(o)})
+	}
 	h.prepare = func(ctx context.Context) error {
+		number = ""
 		o, _, err := s.orderOf(ctx, cmd.OrderID)
 		if err != nil || o == nil {
 			return err
@@ -541,7 +560,14 @@ func (s Service) ApplyAmendment(ctx context.Context, cmd api.ApplyAmendment) (ap
 		if in, err = s.amendmentInputs(ctx, cmd.OrderID, a.Content.Proposal, "/proposal", s.Clock.Now()); err != nil {
 			return err
 		}
-		h.industry, err = s.orderIndustryOf(ctx, cmd.OrderID)
+		if h.industry, err = s.orderIndustryOf(ctx, cmd.OrderID); err != nil {
+			return err
+		}
+		if !applicable(o, a) {
+			return nil // the transaction refuses it; no number is taken
+		}
+		number, err = s.issueNumber(ctx, api.CommandApplyAmendment, cmd.IdempotencyKey, polapi.DocumentTypeOrderAmendment,
+			api.AmendmentRef(cmd.OrderID, cmd.AmendmentID), cmd.SequenceRef)
 		return err
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
@@ -558,8 +584,7 @@ func (s Service) ApplyAmendment(ctx context.Context, cmd api.ApplyAmendment) (ap
 			}
 		}
 		var upstream []quote.Entry
-		if a := h.o.Amendment(cmd.AmendmentID); a != nil && a.Status == amendment.Approved && a.Version == cmd.ExpectedVersion &&
-			h.o.Status == order.Active && !a.Stale(amendment.Order{Status: orderrev.Active, Current: current(h.o)}) {
+		if a := h.o.Amendment(cmd.AmendmentID); applicable(h.o, a) {
 			var err error
 			if h.o.DocumentProfile == string(plugin.ProfileApparel) {
 				// An apparel order (order_industry.go): the lines the order has once the amendment is
@@ -616,6 +641,13 @@ func (s Service) ApplyAmendment(ctx context.Context, cmd api.ApplyAmendment) (ap
 		if err != nil {
 			return action.Outcome{}, err
 		}
+		if number == "" {
+			// The amendment became applicable after Prepare read it: nothing was numbered for it.
+			return action.Outcome{}, errors.New("trd: the amendment's number was not prepared")
+		}
+		if err = a.TakeNumber(number); err != nil {
+			return action.Outcome{}, err
+		}
 		if len(grown) > 0 {
 			for i := range grown {
 				grown[i].OrderRevision = h.o.OrderRevision
@@ -630,6 +662,7 @@ func (s Service) ApplyAmendment(ctx context.Context, cmd api.ApplyAmendment) (ap
 		// As in OrderActivated: whether and which reservation covers the new revision (PL-12).
 		fields["credit_guard"], fields["credit_reservation_id"] = entryValue(credit, api.GuardSTLCredit), entryValue(credit, api.EvidenceCreditReservation)
 		fields["applied_at"] = kernel.FormatTimestamp(a.Applied.Act.At)
+		fields["amendment_number"] = a.Number // the amendment's formal number (S7-12)
 		return h.saveAmendment(ctx, exec, a, h.amendmentEvent(api.EventOrderAmended, a, fields))
 	}
 	return s.runAmendment(ctx, api.CommandApplyAmendment, cmd.IdempotencyKey, cmd.OrderID, "", cmd, cmd.Validate(), h, cmd.AmendmentID)
@@ -748,7 +781,7 @@ func amendmentViews(o *order.Order, v *api.OrderView) {
 	st := amendment.Order{Status: orderrev.Status(o.Status), Current: current(o)}
 	for _, a := range o.Amendments {
 		doc, _ := a.Document()
-		av := api.OrderAmendmentView{AmendmentID: a.ID, Version: a.Version, Status: string(a.Status), BaseRevision: a.Content.Base.Revision,
+		av := api.OrderAmendmentView{AmendmentID: a.ID, Number: a.Number, Version: a.Version, Status: string(a.Status), BaseRevision: a.Content.Base.Revision,
 			BaseHash: a.Content.Base.Hash, AmendmentHash: a.Hash, Content: string(doc), Preparers: a.Preparers(), OpenItems: a.OpenItems(),
 			Stale: a.Stale(st)}
 		if x := a.Submitted; x != nil {

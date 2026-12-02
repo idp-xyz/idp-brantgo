@@ -34,7 +34,8 @@ internal/contexts/cat/            CAT: SKUs and specification revisions, item-co
                                   parameters, sample approvals and SampleGuard v1 (S7-02); SkuStyleProfile v1 for INQ and
                                   TRD (S7-03)
 internal/contexts/inq/            INQ: customer RFQs draft, ready, cancelled, closed; RfqLineRef and RfqRef (with customer and
-                                  contact) lookups, RfqGuard v1
+                                  contact) lookups, RfqGuard v1; an inquiry takes its formal number from POL when its
+                                  scope is confirmed (S7-12 batch 1)
 internal/contexts/sup/            SUP: supplier RFQs; supplier offers, purchase terms and logistics offers in sealed
                                   revisions (verify/publish independently, supersede, withdraw/retire);
                                   SupplyConditionRef lookup and SupplyConditionGuard v1
@@ -49,7 +50,9 @@ internal/contexts/pol/            POL: twenty configuration kinds (S3 adds legal
                                   rule issues and whether its publication would be refused, and the lists of counters
                                   and issued numbers, which the workbench's 单据编号 page reads, S7-11; the read of a
                                   configuration states its history from the audit trail: who saved, published, retired
-                                  or discarded which revision, when and why),
+                                  or discarded which revision, when and why; a number.issue that names the document
+                                  type instead of a sequence is numbered by the company's one sequence in force for
+                                  the type and refused when there is none or more than one, S7-12),
                                   foundation snapshots; the sales price list (kind sales_price, one price per
                                   configuration, with its lookup) and the pricing policy's target margin (S4 G4a)
 internal/contexts/cst/            CST: costing contexts and measurements in sealed revisions, the calculation rules, cost
@@ -78,7 +81,10 @@ internal/contexts/trd/            TRD (S3; S5 wiring): QuoteRoot working drafts,
                                   cancellation, short closing and closing (FUL and PUR facts not wired); the S/C and PI
                                   of an order revision (order-text/0.1.0 with the source quote's legal terms, POL
                                   template and number, bytes and commit evidence in one transaction, stale once the
-                                  order is amended) and their signed and countersigned copies (EVD files)
+                                  order is amended) and their signed and countersigned copies (EVD files); an order
+                                  takes its own formal number from POL when it is activated — the number of its sales
+                                  contract, one for the order and its S/C, whichever command runs first; the quote's
+                                  number stays beside it — and an amendment takes one when it is applied (S7-12 batch 1)
 internal/contexts/pur/            PUR (S3, S5): purchase drafts binding active order lines to chosen supply condition
                                   lines (immutable, hashed, not committed; server calculation of MOQ, multiples, tiers, tax
                                   and delivery; costing comparison), the demand allocation ledger per order line (several

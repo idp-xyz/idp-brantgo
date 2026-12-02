@@ -91,8 +91,9 @@ func polCommands(c POL) *commandSet {
 		Reason          string   `json:"reason"`
 	}
 	type issueNumber struct {
-		Sequence    configRefJSON `json:"sequence"`
-		BusinessRef string        `json:"business_ref"`
+		Sequence     configRefJSON `json:"sequence"`
+		BusinessRef  string        `json:"business_ref"`
+		DocumentType string        `json:"document_type"`
 	}
 	type snapshot struct {
 		ID      string          `json:"id"`
@@ -123,7 +124,7 @@ func polCommands(c POL) *commandSet {
 			return polapi.Retire{IdempotencyKey: key, Kind: a.Kind, ConfigID: a.ID, ExpectedVersion: v, Reason: a.Reason}, err
 		}, c.Retire),
 		polapi.CommandIssueNumber: handle(func(key string, a issueNumber) (polapi.IssueNumber, error) {
-			return polapi.IssueNumber{IdempotencyKey: key, Sequence: a.Sequence.api(), BusinessRef: a.BusinessRef}, nil
+			return polapi.IssueNumber{IdempotencyKey: key, Sequence: a.Sequence.api(), BusinessRef: a.BusinessRef, DocumentType: a.DocumentType}, nil
 		}, c.IssueNumber),
 		polapi.CommandCaptureSnapshot: handle(func(key string, a snapshot) (polapi.CaptureSnapshot, error) {
 			cmd := polapi.CaptureSnapshot{IdempotencyKey: key, SnapshotID: a.ID, Purpose: a.Purpose}

@@ -72,6 +72,7 @@ type candidateWorld struct {
 // company's records, the masters the RFQ needs, and the inquiry file the clerk uploaded.
 func candidateSetup(t *testing.T) candidateWorld {
 	w := newWorld(t)
+	w.salesNumbers() // a confirmed inquiry takes its number (S7-12)
 	scope := w.scope("company.A")
 	admin := w.actor("admin", allPermissions...)
 	w.source(admin, "src.1", "合成主数据核实资料")

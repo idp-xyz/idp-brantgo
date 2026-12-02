@@ -25,8 +25,25 @@ import (
 // order.activate (human; WBS S3-07, S3-13; TRD-INV-013, 014, 016, 017, 021; ADR-BR-004, ADR-BR-013;
 // SC-04, SC-07, BC-AT13).
 //
-// Before TRD's transaction, Prepare reads from POL the sales exchange rate the source revision was
-// calculated with and the pricing policy's maximum age (ConfigRef v1, R15), as a formalization does.
+// Before TRD's transaction — after the ledger authorized the command and found no stored result
+// for its key — Prepare:
+//
+//  1. reads from POL the sales exchange rate the source revision was calculated with and the
+//     pricing policy's maximum age (ConfigRef v1, R15), as a formalization does, and what an
+//     industry order's guards read;
+//  2. reads the quote root and the order in a TRD transaction of its own and runs every check the
+//     command transaction will run (admitActivation and Order.Activate, on the order as read), so a
+//     refusal costs no number (S7-12), as a formalization does (formalize.go);
+//  3. has POL issue the order's own number (number.issue as the activating human, NumberIssue v1,
+//     R15; document type order, business reference the order ID — the reference
+//     order.document.generate numbers the S/C with). POL returns the number a business reference
+//     already has: an activation that is rolled back and sent again activates with the same number,
+//     an order whose S/C was generated first is activated with the S/C's number, and an order never
+//     activated leaves a gap in the sequence and nothing else.
+//
+// The number is the one thing Prepare hands the transaction besides what it read: nothing of the
+// sequence is bound into the order (its revision, its hash and its review were sealed before), so
+// the transaction has no ConfigGuard to run for it.
 //
 // In the transaction (tactical lockOrder, ADR-BR-011):
 //
@@ -56,10 +73,11 @@ import (
 //     order (TRADE_COMPLIANCE_NOT_CLEAR, PARTY_SCREENING_NOT_CLEAR, CREDIT_RESERVATION_REQUIRED):
 //     never risks, so no order approval overrides them;
 //  8. every risk acknowledged by the approval (order.Activate: ORDER_RISK_UNACKNOWLEDGED);
-//  9. the writes: the commit evidence — with what CNX and STL answered: the check, its decision and
-//     regulation revision; the reservation, its amount and basis — the order active at its next
-//     row version, then the ledger's action result, audit entry and OrderActivated (TRD-INV-016:
-//     all or nothing).
+//  9. the writes: the order's number, when it had none (Order.TakeNumber; a statement of its own,
+//     before the rest); the commit evidence — with what CNX and STL answered: the check, its
+//     decision and regulation revision; the reservation, its amount and basis — the order active at
+//     its next row version, then the ledger's action result, audit entry and OrderActivated
+//     (TRD-INV-016: all or nothing).
 
 // orderFX reads, before a transaction of order id, the sales exchange rate its source revision was
 // calculated with and the pricing policy's maximum age (the zero value: no sales rate, or a rate POL
@@ -334,38 +352,101 @@ func (s Service) admitActivation(ctx context.Context, exec bentopg.Executor, h *
 	return in, in.upstream.refusal
 }
 
+// orderNumber has POL issue the number of order orderID for the command name sent with key (document
+// type order, business reference the order ID), from the sequence named or, without one, as POL
+// settles it: the number the order has, or the company's one sequence in force for the type. POL's
+// refusals of a sequence come back at /args/sequence_ref.
+func (s Service) orderNumber(ctx context.Context, name, key, orderID string, sequence *api.ConfigRef) (string, error) {
+	return s.issueNumber(ctx, name, key, polapi.DocumentTypeOrder, orderID, sequence)
+}
+
+// issueNumber is NumberIssue v1 for a command that names its sequence optionally (S7-12).
+func (s Service) issueNumber(ctx context.Context, name, key, documentType, businessRef string, sequence *api.ConfigRef) (string, error) {
+	cmd := polapi.IssueNumber{IdempotencyKey: numberKey(name, key), DocumentType: documentType, BusinessRef: businessRef}
+	if sequence != nil {
+		cmd.Sequence = polapi.ConfigRef{Kind: sequence.Kind, ConfigID: sequence.ID, Revision: sequence.Revision}
+	}
+	issued, err := s.Upstream.Numbers.IssueNumber(ctx, cmd)
+	if err != nil {
+		for _, from := range []string{"/args/sequence", "/args/document_type", "/args/business_ref"} {
+			err = moved(err, from, "/args/sequence_ref")
+		}
+		return "", err
+	}
+	return issued.ObjectID, nil
+}
+
 // ActivateOrder activates a draft order on its approved review (order.activate).
 func (s Service) ActivateOrder(ctx context.Context, cmd api.ActivateOrder) (api.OrderReceipt, error) {
 	h := &orderCommand{s: s, orderID: cmd.OrderID, reviewID: cmd.ReviewID}
 	var fx salesFX
+	var number string
+	// activate judges the activation on x — the quote root and the order as read, or as locked — at
+	// now and makes the order active: every check of the command, in its order.
+	activate := func(ctx context.Context, exec bentopg.Executor, d authorization.Decision, x *orderCommand, now time.Time) (activation, *order.Commit, error) {
+		if err := x.admit(ctx, exec, d, "/args/order_id"); err != nil {
+			return activation{}, nil, err
+		}
+		in, err := s.admitActivation(ctx, exec, x, cmd.ExpectedVersion, cmd.ReviewID, fx, now)
+		if err != nil {
+			return in, nil, err
+		}
+		up := in.upstream
+		c, err := x.o.Activate(order.Activation{Review: in.review, IdempotencyKey: cmd.IdempotencyKey, Risks: up.risks, ApprovalID: in.approval.ID,
+			CostSnapshotID: up.adoptable.Ref.SnapshotID, Upstream: up.entries, ControlEpoch: x.q.Control.Epoch}, d.Actor, d.Epoch, now)
+		return in, c, err
+	}
 	h.prepare = func(ctx context.Context) error {
+		number = ""
 		var err error
 		if fx, err = s.orderFX(ctx, cmd.OrderID); err != nil {
 			return err
 		}
-		h.industry, err = s.orderIndustryOf(ctx, cmd.OrderID)
+		if h.industry, err = s.orderIndustryOf(ctx, cmd.OrderID); err != nil {
+			return err
+		}
+		// The activation as the transaction will judge it, on the order as read: an order that is not
+		// activated takes no number.
+		err = s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+			x := &orderCommand{s: s, orderID: cmd.OrderID, reviewID: cmd.ReviewID, industry: h.industry}
+			quoteID, err := postgres.OrderQuote(ctx, exec, scope(ctx), cmd.OrderID)
+			if err != nil {
+				return err
+			}
+			if quoteID != "" {
+				if x.q, err = postgres.LoadQuote(ctx, exec, scope(ctx), quoteID, postgres.NoLock); err != nil {
+					return err
+				}
+				if x.o, err = postgres.LoadOrder(ctx, exec, scope(ctx), cmd.OrderID, postgres.NoLock); err != nil {
+					return err
+				}
+			}
+			_, _, err = activate(ctx, exec, d, x, s.Clock.Now())
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		number, err = s.orderNumber(ctx, api.CommandActivateOrder, cmd.IdempotencyKey, cmd.OrderID, cmd.SequenceRef)
 		return err
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
-		if err := h.admit(ctx, exec, d, "/args/order_id"); err != nil {
+		now := s.Clock.Now()
+		in, c, err := activate(ctx, exec, d, h, now)
+		if err != nil {
 			return action.Outcome{}, err
 		}
-		now := s.Clock.Now()
-		in, err := s.admitActivation(ctx, exec, h, cmd.ExpectedVersion, cmd.ReviewID, fx, now)
-		if err != nil {
+		if err = h.o.TakeNumber(number); err != nil {
 			return action.Outcome{}, err
 		}
 		up := in.upstream
-		c, err := h.o.Activate(order.Activation{Review: in.review, IdempotencyKey: cmd.IdempotencyKey, Risks: up.risks, ApprovalID: in.approval.ID,
-			CostSnapshotID: up.adoptable.Ref.SnapshotID, Upstream: up.entries, ControlEpoch: h.q.Control.Epoch}, d.Actor, d.Epoch, now)
-		if err != nil {
-			return action.Outcome{}, err
-		}
 		src, r := h.o.Source, in.review
 		// credit_guard and credit_reservation_id tell STL's consumer (PL-12) whether a reservation
 		// covered the order and which: nothing is consumed for an order paid before shipment.
+		// number is the number of the quote the order converts, as the event always carried it;
+		// order_number is the order's own (S7-12).
 		return h.save(ctx, exec, string(h.o.Status), h.event(api.EventOrderActivated, map[string]any{"number": src.Number,
-			"acceptance_id": src.AcceptanceID, "arrival_at": kernel.FormatTimestamp(src.ArrivalAt),
+			"order_number": h.o.Number, "acceptance_id": src.AcceptanceID, "arrival_at": kernel.FormatTimestamp(src.ArrivalAt),
 			"quote_expires_at": kernel.FormatTimestamp(src.ExpiresAt), "review_id": r.ID, "reviewer_id": r.Decided.By.ID,
 			"review_expires_at": kernel.FormatTimestamp(r.ExpiresAt), "formalization_approval_id": in.approval.ID,
 			"risks_acknowledged": len(up.risks), "unchecked_guards": joinGuards(up.unchecked),

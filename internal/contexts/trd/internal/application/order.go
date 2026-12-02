@@ -495,7 +495,8 @@ func (s Service) orderOf(ctx context.Context, id string) (*order.Order, *quote.Q
 // orderView is an order as GetOrder shows it at now.
 func orderView(o *order.Order, now time.Time) api.OrderView {
 	src := o.Source
-	v := api.OrderView{OrderID: o.ID, DocumentProfile: o.DocumentProfile, QuoteID: src.QuoteID, BusinessRevision: src.Revision, BusinessHash: src.BusinessHash, Number: src.Number,
+	v := api.OrderView{OrderID: o.ID, OrderNumber: o.Number, DocumentProfile: o.DocumentProfile, QuoteID: src.QuoteID, BusinessRevision: src.Revision,
+		BusinessHash: src.BusinessHash, QuoteNumber: src.Number, Number: src.Number,
 		DocumentSHA256: src.DocumentSHA256, AcceptanceID: src.AcceptanceID, AcceptanceVersion: src.AcceptanceVersion, ArrivalAt: src.ArrivalAt,
 		ArrivalBasis: src.ArrivalBasis, QuoteExpiresAt: src.ExpiresAt, Slot: o.Slot, OrderRevision: o.OrderRevision, OrderHash: o.OrderHash,
 		Snapshot: string(o.Snapshot), Status: string(o.Status), RowVersion: o.RowVersion, PreparedBy: o.Prepared.By, PreparedAt: o.Prepared.At,

@@ -288,7 +288,7 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		db, err = p.newDB()
 	}
 	if err == nil {
-		c.INQ, err = inq.New(db, c.EVD, c.PTY, c.CAT)
+		c.INQ, err = inq.New(db, c.EVD, c.PTY, c.CAT, c.POL)
 		if err == nil && c.CRM != nil {
 			c.INQ.SetOpportunityLookup(c.CRM)
 		}

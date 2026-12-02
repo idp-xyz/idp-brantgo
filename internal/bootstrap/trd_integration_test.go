@@ -55,6 +55,7 @@ type trdWorld struct {
 
 func newTrdWorld(t *testing.T) *trdWorld {
 	w, f, _ := newFrozenWorld(t)
+	w.salesNumbers() // an activated order and an applied amendment take their numbers (S7-12)
 	q := &trdWorld{scenWorld: w, snap: f, proof: []trdapi.Evidence{{SourceID: "evidence", Locator: "合成核实依据"}}}
 	ed, rv := w.author, w.reviewer
 	_, err := w.c.PTY.ReviseParty(ed, ptyapi.ReviseParty{IdempotencyKey: w.key(), PartyID: "customer.1", ExpectedVersion: 2, Reason: "补充地址"})

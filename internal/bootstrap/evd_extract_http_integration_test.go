@@ -19,6 +19,7 @@ import (
 // corrections the RFQ shows. A text with a file_extract and an unknown member are refused.
 func TestFileExtractAndVerifiedLinesOverHTTP(t *testing.T) {
 	w := newWorld(t)
+	w.salesNumbers() // the confirmed inquiry takes its number (S7-12)
 	is := newIssuer(t)
 	handler, err := w.platform.API(bootstrap.APIConfig{Issuer: is.srv.URL, Audience: "brant-api", AllowInsecureHTTP: true})
 	w.must(err)

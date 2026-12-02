@@ -79,6 +79,10 @@ const (
 	MaxCandidates   = 10 // candidate values of one pending field
 )
 
+// documentNumber is the form of a document number POL issues: 1 to 64 upper-case letters, digits
+// and hyphens, not starting with a hyphen.
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
 // quantityPattern is the Python T01 quantity: a decimal string from 0 to 1,000,000 with at most six
 // fractional digits; a known quantity must also be positive.
 var quantityPattern = regexp.MustCompile(`^(?:(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,6})?|1000000(?:\.0{1,6})?)$`)
@@ -160,13 +164,33 @@ type SaveRfq struct {
 // the draft was proposed by an AI actor, every line must be verified (SD-07: AI output is a
 // candidate). A pending field must be verified; each verified field is recorded as a correction.
 // Left out of the request hash while empty.
+//
+// The confirmation gives the inquiry its formal number (S7-12; document type rfq): POL issues it
+// before INQ's transaction, as the confirming human (number.issue, NumberIssue v1, Context Map
+// R47), for the RFQ ID as business reference, so a confirmation tried again gets the same number.
+// SequenceRef names the POL number_sequence revision to number from; without it the company's one
+// sequence in force for customer inquiries numbers it. POL's refusals come back at
+// /args/sequence_ref: CONFIG_NOT_ACTIVE when no sequence is in force for the type (or the one named
+// is not), BUSINESS_KEY_CONFLICT when several are and none is named, REFERENCE_INVALID for a
+// sequence of another document type. Left out of the request hash while absent.
 type ConfirmRfqScope struct {
 	IdempotencyKey  string
 	RfqID           string
 	ExpectedVersion int64
 	EvidenceIDs     []string
 	VerifiedLines   []LineVerification `json:",omitempty"`
+	SequenceRef     *ConfigRef         `json:",omitempty"`
 }
+
+// ConfigRef names a POL configuration revision (ConfigRef v1): here a number_sequence.
+type ConfigRef struct {
+	Kind     string
+	ID       string
+	Revision int64
+}
+
+// KindNumberSequence is the POL kind a SequenceRef names.
+const KindNumberSequence = "number_sequence"
 
 // LineVerification is the human's verification of one draft line; no fields verifies the line as
 // it is.
@@ -308,6 +332,16 @@ func (c ConfirmRfqScope) Validate() error {
 	}
 	if err := uniqueIDs(c.EvidenceIDs, 1, "/args/evidence_ids"); err != nil {
 		return err
+	}
+	if r := c.SequenceRef; r != nil {
+		switch {
+		case r.Kind != KindNumberSequence:
+			return schema("/args/sequence_ref/kind")
+		case !kernel.ValidIdentifier(r.ID):
+			return schema("/args/sequence_ref/id")
+		case r.Revision < 1 || r.Revision > 2147483647:
+			return schema("/args/sequence_ref/revision")
+		}
 	}
 	if len(c.VerifiedLines) > MaxLines {
 		return schema("/args/verified_lines")
@@ -476,8 +510,12 @@ type Confirmation struct {
 
 // RfqView is an RFQ as its reader sees it. SourceIDs are every source the RFQ uses: its own
 // source list, the lines' sources and the confirmation evidence.
+//
+// Number is the inquiry's formal number, which it takes when its scope is confirmed (S7-12): empty
+// for a draft, and for an inquiry confirmed before inquiries were numbered, which keeps none.
 type RfqView struct {
 	RfqID            string
+	Number           string
 	Status           string
 	RowVersion       int64
 	CustomerID       string
@@ -495,11 +533,13 @@ type RfqView struct {
 }
 
 // RfqQuery asks for a page of the RFQs the caller sees, most recently changed first
-// (kernel.ListCursor). Status and CustomerID narrow the list when set. After is the Next of the
-// previous page, empty for the first. Limit is 0 (kernel.DefaultListPage) to kernel.MaxListPage.
+// (kernel.ListCursor). Status and CustomerID narrow the list when set, and Number to the inquiry
+// that has this formal number. After is the Next of the previous page, empty for the first. Limit
+// is 0 (kernel.DefaultListPage) to kernel.MaxListPage.
 type RfqQuery struct {
 	Status     string
 	CustomerID string
+	Number     string
 	After      string
 	Limit      int
 }
@@ -514,6 +554,8 @@ func (q RfqQuery) Validate() error {
 		return schema("/status")
 	case q.CustomerID != "" && !kernel.ValidIdentifier(q.CustomerID):
 		return schema("/customer_id")
+	case q.Number != "" && !documentNumber.MatchString(q.Number):
+		return schema("/number")
 	}
 	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
 		return schema("/" + field)
@@ -522,9 +564,11 @@ func (q RfqQuery) Validate() error {
 }
 
 // RfqSummary is one RFQ of a list: what a worklist shows before the RFQ is opened. Unresolved is
-// the number of fields still to be resolved before the scope can be confirmed.
+// the number of fields still to be resolved before the scope can be confirmed. Number is the
+// inquiry's formal number, empty until it has one (RfqView).
 type RfqSummary struct {
 	RfqID           string
+	Number          string
 	Status          string
 	RowVersion      int64
 	CustomerID      string

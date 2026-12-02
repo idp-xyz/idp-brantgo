@@ -407,10 +407,27 @@ type Retire struct {
 // passed over and the next free number is issued; the event counts the values passed over. After
 // 10000 of them the request is BUSINESS_KEY_CONFLICT at the sequence, and at the sequence's last
 // value SEQUENCE_EXHAUSTED, each naming the sequence that holds those numbers.
+//
+// Which sequence (S7-12). A request names the sequence, the document type, or both:
+//
+//   - Sequence alone: that revision issues, as it always did.
+//   - DocumentType alone: the business reference gets the number it has of that type, whichever
+//     sequence issued it; when it has none, the company's one number sequence in force for the
+//     type issues — the sequence the catalogue of document types (DocumentTypeScheme) states as in
+//     force. None in force is CONFIG_NOT_ACTIVE and more than one BUSINESS_KEY_CONFLICT, both at
+//     /args/document_type with a reason that says what to do: publish a rule for the type, or
+//     name the sequence to use.
+//   - Both: the sequence issues and must number that document type (REFERENCE_INVALID at
+//     /args/sequence), so a caller that numbers one kind of document cannot be handed a number of
+//     another.
+//
+// DocumentType is left out of the request hash while empty, so a request that names a sequence
+// alone is the request it was.
 type IssueNumber struct {
 	IdempotencyKey string
-	Sequence       ConfigRef // a number_sequence revision in force
+	Sequence       ConfigRef // a number_sequence revision in force; the zero value names none
 	BusinessRef    string    // the downstream object the number is for, such as a quote ID
+	DocumentType   string    `json:",omitempty"` // one of DocumentTypes; required when no sequence is named
 }
 
 // CaptureSnapshot records the exact configuration revisions a calculation adopts, with their
@@ -471,11 +488,16 @@ func (c IssueNumber) Validate() error {
 	if !kernel.ValidIdentifier(c.IdempotencyKey) {
 		return schema("/idempotency_key")
 	}
-	if err := c.Sequence.Validate("/args/sequence"); err != nil {
-		return err
+	if c.Sequence != (ConfigRef{}) || c.DocumentType == "" {
+		if err := c.Sequence.Validate("/args/sequence"); err != nil {
+			return err
+		}
+		if c.Sequence.Kind != KindNumberSequence {
+			return schema("/args/sequence/kind")
+		}
 	}
-	if c.Sequence.Kind != KindNumberSequence {
-		return schema("/args/sequence/kind")
+	if c.DocumentType != "" && !DocumentTypeKnown(c.DocumentType) {
+		return schema("/args/document_type")
 	}
 	if !kernel.ValidIdentifier(c.BusinessRef) {
 		return schema("/args/business_ref")

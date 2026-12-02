@@ -39,7 +39,9 @@
 package amendment
 
 import (
+	"errors"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -180,8 +182,12 @@ type Application struct {
 // every change of it (expected_version). Prepared holds every preparation in order (the preparers,
 // 编制人), Submitted, Decided (approve or reject), Applied and Withdrawn what moved it on.
 type Amendment struct {
-	ID        string
-	OrderID   string
+	ID      string
+	OrderID string
+	// Number is the amendment's formal number (S7-12; POL document type order_amendment), taken
+	// when it is applied (TakeNumber) and never changed; empty before, and for an amendment applied
+	// before amendments were numbered.
+	Number    string
 	Content   Content
 	Hash      string
 	Status    Status
@@ -193,6 +199,18 @@ type Amendment struct {
 	Withdrawn *quote.Act
 	Fresh     bool
 	Changed   bool
+}
+
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
+// TakeNumber gives the amendment the number POL issued for it, in the command that applied it: an
+// applied amendment without a number takes it once. Anything else is a fault of the caller.
+func (a *Amendment) TakeNumber(number string) error {
+	if a.Status != Applied || a.Number != "" || !documentNumber.MatchString(number) {
+		return errors.New("trd: an amendment takes its number once, as it is applied")
+	}
+	a.Number, a.Changed = number, true
+	return nil
 }
 
 // Order is what the amendment rules read of the order: its state and current revision.

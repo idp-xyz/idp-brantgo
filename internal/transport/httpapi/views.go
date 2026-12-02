@@ -244,6 +244,7 @@ type confirmationJSON struct {
 type rfqJSON struct {
 	OK               bool              `json:"ok"`
 	RfqID            string            `json:"rfq_id"`
+	Number           string            `json:"number,omitempty"` // the inquiry's formal number, once its scope is confirmed (S7-12)
 	Status           string            `json:"status"`
 	RowVersion       int64             `json:"row_version"`
 	CustomerID       string            `json:"customer_id,omitempty"`
@@ -270,7 +271,7 @@ func rfqView(v inqapi.RfqView) rfqJSON {
 	if v.DocumentProfile != "" && v.DocumentProfile != "generic" {
 		profile = v.DocumentProfile
 	}
-	out := rfqJSON{OK: true, RfqID: v.RfqID, Status: v.Status, RowVersion: v.RowVersion, CustomerID: v.CustomerID, ContactID: v.ContactID,
+	out := rfqJSON{OK: true, RfqID: v.RfqID, Number: v.Number, Status: v.Status, RowVersion: v.RowVersion, CustomerID: v.CustomerID, ContactID: v.ContactID,
 		OpportunityID: v.OpportunityID, DocumentProfile: profile, Lines: []lineJSON{}, SourceIDs: v.SourceIDs, UnresolvedFields: v.UnresolvedFields, Corrections: []correctionJSON{}}
 	for _, l := range v.Lines {
 		line := lineJSON{LineID: l.LineID, SkuID: l.SkuID, Quantity: l.Quantity, UOM: l.UOM, RequestedItem: l.RequestedItem,

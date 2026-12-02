@@ -44,6 +44,8 @@ package order
 
 import (
 	"encoding/json"
+	"errors"
+	"regexp"
 	"slices"
 	"time"
 
@@ -205,8 +207,16 @@ type Closure struct {
 
 // Order is the SalesOrder aggregate.
 type Order struct {
-	ID              string
-	Source          Source
+	ID     string
+	Source Source
+	// Number is the order's own formal number (S7-12; POL document type order): the number of the
+	// sales contract. POL issues one number of that type for the order ID, so the order and every
+	// revision's S/C document carry the same one; the order takes it from whichever of
+	// order.activate and order.document.generate (an S/C) runs first, once (TakeNumber). Empty until
+	// then, and for an order that was active before orders were numbered and has no S/C. It is not
+	// Source.Number, the number of the quote the order converts.
+	Number          string
+	NumberFresh     bool // the number was taken by this command: to write
 	Slot            string
 	OrderRevision   int64  // the current order revision: 1, then one more with each applied amendment (active.go)
 	Snapshot        []byte // canonical JSON (snapshot.go): revision 1
@@ -239,6 +249,24 @@ type Order struct {
 	NewRevision      *orderrev.Revision // the revision an apply produced, to write
 	Fresh            bool
 	Changed          bool
+}
+
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
+// TakeNumber gives the order the number POL issued for it (document type order, business
+// reference the order ID). An order that has none takes it; an order that has one must be given
+// the same one, since POL keeps one number per business reference. Anything else is a fault — POL
+// answered for another reference, or the caller passed no number — and never a rejection.
+func (o *Order) TakeNumber(number string) error {
+	switch {
+	case !documentNumber.MatchString(number):
+		return errors.New("trd: an order's number is a document number POL issued")
+	case o.Number == "":
+		o.Number, o.NumberFresh = number, true
+	case o.Number != number:
+		return errors.New("trd: order " + o.ID + " has number " + o.Number + "; POL issued " + number + " for it")
+	}
+	return nil
 }
 
 // Preparation is what order.prepare names: the order to create, the formal revision and business

@@ -39,7 +39,9 @@ import (
 //     the legal terms the order revision carries from its source quote (never POL's current ones);
 //  4. has POL issue the number for the order (number.issue as the acting actor, NumberIssue v1,
 //     Context Map R15; business reference the order ID, so a retry, and every later revision's
-//     document of the kind, gets the same number back).
+//     document of the kind, gets the same number back). For an S/C that number is the order's own
+//     (S7-12): the one order.activate takes for the same reference, whichever command runs first,
+//     and the order's row holds it from then on (Order.TakeNumber; it moves no row version).
 //
 // In the transaction: the quote root FOR UPDATE, the order FOR UPDATE (orderCommand), the authority
 // guard row FOR SHARE (the ledger's Authorize); visibility, the object control and CheckDocument on
@@ -128,6 +130,14 @@ func (s Service) GenerateOrderDocument(ctx context.Context, cmd api.GenerateOrde
 		g, err := p.Generate(in.number)
 		if err != nil {
 			return action.Outcome{}, err
+		}
+		if cmd.DocumentKind == api.DocumentSalesContract {
+			// One sales order, one number (S7-12): the S/C's number is the order's own. POL issued it
+			// for the order ID, the reference order.activate asks with: an order that has none takes
+			// it here, and an order that has one was given the same.
+			if err = h.o.TakeNumber(in.number); err != nil {
+				return action.Outcome{}, err
+			}
 		}
 		doc, err := h.o.AddDocument(order.Generation{Generated: g, IdempotencyKey: cmd.IdempotencyKey, ControlEpoch: h.q.Control.Epoch,
 			Upstream: upstream}, d.Actor, d.Epoch, now)

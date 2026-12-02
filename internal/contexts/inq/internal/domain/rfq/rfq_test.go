@@ -112,3 +112,26 @@ func TestChecksRunInContractOrder(t *testing.T) {
 		}
 	}
 }
+
+// An RFQ takes its formal number once, as its scope is confirmed (S7-12): not as a draft, not a
+// second time, and only a document number as POL issues them.
+func TestAnRfqTakesItsNumberOnceWhenConfirmed(t *testing.T) {
+	r := ready()
+	if err := r.TakeNumber("INQ-2026-00001"); err == nil || r.Number != "" {
+		t.Fatal("a draft took a number")
+	}
+	if err := confirm(r, []string{"src.1"}, kernel.ActorRef{Kind: kernel.ActorHuman, ID: "alice"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "inq-2026-1", "-INQ1", "INQ 1"} {
+		if err := r.TakeNumber(bad); err == nil || r.Number != "" {
+			t.Fatalf("%q was taken as a number", bad)
+		}
+	}
+	if err := r.TakeNumber("INQ-2026-00001"); err != nil || r.Number != "INQ-2026-00001" {
+		t.Fatalf("%q, %v", r.Number, err)
+	}
+	if err := r.TakeNumber("INQ-2026-00002"); err == nil || r.Number != "INQ-2026-00001" {
+		t.Fatalf("a second number: %q, %v", r.Number, err)
+	}
+}

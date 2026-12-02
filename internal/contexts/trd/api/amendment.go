@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"time"
 
@@ -239,11 +241,34 @@ type DecideAmendment struct {
 }
 
 // ApplyAmendment applies approved amendment AmendmentID. Human only.
+//
+// The application gives the amendment its formal number (S7-12; POL document type
+// order_amendment): POL issues it before TRD's transaction, as the applying human (number.issue,
+// NumberIssue v1, R15), for the business reference AmendmentRef names, so an application tried
+// again gets the same number. It is asked only for an amendment that is approved at
+// ExpectedVersion on an active order it is not stale for; what the transaction refuses after that
+// (the shipments, the credit, a sample approval) leaves the number with the amendment for its next
+// application. SequenceRef names the POL number_sequence revision to number from; without it the
+// company's one sequence in force for document type order_amendment numbers it. POL's refusals
+// come back at /args/sequence_ref, as ActivateOrder says. Left out of the request hash while absent.
 type ApplyAmendment struct {
 	IdempotencyKey  string
 	OrderID         string
 	AmendmentID     string
 	ExpectedVersion int64
+	SequenceRef     *ConfigRef `json:",omitempty"`
+}
+
+// AmendmentRef is the business reference POL numbers amendment amendmentID of order orderID for
+// (the business_ref of its issued number): "<order ID>:<amendment ID>" while that is an identifier
+// of at most 64 characters, as an amendment ID is unique in its order only; otherwise "amd." and
+// the first 60 hexadecimal digits of the SHA-256 of the two IDs joined by a line feed.
+func AmendmentRef(orderID, amendmentID string) string {
+	if ref := orderID + ":" + amendmentID; len(ref) <= 64 {
+		return ref
+	}
+	sum := sha256.Sum256([]byte(orderID + "\n" + amendmentID))
+	return "amd." + hex.EncodeToString(sum[:])[:60]
 }
 
 // WithdrawAmendment withdraws draft or pending amendment AmendmentID with a reason. Human only.
@@ -436,7 +461,10 @@ func (c ApplyAmendment) Validate() error {
 	if err := amendmentHead(c.IdempotencyKey, c.OrderID, c.AmendmentID); err != nil {
 		return err
 	}
-	return positive(c.ExpectedVersion, "/args/expected_version")
+	if err := positive(c.ExpectedVersion, "/args/expected_version"); err != nil {
+		return err
+	}
+	return sequenceRef(c.SequenceRef)
 }
 
 // Validate checks the closed contract: a reason and 0–200 evidence entries.
@@ -526,9 +554,11 @@ type OrderRevisionView struct {
 // OrderAmendmentView is an order amendment: its state and version, the revision it binds, its hash
 // and content (canonical JSON, the bytes the hash covers), who prepared, submitted, decided, applied
 // or withdrew it, the open items of its impact assessment, and whether the order has moved past the
-// revision it binds (Stale).
+// revision it binds (Stale). Number is the amendment's formal number (S7-12), which it takes when
+// it is applied: empty before, and for an amendment applied before amendments were numbered.
 type OrderAmendmentView struct {
 	AmendmentID     string
+	Number          string
 	Version         int64
 	Status          string
 	BaseRevision    int64

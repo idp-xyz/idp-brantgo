@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"maps"
 	"strconv"
+	"strings"
 	"time"
 
 	"go.idp.xyz/idp-bento-go/application"
@@ -349,23 +350,45 @@ func (s Service) IssueNumber(ctx context.Context, cmd api.IssueNumber) (api.Rece
 // numberCommand locks the counter of the sequence's document type and period, then issues. The
 // numbering library forms the number (adapters/docnumber); POL keeps the counter, the capacity and
 // the record of what was issued.
+//
+// A request that names no sequence (S7-12; api.IssueNumber) is settled in Lock, before the counter
+// can be locked: the number the business reference has of the document type, or the company's one
+// sequence in force for the type. What Lock finds wrong is answered in Apply, after the ledger
+// authorized the actor.
 type numberCommand struct {
-	s       Service
-	cmd     api.IssueNumber
-	now     time.Time
-	seq     *config.Revision
-	format  *docnumber.Sequence
-	counter *numbering.Counter
-	from    int64
+	s        Service
+	cmd      api.IssueNumber
+	now      time.Time
+	key      postgres.Key      // the sequence revision that issues: the one named, or the one in force
+	seq      *config.Revision  // nil: no such revision
+	existing *numbering.Issued // no sequence named: the number the business reference has
+	refusal  error             // no sequence named: none or several in force
+	format   *docnumber.Sequence
+	counter  *numbering.Counter
+	from     int64
 }
 
 // Lock locks the counter of the period the library names for now in the sequence's time zone: the
-// command's own root, before the ledger's authority guard (ADR-BR-011).
+// command's own root, before the ledger's authority guard (ADR-BR-011). A business reference that
+// has its number needs no counter.
 func (h *numberCommand) Lock(ctx context.Context, exec bentopg.Executor) error {
-	h.now, h.seq, h.format, h.counter, h.from = h.s.Clock.Now(), nil, nil, nil, 0
+	h.now, h.key, h.seq, h.existing, h.refusal, h.format, h.counter, h.from = h.s.Clock.Now(), postgres.Key(h.cmd.Sequence), nil, nil, nil, nil, nil, 0
 	sc := scope(ctx)
-	seq, err := postgres.LoadRevision(ctx, exec, sc, postgres.Key(h.cmd.Sequence))
-	if err != nil || seq == nil {
+	var seq *config.Revision
+	var err error
+	if h.cmd.Sequence == (api.ConfigRef{}) {
+		if h.existing, err = postgres.IssuedFor(ctx, exec, sc, h.cmd.DocumentType, h.cmd.BusinessRef); err != nil || h.existing != nil {
+			return err
+		}
+		roots, err := postgres.NumberSequences(ctx, exec, sc)
+		if err != nil {
+			return err
+		}
+		// None or several in force: Apply answers the refusal, once the ledger authorized the actor.
+		if h.key, seq, h.refusal = sequenceInForce(roots, h.cmd.DocumentType, h.now); seq == nil {
+			return nil
+		}
+	} else if seq, err = postgres.LoadRevision(ctx, exec, sc, h.key); err != nil || seq == nil {
 		return err
 	}
 	n := seq.Content.NumberSequence
@@ -381,18 +404,60 @@ func (h *numberCommand) Lock(ctx context.Context, exec bentopg.Executor) error {
 	return err
 }
 
+// sequenceInForce returns the one number sequence in force at now for documentType among the
+// company's sequences (roots, as the catalogue of document types reads them and by the catalogue's
+// own test, config.InForce on the active revision), or the refusal of a request that named none:
+// CONFIG_NOT_ACTIVE when no sequence is in force for the type and BUSINESS_KEY_CONFLICT when
+// several are, at /args/document_type, each with what a person does about it.
+func sequenceInForce(roots []postgres.SequenceRoot, documentType string, now time.Time) (postgres.Key, *config.Revision, error) {
+	var found []postgres.SequenceRoot
+	for _, r := range roots {
+		if a := r.Active; a != nil && a.Content.NumberSequence.DocumentType == documentType && config.InForce(a, now) == nil {
+			found = append(found, r)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return postgres.Key{}, nil, kernel.RejectAs(api.CodeConfigNotActive, config.Categories[api.CodeConfigNotActive], "/args/document_type",
+			"No number sequence is in force for document type "+documentType+"; publish one, or name the sequence to use")
+	case 1:
+		r := found[0]
+		return postgres.Key{Kind: api.KindNumberSequence, ConfigID: r.ID, Revision: r.Active.Number}, r.Active, nil
+	}
+	names := make([]string, len(found))
+	for i, r := range found {
+		names[i] = r.ID + " revision " + strconv.FormatInt(r.Active.Number, 10)
+	}
+	return postgres.Key{}, nil, kernel.RejectAs(numbering.CodeBusinessKeyConflict, numbering.Categories[numbering.CodeBusinessKeyConflict], "/args/document_type",
+		strconv.Itoa(len(found))+" number sequences are in force for document type "+documentType+" ("+strings.Join(names, ", ")+
+			"); name the sequence to use, or retire the others")
+}
+
 func (h *numberCommand) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+	if h.existing != nil {
+		return action.Outcome{ObjectID: h.existing.Number, RowVersion: 1, Status: api.StatusIssued}, nil
+	}
+	if h.refusal != nil {
+		return action.Outcome{}, h.refusal
+	}
 	if h.seq == nil {
 		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/sequence", "")
 	}
 	sc, n := scope(ctx), h.seq.Content.NumberSequence
+	if t := h.cmd.DocumentType; t != "" && n.DocumentType != t {
+		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/sequence", "The sequence numbers document type "+n.DocumentType+", not "+t)
+	}
 	existing, err := postgres.IssuedFor(ctx, exec, sc, n.DocumentType, h.cmd.BusinessRef)
 	if err != nil {
 		return action.Outcome{}, err
 	}
 	if existing != nil {
-		if err = numbering.Reuse(*existing, h.cmd.Sequence.ConfigID); err != nil {
-			return action.Outcome{}, err
+		// A request that named no sequence gets the number back whichever sequence issued it: another
+		// request for the reference issued it since Lock looked.
+		if h.cmd.Sequence != (api.ConfigRef{}) {
+			if err = numbering.Reuse(*existing, h.key.ConfigID); err != nil {
+				return action.Outcome{}, err
+			}
 		}
 		return action.Outcome{ObjectID: existing.Number, RowVersion: 1, Status: api.StatusIssued}, nil
 	}
@@ -407,7 +472,7 @@ func (h *numberCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 		return action.Outcome{}, err
 	}
 	issued := numbering.Issued{Number: number, DocumentType: n.DocumentType, Period: h.counter.Period, Value: h.counter.Last,
-		BusinessRef: h.cmd.BusinessRef, SequenceID: h.cmd.Sequence.ConfigID, SequenceRevision: h.cmd.Sequence.Revision}
+		BusinessRef: h.cmd.BusinessRef, SequenceID: h.key.ConfigID, SequenceRevision: h.key.Revision}
 	err = postgres.InsertIssued(ctx, exec, sc, issued, d.Actor, d.Epoch, h.now)
 	// year is the calendar year of the issue in the sequence's time zone, as it always was; period is
 	// the counter's, which is the same year for a sequence that resets annually.
@@ -545,16 +610,24 @@ func distinctNumberFormat(ctx context.Context, exec bentopg.Executor, root *conf
 }
 
 // formatCollision judges the format of revision of the number sequence id against every
-// number_sequence revision the company ever published: the key of the first one whose numbers it
-// can form, with the rejection config.publish answers for it, or neither. It is the one judgement
-// of a collision: the publication refuses with it, and the preview of a draft (PreviewNumber)
-// states it before a second person is asked to publish.
+// number_sequence revision the company ever published (collision), read now.
 func formatCollision(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, candidate *config.NumberSequence, id string,
 	revision int64) (*postgres.Key, error) {
 	published, err := postgres.PublishedNumberSequences(ctx, exec, sc)
 	if err != nil {
 		return nil, err
 	}
+	other, collides := collision(published, candidate, id, revision)
+	return other, collides
+}
+
+// collision judges the format of revision of the number sequence id against published, every
+// number_sequence revision the company ever published: the key of the first one whose numbers it
+// can form, with the rejection config.publish answers for it, or neither. It is the one judgement
+// of a collision: the publication refuses with it, and the reads that state what a publication
+// would answer (the preview of a draft, the catalogue's row of a sequence with a draft) state it
+// before a second person is asked to publish.
+func collision(published []postgres.Stored, candidate *config.NumberSequence, id string, revision int64) (*postgres.Key, error) {
 	for _, other := range published {
 		if other.Key.ConfigID == id && other.Key.Revision == revision {
 			continue

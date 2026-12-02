@@ -37,19 +37,20 @@ type DocumentType struct {
 // documentCatalogue is the table of numbering design chapter 02 (docs/00_START_HERE/tools/data/
 // document_numbering_design.json, which a test holds equal to this). The annual standard is
 // PREFIX-{yyyy}-{seq:6}, the monthly one PREFIX-{yyyy}{mm}-{seq:5}; no two standards can form the
-// same number. NumberedBy is read from the code of TRD, PUR and FUL, not from the design.
+// same number. NumberedBy is read from the code of TRD, PUR, FUL and INQ, not from the design.
 var documentCatalogue = []DocumentType{
 	{DocumentTypeQuote, "报价", "trd", []string{"quote.activate", "quote.replace"}, []string{"quote.activate", "quote.replace"}, "QT-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypePurchaseOrder, "采购订单", "pur", []string{"purchase.commitment.issue"}, []string{"purchase.commitment.issue"}, "PO-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeInvoice, "商业发票", "ful", []string{"shipment_document.prepare"}, []string{"shipment_document.prepare"}, "CI-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypePackingList, "装箱单", "ful", []string{"shipment_document.prepare"}, []string{"shipment_document.prepare"}, "PL-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeProformaInvoice, "形式发票", "trd", []string{"order.document.generate"}, []string{"order.document.generate"}, "PI-{yyyy}-{seq:6}", ResetAnnual},
-	{DocumentTypeRfq, "客户询价", "inq", []string{"rfq.confirm_scope"}, nil, "INQ-{yyyy}-{seq:6}", ResetAnnual},
+	{DocumentTypeRfq, "客户询价", "inq", []string{"rfq.confirm_scope"}, []string{"rfq.confirm_scope"}, "INQ-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeSupplierRfq, "供应商询价", "sup", []string{"supplier_rfq.save_draft"}, nil, "RFQ-{yyyy}-{seq:6}", ResetAnnual},
-	// The sales contract document takes the order's number today; the order itself is to take it
-	// when it is activated (S7-12).
-	{DocumentTypeOrder, "销售订单（销售合同）", "trd", []string{"order.activate"}, []string{"order.document.generate"}, "SC-{yyyy}-{seq:6}", ResetAnnual},
-	{DocumentTypeOrderAmendment, "合同变更", "trd", []string{"order.amendment.apply"}, nil, "SCA-{yyyy}-{seq:6}", ResetAnnual},
+	// One sales order has one number of this type (S7-12): the order takes it when it is activated,
+	// and its sales contract document carries the same one, whichever of the two commands comes
+	// first (the business reference of both is the order ID).
+	{DocumentTypeOrder, "销售订单（销售合同）", "trd", []string{"order.activate"}, []string{"order.activate", "order.document.generate"}, "SC-{yyyy}-{seq:6}", ResetAnnual},
+	{DocumentTypeOrderAmendment, "合同变更", "trd", []string{"order.amendment.apply"}, []string{"order.amendment.apply"}, "SCA-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypePurchaseOrderChange, "采购订单变更", "pur", []string{"purchase.commitment.change.apply"}, nil, "POA-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeSupplierDelivery, "供应商交货单", "pur", []string{"supplier_delivery.verify"}, nil, "SDN-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeInspection, "验货报告", "qlt", []string{"inspection.record"}, nil, "QC-{yyyy}-{seq:6}", ResetAnnual},
@@ -132,6 +133,19 @@ type SequenceState struct {
 	LastRevision    int64
 	LastStatus      string
 	Current         *CurrentRule
+	// Draft is what a publication of the working revision would answer now (S7-12), for a sequence
+	// that has one: the judgement the preview of that revision states (NumberPreview's
+	// PublicationRefusal and CollidesWith), so a page that lists drafts asks no preview per draft.
+	Draft *DraftPublication
+}
+
+// DraftPublication is what config.publish would answer for a sequence's working revision Revision
+// as far as it can be known without the publisher: PublicationRefusal and CollidesWith as
+// NumberPreview states them for that revision, both absent when nothing known refuses it.
+type DraftPublication struct {
+	Revision           int64
+	PublicationRefusal *Refusal
+	CollidesWith       *ConfigRef
 }
 
 // CurrentRule is what a sequence's revision in force produces at the catalogue's instant (At):
@@ -225,8 +239,9 @@ type NumberPreview struct {
 	At                 time.Time
 	SequenceRefusal    *Refusal
 	NumbersAt          time.Time
+	NumbersAtLocal     string // NumbersAt in TimeZone, with its offset (RFC 3339), as NextPeriod.BeginsAtLocal
 	Period             string
-	LastValue          int64
+	LastValue          *int64 // nil without NumbersAt: a revision that issues nothing more counts on no period
 	Next               *NextNumber
 	NextRefusal        *Refusal
 	LastNumber         string

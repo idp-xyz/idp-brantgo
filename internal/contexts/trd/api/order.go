@@ -259,11 +259,42 @@ type DecideOrderReview struct {
 // ActivateOrder activates draft order OrderID on approved review ReviewID (Python order.activate,
 // with the formalization approval read from the revision's commit evidence rather than restated).
 // Human only.
+//
+// The activation gives the order its own formal number (S7-12; POL document type order): the
+// number of the sales contract, which is not the number of the quote the order converts. POL
+// issues it before TRD's transaction, as the activating human (number.issue, NumberIssue v1,
+// Context Map R15), for the order ID as business reference — the reference
+// order.document.generate numbers the sales contract document with. One order therefore has one
+// number, on the order and on its S/C alike, whichever of the two commands runs first; an
+// activation tried again gets the same one; several orders converted from one quote get one each.
+//
+// SequenceRef names the POL number_sequence revision to number from. Without it, the order keeps
+// the number it has (its S/C was generated first) or the company's one sequence in force for
+// document type order numbers it. POL's refusals come back at /args/sequence_ref:
+// CONFIG_NOT_ACTIVE when no sequence is in force for the type (or the one named is not),
+// BUSINESS_KEY_CONFLICT when several are in force and none is named, or when the order has a
+// number from another sequence than the one named, REFERENCE_INVALID for a sequence of another
+// document type. Left out of the request hash while absent.
 type ActivateOrder struct {
 	IdempotencyKey  string
 	OrderID         string
 	ExpectedVersion int64
 	ReviewID        string
+	SequenceRef     *ConfigRef `json:",omitempty"`
+}
+
+// KindNumberSequence is the POL kind a SequenceRef names.
+const KindNumberSequence = "number_sequence"
+
+// sequenceRef checks an optional reference to a number sequence at /args/sequence_ref.
+func sequenceRef(r *ConfigRef) error {
+	if err := optionalRef(r, "/args/sequence_ref"); err != nil {
+		return err
+	}
+	if r != nil && r.Kind != KindNumberSequence {
+		return schema("/args/sequence_ref/kind")
+	}
+	return nil
 }
 
 // RevokeOrderApproval revokes the approval of review ReviewID of order OrderID (Python
@@ -506,7 +537,7 @@ func (c ActivateOrder) Validate() error {
 	if !kernel.ValidIdentifier(c.ReviewID) {
 		return schema("/args/review_id")
 	}
-	return nil
+	return sequenceRef(c.SequenceRef)
 }
 
 // Validate checks the closed contract: a reason of 1–2000 characters, not only white space and
@@ -593,12 +624,27 @@ type Risk struct {
 // active (WBS S3-15), its later revisions, amendments, their commit evidence and how it ended.
 // DocumentProfile is the document profile the order took from its quote when it was prepared
 // (generic or apparel; ADR-BR-EXT-003), which never changes.
+//
+// An order shows two numbers (S7-12):
+//
+//   - OrderNumber is the order's own formal number, the number of the sales contract (POL document
+//     type order). The order takes it when it is activated, or earlier when its sales contract
+//     document is generated first; every S/C among Documents carries the same one. It is empty for
+//     a draft that has neither been activated nor had its S/C generated, and for an order that was
+//     activated before orders were numbered and has no S/C: such an order keeps none.
+//   - QuoteNumber is the number of the formal quote document the order converts, bound when the
+//     order is prepared, with BusinessRevision, BusinessHash and DocumentSHA256. Several orders
+//     converted from one quote share it. Number is the same value under the name it had before the
+//     order had a number of its own; it stays for the readers that have it, and a new reader takes
+//     QuoteNumber.
 type OrderView struct {
 	OrderID           string
+	OrderNumber       string
 	DocumentProfile   string
 	QuoteID           string
 	BusinessRevision  int64
 	BusinessHash      string
+	QuoteNumber       string
 	Number            string
 	DocumentSHA256    string
 	AcceptanceID      string

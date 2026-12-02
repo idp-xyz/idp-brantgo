@@ -263,6 +263,12 @@ func (s *setupRun) foundation(w *world) {
 		"footer_note": "合成测试，不构成要约"})
 	w.seq = s.config(w, "number_sequence", "quote.seq", map[string]any{"document_type": "quote", "prefix": "QT-", "width": 6,
 		"reset": "annual", "time_zone": "Asia/Shanghai"})
+	// The sales chain numbers its inquiries, orders and amendments (S7-12): one sequence in force
+	// for each, which rfq.confirm_scope, order.activate and order.amendment.apply use unnamed.
+	for id, n := range map[string][2]string{"rfq.seq": {"rfq", "INQ-"}, "order.seq": {"order", "SC-"}, "amendment.seq": {"order_amendment", "SCA-"}} {
+		s.config(w, "number_sequence", id, map[string]any{"document_type": n[0], "prefix": n[1], "width": 6, "reset": "annual",
+			"time_zone": "Asia/Shanghai"})
+	}
 	// S5R-D38: the regulation enables the country programme lists CNX evaluates against.
 	s.config(w, "screening_regulation", "screening", map[string]any{"lists": []any{map[string]any{"list_code": "cn.uel", "jurisdiction": "CN"}},
 		"rescreen_interval_days": 30, "programmes": []any{map[string]any{"list_code": cnProgrammes, "jurisdiction": "CN"},

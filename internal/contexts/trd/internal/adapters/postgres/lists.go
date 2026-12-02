@@ -191,6 +191,7 @@ func ListResponses(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 // OrderListRow is one order of a list.
 type OrderListRow struct {
 	ID, QuoteID, Status, Number, OpenReview, DocumentProfile string
+	OrderNumber                                              string // the order's own number; Number is the quote's
 	RowVersion, OrderRevision                                int64
 	UpdatedAt                                                time.Time
 }
@@ -198,7 +199,10 @@ type OrderListRow struct {
 // ListOrders returns the orders of the scope whose quote root the caller sees, in (updated_at,
 // order_id) descending order (index sales_order_listing), without locks. status and quote narrow
 // when not empty, openReview to the orders with a review waiting for a decision.
-func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, status, quote string, openReview bool, s Sight) ([]OrderListRow, error) {
+//
+// number narrows to the order that has this number of its own (index sales_order_order_number). A
+// row's Number is the number of the quote the order converts and OrderNumber the order's own.
+func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, status, quote, number string, openReview bool, s Sight) ([]OrderListRow, error) {
 	var w listquery.Where
 	w.Add("o.tenant_id = " + w.Arg(string(scope.Tenant)))
 	w.Add("o.company_id = " + w.Arg(string(scope.Company)))
@@ -207,6 +211,9 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	}
 	if quote != "" {
 		w.Add("o.quote_id = " + w.Arg(quote))
+	}
+	if number != "" {
+		w.Add("o.order_number = " + w.Arg(number))
 	}
 	if openReview {
 		w.Add(`EXISTS (SELECT 1 FROM brant_trd.sales_order_review v WHERE v.tenant_id = o.tenant_id AND v.company_id = o.company_id
@@ -217,7 +224,7 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	rows, err := exec.Query(ctx, `SELECT o.order_id, o.quote_id, o.status, o.row_version, o.order_revision, coalesce(o.number, ''),
 		coalesce((SELECT v.review_id FROM brant_trd.sales_order_review v WHERE v.tenant_id = o.tenant_id AND v.company_id = o.company_id
 			AND v.order_id = o.order_id AND v.status = 'open' ORDER BY v.requested_at DESC, v.review_id DESC LIMIT 1), ''),
-		o.document_profile, o.updated_at
+		o.document_profile, o.updated_at, coalesce(o.order_number, '')
 		FROM brant_trd.sales_order o
 		JOIN brant_trd.quote_root q ON q.tenant_id = o.tenant_id AND q.company_id = o.company_id AND q.quote_id = o.quote_id
 		WHERE `+w.SQL()+`
@@ -231,7 +238,7 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	for rows.Next() {
 		var r OrderListRow
 		if err := rows.Scan(&r.ID, &r.QuoteID, &r.Status, &r.RowVersion, &r.OrderRevision, &r.Number, &r.OpenReview, &r.DocumentProfile,
-			&r.UpdatedAt); err != nil {
+			&r.UpdatedAt, &r.OrderNumber); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

@@ -37,6 +37,7 @@ func (w *world) save(ctx context.Context, cmd inqapi.SaveRfq) (inqapi.Receipt, e
 }
 
 func (w *world) confirm(ctx context.Context, id string, version int64, evidence ...string) (inqapi.Receipt, error) {
+	w.salesNumbers() // a confirmed inquiry takes its number (S7-12)
 	return w.c.INQ.ConfirmRfqScope(ctx, inqapi.ConfirmRfqScope{IdempotencyKey: w.key(), RfqID: id, ExpectedVersion: version, EvidenceIDs: evidence})
 }
 

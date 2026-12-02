@@ -646,6 +646,7 @@ func inqCommands(c INQ) *commandSet {
 		ExpectedVersion *int64             `json:"expected_version"`
 		EvidenceIDs     []string           `json:"evidence_ids"`
 		VerifiedLines   []lineVerification `json:"verified_lines"` // the human's line-by-line verification (S4 B4)
+		SequenceRef     *configRefJSON     `json:"sequence_ref"`   // optional: the number sequence to number the inquiry from (S7-12)
 	}
 	type saveRfq struct {
 		ID               string   `json:"id"`
@@ -681,6 +682,9 @@ func inqCommands(c INQ) *commandSet {
 		inqapi.CommandConfirmRfq: handle(func(key string, a confirmRfq) (inqapi.ConfirmRfqScope, error) {
 			v, err := version(a.ExpectedVersion)
 			cmd := inqapi.ConfirmRfqScope{IdempotencyKey: key, RfqID: a.ID, ExpectedVersion: v, EvidenceIDs: a.EvidenceIDs}
+			if r := a.SequenceRef; r != nil {
+				cmd.SequenceRef = &inqapi.ConfigRef{Kind: r.Kind, ID: r.ID, Revision: r.Revision}
+			}
 			for _, l := range a.VerifiedLines {
 				lv := inqapi.LineVerification{LineID: l.LineID}
 				for _, f := range l.Fields {

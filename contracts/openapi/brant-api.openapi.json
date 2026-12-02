@@ -43807,6 +43807,26 @@
                         "minLength": 1,
                         "type": "string"
                       },
+                      "sequence_ref": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "type": "object"
+                      },
                       "verified_lines": {
                         "items": {
                           "additionalProperties": false,
@@ -43997,6 +44017,26 @@
                           "id": {
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "sequence_ref": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
                           },
                           "verified_lines": {
                             "items": {
@@ -44741,6 +44781,15 @@
             }
           },
           {
+            "in": "query",
+            "name": "number",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
             "description": "The next of the previous page",
             "in": "query",
             "name": "after",
@@ -44789,6 +44838,10 @@
                             "type": "string"
                           },
                           "document_profile": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "number": {
                             "minLength": 1,
                             "type": "string"
                           },
@@ -44870,7 +44923,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the customer RFQs the caller sees, most recently changed first (?status=, ?customer_id=, ?after=, ?limit=)",
+        "summary": "A page of the customer RFQs the caller sees, most recently changed first, each with its formal number once its scope is confirmed; number keeps the inquiry that has this number (?status=, ?customer_id=, ?number=, ?after=, ?limit=)",
         "tags": [
           "inq"
         ]
@@ -45144,6 +45197,10 @@
                       },
                       "type": "array"
                     },
+                    "number": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "ok": {
                       "type": "boolean"
                     },
@@ -45237,7 +45294,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A customer RFQ",
+        "summary": "A customer RFQ. number is its formal number, taken when its scope is confirmed: absent for a draft, and for an inquiry confirmed before inquiries were numbered",
         "tags": [
           "inq"
         ]
@@ -47678,6 +47735,10 @@
                         "minLength": 1,
                         "type": "string"
                       },
+                      "document_type": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "sequence": {
                         "additionalProperties": false,
                         "properties": {
@@ -48498,6 +48559,53 @@
                                   },
                                   "type": "object"
                                 },
+                                "draft": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "collides_with": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "revision": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "publication_refusal": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "code": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "reason": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "revision": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
                                 "id": {
                                   "minLength": 1,
                                   "type": "string"
@@ -49209,6 +49317,10 @@
                       "type": "object"
                     },
                     "numbers_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "numbers_at_local": {
                       "minLength": 1,
                       "type": "string"
                     },
@@ -88773,6 +88885,26 @@
                       "review_id": {
                         "minLength": 1,
                         "type": "string"
+                      },
+                      "sequence_ref": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "type": "object"
                       }
                     },
                     "required": [
@@ -88926,6 +89058,26 @@
                           "review_id": {
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "sequence_ref": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
                           }
                         },
                         "required": [
@@ -89095,6 +89247,26 @@
                       "order_id": {
                         "minLength": 1,
                         "type": "string"
+                      },
+                      "sequence_ref": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "type": "object"
                       }
                     },
                     "required": [
@@ -89248,6 +89420,26 @@
                           "order_id": {
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "sequence_ref": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
                           }
                         },
                         "required": [
@@ -102706,6 +102898,15 @@
           },
           {
             "in": "query",
+            "name": "order_number",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "open_review",
             "required": false,
             "schema": {
@@ -102771,10 +102972,18 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "order_number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "order_revision": {
                             "type": "integer"
                           },
                           "quote_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "quote_number": {
                             "minLength": 1,
                             "type": "string"
                           },
@@ -102845,7 +103054,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the orders the caller sees, most recently changed first; open_review keeps the orders with a review waiting for a decision (?status=, ?quote_id=, ?open_review=true, ?after=, ?limit=)",
+        "summary": "A page of the orders the caller sees, most recently changed first; open_review keeps the orders with a review waiting for a decision, order_number the order that has this number of its own. order_number is the order's own formal number, absent until it has one; quote_number is the number of the quote it converts, and number that same value under its earlier name (?status=, ?quote_id=, ?order_number=, ?open_review=true, ?after=, ?limit=)",
         "tags": [
           "trd"
         ]
@@ -103007,6 +103216,10 @@
                               }
                             },
                             "type": "object"
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "type": "string"
                           },
                           "open_items": {
                             "items": {
@@ -103537,6 +103750,10 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "order_number": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "order_revision": {
                       "type": "integer"
                     },
@@ -103563,6 +103780,10 @@
                       "type": "string"
                     },
                     "quote_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "quote_number": {
                       "minLength": 1,
                       "type": "string"
                     },
@@ -103877,7 +104098,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A sales order: its binding, the exact snapshot bytes (verified on read), reviews with acknowledged risks, commit evidence and closure",
+        "summary": "A sales order: its binding, the exact snapshot bytes (verified on read), reviews with acknowledged risks, commit evidence and closure. order_number is the order's own formal number, the number of its sales contract, taken when the order is activated or its sales contract generated, whichever is first: absent before, and for an order activated before orders were numbered that has no sales contract. quote_number is the number of the quote it converts; number is that same value under its earlier name. An applied amendment carries its own number",
         "tags": [
           "trd"
         ]

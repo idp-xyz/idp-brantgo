@@ -20,6 +20,7 @@ import (
 // no reconciliation of its own).
 func TestRfqCommandsReconcileWithoutExecuting(t *testing.T) {
 	w := newWorld(t)
+	w.salesNumbers() // the confirmation takes the inquiry's number (S7-12)
 	ctx := w.actor("human.1", allPermissions...)
 	save := w.readyArgs(ctx)
 	save.IdempotencyKey = "k.save"

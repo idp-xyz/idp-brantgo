@@ -264,6 +264,10 @@ GRANT EXECUTE ON FUNCTION brant_trd.order_profile_v1(text) TO brant_app;
 GRANT SELECT, INSERT ON brant_trd.sales_order_amendment, brant_trd.sales_order_revision, brant_trd.sales_order_amendment_commit,
     brant_trd.sales_order_end TO brant_app;
 GRANT UPDATE (order_revision, order_hash) ON brant_trd.sales_order TO brant_app;
+-- S7-12: an order takes its own number once (order.activate, or order.document.generate for its
+-- sales contract), and an amendment takes its number as it is applied (triggers, trd/000017).
+GRANT UPDATE (order_number) ON brant_trd.sales_order TO brant_app;
+GRANT UPDATE (number) ON brant_trd.sales_order_amendment TO brant_app;
 GRANT UPDATE (base_revision, base_hash, content, amendment_hash, status, version, preparations, submitted_by_kind, submitted_by_id,
               submit_epoch, submitted_at, decided_by_kind, decided_by_id, decide_epoch, decided_at, decision, decision_reason,
               decision_evidence, applied_by_kind, applied_by_id, apply_epoch, applied_at, applied_revision, withdrawn_by_kind,
