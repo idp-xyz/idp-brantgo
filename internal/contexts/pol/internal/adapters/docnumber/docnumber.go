@@ -52,7 +52,7 @@ func Compile(n *config.NumberSequence) (*Sequence, error) {
 	// take a value (the counter is locked first), so the template is parsed once more.
 	template, err := numbering.Parse(f.Template)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", numbering.ErrInvalidSpec, err)
+		return nil, fmt.Errorf("%w: %w", numbering.ErrInvalidSpec, err)
 	}
 	return &Sequence{documentType: n.DocumentType, format: f, registry: registry, template: template, zone: zone}, nil
 }
