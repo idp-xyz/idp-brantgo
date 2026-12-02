@@ -125,14 +125,18 @@ func TestNumberingReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		brcDig(out, "collides_with", "id") != "quote.seq" || brcDig(out, "collides_with", "revision") != float64(1) {
 		t.Errorf("the colliding draft: %v", out)
 	}
-	if out := read("proforma.seq"); brcDig(out, "next", "skipped_values") != float64(2) || brcDig(out, "next", "skipped_for_sequence") != "invoice.seq revision 1" {
+	if out := read("proforma.seq"); brcDig(out, "next", "skipped_values") != float64(2) || brcDig(out, "next", "skipped_for", "id") != "invoice.seq" ||
+		brcDig(out, "next", "skipped_for", "revision") != float64(1) || brcDig(out, "next", "skipped_for", "kind") != "number_sequence" {
 		t.Errorf("the proforma sequence: %v", out)
 	}
 	if out := read("memo.seq"); brcDig(out, "sequence_refusal", "code") != kernel.CodeReferenceInvalid || brcDig(out, "sequence_refusal", "reason") == nil {
 		t.Errorf("a sequence of an unregistered type: %v", out)
 	}
 	read("number.fund_receipt")
-	if unmet := p.unmet(preview); !slices.Equal(unmet, []string{"next_period.first.skipped_for_sequence"}) {
+	// A first number of the next period that passes over another sequence's is the one state not
+	// built here; its structure is that of next, which is met.
+	if unmet := p.unmet(preview); !slices.Equal(unmet, []string{"next_period.first.skipped_for", "next_period.first.skipped_for.id",
+		"next_period.first.skipped_for.kind", "next_period.first.skipped_for.revision"}) {
 		t.Errorf("GET %s: its schema names %v, which no answer held", preview, unmet)
 	}
 

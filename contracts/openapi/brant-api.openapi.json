@@ -48128,6 +48128,92 @@
                                 "active_revision": {
                                   "type": "integer"
                                 },
+                                "current": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "check_algorithm": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "last_value": {
+                                      "type": "integer"
+                                    },
+                                    "next": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "number": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "skipped_for": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "id": {
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "revision": {
+                                              "type": "integer"
+                                            }
+                                          },
+                                          "required": [
+                                            "id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "skipped_values": {
+                                          "type": "integer"
+                                        },
+                                        "value": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "next_refusal": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "code": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "reason": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "period": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "reset": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "revision": {
+                                      "type": "integer"
+                                    },
+                                    "template": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "time_zone": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
                                 "id": {
                                   "minLength": 1,
                                   "type": "string"
@@ -48135,8 +48221,19 @@
                                 "in_force": {
                                   "type": "boolean"
                                 },
+                                "last_revision": {
+                                  "type": "integer"
+                                },
+                                "last_status": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
                                 "root_version": {
                                   "type": "integer"
+                                },
+                                "state": {
+                                  "minLength": 1,
+                                  "type": "string"
                                 },
                                 "working_revision": {
                                   "type": "integer"
@@ -48287,7 +48384,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "The catalogue of the business documents that are numbered: each with its code, its name, its context, the commands at which its number is taken and those that take one today (numbered), its standard rule (standard_template, standard_reset), the company's number sequences of the type (the active revision and whether it is in force at at, the draft), and standard_draft, the arguments of the config.save_draft that adopts the standard rule, present when the type has no sequence and the company's profile in force states its time zone",
+        "summary": "The catalogue of the business documents that are numbered: each with its code, its name, its context, the commands at which its number is taken and those that take one today (numbered), its standard rule (standard_template, standard_reset), and every number sequence the company has of the type with what it is now (state: in_force, active when published and not valid now, draft, ended), the one in force first, the ended last; a sequence in force states in current what it produces at at (template, reset, time_zone, period, last_value, next or next_refusal), from the functions the preview of that revision uses; standard_draft, the arguments of the config.save_draft that adopts the standard rule, is present when no sequence of the type is in force, published or a draft and the company's profile in force states its time zone",
         "tags": [
           "pol"
         ]
@@ -48708,9 +48805,25 @@
                           "minLength": 1,
                           "type": "string"
                         },
-                        "skipped_for_sequence": {
-                          "minLength": 1,
-                          "type": "string"
+                        "skipped_for": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ],
+                          "type": "object"
                         },
                         "skipped_values": {
                           "type": "integer"
@@ -48739,9 +48852,25 @@
                               "minLength": 1,
                               "type": "string"
                             },
-                            "skipped_for_sequence": {
-                              "minLength": 1,
-                              "type": "string"
+                            "skipped_for": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "revision": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "id"
+                              ],
+                              "type": "object"
                             },
                             "skipped_values": {
                               "type": "integer"
@@ -48794,6 +48923,10 @@
                         }
                       },
                       "type": "object"
+                    },
+                    "numbers_at": {
+                      "minLength": 1,
+                      "type": "string"
                     },
                     "ok": {
                       "type": "boolean"
@@ -48932,7 +49065,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "What a stored revision of a number sequence produces at the instant of the read (at), a draft included, as number.issue and config.publish would decide and issuing nothing: the template the numbering library is given, the reset it derives, the capacity, the period and the counter's last value; next, the number the next issue forms (next_refusal when none can be formed); sequence_refusal, what number.issue answers for the revision itself (a draft is CONFIG_NOT_ACTIVE); last_number of the period; next_period with its first instant and first number; and for a draft publication_refusal with collides_with, the BUSINESS_KEY_CONFLICT config.publish would answer because another format can form the same numbers",
+        "summary": "What a stored revision of a number sequence produces, a draft included, as number.issue and config.publish would decide and issuing nothing: the template the numbering library is given, the reset it derives, the capacity; sequence_refusal, what number.issue answers at at for the revision itself (a draft is CONFIG_NOT_ACTIVE); numbers_at, the instant the numbers are formed for (at, or the first instant of the revision's validity when that has not begun; absent with the numbers for a revision that will never issue again), and as of it the period, the counter's last_value, next (next_refusal when none can be formed), last_number of the period and next_period with its first instant and first number. For a draft, publication_refusal is what config.publish would answer at at whoever published it: the first rejection that depends on the stored draft and the company's state alone, from the command's own judgement (its content as today's rules judge it, CONFIG_EXPIRED at /args/revision while its validity does not contain at, its references, and BUSINESS_KEY_CONFLICT when another format the company published can form the same numbers, with that sequence revision in collides_with, which is stated also while an earlier rejection is the one answered). It does not cover what only a publication knows: the publisher's permission to publish the kind, the independence of the publisher from the draft's last editor (INDEPENDENT_REVIEW_REQUIRED), the expected version, and the evidence cited and whether the publisher reads it",
         "tags": [
           "pol"
         ]

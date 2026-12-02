@@ -89,10 +89,11 @@ type DocumentTypeScheme struct {
 }
 
 // DocumentTypeState is a document type and the company's number sequences of it. Numbered says
-// whether a command takes a number of the type today (NumberedBy is not empty). Sequences are the
-// company's sequences with an active or a working revision of this type. StandardDraft is what
-// adopting the standard rule saves, present exactly when the type has no such sequence and the
-// company's time zone is known.
+// whether a command takes a number of the type today (NumberedBy is not empty). Sequences are all
+// the company's sequences of the type, the one in force first, then one published but not in force,
+// then drafts, then those that ended. StandardDraft is what adopting the standard rule saves,
+// present exactly when no sequence of the type is in force, published or a draft and the company's
+// time zone is known.
 type DocumentTypeState struct {
 	Code             string
 	Name             string
@@ -106,16 +107,49 @@ type DocumentTypeState struct {
 	StandardDraft    *StandardDraft
 }
 
-// SequenceState is one number sequence of a document type. ActiveRevision is its active revision
-// when that revision is of the type, 0 otherwise; InForce whether that revision's validity contains
-// At, which is when number.issue accepts it. WorkingRevision is its draft when the draft is of the
-// type, 0 otherwise. A revision's rule and what it would issue is the preview read's.
+// States of a number sequence in the catalogue.
+const (
+	SequenceInForce = "in_force" // its active revision is of the type and valid now: number.issue accepts it
+	SequenceActive  = "active"   // its active revision is of the type, and its validity has not begun or has ended
+	SequenceDraft   = "draft"    // it has a draft of the type and no active revision of the type
+	SequenceEnded   = "ended"    // it has neither; its latest revision was of the type and was retired, discarded or superseded
+)
+
+// SequenceState is one number sequence of a document type and what it is now (State). A sequence
+// belongs to the type of its active revision and to the type of its draft; one with neither to the
+// type of its latest revision. ActiveRevision is its active revision when that revision is of the
+// type, 0 otherwise; InForce whether State is in_force. WorkingRevision is its draft when the draft
+// is of the type, 0 otherwise. LastRevision and LastStatus are its latest revision and that
+// revision's status, whatever the type: what an ended sequence is read by. Current is what the
+// revision in force produces now; a draft's or another revision's rule is the preview read's.
 type SequenceState struct {
 	ConfigID        string
 	RootVersion     int64
+	State           string
 	ActiveRevision  int64
 	InForce         bool
 	WorkingRevision int64
+	LastRevision    int64
+	LastStatus      string
+	Current         *CurrentRule
+}
+
+// CurrentRule is what a sequence's revision in force produces at the catalogue's instant (At):
+// the members of its preview an overview shows, computed by the functions the preview computes
+// them with, so that a row and the preview of the same revision say the same. Template, Reset and
+// TimeZone are the rule as the numbering library reads it; Period and LastValue the counter it
+// counts on; Next the number its next number.issue forms, NextRefusal in its place when none can
+// be formed.
+type CurrentRule struct {
+	Revision       int64
+	Template       string
+	CheckAlgorithm string
+	Reset          string
+	TimeZone       string
+	Period         string
+	LastValue      int64
+	Next           *NextNumber
+	NextRefusal    *Refusal
 }
 
 // StandardDraft is the arguments of the config.save_draft that adopts the standard rule of a
@@ -140,33 +174,45 @@ type Refusal struct {
 	Reason string
 }
 
-// NumberPreview is what a stored number_sequence revision produces, a draft included, at the
-// instant At: decided by the functions number.issue and config.publish decide with, and issuing
-// nothing.
+// NumberPreview is what a stored number_sequence revision produces, a draft included: decided by
+// the functions number.issue and config.publish decide with, and issuing nothing. At is the
+// instant of the read.
 //
 // Template is the template the numbering library is given (for a prefix and a width, the template
 // they mean), Reset the reset the library derives from it, Capacity the largest counter value its
-// sequence token holds. Period is the library's key of the period At falls in, in TimeZone, and
-// LastValue the counter of DocumentType and Period as it stands (0: no number yet); sequences of
-// one document type share it.
+// sequence token holds.
 //
-// SequenceRefusal is what number.issue answers today for the revision itself, before it looks at
+// SequenceRefusal is what number.issue answers at At for the revision itself, before it looks at
 // the counter: CONFIG_NOT_ACTIVE for a draft or an ended revision, CONFIG_EXPIRED outside its
 // validity (both at /args/sequence); absent when number.issue accepts the revision.
 //
-// Next is the number the next number.issue of this revision forms from that counter, were the
-// revision accepted and the number issued at At: the next value whose number is free. When
-// SequenceRefusal is absent it is what the next issue returns. NextRefusal stands in its place when
-// no number can be formed (SEQUENCE_EXHAUSTED, or BUSINESS_KEY_CONFLICT when too many numbers of
-// the format are another sequence's).
+// NumbersAt is the instant the numbers below are formed for: At when the revision's validity
+// contains At, and the first instant of its validity when that has not begun, since a number
+// formed today would be of a period the revision can never be in force in. It is absent, with all
+// the members below, for a revision that will never issue again: one that was superseded, retired
+// or discarded, or whose validity has ended.
 //
-// LastNumber is the number of the period's last value (Capacity). NextPeriod is absent for a
-// sequence that never resets.
+// Period is the library's key of the period NumbersAt falls in, in TimeZone, and LastValue the
+// counter of DocumentType and Period as it stands (0: no number yet); sequences of one document
+// type share it. Next is the number a number.issue of this revision at NumbersAt forms from that
+// counter: the next value whose number is free. When SequenceRefusal is absent it is what the next
+// issue returns. NextRefusal stands in its place when no number can be formed (SEQUENCE_EXHAUSTED,
+// or BUSINESS_KEY_CONFLICT when too many numbers of the format are another sequence's).
+// LastNumber is the number of the period's last value (Capacity). NextPeriod is the period after
+// Period, absent for a sequence that never resets.
 //
-// PublicationRefusal is what config.publish would answer for a working revision because its
-// numbers can equal those of another format the company ever published (BUSINESS_KEY_CONFLICT at
-// the template or the prefix, naming the other sequence), with that sequence in CollidesWith;
-// absent when there is no such format, and for a revision that is not a draft.
+// PublicationRefusal is, for a draft (Status working), what config.publish would answer at At
+// whoever published it: the first rejection that depends on the stored draft and the company's
+// state alone, from the judgement the command itself makes — the draft's content as today's rules
+// judge it (TEMPLATE_INVALID, INVALID_KNOWN_VALUE), its validity not containing At (CONFIG_EXPIRED
+// at /args/revision: a draft is published only while it is valid, so one that is valid from a later
+// day is published from that day on), its references, and a format that can form another format's
+// numbers (BUSINESS_KEY_CONFLICT at the template or the prefix). It cannot state what only a
+// publication knows: whether the publisher may publish this kind (PERMISSION_DENIED), whether the
+// publisher is the draft's last editor (INDEPENDENT_REVIEW_REQUIRED), the expected version, and the
+// evidence cited and whether the publisher reads it. CollidesWith is the sequence revision whose
+// numbers the draft's format can form, stated whenever there is one, also when PublicationRefusal
+// is an earlier rejection: it is what the publication will answer once that one is gone.
 type NumberPreview struct {
 	Sequence           ConfigRef
 	Status             string
@@ -177,9 +223,10 @@ type NumberPreview struct {
 	TimeZone           string
 	Capacity           int64
 	At                 time.Time
+	SequenceRefusal    *Refusal
+	NumbersAt          time.Time
 	Period             string
 	LastValue          int64
-	SequenceRefusal    *Refusal
 	Next               *NextNumber
 	NextRefusal        *Refusal
 	LastNumber         string
@@ -189,20 +236,20 @@ type NumberPreview struct {
 }
 
 // NextNumber is a number an issue would form and the counter value it takes. SkippedValues counts
-// the values passed over because their numbers exist, and SkippedForSequence names the sequence
-// and revision that holds the last of them, as the event of the issue would.
+// the values passed over because their numbers exist, and SkippedFor is the sequence revision that
+// holds the last of them (the event of the issue names the same revision in a sentence).
 type NextNumber struct {
-	Number             string
-	Value              int64
-	SkippedValues      int64
-	SkippedForSequence string
+	Number        string
+	Value         int64
+	SkippedValues int64
+	SkippedFor    *ConfigRef
 }
 
-// NextPeriod is the period after the one At falls in. BeginsAt is its first instant, the first at
-// which the numbering library names another period for the sequence, and BeginsAtLocal the same
-// instant on the clock of the sequence's time zone (RFC 3339 with its offset). First is the number
-// an issue at BeginsAt forms if nothing is issued in that period before; FirstRefusal stands in its
-// place when none can be formed.
+// NextPeriod is the period after the one NumbersAt falls in. BeginsAt is its first instant, the
+// first at which the numbering library names another period for the sequence, and BeginsAtLocal
+// the same instant on the clock of the sequence's time zone (RFC 3339 with its offset). First is
+// the number an issue at BeginsAt forms if nothing is issued in that period before; FirstRefusal
+// stands in its place when none can be formed.
 type NextPeriod struct {
 	Period        string
 	BeginsAt      time.Time

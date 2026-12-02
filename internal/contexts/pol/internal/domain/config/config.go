@@ -366,30 +366,10 @@ func (r *Root) Save(c Content, by kernel.ActorRef, epoch int64, at time.Time) (*
 // currency or unit keeps the definition of its latest publication, retired or not (POL-INV-002). It
 // returns the superseded revision, if any.
 func (r *Root) Publish(number int64, f Facts, by kernel.ActorRef, epoch int64, evidence []string, at time.Time) (*Revision, error) {
+	if err := r.publishable(number, f, &publisher{by: by, evidence: evidence}, at); err != nil {
+		return nil, err
+	}
 	w := r.Working
-	switch {
-	case number > r.LastRevision:
-		return nil, kernel.Reject(kernel.CodeNotFound, "/args/revision", "")
-	case w == nil || w.Number != number:
-		return nil, kernel.Reject(kernel.CodeInvalidState, "/args/revision", "")
-	case w.SavedBy.ID == by.ID:
-		return nil, reject(CodeIndependentReviewRequired, "/args/revision")
-	}
-	if err := Validate(r.ID, w.Content); err != nil {
-		return nil, err
-	}
-	if !w.Content.Validity().Contains(at) {
-		return nil, reject(CodeConfigExpired, "/args/revision")
-	}
-	if err := CheckReferences(r.ID, w.Content, f); err != nil {
-		return nil, err
-	}
-	if err := CheckCitedEvidence(w.Content, evidence); err != nil {
-		return nil, err
-	}
-	if d := r.Definition; d != nil && !sameDefinition(d.Content, w.Content) {
-		return nil, reject(CodeImmutableDefinition, "/args/revision")
-	}
 	superseded := r.Active
 	if superseded != nil {
 		superseded.Status, superseded.EndedAt = Superseded, at
@@ -399,6 +379,59 @@ func (r *Root) Publish(number int64, f Facts, by kernel.ActorRef, epoch int64, e
 	r.Active, r.Working, r.Definition = w, nil, w
 	r.Version++
 	return superseded, nil
+}
+
+// publisher is who publishes and the evidence they cite: what a publication is judged by besides
+// the stored draft and the company's state.
+type publisher struct {
+	by       kernel.ActorRef
+	evidence []string
+}
+
+// publishable judges the publication of revision number at instant at, in the order of the
+// rejections a publication answers: the revision exists and is the working one; its publisher is
+// not its last editor; its content is valid as today's rules judge it; its validity contains at; its
+// references hold; it cites its evidence among the publisher's; and a definition keeps its meaning.
+// With a publisher it is the judgement of Publish. Without one (Publishable) the two checks that
+// need the publisher are left out and the rest is the same code: what can be known of a
+// publication before anyone is asked to publish.
+func (r *Root) publishable(number int64, f Facts, p *publisher, at time.Time) error {
+	w := r.Working
+	switch {
+	case number > r.LastRevision:
+		return kernel.Reject(kernel.CodeNotFound, "/args/revision", "")
+	case w == nil || w.Number != number:
+		return kernel.Reject(kernel.CodeInvalidState, "/args/revision", "")
+	case p != nil && w.SavedBy.ID == p.by.ID:
+		return reject(CodeIndependentReviewRequired, "/args/revision")
+	}
+	if err := Validate(r.ID, w.Content); err != nil {
+		return err
+	}
+	if !w.Content.Validity().Contains(at) {
+		return reject(CodeConfigExpired, "/args/revision")
+	}
+	if err := CheckReferences(r.ID, w.Content, f); err != nil {
+		return err
+	}
+	if p != nil {
+		if err := CheckCitedEvidence(w.Content, p.evidence); err != nil {
+			return err
+		}
+	}
+	if d := r.Definition; d != nil && !sameDefinition(d.Content, w.Content) {
+		return reject(CodeImmutableDefinition, "/args/revision")
+	}
+	return nil
+}
+
+// Publishable returns the rejection a publication of revision number at instant at would answer
+// whoever published it with whatever evidence: what depends on the stored draft, on f and on at
+// alone. It leaves out the independence of the publisher (INDEPENDENT_REVIEW_REQUIRED) and the
+// evidence the publisher cites, which only a publication knows. It is Publish's own judgement
+// (publishable), so a read that states it cannot disagree with the command.
+func (r *Root) Publishable(number int64, f Facts, at time.Time) error {
+	return r.publishable(number, f, nil, at)
 }
 
 // sameDefinition reports whether b keeps the meaning of a (POL-INV-002), and whether a sales price

@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/adapters/docnumber"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/domain/config"
+	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/domain/numbering"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -36,8 +38,11 @@ func refusal(err error) *api.Refusal {
 	return &api.Refusal{Code: rej.Code, Path: rej.Fields[0].Path, Reason: rej.Fields[0].Reason}
 }
 
-// DocumentTypeScheme returns the catalogue of document types with the company's sequences of each
-// and, for a type that has none, the draft that adopts the standard rule.
+// DocumentTypeScheme returns the catalogue of document types with the company's sequences of each,
+// what each sequence in force produces now, and, for a type that has no sequence in force, published
+// or drafted, the draft that adopts the standard rule. However many sequences the company has, it
+// reads them with one statement, their counters with one and the numbers their next issues would
+// form with one (currentRules).
 func (s Service) DocumentTypeScheme(ctx context.Context) (api.DocumentTypeScheme, error) {
 	var out api.DocumentTypeScheme
 	err := s.Ledger.Read(ctx, CommandListDocumentTypes, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
@@ -46,11 +51,15 @@ func (s Service) DocumentTypeScheme(ctx context.Context) (api.DocumentTypeScheme
 		if err != nil {
 			return err
 		}
-		rows, err := postgres.NumberSequences(ctx, exec, sc)
+		roots, err := postgres.NumberSequences(ctx, exec, sc)
 		if err != nil {
 			return err
 		}
-		out = api.DocumentTypeScheme{At: now, TimeZone: zone, DocumentTypes: documentTypeStates(rows, zone, now)}
+		current, err := s.currentRules(ctx, exec, sc, roots, now)
+		if err != nil {
+			return err
+		}
+		out = api.DocumentTypeScheme{At: now, TimeZone: zone, DocumentTypes: documentTypeStates(roots, current, zone, now)}
 		return nil
 	})
 	return out, err
@@ -66,38 +75,145 @@ func companyTimeZone(ctx context.Context, exec bentopg.Executor, sc kernel.Scope
 	return root.Active.Content.CompanyProfile.TimeZone, nil
 }
 
-// documentTypeStates joins the catalogue with the company's number sequences (rows, in ID order).
-// A sequence belongs to the type of its active revision and to the type of its draft. A type none
-// belongs to gets the standard draft, when the company's time zone is known.
-func documentTypeStates(rows []postgres.SequenceRow, zone string, now time.Time) []api.DocumentTypeState {
-	versions, held := map[string]int64{}, map[string]bool{}
-	sequences := map[string][]api.SequenceState{}
-	for _, r := range rows {
-		versions[r.ID] = r.RootVersion
-		if r.Revision == 0 {
+// currentRules returns, by sequence ID, what each sequence whose active revision is in force
+// produces at now: the rule as the library reads it, the counter it counts on and its next number,
+// each from the function the preview of that revision uses (produced), so that the catalogue's row
+// and the preview cannot disagree. The counters are read with one statement. Whether a number
+// exists is asked once for all sequences: the numbers their next issues would form first are
+// collected by running produced against a lookup that only notes what it is asked, read with one
+// statement, and produced is run again against what was read; only a sequence whose first number
+// exists, which then looks further, asks the database again.
+func (s Service) currentRules(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, roots []postgres.SequenceRoot, now time.Time) (map[string]*api.CurrentRule, error) {
+	type inForce struct {
+		id      string
+		rev     *config.Revision
+		format  *docnumber.Sequence
+		counter postgres.CounterKey
+	}
+	var sequences []inForce
+	var keys []postgres.CounterKey
+	for _, r := range roots {
+		if config.InForce(r.Active, now) != nil {
 			continue
 		}
-		held[r.ID] = true
-		of := sequences[r.DocumentType]
-		if n := len(of); n == 0 || of[n-1].ConfigID != r.ID {
-			of = append(of, api.SequenceState{ConfigID: r.ID, RootVersion: r.RootVersion})
+		format, err := docnumber.Compile(r.Active.Content.NumberSequence)
+		if err != nil {
+			return nil, err
 		}
-		state := &of[len(of)-1]
-		switch config.Status(r.Status) {
-		case config.Active:
-			state.ActiveRevision = r.Revision
-			state.InForce = r.ValidFrom != nil && kernel.ValidityInterval{From: *r.ValidFrom, Until: until(r.ValidUntil)}.Contains(now)
-		case config.Working:
-			state.WorkingRevision = r.Revision
-		}
-		sequences[r.DocumentType] = of
+		key := postgres.CounterKey{DocumentType: r.Active.Content.NumberSequence.DocumentType, Period: format.Period(now)}
+		sequences, keys = append(sequences, inForce{r.ID, r.Active, format, key}), append(keys, key)
 	}
+	counters, err := postgres.CounterValues(ctx, exec, sc, keys)
+	if err != nil {
+		return nil, err
+	}
+	counter := func(q inForce) *numbering.Counter {
+		last, stored := counters[q.counter]
+		return &numbering.Counter{DocumentType: q.counter.DocumentType, Period: q.counter.Period, Last: last, Stored: stored}
+	}
+	var asked []string
+	note := func(_ context.Context, number string) (*numbering.Issued, error) {
+		asked = append(asked, number)
+		return nil, nil
+	}
+	for _, q := range sequences {
+		if _, _, err := s.produced(ctx, note, sc, q.format, counter(q), now); err != nil {
+			return nil, err
+		}
+	}
+	found, err := postgres.IssuedNumbers(ctx, exec, sc, asked)
+	if err != nil {
+		return nil, err
+	}
+	read := func(ctx context.Context, number string) (*numbering.Issued, error) {
+		if slices.Contains(asked, number) {
+			return found[number], nil
+		}
+		return postgres.IssuedNumber(ctx, exec, sc, number)
+	}
+	out := map[string]*api.CurrentRule{}
+	for _, q := range sequences {
+		c := counter(q)
+		template, check := q.format.Template()
+		rule := &api.CurrentRule{Revision: q.rev.Number, Template: template, CheckAlgorithm: check, Reset: q.format.Reset(),
+			TimeZone: q.rev.Content.NumberSequence.TimeZone, Period: c.Period, LastValue: c.Last}
+		if rule.Next, rule.NextRefusal, err = s.produced(ctx, read, sc, q.format, c, now); err != nil {
+			return nil, err
+		}
+		out[q.id] = rule
+	}
+	return out, nil
+}
+
+// produced is what number.issue would form at the instant at from counter, which the caller read
+// without a lock and which is moved in memory only: nextNumber, the function of the command. It
+// returns the number, or the refusal for want of one.
+func (s Service) produced(ctx context.Context, issued issuedLookup, sc kernel.Scope, format *docnumber.Sequence, counter *numbering.Counter,
+	at time.Time) (*api.NextNumber, *api.Refusal, error) {
+	number, skipped, err := nextNumber(ctx, issued, sc, format, counter, at, s.NumberSkips)
+	if r := refusal(err); r != nil {
+		return nil, r, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	next := &api.NextNumber{Number: number, Value: counter.Last}
+	if skipped != nil {
+		holder := api.ConfigRef(skipped.holder)
+		next.SkippedValues, next.SkippedFor = skipped.values, &holder
+	}
+	return next, nil, nil
+}
+
+// documentTypeStates joins the catalogue with the company's number sequences (roots, in ID order)
+// and what those in force produce (current, by sequence ID). A sequence belongs to the type of its
+// active revision and to the type of its draft, and one with neither to the type of its latest
+// revision, as ended. Within a type the sequence in force comes first, then one published and not
+// in force, then drafts, then the ended. A type with no sequence in force, published or drafted
+// gets the standard draft, when the company's time zone is known.
+func documentTypeStates(roots []postgres.SequenceRoot, current map[string]*api.CurrentRule, zone string, now time.Time) []api.DocumentTypeState {
+	versions, held := map[string]int64{}, map[string]bool{}
+	sequences := map[string][]api.SequenceState{}
+	entry := func(documentType string, r postgres.SequenceRoot) *api.SequenceState {
+		of := sequences[documentType]
+		if n := len(of); n == 0 || of[n-1].ConfigID != r.ID {
+			of = append(of, api.SequenceState{ConfigID: r.ID, RootVersion: r.RootVersion, LastRevision: r.LastRevision})
+			if r.Last != nil {
+				of[len(of)-1].LastStatus = string(r.Last.Status)
+			}
+			sequences[documentType] = of
+		}
+		return &sequences[documentType][len(sequences[documentType])-1]
+	}
+	for _, r := range roots {
+		versions[r.ID] = r.RootVersion
+		held[r.ID] = r.Active != nil || r.Working != nil
+		if a := r.Active; a != nil {
+			e := entry(a.Content.NumberSequence.DocumentType, r)
+			e.ActiveRevision, e.State = a.Number, api.SequenceActive
+			if config.InForce(a, now) == nil {
+				e.State, e.InForce, e.Current = api.SequenceInForce, true, current[r.ID]
+			}
+		}
+		if w := r.Working; w != nil {
+			e := entry(w.Content.NumberSequence.DocumentType, r)
+			if e.WorkingRevision = w.Number; e.State == "" {
+				e.State = api.SequenceDraft
+			}
+		}
+		if !held[r.ID] && r.Last != nil {
+			entry(r.Last.Content.NumberSequence.DocumentType, r).State = api.SequenceEnded
+		}
+	}
+	order := []string{api.SequenceInForce, api.SequenceActive, api.SequenceDraft, api.SequenceEnded}
 	out := make([]api.DocumentTypeState, 0, len(api.DocumentTypes()))
 	for _, t := range api.DocumentTypes() {
+		of := sequences[t.Code]
+		slices.SortStableFunc(of, func(a, b api.SequenceState) int { return slices.Index(order, a.State) - slices.Index(order, b.State) })
 		state := api.DocumentTypeState{Code: t.Code, Name: t.Name, Context: t.Context, Commands: t.Commands, NumberedBy: t.NumberedBy,
-			Numbered: len(t.NumberedBy) > 0, StandardTemplate: t.StandardTemplate, StandardReset: t.StandardReset,
-			Sequences: sequences[t.Code]}
-		if len(state.Sequences) == 0 && zone != "" {
+			Numbered: len(t.NumberedBy) > 0, StandardTemplate: t.StandardTemplate, StandardReset: t.StandardReset, Sequences: of}
+		waiting := slices.ContainsFunc(of, func(q api.SequenceState) bool { return q.State != api.SequenceEnded })
+		if !waiting && zone != "" {
 			id, expected := standardID(t.Code, versions, held)
 			state.StandardDraft = &api.StandardDraft{Kind: api.KindNumberSequence, ID: id, ExpectedVersion: expected, ValidFrom: now.Truncate(time.Second),
 				Data: api.NumberSequence{DocumentType: t.Code, Template: t.StandardTemplate, Reset: t.StandardReset, TimeZone: zone}}
@@ -105,13 +221,6 @@ func documentTypeStates(rows []postgres.SequenceRow, zone string, now time.Time)
 		out = append(out, state)
 	}
 	return out
-}
-
-func until(t *time.Time) time.Time {
-	if t == nil {
-		return time.Time{}
-	}
-	return *t
 }
 
 // standardID chooses the configuration the standard rule of a document type is saved as:
@@ -127,8 +236,24 @@ func standardID(code string, versions map[string]int64, held map[string]bool) (s
 	return id, versions[id]
 }
 
-// PreviewNumber returns what a stored revision of a number sequence produces at the instant of the
-// read, and whether its publication would be refused for a collision.
+// numbersInstant returns the instant the numbers of a revision's preview are formed for: now while
+// its validity contains now, the first instant of its validity when that has not begun, and none
+// for a revision that will never issue again (ended, or valid until an instant that has passed).
+func numbersInstant(rev *config.Revision, now time.Time) (time.Time, bool) {
+	validity := rev.Content.Validity()
+	switch {
+	case rev.Status != config.Working && rev.Status != config.Active:
+		return time.Time{}, false
+	case validity.Contains(now):
+		return now, true
+	case now.Before(validity.From):
+		return validity.From, true
+	}
+	return time.Time{}, false
+}
+
+// PreviewNumber returns what a stored revision of a number sequence produces, and for a draft what
+// its publication would be refused for.
 func (s Service) PreviewNumber(ctx context.Context, id string, revision int64) (api.NumberPreview, error) {
 	var out api.NumberPreview
 	err := s.Ledger.Read(ctx, CommandPreviewNumber, api.ObjectID(api.KindNumberSequence, id), func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
@@ -151,60 +276,83 @@ func (s Service) PreviewNumber(ctx context.Context, id string, revision int64) (
 		}
 		template, check := format.Template()
 		out = api.NumberPreview{Sequence: api.ConfigRef(key), Status: string(rev.Status), DocumentType: n.DocumentType, Template: template,
-			CheckAlgorithm: check, Reset: format.Reset(), TimeZone: n.TimeZone, Capacity: format.Capacity(), At: now, Period: format.Period(now),
+			CheckAlgorithm: check, Reset: format.Reset(), TimeZone: n.TimeZone, Capacity: format.Capacity(), At: now,
 			SequenceRefusal: refusal(issuable(rev, now))}
-		// What the next issue forms, from the counter as it stands.
-		if out.Next, out.NextRefusal, out.LastValue, err = s.previewNext(ctx, exec, sc, format, n.DocumentType, now); err != nil {
-			return err
-		}
-		if out.LastNumber, err = format.Number(ctx, sc, now, func(context.Context, string) (int64, error) { return format.Capacity(), nil }); err != nil {
-			return err
-		}
-		if begins, ok := format.NextPeriod(now); ok {
-			next := &api.NextPeriod{Period: format.Period(begins), BeginsAt: begins, BeginsAtLocal: begins.In(format.Zone()).Format(time.RFC3339)}
-			if next.First, next.FirstRefusal, _, err = s.previewNext(ctx, exec, sc, format, n.DocumentType, begins); err != nil {
+		if at, ok := numbersInstant(rev, now); ok {
+			if err = s.previewNumbers(ctx, exec, sc, format, n.DocumentType, at, &out); err != nil {
 				return err
 			}
-			out.NextPeriod = next
 		}
-		// Whether config.publish would refuse the draft for another format's numbers.
 		if rev.Status == config.Working {
-			other, err := formatCollision(ctx, exec, sc, n, id, revision)
-			if other == nil && err != nil {
-				return err
-			}
-			if other != nil {
-				ref := api.ConfigRef(*other)
-				out.PublicationRefusal, out.CollidesWith = refusal(err), &ref
-			}
+			return s.previewPublication(ctx, exec, sc, id, revision, now, &out)
 		}
 		return nil
 	})
 	return out, err
 }
 
-// previewNext is what number.issue would form at the instant at for a sequence of documentType:
-// nextNumber on the counter of at's period, read without a lock and stored nowhere. It returns the
-// number, or the refusal for want of one, and the counter's value before.
-func (s Service) previewNext(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, format *docnumber.Sequence, documentType string,
-	at time.Time) (*api.NextNumber, *api.Refusal, int64, error) {
+// previewNumbers states what the sequence issues as of the instant at: the period and its counter,
+// the next number, the period's last number and the next period with its first number.
+func (s Service) previewNumbers(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, format *docnumber.Sequence, documentType string,
+	at time.Time, out *api.NumberPreview) error {
 	counter, err := postgres.ReadCounter(ctx, exec, sc, documentType, format.Period(at))
 	if err != nil {
-		return nil, nil, 0, err
+		return err
 	}
-	last := counter.Last
-	number, skipped, err := nextNumber(ctx, exec, sc, format, counter, at, s.NumberSkips)
-	if r := refusal(err); r != nil {
-		return nil, r, last, nil
+	out.NumbersAt, out.Period, out.LastValue = at, counter.Period, counter.Last
+	if out.Next, out.NextRefusal, err = s.produced(ctx, storedNumbers(exec, sc), sc, format, counter, at); err != nil {
+		return err
 	}
+	if out.LastNumber, err = format.Number(ctx, sc, at, func(context.Context, string) (int64, error) { return format.Capacity(), nil }); err != nil {
+		return err
+	}
+	begins, ok := format.NextPeriod(at)
+	if !ok {
+		return nil
+	}
+	next := &api.NextPeriod{Period: format.Period(begins), BeginsAt: begins, BeginsAtLocal: begins.In(format.Zone()).Format(time.RFC3339)}
+	if counter, err = postgres.ReadCounter(ctx, exec, sc, documentType, next.Period); err != nil {
+		return err
+	}
+	if next.First, next.FirstRefusal, err = s.produced(ctx, storedNumbers(exec, sc), sc, format, counter, begins); err != nil {
+		return err
+	}
+	out.NextPeriod = next
+	return nil
+}
+
+// previewPublication states what config.publish would answer for the draft revision of the number
+// sequence id at now, whoever published it: the judgement of the command itself, in its order —
+// config.Root.Publishable, which is Root.Publish without the two checks that need the publisher,
+// on the facts the command reads (workingFacts), and then formatCollision. The collision is stated
+// in CollidesWith also when an earlier rejection is the one the publication answers today.
+func (s Service) previewPublication(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, id string, revision int64, now time.Time,
+	out *api.NumberPreview) error {
+	root, err := postgres.LoadRoot(ctx, exec, sc, api.KindNumberSequence, id, false)
+	if err != nil || root == nil || root.Working == nil || root.Working.Number != revision {
+		return err // the draft was published or discarded since it was read: nothing to say of its publication
+	}
+	f, err := workingFacts(ctx, exec, root, now)
 	if err != nil {
-		return nil, nil, last, err
+		return err
 	}
-	next := &api.NextNumber{Number: number, Value: counter.Last}
-	if skipped != nil {
-		next.SkippedValues, next.SkippedForSequence = skipped.values, skipped.holder
+	judged := root.Publishable(revision, f, now)
+	if judged != nil && refusal(judged) == nil {
+		return judged
 	}
-	return next, nil, last, nil
+	other, collision := formatCollision(ctx, exec, sc, root.Working.Content.NumberSequence, id, revision)
+	if other == nil && collision != nil {
+		return collision
+	}
+	if other != nil {
+		ref := api.ConfigRef(*other)
+		out.CollidesWith = &ref
+	}
+	if judged == nil {
+		judged = collision
+	}
+	out.PublicationRefusal = refusal(judged)
+	return nil
 }
 
 // refuseQuery audits a list query that failed validation under command and returns its rejection.

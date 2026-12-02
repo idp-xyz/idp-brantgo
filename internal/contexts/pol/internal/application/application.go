@@ -193,12 +193,9 @@ func (s Service) Publish(ctx context.Context, cmd api.Publish) (api.Receipt, err
 			return action.Outcome{}, err
 		}
 		now := s.Clock.Now()
-		var f config.Facts
-		if w := h.root.Working; w != nil {
-			var err error
-			if f, err = facts(ctx, exec, w.Content, now); err != nil {
-				return action.Outcome{}, err
-			}
+		f, err := workingFacts(ctx, exec, h.root, now)
+		if err != nil {
+			return action.Outcome{}, err
 		}
 		superseded, err := h.root.Publish(cmd.Revision, f, d.Actor, d.Epoch, cmd.EvidenceIDs, now)
 		if err != nil {
@@ -234,6 +231,15 @@ func (s Service) Publish(ctx context.Context, cmd api.Publish) (api.Receipt, err
 	}
 	return s.run(ctx, action.Command{Name: api.CommandPublish, IdempotencyKey: cmd.IdempotencyKey, ObjectID: api.ObjectID(cmd.Kind, cmd.ConfigID),
 		Reason: cmd.Reason}, args, cmd.Validate(), &preparedConfig{h})
+}
+
+// workingFacts reads what the references of root's working revision resolve to at now, for the
+// judgement of its publication (config.Root.Publish, and Publishable in the preview of a draft).
+func workingFacts(ctx context.Context, exec bentopg.Executor, root *config.Root, now time.Time) (config.Facts, error) {
+	if root.Working == nil {
+		return config.Facts{}, nil
+	}
+	return facts(ctx, exec, root.Working.Content, now)
 }
 
 // mayPublish requires the publisher to hold the capability kind names besides config.publish, which
@@ -393,7 +399,7 @@ func (h *numberCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 	if err = issuable(h.seq, h.now); err != nil {
 		return action.Outcome{}, err
 	}
-	number, skipped, err := nextNumber(ctx, exec, sc, h.format, h.counter, h.now, h.s.NumberSkips)
+	number, skipped, err := nextNumber(ctx, storedNumbers(exec, sc), sc, h.format, h.counter, h.now, h.s.NumberSkips)
 	if err != nil {
 		return action.Outcome{}, err
 	}
@@ -409,7 +415,7 @@ func (h *numberCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 		"year": h.format.Local(h.now).Year(), "period": issued.Period, "sequence_value": issued.Value, "business_ref": issued.BusinessRef,
 		"sequence_config_id": issued.SequenceID, "sequence_revision": issued.SequenceRevision}
 	if skipped != nil {
-		fields["skipped_values"], fields["skipped_for_sequence"] = skipped.values, skipped.holder
+		fields["skipped_values"], fields["skipped_for_sequence"] = skipped.values, skipped.sentence()
 	}
 	return action.Outcome{ObjectID: issued.Number, RowVersion: 1, Status: api.StatusIssued, Events: []action.Event{{
 		Type: api.EventNumberIssued, AggregateType: "DocumentNumberSequence", AggregateID: issued.DocumentType + ":" + issued.Period,
@@ -420,11 +426,26 @@ func (h *numberCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 // their numbers exist (Service.NumberSkips).
 const DefaultNumberSkips = 10000
 
-// skippedNumbers says how many counter values an issue passed over and which sequence holds the
-// last of their numbers.
+// skippedNumbers says how many counter values an issue passed over and which sequence revision
+// holds the last of their numbers.
 type skippedNumbers struct {
 	values int64
-	holder string
+	holder postgres.Key
+}
+
+// sentence names the holder as the event of an issue and the reason of a refusal do.
+func (k skippedNumbers) sentence() string {
+	return k.holder.ConfigID + " revision " + strconv.FormatInt(k.holder.Revision, 10)
+}
+
+// issuedLookup answers which issued number has a text, or nil.
+type issuedLookup func(ctx context.Context, number string) (*numbering.Issued, error)
+
+// storedNumbers looks a number up in the company's issued numbers.
+func storedNumbers(exec bentopg.Executor, sc kernel.Scope) issuedLookup {
+	return func(ctx context.Context, number string) (*numbering.Issued, error) {
+		return postgres.IssuedNumber(ctx, exec, sc, number)
+	}
 }
 
 // issuable is what number.issue asks of the sequence revision itself before it takes a value: in
@@ -444,8 +465,9 @@ func issuable(seq *config.Revision, now time.Time) error {
 
 // nextNumber takes counter's next value whose number does not exist yet and has the library form
 // it, as issued at the instant at. It moves the counter in memory only: number.issue stores it,
-// and the preview of a revision (PreviewNumber) calls this same function on a counter it read
-// without a lock and stores nothing, so what a preview shows is what the next issue does.
+// and the reads that show what a rule produces (PreviewNumber, and the catalogue's row of a
+// sequence in force) call this same function on a counter they read without a lock and store
+// nothing, so what a read shows is what the next issue does. issued says whether a number exists.
 //
 // A number is unique in the company, across document types and formats. A number is unique in the company, across document types and formats. A format is published
 // only when it cannot form another format's numbers (distinctNumberFormat), but formats published
@@ -456,7 +478,7 @@ func issuable(seq *config.Revision, now time.Time) error {
 // (SEQUENCE_EXHAUSTED) or after NumberSkips values (BUSINESS_KEY_CONFLICT at the sequence), with a
 // reason that names the sequence holding those numbers: publishing a revision with a distinct
 // format is what ends it, and neither reads as "try again". A refusal takes nothing.
-func nextNumber(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, format *docnumber.Sequence, counter *numbering.Counter,
+func nextNumber(ctx context.Context, issued issuedLookup, sc kernel.Scope, format *docnumber.Sequence, counter *numbering.Counter,
 	at time.Time, skips int) (string, *skippedNumbers, error) {
 	limit := int64(skips)
 	if limit < 1 {
@@ -465,7 +487,7 @@ func nextNumber(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, for
 	var skipped *skippedNumbers
 	taken := func(code string) error {
 		return kernel.RejectAs(code, numbering.Categories[code], "/args/sequence", "The next "+strconv.FormatInt(skipped.values, 10)+
-			" numbers of this format are numbers of "+skipped.holder+"; publish a revision with a distinct format")
+			" numbers of this format are numbers of "+skipped.sentence()+"; publish a revision with a distinct format")
 	}
 	for {
 		// The library asks for the value of the period it computes from the same instant; it is the
@@ -482,7 +504,7 @@ func nextNumber(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, for
 		if err != nil {
 			return "", nil, err
 		}
-		holder, err := postgres.IssuedNumber(ctx, exec, sc, number)
+		holder, err := issued(ctx, number)
 		if err != nil {
 			return "", nil, err
 		}
@@ -492,7 +514,7 @@ func nextNumber(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, for
 		if skipped == nil {
 			skipped = &skippedNumbers{}
 		}
-		skipped.values, skipped.holder = skipped.values+1, holder.SequenceID+" revision "+strconv.FormatInt(holder.SequenceRevision, 10)
+		skipped.values, skipped.holder = skipped.values+1, postgres.Key{Kind: api.KindNumberSequence, ConfigID: holder.SequenceID, Revision: holder.SequenceRevision}
 		if skipped.values > limit {
 			return "", nil, taken(numbering.CodeBusinessKeyConflict)
 		}

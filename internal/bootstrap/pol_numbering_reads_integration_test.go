@@ -38,6 +38,28 @@ func sameRefusal(r *polapi.Refusal, err error) bool {
 	return r.Code == code(err) && r.Path == path(err) && r.Reason == reason(err)
 }
 
+// sameNumber reports whether two announced numbers are the same: the number, its value, and the
+// gap with the sequence revision it is left for.
+func sameNumber(a, b *polapi.NextNumber) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Number == b.Number && a.Value == b.Value && a.SkippedValues == b.SkippedValues && (a.SkippedFor == nil) == (b.SkippedFor == nil) &&
+		(a.SkippedFor == nil || *a.SkippedFor == *b.SkippedFor)
+}
+
+// sequenceLines states the sequences of a catalogue row: "id state active working last status".
+func sequenceLines(of []polapi.SequenceState) []string {
+	out := []string{}
+	for _, q := range of {
+		if q.InForce != (q.State == polapi.SequenceInForce) || (q.Current != nil) != q.InForce {
+			out = append(out, q.ConfigID+" says in_force and current inconsistently")
+		}
+		out = append(out, fmt.Sprintf("%s %s %d %d %d %s v%d", q.ConfigID, q.State, q.ActiveRevision, q.WorkingRevision, q.LastRevision, q.LastStatus, q.RootVersion))
+	}
+	return out
+}
+
 func refusalText(r *polapi.Refusal) string {
 	if r == nil {
 		return "none"
@@ -102,7 +124,7 @@ func TestThePreviewSaysWhatTheNextIssueIs(t *testing.T) {
 		// Preview, issue, compare: three times. A preview asked twice says the same and takes nothing.
 		for k := 1; k <= 3; k++ {
 			p, again := w.preview(editor, seq), w.preview(reviewer, seq)
-			if p.Next == nil || again.Next == nil || *p.Next != *again.Next || p.LastValue != int64(k-1) || p.Next.Value != int64(k) {
+			if p.Next == nil || !sameNumber(p.Next, again.Next) || p.LastValue != int64(k-1) || p.Next.Value != int64(k) || !p.NumbersAt.Equal(day) {
 				t.Fatalf("%s: preview %d: %+v", id, k, p.Next)
 			}
 			w.mustIssue(editor, seq, id+".ref."+strconv.Itoa(k), p.Next.Number)
@@ -133,7 +155,7 @@ func TestThePreviewSaysWhatTheNextIssueIs(t *testing.T) {
 		}
 		w.at(first.NextPeriod.BeginsAt)
 		turned := w.preview(editor, seq)
-		if turned.Period != first.NextPeriod.Period || turned.Next == nil || *turned.Next != *first.NextPeriod.First || turned.LastValue != 0 {
+		if turned.Period != first.NextPeriod.Period || turned.Next == nil || !sameNumber(turned.Next, first.NextPeriod.First) || turned.LastValue != 0 {
 			t.Fatalf("%s: at the next period: %+v %+v", id, turned, turned.Next)
 		}
 		w.mustIssue(editor, seq, id+".ref.next", first.NextPeriod.First.Number)
@@ -159,7 +181,7 @@ func TestThePreviewSaysWhatTheNextIssueIs(t *testing.T) {
 
 // previewsEqual compares what a preview says with what a test expects, member by member.
 func previewsEqual(got, want polapi.NumberPreview) bool {
-	number := func(a, b *polapi.NextNumber) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+	number := sameNumber
 	period := (got.NextPeriod == nil) == (want.NextPeriod == nil)
 	if period && got.NextPeriod != nil {
 		g, w := got.NextPeriod, want.NextPeriod
@@ -167,7 +189,7 @@ func previewsEqual(got, want polapi.NumberPreview) bool {
 	}
 	return got.Sequence == want.Sequence && got.Status == want.Status && got.DocumentType == want.DocumentType && got.Template == want.Template &&
 		got.CheckAlgorithm == want.CheckAlgorithm && got.Reset == want.Reset && got.TimeZone == want.TimeZone && got.Capacity == want.Capacity &&
-		got.At.Equal(want.At) && got.Period == want.Period && got.LastValue == want.LastValue && number(got.Next, want.Next) &&
+		got.At.Equal(want.At) && got.NumbersAt.Equal(want.At) && got.Period == want.Period && got.LastValue == want.LastValue && number(got.Next, want.Next) &&
 		got.LastNumber == want.LastNumber && period
 }
 
@@ -195,7 +217,7 @@ func TestThePreviewOfADraftIsWhatItsPublicationIssues(t *testing.T) {
 	_, err = w.publish(reviewer, polapi.KindNumberSequence, "number.claim", saved.RowVersion, 1)
 	w.must(err)
 	w.at(day)
-	if q := w.preview(editor, draft); q.Status != polapi.StatusActive || q.SequenceRefusal != nil || q.Next == nil || *q.Next != *p.Next {
+	if q := w.preview(editor, draft); q.Status != polapi.StatusActive || q.SequenceRefusal != nil || q.Next == nil || !sameNumber(q.Next, p.Next) {
 		t.Fatalf("published: %+v %+v", q, q.Next)
 	}
 	w.mustIssue(editor, draft, "claim.1", p.Next.Number)
@@ -208,9 +230,11 @@ func TestThePreviewOfADraftIsWhatItsPublicationIssues(t *testing.T) {
 	w.at(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
 	p = w.preview(editor, bounded)
 	_, err = w.issue(editor, bounded, "shipment.1")
-	if p.SequenceRefusal == nil || p.SequenceRefusal.Code != polapi.CodeConfigExpired || !sameRefusal(p.SequenceRefusal, err) || p.Next == nil ||
-		p.Next.Number != "SH-2027-000001" {
-		t.Fatalf("expired: the preview says %s and %+v, the issue %v", refusalText(p.SequenceRefusal), p.Next, err)
+	// It will never issue again, so the preview forms no number for it: a number of 2027 would be of
+	// a period the revision cannot be in force in.
+	if p.SequenceRefusal == nil || p.SequenceRefusal.Code != polapi.CodeConfigExpired || !sameRefusal(p.SequenceRefusal, err) || p.Next != nil ||
+		p.NextRefusal != nil || !p.NumbersAt.IsZero() || p.Period != "" || p.LastNumber != "" || p.NextPeriod != nil || p.Template != "SH-{yyyy}-{seq:6}" {
+		t.Fatalf("expired: the preview says %s and %+v, the issue %v", refusalText(p.SequenceRefusal), p, err)
 	}
 	// A retired sequence is CONFIG_NOT_ACTIVE in both.
 	w.at(day)
@@ -218,8 +242,124 @@ func TestThePreviewOfADraftIsWhatItsPublicationIssues(t *testing.T) {
 	w.must(err)
 	p = w.preview(editor, draft)
 	_, err = w.issue(editor, draft, "claim.2")
-	if p.Status != polapi.StatusRetired || p.SequenceRefusal == nil || p.SequenceRefusal.Code != polapi.CodeConfigNotActive || !sameRefusal(p.SequenceRefusal, err) {
+	if p.Status != polapi.StatusRetired || p.SequenceRefusal == nil || p.SequenceRefusal.Code != polapi.CodeConfigNotActive || !sameRefusal(p.SequenceRefusal, err) ||
+		p.Next != nil || !p.NumbersAt.IsZero() || p.Reset != polapi.ResetAnnual || p.Capacity != 999999 {
 		t.Fatalf("retired: the preview says %s, the issue %v", refusalText(p.SequenceRefusal), err)
+	}
+}
+
+// The preview of a draft says what config.publish would answer for it, whoever publishes: here the
+// refusals other than a collision, and the numbers of a draft whose validity has not begun (the
+// second round of S7-11; found on the first real tenant: a draft of number.claim valid from
+// 2027-03-01 was shown a number of 2026 and no refusal, and its publication was then refused).
+//
+// A draft is published only while it is valid. So a draft valid from a later day: the preview says
+// CONFIG_EXPIRED at /args/revision, which is what the publication answers, until the instant its
+// validity begins, and from that instant neither refuses. Its numbers are formed for that instant,
+// not for today: the period, the next number, the period's last number and the next period are
+// those of the first instant it can issue at, and the first number issued then is the number the
+// preview announced months before. A draft whose validity has ended is refused alike and is shown
+// no number. And a draft that is not yet valid and whose format can form another's numbers: the
+// publication answers CONFIG_EXPIRED first and the collision once the validity has begun; the
+// preview says the first each time, and names the sequence it collides with from the start.
+func TestThePreviewOfADraftSaysWhatItsPublicationAnswers(t *testing.T) {
+	w := newWorld(t)
+	editor, reviewer := w.polActors()
+	const kind = polapi.KindNumberSequence
+	today := time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC)
+	march := time.Date(2027, 2, 28, 16, 0, 0, 0, time.UTC) // 2027-03-01 00:00 in Shanghai
+	draftOf := func(id string, from, until time.Time, n polapi.NumberSequence) (polapi.ConfigRef, int64) {
+		t.Helper()
+		saved, err := w.saveConfig(editor, kind, id, 0, from, until, polapi.ConfigData{NumberSequence: &n})
+		w.must(err)
+		return polapi.ConfigRef{Kind: kind, ConfigID: id, Revision: 1}, saved.RowVersion
+	}
+	// judged previews the draft and has the reviewer try to publish it: the two must agree.
+	judged := func(draft polapi.ConfigRef, version int64) (polapi.NumberPreview, error) {
+		t.Helper()
+		p := w.preview(editor, draft)
+		_, err := w.publish(reviewer, kind, draft.ConfigID, version, draft.Revision)
+		if !sameRefusal(p.PublicationRefusal, err) {
+			t.Fatalf("%s at %s: the preview says %s, the publication %v (%s)", draft.ConfigID, p.At, refusalText(p.PublicationRefusal), err, reason(err))
+		}
+		return p, err
+	}
+	w.at(today)
+	claim, version := draftOf("number.claim", march, time.Time{}, templateSequence(polapi.DocumentTypeClaim, "CLM-{yyyy}-{seq:5}", polapi.ResetAnnual, "Asia/Shanghai"))
+	p, err := judged(claim, version)
+	if code(err) != polapi.CodeConfigExpired || path(err) != "/args/revision" || p.CollidesWith != nil {
+		t.Fatalf("a draft valid from March, published in December: %v", err)
+	}
+	// Today it is a draft (CONFIG_NOT_ACTIVE to number.issue), and its numbers are those of March 2027.
+	if p.SequenceRefusal == nil || p.SequenceRefusal.Code != polapi.CodeConfigNotActive || !p.At.Equal(today) || !p.NumbersAt.Equal(march) || p.Period != "2027" ||
+		!sameNumber(p.Next, &polapi.NextNumber{Number: "CLM-2027-00001", Value: 1}) || p.LastNumber != "CLM-2027-99999" || p.NextPeriod == nil ||
+		p.NextPeriod.Period != "2028" || !p.NextPeriod.BeginsAt.Equal(time.Date(2027, 12, 31, 16, 0, 0, 0, time.UTC)) ||
+		!sameNumber(p.NextPeriod.First, &polapi.NextNumber{Number: "CLM-2028-00001", Value: 1}) {
+		t.Fatalf("the numbers of a draft valid from March: %+v, next %+v, next period %+v", p, p.Next, p.NextPeriod)
+	}
+	// The same for a rule that resets monthly: its first number is of March, not of December.
+	monthly, _ := draftOf("number.fund_receipt", march, time.Time{}, templateSequence(polapi.DocumentTypeFundReceipt, "RV-{yyyy}{mm}-{seq:5}", polapi.ResetMonthly, "Asia/Shanghai"))
+	if m := w.preview(editor, monthly); m.Period != "202703" || !sameNumber(m.Next, &polapi.NextNumber{Number: "RV-202703-00001", Value: 1}) ||
+		m.LastNumber != "RV-202703-99999" || m.NextPeriod.Period != "202704" || m.PublicationRefusal == nil || m.PublicationRefusal.Code != polapi.CodeConfigExpired {
+		t.Fatalf("a monthly draft valid from March: %+v, next %+v", m, m.Next)
+	}
+	// One microsecond before its validity begins it is still refused, by both.
+	w.at(march.Add(-time.Microsecond))
+	if _, err = judged(claim, version); code(err) != polapi.CodeConfigExpired {
+		t.Fatalf("the instant before the validity begins: %v", err)
+	}
+	// A second draft, of another document type, valid from June, whose format can form the claim
+	// numbers once those are published: not yet a collision, since the claim rule is not published.
+	june := time.Date(2027, 5, 31, 16, 0, 0, 0, time.UTC)
+	shipment, shipmentVersion := draftOf("number.shipment", june, time.Time{}, templateSequence(polapi.DocumentTypeShipment, "CLM-{yyyy}-{seq36:5}", polapi.ResetAnnual, "Asia/Shanghai"))
+	if q, err := judged(shipment, shipmentVersion); code(err) != polapi.CodeConfigExpired || q.CollidesWith != nil {
+		t.Fatalf("the shipment draft before the claim rule is published: %v, collides with %+v", err, q.CollidesWith)
+	}
+	// At the instant the claim draft's validity begins neither refuses: it is published, and the
+	// first number issued is the one the preview announced in December.
+	w.at(march)
+	if q := w.preview(editor, claim); q.PublicationRefusal != nil || !q.NumbersAt.Equal(march) || !sameNumber(q.Next, p.Next) {
+		t.Fatalf("at the instant the validity begins: %s, %+v", refusalText(q.PublicationRefusal), q.Next)
+	}
+	if _, err = judged(claim, version); err != nil {
+		t.Fatalf("published at the instant its validity begins: %v", err)
+	}
+	if q := w.preview(editor, claim); q.Status != polapi.StatusActive || q.SequenceRefusal != nil || q.PublicationRefusal != nil || !sameNumber(q.Next, p.Next) {
+		t.Fatalf("published: %+v", q)
+	}
+	w.mustIssue(editor, claim, "claim.1", p.Next.Number)
+	// The shipment draft now collides, and is still not valid: the publication answers CONFIG_EXPIRED,
+	// and the preview says so and already names the sequence it will collide with.
+	q, err := judged(shipment, shipmentVersion)
+	if code(err) != polapi.CodeConfigExpired || q.CollidesWith == nil || *q.CollidesWith != claim || !q.NumbersAt.Equal(june) {
+		t.Fatalf("not yet valid and colliding: %v, collides with %+v", err, q.CollidesWith)
+	}
+	// Once its validity has begun, the collision is what both answer.
+	w.at(june)
+	q, err = judged(shipment, shipmentVersion)
+	if code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/data/template" || q.CollidesWith == nil || *q.CollidesWith != claim {
+		t.Fatalf("valid and colliding: %v, collides with %+v", err, q.CollidesWith)
+	}
+	// Its numbers pass over the claim's: what it would issue if it could be published.
+	if !sameNumber(q.Next, &polapi.NextNumber{Number: "CLM-2027-00002", Value: 2, SkippedValues: 1, SkippedFor: &claim}) {
+		t.Fatalf("the numbers of the colliding draft: %+v", q.Next)
+	}
+	// A draft whose validity has ended is refused alike and is shown no number.
+	ended, endedVersion := draftOf("number.inspection", longAgo, today, templateSequence(polapi.DocumentTypeInspection, "QC-{yyyy}-{seq:6}", polapi.ResetAnnual, "UTC"))
+	if q, err = judged(ended, endedVersion); code(err) != polapi.CodeConfigExpired || !q.NumbersAt.IsZero() || q.Next != nil || q.NextPeriod != nil ||
+		q.Template != "QC-{yyyy}-{seq:6}" || q.Reset != polapi.ResetAnnual {
+		t.Fatalf("a draft whose validity ended: %v, %+v", err, q)
+	}
+	// What the preview cannot know is the publisher: the draft's own editor is refused for the
+	// independence of the review, which no preview states.
+	open, openVersion := draftOf("number.charge", longAgo, time.Time{}, templateSequence(polapi.DocumentTypeCharge, "CHG-{yyyy}{mm}-{seq:5}", polapi.ResetMonthly, "UTC"))
+	if q = w.preview(editor, open); q.PublicationRefusal != nil {
+		t.Fatalf("a publishable draft: %s", refusalText(q.PublicationRefusal))
+	}
+	_, err = w.publish(editor, kind, "number.charge", openVersion, 1)
+	w.want(err, polapi.CodeIndependentReviewRequired)
+	if _, err = judged(open, openVersion); err != nil {
+		t.Fatalf("published by a second person: %v", err)
 	}
 }
 
@@ -240,8 +380,7 @@ func TestThePreviewSaysTheGapTheIssueLeaves(t *testing.T) {
 		w.mustIssue(editor, invoice, "shipment."+strconv.Itoa(i), fmt.Sprintf("INV-2026-%05d", i))
 	}
 	p := w.preview(editor, proforma)
-	if p.Next == nil || *p.Next != (polapi.NextNumber{Number: "INV-2026-00004", Value: 4, SkippedValues: 3, SkippedForSequence: "invoice.seq revision 1"}) ||
-		p.LastValue != 0 {
+	if !sameNumber(p.Next, &polapi.NextNumber{Number: "INV-2026-00004", Value: 4, SkippedValues: 3, SkippedFor: &invoice}) || p.LastValue != 0 {
 		t.Fatalf("the proforma sequence: %+v", p.Next)
 	}
 	w.mustIssue(editor, proforma, "order.1", p.Next.Number)
@@ -251,11 +390,11 @@ func TestThePreviewSaysTheGapTheIssueLeaves(t *testing.T) {
 			event = e.Payload
 		}
 	}
-	if event["skipped_values"] != float64(p.Next.SkippedValues) || event["skipped_for_sequence"] != p.Next.SkippedForSequence || event["sequence_value"] != float64(p.Next.Value) {
+	// The event of the issue is unchanged: it names the same revision in a sentence.
+	if event["skipped_values"] != float64(p.Next.SkippedValues) || event["skipped_for_sequence"] != "invoice.seq revision 1" || event["sequence_value"] != float64(p.Next.Value) {
 		t.Fatalf("the event of the issue: %v", event)
 	}
-	if p = w.preview(editor, invoice); p.Next == nil || *p.Next != (polapi.NextNumber{Number: "INV-2026-00005", Value: 5, SkippedValues: 1,
-		SkippedForSequence: "proforma.seq revision 1"}) {
+	if p = w.preview(editor, invoice); !sameNumber(p.Next, &polapi.NextNumber{Number: "INV-2026-00005", Value: 5, SkippedValues: 1, SkippedFor: &proforma}) {
 		t.Fatalf("the invoice sequence: %+v", p.Next)
 	}
 	w.mustIssue(editor, invoice, "shipment.4", p.Next.Number)
@@ -416,10 +555,15 @@ func TestTheStandardSchemeIsAdoptedFromWhatTheCatalogueStates(t *testing.T) {
 	own("number.packing_list", templateSequence(polapi.DocumentTypeClaim, "CLM-{yyyy}-{seq:6}", polapi.ResetAnnual, "UTC"))
 
 	s, states = scheme(editor)
-	if s.TimeZone != "Asia/Shanghai" || !slices.Equal(states["quote"].Sequences, []polapi.SequenceState{{ConfigID: "quote.seq", RootVersion: 2,
-		ActiveRevision: 1, InForce: true}}) || states["quote"].StandardDraft != nil || states["claim"].StandardDraft != nil ||
-		!slices.Equal(states["claim"].Sequences, []polapi.SequenceState{{ConfigID: "number.packing_list", RootVersion: 2, ActiveRevision: 1, InForce: true}}) {
+	if s.TimeZone != "Asia/Shanghai" || !slices.Equal(sequenceLines(states["quote"].Sequences), []string{"quote.seq in_force 1 0 1 active v2"}) ||
+		states["quote"].StandardDraft != nil || states["claim"].StandardDraft != nil ||
+		!slices.Equal(sequenceLines(states["claim"].Sequences), []string{"number.packing_list in_force 1 0 1 active v2"}) {
 		t.Fatalf("the company's own sequences: %+v, %+v", states["quote"], states["claim"])
+	}
+	// The retired invoice sequence is still a sequence of its type, listed as ended; the standard is
+	// offered beside it.
+	if !slices.Equal(sequenceLines(states["invoice"].Sequences), []string{"number.invoice ended 0 0 1 retired v3"}) || states["invoice"].StandardDraft == nil {
+		t.Fatalf("the retired invoice sequence: %+v", states["invoice"])
 	}
 	adopted := 0
 	for _, d := range s.DocumentTypes {
@@ -464,6 +608,17 @@ func TestTheStandardSchemeIsAdoptedFromWhatTheCatalogueStates(t *testing.T) {
 	for code, d := range states {
 		if d.StandardDraft != nil || len(d.Sequences) != 1 || !d.Sequences[0].InForce || d.Sequences[0].ActiveRevision == 0 || d.Sequences[0].WorkingRevision != 0 {
 			t.Errorf("%s after the scheme is adopted: %+v", code, d)
+			continue
+		}
+		// The row says what the sequence in force produces, and says what the preview of that
+		// revision says: the same rule, the same counter, the same next number.
+		q := d.Sequences[0]
+		p := w.preview(editor, polapi.ConfigRef{Kind: polapi.KindNumberSequence, ConfigID: q.ConfigID, Revision: q.ActiveRevision})
+		c := q.Current
+		if c == nil || c.Revision != q.ActiveRevision || c.Template != p.Template || c.CheckAlgorithm != p.CheckAlgorithm || c.Reset != p.Reset ||
+			c.TimeZone != p.TimeZone || c.Period != p.Period || c.LastValue != p.LastValue || !sameNumber(c.Next, p.Next) || c.Next == nil ||
+			c.Next.Value != 1 || c.NextRefusal != nil || p.SequenceRefusal != nil {
+			t.Errorf("%s: the row says %+v (next %+v), the preview %+v (next %+v)", code, c, c.Next, p, p.Next)
 		}
 	}
 	// A type numbered by its adopted standard, in the company's time zone.
@@ -472,15 +627,23 @@ func TestTheStandardSchemeIsAdoptedFromWhatTheCatalogueStates(t *testing.T) {
 	// A draft is a sequence of its type too: while it waits for its publication no standard is proposed.
 	_, err = w.c.POL.Retire(reviewer, polapi.Retire{IdempotencyKey: w.key(), Kind: polapi.KindNumberSequence, ConfigID: "number.charge", ExpectedVersion: 2, Reason: "改规则"})
 	w.must(err)
-	if _, states = scheme(editor); states["charge"].StandardDraft == nil || states["charge"].StandardDraft.ExpectedVersion != 3 || len(states["charge"].Sequences) != 0 {
+	if _, states = scheme(editor); states["charge"].StandardDraft == nil || states["charge"].StandardDraft.ExpectedVersion != 3 ||
+		!slices.Equal(sequenceLines(states["charge"].Sequences), []string{"number.charge ended 0 0 1 retired v3"}) {
 		t.Fatalf("a type whose sequence was retired: %+v", states["charge"])
 	}
 	_, err = w.saveConfig(editor, polapi.KindNumberSequence, "charge.own", 0, win.from, time.Time{}, polapi.ConfigData{NumberSequence: ptr(
 		templateSequence(polapi.DocumentTypeCharge, "FEE-{yyyy}{mm}-{seq:5}", polapi.ResetMonthly, "UTC"))})
 	w.must(err)
-	if _, states = scheme(editor); states["charge"].StandardDraft != nil || !slices.Equal(states["charge"].Sequences, []polapi.SequenceState{{ConfigID: "charge.own",
-		RootVersion: 1, WorkingRevision: 1}}) {
+	if _, states = scheme(editor); states["charge"].StandardDraft != nil ||
+		!slices.Equal(sequenceLines(states["charge"].Sequences), []string{"charge.own draft 0 1 1 working v1", "number.charge ended 0 0 1 retired v3"}) {
 		t.Fatalf("a type with a draft: %+v", states["charge"])
+	}
+	// A draft that is discarded ends its sequence: it stays in the row, and the standard is offered again.
+	_, err = w.c.POL.DiscardDraft(reviewer, polapi.DiscardDraft{IdempotencyKey: w.key(), Kind: polapi.KindNumberSequence, ConfigID: "charge.own", ExpectedVersion: 1, Reason: "不用了"})
+	w.must(err)
+	if _, states = scheme(editor); states["charge"].StandardDraft == nil ||
+		!slices.Equal(sequenceLines(states["charge"].Sequences), []string{"charge.own ended 0 0 1 discarded v2", "number.charge ended 0 0 1 retired v3"}) {
+		t.Fatalf("a type whose sequences all ended: %+v", states["charge"])
 	}
 	// Another company of the tenant has none of this.
 	other := w.provision(bootstrap.Grant{Scope: w.scope("company.B"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "editor.b"},
