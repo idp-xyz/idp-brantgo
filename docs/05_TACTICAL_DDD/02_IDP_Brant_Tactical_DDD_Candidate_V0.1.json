@@ -922,7 +922,7 @@
           "events": [],
           "goPackage": "internal/contexts/cst/internal/domain/costbom",
           "pythonSource": "—（Python 未实现）",
-          "notes": "S7-02 实现（cst/000004、000005，已在 main），S7-03 修订（cst/000006、000007，本机分支）：版本化的面辅料成本结构，绑定款式或 SKU 规格修订，含按尺码分档单耗、起染量与版费附加、替代申请。cost_bom.verify、cost_bom.withdraw、cost_bom.substitution.decide 为人工专属。CostBOMGuard v1（brant_cst.guard_cost_bom_current_v1）的判定顺序：已核实、内容哈希、尺码分档、阻断的替代申请，最后是未实测；自 cst/000007 起另答 sample_required_from（获批且影响样衣的替代决定时点）。读取 cost_bom.get（S7-03）。不发布集成事件。已知限制：获批替代只改物料代码，保留原 supply_ref，替代后的修订在另存并核实一个指向替代物料供应条件的新修订之前不能估算（失败时答 REFERENCE_INVALID，不放行）。"
+          "notes": "S7-02 实现（cst/000004、000005，已在 main），S7-03 修订（cst/000006、000007，随拉取请求 #23 进入 main）：版本化的面辅料成本结构，绑定款式或 SKU 规格修订，含按尺码分档单耗、起染量与版费附加、替代申请。cost_bom.verify、cost_bom.withdraw、cost_bom.substitution.decide 为人工专属。CostBOMGuard v1（brant_cst.guard_cost_bom_current_v1）的判定顺序：已核实、内容哈希、尺码分档、阻断的替代申请，最后是未实测；自 cst/000007 起另答 sample_required_from（获批且影响样衣的替代决定时点）。读取 cost_bom.get（S7-03）。不发布集成事件。已知限制：获批替代只改物料代码，保留原 supply_ref，替代后的修订在另存并核实一个指向替代物料供应条件的新修订之前不能估算（失败时答 REFERENCE_INVALID，不放行）。"
         }
       ],
       "policies": [
@@ -8722,7 +8722,7 @@
       "errors": "BUSINESS_KEY_CONFLICT、REFERENCE_INVALID、REFERENCE_STALE",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     },
     {
       "id": "CAT-INV-004",
@@ -8736,7 +8736,7 @@
       "errors": "INDEPENDENT_REVIEW_REQUIRED、SAMPLE_APPROVAL_REQUIRED、SAMPLE_SPEC_MISMATCH",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     },
     {
       "id": "INQ-INV-003",
@@ -8750,7 +8750,7 @@
       "errors": "DOCUMENT_PROFILE_MISMATCH、PLUGIN_NOT_ENABLED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     },
     {
       "id": "CST-INV-008",
@@ -8764,7 +8764,7 @@
       "errors": "PERMISSION_DENIED、BOM_UNVERIFIED、BOM_SIZE_GRADE_MISSING、BOM_SUBSTITUTION_UNAPPROVED、SCHEMA_INVALID",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     },
     {
       "id": "CST-INV-009",
@@ -8778,7 +8778,7 @@
       "errors": "COST_INPUT_NOT_READY、BOM_SIZE_GRADE_MISSING、CHARGE_SCOPE_UNRESOLVED、CHARGE_DOUBLE_COUNT、DOCUMENT_PROFILE_MISMATCH、BOM_UNVERIFIED、REFERENCE_STALE、DEPENDENCY_NOT_SUPPORTED、PLUGIN_NOT_ENABLED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     },
     {
       "id": "TRD-INV-025",
@@ -8792,7 +8792,7 @@
       "errors": "SAMPLE_APPROVAL_REQUIRED、SAMPLE_SPEC_MISMATCH、BOM_UNVERIFIED、BOM_SUBSTITUTION_UNAPPROVED、BOM_SIZE_GRADE_MISSING、REFERENCE_STALE、COST_SNAPSHOT_INELIGIBLE、APPROVAL_REQUIRED、APPROVAL_STALE、APPROVAL_REFERENCE_MISMATCH、DOCUMENT_PROFILE_MISMATCH、PLUGIN_NOT_ENABLED、PLUGIN_VERSION_INCOMPATIBLE",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     },
     {
       "id": "TRD-INV-026",
@@ -8806,7 +8806,7 @@
       "errors": "DOCUMENT_PROFILE_MISMATCH、ORDER_NOT_FULFILLED、SAMPLE_SPEC_MISMATCH、SAMPLE_APPROVAL_REQUIRED、PLUGIN_NOT_ENABLED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     },
     {
       "id": "QLT-INV-003",
@@ -8820,7 +8820,7 @@
       "errors": "QUALITY_RELEASE_EXCEEDS_CONFORMING、DOCUMENT_PROFILE_MISMATCH、PLUGIN_NOT_ENABLED、REFERENCE_INVALID、DEPENDENCY_NOT_SUPPORTED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     },
     {
       "id": "FUL-INV-006",
@@ -8834,7 +8834,7 @@
       "errors": "DELIVERY_TOLERANCE_EXCEEDED、COMMERCIAL_RELEASE_BLOCKED、SHIPMENT_QUANTITY_EXCEEDED、DOCUMENT_PROFILE_MISMATCH",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     },
     {
       "id": "FUL-INV-007",
@@ -8848,7 +8848,7 @@
       "errors": "PACKING_RATIO_MISMATCH、CONTAINER_CAPACITY_EXCEEDED、DOCUMENT_PROFILE_MISMATCH、PLUGIN_NOT_ENABLED、SCHEMA_INVALID",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     },
     {
       "id": "STL-INV-015",
@@ -8862,7 +8862,7 @@
       "errors": "COMMERCIAL_RELEASE_BLOCKED、CREDIT_LIMIT_EXCEEDED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     },
     {
       "id": "TSK-INV-005",
@@ -8876,7 +8876,7 @@
       "errors": "PLUGIN_NOT_ENABLED、EXECUTION_BUNDLE_INCOMPATIBLE、DOCUMENT_PROFILE_MISMATCH、PLUGIN_IN_USE、VERSION_CONFLICT、REQUIRED_CHECK_UNKNOWN、SAMPLE_APPROVAL_REQUIRED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     }
   ],
   "crossContextOrchestrations": [

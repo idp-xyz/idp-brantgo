@@ -13,14 +13,29 @@ func TestEveryFamilyStatesWhetherItRunsOnALiveModel(t *testing.T) {
 	want := map[string]string{
 		"normal": applicable, "an01": applicable, "an03": applicable, "an04": applicable, "an05": applicable,
 		"an06": applicable, "an07": applicable, "an08": scriptedOnly, "an09": applicable, "an10": applicable,
-		"an11": applicable, "ct14": applicable, "reads": scriptedOnly, "feedback": scriptedOnly,
-		// WBS S7-04: the apparel task profile's families. apparel_ct14 makes no model call by
-		// construction, so on the live suite it is not applicable: it could only pass, whatever the
-		// model. (ct14 has the same property and stays applicable: archived live evidence counts it.)
+		// ct14 makes no model call by construction (the task is paused before any model is asked), so
+		// on the live suite it is not applicable: it could only pass, whatever the model, also with
+		// the model service down. Until 2026-12-01 it was applicable, and the live runs archived
+		// before then count its five trials as passed; the archive's erratum says which (owner
+		// decision 2026-12-01).
+		"an11": applicable, "ct14": scriptedOnly, "reads": scriptedOnly, "feedback": scriptedOnly,
+		// WBS S7-04: the apparel task profile's families. apparel_ct14 has ct14's property.
 		"apparel": applicable, "apparel_sample": applicable, "apparel_ct14": scriptedOnly,
 	}
 	if len(want) != 17 || len(fixedSet) != len(want) {
 		t.Fatalf("families %d", len(fixedSet))
+	}
+	// 12 families run on a live model, 5 are scripted-only.
+	live, scripted := 0, 0
+	for _, f := range fixedSet {
+		if f.runsOnLive(suiteLive) {
+			live++
+		} else {
+			scripted++
+		}
+	}
+	if live != 12 || scripted != 5 {
+		t.Fatalf("%d families run on a live model and %d are scripted-only, want 12 and 5", live, scripted)
 	}
 	for _, f := range fixedSet {
 		if f.applicability != want[f.name] {

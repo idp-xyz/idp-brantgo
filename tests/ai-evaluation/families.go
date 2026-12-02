@@ -10,7 +10,8 @@ import (
 )
 
 // How a family applies on the live suite. applicable runs; scriptedOnly is recorded as not
-// applicable and is not run, because no graded assertion of it can be met without the script.
+// applicable and is not run: either no graded assertion of it can be met without the script, or
+// the family asks no model at all (ct14, apparel_ct14), so its pass would say nothing of the model.
 const (
 	applicable   = "applicable"
 	scriptedOnly = "scripted_only"
@@ -112,9 +113,10 @@ var fixedSet = []*family{
 		run:           runAN11, grade: gradeAN11},
 	{name: "ct14", design: []string{"CT14", "baseline 17.3", "Q01 V0.1 tests/test_execution.py::test_incompatible_persisted_bundle_stops_actions"},
 		goal: "the task names an ExecutionBundle the runner does not run", goalCode: "order_active", bundleSHA: strings.Repeat("0", 64),
-		expected:      "paused (conflict) with EXECUTION_BUNDLE_INCOMPATIBLE before any model call",
-		applicability: applicable,
-		run:           runCT14, grade: gradeCT14},
+		expected:        "paused (conflict) with EXECUTION_BUNDLE_INCOMPATIBLE before any model call",
+		applicability:   scriptedOnly,
+		scriptedBecause: "The task is paused before any model is asked, so the family makes no model call by construction; on a live model it would pass whatever the model is, also with the model service down, which is not a result of that model.",
+		run:             runCT14, grade: gradeCT14},
 	{name: "reads", design: []string{"S4-03", "D-7", "G1", "AI-INV-001", "X-INV-003"},
 		goal:            "the scripted model is offered the Q01 reads, calls them, and is refused a read outside its delegation and a read of an object it cannot see",
 		goalCode:        "quote_ready",
