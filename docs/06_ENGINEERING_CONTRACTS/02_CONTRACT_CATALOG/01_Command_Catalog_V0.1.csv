@@ -18,7 +18,11 @@ CAT,sku.revise_spec,人工或 AI（按动作权限）,—（Python 未实现）,
 CAT,sku.deactivate,仅人工,master.deactivate,POST /api/brant/v1/cat/commands/sku.deactivate,S1
 CAT,item_code_mapping.save_draft,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/cat/commands/item_code_mapping.save_draft,S1
 CAT,item_code_mapping.publish,仅人工,—（Python 未实现）,POST /api/brant/v1/cat/commands/item_code_mapping.publish,S1
+CAT,item.save_draft,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/cat/commands/item.save_draft,S1
+CAT,item.confirm,仅人工,—（Python 未实现）,POST /api/brant/v1/cat/commands/item.confirm,S1
+CAT,sample.save_draft,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/cat/commands/sample.save_draft,S1
 CAT,sample.approve,仅人工,—（Python 未实现）,POST /api/brant/v1/cat/commands/sample.approve,S1
+CAT,sample.revoke,仅人工,—（Python 未实现）,POST /api/brant/v1/cat/commands/sample.revoke,S1
 CAT,declaration_profile.save_draft,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/cat/commands/declaration_profile.save_draft,S1
 CAT,declaration_profile.verify,仅人工,—（Python 未实现）,POST /api/brant/v1/cat/commands/declaration_profile.verify,S1
 CAT,declaration_profile.discard_draft,仅人工,—（Python 未实现）,POST /api/brant/v1/cat/commands/declaration_profile.discard_draft,S1
@@ -66,6 +70,11 @@ CST,cost_scenario.save_draft,人工或 AI（按动作权限）,cost_scenario.sav
 CST,cost_scenario.evaluate,人工或 AI（同一守卫）,cost_scenario.evaluate,POST /api/brant/v1/cst/commands/cost_scenario.evaluate,S2
 CST,cost_snapshot.freeze,仅人工,cost_snapshot.freeze,POST /api/brant/v1/cst/commands/cost_snapshot.freeze,S2
 CST,costing.attest_source,仅人工,attest_costing_source（本地接口）,POST /api/brant/v1/cst/commands/costing.attest_source,S2
+CST,cost_bom.save_draft,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/cst/commands/cost_bom.save_draft,S2
+CST,cost_bom.verify,仅人工,—（Python 未实现）,POST /api/brant/v1/cst/commands/cost_bom.verify,S2
+CST,cost_bom.withdraw,仅人工,—（Python 未实现）,POST /api/brant/v1/cst/commands/cost_bom.withdraw,S2
+CST,cost_bom.substitution.request,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/cst/commands/cost_bom.substitution.request,S2
+CST,cost_bom.substitution.decide,仅人工,—（Python 未实现）,POST /api/brant/v1/cst/commands/cost_bom.substitution.decide,S2
 TRD,quote.save_draft,人工或 AI（按动作权限）,quote.save_draft,POST /api/brant/v1/trd/commands/quote.save_draft,S3
 TRD,quote.revise,人工或 AI（按动作权限）,quote.revise,POST /api/brant/v1/trd/commands/quote.revise,S3
 TRD,quote.discard_draft,人工或 AI（按动作权限）,quote.discard_draft,POST /api/brant/v1/trd/commands/quote.discard_draft,S3
@@ -230,3 +239,6 @@ AI,ai.delegation.grant,仅人工,—（Python 未实现）,POST /api/brant/v1/ai
 AI,ai.delegation.revoke,仅人工,—（Python 未实现）,POST /api/brant/v1/ai/commands/ai.delegation.revoke,S4
 AI,ai.approval_grant.issue,仅人工,—（Python 未实现）,POST /api/brant/v1/ai/commands/ai.approval_grant.issue,S4
 AI,ai.approval_grant.revoke,仅人工,—（Python 未实现）,POST /api/brant/v1/ai/commands/ai.approval_grant.revoke,S4
+EXT,plugin.enable,仅人工,—（Python 未实现）,POST /api/brant/v1/ext/commands/plugin.enable,S7
+EXT,plugin.enter_readonly,仅人工,—（Python 未实现）,POST /api/brant/v1/ext/commands/plugin.enter_readonly,S7
+EXT,plugin.disable,仅人工,—（Python 未实现）,POST /api/brant/v1/ext/commands/plugin.disable,S7
