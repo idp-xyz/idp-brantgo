@@ -30100,6 +30100,9 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "restricted": {
+                            "type": "boolean"
+                          },
                           "result_hash": {
                             "minLength": 1,
                             "type": "string"
@@ -30191,7 +30194,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the cost snapshots the caller sees, most recently frozen first, each with its scenario, result hash, total and what an industry costing states; whether one may be adopted now is its adoptability read (?rfq_id=, ?scenario_id=, ?after=, ?limit=)",
+        "summary": "A page of the cost snapshots the caller sees, most recently frozen first, each with its scenario, result hash, total and what an industry costing states; a snapshot the read by ID would refuse the caller (PERMISSION_DENIED: an input the caller does not read) is listed with restricted true and only its ID, scenario, owner, freeze time and supersession links; whether one may be adopted now is its adoptability read (?rfq_id=, ?scenario_id=, ?after=, ?limit=)",
         "tags": [
           "cst"
         ]

@@ -13,7 +13,8 @@ import (
 // (kernel.ListCursor), audited under cst.read. Each object is seen as its read by ID decides it
 // (the owner of its root within the caller's data scope); the data scope is applied in the query.
 // An entry states what the stored rows hold and computes nothing: whether a snapshot may be
-// adopted now is cost_snapshot.query, which runs AdoptabilityGuard v1.
+// adopted now is cost_snapshot.query, which runs AdoptabilityGuard v1. A snapshot the caller sees
+// and may not read is listed restricted (SnapshotSummary).
 
 // Statuses a list query may name.
 var (
@@ -119,7 +120,8 @@ type ScenarioPage struct {
 
 // SnapshotListQuery asks for a page of cost snapshots, most recently frozen first (a snapshot
 // never changes). RfqID narrows to the snapshots whose frozen costing context revision names one
-// customer RFQ, ScenarioID to the snapshot of one scenario.
+// customer RFQ, when the caller sees that costing context; ScenarioID to the snapshot of one
+// scenario.
 type SnapshotListQuery struct {
 	RfqID      string
 	ScenarioID string
@@ -138,28 +140,39 @@ func (q SnapshotListQuery) Validate() error {
 	return paging(q.After, q.Limit)
 }
 
-// SnapshotSummary is one cost snapshot of a list: what a person needs to choose one for a quote
-// without opening it. ResultHash is what a CostSnapshotRef v1 binds; Currency and TotalMinor
-// (integer minor units as a decimal string) are those of cost_snapshot.get. RfqID and
-// RfqRowVersion are what the frozen costing context revision bound. SourcingMode and the cost BOM
-// revision are what the frozen scenario states: empty and 0 for a generic costing, set for an
-// industry one. SupersededBySnapshotID names the snapshot that superseded this one. The entry does
-// not say whether the snapshot may be adopted now (cost_snapshot.query), and reading its
-// document, inputs and result stays with cost_snapshot.get, which re-checks every input.
+// SnapshotSummary is one cost snapshot of a list, in one of two forms.
+//
+// A snapshot cost_snapshot.get would show the caller is listed in full: what a person needs to
+// choose one for a quote without opening it. ResultHash is what a CostSnapshotRef v1 binds;
+// Currency and TotalMinor (integer minor units as a decimal string) are those of cost_snapshot.get.
+// RfqID and RfqRowVersion are what the frozen costing context revision bound. SourcingMode and the
+// cost BOM revision are what the frozen scenario states: empty and 0 for a generic costing, set
+// for an industry one. The three revisions are always set in this form. Restricted is false.
+//
+// A snapshot the caller sees and cost_snapshot.get would refuse with PERMISSION_DENIED (the caller
+// does not read an input of the frozen evaluation) is listed with Restricted true and only what
+// identifies it: SnapshotID, ScenarioID, OwnerActorID, FrozenAt and the supersession links. Every
+// other member is empty and the three revisions are nil: the caller may know the snapshot exists,
+// as the read by ID tells it, and not what it costs or what it was computed from.
+//
+// SupersededBySnapshotID names the snapshot that superseded this one. The entry does not say
+// whether the snapshot may be adopted now (cost_snapshot.query), and its document, inputs and
+// result stay with cost_snapshot.get.
 type SnapshotSummary struct {
 	SnapshotID             string
 	ScenarioID             string
+	Restricted             bool
 	EvaluationID           string
 	ContextID              string
-	ContextRevision        int64
+	ContextRevision        *int64
 	RfqID                  string
-	RfqRowVersion          int64
+	RfqRowVersion          *int64
 	ResultHash             string
 	Currency               string
 	TotalMinor             string
 	SourcingMode           string
 	CostBomID              string
-	CostBomRevision        int64
+	CostBomRevision        *int64
 	SupersedesSnapshotID   string
 	SupersededBySnapshotID string
 	FrozenByID             string
@@ -239,7 +252,8 @@ type ListQueries interface {
 	// ListScenarios is audited as cost_scenario.list.
 	ListScenarios(ctx context.Context, q ScenarioListQuery) (ScenarioPage, error)
 	// ListSnapshots is audited as cost_snapshot.list, like SnapshotsOfRfq: both list the cost
-	// snapshots the caller sees.
+	// snapshots the caller sees. An entry is full exactly when cost_snapshot.get would show the
+	// snapshot, and restricted exactly when it would answer PERMISSION_DENIED.
 	ListSnapshots(ctx context.Context, q SnapshotListQuery) (SnapshotPage, error)
 	// ListCostBOMs is audited as cost_bom.list.
 	ListCostBOMs(ctx context.Context, q CostBOMListQuery) (CostBOMPage, error)

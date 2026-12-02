@@ -4,6 +4,7 @@ package bootstrap_test
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -20,17 +21,21 @@ type listCaller struct {
 }
 
 // sameSight fails unless the list shows each caller exactly the objects of universe its read by ID
-// does not hide from it: an ID get answers NOT_FOUND for is absent from the list, every other one
-// is in it. This is the rule of the list reads (S7-06): a list never shows a caller an object the
-// read by ID would hide, and hides none it shows.
+// shows it: an ID get answers NOT_FOUND for is absent from the list, one it answers is in it. This
+// is the rule of the list reads (S7-06): a list never shows a caller an object the read by ID would
+// hide, and hides none it shows. A read by ID that refuses a caller in any other way fails the
+// check: such an object would have to be listed restricted, as a cost snapshot is (sameReading).
 func sameSight(t *testing.T, what string, callers []listCaller, universe []string, list func(context.Context) []string, get func(context.Context, string) error) {
 	t.Helper()
 	for _, c := range callers {
 		listed := list(c.ctx)
 		for _, id := range universe {
-			hidden := code(get(c.ctx, id)) == kernel.CodeNotFound
-			if in := slices.Contains(listed, id); in == hidden {
-				t.Errorf("%s %s for %s: in the list %v, hidden by the read by ID %v", what, id, c.name, in, hidden)
+			answer := code(get(c.ctx, id))
+			if answer != "OK" && answer != kernel.CodeNotFound {
+				t.Errorf("%s %s for %s: the read by ID answers %s, neither the object nor NOT_FOUND", what, id, c.name, answer)
+			}
+			if in := slices.Contains(listed, id); in != (answer == "OK") {
+				t.Errorf("%s %s for %s: in the list %v, the read by ID answers %s", what, id, c.name, in, answer)
 			}
 		}
 		for _, id := range listed {
@@ -41,11 +46,64 @@ func sameSight(t *testing.T, what string, callers []listCaller, universe []strin
 	}
 }
 
+// sameReading fails unless the list of cost snapshots gives each caller every snapshot of universe
+// as cost_snapshot.get decides it: absent when get answers NOT_FOUND; in full, with what get shows,
+// when get shows the snapshot; restricted when get answers PERMISSION_DENIED — then with nothing
+// but what identifies it. Get refuses any other way: a failure.
+func sameReading(t *testing.T, callers []listCaller, universe []string, list func(context.Context) cstapi.SnapshotPage,
+	get func(context.Context, string) (cstapi.SnapshotView, error)) {
+	t.Helper()
+	for _, c := range callers {
+		listed := map[string]cstapi.SnapshotSummary{}
+		for _, e := range list(c.ctx).Snapshots {
+			listed[e.SnapshotID] = e
+		}
+		for _, id := range universe {
+			view, err := get(c.ctx, id)
+			e, in := listed[id]
+			switch answer := code(err); answer {
+			case kernel.CodeNotFound:
+				if in {
+					t.Errorf("snapshot %s for %s: listed %+v, the read by ID answers NOT_FOUND", id, c.name, e)
+				}
+			case "OK":
+				if !in || e.Restricted || e.ContextRevision == nil || e.RfqRowVersion == nil || e.CostBomRevision == nil {
+					t.Errorf("snapshot %s for %s: the read by ID shows it, the list gives %+v (listed %v)", id, c.name, e, in)
+					continue
+				}
+				if e.ScenarioID != view.ScenarioID || e.EvaluationID != view.EvaluationID || e.ContextID != view.Context.ContextID ||
+					*e.ContextRevision != view.Context.Revision || e.RfqID != view.Rfq.RfqID || *e.RfqRowVersion != view.Rfq.RowVersion ||
+					e.ResultHash != view.ResultHash || e.Currency != view.Currency || e.TotalMinor != view.TotalMinor ||
+					e.SupersedesSnapshotID != view.SupersedesSnapshotID || e.SupersededBySnapshotID != view.SupersededBySnapshotID ||
+					e.FrozenByID != view.FrozenBy.ID || !e.FrozenAt.Equal(view.FrozenAt) || e.OwnerActorID == "" {
+					t.Errorf("snapshot %s for %s: the full entry %+v is not what the read by ID shows %+v", id, c.name, e, view)
+				}
+			case kernel.CodePermissionDenied:
+				// Nothing but the identity: every other member is empty, the revisions nil.
+				only := cstapi.SnapshotSummary{SnapshotID: id, ScenarioID: e.ScenarioID, Restricted: true, SupersedesSnapshotID: e.SupersedesSnapshotID,
+					SupersededBySnapshotID: e.SupersededBySnapshotID, OwnerActorID: e.OwnerActorID, FrozenAt: e.FrozenAt}
+				if !in || !reflect.DeepEqual(e, only) || e.ScenarioID == "" || e.OwnerActorID == "" || e.FrozenAt.IsZero() {
+					t.Errorf("snapshot %s for %s: the read by ID answers PERMISSION_DENIED, the list gives %+v (listed %v)", id, c.name, e, in)
+				}
+			default:
+				t.Errorf("snapshot %s for %s: the read by ID answers %s", id, c.name, answer)
+			}
+		}
+		for id := range listed {
+			if !slices.Contains(universe, id) {
+				t.Errorf("%s is listed snapshot %s, which the test does not know", c.name, id)
+			}
+		}
+	}
+}
+
 // costing_context.list, cost_scenario.list, cost_snapshot.list (the page read) and cost_bom.list
 // (S7-06 read models, unit F): a page of what the caller sees, most recently changed first,
 // narrowed by the customer RFQ, the costing context, the scenario, the style and the SKU. Each
 // list shows a caller exactly what its read by ID does not hide; a scenario states the RFQ of its
-// costing context only to a caller who sees that costing context; a refused query is audited.
+// costing context only to a caller who sees that costing context; a snapshot is listed in full
+// exactly when cost_snapshot.get shows it and restricted, with nothing but what identifies it,
+// exactly when get answers PERMISSION_DENIED; a refused query is audited.
 func TestCostingListsFollowTheReadByID(t *testing.T) {
 	q := newTrdWorld(t)
 	q.enableApparel()
@@ -63,8 +121,13 @@ func TestCostingListsFollowTheReadByID(t *testing.T) {
 	ann := human("company.A", "cst.ann", authorization.DataScopeTeam, "east")    // sees eve's, not the author's
 	solo := human("company.A", "cst.solo", "own", "west")
 	outside := human("company.B", "cst.outside", authorization.DataScopeCompany, "")
+	// A teammate who sees what the author's team owns and holds no evd.read: the sources every
+	// evaluation rests on are not readable to it, an upstream input of a snapshot it sees.
+	noSources := q.provision(bootstrap.Grant{Scope: q.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "cst.nosources"},
+		Permissions: slices.DeleteFunc(slices.Clone(allPermissions), func(p string) bool { return p == "evd.read" }),
+		DataScope:   authorization.DataScopeTeam, Team: "trade"})
 	callers := []listCaller{{"the author", lead}, {"a teammate", mate}, {"the east owner", eve}, {"the east team", ann}, {"an own-scope actor", solo},
-		{"another company", outside}}
+		{"another company", outside}, {"a teammate without evd.read", noSources}}
 
 	// eve drafts a what-if costing context of rfq.1, and a scenario on the author's context.1 that
 	// the reviewer evaluates and freezes: the snapshot is eve's, as its scenario is.
@@ -247,8 +310,13 @@ func TestCostingListsFollowTheReadByID(t *testing.T) {
 		}
 	}
 	allSnapshots := snapshots(cstapi.SnapshotListQuery{})
-	sameSight(t, "cost snapshot", callers, []string{q.snap.SnapshotID, apparel.SnapshotID, east.SnapshotID}, allSnapshots,
-		func(ctx context.Context, id string) error { _, err := q.c.CST.GetSnapshot(ctx, id); return err })
+	listedTo := func(ctx context.Context) cstapi.SnapshotPage {
+		t.Helper()
+		p, err := q.c.CST.ListSnapshots(ctx, cstapi.SnapshotListQuery{})
+		q.must(err)
+		return p
+	}
+	sameReading(t, callers, []string{q.snap.SnapshotID, apparel.SnapshotID, east.SnapshotID}, listedTo, q.c.CST.GetSnapshot)
 	if got := allSnapshots(lead); !slices.Equal(got, []string{east.SnapshotID, apparel.SnapshotID, q.snap.SnapshotID}) {
 		t.Fatalf("company scope sees the snapshots %v", got)
 	}
@@ -263,11 +331,46 @@ func TestCostingListsFollowTheReadByID(t *testing.T) {
 			t.Fatalf("%s sees the snapshots %v", c.name, got)
 		}
 	}
-	// cost_snapshot.get does not hide the east snapshot from the east team (it is not NOT_FOUND):
-	// it refuses its document, because the team does not read the author's costing context it was
-	// computed from. The list entry is the snapshot's header; the document stays with the read by ID.
+	// The two ways cost_snapshot.get refuses a snapshot it does not hide, and the list restricts.
+	// The east team sees eve's snapshot and not the author's costing context it was computed from
+	// (an input CST owns): the entry says the snapshot exists and whose it is, and not what it
+	// costs, which RFQ it costs or what it was computed from; the RFQ does not find it either.
 	_, err = q.c.CST.GetSnapshot(ann, east.SnapshotID)
 	q.want(err, kernel.CodePermissionDenied)
+	eastView, err := q.c.CST.GetSnapshot(lead, east.SnapshotID)
+	q.must(err)
+	if got := listedTo(ann).Snapshots; len(got) != 1 || !reflect.DeepEqual(got[0], cstapi.SnapshotSummary{SnapshotID: east.SnapshotID, ScenarioID: "scenario.eve",
+		Restricted: true, OwnerActorID: "cst.eve", FrozenAt: got[0].FrozenAt}) || !got[0].FrozenAt.Equal(eastView.FrozenAt) {
+		t.Fatalf("eve's snapshot as the east team is listed it: %+v", got)
+	}
+	if got := snapshots(cstapi.SnapshotListQuery{RfqID: "rfq.1"})(ann); len(got) != 0 {
+		t.Fatalf("the RFQ of a costing context the caller does not see finds the snapshots %v", got)
+	}
+	if got := snapshots(cstapi.SnapshotListQuery{ScenarioID: "scenario.eve"})(ann); !slices.Equal(got, []string{east.SnapshotID}) {
+		t.Fatalf("the east team's snapshot of scenario.eve %v", got)
+	}
+	// The teammate without evd.read sees the author's snapshots and their costing contexts, and
+	// reads none of the sources they rest on (an input another context owns): restricted, both.
+	_, err = q.c.CST.GetSnapshot(noSources, q.snap.SnapshotID)
+	q.want(err, kernel.CodePermissionDenied)
+	_, err = q.c.CST.GetContext(noSources, "context.1")
+	q.must(err)
+	for _, e := range listedTo(noSources).Snapshots {
+		if !e.Restricted || e.TotalMinor != "" || e.Currency != "" || e.ResultHash != "" || e.RfqID != "" || e.ContextID != "" || e.OwnerActorID != "editor" {
+			t.Fatalf("a snapshot whose sources the caller does not read is listed %+v", e)
+		}
+	}
+	if got := allSnapshots(noSources); !slices.Equal(got, []string{apparel.SnapshotID, q.snap.SnapshotID}) {
+		t.Fatalf("the teammate without evd.read is listed the snapshots %v", got)
+	}
+	// The same page and the same cursor, whoever may read the entries.
+	cut, err := q.c.CST.ListSnapshots(noSources, cstapi.SnapshotListQuery{Limit: 1})
+	q.must(err)
+	next, err := q.c.CST.ListSnapshots(noSources, cstapi.SnapshotListQuery{Limit: 1, After: cut.Next})
+	q.must(err)
+	if cut.Next == "" || next.Next != "" || len(next.Snapshots) != 1 || next.Snapshots[0].SnapshotID != q.snap.SnapshotID || !next.Snapshots[0].Restricted {
+		t.Fatalf("pages of restricted snapshots %+v then %+v", cut, next)
+	}
 	if got := snapshots(cstapi.SnapshotListQuery{RfqID: "rfq.1"})(lead); !slices.Equal(got, []string{east.SnapshotID, q.snap.SnapshotID}) {
 		t.Fatalf("snapshots of rfq.1 %v", got)
 	}
@@ -292,14 +395,14 @@ func TestCostingListsFollowTheReadByID(t *testing.T) {
 	view, err := q.c.CST.GetSnapshot(lead, apparel.SnapshotID)
 	q.must(err)
 	if s := second.Snapshots[0]; s.SnapshotID != apparel.SnapshotID || s.ScenarioID != "scenario.apparel" || s.EvaluationID != view.EvaluationID ||
-		s.ContextID != "context.apparel" || s.ContextRevision != 1 || s.RfqID != "rfq.apparel" || s.RfqRowVersion != apparelRfq ||
+		s.Restricted || s.ContextID != "context.apparel" || *s.ContextRevision != 1 || s.RfqID != "rfq.apparel" || *s.RfqRowVersion != apparelRfq ||
 		s.ResultHash != apparel.ResultHash || s.Currency != "USD" || s.TotalMinor != "66000" || s.TotalMinor != view.TotalMinor || s.Currency != view.Currency ||
-		s.SourcingMode != cstapi.SourcingFullPackage || s.CostBomID != "bom.apparel" || s.CostBomRevision != 1 ||
+		s.SourcingMode != cstapi.SourcingFullPackage || s.CostBomID != "bom.apparel" || *s.CostBomRevision != 1 ||
 		s.SupersedesSnapshotID != "" || s.SupersededBySnapshotID != "" || s.FrozenByID != "reviewer" || s.OwnerActorID != "editor" || !s.FrozenAt.Equal(view.FrozenAt) {
 		t.Fatalf("the apparel snapshot %+v, read by ID %+v", s, view)
 	}
-	if s := last.Snapshots[0]; s.SourcingMode != "" || s.CostBomID != "" || s.CostBomRevision != 0 || s.RfqID != "rfq.1" || s.RfqRowVersion != q.rfqVersion ||
-		s.ResultHash != q.snap.ResultHash {
+	if s := last.Snapshots[0]; s.Restricted || s.SourcingMode != "" || s.CostBomID != "" || *s.CostBomRevision != 0 || s.RfqID != "rfq.1" ||
+		*s.RfqRowVersion != q.rfqVersion || s.ResultHash != q.snap.ResultHash {
 		t.Fatalf("the generic snapshot %+v", s)
 	}
 	// A snapshot that supersedes another: both entries say so.
@@ -315,6 +418,19 @@ func TestCostingListsFollowTheReadByID(t *testing.T) {
 		of1.Snapshots[n-1].SnapshotID != q.snap.SnapshotID || of1.Snapshots[n-1].SupersededBySnapshotID != successor.SnapshotID {
 		t.Fatalf("superseded snapshot %+v", of1)
 	}
+	// And one that supersedes eve's: the east team's restricted entry names its successor, as the
+	// read by ID of a snapshot names a successor its reader may not see.
+	over, err := q.evaluated(q.scenario("offer.1", "log.1"))
+	q.must(err)
+	cmd = q.freezeCmd(over, 1)
+	cmd.SupersedesSnapshotID = east.SnapshotID
+	eastSuccessor, err := q.c.CST.FreezeSnapshot(q.reviewer, cmd)
+	q.must(err)
+	if got := listedTo(ann).Snapshots; len(got) != 1 || !got[0].Restricted || got[0].SupersededBySnapshotID != eastSuccessor.SnapshotID || got[0].TotalMinor != "" {
+		t.Fatalf("eve's superseded snapshot as the east team is listed it: %+v", got)
+	}
+	sameReading(t, callers, []string{q.snap.SnapshotID, apparel.SnapshotID, east.SnapshotID, successor.SnapshotID, eastSuccessor.SnapshotID}, listedTo,
+		q.c.CST.GetSnapshot)
 
 	// Cost BOMs.
 	boms := func(q2 cstapi.CostBOMListQuery) func(context.Context) []string {

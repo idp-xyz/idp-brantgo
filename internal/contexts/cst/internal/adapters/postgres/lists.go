@@ -2,10 +2,12 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/cst/internal/domain/scenario"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -123,12 +125,18 @@ type SnapshotListRow struct {
 
 // ListSnapshots returns the cost snapshots of the scope the caller sees, in (frozen_at,
 // snapshot_id) descending order (index cost_snapshot_listing), without locks: a snapshot never
-// changes. A snapshot has the owner of its scenario, so the scenario it froze is read with it; the
-// RFQ is the one its frozen costing context revision names, which its own document repeats. rfq
-// and scenario narrow when not empty.
+// changes. A snapshot has the owner of its scenario, so the scenario it froze is read with it. The
+// RFQ is the one its frozen costing context revision names, joined only when the caller sees that
+// costing context, as in ListScenarios: otherwise the snapshot has no RFQ here, in the row and for
+// the rfq filter alike. rfq and scenario narrow when not empty. What of a row its caller may read
+// is the application's to decide (cost_snapshot.get re-checks every input of the evaluation).
 func ListSnapshots(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, rfq, scenario string, s listquery.Sight) ([]SnapshotListRow, error) {
 	var w listquery.Where
 	w.Scope("p", scope)
+	seen := ""
+	if c := w.SeesClause(s, "c.owner_actor_id", "c.owner_team_id"); c != "" {
+		seen = " AND " + c
+	}
 	if rfq != "" {
 		w.Add(revisionRfq + " = " + w.Arg(rfq))
 	}
@@ -143,8 +151,10 @@ func ListSnapshots(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 		coalesce((SELECT n.snapshot_id FROM brant_cst.cost_snapshot n WHERE n.tenant_id = p.tenant_id AND n.company_id = p.company_id
 			AND n.supersedes_snapshot_id = p.snapshot_id), ''), p.frozen_by_id, p.owner_actor_id, p.frozen_at
 		FROM brant_cst.cost_snapshot p
-		LEFT JOIN brant_cst.costing_context_revision r ON r.tenant_id = p.tenant_id AND r.company_id = p.company_id
-			AND r.context_id = p.context_id AND r.revision = p.context_revision
+		LEFT JOIN brant_cst.costing_context c ON c.tenant_id = p.tenant_id AND c.company_id = p.company_id
+			AND c.context_id = p.context_id`+seen+`
+		LEFT JOIN brant_cst.costing_context_revision r ON r.tenant_id = c.tenant_id AND r.company_id = c.company_id
+			AND r.context_id = c.context_id AND r.revision = p.context_revision
 		JOIN brant_cst.cost_scenario s ON s.tenant_id = p.tenant_id AND s.company_id = p.company_id AND s.scenario_id = p.scenario_id
 		WHERE `+w.SQL()+` ORDER BY p.frozen_at DESC, p.snapshot_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
 	if err != nil {
@@ -156,6 +166,35 @@ func ListSnapshots(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 			&r.Currency, &r.TotalMinor, &r.SourcingMode, &r.BomID, &r.BomRevision, &r.Supersedes, &r.SupersededBy,
 			&r.FrozenBy, &r.OwnerActor, &r.FrozenAt)
 	})
+}
+
+// SnapshotInputs returns, for each of the snapshots ids, the inputs its frozen evaluation bound:
+// what cost_snapshot.get re-checks before it shows the snapshot (LoadEvaluation's Inputs, read
+// from the same normalized input, without the result document).
+func SnapshotInputs(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, ids []string) (map[string][]scenario.BoundInput, error) {
+	out := map[string][]scenario.BoundInput{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := exec.Query(ctx, `SELECT p.snapshot_id, e.normalized_input FROM brant_cst.cost_snapshot p
+		JOIN brant_cst.cost_evaluation e ON e.tenant_id = p.tenant_id AND e.company_id = p.company_id AND e.evaluation_id = p.evaluation_id
+		WHERE p.tenant_id = $1 AND p.company_id = $2 AND p.snapshot_id = ANY($3)`, string(scope.Tenant), string(scope.Company), ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, input string
+		if err := rows.Scan(&id, &input); err != nil {
+			return nil, err
+		}
+		var ni scenario.NormalizedInput
+		if err := json.Unmarshal([]byte(input), &ni); err != nil {
+			return nil, err
+		}
+		out[id] = ni.Inputs
+	}
+	return out, rows.Err()
 }
 
 // BOMListRow is one cost BOM of a list: its root.

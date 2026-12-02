@@ -253,7 +253,7 @@ var reads = []readRoute{
 	{"/api/brant/v1/cst/cost_scenarios", "cst.cost_scenario.list", "cst",
 		"A page of the cost scenarios the caller sees, most recently changed first; rfq_id keeps those whose costing context revision names the RFQ, when the caller sees that costing context (?context_id=, ?rfq_id=, ?status=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/cst/cost_snapshots", "cst.cost_snapshot.list", "cst",
-		"A page of the cost snapshots the caller sees, most recently frozen first, each with its scenario, result hash, total and what an industry costing states; whether one may be adopted now is its adoptability read (?rfq_id=, ?scenario_id=, ?after=, ?limit=)", nil, false},
+		"A page of the cost snapshots the caller sees, most recently frozen first, each with its scenario, result hash, total and what an industry costing states; a snapshot the read by ID would refuse the caller (PERMISSION_DENIED: an input the caller does not read) is listed with restricted true and only its ID, scenario, owner, freeze time and supersession links; whether one may be adopted now is its adoptability read (?rfq_id=, ?scenario_id=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/cst/cost_boms", "cst.cost_bom.list", "cst",
 		"A page of the cost BOMs the caller sees, most recently changed first; q keeps those whose ID contains the text (?status=, ?item_id=, ?sku_id=, ?document_profile=, ?q=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/cst/costing_contexts/{id}", "cst.costing_context.get", "cst", "A costing context and every revision", []string{"id"}, false},

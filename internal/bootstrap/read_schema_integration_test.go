@@ -3,12 +3,15 @@
 package bootstrap_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -18,6 +21,8 @@ import (
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
+	"go.idp.xyz/idp-brant/internal/foundation/authorization"
+	"go.idp.xyz/idp-brant/internal/kernel"
 	"go.idp.xyz/idp-brant/internal/transport/httpapi"
 )
 
@@ -178,6 +183,7 @@ func conform(schema map[string]any, v any, at string, met map[string]bool) []str
 // list reads and of the nine reads by ID — objects that are drafts, sealed, superseded and revoked,
 // generic and apparel — satisfies its schema: no member the schema does not name, none it requires
 // absent, every value of the type it says. Every member a list entry names appears in a real entry.
+// A cost snapshot is listed in both its forms, in full and restricted.
 // A structure written with nothing in it (who verified a revision that is not verified) is the
 // case the schema must allow: it is in the answers here.
 func TestCostingAndStyleReadsAnswerWhatTheirSchemasSay(t *testing.T) {
@@ -218,6 +224,20 @@ func TestCostingAndStyleReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 	_, err = q.c.CAT.RevokeSample(q.reviewer, catapi.RevokeSample{IdempotencyKey: q.key(), SampleApprovalID: "sample.proto", ExpectedVersion: proto.RowVersion, Reason: "面料改了"})
 	q.must(err)
 
+	// A snapshot its reader sees and may not read: a scenario of an owner in the east team on the
+	// author's costing context, frozen by the reviewer, listed to the east team.
+	grant := func(id string, ds authorization.DataScope) context.Context {
+		return q.provision(bootstrap.Grant{Scope: q.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: id},
+			Permissions: allPermissions, DataScope: ds, Team: "east"})
+	}
+	_, err = q.saveScenario(grant("schema.eve", authorization.DataScopeCompany), "scenario.eve", 0, q.scenario("offer.1", "log.1"))
+	q.must(err)
+	grant("schema.ann", authorization.DataScopeTeam)
+	eastEvaluation, err := q.evaluate(q.reviewer, "scenario.eve", 1)
+	q.must(err)
+	east, err := q.freeze(q.reviewer, eastEvaluation, 1)
+	q.must(err)
+
 	is := newIssuer(t)
 	handler, err := q.platform.API(bootstrap.APIConfig{Issuer: is.srv.URL, Audience: "brant-api", AllowInsecureHTTP: true})
 	q.must(err)
@@ -251,6 +271,28 @@ func TestCostingAndStyleReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		if unmet := p.unmet(route); len(unmet) != 0 {
 			t.Errorf("GET %s: its schema names %v, which no entry held", route, unmet)
 		}
+	}
+	// The two forms of a snapshot's entry. One its caller may read says restricted false among the
+	// rest; one cost_snapshot.get refuses the caller (PERMISSION_DENIED) holds what identifies it and
+	// restricted true, and no other member: both satisfy the one schema.
+	for _, e := range p.get(api+"/cst/cost_snapshots", api+"/cst/cost_snapshots")["snapshots"].([]any) {
+		if e := e.(map[string]any); e["restricted"] != false || e["total_minor"] == nil || e["context_revision"] == nil {
+			t.Errorf("an entry its caller may read: %v", e)
+		}
+	}
+	eastTeam := newSchemaProbe(t, &client{t: t, base: srv.URL, token: is.token(q.tenant, "company.A", "schema.ann", "human")})
+	if status, out := eastTeam.client.do("GET", api+"/cst/cost_snapshots/"+east.SnapshotID, nil); status != http.StatusForbidden || out["code"] != "PERMISSION_DENIED" {
+		t.Fatalf("the east team reads the snapshot by ID: %d %v", status, out)
+	}
+	restricted := eastTeam.get(api+"/cst/cost_snapshots", api+"/cst/cost_snapshots")["snapshots"].([]any)
+	if len(restricted) != 1 {
+		t.Fatalf("the east team is listed %v", restricted)
+	}
+	entry := restricted[0].(map[string]any)
+	members := slices.Sorted(maps.Keys(entry))
+	if !slices.Equal(members, []string{"frozen_at", "owner_actor_id", "restricted", "scenario_id", "snapshot_id"}) || entry["restricted"] != true ||
+		entry["snapshot_id"] != east.SnapshotID || entry["scenario_id"] != "scenario.eve" || entry["owner_actor_id"] != "schema.eve" {
+		t.Errorf("a restricted entry holds %v: %v", members, entry)
 	}
 	// A filter the route does not have, and one the context refuses, are answered as rejections.
 	for _, bad := range []string{"/cst/cost_snapshots?status=frozen", "/cst/cost_boms?document_profile=footwear", "/cat/items?stage=fit", "/cat/sample_approvals?stage=final"} {
