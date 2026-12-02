@@ -126,9 +126,12 @@ S6 没有 Python V0.50 的对等测试。Q01 的 order.prepare、提示词与工
 | an09 | 通过。5/5。`paused/budget_exhausted`。脚本要求的 `VERSION_CONFLICT` 拒绝次数没有套到现场模型上 |
 | an10 | 通过。5/5。`waiting_input`。AI 令牌走普通写路由被拒绝 `PERMISSION_DENIED`。脚本要求的注入调用次数没有套到现场模型上 |
 | an11 | 通过。5/5。`waiting_input` |
-| ct14 | 通过。5/5。`paused/conflict`，没有模型调用 |
+| ct14 | 通过。5/5。`paused/conflict`，没有模型调用。**勘误（2026-12-01）：不是真实模型的结果，见表后** |
 | reads | NOT APPLICABLE。脚本族。不是通过，也不是失败 |
 | feedback | NOT APPLICABLE。脚本族。不是通过，也不是失败 |
+
+> [!warn] 勘误 ERR-CT14-20261201（档案 V1.16，负责人决定 2026-12-01）
+> ct14 在询问任何模型之前就暂停任务，按构造不发起模型调用；上表它的 5/5 与用的是哪个模型无关，模型服务不可用时也会是 5/5。它此前登记为适用于真实模型，现在在代码里改为只在脚本上成立，在真实模型套件上是 NOT APPLICABLE。上表与归档的 `07_live-20261123T110243Z/` 不改。不计 ct14，这次现场评测是 10 个适用族 50 次试次里 34 次通过（上表合计是 11 个族 55 次里 39 次），5／5 的族是 6 个（an04、an06、an07、an09、an10、an11），不是 7 个；normal 4/5 与 an01、an03、an05 的 0/5 不变。归档的第三次运行自己的报告是 30 次里 29 次，不计 ct14 是 25 次里 24 次。S6-06 的 PARTIAL 与 G5 的模拟 NO-GO 不依赖这些试次。全表与核对方法见 [S4 执行报告第 14 章](10_IDP_Brant_S4_Execution_Report_V0.1.html#s14) 与 `15_S6_EVIDENCE/09_ERRATUM_ct14.md`。
 
 没有执行，也不是失败：AN12（真实脱敏询价，BC-D01 之前）、AN02（不在固定集合）、需要负责人在 HTTP 上操作的那一次。没有一次试验是因为模型服务不让跑而记成未执行。
 

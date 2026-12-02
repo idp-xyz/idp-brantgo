@@ -5,21 +5,21 @@ short: 服装行业插件详细设计 V0.1（已实现）
 kicker: IDP BRANT / 05 TACTICAL DDD / APPAREL INDUSTRY PLUGIN DETAILED DESIGN V0.1
 doc_title: 服装行业插件（industry.apparel）详细设计 V0.1 · 已实现，按代码回写
 doc_desc: trade-extension.v1 扩展点底座 · CAT 款色码与样衣批准 · CST 分码单耗 BOM、MCQ 起染费与替代审批 · 大货短溢装容差 · QLT/FUL 质检配比与装柜测算 · AI 行业契约
-meta: 版本=V0.1 设计＋实现回写; 日期=2026-12-01 回写（设计 2026-11-24，代码 2026-11-27）; 代码=main 6d3e9a2（S7-01、S7-02）＋本机分支 4e0926b（S7-03、S7-04，未在 main）; 依据=ADR-BR-008 · 基线第 2.3/5/8.8/15.5/18 章; 证据层级=E2 本机；S7-03、S7-04 无远程 CI、无真实模型评测
+meta: 版本=V0.1 设计＋实现回写; 日期=2026-12-01 回写（设计 2026-11-24，代码 2026-11-27）; 代码=main ca71155（S7-01 至 S7-04：#17、#18、#23）; 依据=ADR-BR-008 · 基线第 2.3/5/8.8/15.5/18 章; 证据层级=远程 CI（推送运行 46800008013）与本机 E2；无真实模型评测
 stage: 05 · 战术 DDD
 eyebrow: APPAREL PLUGIN DESIGN
 search: 搜索 ADR-BR-EXT、SampleApproval、CostBOM、供货方式、短溢装、装柜、差异、未建成或用例
-foot: Apparel Industry Plugin Detailed Design V0.1 · implemented, written back 2026-12-01 · E2 local
+foot: Apparel Industry Plugin Detailed Design V0.1 · implemented, on main since pull request #23 · written back 2026-12-01
 ---
-<span class="scope-badge">DETAILED DESIGN V0.1 · IMPLEMENTED · S7-01, S7-02 ON MAIN · S7-03, S7-04 ON LOCAL BRANCH 4e0926b, NOT ON MAIN · WRITTEN BACK 2026-12-01</span>
+<span class="scope-badge">DETAILED DESIGN V0.1 · IMPLEMENTED · S7-01 TO S7-04 ON MAIN (PULL REQUESTS #17, #18, #23) · NO LIVE-MODEL RUN · WRITTEN BACK 2026-12-01</span>
 
 <h2>以扩展点而非第 19 个上下文的方式，在确定性核价、守卫锁序与 AI 契约下交付服装行业包</h2>
 
-<p class="lede">本文件是 <b>IDP Brant 服装行业插件（<code>industry.apparel</code>，版本 <code>0.1.0</code>，契约 <code>trade-extension.v1</code>）</b>及其前置能力的详细设计说明书。它在 2026-11-24 作为编码前文件写成（档案 V1.14）；本版（V1.15，2026-12-01）按 2026-11-27 的代码（本机分支 `4e0926b`）回写：设计的推理保留原样，每一章末尾标出实现与设计不同的地方和原因，没有建成的部分集中在第 11 章。设计严格依据《产品与研发范围基线 V1.0》第 2.3、5.1—5.8、8.8、15.5、18.1—18.4 章、附录 B Schema 与 <code>ADR-BR-008</code>，并对照 SAP Fashion 与中国服装外贸实战要求逐项对齐 <code>main</code> 分支当前代码（<code>8066e1c</code> / <code>80e94b5</code>）：保留 18 个限界上下文的单写者权威与无环守卫锁拓扑，通过平台扩展底座（<code>brant_ext</code>）与四个上下文的显式扩展点，完整补齐产品能力目录 <code>F13</code>（款色码矩阵、样衣批准、分码单耗 CostBOM、面料起染费 MCQ 与打样版费、替代物料审批、大货短溢装容差与增量信用守卫、服装质检参数、尺码装箱配比及箱规装柜测算）及对应 AI 行业契约。</p>
+<p class="lede">本文件是 <b>IDP Brant 服装行业插件（<code>industry.apparel</code>，版本 <code>0.1.0</code>，契约 <code>trade-extension.v1</code>）</b>及其前置能力的详细设计说明书。它在 2026-11-24 作为编码前文件写成（档案 V1.14）；V1.15（2026-12-01）按 2026-11-27 的代码（当时在本机分支 `4e0926b`，现已随拉取请求 #23 进入 `main`，V1.16 更正了状态）回写：设计的推理保留原样，每一章末尾标出实现与设计不同的地方和原因，没有建成的部分集中在第 11 章。设计严格依据《产品与研发范围基线 V1.0》第 2.3、5.1—5.8、8.8、15.5、18.1—18.4 章、附录 B Schema 与 <code>ADR-BR-008</code>，并对照 SAP Fashion 与中国服装外贸实战要求逐项对齐 <code>main</code> 分支当前代码（<code>8066e1c</code> / <code>80e94b5</code>）：保留 18 个限界上下文的单写者权威与无环守卫锁拓扑，通过平台扩展底座（<code>brant_ext</code>）与四个上下文的显式扩展点，完整补齐产品能力目录 <code>F13</code>（款色码矩阵、样衣批准、分码单耗 CostBOM、面料起染费 MCQ 与打样版费、替代物料审批、大货短溢装容差与增量信用守卫、服装质检参数、尺码装箱配比及箱规装柜测算）及对应 AI 行业契约。</p>
 
 ::: cover
 - 设计依据 | `ADR-BR-008`（行业插件是扩展点而非限界上下文）、`ADR-BR-004` 方案 B（事务内守卫 `FOR SHARE`）、`ADR-BR-011`（确定性锁序）及产品基线第 5/8.8/15.5/18 章。
-- 文档状态 | **已实现，E2 本机证据**。切片 A、B（WBS S7-01、S7-02）在 `main` 上（拉取请求 #17、#18），有远程 CI；切片 C、D（S7-03、S7-04）在本机分支 `s7/03-apparel-plugin`（尖端 `4e0926b`），截至 2026-12-01 **没有推送、不在 `main` 上**，没有远程 CI，也没有真实模型评测。七项裁决未经评审签核。
+- 文档状态 | **已实现，全部在 `main` 上，有远程 CI**（档案 V1.16 更正）。切片 A、B（WBS S7-01、S7-02）随拉取请求 #17、#18；切片 C、D（S7-03、S7-04）随拉取请求 #23，2026-12-02T03:05:46Z（UTC）合并为 `ca71155`，该提交在 `main` 上的推送运行 46800008013 成功。四项都是 `DONE_CI`。V1.15 归档时切片 C、D 还只在本机分支 `s7/03-apparel-plugin`（`4e0926b`），那时写的是 `DONE_LOCAL`。**没有真实模型评测。** 七项裁决未经评审签核。
 - 边界声明 | 本设计覆盖软件插件与前置聚合的完整闭环；**不包含**排料／裁床优化、完整 PLM 打样工单流、车间排产 MRP/MES 或公网第三方插件沙箱市场；BIP 已永久退出路线，不在任何桥接范围内。
 :::
 
@@ -28,8 +28,8 @@ foot: Apparel Industry Plugin Detailed Design V0.1 · implemented, written back 
 > [!warn] 回写说明（2026-12-01）：怎么读这份文件
 > 1. **正文是设计，章末是实现。** 第 01 至 10 章的正文保留编码前的设计表述，包括当时的编号与数字；每章末尾的“实现情况与差异”写的是代码现在的行为。两处不一致时，以章末与代码为准。
 > 2. **差异的来源。** 差异来自四个实现单元的决定、两轮独立评审的修复与一项负责人决定（供货方式 `full_package`／`cut_make_trim`）。每条差异都对照代码、迁移目录与测试名核对过；没能核对的写在单元报告里，没有写进本文件。
-> 3. **状态不多说。** S7-03 与 S7-04 的代码只在本机分支上通过了门禁（`make check`、PostgreSQL 16 集成 881 个 bootstrap 测试、脚本化评测 17 族 85／85），证据见 [17_S7_EVIDENCE](../09_IMPLEMENTATION_PLAN/17_S7_EVIDENCE/README.md)。它们没有在远程 CI 上跑过，三个新评测族没有在真实模型上跑过。
-> 4. **日期。** 本版在 2026-12-01 归档。所记的代码与门禁是 2026-11-27 的（UTC+8；门禁日志的 UTC 时间是 2026-11-26 19:10—19:20）。“没有推送、不在 `main` 上、没有远程 CI”在 2026-12-01 复核过，仍然如此。
+> 3. **状态不多说。** V1.15 归档时，S7-03 与 S7-04 的代码只在本机分支上通过了门禁（`make check`、PostgreSQL 16 集成 881 个 bootstrap 测试、脚本化评测 17 族 85／85，证据见 [17_S7_EVIDENCE](../09_IMPLEMENTATION_PLAN/17_S7_EVIDENCE/README.md)）。此后它们随拉取请求 #23 进入 `main`，合并提交 `ca71155` 的推送运行 46800008013 成功（静态检查、集成六片、竞态六片、脚本化评测，证据见 [18_S7_MAIN_EVIDENCE](../09_IMPLEMENTATION_PLAN/18_S7_MAIN_EVIDENCE/README.md)）。三个新评测族仍然没有在真实模型上跑过。
+> 4. **日期。** 本文件在 2026-12-01 回写（V1.15），同日在 V1.16 更正了状态。所记的代码是 2026-11-27 的（UTC+8；本机门禁日志的 UTC 时间是 2026-11-26 19:10—19:20），与 `main` 上 `ca71155` 的插件代码相同。#23 的合并与推送运行的时间写的是 UTC（2026-12-02 03:05—03:12），主机时钟上是 2026-12-01 晚。
 > 5. **业务默认值仍待确认。** `APP-D01`—`APP-D06` 六项参数以合成默认值通过了自动化测试，没有经过真实服装业务角色确认（第 10.2 节）。
 
 ## 01 设计目标、核心架构裁决与范围边界 {#s1}
@@ -322,7 +322,7 @@ $$;
 
 ### 4.4 实现情况与差异（代码 2026-11-27，回写 2026-12-01）
 
-成本 BOM、分码单耗、起染量与版费附加、替代申请都已实现（S7-02 的 `cst/000004`、`cst/000005` 在 `main`；S7-03 的 `cst/000006`、`cst/000007` 在本机分支）。估算由 `cost_scenario.evaluate` 与 `cost_snapshot.freeze` 调用，结果进入评估文档的 `estimate`，成本 BOM 是绑定输入；generic 场景的结果文档、哈希与引擎版本不变。4.2 的公式 1 至 6 按原文实现，但**是否计入成本取决于供货方式**，这是设计没有的一层：
+成本 BOM、分码单耗、起染量与版费附加、替代申请都已实现（S7-02 的 `cst/000004`、`cst/000005` 随 #18、S7-03 的 `cst/000006`、`cst/000007` 随 #23 进入 `main`）。估算由 `cost_scenario.evaluate` 与 `cost_snapshot.freeze` 调用，结果进入评估文档的 `estimate`，成本 BOM 是绑定输入；generic 场景的结果文档、哈希与引擎版本不变。4.2 的公式 1 至 6 按原文实现，但**是否计入成本取决于供货方式**，这是设计没有的一层：
 
 - `full_package`（包工包料）：成本来自供应条件，成本 BOM 只给出用量与每个起订量是否触发，不产生任何成本组件，也不需要材料单价。
 - `cut_make_trim`（来料加工）：分配价是加工费，成本 BOM 的材料与附加费作为组件追加在供应条件的成本之上。
@@ -396,7 +396,7 @@ $$;
 
 ### 6.1 迁移清单（设计 10 个文件，实际 21 个）
 
-下表是迁移目录里实际存在的文件，逐个对照过；“所在”一栏写明文件是否已在 `main` 上。`migrations/` 现在共有 134 个文件。
+下表是迁移目录里实际存在的文件，逐个对照过；“所在”一栏写明文件随哪个拉取请求进入 `main`（21 个现在都在 `main` 上；V1.15 归档时其中 13 个还只在本机分支）。`migrations/` 现在共有 134 个文件。
 
 {{app_migrations}}
 
@@ -450,7 +450,7 @@ Manifest 的位置与设计一致（`ext` 在 `ref` 之后、`evd` 之前）；`
 - 执行包 `q01.agent.apparel`：23 个工具，与 `q01.agent` 的差别只有三处——`cost_scenario.save_draft` 多了 `cost_bom_ref` 与 `sourcing_mode` 两个成员，`rfq.save_draft` 与 `quote.save_draft` 由平台把草稿标为 apparel。通用执行包 `q01.agent` 的工具清单与整包哈希都由测试钉住，没有变，所以部署不会暂停在途的通用任务。
 - 部署后会变的：任何执行包的任务，只要它的报价是 apparel 报价，从下一次目标核验起就按并集判定——样衣、成本 BOM 或款式不再成立时，原本会完成的任务会停下等待。这是本切片的目的，不是故障。
 - `task.create` 指定 `q01.agent.apparel` 须插件处于 active；未终态的这类任务使 `plugin.disable` 答 `PLUGIN_IN_USE`。部署顺序是先迁移（`ai/000006`）再换二进制。
-- 评测：脚本化套件从 14 族增至 17 族（`apparel`、`apparel_sample`、`apparel_ct14`）。17 族里 13 族适用于真实模型，4 族只在脚本上成立（`an08`、`reads`、`feedback`、`apparel_ct14`）。**三个新族没有在真实模型上跑过。** 既有的 `ct14` 与 `apparel_ct14` 一样按构造不发起模型调用，但仍登记为适用，因为已归档的真实模型证据把它计为适用族；那些证据没有改，是否调整由负责人决定。
+- 评测：脚本化套件从 14 族增至 17 族（`apparel`、`apparel_sample`、`apparel_ct14`）。17 族里 12 族适用于真实模型，5 族只在脚本上成立（`an08`、`ct14`、`reads`、`feedback`、`apparel_ct14`）。**三个新族没有在真实模型上跑过。** 既有的 `ct14` 与 `apparel_ct14` 一样按构造不发起模型调用；V1.15 归档时它还登记为适用（那时这里写的是 13 族与 4 族）。负责人在 2026-12-01 决定改正：代码里它现在是只在脚本上成立（提交 `d924d4d`），已归档的真实模型运行不改，另写了勘误，说明哪几次运行把它的 5 次试次计为通过、不计它时各是多少，见 [S4 执行报告第 14 章](../09_IMPLEMENTATION_PLAN/10_IDP_Brant_S4_Execution_Report_V0.1.html#s14)。
 
 {{app_deviations section=07}}
 
@@ -485,7 +485,7 @@ Manifest 的位置与设计一致（`ext` 在 `ref` 之后、`evd` 之前）；`
 
 ## 09 可证伪验证矩阵（覆盖基线 15.5 S-D 与 18.3 全部强制用例） {#s9}
 
-产品基线 18.3 明确列出了 9 项插件必测验证点，基线 15.5 给出了服装与单位反例 `S-D`。下表前五栏是设计时的矩阵，后两栏是回写：哪些测试证明了它，哪一半没有被证明。测试名都在 `4e0926b` 的源码里核对过；“本机”指它们只在开发机的门禁里通过（证据见 [17_S7_EVIDENCE](../09_IMPLEMENTATION_PLAN/17_S7_EVIDENCE/README.md)），`APP-T` 的测试里只有 S7-01、S7-02 的那几个进过远程 CI。
+产品基线 18.3 明确列出了 9 项插件必测验证点，基线 15.5 给出了服装与单位反例 `S-D`。下表前五栏是设计时的矩阵，后两栏是回写：哪些测试证明了它，哪一半没有被证明。测试名都在 `4e0926b` 的源码里核对过。V1.15 归档时这些测试只在开发机的门禁里通过（[17_S7_EVIDENCE](../09_IMPLEMENTATION_PLAN/17_S7_EVIDENCE/README.md)）；#23 合并后，它们在 `main` 的推送运行 46800008013 里随集成六片与竞态六片跑过（[18_S7_MAIN_EVIDENCE](../09_IMPLEMENTATION_PLAN/18_S7_MAIN_EVIDENCE/README.md)）。“没有证明的部分”一栏不因此改变：它说的是测试没有覆盖什么，不是测试在哪里跑。
 
 {{app_tests}}
 
@@ -541,7 +541,8 @@ Manifest 的位置与设计一致（`ext` 在 `ref` 之后、`evd` 之前）；`
 
 ## 12 证据与关联索引 {#s12}
 
-- 本机门禁、源码快照与脚本化评测：[17_S7_EVIDENCE](../09_IMPLEMENTATION_PLAN/17_S7_EVIDENCE/README.md)。S7-01、S7-02 的远程运行见其中的 `04_github_actions.md`。
+- 本机门禁、`4e0926b` 的源码快照与脚本化评测：[17_S7_EVIDENCE](../09_IMPLEMENTATION_PLAN/17_S7_EVIDENCE/README.md)。S7-01、S7-02 的远程运行见其中的 `04_github_actions.md`。
+- 拉取请求 #23、`main` 上的推送运行与本版的源码快照：[18_S7_MAIN_EVIDENCE](../09_IMPLEMENTATION_PLAN/18_S7_MAIN_EVIDENCE/README.md)。
 - Context Map 里补登记的关系：[战略 DDD 与 Context Map · 第 08 章](../03_STRATEGIC_DDD/02_IDP_Brant_Strategic_DDD_Context_Map_V0.1.html#s8)。
 - 战术模型里补录的聚合与不变量：[战术 DDD 主文件 · 第 08、11 章](01_IDP_Brant_DDD_Domain_Design_Master_V0.1.html#s11)。
 

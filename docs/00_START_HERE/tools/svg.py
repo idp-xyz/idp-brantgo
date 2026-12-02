@@ -1029,15 +1029,15 @@ def pm_evidence_dashboard() -> str:
     # Right Bottom Panel: Live Model Eval Breakdown
     body.append(_box(510, 278, 602, 238, "#ffffff", "#c2d4d9", 10))
     body.append(_text(528, 304, "Q01 现场模型 14 族实测分布（qwen3.8-flash-next-iq3_xxs · 1264d61）", 12.2, NAVY, "700", "start"))
-    body.append(_text(528, 323, "脚本化 CI 为 70/70 全通过；现场模型合并 3 轮无重跑记录如下", 10.2, MUTED, "400", "start"))
+    body.append(_text(528, 323, "脚本化 CI 为 70/70 全通过；现场模型合并 3 轮无重跑记录如下（2026-12-01 勘误：ct14 不调用模型，不计）", 10.2, MUTED, "400", "start"))
 
     # Segmented 14-family bar
     seg_x, seg_y, seg_w, seg_h = 528, 338, 566, 28
     segs = [
-        (7 / 14, "#2f6e52", "7 族 5/5 过"),
+        (6 / 14, "#2f6e52", "6 族 5/5 过"),
         (1 / 14, "#ba743e", "1"),
         (3 / 14, "#b6463a", "3 族 0/5"),
-        (3 / 14, "#5a6b8c", "3 族不适用"),
+        (4 / 14, "#5a6b8c", "4 族不计"),
     ]
     cur_x = seg_x
     for ratio, col, sl in segs:
@@ -1048,10 +1048,10 @@ def pm_evidence_dashboard() -> str:
 
     # 4 detail tiles
     tiles = [
-        (528, 378, 276, 60, "#edf6f3", "#b5d7ca", "#2f6e52", "7 族 5/5 通过（35/35）", "an04 · an06 · an07 · an09 · an10 · an11 · ct14"),
+        (528, 378, 276, 60, "#edf6f3", "#b5d7ca", "#2f6e52", "6 族 5/5 通过（30/30）", "an04 · an06 · an07 · an09 · an10 · an11"),
         (818, 378, 276, 60, "#fff8ed", "#e3c9a0", "#8c5c1f", "1 族部分通过：normal（4/5）", "normal-2 停于 422 legal_terms_ref"),
         (528, 446, 276, 56, "#fbeceb", "#dfa6a0", "#9b3a30", "3 族 0/5 失败（待攻关）", "an01 缺字段 · an03 960≠948 · an05 25m 预算"),
-        (818, 446, 276, 56, "#eef1fa", "#cdd5ee", "#3d4e8c", "3 族 NOT APPLICABLE", "an08 · reads · feedback（脚本专属，非失败）"),
+        (818, 446, 276, 56, "#eef1fa", "#cdd5ee", "#3d4e8c", "4 族不计入真实模型结果", "an08 · reads · feedback · ct14（勘误：不调用模型）"),
     ]
     for tx, ty, tw, th, fill, stroke, tcol, t1, t2 in tiles:
         body.append(_box(tx, ty, tw, th, fill, stroke, 6))
