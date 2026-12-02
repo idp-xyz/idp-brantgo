@@ -521,7 +521,38 @@ func adoptability(ctx context.Context, exec bentopg.Executor, ref api.CostSnapsh
 // SnapshotsOfRfq returns the cost snapshots of rfqID the caller sees, audited as cost_snapshot.list.
 // The document, the normalized input and the component graph are not read. Adoptability is the
 // guard's verdict now, the same one a quote freeze would see.
+//
+// A snapshot is listed with its result hash, total and adoptability only when cost_snapshot.get
+// would show it to the caller (reads: history.allowed, asked before the audited read as get asks).
+// One get would refuse with PERMISSION_DENIED is listed restricted: its ID, its scenario and
+// Restricted, nothing else, and the guard is not run for it. A snapshot whose costing context the
+// caller does not see is not listed under the RFQ at all: the RFQ of a costing context is told
+// only to a caller who sees that costing context, as in the page of snapshots.
 func (s Service) SnapshotsOfRfq(ctx context.Context, rfqID string) (api.RfqSnapshotList, error) {
+	var histories map[string]history
+	if kernel.ValidIdentifier(rfqID) {
+		var bound map[string][]scenario.BoundInput
+		if err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+			rows, err := postgres.SnapshotsOfRfq(ctx, exec, scope(ctx), rfqID, api.MaxSnapshotLookup)
+			if err != nil {
+				return err
+			}
+			var ids []string
+			for _, row := range rows {
+				if d.Sees(row.OwnerActor, row.OwnerTeam) && d.Sees(row.ContextOwnerActor, row.ContextOwnerTeam) {
+					ids = append(ids, row.SnapshotID)
+				}
+			}
+			bound, err = postgres.SnapshotInputs(ctx, exec, scope(ctx), ids)
+			return err
+		}); err != nil {
+			return api.RfqSnapshotList{}, err
+		}
+		var err error
+		if histories, err = s.historiesOf(ctx, bound); err != nil {
+			return api.RfqSnapshotList{}, err
+		}
+	}
 	var out api.RfqSnapshotList
 	err := s.Ledger.Read(ctx, CommandListSnapshots, rfqID, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 		if !kernel.ValidIdentifier(rfqID) {
@@ -534,12 +565,20 @@ func (s Service) SnapshotsOfRfq(ctx context.Context, rfqID string) (api.RfqSnaps
 		at := kernel.Instant(s.Clock.Now())
 		out = api.RfqSnapshotList{RfqID: rfqID, Snapshots: []api.RfqSnapshot{}}
 		for _, row := range rows {
-			if !d.Sees(row.OwnerActor, row.OwnerTeam) {
+			if !d.Sees(row.OwnerActor, row.OwnerTeam) || !d.Sees(row.ContextOwnerActor, row.ContextOwnerTeam) {
 				continue
 			}
 			if len(out.Snapshots) == api.MaxRfqSnapshots {
 				out.Truncated = true
 				break
+			}
+			full, err := reads(ctx, exec, d, histories, row.SnapshotID)
+			if err != nil {
+				return err
+			}
+			if !full {
+				out.Snapshots = append(out.Snapshots, api.RfqSnapshot{SnapshotID: row.SnapshotID, ScenarioID: row.ScenarioID, Restricted: true})
+				continue
 			}
 			a, err := adoptability(ctx, exec, api.CostSnapshotRef{SnapshotID: row.SnapshotID, ResultHash: row.ResultHash}, at)
 			if err != nil {

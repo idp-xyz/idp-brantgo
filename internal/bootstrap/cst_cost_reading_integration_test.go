@@ -4,8 +4,10 @@ package bootstrap_test
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"go.idp.xyz/idp-brant/internal/bootstrap"
@@ -143,4 +145,105 @@ func TestEvaluationSummariesStateACostOnlyToWhoReadsTheEvaluation(t *testing.T) 
 		t.Fatalf("a scenario evaluated twice, read without the sources: %+v", twice)
 	}
 
+}
+
+// The snapshots of an RFQ (cost_snapshot.list, the read offered to the Q01 agent): each entry is
+// full exactly when cost_snapshot.query shows the snapshot, and restricted to its identity when the
+// query answers PERMISSION_DENIED.
+func TestSnapshotsOfAnRfqStateACostOnlyToWhoReadsTheSnapshot(t *testing.T) {
+	w := newCostWorld(t)
+	q, callers, lead, ann, noSources, apparel, east := w.trdWorld, w.callers, w.lead, w.ann, w.without, w.apparel, w.east
+	// The snapshots of an RFQ, as the Q01 agent's read lists them: absent when cost_snapshot.query
+	// answers NOT_FOUND; with what the query shows, adoptability included, when it shows the
+	// snapshot; when it answers PERMISSION_DENIED, restricted to the identity if the caller sees the
+	// costing context that names the RFQ, and absent if not (the RFQ of a costing context is told
+	// only to a caller who sees it).
+	again, err := q.evaluated(q.scenario("offer.1", "log.1"))
+	q.must(err)
+	supersede := q.freezeCmd(again, 1)
+	supersede.SupersedesSnapshotID = q.snap.SnapshotID
+	successor, err := q.c.CST.FreezeSnapshot(q.reviewer, supersede)
+	q.must(err)
+	snapshots := map[string][]string{"rfq.1": {q.snap.SnapshotID, east.SnapshotID, successor.SnapshotID}, "rfq.apparel": {apparel.SnapshotID}}
+	contextOf := map[string]string{"rfq.1": "context.1", "rfq.apparel": "context.apparel"}
+	listed := map[string]map[bool]int{}
+	for _, c := range callers {
+		listed[c.name] = map[bool]int{}
+		for rfq, ids := range snapshots {
+			list, err := q.c.CST.SnapshotsOfRfq(c.ctx, rfq)
+			q.must(err)
+			_, err = q.c.CST.GetContext(c.ctx, contextOf[rfq])
+			seesContext := err == nil
+			entries := map[string]cstapi.RfqSnapshot{}
+			for _, e := range list.Snapshots {
+				entries[e.SnapshotID] = e
+				listed[c.name][e.Restricted]++
+				if !slices.Contains(ids, e.SnapshotID) {
+					t.Errorf("%s is listed snapshot %s of %s, which the test does not know", c.name, e.SnapshotID, rfq)
+				}
+			}
+			for _, id := range ids {
+				query, err := q.c.CST.QuerySnapshot(c.ctx, id)
+				e, in := entries[id]
+				switch answer := code(err); answer {
+				case kernel.CodeNotFound:
+					if in {
+						t.Errorf("snapshot %s of %s for %s: listed %+v, cost_snapshot.query answers NOT_FOUND", id, rfq, c.name, e)
+					}
+				case "OK":
+					v := query.Snapshot
+					if !in || e.Restricted || e.ResultHash != v.ResultHash || e.ScenarioID != v.ScenarioID || e.ContextID != v.Context.ContextID ||
+						e.ContextRevision != v.Context.Revision || e.RfqID != rfq || e.RfqRowVersion != v.Rfq.RowVersion || e.Currency != v.Currency ||
+						e.TotalMinor != v.TotalMinor || e.Adoptability != query.Adoptability.Status || e.TotalMinor == "" {
+						t.Errorf("snapshot %s of %s for %s: cost_snapshot.query shows it, the list gives %+v (listed %v)", id, rfq, c.name, e, in)
+					}
+				case kernel.CodePermissionDenied:
+					if in != seesContext {
+						t.Errorf("snapshot %s of %s for %s: listed %v, the caller sees the costing context %v", id, rfq, c.name, in, seesContext)
+					}
+					if in && (!reflect.DeepEqual(e, cstapi.RfqSnapshot{SnapshotID: id, ScenarioID: e.ScenarioID, Restricted: true}) || e.ScenarioID == "") {
+						t.Errorf("snapshot %s of %s for %s: cost_snapshot.query answers PERMISSION_DENIED, the list gives %+v", id, rfq, c.name, e)
+					}
+				default:
+					t.Errorf("snapshot %s of %s for %s: cost_snapshot.query answers %s", id, rfq, c.name, answer)
+				}
+			}
+		}
+	}
+	for name, want := range map[string]map[bool]int{
+		"the author":                  {false: 4},
+		"a teammate":                  {false: 3},
+		"the east owner":              {false: 4},
+		"the east team":               {}, // eve's snapshot costs an RFQ whose costing context the team does not see
+		"a teammate without evd.read": {true: 3},
+		"an own-scope actor":          {},
+		"another company":             {},
+	} {
+		if !reflect.DeepEqual(listed[name], want) {
+			t.Errorf("%s was listed the snapshots (restricted → number) %v, want %v", name, listed[name], want)
+		}
+	}
+	// What the agent is handed (the list as JSON): an entry it may read is what it was before the
+	// member existed, with the superseded snapshot not adoptable and its successor adoptable; a
+	// restricted one says so and holds no hash, no total and no adoptability to act on.
+	full, err := q.c.CST.SnapshotsOfRfq(lead, "rfq.1")
+	q.must(err)
+	raw, err := json.Marshal(full)
+	q.must(err)
+	if strings.Contains(string(raw), "Restricted") || len(full.Snapshots) != 3 || full.Snapshots[0].SnapshotID != q.snap.SnapshotID ||
+		full.Snapshots[0].Adoptability != cstapi.AdoptionSuperseded || full.Snapshots[2].Adoptability != cstapi.AdoptionAdoptable {
+		t.Fatalf("the snapshots of rfq.1 as the author reads them: %s", raw)
+	}
+	restricted, err := q.c.CST.SnapshotsOfRfq(noSources, "rfq.1")
+	q.must(err)
+	raw, err = json.Marshal(restricted.Snapshots[0])
+	q.must(err)
+	if want := `{"SnapshotID":"` + q.snap.SnapshotID + `","ResultHash":"","ScenarioID":"scenario.1","ContextID":"","ContextRevision":0,"RfqID":"",` +
+		`"RfqRowVersion":0,"Currency":"","TotalMinor":"","Adoptability":"","Restricted":true}`; string(raw) != want {
+		t.Fatalf("a restricted entry as the agent is handed it:\n%s\nwant\n%s", raw, want)
+	}
+	// The east team: nothing under the RFQ, where it was given eve's snapshot with its total.
+	if list, err := q.c.CST.SnapshotsOfRfq(ann, "rfq.1"); err != nil || len(list.Snapshots) != 0 || list.RfqID != "rfq.1" {
+		t.Fatalf("the snapshots of rfq.1 for the east team: %+v, %v", list, err)
+	}
 }
