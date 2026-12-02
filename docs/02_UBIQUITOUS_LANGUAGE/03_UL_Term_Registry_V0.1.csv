@@ -28,7 +28,7 @@ POL-TaxProfile,POL,TaxProfile,税价口径,含税／未税、税率与税额处�
 POL-TaxApplication,POL,TaxApplication,税适用依据,说明某税口径适用于哪一端（销售或购进）、哪类对象与交易范围的已核实依据。,购进成本税口径不能冒充销售税适用。,,T02 规格 16.3；T03 规格 5.1；T03 A28,POL Domain Owner,business,Approved（模拟评审）,0.1-draft
 POL-FeeCategory,POL,FeeCategory,费用分类,费用归属与包含关系分类，用于成本归集与销售收费。,不是会计科目。,,基线 2.5,POL Domain Owner,business,Approved（模拟评审）,0.1-draft
 POL-PricingPolicy,POL,PricingPolicy,核价政策,计算币种、最低毛利阈值、报价有效天数、汇率最大时效与独立复核要求等政策。,普通内容审批不能豁免政策规则。,,T03 规格 5.2；T03 A19,POL Domain Owner,business,Approved（模拟评审）,0.1-draft
-POL-DocumentNumberSequence,POL,DocumentNumberSequence,单据编号序列,按公司、单据类型与年度原子分配编号；同业务引用唯一，号码不回收。,不能以连续号证明业务完整。invoice 单据类型专指商业发票；其他发票类编号用自己的单据类型；增值税发票不由 POL 编号（S5R-D16）。,,FOUNDATION_SPEC 第 10 条,POL Domain Owner,business,Approved（模拟评审）,0.1-draft
+POL-DocumentNumberSequence,POL,DocumentNumberSequence,单据编号序列,按公司、单据类型与周期原子分配编号（周期是年、季、月、日或不重置，按序列的时区；S7-10 之前只有年）；同业务引用唯一，号码不回收。,不能以连续号证明业务完整。invoice 单据类型专指商业发票；其他发票类编号用自己的单据类型；增值税发票不由 POL 编号（S5R-D16）。,,FOUNDATION_SPEC 第 10 条,POL Domain Owner,business,Approved（模拟评审）,0.1-draft
 POL-DocumentTemplate,POL,DocumentTemplate,单据模板,只允许固定字段的受限确定性模板；正式报价模板独立发布、版本入商业哈希。,不执行代码、不抓取链接；草稿模板不能产出正式文档。,,FOUNDATION_SPEC 第 9 条；T03 规格 8,POL Domain Owner,business,Approved（模拟评审）,0.1-draft
 POL-FoundationSnapshot,POL,FoundationSnapshot,核价基础快照,保存被采用的全部配置及依赖版本、内容哈希与计算时点。,配置更新不覆盖历史快照。,,FOUNDATION_SPEC 第 11 条,POL Domain Owner,business,Approved（模拟评审）,0.1-draft
 EVD-SourceContent,EVD,SourceContent,来源内容,按原文 UTF-8 计算 SHA-256 的不可变内容记录；同 scope 相同内容共享。,哈希不等于真实性。,UL-INV-16,T01 实施说明第 4 条,EVD Domain Owner,business,Approved（模拟评审）,0.1-draft

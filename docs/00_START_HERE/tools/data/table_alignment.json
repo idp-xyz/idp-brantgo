@@ -6,7 +6,7 @@
     ["master／master_evidence／master_history", "BC_T01_reference.sql；foundation_v2_full.sql", "PTY／CAT", "Party、Contact、Sku", "按 kind 拆为主体、联系人与 SKU"],
     ["rfq／rfq_line", "BC_T01_reference.sql", "INQ", "CustomerRfq", "整稿替换与 CAS"],
     ["foundation_root／foundation_revision／foundation_snapshot", "foundation_v2_full.sql", "POL", "ConfigurationRoot、FoundationSnapshot", "独立发布与不可变修订"],
-    ["document_counter／document_number", "foundation_v2_full.sql", "POL", "DocumentNumberSequence", "或改用 idp-platform-go 编号（IG-09）"],
+    ["document_counter／document_number", "foundation_v2_full.sql", "POL", "DocumentNumberSequence", "号码由 idp-platform-go 的 numbering 形成，计数与发号记录仍是 POL 的表（2026-12-02 负责人决定；本机分支，不在 main）"],
     ["authorization／actor_access／record_access", "foundation_v2_full.sql", "foundation/authorization", "—（非上下文）", "本地授权投影与 own／team／company 范围"],
     ["audit_event", "foundation_v2_full.sql", "foundation/telemetry", "—（非上下文）", "成功与拒绝审计"],
     ["quotation_config_root 及 t03_config_*", "t03_storage.py；T03_reference.sql", "POL", "ConfigurationRoot（报价配置）", "报价模板、核价政策等"],

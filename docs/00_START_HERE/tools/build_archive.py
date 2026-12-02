@@ -28,7 +28,7 @@ import svg  # noqa: E402
 DOCS = TOOLS.parents[1]
 GO_REPO = DOCS.parent  # the idp-brantgo Go module that holds this archive in docs/
 PY_PACKAGE_NAME = "IDP_Brant_T04_A46采购准备_V0.50"  # Python V0.50 reference package, archived in 90_ORIGINAL_SOURCES
-ARCHIVE_VERSION = "1.18"
+ARCHIVE_VERSION = "1.19"
 ARCHIVE_DATE = "2026-12-02"
 M0_REPORT = "10_M0_ENGINEERING_BASELINE/05_IDP_Brant_M0_Execution_Report_V1.0.html"
 M0_EVIDENCE = "10_M0_ENGINEERING_BASELINE/06_M0_EVIDENCE"
@@ -57,6 +57,10 @@ S7_MAIN_EVIDENCE = "09_IMPLEMENTATION_PLAN/18_S7_MAIN_EVIDENCE"
 # this version's role file and tests, so the snapshot the current Go sources must match is this folder's;
 # the 18 file stays the record of V1.16.
 S7_READS_EVIDENCE = "09_IMPLEMENTATION_PLAN/19_S7_READS_AND_ROLES_EVIDENCE"
+# V1.19: document numbering by the platform library (code branch s7/10-platform-numbering at 40c041c, not on main
+# when archived) and the numbering design page. This folder's snapshot is the one the current Go sources must
+# match; the 19 file stays the record of V1.17.
+S7_NUMBERING_EVIDENCE = "09_IMPLEMENTATION_PLAN/20_S7_NUMBERING_EVIDENCE"
 # The erratum files the builder writes into the two evidence folders whose live runs count ct14 (write_ct14_erratum).
 CT14_ERRATUM_FILES = {S4_EVIDENCE: "11_ERRATUM_ct14.md", S6_EVIDENCE: "09_ERRATUM_ct14.md"}
 M0_EVIDENCE_FILES = [
@@ -133,6 +137,9 @@ S7_MAIN_EVIDENCE_FILES = [
 # on its archive commit d42dbd9 (check, integration, scripted evaluation) included; the documentation commit
 # after it (the decision on design 5.1) changes no file of the snapshot.
 S7_READS_EVIDENCE_FILES = ["README.md", "01_environment.json", "02_go_source_manifest.txt", "03_github_actions.md", "04_local_gates.md"]
+# V1.19: 03 states the code unit's local gates on 40c041c as its report and its logs give them; the archive unit ran none
+# of them. No remote run: the branch was not pushed.
+S7_NUMBERING_EVIDENCE_FILES = ["README.md", "01_environment.json", "02_go_source_manifest.txt", "03_local_gates.md"]
 # Spike outcomes the M0 report states; the build fails if the evidence says otherwise.
 SPIKE_EXPECTED = {
     "SC-04-A": "violation", "SC-04-B1": "consistent", "SC-04-B2": "consistent", "SC-04-B3": "consistent",
@@ -167,6 +174,7 @@ ARCHIVE = tool_data("archive.json")
 R1SPEC = tool_data("r1_support_matrix.json")
 APPAREL = tool_data("apparel_plugin_design.json")
 CT14 = tool_data("ct14_erratum.json")
+NUMBERING = tool_data("document_numbering_design.json")
 RERUN_PATH = DOCS / "07_ENGINEERING_BASELINE_REVIEW/05_EVIDENCE/python_v050_unittest_rerun.json"
 RERUN = json.loads(RERUN_PATH.read_text(encoding="utf-8")) if RERUN_PATH.exists() else {}
 SPIKE_PATH = DOCS / M0_EVIDENCE / "10_spike_consistency.json"
@@ -1592,6 +1600,164 @@ def write_ct14_erratum() -> None:
         (DOCS / folder / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+# ---- document numbering design (V1.19): data/document_numbering_design.json ------------------------
+NUM_STATE = {"BUILT": ("已建成（分支，不在 main）", "partial"), "DECIDED": ("已定，未建", "cand"), "NOT_OFFERED": ("不提供", "no")}
+NUM_TYPE_STATE = {
+    "ISSUED": ("已建成：已有命令取号（改走平台库在分支上）", "partial"),
+    "REGISTERED": ("类型已登记；取号待建", "cand"),
+    "NEW": ("待建", "cand"),
+}
+NUM_RESET_CN = {"annual": "年", "quarterly": "季", "monthly": "月", "daily": "日", "never": "不重置"}
+
+
+def _num_tag(state: str) -> Raw:
+    label, kind = NUM_STATE[state]
+    return tag(label, kind)
+
+
+def _num_skeleton(t) -> str:
+    """The default rule of a type as a template skeleton; the width N is not fixed by the decision."""
+    return t["prefix"] + ("-{yyyy}{mm}-{seq:N}" if t["reset"] == "monthly" else "-{yyyy}-{seq:N}")
+
+
+def _num_example(t) -> str:
+    return t["prefix"] + ("-202612-0001" if t["reset"] == "monthly" else "-2026-0001")
+
+
+def inc_num_kpis(a):
+    ts = NUMBERING["types"]
+    return kpis([
+        (f"{len(ts)} 种单据", f"有或将有正式编号：{sum(1 for t in ts if t['state'] == 'ISSUED')} 种已在取号，{sum(1 for t in ts if t['state'] != 'ISSUED')} 种待建"),
+        (f"{sum(1 for t in ts if t['state'] != 'NEW')} ／ {sum(1 for t in ts if t['state'] == 'NEW')}", "已登记的类型代码 ／ 待登记的类型代码"),
+        (NUMBERING["library"]["version"], f"{NUMBERING['library']['module']}：形成每一个号码"),
+        (f"{NUMBERING['code']['commit']}", f"分支 {NUMBERING['code']['branch']}，写本文件时不在 main"),
+    ])
+
+
+def inc_num_words(a):
+    rows = [[w["n"], f"“{w['said']}”", w["meaning"]] for w in NUMBERING["ownerWords"]]
+    return table(["#", "负责人的原话（2026-12-02，按先后）", "所指"], rows, "compact")
+
+
+def inc_num_adrs(a):
+    rows = [[code(x["id"]), x["title"], x["decision"], x["by"], x["supersedes"], _num_tag(x["state"])] for x in NUMBERING["adrs"]]
+    return table(["编号", "主题", "决定", "谁定的", "取代", "状态"], rows, "compact")
+
+
+def inc_num_principles(a):
+    rows = [[p["n"], p["title"], p["text"], "负责人的要求" if p.get("owner") else "主导者拟定"] for p in NUMBERING["principles"]]
+    return table(["#", "原则", "内容", "出处"], rows, "compact")
+
+
+def inc_num_types(a):
+    tid = "num-types"
+    rows = []
+    for t in NUMBERING["types"]:
+        label, kind = NUM_TYPE_STATE[t["state"]]
+        rows.append([t["no"], t["name"], Raw(chip(t["context"])), code(t["code"]), code(t["prefix"]), NUM_RESET_CN[t["reset"]],
+                     Raw(code(_num_skeleton(t)) + "<br>例 " + code(_num_example(t))), Raw(codes(t["command"])), tag(label, kind), t["note"]])
+    return filter_bar(tid, "按单据、上下文、类型代码、前缀或命令过滤", len(rows)) + table(
+        ["#", "单据", "上下文", "类型代码", "默认前缀", "默认重置", "默认的样子（N 取 4 时）", "取号的命令", "现状", "说明"], rows, "compact", tid)
+
+
+def inc_num_dev(a):
+    tid = "num-dev"
+    rows = []
+    for t in NUMBERING["types"]:
+        lack = Raw(codes(t["lackNumberIssue"])) if t["lackNumberIssue"] else "—"
+        rows.append([t["no"], t["name"], Raw(chip(t["context"])), code(t["code"]), Raw(codes(t["command"])), Raw(codes(t["runBy"])), lack, t["today"], t["toBuild"]])
+    return filter_bar(tid, "按单据、上下文、命令或岗位过滤", len(rows)) + table(
+        ["#", "单据", "上下文", "类型代码", "取号的命令", "持有该命令的岗位模板", "其中没有 number.issue 的", "现在有什么", "要建什么"], rows, "compact", tid)
+
+
+def inc_num_not_numbered(a):
+    out = table(["不编号的", "理由"], [[x["what"], x["why"]] for x in NUMBERING["notNumbered"]], "compact")
+    return out + table(["留到以后", "何时定"], [[x["what"], x["until"]] for x in NUMBERING["deferred"]], "compact")
+
+
+def inc_num_shapes(a):
+    return table(["写法", "成员", "号码"], [[x["shape"], x["members"], x["number"]] for x in NUMBERING["shapes"]], "compact")
+
+
+def inc_num_tokens(a):
+    return table(["令牌", "状态", "含义或不提供的理由"], [[code(x["token"]), _num_tag(x["state"]), x["meaning"]] for x in NUMBERING["tokens"]], "compact")
+
+
+def inc_num_pol_keeps(a):
+    return table(["POL 保留的", "为什么平台库做不了"], [[x["what"], x["why"]] for x in NUMBERING["polKeeps"]], "compact")
+
+
+def inc_num_companion(a):
+    return table(["#", "配套工作", "内容", "状态"], [[x["n"], x["what"], x["text"], _num_tag(x["state"])] for x in NUMBERING["companion"]], "compact")
+
+
+def inc_num_ui_rules(a):
+    ui = NUMBERING["ui"]
+    n = max(len(ui["userCan"]), len(ui["invariants"]))
+    rows = [[ui["userCan"][i] if i < len(ui["userCan"]) else "", ui["invariants"][i] if i < len(ui["invariants"]) else ""] for i in range(n)]
+    return table(["用户能改的（公司自己的配置）", "用户不能改的（系统保证的不变量）"], rows, "compact")
+
+
+def inc_num_ui_page(a):
+    return ol(NUMBERING["ui"]["page"])
+
+
+def inc_num_ui_backend(a):
+    rows = [[x["what"], x["name"], tag("已有", "ok") if x["exists"] else tag("没有，待建", "no"), x["where"]] for x in NUMBERING["ui"]["backend"]]
+    return table(["页面需要的读取或命令", "名称", "有没有", "在哪里"], rows, "compact")
+
+
+def inc_num_steps(a):
+    return table(["批次", "内容", "涉及", "状态"], [[x["n"], x["what"], x["scope"], _num_tag(x["state"])] for x in NUMBERING["steps"]], "compact")
+
+
+def inc_num_library(a):
+    return table(["#", "性质", "平台库 v0.1.0-rc.1 的问题"], [[x["n"], x["kind"], x["text"]] for x in NUMBERING["libraryFindings"]], "compact")
+
+
+def inc_num_gates(a):
+    return table(["代码单元在 40c041c 上执行的命令", "结果", "见到的"], [[code(x["cmd"]), x["result"], x["seen"]] for x in NUMBERING["gates"]], "compact")
+
+
+def numbering_problems() -> list[str]:
+    """The numbering design data against the code and the design sources it speaks of: registered document types
+    are the ones of pol/api/api.go, codes and default prefixes are unique, every command named exists in its context,
+    and the roles said to hold a command or to lack number.issue are what the role templates file says."""
+    bad = []
+    ts = NUMBERING["types"]
+    src = (GO_REPO / "internal/contexts/pol/api/api.go").read_text(encoding="utf-8")
+    consts = dict(re.findall(r"(DocumentType\w+)\s*=\s*\"([a-z_]+)\"", src))
+    m = re.search(r"documentTypes\s*=\s*\[\]string\{([^}]*)\}", src)
+    registered = {consts[n.strip()] for n in m.group(1).split(",") if n.strip()} if m else set()
+    said = {t["code"] for t in ts if t["state"] != "NEW"}
+    bad += [f"类型登记与 pol/api/api.go 不一致：{sorted(registered ^ said)}"] if registered != said else []
+    for key in ("code", "prefix"):
+        bad += [f"{key} 重复：{k}" for k, n in Counter(t[key] for t in ts).items() if n > 1]
+    bad += [f"{t['code']}: 类型代码或前缀的形式" for t in ts if not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", t["code"]) or not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{0,15}", t["prefix"])]
+    holders = defaultdict(set)
+    for tpl in ROLES["templates"]:
+        for p in tpl["permissions"]:
+            holders[p].add(tpl["code"])
+    for t in ts:
+        if t["context"] not in CTX or t["reset"] not in NUM_RESET_CN or t["state"] not in NUM_TYPE_STATE:
+            bad.append(f"{t['code']}: 上下文、重置或状态")
+            continue
+        run = set()
+        for cmd in t["command"]:
+            if cmd not in CTX[t["context"]]["commands"]:
+                bad.append(f"{t['code']}: {t['context']} 没有命令 {cmd}")
+            run |= holders[cmd]
+        if run != set(t["runBy"]):
+            bad.append(f"{t['code']}: 持有命令的岗位是 {sorted(run)}")
+        if run - holders["number.issue"] != set(t["lackNumberIssue"]):
+            bad.append(f"{t['code']}: 没有 number.issue 的岗位是 {sorted(run - holders['number.issue'])}")
+    gomod = (GO_REPO / "go.mod").read_text(encoding="utf-8")
+    lib = NUMBERING["library"]
+    if f"{lib['module']} {lib['version']}" not in gomod:
+        bad.append("go.mod 没有所记的平台库版本")
+    return bad
+
+
 INCLUDES = {k[4:]: v for k, v in globals().items() if k.startswith("inc_")}
 
 
@@ -1910,6 +2076,8 @@ def counts() -> dict:
         "goIntegrationTests": sum(x["integration"] for x in GO.values()), "goFuzzTargets": sum(x["fuzz"] for x in GO.values()),
         "m0DoneLocal": sum(1 for t in WBS["tasks"] if t["phase"] == "M0" and t["status"] == "DONE_LOCAL"),
         "m0Tasks": sum(1 for t in WBS["tasks"] if t["phase"] == "M0"),
+        "numTypes": len(NUMBERING["types"]), "numIssued": sum(1 for t in NUMBERING["types"] if t["state"] == "ISSUED"),
+        "numToBuild": sum(1 for t in NUMBERING["types"] if t["state"] != "ISSUED"), "numNew": sum(1 for t in NUMBERING["types"] if t["state"] == "NEW"),
     }
 
 
@@ -1918,7 +2086,7 @@ def write_registry(pages: list[str]) -> None:
         "archive_version": ARCHIVE_VERSION, "as_of": ARCHIVE_DATE, "product": "IDP Brant · AI-Native Trade Operations Platform（中国 B2B 出口业务版）",
         "standard": "IDP-Cargo 主档案 V2.9（01–12 阶段、证据分级、门禁与 Go-first 工程基线）",
         "implementation_language": "Go (Golang)",
-        "go_repository": "idp-brantgo（根目录 Go Module go.idp.xyz/idp-brant；公开远程仓库 idp-xyz/idp-brantgo（2026-11-11 由个人账号 idpxyz 转入），GitHub Actions 通过；M0 完成，S1、S2、S3、S4（含 S5R 修订轮）、S5 完成；S6 六项工作（S6-01—S6-05、S6-07）于 2026-11-23 在 07601c8 与 8066e1c 通过远程 CI（DONE_CI），S6-06 仍为 PARTIAL；2026-11-24 补齐 R1 公开支持矩阵、授权、部署组合与服务边界候选规格（16_…html），BIP 永久退出；G5 仍为模拟 NO-GO；main 为受保护分支，只要求 brant-ci 通过；截至 2026-12-01，服装行业插件的 S7-01（拉取请求 #17）与 S7-02 的交付物（#18）在 main 并有远程 CI，S7-03 与 S7-04 随拉取请求 #23 于 2026-12-02T03:05:46Z（UTC）进入 main，合并提交 ca71155，推送运行 46800008013 成功；档案 V1.16 随拉取请求 #24 于 2026-12-02T04:16:18Z 进入 main（合并提交 606b1c5，推送运行 46808657203 成功），核价、成本 BOM、款式与样衣的六条列表读取随 #25 于 2026-12-02T05:47:38Z 进入 main（合并提交 84139d1，推送运行 46819716312 成功）；档案 V1.17 随拉取请求 #26 于 2026-12-02T07:25:07Z 进入 main（合并提交 fb0a540，推送运行 46832480478 成功）；档案 V1.18 只改文档，它自己的提交没有推送）",
+        "go_repository": "idp-brantgo（根目录 Go Module go.idp.xyz/idp-brant；公开远程仓库 idp-xyz/idp-brantgo（2026-11-11 由个人账号 idpxyz 转入），GitHub Actions 通过；M0 完成，S1、S2、S3、S4（含 S5R 修订轮）、S5 完成；S6 六项工作（S6-01—S6-05、S6-07）于 2026-11-23 在 07601c8 与 8066e1c 通过远程 CI（DONE_CI），S6-06 仍为 PARTIAL；2026-11-24 补齐 R1 公开支持矩阵、授权、部署组合与服务边界候选规格（16_…html），BIP 永久退出；G5 仍为模拟 NO-GO；main 为受保护分支，只要求 brant-ci 通过；截至 2026-12-01，服装行业插件的 S7-01（拉取请求 #17）与 S7-02 的交付物（#18）在 main 并有远程 CI，S7-03 与 S7-04 随拉取请求 #23 于 2026-12-02T03:05:46Z（UTC）进入 main，合并提交 ca71155，推送运行 46800008013 成功；档案 V1.16 随拉取请求 #24 于 2026-12-02T04:16:18Z 进入 main（合并提交 606b1c5，推送运行 46808657203 成功），核价、成本 BOM、款式与样衣的六条列表读取随 #25 于 2026-12-02T05:47:38Z 进入 main（合并提交 84139d1，推送运行 46819716312 成功）；档案 V1.17 随拉取请求 #26 于 2026-12-02T07:25:07Z 进入 main（合并提交 fb0a540，推送运行 46832480478 成功）；档案 V1.18 随拉取请求 #27 于 2026-12-02T08:38:07Z 进入 main（合并提交 3361089）；单据编号改由平台库形成的代码在本机分支 s7/10-platform-numbering（40c041c），没有推送、不在 main，独立评审进行中；档案 V1.19 自己的提交没有推送）",
         "status": "DESIGN_CANDIDATE_ARCHIVE_WITH_M0_BASELINE_AND_S1_PARTIAL", "production_ready": False,
         "gates": G1["productGates"], "gate_mapping": G1["gateMapping"],
         "versioning_policy": "Latest means the most recent design candidate, not approved or implemented",
@@ -1926,7 +2094,7 @@ def write_registry(pages: list[str]) -> None:
         "technical_baseline": {
             "domain_backend": "Go 1.26.5（go.mod toolchain 指令，与 idp-bento-go 和 CI 一致；本机另以 go1.26.8 复跑）",
             "runtime_approach": "Modular Monolith + Hexagonal Architecture; 18 candidate bounded contexts are not deployment units",
-            "framework": "go.idp.xyz/idp-bento-go@v0.1.0-rc.2（go.mod 精确引用，h1 与记录一致）", "platform": "go.idp.xyz/idp-platform-go@v0.1.0-rc.1（编号能力是否采用待 IG-09）",
+            "framework": "go.idp.xyz/idp-bento-go@v0.1.0-rc.2（go.mod 精确引用，h1 与记录一致）", "platform": "go.idp.xyz/idp-platform-go@v0.1.0-rc.1（numbering 形成全部单据编号：2026-12-02 负责人决定采用，推翻 IG-09 按 E-9 的“不接入”；go.mod 精确引用；实现在本机分支 s7/10-platform-numbering 40c041c，不在 main）",
             "database": "PostgreSQL 16.12（CI 钉住的 digest）；已建 bento、brant_auth、brant_migrations；brant_<bc> 随 S1；brant_proc、brant_ref 候选",
             "data_access": "pgx/v5（M0 使用）；sqlc 候选",
             "auth": "本地授权投影与 authority_epoch 守卫（brant_auth，M0 实测）；OIDC 随 S1", "events": "Transactional Outbox（brant-worker 中继，M0 实测）；Inbox 去重（S1）与订阅登记、进程内分发（brant-worker -dispatch，S5 的 S4-06a）；idp-brant.<bc> sources",
@@ -1965,6 +2133,7 @@ def write_registry(pages: list[str]) -> None:
             "V1.16 更正 V1.15 留下的两处不一致（2026-12-01 归档，基于 main ca71155；时间为 UTC，主机时钟 EST）：（一）状态。拉取请求 #23（头提交 fefcb94，32 项检查全部成功）于 2026-12-02T03:05:46Z 合并进 main，合并提交 ca71155，它在 main 上的推送运行 46800008013 结论成功（16 项作业）。S7-02、S7-03、S7-04 由 DONE_LOCAL 改为 DONE_CI；S7-02 的验收里由 S7-03 的成本提供者实现的估算与分摊现在也在 main 上。实施计划、WBS、R1 矩阵 F13、设计文件与 README 随之更正。（二）评测族 ct14 的勘误（负责人决定 2026-12-01，编号 ERR-CT14-20261201）。ct14 在询问模型之前就暂停任务，不发起模型调用，在真实模型套件上只可能通过，却登记为适用。代码改动一处：tests/ai-evaluation 把它改为只在脚本上成立（提交 d924d4d），17 族里 12 族适用于真实模型、5 族只在脚本上成立。已归档的 4 次真实模型运行各把它的 5 次试次计为通过；不计它：live-20261118T024831Z 60 次里 0 次（原 65 次里 5 次），live-20261120T054323Z 65 次里 10 次（原 70 次里 15 次），live-20261120T122849Z 40 次里 30 次（原 45 次里 35 次），live-20261123T110243Z 25 次里 24 次（原 30 次里 29 次）。上面 V1.10、V1.11 各条写的通过数与“7 族 5／5”“10 个适用族里 8 个 5／5”都含 ct14，应读作 6 族与 9 个里 7 个。已归档的 summary.md 与 report.json 一个字节都没有改；勘误写在 S4 执行报告第 14 章与两个证据目录里，构建器用归档的报告重算其中每个数字。没有任何门禁或已达到的阈值依赖这些试次。证据在 09 阶段 18_S7_MAIN_EVIDENCE：#23 与推送运行、本版的源码快照、ct14 改动之后的脚本化评测（17 族 85／85）。本版自己的提交没有推送；改动之后没有执行过真实模型套件。G0–G5 仍为 NO-GO。",
             "V1.17 人工岗位都能读取行业插件状态，读取目录登记六条列表读取（2026-12-02 归档，基于 main 84139d1；时间为 UTC）：（一）岗位。负责人 2026-12-02 决定：工作台的核价、成本 BOM 与款式页面要在填表之前告诉经办人服装插件是否启用，它们读 GET /ext/plugins，需要 ext.read，此前 16 个岗位模板里只有 administrator 持有。本版把 ext.read 加入人持有的其余 14 个模板（岗位模板文件按模板逐条列权限，所以是 14 处各一条），roles_gen.go 重新生成。ai_q01_agent 逐字节未变，Q01 工具清单与四个执行包指纹的钉住值没有动；plugin.enable、plugin.enter_readonly、plugin.disable 与 ext.audit 仍只在 administrator。升级须知：模板的权限在分配岗位时解析并存进操作者的授权，守卫读的是已存的清单；升级前已分配岗位的操作者不会自动得到 ext.read，须对每个这样的操作者再执行一次 brant-admin assign（岗位不变也要执行，命令给出的是该操作者的全部岗位），持租户岗位的可对该岗位再执行一次 brant-admin role（会为它的每个持有人重新推导）；两者都递增权限纪元。（二）读取目录。拉取请求 #25（头提交 56141d7，32 项检查全部成功）于 2026-12-02T05:47:38Z 合并进 main，合并提交 84139d1，推送运行 46819716312 结论成功（16 项作业）。它新增的六条分页列表读取登记进 Context Map：cst.costing_context.list、cst.cost_scenario.list、cst.cost_snapshot.list、cst.cost_bom.list、cat.item.list、cat.sample_approval.list，目录共 152 条。战术模型与契约页写明谁能读到成本：只有 cost_snapshot.get 与 cost_evaluation.get 的那一条判定；快照列表、场景的评估摘要与代理的读取 cost_snapshot.list 对按 ID 读取会拒绝的调用方只给 restricted: true 与标识。销售可以看到成本与毛利（负责人决定 2026-12-01），价格建议与报价上的核价内容保持原样。（三）S7-06 仍为 PARTIAL：为核价页面提供的列表读取已随 #25 在 main；工作台页面在另一个仓库，正在建，不是本档案的证据。（四）服装插件设计 5.1 第一条与代码的差异按代码定案（负责人决定 2026-12-02，不加门禁）：调用插件守卫的是交易链上的命令，款式、样衣批准与成本 BOM 的命令不调用，插件未启用时也能保存、确认、批准与核实；这三类是准备性资料，插件关闭时没有 apparel 单据能成交、核价或出运。设计文件 5.5 逐命令列出，差异由 29 处变为 30 处；没有改代码。证据在 09 阶段 19_S7_READS_AND_ROLES_EVIDENCE：#25 与推送运行、本版的源码快照、本版执行的命令与本机门禁（集成 887 个 bootstrap 测试与 221 个包、脚本化评测 17 族 85／85，均退出 0）。本版自己的提交没有推送，没有远程运行；没有执行真实模型套件。G0–G5 仍为 NO-GO。",
             "V1.18 记录负责人关于六项服装业务参数的陈述（2026-12-02 归档，基于 main fb0a540；只改文档）：2026-12-02 负责人就 APP-D01—APP-D06 六项业务参数说“已经确认过了，没有问题，是对的”，确认人是“20年经验的业务专家”。也就是负责人陈述，一位有二十年经验的业务专家确认了这六项，软件现有的默认处理是对的；这是负责人在对话中的陈述，由主导者转述后记入档案。被确认的是设计文件 10.2 每一行现在写的口径与默认处理，默认值、代码、测试、迁移与契约都没有改。档案里没有这位专家的姓名、确认的日期与任何书面记录，也没有设计文件 10.2 表中各责任角色的书面确认；10.2 原先要求进入真实服装客户 B0 试点（G0／G3）前由表中角色书面确认，这种确认不在档案里，该要求是否因此满足由负责人决定。此前各版（V1.14 至 V1.17）写的“待确认”“没有行业人士确认”是当时的情况，各条目保持原样。未建成清单的 NB-11 保留并改写为“没有书面的、逐角色的确认存档”，仍是 13 项。本版没有新的证据目录：它记录的是一句陈述，不是一次运行；Go 源码与 19 号目录的快照一致。同时更正 V1.17 留下的“没有推送”：它已随 #26 在 main，推送运行 46832480478 成功。本版自己的提交没有推送。G0–G5 仍为 NO-GO。",
+            "V1.19 单据编号：负责人的决定、设计文件与已建成的机制（2026-12-02 归档，基于 main 3361089 加本机分支 s7/10-platform-numbering 的 40c041c；只改文档）：负责人 2026-12-02 决定所有业务单据的编号都用平台库 go.idp.xyz/idp-platform-go 的 numbering（原话“我觉得所有的业务单据都需要使用平台库的numbering”，问到今天还没有编号的单据时答“都需要”），并要求编号规则由用户在界面里自己定义和维护。这推翻了 IG-09 按负责人决定 E-9（S4-D21）“以 POL 编号关闭；平台编号服务没有接入”里的后半句；原子分配、幂等与发号记录仍在 POL。新增 05 阶段《单据编号设计 V0.1》（08 号文件）：负责人的原话与四项裁决 ADR-BR-NUM-001—004；每种单据的默认前缀、重置周期与取号的命令（26 种：5 种已在取号，21 种待建；默认值，公司可在界面里改；由主导者受负责人委托拟定）；机制；用户能改什么与系统保证的不变量；页面需要而后端还没有的读取与命令；逐单据要建的东西、配套工作与顺序；平台库的缺陷。已建成的只有机制：POL 经平台库的公共 API 形成号码，只有 adapters/docnumber 引用它，计数行、业务引用唯一、发号记录与 NumberIssue v1 留在 POL；number_sequence 增加模板写法；迁移 pol/000010 把 year 原地变成 period，已发的号不变。不提供财年重置（平台库缺陷：会发重号）与加扰流水（没有安全保管密钥的办法）。这部分代码在本机分支上，没有推送、不在 main，没有远程运行，独立评审进行中；本机门禁（make check、集成 897 个 bootstrap 测试与 222 个包、脚本化评测 85／85）是代码单元的运行，记在 09 阶段 20_S7_NUMBERING_EVIDENCE，源码快照也在那里。其余都是已定、未建：21 类单据的编号、取号权限、前缀防撞、标准编号方案、工作台的“单据编号”页面。WBS 新增 S7-10（DONE_LOCAL）、S7-11、S7-12（NOT_STARTED），共 110 项；三个编号由文档单元提出，待主导者确认。IG-09、ADR-BR-IMP-001、就绪度与仓库结构表、战术模型（DocumentNumberSequence 的身份由年变为周期、POL-INV-005）、统一语言、Context Map 的 MD-14、错误码 TEMPLATE_INVALID 的说明随之更新。四项裁决没有登记进 10 阶段的 ADR 登记表（那里每项要有模拟评审记录，这里没有做过评审）。本版自己的提交没有推送。G0–G5 仍为 NO-GO。",
             "V1.5 S1 完成：交易档案、地址与服务方角色、货号映射、brant-cli 基础演示；T01 与共享基础 73 个 Python 测试中 67 个移植、2 个有意背离、3 个不适用。",
             "Python 测试通过数与 M0 的 Go 测试都不计入业务验收；G0、G1、G2、G3、G4、G5 仍为 NO-GO（G5 为 2026-11-23 的模拟结论）；S5 没有 Python 对等测试，S4 以 Q01 V0.1 的任务向量为对等参考，S6 没有 Python 对等测试。",
         ],
@@ -2170,6 +2339,9 @@ def validate(pages: list[str]) -> list[dict]:
     check("S7 证据文件齐全", [f for f in S7_EVIDENCE_FILES if not (DOCS / S7_EVIDENCE / f).exists()], f"{len(S7_EVIDENCE_FILES)} 个文件")
     check("S7 主干证据文件齐全（V1.16）", [f for f in S7_MAIN_EVIDENCE_FILES if not (DOCS / S7_MAIN_EVIDENCE / f).exists()], f"{len(S7_MAIN_EVIDENCE_FILES)} 个文件")
     check("S7 读取与岗位证据文件齐全（V1.17）", [f for f in S7_READS_EVIDENCE_FILES if not (DOCS / S7_READS_EVIDENCE / f).exists()], f"{len(S7_READS_EVIDENCE_FILES)} 个文件")
+    check("S7 单据编号证据文件齐全（V1.19）", [f for f in S7_NUMBERING_EVIDENCE_FILES if not (DOCS / S7_NUMBERING_EVIDENCE / f).exists()], f"{len(S7_NUMBERING_EVIDENCE_FILES)} 个文件")
+    check("单据编号设计的数据与代码登记的类型、Context Map 的命令和岗位模板一致", numbering_problems(),
+          f"{len(NUMBERING['types'])} 种单据，{sum(1 for t in NUMBERING['types'] if t['state'] != 'NEW')} 个已登记的类型代码")
     check("ct14 勘误的数字与归档的真实模型运行报告一致，且列出了全部真实模型运行", ct14_erratum_problems(),
           f"{len(CT14['runs'])} 次受影响，{len(CT14['unaffected'])} 次不含 ct14，{len(CT14['aggregates'])} 项合计，{len(CT14['conclusions'])} 项结论")
     got = {r["id"]: r["verdict"] for r in SPIKE["results"]}
@@ -2177,9 +2349,9 @@ def validate(pages: list[str]) -> list[dict]:
           f"{len(got)} 个场景")
     check("M0 实测场景均有中文说明", sorted(set(got) - set(SPIKE_CN)) + [f"{r['id']}: {k}" for r in SPIKE["results"] for k in list(r["outcomes"]) + list(r["outcomes"].values()) if k not in SPIKE_WORDS and not k.isdigit()])
     # Evidence was produced from the sources listed in the manifest; code that changed since then needs new evidence.
-    # The latest evidence snapshot is the one the current code must match: the V1.17 folder, else the V1.16 S7 main folder, else S7, else S6, else the V1.10 follow-up, else S4, else S5, else S3, else S2, else S1, else M0.
+    # The latest evidence snapshot is the one the current code must match: the V1.19 folder, else the V1.17 folder, else the V1.16 S7 main folder, else S7, else S6, else the V1.10 follow-up, else S4, else S5, else S3, else S2, else S1, else M0.
     drift = []
-    manifest = next((DOCS / e / "02_go_source_manifest.txt" for e in (S7_READS_EVIDENCE, S7_MAIN_EVIDENCE, S7_EVIDENCE, S6_EVIDENCE, S4_FOLLOWUP_EVIDENCE, S4_EVIDENCE, S5_EVIDENCE, S3_EVIDENCE, S2_EVIDENCE, S1_EVIDENCE, M0_EVIDENCE)
+    manifest = next((DOCS / e / "02_go_source_manifest.txt" for e in (S7_NUMBERING_EVIDENCE, S7_READS_EVIDENCE, S7_MAIN_EVIDENCE, S7_EVIDENCE, S6_EVIDENCE, S4_FOLLOWUP_EVIDENCE, S4_EVIDENCE, S5_EVIDENCE, S3_EVIDENCE, S2_EVIDENCE, S1_EVIDENCE, M0_EVIDENCE)
                      if (DOCS / e / "02_go_source_manifest.txt").exists()), DOCS / M0_EVIDENCE / "02_go_source_manifest.txt")
     if manifest.exists():
         for ln in manifest.read_text(encoding="utf-8").splitlines():
@@ -2244,7 +2416,7 @@ def main() -> int:
         "scope": "结构与交叉引用校验：JSON 可解析、术语／上下文／关系／聚合／不变量／状态机／WBS／测试映射的引用完整性、生成页面的本地链接与锚点；"
                  "读取目录与 OpenAPI 候选的读取路由一致、系统消费方只订阅上游事件、S5R 模拟签核的签核角色与来源已登记；"
                  "M0、S1、S2、S3、S4、S5、S6、S7 证据文件齐全、ct14 勘误的数字与归档的真实模型运行报告一致、一致性实测结论与报告一致、最新证据快照对应当前 Go 源码；页面内联的品牌标志与品牌包 QA 清单逐字节一致。",
-        "not_in_scope": "构建器不执行 Go 测试或 PostgreSQL 16（证据见 10 阶段 06_M0_EVIDENCE 与 09 阶段 05_S1_EVIDENCE、07_S2_EVIDENCE、09_S3_EVIDENCE、11_S4_EVIDENCE、13_S5_EVIDENCE、15_S6_EVIDENCE、17_S7_EVIDENCE、18_S7_MAIN_EVIDENCE、19_S7_READS_AND_ROLES_EVIDENCE）；不验证业务正确性、真实身份提供方或任何外部集成，这些仍为 G1 待办。",
+        "not_in_scope": "构建器不执行 Go 测试或 PostgreSQL 16（证据见 10 阶段 06_M0_EVIDENCE 与 09 阶段 05_S1_EVIDENCE、07_S2_EVIDENCE、09_S3_EVIDENCE、11_S4_EVIDENCE、13_S5_EVIDENCE、15_S6_EVIDENCE、17_S7_EVIDENCE、18_S7_MAIN_EVIDENCE、19_S7_READS_AND_ROLES_EVIDENCE、20_S7_NUMBERING_EVIDENCE）；不验证业务正确性、真实身份提供方或任何外部集成，这些仍为 G1 待办。",
         "result": "PASS" if not failed else "FAIL", "checks": results, "counts": counts(),
     }
     (DOCS / "00_START_HERE/05_VALIDATION_REPORT.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

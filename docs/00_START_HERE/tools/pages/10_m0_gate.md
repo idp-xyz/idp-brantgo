@@ -46,7 +46,7 @@ Brant 的产品基线自己定义了 G0—G5。Cargo 主档案的 G0 是“M0 �
 | 语言与工具链 | Go 1.26.5（go.mod toolchain 指令），与 idp-bento-go 一致 | 与 Cargo 同一工具链，便于复用框架与 CI | 候选；M0 本机以 1.26.5 与 1.26.8 验证 |
 | 架构 | 单仓库、单 Module 的模块化单体＋六边形 | 18 个上下文是模型边界，不是部署单元 | 候选（ADR-BR-001、REPO-01） |
 | 框架 | go.idp.xyz/idp-bento-go v0.1.0-rc.2 | Repository、Outbox、Inbox 与 testkit 合同 | 候选；RC 不等于稳定版；M0 已引用并验证 h1 |
-| 平台 | go.idp.xyz/idp-platform-go v0.1.0-rc.1 | 编号等跨产品能力 | 待 IG-09 |
+| 平台 | go.idp.xyz/idp-platform-go v0.1.0-rc.1 | 编号等跨产品能力 | M0 时待 IG-09；S4 按决定 E-9 不接入；2026-12-02 负责人改为采用它的 numbering 形成全部单据编号（05 阶段《单据编号设计 V0.1》；实现在本机分支 s7/10-platform-numbering（提交 40c041c），写入时不在 main） |
 | 数据库 | PostgreSQL 16；brant_<bc> schema；FORCE RLS | 与 Cargo 一致；按上下文拥有数据 | 候选；M0 已建 bento、brant_auth |
 | 数据访问 | pgx/v5＋sqlc | 显式 SQL 与强类型查询 | 候选；M0 使用 pgx/v5 |
 | 迁移 | brant-migrate，沿用 bento 迁移资产与校验值不可变 | Cargo V2.5 已验证同一做法 | M0 已实现（本机） |

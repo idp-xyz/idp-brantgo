@@ -1,0 +1,83 @@
+{
+  "recorded_at": "2026-12-02T10:04:57Z",
+  "recorded_by": "Archive unit s7-10b-docs. Documents only: it changed no Go file, test, migration or contract, opened no database and ran none of the gates recorded in 03_local_gates.md; those are the code unit's runs, read from its report and its logs.",
+  "archive_version": "1.19",
+  "archive_date": "2026-12-02",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20
+  },
+  "git": {
+    "archive_branch": "s7/10b-numbering-design",
+    "code_branch": "s7/10-platform-numbering",
+    "code_commit": "40c041c6c8cba17d3b32714f61d741da0da10eaf",
+    "code_commits": [
+      "81bd4db",
+      "d2c9b64",
+      "40c041c"
+    ],
+    "base": "33610897eeaf08eb5ca663cb87795afd7ec59518",
+    "base_is": "main, the merge of pull request #27 (archive V1.18)",
+    "on_main": false,
+    "pushed": false,
+    "review": "an independent review of the code was in progress when this was written; changes after it are not in this snapshot",
+    "repository": "idp-xyz/idp-brantgo"
+  },
+  "go": {
+    "toolchain_of_the_gates": "go1.26.8 (the code unit's host toolchain)",
+    "go_mod_toolchain": "go1.26.5"
+  },
+  "dependency": {
+    "module": "go.idp.xyz/idp-platform-go",
+    "version": "v0.1.0-rc.1",
+    "sum": "h1:o+oytSOn+EC5/3iiiSWOdL+CzXTwUeol1Br0ERLH1VQ=",
+    "go_mod_sum": "h1:GNtiWs3x+t02hdq6QfuTCKebZwGrlcNiWK5QyEhnTks=",
+    "imported_by": "internal/contexts/pol/internal/adapters/docnumber",
+    "adds_other_modules": false,
+    "licence_file_in_module": false
+  },
+  "not_executed": [
+    "GitHub Actions on the code branch or on this version (nothing was pushed); the CI step that pins the library ran nowhere",
+    "any gate by the archive unit itself except the archive builder and make check on its own commit (in the unit report)",
+    "make race",
+    "make ai-eval-live",
+    "make eer-live",
+    "the workbench page (not built)",
+    "any of the 21 documents still to be numbered (not built)"
+  ],
+  "source_manifest": {
+    "file": "02_go_source_manifest.txt",
+    "files": 1679,
+    "go_files": 1532,
+    "sql_files": 140,
+    "against_19_S7_READS_AND_ROLES_EVIDENCE": {
+      "changed": [
+        "cmd/brant-migrate/main_test.go",
+        "go.mod",
+        "go.sum",
+        "internal/contexts/pol/api/api.go",
+        "internal/contexts/pol/api/data.go",
+        "internal/contexts/pol/internal/adapters/postgres/store.go",
+        "internal/contexts/pol/internal/application/application.go",
+        "internal/contexts/pol/internal/domain/config/kinds.go",
+        "internal/contexts/pol/internal/domain/numbering/numbering.go",
+        "internal/contexts/pol/internal/domain/numbering/numbering_test.go",
+        "internal/transport/httpapi/pol_test.go"
+      ],
+      "added": [
+        "internal/bootstrap/pol_numbering_integration_test.go",
+        "internal/bootstrap/testdata/pol_numbers_before_s710.sql",
+        "internal/contexts/pol/api/number_sequence_test.go",
+        "internal/contexts/pol/internal/adapters/docnumber/docnumber.go",
+        "internal/contexts/pol/internal/adapters/docnumber/docnumber_test.go",
+        "internal/contexts/pol/internal/domain/config/number_sequence.go",
+        "internal/contexts/pol/internal/domain/config/number_sequence_test.go",
+        "migrations/pol/000010_pol_number_period.sql"
+      ],
+      "removed": []
+    }
+  }
+}

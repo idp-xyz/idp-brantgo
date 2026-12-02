@@ -46,7 +46,7 @@ FX_NOT_APPLICABLE,配置与政策,422,否,CST,汇率用途不适用
 UNIT_SCOPE_MISMATCH,配置与政策,422,否,POL,单位换算范围不符
 TAX_POLICY_UNCONFIRMED,配置与政策,422,否,POL／TRD,税适用依据未确认
 TAX_TREATMENT_UNKNOWN,配置与政策,422,否,CST／PUR,税额成本处理未核实
-TEMPLATE_INVALID,配置与政策,422,否,POL,模板字段非法
+TEMPLATE_INVALID,配置与政策,422,否,POL,模板字段非法；自 S7-10 起也指被拒绝的编号模板（number_sequence 的 template：不接受的令牌、流水令牌不是恰好一个或位宽不在 4—12、周期没有写全、校验位不在末尾或跟着 36 进制流水）
 SEQUENCE_EXHAUSTED,配置与政策,422,否,POL,编号序列耗尽
 FILE_INVALID,配置与政策,422,否,EVD／POL,文件类型、大小或哈希不合法
 INDEPENDENT_REVIEW_REQUIRED,配置与政策,422,否,POL／PTY／SUP／TRD／PUR／STL／CAT／CLM,需要独立复核；客诉补救与结案独立于开案人（S6-D03）

@@ -412,7 +412,7 @@
           ],
           "goPackage": "internal/contexts/pol/internal/domain/config",
           "pythonSource": "foundation.py save／publish／retire；t03_config.py",
-          "notes": "kind 封闭枚举：company_profile、currency、unit、unit_conversion、fx_rate、calendar、trade_terms、payment_terms、tax_profile、tax_application、fee_category、pricing_policy、bank_account、number_sequence、document_template、quote_document_template、screening_regulation（启用的筛查名单与合规法规、复筛频率）、credit_policy（默认额度、额度来源、审批层级与金额阈值、逾期容忍天数）、legal_terms（适用法律、CISG 适用或排除、合同成立规则、争议解决；公司档案可指定租户默认；WBS S3-17，F-02）、order_document_template（外销合同／形式发票版式；WBS S3-15）。 S5（负责人决定 2026-11-12）：fx_rate 用途增加 credit 与 settlement；payment_terms 阶段增加 release_control（documents：凭单证控制付款）；credit_policy 增加 documents_secured、占用与决定有效天数及最高层级以上两人审批；新增 shipment_document_template 与 export_tax_policy；编号单据类型增加 packing_list。 S5R（2026-11-13，模拟签核 E0）：trade_terms 加可选 insurance_percent（默认 110，下限 110，D06）；export_tax_policy 的 refund_method 取 exempt_credit_refund、exempt_refund、exempt、taxable，not_applicable 只保留给旧修订读取（D14）；screening_regulation 加可选 programmes（D38）；新修订的国别严格校验（D15）；credit_policy 的 approval_tiers[].level 须是已知岗位模板代码（D30）；credit_policy、export_tax_policy、screening_regulation 的发布另需 config.publish.<kind> 能力（D30）；发布 ConfigAt v1（D23）。新字段一律 omitempty，旧修订哈希不变。"
+          "notes": "kind 封闭枚举：company_profile、currency、unit、unit_conversion、fx_rate、calendar、trade_terms、payment_terms、tax_profile、tax_application、fee_category、pricing_policy、bank_account、number_sequence、document_template、quote_document_template、screening_regulation（启用的筛查名单与合规法规、复筛频率）、credit_policy（默认额度、额度来源、审批层级与金额阈值、逾期容忍天数）、legal_terms（适用法律、CISG 适用或排除、合同成立规则、争议解决；公司档案可指定租户默认；WBS S3-17，F-02）、order_document_template（外销合同／形式发票版式；WBS S3-15）。 S5（负责人决定 2026-11-12）：fx_rate 用途增加 credit 与 settlement；payment_terms 阶段增加 release_control（documents：凭单证控制付款）；credit_policy 增加 documents_secured、占用与决定有效天数及最高层级以上两人审批；新增 shipment_document_template 与 export_tax_policy；编号单据类型增加 packing_list。 S5R（2026-11-13，模拟签核 E0）：trade_terms 加可选 insurance_percent（默认 110，下限 110，D06）；export_tax_policy 的 refund_method 取 exempt_credit_refund、exempt_refund、exempt、taxable，not_applicable 只保留给旧修订读取（D14）；screening_regulation 加可选 programmes（D38）；新修订的国别严格校验（D15）；credit_policy 的 approval_tiers[].level 须是已知岗位模板代码（D30）；credit_policy、export_tax_policy、screening_regulation 的发布另需 config.publish.<kind> 能力（D30）；发布 ConfigAt v1（D23）。新字段一律 omitempty，旧修订哈希不变。 S7-10（2026-12-02；本机分支，写入时不在 main）：number_sequence 有两种写法。原有的 document_type、prefix、width（4—12）、reset = annual、time_zone 不变，等于模板 prefix{yyyy}-{seq:width}；新的写 document_type、template（1—64 个字符）、reset（annual、quarterly、monthly、daily、never，须等于平台库从模板推出的周期）、time_zone，模板含 {check} 时另写 check_algorithm（mod10、luhn、mod11）。模板接受的令牌：{yyyy} {yy} {mm} {dd} {q} {seq:N} {seq36:N} {check}；不接受财年、加扰流水、时刻、{rand} 与上下文令牌。被拒的模板答 TEMPLATE_INVALID（/args/data/template）。"
         },
         {
           "id": "POL-AGG-FoundationSnapshot",
@@ -448,7 +448,7 @@
           "valueObjects": [
             "BusinessReference"
           ],
-          "identity": "(tenant, company, document_type, year)",
+          "identity": "(tenant, company, document_type, period)",
           "concurrency": "行锁原子递增",
           "invariants": [
             "POL-INV-005"
@@ -461,7 +461,7 @@
           ],
           "goPackage": "internal/contexts/pol/internal/domain/numbering",
           "pythonSource": "foundation.number_issue；document_counter／document_number",
-          "notes": "若采用 idp-platform-go 编号能力，POL 保留业务引用唯一与审计；待 ADR。编号在下游事务之前由 POL 分配，下游同事务绑定；下游回滚留号段空缺。 S5R-D16：invoice 单据类型专指商业发票，每公司每年一个计数器；形式发票（proforma_invoice）、装箱单（packing_list）已分开；其他发票类编号（贷项通知、借项通知等）须用自己的单据类型；增值税发票由税务系统编号。"
+          "notes": "S7-10（2026-12-02 负责人决定，ADR-BR-NUM-001，见《单据编号设计 V0.1》；本机分支 s7/10-platform-numbering 的提交 40c041c，写入时不在 main）：号码由平台库 go.idp.xyz/idp-platform-go 的 numbering 形成（模板校验、周期键、渲染、校验位），只有 adapters/docnumber 引用它；POL 保留计数行、业务引用唯一、发号记录与审计、SEQUENCE_EXHAUSTED 与时区。计数的身份由年变成周期 period（平台库的周期键：2026、2026Q4、202612、20261202，不重置为空），迁移 pol/000010 原地改列，已发的号与计数不变。事件 DocumentNumberIssued 保留 year，增加 period。单据类型只登记在 pol/api/api.go 的 documentTypes。本备注此前写的是“若采用 idp-platform-go 编号能力，POL 保留业务引用唯一与审计；待 ADR”。编号在下游事务之前由 POL 分配，下游同事务绑定；下游回滚留号段空缺。 S5R-D16：invoice 单据类型专指商业发票，每公司每年一个计数器；形式发票（proforma_invoice）、装箱单（packing_list）已分开；其他发票类编号（贷项通知、借项通知等）须用自己的单据类型；增值税发票由税务系统编号。"
         }
       ],
       "policies": [
@@ -7244,7 +7244,7 @@
       "id": "POL-INV-005",
       "context": "POL",
       "aggregate": "DocumentNumberSequence",
-      "rule": "编号按公司、类型、年度原子分配；同业务引用唯一；幂等重试不重复占号。",
+      "rule": "编号按公司、类型、周期原子分配（周期是年、季、月、日或不重置，按序列的时区；S7-10 之前只有年）；同业务引用唯一；幂等重试不重复占号。",
       "enforcement": "行锁＋唯一约束",
       "positive": "同业务键重放返回原号",
       "negative": "序列耗尽返回 SEQUENCE_EXHAUSTED",
