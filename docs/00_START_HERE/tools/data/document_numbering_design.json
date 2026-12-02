@@ -2,7 +2,7 @@
  "artifact": "IDP Brant Document Numbering Design Data",
  "version": "0.1",
  "date": "2026-12-02",
- "status": "机制已在 main（拉取请求 #28）；编号页面的后端已建成于本机分支（不在 main）；页面在前端仓库的本机分支上，不是本档案的证据；其余单据的取号：已定、未建",
+ "status": "机制与编号页面的后端在 main（拉取请求 #28、#29）；S7-12 第 1 批（客户询价、销售订单、合同变更取号）已建成于本机分支 s7/12a-sales-numbers（197324f），不在 main；页面在前端仓库，不是本档案的证据；其余 18 类单据的取号：已定、未建",
  "code": {
   "what": "机制（S7-10）",
   "branch": "s7/10-platform-numbering",
@@ -58,6 +58,11 @@
    "n": 5,
    "said": "落一个文档吧，而且这个是用户在ui中自己可以自定义和维护的",
    "meaning": "方案落成本文件；编号规则由用户在界面里自己定义和维护"
+  },
+  {
+   "n": 6,
+   "said": "用哪条编号规则是确定的，不能回退",
+   "meaning": "2026-12-02，S7-12 第 1 批建造时。一种单据类型在一家公司里只有一条在用的编号规则；取号的命令不选规则，也不在没有规则时找别的东西顶替（ADR-BR-NUM-006）"
   }
  ],
  "adrs": [
@@ -72,7 +77,7 @@
   {
    "id": "ADR-BR-NUM-002",
    "title": "每一种会被人引用的业务单据都有正式编号",
-   "decision": "已有编号的五种之外，再给 21 类单据正式编号（含启用已登记而无人取号的 rfq，以及让订单取自己的号）。取号时机、默认模板与重置周期、前缀与不编号的范围见第 02 章的原则与表。",
+   "decision": "已有编号的五种之外，再给 21 类单据正式编号（含启用已登记而无人取号的 rfq，以及让订单取自己的号）。取号时机、默认模板与重置周期、前缀与不编号的范围见第 02 章的原则与表。 第 1 批（客户询价、销售订单、合同变更）已建成于本机分支 s7/12a-sales-numbers（197324f），不在 main；其余三批未开始。",
    "by": "负责人决定范围（原话第 3 句“都需要”）；原则、逐单据的表与不编号的清单由主导者受负责人委托拟定（原话第 4 句），负责人看过后要求落成文档，没有提出异议",
    "supersedes": "—",
    "state": "DECIDED"
@@ -80,10 +85,10 @@
   {
    "id": "ADR-BR-NUM-003",
    "title": "编号规则由用户在界面里定义和维护；系统只保证不变量",
-   "decision": "每种单据的前缀、位宽、进制、重置周期、时区、校验位与生效日期都是公司自己的配置，在工作台“单据编号”页面维护，草稿由第二人发布。第 02 章的表只是默认值。系统保证的不变量不随配置改变，见第 05 章。状态与第 05 章相同：后端已建成于本机分支；页面在前端仓库里，不是本档案的证据。",
+   "decision": "每种单据的前缀、位宽、进制、重置周期、时区、校验位与生效日期都是公司自己的配置，在工作台“单据编号”页面维护，草稿由第二人发布。第 02 章的表只是默认值。系统保证的不变量不随配置改变，见第 05 章。状态与第 05 章相同：后端已随拉取请求 #29 在 main；页面在前端仓库里，不是本档案的证据。",
    "by": "负责人的要求（原话第 5 句）；不变量清单与页面要求由主导者拟定",
    "supersedes": "—",
-   "state": "BUILT_BRANCH"
+   "state": "BUILT"
   },
   {
    "id": "ADR-BR-NUM-004",
@@ -100,6 +105,14 @@
    "by": "独立代理的评审指出原来的做法会让一个序列卡死；主导者定了做法，代码单元在评审轮里实现",
    "supersedes": "代码单元原先的 D14（相撞时以 VERSION_CONFLICT 失败，序列从此发不出号）",
    "state": "BUILT"
+  },
+  {
+   "id": "ADR-BR-NUM-006",
+   "title": "用哪条编号规则是确定的：一种单据类型在一家公司里只有一条在用的规则，取号不选规则、不回退",
+   "decision": "config.publish 不发布同一单据类型的第二条规则：另一份配置已有该类型的已发布修订（在效的，或已发布而此刻不在有效期内的）时，答 BUSINESS_KEY_CONFLICT，指向 /args/data/document_type，理由里写出占着的那条规则；同一公司的编号规则发布本来就排队，两份同时发布只有一份成功。规则用它自己的新修订来改（计数接着发），或先退役再换一条。草稿的预览与目录里草稿的一行事先给出这个拒绝，并用 rule_of_type 指出那条规则。客户询价、销售订单、合同变更三条取号命令不带 sequence_ref，用该类型在用的规则；没有在用的规则就拒绝（CONFIG_NOT_ACTIVE），不占号，也没有任何东西顶替（标准模板、只是草稿的规则、已退役的规则、别的类型的规则、订单的来源报价号都不行）；两条都在用（只可能是这条规则之前就有的公司）就拒绝（BUSINESS_KEY_CONFLICT），直到退役到只剩一条，系统不替人选。单据取到的号不随规则以后的变化而改变：规则出了新修订、被退役、被另一条取代，已发的号照旧，同一业务引用再问取回原号。此前已经取号的五条命令保留它们的 sequence_ref（第 06 章）。",
+   "by": "负责人决定（2026-12-02，原话第 6 句）；落成的做法（发布时拒绝第二条、命令去掉 sequence_ref、拒绝的理由与指向）由主导者拟定，代码单元实现，经一个独立代理只读评审",
+   "supersedes": "设计第 06 章原先的“命令加可选的 sequence_ref”，与 order 一行的“两处须指同一个序列，否则 BUSINESS_KEY_CONFLICT”",
+   "state": "BUILT_BRANCH"
   }
  ],
  "principles": [
@@ -260,16 +273,18 @@
    "command": [
     "rfq.confirm_scope"
    ],
-   "state": "REGISTERED",
+   "state": "ISSUED_BRANCH",
    "runBy": [
     "sales_clerk"
    ],
    "lackNumberIssue": [],
-   "today": "类型已登记，没有任何命令取号；INQ 不引用 POL（允许清单已允许）",
-   "toBuild": "INQ 的取号端口与装配；ConfirmRfqScope 加 sequence_ref；customer_rfq 加号码列（INQ 的下一个迁移）；RfqView、RfqSummary 显示",
-   "note": "",
+   "today": "已取号（本机分支 s7/12a-sales-numbers（197324f），不在 main）：确认范围（rfq.confirm_scope）时，在处理器的准备阶段、INQ 的事务之前取，用公司 rfq 类型在用的规则，业务引用是询价 ID；存在 brant_inq.customer_rfq.number（迁移 inq/000008），公司内唯一、写入后不可改；按 ID 读取、列表（过滤 ?number=）与事件 rfq_scope_confirmed.v1 都带它",
+   "toBuild": "无（第 1 批）。原来写的“ConfirmRfqScope 加 sequence_ref”被负责人 2026-12-02 的决定取代：命令不带 sequence_ref（ADR-BR-NUM-006）",
+   "note": "改动之前已确认、取消或关闭的询价没有号，之后也不补发",
    "template": "INQ-{yyyy}-{seq:6}",
-   "numberedBy": []
+   "numberedBy": [
+    "rfq.confirm_scope"
+   ]
   },
   {
    "no": "2",
@@ -302,16 +317,17 @@
    "command": [
     "order.activate"
    ],
-   "state": "REGISTERED",
+   "state": "ISSUED_BRANCH",
    "runBy": [
     "sales_clerk"
    ],
    "lackNumberIssue": [],
-   "today": "类型已登记。sales_order.number 现在是来源报价的号（trd/000005 的触发器）；order 类型的号只在生成销售合同文件（order.document.generate）时才取，业务引用是订单 ID",
-   "toBuild": "订单生效时取自己的号，存在新列里；业务引用仍是订单 ID，所以之后生成的销售合同文件拿到同一个号（两处须指同一个序列，否则 BUSINESS_KEY_CONFLICT）；迁移、UPDATE 授权与 sales_order_guard；OrderView、OrderSummary",
-   "note": "外贸里销售合同号与报价单号是两个号；一份报价可以分批下多张订单，各有各的号",
+   "today": "已取号（本机分支 s7/12a-sales-numbers（197324f），不在 main）：订单生效（order.activate）或生成销售合同文件（order.document.generate），哪个先就由哪个取，业务引用都是订单 ID，所以订单与它的销售合同是同一个号；存在 brant_trd.sales_order.order_number（迁移 trd/000017），公司内唯一、写入后不可改；按 ID 读取与列表的 order_number、列表过滤 ?order_number=、事件 order_activated.v1 的 order_number。成员 number 与事件 order_prepared.v1、order_activated.v1 里的 number 仍是来源报价的号，quote_number 是它名副其实的名字",
+   "toBuild": "无（第 1 批）。原来写的“两处须指同一个序列，否则 BUSINESS_KEY_CONFLICT”已被取代：生成合同时说明单据类型，业务引用已有号就取回原号，不论是哪一个序列发的",
+   "note": "外贸里销售合同号与报价单号是两个号；一份报价可以分批下多张订单，各有各的号。改动之前的订单不补号；只有已经生成过销售合同文件的，迁移把那份合同的号抄到订单上（没有发新号）",
    "template": "SC-{yyyy}-{seq:6}",
    "numberedBy": [
+    "order.activate",
     "order.document.generate"
    ]
   },
@@ -325,16 +341,18 @@
    "command": [
     "order.amendment.apply"
    ],
-   "state": "REGISTERED",
+   "state": "ISSUED_BRANCH",
    "runBy": [
     "order_reviewer"
    ],
    "lackNumberIssue": [],
-   "today": "没有编号",
-   "toBuild": "成员；列（UPDATE）；迁移；OrderAmendmentView",
-   "note": "",
+   "today": "已取号（本机分支 s7/12a-sales-numbers（197324f），不在 main）：应用变更（order.amendment.apply）时，在可见性与能在读到的订单上做的检查都通过之后、TRD 的事务之前取；业务引用由订单 ID 与变更 ID 组成（trdapi.AmendmentRef：“订单 ID 的长度:订单 ID:变更 ID”，超过 64 个字符时是 amd. 加 60 位摘要）；存在 brant_trd.sales_order_amendment.number，订单读取的 amendments[].number 与事件 order_amended.v1 的 amendment_number。事务拿到号之后仍可能拒绝（出运、信用、样衣批准要在锁里判定），号留给这份变更的下一次应用；从未应用的变更留下空号",
+   "toBuild": "无（第 1 批）",
+   "note": "改动之前已应用的变更没有号",
    "template": "SCA-{yyyy}-{seq:6}",
-   "numberedBy": []
+   "numberedBy": [
+    "order.amendment.apply"
+   ]
   },
   {
    "no": "5",
@@ -841,7 +859,7 @@
    "n": 1,
    "what": "取号权限",
    "text": "已建成：跟单、订单审核人、质检、资金、信用经理五个岗位模板增加了 number.issue，连同原有的销售经办、采购、单证、管理员共九个；持有表里任何一条取号命令的岗位现在都持有它。已分配岗位的人要重新分配岗位才拿到（V1.17 的升级须知再次适用）。",
-   "state": "BUILT_BRANCH"
+   "state": "BUILT"
   },
   {
    "n": 2,
@@ -853,18 +871,18 @@
    "n": 3,
    "what": "标准编号方案",
    "text": "已建成，没有新增命令：类型目录读取为每一种还没有规则的单据给出 standard_draft，即 config.save_draft 的完整参数（配置编号 number.<类型代码>、期望版本、生效时刻、公司时区下的默认模板）。页面原样提交，生成的仍是草稿，由第二人发布；提交之后该行不再给 standard_draft，所以采用两次不会生成两份。公司档案里没有时区时不给标准草稿，不默默用 UTC。26 个默认模板两两不相撞。",
-   "state": "BUILT_BRANCH"
+   "state": "BUILT"
   },
   {
    "n": 4,
    "what": "AI",
    "text": "已建成：config.lookup 查 number_sequence 时，每个序列多答一项单据类型（DocumentType），Q01 代理由此分得清哪一个序列给报价编号。工具的说明文字与工具清单的钉住值没有动；Q01 的工具没有新增必填成员。",
-   "state": "BUILT_BRANCH"
+   "state": "BUILT"
   },
   {
    "n": 5,
    "what": "Context Map",
-   "text": "随 S7-12 做：SUP（R07）、STL（R33）、INQ（R47）、CNX（R50）已有 POL 上游，关系的契约里加 NumberIssue v1，允许清单不变。QLT、STK、MFG、CLM 与 POL 没有关系：各新增一条并执行 make allowlist，模块得到取号端口并在 internal/bootstrap 装配。",
+   "text": "随 S7-12 做：第 1 批在 INQ（R47）的契约里加了 NumberIssue v1（本机分支；允许清单只是表头的哈希变了）；TRD（R15）本来就有。SUP（R07）、STL（R33）、CNX（R50）已有 POL 上游，随它们的批次在契约里加 NumberIssue v1。QLT、STK、MFG、CLM 与 POL 没有关系：各新增一条并执行 make allowlist，模块得到取号端口并在 internal/bootstrap 装配。",
    "state": "DECIDED"
   }
  ],
@@ -880,6 +898,8 @@
   ],
   "invariants": [
    "一种单据类型在哪个命令上取号",
+   "一种单据类型在一家公司里只有一条在用的编号规则：第二条不予发布；取号的命令不选规则，没有在用的规则就拒绝、不回退（负责人决定 2026-12-02，ADR-BR-NUM-006；建成于本机分支）",
+   "单据取到的号不随规则以后的变化而改变（规则的新修订、退役、换一条规则）",
    "号码在公司内唯一（跨单据类型）",
    "两份规则的格式不能形成同样的号码：会相撞的规则在发布时被拒绝（已建成）",
    "一个业务引用只有一个号",
@@ -907,10 +927,10 @@
    },
    {
     "what": "按种类列出配置；按编号读取一份配置：规则自己的成员（前缀或模板、时区、有效期）、各修订，以及配置的经过——谁在何时保存、发布、退役、丢弃，发布与结束时写的理由（history[]，每个修订的 publish_reason、ended_by、end_reason；取自 POL 的审计记录，对每一种配置都有）。**发布、退役、丢弃配置时填写的理由，原先只有持 pol.audit 的人读得到；现在随配置一起向每一个持有 pol.read 的人显示**",
-    "name": "pol.config.list（GET /pol/configs/{kind}）；pol.config.get（GET /pol/configs/{kind}/{id}）——经过与 200 响应的 schema 在本机分支 c5198f8，迁移 pol/000012 为它加一个部分索引",
+    "name": "pol.config.list（GET /pol/configs/{kind}）；pol.config.get（GET /pol/configs/{kind}/{id}）——经过与 200 响应的 schema 随 #29，迁移 pol/000012 为它加一个部分索引",
     "exists": true,
-    "state": "BUILT_BRANCH",
-    "where": "列表与原有成员在 main；经过与 schema 在本机分支 c5198f8"
+    "state": "BUILT",
+    "where": "main（经过与 schema 随拉取请求 #29）"
    },
    {
     "what": "发布时的格式防撞校验",
@@ -923,36 +943,43 @@
     "what": "单据类型目录与公司的现状：26 行，每行的代码、中文名、上下文、设计指定的取号命令、今天实际取号的命令（numbered_by，读自代码）、默认模板与重置周期；本公司该类型的**每一个**序列连同它的 state（in_force 在效、active 已发布但此刻不在有效期内、draft 草稿、ended 已结束），在效的序列另带 current：平台库读出的规则、所在周期、已发到几号、下一个号或发不出的理由。总览表只要这一次读取（实测 8 条 SQL，原先页面要 1 次目录、26 次预览、1 次计数，共 251 条）。没有在效、已发布或草稿序列的类型带 standard_draft",
     "name": "pol.document_type.list（GET /pol/document_types）",
     "exists": true,
-    "state": "BUILT_BRANCH",
-    "where": "本机分支 c5198f8"
+    "state": "BUILT",
+    "where": "main（拉取请求 #29）"
    },
    {
     "what": "编号规则的预览：任何已存的修订（含草稿）会发出的号、跳过了几个号与被哪一份规则占着（skipped_for，一个引用）、本期最后一个号、下一期何时开始与第一个号。numbers_at 说明这些号是哪个时刻的：有效期还没有开始的修订，给的是它有效期第一刻的号（十二月预览的三月生效的规则，看到的是三月的第一个号）；不会再发号的修订没有 numbers_at 也没有号。三种拒绝分开给——这个修订今天能不能发号、还有没有号、草稿发布时会不会被拒。发布的拒绝是 config.publish 自己会答的第一个：凡是不看发布人就能知道的都在（内容不合今天的规则、有效期不含此刻、引用、不可变的定义、与另一份规则相撞），用的是发布命令的同一个函数；发布人无权、发布人就是编制人、版本不符、证据这四样预览无从知道。草稿会相撞时 collides_with 总是给出，即使今天先答的是有效期。预览不发号、不动计数、不写事件",
     "name": "pol.number_sequence.preview（GET /pol/number_sequences/{id}/revisions/{revision}/preview）",
     "exists": true,
-    "state": "BUILT_BRANCH",
-    "where": "本机分支 c5198f8"
+    "state": "BUILT",
+    "where": "main（拉取请求 #29）"
    },
    {
     "what": "计数的读取：每种单据每个周期已发到几号，最近用过的在前",
     "name": "pol.number_counter.list（GET /pol/number_counters）",
     "exists": true,
-    "state": "BUILT_BRANCH",
-    "where": "本机分支 c5198f8"
+    "state": "BUILT",
+    "where": "main（拉取请求 #29）"
    },
    {
     "what": "已发号码的读取：按号码、单据类型、业务引用（须同时给单据类型）、周期或序列查到是哪张单据、谁在何时依据哪一版规则发的。**持有 pol.read 的人看到的是全公司的业务引用，不按数据范围收窄**：发号记录属于公司，这是 POL 一贯的立场，这个列表第一次让人直接看见",
     "name": "pol.issued_number.list（GET /pol/issued_numbers）；迁移 pol/000011 为它加一个索引",
     "exists": true,
-    "state": "BUILT_BRANCH",
-    "where": "本机分支 c5198f8"
+    "state": "BUILT",
+    "where": "main（拉取请求 #29）"
    },
    {
     "what": "采用标准方案",
     "name": "不是新命令：目录读取的 standard_draft 原样交给 config.save_draft",
     "exists": true,
+    "state": "BUILT",
+    "where": "main（拉取请求 #29）"
+   },
+   {
+    "what": "一种单据类型只有一条规则（ADR-BR-NUM-006）在页面上的样子：草稿发布会因为该类型已有规则而被拒时，预览与目录里草稿的一行都事先给出这个拒绝（BUSINESS_KEY_CONFLICT，/args/data/document_type），并用 rule_of_type 指出那条规则；目录里有草稿的序列带 draft（修订、publication_refusal、rule_of_type、collides_with），页面不必逐个草稿问预览。预览的 numbers_at_local 是 numbers_at 在规则时区里的写法；没有 numbers_at 时也没有 last_value",
+    "name": "pol.document_type.list 的 sequences[].draft；pol.number_sequence.preview 的 rule_of_type 与 numbers_at_local",
+    "exists": true,
     "state": "BUILT_BRANCH",
-    "where": "本机分支 c5198f8"
+    "where": "本机分支 s7/12a-sales-numbers（197324f）"
    },
    {
     "what": "工作台“单据编号”页面",
@@ -972,15 +999,15 @@
   },
   {
    "n": 1,
-   "what": "配置与界面。后端已建成于本机分支：类型目录（含每个在效序列现在的规则与下一个号）、预览（含发布会不会被拒）、计数与发号读取、配置的经过、标准方案、五个岗位的取号权限、config.lookup 给出单据类型。工作台“单据编号”页面在前端仓库的本机分支上，不是本档案的证据",
+   "what": "配置与界面。后端在 main（拉取请求 #29）：类型目录（含每个在效序列现在的规则与下一个号）、预览（含发布会不会被拒）、计数与发号读取、配置的经过、标准方案、五个岗位的取号权限、config.lookup 给出单据类型。工作台“单据编号”页面在前端仓库，不是本档案的证据",
    "scope": "POL、岗位模板、工作台",
-   "state": "BUILT_BRANCH"
+   "state": "BUILT"
   },
   {
    "n": 2,
-   "what": "销售链：客户询价、销售合同、合同变更",
+   "what": "销售链：客户询价、销售订单（销售合同）、合同变更。已建成于本机分支 s7/12a-sales-numbers（197324f），不在 main：三条命令按类型在用的规则取号，不带 sequence_ref；一种单据类型一条在用的规则（ADR-BR-NUM-006）",
    "scope": "INQ、TRD",
-   "state": "DECIDED"
+   "state": "BUILT_BRANCH"
   },
   {
    "n": 3,
@@ -1060,8 +1087,8 @@
   "branch": "s7/11-numbering-config",
   "commit": "c5198f8",
   "base": "main d5d9eec",
-  "onMain": false,
-  "pushed": false,
+  "onMain": true,
+  "pushed": true,
   "commits": [
    "37e6a30",
    "c98c305",
@@ -1070,7 +1097,15 @@
    "0e4c6f3",
    "c5198f8"
   ],
-  "rounds": "第二轮（0e4c6f3、c5198f8）在页面第一次实际使用之后做"
+  "rounds": "第二轮（0e4c6f3、c5198f8）在页面第一次实际使用之后做",
+  "pullRequest": 29,
+  "prHead": "0bb8b0c",
+  "prChecks": "32 项检查全部成功",
+  "mergedAt": "2026-12-02T13:16:24Z",
+  "mergeCommit": "fecde75",
+  "pushRun": 46889731588,
+  "pushRunConclusion": "success",
+  "pushRunJobs": "16 项作业全部成功"
  },
  "readsGates": [
   {
@@ -1087,6 +1122,39 @@
    "cmd": "CI=true make ai-eval PG_PORT=56790（脚本化）",
    "result": "退出 0",
    "seen": "85 次试次 85 次通过；执行包 q01.agent 的哈希仍是钉住的 145cf2ae…；没有钉住值移动"
+  }
+ ],
+ "sales": {
+  "what": "S7-12 第 1 批：客户询价、销售订单（销售合同）、合同变更取号",
+  "branch": "s7/12a-sales-numbers",
+  "commit": "197324f",
+  "base": "main fecde75",
+  "onMain": false,
+  "pushed": false,
+  "commits": [
+   "048536e",
+   "a93cc41",
+   "8011dc5",
+   "33e8861",
+   "197324f"
+  ],
+  "review": "一个独立代理的只读评审（不是人的评审）提出九个问题，在一轮修改（33e8861）里都已处理；运维须知随后补全（197324f）"
+ },
+ "salesGates": [
+  {
+   "cmd": "CI=true make check",
+   "result": "退出 0",
+   "seen": "主导者在 197324f 上执行"
+  },
+  {
+   "cmd": "CI=true make integration PG_PORT=56800 SHARDS=4",
+   "result": "退出 0",
+   "seen": "internal/bootstrap 937 个测试分 4 片（243＋225＋218＋251）全部通过，每个恰好一次；其余 222 个包退出 0；墙钟 9 分 25 秒。容器 brant-pg16-s712a 为这次新建"
+  },
+  {
+   "cmd": "CI=true make ai-eval PG_PORT=56800（脚本化）",
+   "result": "退出 0",
+   "seen": "85 次试次 85 次通过；这是脚本化运行，不是真实模型评测"
   }
  ]
 }

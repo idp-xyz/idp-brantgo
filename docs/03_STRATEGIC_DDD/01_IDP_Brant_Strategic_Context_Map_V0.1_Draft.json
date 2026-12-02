@@ -310,6 +310,12 @@
           "route": "GET /api/brant/v1/pol/issued_numbers",
           "permission": "pol.read",
           "audited": true
+        },
+        {
+          "name": "pol.number.check",
+          "route": "—（进程内查询，POL api，NumberIssue v1 的检查 CheckNumberIssue；审计里的命令名 number.check）",
+          "permission": "pol.read",
+          "audited": true
         }
       ],
       "invariants": [
@@ -2049,7 +2055,7 @@
       "frm": "POL",
       "to": "TRD",
       "pattern": "OHS / Published Language + Qualification Guard",
-      "fact": "报价用途汇率、销售税适用、付款与贸易条款、正式报价模板、编号序列、最低毛利政策；核价政策里的服装公司政策 pricing_policy.apparel（required_sample_stage、sample_missing、unmeasured；S7-03，不新增配置种类）",
+      "fact": "报价用途汇率、销售税适用、付款与贸易条款、正式报价模板、编号序列（报价与形式发票由命令指定的序列取号；订单与合同变更自 S7-12 第 1 批起按类型在用的规则取号，订单的检查 order.check 经 NumberIssue v1 的检查读取 pol.number.check 问 POL 会不会发号）、最低毛利政策；核价政策里的服装公司政策 pricing_policy.apparel（required_sample_stage、sample_missing、unmeasured；S7-03，不新增配置种类）",
       "contract": "ConfigRef v1＋ConfigGuard、NumberIssue v1",
       "authority": "POL",
       "risk": "已退役模板或过期汇率仍用于正式化",
@@ -2433,7 +2439,7 @@
       "frm": "POL",
       "to": "INQ",
       "pattern": "OHS / Published Language",
-      "fact": "币种、单位与交易条件配置引用；客户询价的编号序列（S7-12：确认范围时取号）",
+      "fact": "币种、单位与交易条件配置引用；客户询价的正式编号（S7-12 第 1 批：确认范围时按公司 rfq 类型在用的规则取号，命令不选规则）",
       "contract": "ConfigRef v1、NumberIssue v1（客户询价编号）",
       "authority": "POL",
       "risk": "草稿引用已停用配置",
