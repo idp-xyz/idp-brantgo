@@ -1,5 +1,29 @@
 # IDP Brant 主档案变更记录
 
+## V1.15 · 2026-11-26 · 服装行业插件按实现回写（S7-01—S7-04）
+
+基于 `main` `6d3e9a2`（S7-01 拉取请求 #17、S7-02 拉取请求 #18）与本机分支 `s7/03-apparel-plugin` 尖端 `4e0926b`（S7-03、S7-04 及其评审修复；**没有推送，不在 `main` 上**）。本版不修改任何 Go、SQL 或测试；只让设计源与档案说代码现在做的事。
+
+### 更新
+- 05：[服装行业插件设计文件](../05_TACTICAL_DDD/07_IDP_Brant_Apparel_Industry_Plugin_Detailed_Design_V0.1.html) 由“E0 编码前、未改 Go 代码”改为“已实现”。设计推理保留；每章末尾写明建成的情况与 29 处差异及原因，其中负责人决定或已知悉的：供货方式 `full_package`／`cut_make_trim`（设计没有）；溢装增量的信用在 `credit.reserve` 时预先占用，预付订单不能溢装出运；插件快照是表而不是列；公司政策在 `pricing_policy.apparel`；第二个执行包 `q01.agent.apparel`；迁移 21 个文件而不是 10 个（新增 `cat/000008`、`cat/000009`、`cst/000006`、`cst/000007`、`inq/000007`、`trd/000015`、`trd/000016`、`ful/000013`、`ful/000014`、`stl/000011`、`pol/000009`）。第 09 章的 `APP-T01`—`APP-T13` 矩阵增加“证明它的测试”与“没有证明的部分”两栏，并给出两条全链的数字。新增第 11 章“未建成与已知限制”（`NB-01`—`NB-13`）。四张设计图改了四处标注（迁移编号、守卫顺序）。
+- 03：Context Map 补登记代码已有而原先没有名字的关系：新增 `R83` TRD→MFG（OrderProfile v1）、`R84` CAT→QLT 与 `R85` CAT→FUL（款式读取）、`R86`—`R89` EXT→INQ、CST、TRD、TSK（PluginGuard v1，守卫锁）；为 12 条既有关系补契约（SampleGuard v1、CostBOMGuard v1、SkuStyleProfile v1、OrderProfile v1、OverShipmentCreditGuard v1 等）；补登记 OpenAPI 已有的 13 条读取；CST 的聚合增加 CostBOM。关系 82 → 89，守卫锁边 26 → 30，环检测仍通过。`make allowlist` 重新生成允许清单，多出 `ful cat`、`mfg trd`、`qlt cat` 三行；`internal/bootstrap` 里的三个适配器没有动。
+- 05：战术模型把 `CAT-AGG-Item`、`CAT-AGG-SampleApproval` 从轮廓改为实际内容，新增 `CST-AGG-CostBOM` 与 12 条不变量（状态 IMPLEMENTED，未经评审签核），锁序补一条。岗位模板补三条独立性规则，岗位与权限不变（`roles_gen.go` 不变）。
+- 06：错误码目录写明 13 个服装码各在哪里返回，以及既有码的新用法；**没有新增错误码**。读取目录增加 13 条，共 146 条。
+- 09：实施总计划与 WBS 回写 S7 状态（见下）；R1 支持矩阵的 `F13` 一行改写。
+- 09：新增证据目录 [17_S7_EVIDENCE](../09_IMPLEMENTATION_PLAN/17_S7_EVIDENCE/README.md)：`4e0926b` 的源码快照（1,514 个 Go 文件、136 个 SQL 文件）、本机门禁记录、S7-01 与 S7-02 的远程运行、脚本化评测 `20261126T191836Z` 的 `summary.md` 与 `report.json`。构建器改为先对照这份快照。
+- 根目录 `README.md` 的模块内容与证据状态。
+
+### 状态（如实）
+- `S7-01`：`DONE_CI`。在 `main`，拉取请求 #17，合并提交 `d536161`，推送运行 45388078660 成功。
+- `S7-02`：`DONE_LOCAL`。交付物在 `main`（拉取请求 #18，合并提交 `f209800`，推送运行 45808514661 成功），但验收里的分码估算与起染量分摊由 S7-03 实现，不在 `main`。
+- `S7-03`、`S7-04`：`DONE_LOCAL`。本机分支，没有推送，不在 `main` 上，**没有远程 CI**。本机门禁（`4e0926b`）：`CI=true make check` 0；`CI=true make integration SHARDS=4` 0（881 个 bootstrap 测试，另 221 个包）；`CI=true make ai-eval` 0（17 族 85／85）。
+- `S7-06`：`PARTIAL`。后端的列表读取在 `main`；前端在另一个仓库进行中，本档案没有它的证据。
+
+### 没有执行、没有建成
+- 没有执行：`make race`、`make ai-eval-live`、`make eer-live`。**三个新评测族 `apparel`、`apparel_sample`、`apparel_ct14` 没有在真实模型上跑过。** 17 族里 13 族适用于真实模型，`an08`、`reads`、`feedback`、`apparel_ct14` 只在脚本上成立；`ct14` 同样不发起模型调用却仍登记为适用（已归档的真实模型证据把它计为适用，未改），待负责人决定。
+- 没有建成（设计文件第 11 章）：三个声明了却未绑定的代理动作；代理上下文里的样衣状态恒为 `unconfirmed`；一个询价只能是一个款式；每种 BOM 材料须有 SKU 与已核实的供应报价；替代后的 BOM 修订须另存新修订才能估算；设计 5.4 第 4 点；cut_make_trim 的材料成本靠手工记录的费用进入订单结果；没有退役款式的命令；色牢度只保存不判定；38 个命令没有 reconcile 路由；`APP-D01`—`APP-D06` 仍待行业人士确认。
+- G0—G5 仍为 NO-GO；BIP 永久退出不变。
+
 ## V1.14 · 2026-11-24 · 服装行业插件详细设计 V0.1 ＋ S7–S8 完整路线纳入 WBS
 
 基于 `main` `80e94b5`（代码基线 `8066e1c`），遵循「设计文档先行」与「六大差距完整纳入」原则，不修改任何 Go 或 SQL 源码。
