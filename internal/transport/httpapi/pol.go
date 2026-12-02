@@ -15,6 +15,7 @@ type POL interface {
 	polapi.Commands
 	polapi.Queries
 	polapi.ListQueries
+	polapi.NumberingQueries
 	polapi.Auditor
 }
 
@@ -214,6 +215,65 @@ func (s *server) listConfigs(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		var page polapi.ConfigPage
 		if page, err = s.cfg.POL.ListConfigs(r.Context(), polapi.ConfigQuery{Kind: r.PathValue("kind"), Search: p["q"], Active: active, After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+// The reads of the workbench's 单据编号 page (S7-11, polapi.NumberingQueries).
+
+// documentTypes answers GET /api/brant/v1/pol/document_types.
+func (s *server) documentTypes(w http.ResponseWriter, r *http.Request) {
+	if len(r.URL.Query()) != 0 {
+		s.fail(w, r, kernel.Reject(kernel.CodeSchemaInvalid, "/", "no query parameter"))
+		return
+	}
+	v, err := s.cfg.POL.DocumentTypeScheme(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, okView(v))
+}
+
+// numberPreview answers GET /api/brant/v1/pol/number_sequences/<id>/revisions/<revision>/preview.
+func (s *server) numberPreview(w http.ResponseWriter, r *http.Request) {
+	revision, err := revisionParam(r)
+	if err == nil && len(r.URL.Query()) != 0 {
+		err = kernel.Reject(kernel.CodeSchemaInvalid, "/", "no query parameter")
+	}
+	if err == nil {
+		var v polapi.NumberPreview
+		if v, err = s.cfg.POL.PreviewNumber(r.Context(), r.PathValue("id"), revision); err == nil {
+			writeJSON(w, http.StatusOK, okView(v))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+// listCounters answers GET /api/brant/v1/pol/number_counters.
+func (s *server) listCounters(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes["/api/brant/v1/pol/number_counters"].params(r)
+	if err == nil {
+		var page polapi.CounterPage
+		if page, err = s.cfg.POL.ListCounters(r.Context(), polapi.CounterQuery{DocumentType: p["document_type"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+// listIssuedNumbers answers GET /api/brant/v1/pol/issued_numbers.
+func (s *server) listIssuedNumbers(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes["/api/brant/v1/pol/issued_numbers"].params(r)
+	if err == nil {
+		var page polapi.IssuedNumberPage
+		if page, err = s.cfg.POL.ListIssuedNumbers(r.Context(), polapi.IssuedNumberQuery{Number: p["number"], DocumentType: p["document_type"],
+			BusinessRef: p["business_ref"], Period: p["period"], SequenceID: p["sequence_id"], After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}

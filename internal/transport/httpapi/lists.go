@@ -94,6 +94,11 @@ var listRoutes = map[string]listRoute{
 	"/api/brant/v1/cst/cost_boms":        {filters: []string{"status", "item_id", "sku_id", "document_profile", "q"}, page: reflect.TypeFor[cstapi.CostBOMPage]()},
 	"/api/brant/v1/cat/items":            {filters: []string{"status", "document_profile", "q"}, page: reflect.TypeFor[catapi.ItemPage]()},
 	"/api/brant/v1/cat/sample_approvals": {filters: []string{"sku_id", "status", "stage"}, page: reflect.TypeFor[catapi.SampleApprovalPage]()},
+
+	// The numbering page (S7-11).
+	"/api/brant/v1/pol/number_counters": {filters: []string{"document_type"}, page: reflect.TypeFor[polapi.CounterPage]()},
+	"/api/brant/v1/pol/issued_numbers": {filters: []string{"number", "document_type", "business_ref", "period", "sequence_id"},
+		page: reflect.TypeFor[polapi.IssuedNumberPage]()},
 }
 
 // params is listParams for the route at path, flags included.

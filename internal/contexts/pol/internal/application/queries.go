@@ -15,7 +15,7 @@ import (
 )
 
 // ConfigsInForce returns the revisions of kind in force now, audited as config.lookup (S4 G1). The
-// revision body is never read. bank_account is refused: its content is pol.read_sensitive, which an
+// revision body is never returned; a number_sequence states which document type it numbers (S7-11). bank_account is refused: its content is pol.read_sensitive, which an
 // agent read does not return even as an account number.
 func (s Service) ConfigsInForce(ctx context.Context, kind string) (api.ConfigsInForce, error) {
 	var out api.ConfigsInForce
@@ -36,7 +36,7 @@ func (s Service) ConfigsInForce(ctx context.Context, kind string) (api.ConfigsIn
 				out.Truncated = true
 				break
 			}
-			out.Configs = append(out.Configs, api.ConfigInForce{ID: row.ID, Revision: row.Revision})
+			out.Configs = append(out.Configs, api.ConfigInForce(row))
 		}
 		return nil
 	})

@@ -277,6 +277,20 @@ func LockCounter(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	return c, err
 }
 
+// ReadCounter returns the counter of a document type and period as it stands, without a lock: for
+// a read that shows what an issue would do and takes nothing.
+func ReadCounter(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, documentType, period string) (*numbering.Counter, error) {
+	c := &numbering.Counter{DocumentType: documentType, Period: period}
+	err := exec.QueryRow(ctx, `SELECT last_value FROM brant_pol.number_counter
+		WHERE tenant_id = $1 AND company_id = $2 AND document_type = $3 AND period = $4`,
+		string(scope.Tenant), string(scope.Company), documentType, period).Scan(&c.Last)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, nil
+	}
+	c.Stored = err == nil
+	return c, err
+}
+
 // SaveCounter stores c, which was at value from when it was locked. Two first numbers of a period
 // racing to insert the counter collide on its key; the ledger retries the loser, which then locks
 // the stored counter.
@@ -382,16 +396,20 @@ func LoadSnapshot(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	return &s, err
 }
 
-// ConfigInForce is one active revision whose validity contains at. The revision's data is not read.
+// ConfigInForce is one active revision whose validity contains at. The revision's data is not
+// read, but for one member of one kind: the document type of a number_sequence.
 type ConfigInForce struct {
-	ID       string
-	Revision int64
+	ID           string
+	Revision     int64
+	DocumentType string
 }
 
 // ConfigsInForce returns the active revisions of kind in force at at, in id order, at most limit.
-// It never reads the revision body.
+// It never returns a revision body; of a number_sequence it states the document type.
 func ConfigsInForce(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, kind string, at time.Time, limit int) ([]ConfigInForce, error) {
-	rows, err := exec.Query(ctx, `SELECT config_id, revision FROM brant_pol.config_revision
+	rows, err := exec.Query(ctx, `SELECT config_id, revision,
+			CASE WHEN kind = 'number_sequence' THEN coalesce(data->>'document_type', '') ELSE '' END
+		FROM brant_pol.config_revision
 		WHERE tenant_id = $1 AND company_id = $2 AND kind = $3 AND status = 'active'
 			AND valid_from <= $4 AND (valid_until IS NULL OR valid_until > $4)
 		ORDER BY config_id
@@ -401,6 +419,6 @@ func ConfigsInForce(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ConfigInForce, error) {
 		var c ConfigInForce
-		return c, row.Scan(&c.ID, &c.Revision)
+		return c, row.Scan(&c.ID, &c.Revision, &c.DocumentType)
 	})
 }

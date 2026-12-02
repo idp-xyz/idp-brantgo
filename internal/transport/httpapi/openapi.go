@@ -12,6 +12,7 @@ import (
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
@@ -240,6 +241,14 @@ var reads = []readRoute{
 		"A page of the configurations of a kind, most recently changed first, each with its active revision and no body; bank_account is refused (?q=, ?active=, ?after=, ?limit=)", []string{"kind"}, false},
 	{"/api/brant/v1/pol/configs/{kind}/{id}", "pol.config.get", "pol", "A configuration and its revisions", []string{"kind", "id"}, false},
 	{"/api/brant/v1/pol/snapshots/{id}", "pol.snapshot.get", "pol", "A foundation snapshot", []string{"id"}, false},
+	{"/api/brant/v1/pol/document_types", "pol.document_type.list", "pol",
+		"The catalogue of the business documents that are numbered: each with its code, its name, its context, the commands at which its number is taken and those that take one today (numbered), its standard rule (standard_template, standard_reset), the company's number sequences of the type (the active revision and whether it is in force at at, the draft), and standard_draft, the arguments of the config.save_draft that adopts the standard rule, present when the type has no sequence and the company's profile in force states its time zone", nil, false},
+	{"/api/brant/v1/pol/number_sequences/{id}/revisions/{revision}/preview", "pol.number_sequence.preview", "pol",
+		"What a stored revision of a number sequence produces at the instant of the read (at), a draft included, as number.issue and config.publish would decide and issuing nothing: the template the numbering library is given, the reset it derives, the capacity, the period and the counter's last value; next, the number the next issue forms (next_refusal when none can be formed); sequence_refusal, what number.issue answers for the revision itself (a draft is CONFIG_NOT_ACTIVE); last_number of the period; next_period with its first instant and first number; and for a draft publication_refusal with collides_with, the BUSINESS_KEY_CONFLICT config.publish would answer because another format can form the same numbers", []string{"id", "revision"}, false},
+	{"/api/brant/v1/pol/number_counters", "pol.number_counter.list", "pol",
+		"A page of the company's document number counters, most recently used first: per document type and period the last value issued and when (?document_type=, ?after=, ?limit=)", nil, false},
+	{"/api/brant/v1/pol/issued_numbers", "pol.issued_number.list", "pol",
+		"A page of the company's issued document numbers, most recently issued first: the number, its document type, period and counter value, the business reference it numbers, the sequence revision it was issued from, who issued it and when; number keeps the one number with that text, business_ref with document_type the number of that reference (?number=, ?document_type=, ?business_ref=, ?period=, ?sequence_id=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/sup/supplier_rfqs", "sup.supplier_rfq.list", "sup",
 		"A page of the supplier RFQs the caller sees, most recently changed first (?rfq_id=, ?supplier_id=, ?status=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/sup/supplier_offers", "sup.supplier_offer.list", "sup",
@@ -408,31 +417,33 @@ var readViews = map[string]reflect.Type{
 
 // apiViews are the reads that write an api structure through okView: its tagged form with "ok".
 var apiViews = map[string]reflect.Type{
-	"/api/brant/v1/trd/quotes/{id}":                               reflect.TypeFor[trdapi.QuoteView](),
-	"/api/brant/v1/trd/quotes/{id}/ready":                         reflect.TypeFor[trdapi.QuoteReadiness](),
-	"/api/brant/v1/trd/quotes/{id}/history":                       reflect.TypeFor[trdapi.QuoteHistoryPage](),
-	"/api/brant/v1/trd/quotes/{id}/approvals":                     reflect.TypeFor[trdapi.ApprovalHistoryPage](),
-	"/api/brant/v1/trd/quotes/{id}/approvals/{approval_id}/check": reflect.TypeFor[trdapi.ApprovalCheck](),
-	"/api/brant/v1/trd/customer_responses/{id}":                   reflect.TypeFor[trdapi.CustomerResponseView](),
-	"/api/brant/v1/trd/acceptances/{id}":                          reflect.TypeFor[trdapi.AcceptanceView](),
-	"/api/brant/v1/trd/orders/{id}":                               reflect.TypeFor[trdapi.OrderView](),
-	"/api/brant/v1/trd/orders/{id}/check":                         reflect.TypeFor[trdapi.OrderCheck](),
-	"/api/brant/v1/sup/supplier_rfqs/{id}":                        reflect.TypeFor[supapi.SupplierRfqView](),
-	"/api/brant/v1/sup/supplier_offers/{id}":                      reflect.TypeFor[supapi.ConditionView](),
-	"/api/brant/v1/tsk/tasks/{id}":                                reflect.TypeFor[tskapi.TaskView](),
-	"/api/brant/v1/cnx/trade_compliance_checks/{id}":              reflect.TypeFor[cnxapi.CheckView](),
-	"/api/brant/v1/stl/customers/{id}/credit":                     reflect.TypeFor[stlapi.CustomerCreditView](),
-	"/api/brant/v1/stl/credit_reservations/{id}":                  reflect.TypeFor[stlapi.ReservationView](),
-	"/api/brant/v1/cst/cost_boms/{id}":                            reflect.TypeFor[cstapi.CostBOMView](),
-	"/api/brant/v1/cst/costing_contexts/{id}":                     reflect.TypeFor[cstapi.ContextView](),
-	"/api/brant/v1/cst/cost_scenarios/{id}":                       reflect.TypeFor[cstapi.ScenarioView](),
-	"/api/brant/v1/cst/cost_evaluations/{id}":                     reflect.TypeFor[cstapi.EvaluationView](),
-	"/api/brant/v1/cst/cost_snapshots/{id}":                       reflect.TypeFor[cstapi.SnapshotView](),
-	"/api/brant/v1/cst/cost_snapshots/{id}/adoptability":          reflect.TypeFor[cstapi.SnapshotQuery](),
-	"/api/brant/v1/cat/items/{id}":                                reflect.TypeFor[catapi.ItemView](),
-	"/api/brant/v1/cat/sample_approvals/{id}":                     reflect.TypeFor[catapi.SampleApprovalView](),
-	"/api/brant/v1/trd/rfqs/{id}/price_proposal":                  reflect.TypeFor[trdapi.PriceProposal](),
-	"/api/brant/v1/ext/plugins":                                   reflect.TypeFor[plugin.PluginList](),
+	"/api/brant/v1/trd/quotes/{id}":                                        reflect.TypeFor[trdapi.QuoteView](),
+	"/api/brant/v1/trd/quotes/{id}/ready":                                  reflect.TypeFor[trdapi.QuoteReadiness](),
+	"/api/brant/v1/trd/quotes/{id}/history":                                reflect.TypeFor[trdapi.QuoteHistoryPage](),
+	"/api/brant/v1/trd/quotes/{id}/approvals":                              reflect.TypeFor[trdapi.ApprovalHistoryPage](),
+	"/api/brant/v1/trd/quotes/{id}/approvals/{approval_id}/check":          reflect.TypeFor[trdapi.ApprovalCheck](),
+	"/api/brant/v1/trd/customer_responses/{id}":                            reflect.TypeFor[trdapi.CustomerResponseView](),
+	"/api/brant/v1/trd/acceptances/{id}":                                   reflect.TypeFor[trdapi.AcceptanceView](),
+	"/api/brant/v1/trd/orders/{id}":                                        reflect.TypeFor[trdapi.OrderView](),
+	"/api/brant/v1/trd/orders/{id}/check":                                  reflect.TypeFor[trdapi.OrderCheck](),
+	"/api/brant/v1/sup/supplier_rfqs/{id}":                                 reflect.TypeFor[supapi.SupplierRfqView](),
+	"/api/brant/v1/sup/supplier_offers/{id}":                               reflect.TypeFor[supapi.ConditionView](),
+	"/api/brant/v1/tsk/tasks/{id}":                                         reflect.TypeFor[tskapi.TaskView](),
+	"/api/brant/v1/cnx/trade_compliance_checks/{id}":                       reflect.TypeFor[cnxapi.CheckView](),
+	"/api/brant/v1/stl/customers/{id}/credit":                              reflect.TypeFor[stlapi.CustomerCreditView](),
+	"/api/brant/v1/stl/credit_reservations/{id}":                           reflect.TypeFor[stlapi.ReservationView](),
+	"/api/brant/v1/cst/cost_boms/{id}":                                     reflect.TypeFor[cstapi.CostBOMView](),
+	"/api/brant/v1/cst/costing_contexts/{id}":                              reflect.TypeFor[cstapi.ContextView](),
+	"/api/brant/v1/cst/cost_scenarios/{id}":                                reflect.TypeFor[cstapi.ScenarioView](),
+	"/api/brant/v1/cst/cost_evaluations/{id}":                              reflect.TypeFor[cstapi.EvaluationView](),
+	"/api/brant/v1/cst/cost_snapshots/{id}":                                reflect.TypeFor[cstapi.SnapshotView](),
+	"/api/brant/v1/cst/cost_snapshots/{id}/adoptability":                   reflect.TypeFor[cstapi.SnapshotQuery](),
+	"/api/brant/v1/cat/items/{id}":                                         reflect.TypeFor[catapi.ItemView](),
+	"/api/brant/v1/cat/sample_approvals/{id}":                              reflect.TypeFor[catapi.SampleApprovalView](),
+	"/api/brant/v1/trd/rfqs/{id}/price_proposal":                           reflect.TypeFor[trdapi.PriceProposal](),
+	"/api/brant/v1/ext/plugins":                                            reflect.TypeFor[plugin.PluginList](),
+	"/api/brant/v1/pol/document_types":                                     reflect.TypeFor[polapi.DocumentTypeScheme](),
+	"/api/brant/v1/pol/number_sequences/{id}/revisions/{revision}/preview": reflect.TypeFor[polapi.NumberPreview](),
 }
 
 // memberViews are the reads that answer {"ok", "<owner>": "<id>", "<member>": [...]}: the list of

@@ -62,6 +62,10 @@ func Rules() []authorization.Rule {
 		{Command: CommandGetConfig, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandLookupConfig, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListConfigs, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandListDocumentTypes, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandPreviewNumber, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandListCounters, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandListIssuedNumbers, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandGetSnapshot, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandAudit, Permission: PermissionAudit, ActorKinds: anyActor},
 		{Command: CommandReadSensitive, Permission: PermissionReadSensitive, ActorKinds: humanOrProcess},
@@ -386,15 +390,10 @@ func (h *numberCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 		}
 		return action.Outcome{ObjectID: existing.Number, RowVersion: 1, Status: api.StatusIssued}, nil
 	}
-	if err = config.InForce(h.seq, h.now); err != nil {
-		return action.Outcome{}, config.Repath(err, "/args/sequence")
+	if err = issuable(h.seq, h.now); err != nil {
+		return action.Outcome{}, err
 	}
-	// The register of document types is package api's list alone since the counter's table holds
-	// none (migrations/pol/000010): a revision of a type that is not registered numbers nothing.
-	if !api.DocumentTypeKnown(n.DocumentType) {
-		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/sequence", "The sequence's document type is not one POL numbers")
-	}
-	number, skipped, err := h.next(ctx, exec, sc)
+	number, skipped, err := nextNumber(ctx, exec, sc, h.format, h.counter, h.now, h.s.NumberSkips)
 	if err != nil {
 		return action.Outcome{}, err
 	}
@@ -428,8 +427,27 @@ type skippedNumbers struct {
 	holder string
 }
 
-// next takes the counter's next value whose number does not exist yet and has the library form
-// it. A number is unique in the company, across document types and formats. A format is published
+// issuable is what number.issue asks of the sequence revision itself before it takes a value: in
+// force at now (CONFIG_NOT_ACTIVE, CONFIG_EXPIRED) and of a registered document type. The register
+// of document types is package api's list alone since the counter's table holds none
+// (migrations/pol/000010): a revision of a type that is not registered numbers nothing. The
+// preview of a revision (PreviewNumber) states the same refusal.
+func issuable(seq *config.Revision, now time.Time) error {
+	if err := config.InForce(seq, now); err != nil {
+		return config.Repath(err, "/args/sequence")
+	}
+	if !api.DocumentTypeKnown(seq.Content.NumberSequence.DocumentType) {
+		return kernel.Reject(kernel.CodeReferenceInvalid, "/args/sequence", "The sequence's document type is not one POL numbers")
+	}
+	return nil
+}
+
+// nextNumber takes counter's next value whose number does not exist yet and has the library form
+// it, as issued at the instant at. It moves the counter in memory only: number.issue stores it,
+// and the preview of a revision (PreviewNumber) calls this same function on a counter it read
+// without a lock and stores nothing, so what a preview shows is what the next issue does.
+//
+// A number is unique in the company, across document types and formats. A number is unique in the company, across document types and formats. A format is published
 // only when it cannot form another format's numbers (distinctNumberFormat), but formats published
 // before that rule can: two document types with one prefix and width. When the next value's number
 // exists, it is not issued twice and the sequence does not stop: the value is passed over, which
@@ -438,8 +456,9 @@ type skippedNumbers struct {
 // (SEQUENCE_EXHAUSTED) or after NumberSkips values (BUSINESS_KEY_CONFLICT at the sequence), with a
 // reason that names the sequence holding those numbers: publishing a revision with a distinct
 // format is what ends it, and neither reads as "try again". A refusal takes nothing.
-func (h *numberCommand) next(ctx context.Context, exec bentopg.Executor, sc kernel.Scope) (string, *skippedNumbers, error) {
-	limit := int64(h.s.NumberSkips)
+func nextNumber(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, format *docnumber.Sequence, counter *numbering.Counter,
+	at time.Time, skips int) (string, *skippedNumbers, error) {
+	limit := int64(skips)
 	if limit < 1 {
 		limit = DefaultNumberSkips
 	}
@@ -450,12 +469,12 @@ func (h *numberCommand) next(ctx context.Context, exec bentopg.Executor, sc kern
 	}
 	for {
 		// The library asks for the value of the period it computes from the same instant; it is the
-		// period of the counter Lock locked.
-		number, err := h.format.Number(ctx, sc, h.now, func(_ context.Context, period string) (int64, error) {
-			if period != h.counter.Period {
-				return 0, fmt.Errorf("pol: the number is of period %q and the locked counter of %q", period, h.counter.Period)
+		// period of the counter the caller locked or read.
+		number, err := format.Number(ctx, sc, at, func(_ context.Context, period string) (int64, error) {
+			if period != counter.Period {
+				return 0, fmt.Errorf("pol: the number is of period %q and the counter of %q", period, counter.Period)
 			}
-			return h.counter.Take(h.format.Capacity())
+			return counter.Take(format.Capacity())
 		})
 		if rej, ok := kernel.AsRejection(err); ok && rej.Code == numbering.CodeSequenceExhausted && skipped != nil {
 			return "", nil, taken(numbering.CodeSequenceExhausted)
@@ -495,25 +514,36 @@ func distinctNumberFormat(ctx context.Context, exec bentopg.Executor, root *conf
 	if root.Kind != config.KindNumberSequence || root.Active == nil {
 		return nil
 	}
-	sc, candidate := scope(ctx), root.Active.Content.NumberSequence
+	sc := scope(ctx)
 	if err := postgres.LockNumberFormats(ctx, exec, sc); err != nil {
 		return err
 	}
+	_, err := formatCollision(ctx, exec, sc, root.Active.Content.NumberSequence, root.ID, root.Active.Number)
+	return err
+}
+
+// formatCollision judges the format of revision of the number sequence id against every
+// number_sequence revision the company ever published: the key of the first one whose numbers it
+// can form, with the rejection config.publish answers for it, or neither. It is the one judgement
+// of a collision: the publication refuses with it, and the preview of a draft (PreviewNumber)
+// states it before a second person is asked to publish.
+func formatCollision(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, candidate *config.NumberSequence, id string,
+	revision int64) (*postgres.Key, error) {
 	published, err := postgres.PublishedNumberSequences(ctx, exec, sc)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, other := range published {
-		if other.Key.ConfigID == root.ID && other.Key.Revision == root.Active.Number {
+		if other.Key.ConfigID == id && other.Key.Revision == revision {
 			continue
 		}
 		if config.CanCollide(candidate, other.Rev.Content.NumberSequence) {
-			return kernel.RejectAs(api.CodeBusinessKeyConflict, kernel.CategoryConflict, "/args/data/"+candidate.FormatMember(),
+			return &other.Key, kernel.RejectAs(api.CodeBusinessKeyConflict, kernel.CategoryConflict, "/args/data/"+candidate.FormatMember(),
 				"Numbers of this format can equal numbers of "+other.Key.ConfigID+" revision "+strconv.FormatInt(other.Key.Revision, 10)+
 					"; change the width or a literal character")
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // CaptureSnapshot records the exact revisions a calculation adopts (Python foundation.snapshot).

@@ -189,6 +189,29 @@ const (
 	// numbered as invoices (WBS S5-08, S5 D-12).
 	DocumentTypePackingList = "packing_list"
 
+	// The document types the numbering design registers for the documents that take no number yet
+	// (S7-11; DocumentTypes says which command is to take each and that none does today). A company
+	// may publish their number sequences now; the contexts take the numbers with S7-12.
+	DocumentTypeSupplierRfq         = "supplier_rfq"
+	DocumentTypeOrderAmendment      = "order_amendment"
+	DocumentTypePurchaseOrderChange = "purchase_order_change"
+	DocumentTypeSupplierDelivery    = "supplier_delivery"
+	DocumentTypeInspection          = "inspection"
+	DocumentTypeSalesStatement      = "sales_statement"
+	DocumentTypePurchaseStatement   = "purchase_statement"
+	DocumentTypeCreditNote          = "credit_note"
+	DocumentTypeFundReceipt         = "fund_receipt"
+	DocumentTypeFundPayment         = "fund_payment"
+	DocumentTypeCharge              = "charge"
+	DocumentTypePayableAdjustment   = "payable_adjustment"
+	DocumentTypeExportDeclaration   = "export_declaration"
+	DocumentTypeShipment            = "shipment"
+	DocumentTypeStockReceipt        = "stock_receipt"
+	DocumentTypeStockIssue          = "stock_issue"
+	DocumentTypeStockAdjustment     = "stock_adjustment"
+	DocumentTypeSubcontractOrder    = "subcontract_order"
+	DocumentTypeClaim               = "claim"
+
 	// Jurisdictions of a screening list a screening_regulation enables (ADR-BR-017).
 	JurisdictionCN      = "CN"
 	JurisdictionUN      = "UN"
@@ -230,7 +253,11 @@ var (
 	dimensions       = []string{DimensionCount, DimensionMass, DimensionLength, DimensionVolume}
 	triggers         = []string{TriggerOrderConfirmed, TriggerBeforeShipment, TriggerAfterShipment, TriggerAfterInvoice}
 	documentTypes    = []string{DocumentTypeRfq, DocumentTypeQuote, DocumentTypeOrder, DocumentTypePurchaseOrder, DocumentTypeInvoice,
-		DocumentTypeProformaInvoice, DocumentTypePackingList}
+		DocumentTypeProformaInvoice, DocumentTypePackingList, DocumentTypeSupplierRfq, DocumentTypeOrderAmendment,
+		DocumentTypePurchaseOrderChange, DocumentTypeSupplierDelivery, DocumentTypeInspection, DocumentTypeSalesStatement,
+		DocumentTypePurchaseStatement, DocumentTypeCreditNote, DocumentTypeFundReceipt, DocumentTypeFundPayment, DocumentTypeCharge,
+		DocumentTypePayableAdjustment, DocumentTypeExportDeclaration, DocumentTypeShipment, DocumentTypeStockReceipt,
+		DocumentTypeStockIssue, DocumentTypeStockAdjustment, DocumentTypeSubcontractOrder, DocumentTypeClaim}
 	jurisdictions = []string{JurisdictionCN, JurisdictionUN, JurisdictionForeign}
 	resets        = []string{ResetAnnual, ResetQuarterly, ResetMonthly, ResetDaily, ResetNever}
 	checks        = []string{CheckMod10, CheckLuhn, CheckMod11}
@@ -243,7 +270,8 @@ var PercentFormat = kernel.DecimalFormat{IntDigits: 3, Scale: 6}
 func KindKnown(kind string) bool { return slices.Contains(kinds, kind) }
 
 // DocumentTypeKnown reports whether documentType is a document type POL numbers. This list is the
-// only register of document types: a new type is a constant and an entry here.
+// register of document types: a new type is a constant, an entry here and its row in the catalogue
+// (numbering.go, DocumentTypes), which a test holds equal to this list.
 func DocumentTypeKnown(documentType string) bool { return slices.Contains(documentTypes, documentType) }
 
 // Kinds returns the configuration kinds, in the order KindKnown uses. sales_price is the twenty-third.
@@ -616,10 +644,13 @@ const MaxConfigsInForce = 40
 
 // ConfigInForce is one published revision in force now. The configuration body is not in it: a
 // lookup by kind never returns pol.read_sensitive content, and it does not return any other kind's
-// body either.
+// body either. DocumentType is stated for a number_sequence alone: which document the sequence
+// numbers is what tells one sequence from another when a company has one per document, and a
+// quote names the sequence of type quote.
 type ConfigInForce struct {
-	ID       string
-	Revision int64
+	ID           string
+	Revision     int64
+	DocumentType string `json:",omitempty"`
 }
 
 // ConfigsInForce is the answer of a lookup by kind.
