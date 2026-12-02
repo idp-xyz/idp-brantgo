@@ -510,14 +510,24 @@ type BankAccount struct {
 //
 // A counter that would need more than N digits is SEQUENCE_EXHAUSTED. Sequences of one document
 // type with the same reset share the counter of a period.
+//
+// A document number is unique in the company, so a format is published only if its numbers cannot
+// equal those of another format the company ever published (BUSINESS_KEY_CONFLICT at the template,
+// or at the prefix; the reason names the other sequence): two formats can form the same text when
+// their numbers are equally long and some character fits both at every position. Sequences of one
+// document type with the same template and check algorithm number alike and may coexist. Another
+// width or another literal character makes a format distinct.
 type NumberSequence struct {
-	DocumentType   string // rfq, quote, order, purchase_order, invoice, proforma_invoice or packing_list
-	Prefix         string // ^[A-Z0-9][A-Z0-9-]{0,15}$; not with Template
-	Width          int    // 4–12; not with Template
-	Reset          string // annual; with Template: annual, quarterly, monthly, daily or never, as the template implies
-	TimeZone       string // IANA time zone the year and the period are counted in, such as Asia/Shanghai
-	Template       string // 1–64 characters of the template DSL; instead of Prefix and Width
-	CheckAlgorithm string // mod10, luhn or mod11; exactly when Template has {check}
+	DocumentType string // rfq, quote, order, purchase_order, invoice, proforma_invoice or packing_list
+	Prefix       string // ^[A-Z0-9][A-Z0-9-]{0,15}$; not with Template
+	Width        int    // 4–12; not with Template
+	Reset        string // annual; with Template: annual, quarterly, monthly, daily or never, as the template implies
+	TimeZone     string // IANA time zone the year and the period are counted in, such as Asia/Shanghai
+	// Template and CheckAlgorithm are left out of the canonical request when empty, so a request of
+	// a prefix and a width hashes as it did before they existed (a retry or an approval grant across
+	// the deployment keeps matching).
+	Template       string `json:",omitempty"` // 1–64 characters of the template DSL; instead of Prefix and Width
+	CheckAlgorithm string `json:",omitempty"` // mod10, luhn or mod11; exactly when Template has {check}
 }
 
 // DocumentTemplate is a plain-text template: literal text, "{{" and "}}" for braces and

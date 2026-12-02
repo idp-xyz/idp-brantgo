@@ -135,3 +135,141 @@ func checkNumberTemplate(n *NumberSequence) error {
 	}
 	return nil
 }
+
+// The texts of a format. A document number is unique in the company (the key of POL's issued
+// numbers), and sequences of one document type share the counter of a period, so two formats that
+// can form the same text would, sooner or later, ask for a number that exists. Every token a
+// number_sequence may use renders a fixed number of characters (a counter never outgrows its token:
+// Capacity), so a format is a row of positions, each with the set of characters it can hold, and
+// two formats can form the same text exactly when they are equally long and their sets meet at
+// every position. The sets are those of the tokens, not of what a calendar can produce: a month's
+// first digit is 0 or 1 and a quarter is 1 to 4, and that is all the calendar this needs.
+
+const numberAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-"
+
+// charset is a set of characters of numberAlphabet, one bit each.
+type charset uint64
+
+const (
+	digits  charset = 1<<10 - 1
+	base36  charset = 1<<36 - 1
+	quarter charset = 0b11110 // 1 to 4
+)
+
+func chars(s string) charset {
+	var set charset
+	for i := range len(s) {
+		set |= 1 << strings.IndexByte(numberAlphabet, s[i])
+	}
+	return set
+}
+
+// positions returns the character sets of the numbers of n, position by position, and false when
+// n's format is none POL admits (a stored revision is not judged again, so it is asked).
+func (n *NumberSequence) positions() ([]charset, bool) {
+	f := n.Format()
+	var out []charset
+	literal := func(text string) bool {
+		for i := range len(text) {
+			at := strings.IndexByte(numberAlphabet, text[i])
+			if at < 0 {
+				return false
+			}
+			out = append(out, 1<<at)
+		}
+		return true
+	}
+	rest := 0
+	for _, m := range numberToken.FindAllStringSubmatchIndex(f.Template, -1) {
+		if !literal(f.Template[rest:m[0]]) {
+			return nil, false
+		}
+		rest = m[1]
+		width := 0
+		if m[4] >= 0 {
+			width, _ = strconv.Atoi(f.Template[m[4]:m[5]])
+		}
+		switch name := f.Template[m[2]:m[3]]; name {
+		case "yyyy":
+			out = append(out, digits, digits, digits, digits)
+		case "yy":
+			out = append(out, digits, digits)
+		case "mm":
+			out = append(out, chars("01"), digits)
+		case "dd":
+			out = append(out, chars("0123"), digits)
+		case "q":
+			out = append(out, quarter)
+		case "check":
+			set := digits
+			if f.CheckAlgorithm == "mod11" {
+				set |= chars("X")
+			}
+			out = append(out, set)
+		case "seq", "seq36":
+			set := digits
+			if name == "seq36" {
+				set = base36
+			}
+			if f.Capacity < 1 {
+				return nil, false
+			}
+			for range width {
+				out = append(out, set)
+			}
+		}
+	}
+	return out, literal(f.Template[rest:])
+}
+
+// SameNumbering reports whether a and b number alike: the same document type, the same template
+// and the same check algorithm. Such sequences (the revisions of one sequence that changed its time
+// zone, or two sequences an administrator keeps side by side) take their values from one counter
+// and render them the same way, so they never form one text twice.
+func SameNumbering(a, b *NumberSequence) bool {
+	fa, fb := a.Format(), b.Format()
+	return a.DocumentType == b.DocumentType && fa.Template == fb.Template && fa.CheckAlgorithm == fb.CheckAlgorithm
+}
+
+// CanCollide reports whether a and b can form the same document number without numbering alike:
+// their numbers are equally long and at every position some character fits both. A format POL
+// would not admit collides with nothing it can be compared to.
+func CanCollide(a, b *NumberSequence) bool {
+	if SameNumbering(a, b) {
+		return false
+	}
+	pa, ok := a.positions()
+	pb, also := b.positions()
+	if !ok || !also || len(pa) != len(pb) {
+		return false
+	}
+	for i := range pa {
+		if pa[i]&pb[i] == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// CanForm reports whether text has the length and, at every position, a character of a number of
+// n. Every number the library forms for n is such a text (adapters/docnumber tests it).
+func (n *NumberSequence) CanForm(text string) bool {
+	p, ok := n.positions()
+	if !ok || len(p) != len(text) {
+		return false
+	}
+	for i := range len(text) {
+		if at := strings.IndexByte(numberAlphabet, text[i]); at < 0 || p[i]&(1<<at) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// FormatMember is the member of a sequence that states its format: where a collision is reported.
+func (n *NumberSequence) FormatMember() string {
+	if n.Template == "" {
+		return "prefix"
+	}
+	return "template"
+}

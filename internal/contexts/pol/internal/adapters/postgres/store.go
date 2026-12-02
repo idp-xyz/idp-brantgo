@@ -120,6 +120,25 @@ func Revisions(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, k
 		string(scope.Tenant), string(scope.Company), kind, id))
 }
 
+// LockNumberFormats makes the publications of number sequences of one company wait for each other
+// until the transaction ends, so that two formats that can form the same number are never both
+// judged against a set that lacks the other (application.distinctNumberFormat). It is an advisory
+// lock named by the scope: a publication holds its own root already, and there is no row all
+// number sequences of a company share.
+func LockNumberFormats(ctx context.Context, exec bentopg.Executor, scope kernel.Scope) error {
+	_, err := exec.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('brant_pol.number_sequence/' || $1 || '/' || $2, 0))`,
+		string(scope.Tenant), string(scope.Company))
+	return err
+}
+
+// PublishedNumberSequences returns every number_sequence revision of the company that was ever
+// published: in force, superseded or retired. Numbers issued under each of them exist for good.
+func PublishedNumberSequences(ctx context.Context, exec bentopg.Executor, scope kernel.Scope) ([]Stored, error) {
+	return collectRevisions(exec.Query(ctx, `SELECT `+revisionColumns+` FROM brant_pol.config_revision
+		WHERE tenant_id = $1 AND company_id = $2 AND kind = 'number_sequence' AND status IN ('active', 'superseded', 'retired')
+		ORDER BY config_id, revision`, string(scope.Tenant), string(scope.Company)))
+}
+
 // RevisionsByKey returns the revisions among keys that exist, without locks.
 func RevisionsByKey(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, keys []Key) (map[Key]*config.Revision, error) {
 	kinds, ids, numbers := make([]string, len(keys)), make([]string, len(keys)), make([]int64, len(keys))

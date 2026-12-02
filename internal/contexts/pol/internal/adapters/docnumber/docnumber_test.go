@@ -252,6 +252,53 @@ func TestCapacityIsTheWidthTheLibraryRenders(t *testing.T) {
 	}
 }
 
+// The positions domain/config compares two formats by (which characters a number can hold where)
+// are those of the numbers the library forms: every number of every admitted token, at the first
+// and last value and across the calendar, is a text its sequence CanForm, and not one a sequence
+// of another width or literal can.
+func TestTheLibrarysNumbersAreTheTextsOfTheirFormat(t *testing.T) {
+	sequences := []*config.NumberSequence{prefixed("QT-", 5, "UTC"), prefixed("ABCDEFGHIJKLMNO-", 12, "UTC")}
+	for template, check := range map[string]string{
+		"STMT-{yyyy}{mm}-{seq:5}": "", "Q{yy}{q}-{seq:4}": "", "PL{yyyy}{mm}{dd}-{seq:4}": "", "PO-{seq:8}": "", "SC-{yy}-{seq36:4}": "",
+		"S{yyyy}Q{q}-{seq36:12}": "", "INV-{yyyy}{mm}-{seq:5}-{check}": "luhn", "{seq:10}{check}": "mod10", "{yy}{mm}{dd}{seq:4}{check}": "mod11",
+	} {
+		n := templated(template, "", "UTC")
+		n.CheckAlgorithm = check
+		sequences = append(sequences, n)
+	}
+	instants := []time.Time{time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 31, 23, 59, 59, 0, time.UTC),
+		time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC), time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC),
+		time.Date(2027, 12, 31, 23, 59, 59, 0, time.UTC), time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)}
+	other := templated("QT-{yyyy}-{seq:6}", "", "UTC")
+	formed, withX := 0, false
+	for _, n := range sequences {
+		s, err := Compile(n)
+		if err != nil {
+			t.Fatal(n.Template, err)
+		}
+		values := []int64{1, 2, 6, 9, 10, 35, 36, 99, 4242, s.Capacity() / 7, s.Capacity() - 1, s.Capacity()}
+		for _, at := range instants {
+			for _, value := range values {
+				number, err := s.Number(context.Background(), scope, at, func(context.Context, string) (int64, error) { return value, nil })
+				if err != nil {
+					t.Fatal(n.Template, value, err)
+				}
+				formed++
+				withX = withX || strings.HasSuffix(number, "X")
+				if !n.CanForm(number) {
+					t.Errorf("%s%s forms %s, which is not a text of its format", n.Prefix, n.Template, number)
+				}
+				if other.CanForm(number) {
+					t.Errorf("%s is a text of %s", number, other.Template)
+				}
+			}
+		}
+	}
+	if formed != 11*7*12 || !withX {
+		t.Fatalf("%d numbers formed, a mod 11 X among them: %v", formed, withX)
+	}
+}
+
 // What Take answers is what Number answers: a rejection as it is, and a database error still
 // recognisable, since the command ledger retries a unique violation (two first numbers of a period).
 func TestTakeErrorsPassThroughTheLibrary(t *testing.T) {

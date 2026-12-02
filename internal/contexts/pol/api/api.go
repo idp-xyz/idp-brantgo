@@ -242,6 +242,10 @@ var PercentFormat = kernel.DecimalFormat{IntDigits: 3, Scale: 6}
 // KindKnown reports whether kind is one of the configuration kinds.
 func KindKnown(kind string) bool { return slices.Contains(kinds, kind) }
 
+// DocumentTypeKnown reports whether documentType is a document type POL numbers. This list is the
+// only register of document types: a new type is a constant and an entry here.
+func DocumentTypeKnown(documentType string) bool { return slices.Contains(documentTypes, documentType) }
+
 // Kinds returns the configuration kinds, in the order KindKnown uses. sales_price is the twenty-third.
 func Kinds() []string { return slices.Clone(kinds) }
 

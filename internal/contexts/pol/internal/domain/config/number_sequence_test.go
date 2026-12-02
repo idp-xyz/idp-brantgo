@@ -144,3 +144,120 @@ func TestSequenceShapesAsStored(t *testing.T) {
 		}
 	}
 }
+
+func prefixSequence(documentType, prefix string, width int) *NumberSequence {
+	return &NumberSequence{DocumentType: documentType, Prefix: prefix, Width: width, Reset: ResetAnnual, TimeZone: "UTC"}
+}
+
+func templateSequence(documentType, template string) *NumberSequence {
+	return &NumberSequence{DocumentType: documentType, Template: template, TimeZone: "UTC"}
+}
+
+// Two formats can form the same document number when their numbers are equally long and some
+// character fits both at every position; sequences of one document type with the same template and
+// check algorithm number alike and never do. The first three are the shapes the review of S7-10
+// found blocking a sequence for the rest of its period.
+func TestFormatsThatCanFormTheSameNumber(t *testing.T) {
+	mod11 := templateSequence("invoice", "INV-{yyyy}-{seq:5}{check}")
+	mod11.CheckAlgorithm = "mod11"
+	luhn := templateSequence("invoice", "INV-{yyyy}-{seq:5}{check}")
+	luhn.CheckAlgorithm = "luhn"
+	shanghai := prefixSequence("quote", "QT-", 5)
+	shanghai.TimeZone = "Asia/Shanghai"
+	for _, c := range []struct {
+		name string
+		a, b *NumberSequence
+		want bool
+	}{
+		{"base 10 to base 36 at one width: PO-0800 is the 800th and the 10368th",
+			templateSequence("purchase_order", "PO-{seq:4}"), templateSequence("purchase_order", "PO-{seq36:4}"), true},
+		{"two sequences of one type, one month, base 10 and 36",
+			templateSequence("order", "SC-{yyyy}{mm}-{seq:4}"), templateSequence("order", "SC-{yyyy}{mm}-{seq36:4}"), true},
+		{"a prefix sequence and a template that spells one of its years",
+			prefixSequence("quote", "QT-", 6), templateSequence("quote", "QT-2026-{seq:6}"), true},
+		{"two document types with one prefix and width (what main allowed)",
+			prefixSequence("invoice", "INV-", 5), prefixSequence("proforma_invoice", "INV-", 5), true},
+		{"two document types with one template",
+			templateSequence("invoice", "INV-{yyyy}{mm}-{seq:5}"), templateSequence("proforma_invoice", "INV-{yyyy}{mm}-{seq:5}"), true},
+		{"a prefix sequence and the template that says the same, of another type",
+			prefixSequence("invoice", "INV-", 5), templateSequence("packing_list", "INV-{yyyy}-{seq:5}"), true},
+		{"a year and a month where the other has six digits of a counter",
+			templateSequence("invoice", "S{yyyy}{mm}{seq:4}"), templateSequence("invoice", "S{seq:10}"), true},
+		// Cautious: these two share a counter, so their counter digits never repeat; they are kept
+		// apart all the same, since a number that checks one way or the other cannot be verified.
+		{"one template, two check algorithms", mod11, luhn, true},
+		{"yearly and monthly of one length: 2026-10 is a month and a counter",
+			templateSequence("quote", "Q{yyyy}{seq:6}"), templateSequence("quote", "Q{yyyy}{mm}{seq:4}"), true},
+
+		{"the same sequence in another time zone (a new revision)", prefixSequence("quote", "QT-", 5), shanghai, false},
+		{"one type, the prefix shape and the template that says the same",
+			prefixSequence("quote", "QT-", 5), templateSequence("quote", "QT-{yyyy}-{seq:5}"), false},
+		{"one type, one template, side by side", templateSequence("order", "SC-{yy}{mm}-{seq36:4}"), templateSequence("order", "SC-{yy}{mm}-{seq36:4}"), false},
+		{"another width", prefixSequence("quote", "QT-", 5), prefixSequence("quote", "QT-", 6), false},
+		{"another width of base 36", templateSequence("purchase_order", "PO-{seq:4}"), templateSequence("purchase_order", "PO-{seq36:5}"), false},
+		{"another literal", prefixSequence("invoice", "INV-", 5), prefixSequence("proforma_invoice", "PI-", 6), false},
+		{"another literal of the same length", prefixSequence("invoice", "CI-", 5), prefixSequence("proforma_invoice", "PI-", 5), false},
+		{"a hyphen where the other has a digit", templateSequence("invoice", "S{yyyy}-{seq:4}"), templateSequence("invoice", "S{yyyy}{seq:5}"), false},
+		{"a letter where the other has a digit", templateSequence("invoice", "S{yyyy}M{seq:4}"), templateSequence("invoice", "S{yyyy}{seq:5}"), false},
+		{"a quarter is 1 to 4", templateSequence("invoice", "S{yyyy}{q}{seq:4}"), templateSequence("packing_list", "S{yyyy}9{seq:4}"), false},
+		{"a month begins with 0 or 1", templateSequence("invoice", "S{yyyy}{mm}{seq:4}"), templateSequence("packing_list", "S{yyyy}20{seq:4}"), false},
+		{"a day begins with 0 to 3", templateSequence("invoice", "S{yy}{mm}{dd}{seq:4}"), templateSequence("packing_list", "S{yy}{mm}40{seq:4}"), false},
+		{"X is a check character of mod 11 only", templateSequence("packing_list", "INV-{yyyy}-{seq:5}X"), luhn, false},
+		{"a stored format POL would not admit collides with nothing", templateSequence("quote", "QT-{type}-{seq:4}"), templateSequence("order", "QT-{type}-{seq:4}"), false},
+	} {
+		if got := CanCollide(c.a, c.b); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+		if got := CanCollide(c.b, c.a); got != c.want {
+			t.Errorf("%s, the other way round: %v, want %v", c.name, got, c.want)
+		}
+	}
+	if !CanCollide(templateSequence("packing_list", "INV-{yyyy}-{seq:5}X"), mod11) {
+		t.Error("mod 11 can end in X")
+	}
+	if prefixSequence("quote", "QT-", 5).FormatMember() != "prefix" || mod11.FormatMember() != "template" {
+		t.Error("the member that states the format")
+	}
+	for text, want := range map[string]bool{"QT-2026-00001": true, "QT-9999-99999": true, "QT-2026-0001": false, "QT-2026-0000A": false,
+		"QX-2026-00001": false, "QT-2026+00001": false} {
+		if got := prefixSequence("quote", "QT-", 5).CanForm(text); got != want {
+			t.Errorf("CanForm(%s) = %v", text, got)
+		}
+	}
+}
+
+// The content hash of a published prefix sequence is what the code before templates computed: the
+// three revisions the code of main 3361089 stored (internal/bootstrap/testdata/
+// pol_numbers_before_s710.sql holds their rows with these hashes), hashed again from their content
+// by today's code. A snapshot or a downstream document that binds a sequence by its hash still
+// finds it.
+func TestPublishedPrefixSequencesHashAsStored(t *testing.T) {
+	from := time.Date(2026, 12, 2, 8, 16, 49, 0, time.UTC)
+	for want, c := range map[string]struct {
+		n    NumberSequence
+		data string
+	}{
+		"79a61404814e42672decb89de542d15b6789e6a2daf6f64e248a1ba70e81192a": {
+			NumberSequence{DocumentType: "quote", Prefix: "QT-", Width: 6, Reset: "annual", TimeZone: "Asia/Shanghai"},
+			`{"reset": "annual", "width": 6, "prefix": "QT-", "time_zone": "Asia/Shanghai", "document_type": "quote"}`},
+		"b375e61f34de6deb4108ca748dbc589c0f9d20a29402d4beabc8cfbd82d3823d": {
+			NumberSequence{DocumentType: "invoice", Prefix: "CI-", Width: 4, Reset: "annual", TimeZone: "UTC"},
+			`{"reset": "annual", "width": 4, "prefix": "CI-", "time_zone": "UTC", "document_type": "invoice"}`},
+		"8a883902fe276fefb89aa8d35c380c37bbde1e74541af92d30467c9c2d930073": {
+			NumberSequence{DocumentType: "purchase_order", Prefix: "PO-2-", Width: 12, Reset: "annual", TimeZone: "America/Los_Angeles"},
+			`{"reset": "annual", "width": 12, "prefix": "PO-2-", "time_zone": "America/Los_Angeles", "document_type": "purchase_order"}`},
+	} {
+		content := Content{Kind: KindNumberSequence, ValidFrom: from, NumberSequence: &c.n}
+		if got, err := content.Hash(); err != nil || got != want {
+			t.Errorf("%s hashes to %s (%v), stored as %s", c.n.Prefix, got, err, want)
+		}
+		// The stored jsonb, as PostgreSQL prints it, decodes to the same content and hash.
+		back := Content{Kind: KindNumberSequence, ValidFrom: from}
+		if err := back.DecodeData([]byte(c.data)); err != nil || *back.NumberSequence != c.n {
+			t.Errorf("%s decodes to %+v (%v)", c.data, back.NumberSequence, err)
+		}
+		if got, _ := back.Hash(); got != want {
+			t.Errorf("%s read back hashes to %s", c.n.Prefix, got)
+		}
+	}
+}

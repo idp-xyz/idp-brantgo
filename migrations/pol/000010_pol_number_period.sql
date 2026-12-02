@@ -27,6 +27,22 @@
 -- more document type then needs no migration of POL (the owner wants every business document
 -- numbered); restoring the list is one constraint.
 
+-- For the operator. The services are stopped while this file is applied: brant-api and every
+-- brant-worker. The binary before it reads and writes the column year and cannot issue a number on
+-- this schema; the binary with it reads period and cannot issue one on the schema before; so the
+-- two are deployed together, and after this file the binary cannot be rolled back without restoring
+-- the database. That is not new with this file: qlt/000002, for one, added NOT NULL columns and
+-- dropped their defaults, after which the binary before it could no longer insert a quality
+-- release. brant-migrate sets no lock_timeout and no deployment procedure of this repository says
+-- that the services are stopped, so it is said here. Both tables are rewritten under ACCESS
+-- EXCLUSIVE; their size is the company's issued numbers.
+--
+-- Should a number.issue be in flight all the same, this file waits for it instead of deadlocking
+-- with it: an issue locks its counter row first and inserts the issued number second, so the two
+-- tables are locked here in that order before anything else is done.
+LOCK TABLE brant_pol.number_counter IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE brant_pol.issued_number IN ACCESS EXCLUSIVE MODE;
+
 ALTER TABLE brant_pol.issued_number
     DROP CONSTRAINT issued_number_tenant_id_company_id_document_type_year_fkey,
     DROP CONSTRAINT issued_number_tenant_id_company_id_document_type_year_seque_key;
