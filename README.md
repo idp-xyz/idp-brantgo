@@ -44,7 +44,10 @@ internal/contexts/pol/            POL: twenty configuration kinds (S3 adds legal
                                   from a number_sequence: a prefix and a width, or a template that resets by year,
                                   quarter, month or day or never, in base 10 or 36, with a check digit; POL keeps the
                                   counters, one number per business reference and exhaustion, and publishes a format
-                                  only if it cannot form the numbers of another format of the company),
+                                  only if it cannot form the numbers of another format of the company; the catalogue
+                                  of the 26 document types with their standard rules, the preview of what a stored
+                                  rule issues and whether its publication would be refused, and the lists of counters
+                                  and issued numbers, which the workbench's 单据编号 page reads, S7-11),
                                   foundation snapshots; the sales price list (kind sales_price, one price per
                                   configuration, with its lookup) and the pricing policy's target margin (S4 G4a)
 internal/contexts/cst/            CST: costing contexts and measurements in sealed revisions, the calculation rules, cost
