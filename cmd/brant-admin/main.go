@@ -10,7 +10,11 @@
 //	brant-admin agent -tenant t -company c
 //
 // Roles and their templates are BC-D02: templates come from the master archive; a forbidden
-// combination (separation of duties) is refused.
+// combination (separation of duties) is refused. An actor's permissions are derived from its roles
+// when assign runs and stored in its grant; a command is authorized against the stored list. So
+// after a release that changes what a template holds, run assign again for every actor that holds
+// the template, with the roles it already has, and role again for every tenant role that merges it
+// (role re-derives all holders of that role). Until then the actor keeps what it was given.
 //
 // inbox provisions the event consumers of every context (brant-worker -dispatch): each consumer's
 // system actor system:inbox.<consumer> gets exactly the permissions its subscriptions declare,
