@@ -83,7 +83,7 @@
     "the workbench (another repository): no page, test or browser run of it is evidence here",
     "an upgrade of a real tenant: the re-assignment an operator runs is proved by an integration test, not by a drill on a tenant's database"
   ],
-  "executed_after_this_folder_was_written": "CI=true make check, CI=true make integration PG_PORT=56770 SHARDS=4 and CI=true make ai-eval PG_PORT=56770 on the last commit of this version; their exit statuses are in the unit report, not in the archive",
+  "executed_after_this_folder_was_written": "On the archive commit d42dbd9: build_archive.py 0 (58 PASS), CI=true make check 0, CI=true make integration PG_PORT=56770 SHARDS=4 exit 0 (887 bootstrap tests in 4 shards, 221 other packages), CI=true make ai-eval PG_PORT=56770 exit 0 (scripted, run 20261202T062637Z, 17 families, 85 of 85). Recorded here the same day with the documentation commit that follows d42dbd9; that commit changes no file of the source snapshot and none of the design JSON the Go tests read.",
   "source_manifest": {
     "file": "02_go_source_manifest.txt",
     "files": 1671,
@@ -101,5 +101,13 @@
       "internal/foundation/authorization/roles_gen.go",
       "internal/foundation/authorization/s7_roles_test.go"
     ]
+  },
+  "design_5_1_decision": {
+    "decided": "2026-12-02, owner: no gate is added; styles, sample approvals and cost BOMs may be prepared while the plugin is not active",
+    "basis": [
+      "the workbench's walk on a real tenant on 2026-12-02, as relayed by the lead; its record is not in the archive",
+      "the archive unit's reading of every call site of plugin.RequireActive and plugin.ReadActivation; no new test was run and no command was replayed on a company with the plugin disabled"
+    ],
+    "code_changed": false
   }
 }

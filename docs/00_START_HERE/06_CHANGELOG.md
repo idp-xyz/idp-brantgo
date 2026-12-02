@@ -1,6 +1,6 @@
 # IDP Brant 主档案变更记录
 
-## V1.17 · 2026-12-02 · 人工岗位都能读取行业插件状态；读取目录登记 #25 的六条列表读取
+## V1.17 · 2026-12-02 · 人工岗位都能读取行业插件状态；读取目录登记 #25 的六条列表读取；款式、样衣与成本 BOM 不设插件门禁
 
 基于 `main` `84139d1`（拉取请求 #25 的合并）。时间写 UTC。本版的 Go 改动是岗位模板的生成文件、四个新测试与 `brant-admin` 的一段使用说明；没有改任何业务规则、命令、路由或迁移。
 
@@ -22,9 +22,15 @@
 - V1.16 写它自己的提交“没有推送”，当时属实；它们已随拉取请求 #24 于 2026-12-02T04:16:18Z 进入 `main`（合并提交 `606b1c5`，推送运行 46808657203 成功）。V1.16 的条目（下）保持原样。
 - 本版自己的提交没有推送，没有远程运行。没有执行 `make ai-eval-live`、`make eer-live`、`make race`。G0–G5 仍为 NO-GO。
 
-### 四、构建器与证据
+### 四、设计 5.1 第一条与代码的差异按代码定案（负责人决定 2026-12-02）
+- 发现：2026-12-02 工作台在一个真实租户上走查，`industry.apparel` 处于 `disabled` 时，apparel 成本 BOM 的保存与核实、apparel 款式的保存与确认、样衣的登记与批准都提交成功，apparel 询价的保存答 `422 PLUGIN_NOT_ENABLED`。设计 5.1 第一条把 `cost_bom.save_draft` 与 `costing_context.save_draft`（以及 `order.prepare`、`shipment.prepare`）也列为传入 `apparel` 时校验插件守卫的命令。
+- 对照代码：走查看到的与代码一致。调用 `brant_ext.guard_plugin_active_v1` 的是 `rfq.save_draft`、`cost_scenario.evaluate`、`quote.save_draft`、`quote.revise`、`quote.freeze`、`task.create`（要求 `active`）与 `quote.activate`、`quote.replace`、`order.activate`、`order.amendment.apply`（`active` 或 `draining_readonly`）。不调用的：成本 BOM 的五个命令、款式与样衣批准的五个命令（`CAT` 不引用插件平台）、`costing_context.save_draft`（核价上下文没有模板成员）、`cost_scenario.save_draft`、`cost_snapshot.freeze`、`order.prepare` 与 `order.prepare_partial`、`shipment.prepare`；`QLT` 与 `FUL` 不读公司的激活行，它们的 `PLUGIN_NOT_ENABLED` 表示进程没有登记校验器。Context Map 的 `R86`—`R89` 此前已按代码写明这些调用点，没有改。
+- 负责人的决定（“同意，改文档”）：**不加门禁。** 款式、样衣批准与成本 BOM 是准备工作，公司可以在开启插件之前备好；插件关闭时没有 apparel 单据能成交、核价或出运（交易链的入口与生效步骤有守卫，`plugin.disable` 在仍有未终态 apparel 单据或任务时答 `PLUGIN_IN_USE`）。
+- 写在：服装插件设计文件 5.5（逐命令的表与决定）、7.3 与第 11 章各一句；设计数据里新增一条差异（29 处变为 30 处），`ADR-BR-EXT-002` 的实现说明补一句；实施总计划里的“29 处差异”改为 30。设计 5.1 与 7.1 的原文不改。**没有改任何 Go 代码、测试或迁移。**
+
+### 五、构建器与证据
 - 构建器：版本 1.17；新增证据目录 `09_IMPLEMENTATION_PLAN/19_S7_READS_AND_ROLES_EVIDENCE` 与它的文件齐全检查；对照当前源码的快照先找这个目录。没有改动或放宽任何既有检查。
-- 证据目录 19：#25 与推送运行、本版的 Go 源码快照、本版归档前执行的命令与退出状态。本版最后一个提交上的 `make check`、`make integration` 与脚本化评测的结果在单元报告里，不在档案里。
+- 证据目录 19：#25 与推送运行、本版的 Go 源码快照、本版执行的命令与退出状态，包括档案提交 `d42dbd9` 上的 `make check`、`make integration`（887 个 bootstrap 测试与 221 个包，退出 0）与脚本化评测（17 族 85／85）。第四节是其后的一次文档提交，Go 源码不变；那次提交上的构建与 `make check` 的结果在单元报告里。
 
 ## V1.16 · 2026-12-01 · 更正两处不一致：S7-02—S7-04 已在 main；评测族 ct14 的勘误
 
