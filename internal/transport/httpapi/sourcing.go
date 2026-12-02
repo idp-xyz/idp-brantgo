@@ -25,6 +25,7 @@ type (
 		cstapi.SnapshotQueries
 		cstapi.CostBOMCommands
 		cstapi.CostBOMQueries
+		cstapi.ListQueries
 		cstapi.Reconciler
 		cstapi.ActionReconciler
 		cstapi.Auditor

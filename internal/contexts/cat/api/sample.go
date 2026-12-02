@@ -89,6 +89,9 @@ type SampleCommands interface {
 // SampleQueries is the sample-approval read.
 type SampleQueries interface {
 	GetSampleApproval(ctx context.Context, id string) (SampleApprovalView, error)
+	// ListSampleApprovals returns a page of the company's sample approvals, most recently changed
+	// first, audited as sample_approval.list (cat.read); lists.go.
+	ListSampleApprovals(ctx context.Context, q SampleApprovalQuery) (SampleApprovalPage, error)
 }
 
 func (c SaveSample) Validate() error {

@@ -1,0 +1,202 @@
+package postgres
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/foundation/listquery"
+	"go.idp.xyz/idp-brant/internal/kernel"
+)
+
+// Members of stored content the lists narrow by and state. The indexes of 000008 are on exactly
+// the first two expressions, for alias v or r of costing_context_revision and s of cost_scenario.
+const (
+	latestRfq       = `(v.data #>> '{rfq_ref,id}')`
+	revisionRfq     = `(r.data #>> '{rfq_ref,id}')`
+	scenarioContext = `(s.data #>> '{context_ref,context_id}')`
+	// What an industry scenario states besides: how the garment is sourced and the cost BOM
+	// revision it cites. A generic scenario states neither.
+	scenarioSourcing = `coalesce(s.data ->> 'sourcing_mode', ''), coalesce(s.data #>> '{cost_bom_ref,bom_id}', ''),
+		coalesce((s.data #>> '{cost_bom_ref,revision}')::bigint, 0)`
+)
+
+// ContextListRow is one costing context of a list: the root and its latest revision.
+type ContextListRow struct {
+	ID, Status, RfqID, Kind, OwnerActor       string
+	RootVersion, LastRevision, ActiveRevision int64
+	Lines                                     int
+	UpdatedAt                                 time.Time
+}
+
+// ListContexts returns the costing contexts of the scope the caller sees, in (updated_at,
+// context_id) descending order (index costing_context_listing), without locks. rfq and status
+// narrow by the latest revision when not empty. The revisions are joined to the roots the caller
+// sees and never decide which roots those are: the joins of this file are outer joins.
+func ListContexts(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, rfq, status string, s listquery.Sight) ([]ContextListRow, error) {
+	var w listquery.Where
+	w.Scope("c", scope)
+	if rfq != "" {
+		w.Add(latestRfq + " = " + w.Arg(rfq))
+	}
+	if status != "" {
+		w.Add("v.status = " + w.Arg(status))
+	}
+	w.Sees(s, "c.owner_actor_id", "c.owner_team_id")
+	w.After(s, "c.updated_at", "c.context_id")
+	rows, err := exec.Query(ctx, `SELECT c.context_id, c.root_version, c.last_revision, coalesce(v.status, ''),
+		coalesce((SELECT a.revision FROM brant_cst.costing_context_revision a WHERE a.tenant_id = c.tenant_id AND a.company_id = c.company_id
+			AND a.context_id = c.context_id AND a.status = 'active'), 0),
+		coalesce(`+latestRfq+`, ''), coalesce(v.data ->> 'context_kind', ''),
+		CASE WHEN jsonb_typeof(v.data -> 'lines') = 'array' THEN jsonb_array_length(v.data -> 'lines') ELSE 0 END, c.owner_actor_id, c.updated_at
+		FROM brant_cst.costing_context c
+		LEFT JOIN brant_cst.costing_context_revision v ON v.tenant_id = c.tenant_id AND v.company_id = c.company_id
+			AND v.context_id = c.context_id AND v.revision = c.last_revision
+		WHERE `+w.SQL()+` ORDER BY c.updated_at DESC, c.context_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ContextListRow, error) {
+		var r ContextListRow
+		return r, row.Scan(&r.ID, &r.RootVersion, &r.LastRevision, &r.Status, &r.ActiveRevision, &r.RfqID, &r.Kind, &r.Lines, &r.OwnerActor, &r.UpdatedAt)
+	})
+}
+
+// ScenarioListRow is one cost scenario of a list.
+type ScenarioListRow struct {
+	ID, Status, ContextID, RfqID, SourcingMode, BomID, SnapshotID, OwnerActor string
+	RootVersion, ContextRevision, LastEvaluation, BomRevision                 int64
+	UpdatedAt                                                                 time.Time
+}
+
+// ListScenarios returns the cost scenarios of the scope the caller sees, in (updated_at,
+// scenario_id) descending order (index cost_scenario_listing), without locks. The costing context
+// revision a scenario names is joined only when the caller sees that costing context, as
+// costing_context.get decides it: otherwise the scenario has no RFQ here, in the entry and for
+// the rfq filter alike. contextID, rfq and status narrow when not empty.
+func ListScenarios(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, contextID, rfq, status string, s listquery.Sight) ([]ScenarioListRow, error) {
+	var w listquery.Where
+	w.Scope("s", scope)
+	seen := ""
+	if c := w.SeesClause(s, "c.owner_actor_id", "c.owner_team_id"); c != "" {
+		seen = " AND " + c
+	}
+	if contextID != "" {
+		w.Add(scenarioContext + " = " + w.Arg(contextID))
+	}
+	if rfq != "" {
+		w.Add(revisionRfq + " = " + w.Arg(rfq))
+	}
+	if status != "" {
+		w.Add("s.status = " + w.Arg(status))
+	}
+	w.Sees(s, "s.owner_actor_id", "s.owner_team_id")
+	w.After(s, "s.updated_at", "s.scenario_id")
+	rows, err := exec.Query(ctx, `SELECT s.scenario_id, s.root_version, s.status, coalesce(`+scenarioContext+`, ''),
+		coalesce((s.data #>> '{context_ref,revision}')::bigint, 0), `+scenarioSourcing+`, coalesce(`+revisionRfq+`, ''), s.last_evaluation,
+		coalesce((SELECT p.snapshot_id FROM brant_cst.cost_snapshot p WHERE p.tenant_id = s.tenant_id AND p.company_id = s.company_id
+			AND p.scenario_id = s.scenario_id), ''), s.owner_actor_id, s.updated_at
+		FROM brant_cst.cost_scenario s
+		LEFT JOIN brant_cst.costing_context c ON c.tenant_id = s.tenant_id AND c.company_id = s.company_id
+			AND c.context_id = `+scenarioContext+seen+`
+		LEFT JOIN brant_cst.costing_context_revision r ON r.tenant_id = c.tenant_id AND r.company_id = c.company_id
+			AND r.context_id = c.context_id AND r.revision = (s.data #>> '{context_ref,revision}')::bigint
+		WHERE `+w.SQL()+` ORDER BY s.updated_at DESC, s.scenario_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ScenarioListRow, error) {
+		var r ScenarioListRow
+		return r, row.Scan(&r.ID, &r.RootVersion, &r.Status, &r.ContextID, &r.ContextRevision, &r.SourcingMode, &r.BomID, &r.BomRevision,
+			&r.RfqID, &r.LastEvaluation, &r.SnapshotID, &r.OwnerActor, &r.UpdatedAt)
+	})
+}
+
+// SnapshotListRow is one cost snapshot of a list, without its document or component graph.
+type SnapshotListRow struct {
+	ID, ScenarioID, EvaluationID, ContextID, RfqID, ResultHash, Currency, TotalMinor string
+	SourcingMode, BomID, Supersedes, SupersededBy, FrozenBy, OwnerActor              string
+	ContextRevision, RfqRowVersion, BomRevision                                      int64
+	FrozenAt                                                                         time.Time
+}
+
+// ListSnapshots returns the cost snapshots of the scope the caller sees, in (frozen_at,
+// snapshot_id) descending order (index cost_snapshot_listing), without locks: a snapshot never
+// changes. A snapshot has the owner of its scenario, so the scenario it froze is read with it; the
+// RFQ is the one its frozen costing context revision names, which its own document repeats. rfq
+// and scenario narrow when not empty.
+func ListSnapshots(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, rfq, scenario string, s listquery.Sight) ([]SnapshotListRow, error) {
+	var w listquery.Where
+	w.Scope("p", scope)
+	if rfq != "" {
+		w.Add(revisionRfq + " = " + w.Arg(rfq))
+	}
+	if scenario != "" {
+		w.Add("p.scenario_id = " + w.Arg(scenario))
+	}
+	w.Sees(s, "p.owner_actor_id", "p.owner_team_id")
+	w.After(s, "p.frozen_at", "p.snapshot_id")
+	rows, err := exec.Query(ctx, `SELECT p.snapshot_id, p.scenario_id, p.evaluation_id, p.context_id, p.context_revision,
+		coalesce(`+revisionRfq+`, ''), coalesce(r.rfq_row_version, 0), p.result_hash, p.currency, p.total_minor::text, `+scenarioSourcing+`,
+		coalesce(p.supersedes_snapshot_id, ''),
+		coalesce((SELECT n.snapshot_id FROM brant_cst.cost_snapshot n WHERE n.tenant_id = p.tenant_id AND n.company_id = p.company_id
+			AND n.supersedes_snapshot_id = p.snapshot_id), ''), p.frozen_by_id, p.owner_actor_id, p.frozen_at
+		FROM brant_cst.cost_snapshot p
+		LEFT JOIN brant_cst.costing_context_revision r ON r.tenant_id = p.tenant_id AND r.company_id = p.company_id
+			AND r.context_id = p.context_id AND r.revision = p.context_revision
+		JOIN brant_cst.cost_scenario s ON s.tenant_id = p.tenant_id AND s.company_id = p.company_id AND s.scenario_id = p.scenario_id
+		WHERE `+w.SQL()+` ORDER BY p.frozen_at DESC, p.snapshot_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SnapshotListRow, error) {
+		var r SnapshotListRow
+		return r, row.Scan(&r.ID, &r.ScenarioID, &r.EvaluationID, &r.ContextID, &r.ContextRevision, &r.RfqID, &r.RfqRowVersion, &r.ResultHash,
+			&r.Currency, &r.TotalMinor, &r.SourcingMode, &r.BomID, &r.BomRevision, &r.Supersedes, &r.SupersededBy,
+			&r.FrozenBy, &r.OwnerActor, &r.FrozenAt)
+	})
+}
+
+// BOMListRow is one cost BOM of a list: its root.
+type BOMListRow struct {
+	ID, Status, Profile, BaseSize, ItemID, SkuID, OwnerActor string
+	SpecRevision, RootVersion, ActiveRevision, LastRevision  int64
+	UpdatedAt                                                time.Time
+}
+
+// ListBOMs returns the cost BOMs of the scope the caller sees, in (updated_at, bom_id) descending
+// order (index cost_bom_listing), without locks. status, item, sku and profile narrow when not
+// empty; search matches the ID.
+func ListBOMs(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, status, item, sku, profile, search string, s listquery.Sight) ([]BOMListRow, error) {
+	var w listquery.Where
+	w.Scope("", scope)
+	if status != "" {
+		w.Add("status = " + w.Arg(status))
+	}
+	if item != "" {
+		w.Add("item_id = " + w.Arg(item))
+	}
+	if sku != "" {
+		w.Add("sku_id = " + w.Arg(sku))
+	}
+	if profile != "" {
+		w.Add("document_profile = " + w.Arg(profile))
+	}
+	if search != "" {
+		w.Contains(search, "bom_id")
+	}
+	w.Sees(s, "owner_actor_id", "owner_team_id")
+	w.After(s, "updated_at", "bom_id")
+	rows, err := exec.Query(ctx, `SELECT bom_id, status, document_profile, base_size_code, coalesce(item_id, ''), coalesce(sku_id, ''),
+		coalesce(spec_revision, 0), root_version, coalesce(active_revision, 0), last_revision, owner_actor_id, updated_at
+		FROM brant_cst.cost_bom WHERE `+w.SQL()+` ORDER BY updated_at DESC, bom_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (BOMListRow, error) {
+		var r BOMListRow
+		return r, row.Scan(&r.ID, &r.Status, &r.Profile, &r.BaseSize, &r.ItemID, &r.SkuID, &r.SpecRevision, &r.RootVersion, &r.ActiveRevision,
+			&r.LastRevision, &r.OwnerActor, &r.UpdatedAt)
+	})
+}

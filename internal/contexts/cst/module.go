@@ -49,6 +49,9 @@ var (
 	_ api.ComponentLookups = (*Module)(nil)
 
 	_ api.CostBOMCommands = (*Module)(nil)
+
+	// S7-06: the list reads of the workbench.
+	_ api.ListQueries = (*Module)(nil)
 )
 
 // UsePlugins gives CST the registry of industry plugins and CAT's style cells (WBS S7-03). The

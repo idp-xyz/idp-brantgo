@@ -69,7 +69,7 @@ func Rules() []authorization.Rule {
 		{Command: CommandGetContext, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandGetMeasurement, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandAudit, Permission: PermissionAudit, ActorKinds: anyActor},
-	}, append(scenarioRules(), costBOMRules()...)...)
+	}, append(append(scenarioRules(), costBOMRules()...), listRules()...)...)
 }
 
 // Visible reports whether d's actor sees the costing context or measurement a stored result names.

@@ -240,6 +240,8 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET /api/brant/v1/pty/parties", s.authenticated(s.listParties))
 	mux.Handle("GET /api/brant/v1/pty/contacts", s.authenticated(s.listContacts))
 	mux.Handle("GET /api/brant/v1/cat/skus", s.authenticated(s.listSkus))
+	mux.Handle("GET /api/brant/v1/cat/items", s.authenticated(s.listItems))
+	mux.Handle("GET /api/brant/v1/cat/sample_approvals", s.authenticated(s.listSampleApprovals))
 	mux.Handle("GET /api/brant/v1/pty/parties/{id}", s.authenticated(read(s, cfg.PTY.GetParty, partyView)))
 	mux.Handle("GET /api/brant/v1/pty/parties/{id}/screening", s.authenticated(read(s, cfg.PTY.GetScreening, okView[ptyapi.ScreeningView])))
 	mux.Handle("GET /api/brant/v1/pty/screenings/due", s.authenticated(s.screeningsDue))
@@ -265,6 +267,10 @@ func New(cfg Config) (http.Handler, error) {
 		}
 		mux.Handle("GET /api/brant/v1/sup/"+k.route+"/{id}", s.authenticated(read(s, get, okView[supapi.ConditionView])))
 	}
+	mux.Handle("GET /api/brant/v1/cst/costing_contexts", s.authenticated(s.listCostingContexts))
+	mux.Handle("GET /api/brant/v1/cst/cost_scenarios", s.authenticated(s.listCostScenarios))
+	mux.Handle("GET /api/brant/v1/cst/cost_snapshots", s.authenticated(s.listCostSnapshots))
+	mux.Handle("GET /api/brant/v1/cst/cost_boms", s.authenticated(s.listCostBOMs))
 	mux.Handle("GET /api/brant/v1/cst/costing_contexts/{id}", s.authenticated(read(s, cfg.CST.GetContext, okView[cstapi.ContextView])))
 	mux.Handle("GET /api/brant/v1/cst/measurements/{id}", s.authenticated(read(s, cfg.CST.GetMeasurement, okView[cstapi.MeasurementView])))
 	mux.Handle("GET /api/brant/v1/cst/cost_scenarios/{id}", s.authenticated(read(s, cfg.CST.GetScenario, okView[cstapi.ScenarioView])))
