@@ -18371,9 +18371,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "decision_id": {
@@ -18430,9 +18427,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "valid_until": {
@@ -18541,9 +18535,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "evaluation_id": {
@@ -18810,9 +18801,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "seq": {
@@ -18846,9 +18834,6 @@
                           "type": "string"
                         }
                       },
-                      "required": [
-                        "id"
-                      ],
                       "type": "object"
                     },
                     "order_hash": {
@@ -18912,9 +18897,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "reopening_id": {
@@ -27981,9 +27963,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "status": {
@@ -28189,9 +28168,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "sample_impact": {
@@ -68190,9 +68166,6 @@
                           "type": "string"
                         }
                       },
-                      "required": [
-                        "id"
-                      ],
                       "type": "object"
                     },
                     "credit_policy": {
@@ -68210,9 +68183,6 @@
                           "type": "integer"
                         }
                       },
-                      "required": [
-                        "id"
-                      ],
                       "type": "object"
                     },
                     "currency": {
@@ -68305,9 +68275,6 @@
                           "type": "string"
                         }
                       },
-                      "required": [
-                        "id"
-                      ],
                       "type": "object"
                     },
                     "reservation_id": {
@@ -68330,9 +68297,6 @@
                           "type": "string"
                         }
                       },
-                      "required": [
-                        "id"
-                      ],
                       "type": "object"
                     },
                     "secured_minor": {
@@ -68465,9 +68429,6 @@
                                       "type": "string"
                                     }
                                   },
-                                  "required": [
-                                    "id"
-                                  ],
                                   "type": "object"
                                 },
                                 "epoch": {
@@ -68513,9 +68474,6 @@
                                 "type": "integer"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "currency": {
@@ -68538,9 +68496,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "decision_id": {
@@ -68590,9 +68545,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "order_hash": {
@@ -68682,9 +68634,6 @@
                               "type": "string"
                             }
                           },
-                          "required": [
-                            "id"
-                          ],
                           "type": "object"
                         },
                         "request_id": {
@@ -68744,9 +68693,6 @@
                                       "type": "string"
                                     }
                                   },
-                                  "required": [
-                                    "id"
-                                  ],
                                   "type": "object"
                                 },
                                 "epoch": {
@@ -68780,9 +68726,6 @@
                                 "type": "integer"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "currency": {
@@ -68805,9 +68748,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "decision_reason": {
@@ -68845,9 +68785,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "sources": {
@@ -68930,9 +68867,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "credit_policy": {
@@ -68950,9 +68884,6 @@
                                 "type": "integer"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "currency": {
@@ -69042,9 +68973,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "reservation_id": {
@@ -69067,9 +68995,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "secured_minor": {
@@ -69133,9 +69058,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "request_id": {
@@ -79120,9 +79042,6 @@
                                     "type": "string"
                                   }
                                 },
-                                "required": [
-                                  "id"
-                                ],
                                 "type": "object"
                               },
                               "evidence": {
@@ -79975,9 +79894,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "status": {
@@ -80457,9 +80373,6 @@
                                     "type": "string"
                                   }
                                 },
-                                "required": [
-                                  "id"
-                                ],
                                 "type": "object"
                               },
                               "evidence": {
@@ -80769,9 +80682,6 @@
                               "type": "string"
                             }
                           },
-                          "required": [
-                            "id"
-                          ],
                           "type": "object"
                         },
                         "evidence": {
@@ -80880,9 +80790,6 @@
                               "type": "string"
                             }
                           },
-                          "required": [
-                            "id"
-                          ],
                           "type": "object"
                         },
                         "evidence": {
@@ -80934,9 +80841,6 @@
                           "type": "string"
                         }
                       },
-                      "required": [
-                        "id"
-                      ],
                       "type": "object"
                     },
                     "status": {
@@ -81121,9 +81025,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "effectivity": {
@@ -81211,9 +81112,6 @@
                           "type": "string"
                         }
                       },
-                      "required": [
-                        "id"
-                      ],
                       "type": "object"
                     }
                   },
@@ -97271,9 +97169,6 @@
                                       "type": "string"
                                     }
                                   },
-                                  "required": [
-                                    "id"
-                                  ],
                                   "type": "object"
                                 },
                                 "effectivity": {
@@ -97358,9 +97253,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           }
                         },
@@ -97442,9 +97334,6 @@
                           "type": "string"
                         }
                       },
-                      "required": [
-                        "id"
-                      ],
                       "type": "object"
                     },
                     "response_id": {
@@ -97763,9 +97652,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "control_epoch": {
@@ -97831,9 +97717,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "applied_revision": {
@@ -97866,9 +97749,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "open_items": {
@@ -97925,9 +97805,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "version": {
@@ -97953,9 +97830,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           }
                         },
@@ -97997,9 +97871,6 @@
                               "type": "string"
                             }
                           },
-                          "required": [
-                            "id"
-                          ],
                           "type": "object"
                         },
                         "evidence": {
@@ -98060,9 +97931,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "control_epoch": {
@@ -98166,9 +98034,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "idempotency_key": {
@@ -98209,9 +98074,6 @@
                                 "type": "integer"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "signatures": {
@@ -98263,9 +98125,6 @@
                                       "type": "string"
                                     }
                                   },
-                                  "required": [
-                                    "id"
-                                  ],
                                   "type": "object"
                                 },
                                 "signature_kind": {
@@ -98299,9 +98158,6 @@
                                 "type": "integer"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           }
                         },
@@ -98336,9 +98192,6 @@
                               "type": "string"
                             }
                           },
-                          "required": [
-                            "id"
-                          ],
                           "type": "object"
                         },
                         "evidence": {
@@ -98446,9 +98299,6 @@
                           "type": "string"
                         }
                       },
-                      "required": [
-                        "id"
-                      ],
                       "type": "object"
                     },
                     "quote_expires_at": {
@@ -98503,9 +98353,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "decision_state": {
@@ -98560,9 +98407,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "review_id": {
@@ -98589,9 +98433,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "status": {
@@ -98688,9 +98529,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "risk_id": {
@@ -99413,9 +99251,6 @@
                                     "type": "string"
                                   }
                                 },
-                                "required": [
-                                  "id"
-                                ],
                                 "type": "object"
                               },
                               "business_hash": {
@@ -99466,9 +99301,6 @@
                                     "type": "integer"
                                   }
                                 },
-                                "required": [
-                                  "id"
-                                ],
                                 "type": "object"
                               },
                               "reason": {
@@ -99518,9 +99350,6 @@
                                 "type": "integer"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "reason": {
@@ -99543,9 +99372,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "revoke_evidence": {
@@ -99585,9 +99411,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "target_command": {
@@ -99622,9 +99445,6 @@
                               "type": "string"
                             }
                           },
-                          "required": [
-                            "id"
-                          ],
                           "type": "object"
                         },
                         "control_epoch": {
@@ -99682,9 +99502,6 @@
                               "type": "string"
                             }
                           },
-                          "required": [
-                            "id"
-                          ],
                           "type": "object"
                         }
                       },
@@ -99749,9 +99566,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "root_version": {
@@ -99971,9 +99785,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "snapshot_sha256": {
@@ -100024,9 +99835,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "evidence": {
@@ -100072,9 +99880,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "review_request_id": {
@@ -100130,9 +99935,6 @@
                                     "type": "integer"
                                   }
                                 },
-                                "required": [
-                                  "id"
-                                ],
                                 "type": "object"
                               },
                               "comparison_revenue_minor": {
@@ -100199,9 +100001,6 @@
                                     "type": "integer"
                                   }
                                 },
-                                "required": [
-                                  "id"
-                                ],
                                 "type": "object"
                               },
                               "profit_minor": {
@@ -100254,9 +100053,6 @@
                                     "type": "string"
                                   }
                                 },
-                                "required": [
-                                  "id"
-                                ],
                                 "type": "object"
                               },
                               "evidence": {
@@ -100369,9 +100165,6 @@
                                           "type": "integer"
                                         }
                                       },
-                                      "required": [
-                                        "id"
-                                      ],
                                       "type": "object"
                                     },
                                     "included_line_id": {
@@ -100401,9 +100194,6 @@
                                           "type": "integer"
                                         }
                                       },
-                                      "required": [
-                                        "id"
-                                      ],
                                       "type": "object"
                                     }
                                   },
@@ -100597,9 +100387,6 @@
                                         "type": "integer"
                                       }
                                     },
-                                    "required": [
-                                      "id"
-                                    ],
                                     "type": "object"
                                   },
                                   "time_zone": {
@@ -100817,9 +100604,6 @@
                                           "type": "integer"
                                         }
                                       },
-                                      "required": [
-                                        "id"
-                                      ],
                                       "type": "object"
                                     },
                                     "uncapped": {
@@ -100844,9 +100628,6 @@
                                           "type": "integer"
                                         }
                                       },
-                                      "required": [
-                                        "id"
-                                      ],
                                       "type": "object"
                                     }
                                   },
@@ -101040,9 +100821,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "expires_at": {
@@ -101086,9 +100864,6 @@
                                         "type": "string"
                                       }
                                     },
-                                    "required": [
-                                      "id"
-                                    ],
                                     "type": "object"
                                   },
                                   "control_epoch": {
@@ -101149,9 +100924,6 @@
                                     "type": "integer"
                                   }
                                 },
-                                "required": [
-                                  "id"
-                                ],
                                 "type": "object"
                               },
                               "size_bytes": {
@@ -101176,9 +100948,6 @@
                                     "type": "integer"
                                   }
                                 },
-                                "required": [
-                                  "id"
-                                ],
                                 "type": "object"
                               }
                             },
@@ -101203,9 +100972,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "issued_at": {
@@ -101231,9 +100997,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "status": {
@@ -101486,9 +101249,6 @@
                                       "type": "string"
                                     }
                                   },
-                                  "required": [
-                                    "id"
-                                  ],
                                   "type": "object"
                                 },
                                 "effectivity_version": {
@@ -102172,9 +101932,6 @@
                                       "type": "string"
                                     }
                                   },
-                                  "required": [
-                                    "id"
-                                  ],
                                   "type": "object"
                                 },
                                 "effectivity_version": {
@@ -108767,9 +108524,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "arrival": {
@@ -108849,9 +108603,6 @@
                           "type": "string"
                         }
                       },
-                      "required": [
-                        "id"
-                      ],
                       "type": "object"
                     },
                     "lifecycle": {
@@ -108947,9 +108698,6 @@
                               "type": "string"
                             }
                           },
-                          "required": [
-                            "id"
-                          ],
                           "type": "object"
                         }
                       },
@@ -108999,9 +108747,6 @@
                               "type": "string"
                             }
                           },
-                          "required": [
-                            "id"
-                          ],
                           "type": "object"
                         },
                         "cause": {
@@ -109202,9 +108947,6 @@
                                       "type": "string"
                                     }
                                   },
-                                  "required": [
-                                    "id"
-                                  ],
                                   "type": "object"
                                 },
                                 "answer": {
@@ -109285,9 +109027,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "result": {
@@ -109641,9 +109380,6 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "id"
-                            ],
                             "type": "object"
                           },
                           "assertions": {
