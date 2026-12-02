@@ -138,6 +138,8 @@ foot: Engineering Contracts V0.1 · 2026-11-06 · 主档案 V1.0
 
 `ext.plugins` 的权限 `ext.read` 自 2026-12-02 起由人持有的全部 15 个岗位模板持有（负责人决定；此前只有管理员），`ai_q01_agent` 不持有。
 
+2026-12-02 登记单据编号页面的四条读取（`S7-11`，本机分支 `s7/11-numbering-config`，写入时不在 `main`），目录共 {{=queries}} 条：`pol.document_type.list`、`pol.number_sequence.preview`、`pol.number_counter.list`、`pol.issued_number.list`，权限都是 `pol.read`。预览不发号。`pol.issued_number.list` 向持有 `pol.read` 的人显示全公司的业务引用，不按数据范围收窄：发号记录属于公司，这是 POL 一贯的立场。各读取的成员见 05 阶段《单据编号设计 V0.1》第 05 章。
+
 {{ec_queries}}
 
 ## 08 Go 进程内契约示意 {#s8}

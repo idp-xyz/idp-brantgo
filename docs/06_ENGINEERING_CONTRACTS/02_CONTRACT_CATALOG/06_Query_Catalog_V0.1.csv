@@ -22,6 +22,10 @@ POL,pol.unit.convert,—（进程内查询，POL api）,—,否
 POL,pol.tax.preview,—（进程内查询，POL api）,—,否
 POL,pol.config.at,—（进程内查询，POL api，ConfigAt v1）,—,否
 POL,pol.config.list,GET /api/brant/v1/pol/configs/{kind},pol.read,是
+POL,pol.document_type.list,GET /api/brant/v1/pol/document_types,pol.read,是
+POL,pol.number_sequence.preview,GET /api/brant/v1/pol/number_sequences/{id}/revisions/{revision}/preview,pol.read,是
+POL,pol.number_counter.list,GET /api/brant/v1/pol/number_counters,pol.read,是
+POL,pol.issued_number.list,GET /api/brant/v1/pol/issued_numbers,pol.read,是
 EVD,evd.file.get,GET /api/brant/v1/evd/files/{id},evd.read,是
 EVD,evd.source.get,GET /api/brant/v1/evd/sources/{id},evd.read,是
 EVD,evd.source.extract.get,GET /api/brant/v1/evd/sources/{id}/extract,evd.read,是

@@ -1,0 +1,118 @@
+{
+  "recorded_at": "2026-12-02T11:38:33Z",
+  "recorded_by": "Archive unit s7-11-docs. Documents only: it changed no Go file, test, migration or contract, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code unit's runs, read from its report and its logs.",
+  "archive_version": "1.20",
+  "archive_date": "2026-12-02",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20
+  },
+  "git": {
+    "branch": "s7/11-numbering-config",
+    "code_commits": [
+      "37e6a30",
+      "c98c305",
+      "4a6dcdb",
+      "7ce1556"
+    ],
+    "code_tip": "7ce1556",
+    "tree_commit_when_recorded": "7ce1556754c4d6e991cd39f1a2dfa1ba4d1c8da2",
+    "base": "d5d9eec6fb945c128c0d4406916ac66b18c58e6f",
+    "base_is": "main, the merge of pull request #28 (the numbering mechanism and archive V1.19)",
+    "on_main": false,
+    "pushed": false,
+    "repository": "idp-xyz/idp-brantgo"
+  },
+  "main": {
+    "pull_request": 28,
+    "pr_head": "a1f4c3517d05bf8f30c5afe61c001ed4531f0df4",
+    "pr_checks": "32 of 32 SUCCESS",
+    "merged_at": "2026-12-02T10:52:18Z",
+    "merge_commit": "d5d9eec6fb945c128c0d4406916ac66b18c58e6f",
+    "push_run": 46865538217,
+    "push_run_status": "completed",
+    "push_run_conclusion": "success",
+    "push_run_jobs": "16 of 16 success",
+    "push_run_finished": "2026-12-02T10:59:29Z",
+    "what": "S7-10: document numbers formed by the platform library; archive V1.19"
+  },
+  "go": {
+    "toolchain_of_the_gates": "go1.26.8 (the code unit's host toolchain)",
+    "go_mod_toolchain": "go1.26.5"
+  },
+  "role_templates": {
+    "number_issue_added_to": [
+      "merchandiser",
+      "order_reviewer",
+      "quality_inspector",
+      "treasury",
+      "credit_manager"
+    ],
+    "holders_now": [
+      "sales_clerk",
+      "merchandiser",
+      "purchaser",
+      "order_reviewer",
+      "credit_manager",
+      "quality_inspector",
+      "documentation",
+      "treasury",
+      "administrator"
+    ],
+    "unchanged": "ai_q01_agent",
+    "upgrade_note": "a template's permissions are stored in an actor's grant when its roles are assigned; an actor assigned before gets number.issue when its roles are assigned again (brant-admin assign) or its tenant role is defined again (brant-admin role), as with archive V1.17"
+  },
+  "access_note": "pol.issued_number.list shows the business references of the whole company to any holder of pol.read, whatever their data scope; that was POL's stance already",
+  "not_executed": [
+    "GitHub Actions on the code branch or on this version (nothing was pushed)",
+    "any gate by the archive unit itself except the archive builder and make check on its own commit (in the unit report)",
+    "make race",
+    "make ai-eval-live",
+    "make eer-live",
+    "the workbench's numbering page (being built in the frontend repository; no page, test or browser run of it is evidence here)",
+    "numbering any of the other 21 documents (S7-12, not started)",
+    "an upgrade of a real tenant: neither the re-assignment of roles nor migration pol/000011 was applied to a tenant's database"
+  ],
+  "source_manifest": {
+    "file": "02_go_source_manifest.txt",
+    "files": 1689,
+    "go_files": 1541,
+    "sql_files": 141,
+    "against_20_S7_NUMBERING_EVIDENCE": {
+      "changed": [
+        "cmd/brant-migrate/main_test.go",
+        "internal/ai/capability/reads_test.go",
+        "internal/contexts/pol/api/api.go",
+        "internal/contexts/pol/api/data.go",
+        "internal/contexts/pol/internal/adapters/docnumber/docnumber.go",
+        "internal/contexts/pol/internal/adapters/docnumber/docnumber_test.go",
+        "internal/contexts/pol/internal/adapters/postgres/store.go",
+        "internal/contexts/pol/internal/application/application.go",
+        "internal/contexts/pol/internal/application/queries.go",
+        "internal/contexts/pol/module.go",
+        "internal/foundation/authorization/roles_gen.go",
+        "internal/foundation/authorization/s7_roles_test.go",
+        "internal/transport/httpapi/lists.go",
+        "internal/transport/httpapi/openapi.go",
+        "internal/transport/httpapi/pol.go",
+        "internal/transport/httpapi/pol_test.go",
+        "internal/transport/httpapi/server.go"
+      ],
+      "added": [
+        "internal/bootstrap/numbering_catalogue_test.go",
+        "internal/bootstrap/pol_numbering_http_integration_test.go",
+        "internal/bootstrap/pol_numbering_reads_integration_test.go",
+        "internal/contexts/pol/api/numbering.go",
+        "internal/contexts/pol/api/numbering_test.go",
+        "internal/contexts/pol/internal/adapters/postgres/numbering_lists.go",
+        "internal/contexts/pol/internal/application/numbering_reads.go",
+        "internal/contexts/pol/internal/application/numbering_reads_test.go",
+        "migrations/pol/000011_pol_number_listing.sql"
+      ],
+      "removed": []
+    }
+  }
+}
