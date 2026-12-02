@@ -49,17 +49,24 @@ func (w *Where) Scope(alias string, scope kernel.Scope) {
 // Sees adds the caller's sight of rows owned by the actor in column ownerActor, whose team is in
 // column ownerTeam: all of the company's, the caller's team's and own, or the caller's own.
 func (w *Where) Sees(s Sight, ownerActor, ownerTeam string) {
+	if c := w.SeesClause(s, ownerActor, ownerTeam); c != "" {
+		w.Add(c)
+	}
+}
+
+// SeesClause returns the condition Sees adds, with its arguments added, and "" when the caller
+// sees every row of the company. It is for the join condition of a table whose rows the caller
+// may not all see: a row outside the caller's sight then joins as if it did not exist.
+func (w *Where) SeesClause(s Sight, ownerActor, ownerTeam string) string {
 	switch s.DataScope {
 	case "company":
+		return ""
 	case "team":
 		if s.Team != "" {
-			w.Add("(" + ownerActor + " = " + w.Arg(s.ActorID) + " OR " + ownerTeam + " = " + w.Arg(s.Team) + ")")
-			return
+			return "(" + ownerActor + " = " + w.Arg(s.ActorID) + " OR " + ownerTeam + " = " + w.Arg(s.Team) + ")"
 		}
-		fallthrough
-	default:
-		w.Add(ownerActor + " = " + w.Arg(s.ActorID))
 	}
+	return ownerActor + " = " + w.Arg(s.ActorID)
 }
 
 // After adds the page boundary on the columns at and id, both descending.
