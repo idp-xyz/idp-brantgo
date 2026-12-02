@@ -258,7 +258,7 @@ var reads = []readRoute{
 		"A page of the cost BOMs the caller sees, most recently changed first; q keeps those whose ID contains the text (?status=, ?item_id=, ?sku_id=, ?document_profile=, ?q=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/cst/costing_contexts/{id}", "cst.costing_context.get", "cst", "A costing context and every revision", []string{"id"}, false},
 	{"/api/brant/v1/cst/measurements/{id}", "cst.measurement.get", "cst", "A measurement and every revision", []string{"id"}, false},
-	{"/api/brant/v1/cst/cost_scenarios/{id}", "cst.cost_scenario.get", "cst", "A cost scenario: its draft and the summaries of its evaluations", []string{"id"}, false},
+	{"/api/brant/v1/cst/cost_scenarios/{id}", "cst.cost_scenario.get", "cst", "A cost scenario: its draft and the summaries of its evaluations; the summary of an evaluation the read by ID would refuse the caller (PERMISSION_DENIED: an input the caller does not read) has restricted true and only its ID, number, scenario version, who made it and when", []string{"id"}, false},
 	{"/api/brant/v1/cst/cost_evaluations/{id}", "cst.cost_evaluation.get", "cst",
 		"One evaluation with its normalized input and result; access to every bound input is re-checked", []string{"id"}, false},
 	{"/api/brant/v1/cst/cost_snapshots/{id}", "cst.cost_snapshot.get", "cst",

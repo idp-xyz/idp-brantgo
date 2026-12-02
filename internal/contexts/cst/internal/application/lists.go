@@ -113,11 +113,11 @@ func (s Service) ListScenarios(ctx context.Context, q api.ScenarioListQuery) (ap
 //
 // An entry is full only when cost_snapshot.get would show the snapshot. Get refuses a snapshot the
 // caller sees with PERMISSION_DENIED when the caller does not read an input of the frozen
-// evaluation (history.allowed); the list decides with that same check, for the rows of the page
-// after it is cut, so the page and its cursor are what the owner sight alone gives. As in get, the
-// upstream contexts are asked before the audited read (pageHistories) and CST's own inputs are
-// judged inside it. A snapshot frozen between the two is not in what was asked and is listed
-// restricted, never full: the next read lists it as get decides.
+// evaluation (history.allowed); the list decides with that same check (reads), for the rows of the
+// page after it is cut, so the page and its cursor are what the owner sight alone gives. As in
+// get, the upstream contexts are asked before the audited read (pageHistories) and CST's own
+// inputs are judged inside it. A snapshot frozen between the two is not in what was asked and is
+// listed restricted, never full: the next read lists it as get decides.
 func (s Service) ListSnapshots(ctx context.Context, q api.SnapshotListQuery) (api.SnapshotPage, error) {
 	validation := q.Validate()
 	var histories map[string]history
@@ -137,10 +137,8 @@ func (s Service) ListSnapshots(ctx context.Context, q api.SnapshotListQuery) (ap
 			}
 			full = make([]bool, min(len(rows), sight.Limit-1))
 			for i := range full {
-				if h, asked := histories[rows[i].ID]; asked {
-					if full[i], err = h.allowed(ctx, exec, d); err != nil {
-						return 0, err
-					}
+				if full[i], err = reads(ctx, exec, d, histories, rows[i].ID); err != nil {
+					return 0, err
 				}
 			}
 			return len(rows), nil
@@ -169,8 +167,7 @@ func (s Service) ListSnapshots(ctx context.Context, q api.SnapshotListQuery) (ap
 
 // pageHistories reads, before the audited read of a page of snapshots, what snapshotHistory reads
 // before cost_snapshot.get for one: the inputs each snapshot's evaluation bound and which of the
-// upstream ones the caller reads. The page is the one the caller's sight gives now; an upstream
-// input several snapshots share is asked once, each answer being about that input alone.
+// upstream ones the caller reads (historiesOf). The page is the one the caller's sight gives now.
 func (s Service) pageHistories(ctx context.Context, q api.SnapshotListQuery) (map[string]history, error) {
 	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
 	var bound map[string][]scenario.BoundInput
@@ -188,27 +185,7 @@ func (s Service) pageHistories(ctx context.Context, q api.SnapshotListQuery) (ma
 	}); err != nil {
 		return nil, err
 	}
-	readable := map[scenario.BoundInput]bool{}
-	out := map[string]history{}
-	for id, inputs := range bound {
-		var ask []scenario.BoundInput
-		for _, b := range inputs {
-			if _, asked := readable[b]; !asked && b.Context != scenario.FromCST {
-				ask = append(ask, b)
-			}
-		}
-		if len(ask) > 0 {
-			answered, err := s.readableUpstream(ctx, ask)
-			if err != nil {
-				return nil, err
-			}
-			for _, b := range ask {
-				readable[b] = answered[b]
-			}
-		}
-		out[id] = history{bound: inputs, readable: readable}
-	}
-	return out, nil
+	return s.historiesOf(ctx, bound)
 }
 
 // ListCostBOMs returns a page of the cost BOMs the caller sees, audited as cost_bom.list.

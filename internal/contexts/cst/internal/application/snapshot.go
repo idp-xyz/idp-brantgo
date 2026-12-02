@@ -340,6 +340,49 @@ func (h history) allowed(ctx context.Context, exec bentopg.Executor, d authoriza
 	return true, nil
 }
 
+// historiesOf is, for several evaluations at once, what snapshotHistory and GetEvaluation read
+// before their audited read for one: bound holds the inputs each evaluation bound, keyed by the ID
+// of the object a read lists it under (an evaluation or its snapshot), and the answer says which of
+// the upstream ones the caller reads. A read that lists what an evaluation computed (its total,
+// its hashes) asks it before its audited read and shows that only where history.allowed lets the
+// caller through, the check of cost_snapshot.get and cost_evaluation.get: one rule decides who
+// reads a cost. An upstream input several evaluations share is asked once, each answer of
+// readableUpstream being about that input alone.
+func (s Service) historiesOf(ctx context.Context, bound map[string][]scenario.BoundInput) (map[string]history, error) {
+	readable := map[scenario.BoundInput]bool{}
+	out := map[string]history{}
+	for id, inputs := range bound {
+		var ask []scenario.BoundInput
+		for _, b := range inputs {
+			if _, asked := readable[b]; !asked && b.Context != scenario.FromCST {
+				ask = append(ask, b)
+			}
+		}
+		if len(ask) > 0 {
+			answered, err := s.readableUpstream(ctx, ask)
+			if err != nil {
+				return nil, err
+			}
+			for _, b := range ask {
+				readable[b] = answered[b]
+			}
+		}
+		out[id] = history{bound: inputs, readable: readable}
+	}
+	return out, nil
+}
+
+// reads reports whether d's actor may read what the evaluation listed under id computed: it was
+// asked about before the audited read and history.allowed lets the actor through. An evaluation
+// made after the histories were asked is not among them and is not read: the next read decides.
+func reads(ctx context.Context, exec bentopg.Executor, d authorization.Decision, histories map[string]history, id string) (bool, error) {
+	h, asked := histories[id]
+	if !asked {
+		return false, nil
+	}
+	return h.allowed(ctx, exec, d)
+}
+
 // snapshotHistory reads, before the audited read, the inputs of snapshot id's evaluation and which
 // of them the caller reads upstream.
 func (s Service) snapshotHistory(ctx context.Context, id string) (history, error) {

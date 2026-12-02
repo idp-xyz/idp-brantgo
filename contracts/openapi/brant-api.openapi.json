@@ -29882,6 +29882,9 @@
                           "number": {
                             "type": "integer"
                           },
+                          "restricted": {
+                            "type": "boolean"
+                          },
                           "result_hash": {
                             "minLength": 1,
                             "type": "string"
@@ -29998,7 +30001,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A cost scenario: its draft and the summaries of its evaluations",
+        "summary": "A cost scenario: its draft and the summaries of its evaluations; the summary of an evaluation the read by ID would refuse the caller (PERMISSION_DENIED: an input the caller does not read) has restricted true and only its ID, number, scenario version, who made it and when",
         "tags": [
           "cst"
         ]

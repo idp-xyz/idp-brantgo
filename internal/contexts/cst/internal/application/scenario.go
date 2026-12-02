@@ -244,10 +244,28 @@ func (s Service) evaluationReceipt(ctx context.Context, r api.Receipt) (api.Eval
 	return out, err
 }
 
-// GetScenario returns a scenario the caller sees with its evaluations, audited.
+// GetScenario returns a scenario the caller sees with its evaluations, audited. The scenario is
+// seen through its owner. What an evaluation computed (its hashes, statuses and total) is another
+// matter: cost_evaluation.get shows it only to a caller who reads every input the evaluation bound,
+// and the summary of an evaluation follows that same check (reads). As in GetEvaluation, the
+// upstream contexts are asked before the audited read and CST's own inputs are judged inside it.
 func (s Service) GetScenario(ctx context.Context, id string) (api.ScenarioView, error) {
+	bound := map[string][]scenario.BoundInput{}
+	if err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
+		evaluations, err := postgres.Evaluations(ctx, exec, scope(ctx), id)
+		for _, e := range evaluations {
+			bound[e.ID] = e.Inputs
+		}
+		return err
+	}); err != nil {
+		return api.ScenarioView{}, err
+	}
+	histories, err := s.historiesOf(ctx, bound)
+	if err != nil {
+		return api.ScenarioView{}, err
+	}
 	var v api.ScenarioView
-	err := s.Ledger.Read(ctx, CommandGetScenario, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+	err = s.Ledger.Read(ctx, CommandGetScenario, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 		sc, err := postgres.LoadScenario(ctx, exec, scope(ctx), id, postgres.NoLock)
 		if err != nil {
 			return err
@@ -259,7 +277,13 @@ func (s Service) GetScenario(ctx context.Context, id string) (api.ScenarioView, 
 		if err != nil {
 			return err
 		}
-		v = scenarioView(sc, evaluations)
+		full := make([]bool, len(evaluations))
+		for i, e := range evaluations {
+			if full[i], err = reads(ctx, exec, d, histories, e.ID); err != nil {
+				return err
+			}
+		}
+		v = scenarioView(sc, evaluations, full)
 		return nil
 	})
 	return v, err
@@ -450,14 +474,20 @@ func scenarioDataView(d scenario.Data) api.ScenarioData {
 	return out
 }
 
-func scenarioView(sc *scenario.Scenario, evaluations []*scenario.Evaluation) api.ScenarioView {
+// scenarioView is the scenario with the summaries of its evaluations: full[i] says the reader may
+// read what evaluations[i] computed; otherwise its summary holds only what identifies it.
+func scenarioView(sc *scenario.Scenario, evaluations []*scenario.Evaluation, full []bool) api.ScenarioView {
 	v := api.ScenarioView{ScenarioID: sc.ID, RootVersion: sc.RootVersion, Status: string(sc.Status), ContentHash: sc.Hash,
 		Data: scenarioDataView(sc.Data), Contributors: slices.Clone(sc.Contributors), SavedBy: sc.SavedBy, SavedAt: sc.SavedAt,
 		LastEvaluation: sc.LastEvaluation, Evaluations: []api.EvaluationSummary{}}
-	for _, e := range evaluations {
-		v.Evaluations = append(v.Evaluations, api.EvaluationSummary{EvaluationID: e.ID, Number: e.Number, ScenarioVersion: e.ScenarioVersion,
-			EvaluatedBy: e.EvaluatedBy, EvaluatedAt: e.EvaluatedAt, InputHash: e.InputHash, ResultHash: e.ResultHash,
-			VerificationStatus: e.Result.VerificationStatus, ComparisonStatus: e.Result.ComparisonStatus, TotalMinor: e.Result.TotalMinor})
+	for i, e := range evaluations {
+		summary := api.EvaluationSummary{EvaluationID: e.ID, Number: e.Number, ScenarioVersion: e.ScenarioVersion,
+			EvaluatedBy: e.EvaluatedBy, EvaluatedAt: e.EvaluatedAt, Restricted: !full[i]}
+		if full[i] {
+			summary.InputHash, summary.ResultHash, summary.TotalMinor = e.InputHash, e.ResultHash, e.Result.TotalMinor
+			summary.VerificationStatus, summary.ComparisonStatus = e.Result.VerificationStatus, e.Result.ComparisonStatus
+		}
+		v.Evaluations = append(v.Evaluations, summary)
 	}
 	return v
 }

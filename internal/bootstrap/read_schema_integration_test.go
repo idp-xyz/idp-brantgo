@@ -183,7 +183,7 @@ func conform(schema map[string]any, v any, at string, met map[string]bool) []str
 // list reads and of the nine reads by ID — objects that are drafts, sealed, superseded and revoked,
 // generic and apparel — satisfies its schema: no member the schema does not name, none it requires
 // absent, every value of the type it says. Every member a list entry names appears in a real entry.
-// A cost snapshot is listed in both its forms, in full and restricted.
+// A cost snapshot is listed, and an evaluation summarized, in both forms: in full and restricted.
 // A structure written with nothing in it (who verified a revision that is not verified) is the
 // case the schema must allow: it is in the answers here.
 func TestCostingAndStyleReadsAnswerWhatTheirSchemasSay(t *testing.T) {
@@ -293,6 +293,23 @@ func TestCostingAndStyleReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 	if !slices.Equal(members, []string{"frozen_at", "owner_actor_id", "restricted", "scenario_id", "snapshot_id"}) || entry["restricted"] != true ||
 		entry["snapshot_id"] != east.SnapshotID || entry["scenario_id"] != "scenario.eve" || entry["owner_actor_id"] != "schema.eve" {
 		t.Errorf("a restricted entry holds %v: %v", members, entry)
+	}
+	// The same two forms in cost_scenario.get, for the summaries of a scenario's evaluations: the
+	// east team reads eve's scenario and its draft, and of the evaluation only what identifies it.
+	if status, out := eastTeam.client.do("GET", api+"/cst/cost_evaluations/"+eastEvaluation.EvaluationID, nil); status != http.StatusForbidden || out["code"] != "PERMISSION_DENIED" {
+		t.Fatalf("the east team reads the evaluation by ID: %d %v", status, out)
+	}
+	scenario := eastTeam.get(api+"/cst/cost_scenarios/{id}", api+"/cst/cost_scenarios/scenario.eve")
+	summary := scenario["evaluations"].([]any)[0].(map[string]any)
+	members = slices.Sorted(maps.Keys(summary))
+	if !slices.Equal(members, []string{"evaluated_at", "evaluated_by", "evaluation_id", "number", "restricted", "scenario_version"}) ||
+		summary["restricted"] != true || summary["evaluation_id"] != eastEvaluation.EvaluationID || scenario["data"] == nil || scenario["content_hash"] == nil {
+		t.Errorf("a restricted evaluation summary holds %v: %v", members, summary)
+	}
+	for _, e := range p.get(api+"/cst/cost_scenarios/{id}", api+"/cst/cost_scenarios/scenario.eve")["evaluations"].([]any) {
+		if e := e.(map[string]any); e["restricted"] != false || e["total_minor"] == nil || e["result_hash"] == nil || e["verification_status"] == nil {
+			t.Errorf("an evaluation summary its caller may read: %v", e)
+		}
 	}
 	// A filter the route does not have, and one the context refuses, are answered as rejections.
 	for _, bad := range []string{"/cst/cost_snapshots?status=frozen", "/cst/cost_boms?document_profile=footwear", "/cat/items?stage=fit", "/cat/sample_approvals?stage=final"} {

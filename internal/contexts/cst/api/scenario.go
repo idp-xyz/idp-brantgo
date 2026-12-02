@@ -263,13 +263,19 @@ type ScenarioCommands interface {
 	EvaluateScenario(ctx context.Context, cmd EvaluateScenario) (EvaluationReceipt, error)
 }
 
-// EvaluationSummary is one evaluation of a scenario as its view lists it.
+// EvaluationSummary is one evaluation of a scenario as its view lists it, in one of two forms.
+// An evaluation cost_evaluation.get would show the caller is summarized in full, Restricted false.
+// One it would refuse with PERMISSION_DENIED (the caller sees the scenario and does not read an
+// input the evaluation bound) is summarized with Restricted true and what identifies it only: its
+// ID, its number, the scenario version it evaluated, who made it and when. Nothing of its result
+// is there: no hash of its input or result, no verification or comparison status, no total.
 type EvaluationSummary struct {
 	EvaluationID       string
 	Number             int64
 	ScenarioVersion    int64
 	EvaluatedBy        kernel.ActorRef
 	EvaluatedAt        time.Time
+	Restricted         bool
 	InputHash          string
 	ResultHash         string
 	VerificationStatus string
@@ -574,7 +580,9 @@ type ChargeDecision struct {
 
 // ScenarioQueries is CST's audited read side of scenarios.
 type ScenarioQueries interface {
-	// GetScenario returns a scenario the caller sees, audited as cost_scenario.get.
+	// GetScenario returns a scenario the caller sees, audited as cost_scenario.get. What each of
+	// its evaluations computed is in it only for a caller cost_evaluation.get would show that
+	// evaluation (EvaluationSummary).
 	GetScenario(ctx context.Context, scenarioID string) (ScenarioView, error)
 	// GetEvaluation returns an evaluation of a scenario the caller sees, audited as
 	// cost_evaluation.get. Every input it bound must still be readable by the caller (Python
