@@ -26,7 +26,7 @@
     "上游守卫行 FOR SHARE：经上游发布的守卫函数调用，按上下文代码字母序；公司授权守卫（authority_epoch）属于上游守卫",
     "ActionResult／CommitEvidence／审计／Outbox 追加",
     "上游的撤销、撤权与否认只以 FOR UPDATE 锁自己的守卫行，从不锁下游行；守卫锁边（Context Map relationships.guardLock）必须构成有向无环图，由构建器校验",
-    "S7（按代码补录，2026-11-26）：平台插件守卫 brant_ext.guard_plugin_active_v1 与公司授权守卫同属平台守卫，在授权行之后、业务上下文守卫之前以 FOR SHARE 调用（INQ rfq.save_draft、CST cost_scenario.evaluate、TRD 的 apparel 报价与订单命令及 GoalReadiness、TSK task.create），不按上下文代码字母序排入；TRD 对 apparel 报价先调 CAT SampleGuard v1 再调 CAT SkuGuard v1（服装设计 6.2 写的是相反顺序，实现保留 S7-02 合并时的顺序）；FUL 的 STL OverShipmentCreditGuard v1 紧随 STL PaymentConditionGuard v1。EXT 不调用任何上下文的守卫，守卫锁边仍无环。"
+    "S7（按代码补录，2026-12-01）：平台插件守卫 brant_ext.guard_plugin_active_v1 与公司授权守卫同属平台守卫，在授权行之后、业务上下文守卫之前以 FOR SHARE 调用（INQ rfq.save_draft、CST cost_scenario.evaluate、TRD 的 apparel 报价与订单命令及 GoalReadiness、TSK task.create），不按上下文代码字母序排入；TRD 对 apparel 报价先调 CAT SampleGuard v1 再调 CAT SkuGuard v1（服装设计 6.2 写的是相反顺序，实现保留 S7-02 合并时的顺序）；FUL 的 STL OverShipmentCreditGuard v1 紧随 STL PaymentConditionGuard v1。EXT 不调用任何上下文的守卫，守卫锁边仍无环。"
   ],
   "contexts": [
     {
@@ -855,7 +855,7 @@
           ],
           "goPackage": "internal/contexts/cst/internal/domain/scenario",
           "pythonSource": "integrated_model.py；rules.py；write_admission.py；resource_budget.py",
-          "notes": "freeze 冻结场景并生成唯一快照，结果绑定冻结前场景版本。 S5R-D24：报价成本组件随贸易术语：FCA、FOB、EXW 下主运费由买方承担，不进入我方报价成本；交货前的产地内陆运输、出口清关与 FOB 装船前费用由我方承担并计入。BRC-001 的 60.00 为 FCA 交货前的 pre_carriage。 S7-03：apparel 询价的场景须引用成本 BOM 修订（cost_bom_ref）并写明供货方式 sourcing_mode（full_package｜cut_make_trim，负责人决定 2026-11-26）；评估与冻结调用该模板唯一的 cost.estimate.v1 提供者，估算记录进评估结果的 estimate，成本 BOM 是绑定输入。generic 场景的结果文档、哈希与引擎版本不变。"
+          "notes": "freeze 冻结场景并生成唯一快照，结果绑定冻结前场景版本。 S5R-D24：报价成本组件随贸易术语：FCA、FOB、EXW 下主运费由买方承担，不进入我方报价成本；交货前的产地内陆运输、出口清关与 FOB 装船前费用由我方承担并计入。BRC-001 的 60.00 为 FCA 交货前的 pre_carriage。 S7-03：apparel 询价的场景须引用成本 BOM 修订（cost_bom_ref）并写明供货方式 sourcing_mode（full_package｜cut_make_trim，负责人决定 2026-11-27）；评估与冻结调用该模板唯一的 cost.estimate.v1 提供者，估算记录进评估结果的 estimate，成本 BOM 是绑定输入。generic 场景的结果文档、哈希与引擎版本不变。"
         },
         {
           "id": "CST-AGG-CostSnapshot",
@@ -8722,7 +8722,7 @@
       "errors": "BUSINESS_KEY_CONFLICT、REFERENCE_INVALID、REFERENCE_STALE",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-11-26 按代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
     },
     {
       "id": "CAT-INV-004",
@@ -8736,7 +8736,7 @@
       "errors": "INDEPENDENT_REVIEW_REQUIRED、SAMPLE_APPROVAL_REQUIRED、SAMPLE_SPEC_MISMATCH",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-11-26 按代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
     },
     {
       "id": "INQ-INV-003",
@@ -8750,7 +8750,7 @@
       "errors": "DOCUMENT_PROFILE_MISMATCH、PLUGIN_NOT_ENABLED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-11-26 按代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
     },
     {
       "id": "CST-INV-008",
@@ -8764,7 +8764,7 @@
       "errors": "PERMISSION_DENIED、BOM_UNVERIFIED、BOM_SIZE_GRADE_MISSING、BOM_SUBSTITUTION_UNAPPROVED、SCHEMA_INVALID",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-11-26 按代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
     },
     {
       "id": "CST-INV-009",
@@ -8778,7 +8778,7 @@
       "errors": "COST_INPUT_NOT_READY、BOM_SIZE_GRADE_MISSING、CHARGE_SCOPE_UNRESOLVED、CHARGE_DOUBLE_COUNT、DOCUMENT_PROFILE_MISMATCH、BOM_UNVERIFIED、REFERENCE_STALE、DEPENDENCY_NOT_SUPPORTED、PLUGIN_NOT_ENABLED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-11-26 按代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
     },
     {
       "id": "TRD-INV-025",
@@ -8792,7 +8792,7 @@
       "errors": "SAMPLE_APPROVAL_REQUIRED、SAMPLE_SPEC_MISMATCH、BOM_UNVERIFIED、BOM_SUBSTITUTION_UNAPPROVED、BOM_SIZE_GRADE_MISSING、REFERENCE_STALE、COST_SNAPSHOT_INELIGIBLE、APPROVAL_REQUIRED、APPROVAL_STALE、APPROVAL_REFERENCE_MISMATCH、DOCUMENT_PROFILE_MISMATCH、PLUGIN_NOT_ENABLED、PLUGIN_VERSION_INCOMPATIBLE",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-11-26 按代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
     },
     {
       "id": "TRD-INV-026",
@@ -8806,7 +8806,7 @@
       "errors": "DOCUMENT_PROFILE_MISMATCH、ORDER_NOT_FULFILLED、SAMPLE_SPEC_MISMATCH、SAMPLE_APPROVAL_REQUIRED、PLUGIN_NOT_ENABLED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-11-26 按代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
     },
     {
       "id": "QLT-INV-003",
@@ -8820,7 +8820,7 @@
       "errors": "QUALITY_RELEASE_EXCEEDS_CONFORMING、DOCUMENT_PROFILE_MISMATCH、PLUGIN_NOT_ENABLED、REFERENCE_INVALID、DEPENDENCY_NOT_SUPPORTED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-11-26 按代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
     },
     {
       "id": "FUL-INV-006",
@@ -8834,7 +8834,7 @@
       "errors": "DELIVERY_TOLERANCE_EXCEEDED、COMMERCIAL_RELEASE_BLOCKED、SHIPMENT_QUANTITY_EXCEEDED、DOCUMENT_PROFILE_MISMATCH",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-11-26 按代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
     },
     {
       "id": "FUL-INV-007",
@@ -8848,7 +8848,7 @@
       "errors": "PACKING_RATIO_MISMATCH、CONTAINER_CAPACITY_EXCEEDED、DOCUMENT_PROFILE_MISMATCH、PLUGIN_NOT_ENABLED、SCHEMA_INVALID",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-11-26 按代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
     },
     {
       "id": "STL-INV-015",
@@ -8862,7 +8862,7 @@
       "errors": "COMMERCIAL_RELEASE_BLOCKED、CREDIT_LIMIT_EXCEEDED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-11-26 按代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
     },
     {
       "id": "TSK-INV-005",
@@ -8876,7 +8876,7 @@
       "errors": "PLUGIN_NOT_ENABLED、EXECUTION_BUNDLE_INCOMPATIBLE、DOCUMENT_PROFILE_MISMATCH、PLUGIN_IN_USE、VERSION_CONFLICT、REQUIRED_CHECK_UNKNOWN、SAMPLE_APPROVAL_REQUIRED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "IMPLEMENTED（S7，2026-11-26 按代码补录；本机 E2，未经模拟评审与真人签核）"
+      "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；本机 E2，未经模拟评审与真人签核）"
     }
   ],
   "crossContextOrchestrations": [

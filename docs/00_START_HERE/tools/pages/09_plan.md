@@ -5,11 +5,11 @@ short: 工程实施总体计划 / Go V0.1
 kicker: IDP BRANT / 09 IMPLEMENTATION PLAN
 doc_title: 工程实施总体计划 · Go V0.1
 doc_desc: M0 与 S1—S8 · {{=wbsTasks}} 项工作 · Python 行为等价 · 服装插件与商业化交付闭环 · 角色、节奏与证据
-meta: 版本=V0.2 Candidate; 日期=2026-11-26（S7 状态回写）; 状态=候选 · 无已批准排期; 门禁=G0–G5 NO-GO
+meta: 版本=V0.2 Candidate; 日期=2026-12-01（S7 状态回写；代码与门禁为 2026-11-27）; 状态=候选 · 无已批准排期; 门禁=G0–G5 NO-GO
 stage: 09 · 工程实施总体计划
 eyebrow: IMPLEMENTATION PLAN
 search: 搜索工作编号、上下文、S7、S8 或验收
-foot: Implementation Plan V0.2 · 2026-11-24 · S7 status 2026-11-26
+foot: Implementation Plan V0.2 · 2026-11-24 · S7 status 2026-12-01
 ---
 <span class="scope-badge">PLAN CANDIDATE / M0–S8 · {{=wbsTasks}} TASKS / NO APPROVED SCHEDULE</span>
 
@@ -84,11 +84,11 @@ S5 完成后，2026-11-13 的 S5R 模拟签核（证据层级 E0，不是真人�
 
 ## 09B S7 服装行业插件与可交付产品闭环 {#s9b}
 
-2026-11-24 依据对照 SAP 外贸套件与富通天下外贸系统的客观差距评估，正式将以下 9 项工作纳入 S7，把无头后端核心升级为可直接交付服装与一般贸易出口企业上线使用的完整产品。服装行业插件（`S7-01`—`S7-04`）的详细设计见 [服装行业插件详细设计说明书 V0.1](../05_TACTICAL_DDD/07_IDP_Brant_Apparel_Industry_Plugin_Detailed_Design_V0.1.html)；它原是编码前文件，2026-11-26 已按实现回写。
+2026-11-24 依据对照 SAP 外贸套件与富通天下外贸系统的客观差距评估，正式将以下 9 项工作纳入 S7，把无头后端核心升级为可直接交付服装与一般贸易出口企业上线使用的完整产品。服装行业插件（`S7-01`—`S7-04`）的详细设计见 [服装行业插件详细设计说明书 V0.1](../05_TACTICAL_DDD/07_IDP_Brant_Apparel_Industry_Plugin_Detailed_Design_V0.1.html)；它原是编码前文件，2026-12-01 已按实现回写。
 
 {{wbs_tasks phase=S7}}
 
-### S7 的实际状态（2026-11-26）
+### S7 的实际状态（2026-12-01 复核）
 
 服装行业插件的四项（`S7-01`—`S7-04`）代码已建成。它们的状态不同，区别只在代码在哪里、有没有远程 CI：
 
@@ -96,10 +96,10 @@ S5 完成后，2026-11-13 的 S5R 模拟签核（证据层级 E0，不是真人�
 |---|---|---|---|
 | `S7-01` 插件底座与防混单 | `DONE_CI` | `main`，拉取请求 #17，合并提交 `d536161`（2026-11-24） | 该提交的 GitHub Actions 推送运行 [45388078660](https://github.com/idp-xyz/idp-brantgo/actions/runs/45388078660) 成功 |
 | `S7-02` 款色码、样衣与成本 BOM | `DONE_LOCAL` | 交付物在 `main`，拉取请求 #18，合并提交 `f209800`（2026-11-26）；验收里的分码估算与起染量分摊由 `S7-03` 的成本提供者实现，在本机分支 | #18 的推送运行 [45808514661](https://github.com/idp-xyz/idp-brantgo/actions/runs/45808514661) 成功，但它不含估算与分摊，所以不写 `DONE_CI` |
-| `S7-03` 插件本体、短溢装、质检、配比与装柜 | `DONE_LOCAL` | **本机分支 `s7/03-apparel-plugin`，尖端 `4e0926b`；截至 2026-11-26 没有推送，不在 `main` 上** | 本机门禁（下） |
+| `S7-03` 插件本体、短溢装、质检、配比与装柜 | `DONE_LOCAL` | **本机分支 `s7/03-apparel-plugin`，尖端 `4e0926b`；截至 2026-12-01 没有推送，不在 `main` 上** | 本机门禁（下） |
 | `S7-04` AI 行业契约与执行包指纹 | `DONE_LOCAL` | 同上分支 | 本机门禁（下）；脚本化评测 17 族 85／85，**没有真实模型运行** |
 
-`4e0926b` 的本机门禁（2026-11-26 UTC，WSL Ubuntu 24.04，PostgreSQL 16 容器 `brant-pg16-s703m`）：`CI=true make check` 退出 0；`CI=true make integration SHARDS=4` 退出 0，881 个 bootstrap 测试各一次，另 221 个包；`CI=true make ai-eval` 退出 0，脚本化 17 族 85 次全部通过（13 族适用于真实模型，`an08`、`reads`、`feedback`、`apparel_ct14` 四族只在脚本上成立）。没有执行 `make race`、`make ai-eval-live`、`make eer-live`。证据与源码快照在 [17_S7_EVIDENCE](17_S7_EVIDENCE/README.md)。
+`4e0926b` 的本机门禁（2026-11-26 19:10—19:20 UTC，UTC+8 为 2026-11-27，WSL Ubuntu 24.04，PostgreSQL 16 容器 `brant-pg16-s703m`）：`CI=true make check` 退出 0；`CI=true make integration SHARDS=4` 退出 0，881 个 bootstrap 测试各一次，另 221 个包；`CI=true make ai-eval` 退出 0，脚本化 17 族 85 次全部通过（13 族适用于真实模型，`an08`、`reads`、`feedback`、`apparel_ct14` 四族只在脚本上成立）。没有执行 `make race`、`make ai-eval-live`、`make eer-live`。证据与源码快照在 [17_S7_EVIDENCE](17_S7_EVIDENCE/README.md)。
 
 `APP-T01`—`APP-T13` 各由哪些测试证明、哪一半没有被证明，实现与设计的 29 处差异，以及 13 项未建成与已知限制，都写在设计文件的第 09、11 章与各章末尾，本计划不重复。六项业务参数 `APP-D01`—`APP-D06` 仍待真实服装业务角色确认。
 

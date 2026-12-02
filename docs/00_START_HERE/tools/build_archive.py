@@ -29,7 +29,7 @@ DOCS = TOOLS.parents[1]
 GO_REPO = DOCS.parent  # the idp-brantgo Go module that holds this archive in docs/
 PY_PACKAGE_NAME = "IDP_Brant_T04_A46采购准备_V0.50"  # Python V0.50 reference package, archived in 90_ORIGINAL_SOURCES
 ARCHIVE_VERSION = "1.15"
-ARCHIVE_DATE = "2026-11-26"
+ARCHIVE_DATE = "2026-12-01"
 M0_REPORT = "10_M0_ENGINEERING_BASELINE/05_IDP_Brant_M0_Execution_Report_V1.0.html"
 M0_EVIDENCE = "10_M0_ENGINEERING_BASELINE/06_M0_EVIDENCE"
 S1_EVIDENCE = "09_IMPLEMENTATION_PLAN/05_S1_EVIDENCE"
@@ -44,7 +44,7 @@ S4_FOLLOWUP_EVIDENCE = S4_EVIDENCE + "/10_followup_20261120"
 # V1.11 (2026-11-23): S6 local evidence. This snapshot is the one current Go sources must match.
 # The V1.10 follow-up file stays the record of 2026-11-20.
 S6_EVIDENCE = "09_IMPLEMENTATION_PLAN/15_S6_EVIDENCE"
-# V1.15 (2026-11-26): the apparel plugin (S7-01..S7-04) as built. This snapshot (local branch
+# V1.15 (built 2026-12-01; code and gates of 2026-11-27, UTC+8): the apparel plugin (S7-01..S7-04) as built. This snapshot (local branch
 # s7/03-apparel-plugin at 4e0926b, not on main) is the one current Go sources must match; the S6 file
 # stays the record of 8066e1c.
 S7_EVIDENCE = "09_IMPLEMENTATION_PLAN/17_S7_EVIDENCE"
@@ -1370,7 +1370,7 @@ def inc_app_kpis(a):
 
 def inc_app_adrs(a):
     rows = [[code(x["id"]), x["title"], x["decision"], x["rationale"], x["implementation"], tag(x["status"], "cand")] for x in APPAREL["adrs"]]
-    return table(["裁决编号", "主题", "设计决定", "工程依据", "实现情况（2026-11-26）", "状态"], rows, "compact")
+    return table(["裁决编号", "主题", "设计决定", "工程依据", "实现情况（代码 2026-11-27，回写 2026-12-01）", "状态"], rows, "compact")
 
 
 def inc_app_migrations(a):
@@ -1415,7 +1415,7 @@ def inc_app_tests(a):
 
 def inc_app_slices(a):
     rows = [[s["slice"], s["units"], s["deliverables"], s["gate"], s["status"]] for s in APPAREL["slices"]]
-    return table(["实施切片", "单元拆分", "设计的核心交付物", "设计的退出门禁", "实际状态（2026-11-26）"], rows, "compact")
+    return table(["实施切片", "单元拆分", "设计的核心交付物", "设计的退出门禁", "实际状态（2026-12-01 复核）"], rows, "compact")
 
 
 def inc_app_deviations(a):
@@ -1778,7 +1778,7 @@ def write_registry(pages: list[str]) -> None:
         "archive_version": ARCHIVE_VERSION, "as_of": ARCHIVE_DATE, "product": "IDP Brant · AI-Native Trade Operations Platform（中国 B2B 出口业务版）",
         "standard": "IDP-Cargo 主档案 V2.9（01–12 阶段、证据分级、门禁与 Go-first 工程基线）",
         "implementation_language": "Go (Golang)",
-        "go_repository": "idp-brantgo（根目录 Go Module go.idp.xyz/idp-brant；公开远程仓库 idp-xyz/idp-brantgo（2026-11-11 由个人账号 idpxyz 转入），GitHub Actions 通过；M0 完成，S1、S2、S3、S4（含 S5R 修订轮）、S5 完成；S6 六项工作（S6-01—S6-05、S6-07）于 2026-11-23 在 07601c8 与 8066e1c 通过远程 CI（DONE_CI），S6-06 仍为 PARTIAL；2026-11-24 补齐 R1 公开支持矩阵、授权、部署组合与服务边界候选规格（16_…html），BIP 永久退出；G5 仍为模拟 NO-GO；main 为受保护分支，只要求 brant-ci 通过；2026-11-26 服装行业插件的 S7-01（拉取请求 #17）与 S7-02 的交付物（#18）在 main 并有远程 CI，S7-03 与 S7-04 在本机分支 s7/03-apparel-plugin（尖端 4e0926b），没有推送、不在 main 上，没有远程 CI）",
+        "go_repository": "idp-brantgo（根目录 Go Module go.idp.xyz/idp-brant；公开远程仓库 idp-xyz/idp-brantgo（2026-11-11 由个人账号 idpxyz 转入），GitHub Actions 通过；M0 完成，S1、S2、S3、S4（含 S5R 修订轮）、S5 完成；S6 六项工作（S6-01—S6-05、S6-07）于 2026-11-23 在 07601c8 与 8066e1c 通过远程 CI（DONE_CI），S6-06 仍为 PARTIAL；2026-11-24 补齐 R1 公开支持矩阵、授权、部署组合与服务边界候选规格（16_…html），BIP 永久退出；G5 仍为模拟 NO-GO；main 为受保护分支，只要求 brant-ci 通过；截至 2026-12-01，服装行业插件的 S7-01（拉取请求 #17）与 S7-02 的交付物（#18）在 main 并有远程 CI，S7-03 与 S7-04 在本机分支 s7/03-apparel-plugin（尖端 4e0926b），没有推送、不在 main 上，没有远程 CI）",
         "status": "DESIGN_CANDIDATE_ARCHIVE_WITH_M0_BASELINE_AND_S1_PARTIAL", "production_ready": False,
         "gates": G1["productGates"], "gate_mapping": G1["gateMapping"],
         "versioning_policy": "Latest means the most recent design candidate, not approved or implemented",
@@ -1821,7 +1821,7 @@ def write_registry(pages: list[str]) -> None:
             "V1.12 R1 发布规格候选（2026-11-24，基于 main 8066e1c／ece31a1）：新增 09 阶段 16_IDP_Brant_R1_Release_Specification_and_G5_Package_V0.1.html，系统整编 G5 所需的公开支持矩阵（F01—F29、CN-F01—CN-F08、CN-M01—CN-M06、S01—S06、Q01 与 BIP 永久退出）、授权（运行时 RBAC／SoD／F2／RLS 与待签核发布授权）、部署组合（D-01—D-04 与禁止形态、容量与恢复实测含 6.403 s 中继 P95 未达标）与服务边界（18 上下文单写者、552 OpenAPI 3.1 路径、Outbox／Inbox 与外部 ACL）。不改产品 Go 代码；S6-06 仍为 PARTIAL，G5 仍为模拟 NO-GO。",
             "V1.13 产品说明 V1.0（2026-11-24，基于 main 48f0c1c／代码 8066e1c）：在 01 阶段新增图文并茂的完整产品说明 05_IDP_Brant_Product_Manual_V1.0.html，内联 7 张确定性矢量架构与业务图表（业务全景与 18 能力域、BRC-001 经济账瀑布、AI-Native Q01 九步与三道防线、商业放行五重闸门与 SoD、中国出口 CN-M01 三线核对与外部边界、科学验证金字塔与实测数据看板、模块化单体部署拓扑），系统阐述产品定位、业务规则、AI 安全协同、中国配置、架构部署及诚实的实测局限。不改 Go 代码，G0–G5 门禁状态不变，BIP 永久退出。",
             "V1.14 服装行业插件详细设计与 S7–S8 完整路线（2026-11-24，基于 main 80e94b5／代码 8066e1c）：遵循「设计文档先行」，在 05 阶段新增 07_IDP_Brant_Apparel_Industry_Plugin_Detailed_Design_V0.1.html（含 7 项 ADR、分码单耗、MCQ 起染费、短溢装容差、箱规装柜、10 迁移、13 命令、13 错误码与 APP-T01—T13）；同时在 09 阶段实施总计划与 WBS 中正式新增 S7（服装插件与可交付产品闭环，S7-01—S7-09，9 项）与 S8（复杂外贸专项与规模化商业发布，S8-01—S8-04，4 项），WBS 总计 107 项，完整纳入对照 SAP／富通天下的六大差距。不改 M0–S6 已完成项状态与任何 Go／SQL 代码；BIP 永久退出，G0–G5 仍为 NO-GO。",
-            "V1.15 服装行业插件按实现回写（2026-11-26，main 6d3e9a2 ＋ 本机分支 s7/03-apparel-plugin 4e0926b）：服装行业插件（S7-01—S7-04）已建成，本版让设计源与档案说代码现在做的事。05 阶段 07 号设计文件由“编码前”改为“已实现”，逐章标出 29 处实现与设计的差异（供货方式 full_package／cut_make_trim、溢装增量信用预先占用且预付订单不能溢装、插件快照是表、政策在 pricing_policy.apparel、第二个执行包 q01.agent.apparel、21 个迁移），APP-T01—T13 的证明测试与未证明的部分，以及 13 项未建成与已知限制。Context Map 补登记 7 条关系并为 12 条关系补契约（89 条关系、30 条守卫锁边、无环），允许清单经 make allowlist 多出 ful→cat、mfg→trd、qlt→cat；战术模型补录 CAT 的两个原轮廓聚合、CST 的成本 BOM 聚合与 12 条不变量；错误码目录写明 13 个服装码在哪里返回与既有码的新用法，没有新增错误码。WBS：S7-01 为 DONE_CI（#17，推送运行 45388078660）；S7-02 为 DONE_LOCAL（交付物在 main，#18，推送运行 45808514661；验收里的估算与分摊在本机分支）；S7-03、S7-04 为 DONE_LOCAL，代码没有推送、不在 main 上，没有远程 CI；S7-06 为 PARTIAL（前端在另一仓库，本档案无证据）。证据在 09 阶段 17_S7_EVIDENCE：4e0926b 的源码快照、本机门禁（make check 0；集成 0，881 个 bootstrap 测试；脚本化评测 17 族 85／85）与 S7-01、S7-02 的远程运行。没有执行 make race、make ai-eval-live、make eer-live；三个新评测族没有在真实模型上跑过；APP-D01—D06 没有行业人士确认。本版不改 Go、SQL 或测试；G0–G5 仍为 NO-GO。",
+            "V1.15 服装行业插件按实现回写（2026-12-01 归档；代码与门禁为 2026-11-27，UTC+8，门禁日志的 UTC 时间是 2026-11-26 19:10—19:20；main 6d3e9a2 ＋ 本机分支 s7/03-apparel-plugin 4e0926b）：服装行业插件（S7-01—S7-04）已建成，本版让设计源与档案说代码现在做的事。05 阶段 07 号设计文件由“编码前”改为“已实现”，逐章标出 29 处实现与设计的差异（供货方式 full_package／cut_make_trim、溢装增量信用预先占用且预付订单不能溢装、插件快照是表、政策在 pricing_policy.apparel、第二个执行包 q01.agent.apparel、21 个迁移），APP-T01—T13 的证明测试与未证明的部分，以及 13 项未建成与已知限制。Context Map 补登记 7 条关系并为 12 条关系补契约（89 条关系、30 条守卫锁边、无环），允许清单经 make allowlist 多出 ful→cat、mfg→trd、qlt→cat；战术模型补录 CAT 的两个原轮廓聚合、CST 的成本 BOM 聚合与 12 条不变量；错误码目录写明 13 个服装码在哪里返回与既有码的新用法，没有新增错误码。WBS：S7-01 为 DONE_CI（#17，推送运行 45388078660）；S7-02 为 DONE_LOCAL（交付物在 main，#18，推送运行 45808514661；验收里的估算与分摊在本机分支）；S7-03、S7-04 为 DONE_LOCAL，代码没有推送、不在 main 上，没有远程 CI；S7-06 为 PARTIAL（前端在另一仓库，本档案无证据）。证据在 09 阶段 17_S7_EVIDENCE：4e0926b 的源码快照、本机门禁（make check 0；集成 0，881 个 bootstrap 测试；脚本化评测 17 族 85／85）与 S7-01、S7-02 的远程运行。没有执行 make race、make ai-eval-live、make eer-live；三个新评测族没有在真实模型上跑过；APP-D01—D06 没有行业人士确认。本版不改 Go、SQL 或测试；G0–G5 仍为 NO-GO。",
             "V1.5 S1 完成：交易档案、地址与服务方角色、货号映射、brant-cli 基础演示；T01 与共享基础 73 个 Python 测试中 67 个移植、2 个有意背离、3 个不适用。",
             "Python 测试通过数与 M0 的 Go 测试都不计入业务验收；G0、G1、G2、G3、G4、G5 仍为 NO-GO（G5 为 2026-11-23 的模拟结论）；S5 没有 Python 对等测试，S4 以 Q01 V0.1 的任务向量为对等参考，S6 没有 Python 对等测试。",
         ],

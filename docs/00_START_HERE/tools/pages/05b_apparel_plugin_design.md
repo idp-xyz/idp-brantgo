@@ -5,31 +5,32 @@ short: 服装行业插件详细设计 V0.1（已实现）
 kicker: IDP BRANT / 05 TACTICAL DDD / APPAREL INDUSTRY PLUGIN DETAILED DESIGN V0.1
 doc_title: 服装行业插件（industry.apparel）详细设计 V0.1 · 已实现，按代码回写
 doc_desc: trade-extension.v1 扩展点底座 · CAT 款色码与样衣批准 · CST 分码单耗 BOM、MCQ 起染费与替代审批 · 大货短溢装容差 · QLT/FUL 质检配比与装柜测算 · AI 行业契约
-meta: 版本=V0.1 设计＋实现回写; 日期=2026-11-26（设计 2026-11-24）; 代码=main 6d3e9a2（S7-01、S7-02）＋本机分支 4e0926b（S7-03、S7-04，未在 main）; 依据=ADR-BR-008 · 基线第 2.3/5/8.8/15.5/18 章; 证据层级=E2 本机；S7-03、S7-04 无远程 CI、无真实模型评测
+meta: 版本=V0.1 设计＋实现回写; 日期=2026-12-01 回写（设计 2026-11-24，代码 2026-11-27）; 代码=main 6d3e9a2（S7-01、S7-02）＋本机分支 4e0926b（S7-03、S7-04，未在 main）; 依据=ADR-BR-008 · 基线第 2.3/5/8.8/15.5/18 章; 证据层级=E2 本机；S7-03、S7-04 无远程 CI、无真实模型评测
 stage: 05 · 战术 DDD
 eyebrow: APPAREL PLUGIN DESIGN
 search: 搜索 ADR-BR-EXT、SampleApproval、CostBOM、供货方式、短溢装、装柜、差异、未建成或用例
-foot: Apparel Industry Plugin Detailed Design V0.1 · implemented, written back 2026-11-26 · E2 local
+foot: Apparel Industry Plugin Detailed Design V0.1 · implemented, written back 2026-12-01 · E2 local
 ---
-<span class="scope-badge">DETAILED DESIGN V0.1 · IMPLEMENTED · S7-01, S7-02 ON MAIN · S7-03, S7-04 ON LOCAL BRANCH 4e0926b, NOT ON MAIN · WRITTEN BACK 2026-11-26</span>
+<span class="scope-badge">DETAILED DESIGN V0.1 · IMPLEMENTED · S7-01, S7-02 ON MAIN · S7-03, S7-04 ON LOCAL BRANCH 4e0926b, NOT ON MAIN · WRITTEN BACK 2026-12-01</span>
 
 <h2>以扩展点而非第 19 个上下文的方式，在确定性核价、守卫锁序与 AI 契约下交付服装行业包</h2>
 
-<p class="lede">本文件是 <b>IDP Brant 服装行业插件（<code>industry.apparel</code>，版本 <code>0.1.0</code>，契约 <code>trade-extension.v1</code>）</b>及其前置能力的详细设计说明书。它在 2026-11-24 作为编码前文件写成（档案 V1.14）；本版（V1.15，2026-11-26）按已合并的代码回写：设计的推理保留原样，每一章末尾标出实现与设计不同的地方和原因，没有建成的部分集中在第 11 章。设计严格依据《产品与研发范围基线 V1.0》第 2.3、5.1—5.8、8.8、15.5、18.1—18.4 章、附录 B Schema 与 <code>ADR-BR-008</code>，并对照 SAP Fashion 与中国服装外贸实战要求逐项对齐 <code>main</code> 分支当前代码（<code>8066e1c</code> / <code>80e94b5</code>）：保留 18 个限界上下文的单写者权威与无环守卫锁拓扑，通过平台扩展底座（<code>brant_ext</code>）与四个上下文的显式扩展点，完整补齐产品能力目录 <code>F13</code>（款色码矩阵、样衣批准、分码单耗 CostBOM、面料起染费 MCQ 与打样版费、替代物料审批、大货短溢装容差与增量信用守卫、服装质检参数、尺码装箱配比及箱规装柜测算）及对应 AI 行业契约。</p>
+<p class="lede">本文件是 <b>IDP Brant 服装行业插件（<code>industry.apparel</code>，版本 <code>0.1.0</code>，契约 <code>trade-extension.v1</code>）</b>及其前置能力的详细设计说明书。它在 2026-11-24 作为编码前文件写成（档案 V1.14）；本版（V1.15，2026-12-01）按 2026-11-27 的代码（本机分支 `4e0926b`）回写：设计的推理保留原样，每一章末尾标出实现与设计不同的地方和原因，没有建成的部分集中在第 11 章。设计严格依据《产品与研发范围基线 V1.0》第 2.3、5.1—5.8、8.8、15.5、18.1—18.4 章、附录 B Schema 与 <code>ADR-BR-008</code>，并对照 SAP Fashion 与中国服装外贸实战要求逐项对齐 <code>main</code> 分支当前代码（<code>8066e1c</code> / <code>80e94b5</code>）：保留 18 个限界上下文的单写者权威与无环守卫锁拓扑，通过平台扩展底座（<code>brant_ext</code>）与四个上下文的显式扩展点，完整补齐产品能力目录 <code>F13</code>（款色码矩阵、样衣批准、分码单耗 CostBOM、面料起染费 MCQ 与打样版费、替代物料审批、大货短溢装容差与增量信用守卫、服装质检参数、尺码装箱配比及箱规装柜测算）及对应 AI 行业契约。</p>
 
 ::: cover
 - 设计依据 | `ADR-BR-008`（行业插件是扩展点而非限界上下文）、`ADR-BR-004` 方案 B（事务内守卫 `FOR SHARE`）、`ADR-BR-011`（确定性锁序）及产品基线第 5/8.8/15.5/18 章。
-- 文档状态 | **已实现，E2 本机证据**。切片 A、B（WBS S7-01、S7-02）在 `main` 上（拉取请求 #17、#18），有远程 CI；切片 C、D（S7-03、S7-04）在本机分支 `s7/03-apparel-plugin`（尖端 `4e0926b`），截至 2026-11-26 **没有推送、不在 `main` 上**，没有远程 CI，也没有真实模型评测。七项裁决未经评审签核。
+- 文档状态 | **已实现，E2 本机证据**。切片 A、B（WBS S7-01、S7-02）在 `main` 上（拉取请求 #17、#18），有远程 CI；切片 C、D（S7-03、S7-04）在本机分支 `s7/03-apparel-plugin`（尖端 `4e0926b`），截至 2026-12-01 **没有推送、不在 `main` 上**，没有远程 CI，也没有真实模型评测。七项裁决未经评审签核。
 - 边界声明 | 本设计覆盖软件插件与前置聚合的完整闭环；**不包含**排料／裁床优化、完整 PLM 打样工单流、车间排产 MRP/MES 或公网第三方插件沙箱市场；BIP 已永久退出路线，不在任何桥接范围内。
 :::
 
 {{app_kpis}}
 
-> [!warn] 回写说明（2026-11-26）：怎么读这份文件
+> [!warn] 回写说明（2026-12-01）：怎么读这份文件
 > 1. **正文是设计，章末是实现。** 第 01 至 10 章的正文保留编码前的设计表述，包括当时的编号与数字；每章末尾的“实现情况与差异”写的是代码现在的行为。两处不一致时，以章末与代码为准。
 > 2. **差异的来源。** 差异来自四个实现单元的决定、两轮独立评审的修复与一项负责人决定（供货方式 `full_package`／`cut_make_trim`）。每条差异都对照代码、迁移目录与测试名核对过；没能核对的写在单元报告里，没有写进本文件。
 > 3. **状态不多说。** S7-03 与 S7-04 的代码只在本机分支上通过了门禁（`make check`、PostgreSQL 16 集成 881 个 bootstrap 测试、脚本化评测 17 族 85／85），证据见 [17_S7_EVIDENCE](../09_IMPLEMENTATION_PLAN/17_S7_EVIDENCE/README.md)。它们没有在远程 CI 上跑过，三个新评测族没有在真实模型上跑过。
-> 4. **业务默认值仍待确认。** `APP-D01`—`APP-D06` 六项参数以合成默认值通过了自动化测试，没有经过真实服装业务角色确认（第 10.2 节）。
+> 4. **日期。** 本版在 2026-12-01 归档。所记的代码与门禁是 2026-11-27 的（UTC+8；门禁日志的 UTC 时间是 2026-11-26 19:10—19:20）。“没有推送、不在 `main` 上、没有远程 CI”在 2026-12-01 复核过，仍然如此。
+> 5. **业务默认值仍待确认。** `APP-D01`—`APP-D06` 六项参数以合成默认值通过了自动化测试，没有经过真实服装业务角色确认（第 10.2 节）。
 
 ## 01 设计目标、核心架构裁决与范围边界 {#s1}
 
@@ -58,7 +59,7 @@ foot: Apparel Industry Plugin Detailed Design V0.1 · implemented, written back 
 | 质检、装箱与装柜（`QLT`/`FUL`） | 服装检验扩展参数（色差、水洗缩水、尺寸公差、色批／缸号）；装箱尺码配比（Assortment / Ratio Pack）、同色批约束、**箱规长宽高 CBM／毛净重推算与 20GP/40GP/40HQ 装柜容积载重校核** | 不做 3D 拼柜排箱算法，也不以插件检验参数替代核心 `QualityReleaseGuard v1` 或五重商业放行闸门 |
 | 轻 CRM 桥接与 AI | `CRM` 开启时条件加载 `apparel.crm.bridge`，`CRM` 关闭时不加载且不反向强制安装 CRM；对接附录 B 五项 AI 行业契约与 `ExecutionBundle` 指纹 | 不允许第三方公网任意上传动态加载代码；不宣称同进程硬沙箱；**不涉及 BIP** |
 
-### 1.4 实现情况（2026-11-26）
+### 1.4 实现情况（代码 2026-11-27，回写 2026-12-01）
 
 {{app_slices}}
 
@@ -206,7 +207,7 @@ type InspectionValidator interface {
 }
 ```
 
-### 2.3 实现情况与差异（2026-11-26）
+### 2.3 实现情况与差异（代码 2026-11-27，回写 2026-12-01）
 
 清单与设计逐字段一致（`internal/foundation/plugin/manifest.go` 的 `ApparelManifest()`），清单哈希自 S7-01 起没有变过；`dependency-check` 的四条规则都在 `make check` 里执行。插件的规则集另由 `TestTheRuleSetIsPinnedToThePluginVersion` 钉在版本 0.1.0 上（规则标识、检查、任务档案、语义映射与声明的动作），它看不到只改规则的 Go 代码而不改标识的改动。
 
@@ -262,7 +263,7 @@ CREATE FUNCTION brant_cat.guard_sample_approved_v1(
 $$;
 ```
 
-### 3.3 实现情况与差异（2026-11-26）
+### 3.3 实现情况与差异（代码 2026-11-27，回写 2026-12-01）
 
 两个聚合按设计实现（S7-02，`cat/000005`、`cat/000006`，已在 `main`），战术模型里的条目已从“轮廓聚合”改为实际内容（`CAT-INV-003`、`CAT-INV-004`）。上面的 SQL 是设计时的签名；现在的 `guard_sample_approved_v1` 多答一列 `approved_at`（`cat/000008`），参数与锁不变。读取 `GET /api/brant/v1/cat/items/{id}` 与 `GET /api/brant/v1/cat/sample_approvals/{id}` 都在。
 
@@ -319,7 +320,7 @@ $$;
 - **绝不倒写已发生事实**：替代审批只作用于新修订和尚未执行的后续单据，**严禁原地修改已发料（`STK`/`MFG` `material.handover`）、已加工（`MFG` 委外单）及已交付（`PUR`/`FUL`）的历史事实**。
 - **`CostBOMGuard v1`**（`brant_cst.guard_cost_bom_current_v1`）：在 `CST` 冻结快照与 `TRD` 冻结／激活报价的事务中以 `FOR SHARE` 锁住 `cost_bom` 根行，确保引用的 BOM 修订仍为 `verified` 当前版且不存在未决阻断替代。
 
-### 4.4 实现情况与差异（2026-11-26）
+### 4.4 实现情况与差异（代码 2026-11-27，回写 2026-12-01）
 
 成本 BOM、分码单耗、起染量与版费附加、替代申请都已实现（S7-02 的 `cst/000004`、`cst/000005` 在 `main`；S7-03 的 `cst/000006`、`cst/000007` 在本机分支）。估算由 `cost_scenario.evaluate` 与 `cost_snapshot.freeze` 调用，结果进入评估文档的 `estimate`，成本 BOM 是绑定输入；generic 场景的结果文档、哈希与引擎版本不变。4.2 的公式 1 至 6 按原文实现，但**是否计入成本取决于供货方式**，这是设计没有的一层：
 
@@ -381,7 +382,7 @@ $$;
     3. **集装箱容积与载重校核**：指定整柜类型时，计算精确体积利用率（%）与载重利用率（%）；若总 CBM 超出目标柜型配置净容积（如 `40HQ` 常用净容积 `68.000 CBM`）或总毛重超限重上限，拒绝 **`422 CONTAINER_CAPACITY_EXCEEDED`** 并返回需拆柜／升级柜型提示；
     4. **核价前置复用**：经核实的箱规规格可同步供 `CST MeasurementSnapshot` 引用，使海运按方／按柜费用分摊与实际出运单证保持同一口径。
 
-### 5.5 实现情况与差异（2026-11-26）
+### 5.5 实现情况与差异（代码 2026-11-27，回写 2026-12-01）
 
 5.1 至 5.4 都已实现，规则写进了战术模型（`INQ-INV-003`、`TRD-INV-025`、`TRD-INV-026`、`QLT-INV-003`、`FUL-INV-006`、`FUL-INV-007`、`STL-INV-015`）。实际的成员名：报价的 `delivery_tolerance { short_pct, over_pct, per_line_short_pct, per_line_over_pct }`、`apparel_waivers [ { kind, reason } ]`，审核决定的 `plugin_approval { snapshot_sha256, rule_ids }`，检验的 `apparel_item_id` 与 `apparel_checks`，装箱的 `assortment`、`carton_spec`、`container_type`、`container_spec_ref`、`packages[i].remainder`、`contents[j].dye_lot_no`。这些成员都不在 Q01 的工具模式里；generic 单据带上它们一律答 `DOCUMENT_PROFILE_MISMATCH`，不带时编码与哈希同以前。
 
@@ -411,7 +412,7 @@ $$;
   6. 依次调 `brant_inq`（`RfqGuard v1`）→ `brant_pol`（`ConfigGuard v1`）→ `brant_pty`（`TradingProfileGuard v1` / `AddressRoleGuard v1`）**`FOR SHARE`**。
 - **死锁免疫性**：所有上游守卫严格沿 Context Map DAG 拓扑单向向下调用，且同类对象按主键字典序排序加锁；`FUL shipment.confirm` 在检查 `apparel` 溢装容差增量信用时，仍严格遵守既有 `FUL` 锁序（`OrderGuard v1` 读取容差 → `PaymentConditionGuard` 校验增量信用），不引入任何反向锁边；既有 `build_archive.py` 守卫锁环检测（后续更新至 29 条守卫锁边）继续保持**严格无环**。
 
-### 6.3 实现情况与差异（2026-11-26）
+### 6.3 实现情况与差异（代码 2026-11-27，回写 2026-12-01）
 
 Manifest 的位置与设计一致（`ext` 在 `ref` 之后、`evd` 之前）；`contexts.txt` 的注释另写明 `mfg` 的读取会调用 TRD 的 OrderProfile v1，以及 `tsk` 与 `ai` 调用 `ext` 的守卫。apparel 报价冻结、生效与替代的实际锁序：报价根 `FOR UPDATE` → 授权行 → `brant_ext` 守卫 → CAT SampleGuard v1 → CAT SkuGuard v1、CST AdoptabilityGuard v1 与 CostBOMGuard v1（修订一次、每个尺码一次）→ INQ、POL、PTY 的守卫，均 `FOR SHARE`，然后才是纯函数校验器与写入。这些守卫关系现在都登记在 Context Map 里（03 阶段“S7 服装插件补登记的运行时关系”）。
 
@@ -441,7 +442,7 @@ Manifest 的位置与设计一致（`ext` 在 `ref` 之后、`evd` 之前）；`
   - **不可降级铁律**：检查项是否 `required` 由平台注册表决定，**插件返回 `required=false` 绝对不能取消平台必检**；若任一必检返回 `unknown` 或 `error`（如依赖不可达），`TSK` 将任务置入 `waiting_external` 而非 `completed`；自然语言声称“样衣已OK”彻底无效。
 - **`ExecutionBundle` 插件指纹绑定（`ADR-BR-EXT-006`）**：在 `migrations/ai/000006_ai_bundle_plugins.sql` 中为 `ExecutionBundle` 增加 `plugins_json`（按 `id` 排序的 `{id, version, contract_version, manifest_sha256}`），参与 bundle 规范化 SHA-256。一旦服装插件从 `0.1.0` 升级至 `0.2.0`，在途 AI 任务在下一次轮询时自动触发 `EXECUTION_BUNDLE_INCOMPATIBLE`（`CT14`），0 模型调用安全暂停等待人工接管或显式迁移。
 
-### 7.3 实现情况与差异（2026-11-26）
+### 7.3 实现情况与差异（代码 2026-11-27，回写 2026-12-01）
 
 生命周期按 7.1 实现（S7-01）；AI 一侧按 7.2 实现（S7-04），实际的名称：
 
@@ -478,7 +479,7 @@ Manifest 的位置与设计一致（`ext` 在 `ref` 之后、`evd` 之前）；`
 
 既有错误码的新用法（没有新增错误码）：`CHARGE_DOUBLE_COUNT`（cut_make_trim 下的加工费行或尺码加工加价）、`COST_INPUT_NOT_READY`（apparel 场景没有成本 BOM、没有供货方式或材料没有价格）、`CHARGE_SCOPE_UNRESOLVED`（起订量阈值与金额只给其一）、`COMMERCIAL_RELEASE_BLOCKED`（溢装增量未被信用占用覆盖）、`QUALITY_RELEASE_EXCEEDS_CONFORMING`（apparel 检验项判定不通过）、`ORDER_NOT_FULFILLED`（未达短装下限）、`VERSION_CONFLICT`（`plugin.disable` 所读的行版本已变）、`EXECUTION_BUNDLE_INCOMPATIBLE`（路径 `/execution_bundle/plugins/<插件标识>`）、`DOCUMENT_PROFILE_MISMATCH`（作为任务暂停原因与询价改模板）、`PLUGIN_NOT_ENABLED`（来自 `task.create`），以及作为 `Q01.industry` 检查码出现的 `REQUIRED_CHECK_UNKNOWN`、`REFERENCE_STALE`、`COST_SNAPSHOT_INELIGIBLE`、`APPROVAL_STALE`。错误码目录各行已写明。
 
-### 8.4 实现情况与差异（2026-11-26）
+### 8.4 实现情况与差异（代码 2026-11-27，回写 2026-12-01）
 
 {{app_deviations section=08}}
 
@@ -515,7 +516,7 @@ Manifest 的位置与设计一致（`ext` 在 `ref` 之后、`evd` 之前）；`
 
 ### 10.2 待真实服装业务角色确认的参数清单（六项都还没有人确认）
 
-以下参数在代码中实现为可配置项，以合成样例的默认值通过了自动化测试。截至 2026-11-26 **没有任何一项经过真实服装业务角色确认**；进入真实服装客户 B0 试点（G0 / G3）前须由表中角色书面确认。各项实际落在哪里：`APP-D01` 与 `APP-D03` 是 POL `pricing_policy` 的 `apparel` 对象（`required_sample_stage`、`sample_missing`、`unmeasured`），`APP-D02` 是款式的 `dye_lot_policy`，`APP-D04` 是装箱请求的 `allow_remainder_carton`，`APP-D05` 是报价上的 `delivery_tolerance`（没有公司级默认值，逐份报价写），`APP-D06` 的柜型基准是 POL `container_spec`，起染费的费目写在成本 BOM 的附加费行上（`cost_bom_surcharge.fee_category`），不是公司级配置。
+以下参数在代码中实现为可配置项，以合成样例的默认值通过了自动化测试。截至 2026-12-01 **没有任何一项经过真实服装业务角色确认**；进入真实服装客户 B0 试点（G0 / G3）前须由表中角色书面确认。各项实际落在哪里：`APP-D01` 与 `APP-D03` 是 POL `pricing_policy` 的 `apparel` 对象（`required_sample_stage`、`sample_missing`、`unmeasured`），`APP-D02` 是款式的 `dye_lot_policy`，`APP-D04` 是装箱请求的 `allow_remainder_carton`，`APP-D05` 是报价上的 `delivery_tolerance`（没有公司级默认值，逐份报价写），`APP-D06` 的柜型基准是 POL `container_spec`，起染费的费目写在成本 BOM 的附加费行上（`cost_bom_surcharge.fee_category`），不是公司级配置。
 
 | 编号 | 待确认业务口径 | 软件内默认处理（可配置） | 确认责任角色 |
 |---|---|---|---|
