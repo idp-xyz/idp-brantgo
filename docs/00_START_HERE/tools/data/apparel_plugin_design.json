@@ -124,7 +124,7 @@
   ],
   "notBuilt": [
     {"id": "NB-01", "what": "三个声明了却没有绑定的代理动作", "detail": "item.save_draft、sample.save_draft（CAT 不是 TSK 动作账本的目标：Context Map 没有 CAT→TSK 的 ActionReconciliation，target_context 约束也不含 CAT）与 cost_bom.save_draft（它的类型含平台保留的成员名 Scope，能力注册表按 AI-INV-004 拒绝）。ai_q01_agent 也没有这三项权限。worker 启动时记一条日志", "consequence": "代理不能起草款式、样衣送审与成本 BOM；这些由人做"},
-    {"id": "NB-02", "what": "代理上下文里的样衣状态恒为 unconfirmed", "detail": "CAT 没有按 SKU 列出样衣批准的读取；上下文里所需阶段是插件默认的 pp_sample，不是公司的政策（政策绑在报价的核价政策上，报价存在之前不知道）", "consequence": "代理不会被告知样衣已批准；判定仍由 Q01.industry 在权威记录上作出"},
+    {"id": "NB-02", "what": "代理上下文里的样衣状态恒为 unconfirmed", "detail": "代理没有按 SKU 读样衣批准的能力：CAT 自拉取请求 #25（2026-12-02）起有给人的分页列表 sample_approval.list（GET /cat/sample_approvals?sku_id=），但它不在 Q01 工具清单里，运行器也不读它；上下文里所需阶段是插件默认的 pp_sample，不是公司的政策（政策绑在报价的核价政策上，报价存在之前不知道）", "consequence": "代理不会被告知样衣已批准；判定仍由 Q01.industry 在权威记录上作出"},
     {"id": "NB-03", "what": "一个询价只能是一个款式", "detail": "估算按成本 BOM 所绑款式的格子取尺码；询价的行须都是该款式的格子", "consequence": "多款式的客户询价要拆成多个询价"},
     {"id": "NB-04", "what": "每种 BOM 材料都要有 SKU 和一份已核实的供应报价", "detail": "cut_make_trim 下材料单价只来自 supply_ref 指向的供应条件；SUP 只核实答复了某个询价的报价，所以每种材料要有自己的材料询价。CAT 的 SKU 只有一个基础单位 PCS，面料询价问的是件而报价按米", "consequence": "建一份可计价的成本 BOM 之前要先为面辅料走一遍寻源"},
     {"id": "NB-05", "what": "替代后的 BOM 修订不能直接估算", "detail": "批准替代只改物料代码，保留原 supply_ref 与附加费的 material_code；估算找不到新物料的条件行而被拒绝（REFERENCE_INVALID，不放行）", "consequence": "替代获批后须由人：取得替代物料的已核实供应报价，撤回并另存、核实一个指向它的新修订，重新评估与冻结成本，再修订并冻结报价"},

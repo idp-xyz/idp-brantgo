@@ -279,7 +279,7 @@
           ],
           "goPackage": "internal/contexts/cat/internal/domain/item",
           "pythonSource": "—（Python 未实现）",
-          "notes": "S7-02 实现（cat/000005，已在 main）：款式携带不可变的 document_profile（generic｜apparel）；每个修订把（颜色、尺码）映射到一个已确认的 SKU 规格修订，并保存幅宽、克重、经纬向缩水率（各带 measured 与来源）、色批策略 dye_lot_policy 与尺码表证据。item.confirm 为人工专属。读取 item.get。S7-03（cat/000009）：SkuStyleProfile v1 按 SKU 答它是否为某个当前已确认服装款式的格子，供 INQ 与 TRD 判定行与单据模板是否一致。未建：没有退役款式的命令，新修订至少保留一个格子。"
+          "notes": "S7-02 实现（cat/000005，已在 main）：款式携带不可变的 document_profile（generic｜apparel）；每个修订把（颜色、尺码）映射到一个已确认的 SKU 规格修订，并保存幅宽、克重、经纬向缩水率（各带 measured 与来源）、色批策略 dye_lot_policy 与尺码表证据。item.confirm 为人工专属。读取 item.get 与分页列表 item.list（GET /cat/items；拉取请求 #25，2026-12-02）；款式属于公司，两者都不按数据范围收窄。S7-03（cat/000009）：SkuStyleProfile v1 按 SKU 答它是否为某个当前已确认服装款式的格子，供 INQ 与 TRD 判定行与单据模板是否一致。未建：没有退役款式的命令，新修订至少保留一个格子。"
         },
         {
           "id": "CAT-AGG-SampleApproval",
@@ -311,7 +311,7 @@
           ],
           "goPackage": "internal/contexts/cat/internal/domain/sampleapproval",
           "pythonSource": "—（Python 未实现）",
-          "notes": "S7-02 实现（cat/000006，已在 main）：批准绑定（SKU、规格修订、样衣阶段）、技术包哈希与证据；sample.approve 与 sample.revoke 为人工专属，批准人须独立于登记人。SampleGuard v1（brant_cat.guard_sample_approved_v1）答 known、approved、approved_spec_revision 与拒绝码；S7-03（cat/000008）起另答批准时点 approved_at，供 TRD 与成本 BOM 的替代决定时点比较。读取 sample_approval.get。未建：没有按 SKU 列出样衣批准的读取，AI 上下文里的样衣状态因此恒为 unconfirmed。"
+          "notes": "S7-02 实现（cat/000006，已在 main）：批准绑定（SKU、规格修订、样衣阶段）、技术包哈希与证据；sample.approve 与 sample.revoke 为人工专属，批准人须独立于登记人。SampleGuard v1（brant_cat.guard_sample_approved_v1）答 known、approved、approved_spec_revision 与拒绝码；S7-03（cat/000008）起另答批准时点 approved_at，供 TRD 与成本 BOM 的替代决定时点比较。读取 sample_approval.get 与分页列表 sample_approval.list（GET /cat/sample_approvals，可按 sku_id、status、stage 过滤；拉取请求 #25，2026-12-02）。未建：代理没有按 SKU 读样衣批准的能力（这个列表是给人的读取，不在 Q01 工具清单里，运行器也不读它），AI 上下文里的样衣状态因此仍恒为 unconfirmed。"
         },
         {
           "id": "CAT-AGG-DeclarationProfile",
@@ -789,7 +789,7 @@
           ],
           "goPackage": "internal/contexts/cst/internal/domain/context",
           "pythonSource": "integrated_model.py costing_context.*",
-          "notes": "必须覆盖原询价完整行集合；what_if 另建上下文且不可用于正式报价。"
+          "notes": "必须覆盖原询价完整行集合；what_if 另建上下文且不可用于正式报价。 读取：costing_context.get 与分页列表 costing_context.list（GET /cst/costing_contexts；拉取请求 #25，2026-12-02）。列表只列调用方看得见的上下文，与按 ID 读取的 NOT_FOUND 规则一致。"
         },
         {
           "id": "CST-AGG-MeasurementSnapshot",
@@ -855,7 +855,7 @@
           ],
           "goPackage": "internal/contexts/cst/internal/domain/scenario",
           "pythonSource": "integrated_model.py；rules.py；write_admission.py；resource_budget.py",
-          "notes": "freeze 冻结场景并生成唯一快照，结果绑定冻结前场景版本。 S5R-D24：报价成本组件随贸易术语：FCA、FOB、EXW 下主运费由买方承担，不进入我方报价成本；交货前的产地内陆运输、出口清关与 FOB 装船前费用由我方承担并计入。BRC-001 的 60.00 为 FCA 交货前的 pre_carriage。 S7-03：apparel 询价的场景须引用成本 BOM 修订（cost_bom_ref）并写明供货方式 sourcing_mode（full_package｜cut_make_trim，负责人决定 2026-11-27）；评估与冻结调用该模板唯一的 cost.estimate.v1 提供者，估算记录进评估结果的 estimate，成本 BOM 是绑定输入。generic 场景的结果文档、哈希与引擎版本不变。"
+          "notes": "freeze 冻结场景并生成唯一快照，结果绑定冻结前场景版本。 S5R-D24：报价成本组件随贸易术语：FCA、FOB、EXW 下主运费由买方承担，不进入我方报价成本；交货前的产地内陆运输、出口清关与 FOB 装船前费用由我方承担并计入。BRC-001 的 60.00 为 FCA 交货前的 pre_carriage。 S7-03：apparel 询价的场景须引用成本 BOM 修订（cost_bom_ref）并写明供货方式 sourcing_mode（full_package｜cut_make_trim，负责人决定 2026-11-27）；评估与冻结调用该模板唯一的 cost.estimate.v1 提供者，估算记录进评估结果的 estimate，成本 BOM 是绑定输入。generic 场景的结果文档、哈希与引擎版本不变。 读取（拉取请求 #25，2026-12-02）：分页列表 cost_scenario.list（GET /cst/cost_scenarios）；场景草稿只有引用与数量，不含金额，所引核价上下文对调用方不可见时条目不给 rfq_id。cost_scenario.get 的 evaluations[] 对 cost_evaluation.get 会答 PERMISSION_DENIED 的评估只给标识（evaluation_id、number、scenario_version、evaluated_by、evaluated_at）与 restricted: true，不给输入哈希、结果哈希、核实状态、比较状态与合计。"
         },
         {
           "id": "CST-AGG-CostSnapshot",
@@ -885,7 +885,7 @@
           ],
           "goPackage": "internal/contexts/cst/internal/domain/snapshot",
           "pythonSource": "costing.py snapshot_in_transaction；t02_result／t02_source_attestation",
-          "notes": "可采纳资格为派生判断；否认先提交则新动作拒绝。"
+          "notes": "可采纳资格为派生判断；否认先提交则新动作拒绝。 谁能读到成本（拉取请求 #25，2026-12-02）：只有一条规则，即 cost_snapshot.get 与 cost_evaluation.get 的判定：调用方看得见该对象（否则 NOT_FOUND），并且仍能读到冻结评估所绑的每一项输入（否则 PERMISSION_DENIED）。分页列表 cost_snapshot.list（GET /cst/cost_snapshots）对 get 会答 PERMISSION_DENIED 的快照给 restricted: true 的条目，只有标识（snapshot_id、scenario_id、owner_actor_id、frozen_at 与替代关系），没有结果哈希、币种、合计与其余成员；AI 读取 cost_snapshot.list（SnapshotsOfRfq）对这样的快照只给 SnapshotID、ScenarioID 与 Restricted: true，行业事实不取它作成本依据；核价上下文对调用方不可见的快照不按询价列出。"
         },
         {
           "id": "CST-AGG-CostBOM",
@@ -922,7 +922,7 @@
           "events": [],
           "goPackage": "internal/contexts/cst/internal/domain/costbom",
           "pythonSource": "—（Python 未实现）",
-          "notes": "S7-02 实现（cst/000004、000005，已在 main），S7-03 修订（cst/000006、000007，随拉取请求 #23 进入 main）：版本化的面辅料成本结构，绑定款式或 SKU 规格修订，含按尺码分档单耗、起染量与版费附加、替代申请。cost_bom.verify、cost_bom.withdraw、cost_bom.substitution.decide 为人工专属。CostBOMGuard v1（brant_cst.guard_cost_bom_current_v1）的判定顺序：已核实、内容哈希、尺码分档、阻断的替代申请，最后是未实测；自 cst/000007 起另答 sample_required_from（获批且影响样衣的替代决定时点）。读取 cost_bom.get（S7-03）。不发布集成事件。已知限制：获批替代只改物料代码，保留原 supply_ref，替代后的修订在另存并核实一个指向替代物料供应条件的新修订之前不能估算（失败时答 REFERENCE_INVALID，不放行）。"
+          "notes": "S7-02 实现（cst/000004、000005，已在 main），S7-03 修订（cst/000006、000007，随拉取请求 #23 进入 main）：版本化的面辅料成本结构，绑定款式或 SKU 规格修订，含按尺码分档单耗、起染量与版费附加、替代申请。cost_bom.verify、cost_bom.withdraw、cost_bom.substitution.decide 为人工专属。CostBOMGuard v1（brant_cst.guard_cost_bom_current_v1）的判定顺序：已核实、内容哈希、尺码分档、阻断的替代申请，最后是未实测；自 cst/000007 起另答 sample_required_from（获批且影响样衣的替代决定时点）。读取 cost_bom.get（S7-03）。不发布集成事件。已知限制：获批替代只改物料代码，保留原 supply_ref，替代后的修订在另存并核实一个指向替代物料供应条件的新修订之前不能估算（失败时答 REFERENCE_INVALID，不放行）。 分页列表 cost_bom.list（GET /cst/cost_boms；拉取请求 #25，2026-12-02）只列调用方看得见的成本 BOM，条目不含金额。"
         }
       ],
       "policies": [
@@ -1020,7 +1020,7 @@
           ],
           "goPackage": "internal/contexts/trd/internal/domain/quote",
           "pythonSource": "t03_write.py；t03_storage.py（save_draft…activate）；t03_quote_* 表",
-          "notes": "聚合较大但符合不变量：单一 active、转换名额锁定、批准绑定与对象控制都以根为冲突键。 正式文档字节与编号绑定在 TRD 自身 schema；编号由 POL 在事务前分配，EVD 经 QuoteActivated 登记文件引用。 S6-D01：multi_order 的剩余数量是报价根上的只追加分录，不另改第二个聚合。 S7：报价根携带不可变的 document_profile（trd/000013）。apparel 报价在 quote.freeze 与 quote.activate／quote.replace 各存一份插件快照（trd/000015，表 quote_plugin_snapshot，不是修订上的列）：插件标识、版本、契约版本、清单哈希、政策、全部 findings、封存的成本依据 cost_basis 与快照哈希；需批准的 findings 由 quote.review.decide 的 plugin_approval 覆盖（表 quote_plugin_approval）。服装公司政策取自报价自己的 pricing_policy 修订里的 apparel 对象。报价可声明短溢装容差 delivery_tolerance，进入商业文档与业务哈希。"
+          "notes": "聚合较大但符合不变量：单一 active、转换名额锁定、批准绑定与对象控制都以根为冲突键。 正式文档字节与编号绑定在 TRD 自身 schema；编号由 POL 在事务前分配，EVD 经 QuoteActivated 登记文件引用。 S6-D01：multi_order 的剩余数量是报价根上的只追加分录，不另改第二个聚合。 S7：报价根携带不可变的 document_profile（trd/000013）。apparel 报价在 quote.freeze 与 quote.activate／quote.replace 各存一份插件快照（trd/000015，表 quote_plugin_snapshot，不是修订上的列）：插件标识、版本、契约版本、清单哈希、政策、全部 findings、封存的成本依据 cost_basis 与快照哈希；需批准的 findings 由 quote.review.decide 的 plugin_approval 覆盖（表 quote_plugin_approval）。服装公司政策取自报价自己的 pricing_policy 修订里的 apparel 对象。报价可声明短溢装容差 delivery_tolerance，进入商业文档与业务哈希。 成本与毛利的可见性（负责人决定 2026-12-01）：销售可以看到成本与毛利。价格建议（GET /trd/rfqs/{id}/price_proposal）与报价上的核价内容保持原样，仍按各自既有的读取规则向能读到该询价、该报价的人给出成本与毛利，不套用 CST 对快照与评估输入的复查（cost_snapshot.get、cost_evaluation.get 的 PERMISSION_DENIED）；CST 供其他上下文在进程内使用的查找（CostSnapshotRef v1 的 ResolveSnapshots 等）同样不变。"
         },
         {
           "id": "TRD-AGG-CustomerResponse",

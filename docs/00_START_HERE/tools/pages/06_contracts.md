@@ -132,6 +132,12 @@ foot: Engineering Contracts V0.1 · 2026-11-06 · 主档案 V1.0
 
 读取目录（S5R-D43）：每个上下文与平台提供方的读取登记在 Context Map 的 queries 中，名称取 OpenAPI 候选的 operationId，权限为 <bc>.read，全部审计；POL 的 fx.convert、unit.convert、tax.preview 是进程内查询。构建器校验目录与 contracts/openapi 的 GET 路由一一对应（通用审计路由 /api/brant/v1/{bc}/audit 与 healthz 除外），并生成 02_CONTRACT_CATALOG/06_Query_Catalog_V0.1.csv。
 
+2026-12-02 登记拉取请求 #25 的六条分页列表读取，目录共 {{=queries}} 条：`cst.costing_context.list`、`cst.cost_scenario.list`、`cst.cost_snapshot.list`、`cst.cost_bom.list`（`cst.read`）与 `cat.item.list`、`cat.sample_approval.list`（`cat.read`）。每个列表只列按 ID 读取不答 NOT_FOUND 的对象。
+
+谁能读到成本：只有一条规则，即 `cost_snapshot.get` 与 `cost_evaluation.get` 的判定（看得见对象，并且仍能读到冻结评估所绑的每一项输入，否则 `PERMISSION_DENIED`）。按 ID 读取会拒绝的快照与评估，在三处只以 `restricted: true` 和标识出现，不带结果哈希、币种与合计：快照列表 `cst.cost_snapshot.list`、`cst.cost_scenario.get` 里的评估摘要 `evaluations[]`，以及代理的进程内读取 `cost_snapshot.list`（它不是 HTTP 路由，不在本目录）。销售可以看到成本与毛利（负责人决定 2026-12-01）：价格建议 `trd.quote.price_proposal` 与报价上的核价内容保持原样，能读到该询价、该报价的人照旧读到其中的成本与毛利。
+
+`ext.plugins` 的权限 `ext.read` 自 2026-12-02 起由人持有的全部 15 个岗位模板持有（负责人决定；此前只有管理员），`ai_q01_agent` 不持有。
+
 {{ec_queries}}
 
 ## 08 Go 进程内契约示意 {#s8}

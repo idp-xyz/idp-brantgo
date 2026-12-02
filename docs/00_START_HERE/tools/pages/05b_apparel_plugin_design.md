@@ -464,7 +464,7 @@ Manifest 的位置与设计一致（`ext` 在 `ref` 之后、`evd` 之前）；`
 
 {{app_commands}}
 
-### 8.2 只读路由清单（四条都在 OpenAPI 里）
+### 8.2 只读路由清单（七条，都在 OpenAPI 与 Context Map 的读取目录里）
 
 | 上下文 | 读取路由（`GET`） | 权限 | 返回内容 |
 |---|---|---|---|
@@ -472,6 +472,11 @@ Manifest 的位置与设计一致（`ext` 在 `ref` 之后、`evd` 之前）；`
 | `CAT` | `GET /api/brant/v1/cat/items/{id}` | `cat.read` | 商品款式、色码-SKU 矩阵与服装技术参数（含 `measured` 标记与证据引用） |
 | `CAT` | `GET /api/brant/v1/cat/sample_approvals/{id}` | `cat.read` | 样衣批准详情、所绑 `spec_revision`、当前效力与历史撤销记录 |
 | `CST` | `GET /api/brant/v1/cst/cost_boms/{id}` | `cst.read` | 版本化成本 BOM 明细、单耗公式依据、实测标记与替代物料变更历史 |
+| `CAT` | `GET /api/brant/v1/cat/items` | `cat.read` | 款式的分页列表（可按 `status`、`document_profile`、`q` 过滤）；2026-12-02 随拉取请求 #25 |
+| `CAT` | `GET /api/brant/v1/cat/sample_approvals` | `cat.read` | 样衣批准的分页列表（可按 `sku_id`、`status`、`stage` 过滤）；同上 |
+| `CST` | `GET /api/brant/v1/cst/cost_boms` | `cst.read` | 成本 BOM 的分页列表（可按 `status`、`item_id`、`sku_id`、`document_profile`、`q` 过滤），条目不含金额；同上 |
+
+`ext.read` 自 2026-12-02 起由人持有的全部 15 个岗位模板持有（负责人决定：工作台的核价、成本 BOM 与款式页面要在填表之前告诉经办人服装插件是否启用；此前只有 `administrator`）。`ai_q01_agent` 不持有，`plugin.enable`、`plugin.enter_readonly`、`plugin.disable` 与 `ext.audit` 仍只在 `administrator`。此前已分配岗位的操作者要重新分配岗位（`brant-admin assign`）之后才持有它，见岗位模板文件原则 9。
 
 ### 8.3 错误码（13 个，已登记并都由代码返回）
 
