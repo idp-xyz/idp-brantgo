@@ -123,7 +123,8 @@ func TestNumberingReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		t.Errorf("the purchase order sequence: %v", out)
 	}
 	if out := read("quote.fixed"); out["status"] != "working" || brcDig(out, "sequence_refusal", "code") != polapi.CodeConfigNotActive ||
-		brcDig(out, "publication_refusal", "code") != polapi.CodeBusinessKeyConflict || brcDig(out, "publication_refusal", "path") != "/args/data/template" ||
+		brcDig(out, "publication_refusal", "code") != polapi.CodeBusinessKeyConflict || brcDig(out, "publication_refusal", "path") != "/args/data/document_type" ||
+		brcDig(out, "rule_of_type", "id") != "quote.seq" || brcDig(out, "rule_of_type", "revision") != float64(1) ||
 		brcDig(out, "collides_with", "id") != "quote.seq" || brcDig(out, "collides_with", "revision") != float64(1) {
 		t.Errorf("the colliding draft: %v", out)
 	}
