@@ -263,6 +263,31 @@ func UpdateRevision(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 	return err
 }
 
+// HistoryRow is one succeeded command on a configuration, from POL's audit trail.
+type HistoryRow struct {
+	Command, ActorKind, ActorID, Reason string
+	At                                  time.Time
+	Epoch                               int64
+}
+
+// ConfigHistory returns the succeeded commands that changed the configuration objectID
+// (api.ObjectID), oldest first (index audit_event_config_history): the ledger wrote each row in the
+// command's transaction.
+func ConfigHistory(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, objectID string) ([]HistoryRow, error) {
+	rows, err := exec.Query(ctx, `SELECT command, actor_kind, actor_id, coalesce(reason, ''), recorded_at, coalesce(authority_epoch, 0)
+		FROM brant_pol.audit_event
+		WHERE tenant_id = $1 AND company_id = $2 AND object_id = $3 AND outcome = 'succeeded'
+			AND command IN ('config.save_draft', 'config.publish', 'config.retire', 'config.discard_draft')
+		ORDER BY seq`, string(scope.Tenant), string(scope.Company), objectID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (HistoryRow, error) {
+		var h HistoryRow
+		return h, row.Scan(&h.Command, &h.ActorKind, &h.ActorID, &h.Reason, &h.At, &h.Epoch)
+	})
+}
+
 // LockCounter locks the counter of a document type and period FOR UPDATE; a period without numbers
 // yet returns an unstored counter at 0. The period is the key the numbering library gives it.
 func LockCounter(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, documentType, period string) (*numbering.Counter, error) {

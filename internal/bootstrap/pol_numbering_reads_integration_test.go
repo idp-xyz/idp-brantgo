@@ -833,3 +833,98 @@ func TestCountersAndIssuedNumbersAreRead(t *testing.T) {
 		t.Fatalf("with pol.read alone: %v, %v, %d counters, %d numbers", e1, e2, len(got), len(found))
 	}
 }
+
+// The read of a configuration states its history (the second round of S7-11): who saved, published,
+// retired or discarded which revision when, and the reason given at publication, retirement and
+// discard, which the page collects and could not show. It is POL's audit trail of the
+// configuration, written in each command's transaction; each revision also states its publication's
+// reason and, when it was retired or discarded, by whom and why. It is so for every kind. A
+// configuration that was not written by the commands alone has the entries without a revision.
+func TestAConfigurationsHistoryIsRead(t *testing.T) {
+	w := newWorld(t)
+	editor, reviewer := w.polActors()
+	const kind = polapi.KindNumberSequence
+	rule := func(prefix string) polapi.ConfigData {
+		return polapi.ConfigData{NumberSequence: &polapi.NumberSequence{DocumentType: polapi.DocumentTypeQuote, Prefix: prefix, Width: 5,
+			Reset: polapi.ResetAnnual, TimeZone: "UTC"}}
+	}
+	win := newWindow()
+	// Revision 1: saved twice, published. Revision 2: saved, published (1 is superseded), retired.
+	// Revision 3: a draft, discarded.
+	_, err := w.saveConfig(editor, kind, "quote.seq", 0, win.from, time.Time{}, rule("QA-"))
+	w.must(err)
+	_, err = w.saveConfig(editor, kind, "quote.seq", 1, win.from, time.Time{}, rule("QB-"))
+	w.must(err)
+	_, err = w.c.POL.Publish(reviewer, polapi.Publish{IdempotencyKey: w.key(), Kind: kind, ConfigID: "quote.seq", ExpectedVersion: 2, Revision: 1,
+		EvidenceIDs: []string{"evidence"}, Reason: "新年度启用"})
+	w.must(err)
+	_, err = w.saveConfig(reviewer, kind, "quote.seq", 3, win.from, time.Time{}, rule("QC-"))
+	w.must(err)
+	_, err = w.c.POL.Publish(editor, polapi.Publish{IdempotencyKey: w.key(), Kind: kind, ConfigID: "quote.seq", ExpectedVersion: 4, Revision: 2,
+		EvidenceIDs: []string{"evidence"}, Reason: "前缀改为 QC"})
+	w.must(err)
+	_, err = w.c.POL.Retire(reviewer, polapi.Retire{IdempotencyKey: w.key(), Kind: kind, ConfigID: "quote.seq", ExpectedVersion: 5, Reason: "改用标准方案"})
+	w.must(err)
+	_, err = w.saveConfig(editor, kind, "quote.seq", 6, win.from, time.Time{}, rule("QD-"))
+	w.must(err)
+	_, err = w.c.POL.DiscardDraft(reviewer, polapi.DiscardDraft{IdempotencyKey: w.key(), Kind: kind, ConfigID: "quote.seq", ExpectedVersion: 7, Reason: "不需要了"})
+	w.must(err)
+
+	v, err := w.c.POL.GetConfig(editor, kind, "quote.seq")
+	w.must(err)
+	var got []string
+	for _, e := range v.History {
+		got = append(got, fmt.Sprintf("%s r%d %s %s %q", e.Command, e.Revision, e.Actor.Kind, e.Actor.ID, e.Reason))
+		if e.At.IsZero() || e.AuthorityEpoch < 1 {
+			t.Errorf("an entry without its instant or epoch: %+v", e)
+		}
+	}
+	if !slices.Equal(got, []string{
+		`config.save_draft r1 human editor ""`, `config.save_draft r1 human editor ""`, `config.publish r1 human reviewer "新年度启用"`,
+		`config.save_draft r2 human reviewer ""`, `config.publish r2 human editor "前缀改为 QC"`, `config.retire r2 human reviewer "改用标准方案"`,
+		`config.save_draft r3 human editor ""`, `config.discard_draft r3 human reviewer "不需要了"`}) {
+		t.Fatalf("the history:\n%s", strings.Join(got, "\n"))
+	}
+	if !slices.IsSortedFunc(v.History, func(a, b polapi.ConfigEvent) int { return a.At.Compare(b.At) }) {
+		t.Fatal("the history is not in the order of the commands")
+	}
+	var revisions []string
+	for _, r := range v.Revisions {
+		revisions = append(revisions, fmt.Sprintf("r%d %s published by %q for %q, ended by %q for %q", r.Revision, r.Status, r.PublishedBy.ID, r.PublishReason,
+			r.EndedBy.ID, r.EndReason))
+	}
+	if !slices.Equal(revisions, []string{
+		`r1 superseded published by "reviewer" for "新年度启用", ended by "" for ""`,
+		`r2 retired published by "editor" for "前缀改为 QC", ended by "reviewer" for "改用标准方案"`,
+		`r3 discarded published by "" for "", ended by "reviewer" for "不需要了"`}) {
+		t.Fatalf("the revisions:\n%s", strings.Join(revisions, "\n"))
+	}
+	// Every kind has it: a currency.
+	w.currency(editor, reviewer, "USD", win)
+	usd, err := w.c.POL.GetConfig(editor, polapi.KindCurrency, "USD")
+	w.must(err)
+	if len(usd.History) != 2 || usd.History[1].Command != polapi.CommandPublish || usd.History[1].Revision != 1 || usd.History[1].Actor.ID != "reviewer" ||
+		usd.History[1].Reason != "核实合成测试配置" || usd.Revisions[0].PublishReason != "核实合成测试配置" {
+		t.Fatalf("a currency's history: %+v", usd.History)
+	}
+	// A configuration stored by another path has no trail; once commands write to it, their entries
+	// are stated, and none names a revision, since the trail does not account for the first.
+	stored := w.publishedBeforeTheRule("po.seq", `{"document_type":"purchase_order","prefix":"PO-","width":5,"reset":"annual","time_zone":"UTC"}`)
+	if po, err := w.c.POL.GetConfig(editor, kind, stored.ConfigID); err != nil || len(po.History) != 0 || po.Revisions[0].PublishReason != "" {
+		t.Fatalf("a configuration without a trail: %+v, %v", po.History, err)
+	}
+	_, err = w.c.POL.Retire(reviewer, polapi.Retire{IdempotencyKey: w.key(), Kind: kind, ConfigID: "po.seq", ExpectedVersion: 2, Reason: "停用"})
+	w.must(err)
+	po, err := w.c.POL.GetConfig(editor, kind, "po.seq")
+	w.must(err)
+	if len(po.History) != 1 || po.History[0].Command != polapi.CommandRetire || po.History[0].Revision != 0 || po.History[0].Reason != "停用" ||
+		po.Revisions[0].EndReason != "" || po.Revisions[0].Status != polapi.StatusRetired {
+		t.Fatalf("a trail that does not account for the revisions: %+v, %+v", po.History, po.Revisions[0])
+	}
+	// Another company reads neither the configuration nor its history.
+	other := w.provision(bootstrap.Grant{Scope: w.scope("company.B"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "editor.b"},
+		Permissions: allPermissions, DataScope: "company"})
+	if _, err = w.c.POL.GetConfig(other, kind, "quote.seq"); code(err) != kernel.CodeNotFound {
+		t.Fatalf("company.B reads the sequence: %v", err)
+	}
+}

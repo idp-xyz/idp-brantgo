@@ -53,17 +53,7 @@ func OpenAPI() ([]byte, error) {
 		for _, n := range names {
 			args := schemaOf(set.commands[n].args)
 			if set.bc == "pol" && n == "config.save_draft" {
-				types := configDataTypes()
-				kinds := make([]string, 0, len(types))
-				for k := range types {
-					kinds = append(kinds, k)
-				}
-				sort.Strings(kinds)
-				var oneOf []any
-				for _, k := range kinds {
-					oneOf = append(oneOf, map[string]any{"title": k, "$ref": "#/components/schemas/pol." + k})
-				}
-				args["properties"].(map[string]any)["data"] = map[string]any{"description": "The closed structure of the configuration kind named by kind.", "oneOf": oneOf}
+				args["properties"].(map[string]any)["data"] = polConfigData()
 			}
 			limit, values := MaxBody, strictjson.DefaultMaxValues
 			if l := set.limits[n]; l.MaxBytes > int64(limit) {
@@ -147,7 +137,13 @@ func OpenAPI() ([]byte, error) {
 			get["responses"] = listResponses(l.page)
 		}
 		if view, ok := readViews[r.path]; ok {
-			get["responses"] = viewResponses(view)
+			responses := viewResponses(view)
+			if r.path == polConfigPath {
+				schema := responses["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+				revision := schema["properties"].(map[string]any)["revisions"].(map[string]any)["items"].(map[string]any)
+				revision["properties"].(map[string]any)["data"] = polConfigData()
+			}
+			get["responses"] = responses
 		}
 		if view, ok := apiViews[r.path]; ok {
 			get["responses"] = apiViewResponses(view)
@@ -239,7 +235,8 @@ var reads = []readRoute{
 	{"/api/brant/v1/inq/rfqs/{id}", "inq.rfq.get", "inq", "A customer RFQ", []string{"id"}, false},
 	{"/api/brant/v1/pol/configs/{kind}", "pol.config.list", "pol",
 		"A page of the configurations of a kind, most recently changed first, each with its active revision and no body; bank_account is refused (?q=, ?active=, ?after=, ?limit=)", []string{"kind"}, false},
-	{"/api/brant/v1/pol/configs/{kind}/{id}", "pol.config.get", "pol", "A configuration and its revisions", []string{"kind", "id"}, false},
+	{"/api/brant/v1/pol/configs/{kind}/{id}", "pol.config.get", "pol",
+		"A configuration and its revisions, oldest first, each with its data (the structure of the kind), who saved it last and when, who published it when with which evidence and reason, when it ended and, for a retired or discarded revision, who ended it and why; and history, the commands that changed the configuration as POL's audit trail recorded them (config.save_draft, config.publish, config.retire, config.discard_draft: actor, at, authority_epoch, the reason given, and the revision the command touched, absent when the trail does not account for the configuration's revisions). Bank accounts follow their own read rules", []string{"kind", "id"}, false},
 	{"/api/brant/v1/pol/snapshots/{id}", "pol.snapshot.get", "pol", "A foundation snapshot", []string{"id"}, false},
 	{"/api/brant/v1/pol/document_types", "pol.document_type.list", "pol",
 		"The catalogue of the business documents that are numbered: each with its code, its name, its context, the commands at which its number is taken and those that take one today (numbered), its standard rule (standard_template, standard_reset), and every number sequence the company has of the type with what it is now (state: in_force, active when published and not valid now, draft, ended), the one in force first, the ended last; a sequence in force states in current what it produces at at (template, reset, time_zone, period, last_value, next or next_refusal), from the functions the preview of that revision uses; standard_draft, the arguments of the config.save_draft that adopts the standard rule, is present when no sequence of the type is in force, published or a draft and the company's profile in force states its time zone", nil, false},
@@ -413,6 +410,28 @@ var readViews = map[string]reflect.Type{
 	"/api/brant/v1/pty/parties/{id}":  reflect.TypeFor[partyJSON](),
 	"/api/brant/v1/pty/contacts/{id}": reflect.TypeFor[contactJSON](),
 	"/api/brant/v1/cat/skus/{id}":     reflect.TypeFor[skuJSON](),
+	// A configuration of any kind: its revisions' data is one of the pol.<kind> components
+	// (polConfigData), which the document states in place of the object this type has there.
+	polConfigPath: reflect.TypeFor[polConfigJSON](),
+}
+
+// polConfigPath is the read of a configuration and its revisions.
+const polConfigPath = "/api/brant/v1/pol/configs/{kind}/{id}"
+
+// polConfigData is the schema of a revision's data in any place the document states one: the closed
+// structure of the configuration kind, one of the pol.<kind> components.
+func polConfigData() map[string]any {
+	types := configDataTypes()
+	kinds := make([]string, 0, len(types))
+	for k := range types {
+		kinds = append(kinds, k)
+	}
+	sort.Strings(kinds)
+	var oneOf []any
+	for _, k := range kinds {
+		oneOf = append(oneOf, map[string]any{"title": k, "$ref": "#/components/schemas/pol." + k})
+	}
+	return map[string]any{"description": "The closed structure of the configuration kind named by kind.", "oneOf": oneOf}
 }
 
 // apiViews are the reads that write an api structure through okView: its tagged form with "ok".

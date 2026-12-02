@@ -136,18 +136,45 @@ func polCommands(c POL) *commandSet {
 }
 
 type polRevisionJSON struct {
-	Revision    int64           `json:"revision"`
-	Status      string          `json:"status"`
-	ContentHash string          `json:"content_hash"`
-	ValidFrom   string          `json:"valid_from"`
-	ValidUntil  string          `json:"valid_until,omitempty"`
-	Data        json.RawMessage `json:"data"`
-	SavedBy     actorView       `json:"saved_by"`
-	SavedAt     string          `json:"saved_at"`
-	PublishedBy *actorView      `json:"published_by,omitempty"`
-	PublishedAt string          `json:"published_at,omitempty"`
-	EvidenceIDs []string        `json:"evidence_ids,omitempty"`
-	EndedAt     string          `json:"ended_at,omitempty"`
+	Revision      int64           `json:"revision"`
+	Status        string          `json:"status"`
+	ContentHash   string          `json:"content_hash"`
+	ValidFrom     string          `json:"valid_from"`
+	ValidUntil    string          `json:"valid_until,omitempty"`
+	Data          json.RawMessage `json:"data"`
+	SavedBy       actorView       `json:"saved_by"`
+	SavedAt       string          `json:"saved_at"`
+	PublishedBy   *actorView      `json:"published_by,omitempty"`
+	PublishedAt   string          `json:"published_at,omitempty"`
+	PublishReason string          `json:"publish_reason,omitempty"`
+	EvidenceIDs   []string        `json:"evidence_ids,omitempty"`
+	EndedAt       string          `json:"ended_at,omitempty"`
+	EndedBy       *actorView      `json:"ended_by,omitempty"`
+	EndReason     string          `json:"end_reason,omitempty"`
+}
+
+// polEventJSON is one command that changed a configuration (polapi.ConfigEvent). revision is
+// absent when the audit trail does not account for the configuration's revisions.
+type polEventJSON struct {
+	Command        string    `json:"command"`
+	Revision       int64     `json:"revision,omitempty"`
+	Actor          actorView `json:"actor"`
+	At             string    `json:"at"`
+	Reason         string    `json:"reason,omitempty"`
+	AuthorityEpoch int64     `json:"authority_epoch,omitempty"`
+}
+
+// polConfigJSON is what GET /pol/configs/<kind>/<id> answers, for every kind: data is the closed
+// structure of the kind (components pol.<kind> of the OpenAPI document).
+type polConfigJSON struct {
+	OK              bool              `json:"ok"`
+	Kind            string            `json:"kind"`
+	ID              string            `json:"id"`
+	RootVersion     int64             `json:"root_version"`
+	WorkingRevision int64             `json:"working_revision"`
+	ActiveRevision  int64             `json:"active_revision"`
+	Revisions       []polRevisionJSON `json:"revisions"`
+	History         []polEventJSON    `json:"history,omitempty"`
 }
 
 func dataJSON(d polapi.ConfigData) json.RawMessage {
@@ -167,11 +194,13 @@ func dataJSON(d polapi.ConfigData) json.RawMessage {
 	return json.RawMessage(`{}`)
 }
 
-func configView(v polapi.ConfigView) any {
-	revisions := []polRevisionJSON{}
+func configView(v polapi.ConfigView) polConfigJSON {
+	out := polConfigJSON{OK: true, Kind: v.Kind, ID: v.ConfigID, RootVersion: v.RootVersion, WorkingRevision: v.WorkingRevision,
+		ActiveRevision: v.ActiveRevision, Revisions: []polRevisionJSON{}}
 	for _, r := range v.Revisions {
 		j := polRevisionJSON{Revision: r.Revision, Status: r.Status, ContentHash: r.ContentHash, ValidFrom: timestamp(r.ValidFrom),
-			Data: dataJSON(r.Data), SavedBy: actorView{string(r.SavedBy.Kind), r.SavedBy.ID}, SavedAt: timestamp(r.SavedAt), EvidenceIDs: r.EvidenceIDs}
+			Data: dataJSON(r.Data), SavedBy: actorView{string(r.SavedBy.Kind), r.SavedBy.ID}, SavedAt: timestamp(r.SavedAt), EvidenceIDs: r.EvidenceIDs,
+			PublishReason: r.PublishReason, EndReason: r.EndReason}
 		if !r.ValidUntil.IsZero() {
 			j.ValidUntil = timestamp(r.ValidUntil)
 		}
@@ -181,10 +210,16 @@ func configView(v polapi.ConfigView) any {
 		if !r.EndedAt.IsZero() {
 			j.EndedAt = timestamp(r.EndedAt)
 		}
-		revisions = append(revisions, j)
+		if r.EndedBy.ID != "" {
+			j.EndedBy = &actorView{string(r.EndedBy.Kind), r.EndedBy.ID}
+		}
+		out.Revisions = append(out.Revisions, j)
 	}
-	return map[string]any{"ok": true, "kind": v.Kind, "id": v.ConfigID, "root_version": v.RootVersion,
-		"working_revision": v.WorkingRevision, "active_revision": v.ActiveRevision, "revisions": revisions}
+	for _, e := range v.History {
+		out.History = append(out.History, polEventJSON{Command: e.Command, Revision: e.Revision, Actor: actorView{string(e.Actor.Kind), e.Actor.ID},
+			At: timestamp(e.At), Reason: e.Reason, AuthorityEpoch: e.AuthorityEpoch})
+	}
+	return out
 }
 
 func snapshotView(v polapi.SnapshotView) any {

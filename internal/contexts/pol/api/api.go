@@ -537,9 +537,16 @@ type RevisionView struct {
 	PublishedAt time.Time
 	EvidenceIDs []string  // the evidence the publisher verified
 	EndedAt     time.Time // when it was superseded, retired or discarded
+	// PublishReason is the reason its publisher gave. EndedBy is who retired or discarded it and
+	// EndReason the reason they gave; a superseded revision was ended by the publication of the
+	// next one and has neither. All three come from the configuration's History and are empty when
+	// the history does not account for the revision.
+	PublishReason string
+	EndedBy       kernel.ActorRef
+	EndReason     string
 }
 
-// ConfigView is a configuration and all its revisions, oldest first.
+// ConfigView is a configuration and all its revisions, oldest first, with its History.
 type ConfigView struct {
 	Kind            string
 	ConfigID        string
@@ -547,6 +554,23 @@ type ConfigView struct {
 	WorkingRevision int64 // 0: none
 	ActiveRevision  int64 // 0: none
 	Revisions       []RevisionView
+	History         []ConfigEvent
+}
+
+// ConfigEvent is one command that changed a configuration, as POL's audit trail recorded it in the
+// command's transaction: who ran which command when, under which authority epoch, and the reason
+// they gave (config.publish, config.retire and config.discard_draft take one; config.save_draft
+// takes none). Revision is the revision the command saved, published, retired or discarded. The
+// trail does not name it: it is the one the commands, taken in their order, led to, and it is 0 for
+// every entry when that order does not arrive at the configuration's revisions as they are (a
+// configuration that was not written by these commands alone).
+type ConfigEvent struct {
+	Command        string
+	Revision       int64
+	Actor          kernel.ActorRef
+	At             time.Time
+	Reason         string
+	AuthorityEpoch int64
 }
 
 // ResolvedConfig is what POL says about one ConfigRef at an instant. Code is empty when the

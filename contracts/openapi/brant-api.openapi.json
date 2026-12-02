@@ -48015,6 +48015,290 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "active_revision": {
+                      "type": "integer"
+                    },
+                    "history": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "actor": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "authority_epoch": {
+                            "type": "integer"
+                          },
+                          "command": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "kind": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "revisions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "content_hash": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "data": {
+                            "description": "The closed structure of the configuration kind named by kind.",
+                            "oneOf": [
+                              {
+                                "$ref": "#/components/schemas/pol.bank_account",
+                                "title": "bank_account"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.calendar",
+                                "title": "calendar"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.company_profile",
+                                "title": "company_profile"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.container_spec",
+                                "title": "container_spec"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.credit_policy",
+                                "title": "credit_policy"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.currency",
+                                "title": "currency"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.document_template",
+                                "title": "document_template"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.export_tax_policy",
+                                "title": "export_tax_policy"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.fee_category",
+                                "title": "fee_category"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.fx_rate",
+                                "title": "fx_rate"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.legal_terms",
+                                "title": "legal_terms"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.number_sequence",
+                                "title": "number_sequence"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.order_document_template",
+                                "title": "order_document_template"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.payment_terms",
+                                "title": "payment_terms"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.pricing_policy",
+                                "title": "pricing_policy"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.quote_document_template",
+                                "title": "quote_document_template"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.sales_price",
+                                "title": "sales_price"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.screening_regulation",
+                                "title": "screening_regulation"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.shipment_document_template",
+                                "title": "shipment_document_template"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.tax_application",
+                                "title": "tax_application"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.tax_profile",
+                                "title": "tax_profile"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.trade_terms",
+                                "title": "trade_terms"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.unit",
+                                "title": "unit"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.unit_conversion",
+                                "title": "unit_conversion"
+                              }
+                            ]
+                          },
+                          "end_reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "ended_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "ended_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "evidence_ids": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "publish_reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "published_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "published_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          },
+                          "saved_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "saved_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "valid_from": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "valid_until": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "root_version": {
+                      "type": "integer"
+                    },
+                    "working_revision": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "The object as the caller may see it."
           },
           "401": {
@@ -48068,7 +48352,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A configuration and its revisions",
+        "summary": "A configuration and its revisions, oldest first, each with its data (the structure of the kind), who saved it last and when, who published it when with which evidence and reason, when it ended and, for a retired or discarded revision, who ended it and why; and history, the commands that changed the configuration as POL's audit trail recorded them (config.save_draft, config.publish, config.retire, config.discard_draft: actor, at, authority_epoch, the reason given, and the revision the command touched, absent when the trail does not account for the configuration's revisions). Bank accounts follow their own read rules",
         "tags": [
           "pol"
         ]

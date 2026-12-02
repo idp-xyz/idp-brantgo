@@ -4,6 +4,7 @@ package bootstrap_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/kernel"
+	"go.idp.xyz/idp-brant/internal/transport/httpapi"
 )
 
 // The response schemas of the four reads of the numbering page (S7-11) say what the handlers write:
@@ -166,6 +168,50 @@ func TestNumberingReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 	if len(found) != 1 || brcDig(found[0], "business_ref") != "quote.1:1" || brcDig(found[0], "value") != float64(1) || brcDig(found[0], "issued_by", "id") != "editor" ||
 		brcDig(found[0], "sequence", "id") != "quote.seq" || brcDig(found[0], "sequence", "kind") != "number_sequence" {
 		t.Fatalf("a number by its business reference: %v", found)
+	}
+
+	// The read of a configuration (the second round): its 200 schema is true of what is written, for
+	// a number sequence in every state here and for two other kinds; a revision's data is the
+	// structure of its kind, the pol.<kind> component.
+	raw, err := httpapi.OpenAPI()
+	w.must(err)
+	var doc struct {
+		Components struct {
+			Schemas map[string]map[string]any `json:"schemas"`
+		} `json:"components"`
+	}
+	w.must(json.Unmarshal(raw, &doc))
+	// History on a sequence that lived through every command: published by the reviewer, a second
+	// revision saved and published by the editor's reviewer, retired, a draft discarded, valid until.
+	admin := &client{t: t, base: base, token: is.token(w.tenant, "company.A", "reviewer", "human"), n: 500}
+	next := map[string]any{"kind": "number_sequence", "id": "quote.seq", "expected_version": 2, "valid_from": kernel.FormatTimestamp(longAgo),
+		"valid_until": "2099-01-01T00:00:00.000000Z", "data": map[string]any{"document_type": "quote", "prefix": "QT-", "width": 5, "reset": "annual", "time_zone": "UTC"}}
+	p.client.command("pol", polapi.Contract, polapi.CommandSaveDraft, next)
+	admin.command("pol", polapi.Contract, polapi.CommandPublish, map[string]any{"kind": "number_sequence", "id": "quote.seq", "expected_version": 3, "revision": 2,
+		"evidence_ids": []string{"evidence"}, "reason": "改时区"})
+	admin.command("pol", polapi.Contract, polapi.CommandRetire, map[string]any{"kind": "number_sequence", "id": "quote.seq", "expected_version": 4, "reason": "停用"})
+	next["expected_version"] = 5
+	p.client.command("pol", polapi.Contract, polapi.CommandSaveDraft, next)
+	admin.command("pol", polapi.Contract, polapi.CommandDiscardDraft, map[string]any{"kind": "number_sequence", "id": "quote.seq", "expected_version": 6, "reason": "不用了"})
+	config := api + "/pol/configs/{kind}/{id}"
+	for _, c := range []struct{ kind, id string }{{"number_sequence", "quote.seq"}, {"number_sequence", "packing.seq"}, {"number_sequence", "quote.fixed"},
+		{"number_sequence", "invoice.seq"}, {"number_sequence", "number.fund_receipt"}, {"currency", "CNY"}, {"company_profile", "company.A"}} {
+		out := p.get(config, api+"/pol/configs/"+c.kind+"/"+c.id)
+		for _, r := range brcList(out["revisions"]) {
+			for _, problem := range conform(doc.Components.Schemas["pol."+c.kind], brcDig(r, "data"), "data.", map[string]bool{}) {
+				t.Errorf("GET %s/%s: the data of a revision is not the structure of its kind: %s", c.kind, c.id, problem)
+			}
+		}
+	}
+	if unmet := p.unmet(config); len(unmet) != 0 {
+		t.Errorf("GET %s: its schema names %v, which no answer held", config, unmet)
+	}
+	seq := p.get(config, api+"/pol/configs/number_sequence/quote.seq")
+	if brcDig(seq, "revisions", 1, "publish_reason") != "改时区" || brcDig(seq, "revisions", 1, "ended_by", "id") != "reviewer" ||
+		brcDig(seq, "revisions", 1, "end_reason") != "停用" || brcDig(seq, "revisions", 2, "status") != "discarded" || brcDig(seq, "revisions", 2, "end_reason") != "不用了" ||
+		brcDig(seq, "history", 3, "command") != "config.publish" || brcDig(seq, "history", 3, "revision") != float64(2) ||
+		brcDig(seq, "history", 3, "actor", "id") != "reviewer" || brcDig(seq, "history", 3, "reason") != "改时区" || len(brcList(seq["history"])) != 7 {
+		t.Errorf("the history of quote.seq over HTTP: %v", seq)
 	}
 
 	// What the routes refuse.
