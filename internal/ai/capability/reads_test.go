@@ -195,7 +195,45 @@ func (f *readFakes) ConfigsInForce(_ context.Context, kind string) (polapi.Confi
 	if kind == polapi.KindBankAccount {
 		return polapi.ConfigsInForce{}, kernel.Reject(kernel.CodePermissionDenied, "/args/Kind", "")
 	}
+	if kind == polapi.KindNumberSequence {
+		return polapi.ConfigsInForce{Kind: kind, Configs: []polapi.ConfigInForce{{ID: "number.quote", Revision: 2, DocumentType: polapi.DocumentTypeQuote},
+			{ID: "number.rfq", Revision: 1, DocumentType: polapi.DocumentTypeRfq}}}, nil
+	}
 	return polapi.ConfigsInForce{Kind: kind, Configs: []polapi.ConfigInForce{{ID: "USD", Revision: 1}}}, nil
+}
+
+// What config.lookup answers a model about number sequences (S7-11): each sequence in force with
+// the document type it numbers, so that the agent names the sequence of type quote in a quote when
+// the company has a sequence per document. Other kinds answer id and revision as before, and the
+// answer's shape is in no tool schema: the tool list and the bundle hashes are pinned elsewhere and
+// do not move with it.
+func TestConfigLookupTellsWhichDocumentASequenceNumbers(t *testing.T) {
+	f := &readFakes{}
+	reg, err := Q01Registry(Q01Targets{INQReads: f, CSTReads: f, CSTLists: f, POLLists: f, CATReads: f,
+		PTYReads: f, PTYProfiles: f, TRDReads: f, TRDPrices: f, EVDReads: f, EVDExtracts: f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := reg.Lookup(kernel.TenantID("tenant.a"), ReadConfig, "/command")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, want := range map[string]string{
+		polapi.KindNumberSequence: `"Configs":[{"ID":"number.quote","Revision":2,"DocumentType":"quote"},{"ID":"number.rfq","Revision":1,"DocumentType":"rfq"}]`,
+		polapi.KindCurrency:       `"Configs":[{"ID":"USD","Revision":1}]`,
+	} {
+		in := reflect.New(c.Input()).Elem()
+		in.FieldByName("IdempotencyKey").SetString("k1")
+		in.FieldByName("Kind").SetString(kind)
+		res, err := c.Run(context.Background(), in.Interface())
+		if err != nil {
+			t.Fatal(kind, err)
+		}
+		out, err := json.Marshal(res.Detail)
+		if err != nil || !strings.Contains(string(out), want) {
+			t.Errorf("config.lookup of %s answers %s (%v), want %s in it", kind, out, err, want)
+		}
+	}
 }
 
 func (f *readFakes) GetSku(context.Context, string) (catapi.SkuView, error) {
