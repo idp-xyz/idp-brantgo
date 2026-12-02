@@ -43,7 +43,8 @@ internal/contexts/pol/            POL: twenty configuration kinds (S3 adds legal
                                   tax and unit lookups, document numbers (formed by the platform library's numbering
                                   from a number_sequence: a prefix and a width, or a template that resets by year,
                                   quarter, month or day or never, in base 10 or 36, with a check digit; POL keeps the
-                                  counters, one number per business reference and exhaustion),
+                                  counters, one number per business reference and exhaustion, and publishes a format
+                                  only if it cannot form the numbers of another format of the company),
                                   foundation snapshots; the sales price list (kind sales_price, one price per
                                   configuration, with its lookup) and the pricing policy's target margin (S4 G4a)
 internal/contexts/cst/            CST: costing contexts and measurements in sealed revisions, the calculation rules, cost

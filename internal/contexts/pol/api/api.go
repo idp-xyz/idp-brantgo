@@ -242,6 +242,10 @@ var PercentFormat = kernel.DecimalFormat{IntDigits: 3, Scale: 6}
 // KindKnown reports whether kind is one of the configuration kinds.
 func KindKnown(kind string) bool { return slices.Contains(kinds, kind) }
 
+// DocumentTypeKnown reports whether documentType is a document type POL numbers. This list is the
+// only register of document types: a new type is a constant and an entry here.
+func DocumentTypeKnown(documentType string) bool { return slices.Contains(documentTypes, documentType) }
+
 // Kinds returns the configuration kinds, in the order KindKnown uses. sales_price is the twenty-third.
 func Kinds() []string { return slices.Clone(kinds) }
 
@@ -370,7 +374,11 @@ type Retire struct {
 
 // IssueNumber issues the next document number of the sequence's document type and period: the
 // year, or the period its template resets in (POL-INV-005). The same business reference gets its
-// original number back.
+// original number back. A number is unique in the company: when the next value's number exists
+// (two formats published before POL refused formats that can form the same number), the value is
+// passed over and the next free number is issued; the event counts the values passed over. After
+// 10000 of them the request is BUSINESS_KEY_CONFLICT at the sequence, and at the sequence's last
+// value SEQUENCE_EXHAUSTED, each naming the sequence that holds those numbers.
 type IssueNumber struct {
 	IdempotencyKey string
 	Sequence       ConfigRef // a number_sequence revision in force

@@ -1054,6 +1054,7 @@
 "The seller's legal name and address are needed"
 "The send changed meanwhile"
 "The sequence token does not hold its capacity"
+"The sequence's document type is not one POL numbers"
 "The server calculation does not fit the revision"
 "The service role does not serve a booking now"
 "The service role does not serve now"
