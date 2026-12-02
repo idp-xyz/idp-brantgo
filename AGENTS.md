@@ -16,6 +16,7 @@ This repository is the IDP Brant Go module (`go.idp.xyz/idp-brant`) plus its mas
 - Every directory under `internal/contexts/` gets a CODEOWNERS line in the same change.
 - `docs/` never holds Go code. Root `tests/` never imports `internal/`.
 - `internal/foundation/database/pgtest` is imported by test files only.
+- The platform library `go.idp.xyz/idp-platform-go` is imported only by `internal/contexts/pol/internal/adapters/docnumber`, test files included: POL forms every document number with its `numbering`, and no other package forms or parses one.
 
 ## Rules the reviewers enforce
 
