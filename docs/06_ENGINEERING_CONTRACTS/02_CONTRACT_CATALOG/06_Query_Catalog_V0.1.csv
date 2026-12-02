@@ -13,6 +13,8 @@ CAT,cat.sample_approval.get,GET /api/brant/v1/cat/sample_approvals/{id},cat.read
 CAT,cat.sku.get,GET /api/brant/v1/cat/skus/{id},cat.read,是
 CAT,cat.declaration_profile.list,GET /api/brant/v1/cat/skus/{id}/declaration_profiles,cat.read,是
 CAT,cat.sku.list,GET /api/brant/v1/cat/skus,cat.read,是
+CAT,cat.item.list,GET /api/brant/v1/cat/items,cat.read,是
+CAT,cat.sample_approval.list,GET /api/brant/v1/cat/sample_approvals,cat.read,是
 POL,pol.config.get,GET /api/brant/v1/pol/configs/{kind}/{id},pol.read,是
 POL,pol.snapshot.get,GET /api/brant/v1/pol/snapshots/{id},pol.read,是
 POL,pol.fx.convert,—（进程内查询，POL api）,—,否
@@ -40,6 +42,10 @@ CST,cst.costing_context.get,GET /api/brant/v1/cst/costing_contexts/{id},cst.read
 CST,cst.measurement.get,GET /api/brant/v1/cst/measurements/{id},cst.read,是
 CST,cst.source_attestation.get,GET /api/brant/v1/cst/source_attestations/{id},cst.read,是
 CST,cst.cost_bom.get,GET /api/brant/v1/cst/cost_boms/{id},cst.read,是
+CST,cst.costing_context.list,GET /api/brant/v1/cst/costing_contexts,cst.read,是
+CST,cst.cost_scenario.list,GET /api/brant/v1/cst/cost_scenarios,cst.read,是
+CST,cst.cost_snapshot.list,GET /api/brant/v1/cst/cost_snapshots,cst.read,是
+CST,cst.cost_bom.list,GET /api/brant/v1/cst/cost_boms,cst.read,是
 TRD,trd.acceptance.get,GET /api/brant/v1/trd/acceptances/{id},trd.read,是
 TRD,trd.customer_response.get,GET /api/brant/v1/trd/customer_responses/{id},trd.read,是
 TRD,trd.order.get,GET /api/brant/v1/trd/orders/{id},trd.read,是

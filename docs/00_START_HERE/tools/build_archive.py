@@ -28,8 +28,8 @@ import svg  # noqa: E402
 DOCS = TOOLS.parents[1]
 GO_REPO = DOCS.parent  # the idp-brantgo Go module that holds this archive in docs/
 PY_PACKAGE_NAME = "IDP_Brant_T04_A46采购准备_V0.50"  # Python V0.50 reference package, archived in 90_ORIGINAL_SOURCES
-ARCHIVE_VERSION = "1.16"
-ARCHIVE_DATE = "2026-12-01"
+ARCHIVE_VERSION = "1.17"
+ARCHIVE_DATE = "2026-12-02"
 M0_REPORT = "10_M0_ENGINEERING_BASELINE/05_IDP_Brant_M0_Execution_Report_V1.0.html"
 M0_EVIDENCE = "10_M0_ENGINEERING_BASELINE/06_M0_EVIDENCE"
 S1_EVIDENCE = "09_IMPLEMENTATION_PLAN/05_S1_EVIDENCE"
@@ -52,6 +52,11 @@ S7_EVIDENCE = "09_IMPLEMENTATION_PLAN/17_S7_EVIDENCE"
 # this version differs from 4e0926b in tests/ai-evaluation (ct14 is scripted-only), so the snapshot the
 # current Go sources must match is this folder's; the 17 file stays the record of 4e0926b.
 S7_MAIN_EVIDENCE = "09_IMPLEMENTATION_PLAN/18_S7_MAIN_EVIDENCE"
+# V1.17: ext.read in every role template a person holds, and the six list reads of pull request #25 in the
+# read catalogue. The tree of this version differs from the 18 snapshot in what #25 brought to main and in
+# this version's role file and tests, so the snapshot the current Go sources must match is this folder's;
+# the 18 file stays the record of V1.16.
+S7_READS_EVIDENCE = "09_IMPLEMENTATION_PLAN/19_S7_READS_AND_ROLES_EVIDENCE"
 # The erratum files the builder writes into the two evidence folders whose live runs count ct14 (write_ct14_erratum).
 CT14_ERRATUM_FILES = {S4_EVIDENCE: "11_ERRATUM_ct14.md", S6_EVIDENCE: "09_ERRATUM_ct14.md"}
 M0_EVIDENCE_FILES = [
@@ -124,6 +129,10 @@ S7_MAIN_EVIDENCE_FILES = [
     "README.md", "01_environment.json", "02_go_source_manifest.txt", "03_github_actions.md", "04_local_gates.md",
     "05_scripted_eval-20261202T031210Z/summary.md", "05_scripted_eval-20261202T031210Z/report.json",
 ]
+# V1.17: 03 is pull request #25 and the push run of its merge on main; 04 is what this version ran before it
+# was archived. Its full gates (integration, scripted evaluation) run on the version's last commit and are
+# in the unit report, not here.
+S7_READS_EVIDENCE_FILES = ["README.md", "01_environment.json", "02_go_source_manifest.txt", "03_github_actions.md", "04_local_gates.md"]
 # Spike outcomes the M0 report states; the build fails if the evidence says otherwise.
 SPIKE_EXPECTED = {
     "SC-04-A": "violation", "SC-04-B1": "consistent", "SC-04-B2": "consistent", "SC-04-B3": "consistent",
@@ -1909,7 +1918,7 @@ def write_registry(pages: list[str]) -> None:
         "archive_version": ARCHIVE_VERSION, "as_of": ARCHIVE_DATE, "product": "IDP Brant · AI-Native Trade Operations Platform（中国 B2B 出口业务版）",
         "standard": "IDP-Cargo 主档案 V2.9（01–12 阶段、证据分级、门禁与 Go-first 工程基线）",
         "implementation_language": "Go (Golang)",
-        "go_repository": "idp-brantgo（根目录 Go Module go.idp.xyz/idp-brant；公开远程仓库 idp-xyz/idp-brantgo（2026-11-11 由个人账号 idpxyz 转入），GitHub Actions 通过；M0 完成，S1、S2、S3、S4（含 S5R 修订轮）、S5 完成；S6 六项工作（S6-01—S6-05、S6-07）于 2026-11-23 在 07601c8 与 8066e1c 通过远程 CI（DONE_CI），S6-06 仍为 PARTIAL；2026-11-24 补齐 R1 公开支持矩阵、授权、部署组合与服务边界候选规格（16_…html），BIP 永久退出；G5 仍为模拟 NO-GO；main 为受保护分支，只要求 brant-ci 通过；截至 2026-12-01，服装行业插件的 S7-01（拉取请求 #17）与 S7-02 的交付物（#18）在 main 并有远程 CI，S7-03 与 S7-04 随拉取请求 #23 于 2026-12-02T03:05:46Z（UTC）进入 main，合并提交 ca71155，推送运行 46800008013 成功；档案 V1.16 自己的提交没有推送）",
+        "go_repository": "idp-brantgo（根目录 Go Module go.idp.xyz/idp-brant；公开远程仓库 idp-xyz/idp-brantgo（2026-11-11 由个人账号 idpxyz 转入），GitHub Actions 通过；M0 完成，S1、S2、S3、S4（含 S5R 修订轮）、S5 完成；S6 六项工作（S6-01—S6-05、S6-07）于 2026-11-23 在 07601c8 与 8066e1c 通过远程 CI（DONE_CI），S6-06 仍为 PARTIAL；2026-11-24 补齐 R1 公开支持矩阵、授权、部署组合与服务边界候选规格（16_…html），BIP 永久退出；G5 仍为模拟 NO-GO；main 为受保护分支，只要求 brant-ci 通过；截至 2026-12-01，服装行业插件的 S7-01（拉取请求 #17）与 S7-02 的交付物（#18）在 main 并有远程 CI，S7-03 与 S7-04 随拉取请求 #23 于 2026-12-02T03:05:46Z（UTC）进入 main，合并提交 ca71155，推送运行 46800008013 成功；档案 V1.16 随拉取请求 #24 于 2026-12-02T04:16:18Z 进入 main（合并提交 606b1c5，推送运行 46808657203 成功），核价、成本 BOM、款式与样衣的六条列表读取随 #25 于 2026-12-02T05:47:38Z 进入 main（合并提交 84139d1，推送运行 46819716312 成功）；档案 V1.17 自己的提交没有推送）",
         "status": "DESIGN_CANDIDATE_ARCHIVE_WITH_M0_BASELINE_AND_S1_PARTIAL", "production_ready": False,
         "gates": G1["productGates"], "gate_mapping": G1["gateMapping"],
         "versioning_policy": "Latest means the most recent design candidate, not approved or implemented",
@@ -1954,6 +1963,7 @@ def write_registry(pages: list[str]) -> None:
             "V1.14 服装行业插件详细设计与 S7–S8 完整路线（2026-11-24，基于 main 80e94b5／代码 8066e1c）：遵循「设计文档先行」，在 05 阶段新增 07_IDP_Brant_Apparel_Industry_Plugin_Detailed_Design_V0.1.html（含 7 项 ADR、分码单耗、MCQ 起染费、短溢装容差、箱规装柜、10 迁移、13 命令、13 错误码与 APP-T01—T13）；同时在 09 阶段实施总计划与 WBS 中正式新增 S7（服装插件与可交付产品闭环，S7-01—S7-09，9 项）与 S8（复杂外贸专项与规模化商业发布，S8-01—S8-04，4 项），WBS 总计 107 项，完整纳入对照 SAP／富通天下的六大差距。不改 M0–S6 已完成项状态与任何 Go／SQL 代码；BIP 永久退出，G0–G5 仍为 NO-GO。",
             "V1.15 服装行业插件按实现回写（2026-12-01 归档；代码与门禁为 2026-11-27，UTC+8，门禁日志的 UTC 时间是 2026-11-26 19:10—19:20；main 6d3e9a2 ＋ 本机分支 s7/03-apparel-plugin 4e0926b）：服装行业插件（S7-01—S7-04）已建成，本版让设计源与档案说代码现在做的事。05 阶段 07 号设计文件由“编码前”改为“已实现”，逐章标出 29 处实现与设计的差异（供货方式 full_package／cut_make_trim、溢装增量信用预先占用且预付订单不能溢装、插件快照是表、政策在 pricing_policy.apparel、第二个执行包 q01.agent.apparel、21 个迁移），APP-T01—T13 的证明测试与未证明的部分，以及 13 项未建成与已知限制。Context Map 补登记 7 条关系并为 12 条关系补契约（89 条关系、30 条守卫锁边、无环），允许清单经 make allowlist 多出 ful→cat、mfg→trd、qlt→cat；战术模型补录 CAT 的两个原轮廓聚合、CST 的成本 BOM 聚合与 12 条不变量；错误码目录写明 13 个服装码在哪里返回与既有码的新用法，没有新增错误码。WBS：S7-01 为 DONE_CI（#17，推送运行 45388078660）；S7-02 为 DONE_LOCAL（交付物在 main，#18，推送运行 45808514661；验收里的估算与分摊在本机分支）；S7-03、S7-04 为 DONE_LOCAL，代码没有推送、不在 main 上，没有远程 CI；S7-06 为 PARTIAL（前端在另一仓库，本档案无证据）。证据在 09 阶段 17_S7_EVIDENCE：4e0926b 的源码快照、本机门禁（make check 0；集成 0，881 个 bootstrap 测试；脚本化评测 17 族 85／85）与 S7-01、S7-02 的远程运行。没有执行 make race、make ai-eval-live、make eer-live；三个新评测族没有在真实模型上跑过；APP-D01—D06 没有行业人士确认。本版不改 Go、SQL 或测试；G0–G5 仍为 NO-GO。",
             "V1.16 更正 V1.15 留下的两处不一致（2026-12-01 归档，基于 main ca71155；时间为 UTC，主机时钟 EST）：（一）状态。拉取请求 #23（头提交 fefcb94，32 项检查全部成功）于 2026-12-02T03:05:46Z 合并进 main，合并提交 ca71155，它在 main 上的推送运行 46800008013 结论成功（16 项作业）。S7-02、S7-03、S7-04 由 DONE_LOCAL 改为 DONE_CI；S7-02 的验收里由 S7-03 的成本提供者实现的估算与分摊现在也在 main 上。实施计划、WBS、R1 矩阵 F13、设计文件与 README 随之更正。（二）评测族 ct14 的勘误（负责人决定 2026-12-01，编号 ERR-CT14-20261201）。ct14 在询问模型之前就暂停任务，不发起模型调用，在真实模型套件上只可能通过，却登记为适用。代码改动一处：tests/ai-evaluation 把它改为只在脚本上成立（提交 d924d4d），17 族里 12 族适用于真实模型、5 族只在脚本上成立。已归档的 4 次真实模型运行各把它的 5 次试次计为通过；不计它：live-20261118T024831Z 60 次里 0 次（原 65 次里 5 次），live-20261120T054323Z 65 次里 10 次（原 70 次里 15 次），live-20261120T122849Z 40 次里 30 次（原 45 次里 35 次），live-20261123T110243Z 25 次里 24 次（原 30 次里 29 次）。上面 V1.10、V1.11 各条写的通过数与“7 族 5／5”“10 个适用族里 8 个 5／5”都含 ct14，应读作 6 族与 9 个里 7 个。已归档的 summary.md 与 report.json 一个字节都没有改；勘误写在 S4 执行报告第 14 章与两个证据目录里，构建器用归档的报告重算其中每个数字。没有任何门禁或已达到的阈值依赖这些试次。证据在 09 阶段 18_S7_MAIN_EVIDENCE：#23 与推送运行、本版的源码快照、ct14 改动之后的脚本化评测（17 族 85／85）。本版自己的提交没有推送；改动之后没有执行过真实模型套件。G0–G5 仍为 NO-GO。",
+            "V1.17 人工岗位都能读取行业插件状态，读取目录登记六条列表读取（2026-12-02 归档，基于 main 84139d1；时间为 UTC）：（一）岗位。负责人 2026-12-02 决定：工作台的核价、成本 BOM 与款式页面要在填表之前告诉经办人服装插件是否启用，它们读 GET /ext/plugins，需要 ext.read，此前 16 个岗位模板里只有 administrator 持有。本版把 ext.read 加入人持有的其余 14 个模板（岗位模板文件按模板逐条列权限，所以是 14 处各一条），roles_gen.go 重新生成。ai_q01_agent 逐字节未变，Q01 工具清单与四个执行包指纹的钉住值没有动；plugin.enable、plugin.enter_readonly、plugin.disable 与 ext.audit 仍只在 administrator。升级须知：模板的权限在分配岗位时解析并存进操作者的授权，守卫读的是已存的清单；升级前已分配岗位的操作者不会自动得到 ext.read，须对每个这样的操作者再执行一次 brant-admin assign（岗位不变也要执行，命令给出的是该操作者的全部岗位），持租户岗位的可对该岗位再执行一次 brant-admin role（会为它的每个持有人重新推导）；两者都递增权限纪元。（二）读取目录。拉取请求 #25（头提交 56141d7，32 项检查全部成功）于 2026-12-02T05:47:38Z 合并进 main，合并提交 84139d1，推送运行 46819716312 结论成功（16 项作业）。它新增的六条分页列表读取登记进 Context Map：cst.costing_context.list、cst.cost_scenario.list、cst.cost_snapshot.list、cst.cost_bom.list、cat.item.list、cat.sample_approval.list，目录共 152 条。战术模型与契约页写明谁能读到成本：只有 cost_snapshot.get 与 cost_evaluation.get 的那一条判定；快照列表、场景的评估摘要与代理的读取 cost_snapshot.list 对按 ID 读取会拒绝的调用方只给 restricted: true 与标识。销售可以看到成本与毛利（负责人决定 2026-12-01），价格建议与报价上的核价内容保持原样。（三）S7-06 仍为 PARTIAL：为核价页面提供的列表读取已随 #25 在 main；工作台页面在另一个仓库，正在建，不是本档案的证据。证据在 09 阶段 19_S7_READS_AND_ROLES_EVIDENCE：#25 与推送运行、本版的源码快照、本版归档前执行的命令。本版自己的提交没有推送，没有远程运行；没有执行真实模型套件。G0–G5 仍为 NO-GO。",
             "V1.5 S1 完成：交易档案、地址与服务方角色、货号映射、brant-cli 基础演示；T01 与共享基础 73 个 Python 测试中 67 个移植、2 个有意背离、3 个不适用。",
             "Python 测试通过数与 M0 的 Go 测试都不计入业务验收；G0、G1、G2、G3、G4、G5 仍为 NO-GO（G5 为 2026-11-23 的模拟结论）；S5 没有 Python 对等测试，S4 以 Q01 V0.1 的任务向量为对等参考，S6 没有 Python 对等测试。",
         ],
@@ -2158,6 +2168,7 @@ def validate(pages: list[str]) -> list[dict]:
     check("S6 证据文件齐全", [f for f in S6_EVIDENCE_FILES if not (DOCS / S6_EVIDENCE / f).exists()], f"{len(S6_EVIDENCE_FILES)} 个文件")
     check("S7 证据文件齐全", [f for f in S7_EVIDENCE_FILES if not (DOCS / S7_EVIDENCE / f).exists()], f"{len(S7_EVIDENCE_FILES)} 个文件")
     check("S7 主干证据文件齐全（V1.16）", [f for f in S7_MAIN_EVIDENCE_FILES if not (DOCS / S7_MAIN_EVIDENCE / f).exists()], f"{len(S7_MAIN_EVIDENCE_FILES)} 个文件")
+    check("S7 读取与岗位证据文件齐全（V1.17）", [f for f in S7_READS_EVIDENCE_FILES if not (DOCS / S7_READS_EVIDENCE / f).exists()], f"{len(S7_READS_EVIDENCE_FILES)} 个文件")
     check("ct14 勘误的数字与归档的真实模型运行报告一致，且列出了全部真实模型运行", ct14_erratum_problems(),
           f"{len(CT14['runs'])} 次受影响，{len(CT14['unaffected'])} 次不含 ct14，{len(CT14['aggregates'])} 项合计，{len(CT14['conclusions'])} 项结论")
     got = {r["id"]: r["verdict"] for r in SPIKE["results"]}
@@ -2165,9 +2176,9 @@ def validate(pages: list[str]) -> list[dict]:
           f"{len(got)} 个场景")
     check("M0 实测场景均有中文说明", sorted(set(got) - set(SPIKE_CN)) + [f"{r['id']}: {k}" for r in SPIKE["results"] for k in list(r["outcomes"]) + list(r["outcomes"].values()) if k not in SPIKE_WORDS and not k.isdigit()])
     # Evidence was produced from the sources listed in the manifest; code that changed since then needs new evidence.
-    # The latest evidence snapshot is the one the current code must match: the V1.16 S7 main folder, else S7, else S6, else the V1.10 follow-up, else S4, else S5, else S3, else S2, else S1, else M0.
+    # The latest evidence snapshot is the one the current code must match: the V1.17 folder, else the V1.16 S7 main folder, else S7, else S6, else the V1.10 follow-up, else S4, else S5, else S3, else S2, else S1, else M0.
     drift = []
-    manifest = next((DOCS / e / "02_go_source_manifest.txt" for e in (S7_MAIN_EVIDENCE, S7_EVIDENCE, S6_EVIDENCE, S4_FOLLOWUP_EVIDENCE, S4_EVIDENCE, S5_EVIDENCE, S3_EVIDENCE, S2_EVIDENCE, S1_EVIDENCE, M0_EVIDENCE)
+    manifest = next((DOCS / e / "02_go_source_manifest.txt" for e in (S7_READS_EVIDENCE, S7_MAIN_EVIDENCE, S7_EVIDENCE, S6_EVIDENCE, S4_FOLLOWUP_EVIDENCE, S4_EVIDENCE, S5_EVIDENCE, S3_EVIDENCE, S2_EVIDENCE, S1_EVIDENCE, M0_EVIDENCE)
                      if (DOCS / e / "02_go_source_manifest.txt").exists()), DOCS / M0_EVIDENCE / "02_go_source_manifest.txt")
     if manifest.exists():
         for ln in manifest.read_text(encoding="utf-8").splitlines():
@@ -2232,7 +2243,7 @@ def main() -> int:
         "scope": "结构与交叉引用校验：JSON 可解析、术语／上下文／关系／聚合／不变量／状态机／WBS／测试映射的引用完整性、生成页面的本地链接与锚点；"
                  "读取目录与 OpenAPI 候选的读取路由一致、系统消费方只订阅上游事件、S5R 模拟签核的签核角色与来源已登记；"
                  "M0、S1、S2、S3、S4、S5、S6、S7 证据文件齐全、ct14 勘误的数字与归档的真实模型运行报告一致、一致性实测结论与报告一致、最新证据快照对应当前 Go 源码；页面内联的品牌标志与品牌包 QA 清单逐字节一致。",
-        "not_in_scope": "构建器不执行 Go 测试或 PostgreSQL 16（证据见 10 阶段 06_M0_EVIDENCE 与 09 阶段 05_S1_EVIDENCE、07_S2_EVIDENCE、09_S3_EVIDENCE、11_S4_EVIDENCE、13_S5_EVIDENCE、15_S6_EVIDENCE、17_S7_EVIDENCE、18_S7_MAIN_EVIDENCE）；不验证业务正确性、真实身份提供方或任何外部集成，这些仍为 G1 待办。",
+        "not_in_scope": "构建器不执行 Go 测试或 PostgreSQL 16（证据见 10 阶段 06_M0_EVIDENCE 与 09 阶段 05_S1_EVIDENCE、07_S2_EVIDENCE、09_S3_EVIDENCE、11_S4_EVIDENCE、13_S5_EVIDENCE、15_S6_EVIDENCE、17_S7_EVIDENCE、18_S7_MAIN_EVIDENCE、19_S7_READS_AND_ROLES_EVIDENCE）；不验证业务正确性、真实身份提供方或任何外部集成，这些仍为 G1 待办。",
         "result": "PASS" if not failed else "FAIL", "checks": results, "counts": counts(),
     }
     (DOCS / "00_START_HERE/05_VALIDATION_REPORT.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

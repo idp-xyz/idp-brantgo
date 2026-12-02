@@ -1,0 +1,105 @@
+{
+  "recorded_at": "2026-12-02T06:14:41Z",
+  "recorded_by": "Archive unit s7-08-roles. Go changes: the generated role file, four tests, one usage comment of cmd/brant-admin. One database container of its own (brant-pg16-s708, port 56770) for the integration tests; no live suite; no process log, no trace directory and no model service key read or copied.",
+  "archive_version": "1.17",
+  "archive_date": "2026-12-02",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20
+  },
+  "git": {
+    "branch": "s7/08-ext-read-and-catalogue",
+    "base": "84139d1c8a4f4c3e5e763a53bef9d6ae0d6b6e36",
+    "base_is": "main, the merge of pull request #25",
+    "go_tree_commit": "b5aa626e519f869ac2ee66dd6f3628e0de61ab85",
+    "go_tree_commit_is": "the last commit of this version that changes a file of the source snapshot; the archive commit follows it",
+    "pushed": false,
+    "repository": "idp-xyz/idp-brantgo"
+  },
+  "go": {
+    "toolchain": "go version go1.26.8 linux/amd64",
+    "go_mod_toolchain": "go1.26.5"
+  },
+  "main": {
+    "pull_request": 25,
+    "pr_head": "56141d7a3213105c11ac58940a6cfdea38fe8c31",
+    "pr_checks": "32 of 32 SUCCESS",
+    "merged_at": "2026-12-02T05:47:38Z",
+    "merge_commit": "84139d1c8a4f4c3e5e763a53bef9d6ae0d6b6e36",
+    "push_run": 46819716312,
+    "push_run_status": "completed",
+    "push_run_conclusion": "success",
+    "push_run_jobs": "16 of 16 success",
+    "push_run_finished": "2026-12-02T05:54:38Z",
+    "previous": {
+      "pull_request": 24,
+      "what": "archive V1.16 and the ct14 change",
+      "merged_at": "2026-12-02T04:16:18Z",
+      "merge_commit": "606b1c50834d4303065a27bc3dca31137f4a459d",
+      "push_run": 46808657203,
+      "push_run_conclusion": "success",
+      "push_run_jobs": "16 of 16 success"
+    }
+  },
+  "role_templates": {
+    "source": "docs/05_TACTICAL_DDD/06_IDP_Brant_Role_Templates_V0.1.json",
+    "ext_read_added_to": [
+      "sales_clerk",
+      "merchandiser",
+      "purchaser",
+      "costing",
+      "quote_reviewer",
+      "order_reviewer",
+      "margin_approver",
+      "credit_officer",
+      "credit_manager",
+      "quality_inspector",
+      "documentation",
+      "treasury",
+      "compliance",
+      "tax_specialist"
+    ],
+    "ext_read_already_held_by": [
+      "administrator"
+    ],
+    "unchanged": "ai_q01_agent",
+    "ai_q01_agent_json_block_sha256": {
+      "before": "8e137704bcbfd3f09ed427ff42a628ca3630c4f70227958a432abd1f40443520",
+      "after": "8e137704bcbfd3f09ed427ff42a628ca3630c4f70227958a432abd1f40443520"
+    },
+    "ai_q01_agent_roles_gen_line_sha256": {
+      "before": "555483e50b748faf2885d48aae969d2432eb6989daff1d9412646addb767c7f7",
+      "after": "555483e50b748faf2885d48aae969d2432eb6989daff1d9412646addb767c7f7"
+    }
+  },
+  "not_executed": [
+    "GitHub Actions on this version's own commits (not pushed)",
+    "make race",
+    "make ai-eval-live (no live run since ct14 became scripted-only; none of the apparel families)",
+    "make eer-live",
+    "the workbench (another repository): no page, test or browser run of it is evidence here",
+    "an upgrade of a real tenant: the re-assignment an operator runs is proved by an integration test, not by a drill on a tenant's database"
+  ],
+  "executed_after_this_folder_was_written": "CI=true make check, CI=true make integration PG_PORT=56770 SHARDS=4 and CI=true make ai-eval PG_PORT=56770 on the last commit of this version; their exit statuses are in the unit report, not in the archive",
+  "source_manifest": {
+    "file": "02_go_source_manifest.txt",
+    "files": 1671,
+    "go_files": 1526,
+    "sql_files": 138,
+    "against_18_S7_MAIN_EVIDENCE": {
+      "changed": 24,
+      "added": 14,
+      "removed": 0
+    },
+    "changed_by_this_version": [
+      "cmd/brant-admin/main.go",
+      "internal/bootstrap/s7_plugin_read_roles_http_integration_test.go",
+      "internal/foundation/authorization/guard_integration_test.go",
+      "internal/foundation/authorization/roles_gen.go",
+      "internal/foundation/authorization/s7_roles_test.go"
+    ]
+  }
+}

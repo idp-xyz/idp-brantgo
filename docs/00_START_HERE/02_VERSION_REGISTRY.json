@@ -1,10 +1,10 @@
 {
-  "archive_version": "1.16",
-  "as_of": "2026-12-01",
+  "archive_version": "1.17",
+  "as_of": "2026-12-02",
   "product": "IDP Brant · AI-Native Trade Operations Platform（中国 B2B 出口业务版）",
   "standard": "IDP-Cargo 主档案 V2.9（01–12 阶段、证据分级、门禁与 Go-first 工程基线）",
   "implementation_language": "Go (Golang)",
-  "go_repository": "idp-brantgo（根目录 Go Module go.idp.xyz/idp-brant；公开远程仓库 idp-xyz/idp-brantgo（2026-11-11 由个人账号 idpxyz 转入），GitHub Actions 通过；M0 完成，S1、S2、S3、S4（含 S5R 修订轮）、S5 完成；S6 六项工作（S6-01—S6-05、S6-07）于 2026-11-23 在 07601c8 与 8066e1c 通过远程 CI（DONE_CI），S6-06 仍为 PARTIAL；2026-11-24 补齐 R1 公开支持矩阵、授权、部署组合与服务边界候选规格（16_…html），BIP 永久退出；G5 仍为模拟 NO-GO；main 为受保护分支，只要求 brant-ci 通过；截至 2026-12-01，服装行业插件的 S7-01（拉取请求 #17）与 S7-02 的交付物（#18）在 main 并有远程 CI，S7-03 与 S7-04 随拉取请求 #23 于 2026-12-02T03:05:46Z（UTC）进入 main，合并提交 ca71155，推送运行 46800008013 成功；档案 V1.16 自己的提交没有推送）",
+  "go_repository": "idp-brantgo（根目录 Go Module go.idp.xyz/idp-brant；公开远程仓库 idp-xyz/idp-brantgo（2026-11-11 由个人账号 idpxyz 转入），GitHub Actions 通过；M0 完成，S1、S2、S3、S4（含 S5R 修订轮）、S5 完成；S6 六项工作（S6-01—S6-05、S6-07）于 2026-11-23 在 07601c8 与 8066e1c 通过远程 CI（DONE_CI），S6-06 仍为 PARTIAL；2026-11-24 补齐 R1 公开支持矩阵、授权、部署组合与服务边界候选规格（16_…html），BIP 永久退出；G5 仍为模拟 NO-GO；main 为受保护分支，只要求 brant-ci 通过；截至 2026-12-01，服装行业插件的 S7-01（拉取请求 #17）与 S7-02 的交付物（#18）在 main 并有远程 CI，S7-03 与 S7-04 随拉取请求 #23 于 2026-12-02T03:05:46Z（UTC）进入 main，合并提交 ca71155，推送运行 46800008013 成功；档案 V1.16 随拉取请求 #24 于 2026-12-02T04:16:18Z 进入 main（合并提交 606b1c5，推送运行 46808657203 成功），核价、成本 BOM、款式与样衣的六条列表读取随 #25 于 2026-12-02T05:47:38Z 进入 main（合并提交 84139d1，推送运行 46819716312 成功）；档案 V1.17 自己的提交没有推送）",
   "status": "DESIGN_CANDIDATE_ARCHIVE_WITH_M0_BASELINE_AND_S1_PARTIAL",
   "production_ready": false,
   "gates": {
@@ -96,7 +96,7 @@
       "stage": "工程实施总体计划",
       "latest_candidate": "Implementation Plan · Go V0.2 (M0–S8)",
       "summary": "M0 与 S1—S8 共 107 项工作：M0–S6 无头核心引擎（S6 六项 DONE_CI，S6-06 PARTIAL）；2026-11-24 正式纳入 S7（服装插件、拼柜分摊、前端 UI、标准邮件、总账导出、压测与模型收口）与 S8（L/C、离岸双主体、真渠道联调、真客户试点与 G0–G5）",
-      "status": "候选；M0–S6 状态已回写；S7：S7-01、S7-02、S7-03、S7-04 为 DONE_CI（拉取请求 #17、#18、#23，均在 main），S7-06 PARTIAL，其余与 S8 为 NOT_STARTED；无已批准排期",
+      "status": "候选；M0–S6 状态已回写；S7：S7-01、S7-02、S7-03、S7-04 为 DONE_CI（拉取请求 #17、#18、#23，均在 main），S7-06 PARTIAL（为它提供的列表读取在 main，最近一批随 #25；页面在另一个仓库），其余与 S8 为 NOT_STARTED；无已批准排期",
       "primary_file": "09_IMPLEMENTATION_PLAN/01_IDP_Brant_Implementation_Master_Plan_Go_V0.1.html"
     },
     {
@@ -213,7 +213,7 @@
     "commands": 243,
     "events": 139,
     "errorCodes": 203,
-    "queries": 146,
+    "queries": 152,
     "consumers": 8,
     "s5rDecisions": 47,
     "pythonSourceModules": 54,
@@ -228,9 +228,9 @@
     "sapReferenceGaps": 0,
     "sapReferencePartial": 4,
     "goPackages": 222,
-    "goSourceLines": 391361,
-    "goTestFunctions": 2546,
-    "goIntegrationTests": 984,
+    "goSourceLines": 394526,
+    "goTestFunctions": 2560,
+    "goIntegrationTests": 991,
     "goFuzzTargets": 9,
     "m0DoneLocal": 9,
     "m0Tasks": 11
@@ -276,6 +276,7 @@
     "V1.14 服装行业插件详细设计与 S7–S8 完整路线（2026-11-24，基于 main 80e94b5／代码 8066e1c）：遵循「设计文档先行」，在 05 阶段新增 07_IDP_Brant_Apparel_Industry_Plugin_Detailed_Design_V0.1.html（含 7 项 ADR、分码单耗、MCQ 起染费、短溢装容差、箱规装柜、10 迁移、13 命令、13 错误码与 APP-T01—T13）；同时在 09 阶段实施总计划与 WBS 中正式新增 S7（服装插件与可交付产品闭环，S7-01—S7-09，9 项）与 S8（复杂外贸专项与规模化商业发布，S8-01—S8-04，4 项），WBS 总计 107 项，完整纳入对照 SAP／富通天下的六大差距。不改 M0–S6 已完成项状态与任何 Go／SQL 代码；BIP 永久退出，G0–G5 仍为 NO-GO。",
     "V1.15 服装行业插件按实现回写（2026-12-01 归档；代码与门禁为 2026-11-27，UTC+8，门禁日志的 UTC 时间是 2026-11-26 19:10—19:20；main 6d3e9a2 ＋ 本机分支 s7/03-apparel-plugin 4e0926b）：服装行业插件（S7-01—S7-04）已建成，本版让设计源与档案说代码现在做的事。05 阶段 07 号设计文件由“编码前”改为“已实现”，逐章标出 29 处实现与设计的差异（供货方式 full_package／cut_make_trim、溢装增量信用预先占用且预付订单不能溢装、插件快照是表、政策在 pricing_policy.apparel、第二个执行包 q01.agent.apparel、21 个迁移），APP-T01—T13 的证明测试与未证明的部分，以及 13 项未建成与已知限制。Context Map 补登记 7 条关系并为 12 条关系补契约（89 条关系、30 条守卫锁边、无环），允许清单经 make allowlist 多出 ful→cat、mfg→trd、qlt→cat；战术模型补录 CAT 的两个原轮廓聚合、CST 的成本 BOM 聚合与 12 条不变量；错误码目录写明 13 个服装码在哪里返回与既有码的新用法，没有新增错误码。WBS：S7-01 为 DONE_CI（#17，推送运行 45388078660）；S7-02 为 DONE_LOCAL（交付物在 main，#18，推送运行 45808514661；验收里的估算与分摊在本机分支）；S7-03、S7-04 为 DONE_LOCAL，代码没有推送、不在 main 上，没有远程 CI；S7-06 为 PARTIAL（前端在另一仓库，本档案无证据）。证据在 09 阶段 17_S7_EVIDENCE：4e0926b 的源码快照、本机门禁（make check 0；集成 0，881 个 bootstrap 测试；脚本化评测 17 族 85／85）与 S7-01、S7-02 的远程运行。没有执行 make race、make ai-eval-live、make eer-live；三个新评测族没有在真实模型上跑过；APP-D01—D06 没有行业人士确认。本版不改 Go、SQL 或测试；G0–G5 仍为 NO-GO。",
     "V1.16 更正 V1.15 留下的两处不一致（2026-12-01 归档，基于 main ca71155；时间为 UTC，主机时钟 EST）：（一）状态。拉取请求 #23（头提交 fefcb94，32 项检查全部成功）于 2026-12-02T03:05:46Z 合并进 main，合并提交 ca71155，它在 main 上的推送运行 46800008013 结论成功（16 项作业）。S7-02、S7-03、S7-04 由 DONE_LOCAL 改为 DONE_CI；S7-02 的验收里由 S7-03 的成本提供者实现的估算与分摊现在也在 main 上。实施计划、WBS、R1 矩阵 F13、设计文件与 README 随之更正。（二）评测族 ct14 的勘误（负责人决定 2026-12-01，编号 ERR-CT14-20261201）。ct14 在询问模型之前就暂停任务，不发起模型调用，在真实模型套件上只可能通过，却登记为适用。代码改动一处：tests/ai-evaluation 把它改为只在脚本上成立（提交 d924d4d），17 族里 12 族适用于真实模型、5 族只在脚本上成立。已归档的 4 次真实模型运行各把它的 5 次试次计为通过；不计它：live-20261118T024831Z 60 次里 0 次（原 65 次里 5 次），live-20261120T054323Z 65 次里 10 次（原 70 次里 15 次），live-20261120T122849Z 40 次里 30 次（原 45 次里 35 次），live-20261123T110243Z 25 次里 24 次（原 30 次里 29 次）。上面 V1.10、V1.11 各条写的通过数与“7 族 5／5”“10 个适用族里 8 个 5／5”都含 ct14，应读作 6 族与 9 个里 7 个。已归档的 summary.md 与 report.json 一个字节都没有改；勘误写在 S4 执行报告第 14 章与两个证据目录里，构建器用归档的报告重算其中每个数字。没有任何门禁或已达到的阈值依赖这些试次。证据在 09 阶段 18_S7_MAIN_EVIDENCE：#23 与推送运行、本版的源码快照、ct14 改动之后的脚本化评测（17 族 85／85）。本版自己的提交没有推送；改动之后没有执行过真实模型套件。G0–G5 仍为 NO-GO。",
+    "V1.17 人工岗位都能读取行业插件状态，读取目录登记六条列表读取（2026-12-02 归档，基于 main 84139d1；时间为 UTC）：（一）岗位。负责人 2026-12-02 决定：工作台的核价、成本 BOM 与款式页面要在填表之前告诉经办人服装插件是否启用，它们读 GET /ext/plugins，需要 ext.read，此前 16 个岗位模板里只有 administrator 持有。本版把 ext.read 加入人持有的其余 14 个模板（岗位模板文件按模板逐条列权限，所以是 14 处各一条），roles_gen.go 重新生成。ai_q01_agent 逐字节未变，Q01 工具清单与四个执行包指纹的钉住值没有动；plugin.enable、plugin.enter_readonly、plugin.disable 与 ext.audit 仍只在 administrator。升级须知：模板的权限在分配岗位时解析并存进操作者的授权，守卫读的是已存的清单；升级前已分配岗位的操作者不会自动得到 ext.read，须对每个这样的操作者再执行一次 brant-admin assign（岗位不变也要执行，命令给出的是该操作者的全部岗位），持租户岗位的可对该岗位再执行一次 brant-admin role（会为它的每个持有人重新推导）；两者都递增权限纪元。（二）读取目录。拉取请求 #25（头提交 56141d7，32 项检查全部成功）于 2026-12-02T05:47:38Z 合并进 main，合并提交 84139d1，推送运行 46819716312 结论成功（16 项作业）。它新增的六条分页列表读取登记进 Context Map：cst.costing_context.list、cst.cost_scenario.list、cst.cost_snapshot.list、cst.cost_bom.list、cat.item.list、cat.sample_approval.list，目录共 152 条。战术模型与契约页写明谁能读到成本：只有 cost_snapshot.get 与 cost_evaluation.get 的那一条判定；快照列表、场景的评估摘要与代理的读取 cost_snapshot.list 对按 ID 读取会拒绝的调用方只给 restricted: true 与标识。销售可以看到成本与毛利（负责人决定 2026-12-01），价格建议与报价上的核价内容保持原样。（三）S7-06 仍为 PARTIAL：为核价页面提供的列表读取已随 #25 在 main；工作台页面在另一个仓库，正在建，不是本档案的证据。证据在 09 阶段 19_S7_READS_AND_ROLES_EVIDENCE：#25 与推送运行、本版的源码快照、本版归档前执行的命令。本版自己的提交没有推送，没有远程运行；没有执行真实模型套件。G0–G5 仍为 NO-GO。",
     "V1.5 S1 完成：交易档案、地址与服务方角色、货号映射、brant-cli 基础演示；T01 与共享基础 73 个 Python 测试中 67 个移植、2 个有意背离、3 个不适用。",
     "Python 测试通过数与 M0 的 Go 测试都不计入业务验收；G0、G1、G2、G3、G4、G5 仍为 NO-GO（G5 为 2026-11-23 的模拟结论）；S5 没有 Python 对等测试，S4 以 Q01 V0.1 的任务向量为对等参考，S6 没有 Python 对等测试。"
   ]

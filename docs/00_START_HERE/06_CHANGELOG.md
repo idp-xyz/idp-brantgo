@@ -1,5 +1,31 @@
 # IDP Brant 主档案变更记录
 
+## V1.17 · 2026-12-02 · 人工岗位都能读取行业插件状态；读取目录登记 #25 的六条列表读取
+
+基于 `main` `84139d1`（拉取请求 #25 的合并）。时间写 UTC。本版的 Go 改动是岗位模板的生成文件、四个新测试与 `brant-admin` 的一段使用说明；没有改任何业务规则、命令、路由或迁移。
+
+### 一、岗位：人持有的 15 个模板都持有 `ext.read`
+- 起因：工作台的核价、成本 BOM 与款式页面要在填表之前告诉经办人服装插件是否启用。它们读 `GET /ext/plugins`，需要 `ext.read`；16 个岗位模板里只有 `administrator` 持有，销售经办、跟单、核价等岗位读不到。负责人 2026-12-02 决定给业务岗位加上这项读取。
+- 改动：`05_TACTICAL_DDD/06_IDP_Brant_Role_Templates_V0.1.json` 按模板逐条列出权限（读取也是逐条列，没有“能力带读取”的组合机制），所以是在其余 14 个模板的 `permissions` 里各加一条 `ext.read`；`internal/foundation/authorization/roles_gen.go` 由 `make roles` 重新生成（14 行各多一个权限）。
+- 没有变的：`ai_q01_agent` 的模板逐字节未变（源文件里它的那一段与生成文件里它的那一行，改动前后的 SHA-256 相同）；`TestQ01ToolListIsPinned` 与四个执行包指纹的钉住值没有动，这些测试照旧通过。`plugin.enable`、`plugin.enter_readonly`、`plugin.disable` 与 `ext.audit` 仍只在 `administrator`。各页面的岗位表按“命令与能力权限”计数，不含读取，数字不变。
+- **升级须知（已有租户的操作者要做的事）**：模板的权限在**分配岗位时**解析（`AssignRoles` 把各模板权限的并集存进 `brant_auth.actor_grant.permissions`），鉴权时守卫只读这份已存的清单。所以升级到本版之后，此前已分配岗位的操作者**不会**自动得到 `ext.read`。要让它生效：对每个这样的操作者再执行一次 `brant-admin assign -tenant … -company … -actor … -kind human -roles <该操作者现有的全部岗位>`（岗位不变也要执行；`-data-scope` 不给则保持原值）；持租户岗位（`brant-admin role` 定义的合并岗位）的，可对该岗位用原来的模板再执行一次 `brant-admin role`，它会为这个岗位的每个持有人重新推导。两种做法都会递增权限纪元。新分配的岗位直接带有 `ext.read`。这条规则写进了岗位模板文件的原则 9 与 `brant-admin` 的使用说明。
+- 测试：`TestEveryHumanTemplateReadsThePluginState`、`TestTheQ01AgentTemplateIsWhatItsPinsWereTakenOn`（模板目录）；`TestATemplateChangeReachesAnActorWhenItsRolesAreAssignedAgain`（PostgreSQL 16：旧授权不含新权限，重新分配或重新定义租户岗位之后才有）；`TestEveryHumanTemplateReadsThePluginStateAndOnlyTheAdministratorChangesIt`（经 HTTP 与 OIDC 令牌：15 个模板的持有人都读到管理员设定的状态，其余 14 个被三条生命周期命令以 `PERMISSION_DENIED` 拒绝，Q01 代理读不到）。
+
+### 二、读取目录：#25 的六条列表读取
+- 拉取请求 [#25](https://github.com/idp-xyz/idp-brantgo/pull/25)（头提交 `56141d7`，32 项检查全部成功）于 2026-12-02T05:47:38Z 合并，合并提交 `84139d1`；它在 `main` 上的推送运行 [46819716312](https://github.com/idp-xyz/idp-brantgo/actions/runs/46819716312) 于 05:54:38Z 结束，结论成功，16 项作业全部成功。它合并之后，构建器的“读取目录与 OpenAPI 候选的读取路由一致”一项失败，直到本版登记。
+- 登记进 Context Map：`cst.costing_context.list`、`cst.cost_scenario.list`、`cst.cost_snapshot.list`、`cst.cost_bom.list`（`cst.read`），`cat.item.list`、`cat.sample_approval.list`（`cat.read`）。读取目录由 146 条变为 152 条。
+- 谁能读到成本（战术模型的聚合备注与工程契约第 07 章）：只有一条规则，即 `cost_snapshot.get` 与 `cost_evaluation.get` 的判定。快照列表、`cost_scenario.get` 里的评估摘要与代理的进程内读取 `cost_snapshot.list`，对按 ID 读取会答 `PERMISSION_DENIED` 的调用方只给 `restricted: true` 与标识。销售可以看到成本与毛利（负责人决定 2026-12-01）：价格建议与报价上的核价内容保持原样。
+- 随之更正的一句：战术模型与设计文件 `NB-02` 原写“CAT 没有按 SKU 列出样衣批准的读取”，#25 之后不成立。现在写的是：给人的列表读取有了，代理没有这个读取能力，代理上下文里的样衣状态仍恒为 `unconfirmed`。设计文件 8.2 的只读路由由 4 条变为 7 条。
+
+### 三、状态
+- `S7-06`（前端工作台）仍为 `PARTIAL`。为核价、成本 BOM、款式与样衣页面提供的列表读取已随 #25 在 `main`；页面本身在另一个仓库，正在建，不是本档案的证据。
+- V1.16 写它自己的提交“没有推送”，当时属实；它们已随拉取请求 #24 于 2026-12-02T04:16:18Z 进入 `main`（合并提交 `606b1c5`，推送运行 46808657203 成功）。V1.16 的条目（下）保持原样。
+- 本版自己的提交没有推送，没有远程运行。没有执行 `make ai-eval-live`、`make eer-live`、`make race`。G0–G5 仍为 NO-GO。
+
+### 四、构建器与证据
+- 构建器：版本 1.17；新增证据目录 `09_IMPLEMENTATION_PLAN/19_S7_READS_AND_ROLES_EVIDENCE` 与它的文件齐全检查；对照当前源码的快照先找这个目录。没有改动或放宽任何既有检查。
+- 证据目录 19：#25 与推送运行、本版的 Go 源码快照、本版归档前执行的命令与退出状态。本版最后一个提交上的 `make check`、`make integration` 与脚本化评测的结果在单元报告里，不在档案里。
+
 ## V1.16 · 2026-12-01 · 更正两处不一致：S7-02—S7-04 已在 main；评测族 ct14 的勘误
 
 基于 `main` `ca71155`（拉取请求 #23 的合并）。时间写 UTC；主机时钟是 EST，#23 的合并（2026-12-02T03:05:46Z）在主机上是 2026-12-01 晚。本版有一处 Go 改动（`tests/ai-evaluation`），其余是设计源与档案。
