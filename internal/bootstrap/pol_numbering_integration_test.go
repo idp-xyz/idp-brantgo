@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"go.idp.xyz/idp-brant/internal/bootstrap"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -133,79 +135,138 @@ func polMigrations(t *testing.T, schema string) (before, period string) {
 	return before, period
 }
 
-// Continuity. A company numbered its documents before this unit: the rows of
-// testdata/pol_numbers_before_s710.sql were written by the code of main 3361089 into the tables of
-// migrations 000001 to 000009 (a counter of a year, year an integer). They are loaded into a schema
-// built from those migration files, migration 000010 is applied to it, and the migrated rows are
-// handed to today's POL. Then: every number already issued is found again by its business
-// reference; every counter continues (the next quote after QT-2026-000009 is QT-2026-000010); the
-// published revisions are what they were, hash and data; and the next year starts at 1 in the
-// sequence's time zone. Nothing of the state before is written by today's code.
-func TestNumbersContinueAcrossThePeriodMigration(t *testing.T) {
-	w := newWorld(t)
-	ctx := context.Background()
-	migrator, app := pgtest.MigratorPool(t), pgtest.AppPool(t)
-	var period string
-	schema := pgtest.SchemaFunc(t, migrator, app, "brant_t_pol_", func(name string) string {
+// oldPOL is a schema with POL's tables as migrations 000001 to 000009 made them, for the tests of
+// migration 000010, and the SQL of 000010 for it.
+type oldPOL struct {
+	t        *testing.T
+	migrator *pgxpool.Pool
+	schema   string
+	period   string
+}
+
+func newOldPOL(t *testing.T) *oldPOL {
+	o := &oldPOL{t: t, migrator: pgtest.MigratorPool(t)}
+	o.schema = pgtest.SchemaFunc(t, o.migrator, pgtest.AppPool(t), "brant_t_pol_", func(name string) string {
 		var before string
-		before, period = polMigrations(t, name)
+		before, o.period = polMigrations(t, name)
 		return before
 	})
-	inScope := func(sql string, args ...any) {
-		t.Helper()
-		tx, err := migrator.Begin(ctx)
-		w.must(err)
-		defer func() { _ = tx.Rollback(ctx) }()
-		_, err = tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.company_id', 'company.A', true)`, w.tenant)
-		w.must(err)
-		_, err = tx.Exec(ctx, sql, args...)
-		w.must(err)
-		w.must(tx.Commit(ctx))
+	return o
+}
+
+// in runs fn in a transaction of the migrator with the scope of tenant and company set, which the
+// row level security of every table needs for reading and writing rows.
+func (o *oldPOL) in(tenant, company string, fn func(tx pgx.Tx) error) error {
+	ctx := context.Background()
+	tx, err := o.migrator.Begin(ctx)
+	if err != nil {
+		return err
 	}
-	rowsOf := func(sql string) []string {
-		t.Helper()
-		var out []string
-		tx, err := migrator.Begin(ctx)
-		w.must(err)
-		defer func() { _ = tx.Rollback(ctx) }()
-		_, err = tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.company_id', 'company.A', true)`, w.tenant)
-		w.must(err)
-		rows, err := tx.Query(ctx, sql)
-		w.must(err)
-		defer rows.Close()
-		for rows.Next() {
-			var s string
-			w.must(rows.Scan(&s))
-			out = append(out, s)
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.company_id', $2, true)`, tenant, company); err != nil {
+		return err
+	}
+	if err = fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (o *oldPOL) exec(tenant, company, sql string, args ...any) error {
+	return o.in(tenant, company, func(tx pgx.Tx) error {
+		_, err := tx.Exec(context.Background(), sql, args...)
+		return err
+	})
+}
+
+func (o *oldPOL) rows(tenant, company, sql string) []string {
+	o.t.Helper()
+	var out []string
+	err := o.in(tenant, company, func(tx pgx.Tx) error {
+		rows, err := tx.Query(context.Background(), sql)
+		if err != nil {
+			return err
 		}
-		w.must(rows.Err())
-		return out
+		out, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	})
+	if err != nil {
+		o.t.Fatal(err)
 	}
+	return out
+}
+
+// load stores the old code's rows (testdata/pol_numbers_before_s710.sql) for tenant and company.
+func (o *oldPOL) load(tenant, company string) {
+	o.t.Helper()
+	fixture, err := os.ReadFile("testdata/pol_numbers_before_s710.sql")
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	sql := strings.NewReplacer("{{schema}}", o.schema, "{{tenant}}", tenant, "'company.A'", "'"+company+"'").Replace(string(fixture))
+	if err = o.exec(tenant, company, sql); err != nil {
+		o.t.Fatal(err)
+	}
+}
+
+// migrate applies migration 000010 the way brant-migrate applies a file: as the migrator, in one
+// transaction, with no scope set. The migrator owns the tables and does not bypass row level
+// security, so nothing in the file may depend on seeing a row.
+func (o *oldPOL) migrate() error {
+	ctx := context.Background()
+	tx, err := o.migrator.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, o.period); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// Continuity. Companies numbered their documents before this unit: the rows of
+// testdata/pol_numbers_before_s710.sql were written by the code of main 3361089 into the tables of
+// migrations 000001 to 000009 (a counter of a year, year an integer). They are loaded, for two
+// companies of one tenant and a company of another, into a schema built from those migration
+// files; migration 000010 is applied to it as brant-migrate applies it; and the migrated rows are
+// handed to today's POL. Then: every number already issued is found again by its business
+// reference; every counter continues (the next quote after QT-2026-000009 is QT-2026-000010), in
+// each company; the published revisions are what they were, data and hash, and today's code
+// computes that hash for that content; and the next year starts at 1 in the sequence's time zone.
+// Nothing of the state before is written by today's code.
+func TestNumbersContinueAcrossThePeriodMigration(t *testing.T) {
+	w := newWorld(t)
+	old := newOldPOL(t)
+	schema := old.schema
+	otherTenant := pgtest.UniqueID(t, "tenant.")
+	scopes := [][2]string{{w.tenant, "company.A"}, {w.tenant, "company.B"}, {otherTenant, "company.A"}}
 
 	// Before: the old tables and the old code's rows.
-	fixture, err := os.ReadFile("testdata/pol_numbers_before_s710.sql")
-	w.must(err)
-	inScope(strings.NewReplacer("{{schema}}", schema, "{{tenant}}", w.tenant).Replace(string(fixture)))
 	const issuedRows = `SELECT concat_ws(' ', document_number, document_type, %s, sequence_value, business_ref, sequence_config_id,
 		sequence_revision, issued_by_kind, issued_by_id, authority_epoch, issued_at AT TIME ZONE 'UTC') FROM %s.issued_number ORDER BY 1`
 	const counterRows = `SELECT concat_ws(' ', document_type, %[1]s, pg_typeof(%[1]s), last_value, updated_at AT TIME ZONE 'UTC') FROM %[2]s.number_counter ORDER BY 1`
-	issuedBefore := rowsOf(fmt.Sprintf(issuedRows, "year", schema))
-	countersBefore := rowsOf(fmt.Sprintf(counterRows, "year", schema))
-	if len(issuedBefore) != 13 || !slices.Equal(countersBefore, []string{"invoice 2026 integer 3 2026-12-02 09:16:49.293735",
-		"purchase_order 2026 integer 1 2026-12-02 09:16:49.326016", "quote 2026 integer 9 2026-12-02 09:16:49.246606"}) {
-		t.Fatalf("the state before: %d numbers, counters %q", len(issuedBefore), countersBefore)
+	issuedBefore, countersBefore := map[[2]string][]string{}, map[[2]string][]string{}
+	for _, sc := range scopes {
+		old.load(sc[0], sc[1])
+		issuedBefore[sc] = old.rows(sc[0], sc[1], fmt.Sprintf(issuedRows, "year", schema))
+		countersBefore[sc] = old.rows(sc[0], sc[1], fmt.Sprintf(counterRows, "year", schema))
+		if len(issuedBefore[sc]) != 13 || !slices.Equal(countersBefore[sc], []string{"invoice 2026 integer 3 2026-12-02 09:16:49.293735",
+			"purchase_order 2026 integer 1 2026-12-02 09:16:49.326016", "quote 2026 integer 9 2026-12-02 09:16:49.246606"}) {
+			t.Fatalf("the state before in %v: %d numbers, counters %q", sc, len(issuedBefore[sc]), countersBefore[sc])
+		}
 	}
 
-	// The migration, as brant-migrate applies it: one transaction.
-	inScope(period)
-	issuedAfter := rowsOf(fmt.Sprintf(issuedRows, "period", schema))
-	if !slices.Equal(issuedAfter, issuedBefore) {
-		t.Fatalf("issued numbers changed:\n%q\n%q", issuedBefore, issuedAfter)
-	}
-	countersAfter := rowsOf(fmt.Sprintf(counterRows, "period", schema))
-	for i, c := range countersBefore {
-		if countersAfter[i] != strings.Replace(c, " integer ", " text ", 1) {
-			t.Fatalf("counter %q became %q", c, countersAfter[i])
+	w.must(old.migrate())
+	for _, sc := range scopes {
+		if after := old.rows(sc[0], sc[1], fmt.Sprintf(issuedRows, "period", schema)); !slices.Equal(after, issuedBefore[sc]) {
+			t.Fatalf("issued numbers of %v changed:\n%q\n%q", sc, issuedBefore[sc], after)
+		}
+		after := old.rows(sc[0], sc[1], fmt.Sprintf(counterRows, "period", schema))
+		for i, c := range countersBefore[sc] {
+			if after[i] != strings.Replace(c, " integer ", " text ", 1) {
+				t.Fatalf("counter %q of %v became %q", c, sc, after[i])
+			}
 		}
 	}
 	// What protected the rows still does: issued numbers are immutable, a counter only counts up, a
@@ -227,19 +288,20 @@ func TestNumbersContinueAcrossThePeriodMigration(t *testing.T) {
 		"a document type that is no code": `INSERT INTO %s.number_counter (tenant_id, company_id, document_type, period, last_value, updated_at)
 			VALUES ('` + w.tenant + `', 'company.A', 'Quote 1', '2026', 1, now())`,
 	} {
-		tx, err := migrator.Begin(ctx)
-		w.must(err)
-		_, err = tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.company_id', 'company.A', true)`, w.tenant)
-		w.must(err)
-		if _, err = tx.Exec(ctx, fmt.Sprintf(sql, schema)); err == nil {
+		if err := old.exec(w.tenant, "company.A", fmt.Sprintf(sql, schema)); err == nil {
 			t.Errorf("after the migration %s", name)
 		}
-		_ = tx.Rollback(ctx)
+	}
+	// A row another scope does not see is still none of its rows.
+	if n := old.rows(otherTenant, "company.B", fmt.Sprintf(`SELECT count(*)::text FROM %s.issued_number`, schema)); n[0] != "0" {
+		t.Fatalf("a company without numbers reads %s", n[0])
 	}
 
-	// The migrated rows become the company's rows in brant_pol.
-	for _, table := range []string{"config_root", "config_revision", "number_counter", "issued_number"} {
-		inScope(fmt.Sprintf(`INSERT INTO brant_pol.%[1]s SELECT * FROM %[2]s.%[1]s WHERE tenant_id = $1`, table, schema), w.tenant)
+	// The migrated rows become the companies' rows in brant_pol.
+	for _, sc := range scopes {
+		for _, table := range []string{"config_root", "config_revision", "number_counter", "issued_number"} {
+			w.must(old.exec(sc[0], sc[1], fmt.Sprintf(`INSERT INTO brant_pol.%[1]s SELECT * FROM %[2]s.%[1]s`, table, schema)))
+		}
 	}
 	editor, reviewer := w.polActors()
 	shanghai, err := time.LoadLocation("Asia/Shanghai")
@@ -299,6 +361,29 @@ func TestNumbersContinueAcrossThePeriodMigration(t *testing.T) {
 	raw := w.revisionData("quote.seq")
 	if raw != `{"reset": "annual", "width": 6, "prefix": "QT-", "time_zone": "Asia/Shanghai", "document_type": "quote"}` {
 		t.Fatalf("quote.seq stores %s", raw)
+	}
+
+	// Today's code computes, for the content the old code stored, the hash the old code stored: the
+	// same content saved as a draft of another sequence has it.
+	_, err = w.saveConfig(editor, polapi.KindNumberSequence, "quote.seq.again", 0, time.Date(2026, 12, 2, 8, 16, 49, 0, time.UTC), time.Time{},
+		polapi.ConfigData{NumberSequence: &polapi.NumberSequence{DocumentType: polapi.DocumentTypeQuote, Prefix: "QT-", Width: 6,
+			Reset: polapi.ResetAnnual, TimeZone: "Asia/Shanghai"}})
+	w.must(err)
+	again, err := w.c.POL.GetConfig(editor, polapi.KindNumberSequence, "quote.seq.again")
+	w.must(err)
+	if again.Revisions[0].ContentHash != "79a61404814e42672decb89de542d15b6789e6a2daf6f64e248a1ba70e81192a" {
+		t.Fatalf("today's code hashes the old content to %s", again.Revisions[0].ContentHash)
+	}
+
+	// The other company of the tenant and the company of the other tenant continue the same way,
+	// each from its own counters.
+	for _, sc := range scopes[1:] {
+		scope := kernel.Scope{Tenant: kernel.TenantID(sc[0]), Company: kernel.CompanyID(sc[1])}
+		clerk := w.provision(bootstrap.Grant{Scope: scope, Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "editor"},
+			Permissions: allPermissions, DataScope: "company", Team: "trade"})
+		w.mustIssue(clerk, quote, "quote.9", "QT-2026-000009")
+		w.mustIssue(clerk, quote, "quote.10", "QT-2026-000010")
+		w.mustIssue(clerk, invoice, "shipment.4", "CI-2026-0004")
 	}
 
 	// The year turns in the sequence's time zone: 2027 has begun in Shanghai, not in UTC or Los Angeles.
@@ -607,22 +692,338 @@ func TestCheckDigitIsPartOfTheNumber(t *testing.T) {
 	}
 }
 
-// A document number is unique in the company, whatever its document type (the key of
-// brant_pol.issued_number, as before this unit): when two sequences of two document types state
-// templates that form the same text, the second request for that text is refused by the database
-// and takes nothing. The library does not know of the other sequence; POL's key does.
-func TestADocumentNumberIsUniqueInTheCompany(t *testing.T) {
+// A format that can form the numbers of another format is not published (the review round of
+// S7-10; the check for colliding prefixes of the owner's plan, for templates and across document
+// types): BUSINESS_KEY_CONFLICT at the member that states the format, with the other sequence in
+// the reason. Two formats collide when their numbers are equally long and some character fits both
+// at every position; every revision the company ever published counts, in force or not, an
+// earlier revision of the same sequence included. Sequences of one document type with the same
+// template number alike and may coexist; another width or another literal is another format.
+func TestFormatsThatCanFormTheSameNumberAreNotPublished(t *testing.T) {
 	w := newWorld(t)
 	editor, reviewer := w.polActors()
-	invoice := w.numberSequence(editor, reviewer, "invoice.seq", templateSequence(polapi.DocumentTypeInvoice, "INV-{yyyy}{mm}-{seq:5}", polapi.ResetMonthly, "UTC"))
-	proforma := w.numberSequence(editor, reviewer, "proforma.seq", templateSequence(polapi.DocumentTypeProformaInvoice, "INV-{yyyy}{mm}-{seq:5}",
-		polapi.ResetMonthly, "UTC"))
+	w.at(longAgo)
+	const kind = polapi.KindNumberSequence
+	// save saves a draft and returns the root version and the revision to publish.
+	save := func(id string, expected int64, n polapi.NumberSequence) (int64, int64) {
+		t.Helper()
+		r, err := w.saveConfig(editor, kind, id, expected, longAgo, time.Time{}, polapi.ConfigData{NumberSequence: &n})
+		w.must(err)
+		v, err := w.c.POL.GetConfig(editor, kind, id)
+		w.must(err)
+		return r.RowVersion, v.WorkingRevision
+	}
+	published := func(id string, expected int64, n polapi.NumberSequence) polapi.ConfigRef {
+		t.Helper()
+		version, revision := save(id, expected, n)
+		_, err := w.publish(reviewer, kind, id, version, revision)
+		w.must(err)
+		return polapi.ConfigRef{Kind: kind, ConfigID: id, Revision: revision}
+	}
+	// refused saves a draft, expects its publication refused for the other sequence, and returns
+	// the root version the draft is left at.
+	refused := func(id string, expected int64, n polapi.NumberSequence, member, other string) int64 {
+		t.Helper()
+		version, revision := save(id, expected, n)
+		_, err := w.publish(reviewer, kind, id, version, revision)
+		if code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/data/"+member || !strings.Contains(reason(err), "numbers of "+other+";") {
+			t.Fatalf("%s: %s at %s (%s); want BUSINESS_KEY_CONFLICT at /args/data/%s naming %s", id, code(err), path(err), reason(err), member, other)
+		}
+		v, err := w.c.POL.GetConfig(editor, kind, id)
+		w.must(err)
+		if v.WorkingRevision != revision || v.RootVersion != version {
+			t.Fatalf("%s: the refused draft is not left as it was: %+v", id, v)
+		}
+		return version
+	}
+	prefix := func(documentType, prefix string, width int, zone string) polapi.NumberSequence {
+		return polapi.NumberSequence{DocumentType: documentType, Prefix: prefix, Width: width, Reset: polapi.ResetAnnual, TimeZone: zone}
+	}
+	never := func(documentType, template string) polapi.NumberSequence {
+		return templateSequence(documentType, template, polapi.ResetNever, "UTC")
+	}
+	monthly := func(documentType, template string) polapi.NumberSequence {
+		return templateSequence(documentType, template, polapi.ResetMonthly, "UTC")
+	}
+	day := time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC)
+
+	// 1. A sequence that would gain room by going from base 10 to base 36 at the same width: PO-0800
+	// is the 800th number of the one and the 10368th of the other. Its own earlier revision is
+	// another format like any other; a fifth digit is not.
+	po := published("po.seq", 0, never(polapi.DocumentTypePurchaseOrder, "PO-{seq:4}"))
+	w.at(day)
+	w.mustIssue(editor, po, "po.1", "PO-0001")
+	w.at(longAgo)
+	version := refused("po.seq", 2, never(polapi.DocumentTypePurchaseOrder, "PO-{seq36:4}"), "template", "po.seq revision 1")
+	w.at(day)
+	w.mustIssue(editor, po, "po.2", "PO-0002") // revision 1 is still the one in force
+	w.at(longAgo)
+	po2 := published("po.seq", version, never(polapi.DocumentTypePurchaseOrder, "PO-{seq36:5}"))
+	w.at(day)
+	w.mustIssue(editor, po2, "po.3", "PO-00003") // the same counter, a format of its own
+	w.at(longAgo)
+	// Revision 1 is superseded and its numbers exist: nothing may form them, in any sequence.
+	refused("po.other", 0, never(polapi.DocumentTypePurchaseOrder, "PO-{seq36:4}"), "template", "po.seq revision 1")
+	_, err := w.c.POL.Retire(reviewer, polapi.Retire{IdempotencyKey: w.key(), Kind: kind, ConfigID: "po.seq", ExpectedVersion: version + 2, Reason: "停用"})
+	w.must(err)
+	// Retired, and still counted: another document type may not take the retired format.
+	refused("order.seq", 0, never(polapi.DocumentTypeOrder, "PO-{seq36:5}"), "template", "po.seq revision 2")
+	// The same document type with the same template numbers alike, from the same counter.
+	side := published("po.side", 0, never(polapi.DocumentTypePurchaseOrder, "PO-{seq36:5}"))
+	w.at(day)
+	w.mustIssue(editor, side, "po.4", "PO-00004")
+	w.at(longAgo)
+
+	// 2. Two sequences of one document type in one month, base 10 and base 36.
+	published("sc.a", 0, monthly(polapi.DocumentTypeOrder, "SC-{yyyy}{mm}-{seq:4}"))
+	version = refused("sc.b", 0, monthly(polapi.DocumentTypeOrder, "SC-{yyyy}{mm}-{seq36:4}"), "template", "sc.a revision 1")
+	published("sc.b", version, monthly(polapi.DocumentTypeOrder, "SD-{yyyy}{mm}-{seq36:4}"))
+
+	// 3. A prefix sequence and a template that spells one of its years. The published sequence is
+	// not disturbed by the later draft: it issues as before. And the other way round, where the
+	// member to change is the prefix.
+	quote := published("quote.seq", 0, prefix(polapi.DocumentTypeQuote, "QT-", 6, "UTC"))
+	refused("quote.fixed", 0, never(polapi.DocumentTypeQuote, "QT-2026-{seq:6}"), "template", "quote.seq revision 1")
+	w.at(day)
+	w.mustIssue(editor, quote, "quote.1", "QT-2026-000001")
+	w.at(longAgo)
+	published("invoice.fixed", 0, never(polapi.DocumentTypeInvoice, "IV-2026-{seq:6}"))
+	refused("invoice.seq", 0, prefix(polapi.DocumentTypeInvoice, "IV-", 6, "UTC"), "prefix", "invoice.fixed revision 1")
+
+	// 4. Two document types with one prefix and width, which nothing refused before: the collision
+	// of prefixes.
+	published("ci.seq", 0, prefix(polapi.DocumentTypeInvoice, "CI-", 5, "UTC"))
+	version = refused("pi.seq", 0, prefix(polapi.DocumentTypeProformaInvoice, "CI-", 5, "UTC"), "prefix", "ci.seq revision 1")
+	published("pi.seq", version, prefix(polapi.DocumentTypeProformaInvoice, "PI-", 5, "UTC")) // another literal
+	published("pl.seq", 0, prefix(polapi.DocumentTypePackingList, "CI-", 6, "UTC"))           // another width
+
+	// 5. What numbers alike is published: a new revision of a sequence in another time zone, and a
+	// prefix sequence next to the template that says the same.
+	published("ci.seq", 2, prefix(polapi.DocumentTypeInvoice, "CI-", 5, "Asia/Shanghai"))
+	published("ci.template", 0, templateSequence(polapi.DocumentTypeInvoice, "CI-{yyyy}-{seq:5}", polapi.ResetAnnual, "UTC"))
+
+	// 6. Two colliding drafts published at the same moment: one is published, the other refused.
+	va, ra := save("race.a", 0, never(polapi.DocumentTypeRfq, "RC-{seq:6}"))
+	vb, rb := save("race.b", 0, never(polapi.DocumentTypeRfq, "RC-{seq36:6}"))
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i, c := range []struct {
+		id                string
+		version, revision int64
+	}{{"race.a", va, ra}, {"race.b", vb, rb}} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = w.publish(reviewer, kind, c.id, c.version, c.revision)
+		}()
+	}
+	wg.Wait()
+	if (errs[0] == nil) == (errs[1] == nil) || code(errs[0])+code(errs[1]) != "OK"+polapi.CodeBusinessKeyConflict &&
+		code(errs[0])+code(errs[1]) != polapi.CodeBusinessKeyConflict+"OK" {
+		t.Fatalf("two colliding publications at once: %v and %v", errs[0], errs[1])
+	}
+}
+
+// publishedBeforeTheRule stores a published number_sequence revision of company.A with SQL, valid
+// and published since longAgo: what a company has from before a rule of today's code, which no
+// command of today's code would let it publish.
+func (w *world) publishedBeforeTheRule(id, data string) polapi.ConfigRef {
+	w.t.Helper()
+	w.must(w.exec("company.A", fmt.Sprintf(`
+INSERT INTO brant_pol.config_root (tenant_id, company_id, kind, config_id, root_version, last_revision, created_at, updated_at)
+VALUES ('%[1]s', 'company.A', 'number_sequence', '%[2]s', 2, 1, '1999-01-01 00:00:00+00', '1999-01-01 00:00:00+00');
+INSERT INTO brant_pol.config_revision (tenant_id, company_id, kind, config_id, revision, status, data, content_hash, valid_from, saved_by_kind,
+	saved_by_id, saved_epoch, saved_at, published_by_kind, published_by_id, publish_epoch, published_at, evidence_ids)
+VALUES ('%[1]s', 'company.A', 'number_sequence', '%[2]s', 1, 'active', '%[3]s', encode(sha256('%[3]s'::bytea), 'hex'), '1999-01-01 00:00:00+00',
+	'human', 'editor', 1, '1999-01-01 00:00:00+00', 'human', 'reviewer', 1, '1999-01-01 00:00:00+00', '{evidence}')`, w.tenant, id, data)))
+	return polapi.ConfigRef{Kind: polapi.KindNumberSequence, ConfigID: id, Revision: 1}
+}
+
+// Formats that collide and were published before the rule above (main allowed two document types
+// with one prefix and width) do not stop each other: a document number is still unique in the
+// company (the key of brant_pol.issued_number), and when the next value's number exists, the value
+// is passed over and the next free number is issued. Before, the insert hit the key, the counter
+// did not move, and the sequence answered VERSION_CONFLICT to every request for the rest of its
+// period. The values passed over are a gap, counted in the event; the search is bounded
+// (BUSINESS_KEY_CONFLICT at the sequence, naming the holder, takes nothing) and ends at the
+// capacity (SEQUENCE_EXHAUSTED); and a new revision is published only with a distinct format.
+func TestFormatsThatCollidedBeforeTheRuleKeepIssuing(t *testing.T) {
+	w := newWorld(t)
+	editor, reviewer := w.polActors()
+	legacy := func(documentType, prefix string, width int) string {
+		return fmt.Sprintf(`{"document_type":"%s","prefix":"%s","width":%d,"reset":"annual","time_zone":"UTC"}`, documentType, prefix, width)
+	}
+	invoice := w.publishedBeforeTheRule("invoice.seq", legacy(polapi.DocumentTypeInvoice, "INV-", 5))
+	proforma := w.publishedBeforeTheRule("proforma.seq", legacy(polapi.DocumentTypeProformaInvoice, "INV-", 5))
+	packing := w.publishedBeforeTheRule("packing.seq", legacy(polapi.DocumentTypePackingList, "INV-", 5))
 	w.at(time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC))
-	w.mustIssue(editor, invoice, "shipment.1", "INV-202612-00001")
-	_, err := w.issue(editor, proforma, "order.1")
-	w.want(err, kernel.CodeVersionConflict)
-	if got := w.counters(); !slices.Equal(got, []string{"invoice 202612 1"}) || w.count("company.A", "brant_pol.issued_number") != 1 {
-		t.Fatalf("the refused number took something: %q", got)
+	for i := 1; i <= 3; i++ {
+		w.mustIssue(editor, invoice, "shipment."+strconv.Itoa(i), fmt.Sprintf("INV-2026-%05d", i))
+	}
+	// The proforma sequence's values 1 to 3 would be the invoices' numbers: its first is the fourth.
+	w.mustIssue(editor, proforma, "order.1", "INV-2026-00004")
+	// And so on, each passing over what the other took; neither stops, no number is issued twice.
+	w.mustIssue(editor, invoice, "shipment.4", "INV-2026-00005")
+	w.mustIssue(editor, proforma, "order.2", "INV-2026-00006")
+	w.mustIssue(editor, proforma, "order.3", "INV-2026-00007")
+	w.mustIssue(editor, invoice, "shipment.5", "INV-2026-00008")
+	w.mustIssue(editor, proforma, "order.1", "INV-2026-00004") // a reference keeps its number
+	if got := w.counters(); !slices.Equal(got, []string{"invoice 2026 8", "proforma_invoice 2026 7"}) || w.count("company.A", "brant_pol.issued_number") != 8 {
+		t.Fatalf("counters %q", got)
+	}
+	var skips []string
+	for _, e := range w.events("company.A", polapi.Source) {
+		if e.Type == polapi.EventNumberIssued && e.Payload["skipped_values"] != nil {
+			skips = append(skips, fmt.Sprint(e.Payload["document_number"], " ", e.Payload["sequence_value"], " ", e.Payload["skipped_values"], " ",
+				e.Payload["skipped_for_sequence"]))
+		}
+	}
+	if !slices.Equal(skips, []string{"INV-2026-00004 4 3 invoice.seq revision 1", "INV-2026-00005 5 1 proforma.seq revision 1",
+		"INV-2026-00006 6 1 invoice.seq revision 1", "INV-2026-00008 8 2 proforma.seq revision 1"}) {
+		t.Fatalf("the events of the numbers issued after a gap: %q", skips)
+	}
+
+	// The search is bounded. With a bound of 2 the packing list sequence, eight numbers behind,
+	// is refused with the sequence that holds them, and takes nothing; with the usual bound it issues.
+	w.c.POL.NumberSkips = 2
+	_, err := w.issue(editor, packing, "set.1")
+	if code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/sequence" ||
+		reason(err) != "The next 3 numbers of this format are numbers of invoice.seq revision 1; publish a revision with a distinct format" {
+		t.Fatalf("beyond the bound: %s at %s (%s)", code(err), path(err), reason(err))
+	}
+	if got := w.counters(); len(got) != 2 {
+		t.Fatalf("the refusal took something: %q", got)
+	}
+	w.c.POL.NumberSkips = 0
+	w.mustIssue(editor, packing, "set.1", "INV-2026-00009")
+	w.mustIssue(editor, packing, "set.2", "INV-2026-00010")
+
+	// The search ends at the capacity: when the last numbers of the format are the other's, the
+	// sequence is exhausted, and says whose they are.
+	w.must(w.exec("company.A", `UPDATE brant_pol.number_counter SET last_value = 99998 WHERE document_type = 'invoice'`))
+	w.mustIssue(editor, invoice, "shipment.last", "INV-2026-99999")
+	w.must(w.exec("company.A", `UPDATE brant_pol.number_counter SET last_value = 99998 WHERE document_type = 'proforma_invoice'`))
+	_, err = w.issue(editor, proforma, "order.last")
+	if code(err) != polapi.CodeSequenceExhausted || path(err) != "/args/sequence" || !strings.Contains(reason(err), "numbers of invoice.seq revision 1") {
+		t.Fatalf("at the capacity: %s at %s (%s)", code(err), path(err), reason(err))
+	}
+
+	// What ends it is a revision with a distinct format: the same format again is refused for the
+	// sequence it collides with, another prefix is published and numbers from the same counter.
+	save := func(prefix string, expected int64) (int64, int64) {
+		w.at(longAgo)
+		r, err := w.saveConfig(editor, polapi.KindNumberSequence, "packing.seq", expected, longAgo, time.Time{}, polapi.ConfigData{
+			NumberSequence: &polapi.NumberSequence{DocumentType: polapi.DocumentTypePackingList, Prefix: prefix, Width: 5, Reset: polapi.ResetAnnual,
+				TimeZone: "Asia/Shanghai"}})
+		w.must(err)
+		v, err := w.c.POL.GetConfig(editor, polapi.KindNumberSequence, "packing.seq")
+		w.must(err)
+		return r.RowVersion, v.WorkingRevision
+	}
+	version, revision := save("INV-", 2)
+	_, err = w.publish(reviewer, polapi.KindNumberSequence, "packing.seq", version, revision)
+	if code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/data/prefix" || !strings.Contains(reason(err), "numbers of invoice.seq revision 1;") {
+		t.Fatalf("the colliding format again: %s at %s (%s)", code(err), path(err), reason(err))
+	}
+	version, revision = save("PL-", version)
+	_, err = w.publish(reviewer, polapi.KindNumberSequence, "packing.seq", version, revision)
+	w.must(err)
+	w.at(time.Date(2026, 12, 2, 5, 0, 0, 0, time.UTC))
+	w.mustIssue(editor, polapi.ConfigRef{Kind: polapi.KindNumberSequence, ConfigID: "packing.seq", Revision: revision}, "set.3", "PL-2026-00011")
+}
+
+// Since migration 000010 the table of counters holds no list of document types: the register is
+// package api's list, which the contract checks when a sequence is saved. number.issue checks it
+// again for the revision it is given, so a revision of a type that is not registered (stored by
+// another path than config.save_draft) numbers nothing and creates no counter.
+func TestNumberIssueRefusesAnUnregisteredDocumentType(t *testing.T) {
+	w := newWorld(t)
+	editor, _ := w.polActors()
+	memo := w.publishedBeforeTheRule("memo.seq", `{"document_type":"memo","prefix":"MM-","width":5,"reset":"annual","time_zone":"UTC"}`)
+	w.at(time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC))
+	_, err := w.issue(editor, memo, "memo.1")
+	if code(err) != kernel.CodeReferenceInvalid || path(err) != "/args/sequence" {
+		t.Fatalf("%s at %s", code(err), path(err))
+	}
+	if len(w.counters()) != 0 || w.count("company.A", "brant_pol.issued_number") != 0 {
+		t.Fatal("an unregistered document type took a number")
+	}
+}
+
+// Migration 000010 waits for a number.issue in flight instead of deadlocking with it. An issue
+// locks its counter row first and inserts the issued number second; the file locks the two tables
+// in that order before it does anything else. Here an issue of the old code holds its counter row
+// when the migration starts: the migration waits on the counters' table holding nothing of the
+// issued numbers' table, the issue inserts its number and commits, the migration completes, and
+// the number is there with its period. With the tables altered in the file's first order (issued
+// numbers first) the two deadlocked.
+func TestPeriodMigrationWaitsForAnIssueInFlight(t *testing.T) {
+	old := newOldPOL(t)
+	tenant := pgtest.UniqueID(t, "tenant.")
+	old.load(tenant, "company.A")
+	ctx := context.Background()
+	issue, err := old.migrator.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = issue.Rollback(ctx) }()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := issue.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`SELECT set_config('app.tenant_id', $1, true), set_config('app.company_id', 'company.A', true)`, tenant)
+	var last int64
+	if err = issue.QueryRow(ctx, `SELECT last_value FROM `+old.schema+`.number_counter WHERE document_type = 'quote' AND year = 2026 FOR UPDATE`).Scan(&last); err != nil || last != 9 {
+		t.Fatal(last, err)
+	}
+	migrated := make(chan error, 1)
+	go func() { migrated <- old.migrate() }()
+	// The migration is waiting for the counters' table and holds no lock on the issued numbers'.
+	locks := func(table string, granted bool) int {
+		var n int
+		if err := old.migrator.QueryRow(ctx, `SELECT count(*) FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_class c ON c.oid = l.relation
+			JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname = $1 AND c.relname = $2 AND l.mode = 'AccessExclusiveLock' AND l.granted = $3`, old.schema, table, granted).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for deadline := time.Now().Add(20 * time.Second); locks("number_counter", false) == 0; {
+		select {
+		case err := <-migrated:
+			t.Fatalf("the migration did not wait for the issue: %v", err)
+		case <-time.After(20 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the migration never asked for the counters' table")
+		}
+	}
+	if locks("issued_number", true)+locks("issued_number", false) != 0 || locks("number_counter", true) != 0 {
+		t.Fatal("the migration holds or awaits the issued numbers' table before it has the counters'")
+	}
+	exec(`UPDATE ` + old.schema + `.number_counter SET last_value = 10, updated_at = now() WHERE document_type = 'quote' AND year = 2026`)
+	exec(`INSERT INTO `+old.schema+`.issued_number (tenant_id, company_id, document_number, document_type, year, sequence_value, business_ref,
+		sequence_kind, sequence_config_id, sequence_revision, issued_by_kind, issued_by_id, authority_epoch, issued_at)
+		VALUES ($1, 'company.A', 'QT-2026-000010', 'quote', 2026, 10, 'quote.10', 'number_sequence', 'quote.seq', 1, 'human', 'editor', 5, now())`, tenant)
+	if err = issue.Commit(ctx); err != nil {
+		t.Fatalf("the issue in flight: %v", err)
+	}
+	select {
+	case err = <-migrated:
+		if err != nil {
+			t.Fatalf("the migration: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the migration did not finish after the issue committed")
+	}
+	if got := old.rows(tenant, "company.A", `SELECT concat_ws(' ', document_number, period, pg_typeof(period), sequence_value) FROM `+old.schema+
+		`.issued_number WHERE business_ref = 'quote.10'`); !slices.Equal(got, []string{"QT-2026-000010 2026 text 10"}) {
+		t.Fatalf("the number issued while the migration waited: %q", got)
+	}
+	if got := old.rows(tenant, "company.A", `SELECT period || ' ' || last_value FROM `+old.schema+`.number_counter WHERE document_type = 'quote'`); !slices.Equal(got, []string{"2026 10"}) {
+		t.Fatalf("the counter: %q", got)
 	}
 }
 
@@ -719,13 +1120,17 @@ func luhnValid(digits string) bool {
 // is.
 func TestRetryAfterADownstreamRollbackKeepsTheTemplateNumber(t *testing.T) {
 	q := newTrdWorld(t)
+	// POL's clock stands still from here, so the three requests for a number fall into one month
+	// even when Shanghai's month turns while the test runs.
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	q.c.POL.Clock = fixedClock{now}
 	n := templateSequence(polapi.DocumentTypeQuote, "QM-{yyyy}{mm}-{seq:5}-{check}", polapi.ResetMonthly, "Asia/Shanghai")
 	n.CheckAlgorithm = polapi.CheckLuhn
 	q.seq = q.configure(q.author, q.reviewer, polapi.KindNumberSequence, "quote.monthly", 0, q.win.from, time.Time{},
 		polapi.ConfigData{NumberSequence: &n}, true)
 	shanghai, err := time.LoadLocation("Asia/Shanghai")
 	q.must(err)
-	month := time.Now().In(shanghai).Format("200601")
+	month := now.In(shanghai).Format("200601")
 
 	_, d := q.approved("quote.fails")
 	cmd := q.activateCmd("quote.fails", d.RowVersion, 1, "approval.quote.fails")
