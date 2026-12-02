@@ -139,7 +139,19 @@ const (
 // Closed values of configuration data.
 const (
 	RoundingHalfUp = "HALF_UP"
+
+	// Resets of a number sequence: the period its counter belongs to. A sequence of a prefix and a
+	// width resets annually; a template resets as its date tokens say.
 	ResetAnnual    = "annual"
+	ResetQuarterly = "quarterly"
+	ResetMonthly   = "monthly"
+	ResetDaily     = "daily"
+	ResetNever     = "never"
+
+	// Check digit algorithms of a number sequence template's {check} token.
+	CheckMod10 = "mod10"
+	CheckLuhn  = "luhn"
+	CheckMod11 = "mod11"
 
 	// Purposes of an exchange rate (POL-INV-003). A FoundationSnapshot is captured for a calculation,
 	// so only cost_estimate and quotation are snapshot purposes; credit converts an amount into a
@@ -201,6 +213,7 @@ const (
 	minSequenceWidth      = 4
 	maxSequenceWidth      = 12
 	maxSequencePrefix     = 16
+	maxSequenceTemplate   = 64
 	maxListCodeLength     = 32
 	maxRescreenDays       = 3650
 )
@@ -219,6 +232,8 @@ var (
 	documentTypes    = []string{DocumentTypeRfq, DocumentTypeQuote, DocumentTypeOrder, DocumentTypePurchaseOrder, DocumentTypeInvoice,
 		DocumentTypeProformaInvoice, DocumentTypePackingList}
 	jurisdictions = []string{JurisdictionCN, JurisdictionUN, JurisdictionForeign}
+	resets        = []string{ResetAnnual, ResetQuarterly, ResetMonthly, ResetDaily, ResetNever}
+	checks        = []string{CheckMod10, CheckLuhn, CheckMod11}
 )
 
 // PercentFormat is the lexical form of a payment stage's percentage.
@@ -353,8 +368,9 @@ type Retire struct {
 	Reason          string
 }
 
-// IssueNumber issues the next document number of the sequence's document type and year
-// (POL-INV-005). The same business reference gets its original number back.
+// IssueNumber issues the next document number of the sequence's document type and period: the
+// year, or the period its template resets in (POL-INV-005). The same business reference gets its
+// original number back.
 type IssueNumber struct {
 	IdempotencyKey string
 	Sequence       ConfigRef // a number_sequence revision in force

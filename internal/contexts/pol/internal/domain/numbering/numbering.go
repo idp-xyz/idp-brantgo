@@ -1,14 +1,20 @@
-// Package numbering is the DocumentNumberSequence aggregate: the yearly counter of one document type
-// in a company, identified by (tenant, company, document_type, year), and the numbers it issued
-// (POL-INV-005). A number is taken under the counter's row lock, so concurrent issues never
-// duplicate; a business reference keeps the number it got first, so a retry never takes another;
-// a counter that would need more digits than its sequence allows is exhausted. Numbers are issued
-// before the downstream transaction that uses them, so a downstream rollback leaves a gap.
+// Package numbering is the DocumentNumberSequence aggregate: the counter of one document type in a
+// company for one period, identified by (tenant, company, document_type, period), and the numbers
+// it issued (POL-INV-005). A value is taken under the counter's row lock, so concurrent issues
+// never duplicate; a business reference keeps the number it got first, so a retry never takes
+// another; a counter that would need more digits than its sequence allows is exhausted. Numbers are
+// issued before the downstream transaction that uses them, so a downstream rollback leaves a gap.
+//
+// The number itself is formed by the platform library's numbering (go.idp.xyz/idp-platform-go,
+// owner decision 2026-12-02), which POL reaches through adapters/docnumber: the library decides the
+// period a counter belongs to (its period key: "2026" for a year, "202612" for a month, "2026Q4",
+// "20261202", empty for a sequence that never resets) and renders the value into the sequence's
+// template. This package keeps what the library does not have: the counter under tenant and
+// company, exhaustion, and one number per business reference.
 package numbering
 
 import (
-	"fmt"
-	"time"
+	"regexp"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -25,20 +31,17 @@ var Categories = map[string]kernel.Category{
 	CodeBusinessKeyConflict: kernel.CategoryConflict,
 }
 
-// Year returns the calendar year of at in time zone tz: the year a sequence's counter belongs to.
-func Year(at time.Time, tz string) (int, error) {
-	loc, err := time.LoadLocation(tz)
-	if err != nil {
-		return 0, err
-	}
-	return at.In(loc).Year(), nil
-}
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
 
-// Counter is the root: the last value issued for a document type in a year. Stored is false until
-// the year's first number is issued.
+// ValidNumber reports whether s is a document number: 1 to 64 upper-case letters, digits and
+// hyphens, not starting with a hyphen. Every context that stores a number expects this form.
+func ValidNumber(s string) bool { return documentNumber.MatchString(s) }
+
+// Counter is the root: the last value issued for a document type in a period. Stored is false until
+// the period's first number is issued.
 type Counter struct {
 	DocumentType string
-	Year         int
+	Period       string
 	Last         int64
 	Stored       bool
 }
@@ -47,27 +50,21 @@ type Counter struct {
 type Issued struct {
 	Number           string
 	DocumentType     string
-	Year             int
+	Period           string
 	Value            int64
 	BusinessRef      string
 	SequenceID       string
 	SequenceRevision int64
 }
 
-// Next takes the counter's next value and forms its number: prefix, year, '-' and the value
-// zero-padded to width digits (Python QT-2026-00001). A value of more than width digits is
-// SEQUENCE_EXHAUSTED and takes nothing.
-func (c *Counter) Next(prefix string, width int) (Issued, error) {
-	limit := int64(1)
-	for range width {
-		limit *= 10
+// Take takes the counter's next value for a sequence that holds values up to capacity. A value
+// above it is SEQUENCE_EXHAUSTED and takes nothing.
+func (c *Counter) Take(capacity int64) (int64, error) {
+	if c.Last >= capacity {
+		return 0, kernel.RejectAs(CodeSequenceExhausted, Categories[CodeSequenceExhausted], "/args/sequence", "")
 	}
-	next := c.Last + 1
-	if width < 1 || width > 18 || next >= limit {
-		return Issued{}, kernel.RejectAs(CodeSequenceExhausted, Categories[CodeSequenceExhausted], "/args/sequence", "")
-	}
-	c.Last = next
-	return Issued{Number: fmt.Sprintf("%s%d-%0*d", prefix, c.Year, width, next), DocumentType: c.DocumentType, Year: c.Year, Value: next}, nil
+	c.Last++
+	return c.Last, nil
 }
 
 // Reuse decides a request for a business reference that already has a number: the same sequence

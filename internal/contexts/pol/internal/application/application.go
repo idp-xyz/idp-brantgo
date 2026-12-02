@@ -1,13 +1,15 @@
 // Package application runs POL's commands and queries on the command ledger. Configuration rules
 // live in domain/config, numbering in domain/numbering and snapshots in domain/snapshot; SQL lives
-// in adapters/postgres. POL's only upstream is EVD (Context Map R63: a publication's evidence must
-// be readable), read before POL's transaction; the queries serve POL's downstream contexts, which
-// re-check adopted revisions inside their own transactions through ConfigGuard v1 (package api).
+// in adapters/postgres, and adapters/docnumber has the platform library form document numbers.
+// POL's only upstream is EVD (Context Map R63: a publication's evidence must be readable), read
+// before POL's transaction; the queries serve POL's downstream contexts, which re-check adopted
+// revisions inside their own transactions through ConfigGuard v1 (package api).
 package application
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"strconv"
 	"time"
@@ -16,6 +18,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/api"
+	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/adapters/docnumber"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/domain/config"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/domain/numbering"
@@ -118,6 +121,12 @@ func (s Service) SaveDraft(ctx context.Context, cmd api.SaveDraft) (api.Receipt,
 		}
 		if err := config.Validate(cmd.ConfigID, c); err != nil {
 			return action.Outcome{}, err
+		}
+		if c.Kind == config.KindNumberSequence {
+			// The numbering library judges what the domain may not import it to judge.
+			if err := docnumber.Check(ctx, c.NumberSequence); err != nil {
+				return action.Outcome{}, err
+			}
 		}
 		now := s.Clock.Now()
 		f, err := facts(ctx, exec, c, now)
@@ -314,30 +323,35 @@ func (s Service) IssueNumber(ctx context.Context, cmd api.IssueNumber) (api.Rece
 		args, cmd.Validate(), &numberCommand{s: s, cmd: cmd})
 }
 
-// numberCommand locks the counter of the sequence's document type and year, then issues.
+// numberCommand locks the counter of the sequence's document type and period, then issues. The
+// numbering library forms the number (adapters/docnumber); POL keeps the counter, the capacity and
+// the record of what was issued.
 type numberCommand struct {
 	s       Service
 	cmd     api.IssueNumber
 	now     time.Time
 	seq     *config.Revision
+	format  *docnumber.Sequence
 	counter *numbering.Counter
 	from    int64
 }
 
+// Lock locks the counter of the period the library names for now in the sequence's time zone: the
+// command's own root, before the ledger's authority guard (ADR-BR-011).
 func (h *numberCommand) Lock(ctx context.Context, exec bentopg.Executor) error {
-	h.now, h.seq, h.counter, h.from = h.s.Clock.Now(), nil, nil, 0
+	h.now, h.seq, h.format, h.counter, h.from = h.s.Clock.Now(), nil, nil, nil, 0
 	sc := scope(ctx)
 	seq, err := postgres.LoadRevision(ctx, exec, sc, postgres.Key(h.cmd.Sequence))
 	if err != nil || seq == nil {
 		return err
 	}
 	n := seq.Content.NumberSequence
-	year, err := numbering.Year(h.now, n.TimeZone)
+	format, err := docnumber.Compile(n)
 	if err != nil {
 		return err
 	}
-	h.seq = seq
-	h.counter, err = postgres.LockCounter(ctx, exec, sc, n.DocumentType, year)
+	h.seq, h.format = seq, format
+	h.counter, err = postgres.LockCounter(ctx, exec, sc, n.DocumentType, format.Period(h.now))
 	if h.counter != nil {
 		h.from = h.counter.Last
 	}
@@ -362,19 +376,30 @@ func (h *numberCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 	if err = config.InForce(h.seq, h.now); err != nil {
 		return action.Outcome{}, config.Repath(err, "/args/sequence")
 	}
-	issued, err := h.counter.Next(n.Prefix, n.Width)
+	// The library asks for the value of the period it computes from the same instant; it is the
+	// period of the counter Lock locked.
+	number, err := h.format.Number(ctx, sc, h.now, func(ctx context.Context, period string) (int64, error) {
+		if period != h.counter.Period {
+			return 0, fmt.Errorf("pol: the number is of period %q and the locked counter of %q", period, h.counter.Period)
+		}
+		value, err := h.counter.Take(h.format.Capacity())
+		if err != nil {
+			return 0, err
+		}
+		return value, postgres.SaveCounter(ctx, exec, sc, h.counter, h.from, h.now)
+	})
 	if err != nil {
 		return action.Outcome{}, err
 	}
-	issued.BusinessRef, issued.SequenceID, issued.SequenceRevision = h.cmd.BusinessRef, h.cmd.Sequence.ConfigID, h.cmd.Sequence.Revision
-	if err = postgres.SaveCounter(ctx, exec, sc, h.counter, h.from, h.now); err == nil {
-		err = postgres.InsertIssued(ctx, exec, sc, issued, d.Actor, d.Epoch, h.now)
-	}
-	year := strconv.Itoa(issued.Year)
+	issued := numbering.Issued{Number: number, DocumentType: n.DocumentType, Period: h.counter.Period, Value: h.counter.Last,
+		BusinessRef: h.cmd.BusinessRef, SequenceID: h.cmd.Sequence.ConfigID, SequenceRevision: h.cmd.Sequence.Revision}
+	err = postgres.InsertIssued(ctx, exec, sc, issued, d.Actor, d.Epoch, h.now)
+	// year is the calendar year of the issue in the sequence's time zone, as it always was; period is
+	// the counter's, which is the same year for a sequence that resets annually.
 	return action.Outcome{ObjectID: issued.Number, RowVersion: 1, Status: api.StatusIssued, Events: []action.Event{{
-		Type: api.EventNumberIssued, AggregateType: "DocumentNumberSequence", AggregateID: issued.DocumentType + ":" + year,
+		Type: api.EventNumberIssued, AggregateType: "DocumentNumberSequence", AggregateID: issued.DocumentType + ":" + issued.Period,
 		AggregateVersion: issued.Value, Fields: map[string]any{"document_number": issued.Number, "document_type": issued.DocumentType,
-			"year": issued.Year, "sequence_value": issued.Value, "business_ref": issued.BusinessRef,
+			"year": h.format.Local(h.now).Year(), "period": issued.Period, "sequence_value": issued.Value, "business_ref": issued.BusinessRef,
 			"sequence_config_id": issued.SequenceID, "sequence_revision": issued.SequenceRevision}}}}, err
 }
 

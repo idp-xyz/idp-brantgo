@@ -2,8 +2,9 @@
 
 **IDP Brant is one product repository and one Go module. Business code will be organized by DDD bounded context; IDP-Bento-Go stays a separate repository referenced as a Go module version.**
 
-- Product module: `go.idp.xyz/idp-brant` (candidate; the `go.idp.xyz` vanity host serves only `idp-bento-go` so far).
+- Product module: `go.idp.xyz/idp-brant` (candidate; the `go.idp.xyz` vanity host serves `idp-bento-go` and `idp-platform-go`, not this module).
 - Framework module: `go.idp.xyz/idp-bento-go@v0.1.0-rc.2` (release candidate), resolved from its public repository.
+- Platform library: `go.idp.xyz/idp-platform-go@v0.1.0-rc.1` (release candidate), resolved from its public repository. Its `numbering` package forms every document number (owner decision 2026-12-02, unit S7-10); only `internal/contexts/pol/internal/adapters/docnumber` imports it.
 - Go `1.26.5` (`toolchain` directive); PostgreSQL 16.
 - Repository: `github.com/idp-xyz/idp-brantgo`, public (moved from the personal account `idpxyz` to the `idp-xyz` organization on 2026-11-11; links under the old name redirect).
 - The master archive (DDD, contracts, plans, gates, ADRs) lives in `docs/` and is published with the repository. `docs/00_START_HERE/00_INDEX.html` is its entry page.
@@ -39,7 +40,10 @@ internal/contexts/sup/            SUP: supplier RFQs; supplier offers, purchase 
                                   SupplyConditionRef lookup and SupplyConditionGuard v1
 internal/contexts/pol/            POL: twenty configuration kinds (S3 adds legal_terms with the tenant's default, S3-17,
                                   and order_document_template, S3-15) with independent publication, ConfigGuard v1, FX,
-                                  tax and unit lookups, document numbers,
+                                  tax and unit lookups, document numbers (formed by the platform library's numbering
+                                  from a number_sequence: a prefix and a width, or a template that resets by year,
+                                  quarter, month or day or never, in base 10 or 36, with a check digit; POL keeps the
+                                  counters, one number per business reference and exhaustion),
                                   foundation snapshots; the sales price list (kind sales_price, one price per
                                   configuration, with its lookup) and the pricing policy's target margin (S4 G4a)
 internal/contexts/cst/            CST: costing contexts and measurements in sealed revisions, the calculation rules, cost
@@ -273,4 +277,4 @@ M0, local runs on 2026-11-07 against the dedicated container (PostgreSQL 16.12, 
 
 ## Dependency lock qualification
 
-`go.sum` is the complete module graph from `go mod tidy`; S1 added `github.com/go-jose/go-jose/v4`, so it is no longer identical to IDP-Cargo's. S4 added `github.com/digitorus/pdf` v0.3.0 (BSD-3-Clause, no dependencies of its own) for the PDF object layer of the restricted file extraction; only `internal/ai/ingest/pdftext` imports it (decision E-8, reviewed in the S4 A6 report). CI resolves it with `GOPROXY=direct` and runs `go mod verify` and `go mod tidy -diff`. Promotion to an approved supply-chain baseline still needs review.
+`go.sum` is the complete module graph from `go mod tidy`; S1 added `github.com/go-jose/go-jose/v4`, so it is no longer identical to IDP-Cargo's. S4 added `github.com/digitorus/pdf` v0.3.0 (BSD-3-Clause, no dependencies of its own) for the PDF object layer of the restricted file extraction; only `internal/ai/ingest/pdftext` imports it (decision E-8, reviewed in the S4 A6 report). CI resolves it with `GOPROXY=direct` and runs `go mod verify` and `go mod tidy -diff`. S7-10 added `go.idp.xyz/idp-platform-go` v0.1.0-rc.1, the company's platform library (it depends on the Bento version Brant already pins and adds no other module to the graph); CI pins its version and its `h1:` sum as it pins Bento's. Promotion to an approved supply-chain baseline still needs review.

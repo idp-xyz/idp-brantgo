@@ -495,14 +495,29 @@ type BankAccount struct {
 	Purpose       string // receipt, payment or both
 }
 
-// NumberSequence is how document numbers of one document type are formed: Prefix, the year in
-// TimeZone, '-' and the yearly counter zero-padded to Width digits, such as QT-2026-00001.
+// NumberSequence is how document numbers of one document type are formed, by the numbering of the
+// platform library (go.idp.xyz/idp-platform-go). A sequence states one of two shapes:
+//
+//   - Prefix and Width, with Reset annual: Prefix, the year in TimeZone, '-' and the yearly counter
+//     zero-padded to Width digits, such as QT-2026-00001. It is the template Prefix{yyyy}-{seq:Width}.
+//   - Template, in the library's template DSL, with the Reset its date tokens imply and, for a
+//     {check} token, CheckAlgorithm. Literal text is upper-case letters, digits and hyphens. The
+//     tokens are {yyyy} {yy} {mm} {dd} {q} (the date in TimeZone; the finest one is the reset: {dd}
+//     daily, {mm} monthly, {q} quarterly, a year annual, none never), exactly one of {seq:N} and
+//     {seq36:N} (the counter in N decimal or base-36 digits, N 4–12) and {check} (last, after a
+//     decimal counter). A number states its whole period: {dd} with {mm}, {mm} and {q} with a year.
+//     STMT-{yyyy}{mm}-{seq:5} is STMT-202612-00001. Any other token is TEMPLATE_INVALID.
+//
+// A counter that would need more than N digits is SEQUENCE_EXHAUSTED. Sequences of one document
+// type with the same reset share the counter of a period.
 type NumberSequence struct {
-	DocumentType string // rfq, quote, order, purchase_order, invoice, proforma_invoice or packing_list
-	Prefix       string // ^[A-Z0-9][A-Z0-9-]{0,15}$
-	Width        int    // 4–12
-	Reset        string // annual
-	TimeZone     string // IANA time zone the year is counted in, such as Asia/Shanghai
+	DocumentType   string // rfq, quote, order, purchase_order, invoice, proforma_invoice or packing_list
+	Prefix         string // ^[A-Z0-9][A-Z0-9-]{0,15}$; not with Template
+	Width          int    // 4–12; not with Template
+	Reset          string // annual; with Template: annual, quarterly, monthly, daily or never, as the template implies
+	TimeZone       string // IANA time zone the year and the period are counted in, such as Asia/Shanghai
+	Template       string // 1–64 characters of the template DSL; instead of Prefix and Width
+	CheckAlgorithm string // mod10, luhn or mod11; exactly when Template has {check}
 }
 
 // DocumentTemplate is a plain-text template: literal text, "{{" and "}}" for braces and
@@ -977,9 +992,15 @@ func (b *BankAccount) validate() error {
 }
 
 func (n *NumberSequence) validate() error {
+	if n.Template != "" {
+		return first(field{"document_type", slices.Contains(documentTypes, n.DocumentType)}, field{"prefix", n.Prefix == ""},
+			field{"width", n.Width == 0}, field{"reset", slices.Contains(resets, n.Reset)},
+			field{"time_zone", text(n.TimeZone, maxTimeZoneCharacters)}, field{"template", text(n.Template, maxSequenceTemplate)},
+			field{"check_algorithm", n.CheckAlgorithm == "" || slices.Contains(checks, n.CheckAlgorithm)})
+	}
 	return first(field{"document_type", slices.Contains(documentTypes, n.DocumentType)}, field{"prefix", sequencePrefix(n.Prefix)},
 		field{"width", n.Width >= minSequenceWidth && n.Width <= maxSequenceWidth}, field{"reset", n.Reset == ResetAnnual},
-		field{"time_zone", text(n.TimeZone, maxTimeZoneCharacters)})
+		field{"time_zone", text(n.TimeZone, maxTimeZoneCharacters)}, field{"check_algorithm", n.CheckAlgorithm == ""})
 }
 
 func (t *DocumentTemplate) validate() error {

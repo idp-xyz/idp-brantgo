@@ -277,13 +277,19 @@ type BankAccount struct {
 	Purpose       string `json:"purpose"`
 }
 
-// NumberSequence is how document numbers of one document type are formed.
+// NumberSequence is how document numbers of one document type are formed, in one of two shapes: a
+// prefix and a width with the annual reset, or a template in the platform library's numbering DSL
+// with the reset the template implies (number_sequence.go). Template and CheckAlgorithm are omitted
+// when empty, and a prefix and a width are never empty in the first shape, so a revision published
+// before templates existed keeps its stored data and its content hash.
 type NumberSequence struct {
-	DocumentType string `json:"document_type"`
-	Prefix       string `json:"prefix"`
-	Width        int    `json:"width"`
-	Reset        string `json:"reset"`
-	TimeZone     string `json:"time_zone"`
+	DocumentType   string `json:"document_type"`
+	Prefix         string `json:"prefix,omitempty"`
+	Width          int    `json:"width,omitempty"`
+	Reset          string `json:"reset"`
+	TimeZone       string `json:"time_zone"`
+	Template       string `json:"template,omitempty"`
+	CheckAlgorithm string `json:"check_algorithm,omitempty"`
 }
 
 // DocumentTemplate is a plain-text template of one document type whose placeholders name fixed
@@ -518,6 +524,7 @@ func Validate(id string, c Content) error {
 		if !zone(c.NumberSequence.TimeZone) {
 			return invalid("/args/data/time_zone")
 		}
+		return checkNumberTemplate(c.NumberSequence)
 	case KindDocumentTemplate:
 		return checkTemplate(c.DocumentTemplate)
 	case KindCreditPolicy:

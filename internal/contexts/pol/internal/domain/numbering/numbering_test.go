@@ -1,8 +1,8 @@
 package numbering
 
 import (
+	"strings"
 	"testing"
-	"time"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -17,41 +17,34 @@ func code(err error) string {
 	return "OK"
 }
 
-// Python test_foundation.py test_number_and_plaintext_template_bind_snapshot (number half): the
-// first quote number of 2026 is QT-2026-00001.
-func TestNumbersArePrefixYearAndZeroPaddedValue(t *testing.T) {
-	c := &Counter{DocumentType: "quote", Year: 2026}
-	n, err := c.Next("QT-", 5)
-	if err != nil || n.Number != "QT-2026-00001" || n.Value != 1 || c.Last != 1 {
-		t.Fatalf("%+v %v", n, err)
+// POL-INV-005: a counter counts up one value at a time, in any period.
+func TestCounterTakesTheNextValue(t *testing.T) {
+	c := &Counter{DocumentType: "quote", Period: "2026"}
+	if v, err := c.Take(99999); err != nil || v != 1 || c.Last != 1 {
+		t.Fatal(v, err, c.Last)
 	}
-	if n, _ = c.Next("QT-", 5); n.Number != "QT-2026-00002" {
-		t.Fatal(n.Number)
+	if v, _ := c.Take(99999); v != 2 {
+		t.Fatal(v)
 	}
 }
 
-// POL-INV-005: a counter that would need more digits than the width allows is exhausted and takes
-// nothing.
+// POL-INV-005: a counter that would need more digits than the sequence allows is exhausted and
+// takes nothing (the old Counter.Next: INV-2026-9999 is the last number of a width of 4), also when
+// another sequence of the document type already took it beyond this sequence's capacity.
 func TestExhaustedSequenceTakesNothing(t *testing.T) {
-	c := &Counter{DocumentType: "invoice", Year: 2026, Last: 9998, Stored: true}
-	if n, err := c.Next("INV-", 4); err != nil || n.Number != "INV-2026-9999" {
-		t.Fatalf("%+v %v", n, err)
+	c := &Counter{DocumentType: "invoice", Period: "2026", Last: 9998, Stored: true}
+	if v, err := c.Take(9999); err != nil || v != 9999 {
+		t.Fatal(v, err)
 	}
-	if _, err := c.Next("INV-", 4); code(err) != "SEQUENCE_EXHAUSTED /args/sequence" || c.Last != 9999 {
+	if _, err := c.Take(9999); code(err) != "SEQUENCE_EXHAUSTED /args/sequence" || c.Last != 9999 {
 		t.Fatalf("%s, last %d", code(err), c.Last)
 	}
-}
-
-func TestYearFollowsTheSequenceTimeZone(t *testing.T) {
-	newYearInShanghai := time.Date(2026, 12, 31, 16, 30, 0, 0, time.UTC)
-	if y, err := Year(newYearInShanghai, "Asia/Shanghai"); err != nil || y != 2027 {
-		t.Fatal(y, err)
+	beyond := &Counter{DocumentType: "invoice", Period: "202612", Last: 12344, Stored: true}
+	if _, err := beyond.Take(9999); code(err) != "SEQUENCE_EXHAUSTED /args/sequence" || beyond.Last != 12344 {
+		t.Fatalf("%s, last %d", code(err), beyond.Last)
 	}
-	if y, _ := Year(newYearInShanghai, "UTC"); y != 2026 {
-		t.Fatal(y)
-	}
-	if _, err := Year(newYearInShanghai, "Nowhere/City"); err == nil {
-		t.Fatal("an unknown time zone has no year")
+	if _, err := (&Counter{}).Take(0); code(err) != "SEQUENCE_EXHAUSTED /args/sequence" {
+		t.Fatal("a sequence without capacity holds nothing")
 	}
 }
 
@@ -64,5 +57,19 @@ func TestBusinessReferenceKeepsItsNumber(t *testing.T) {
 	}
 	if got := code(Reuse(existing, "other.seq")); got != "BUSINESS_KEY_CONFLICT /args/business_ref" {
 		t.Fatal(got)
+	}
+}
+
+// The form every context stores (brant_pol.issued_number's CHECK).
+func TestValidNumber(t *testing.T) {
+	for _, s := range []string{"QT-2026-00001", "7", "A-", strings.Repeat("9", 64)} {
+		if !ValidNumber(s) {
+			t.Error(s)
+		}
+	}
+	for _, s := range []string{"", "-QT", "qt-1", "QT 1", "QT_1", "QT-{seq}", strings.Repeat("9", 65), "QT-1\n"} {
+		if ValidNumber(s) {
+			t.Errorf("%q", s)
+		}
 	}
 }
