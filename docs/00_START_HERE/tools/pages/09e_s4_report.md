@@ -981,7 +981,7 @@ an09 的脚本规定「账本里 3 次 VERSION_CONFLICT」在真实套件上记�
 
 {{ct14_runs}}
 
-怎么核对：打开该运行目录里的 `report.json`。`totals.trials` 与 `totals.passed` 是“报告写的”一栏；`families` 数组里 `family` 为 `ct14` 的一项给出它的 `trials`、`passed` 与 `model_calls`；两者相减就是“不计 ct14”一栏。没有做任何四舍五入，也没有把任何未执行的试次算进分母或分子。
+怎么核对：打开该运行目录里的 `report.json`。`totals.trials` 与 `totals.passed` 是“报告写的”一栏；`families` 数组里 `family` 为 `ct14` 的一项给出它的 `trials`、`passed` 与 `model_calls`；两者相减就是“不计 ct14”一栏。没有做任何四舍五入。分子与分母都只减去 ct14 的 5 次试次，其余原样：例如 live-20261120T054323Z 的 65 次里，仍然含那份报告自己计入分母的、实质上没有执行的 40 次（那份报告早于“未执行”单列），所以 65 次里 10 次不是“跑完的试次里的通过率”。
 
 ### 14.2 档案里引用这些运行的合计
 

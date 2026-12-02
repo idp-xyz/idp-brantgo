@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-02T03:40:00Z",
+  "recorded_at": "2026-12-02T03:26:00Z",
   "recorded_by": "Archive unit s7-07-status. One Go change (tests/ai-evaluation: ct14 scripted-only). One database container of its own for the scripted evaluation; no live suite; no process log, no trace directory and no model service key read or copied.",
   "archive_version": "1.16",
   "archive_date": "2026-12-01",
