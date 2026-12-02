@@ -108,7 +108,7 @@ foot: Context Map V0.1 Draft · 2026-11-06 · 主档案 V1.0
 | R11（补契约） | CST → TRD | CostBOMGuard v1（brant_cst.guard_cost_bom_current_v1），另答 sample_required_from | 是：成本 BOM 根、修订、分档与替代申请行 FOR SHARE（R11 原已是守卫锁边） |
 | R19（补契约） | TRD → PUR | OrderProfile v1 | 不加锁（R19 的 ActiveOrderRef 守卫锁不变） |
 | R45（补契约） | STL → FUL | OverShipmentCreditGuard v1（brant_stl.guard_over_shipment_credit_v1） | 是：订单的信用占用行 FOR SHARE（R45 原已是守卫锁边，这是它的第二个守卫） |
-| R18、R24、R25、R27、R32、R49、R51（补契约） | 见关系表 | Q01.industry 的并集检查、InspectionSubject v1 的 document_profile、OrderGuard v1 的容差列、订单条款的溢装金额、container_spec、款式格子读取 | R49 的 container_spec 经 ConfigGuard v1 持锁，其余不加锁 |
+| R15（补事实）、R18、R24、R25、R27、R32、R49、R51（补契约） | 见关系表 | 核价政策里的服装公司政策 pricing_policy.apparel、Q01.industry 的并集检查、InspectionSubject v1 的 document_profile、OrderGuard v1 的容差列、订单条款的溢装金额、container_spec、款式格子读取 | R49 的 container_spec 经 ConfigGuard v1 持锁，其余不加锁 |
 
 登记后关系共 {{=relationships}} 条，守卫锁边由 26 条增至 30 条，新增的四条都以 EXT 为上游；EXT 不调用任何上下文的守卫，构建器的环检测仍然无环。允许清单经 `make allowlist` 重新生成，多出三行：ful→cat、mfg→trd、qlt→cat。TRD 的目标核验（GoalReadiness v1 的 Q01.industry）与 apparel 订单命令对 EXT、CAT、CST 守卫的调用，都落在 R88、R14、R11 上，不另立关系。
 

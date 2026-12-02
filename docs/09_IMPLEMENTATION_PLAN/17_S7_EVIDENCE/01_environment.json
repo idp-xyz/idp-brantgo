@@ -1,6 +1,6 @@
 {
   "recorded_at": "2026-11-26T19:40:00Z",
-  "revised_at": "2026-12-02T02:50:00Z",
+  "revised_at": "2026-12-02T02:38:00Z",
   "dates": "The code (4e0926b) and its local gates are of 2026-11-26 19:10 to 19:20 UTC, which is 2026-11-27 in UTC+8, the zone the archive dates in. The archive version 1.15 is built on 2026-12-01 (host clock; 2026-12-02 UTC). That 4e0926b is not pushed and not on main was checked again on 2026-12-01.",
   "recorded_by": "S7 documentation unit s7-04-docs. No database was opened, no evaluation was run, no process log and no trace directory was copied, no model service key was read.",
   "archive_version": "1.15",
