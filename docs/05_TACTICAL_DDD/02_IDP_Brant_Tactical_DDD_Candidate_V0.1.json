@@ -412,7 +412,7 @@
           ],
           "goPackage": "internal/contexts/pol/internal/domain/config",
           "pythonSource": "foundation.py save／publish／retire；t03_config.py",
-          "notes": "kind 封闭枚举：company_profile、currency、unit、unit_conversion、fx_rate、calendar、trade_terms、payment_terms、tax_profile、tax_application、fee_category、pricing_policy、bank_account、number_sequence、document_template、quote_document_template、screening_regulation（启用的筛查名单与合规法规、复筛频率）、credit_policy（默认额度、额度来源、审批层级与金额阈值、逾期容忍天数）、legal_terms（适用法律、CISG 适用或排除、合同成立规则、争议解决；公司档案可指定租户默认；WBS S3-17，F-02）、order_document_template（外销合同／形式发票版式；WBS S3-15）。 S5（负责人决定 2026-11-12）：fx_rate 用途增加 credit 与 settlement；payment_terms 阶段增加 release_control（documents：凭单证控制付款）；credit_policy 增加 documents_secured、占用与决定有效天数及最高层级以上两人审批；新增 shipment_document_template 与 export_tax_policy；编号单据类型增加 packing_list。 S5R（2026-11-13，模拟签核 E0）：trade_terms 加可选 insurance_percent（默认 110，下限 110，D06）；export_tax_policy 的 refund_method 取 exempt_credit_refund、exempt_refund、exempt、taxable，not_applicable 只保留给旧修订读取（D14）；screening_regulation 加可选 programmes（D38）；新修订的国别严格校验（D15）；credit_policy 的 approval_tiers[].level 须是已知岗位模板代码（D30）；credit_policy、export_tax_policy、screening_regulation 的发布另需 config.publish.<kind> 能力（D30）；发布 ConfigAt v1（D23）。新字段一律 omitempty，旧修订哈希不变。 S7-10（2026-12-02；随拉取请求 #28 在 main）：number_sequence 有两种写法。原有的 document_type、prefix、width（4—12）、reset = annual、time_zone 不变，等于模板 prefix{yyyy}-{seq:width}；新的写 document_type、template（1—64 个字符）、reset（annual、quarterly、monthly、daily、never，须等于平台库从模板推出的周期）、time_zone，模板含 {check} 时另写 check_algorithm（mod10、luhn、mod11）。模板接受的令牌：{yyyy} {yy} {mm} {dd} {q} {seq:N} {seq36:N} {check}；不接受财年、加扰流水、时刻、{rand} 与上下文令牌。被拒的模板答 TEMPLATE_INVALID（/args/data/template）。 S7-11 第二轮（本机分支 s7/11-numbering-config 的提交 c5198f8，写入时不在 main）：config.get 对每一种配置给出经过 history[]（保存、发布、退役、丢弃的人、时刻与理由）与每个修订的 publish_reason、ended_by、end_reason，取自 POL 的审计记录，没有新表；迁移 pol/000012 加一个部分索引。发布、退役、丢弃配置时填写的理由，原先只有持 pol.audit 的人读得到；现在随配置一起向每一个持有 pol.read 的人显示。config.publish 的各项判定收在一个函数里，预览用同一个函数回答“发布会不会被拒”。"
+          "notes": "kind 封闭枚举：company_profile、currency、unit、unit_conversion、fx_rate、calendar、trade_terms、payment_terms、tax_profile、tax_application、fee_category、pricing_policy、bank_account、number_sequence、document_template、quote_document_template、screening_regulation（启用的筛查名单与合规法规、复筛频率）、credit_policy（默认额度、额度来源、审批层级与金额阈值、逾期容忍天数）、legal_terms（适用法律、CISG 适用或排除、合同成立规则、争议解决；公司档案可指定租户默认；WBS S3-17，F-02）、order_document_template（外销合同／形式发票版式；WBS S3-15）。 S5（负责人决定 2026-11-12）：fx_rate 用途增加 credit 与 settlement；payment_terms 阶段增加 release_control（documents：凭单证控制付款）；credit_policy 增加 documents_secured、占用与决定有效天数及最高层级以上两人审批；新增 shipment_document_template 与 export_tax_policy；编号单据类型增加 packing_list。 S5R（2026-11-13，模拟签核 E0）：trade_terms 加可选 insurance_percent（默认 110，下限 110，D06）；export_tax_policy 的 refund_method 取 exempt_credit_refund、exempt_refund、exempt、taxable，not_applicable 只保留给旧修订读取（D14）；screening_regulation 加可选 programmes（D38）；新修订的国别严格校验（D15）；credit_policy 的 approval_tiers[].level 须是已知岗位模板代码（D30）；credit_policy、export_tax_policy、screening_regulation 的发布另需 config.publish.<kind> 能力（D30）；发布 ConfigAt v1（D23）。新字段一律 omitempty，旧修订哈希不变。 S7-10（2026-12-02；随拉取请求 #28 在 main）：number_sequence 有两种写法。原有的 document_type、prefix、width（4—12）、reset = annual、time_zone 不变，等于模板 prefix{yyyy}-{seq:width}；新的写 document_type、template（1—64 个字符）、reset（annual、quarterly、monthly、daily、never，须等于平台库从模板推出的周期）、time_zone，模板含 {check} 时另写 check_algorithm（mod10、luhn、mod11）。模板接受的令牌：{yyyy} {yy} {mm} {dd} {q} {seq:N} {seq36:N} {check}；不接受财年、加扰流水、时刻、{rand} 与上下文令牌。被拒的模板答 TEMPLATE_INVALID（/args/data/template）。 S7-11 第二轮（随拉取请求 #29 于 2026-12-02 进入 main，合并提交 fecde75）：config.get 对每一种配置给出经过 history[]（保存、发布、退役、丢弃的人、时刻与理由）与每个修订的 publish_reason、ended_by、end_reason，取自 POL 的审计记录，没有新表；迁移 pol/000012 加一个部分索引。发布、退役、丢弃配置时填写的理由，原先只有持 pol.audit 的人读得到；现在随配置一起向每一个持有 pol.read 的人显示。config.publish 的各项判定收在一个函数里，预览用同一个函数回答“发布会不会被拒”。"
         },
         {
           "id": "POL-AGG-FoundationSnapshot",
@@ -451,7 +451,8 @@
           "identity": "(tenant, company, document_type, period)",
           "concurrency": "行锁原子递增",
           "invariants": [
-            "POL-INV-005"
+            "POL-INV-005",
+            "POL-INV-008"
           ],
           "commands": [
             "number.issue"
@@ -461,7 +462,7 @@
           ],
           "goPackage": "internal/contexts/pol/internal/domain/numbering",
           "pythonSource": "foundation.number_issue；document_counter／document_number",
-          "notes": "S7-10（2026-12-02 负责人决定，ADR-BR-NUM-001，见《单据编号设计 V0.1》；随拉取请求 #28 于 2026-12-02 进入 main，合并提交 d5d9eec）：号码由平台库 go.idp.xyz/idp-platform-go 的 numbering 形成（模板校验、周期键、渲染、校验位），只有 adapters/docnumber 引用它；POL 保留计数行、业务引用唯一、发号记录与审计、SEQUENCE_EXHAUSTED 与时区。计数的身份由年变成周期 period（平台库的周期键：2026、2026Q4、202612、20261202，不重置为空），迁移 pol/000010 原地改列，已发的号与计数不变。事件 DocumentNumberIssued 保留 year，增加 period。单据类型只登记在 pol/api/api.go 的 documentTypes。两份规则的格式能形成同样的号码时，后一份在发布时被拒（BUSINESS_KEY_CONFLICT，/args/data/template 或 /args/data/prefix；同一类型、同一模板、同一校验位算法的除外）；发号遇到已被占用的号取下一个空号，事件带 skipped_values 与 skipped_for_sequence，一次最多跳过 10000 个；类型未登记的规则不发号（REFERENCE_INVALID）。本备注此前写的是“若采用 idp-platform-go 编号能力，POL 保留业务引用唯一与审计；待 ADR”。编号在下游事务之前由 POL 分配，下游同事务绑定；下游回滚留号段空缺。 S5R-D16：invoice 单据类型专指商业发票，每公司每年一个计数器；形式发票（proforma_invoice）、装箱单（packing_list）已分开；其他发票类编号（贷项通知、借项通知等）须用自己的单据类型；增值税发票由税务系统编号。 S7-11（本机分支 s7/11-numbering-config 的提交 c5198f8，写入时不在 main）：26 个单据类型都已登记，登记与“有命令取它的号”是两回事，后者由目录读取逐个说明；四条读取 document_type.list、number_sequence.preview、number_counter.list、issued_number.list（权限 pol.read，公司范围，已审计）。预览与 number.issue、config.publish 调用同一组函数，不发号、不动计数。已发号码的列表向持有 pol.read 的人显示全公司的业务引用，不按数据范围收窄：发号记录属于公司。迁移 pol/000011 为该列表加一个索引。 计数属于（单据类型、周期），不属于某一份规则：换前缀或位宽的新修订接着同一个计数发号，换重置周期用的是另一种周期的计数。"
+          "notes": "S7-10（2026-12-02 负责人决定，ADR-BR-NUM-001，见《单据编号设计 V0.1》；随拉取请求 #28 于 2026-12-02 进入 main，合并提交 d5d9eec）：号码由平台库 go.idp.xyz/idp-platform-go 的 numbering 形成（模板校验、周期键、渲染、校验位），只有 adapters/docnumber 引用它；POL 保留计数行、业务引用唯一、发号记录与审计、SEQUENCE_EXHAUSTED 与时区。计数的身份由年变成周期 period（平台库的周期键：2026、2026Q4、202612、20261202，不重置为空），迁移 pol/000010 原地改列，已发的号与计数不变。事件 DocumentNumberIssued 保留 year，增加 period。单据类型只登记在 pol/api/api.go 的 documentTypes。两份规则的格式能形成同样的号码时，后一份在发布时被拒（BUSINESS_KEY_CONFLICT，/args/data/template 或 /args/data/prefix；同一类型、同一模板、同一校验位算法的除外）；发号遇到已被占用的号取下一个空号，事件带 skipped_values 与 skipped_for_sequence，一次最多跳过 10000 个；类型未登记的规则不发号（REFERENCE_INVALID）。本备注此前写的是“若采用 idp-platform-go 编号能力，POL 保留业务引用唯一与审计；待 ADR”。编号在下游事务之前由 POL 分配，下游同事务绑定；下游回滚留号段空缺。 S5R-D16：invoice 单据类型专指商业发票，每公司每年一个计数器；形式发票（proforma_invoice）、装箱单（packing_list）已分开；其他发票类编号（贷项通知、借项通知等）须用自己的单据类型；增值税发票由税务系统编号。 S7-11（后端随拉取请求 #29 于 2026-12-02 进入 main，合并提交 fecde75）：26 个单据类型都已登记，登记与“有命令取它的号”是两回事，后者由目录读取逐个说明；四条读取 document_type.list、number_sequence.preview、number_counter.list、issued_number.list（权限 pol.read，公司范围，已审计）。预览与 number.issue、config.publish 调用同一组函数，不发号、不动计数。已发号码的列表向持有 pol.read 的人显示全公司的业务引用，不按数据范围收窄：发号记录属于公司。迁移 pol/000011 为该列表加一个索引。 计数属于（单据类型、周期），不属于某一份规则：换前缀或位宽的新修订接着同一个计数发号，换重置周期用的是另一种周期的计数。 S7-12 第 1 批（本机分支 s7/12a-sales-numbers 的提交 197324f，写入时不在 main；负责人决定 2026-12-02“用哪条编号规则是确定的，不能回退”，ADR-BR-NUM-006，POL-INV-008）：一种单据类型在一家公司里只有一条在用的规则，config.publish 不发布第二条（BUSINESS_KEY_CONFLICT，/args/data/document_type）；预览与目录里草稿的一行事先给出这个拒绝并以 rule_of_type 指出那条规则，目录的 sequences[].draft 给出每份草稿发布会得到的回答，预览另有 numbers_at_local。number.issue 可以只说单据类型（document_type）而不指定序列：业务引用已有该类型的号就取回原号，不论是哪一个序列发的；否则由类型在用的规则发号；没有就是 CONFIG_NOT_ACTIVE，有两条以上就是 BUSINESS_KEY_CONFLICT，都在 /args/document_type，什么都不发、没有东西顶替。进程内的回执 NumberReceipt 说明发号的是哪一个序列修订（取自发号记录）；HTTP 路由的回执不变。新增进程内读取 CheckNumberIssue（审计里是 number.check，权限 pol.read）：按发号所用的函数回答这次取号会得到什么号或什么拒绝，不发号。"
         }
       ],
       "policies": [
@@ -592,7 +593,7 @@
           ],
           "goPackage": "internal/contexts/inq/internal/domain/rfq",
           "pythonSource": "service.py rfq.*；rfq／rfq_line",
-          "notes": "ready 后实质变更需询价修订（尚未设计）。 S7：询价携带 document_profile（inq/000005），首次保存时确定，其后任何状态都不可改（inq/000007）；apparel 询价的保存要求公司已激活 industry.apparel。"
+          "notes": "ready 后实质变更需询价修订（尚未设计）。 S7：询价携带 document_profile（inq/000005），首次保存时确定，其后任何状态都不可改（inq/000007）；apparel 询价的保存要求公司已激活 industry.apparel。 S7-12 第 1 批（本机分支 s7/12a-sales-numbers 的提交 197324f，写入时不在 main）：rfq.confirm_scope 给询价取正式编号（POL 单据类型 rfq），在处理器的准备阶段、INQ 事务之前，以确认人的身份（number.issue）、按公司在用的 rfq 规则、以询价 ID 为业务引用取号；命令不带 sequence_ref。号存在 customer_rfq.number（inq/000008），公司内唯一、只写一次；会被拒绝的确认不占号。读取 rfq.get、列表（?number= 精确过滤）与事件 rfq_scope_confirmed.v1 带它；改动之前已确认、取消或关闭的询价没有号，也不补发。没有在用的规则答 CONFIG_NOT_ACTIVE、两条以上答 BUSINESS_KEY_CONFLICT，都在 /args/id。"
         }
       ],
       "policies": [
@@ -1169,7 +1170,7 @@
           ],
           "goPackage": "internal/contexts/trd/internal/domain/order",
           "pythonSource": "t03_storage.py prepare_order／activate_order；t04_order_review.py；t03_order_qualification.py；t03_order_snapshot.py",
-          "notes": "订单生效后的变更、取消、短交关闭与关闭见 SM-TRD-ORDER 与 SM-TRD-ORDER-AMENDMENT；转换名额永久保留。外销合同／形式发票（S/C、PI）绑定订单修订，签署版本作为证据。 S5（负责人决定 2026-11-12）：order.activate 在 CNX 与 STL 扩展点调用 TradeComplianceGuard v1 与 CreditGuard v1；取消、关闭与变更应用在锁定订单后事务内无锁读取 FUL ShipmentFacts v1 与 PUR DownstreamCommitments v1（R70、R71）；STK 未启用记为 not_enabled。 S5R：发布 OrderRevisionRef v1（按（订单、修订）读取任何已提交修订：行的单价、价格基数、折扣、净额与税额，条款，Incoterm 与版本，绑定地址及国别）；新修订以 omitempty 字段封存 Incoterm 与地址国别，旧修订哈希不变，旧修订从绑定的 POL、PTY 修订推导并标 derived（D35）；订单可选绑定通知方（D40）；订单事实给出行的封存核价成本 CostMinor（D33）；取消检查把 PUR 的获批处置计为已处置（D05）。 S6-D01：身份中的 full_v1 唯一仍是默认整单路径。multi_order 不另插第二条 full_v1 名额行，消耗见 TRD-INV-024。order.prepare_partial 仅人工。OrderPrepared 增加 conversion_mode；默认事件仍为 conversion_slot=full_v1。 S7：订单携带不可变的 document_profile（trd/000013）与四列容差（trd/000016）；OrderProfile v1（brant_trd.order_profile_v1）向 PUR 与 MFG 说明订单的模板，不加锁；读取 order.get 显示 document_profile。order.activate 不调用 CostBOMGuard v1。",
+          "notes": "订单生效后的变更、取消、短交关闭与关闭见 SM-TRD-ORDER 与 SM-TRD-ORDER-AMENDMENT；转换名额永久保留。外销合同／形式发票（S/C、PI）绑定订单修订，签署版本作为证据。 S5（负责人决定 2026-11-12）：order.activate 在 CNX 与 STL 扩展点调用 TradeComplianceGuard v1 与 CreditGuard v1；取消、关闭与变更应用在锁定订单后事务内无锁读取 FUL ShipmentFacts v1 与 PUR DownstreamCommitments v1（R70、R71）；STK 未启用记为 not_enabled。 S5R：发布 OrderRevisionRef v1（按（订单、修订）读取任何已提交修订：行的单价、价格基数、折扣、净额与税额，条款，Incoterm 与版本，绑定地址及国别）；新修订以 omitempty 字段封存 Incoterm 与地址国别，旧修订哈希不变，旧修订从绑定的 POL、PTY 修订推导并标 derived（D35）；订单可选绑定通知方（D40）；订单事实给出行的封存核价成本 CostMinor（D33）；取消检查把 PUR 的获批处置计为已处置（D05）。 S6-D01：身份中的 full_v1 唯一仍是默认整单路径。multi_order 不另插第二条 full_v1 名额行，消耗见 TRD-INV-024。order.prepare_partial 仅人工。OrderPrepared 增加 conversion_mode；默认事件仍为 conversion_slot=full_v1。 S7：订单携带不可变的 document_profile（trd/000013）与四列容差（trd/000016）；OrderProfile v1（brant_trd.order_profile_v1）向 PUR 与 MFG 说明订单的模板，不加锁；读取 order.get 显示 document_profile。order.activate 不调用 CostBOMGuard v1。 S7-12 第 1 批（本机分支 s7/12a-sales-numbers 的提交 197324f，写入时不在 main）：订单有它自己的正式编号 order_number（POL 单据类型 order，即销售合同号），在 order.activate 或销售合同文件的生成时取，哪个先就由哪个取，业务引用都是订单 ID，所以订单与它的销售合同同号；一份报价分批转成的几张订单各有各的号。存在 sales_order.order_number（trd/000017），唯一、不可改；数据库只接受带订单号的销售合同文件，草稿只有带号才能生效。成员 number 与事件 order_prepared.v1、order_activated.v1 的 number 仍是来源报价的号，quote_number 是它名副其实的名字；order_activated.v1 另带 order_number。改动之前的订单不补号，只有已经生成过销售合同文件的，迁移把那份合同的号抄到订单上（没有发新号）。order.document.generate 的契约不变，但向 POL 说明单据类型，所以规则后来被退役或替换的订单再生成合同仍得到它原来的号；合同的绑定记下实际发号的序列修订。order.check 经 POL 的 number.check 说明生效会不会因取号被拒，OrderCheck 增加 reason。合同变更在 order.amendment.apply 时取号（单据类型 order_amendment），业务引用是 trdapi.AmendmentRef（“订单 ID 的长度:订单 ID:变更 ID”，过长时为 amd. 加摘要），存在 sales_order_amendment.number，订单读取的 amendments[].number 与事件 order_amended.v1 的 amendment_number 带它；号在可见性与能在读到的订单上做的检查都通过之后取，事务之后仍可能拒绝（出运、信用、样衣批准），号留给这份变更的下一次应用。三条命令都不带 sequence_ref，用类型在用的规则；没有规则答 CONFIG_NOT_ACTIVE，两条以上答 BUSINESS_KEY_CONFLICT，都在命令指向单据的成员上。",
           "eventPayloads": {
             "OrderDocumentGenerated": [
               "order_id",
@@ -7281,6 +7282,20 @@
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
       "status": "ACCEPTED（S5R 模拟签核 E0，2026-11-13）"
+    },
+    {
+      "id": "POL-INV-008",
+      "context": "POL",
+      "aggregate": "DocumentNumberSequence",
+      "rule": "一种单据类型在一家公司里只有一条在用的编号规则：另一份配置已有该类型的已发布修订（在效，或已发布而此刻不在有效期内）时，不发布第二条；规则由它自己的新修订来改，或先退役再换。按单据类型取号时不选规则、不回退：没有在用的规则就拒绝，两条以上（这条规则之前就有的公司）也拒绝，系统不替人选；业务引用已有的号不随规则以后的变化而改变（负责人决定 2026-12-02，ADR-BR-NUM-006）。",
+      "enforcement": "config.publish 在公司编号规则发布的咨询锁下判定（与格式防撞同一个锁）；number.issue 按单据类型找在效的序列，用目录读取的同一判定",
+      "positive": "公司有一条 rfq 在用的规则时，rfq.confirm_scope 由它取号；规则出新修订或被退役并换成另一条之后，已取号的询价与订单再问仍取回原号",
+      "negative": "发布第二条 rfq 规则返回 BUSINESS_KEY_CONFLICT（/args/data/document_type）；没有在用的 order 规则时 order.activate 返回 CONFIG_NOT_ACTIVE，不占号；两条都在用时 rfq.confirm_scope 返回 BUSINESS_KEY_CONFLICT",
+      "concurrency": "同一类型的两份规则同时发布只有一份成功",
+      "errors": "BUSINESS_KEY_CONFLICT、CONFIG_NOT_ACTIVE",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S7-12 第 1 批，2026-12-02，本机分支 s7/12a-sales-numbers 197324f，不在 main；经一个独立代理只读评审，未经模拟评审与真人签核）"
     },
     {
       "id": "EVD-INV-001",

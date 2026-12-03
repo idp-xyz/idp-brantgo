@@ -68,10 +68,12 @@ func (c *Counter) Take(capacity int64) (int64, error) {
 }
 
 // Reuse decides a request for a business reference that already has a number: the same sequence
-// gets the original number back, another sequence is BUSINESS_KEY_CONFLICT.
+// gets the original number back, another sequence is BUSINESS_KEY_CONFLICT, with the number and
+// the sequence it came from, so that the caller can name that one.
 func Reuse(existing Issued, sequenceID string) error {
 	if existing.SequenceID != sequenceID {
-		return kernel.RejectAs(CodeBusinessKeyConflict, Categories[CodeBusinessKeyConflict], "/args/business_ref", "")
+		return kernel.RejectAs(CodeBusinessKeyConflict, Categories[CodeBusinessKeyConflict], "/args/business_ref",
+			"The reference has number "+existing.Number+" from sequence "+existing.SequenceID+"; a number is not issued for it from another sequence")
 	}
 	return nil
 }

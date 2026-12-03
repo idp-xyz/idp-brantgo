@@ -20,13 +20,14 @@ import (
 
 // The reads of the workbench's 单据编号 page (api/numbering.go), each audited under pol.read. They
 // decide nothing of their own: what a rule would issue is nextNumber's answer, what number.issue
-// asks of a revision is issuable's, and whether a publication would be refused is formatCollision's,
+// asks of a revision is issuable's, and whether a publication would be refused is soleRule's and collision's,
 // the functions the commands decide with.
 const (
 	CommandListDocumentTypes = "document_type.list"
 	CommandPreviewNumber     = "number_sequence.preview"
 	CommandListCounters      = "number_counter.list"
 	CommandListIssuedNumbers = "issued_number.list"
+	CommandCheckNumberIssue  = "number.check"
 )
 
 // refusal states a rejection as a read's member; nil for no rejection.
@@ -59,7 +60,11 @@ func (s Service) DocumentTypeScheme(ctx context.Context) (api.DocumentTypeScheme
 		if err != nil {
 			return err
 		}
-		out = api.DocumentTypeScheme{At: now, TimeZone: zone, DocumentTypes: documentTypeStates(roots, current, zone, now)}
+		drafts, err := draftVerdicts(ctx, exec, sc, roots, now)
+		if err != nil {
+			return err
+		}
+		out = api.DocumentTypeScheme{At: now, TimeZone: zone, DocumentTypes: documentTypeStates(roots, current, drafts, zone, now)}
 		return nil
 	})
 	return out, err
@@ -171,7 +176,8 @@ func (s Service) produced(ctx context.Context, issued issuedLookup, sc kernel.Sc
 // revision, as ended. Within a type the sequence in force comes first, then one published and not
 // in force, then drafts, then the ended. A type with no sequence in force, published or drafted
 // gets the standard draft, when the company's time zone is known.
-func documentTypeStates(roots []postgres.SequenceRoot, current map[string]*api.CurrentRule, zone string, now time.Time) []api.DocumentTypeState {
+func documentTypeStates(roots []postgres.SequenceRoot, current map[string]*api.CurrentRule, drafts map[string]*api.DraftPublication, zone string,
+	now time.Time) []api.DocumentTypeState {
 	versions, held := map[string]int64{}, map[string]bool{}
 	sequences := map[string][]api.SequenceState{}
 	entry := func(documentType string, r postgres.SequenceRoot) *api.SequenceState {
@@ -197,6 +203,7 @@ func documentTypeStates(roots []postgres.SequenceRoot, current map[string]*api.C
 		}
 		if w := r.Working; w != nil {
 			e := entry(w.Content.NumberSequence.DocumentType, r)
+			e.Draft = drafts[r.ID]
 			if e.WorkingRevision = w.Number; e.State == "" {
 				e.State = api.SequenceDraft
 			}
@@ -299,7 +306,8 @@ func (s Service) previewNumbers(ctx context.Context, exec bentopg.Executor, sc k
 	if err != nil {
 		return err
 	}
-	out.NumbersAt, out.Period, out.LastValue = at, counter.Period, counter.Last
+	last := counter.Last
+	out.NumbersAt, out.NumbersAtLocal, out.Period, out.LastValue = at, at.In(format.Zone()).Format(time.RFC3339), counter.Period, &last
 	if out.Next, out.NextRefusal, err = s.produced(ctx, storedNumbers(exec, sc), sc, format, counter, at); err != nil {
 		return err
 	}
@@ -322,37 +330,143 @@ func (s Service) previewNumbers(ctx context.Context, exec bentopg.Executor, sc k
 }
 
 // previewPublication states what config.publish would answer for the draft revision of the number
-// sequence id at now, whoever published it: the judgement of the command itself, in its order —
-// config.Root.Publishable, which is Root.Publish without the two checks that need the publisher,
-// on the facts the command reads (workingFacts), and then formatCollision. The collision is stated
-// in CollidesWith also when an earlier rejection is the one the publication answers today.
+// sequence id at now, whoever published it (publicationVerdict).
 func (s Service) previewPublication(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, id string, revision int64, now time.Time,
 	out *api.NumberPreview) error {
 	root, err := postgres.LoadRoot(ctx, exec, sc, api.KindNumberSequence, id, false)
 	if err != nil || root == nil || root.Working == nil || root.Working.Number != revision {
 		return err // the draft was published or discarded since it was read: nothing to say of its publication
 	}
-	f, err := workingFacts(ctx, exec, root, now)
+	published, err := postgres.PublishedNumberSequences(ctx, exec, sc)
 	if err != nil {
 		return err
 	}
-	judged := root.Publishable(revision, f, now)
+	v, err := publicationVerdict(ctx, exec, root, published, now)
+	out.PublicationRefusal, out.RuleOfType, out.CollidesWith = v.refusal, v.rule, v.collides
+	return err
+}
+
+// verdict is what a publication of a draft would answer: the rejection, the other sequence that is
+// the rule of the draft's document type and the revision its format collides with.
+type verdict struct {
+	refusal  *api.Refusal
+	rule     *api.ConfigRef
+	collides *api.ConfigRef
+}
+
+// publicationVerdict is what config.publish would answer for root's working revision at now,
+// whoever published it: the judgement of the command itself, in its order — config.Root.Publishable,
+// which is Root.Publish without the two checks that need the publisher, on the facts the command
+// reads (workingFacts), and then, against published, every number sequence revision the company ever
+// published, that no other sequence is the rule of its document type (soleRule) and that its format
+// collides with none (collision). The other rule and the collision are stated also when an earlier
+// rejection is the one the publication answers today. The preview of a draft and the catalogue's
+// row of a sequence with a draft both state this.
+func publicationVerdict(ctx context.Context, exec bentopg.Executor, root *config.Root, published []postgres.Stored, now time.Time) (verdict, error) {
+	f, err := workingFacts(ctx, exec, root, now)
+	if err != nil {
+		return verdict{}, err
+	}
+	judged := root.Publishable(root.Working.Number, f, now)
 	if judged != nil && refusal(judged) == nil {
-		return judged
+		return verdict{}, judged
 	}
-	other, collision := formatCollision(ctx, exec, sc, root.Working.Content.NumberSequence, id, revision)
-	if other == nil && collision != nil {
-		return collision
+	var v verdict
+	ref := func(k *postgres.Key) *api.ConfigRef {
+		if k == nil {
+			return nil
+		}
+		r := api.ConfigRef(*k)
+		return &r
 	}
-	if other != nil {
-		ref := api.ConfigRef(*other)
-		out.CollidesWith = &ref
+	candidate := root.Working.Content.NumberSequence
+	rule, taken := soleRule(published, candidate, root.ID)
+	other, collides := collision(published, candidate, root.ID, root.Working.Number)
+	v.rule, v.collides = ref(rule), ref(other)
+	for _, next := range []error{taken, collides} {
+		if judged == nil {
+			judged = next
+		}
 	}
-	if judged == nil {
-		judged = collision
+	v.refusal = refusal(judged)
+	return v, nil
+}
+
+// draftVerdicts returns, by sequence ID, the publication verdict of every working revision among
+// roots. It reads the published sequences once, and only when there is a draft to judge. The root
+// a verdict is judged on is built from what the catalogue read: for a number sequence it holds
+// everything Publishable reads (the root's last revision number and its working revision; a number
+// sequence has no immutable definition).
+func draftVerdicts(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, roots []postgres.SequenceRoot, now time.Time) (map[string]*api.DraftPublication, error) {
+	out := map[string]*api.DraftPublication{}
+	var published []postgres.Stored
+	for _, r := range roots {
+		if r.Working == nil {
+			continue
+		}
+		if published == nil {
+			var err error
+			if published, err = postgres.PublishedNumberSequences(ctx, exec, sc); err != nil {
+				return nil, err
+			}
+			if published == nil {
+				published = []postgres.Stored{}
+			}
+		}
+		root := &config.Root{Kind: config.Kind(api.KindNumberSequence), ID: r.ID, Version: r.RootVersion, LastRevision: r.LastRevision, Working: r.Working,
+			Active: r.Active, Definition: r.Active}
+		v, err := publicationVerdict(ctx, exec, root, published, now)
+		if err != nil {
+			return nil, err
+		}
+		out[r.ID] = &api.DraftPublication{Revision: r.Working.Number, PublicationRefusal: v.refusal, RuleOfType: v.rule, CollidesWith: v.collides}
 	}
-	out.PublicationRefusal = refusal(judged)
-	return nil
+	return out, nil
+}
+
+// CheckNumberIssue returns what a number.issue that names documentType and no sequence would
+// answer now for businessRef, issuing nothing: settle and judgeIssue, the two functions the command
+// decides with, on the counter read without a lock.
+func (s Service) CheckNumberIssue(ctx context.Context, documentType, businessRef string) (api.NumberIssueCheck, error) {
+	cmd := api.IssueNumber{IdempotencyKey: "check", DocumentType: documentType, BusinessRef: businessRef}
+	if err := cmd.Validate(); err != nil {
+		return api.NumberIssueCheck{}, s.refuseQuery(ctx, CommandCheckNumberIssue, err)
+	}
+	var out api.NumberIssueCheck
+	err := s.Ledger.Read(ctx, CommandCheckNumberIssue, businessRef, func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
+		sc, now := scope(ctx), kernel.Instant(s.Clock.Now())
+		out = api.NumberIssueCheck{DocumentType: documentType, BusinessRef: businessRef, At: now}
+		st, err := settle(ctx, exec, sc, cmd, now)
+		if err != nil {
+			return err
+		}
+		var format *docnumber.Sequence
+		var counter *numbering.Counter
+		if st.seq != nil {
+			n := st.seq.Content.NumberSequence
+			if format, err = docnumber.Compile(n); err != nil {
+				return err
+			}
+			if counter, err = postgres.ReadCounter(ctx, exec, sc, n.DocumentType, format.Period(now)); err != nil {
+				return err
+			}
+		}
+		existing, next, _, err := s.judgeIssue(ctx, exec, sc, cmd, st, format, counter, now)
+		switch {
+		case err != nil:
+			if out.Refusal = refusal(err); out.Refusal == nil {
+				return err
+			}
+		case existing != nil:
+			out.Number = existing.Number
+			out.Sequence = &api.ConfigRef{Kind: api.KindNumberSequence, ConfigID: existing.SequenceID, Revision: existing.SequenceRevision}
+		default:
+			ref := api.ConfigRef(st.key)
+			out.Next, out.Sequence = next, &ref
+		}
+		return nil
+	})
+	return out, err
 }
 
 // refuseQuery audits a list query that failed validation under command and returns its rejection.

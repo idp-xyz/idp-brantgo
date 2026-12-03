@@ -5,22 +5,22 @@ short: 单据编号设计 V0.1
 kicker: IDP BRANT / 05 TACTICAL DDD / DOCUMENT NUMBERING DESIGN V0.1
 doc_title: 单据编号设计 V0.1 · 平台库形成号码，POL 持有数据，规则由用户维护
 doc_desc: 负责人 2026-12-02 的决定 · 每种单据的默认编号 · idp-platform-go numbering 的接入 · 用户在界面里能改什么、系统保证什么 · 各单元要建的东西与顺序
-meta: 版本=V0.1; 日期=2026-12-02; 代码=机制在 main d5d9eec（#28）；编号页面的后端在本机分支 s7/11-numbering-config c5198f8（不在 main）; 依据=负责人决定 2026-12-02 · IG-09 · POL-INV-005; 证据层级=机制有远程 CI；页面后端 E2 本机
+meta: 版本=V0.1; 日期=2026-12-02; 代码=机制在 main d5d9eec（#28）；编号页面的后端在 main fecde75（#29）；S7-12 第 1 批在本机分支 s7/12a-sales-numbers 197324f（不在 main）; 依据=负责人决定 2026-12-02 · IG-09 · POL-INV-005 · POL-INV-008; 证据层级=机制与页面后端有远程 CI；第 1 批 E2 本机
 stage: 05 · 战术 DDD
 eyebrow: DOCUMENT NUMBERING
 search: 搜索单据、类型代码、前缀、令牌、ADR-BR-NUM、不变量或命令
-foot: Document Numbering Design V0.1 · mechanism on main (pull request #28) · backend of the numbering page built on a local branch, not on main · numbering the other documents decided, not built · 2026-12-02
+foot: Document Numbering Design V0.1 · mechanism and backend of the numbering page on main (pull requests #28, #29) · batch 1 of S7-12 (inquiry, sales order, amendment) built on a local branch, not on main · numbering the other 18 documents decided, not built · 2026-12-02
 ---
-<span class="scope-badge">DESIGN V0.1 · MECHANISM ON MAIN (PULL REQUEST #28) · BACKEND OF THE NUMBERING PAGE BUILT ON BRANCH s7/11-numbering-config (c5198f8), NOT ON MAIN · THE PAGE ITSELF BEING BUILT ELSEWHERE · NUMBERING THE OTHER 21 DOCUMENTS: DECIDED, NOT BUILT · 2026-12-02</span>
+<span class="scope-badge">DESIGN V0.1 · MECHANISM AND BACKEND OF THE NUMBERING PAGE ON MAIN (PULL REQUESTS #28, #29) · S7-12 BATCH 1 (CUSTOMER INQUIRY, SALES ORDER, CONTRACT AMENDMENT) BUILT ON BRANCH s7/12a-sales-numbers (197324f), NOT ON MAIN · ONE NUMBERING RULE PER DOCUMENT TYPE, NO FALLBACK (OWNER, 2026-12-02) · THE PAGE ITSELF IN THE FRONTEND REPOSITORY · THE OTHER 18 DOCUMENTS: DECIDED, NOT BUILT · 2026-12-02</span>
 
 <h2>每一种业务单据都有正式编号：号码由平台库形成，规则由公司自己在界面里维护</h2>
 
-<p class="lede">2026-12-02 负责人决定：所有业务单据的编号都用公司平台库 <code>go.idp.xyz/idp-platform-go</code> 的 numbering，并且编号规则由用户在界面里自己定义和维护。本文件把这两项决定、主导者受委托拟定的逐单据方案、已经建成的机制和还要建的东西写在一处。</p>
+<p class="lede">2026-12-02 负责人决定：所有业务单据的编号都用公司平台库 <code>go.idp.xyz/idp-platform-go</code> 的 numbering，并且编号规则由用户在界面里自己定义和维护；同一天在第一批单据接入时又定：用哪条编号规则是确定的，不能回退。本文件把这些决定、主导者受委托拟定的逐单据方案、已经建成的东西和还要建的东西写在一处。</p>
 
 ::: cover
-- 谁定的 | **负责人的决定有两项**：全部业务单据用平台库的 numbering（含今天还没有编号的单据）；规则由用户在界面里维护。原则、逐单据的表、不编号的清单与界面的不变量由**主导者受负责人委托拟定**，负责人看过之后要求落成文档，没有提出异议。原话见第 01 章。
-- 现在到哪一步 | **在 `main`**：号码由平台库形成，会形成同样号码的两份规则不予发布（拉取请求 #28，2026-12-02T10:52:18Z 合并为 `d5d9eec`，推送运行 46865538217 成功；合并前经一个独立代理只读评审，不是人的评审）。**已建成于本机分支，不在 `main`**：工作台“单据编号”页面需要的后端——单据类型目录、规则预览、计数与已发号码的读取、标准方案、五个岗位的取号权限、`config.lookup` 给出单据类型（分支 `s7/11-numbering-config`，提交 `c5198f8`，基于 `main` `d5d9eec`，没有推送）。**不是本档案的证据**：页面本身，在前端仓库的本机分支上已经建成并由它的开发者在一个真实租户上走查过，现在正按后端的第二轮修改调整。**已定、未建**：其余 21 类单据在各自的命令上取号（`S7-12`）。**不提供**：财年重置与加扰流水，理由见第 03 章。
-- 读法 | 每张表都有一栏状态，只有四种：已建成在 `main`、已建成于本机分支（不在 `main`）、已定未建、不提供。第 02 章表里的前缀、位宽与重置周期是**默认值，公司可以在界面里改**，不是写死的规则。
+- 谁定的 | **负责人的决定有三项**：全部业务单据用平台库的 numbering（含今天还没有编号的单据）；规则由用户在界面里维护；“用哪条编号规则是确定的，不能回退”（`ADR-BR-NUM-006`）。原则、逐单据的表、不编号的清单与界面的不变量由**主导者受负责人委托拟定**，负责人看过之后要求落成文档，没有提出异议。原话见第 01 章。
+- 现在到哪一步 | **在 `main`**：号码由平台库形成，会形成同样号码的两份规则不予发布（拉取请求 #28，合并提交 `d5d9eec`，推送运行 46865538217 成功）；工作台“单据编号”页面需要的后端——单据类型目录、规则预览、计数与已发号码的读取、配置的经过、标准方案、五个岗位的取号权限、`config.lookup` 给出单据类型（拉取请求 #29，2026-12-02T13:16:24Z 合并为 `fecde75`，推送运行 46889731588 成功）。**已建成于本机分支，不在 `main`**：`S7-12` 四批中的第 1 批——客户询价、销售订单（销售合同）、合同变更在各自的命令上取号，一种单据类型在一家公司里只有一条在用的规则（分支 `s7/12a-sales-numbers`，提交 `197324f`，基于 `main` `fecde75`，没有推送；经一个独立代理只读评审，不是人的评审）。**不是本档案的证据**：页面本身，在前端仓库里。**已定、未建**：其余 18 类单据在各自的命令上取号（`S7-12` 第 2 至 4 批）。**不提供**：财年重置与加扰流水，理由见第 03 章。
+- 读法 | 每张表都有一栏状态，只有四种：已建成在 `main`、已建成于本机分支（不在 `main`）、已定未建、不提供。第 02 章的表另有“已在取号”，第 1 批的三种标着它在本机分支上。第 02 章表里的前缀、位宽与重置周期是**默认值，公司可以在界面里改**，不是写死的规则。
 :::
 
 {{num_kpis}}
@@ -33,11 +33,13 @@ foot: Document Numbering Design V0.1 · mechanism on main (pull request #28) · 
 
 **没有被推翻的。** `IG-09` 要求的原子分配、幂等与号段不回收仍由 POL 的计数行与发号记录保证，`main` 上的 CI 证据是这一部分的。
 
-### 本文件的五项裁决
+**第 6 句。** 同一天第 1 批（客户询价、销售订单、合同变更）建造时，代码单元的第一版让三条取号命令可以带一个可选的 `sequence_ref`。负责人说：“用哪条编号规则是确定的，不能回退”。主导者照这句话定了落成的样子（`ADR-BR-NUM-006`，第 05 章 5.5）：一种单据类型在一家公司里只有一条在用的规则；取号的命令不选规则；没有在用的规则就拒绝，什么都不顶替；单据取到的号不随规则以后的变化而改变。代码单元照此改了（提交 `a93cc41`）。
+
+### 本文件的六项裁决
 
 {{num_adrs}}
 
-这五项写在本文件里，不登记进 10 阶段的 ADR 登记表（主导者 2026-12-02 确认，做法同服装插件设计文件的 `ADR-BR-EXT-*`）：那张表的每一项都要有一条模拟评审记录，这里没有。战术模型 `DocumentNumberSequence` 备注里“若采用 idp-platform-go 编号能力……待 ADR”所等的就是 `ADR-BR-NUM-001`。
+这六项写在本文件里，不登记进 10 阶段的 ADR 登记表（主导者 2026-12-02 确认，做法同服装插件设计文件的 `ADR-BR-EXT-*`）：那张表的每一项都要有一条模拟评审记录，这里没有。战术模型 `DocumentNumberSequence` 备注里“若采用 idp-platform-go 编号能力……待 ADR”所等的就是 `ADR-BR-NUM-001`。
 
 ## 02 每种单据的编号（默认值，公司可在界面里改） {#s2}
 
@@ -52,7 +54,7 @@ foot: Document Numbering Design V0.1 · mechanism on main (pull request #28) · 
 
 {{num_types}}
 
-合计 {{=numTypes}} 种单据：{{=numIssued}} 种今天已经由设计指定的命令取号；{{=numToBuild}} 种的类型代码已经登记、取号待建（`S7-12`）。**类型登记了与有命令取它的号是两回事**：登记只是让公司可以为它发布编号规则；哪一种今天真的有命令取号，由单据类型目录的读取逐个说明，取自代码（第 05 章）。`order` 是一个中间情形：销售合同文件今天已经取这个类型的号，订单自己在生效时取号还没有建。主导者的方案文件里写“共 27 种”，按这张表数是 {{=numTypes}} 种。
+合计 {{=numTypes}} 种单据：{{=numIssued}} 种已经由设计指定的命令取号，其中 {{=numIssuedBranch}} 种（第 1 批）在本机分支 `s7/12a-sales-numbers` 上、不在 `main`；{{=numToBuild}} 种的类型代码已经登记、取号待建（`S7-12` 第 2 至 4 批）。**类型登记了与有命令取它的号是两回事**：登记只是让公司可以为它发布编号规则；哪一种今天真的有命令取号，由单据类型目录的读取逐个说明，取自代码（第 05 章）。`order` 由两条命令取号：订单生效（设计指定的命令）与生成销售合同文件，哪个先就由哪个取，业务引用都是订单 ID，所以订单与它的销售合同是同一个号（第 06 章 6.4）。主导者的方案文件里写“共 27 种”，按这张表数是 {{=numTypes}} 种。
 
 ### 2.3 不编号的，与留到以后的
 
@@ -109,6 +111,17 @@ foot: Document Numbering Design V0.1 · mechanism on main (pull request #28) · 
 
 证明“旧号不变”的两项：2,430 个由改动前的代码写出的号码向量，平台库逐字节形成同样的号；一份由改动前的代码写入、原样导出的数据（3 个序列、13 个号，两个租户三家公司）经迁移后，13 个号按业务引用都找得回，下一个号接着发。评审轮的测试证明：会相撞的规则不予发布（含同时发布的两份）；早先已相撞的规则继续发号并在事件里记下跳过的数；迁移等待正在进行的发号。合并前的本机记录在 [20_S7_NUMBERING_EVIDENCE](../09_IMPLEMENTATION_PLAN/20_S7_NUMBERING_EVIDENCE/README.md)，#28 与推送运行的记录在 [21_S7_NUMBERING_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/21_S7_NUMBERING_READS_EVIDENCE/README.md)。
 
+### 3.7 按单据类型取号（S7-12 第 1 批）
+
+这一节说的**已建成于本机分支 `s7/12a-sales-numbers`（`197324f`），写本文件时不在 `main`**。`number.issue` 的请求（`NumberIssue v1`）现在可以只说单据类型（`document_type`），不指定序列：
+
+- 业务引用已有这个类型的号：取回原号，不论当初是哪一个序列发的——规则可能已经出了新修订、被退役或被另一条取代。
+- 没有：由这个类型在用的那一条规则发号。“在用”的判定就是单据类型目录读取的判定，所以页面说在效的那一条就是发号的那一条，页面说的下一个号就是发出的号（测试证明）。
+- 没有在用的规则：`CONFIG_NOT_ACTIVE`；两条以上在用（只可能是 5.5 那条规则之前就有的公司）：`BUSINESS_KEY_CONFLICT`，理由里写出它们；规则的号用完：`SEQUENCE_EXHAUSTED`。都指向 `/args/document_type`，理由先写该做什么、在哪里做（设置 › 单据编号）。不发号、不占号，**什么都不顶替**：标准模板、只是草稿的规则、已退役的规则、别的类型的规则都不行。
+- 同时指定序列与单据类型：业务引用已有该类型的号就取回；没有就由该序列发号，而它必须是这个类型的序列（否则 `REFERENCE_INVALID`，`/args/sequence`），调用方因此拿不到别种单据的号。只指定序列的请求照旧判定（同一个序列，否则 `BUSINESS_KEY_CONFLICT`），`document_type` 为空时不计入请求哈希，老请求还是原来的请求。
+
+进程内的回执 `NumberReceipt` 另给出发号的序列修订，取自发号记录（取回的号给的是当初发它的修订）；要记下号码来自哪一个序列的调用方记这个。HTTP 路由 `number.issue` 接受 `document_type`，回执不变，哪一个序列发的号在已发号码的列表里。新增进程内读取 `CheckNumberIssue`（审计里的命令名 `number.check`，权限 `pol.read`，读取目录里是 `pol.number.check`）：用命令判定所用的函数回答这次取号会得到什么号或什么拒绝，不发号；TRD 的 `order.check` 用它说明订单生效会不会因取号被拒（`OrderCheck` 增加 `reason`）。
+
 ## 04 平台库的问题（要反馈给维护者） {#s4}
 
 版本 v0.1.0-rc.1；Brant 没有复制也没有修改它，依赖检查只允许 POL 的 `adapters/docnumber` 一个包引用它。第 1 项是缺陷，Brant 因此不提供财年重置；其余是缺失或宽松，由 POL 的规则补上，补在哪里见第 03 章。
@@ -117,7 +130,7 @@ foot: Document Numbering Design V0.1 · mechanism on main (pull request #28) · 
 
 ## 05 由用户在界面里定义和维护 {#s5}
 
-这一章是负责人的要求（原话第 5 句）；清单与页面的做法由主导者拟定。页面需要的后端**已建成于本机分支 `s7/11-numbering-config`（提交 `c5198f8`），写本文件时不在 `main`**；页面本身在前端仓库的本机分支上，不是本档案的证据。后端做了两轮，第二轮在页面第一次实际使用之后。不变量里“两份规则不能形成同样的号码”一条在 `main`（第 03 章 3.4），用户在页面上最常遇到的拒绝会是它，预览现在能在发布之前指出来。
+这一章是负责人的要求（原话第 5 句）；清单与页面的做法由主导者拟定。页面需要的后端**在 `main`**：分支 `s7/11-numbering-config` 的提交 `c5198f8`（两轮，第二轮在页面第一次实际使用之后）随拉取请求 #29 合并，合并提交 `fecde75`。页面本身在前端仓库，不是本档案的证据。第 1 批给页面添的几样（草稿发布会不会因该类型已有规则而被拒、`rule_of_type`、目录的 `sequences[].draft`、`numbers_at_local`）在本机分支 `s7/12a-sales-numbers`，见 5.5。不变量里“两份规则不能形成同样的号码”一条在 `main`（第 03 章 3.4），用户在页面上最常遇到的拒绝会是它，预览现在能在发布之前指出来。
 
 ### 5.1 能改的与不能改的
 
@@ -135,7 +148,7 @@ foot: Document Numbering Design V0.1 · mechanism on main (pull request #28) · 
 
 ### 5.4 这些读取怎么用
 
-新增的四条与按编号读取配置都是 `GET`，权限 `pol.read`，只答调用方所在公司的数据，都记入审计；没有一条会发号、动计数或写事件。访问上有两点要知道，各写在它所属的读取下面。
+这四条与按编号读取配置都是 `GET`，权限 `pol.read`，只答调用方所在公司的数据，都记入审计；没有一条会发号、动计数或写事件。访问上有两点要知道，各写在它所属的读取下面。
 
 - **一次目录读取就够总览表用**：26 行，每行的中文名、类型代码、设计指定的取号命令、**今天实际取号的命令**（`numbered_by`；没有就是还没有任何命令取这个类型的号）、默认模板与重置周期，以及本公司这个类型的每一个序列。序列带 `state`：`in_force`（在效）、`active`（已发布，此刻不在有效期内）、`draft`（草稿）、`ended`（已退役，或草稿已丢弃）；所以“有一行序列”不等于“有规则”。在效的序列另带 `current`：平台库读出的规则、所在周期、已发到几号、下一个号。没有在效、已发布或草稿序列的类型带 `standard_draft`。代码单元实测：这一次读取 8 条 SQL，原先页面为同一张表要读 28 次、251 条。
 - **采用标准方案不是一条新命令。** `standard_draft` 就是 `config.save_draft` 的完整参数（配置编号、期望版本、生效时刻、公司时区下的默认模板），页面原样提交，得到的是草稿，仍由第二人发布。公司档案里没有时区时目录不给 `standard_draft`。
@@ -145,21 +158,33 @@ foot: Document Numbering Design V0.1 · mechanism on main (pull request #28) · 
 - **计数**按单据类型与周期列出已发到几号。
 - **已发号码**按号码、单据类型、业务引用（须同时给单据类型）、周期或序列查。**访问上要知道的另一点：持有 `pol.read` 的人在这里看到的是全公司的业务引用（单据标识），不按他的数据范围收窄。** 发号记录属于公司，这是 POL 一贯的立场（重放 `number.issue` 本来就看得到）；这个列表让人第一次直接看见它。由谁持有 `pol.read` 是分配岗位的人要考虑的事，这里不改。
 
-代码单元在 `c5198f8` 上执行的本机门禁（档案单元没有重跑；没有推送，没有远程运行）：
+代码单元在 `c5198f8` 上执行的本机门禁（档案单元没有重跑；这是合并前的记录，#29 的远程运行见 [22_S7_SALES_NUMBERS_EVIDENCE](../09_IMPLEMENTATION_PLAN/22_S7_SALES_NUMBERS_EVIDENCE/03_github_actions.md)）：
 
 {{num_reads_gates}}
+
+### 5.5 用哪条规则：一种单据类型一条规则，不回退
+
+负责人 2026-12-02 说：“**用哪条编号规则是确定的，不能回退**”（原话第 6 句，`ADR-BR-NUM-006`，战术模型 `POL-INV-008`）。落成的样子由主导者照这句话定，**已建成于本机分支 `s7/12a-sales-numbers`（`197324f`），写本文件时不在 `main`**：
+
+- **一种单据类型在一家公司里只有一条在用的编号规则。** `config.publish` 发布一份 `number_sequence` 时，如果另一份配置已有同一单据类型的已发布修订（在效的，或已发布而此刻不在有效期内的），就拒绝：`BUSINESS_KEY_CONFLICT`，指向 `/args/data/document_type`，理由写出占着的那条规则（例：“Document type rfq has one numbering rule; change it by a new revision of it, or retire it first: it is numbered by rfq.legacy revision 1”）。判定在同一公司编号规则发布本来就排队的那把锁里做，两份同时发布只有一份成功。规则要改，就发布它自己的新修订（计数接着发）；要换，就先退役再发布另一条。
+- **事先告诉人。** 草稿的预览与目录里有草稿的那一行都给出这个拒绝，并用 `rule_of_type` 指出占着的规则，就像 `collides_with` 指出相撞的规则；即使先答的是另一个拒绝，也照样给出。目录的每个有草稿的序列带 `draft`（修订号、`publication_refusal`、`rule_of_type`、`collides_with`），用的是预览的同一个函数，页面不必逐个草稿问预览。预览另有 `numbers_at_local`（`numbers_at` 在规则时区里的写法）；没有 `numbers_at` 时也没有 `last_value`。
+- **取号的命令不选规则。** `rfq.confirm_scope`、`order.activate`、`order.amendment.apply` 不带 `sequence_ref`；经 HTTP 带了，像任何未知成员一样被拒（`SCHEMA_INVALID`，`/args/sequence_ref`）。它们按单据类型问 POL（3.7）。
+- **没有规则就拒绝，不回退。** 公司没有这个类型在用的规则：`CONFIG_NOT_ACTIVE`，例如“This company has no numbering rule in force for 销售订单（销售合同） (document type order); publish one in 设置 › 单据编号”；单据不动，不占号，也没有任何东西顶替——订单的来源报价号也不行。两条都在用（只可能是这条规则之前就有的公司）：`BUSINESS_KEY_CONFLICT`，写出两条规则，直到退役到只剩一条，系统不替人选。两种拒绝都指向命令所说的那张单据（`/args/id`、`/args/order_id`、`/args/amendment_id`），因为命令没有选规则的成员。
+- **单据取到的号不随规则以后的变化而改变。** 规则出了新修订、被退役、被另一条取代，已取号的单据照旧，同一业务引用再问取回原号（测试逐一证明：新修订之前取号的询价；规则被退役并替换之后的订单；规则被退役、公司已没有规则时已取号的业务引用）。为此 `order.document.generate` 向 POL 说明单据类型：规则后来被退役或替换的订单再生成销售合同，得到的仍是它原来的号。
+
+**此前已取号的五条命令不变**：`quote.activate`、`quote.replace`、`purchase.commitment.issue`、`shipment_document.prepare`、`order.document.generate` 仍带它们的 `sequence_ref`（第 06 章 6.5）。有了第一条规则，它们指定的序列只能是该类型的那条规则；唯一的例外是已有两条在用规则的老公司，在那里指定其中一条仍能发号。
 
 ## 06 给开发者：每种单据要建什么、配套工作与顺序 {#s6}
 
 ### 6.1 逐单据
 
-现在七种已登记的类型是这样取号的：命令带一个 `sequence_ref`；处理器在 `Prepare` 里，先做完自己的检查（被拒绝的请求不占号），在自己的事务之前调用 `IssueNumber`，幂等键由命令名与命令的键算出，业务引用是单据自己的标识；事务里把号码连同序列修订存下，并用 ConfigGuard v1 复查修订。下游回滚，号码仍然留给那个业务引用。新接入的单据照这个做法。
+已在取号的单据有两种做法。此前的五条命令（报价的两条、采购订单、商业发票与装箱单、形式发票与销售合同文件）带一个 `sequence_ref`，事务里把号码连同序列修订存下，并用 ConfigGuard v1 复查修订。第 1 批的三条命令不带，按单据类型问 POL（3.7、5.5），事务里只存号码，不为序列做 ConfigGuard。两种做法共同的是：处理器在 `Prepare` 里先做完自己能在读到的单据上做的检查（被拒绝的请求不占号），在自己的事务之前以操作人的身份调用 `IssueNumber`，幂等键由命令名与命令的键算出，业务引用是单据自己的标识；下游回滚，号码仍然留给那个业务引用。**第 2 至 4 批照第 1 批的做法。**
 
-“现在有什么”“要建什么”两栏来自代码单元对代码的只读调查（它核对了命令名、允许清单、角色与各处理器有没有 `Prepare`）；岗位两栏由构建器对照岗位模板文件校验。五个岗位的取号权限已在本机分支上补齐，所以“其中没有 number.issue 的”一栏现在是空的。
+“现在有什么”“要建什么”两栏来自代码单元对代码的只读调查（它核对了命令名、允许清单、角色与各处理器有没有 `Prepare`）；岗位两栏由构建器对照岗位模板文件校验。五个岗位的取号权限已随 #29 在 `main` 上补齐，所以“其中没有 number.issue 的”一栏现在是空的。
 
 {{num_dev}}
 
-每个单元共同要做的：类型已经登记，不用再登记，但要把目录里该类型“今天取号的命令”一栏（`pol/api/numbering.go` 的 `NumberedBy`）改成真的；命令加可选的 `sequence_ref`（已有存量键的命令用 `omitempty`，保持请求哈希）；号码列与唯一性规则；本上下文目录里的迁移，写入方式是 UPDATE 的还要在 `deploy/postgres/10_app_grants.sql` 加列授权；读取与列表视图；重新生成 OpenAPI。
+每个单元共同要做的：类型已经登记，不用再登记，但要把目录里该类型“今天取号的命令”一栏（`pol/api/numbering.go` 的 `NumberedBy`）改成真的；命令不带 `sequence_ref`，按单据类型取号（`ADR-BR-NUM-006`；这里原先写的是“命令加可选的 `sequence_ref`”，已被负责人 2026-12-02 的决定取代）；号码列与唯一性规则；本上下文目录里的迁移，写入方式是 UPDATE 的还要在 `deploy/postgres/10_app_grants.sql` 加列授权；读取与列表视图；重新生成 OpenAPI。
 
 ### 6.2 配套工作
 
@@ -169,12 +194,59 @@ foot: Document Numbering Design V0.1 · mechanism on main (pull request #28) · 
 
 {{num_steps}}
 
-每批做完，工作台的列表与详情页同步显示正式编号。这些工作在实施总计划里是 `S7-10`（第 0 批，`DONE_CI`）、`S7-11`（第 1 批，后端已建成于本机分支；页面在前端仓库）与 `S7-12`（第 2 至 5 批，未开始），见[实施总计划的 S7 一节](../09_IMPLEMENTATION_PLAN/01_IDP_Brant_Implementation_Master_Plan_Go_V0.1.html#s9b)。
+每批做完，工作台的列表与详情页同步显示正式编号。这些工作在实施总计划里是 `S7-10`（第 0 批，`DONE_CI`）、`S7-11`（第 1 批，后端在 `main`；页面在前端仓库，`PARTIAL`）与 `S7-12`（第 2 至 5 批，也就是 `S7-12` 自己的第 1 至 4 批；第 2 批“销售链”建成于本机分支，其余未开始，`PARTIAL`），见[实施总计划的 S7 一节](../09_IMPLEMENTATION_PLAN/01_IDP_Brant_Implementation_Master_Plan_Go_V0.1.html#s9b)。
+
+
+### 6.4 S7-12 第 1 批：客户询价、销售订单、合同变更（已建成于本机分支）
+
+**已建成于本机分支 `s7/12a-sales-numbers`，五个提交 `048536e`、`a93cc41`、`8011dc5`、`33e8861`、`197324f`，基于 `main` `fecde75`；写本文件时没有推送、不在 `main`、没有远程运行。** 经一个独立代理的只读评审（不是人的评审），它提出的九个问题在一轮修改（`33e8861`）里都已处理，随后补全了运维须知（`197324f`）。
+
+> [!warn] 运维须知（发布 S7-12 第 1 批，迁移 `inq/000008` 与 `trd/000017`）
+> 1. **发布之前，每家公司都要为客户询价（`rfq`）、销售订单（`order`）、合同变更（`order_amendment`）发布编号规则**（设置 › 单据编号，或对每个类型的 `number_sequence` 执行 `config.save_draft` 与 `config.publish`），**否则询价不能确认范围、订单不能生效、变更不能应用**：`rfq.confirm_scope`、`order.activate`、`order.amendment.apply` 被拒（`CONFIG_NOT_ACTIVE`），理由写明缺哪条规则；别的都照常。命令只从类型在用的规则取号，没有别的来源（负责人 2026-12-02 的决定，不回退）。某个类型有两条在用规则的公司被拒（`BUSINESS_KEY_CONFLICT`），直到退役到只剩一条；没有迁移替它修。
+> 2. **应用 `trd/000017` 时 `brant-api` 与全部 `brant-worker` 停着**，二进制与迁移一起部署。迁移之前的二进制在迁移之后的结构上跑不了（新的守卫拒绝不写 `order_number` 的生效、没有订单号的订单的销售合同文件、不写号码的变更应用）；带着迁移的二进制在迁移之前的结构上也跑不了（缺列）。**迁移之后要退回旧二进制只能恢复数据库。**
+> 3. 这个迁移从第一条语句到提交，对 `sales_order`、`sales_order_amendment`、`sales_order_document` 持 `ACCESS EXCLUSIVE` 锁：抄合同号与建两个索引的整段时间，长短取决于公司的订单量；`brant-migrate` 不设 `lock_timeout`。
+> 4. `brant-migrate` 之后**再执行一次 `deploy/postgres/10_app_grants.sql`**：应用角色需要 `sales_order` 的 `UPDATE (order_number)` 与 `sales_order_amendment` 的 `UPDATE (number)`；没有它们，变更的每一次更新（提交、决定、应用、撤回）和每一次生效都会失败。
+> 5. 如果有订单的几份销售合同文件号码不同，迁移停下、什么都不应用，消息里写出那张订单（POL 每张订单只发一个号，预计不会有）。
+> 6. 发布时还在途中的命令可以用原来的幂等键再发：`order.document.generate` 从这一版起用自己的键问 POL，重发得到订单已有的号，不会是 `IDEMPOTENCY_PAYLOAD_CONFLICT`。
+>
+> `inq/000008` 与它一起发布；单就它而言，迁移之前的二进制不写这一列（读语句得出，没有运行过），带着它的二进制在它之前的结构上跑不了。同样的步骤写在 `migrations/trd/000017_trd_order_numbers.sql` 的开头与仓库根目录的 `README.md`。
+
+**三种单据在哪里取号、存在哪里。**
+
+| 单据 | 类型 | 何时取号 | 存在 | 读取、过滤与事件 |
+|---|---|---|---|---|
+| 客户询价 | `rfq` | `rfq.confirm_scope` | `brant_inq.customer_rfq.number`（`inq/000008`） | `GET /inq/rfqs/{id}` 与 `GET /inq/rfqs` 的 `number`；过滤 `?number=`（精确）；`rfq_scope_confirmed.v1` 的 `number` |
+| 销售订单（销售合同） | `order` | `order.activate`，或生成销售合同文件（`order.document.generate`），哪个先就由哪个取 | `brant_trd.sales_order.order_number`（`trd/000017`） | `GET /trd/orders/{id}` 与 `GET /trd/orders` 的 `order_number`、`quote_number`；过滤 `?order_number=`（精确，订单自己的号）；`order_activated.v1` 的 `order_number` |
+| 合同变更 | `order_amendment` | `order.amendment.apply` | `brant_trd.sales_order_amendment.number`（`trd/000017`） | `GET /trd/orders/{id}` 的 `amendments[].number`；`order_amended.v1` 的 `amendment_number` |
+
+号码由 POL 在处理器的准备阶段、本上下文的事务之前发出（`NumberIssue v1`），以操作人的身份（他要持有 `number.issue`），幂等键由命令的键导出，同一业务引用再问得到同一个号。存一次，公司内唯一（唯一索引），不可改（触发器）。单据没有号时，读取里没有这个成员。询价的确认与订单的生效先在一个单独的事务里把自己事务的每一项检查在读到的单据上做完，再问 POL，会被拒绝的命令不占号；变更的应用有一部分检查必须在锁里做（出运、信用、样衣批准），号码在其余检查都在读到的订单上通过之后才取，事务之后仍被拒的，号留给这份变更的下一次应用，从未应用的变更留下空号——与正式化回滚留下的空号一样。变更的业务引用由两个标识组成（`trdapi.AmendmentRef`：“订单 ID 的长度:订单 ID:变更 ID”，超过 64 个字符时是 `amd.` 加 60 位摘要），任何两对标识都不会共用一个引用。
+
+**销售订单的号。** 订单有它自己的号 `order_number`，就是它的销售合同号，与它转换的报价的号是两个号。
+
+- 生效与生成销售合同用同一个业务引用（订单 ID），所以哪个先就由哪个取，另一个拿到同一个号：先生效的，之后生成的合同带这个号、不再发号；先生成合同的（通常的顺序：先签合同，再确认订单），草稿立刻显示 `order_number`，生效时拿到同一个号。数据库也守着：销售合同文件只能带着订单的号存下，草稿只有带号才能生效。
+- 成员 `number` 与事件 `order_prepared.v1`、`order_activated.v1` 里的 `number` **仍是来源报价的号**，含义不变；`quote_number` 是它名副其实的名字。一份报价分批下的几张订单各有各的 `order_number`，共用一个 `quote_number`。
+- **改动之前的订单不补号**，只有一种例外：已经生成过销售合同文件的订单，POL 当时已为订单 ID 发过号，迁移把那份合同的号抄到订单上——没有发新号。没有销售合同、已生效或已结束的订单没有 `order_number`，读取里没有这个成员，过滤也找不到它；它的变更照常取号；之后生成合同时，它才取到号。改动之前的询价与已应用的变更也没有号。
+
+**工作台要改的**（页面在前端仓库，这里只记后端给了什么）：订单列表的“订单号”读 `order_number`（今天它读的 `number` 其实是报价单号，同一报价的两张订单会显示同一个“订单号”），详情页的“报价单号”读 `quote_number`；三条命令不再发 `sequence_ref`，遇到 `CONFIG_NOT_ACTIVE` 或 `BUSINESS_KEY_CONFLICT` 时显示理由并链接到 设置 › 单据编号；编号页面显示草稿的 `rule_of_type` 与目录的 `draft`。生成销售合同的页面仍发 `sequence_ref`，就是该类型在用的规则。
+
+在 `197324f` 上执行的门禁（主导者执行，档案单元没有重跑；没有远程运行）：
+
+{{num_sales_gates}}
+
+没有执行：`make race`、`make ai-eval-live`、`make eer-live`、GitHub Actions（没有推送）。另外，主导者用 `scripts/pg-prepare.sh` 把 `inq/000008` 与 `trd/000017` 应用到负责人演示数据库的一份副本上：第一次“2 applied, 140 already recorded”，再执行一次“0 applied, 142 already recorded”；演示里六张已生效的订单都没有拿到订单号（它们都没有销售合同文件）。这是在真实演示数据上的一次运行，不是测试。
+
+### 6.5 还开着的
+
+- **此前已取号的五条命令保留 `sequence_ref`。** `quote.activate`、`quote.replace` 的序列是报价商业文档的一部分，冻结时封存、进入业务哈希，也是 Q01 工具 `quote.save_draft` 的成员：改成可选会改变工具的 schema，Q01 的钉住值会移动，而且规则要在冻结时而不是生效时解析。`purchase.commitment.issue`、`shipment_document.prepare`、`order.document.generate` 绑定它们指定的序列（事务里的 ConfigGuard、单据的绑定、提交证据）；第 1 批已让 POL 的进程内回执说出发号的序列修订（`NumberReceipt`），剩下的是这三个处理器改用它，以及三份 OpenAPI schema 去掉一个必填成员。没有定、没有建。
+- 已有两条在用规则的老公司里，这五条命令指定其中一条仍能发号；那里要不要也拒绝，没有定。
+- 订单读取里的 `number` 保持为报价的号（事件不能跟着改义）；迁移把已有销售合同的号抄到订单上。代码单元把这两点交主导者定夺；写本文件时代码就是这样。
+- 第 2 至 4 批（采购与生产；质检、出运、报关、库存、索赔；结算）未开始。
 
 ## 07 证据与关联 {#s7}
 
 - 机制的代码与测试：在 `main`，拉取请求 #28（合并提交 `d5d9eec`）；合并前的本机门禁与当时的源码快照见 [20_S7_NUMBERING_EVIDENCE](../09_IMPLEMENTATION_PLAN/20_S7_NUMBERING_EVIDENCE/README.md)。
-- 编号页面后端的代码与测试：本机分支 `s7/11-numbering-config`，四个提交 `37e6a30`、`c98c305`、`4a6dcdb`、`c5198f8`；#28 的远程运行、本机门禁与本版的源码快照见 [21_S7_NUMBERING_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/21_S7_NUMBERING_READS_EVIDENCE/README.md)。
+- 编号页面后端的代码与测试：在 `main`，拉取请求 #29（合并提交 `fecde75`）；合并前的本机门禁与当时的源码快照见 [21_S7_NUMBERING_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/21_S7_NUMBERING_READS_EVIDENCE/README.md)，#29 的远程运行见 [22_S7_SALES_NUMBERS_EVIDENCE](../09_IMPLEMENTATION_PLAN/22_S7_SALES_NUMBERS_EVIDENCE/03_github_actions.md)。
+- S7-12 第 1 批的代码与测试：本机分支 `s7/12a-sales-numbers`（`197324f`），不在 `main`；本机门禁、运维须知与本版的源码快照见 [22_S7_SALES_NUMBERS_EVIDENCE](../09_IMPLEMENTATION_PLAN/22_S7_SALES_NUMBERS_EVIDENCE/README.md)。
 - 旧结论所在：[S4 执行报告](../09_IMPLEMENTATION_PLAN/10_IDP_Brant_S4_Execution_Report_V0.1.html)的 `IG-09` 一行与 `S4-D21`；[迁移就绪度](../08_ENGINEERING_READINESS/01_IDP_Brant_Go_Migration_Readiness_V0.1.html)的集成门禁表。
-- 规则所在：战术模型的 `POL-AGG-DocumentNumberSequence` 与 `POL-INV-005`（[战术 DDD](01_IDP_Brant_DDD_Domain_Design_Master_V0.1.html)）；`ADR-BR-IMP-001` 的平台复用一条（[12 阶段](../12_GO_FIRST_ALIGNMENT/01_ADR_BR_IMP_001_Go_Backend_Baseline.md)）。
+- 规则所在：战术模型的 `POL-AGG-DocumentNumberSequence`、`POL-INV-005` 与 `POL-INV-008`，以及 `INQ-AGG-CustomerRfq`、`TRD-AGG-SalesOrder` 的备注（[战术 DDD](01_IDP_Brant_DDD_Domain_Design_Master_V0.1.html)）；`ADR-BR-IMP-001` 的平台复用一条（[12 阶段](../12_GO_FIRST_ALIGNMENT/01_ADR_BR_IMP_001_Go_Backend_Baseline.md)）。
 - 本文件的结构化数据：`00_START_HERE/tools/data/document_numbering_design.json`；构建器校验其中的类型登记、命令与岗位同代码和设计源一致。

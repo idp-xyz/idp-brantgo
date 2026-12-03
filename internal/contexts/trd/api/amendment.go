@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
+	"strconv"
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -239,11 +242,42 @@ type DecideAmendment struct {
 }
 
 // ApplyAmendment applies approved amendment AmendmentID. Human only.
+//
+// The application gives the amendment its formal number (S7-12; POL document type
+// order_amendment): POL issues it before TRD's transaction, as the applying human (number.issue,
+// NumberIssue v1, R15), for the business reference AmendmentRef names, so an application tried
+// again gets the same number. It is asked only for an amendment that is approved at
+// ExpectedVersion on an active order it is not stale for; what the transaction refuses after that
+// (the shipments, the credit, a sample approval) leaves the number with the amendment for its next
+// application. The command names no sequence: the company's numbering rule in force for document
+// type order_amendment numbers it, and a company without one (or, from before the one-rule
+// invariant, with several) is refused at /args/amendment_id as ActivateOrder says.
 type ApplyAmendment struct {
 	IdempotencyKey  string
 	OrderID         string
 	AmendmentID     string
 	ExpectedVersion int64
+}
+
+// AmendmentRef is the business reference POL numbers amendment amendmentID of order orderID for
+// (the business_ref of its issued number). An amendment ID is unique in its order only, so the
+// reference is made of both IDs, and no two pairs of IDs share one:
+//
+//   - "<n>:<order ID>:<amendment ID>", n the length of the order ID in decimal, while that is at
+//     most the 64 characters of an identifier. The length says where the order ID ends, so the
+//     colons the two IDs may hold themselves separate nothing: order.c1 with z:am is
+//     8:order.c1:z:am, and order.c1:z with am is 10:order.c1:z:am.
+//   - otherwise "amd." and the first 60 hexadecimal digits of the SHA-256 of the two IDs joined by
+//     a line feed, which no identifier holds. It starts with a letter and the first form with a
+//     digit, so the two forms never meet; two long pairs share a reference only if SHA-256
+//     collides in its first 240 bits (64 characters cannot hold every pair of two 64-character IDs
+//     any other way).
+func AmendmentRef(orderID, amendmentID string) string {
+	if ref := strconv.Itoa(len(orderID)) + ":" + orderID + ":" + amendmentID; len(ref) <= 64 {
+		return ref
+	}
+	sum := sha256.Sum256([]byte(orderID + "\n" + amendmentID))
+	return "amd." + hex.EncodeToString(sum[:])[:60]
 }
 
 // WithdrawAmendment withdraws draft or pending amendment AmendmentID with a reason. Human only.
@@ -526,9 +560,11 @@ type OrderRevisionView struct {
 // OrderAmendmentView is an order amendment: its state and version, the revision it binds, its hash
 // and content (canonical JSON, the bytes the hash covers), who prepared, submitted, decided, applied
 // or withdrew it, the open items of its impact assessment, and whether the order has moved past the
-// revision it binds (Stale).
+// revision it binds (Stale). Number is the amendment's formal number (S7-12), which it takes when
+// it is applied: empty before, and for an amendment applied before amendments were numbered.
 type OrderAmendmentView struct {
 	AmendmentID     string
+	Number          string
 	Version         int64
 	Status          string
 	BaseRevision    int64

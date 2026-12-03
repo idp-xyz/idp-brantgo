@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"reflect"
@@ -91,8 +92,9 @@ func polCommands(c POL) *commandSet {
 		Reason          string   `json:"reason"`
 	}
 	type issueNumber struct {
-		Sequence    configRefJSON `json:"sequence"`
-		BusinessRef string        `json:"business_ref"`
+		Sequence     configRefJSON `json:"sequence"`
+		BusinessRef  string        `json:"business_ref"`
+		DocumentType string        `json:"document_type"`
 	}
 	type snapshot struct {
 		ID      string          `json:"id"`
@@ -123,8 +125,13 @@ func polCommands(c POL) *commandSet {
 			return polapi.Retire{IdempotencyKey: key, Kind: a.Kind, ConfigID: a.ID, ExpectedVersion: v, Reason: a.Reason}, err
 		}, c.Retire),
 		polapi.CommandIssueNumber: handle(func(key string, a issueNumber) (polapi.IssueNumber, error) {
-			return polapi.IssueNumber{IdempotencyKey: key, Sequence: a.Sequence.api(), BusinessRef: a.BusinessRef}, nil
-		}, c.IssueNumber),
+			return polapi.IssueNumber{IdempotencyKey: key, Sequence: a.Sequence.api(), BusinessRef: a.BusinessRef, DocumentType: a.DocumentType}, nil
+		}, func(ctx context.Context, cmd polapi.IssueNumber) (polapi.Receipt, error) {
+			// The route answers the closed receipt of every command; which sequence issued a number is
+			// in the list of issued numbers.
+			r, err := c.IssueNumber(ctx, cmd)
+			return r.Receipt, err
+		}),
 		polapi.CommandCaptureSnapshot: handle(func(key string, a snapshot) (polapi.CaptureSnapshot, error) {
 			cmd := polapi.CaptureSnapshot{IdempotencyKey: key, SnapshotID: a.ID, Purpose: a.Purpose}
 			for _, r := range a.Refs {

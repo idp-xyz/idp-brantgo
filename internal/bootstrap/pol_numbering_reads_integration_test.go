@@ -117,6 +117,10 @@ func TestThePreviewSaysWhatTheNextIssueIs(t *testing.T) {
 		first := w.preview(editor, seq)
 		want := c.want
 		want.Sequence, want.Status, want.DocumentType, want.TimeZone, want.At = seq, polapi.StatusActive, c.n.DocumentType, c.n.TimeZone, day
+		want.LastValue = ptr(int64(0)) // nothing issued yet in the period the numbers are of
+		if zone, err := time.LoadLocation(c.n.TimeZone); err != nil || first.NumbersAtLocal != day.In(zone).Format(time.RFC3339) {
+			t.Fatalf("%s: the numbers are of %q, which is not %s in %s", c.n.Template+c.n.Prefix, first.NumbersAtLocal, day, c.n.TimeZone)
+		}
 		if got := fmt.Sprintf("%+v next %+v period %+v", first, first.Next, first.NextPeriod); first.SequenceRefusal != nil || first.NextRefusal != nil ||
 			first.PublicationRefusal != nil || first.CollidesWith != nil || !previewsEqual(first, want) {
 			t.Fatalf("%s: the first preview is %s", c.n.Template+c.n.Prefix, got)
@@ -124,7 +128,7 @@ func TestThePreviewSaysWhatTheNextIssueIs(t *testing.T) {
 		// Preview, issue, compare: three times. A preview asked twice says the same and takes nothing.
 		for k := 1; k <= 3; k++ {
 			p, again := w.preview(editor, seq), w.preview(reviewer, seq)
-			if p.Next == nil || !sameNumber(p.Next, again.Next) || p.LastValue != int64(k-1) || p.Next.Value != int64(k) || !p.NumbersAt.Equal(day) {
+			if p.Next == nil || !sameNumber(p.Next, again.Next) || lastValue(p) != int64(k-1) || p.Next.Value != int64(k) || !p.NumbersAt.Equal(day) {
 				t.Fatalf("%s: preview %d: %+v", id, k, p.Next)
 			}
 			w.mustIssue(editor, seq, id+".ref."+strconv.Itoa(k), p.Next.Number)
@@ -141,7 +145,7 @@ func TestThePreviewSaysWhatTheNextIssueIs(t *testing.T) {
 		exhausted := w.preview(editor, seq)
 		_, err := w.issue(editor, seq, id+".ref.beyond")
 		if exhausted.Next != nil || exhausted.NextRefusal == nil || exhausted.NextRefusal.Code != polapi.CodeSequenceExhausted ||
-			exhausted.NextRefusal.Path != "/args/sequence" || !sameRefusal(exhausted.NextRefusal, err) || exhausted.LastValue != first.Capacity {
+			exhausted.NextRefusal.Path != "/args/sequence" || !sameRefusal(exhausted.NextRefusal, err) || lastValue(exhausted) != first.Capacity {
 			t.Fatalf("%s: exhausted: the preview says %s, the issue %v", id, refusalText(exhausted.NextRefusal), err)
 		}
 		if first.NextPeriod == nil {
@@ -155,7 +159,7 @@ func TestThePreviewSaysWhatTheNextIssueIs(t *testing.T) {
 		}
 		w.at(first.NextPeriod.BeginsAt)
 		turned := w.preview(editor, seq)
-		if turned.Period != first.NextPeriod.Period || turned.Next == nil || !sameNumber(turned.Next, first.NextPeriod.First) || turned.LastValue != 0 {
+		if turned.Period != first.NextPeriod.Period || turned.Next == nil || !sameNumber(turned.Next, first.NextPeriod.First) || lastValue(turned) != 0 {
 			t.Fatalf("%s: at the next period: %+v %+v", id, turned, turned.Next)
 		}
 		w.mustIssue(editor, seq, id+".ref.next", first.NextPeriod.First.Number)
@@ -180,6 +184,15 @@ func TestThePreviewSaysWhatTheNextIssueIs(t *testing.T) {
 }
 
 // previewsEqual compares what a preview says with what a test expects, member by member.
+// lastValue is the counter value a preview states, and -1 for a preview that states none (a revision
+// that issues nothing more).
+func lastValue(p polapi.NumberPreview) int64 {
+	if p.LastValue == nil {
+		return -1
+	}
+	return *p.LastValue
+}
+
 func previewsEqual(got, want polapi.NumberPreview) bool {
 	number := sameNumber
 	period := (got.NextPeriod == nil) == (want.NextPeriod == nil)
@@ -189,7 +202,7 @@ func previewsEqual(got, want polapi.NumberPreview) bool {
 	}
 	return got.Sequence == want.Sequence && got.Status == want.Status && got.DocumentType == want.DocumentType && got.Template == want.Template &&
 		got.CheckAlgorithm == want.CheckAlgorithm && got.Reset == want.Reset && got.TimeZone == want.TimeZone && got.Capacity == want.Capacity &&
-		got.At.Equal(want.At) && got.NumbersAt.Equal(want.At) && got.Period == want.Period && got.LastValue == want.LastValue && number(got.Next, want.Next) &&
+		got.At.Equal(want.At) && got.NumbersAt.Equal(want.At) && got.Period == want.Period && lastValue(got) == lastValue(want) && number(got.Next, want.Next) &&
 		got.LastNumber == want.LastNumber && period
 }
 
@@ -380,7 +393,7 @@ func TestThePreviewSaysTheGapTheIssueLeaves(t *testing.T) {
 		w.mustIssue(editor, invoice, "shipment."+strconv.Itoa(i), fmt.Sprintf("INV-2026-%05d", i))
 	}
 	p := w.preview(editor, proforma)
-	if !sameNumber(p.Next, &polapi.NextNumber{Number: "INV-2026-00004", Value: 4, SkippedValues: 3, SkippedFor: &invoice}) || p.LastValue != 0 {
+	if !sameNumber(p.Next, &polapi.NextNumber{Number: "INV-2026-00004", Value: 4, SkippedValues: 3, SkippedFor: &invoice}) || lastValue(p) != 0 {
 		t.Fatalf("the proforma sequence: %+v", p.Next)
 	}
 	w.mustIssue(editor, proforma, "order.1", p.Next.Number)
@@ -469,16 +482,18 @@ func TestThePreviewJudgesACollisionAsPublicationDoes(t *testing.T) {
 	version := judge("po.seq", 0, never(polapi.DocumentTypePurchaseOrder, "PO-{seq:4}"), "")
 	version = judge("po.seq", version, never(polapi.DocumentTypePurchaseOrder, "PO-{seq36:4}"), "po.seq revision 1")
 	judge("po.seq", version, never(polapi.DocumentTypePurchaseOrder, "PO-{seq36:5}"), "")
-	judge("po.other", 0, never(polapi.DocumentTypePurchaseOrder, "PO-{seq36:4}"), "po.seq revision 1") // superseded, still counted
-	// 2. Two sequences of one document type in one month.
+	judge("po.other", 0, never(polapi.DocumentTypePurchaseOrderChange, "PO-{seq36:4}"), "po.seq revision 1") // superseded, still counted
+	// 2. Two sequences in one month. (The pairs here are of two document types: a second sequence of
+	// a type is refused as a second rule before its format is looked at —
+	// TestTheCatalogueStatesADraftsPublicationVerdict, TestNumberIssueForADocumentType.)
 	judge("sc.a", 0, monthly(polapi.DocumentTypeOrder, "SC-{yyyy}{mm}-{seq:4}"), "")
-	version = judge("sc.b", 0, monthly(polapi.DocumentTypeOrder, "SC-{yyyy}{mm}-{seq36:4}"), "sc.a revision 1")
-	judge("sc.b", version, monthly(polapi.DocumentTypeOrder, "SD-{yyyy}{mm}-{seq36:4}"), "")
+	version = judge("sc.b", 0, monthly(polapi.DocumentTypeOrderAmendment, "SC-{yyyy}{mm}-{seq36:4}"), "sc.a revision 1")
+	judge("sc.b", version, monthly(polapi.DocumentTypeOrderAmendment, "SD-{yyyy}{mm}-{seq36:4}"), "")
 	// 3. A prefix sequence and a template that spells one of its years, both ways round.
 	judge("quote.seq", 0, prefix(polapi.DocumentTypeQuote, "QT-", 6, "UTC"), "")
-	judge("quote.fixed", 0, never(polapi.DocumentTypeQuote, "QT-2026-{seq:6}"), "quote.seq revision 1")
-	judge("invoice.fixed", 0, never(polapi.DocumentTypeInvoice, "IV-2026-{seq:6}"), "")
-	judge("invoice.seq", 0, prefix(polapi.DocumentTypeInvoice, "IV-", 6, "UTC"), "invoice.fixed revision 1")
+	judge("quote.fixed", 0, never(polapi.DocumentTypeClaim, "QT-2026-{seq:6}"), "quote.seq revision 1")
+	judge("invoice.fixed", 0, never(polapi.DocumentTypeCreditNote, "IV-2026-{seq:6}"), "")
+	judge("invoice.seq", 0, prefix(polapi.DocumentTypeCharge, "IV-", 6, "UTC"), "invoice.fixed revision 1")
 	// 4. Two document types with one prefix and width; another literal and another width are free.
 	version = judge("ci.seq", 0, prefix(polapi.DocumentTypeInvoice, "CI-", 5, "UTC"), "")
 	pi := judge("pi.seq", 0, prefix(polapi.DocumentTypeProformaInvoice, "CI-", 5, "UTC"), "ci.seq revision 1")
@@ -486,7 +501,10 @@ func TestThePreviewJudgesACollisionAsPublicationDoes(t *testing.T) {
 	judge("pl.seq", 0, prefix(polapi.DocumentTypePackingList, "CI-", 6, "UTC"), "")
 	// 5. What numbers alike: the same sequence in another time zone, and the template that says
 	// what the prefix says.
-	judge("ci.seq", version, prefix(polapi.DocumentTypeInvoice, "CI-", 5, "Asia/Shanghai"), "")
+	version = judge("ci.seq", version, prefix(polapi.DocumentTypeInvoice, "CI-", 5, "Asia/Shanghai"), "")
+	// (The template is published once the prefix sequence of its type is retired: a type has one rule.)
+	_, err := w.c.POL.Retire(reviewer, polapi.Retire{IdempotencyKey: w.key(), Kind: kind, ConfigID: "ci.seq", ExpectedVersion: version, Reason: "改用模板"})
+	w.must(err)
 	judge("ci.template", 0, templateSequence(polapi.DocumentTypeInvoice, "CI-{yyyy}-{seq:5}", polapi.ResetAnnual, "UTC"), "")
 	// The path of the refusal is the member that states the format: the two drafts left refused.
 	if p := w.preview(editor, polapi.ConfigRef{Kind: kind, ConfigID: "invoice.seq", Revision: 1}); p.PublicationRefusal == nil ||
@@ -529,10 +547,10 @@ func TestTheStandardSchemeIsAdoptedFromWhatTheCatalogueStates(t *testing.T) {
 	// Before the company has a profile in force, the catalogue is all there is: no time zone, no
 	// standard draft.
 	s, states := scheme(editor)
-	if s.TimeZone != "" || s.DocumentTypes[0].Code != polapi.DocumentTypeQuote || !states["quote"].Numbered || states["rfq"].Numbered ||
+	if s.TimeZone != "" || s.DocumentTypes[0].Code != polapi.DocumentTypeQuote || !states["quote"].Numbered || !states["rfq"].Numbered || states["claim"].Numbered ||
 		states["fund_receipt"].Name != "收款单" || states["fund_receipt"].Context != "stl" || !slices.Equal(states["fund_receipt"].Commands, []string{"fund.record"}) ||
 		states["fund_receipt"].StandardTemplate != "RV-{yyyy}{mm}-{seq:5}" || states["fund_receipt"].StandardReset != polapi.ResetMonthly ||
-		!slices.Equal(states["order"].NumberedBy, []string{"order.document.generate"}) {
+		!slices.Equal(states["order"].NumberedBy, []string{"order.activate", "order.document.generate"}) {
 		t.Fatalf("the catalogue: %+v", s.DocumentTypes[:2])
 	}
 	for _, d := range s.DocumentTypes {
@@ -616,7 +634,7 @@ func TestTheStandardSchemeIsAdoptedFromWhatTheCatalogueStates(t *testing.T) {
 		p := w.preview(editor, polapi.ConfigRef{Kind: polapi.KindNumberSequence, ConfigID: q.ConfigID, Revision: q.ActiveRevision})
 		c := q.Current
 		if c == nil || c.Revision != q.ActiveRevision || c.Template != p.Template || c.CheckAlgorithm != p.CheckAlgorithm || c.Reset != p.Reset ||
-			c.TimeZone != p.TimeZone || c.Period != p.Period || c.LastValue != p.LastValue || !sameNumber(c.Next, p.Next) || c.Next == nil ||
+			c.TimeZone != p.TimeZone || c.Period != p.Period || c.LastValue != lastValue(p) || !sameNumber(c.Next, p.Next) || c.Next == nil ||
 			c.Next.Value != 1 || c.NextRefusal != nil || p.SequenceRefusal != nil {
 			t.Errorf("%s: the row says %+v (next %+v), the preview %+v (next %+v)", code, c, c.Next, p, p.Next)
 		}

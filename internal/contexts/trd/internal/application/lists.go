@@ -69,7 +69,7 @@ func (s Service) ListOrders(ctx context.Context, q api.OrderListQuery) (api.Orde
 	size, more, err := s.listRead(ctx, api.QueryOrderList, q.Validate(), q.After, q.Limit,
 		func(ctx context.Context, exec bentopg.Executor, sight postgres.Sight) (int, error) {
 			var err error
-			rows, err = postgres.ListOrders(ctx, exec, scope(ctx), q.Status, q.QuoteID, q.OpenReview, sight)
+			rows, err = postgres.ListOrders(ctx, exec, scope(ctx), q.Status, q.QuoteID, q.OrderNumber, q.OpenReview, sight)
 			return len(rows), err
 		})
 	if err != nil {
@@ -81,8 +81,8 @@ func (s Service) ListOrders(ctx context.Context, q api.OrderListQuery) (api.Orde
 		out.Next = kernel.ListCursor{At: rows[size-1].UpdatedAt, ID: rows[size-1].ID}.String()
 	}
 	for _, r := range rows {
-		out.Orders = append(out.Orders, api.OrderSummary{OrderID: r.ID, QuoteID: r.QuoteID, Status: r.Status, RowVersion: r.RowVersion,
-			OrderRevision: r.OrderRevision, Number: r.Number, OpenReviewID: r.OpenReview, DocumentProfile: r.DocumentProfile, UpdatedAt: r.UpdatedAt})
+		out.Orders = append(out.Orders, api.OrderSummary{OrderID: r.ID, OrderNumber: r.OrderNumber, QuoteID: r.QuoteID, QuoteNumber: r.Number,
+			Status: r.Status, RowVersion: r.RowVersion, OrderRevision: r.OrderRevision, Number: r.Number, OpenReviewID: r.OpenReview, DocumentProfile: r.DocumentProfile, UpdatedAt: r.UpdatedAt})
 	}
 	return out, nil
 }

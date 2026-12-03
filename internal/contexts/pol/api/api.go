@@ -407,10 +407,34 @@ type Retire struct {
 // passed over and the next free number is issued; the event counts the values passed over. After
 // 10000 of them the request is BUSINESS_KEY_CONFLICT at the sequence, and at the sequence's last
 // value SEQUENCE_EXHAUSTED, each naming the sequence that holds those numbers.
+//
+// Which rule (S7-12; the owner's decision of 2026-12-02: which rule numbers a document is
+// determinate, and there is no falling back). A document type has one numbering rule in a company:
+// config.publish admits no second sequence of a type. A request names the sequence, the document
+// type, or both:
+//
+//   - Sequence alone: that revision issues, as it always did; a business reference numbered from
+//     another sequence is BUSINESS_KEY_CONFLICT.
+//   - DocumentType alone: the business reference gets the number it has of that type — the number
+//     a document took stays its number whatever happened to the rule since — and when it has none,
+//     the type's rule in force issues: the sequence the catalogue of document types
+//     (DocumentTypeScheme) states as in force. With no rule in force the request is
+//     CONFIG_NOT_ACTIVE: nothing is issued in its place. A company that has several in force from
+//     before the one-rule invariant is BUSINESS_KEY_CONFLICT with their names until all but one are
+//     retired: POL does not choose. Both are at /args/document_type with a reason that says what to
+//     do and where.
+//   - Both: the business reference gets the number it has of the type; when it has none the
+//     sequence issues, and it must number that document type (REFERENCE_INVALID at
+//     /args/sequence), so a caller that numbers one kind of document cannot be handed a number of
+//     another.
+//
+// DocumentType is left out of the request hash while empty, so a request that names a sequence
+// alone is the request it was.
 type IssueNumber struct {
 	IdempotencyKey string
-	Sequence       ConfigRef // a number_sequence revision in force
+	Sequence       ConfigRef // a number_sequence revision in force; the zero value names none
 	BusinessRef    string    // the downstream object the number is for, such as a quote ID
+	DocumentType   string    `json:",omitempty"` // one of DocumentTypes; required when no sequence is named
 }
 
 // CaptureSnapshot records the exact configuration revisions a calculation adopts, with their
@@ -471,11 +495,16 @@ func (c IssueNumber) Validate() error {
 	if !kernel.ValidIdentifier(c.IdempotencyKey) {
 		return schema("/idempotency_key")
 	}
-	if err := c.Sequence.Validate("/args/sequence"); err != nil {
-		return err
+	if c.Sequence != (ConfigRef{}) || c.DocumentType == "" {
+		if err := c.Sequence.Validate("/args/sequence"); err != nil {
+			return err
+		}
+		if c.Sequence.Kind != KindNumberSequence {
+			return schema("/args/sequence/kind")
+		}
 	}
-	if c.Sequence.Kind != KindNumberSequence {
-		return schema("/args/sequence/kind")
+	if c.DocumentType != "" && !DocumentTypeKnown(c.DocumentType) {
+		return schema("/args/document_type")
 	}
 	if !kernel.ValidIdentifier(c.BusinessRef) {
 		return schema("/args/business_ref")
@@ -513,13 +542,23 @@ type Receipt struct {
 	Replayed   bool
 }
 
+// NumberReceipt is the receipt of number.issue (ObjectID the number) with Sequence, the
+// number_sequence revision that issued the number, from POL's record of the issued number: for a
+// number the business reference already had, the revision that issued it then, which need not be
+// the one the request names or the rule in force now. A caller that stores which sequence a number
+// came from stores this.
+type NumberReceipt struct {
+	Receipt
+	Sequence ConfigRef
+}
+
 // Commands is POL's command entry point. Errors are *kernel.Rejection for refusals.
 type Commands interface {
 	SaveDraft(ctx context.Context, cmd SaveDraft) (Receipt, error)
 	DiscardDraft(ctx context.Context, cmd DiscardDraft) (Receipt, error)
 	Publish(ctx context.Context, cmd Publish) (Receipt, error)
 	Retire(ctx context.Context, cmd Retire) (Receipt, error)
-	IssueNumber(ctx context.Context, cmd IssueNumber) (Receipt, error)
+	IssueNumber(ctx context.Context, cmd IssueNumber) (NumberReceipt, error)
 	CaptureSnapshot(ctx context.Context, cmd CaptureSnapshot) (Receipt, error)
 }
 

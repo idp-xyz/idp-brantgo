@@ -27,7 +27,7 @@ func (POLConfig) GuardConfig(ctx context.Context, exec bentopg.Executor, ref pol
 	return polapi.ScanConfigGuard(ref, exec.QueryRow(ctx, polapi.ConfigGuardSQL, polapi.ConfigGuardArgs(ref, at)...).Scan)
 }
 
-func (p POLConfig) IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.Receipt, error) {
+func (p POLConfig) IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.NumberReceipt, error) {
 	return p.Commands.IssueNumber(ctx, cmd)
 }
 

@@ -46,7 +46,7 @@ import (
 // Numbers is POL's NumberIssue v1 (Context Map R48): number.issue, which POL runs as the acting
 // actor in a transaction of its own before PUR's.
 type Numbers interface {
-	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.Receipt, error)
+	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.NumberReceipt, error)
 }
 
 // Sources is EVD's SourceRef v1 and FileRef v1 (Context Map R76): the sources the acting actor

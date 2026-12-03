@@ -60,7 +60,10 @@ func newDocWorld(t *testing.T, legal bool) *docWorld {
 		"totals", "terms", "delivery", "payments", "clauses", "signatures", "notes"}, clauses)
 	d.pi = template("order.pi", polapi.OrderDocumentProformaInvoice, "PROFORMA INVOICE", []string{"seller", "buyer", "identity", "lines",
 		"totals", "terms", "delivery", "payments", "law", "notes"}, nil)
-	d.scSeq = sequence("order.seq", polapi.DocumentTypeOrder, "SC-")
+	// order.seq is the sequence every world of the sales chain has since S7-12 (salesNumbers): the
+	// one an activation numbers the order from, in the format this world published it in before.
+	// The S/C of an order is numbered from the sequence its order was.
+	d.scSeq = polapi.ConfigRef{Kind: polapi.KindNumberSequence, ConfigID: "order.seq", Revision: 1}
 	d.piSeq = sequence("pi.seq", polapi.DocumentTypeProformaInvoice, "PI-")
 	return d
 }

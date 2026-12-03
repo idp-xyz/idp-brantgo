@@ -13,6 +13,7 @@ import (
 // After is the last entry of the previous page, nil for the first.
 type ListFilter struct {
 	Status, CustomerID       string
+	Number                   string // the inquiry with this formal number (index customer_rfq_number)
 	DataScope, ActorID, Team string
 	After                    *kernel.ListCursor
 	Limit                    int
@@ -21,6 +22,7 @@ type ListFilter struct {
 // ListRow is one RFQ of a list.
 type ListRow struct {
 	ID, Status, CustomerID, ContactID, DocumentProfile, OwnerActor string
+	Number                                                         string
 	RowVersion                                                     int64
 	Unresolved                                                     int
 	UpdatedAt                                                      time.Time
@@ -35,16 +37,17 @@ func List(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f List
 		afterAt, afterID = &f.After.At, f.After.ID
 	}
 	rows, err := exec.Query(ctx, `SELECT rfq_id, status, row_version, coalesce(customer_party_id, ''), coalesce(contact_id, ''),
-		document_profile, coalesce(cardinality(unresolved_fields), 0), owner_actor_id, updated_at
+		document_profile, coalesce(cardinality(unresolved_fields), 0), owner_actor_id, updated_at, coalesce(number, '')
 		FROM brant_inq.customer_rfq
 		WHERE tenant_id = $1 AND company_id = $2
 		  AND ($3 = '' OR status = $3)
 		  AND ($4 = '' OR customer_party_id = $4)
 		  AND ($5 = 'company' OR owner_actor_id = $6 OR ($5 = 'team' AND $7 <> '' AND owner_team_id = $7))
 		  AND ($8::timestamptz IS NULL OR (updated_at, rfq_id) < ($8::timestamptz, $9))
+		  AND ($11 = '' OR number = $11)
 		ORDER BY updated_at DESC, rfq_id DESC
 		LIMIT $10`,
-		string(scope.Tenant), string(scope.Company), f.Status, f.CustomerID, f.DataScope, f.ActorID, f.Team, afterAt, afterID, f.Limit)
+		string(scope.Tenant), string(scope.Company), f.Status, f.CustomerID, f.DataScope, f.ActorID, f.Team, afterAt, afterID, f.Limit, f.Number)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +56,7 @@ func List(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f List
 	for rows.Next() {
 		var r ListRow
 		if err := rows.Scan(&r.ID, &r.Status, &r.RowVersion, &r.CustomerID, &r.ContactID, &r.DocumentProfile, &r.Unresolved,
-			&r.OwnerActor, &r.UpdatedAt); err != nil {
+			&r.OwnerActor, &r.UpdatedAt, &r.Number); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

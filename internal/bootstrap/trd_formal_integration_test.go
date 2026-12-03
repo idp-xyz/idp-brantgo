@@ -84,10 +84,12 @@ func (q *trdWorld) replaceCmd(id string, expected, revision int64, approval stri
 		ApprovalID: approval, ExpectedApprovalEffectivityVersion: 1}
 }
 
-// formalRows are the formal documents, commit evidence and numbers POL issued in company.A.
+// formalRows are the formal documents, commit evidence and quote numbers POL issued in company.A.
+// (Quote numbers: since S7-12 the fixture's inquiry has a number of its own, which no formalization
+// issued.)
 func (q *trdWorld) formalRows() (documents, commits, numbers int) {
-	return q.count("company.A", "brant_trd.quote_document"), q.count("company.A", "brant_trd.quote_commit_evidence"),
-		q.count("company.A", "brant_pol.issued_number")
+	q.must(q.execScan("company.A", `SELECT count(*) FROM brant_pol.issued_number WHERE document_type = 'quote'`, &numbers))
+	return q.count("company.A", "brant_trd.quote_document"), q.count("company.A", "brant_trd.quote_commit_evidence"), numbers
 }
 
 func (q *trdWorld) statuses(id string) []string {

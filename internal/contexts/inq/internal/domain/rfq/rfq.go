@@ -9,6 +9,8 @@
 package rfq
 
 import (
+	"errors"
+	"regexp"
 	"slices"
 	"strconv"
 
@@ -175,8 +177,12 @@ type Confirmation struct {
 }
 
 // Rfq is the aggregate root. Sources are every source the RFQ uses, sorted.
+//
+// Number is the inquiry's formal number (document type rfq), taken when its scope is confirmed and
+// never changed; empty for a draft and for an inquiry confirmed before inquiries were numbered.
 type Rfq struct {
 	ID              string
+	Number          string
 	Status          Status
 	RowVersion      int64
 	CustomerID      string
@@ -189,6 +195,19 @@ type Rfq struct {
 	OpportunityID   string
 	DocumentProfile string
 	Confirmation    *Confirmation
+}
+
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
+// TakeNumber gives the RFQ the formal number POL issued for it, as its scope is confirmed: a ready
+// RFQ that has none takes it once. Anything else is a fault of the caller, not a rejection: the
+// application asks for the number only for a confirmation it has checked.
+func (r *Rfq) TakeNumber(number string) error {
+	if r.Status != Ready || r.Number != "" || !documentNumber.MatchString(number) {
+		return errors.New("inq: an RFQ takes its number once, as its scope is confirmed")
+	}
+	r.Number = number
+	return nil
 }
 
 // New returns an unsaved draft the actor will own.

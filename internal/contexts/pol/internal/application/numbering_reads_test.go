@@ -3,6 +3,8 @@ package application
 import (
 	"context"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/adapters/docnumber"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/domain/config"
+	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
 // The standard rule of every document type in the catalogue is one a company can save and publish:
@@ -98,9 +101,12 @@ func TestDocumentTypeStates(t *testing.T) {
 	produced := &api.CurrentRule{Revision: 2, Template: "X-{yyyy}-{seq:5}", Reset: api.ResetAnnual, TimeZone: "UTC", Period: "2026", LastValue: 7,
 		Next: &api.NextNumber{Number: "X-2026-00008", Value: 8}}
 	current := map[string]*api.CurrentRule{"quote.seq": produced, "quote.seq.2": {Revision: 1}} // one not in force is never shown as current
+	// The verdict of a draft's publication goes to the row of the type the draft is of.
+	refused := &api.DraftPublication{Revision: 5, PublicationRefusal: &api.Refusal{Code: api.CodeConfigExpired, Path: "/args/revision"}}
+	verdicts := map[string]*api.DraftPublication{"x.seq": refused, "rfq.seq": {Revision: 1}}
 	states := map[string]api.DocumentTypeState{}
 	var order []string
-	for _, s := range documentTypeStates(roots, current, "Asia/Shanghai", now) {
+	for _, s := range documentTypeStates(roots, current, verdicts, "Asia/Shanghai", now) {
 		states[s.Code] = s
 		order = append(order, s.Code)
 	}
@@ -114,9 +120,9 @@ func TestDocumentTypeStates(t *testing.T) {
 			{ConfigID: "quote.seq.3", RootVersion: 2, State: api.SequenceActive, ActiveRevision: 1, LastRevision: 1, LastStatus: "active"},
 			{ConfigID: "quote.seq.4", RootVersion: 1, State: api.SequenceDraft, WorkingRevision: 1, LastRevision: 1, LastStatus: "working"},
 			{ConfigID: "quote.old", RootVersion: 3, State: api.SequenceEnded, LastRevision: 1, LastStatus: "discarded"}},
-		"rfq":              {{ConfigID: "rfq.seq", RootVersion: 1, State: api.SequenceDraft, WorkingRevision: 1, LastRevision: 1, LastStatus: "working"}},
+		"rfq":              {{ConfigID: "rfq.seq", RootVersion: 1, State: api.SequenceDraft, WorkingRevision: 1, LastRevision: 1, LastStatus: "working", Draft: verdicts["rfq.seq"]}},
 		"order":            {{ConfigID: "x.seq", RootVersion: 7, State: api.SequenceInForce, ActiveRevision: 4, InForce: true, LastRevision: 5, LastStatus: "working"}},
-		"proforma_invoice": {{ConfigID: "x.seq", RootVersion: 7, State: api.SequenceDraft, WorkingRevision: 5, LastRevision: 5, LastStatus: "working"}},
+		"proforma_invoice": {{ConfigID: "x.seq", RootVersion: 7, State: api.SequenceDraft, WorkingRevision: 5, LastRevision: 5, LastStatus: "working", Draft: refused}},
 		"claim":            {{ConfigID: "number.packing_list", RootVersion: 2, State: api.SequenceInForce, ActiveRevision: 1, InForce: true, LastRevision: 1, LastStatus: "active"}},
 		"invoice":          {{ConfigID: "number.invoice", RootVersion: 3, State: api.SequenceEnded, LastRevision: 1, LastStatus: "retired"}},
 		"purchase_order":   {{ConfigID: "legacy.po", RootVersion: 4, State: api.SequenceEnded, LastRevision: 2, LastStatus: "retired"}},
@@ -129,6 +135,70 @@ func TestDocumentTypeStates(t *testing.T) {
 	if q := states["quote"]; !q.Numbered || !slices.Equal(q.NumberedBy, []string{"quote.activate", "quote.replace"}) || q.Name != "报价" || q.Context != "trd" ||
 		q.StandardTemplate != "QT-{yyyy}-{seq:6}" || q.StandardReset != api.ResetAnnual || states["claim"].Numbered {
 		t.Errorf("%+v", q)
+	}
+	// The sequence a number.issue that names none uses (S7-12) is the one the catalogue states as in
+	// force for the type: one for order and claim here; none for a type whose sequences are drafts,
+	// ended, expired or not yet valid; and a refusal that names them when there are several.
+	for documentType, want := range map[string]string{"order": "x.seq 4", "claim": "number.packing_list 1", "quote": "quote.seq 2",
+		"rfq": api.CodeConfigNotActive, "invoice": api.CodeConfigNotActive, "purchase_order": api.CodeConfigNotActive, "proforma_invoice": api.CodeConfigNotActive} {
+		key, found, err := sequenceInForce(roots, documentType, now)
+		got := key.ConfigID + " " + strconv.FormatInt(key.Revision, 10)
+		if rej, ok := kernel.AsRejection(err); ok {
+			if got = rej.Code; found != nil || rej.Fields[0].Path != "/args/document_type" || !strings.Contains(rej.Fields[0].Reason, "document type "+documentType) {
+				t.Errorf("%s: %+v", documentType, rej)
+			}
+		} else if found == nil || found.Number != key.Revision || key.Kind != api.KindNumberSequence {
+			t.Errorf("%s: %+v, %+v", documentType, key, found)
+		}
+		if got != want {
+			t.Errorf("the sequence in force for %s: %s, want %s", documentType, got, want)
+		}
+		var listed []string
+		for _, q := range states[documentType].Sequences {
+			if q.InForce {
+				listed = append(listed, q.ConfigID+" "+strconv.FormatInt(q.ActiveRevision, 10))
+			}
+		}
+		if (len(listed) == 1) != (err == nil) || (err == nil && listed[0] != got) {
+			t.Errorf("%s: the catalogue states %v in force, the issue would use %s", documentType, listed, got)
+		}
+	}
+	two := append(slices.Clone(roots), root("quote.seq.9", 2, 1, rev(1, config.Active, "quote", day(1), none)))
+	_, _, err := sequenceInForce(two, "quote", now)
+	if rej, _ := kernel.AsRejection(err); rej == nil || rej.Code != api.CodeBusinessKeyConflict || rej.Fields[0].Path != "/args/document_type" ||
+		rej.Fields[0].Reason != "This company has 2 numbering rules in force for 报价 (document type quote); retire all but one in 设置 › 单据编号: quote.seq revision 2, quote.seq.9 revision 1" {
+		t.Fatalf("two sequences in force: %+v", rej)
+	}
+	// A document type has one rule: a candidate is refused while another configuration holds a
+	// published revision of its type, in force or not; its own configuration's revisions, drafts,
+	// ended revisions and other types' rules do not count.
+	var published []postgres.Stored
+	for _, r := range two {
+		for _, v := range []*config.Revision{r.Active, r.Last} {
+			if v != nil && v.Status != config.Working && v.Status != config.Discarded {
+				published = append(published, postgres.Stored{Key: postgres.Key{Kind: api.KindNumberSequence, ConfigID: r.ID, Revision: v.Number}, Rev: v})
+			}
+		}
+	}
+	for want, c := range map[string]struct{ id, documentType string }{
+		"quote.seq 2":           {"quote.new", "quote"},
+		"quote.seq.2 1":         {"quote.seq", "quote"},     // its own revisions do not count; another's, published and not yet valid, does
+		"number.packing_list 1": {"claim.new", "claim"},     // a rule under an ID that names another type
+		"":                      {"invoice.new", "invoice"}, // only a retired rule
+		" ":                     {"rfq.seq", "rfq"},         // only its own draft
+		"x.seq 4":               {"order.new", "order"},
+		"  ":                    {"x.seq", "order"},
+	} {
+		key, err := soleRule(published, &config.NumberSequence{DocumentType: c.documentType}, c.id)
+		got := ""
+		if key != nil {
+			got = key.ConfigID + " " + strconv.FormatInt(key.Revision, 10)
+		}
+		rej, refused := kernel.AsRejection(err)
+		if got != strings.TrimSpace(want) || refused != (key != nil) || (refused && (rej.Code != api.CodeBusinessKeyConflict || rej.Fields[0].Path != "/args/data/document_type" ||
+			!strings.Contains(rej.Fields[0].Reason, "is numbered by "+key.ConfigID+" revision "))) {
+			t.Errorf("a rule of %s published as %s: stands %q (%v), want %q", c.documentType, c.id, got, err, want)
+		}
 	}
 	// A standard is offered where no sequence is in force, published or drafted: also where the only
 	// ones ended.
@@ -159,7 +229,7 @@ func TestDocumentTypeStates(t *testing.T) {
 		t.Fatalf("%d standard drafts", drafts)
 	}
 	// Without the company's time zone nothing is proposed: a standard counts its periods in it.
-	for _, s := range documentTypeStates(roots, current, "", now) {
+	for _, s := range documentTypeStates(roots, current, nil, "", now) {
 		if s.StandardDraft != nil {
 			t.Fatalf("%s is proposed without a time zone", s.Code)
 		}

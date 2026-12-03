@@ -1,6 +1,7 @@
 package api
 
 import (
+	"regexp"
 	"slices"
 	"time"
 
@@ -83,15 +84,17 @@ type QuotePage struct {
 }
 
 // OrderListQuery asks for a page of orders. QuoteID narrows the list to the orders one quote was
-// converted into. After and Limit are QuoteListQuery's.
+// converted into, and OrderNumber to the order that has this number of its own. After and Limit are
+// QuoteListQuery's.
 //
 // OpenReview narrows to the orders that have a review waiting for a decision.
 type OrderListQuery struct {
-	Status     string
-	QuoteID    string
-	OpenReview bool
-	After      string
-	Limit      int
+	Status      string
+	QuoteID     string
+	OrderNumber string
+	OpenReview  bool
+	After       string
+	Limit       int
 }
 
 // Validate checks the closed contract.
@@ -101,6 +104,8 @@ func (q OrderListQuery) Validate() error {
 		return schema("/status")
 	case q.QuoteID != "" && !kernel.ValidIdentifier(q.QuoteID):
 		return schema("/quote_id")
+	case q.OrderNumber != "" && !documentNumber.MatchString(q.OrderNumber):
+		return schema("/order_number")
 	}
 	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
 		return schema("/" + field)
@@ -108,11 +113,18 @@ func (q OrderListQuery) Validate() error {
 	return nil
 }
 
+// documentNumber is the form of a document number POL issues.
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
 // OrderSummary is one order of a list. OpenReviewID is the review waiting for a decision, empty
-// when none is; Number is empty until the order has one.
+// when none is. OrderNumber is the order's own formal number, empty until the order has one;
+// QuoteNumber is the number of the quote it converts, and Number that same value under its earlier
+// name (OrderView says which is which).
 type OrderSummary struct {
 	OrderID         string
+	OrderNumber     string
 	QuoteID         string
+	QuoteNumber     string
 	Status          string
 	RowVersion      int64
 	OrderRevision   int64

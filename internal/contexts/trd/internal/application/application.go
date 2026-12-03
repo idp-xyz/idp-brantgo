@@ -134,15 +134,17 @@ func Rules() []authorization.Rule {
 
 // Upstream are the contexts TRD reads references from.
 type Upstream struct {
-	Sources   evdapi.Queries         // SourceRef v1 (R16)
-	Parties   ptyapi.Queries         // PartyRef v1 (R13)
-	Profiles  ptyapi.ProfileQueries  // TradingProfileRef v1, AddressRoleRef v1 (R13)
-	Skus      catapi.Queries         // SkuRef v1 (R14)
-	Configs   polapi.Queries         // ConfigRef v1 (R15)
-	Numbers   Numbers                // NumberIssue v1 (R15)
-	Rfqs      inqapi.RfqLookups      // RfqRef v1 (R12)
-	Snapshots cstapi.SnapshotLookups // CostSnapshotRef v1 (R11)
-	Contexts  cstapi.Lookups         // the costing context a snapshot froze (R11)
+	Sources  evdapi.Queries        // SourceRef v1 (R16)
+	Parties  ptyapi.Queries        // PartyRef v1 (R13)
+	Profiles ptyapi.ProfileQueries // TradingProfileRef v1, AddressRoleRef v1 (R13)
+	Skus     catapi.Queries        // SkuRef v1 (R14)
+	Configs  polapi.Queries        // ConfigRef v1 (R15)
+	Numbers  Numbers               // NumberIssue v1 (R15)
+	// NumberChecks says what number.issue would answer, issuing nothing (NumberIssue v1's check, R15).
+	NumberChecks NumberChecks
+	Rfqs         inqapi.RfqLookups      // RfqRef v1 (R12)
+	Snapshots    cstapi.SnapshotLookups // CostSnapshotRef v1 (R11)
+	Contexts     cstapi.Lookups         // the costing context a snapshot froze (R11)
 	// Prices is POL's sales price list as the price proposal reads it (R15; owner decision 2026-11-18).
 	Prices polapi.SalesPriceQueries
 	// Styles reads CAT's confirmed style cells for the validation of an industry quote (WBS S7-03;
@@ -153,7 +155,13 @@ type Upstream struct {
 // Numbers is POL's NumberIssue v1 (Context Map R15): number.issue, which POL runs as the actor in
 // the context, in its own transaction (polapi.Commands satisfies it).
 type Numbers interface {
-	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.Receipt, error)
+	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.NumberReceipt, error)
+}
+
+// NumberChecks is the read of NumberIssue v1 that says what a number.issue for a business reference
+// of a document type would answer now (polapi.NumberingQueries satisfies it).
+type NumberChecks interface {
+	CheckNumberIssue(ctx context.Context, documentType, businessRef string) (polapi.NumberIssueCheck, error)
 }
 
 // Service runs TRD's use cases.

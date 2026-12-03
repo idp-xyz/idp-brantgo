@@ -503,8 +503,9 @@ func (c *brcS5) configurations() {
 		"document_kind": polapi.OrderDocumentSalesContract, "language": polapi.LanguageEn, "renderer_version": polapi.OrderRendererVersion,
 		"title": "SALES CONTRACT", "sections": sections, "clauses": []string{"Quality as per the approved sample."},
 		"footer_note": "合成测试，非真实合同"})
-	c.scSeq = c.config("number_sequence", "order.seq", map[string]any{"document_type": polapi.DocumentTypeOrder, "prefix": "SC-", "width": 5,
-		"reset": polapi.ResetAnnual, "time_zone": "Asia/Shanghai"})
+	// order.seq is the sequence the chain's world has since S7-12 (salesNumbers), in the format this
+	// chain published it in before: the order was numbered from it at its activation, and its S/C is.
+	c.scSeq = map[string]any{"kind": "number_sequence", "id": "order.seq", "revision": 1}
 }
 
 // receiptP1 is §5 step 7: the customer's 288.00 recorded on the company's USD account and applied

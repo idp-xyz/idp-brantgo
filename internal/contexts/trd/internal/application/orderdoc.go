@@ -39,7 +39,9 @@ import (
 //     the legal terms the order revision carries from its source quote (never POL's current ones);
 //  4. has POL issue the number for the order (number.issue as the acting actor, NumberIssue v1,
 //     Context Map R15; business reference the order ID, so a retry, and every later revision's
-//     document of the kind, gets the same number back).
+//     document of the kind, gets the same number back). For an S/C that number is the order's own
+//     (S7-12): the one order.activate takes for the same reference, whichever command runs first,
+//     and the order's row holds it from then on (Order.TakeNumber; it moves no row version).
 //
 // In the transaction: the quote root FOR UPDATE, the order FOR UPDATE (orderCommand), the authority
 // guard row FOR SHARE (the ledger's Authorize); visibility, the object control and CheckDocument on
@@ -51,6 +53,16 @@ import (
 
 // CommandGetOrderDocument is the audited read of an order document and its bytes (trd.read).
 const CommandGetOrderDocument = "order.document.get"
+
+// documentNumberKey is the idempotency key of POL's number.issue for the order.document.generate
+// sent with key. It is not numberKey's: until S7-12 the generation asked POL with the sequence
+// alone under numberKey(order.document.generate, key), and a retry of such a command after the
+// change must not meet that stored action with a request of another shape
+// (IDEMPOTENCY_PAYLOAD_CONFLICT). Under a key of its own the request is new to POL, which returns
+// the number the business reference has.
+func documentNumberKey(key string) string {
+	return numberKey(api.CommandGenerateOrderDocument+"\ndocument_type", key)
+}
 
 // documentInputs is what a generation read before its transaction.
 type documentInputs struct {
@@ -100,10 +112,24 @@ func (s Service) GenerateOrderDocument(ctx context.Context, cmd api.GenerateOrde
 			return moved(err, "/facts/sequence", "/args/sequence_ref") // a sequence of another document type
 		}
 		seq := in.plan.Number.Sequence
-		issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(api.CommandGenerateOrderDocument,
-			cmd.IdempotencyKey), Sequence: polRef(seq), BusinessRef: in.plan.Number.BusinessRef})
+		// The document type is stated with the sequence (S7-12): an order that has its number — its
+		// activation took it, or an earlier revision's document — keeps it on every document of the
+		// kind whatever happened to the rule since, also when the sequence named here, the type's
+		// rule in force now, is another configuration than the one that numbered it.
+		//
+		// The request to POL has its own key since it states the document type (documentNumberKey): a
+		// command whose key was in flight across that change asks POL afresh instead of replaying an
+		// action of the earlier shape, and POL answers with the number the order has.
+		issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: documentNumberKey(cmd.IdempotencyKey),
+			Sequence: polRef(seq), DocumentType: in.plan.Number.DocumentType, BusinessRef: in.plan.Number.BusinessRef})
 		if err != nil {
 			return moved(err, "/args/sequence", "/args/sequence_ref")
+		}
+		// The binding names the revision that issued the number, which POL's receipt states: the
+		// sequence named here when it issued now, and the rule of the day the order was numbered when
+		// the order had its number.
+		if err = in.plan.IssuedBy(quote.Ref{Kind: issued.Sequence.Kind, ID: issued.Sequence.ConfigID, Revision: issued.Sequence.Revision}); err != nil {
+			return err
 		}
 		in.number = issued.ObjectID
 		return nil
@@ -128,6 +154,14 @@ func (s Service) GenerateOrderDocument(ctx context.Context, cmd api.GenerateOrde
 		g, err := p.Generate(in.number)
 		if err != nil {
 			return action.Outcome{}, err
+		}
+		if cmd.DocumentKind == api.DocumentSalesContract {
+			// One sales order, one number (S7-12): the S/C's number is the order's own. POL issued it
+			// for the order ID, the reference order.activate asks with: an order that has none takes
+			// it here, and an order that has one was given the same.
+			if err = h.o.TakeNumber(in.number); err != nil {
+				return action.Outcome{}, err
+			}
 		}
 		doc, err := h.o.AddDocument(order.Generation{Generated: g, IdempotencyKey: cmd.IdempotencyKey, ControlEpoch: h.q.Control.Epoch,
 			Upstream: upstream}, d.Actor, d.Epoch, now)

@@ -6,6 +6,8 @@ package application
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"slices"
 	"strconv"
@@ -19,6 +21,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	"go.idp.xyz/idp-brant/internal/contexts/inq/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/inq/internal/domain/rfq"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
@@ -59,11 +62,40 @@ func Visible(ctx context.Context, exec bentopg.Executor, d authorization.Decisio
 	return err == nil && r != nil && d.Sees(r.OwnerActor, r.OwnerTeam), err
 }
 
-// Upstream are the contexts INQ reads references from.
+// Upstream are the contexts INQ reads references from, and POL, which numbers its inquiries.
 type Upstream struct {
 	Sources evdapi.Queries
 	Parties ptyapi.Queries
 	Skus    catapi.Queries
+	Numbers Numbers // NumberIssue v1 (R47)
+}
+
+// Numbers is POL's NumberIssue v1 (Context Map R47): number.issue, which POL runs as the actor in
+// the context, in its own transaction (polapi.Commands satisfies it).
+type Numbers interface {
+	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.NumberReceipt, error)
+}
+
+// numberKey is the idempotency key of POL's number.issue for the confirmation sent with key: a
+// retry of the same command replays POL's action, another confirmation of the RFQ gets the number
+// of its business reference back.
+func numberKey(key string) string {
+	sum := sha256.Sum256([]byte(api.CommandConfirmRfq + "\n" + key))
+	return "inq." + hex.EncodeToString(sum[:])[:56]
+}
+
+// numbered returns POL's refusal of a number — the company has no numbering rule in force for
+// inquiries, or several — at the RFQ the confirmation names: the command has no member that chooses
+// a rule, and the reason says what an administrator does.
+func numbered(err error) error {
+	rej, ok := kernel.AsRejection(err)
+	if !ok || len(rej.Fields) == 0 || rej.Fields[0].Path != "/args/document_type" {
+		return err
+	}
+	out := *rej
+	out.Fields = slices.Clone(rej.Fields)
+	out.Fields[0].Path = "/args/id"
+	return &out
 }
 
 // Service runs INQ's use cases. Opportunities is optional (R40): nil means CRM is not composed,
@@ -208,11 +240,53 @@ func (s Service) SaveRfq(ctx context.Context, cmd api.SaveRfq) (api.Receipt, err
 	return s.run(ctx, action.Command{Name: api.CommandSaveRfq, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.RfqID}, cmd, validation, &prepared{h})
 }
 
-// ConfirmRfqScope makes a complete draft ready (Python rfq.confirm_scope).
+// ConfirmRfqScope makes a complete draft ready (Python rfq.confirm_scope) and gives it its formal
+// number (S7-12).
+//
+// Before INQ's transaction — after the ledger authorized the command and found no stored result
+// for its key — Prepare reads the draft and what PTY, CAT and EVD say of its references, runs on
+// the draft as read every check the transaction will run (so a refusal costs no number), and has
+// POL issue the number for the RFQ by the company's rule in force for inquiries (number.issue as
+// the confirming human, NumberIssue v1, R47; no sequence is named, and with no rule in force the
+// confirmation is refused: nothing stands in for it;
+// business reference the RFQ ID: POL returns the number a reference already has, so a
+// confirmation that is rolled back and sent again confirms with the same number, and an RFQ never
+// confirmed leaves a gap in the sequence and nothing else). In the transaction the RFQ is locked,
+// judged again, and stored ready with the number.
 func (s Service) ConfirmRfqScope(ctx context.Context, cmd api.ConfirmRfqScope) (api.Receipt, error) {
 	h := &rfqCommand{s: s, id: cmd.RfqID}
 	var seen int64 // the row version the references were read for
+	var number string
+	verification := func() []rfq.Verification {
+		var verified []rfq.Verification
+		for _, v := range cmd.VerifiedLines {
+			lv := rfq.Verification{LineID: v.LineID}
+			for _, f := range v.Fields {
+				lv.Fields = append(lv.Fields, rfq.VerifiedField(f))
+			}
+			verified = append(verified, lv)
+		}
+		return verified
+	}
+	// confirm judges the confirmation on r, the draft as read or as locked, and makes it ready.
+	confirm := func(ctx context.Context, exec bentopg.Executor, d authorization.Decision, r *rfq.Rfq) ([]rfq.Correction, error) {
+		if err := rfq.Check(r, r != nil && d.Sees(r.OwnerActor, r.OwnerTeam), cmd.ExpectedVersion, rfq.Draft); err != nil {
+			return nil, err
+		}
+		corrections, err := r.Confirm(cmd.EvidenceIDs, verification(), h.facts, d.Actor, d.Epoch)
+		if err != nil {
+			return nil, err
+		}
+		// Design 5.1 rule 1 on the lines as confirmed: a verification may have named a line's SKU, and
+		// a style may have been confirmed since the draft was saved.
+		profile, err := plugin.Canonical(r.DocumentProfile, "/args/id")
+		if err != nil {
+			return nil, err
+		}
+		return corrections, lineProfiles(ctx, exec, profile, r.Lines)
+	}
 	h.prepare = func(ctx context.Context) error {
+		number = ""
 		var stored *rfq.Rfq
 		err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 			var err error
@@ -244,8 +318,26 @@ func (s Service) ConfirmRfqScope(ctx context.Context, cmd api.ConfirmRfqScope) (
 				}
 			}
 		}
-		h.facts, err = s.facts(ctx, customer, contact, skus, sources)
-		return err
+		if h.facts, err = s.facts(ctx, customer, contact, skus, sources); err != nil {
+			return err
+		}
+		// The confirmation as the transaction will judge it, on the draft as read: a draft that is
+		// not confirmed takes no number.
+		err = s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+			_, err := confirm(ctx, exec, d, stored)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		// No sequence is named: POL numbers the inquiry by the company's rule in force for the type.
+		issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(cmd.IdempotencyKey),
+			DocumentType: polapi.DocumentTypeRfq, BusinessRef: cmd.RfqID})
+		if err != nil {
+			return numbered(err)
+		}
+		number = issued.ObjectID
+		return nil
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 		if err := rfq.Check(h.rfq, h.visible(d), cmd.ExpectedVersion, rfq.Draft); err != nil {
@@ -255,25 +347,11 @@ func (s Service) ConfirmRfqScope(ctx context.Context, cmd api.ConfirmRfqScope) (
 			// The draft changed after its references were read; confirming would judge stale facts.
 			return action.Outcome{}, kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
 		}
-		var verified []rfq.Verification
-		for _, v := range cmd.VerifiedLines {
-			lv := rfq.Verification{LineID: v.LineID}
-			for _, f := range v.Fields {
-				lv.Fields = append(lv.Fields, rfq.VerifiedField(f))
-			}
-			verified = append(verified, lv)
-		}
-		corrections, err := h.rfq.Confirm(cmd.EvidenceIDs, verified, h.facts, d.Actor, d.Epoch)
+		corrections, err := confirm(ctx, exec, d, h.rfq)
 		if err != nil {
 			return action.Outcome{}, err
 		}
-		// Design 5.1 rule 1 on the lines as confirmed: a verification may have named a line's SKU, and
-		// a style may have been confirmed since the draft was saved.
-		profile, err := plugin.Canonical(h.rfq.DocumentProfile, "/args/id")
-		if err != nil {
-			return action.Outcome{}, err
-		}
-		if err = lineProfiles(ctx, exec, profile, h.rfq.Lines); err != nil {
+		if err = h.rfq.TakeNumber(number); err != nil {
 			return action.Outcome{}, err
 		}
 		out, err := h.save(ctx, exec, true, api.EventRfqScopeConfirmed)
@@ -426,6 +504,7 @@ func (h *rfqCommand) outcome(event string) action.Outcome {
 		fields["customer_party_id"], fields["customer_row_version"] = r.CustomerID, r.Confirmation.CustomerVersion
 		fields["contact_id"], fields["contact_row_version"] = r.ContactID, r.Confirmation.ContactVersion
 		fields["lines"], fields["source_ids"] = lines, r.Sources
+		fields["number"] = r.Number // the inquiry's formal number (S7-12)
 	}
 	out.Events = []action.Event{{Type: event, AggregateType: "CustomerRfq", AggregateID: r.ID, AggregateVersion: r.RowVersion, Fields: fields}}
 	return out
@@ -465,7 +544,7 @@ func (s Service) GetRfq(ctx context.Context, id string) (api.RfqView, error) {
 		if r == nil || !d.Sees(r.OwnerActor, r.OwnerTeam) {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
-		v = api.RfqView{RfqID: r.ID, Status: string(r.Status), RowVersion: r.RowVersion, CustomerID: r.CustomerID, ContactID: r.ContactID,
+		v = api.RfqView{RfqID: r.ID, Number: r.Number, Status: string(r.Status), RowVersion: r.RowVersion, CustomerID: r.CustomerID, ContactID: r.ContactID,
 			OpportunityID: r.OpportunityID, DocumentProfile: r.DocumentProfile, SourceIDs: nonNil(r.Sources), UnresolvedFields: nonNil(r.Unresolved),
 			Lines: []api.RfqLineView{}, Corrections: []api.Correction{}}
 		for _, l := range r.Lines {
@@ -592,7 +671,7 @@ func (s Service) ListRfqs(ctx context.Context, q api.RfqQuery) (api.RfqPage, err
 	out := api.RfqPage{Rfqs: []api.RfqSummary{}}
 	err := s.Ledger.Read(ctx, CommandListRfqs, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 		scope, _ := bento.ScopeFromContext(ctx)
-		rows, err := postgres.List(ctx, exec, scope, postgres.ListFilter{Status: q.Status, CustomerID: q.CustomerID,
+		rows, err := postgres.List(ctx, exec, scope, postgres.ListFilter{Status: q.Status, CustomerID: q.CustomerID, Number: q.Number,
 			DataScope: string(d.DataScope), ActorID: d.Actor.ID, Team: d.Team, After: after, Limit: size + 1})
 		if err != nil {
 			return err
@@ -603,7 +682,7 @@ func (s Service) ListRfqs(ctx context.Context, q api.RfqQuery) (api.RfqPage, err
 			out.Next = kernel.ListCursor{At: last.UpdatedAt, ID: last.ID}.String()
 		}
 		for _, r := range rows {
-			out.Rfqs = append(out.Rfqs, api.RfqSummary{RfqID: r.ID, Status: r.Status, RowVersion: r.RowVersion, CustomerID: r.CustomerID,
+			out.Rfqs = append(out.Rfqs, api.RfqSummary{RfqID: r.ID, Number: r.Number, Status: r.Status, RowVersion: r.RowVersion, CustomerID: r.CustomerID,
 				ContactID: r.ContactID, DocumentProfile: r.DocumentProfile, Unresolved: r.Unresolved, OwnerActorID: r.OwnerActor,
 				UpdatedAt: r.UpdatedAt})
 		}

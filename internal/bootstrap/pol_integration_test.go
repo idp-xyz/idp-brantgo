@@ -600,7 +600,8 @@ func TestSameBusinessReferenceKeepsItsNumber(t *testing.T) {
 	if first.ObjectID != "QT-"+year+"-00001" || again.ObjectID != first.ObjectID || again.Replayed || first.Status != polapi.StatusIssued {
 		t.Fatalf("first %+v, again %+v", first, again)
 	}
-	other := w.sequence(editor, reviewer, "quote.seq.2", "Q2-")
+	other := w.legacySequence("quote.seq.2", polapi.NumberSequence{DocumentType: polapi.DocumentTypeQuote, Prefix: "Q2-", Width: 5,
+		Reset: polapi.ResetAnnual, TimeZone: "Asia/Shanghai"})
 	_, err = w.c.POL.IssueNumber(editor, polapi.IssueNumber{IdempotencyKey: w.key(), Sequence: other, BusinessRef: "quote1"})
 	if code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/business_ref" {
 		t.Fatalf("another sequence: %v", err)

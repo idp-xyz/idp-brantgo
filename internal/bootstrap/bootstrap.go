@@ -288,7 +288,7 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		db, err = p.newDB()
 	}
 	if err == nil {
-		c.INQ, err = inq.New(db, c.EVD, c.PTY, c.CAT)
+		c.INQ, err = inq.New(db, c.EVD, c.PTY, c.CAT, c.POL)
 		if err == nil && c.CRM != nil {
 			c.INQ.SetOpportunityLookup(c.CRM)
 		}
@@ -315,7 +315,7 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 	if err == nil {
 		// STL's CreditGuard v1 (R57) and CNX's TradeComplianceGuard v1 (R58) are guard functions TRD
 		// runs with its own executor: TRD is composed before STL and CNX, which read its orders.
-		c.TRD, err = trd.New(db, trd.Upstream{Sources: c.EVD, Parties: c.PTY, Profiles: c.PTY, Skus: c.CAT, Configs: c.POL, Numbers: c.POL,
+		c.TRD, err = trd.New(db, trd.Upstream{Sources: c.EVD, Parties: c.PTY, Profiles: c.PTY, Skus: c.CAT, Configs: c.POL, Numbers: c.POL, NumberChecks: c.POL,
 			Rfqs: c.INQ, Snapshots: c.CST, Contexts: c.CST, Prices: c.POL, Credit: trd.STLCreditGuard(), TradeCompliance: trd.CNXTradeComplianceGuard(),
 			Shipments: trd.FULShipmentFacts(), Commitments: trd.PURDownstreamCommitments()})
 		if err == nil {

@@ -259,6 +259,23 @@ type DecideOrderReview struct {
 // ActivateOrder activates draft order OrderID on approved review ReviewID (Python order.activate,
 // with the formalization approval read from the revision's commit evidence rather than restated).
 // Human only.
+//
+// The activation gives the order its own formal number (S7-12; POL document type order): the
+// number of the sales contract, which is not the number of the quote the order converts. POL
+// issues it before TRD's transaction, as the activating human (number.issue, NumberIssue v1,
+// Context Map R15), for the order ID as business reference — the reference
+// order.document.generate numbers the sales contract document with. One order therefore has one
+// number, on the order and on its S/C alike, whichever of the two commands runs first; an
+// activation tried again gets the same one; several orders converted from one quote get one each.
+//
+// The command names no sequence: the company's numbering rule in force for document type order
+// numbers the order, and there is no other way (the owner's decision of 2026-12-02) — not the
+// quote's number in its place, not the standard template, not a retired rule. An order that has
+// its number (its S/C was generated first, or an activation was rolled back after POL answered)
+// keeps it whatever happened to the rule since. A company with no rule in force for orders is
+// refused CONFIG_NOT_ACTIVE, and one that has several from before that invariant
+// BUSINESS_KEY_CONFLICT, at /args/order_id, each with a reason that says what an administrator
+// does (设置 › 单据编号); the order stays a draft and nothing is taken.
 type ActivateOrder struct {
 	IdempotencyKey  string
 	OrderID         string
@@ -593,12 +610,27 @@ type Risk struct {
 // active (WBS S3-15), its later revisions, amendments, their commit evidence and how it ended.
 // DocumentProfile is the document profile the order took from its quote when it was prepared
 // (generic or apparel; ADR-BR-EXT-003), which never changes.
+//
+// An order shows two numbers (S7-12):
+//
+//   - OrderNumber is the order's own formal number, the number of the sales contract (POL document
+//     type order). The order takes it when it is activated, or earlier when its sales contract
+//     document is generated first; every S/C among Documents carries the same one. It is empty for
+//     a draft that has neither been activated nor had its S/C generated, and for an order that was
+//     activated before orders were numbered and has no S/C: such an order keeps none.
+//   - QuoteNumber is the number of the formal quote document the order converts, bound when the
+//     order is prepared, with BusinessRevision, BusinessHash and DocumentSHA256. Several orders
+//     converted from one quote share it. Number is the same value under the name it had before the
+//     order had a number of its own; it stays for the readers that have it, and a new reader takes
+//     QuoteNumber.
 type OrderView struct {
 	OrderID           string
+	OrderNumber       string
 	DocumentProfile   string
 	QuoteID           string
 	BusinessRevision  int64
 	BusinessHash      string
+	QuoteNumber       string
 	Number            string
 	DocumentSHA256    string
 	AcceptanceID      string
@@ -699,7 +731,15 @@ type OrderClosureView struct {
 // OrderCheck says what order.activate would decide now on review ReviewID ("" for no review),
 // without changing anything: the upstream risks found now (what an approval acknowledges, one by
 // one), the risks the review's approval does not acknowledge, and Code and Path, the first refusal
-// activation would give ("" when it would activate). CheckedAt is the instant.
+// activation would give ("" when it would activate), with Reason when the refusal states one.
+// CheckedAt is the instant.
+//
+// The refusals are the command's, from the functions the command decides with, in its order: what
+// TRD's transaction judges, and then the order's number (S7-12) — POL is asked what number.issue
+// would answer for the order now (NumberIssue v1's check; nothing is issued), so an order whose
+// company has no numbering rule in force for orders, several, or a rule that is exhausted is not
+// Activatable, with POL's code and reason at /args/order_id. What it does not say is whether the
+// caller may run order.activate or issue numbers: those are the command's authorizations.
 type OrderCheck struct {
 	OrderID        string
 	Status         string
@@ -712,6 +752,7 @@ type OrderCheck struct {
 	Activatable    bool
 	Code           string
 	Path           string
+	Reason         string
 	CheckedAt      time.Time
 }
 

@@ -761,11 +761,14 @@ func (w *fulWorld) docFixture() *docFixture {
 		[]string{"seller", "buyer", "identity", "shipment", "lines", "totals", "terms", "notes"})
 	f.pl = template("fixture.pl", polapi.ShipmentDocumentPackingList, "PACKING LIST",
 		[]string{"seller", "buyer", "identity", "shipment", "packages", "totals", "marks", "notes"})
-	sequence := func(id, documentType, prefix string) polapi.ConfigRef {
-		return w.configure(ed, rv, polapi.KindNumberSequence, id, 0, w.win.from, time.Time{}, polapi.ConfigData{NumberSequence: &polapi.NumberSequence{
-			DocumentType: documentType, Prefix: prefix, Width: 5, Reset: polapi.ResetAnnual, TimeZone: "Asia/Shanghai"}}, true)
+	// The world has its rules for invoices and packing lists (ci.seq, pl.seq); the fixture's own
+	// sequences, which keep the numbers its tests count apart from theirs, are a second sequence of
+	// each type: stored as a company from before the one-rule invariant has them (legacySequence).
+	// shipment_document.prepare names the sequence it issues from.
+	legacy := func(id, documentType, prefix string) polapi.ConfigRef {
+		return w.legacySequence(id, polapi.NumberSequence{DocumentType: documentType, Prefix: prefix, Width: 5, Reset: polapi.ResetAnnual, TimeZone: "Asia/Shanghai"})
 	}
-	f.ciSeq, f.plSeq = sequence("fixture.ci.seq", polapi.DocumentTypeInvoice, "FCI-"), sequence("fixture.pl.seq", polapi.DocumentTypePackingList, "FPL-")
+	f.ciSeq, f.plSeq = legacy("fixture.ci.seq", polapi.DocumentTypeInvoice, "FCI-"), legacy("fixture.pl.seq", polapi.DocumentTypePackingList, "FPL-")
 	docFixtures.Store(w, f)
 	return f
 }

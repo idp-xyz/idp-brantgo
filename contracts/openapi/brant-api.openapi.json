@@ -44741,6 +44741,15 @@
             }
           },
           {
+            "in": "query",
+            "name": "number",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
             "description": "The next of the previous page",
             "in": "query",
             "name": "after",
@@ -44789,6 +44798,10 @@
                             "type": "string"
                           },
                           "document_profile": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "number": {
                             "minLength": 1,
                             "type": "string"
                           },
@@ -44870,7 +44883,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the customer RFQs the caller sees, most recently changed first (?status=, ?customer_id=, ?after=, ?limit=)",
+        "summary": "A page of the customer RFQs the caller sees, most recently changed first, each with its formal number once its scope is confirmed; number keeps the inquiry that has this number (?status=, ?customer_id=, ?number=, ?after=, ?limit=)",
         "tags": [
           "inq"
         ]
@@ -45144,6 +45157,10 @@
                       },
                       "type": "array"
                     },
+                    "number": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "ok": {
                       "type": "boolean"
                     },
@@ -45237,7 +45254,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A customer RFQ",
+        "summary": "A customer RFQ. number is its formal number, taken when its scope is confirmed: absent for a draft, and for an inquiry confirmed before inquiries were numbered",
         "tags": [
           "inq"
         ]
@@ -47678,6 +47695,10 @@
                         "minLength": 1,
                         "type": "string"
                       },
+                      "document_type": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "sequence": {
                         "additionalProperties": false,
                         "properties": {
@@ -48498,6 +48519,73 @@
                                   },
                                   "type": "object"
                                 },
+                                "draft": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "collides_with": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "revision": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "publication_refusal": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "code": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "reason": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "revision": {
+                                      "type": "integer"
+                                    },
+                                    "rule_of_type": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "revision": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "id"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
                                 "id": {
                                   "minLength": 1,
                                   "type": "string"
@@ -48668,7 +48756,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "The catalogue of the business documents that are numbered: each with its code, its name, its context, the commands at which its number is taken and those that take one today (numbered), its standard rule (standard_template, standard_reset), and every number sequence the company has of the type with what it is now (state: in_force, active when published and not valid now, draft, ended), the one in force first, the ended last; a sequence in force states in current what it produces at at (template, reset, time_zone, period, last_value, next or next_refusal), from the functions the preview of that revision uses; standard_draft, the arguments of the config.save_draft that adopts the standard rule, is present when no sequence of the type is in force, published or a draft and the company's profile in force states its time zone",
+        "summary": "The catalogue of the business documents that are numbered: each with its code, its name, its context, the commands at which its number is taken and those that take one today (numbered), its standard rule (standard_template, standard_reset), and every number sequence the company has of the type with what it is now (state: in_force, active when published and not valid now, draft, ended), the one in force first, the ended last. A document type has one numbering rule in a company: config.publish admits no second sequence of a type, so at most one is in_force or active, and it is the rule the commands that number the type use (a company from before that invariant may show several, and those commands are then refused until all but one are retired). A sequence with a draft states in draft what the publication of that draft would answer, as the preview of the draft does (revision, publication_refusal, rule_of_type, collides_with). A sequence in force states in current what it produces at at (template, reset, time_zone, period, last_value, next or next_refusal), from the functions the preview of that revision uses; standard_draft, the arguments of the config.save_draft that adopts the standard rule, is present when no sequence of the type is in force, published or a draft and the company's profile in force states its time zone",
         "tags": [
           "pol"
         ]
@@ -49212,6 +49300,10 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "numbers_at_local": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "ok": {
                       "type": "boolean"
                     },
@@ -49240,6 +49332,26 @@
                     "reset": {
                       "minLength": 1,
                       "type": "string"
+                    },
+                    "rule_of_type": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "type": "object"
                     },
                     "sequence": {
                       "additionalProperties": false,
@@ -49349,7 +49461,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "What a stored revision of a number sequence produces, a draft included, as number.issue and config.publish would decide and issuing nothing: the template the numbering library is given, the reset it derives, the capacity; sequence_refusal, what number.issue answers at at for the revision itself (a draft is CONFIG_NOT_ACTIVE); numbers_at, the instant the numbers are formed for (at, or the first instant of the revision's validity when that has not begun; absent with the numbers for a revision that will never issue again), and as of it the period, the counter's last_value, next (next_refusal when none can be formed), last_number of the period and next_period with its first instant and first number. For a draft, publication_refusal is what config.publish would answer at at whoever published it: the first rejection that depends on the stored draft and the company's state alone, from the command's own judgement (its content as today's rules judge it, CONFIG_EXPIRED at /args/revision while its validity does not contain at, its references, and BUSINESS_KEY_CONFLICT when another format the company published can form the same numbers, with that sequence revision in collides_with, which is stated also while an earlier rejection is the one answered). It does not cover what only a publication knows: the publisher's permission to publish the kind, the independence of the publisher from the draft's last editor (INDEPENDENT_REVIEW_REQUIRED), the expected version, and the evidence cited and whether the publisher reads it",
+        "summary": "What a stored revision of a number sequence produces, a draft included, as number.issue and config.publish would decide and issuing nothing: the template the numbering library is given, the reset it derives, the capacity; sequence_refusal, what number.issue answers at at for the revision itself (a draft is CONFIG_NOT_ACTIVE); numbers_at, the instant the numbers are formed for (at, or the first instant of the revision's validity when that has not begun; absent with the numbers, last_value included, for a revision that will never issue again), numbers_at_local, that instant in the sequence's time zone, and as of it the period, the counter's last_value, next (next_refusal when none can be formed), last_number of the period and next_period with its first instant and first number. For a draft, publication_refusal is what config.publish would answer at at whoever published it: the first rejection that depends on the stored draft and the company's state alone, from the command's own judgement (its content as today's rules judge it, CONFIG_EXPIRED at /args/revision while its validity does not contain at, its references, BUSINESS_KEY_CONFLICT at /args/data/document_type while another sequence is the numbering rule of its document type, with that sequence revision in rule_of_type, and BUSINESS_KEY_CONFLICT when another format the company published can form the same numbers, with that sequence revision in collides_with; both are stated also while an earlier rejection is the one answered). It does not cover what only a publication knows: the publisher's permission to publish the kind, the independence of the publisher from the draft's last editor (INDEPENDENT_REVIEW_REQUIRED), the expected version, and the evidence cited and whether the publisher reads it",
         "tags": [
           "pol"
         ]
@@ -102706,6 +102818,15 @@
           },
           {
             "in": "query",
+            "name": "order_number",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "open_review",
             "required": false,
             "schema": {
@@ -102771,10 +102892,18 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "order_number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "order_revision": {
                             "type": "integer"
                           },
                           "quote_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "quote_number": {
                             "minLength": 1,
                             "type": "string"
                           },
@@ -102845,7 +102974,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the orders the caller sees, most recently changed first; open_review keeps the orders with a review waiting for a decision (?status=, ?quote_id=, ?open_review=true, ?after=, ?limit=)",
+        "summary": "A page of the orders the caller sees, most recently changed first; open_review keeps the orders with a review waiting for a decision, order_number the order that has this number of its own. order_number is the order's own formal number, absent until it has one; quote_number is the number of the quote it converts, and number that same value under its earlier name (?status=, ?quote_id=, ?order_number=, ?open_review=true, ?after=, ?limit=)",
         "tags": [
           "trd"
         ]
@@ -103007,6 +103136,10 @@
                               }
                             },
                             "type": "object"
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "type": "string"
                           },
                           "open_items": {
                             "items": {
@@ -103537,6 +103670,10 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "order_number": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "order_revision": {
                       "type": "integer"
                     },
@@ -103563,6 +103700,10 @@
                       "type": "string"
                     },
                     "quote_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "quote_number": {
                       "minLength": 1,
                       "type": "string"
                     },
@@ -103877,7 +104018,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A sales order: its binding, the exact snapshot bytes (verified on read), reviews with acknowledged risks, commit evidence and closure",
+        "summary": "A sales order: its binding, the exact snapshot bytes (verified on read), reviews with acknowledged risks, commit evidence and closure. order_number is the order's own formal number, the number of its sales contract, taken when the order is activated or its sales contract generated, whichever is first: absent before, and for an order activated before orders were numbered that has no sales contract. quote_number is the number of the quote it converts; number is that same value under its earlier name. An applied amendment carries its own number",
         "tags": [
           "trd"
         ]
@@ -103926,6 +104067,10 @@
                       "type": "string"
                     },
                     "path": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "reason": {
                       "minLength": 1,
                       "type": "string"
                     },

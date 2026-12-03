@@ -69,15 +69,19 @@ var (
 // froze, R11); and the guards of STL (CreditGuard v1, R57) and CNX (TradeComplianceGuard v1, R58)
 // that order.activate and order.amendment.apply call inside TRD's transaction.
 type Upstream struct {
-	Sources   evdapi.Queries
-	Parties   ptyapi.Queries
-	Profiles  ptyapi.ProfileQueries
-	Skus      catapi.Queries
-	Configs   polapi.Queries
-	Numbers   polapi.Commands // number.issue for the formal documents, as the acting human
-	Rfqs      inqapi.RfqLookups
-	Snapshots cstapi.SnapshotLookups
-	Contexts  cstapi.Lookups
+	Sources  evdapi.Queries
+	Parties  ptyapi.Queries
+	Profiles ptyapi.ProfileQueries
+	Skus     catapi.Queries
+	Configs  polapi.Queries
+	Numbers  polapi.Commands // number.issue for the formal documents, as the acting human
+	// NumberChecks is the read that says what number.issue would answer (polapi.NumberingQueries),
+	// which order.check asks so that it does not call an order activatable that would be refused its
+	// number (S7-12).
+	NumberChecks polapi.NumberingQueries
+	Rfqs         inqapi.RfqLookups
+	Snapshots    cstapi.SnapshotLookups
+	Contexts     cstapi.Lookups
 	// Prices is POL's lookup of the sales price list (polapi.SalesPriceQueries), which the price
 	// proposal reads before TRD's transaction (R15; owner decision 2026-11-18).
 	Prices polapi.SalesPriceQueries
@@ -144,7 +148,7 @@ func (m *Module) UsePlugins(registry *plugin.Registry, styles catapi.StyleLookup
 // WBS S3-02). A TRD without the credit or the trade compliance guard is refused: an order would
 // activate with a recorded gap where TRD-INV-022 and TRD-INV-023 ask for a verdict.
 func New(db *bentopg.DB, up Upstream) (*Module, error) {
-	if up.Sources == nil || up.Parties == nil || up.Profiles == nil || up.Skus == nil || up.Configs == nil || up.Numbers == nil ||
+	if up.Sources == nil || up.Parties == nil || up.Profiles == nil || up.Skus == nil || up.Configs == nil || up.Numbers == nil || up.NumberChecks == nil ||
 		up.Rfqs == nil || up.Snapshots == nil || up.Contexts == nil || up.Prices == nil {
 		return nil, errors.New("trd: module needs the lookups of EVD, PTY, CAT, POL (with its sales price list), INQ and CST and POL's number.issue")
 	}
@@ -167,7 +171,7 @@ func New(db *bentopg.DB, up Upstream) (*Module, error) {
 		Orders: application.OrderGuards{Credit: up.Credit, TradeCompliance: up.TradeCompliance},
 		Facts:  application.OrderFacts{Shipments: up.Shipments, Commitments: up.Commitments},
 		Upstream: application.Upstream{Sources: up.Sources, Parties: up.Parties, Profiles: up.Profiles, Skus: up.Skus, Configs: up.Configs,
-			Numbers: up.Numbers, Rfqs: up.Rfqs, Snapshots: up.Snapshots, Contexts: up.Contexts, Prices: up.Prices},
+			Numbers: up.Numbers, NumberChecks: up.NumberChecks, Rfqs: up.Rfqs, Snapshots: up.Snapshots, Contexts: up.Contexts, Prices: up.Prices},
 		Ledger: &action.Ledger{
 			DB: db, Schema: postgres.Schema, Source: api.Source, Authorizer: authorization.Authorizer{Policy: policy},
 			Outbox: outbox, Clock: clock, ReplayRead: application.CommandGetQuote, Visible: application.Visible,

@@ -53,11 +53,12 @@ func TestTheCatalogueIsTheRegisterAndTheDesignsTable(t *testing.T) {
 	}
 }
 
-// Which documents take a number today, as the code of TRD, PUR and FUL has it (read for S7-11): the
-// quote at its formalization, the purchase order at its issue, the commercial invoice and the
-// packing list when the shipment documents are prepared, the proforma invoice and, as the number of
-// the sales contract document, the order when an order document is generated. Nothing else yet;
-// S7-12 changes this row by row.
+// Which documents take a number today, as the code of TRD, PUR, FUL and INQ has it: the quote at its
+// formalization, the purchase order at its issue, the commercial invoice and the packing list when
+// the shipment documents are prepared, the proforma invoice when it is generated and, from the
+// first batch of S7-12, the customer inquiry when its scope is confirmed, the sales order when it
+// is activated or its sales contract generated (one number, whichever comes first) and the contract
+// amendment when it is applied. S7-12 changes the rest row by row.
 func TestWhatIsNumberedToday(t *testing.T) {
 	want := map[string][]string{
 		DocumentTypeQuote:           {"quote.activate", "quote.replace"},
@@ -65,7 +66,9 @@ func TestWhatIsNumberedToday(t *testing.T) {
 		DocumentTypeInvoice:         {"shipment_document.prepare"},
 		DocumentTypePackingList:     {"shipment_document.prepare"},
 		DocumentTypeProformaInvoice: {"order.document.generate"},
-		DocumentTypeOrder:           {"order.document.generate"},
+		DocumentTypeRfq:             {"rfq.confirm_scope"},
+		DocumentTypeOrder:           {"order.activate", "order.document.generate"},
+		DocumentTypeOrderAmendment:  {"order.amendment.apply"},
 	}
 	for _, d := range DocumentTypes() {
 		if !slices.Equal(d.NumberedBy, want[d.Code]) {

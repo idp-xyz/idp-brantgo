@@ -1,6 +1,7 @@
 package orderdoc
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,6 +43,7 @@ type Plan struct {
 	GeneratedAt   time.Time
 	template      Template
 	sheet         sheet
+	issuedBy      *quote.Ref // the sequence revision that issued the number, when POL said (IssuedBy)
 }
 
 // Prepare checks order revision r, template t and the facts for a document generated at instant
@@ -105,12 +107,32 @@ type Generated struct {
 	Binding Binding
 }
 
+// IssuedBy records the POL number_sequence revision that issued the plan's number, as POL's receipt
+// states it (S7-12). The sequence the request names is the document type's rule in force; the
+// number of an order that has its number — from its activation, or an earlier revision's document
+// — was issued by the rule of that day, which may have been retired and replaced since. The
+// binding states the revision that issued the number, never one that could not have formed it.
+func (p *Plan) IssuedBy(sequence quote.Ref) error {
+	if sequence.Kind != quote.KindNumberSequence || !kernel.ValidIdentifier(sequence.ID) || sequence.Revision < 1 {
+		return errors.New("trd: a document number is issued by a number sequence revision") // POL's receipt is not one: a fault, no rejection
+	}
+	p.issuedBy = &sequence
+	return nil
+}
+
 // Generate renders the plan's document with number, the number POL issued for Number: a number
 // that is not 1–64 letters, digits, '.', '_' or '-' starting with a letter or digit is
 // REFERENCE_INVALID at /number; nothing else can fail. The file is "<number>-r<order revision>.txt".
+//
+// The binding names the sequence revision the number was issued from: the one the request names
+// (Number.Sequence), unless POL said the number came from another (IssuedBy).
 func (p *Plan) Generate(number string) (*Generated, error) {
 	if !kernel.ValidIdentifier(number) || strings.Contains(number, ":") {
 		return nil, fail(kernel.CodeReferenceInvalid, "/number", "A document number is 1-64 letters, digits, '.', '_' or '-'")
+	}
+	issuedBy := p.Number.Sequence
+	if p.issuedBy != nil {
+		issuedBy = *p.issuedBy
 	}
 	s := p.sheet
 	s.number = number
@@ -118,7 +140,7 @@ func (p *Plan) Generate(number string) (*Generated, error) {
 	file := File{Name: number + "-r" + strconv.FormatInt(p.OrderRevision, 10) + fileExtension, MimeType: MimeText, Content: content,
 		SHA256: quote.Hash(content), Size: len(content)}
 	return &Generated{File: file, Binding: Binding{OrderID: p.OrderID, OrderRevision: p.OrderRevision, OrderHash: p.OrderHash,
-		DocumentKind: p.DocumentKind, Number: number, Sequence: p.Number.Sequence, BusinessRef: p.Number.BusinessRef, Template: p.Template,
+		DocumentKind: p.DocumentKind, Number: number, Sequence: issuedBy, BusinessRef: p.Number.BusinessRef, Template: p.Template,
 		TemplateHash: p.TemplateHash, RendererVersion: RendererVersion, GeneratedAt: kernel.FormatTimestamp(p.GeneratedAt), FileName: file.Name,
 		MimeType: file.MimeType, ContentSHA256: file.SHA256, SizeBytes: file.Size}}, nil
 }

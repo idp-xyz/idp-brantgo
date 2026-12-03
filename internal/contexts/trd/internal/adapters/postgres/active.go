@@ -76,7 +76,7 @@ func loadAmendments(ctx context.Context, exec bentopg.Executor, t, c string, o *
 	rows, err := exec.Query(ctx, `SELECT amendment_id, content, amendment_hash, status, version, preparations, submitted_by_kind,
 		submitted_by_id, submit_epoch, submitted_at, decided_by_kind, decided_by_id, decide_epoch, decided_at, decision_reason,
 		decision_evidence, applied_by_kind, applied_by_id, apply_epoch, applied_at, applied_revision, withdrawn_by_kind, withdrawn_by_id,
-		withdraw_epoch, withdrawn_at, withdraw_reason, withdraw_evidence
+		withdraw_epoch, withdrawn_at, withdraw_reason, withdraw_evidence, coalesce(number, '')
 		FROM brant_trd.sales_order_amendment WHERE tenant_id = $1 AND company_id = $2 AND order_id = $3 ORDER BY created_at, amendment_id`,
 		t, c, o.ID)
 	if err != nil {
@@ -89,7 +89,7 @@ func loadAmendments(ctx context.Context, exec bentopg.Executor, t, c string, o *
 		var sEpoch, dEpoch, pEpoch, pRevision, wEpoch *int64
 		var sAt, dAt, pAt, wAt *time.Time
 		if err := row.Scan(&a.ID, &content, &a.Hash, &status, &a.Version, &preps, &sKind, &sID, &sEpoch, &sAt, &dKind, &dID, &dEpoch, &dAt,
-			&dReason, &dProofs, &pKind, &pID, &pEpoch, &pAt, &pRevision, &wKind, &wID, &wEpoch, &wAt, &wReason, &wProofs); err != nil {
+			&dReason, &dProofs, &pKind, &pID, &pEpoch, &pAt, &pRevision, &wKind, &wID, &wEpoch, &wAt, &wReason, &wProofs, &a.Number); err != nil {
 			return nil, err
 		}
 		a.Status = amendment.Status(status)
@@ -337,12 +337,14 @@ func writeAmendment(ctx context.Context, exec bentopg.Executor, t, c string, a *
 	if err = add(a.Withdrawn, true); err != nil {
 		return err
 	}
+	cols = append(cols, a.Number)
 	tag, err := exec.Exec(ctx, `UPDATE brant_trd.sales_order_amendment SET base_revision = $6, base_hash = $7, content = $8,
 		amendment_hash = $9, status = $10, version = $11, preparations = $12, updated_at = $13,
 		submitted_by_kind = $14, submitted_by_id = $15, submit_epoch = $16, submitted_at = $17,
 		decided_by_kind = $18, decided_by_id = $19, decide_epoch = $20, decided_at = $21, decision_reason = $22, decision_evidence = $23,
 		decision = $24, applied_by_kind = $25, applied_by_id = $26, apply_epoch = $27, applied_at = $28, applied_revision = $29,
-		withdrawn_by_kind = $30, withdrawn_by_id = $31, withdraw_epoch = $32, withdrawn_at = $33, withdraw_reason = $34, withdraw_evidence = $35
+		withdrawn_by_kind = $30, withdrawn_by_id = $31, withdraw_epoch = $32, withdrawn_at = $33, withdraw_reason = $34, withdraw_evidence = $35,
+		number = nullif($36, '')
 		WHERE tenant_id = $1 AND company_id = $2 AND order_id = $3 AND amendment_id = $4 AND version = $5`, cols...)
 	if err != nil {
 		return err

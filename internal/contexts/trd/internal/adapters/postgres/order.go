@@ -21,7 +21,7 @@ import (
 
 const orderColumns = `order_id, quote_id, slot, revision, business_hash, number, document_sha256, acceptance_id, acceptance_version,
 	arrival_at, arrival_basis, expires_at, order_revision, snapshot, snapshot_hash, order_hash, status, row_version, prepared_by_kind,
-	prepared_by_id, prepare_epoch, prepared_at, coalesce(activated_review_id, ''), document_profile`
+	prepared_by_id, prepare_epoch, prepared_at, coalesce(activated_review_id, ''), document_profile, coalesce(order_number, '')`
 
 // LoadOrder returns order id with its reviews, commit evidence and closure, or nil, locking the
 // order row as lock says.
@@ -112,7 +112,7 @@ func loadOrder(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, w
 		string(lock), t, c, arg).Scan(&o.ID, &o.Source.QuoteID, &o.Slot, &o.Source.Revision, &o.Source.BusinessHash, &o.Source.Number,
 		&o.Source.DocumentSHA256, &o.Source.AcceptanceID, &o.Source.AcceptanceVersion, &o.Source.ArrivalAt, &o.Source.ArrivalBasis,
 		&o.Source.ExpiresAt, &o.OrderRevision, &snapshot, &o.SnapshotHash, &o.OrderHash, &status, &o.RowVersion, &kind, &o.Prepared.By.ID,
-		&o.Prepared.Epoch, &o.Prepared.At, &o.ActivatedReview, &o.DocumentProfile)
+		&o.Prepared.Epoch, &o.Prepared.At, &o.ActivatedReview, &o.DocumentProfile, &o.Number)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -275,6 +275,21 @@ func SaveOrder(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, o
 	// The active order's writes come before the order's own update, which the trigger checks against
 	// them: the revision an apply produced, then the amendments (the applied one names that revision),
 	// the apply's commit evidence, and how the order ended.
+	// The order's own number (S7-12), taken by this command: set once, by itself and before the S/C
+	// document that carries it and the activation that requires it (the trigger checks both against
+	// it). It moves neither the row version nor the update time: order.document.generate moves
+	// neither.
+	if o.NumberFresh {
+		tag, err := exec.Exec(ctx, `UPDATE brant_trd.sales_order SET order_number = $4
+			WHERE tenant_id = $1 AND company_id = $2 AND order_id = $3 AND order_number IS NULL`, t, c, o.ID, o.Number)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrConflict
+		}
+		o.NumberFresh = false
+	}
 	if err := saveActive(ctx, exec, t, c, o, at); err != nil {
 		return err
 	}

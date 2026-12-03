@@ -13,6 +13,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	"go.idp.xyz/idp-brant/internal/contexts/inq/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/inq/internal/application"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
@@ -33,11 +34,12 @@ var (
 	_ api.RfqLookups       = (*Module)(nil)
 )
 
-// New wires INQ to db, a transaction owner that belongs to INQ alone, and to the queries of its
-// upstream contexts EVD, PTY and CAT.
-func New(db *bentopg.DB, sources evdapi.Queries, parties ptyapi.Queries, skus catapi.Queries) (*Module, error) {
-	if sources == nil || parties == nil || skus == nil {
-		return nil, errors.New("inq: module needs the queries of EVD, PTY and CAT")
+// New wires INQ to db, a transaction owner that belongs to INQ alone, to the queries of its
+// upstream contexts EVD, PTY and CAT, and to POL's commands for NumberIssue v1 (R47): POL numbers
+// an inquiry when its scope is confirmed.
+func New(db *bentopg.DB, sources evdapi.Queries, parties ptyapi.Queries, skus catapi.Queries, numbers polapi.Commands) (*Module, error) {
+	if sources == nil || parties == nil || skus == nil || numbers == nil {
+		return nil, errors.New("inq: module needs the queries of EVD, PTY and CAT and POL's commands")
 	}
 	policy, err := authorization.NewPolicy(application.Rules()...)
 	if err != nil {
@@ -49,7 +51,7 @@ func New(db *bentopg.DB, sources evdapi.Queries, parties ptyapi.Queries, skus ca
 	}
 	clock := bento.SystemClock{}
 	return &Module{application.Service{Clock: clock,
-		Upstream: application.Upstream{Sources: sources, Parties: parties, Skus: skus},
+		Upstream: application.Upstream{Sources: sources, Parties: parties, Skus: skus, Numbers: numbers},
 		Ledger: &action.Ledger{
 			DB: db, Schema: postgres.Schema, Source: api.Source, Authorizer: authorization.Authorizer{Policy: policy},
 			Outbox: outbox, Clock: clock, ReplayRead: application.CommandGetRfq, Visible: application.Visible,

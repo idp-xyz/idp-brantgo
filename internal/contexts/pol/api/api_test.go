@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -62,6 +63,25 @@ func TestReferencesAndQueries(t *testing.T) {
 	}
 	if got := code(IssueNumber{IdempotencyKey: "k", Sequence: ConfigRef{Kind: KindCurrency, ConfigID: "USD", Revision: 1}, BusinessRef: "q"}.Validate()); got != "SCHEMA_INVALID /args/sequence/kind" {
 		t.Fatal(got)
+	}
+	// A request names the sequence, the document type or both (S7-12); neither is a request without
+	// its sequence, as it was, and a type POL does not number is not a type.
+	for want, cmd := range map[string]IssueNumber{
+		"OK":                                 {IdempotencyKey: "k", DocumentType: DocumentTypeOrder, BusinessRef: "order1"},
+		"OK ":                                {IdempotencyKey: "k", Sequence: seq, DocumentType: DocumentTypeQuote, BusinessRef: "quote1"},
+		"SCHEMA_INVALID /args/sequence/kind": {IdempotencyKey: "k", BusinessRef: "order1"},
+		"SCHEMA_INVALID /args/document_type": {IdempotencyKey: "k", DocumentType: "ticket", BusinessRef: "order1"},
+		"SCHEMA_INVALID /args/sequence/id":   {IdempotencyKey: "k", Sequence: ConfigRef{Kind: KindNumberSequence, Revision: 1}, DocumentType: DocumentTypeOrder, BusinessRef: "o"},
+		"SCHEMA_INVALID /args/business_ref":  {IdempotencyKey: "k", DocumentType: DocumentTypeOrder},
+	} {
+		if got := code(cmd.Validate()); got != strings.TrimSpace(want) {
+			t.Errorf("%+v: %s, want %s", cmd, got, want)
+		}
+	}
+	// A request that names its sequence alone is, for the request hash, the request it was before a
+	// document type could be named: the member is left out while empty.
+	if raw, err := json.Marshal(IssueNumber{Sequence: seq, BusinessRef: "quote1"}); err != nil || strings.Contains(string(raw), "DocumentType") {
+		t.Fatalf("%s, %v", raw, err)
 	}
 	if got := code(ValidateRefs([]ConfigRef{seq, seq})); got != "SCHEMA_INVALID /refs" {
 		t.Fatal("references are unique:", got)

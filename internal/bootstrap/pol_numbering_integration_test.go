@@ -4,6 +4,7 @@ package bootstrap_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -324,7 +325,7 @@ func TestNumbersContinueAcrossThePeriodMigration(t *testing.T) {
 		t.Fatalf("asking again issued numbers: %d", n)
 	}
 	// A reference of the old numbers still conflicts with another sequence of its document type.
-	other := w.numberSequence(editor, reviewer, "quote.seq.2", templateSequence(polapi.DocumentTypeQuote, "Q2-{yyyy}{mm}-{seq:4}", polapi.ResetMonthly, "UTC"))
+	other := w.legacySequence("quote.seq.2", templateSequence(polapi.DocumentTypeQuote, "Q2-{yyyy}{mm}-{seq:4}", polapi.ResetMonthly, "UTC"))
 	w.at(time.Date(2026, 12, 15, 10, 0, 0, 0, shanghai))
 	_, err = w.issue(editor, other, "quote.3")
 	w.want(err, polapi.CodeBusinessKeyConflict)
@@ -425,7 +426,7 @@ func (w *world) revisionData(id string) string {
 // number.issue. The counter of each is put where the vector says with SQL, not by issuing.
 func TestPrefixSequencesIssueTheNumbersTheOldCodeIssued(t *testing.T) {
 	w := newWorld(t)
-	editor, reviewer := w.polActors()
+	editor, _ := w.polActors()
 	raw, err := os.ReadFile("../contexts/pol/internal/adapters/docnumber/testdata/legacy_numbers.tsv")
 	w.must(err)
 	type vector struct {
@@ -453,7 +454,9 @@ func TestPrefixSequencesIssueTheNumbersTheOldCodeIssued(t *testing.T) {
 		}
 		sort.Slice(vs, func(a, b int) bool { return vs[a].last < vs[b].last })
 		id := "seq." + strconv.Itoa(i)
-		seq := w.numberSequence(editor, reviewer, id, polapi.NumberSequence{DocumentType: documentType, Prefix: prefix, Width: width,
+		// Several of these sequences are of one document type, as the old code allowed: stored as a
+		// company from before the one-rule invariant has them (legacySequence).
+		seq := w.legacySequence(id, polapi.NumberSequence{DocumentType: documentType, Prefix: prefix, Width: width,
 			Reset: polapi.ResetAnnual, TimeZone: "UTC"})
 		w.at(time.Date(year, 7, 1, 12, 0, 0, 0, time.UTC))
 		at := int64(0)
@@ -544,7 +547,7 @@ func TestParallelIssuesOfAMonthlySequenceNeverDuplicate(t *testing.T) {
 	editor, reviewer := w.polActors()
 	monthly := w.numberSequence(editor, reviewer, "statement.seq", templateSequence(polapi.DocumentTypeInvoice, "STMT-{yyyy}{mm}-{seq:5}",
 		polapi.ResetMonthly, "Asia/Shanghai"))
-	yearly := w.numberSequence(editor, reviewer, "invoice.seq", polapi.NumberSequence{DocumentType: polapi.DocumentTypeInvoice, Prefix: "CI-",
+	yearly := w.legacySequence("invoice.seq", polapi.NumberSequence{DocumentType: polapi.DocumentTypeInvoice, Prefix: "CI-",
 		Width: 5, Reset: polapi.ResetAnnual, TimeZone: "Asia/Shanghai"})
 	w.at(time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC))
 	const n = 12
@@ -603,7 +606,7 @@ func TestTemplateSequenceKeepsOneNumberPerBusinessReference(t *testing.T) {
 		again.ObjectID != first.ObjectID || first.Status != polapi.StatusIssued {
 		t.Fatalf("%+v, %+v, %+v", first, replay, again)
 	}
-	other := w.numberSequence(editor, reviewer, "order.seq.2", templateSequence(polapi.DocumentTypeOrder, "S2-{yy}{mm}-{seq36:4}", polapi.ResetMonthly, "UTC"))
+	other := w.legacySequence("order.seq.2", templateSequence(polapi.DocumentTypeOrder, "S2-{yy}{mm}-{seq36:4}", polapi.ResetMonthly, "UTC"))
 	w.at(time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC))
 	_, err = w.issue(editor, other, "order.1")
 	w.want(err, polapi.CodeBusinessKeyConflict)
@@ -635,7 +638,7 @@ func TestTemplateSequenceIsExhaustedAtItsWidth(t *testing.T) {
 	w := newWorld(t)
 	editor, reviewer := w.polActors()
 	seq := w.numberSequence(editor, reviewer, "order.seq", templateSequence(polapi.DocumentTypeOrder, "SC-{yyyy}{mm}-{seq36:4}", polapi.ResetMonthly, "UTC"))
-	decimal := w.numberSequence(editor, reviewer, "order.seq.10", templateSequence(polapi.DocumentTypeOrder, "S-{yyyy}{mm}-{seq:4}", polapi.ResetMonthly, "UTC"))
+	decimal := w.legacySequence("order.seq.10", templateSequence(polapi.DocumentTypeOrder, "S-{yyyy}{mm}-{seq:4}", polapi.ResetMonthly, "UTC"))
 	w.at(time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC))
 	w.mustIssue(editor, decimal, "order.a", "S-202612-0001")
 	// 9998 is the counter before the last decimal number of four digits.
@@ -763,7 +766,7 @@ func TestFormatsThatCanFormTheSameNumberAreNotPublished(t *testing.T) {
 	w.mustIssue(editor, po2, "po.3", "PO-00003") // the same counter, a format of its own
 	w.at(longAgo)
 	// Revision 1 is superseded and its numbers exist: nothing may form them, in any sequence.
-	refused("po.other", 0, never(polapi.DocumentTypePurchaseOrder, "PO-{seq36:4}"), "template", "po.seq revision 1")
+	refused("po.other", 0, never(polapi.DocumentTypePurchaseOrderChange, "PO-{seq36:4}"), "template", "po.seq revision 1")
 	_, err := w.c.POL.Retire(reviewer, polapi.Retire{IdempotencyKey: w.key(), Kind: kind, ConfigID: "po.seq", ExpectedVersion: version + 2, Reason: "停用"})
 	w.must(err)
 	// Retired, and still counted: another document type may not take the retired format.
@@ -774,21 +777,23 @@ func TestFormatsThatCanFormTheSameNumberAreNotPublished(t *testing.T) {
 	w.mustIssue(editor, side, "po.4", "PO-00004")
 	w.at(longAgo)
 
-	// 2. Two sequences of one document type in one month, base 10 and base 36.
+	// 2. Two sequences in one month, base 10 and base 36. (The pairs of this table are of two
+	// document types: a type has one rule, and a second sequence of a type is refused for that
+	// before its format is looked at — TestNumberIssueForADocumentType.)
 	published("sc.a", 0, monthly(polapi.DocumentTypeOrder, "SC-{yyyy}{mm}-{seq:4}"))
-	version = refused("sc.b", 0, monthly(polapi.DocumentTypeOrder, "SC-{yyyy}{mm}-{seq36:4}"), "template", "sc.a revision 1")
-	published("sc.b", version, monthly(polapi.DocumentTypeOrder, "SD-{yyyy}{mm}-{seq36:4}"))
+	version = refused("sc.b", 0, monthly(polapi.DocumentTypeOrderAmendment, "SC-{yyyy}{mm}-{seq36:4}"), "template", "sc.a revision 1")
+	published("sc.b", version, monthly(polapi.DocumentTypeOrderAmendment, "SD-{yyyy}{mm}-{seq36:4}"))
 
 	// 3. A prefix sequence and a template that spells one of its years. The published sequence is
 	// not disturbed by the later draft: it issues as before. And the other way round, where the
 	// member to change is the prefix.
 	quote := published("quote.seq", 0, prefix(polapi.DocumentTypeQuote, "QT-", 6, "UTC"))
-	refused("quote.fixed", 0, never(polapi.DocumentTypeQuote, "QT-2026-{seq:6}"), "template", "quote.seq revision 1")
+	refused("quote.fixed", 0, never(polapi.DocumentTypeClaim, "QT-2026-{seq:6}"), "template", "quote.seq revision 1")
 	w.at(day)
 	w.mustIssue(editor, quote, "quote.1", "QT-2026-000001")
 	w.at(longAgo)
-	published("invoice.fixed", 0, never(polapi.DocumentTypeInvoice, "IV-2026-{seq:6}"))
-	refused("invoice.seq", 0, prefix(polapi.DocumentTypeInvoice, "IV-", 6, "UTC"), "prefix", "invoice.fixed revision 1")
+	published("invoice.fixed", 0, never(polapi.DocumentTypeCreditNote, "IV-2026-{seq:6}"))
+	refused("invoice.seq", 0, prefix(polapi.DocumentTypeCharge, "IV-", 6, "UTC"), "prefix", "invoice.fixed revision 1")
 
 	// 4. Two document types with one prefix and width, which nothing refused before: the collision
 	// of prefixes.
@@ -800,7 +805,20 @@ func TestFormatsThatCanFormTheSameNumberAreNotPublished(t *testing.T) {
 	// 5. What numbers alike is published: a new revision of a sequence in another time zone, and a
 	// prefix sequence next to the template that says the same.
 	published("ci.seq", 2, prefix(polapi.DocumentTypeInvoice, "CI-", 5, "Asia/Shanghai"))
-	published("ci.template", 0, templateSequence(polapi.DocumentTypeInvoice, "CI-{yyyy}-{seq:5}", polapi.ResetAnnual, "UTC"))
+	// The template is a second rule of the type while the prefix sequence stands, and is refused
+	// for that; once that one is retired it is published: its format is the retired one's, of the
+	// same type, on the same counter.
+	_, err = w.publish(reviewer, kind, "ci.template", func() int64 {
+		v, _ := save("ci.template", 0, templateSequence(polapi.DocumentTypeInvoice, "CI-{yyyy}-{seq:5}", polapi.ResetAnnual, "UTC"))
+		return v
+	}(), 1)
+	if code(err) != polapi.CodeBusinessKeyConflict || path(err) != "/args/data/document_type" || !strings.Contains(reason(err), "is numbered by ci.seq revision 2") {
+		t.Fatalf("a second rule of the type with the same format: %v (%s)", err, reason(err))
+	}
+	_, err = w.c.POL.Retire(reviewer, polapi.Retire{IdempotencyKey: w.key(), Kind: kind, ConfigID: "ci.seq", ExpectedVersion: 4, Reason: "改用模板"})
+	w.must(err)
+	_, err = w.publish(reviewer, kind, "ci.template", 1, 1)
+	w.must(err)
 
 	// 6. Two colliding drafts published at the same moment: one is published, the other refused.
 	va, ra := save("race.a", 0, never(polapi.DocumentTypeRfq, "RC-{seq:6}"))
@@ -837,6 +855,28 @@ INSERT INTO brant_pol.config_revision (tenant_id, company_id, kind, config_id, r
 VALUES ('%[1]s', 'company.A', 'number_sequence', '%[2]s', 1, 'active', '%[3]s', encode(sha256('%[3]s'::bytea), 'hex'), '1999-01-01 00:00:00+00',
 	'human', 'editor', 1, '1999-01-01 00:00:00+00', 'human', 'reviewer', 1, '1999-01-01 00:00:00+00', '{evidence}')`, w.tenant, id, data)))
 	return polapi.ConfigRef{Kind: polapi.KindNumberSequence, ConfigID: id, Revision: 1}
+}
+
+// legacySequence stores n as a published sequence of company.A the way publishedBeforeTheRule does.
+// Since the owner's decision of 2026-12-02 a document type has one numbering rule in a company, and
+// config.publish admits no second sequence of a type; a company from before that invariant may hold
+// several, and number.issue still issues from the one a request names. The tests that need two
+// sequences of one type side by side — to show that a business reference is not numbered twice, or
+// that sequences of one type with different resets count apart — have the second one this way.
+func (w *world) legacySequence(id string, n polapi.NumberSequence) polapi.ConfigRef {
+	w.t.Helper()
+	data := map[string]any{"document_type": n.DocumentType, "reset": n.Reset, "time_zone": n.TimeZone}
+	if n.Template != "" {
+		data["template"] = n.Template
+	} else {
+		data["prefix"], data["width"] = n.Prefix, n.Width
+	}
+	if n.CheckAlgorithm != "" {
+		data["check_algorithm"] = n.CheckAlgorithm
+	}
+	raw, err := json.Marshal(data)
+	w.must(err)
+	return w.publishedBeforeTheRule(id, string(raw))
 }
 
 // Formats that collide and were published before the rule above (main allowed two document types
@@ -1126,6 +1166,9 @@ func TestRetryAfterADownstreamRollbackKeepsTheTemplateNumber(t *testing.T) {
 	q.c.POL.Clock = fixedClock{now}
 	n := templateSequence(polapi.DocumentTypeQuote, "QM-{yyyy}{mm}-{seq:5}-{check}", polapi.ResetMonthly, "Asia/Shanghai")
 	n.CheckAlgorithm = polapi.CheckLuhn
+	// The company changes its rule for quotes: the fixture's is retired, the monthly one published.
+	_, err := q.c.POL.Retire(q.reviewer, polapi.Retire{IdempotencyKey: q.key(), Kind: q.seq.Kind, ConfigID: q.seq.ConfigID, ExpectedVersion: 2, Reason: "改用按月编号"})
+	q.must(err)
 	q.seq = q.configure(q.author, q.reviewer, polapi.KindNumberSequence, "quote.monthly", 0, q.win.from, time.Time{},
 		polapi.ConfigData{NumberSequence: &n}, true)
 	shanghai, err := time.LoadLocation("Asia/Shanghai")

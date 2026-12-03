@@ -4,6 +4,7 @@ package bootstrap_test
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -73,6 +74,7 @@ type world struct {
 	c        *bootstrap.Contexts
 	tenant   string
 	serial   atomic.Int64 // keys may be drawn from concurrent goroutines
+	numbered sync.Once    // salesNumbers ran (sales_numbers_fixture_integration_test.go)
 }
 
 func newWorld(t *testing.T) *world { return newWorldWith(t, bootstrap.PlatformConfig{}) }
