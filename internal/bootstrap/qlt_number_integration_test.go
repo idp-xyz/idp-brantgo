@@ -6,7 +6,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -110,6 +109,14 @@ func TestAnInspectionIsRecordedWithItsNumber(t *testing.T) {
 // the first time (the real preparation: the derived key, no rule named); two recordings of one new
 // inspection at once, under two keys, record it once — the second is answered from it — with one
 // number.
+//
+// The race is made certain (S7-12 batch 4 review round): insp.1's row, which both copies lock with the
+// subject's inspections, is held; the first copy is sent and waits for it, then the second, which has
+// looked for its inspection ID before the lock (not there yet) and waits behind the first. Released,
+// the first records insp.race; the second then reads the subject's inspections with insp.race among
+// them (50 + 50 + 50 of 120). It is answered from insp.race because QLT looks for its inspection ID
+// again after the subject's lock (f4a90fc); before that it was refused INSPECTION_QUANTITY_EXCEEDED
+// (run with the re-read taken out: section "Review round" of the S7-12 batch 4 report).
 func TestAnInspectionsNumberAcrossARollbackAndARace(t *testing.T) {
 	x := newQltWorld(t)
 	x.subjects.put(commitmentLine("commitment.1", "120"))
@@ -128,31 +135,39 @@ func TestAnInspectionsNumberAcrossARollbackAndARace(t *testing.T) {
 	if r.Replayed || x.inspectionNumber("insp.1") != numberOf("QC-", 1) || x.issuedOf(polapi.DocumentTypeInspection) != 1 {
 		t.Fatalf("the retry: %q (replayed %v)", x.inspectionNumber("insp.1"), r.Replayed)
 	}
-	// The race is on a subject of its own, with room for both copies: a copy that waited for the
-	// subject's inspections behind the other counts the other's 50 as well (QLT judges the subject's
-	// inspections as locked, and does not look for its own ID among them), so on a subject with less
-	// room it is refused INSPECTION_QUANTITY_EXCEEDED instead of answered — QLT's behaviour before
-	// S7-12, left as it is (it failed this test once, under load, when the race shared commitment.1).
-	x.subjects.put(commitmentLine("commitment.race", "100"))
-	race := x.inspection("insp.race", subjectOf("commitment.race"), "50", "50")
-	var wg sync.WaitGroup
-	receipts := make([]qltapi.InspectionReceipt, 2)
-	errs := make([]error, 2)
-	for i := range errs {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			c := race
-			c.IdempotencyKey = x.key()
-			receipts[i], errs[i] = x.q.RecordInspection(x.qc, c)
-		}()
+	race := x.inspection("insp.race", subjectOf("commitment.1"), "50", "50")
+	release := holdRow(t, x.world, "brant_qlt.inspection", "inspection_id = 'insp.1'")
+	until := func(n int) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); waiters(t) < n; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				release()
+				t.Fatalf("%d sessions waiting, want %d", waiters(t), n)
+			}
+		}
 	}
-	wg.Wait()
-	x.must(errs[0])
-	x.must(errs[1])
-	if receipts[0].Replayed == receipts[1].Replayed || x.inspectionNumber("insp.race") != numberOf("QC-", 2) ||
+	type answer struct {
+		r   qltapi.InspectionReceipt
+		err error
+	}
+	first, second := make(chan answer, 1), make(chan answer, 1)
+	send := func(to chan answer) {
+		c := race
+		c.IdempotencyKey = x.key()
+		r, err := x.q.RecordInspection(x.qc, c)
+		to <- answer{r, err}
+	}
+	go send(first)
+	until(1)
+	go send(second)
+	until(2)
+	release()
+	a, b := <-first, <-second
+	x.must(a.err)
+	x.must(b.err)
+	if a.r.Replayed || !b.r.Replayed || b.r.ObjectID != "insp.race" || x.inspectionNumber("insp.race") != numberOf("QC-", 2) ||
 		x.issuedOf(polapi.DocumentTypeInspection) != 2 {
-		t.Fatalf("one inspection recorded at once twice: %+v, %q, %d numbers", receipts, x.inspectionNumber("insp.race"),
+		t.Fatalf("one inspection recorded at once twice: %+v %+v, %q, %d numbers", a.r, b.r, x.inspectionNumber("insp.race"),
 			x.issuedOf(polapi.DocumentTypeInspection))
 	}
 }
