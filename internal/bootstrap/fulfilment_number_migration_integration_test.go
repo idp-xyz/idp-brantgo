@@ -10,6 +10,7 @@ import (
 	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
@@ -223,6 +224,49 @@ func TestTheEarlierBinarysStockMovementIsRefused(t *testing.T) {
 		'PCS', 1, NULL, NULL, NULL, now(), 'human', 'stk.keeper', 1, 'stk.keeper', 'GIN-X-1')`)
 	if err == nil || !strings.Contains(err.Error(), "takes no number of its own") {
 		t.Fatalf("a handover with a number: %v", err)
+	}
+}
+
+// clm/000002 on the claims of two tenants, opened and with returns registered by CLM's commands.
+func TestTheClaimNumberMigrationAsItIsApplied(t *testing.T) {
+	var tenants []string
+	for range 2 {
+		w := newFulWorld(t)
+		w.confirmQuantity("shipment.1", "100")
+		for _, id := range []string{"claim.1", "claim.2"} {
+			_, err := w.c.CLM.OpenClaim(w.merch, w.openCmd(id, "shipment.1"))
+			w.must(err)
+		}
+		_, err := w.c.CLM.RegisterReturn(w.merch, clmapi.RegisterReturn{IdempotencyKey: w.key(), ClaimID: "claim.1", ReturnID: "return.1",
+			Quantity: "10", Condition: "色差"})
+		w.must(err)
+		tenants = append(tenants, w.tenant)
+	}
+	newOldSchema(t, "clm", "000002_clm_claim_number.sql").applied(tenants, "claim_case")
+}
+
+// The binary before clm/000002 inserts a claim without a number: refused. Its return on a claim
+// writes no number and goes through; nothing renumbers a claim.
+func TestTheEarlierBinarysClaimIsRefused(t *testing.T) {
+	w := newFulWorld(t)
+	w.confirmQuantity("shipment.1", "100")
+	drop := stripOnInsert(w.world, "brant_clm.claim_case")
+	_, err := w.c.CLM.OpenClaim(w.merch, w.openCmd("claim.old", "shipment.1"))
+	if err == nil || !strings.Contains(err.Error(), "a claim is opened with its number") {
+		t.Fatalf("the earlier binary's claim: %v", err)
+	}
+	drop()
+	_, err = w.c.CLM.OpenClaim(w.merch, w.openCmd("claim.1", "shipment.1"))
+	w.must(err)
+	_, err = w.c.CLM.RegisterReturn(w.merch, clmapi.RegisterReturn{IdempotencyKey: w.key(), ClaimID: "claim.1", ReturnID: "return.1",
+		Quantity: "10", Condition: "色差"})
+	w.must(err)
+	if err = migratorTx(w.world, `UPDATE brant_clm.claim_case SET number = 'CLM-X-1', row_version = row_version + 1 WHERE claim_id = 'claim.1'`); err == nil ||
+		!strings.Contains(err.Error(), "keeps the number it was opened with") {
+		t.Fatalf("a claim renumbered: %v", err)
+	}
+	if n := w.claimNumber("claim.1"); n != numberOf("CLM-", 2) {
+		t.Fatalf("the claim: %q", n)
 	}
 }
 

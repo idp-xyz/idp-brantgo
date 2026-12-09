@@ -444,7 +444,9 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		// CLM (S6-03) after FUL: it reads ShipmentLineRef v1 before its transaction (R34) and
 		// publishes CreditRequest v1 for STL (R35). It calls no guard.
 		c.CLM, err = clm.New(db, clm.Upstream{Lines: clm.FULLines(c.FUL), Evidence: clmEvidence{Sources: c.EVD},
-			Currency: clmCurrency{Configs: c.POL}})
+			Currency: clmCurrency{Configs: c.POL},
+			// S7-12: POL numbers a claim as it is opened (NumberIssue v1, R93).
+			Numbers: c.POL})
 	}
 	if err == nil {
 		db, err = p.newDB()

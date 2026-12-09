@@ -32,14 +32,16 @@ var (
 )
 
 // Upstream are the lookups CLM reads before its transaction: FUL's shipment lines (R34) and the
-// ports to EVD sources and POL currency minor units, which the composition root implements.
+// ports to EVD sources and POL currency minor units, which the composition root implements; and
+// POL's number.issue (Numbers, R93, S7-12), which polapi.Commands satisfies.
 type Upstream = application.Upstream
 
-// Evidence and Currencies are those ports. CLM does not import EVD or POL: the Context Map gives
-// CLM no edge to them.
+// Evidence and Currencies are those ports. CLM does not import EVD, and imports POL's api for
+// NumberIssue v1 only (R93, S7-12): the currency's minor units stay a port of the composition root.
 type (
 	Evidence   = application.Evidence
 	Currencies = application.Currencies
+	Numbers    = application.Numbers
 )
 
 // FULLines is the port to FUL over ShipmentLineRef v1 (R34).
@@ -50,7 +52,7 @@ func FULLines(lines fulapi.ShipmentLineLookups) application.ShipmentLines {
 // New wires CLM to db, a transaction owner that belongs to CLM alone, and to its upstreams.
 func New(db *bentopg.DB, upstream Upstream) (*Module, error) {
 	if !upstream.Complete() {
-		return nil, errors.New("clm: module needs FUL's shipment lines, evidence and currency minor units")
+		return nil, errors.New("clm: module needs FUL's shipment lines, evidence, currency minor units and POL's number.issue")
 	}
 	policy, err := authorization.NewPolicy(application.Rules()...)
 	if err != nil {

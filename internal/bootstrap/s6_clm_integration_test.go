@@ -77,7 +77,8 @@ func TestClaimLifecycleOverHTTP(t *testing.T) {
 	// The role templates do not give claim.open and remedy.decide to one job. Independence is what
 	// the command checks when one actor holds both (CLM-INV-003).
 	_ = w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: actorRef("human", "both.1"), DataScope: authorization.DataScopeCompany,
-		Permissions: []string{"claim.open", "remedy.decide", "claim.close", "clm.read", "evd.read"}})
+		Permissions: []string{"claim.open", "remedy.decide", "claim.close", "clm.read", "evd.read",
+			"number.issue"}}) // POL numbers a claim as its opener (S7-12)
 
 	is := newIssuer(t)
 	handler, err := w.platform.API(bootstrap.APIConfig{Issuer: is.srv.URL, Audience: "brant-api", AllowInsecureHTTP: true})

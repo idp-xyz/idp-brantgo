@@ -10,8 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"go.idp.xyz/idp-brant/internal/bootstrap"
+	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
+	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
+	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
+	stkapi "go.idp.xyz/idp-brant/internal/contexts/stk/api"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -240,5 +245,64 @@ func TestADeclarationRevisedAndConfirmedAtOnce(t *testing.T) {
 	if v := w.declaration(p.DeclarationID); v.Status != cnxapi.DeclarationConfirmed || v.CurrentVersion != p.Version+1 ||
 		v.Number != numberOf("DEC-", 1) || w.issuedOf(polapi.DocumentTypeExportDeclaration) != 1 {
 		t.Fatalf("the case: %s version %d, %q", v.Status, v.CurrentVersion, v.Number)
+	}
+}
+
+// Over HTTP: none of the seven commands of batch 3 takes a sequence_ref — it is refused as any
+// unknown member (SCHEMA_INVALID at /args/sequence_ref); the shipment's and the declaration's reads
+// show the numbers; a claim without the rule is refused 422 at /args/claim_id with POL's reason.
+func TestTheFulfilmentNumbersOverHTTP(t *testing.T) {
+	w := newDeclWorld(t)
+	c, err := w.confirmCase(w.d.doc, w.lotDraft("1"))
+	w.must(err)
+	base, is := e2eListen(t, w.platform, false)
+	merch := &client{t: t, base: base, token: is.token(w.tenant, "company.A", "merch.1", "human")}
+	doc := &client{t: t, base: base, token: is.token(w.tenant, "company.A", "doc.1", "human"), n: 100}
+	qc := &client{t: t, base: base, token: is.token(w.tenant, "company.A", "qc.1", "human"), n: 200}
+	w.assign("buyer.1", "purchaser")
+	w.assign("admin.1", "administrator")
+	buyer := &client{t: t, base: base, token: is.token(w.tenant, "company.A", "buyer.1", "human"), n: 300}
+	admin := &client{t: t, base: base, token: is.token(w.tenant, "company.A", "admin.1", "human"), n: 400}
+	const api = "/api/brant/v1"
+	for _, x := range []struct {
+		cl                    *client
+		bc, contract, command string
+		args                  map[string]any
+	}{
+		{qc, "qlt", qltapi.Contract, qltapi.CommandRecordInspection, map[string]any{"inspection_id": "insp.http"}},
+		{merch, "ful", fulapi.Contract, fulapi.CommandPrepareShipment, map[string]any{"shipment_id": "shipment.http"}},
+		{doc, "cnx", cnxapi.Contract, cnxapi.CommandConfirmDeclaration, map[string]any{"declaration_id": "dcl.http"}},
+		{buyer, "stk", stkapi.Contract, stkapi.CommandReceive, map[string]any{"movement_id": "mv.http"}},
+		{buyer, "stk", stkapi.Contract, stkapi.CommandIssue, map[string]any{"movement_id": "mv.http"}},
+		{admin, "stk", stkapi.Contract, stkapi.CommandAdjust, map[string]any{"movement_id": "mv.http"}},
+		{merch, "clm", clmapi.Contract, clmapi.CommandOpenClaim, map[string]any{"claim_id": "claim.http"}},
+	} {
+		x.args["sequence_ref"] = map[string]any{"kind": "number_sequence", "id": "any.seq", "revision": 1}
+		if status, out := x.cl.try(x.bc, x.contract, x.command, x.args); status != 422 || out["code"] != kernel.CodeSchemaInvalid ||
+			brcDig(out, "field_errors", 0, "path") != "/args/sequence_ref" {
+			t.Fatalf("%s with a sequence_ref: %d %v", x.command, status, out)
+		}
+	}
+	if _, out := merch.do("GET", api+"/ful/shipments/shipment.1", nil); out["number"] != numberOf("SH-", 1) {
+		t.Fatalf("the shipment over HTTP: %v", out)
+	}
+	if _, out := merch.do("GET", api+"/ful/orders/"+w.order.ObjectID+"/fulfilment", nil); brcDig(out, "shipments", 0, "number") != numberOf("SH-", 1) {
+		t.Fatalf("the order's fulfilment over HTTP: %v", out["shipments"])
+	}
+	if _, out := doc.do("GET", api+"/cnx/declaration_cases/"+c.DeclarationID, nil); out["number"] != numberOf("DEC-", 1) ||
+		out["declaration_number"] != nil {
+		t.Fatalf("the declaration over HTTP: %v", out)
+	}
+	if _, out := doc.do("GET", api+"/cnx/declaration_cases", nil); brcDig(out, "declaration_cases", 0, "number") != numberOf("DEC-", 1) {
+		t.Fatalf("the declarations over HTTP: %v", out)
+	}
+	reviewer := w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: actorRef("human", "rule.keeper"), Permissions: allPermissions,
+		DataScope: "company", Team: "trade"})
+	w.retireRule(reviewer, "claim.seq", 2)
+	status, out := merch.try("clm", clmapi.Contract, clmapi.CommandOpenClaim, map[string]any{"claim_id": "claim.none", "order_id": w.order.ObjectID,
+		"shipment_id": "shipment.1", "shipment_line_id": "S1", "reason": "客户投诉"})
+	if status != 422 || out["code"] != polapi.CodeConfigNotActive || brcDig(out, "field_errors", 0, "path") != "/args/claim_id" ||
+		!strings.Contains(brcDig(out, "field_errors", 0, "reason").(string), "publish one in 设置 › 单据编号") {
+		t.Fatalf("a claim without the rule over HTTP: %d %v", status, out)
 	}
 }

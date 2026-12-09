@@ -61,7 +61,7 @@ func RemedyConflict(err error) bool {
 const caseColumns = `claim_id, status, row_version, shipment_id, shipment_line_id, shipment_version, order_id, order_revision, order_hash,
 	customer_party_id, order_line_id, sku_id, spec_revision, unit_id, unit_revision, shipped_quantity::text, currency_code, currency_revision,
 	minor_units, reason, evidence_ids, request_hash, owner_actor_id, coalesce(owner_team_id, ''), opened_by_kind, opened_by_id, open_epoch,
-	opened_at, closed_summary, closed_by_kind, closed_by_id, close_epoch, closed_at`
+	opened_at, closed_summary, closed_by_kind, closed_by_id, close_epoch, closed_at, coalesce(number, '')`
 
 func loadOne(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string, lock Lock) (*claim.Case, error) {
 	t, co := scope2(scope)
@@ -76,7 +76,7 @@ func loadOne(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id 
 		t, co, id).Scan(&c.ID, &c.Status, &c.Version, &c.ShipmentID, &c.LineID, &c.ShipmentVersion, &c.OrderID, &c.OrderRevision, &c.OrderHash,
 		&c.CustomerID, &c.OrderLineID, &c.SkuID, &c.SpecRevision, &c.UnitID, &c.UnitRevision, &shipped, &currency, &c.CurrencyRevision,
 		&minor, &c.Reason, &c.Evidence, &c.RequestHash, &c.OwnerActor, &c.OwnerTeam, &openedKind, &c.Opened.By.ID, &c.Opened.Epoch,
-		&c.Opened.At, &closedSummary, &closedKind, &closedID, &closeEpoch, &closedAt)
+		&c.Opened.At, &closedSummary, &closedKind, &closedID, &closeEpoch, &closedAt, &c.Number)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -232,12 +232,13 @@ func InsertCase(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	_, err := exec.Exec(ctx, `INSERT INTO brant_clm.claim_case (tenant_id, company_id, claim_id, status, row_version, shipment_id, shipment_line_id,
 		shipment_version, order_id, order_revision, order_hash, customer_party_id, order_line_id, sku_id, spec_revision, unit_id, unit_revision,
 		shipped_quantity, currency_code, currency_revision, minor_units, reason, evidence_ids, request_hash, owner_actor_id, owner_team_id,
-		opened_by_kind, opened_by_id, open_epoch, opened_at)
+		opened_by_kind, opened_by_id, open_epoch, opened_at, number)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::numeric, $19, $20, $21, $22, $23, $24, $25, $26,
-		$27, $28, $29, $30)`,
+		$27, $28, $29, $30, $31)`,
 		t, co, c.ID, c.Status, c.Version, c.ShipmentID, c.LineID, c.ShipmentVersion, c.OrderID, c.OrderRevision, c.OrderHash, c.CustomerID,
 		c.OrderLineID, c.SkuID, c.SpecRevision, c.UnitID, c.UnitRevision, Text(c.Shipped), c.Currency.Code(), c.CurrencyRevision, c.Currency.MinorUnits(),
-		c.Reason, ids(c.Evidence), c.RequestHash, c.OwnerActor, nullable(c.OwnerTeam), string(c.Opened.By.Kind), c.Opened.By.ID, c.Opened.Epoch, c.Opened.At)
+		c.Reason, ids(c.Evidence), c.RequestHash, c.OwnerActor, nullable(c.OwnerTeam), string(c.Opened.By.Kind), c.Opened.By.ID, c.Opened.Epoch, c.Opened.At,
+		nullable(c.Number))
 	return err
 }
 
@@ -316,7 +317,7 @@ func ListOrder(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, o
 		if err = rows.Scan(&c.ID, &c.Status, &c.Version, &c.ShipmentID, &c.LineID, &c.ShipmentVersion, &c.OrderID, &c.OrderRevision, &c.OrderHash,
 			&c.CustomerID, &c.OrderLineID, &c.SkuID, &c.SpecRevision, &c.UnitID, &c.UnitRevision, &shipped, &currency, &c.CurrencyRevision,
 			&minor, &c.Reason, &c.Evidence, &c.RequestHash, &c.OwnerActor, &c.OwnerTeam, &openedKind, &c.Opened.By.ID, &c.Opened.Epoch,
-			&c.Opened.At, &closedSummary, &closedKind, &closedID, &closeEpoch, &closedAt); err != nil {
+			&c.Opened.At, &closedSummary, &closedKind, &closedID, &closeEpoch, &closedAt, &c.Number); err != nil {
 			return nil, err
 		}
 		if err = fill(&c, shipped, currency, int(minor), openedKind, closedSummary, closedKind, closedID, closeEpoch, closedAt); err != nil {
