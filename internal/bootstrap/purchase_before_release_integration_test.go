@@ -9,7 +9,6 @@ import (
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/pur"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
-	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
 )
 
 // Documents from before the release of S7-12 batch 2, carried on by today's commands (review round,
@@ -22,7 +21,7 @@ import (
 func copyWithoutNumber(w *world, root, key string, children []string, from, to string) {
 	w.t.Helper()
 	ctx := context.Background()
-	tx, err := pgtest.MigratorPool(w.t).Begin(ctx)
+	tx, err := migratorOf(w.t).Begin(ctx)
 	w.must(err)
 	defer func() { _ = tx.Rollback(ctx) }()
 	statements := []string{"SELECT set_config('app.tenant_id', '" + w.tenant + "', true), set_config('app.company_id', 'company.A', true)"}
