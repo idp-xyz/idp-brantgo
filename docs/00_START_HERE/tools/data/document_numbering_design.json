@@ -2,7 +2,7 @@
  "artifact": "IDP Brant Document Numbering Design Data",
  "version": "0.1",
  "date": "2026-12-02",
- "status": "机制、编号页面的后端与 S7-12 第 1、2 批在 main（拉取请求 #28、#29、#30、#31）；S7-12 第 3 批（验货报告、出运单、报关资料、入库单、出库单、库存调整单、索赔）已建成于本机分支 s7/12c-fulfilment-numbers（1373ea6），不在 main；MFG、STK、CLM 的 HTTP 读取已定、未开始（负责人 2026-12-09）；页面在前端仓库，不是本档案的证据；其余 7 类单据（结算）的取号：已定、未建",
+ "status": "机制、编号页面的后端与 S7-12 第 1、2 批在 main（拉取请求 #28、#29、#30、#31）；S7-12 第 3 批（验货报告、出运单、报关资料、入库单、出库单、库存调整单、索赔）已建成于本机分支 s7/12c-fulfilment-numbers（27fc6b6），不在 main；MFG、STK、CLM 的 HTTP 读取已定、未开始（负责人 2026-12-09）；页面在前端仓库，不是本档案的证据；其余 7 类单据（结算）的取号：已定、未建",
  "code": {
   "what": "机制（S7-10）",
   "branch": "s7/10-platform-numbering",
@@ -82,7 +82,7 @@
   {
    "id": "ADR-BR-NUM-002",
    "title": "每一种会被人引用的业务单据都有正式编号",
-   "decision": "已有编号的五种之外，再给 21 类单据正式编号（含启用已登记而无人取号的 rfq，以及让订单取自己的号）。取号时机、默认模板与重置周期、前缀与不编号的范围见第 02 章的原则与表。 第 1 批（客户询价、销售订单、合同变更）与第 2 批（供应商询价、采购订单变更、供应商交货单、委外加工单）随拉取请求 #30、#31 在 main；第 3 批（验货报告、出运单、报关资料、入库单、出库单、库存调整单、索赔）已建成于本机分支 s7/12c-fulfilment-numbers（1373ea6），不在 main；第 4 批（结算）未开始。",
+   "decision": "已有编号的五种之外，再给 21 类单据正式编号（含启用已登记而无人取号的 rfq，以及让订单取自己的号）。取号时机、默认模板与重置周期、前缀与不编号的范围见第 02 章的原则与表。 第 1 批（客户询价、销售订单、合同变更）与第 2 批（供应商询价、采购订单变更、供应商交货单、委外加工单）随拉取请求 #30、#31 在 main；第 3 批（验货报告、出运单、报关资料、入库单、出库单、库存调整单、索赔）已建成于本机分支 s7/12c-fulfilment-numbers（27fc6b6），不在 main；第 4 批（结算）未开始。",
    "by": "负责人决定范围（原话第 3 句“都需要”）；原则、逐单据的表与不编号的清单由主导者受负责人委托拟定（原话第 4 句），负责人看过后要求落成文档，没有提出异议",
    "supersedes": "—",
    "state": "DECIDED"
@@ -431,7 +431,7 @@
     "quality_inspector"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（本机分支 s7/12c-fulfilment-numbers（1373ea6），不在 main）：每一次 inspection.record 都取号；复检或更正是一份新的检验（新 ID），取自己的号，被取代的那份保留它的号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_qlt.inspection.number，迁移 qlt/000005）；检验读取 GET /qlt/inspections/{id} 的 number、受检对象读取的 inspections[].number（只对读者看得见的检验）、事件 inspection_recorded.v1 的 number",
+   "today": "已取号（本机分支 s7/12c-fulfilment-numbers（27fc6b6），不在 main）：每一次 inspection.record 都取号；复检或更正是一份新的检验（新 ID），取自己的号，被取代的那份保留它的号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_qlt.inspection.number，迁移 qlt/000005）；检验读取 GET /qlt/inspections/{id} 的 number、受检对象读取的 inspections[].number（只对读者看得见的检验）、事件 inspection_recorded.v1 的 number",
    "toBuild": "无（第 3 批）。Context Map 新增 R91 POL → QLT",
    "note": "改动之前的检验没有号",
    "template": "QC-{yyyy}-{seq:6}",
@@ -601,7 +601,7 @@
     "documentation"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（本机分支 s7/12c-fulfilment-numbers（1373ea6），不在 main）：declaration_case.confirm 确认报关案时取号（只能从草稿确认一次），号随提交、回执与修改保留；被退回的报关案留着它的号，该批次下一次报关是新的报关案、取新号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_cnx.declaration_case.number，迁移 cnx/000011，列授权 UPDATE (number)）；报关案读取与列表的 number（与海关的 declaration_number 并列）、事件 declaration_receipt_recorded.v1 的 number；确认本身不发事件",
+   "today": "已取号（本机分支 s7/12c-fulfilment-numbers（27fc6b6），不在 main）：declaration_case.confirm 确认报关案时取号（只能从草稿确认一次），号随提交、回执与修改保留；被退回的报关案留着它的号，该批次下一次报关是新的报关案、取新号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_cnx.declaration_case.number，迁移 cnx/000011，列授权 UPDATE (number)）；报关案读取与列表的 number（与海关的 declaration_number 并列）、事件 declaration_receipt_recorded.v1 的 number；确认本身不发事件",
    "toBuild": "无（第 3 批）",
    "note": "海关的报关单号另存（declaration_number），不变；改动之前确认的报关案没有号，改动之前编制、之后确认的在确认时取号",
    "template": "DEC-{yyyy}-{seq:6}",
@@ -624,7 +624,7 @@
     "merchandiser"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（本机分支 s7/12c-fulfilment-numbers（1373ea6），不在 main）：一个出运单 ID 第一次 shipment.prepare 时取号；同一 ID 再次编制由已存的出运回答，不再问 POL；号随装箱、确认、取消保留。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_ful.shipment.number，迁移 ful/000015）；出运读取 GET /ful/shipments/{id} 的 number、订单履约读取的 shipments[].number、事件 shipment_confirmed.v1 的 number",
+   "today": "已取号（本机分支 s7/12c-fulfilment-numbers（27fc6b6），不在 main）：一个出运单 ID 第一次 shipment.prepare 时取号；同一 ID 再次编制由已存的出运回答，不再问 POL；号随装箱、确认、取消保留。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_ful.shipment.number，迁移 ful/000015）；出运读取 GET /ful/shipments/{id} 的 number、订单履约读取的 shipments[].number、事件 shipment_confirmed.v1 的 number",
    "toBuild": "无（第 3 批）",
    "note": "出运一建立就取号（订舱要用）；取消的出运留下空号；改动之前的出运没有号",
    "template": "SH-{yyyy}-{seq:6}",
@@ -647,7 +647,7 @@
     "purchaser"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（本机分支 s7/12c-fulfilment-numbers（1373ea6），不在 main）：每一次 stock.receive 记一条只增不改的库存流水，一条流水一个号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stk.stock_movement.number，种类 receive，迁移 stk/000002）；进程内读取 stkapi.MovementView.Number 与事件 stock_received.v1 的 number。STK 没有 HTTP 读取，工作台看不到这个号（读取随 ADR-BR-NUM-007 以后一起做）",
+   "today": "已取号（本机分支 s7/12c-fulfilment-numbers（27fc6b6），不在 main）：每一次 stock.receive 记一条只增不改的库存流水，一条流水一个号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stk.stock_movement.number，种类 receive，迁移 stk/000002）；进程内读取 stkapi.MovementView.Number 与事件 stock_received.v1 的 number。STK 没有 HTTP 读取，工作台看不到这个号（读取随 ADR-BR-NUM-007 以后一起做）",
    "toBuild": "无（第 3 批）；STK 的 HTTP 读取：已定，S7-12 之后一起做（ADR-BR-NUM-007）。Context Map 新增 R92 POL → STK",
    "note": "改动之前的流水没有号",
    "template": "GRN-{yyyy}{mm}-{seq:5}",
@@ -670,7 +670,7 @@
     "purchaser"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（本机分支 s7/12c-fulfilment-numbers（1373ea6），不在 main）：每一次 stock.issue 记一条只增不改的库存流水，一条流水一个号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stk.stock_movement.number，种类 issue，迁移 stk/000002）；进程内读取 stkapi.MovementView.Number 与事件 stock_issued.v1 的 number。STK 没有 HTTP 读取，工作台看不到这个号（读取随 ADR-BR-NUM-007 以后一起做）",
+   "today": "已取号（本机分支 s7/12c-fulfilment-numbers（27fc6b6），不在 main）：每一次 stock.issue 记一条只增不改的库存流水，一条流水一个号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stk.stock_movement.number，种类 issue，迁移 stk/000002）；进程内读取 stkapi.MovementView.Number 与事件 stock_issued.v1 的 number。STK 没有 HTTP 读取，工作台看不到这个号（读取随 ADR-BR-NUM-007 以后一起做）",
    "toBuild": "无（第 3 批）；STK 的 HTTP 读取：已定，S7-12 之后一起做（ADR-BR-NUM-007）",
    "note": "出运确认时 FUL 经 StockAvailability v1 写的出库流水与物料交接（委外发料）的流水不单独取号：前者以出运单号为准，后者随委外发料单再定；改动之前的流水没有号",
    "template": "GIN-{yyyy}{mm}-{seq:5}",
@@ -693,7 +693,7 @@
     "administrator"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（本机分支 s7/12c-fulfilment-numbers（1373ea6），不在 main）：每一次 stock.adjust 记一条只增不改的库存流水，一条流水一个号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stk.stock_movement.number，种类 adjust_in、adjust_out，迁移 stk/000002）；进程内读取 stkapi.MovementView.Number 与事件 stock_adjusted.v1 的 number。STK 没有 HTTP 读取，工作台看不到这个号（读取随 ADR-BR-NUM-007 以后一起做）",
+   "today": "已取号（本机分支 s7/12c-fulfilment-numbers（27fc6b6），不在 main）：每一次 stock.adjust 记一条只增不改的库存流水，一条流水一个号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stk.stock_movement.number，种类 adjust_in、adjust_out，迁移 stk/000002）；进程内读取 stkapi.MovementView.Number 与事件 stock_adjusted.v1 的 number。STK 没有 HTTP 读取，工作台看不到这个号（读取随 ADR-BR-NUM-007 以后一起做）",
    "toBuild": "无（第 3 批）；STK 的 HTTP 读取：已定，S7-12 之后一起做（ADR-BR-NUM-007）",
    "note": "调增、调减都编号；改动之前的流水没有号",
    "template": "SAJ-{yyyy}{mm}-{seq:5}",
@@ -740,7 +740,7 @@
     "merchandiser"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（本机分支 s7/12c-fulfilment-numbers（1373ea6），不在 main）：claim.open 立案时取号；CLM 没有重新开案，结案是终态，索赔保留它的号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_clm.claim_case.number，迁移 clm/000002）；进程内读取 clmapi.ClaimView.Number 与事件 claim_opened.v1 的 number。CLM 没有 HTTP 读取，工作台看不到这个号（读取随 ADR-BR-NUM-007 以后一起做）",
+   "today": "已取号（本机分支 s7/12c-fulfilment-numbers（27fc6b6），不在 main）：claim.open 立案时取号；CLM 没有重新开案，结案是终态，索赔保留它的号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_clm.claim_case.number，迁移 clm/000002）；进程内读取 clmapi.ClaimView.Number 与事件 claim_opened.v1 的 number。CLM 没有 HTTP 读取，工作台看不到这个号（读取随 ADR-BR-NUM-007 以后一起做）",
    "toBuild": "无（第 3 批）；CLM 的 HTTP 读取：已定，S7-12 之后一起做（ADR-BR-NUM-007）。Context Map 新增 R93 POL → CLM",
    "note": "改动之前的索赔没有号",
    "template": "CLM-{yyyy}-{seq:6}",
@@ -1057,7 +1057,7 @@
   },
   {
    "n": 4,
-   "what": "质检、出运、报关、库存、索赔：验货报告、出运单、报关资料、入库单、出库单、库存调整单、索赔。已建成于本机分支 s7/12c-fulfilment-numbers（1373ea6），不在 main；STK 与 CLM 的号存下了、没有 HTTP 读取（ADR-BR-NUM-007）",
+   "what": "质检、出运、报关、库存、索赔：验货报告、出运单、报关资料、入库单、出库单、库存调整单、索赔。已建成于本机分支 s7/12c-fulfilment-numbers（27fc6b6），不在 main；STK 与 CLM 的号存下了、没有 HTTP 读取（ADR-BR-NUM-007）",
    "scope": "QLT、FUL、CNX、STK、CLM",
    "state": "BUILT_BRANCH"
   },
@@ -1274,7 +1274,7 @@
  "fulfil": {
   "what": "S7-12 第 3 批：验货报告、出运单、报关资料、入库单、出库单、库存调整单、索赔取号",
   "branch": "s7/12c-fulfilment-numbers",
-  "commit": "1373ea6",
+  "commit": "27fc6b6",
   "base": "main d3ab79f",
   "onMain": false,
   "pushed": false,
@@ -1287,9 +1287,12 @@
    "3a3cb0f",
    "50799ae",
    "c73a105",
-   "1373ea6"
+   "1373ea6",
+   "27fc6b6"
   ],
-  "review": "一个独立代理的只读评审（不是人的评审）没有发现高或中等严重度的代码缺陷；它对运维须知、给前端的契约与两个循环测试的意见在一轮修改（c73a105、1373ea6）里都已处理"
+  "review": "一个独立代理的只读评审（不是人的评审）没有发现高或中等严重度的代码缺陷；它对运维须知、给前端的契约与两个循环测试的意见在一轮修改（c73a105、1373ea6）里都已处理",
+  "gatesCommit": "1373ea6",
+  "ciFix": "CI 修正 27fc6b6：拉取请求 #32 在 GitHub 上的第 6 片（普通与竞态）失败——TestWaitersCountsOnlyTheTestsOwnSessions 每次轮询都新开一个迁移角色连接池、到测试结束才关，把 CI 的 PostgreSQL（默认 100 个连接）用尽（“remaining connection slots are reserved for roles with the SUPERUSER attribute”）；本机容器给了 300 个连接，所以本机的门禁通过了。修正后每个测试只开一个迁移角色连接池，这个测试的峰值从 92 降到 5；同一提交把一个偶发失败的 QLT 竞态测试挪到它自己的受检对象上。"
  },
  "fulfilGates": [
   {
@@ -1309,6 +1312,30 @@
    "cmd": "CI=true make ai-eval PG_PORT=56820（脚本化）",
    "result": "退出 0",
    "seen": "85 次试次 85 次通过（17 族各 5 次，an06 5／5）；执行包 q01.agent 的哈希仍是钉住的 145cf2ae…；这是脚本化运行，不是真实模型评测"
+  },
+  {
+   "at": "27fc6b6",
+   "cmd": "CI=true scripts/test-shards.sh shard integration 6 6（容器 max_connections 100）",
+   "result": "退出 0",
+   "seen": "第 6 片照 CI 的切法单独运行，183 个测试全部通过；同样的运行在 1373ea6 上退出 1，失败的正是 CI 上失败的那个测试、同样的错误"
+  },
+  {
+   "at": "27fc6b6",
+   "cmd": "CI=true scripts/test-shards.sh shard race 6 6（同一容器）",
+   "result": "退出 0",
+   "seen": "竞态的第 6 片，183 个测试全部通过"
+  },
+  {
+   "at": "27fc6b6",
+   "cmd": "CI=true make integration PG_PORT=56820 SHARDS=4（同一容器）",
+   "result": "退出 0",
+   "seen": "internal/bootstrap 1009 个测试分 4 片（257＋252＋235＋265）全部通过，每个恰好一次；其余 222 个包退出 0；墙钟 1163 秒"
+  },
+  {
+   "at": "27fc6b6",
+   "cmd": "CI=true make check",
+   "result": "退出 0",
+   "seen": "代码单元；主导者在合并后的文档分支 df95321 上另跑了一次，退出 0。脚本化评测没有在 27fc6b6 上重跑（只改了测试）"
   }
  ]
 }

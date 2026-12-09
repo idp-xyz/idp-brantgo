@@ -276,7 +276,7 @@ func TestTheEarlierBinarysClaimIsRefused(t *testing.T) {
 // names).
 func stripOnInsert(w *world, table string) func() {
 	w.t.Helper()
-	migrator := pgtest.MigratorPool(w.t)
+	migrator := migratorOf(w.t)
 	trigger := "a_" + strings.ReplaceAll(pgtest.UniqueID(w.t, "strip_"), ".", "_")
 	pgtest.Schema(w.t, migrator, pgtest.AppPool(w.t), "brant_t_strip_", fmt.Sprintf(`
 CREATE FUNCTION {{schema}}.strip() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -326,7 +326,7 @@ func TestTheEarlierBinarysInspectionIsRefused(t *testing.T) {
 // place.
 func migratorTx(w *world, statements ...string) error {
 	ctx := context.Background()
-	tx, err := pgtest.MigratorPool(w.t).Begin(ctx)
+	tx, err := migratorOf(w.t).Begin(ctx)
 	if err != nil {
 		return err
 	}

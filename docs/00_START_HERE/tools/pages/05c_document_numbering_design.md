@@ -5,13 +5,13 @@ short: 单据编号设计 V0.1
 kicker: IDP BRANT / 05 TACTICAL DDD / DOCUMENT NUMBERING DESIGN V0.1
 doc_title: 单据编号设计 V0.1 · 平台库形成号码，POL 持有数据，规则由用户维护
 doc_desc: 负责人 2026-12-02 的决定 · 每种单据的默认编号 · idp-platform-go numbering 的接入 · 用户在界面里能改什么、系统保证什么 · 各单元要建的东西与顺序
-meta: 版本=V0.1; 日期=2026-12-02（更新至 2026-12-09）; 代码=机制在 main d5d9eec（#28）；编号页面的后端在 main fecde75（#29）；S7-12 第 1 批在 main 17ec313（#30）；第 2 批在 main d3ab79f（#31）；第 3 批在本机分支 s7/12c-fulfilment-numbers 1373ea6（不在 main）; 依据=负责人决定 2026-12-02、2026-12-09 · IG-09 · POL-INV-005 · POL-INV-008; 证据层级=机制、页面后端与第 1、2 批有远程 CI；第 3 批 E2 本机
+meta: 版本=V0.1; 日期=2026-12-02（更新至 2026-12-09）; 代码=机制在 main d5d9eec（#28）；编号页面的后端在 main fecde75（#29）；S7-12 第 1 批在 main 17ec313（#30）；第 2 批在 main d3ab79f（#31）；第 3 批在本机分支 s7/12c-fulfilment-numbers 27fc6b6（不在 main）; 依据=负责人决定 2026-12-02、2026-12-09 · IG-09 · POL-INV-005 · POL-INV-008; 证据层级=机制、页面后端与第 1、2 批有远程 CI；第 3 批 E2 本机
 stage: 05 · 战术 DDD
 eyebrow: DOCUMENT NUMBERING
 search: 搜索单据、类型代码、前缀、令牌、ADR-BR-NUM、不变量或命令
 foot: Document Numbering Design V0.1 · mechanism, backend of the numbering page and batches 1 and 2 of S7-12 on main (pull requests #28 to #31) · batch 3 of S7-12 (inspection, shipment, export declaration, stock receipt, issue and adjustment, claim) built on a local branch, not on main · HTTP reads of MFG, STK and CLM decided, not started · numbering the other 7 documents decided, not built · 2026-12-09
 ---
-<span class="scope-badge">DESIGN V0.1 · MECHANISM, BACKEND OF THE NUMBERING PAGE AND S7-12 BATCHES 1–2 ON MAIN (PULL REQUESTS #28–#31) · S7-12 BATCH 3 (INSPECTION, SHIPMENT, EXPORT DECLARATION, STOCK RECEIPT / ISSUE / ADJUSTMENT, CLAIM) BUILT ON BRANCH s7/12c-fulfilment-numbers (1373ea6), NOT ON MAIN · ONE NUMBERING RULE PER DOCUMENT TYPE, NO FALLBACK (OWNER, 2026-12-02) · HTTP READS OF MFG, STK, CLM LATER, TOGETHER (OWNER, 2026-12-09) · WHOEVER TAKES A NUMBER NEEDS number.issue · THE PAGE ITSELF IN THE FRONTEND REPOSITORY · THE OTHER 7 DOCUMENTS: DECIDED, NOT BUILT · 2026-12-09</span>
+<span class="scope-badge">DESIGN V0.1 · MECHANISM, BACKEND OF THE NUMBERING PAGE AND S7-12 BATCHES 1–2 ON MAIN (PULL REQUESTS #28–#31) · S7-12 BATCH 3 (INSPECTION, SHIPMENT, EXPORT DECLARATION, STOCK RECEIPT / ISSUE / ADJUSTMENT, CLAIM) BUILT ON BRANCH s7/12c-fulfilment-numbers (27fc6b6), NOT ON MAIN · ONE NUMBERING RULE PER DOCUMENT TYPE, NO FALLBACK (OWNER, 2026-12-02) · HTTP READS OF MFG, STK, CLM LATER, TOGETHER (OWNER, 2026-12-09) · WHOEVER TAKES A NUMBER NEEDS number.issue · THE PAGE ITSELF IN THE FRONTEND REPOSITORY · THE OTHER 7 DOCUMENTS: DECIDED, NOT BUILT · 2026-12-09</span>
 
 <h2>每一种业务单据都有正式编号：号码由平台库形成，规则由公司自己在界面里维护</h2>
 
@@ -19,7 +19,7 @@ foot: Document Numbering Design V0.1 · mechanism, backend of the numbering page
 
 ::: cover
 - 谁定的 | **负责人的决定有四项**：全部业务单据用平台库的 numbering（含今天还没有编号的单据）；规则由用户在界面里维护；“用哪条编号规则是确定的，不能回退”（`ADR-BR-NUM-006`）；MFG、STK、CLM 的 HTTP 读取以后一起做（2026-12-09，`ADR-BR-NUM-007`）。原则、逐单据的表、不编号的清单与界面的不变量由**主导者受负责人委托拟定**，负责人看过之后要求落成文档，没有提出异议。原话见第 01 章。
-- 现在到哪一步 | **在 `main`**：号码由平台库形成，会形成同样号码的两份规则不予发布（拉取请求 #28，合并提交 `d5d9eec`，推送运行 46865538217 成功）；工作台“单据编号”页面需要的后端——单据类型目录、规则预览、计数与已发号码的读取、配置的经过、标准方案、五个岗位的取号权限、`config.lookup` 给出单据类型（拉取请求 #29，合并提交 `fecde75`，推送运行 46889731588 成功）；`S7-12` 四批中的第 1 批——客户询价、销售订单（销售合同）、合同变更在各自的命令上取号，一种单据类型在一家公司里只有一条在用的规则（拉取请求 #30，合并提交 `17ec313`）；第 2 批——供应商询价、采购订单变更、供应商交货单、委外加工单在各自的命令上取号，取号前的准备只判断本上下文、上游守卫只在事务里（3.8），取号的人要有 `number.issue`（拉取请求 #31，2026-12-09T07:22:32Z 合并为 `d3ab79f`，推送运行 48251467305 成功）。**已建成于本机分支，不在 `main`**：第 3 批——验货报告、出运单、报关资料、入库单、出库单、库存调整单、索赔在各自的命令上取号（分支 `s7/12c-fulfilment-numbers`，提交 `1373ea6`，基于 `main` `d3ab79f`，没有推送；经一个独立代理只读评审，不是人的评审）。**不是本档案的证据**：页面本身，在前端仓库里。**已定、未开始**：MFG、STK、CLM 的 HTTP 读取（`ADR-BR-NUM-007`），在那之前委外加工单、库存单据与索赔的号存下了、工作台看不到。**已定、未建**：其余 7 类单据（结算）在各自的命令上取号（`S7-12` 第 4 批）。**不提供**：财年重置与加扰流水，理由见第 03 章。
+- 现在到哪一步 | **在 `main`**：号码由平台库形成，会形成同样号码的两份规则不予发布（拉取请求 #28，合并提交 `d5d9eec`，推送运行 46865538217 成功）；工作台“单据编号”页面需要的后端——单据类型目录、规则预览、计数与已发号码的读取、配置的经过、标准方案、五个岗位的取号权限、`config.lookup` 给出单据类型（拉取请求 #29，合并提交 `fecde75`，推送运行 46889731588 成功）；`S7-12` 四批中的第 1 批——客户询价、销售订单（销售合同）、合同变更在各自的命令上取号，一种单据类型在一家公司里只有一条在用的规则（拉取请求 #30，合并提交 `17ec313`）；第 2 批——供应商询价、采购订单变更、供应商交货单、委外加工单在各自的命令上取号，取号前的准备只判断本上下文、上游守卫只在事务里（3.8），取号的人要有 `number.issue`（拉取请求 #31，2026-12-09T07:22:32Z 合并为 `d3ab79f`，推送运行 48251467305 成功）。**已建成于本机分支，不在 `main`**：第 3 批——验货报告、出运单、报关资料、入库单、出库单、库存调整单、索赔在各自的命令上取号（分支 `s7/12c-fulfilment-numbers`，提交 `27fc6b6`，基于 `main` `d3ab79f`，没有推送；经一个独立代理只读评审，不是人的评审）。**不是本档案的证据**：页面本身，在前端仓库里。**已定、未开始**：MFG、STK、CLM 的 HTTP 读取（`ADR-BR-NUM-007`），在那之前委外加工单、库存单据与索赔的号存下了、工作台看不到。**已定、未建**：其余 7 类单据（结算）在各自的命令上取号（`S7-12` 第 4 批）。**不提供**：财年重置与加扰流水，理由见第 03 章。
 - 读法 | 每张表都有一栏状态，只有四种：已建成在 `main`、已建成于本机分支（不在 `main`）、已定未建、不提供。第 02 章的表另有“已在取号”，第 3 批的七种标着它在本机分支上。第 02 章表里的前缀、位宽与重置周期是**默认值，公司可以在界面里改**，不是写死的规则。
 :::
 
@@ -130,7 +130,7 @@ foot: Document Numbering Design V0.1 · mechanism, backend of the numbering page
 
 ### 3.8 取号的时机：准备阶段只判断本上下文
 
-这是主导者在 `S7-12` 第 2 批评审之后定的设计规则。第 2 批的命令，以及第 1 批的 `order.activate` 与 `order.amendment.apply`，已照此建成并随 #31 在 `main`；第 3 批的七条命令照此建成于本机分支 `s7/12c-fulfilment-numbers`（`1373ea6`），写本文件时不在 `main`：
+这是主导者在 `S7-12` 第 2 批评审之后定的设计规则。第 2 批的命令，以及第 1 批的 `order.activate` 与 `order.amendment.apply`，已照此建成并随 #31 在 `main`；第 3 批的七条命令照此建成于本机分支 `s7/12c-fulfilment-numbers`（`27fc6b6`），写本文件时不在 `main`：
 
 - **一条命令在问 POL 要号之前，准备阶段只判断它自己上下文的行与可见性**：谁看得见单据，单据的状态与期望版本，本上下文自己的事实。读别的上下文只用不加锁的 api 读取。
 - **上游守卫只在事务里运行。** 守卫以 `FOR SHARE` 锁别的上下文的行；准备阶段不运行任何守卫，所以一条命令不会一边等着别的上下文的行锁、一边占着取号。测试证明：别的上下文的一行被另一个事务以 `FOR UPDATE` 占着时，POL 照样发号，命令随后在自己的事务里等。
@@ -304,7 +304,7 @@ foot: Document Numbering Design V0.1 · mechanism, backend of the numbering page
 
 ### 6.6 S7-12 第 3 批：验货报告、出运单、报关资料、入库单、出库单、库存调整单、索赔（已建成于本机分支）
 
-**已建成于本机分支 `s7/12c-fulfilment-numbers`，九个提交（`234fc68` 至 `1373ea6`），基于 `main` `d3ab79f`；写本文件时没有推送、不在 `main`、没有远程运行。** 经一个独立代理的只读评审（不是人的评审）：代码里没有高或中等严重度的缺陷；它对运维须知、给前端的契约与两个循环测试的意见在一轮修改（`c73a105`、`1373ea6`）里都已处理。测试共用的辅助函数 `waiters()` 原先数数据库里所有在等锁的会话，现在只数在等测试自己持有的那一行的会话；第 1、2 批的测试也用它。
+**已建成于本机分支 `s7/12c-fulfilment-numbers`，十个提交（`234fc68` 至 `27fc6b6`），基于 `main` `d3ab79f`；写本文件时没有推送、不在 `main`、没有远程运行。** 经一个独立代理的只读评审（不是人的评审）：代码里没有高或中等严重度的缺陷；它对运维须知、给前端的契约与两个循环测试的意见在一轮修改（`c73a105`、`1373ea6`）里都已处理。测试共用的辅助函数 `waiters()` 原先数数据库里所有在等锁的会话，现在只数在等测试自己持有的那一行的会话；第 1、2 批的测试也用它。
 
 > [!warn] 运维须知（发布 S7-12 第 3 批，迁移 `qlt/000005`、`ful/000015`、`cnx/000011`、`stk/000002`、`clm/000002`）
 > 1. **发布之前，每家公司都要为验货报告（`inspection`）、出运单（`shipment`）、报关资料（`export_declaration`）、入库单（`stock_receipt`）、出库单（`stock_issue`）、库存调整单（`stock_adjustment`）、索赔（`claim`）发布编号规则**（设置 › 单据编号，或对每个类型的 `number_sequence` 执行 `config.save_draft` 与 `config.publish`）。命令只从类型在用的规则取号，没有别的来源（负责人 2026-12-02 的决定，不回退）。没有规则时，`inspection.record`、`shipment.prepare`（新出运）、`declaration_case.confirm`、`stock.receive`、`stock.issue`、`stock.adjust` 与 `claim.open` 在指向单据的成员（`/args/inspection_id`、`/args/shipment_id`、`/args/declaration_id`、`/args/movement_id`、`/args/claim_id`）上被拒（`CONFIG_NOT_ACTIVE`），理由写明缺哪条规则。某个类型有两条在用规则的公司被拒（`BUSINESS_KEY_CONFLICT`），直到退役到只剩一条；没有迁移替它修。没有启用 STK 的公司照旧被拒（`DEPENDENCY_NOT_SUPPORTED`），启用 STK 之前不需要库存单据的规则。
@@ -337,7 +337,9 @@ foot: Document Numbering Design V0.1 · mechanism, backend of the numbering page
 
 **工作台要改的**（页面在前端仓库，这里只记后端给了什么）：检验详情的 `number`（验货报告号）、受检对象的 `inspections[].number`；出运详情的 `number`（出运单号）、订单履约的 `shipments[].number`；报关案详情与列表的 `number`（我方报关资料编号）与 `declaration_number`（海关报关单号），两者要分别标明。STK 与 CLM 在有 HTTP 读取之前没有东西可显示。七条命令不发 `sequence_ref`，回执里没有号码，命令之后重读；拒绝怎么显示见 5.6。
 
-在 `1373ea6` 上执行的门禁（代码单元执行，`make check` 主导者另跑一次；档案单元没有重跑；没有远程运行）：
+**CI 修正。** CI 修正 `27fc6b6`：拉取请求 #32 在 GitHub 上的第 6 片（普通与竞态）失败——`TestWaitersCountsOnlyTheTestsOwnSessions` 每次轮询都新开一个迁移角色连接池、到测试结束才关，把 CI 的 PostgreSQL（默认 100 个连接）用尽（“remaining connection slots are reserved for roles with the SUPERUSER attribute”）；本机容器给了 300 个连接，所以本机的门禁通过了。修正后每个测试只开一个迁移角色连接池，这个测试的峰值从 92 降到 5；同一提交把一个偶发失败的 QLT 竞态测试挪到它自己的受检对象上。本档案 V1.23 的第一稿随拉取请求 #32 推送后，分支上的两次运行都在第 6 片（普通与竞态）因此失败；两次运行的静态检查还都遇到外部故障（GitHub 的运行器从 `gopkg.in` 取 `yaml.v3` 得到 502）。修正之后在一个 `max_connections` 为 100 的容器上照 CI 的切法跑了第 6 片，也跑了完整的集成；还没有远程运行。
+
+门禁（代码单元执行；`make check` 主导者另跑：`1373ea6` 上一次，合并后的文档分支 `df95321` 上一次，都退出 0；档案单元没有重跑；`1373ea6` 上是完整的门禁，`27fc6b6` 上是 CI 修正的运行，脚本化评测没有在它上面重跑）：
 
 {{num_fulfil_gates}}
 
@@ -352,6 +354,8 @@ foot: Document Numbering Design V0.1 · mechanism, backend of the numbering page
 - **评测族 `an06` 偶尔丢一次试次。** 代码单元的分析：评测框架为每个 `an06` 试次的 `brant-api` 先向内核要一个空闲端口、立即关掉，再把端口号交给 `brant-api`；`brant-api` 要在打开数据库连接池、校验签发方之后才绑定，这段时间里这个临时端口可能被别的连接或监听占去（“address already in use”）。`an06` 是唯一自己启动 `brant-api`（每个试次两次）的评测族，所以只有它会这样。`c1b38ea` 之前的两次运行各丢了一次 `an06` 试次（84／85），`c1b38ea` 上第一次运行 85／85。框架没有改；可选的改法（失败后换端口重试、在临时端口范围之外选端口、让 `brant-api` 自己绑定并报出地址）都还没有定。
 - 改动之前已核实的交付在发布之后核实它的更正时取号（代码单元的选择；另一种是永不取号，需要标记改动之前的交付）。代码单元把它交主导者定夺。MFG、STK、CLM 没有 HTTP 读取，这些号在工作台上看不到：这一点负责人已经定了（`ADR-BR-NUM-007`，以后一起做），只是还没有开始。
 - **STK 对同一个键的并发重发答 `BUSINESS_KEY_CONFLICT`，而不是重放第一次的回答**（发布之前就是这样）：账本的重放检查在锁余额之前做，而 STK 不论键是什么都拒绝已被占用的流水 ID。运维须知第 6 条据此要求等第一次尝试结束再重发。没有改，没有定。
+- **QLT 对一份新检验的并发重复记录**（同一请求、另一个键）：排在第一份后面的那一份按锁住的受检对象判定，把第一份的数量也算进去；受检对象放不下两份时它被拒（`INSPECTION_QUANTITY_EXCEEDED`），而不是得到第一份的回答。改动之前就是这样，与 STK 的并发重发同一类。没有改，没有定。
+- **本机的测试容器要不要用 CI 的 100 个连接**，由负责人定。代码单元的分析：CI 的限制是每个作业一台服务器（100 个，97 个可用），本机 `make integration SHARDS=4` 让四片与其余的包共用一台服务器，所以本机整台设 100 比 CI 略严（五个运行同时到峰值时本机可能失败而 CI 不会），对单个测试则一样严；修正之后整个 `SHARDS=4` 运行的峰值约 38 个连接。完全照 CI 的做法是服务器保持 300，给每一片的数据库设 `CONNECTION LIMIT 97`，其余的包用单独的数据库。现在没有改。
 - 第 4 批（结算：对账单、贷项通知、收付款单、费用单、应付调整）未开始。
 
 ## 07 证据与关联 {#s7}
@@ -360,7 +364,7 @@ foot: Document Numbering Design V0.1 · mechanism, backend of the numbering page
 - 编号页面后端的代码与测试：在 `main`，拉取请求 #29（合并提交 `fecde75`）；合并前的本机门禁与当时的源码快照见 [21_S7_NUMBERING_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/21_S7_NUMBERING_READS_EVIDENCE/README.md)，#29 的远程运行见 [22_S7_SALES_NUMBERS_EVIDENCE](../09_IMPLEMENTATION_PLAN/22_S7_SALES_NUMBERS_EVIDENCE/03_github_actions.md)。
 - S7-12 第 1 批的代码与测试：在 `main`，拉取请求 #30（合并提交 `17ec313`）；合并前的本机门禁、运维须知与当时的源码快照见 [22_S7_SALES_NUMBERS_EVIDENCE](../09_IMPLEMENTATION_PLAN/22_S7_SALES_NUMBERS_EVIDENCE/README.md)，#30 的远程运行见 [23_S7_PURCHASE_NUMBERS_EVIDENCE](../09_IMPLEMENTATION_PLAN/23_S7_PURCHASE_NUMBERS_EVIDENCE/03_github_actions.md)。
 - S7-12 第 2 批的代码与测试：在 `main`，拉取请求 #31（合并提交 `d3ab79f`）；合并前的本机门禁、运维须知与当时的源码快照见 [23_S7_PURCHASE_NUMBERS_EVIDENCE](../09_IMPLEMENTATION_PLAN/23_S7_PURCHASE_NUMBERS_EVIDENCE/README.md)，#31 的运行见 [24_S7_FULFILMENT_NUMBERS_EVIDENCE](../09_IMPLEMENTATION_PLAN/24_S7_FULFILMENT_NUMBERS_EVIDENCE/03_github_actions.md)。
-- S7-12 第 3 批的代码与测试：本机分支 `s7/12c-fulfilment-numbers`（`1373ea6`），不在 `main`；本机门禁、脚本化评测的 `summary.md` 与 `report.json`、运维须知与本版的源码快照见 [24_S7_FULFILMENT_NUMBERS_EVIDENCE](../09_IMPLEMENTATION_PLAN/24_S7_FULFILMENT_NUMBERS_EVIDENCE/README.md)。
+- S7-12 第 3 批的代码与测试：本机分支 `s7/12c-fulfilment-numbers`（`27fc6b6`），不在 `main`；本机门禁、脚本化评测的 `summary.md` 与 `report.json`、运维须知与本版的源码快照见 [24_S7_FULFILMENT_NUMBERS_EVIDENCE](../09_IMPLEMENTATION_PLAN/24_S7_FULFILMENT_NUMBERS_EVIDENCE/README.md)。
 - 旧结论所在：[S4 执行报告](../09_IMPLEMENTATION_PLAN/10_IDP_Brant_S4_Execution_Report_V0.1.html)的 `IG-09` 一行与 `S4-D21`；[迁移就绪度](../08_ENGINEERING_READINESS/01_IDP_Brant_Go_Migration_Readiness_V0.1.html)的集成门禁表。
 - 规则所在：战术模型的 `POL-AGG-DocumentNumberSequence`、`POL-INV-005` 与 `POL-INV-008`，以及 `INQ-AGG-CustomerRfq`、`TRD-AGG-SalesOrder`、`SUP-AGG-SupplierRfq`、`PUR-AGG-PurchaseCommitment`、`PUR-AGG-SupplierDelivery`、`MFG-AGG-SubcontractOrder`、`QLT-AGG-Inspection`、`FUL-AGG-Shipment`、`CNX-AGG-DeclarationCase`、`STK-AGG-StockLedger`、`CLM-AGG-ClaimCase` 的备注（[战术 DDD](01_IDP_Brant_DDD_Domain_Design_Master_V0.1.html)）；`ADR-BR-IMP-001` 的平台复用一条（[12 阶段](../12_GO_FIRST_ALIGNMENT/01_ADR_BR_IMP_001_Go_Backend_Baseline.md)）。
 - 本文件的结构化数据：`00_START_HERE/tools/data/document_numbering_design.json`；构建器校验其中的类型登记、命令与岗位同代码和设计源一致。

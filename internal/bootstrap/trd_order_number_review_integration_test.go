@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"go.idp.xyz/idp-brant/internal/bootstrap"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
@@ -145,6 +146,27 @@ func TestActivationAndContractGenerationAtOnceGiveOneNumber(t *testing.T) {
 	}
 }
 
+// migrators are the migrator pools of the tests, one per test (migratorOf).
+var migrators sync.Map // *testing.T -> *pgxpool.Pool
+
+// migratorOf returns test t's migrator pool: opened at its first use, closed when the test ends, and
+// shared by every helper that reads or writes as the migrator during the test (waiters, holdRow,
+// migratorTx, unnumbered, copyWithoutNumber, the strip triggers, asMigrator, unnumberedCopy). A pool
+// per call kept a connection per call open until the test ended: waiters, polled every few
+// milliseconds, took the server past the 100 connections of CI's PostgreSQL (PR #32, shard 6). A
+// session that waits for a lock holds one of the pool's connections; a test that makes several such
+// sessions opens them on a pool of its own.
+func migratorOf(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	if p, ok := migrators.Load(t); ok {
+		return p.(*pgxpool.Pool)
+	}
+	p := pgtest.MigratorPool(t)
+	migrators.Store(t, p)
+	t.Cleanup(func() { migrators.Delete(t) })
+	return p
+}
+
 // holders are the backend pids of the sessions the tests hold a row with, by test (holding).
 var holders sync.Map // *testing.T -> int
 
@@ -172,7 +194,7 @@ func waiters(t *testing.T) (n int) {
 	if !ok {
 		t.Fatal("waiters: the test holds no row (holding)")
 	}
-	if err := pgtest.MigratorPool(t).QueryRow(context.Background(), `WITH RECURSIVE blocked(pid) AS (
+	if err := migratorOf(t).QueryRow(context.Background(), `WITH RECURSIVE blocked(pid) AS (
 			SELECT a.pid FROM pg_stat_activity a WHERE a.datname = current_database() AND $1 = ANY (pg_blocking_pids(a.pid))
 			UNION
 			SELECT a.pid FROM pg_stat_activity a JOIN blocked b ON b.pid = ANY (pg_blocking_pids(a.pid))

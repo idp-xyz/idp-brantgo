@@ -104,7 +104,7 @@ func numberOf(prefix string, n int) string {
 func unnumbered(w *world, table, key, id string) {
 	w.t.Helper()
 	ctx := context.Background()
-	tx, err := pgtest.MigratorPool(w.t).Begin(ctx)
+	tx, err := migratorOf(w.t).Begin(ctx)
 	w.must(err)
 	defer func() { _ = tx.Rollback(ctx) }()
 	for _, sql := range []string{"SELECT set_config('app.tenant_id', '" + w.tenant + "', true), set_config('app.company_id', 'company.A', true)",
