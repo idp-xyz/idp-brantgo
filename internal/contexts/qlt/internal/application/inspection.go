@@ -199,7 +199,14 @@ func (h *recordCommand) Lock(ctx context.Context, exec bentopg.Executor) error {
 	if err = postgres.LockSubject(ctx, exec, sc, h.req.Subject); err != nil {
 		return err
 	}
-	// Read after the lock: a statement started now sees what the commands that held it committed.
+	// Read after the lock: a statement started now sees what the commands that held it committed —
+	// among them a recording of this very inspection under another key that committed while this one
+	// waited for the subject, which answers this one as if it had committed before (the subject, then
+	// the inspection: a disposition locks the inspection alone).
+	if i, err = postgres.LoadInspection(ctx, exec, sc, h.req.ID, postgres.ForUpdate); err != nil || i != nil {
+		h.existing = i
+		return err
+	}
 	h.others, err = postgres.LoadSubjectInspections(ctx, exec, sc, h.req.Subject)
 	return err
 }
