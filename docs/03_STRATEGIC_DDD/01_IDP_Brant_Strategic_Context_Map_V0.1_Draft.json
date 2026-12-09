@@ -1959,7 +1959,7 @@
       "frm": "POL",
       "to": "SUP",
       "pattern": "OHS / Published Language",
-      "fact": "币种、单位、税价口径、贸易与付款条款；供应商询价的正式编号（S7-12 第 2 批：草稿没有编号时保存即取号，按公司 supplier_rfq 类型在用的规则，命令不选规则）",
+      "fact": "币种、单位、税价口径、贸易与付款条款；供应商询价的正式编号（S7-12 第 2 批：保存或登记发出一份还没有编号的询价时取号，按公司 supplier_rfq 类型在用的规则，命令不选规则）",
       "contract": "ConfigRef v1（kind＋id＋revision）、NumberIssue v1（供应商询价编号）",
       "authority": "POL",
       "risk": "按同名条款推定相等",

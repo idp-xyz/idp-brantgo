@@ -1,15 +1,15 @@
 {
-  "archive_version": "1.21",
-  "as_of": "2026-12-02",
+  "archive_version": "1.22",
+  "as_of": "2026-12-09",
   "builder": "00_START_HERE/tools/build_archive.py",
   "scope": "结构与交叉引用校验：JSON 可解析、术语／上下文／关系／聚合／不变量／状态机／WBS／测试映射的引用完整性、生成页面的本地链接与锚点；读取目录与 OpenAPI 候选的读取路由一致、系统消费方只订阅上游事件、S5R 模拟签核的签核角色与来源已登记；M0、S1、S2、S3、S4、S5、S6、S7 证据文件齐全、ct14 勘误的数字与归档的真实模型运行报告一致、一致性实测结论与报告一致、最新证据快照对应当前 Go 源码；页面内联的品牌标志与品牌包 QA 清单逐字节一致。",
-  "not_in_scope": "构建器不执行 Go 测试或 PostgreSQL 16（证据见 10 阶段 06_M0_EVIDENCE 与 09 阶段 05_S1_EVIDENCE、07_S2_EVIDENCE、09_S3_EVIDENCE、11_S4_EVIDENCE、13_S5_EVIDENCE、15_S6_EVIDENCE、17_S7_EVIDENCE、18_S7_MAIN_EVIDENCE、19_S7_READS_AND_ROLES_EVIDENCE、20_S7_NUMBERING_EVIDENCE、21_S7_NUMBERING_READS_EVIDENCE、22_S7_SALES_NUMBERS_EVIDENCE）；不验证业务正确性、真实身份提供方或任何外部集成，这些仍为 G1 待办。",
+  "not_in_scope": "构建器不执行 Go 测试或 PostgreSQL 16（证据见 10 阶段 06_M0_EVIDENCE 与 09 阶段 05_S1_EVIDENCE、07_S2_EVIDENCE、09_S3_EVIDENCE、11_S4_EVIDENCE、13_S5_EVIDENCE、15_S6_EVIDENCE、17_S7_EVIDENCE、18_S7_MAIN_EVIDENCE、19_S7_READS_AND_ROLES_EVIDENCE、20_S7_NUMBERING_EVIDENCE、21_S7_NUMBERING_READS_EVIDENCE、22_S7_SALES_NUMBERS_EVIDENCE、23_S7_PURCHASE_NUMBERS_EVIDENCE）；不验证业务正确性、真实身份提供方或任何外部集成，这些仍为 G1 待办。",
   "result": "PASS",
   "checks": [
     {
       "check": "全部 JSON 可解析",
       "result": "PASS",
-      "detail": "251 个 JSON"
+      "detail": "253 个 JSON"
     },
     {
       "check": "UL 词条 ID 唯一",
@@ -34,7 +34,7 @@
     {
       "check": "关系两端均为已登记上下文（上游可为平台提供方）",
       "result": "PASS",
-      "detail": "89 条关系，平台提供方 3 个"
+      "detail": "90 条关系，平台提供方 3 个"
     },
     {
       "check": "关系无重复（上游、下游）",
@@ -282,6 +282,11 @@
       "detail": "5 个文件"
     },
     {
+      "check": "S7 采购与生产取号证据文件齐全（V1.22）",
+      "result": "PASS",
+      "detail": "7 个文件"
+    },
+    {
       "check": "S7 销售链取号证据文件齐全（V1.21）",
       "result": "PASS",
       "detail": "5 个文件"
@@ -309,7 +314,7 @@
     {
       "check": "最新证据快照对应当前 Go 源码",
       "result": "PASS",
-      "detail": "1549 个 Go 文件与 22_S7_SALES_NUMBERS_EVIDENCE 快照一致"
+      "detail": "1556 个 Go 文件与 23_S7_PURCHASE_NUMBERS_EVIDENCE 快照一致"
     },
     {
       "check": "品牌标志与品牌包 QA 清单逐字节一致且各页均已使用",
@@ -323,7 +328,7 @@
     "ulInvariants": 32,
     "contexts": 18,
     "coreContexts": 4,
-    "relationships": 89,
+    "relationships": 90,
     "factAuthority": 53,
     "strategicAdrs": 16,
     "eventStormingScenarios": 12,
@@ -349,16 +354,16 @@
     "sapReferenceGaps": 0,
     "sapReferencePartial": 4,
     "goPackages": 223,
-    "goSourceLines": 403841,
-    "goTestFunctions": 2642,
-    "goIntegrationTests": 1039,
+    "goSourceLines": 406771,
+    "goTestFunctions": 2683,
+    "goIntegrationTests": 1073,
     "goFuzzTargets": 9,
     "m0DoneLocal": 9,
     "m0Tasks": 11,
     "numTypes": 26,
-    "numIssued": 8,
-    "numIssuedBranch": 3,
-    "numToBuild": 18,
+    "numIssued": 12,
+    "numIssuedBranch": 4,
+    "numToBuild": 14,
     "numNew": 0
   }
 }
