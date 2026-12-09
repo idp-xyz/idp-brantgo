@@ -108,19 +108,20 @@ func TestReferencesAndQueries(t *testing.T) {
 func TestAtDocument(t *testing.T) {
 	noRule := Reject(CodeConfigNotActive, "/args/document_type")
 	noRule.Fields[0].Reason = "publish one in 设置 › 单据编号"
-	if got := AtDocument(noRule, "/args/change_id"); code(got) != "CONFIG_NOT_ACTIVE /args/change_id" ||
-		got.(*kernel.Rejection).Fields[0].Reason != "publish one in 设置 › 单据编号" || noRule.Fields[0].Path != "/args/document_type" {
+	got := AtDocument(noRule, "/args/change_id")
+	if r, _ := kernel.AsRejection(got); code(got) != "CONFIG_NOT_ACTIVE /args/change_id" || r.Fields[0].Reason != "publish one in 设置 › 单据编号" ||
+		noRule.Fields[0].Path != "/args/document_type" {
 		t.Fatalf("a refusal of the rule: %v", got)
 	}
 	denied := errors.Join(kernel.Reject(kernel.CodePermissionDenied, "/", ""), errors.New("authorization: forbidden"))
-	got := AtDocument(denied, "/args/id")
+	got = AtDocument(denied, "/args/id")
 	if r, _ := kernel.AsRejection(got); code(got) != "PERMISSION_DENIED /args/id" || r.Fields[0].Reason != NumberPermissionReason ||
 		r.Category != kernel.CategoryForbidden || len(NumberPermissionReason) > 200 {
 		t.Fatalf("a PERMISSION_DENIED: %v", got)
 	}
 	other := kernel.Reject(kernel.CodeReferenceInvalid, "/args/sequence", "")
 	plain := errors.New("connection reset")
-	if AtDocument(other, "/args/id") != error(other) || AtDocument(plain, "/args/id") != plain {
+	if r, _ := kernel.AsRejection(AtDocument(other, "/args/id")); r != other || !errors.Is(AtDocument(plain, "/args/id"), plain) {
 		t.Fatal("anything else is changed")
 	}
 }
