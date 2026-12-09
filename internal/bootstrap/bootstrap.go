@@ -350,7 +350,9 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 			Agencies: qlt.PTYAgencies(c.PTY), Consumption: qlt.FULReleaseConsumption(),
 			// S7-03: apparel inspections read the style cell from CAT and are judged by the apparel
 			// plugin's inspection.validate.v1.
-			Items: qltItems{Items: c.CAT}, Inspection: apparelPlugin.Inspection})
+			Items: qltItems{Items: c.CAT}, Inspection: apparelPlugin.Inspection,
+			// S7-12: POL numbers an inspection report as it is recorded (NumberIssue v1, R91).
+			Numbers: c.POL})
 		if err == nil {
 			db, err = p.newDB()
 		}

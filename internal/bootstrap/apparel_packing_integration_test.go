@@ -79,7 +79,7 @@ func newPackingWorld(t *testing.T, profile string) *packingWorld {
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
 	w.qlt, err = qlt.New(db, qlt.Upstream{Subjects: w.subjects, Sources: q.c.EVD, Agencies: qlt.PTYAgencies(q.c.PTY),
-		Consumption: qlt.FULReleaseConsumption()})
+		Consumption: qlt.FULReleaseConsumption(), Numbers: q.c.POL})
 	w.must(err)
 	w.ful = w.fulWith(apparel.NewPackingValidator(), bootstrap.FULStyles(q.c.CAT))
 	w.qc, w.merch = q.assign("qc.1", "quality_inspector"), q.assign("merch.1", "merchandiser")

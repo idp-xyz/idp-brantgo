@@ -174,7 +174,7 @@ func newFulWorld(t *testing.T) *fulWorld {
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
 	w.qlt, err = qlt.New(db, qlt.Upstream{Subjects: w.subjects, Sources: q.c.EVD, Agencies: qlt.PTYAgencies(q.c.PTY),
-		Consumption: qlt.FULReleaseConsumption()})
+		Consumption: qlt.FULReleaseConsumption(), Numbers: q.c.POL})
 	w.must(err)
 	db, err = bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)

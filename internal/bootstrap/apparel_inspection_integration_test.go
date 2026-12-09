@@ -71,7 +71,8 @@ func newApparelQlt(t *testing.T) *apparelQlt {
 	t.Helper()
 	x := newQltWorld(t)
 	a := &apparelQlt{qltWorld: x, cells: &styleCells{cells: map[string]qlt.ApparelItem{}}}
-	up := qlt.Upstream{Subjects: x.subjects, Sources: x.c.EVD, Agencies: qlt.PTYAgencies(x.c.PTY), Consumption: x.shipped.consumed, Items: a.cells}
+	up := qlt.Upstream{Subjects: x.subjects, Sources: x.c.EVD, Agencies: qlt.PTYAgencies(x.c.PTY), Consumption: x.shipped.consumed, Items: a.cells,
+		Numbers: x.c.POL}
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	x.must(err)
 	a.bare, err = qlt.New(db, up)

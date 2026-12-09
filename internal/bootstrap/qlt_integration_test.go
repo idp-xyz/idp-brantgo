@@ -123,16 +123,19 @@ type qltWorld struct {
 func newQltWorld(t *testing.T) *qltWorld {
 	t.Helper()
 	w := newWorld(t)
+	w.fulfilmentNumbers() // an inspection report takes its number as it is recorded (S7-12)
 	editor, _ := w.polActors()
 	subjects, shipped := &fakeSubjects{lines: map[qltapi.SubjectRef]qlt.Subject{}}, &shipmentConsumption{}
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
-	q, err := qlt.New(db, qlt.Upstream{Subjects: subjects, Sources: w.c.EVD, Agencies: qlt.PTYAgencies(w.c.PTY), Consumption: shipped.consumed})
+	q, err := qlt.New(db, qlt.Upstream{Subjects: subjects, Sources: w.c.EVD, Agencies: qlt.PTYAgencies(w.c.PTY), Consumption: shipped.consumed,
+		Numbers: w.c.POL})
 	w.must(err)
 	x := &qltWorld{world: w, q: q, subjects: subjects, shipped: shipped, editor: editor, qc: w.assign("qc.1", "quality_inspector"),
 		now: time.Now().UTC()}
 	x.agent = w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: actorRef("ai", "agent.1"), DataScope: "company",
-		Permissions: []string{"inspection.record", "disposition.decide", "quality_release.grant", "quality_release.revoke", "qlt.read", "evd.read"}})
+		Permissions: []string{"inspection.record", "disposition.decide", "quality_release.grant", "quality_release.revoke", "qlt.read", "evd.read",
+			"number.issue"}}) // POL issues the inspection report's number as the recorder (S7-12)
 	w.source(x.qc, "standard", "合成检验标准：AQL 2.5，一般检验水平 II")
 	_, err = w.file(x.qc, "report", "final-inspection.txt", evdapi.MimeText, "合成第三方尾期验货报告：120 件合格", "")
 	w.must(err)

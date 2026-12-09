@@ -23,10 +23,12 @@ import (
 // fixture that confirms an inquiry or prepares the sales chain.
 //
 // Since S7-12 batch 2 it gives the company the rules of purchasing and production as well
-// (purchaseNumbers): every purchasing flow of the tests starts from a confirmed inquiry, and a
-// company whose documents are numbered by type has a rule in force for each of them.
+// (purchaseNumbers), and since batch 3 those of quality, shipping, customs, stock and claims
+// (fulfilmentNumbers): every purchasing and fulfilment flow of the tests starts from a confirmed
+// inquiry, and a company whose documents are numbered by type has a rule in force for each of them.
 func (w *world) salesNumbers() {
 	w.purchaseNumbers()
+	w.fulfilmentNumbers()
 	w.numbered.Do(func() {
 		for _, s := range [][3]string{{"rfq.seq", polapi.DocumentTypeRfq, "INQ-"}, {"order.seq", polapi.DocumentTypeOrder, "SC-"},
 			{"amendment.seq", polapi.DocumentTypeOrderAmendment, "SCA-"}} {
@@ -49,6 +51,28 @@ func (w *world) purchaseNumbers() {
 		for _, s := range [][3]string{{"supplier_rfq.seq", polapi.DocumentTypeSupplierRfq, "RFQ-"},
 			{"po_change.seq", polapi.DocumentTypePurchaseOrderChange, "POA-"}, {"delivery.seq", polapi.DocumentTypeSupplierDelivery, "SDN-"},
 			{"subcontract.seq", polapi.DocumentTypeSubcontractOrder, "SUB-"}} {
+			w.publishedBeforeTheRule(s[0], fmt.Sprintf(`{"document_type":"%s","prefix":"%s","width":5,"reset":"annual","time_zone":"Asia/Shanghai"}`, s[1], s[2]))
+		}
+	})
+}
+
+// fulfilmentNumbers gives company.A the number sequences quality, shipping, customs, stock and
+// claims number their documents from since S7-12 batch 3, stored as salesNumbers stores its own:
+// one in force for inspection reports (inspection.seq, QC-<year>-NNNNN), shipments (shipment.seq,
+// SH-<year>-NNNNN), export declarations (export_declaration.seq, DEC-<year>-NNNNN), goods receipts
+// (stock_receipt.seq, GRN-<year>-NNNNN), goods issues (stock_issue.seq, GIN-<year>-NNNNN), stock
+// adjustments (stock_adjustment.seq, SAJ-<year>-NNNNN) and claims (claim.seq, CLM-<year>-NNNNN),
+// years counted in Asia/Shanghai. inspection.record, shipment.prepare, declaration_case.confirm,
+// stock.receive, stock.issue, stock.adjust and claim.open name no sequence and use the one in force
+// for their document type; a company without one is refused (TestFulfilmentWithoutARuleIsRefused).
+// It runs once per world, from salesNumbers and from the fixtures of worlds that record inspections,
+// prepare shipments, confirm declarations, move stock or open claims without a confirmed inquiry.
+func (w *world) fulfilmentNumbers() {
+	w.fulfilmentNumbered.Do(func() {
+		for _, s := range [][3]string{{"inspection.seq", polapi.DocumentTypeInspection, "QC-"}, {"shipment.seq", polapi.DocumentTypeShipment, "SH-"},
+			{"export_declaration.seq", polapi.DocumentTypeExportDeclaration, "DEC-"}, {"stock_receipt.seq", polapi.DocumentTypeStockReceipt, "GRN-"},
+			{"stock_issue.seq", polapi.DocumentTypeStockIssue, "GIN-"}, {"stock_adjustment.seq", polapi.DocumentTypeStockAdjustment, "SAJ-"},
+			{"claim.seq", polapi.DocumentTypeClaim, "CLM-"}} {
 			w.publishedBeforeTheRule(s[0], fmt.Sprintf(`{"document_type":"%s","prefix":"%s","width":5,"reset":"annual","time_zone":"Asia/Shanghai"}`, s[1], s[2]))
 		}
 	})

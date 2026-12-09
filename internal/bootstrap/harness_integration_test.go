@@ -77,6 +77,8 @@ type world struct {
 	numbered sync.Once    // salesNumbers ran (sales_numbers_fixture_integration_test.go)
 	// purchaseNumbered: purchaseNumbers ran (sales_numbers_fixture_integration_test.go, S7-12 batch 2).
 	purchaseNumbered sync.Once
+	// fulfilmentNumbered: fulfilmentNumbers ran (sales_numbers_fixture_integration_test.go, S7-12 batch 3).
+	fulfilmentNumbered sync.Once
 }
 
 func newWorld(t *testing.T) *world { return newWorldWith(t, bootstrap.PlatformConfig{}) }

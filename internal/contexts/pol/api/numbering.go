@@ -37,8 +37,8 @@ type DocumentType struct {
 // documentCatalogue is the table of numbering design chapter 02 (docs/00_START_HERE/tools/data/
 // document_numbering_design.json, which a test holds equal to this). The annual standard is
 // PREFIX-{yyyy}-{seq:6}, the monthly one PREFIX-{yyyy}{mm}-{seq:5}; no two standards can form the
-// same number. NumberedBy is read from the code of TRD, PUR, FUL, INQ, SUP and MFG, not from the
-// design.
+// same number. NumberedBy is read from the code of TRD, PUR, FUL, INQ, SUP, MFG and QLT, not from
+// the design.
 var documentCatalogue = []DocumentType{
 	{DocumentTypeQuote, "报价", "trd", []string{"quote.activate", "quote.replace"}, []string{"quote.activate", "quote.replace"}, "QT-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypePurchaseOrder, "采购订单", "pur", []string{"purchase.commitment.issue"}, []string{"purchase.commitment.issue"}, "PO-{yyyy}-{seq:6}", ResetAnnual},
@@ -61,7 +61,9 @@ var documentCatalogue = []DocumentType{
 		"POA-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeSupplierDelivery, "供应商交货单", "pur", []string{"supplier_delivery.verify"}, []string{"supplier_delivery.verify"}, "SDN-{yyyy}-{seq:6}",
 		ResetAnnual},
-	{DocumentTypeInspection, "验货报告", "qlt", []string{"inspection.record"}, nil, "QC-{yyyy}-{seq:6}", ResetAnnual},
+	// An inspection report takes its number as the inspection is recorded (S7-12 batch 3); a
+	// re-inspection or a correction is a new inspection with a number of its own.
+	{DocumentTypeInspection, "验货报告", "qlt", []string{"inspection.record"}, []string{"inspection.record"}, "QC-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeSalesStatement, "客户对账单", "stl", []string{"settlement.confirm"}, nil, "ARS-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypePurchaseStatement, "供应商对账单", "stl", []string{"settlement.confirm"}, nil, "APS-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypeCreditNote, "贷项通知", "stl", []string{"credit.confirm"}, nil, "CN-{yyyy}{mm}-{seq:5}", ResetMonthly},
