@@ -273,8 +273,8 @@ func (h *confirmSettlement) Apply(ctx context.Context, exec bentopg.Executor, d 
 	if err != nil {
 		return action.Outcome{}, err
 	}
-	if !numberPrepared(h.number, h.numbered, st.Kind) {
-		return action.Outcome{}, errNumberNotPrepared
+	if err = checkPrepared(h.number, h.numbered, st.Kind); err != nil {
+		return action.Outcome{}, err
 	}
 	st.Number = h.number
 	if st.Kind == settlement.KindSales {

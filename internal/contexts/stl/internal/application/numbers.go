@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"regexp"
 
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
@@ -76,9 +77,9 @@ func passed(err error) error {
 }
 
 // errNumberNotPrepared is how a transaction says that it would write a numbered document its preparation
-// took no number for (or took one of another document type for), because the state as read was one the
-// command would be refused on and a command that committed meanwhile changed that. It never leaves
-// runNumbered: the command is prepared again on what was committed.
+// took no number for, because the state as read was one the command would be refused on and a command that
+// committed meanwhile changed that. It never leaves runNumbered: the command is prepared again on what was
+// committed.
 var errNumberNotPrepared = errors.New("stl: the command writes a document its preparation took no number for")
 
 // runNumbered runs a command whose preparation takes a number with run, a new handler each time: prepared
@@ -109,9 +110,24 @@ const maxPreparations = 3
 // documentNumberForm is the form of a document number POL issues.
 var documentNumberForm = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
 
-// numberPrepared reports whether number has the form of a document number POL issues and was taken for a
-// document of the same kind as the one the transaction writes (a statement's kind, a fund record's
-// direction), so of the document type the transaction's document is.
-func numberPrepared(number, takenFor, writing string) bool {
-	return documentNumberForm.MatchString(number) && takenFor == writing
+// checkPrepared is what a transaction does with the number its preparation took for the document it
+// writes. No number: errNumberNotPrepared, and the command is prepared again (runNumbered). A number taken
+// for a document of another kind than the one written (a statement's kind, a fund record's direction) is an
+// invariant broken, answered as an internal error that names it, not prepared again: the kind follows from
+// the command and from rows that never change — a statement's kind is the command's, a fund record's
+// direction follows from its kind and its source's kind — so the preparation and the transaction cannot
+// differ on it, and a second preparation could not recover (POL answers the derived key's request for the
+// other type IDEMPOTENCY_PAYLOAD_CONFLICT). A number POL issued in another form is an invariant broken too.
+// Commands that number one type pass "" for both kinds.
+func checkPrepared(number, takenFor, writing string) error {
+	switch {
+	case number == "":
+		return errNumberNotPrepared
+	case !documentNumberForm.MatchString(number):
+		return fmt.Errorf("stl: invariant broken: POL issued %q, which is not a document number", number)
+	case takenFor != writing:
+		return fmt.Errorf("stl: invariant broken: the preparation took a number for a %s document, the transaction writes a %s one "+
+			"(a document's kind follows from the command and from rows that never change)", takenFor, writing)
+	}
+	return nil
 }

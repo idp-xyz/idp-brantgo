@@ -237,8 +237,8 @@ func (h *confirmCredit) Apply(ctx context.Context, exec bentopg.Executor, d auth
 		return action.Outcome{}, err
 	}
 	if n.Status == settlement.CreditConfirmed {
-		if !numberPrepared(h.number, "", "") {
-			return action.Outcome{}, errNumberNotPrepared
+		if err := checkPrepared(h.number, "", ""); err != nil {
+			return action.Outcome{}, err
 		}
 		n.Number = h.number
 	}

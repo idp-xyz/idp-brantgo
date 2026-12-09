@@ -548,8 +548,8 @@ func (h *confirmCharge) Apply(ctx context.Context, exec bentopg.Executor, d auth
 	if err := h.judge(d, ch, h.results, now); err != nil {
 		return action.Outcome{}, err
 	}
-	if !numberPrepared(h.number, "", "") {
-		return action.Outcome{}, errNumberNotPrepared
+	if err := checkPrepared(h.number, "", ""); err != nil {
+		return action.Outcome{}, err
 	}
 	ch.Number = h.number
 	if err := postgres.SaveCharge(ctx, exec, sc, ch, from, now); err != nil {

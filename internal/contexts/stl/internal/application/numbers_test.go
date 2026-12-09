@@ -1,6 +1,7 @@
 package application
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -22,26 +23,38 @@ func TestTheNumbersKeyIsTheCommandsDerived(t *testing.T) {
 	}
 }
 
-// A transaction writes a document only with a number of the form POL issues, taken for a document of the kind it writes
-// (a statement's kind, a fund record's direction): a number taken for the other kind, or none, sends the command back
-// to its preparation.
+// A transaction writes a document with the number its preparation took: with none, the command is prepared again
+// (errNumberNotPrepared); a number taken for another kind of document (a statement's kind, a fund record's
+// direction) or in another form than POL's is an invariant broken — an internal error that says so, never a
+// second preparation, which POL would refuse under the same derived key (S7-12 batch 4 review round, item 3).
 func TestANumberIsPreparedForTheKindOfDocumentWritten(t *testing.T) {
 	for _, c := range []struct {
 		number, takenFor, writing string
-		want                      bool
+		want                      string // "": written; "prepare": prepared again; "invariant": an internal error
 	}{
-		{"ARS-2026-00001", "sales", "sales", true},
-		{"RV-202612-00001", "in", "in", true},
-		{"CN-2026-00001", "", "", true},
-		{"ARS-2026-00001", "sales", "purchase", false},
-		{"PV-202612-00001", "out", "in", false},
-		{"", "", "", false},
-		{"ars-2026-1", "", "", false},
-		{"-ARS", "", "", false},
-		{strings.Repeat("A", 65), "", "", false},
+		{"ARS-2026-00001", "sales", "sales", ""},
+		{"RV-202612-00001", "in", "in", ""},
+		{"CN-2026-00001", "", "", ""},
+		{"", "", "", "prepare"},
+		{"", "sales", "sales", "prepare"},
+		{"ARS-2026-00001", "sales", "purchase", "invariant"},
+		{"PV-202612-00001", "out", "in", "invariant"},
+		{"ars-2026-1", "", "", "invariant"},
+		{"-ARS", "", "", "invariant"},
+		{strings.Repeat("A", 65), "", "", "invariant"},
 	} {
-		if got := numberPrepared(c.number, c.takenFor, c.writing); got != c.want {
-			t.Errorf("%q taken for %q, writing %q: %v", c.number, c.takenFor, c.writing, got)
+		err := checkPrepared(c.number, c.takenFor, c.writing)
+		got := ""
+		switch {
+		case errors.Is(err, errNumberNotPrepared):
+			got = "prepare"
+		case err != nil && strings.Contains(err.Error(), "invariant broken"):
+			got = "invariant"
+		case err != nil:
+			got = err.Error()
+		}
+		if got != c.want {
+			t.Errorf("%q taken for %q, writing %q: %v", c.number, c.takenFor, c.writing, err)
 		}
 	}
 }

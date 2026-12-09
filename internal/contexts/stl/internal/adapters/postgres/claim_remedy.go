@@ -33,6 +33,17 @@ func InsertRemedySettlement(ctx context.Context, exec bentopg.Executor, scope ke
 	return err
 }
 
+// RemedySettled reports whether remedy remedyID of claim claimID is settled already, without a lock (S7-12
+// batch 4: a refund's preparation judges it on STL's own row before it asks for a number; two settlements at
+// once still meet at the primary key).
+func RemedySettled(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, claimID, remedyID string) (bool, error) {
+	t, c := ts(scope)
+	var settled bool
+	err := exec.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM brant_stl.claim_remedy_settlement WHERE tenant_id = $1 AND company_id = $2
+		AND claim_id = $3 AND remedy_id = $4)`, t, c, claimID, remedyID).Scan(&settled)
+	return settled, err
+}
+
 // UniqueViolation reports a primary-key collision.
 func UniqueViolation(err error) bool {
 	var pg *pgconn.PgError

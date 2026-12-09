@@ -131,7 +131,11 @@ func (s Service) stockCosts(ctx context.Context, lines []OrderShipmentLine, orde
 // settledRemedy is the catalog code a second settlement of one remedy gets.
 func settledRemedy(err error) error {
 	if postgres.UniqueViolation(err) {
-		return api.Reject(api.CodeClaimRemedyAlreadySettled, "/args/remedy_id", "The remedy is already settled")
+		return remedySettled()
 	}
 	return err
+}
+
+func remedySettled() error {
+	return api.Reject(api.CodeClaimRemedyAlreadySettled, "/args/remedy_id", "The remedy is already settled")
 }

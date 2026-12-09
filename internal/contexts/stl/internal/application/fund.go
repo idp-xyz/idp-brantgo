@@ -190,7 +190,7 @@ func (h *recordFund) Lock(ctx context.Context, exec bentopg.Executor) error {
 // taken (existing), the counterparty, the source the record draws on (source) seen by the actor, the
 // evidence, the currency and bank account, POL's ConfigGuard of both (guard: in the transaction only), the
 // bank reference not recorded on the account, the amounts, the record's rules against its source and the
-// remedy a refund settles. It returns the record the command writes, without its number.
+// remedy a refund settles, not settled already. It returns the record the command writes, without its number.
 func (h *recordFund) judge(ctx context.Context, exec bentopg.Executor, d authorization.Decision, existing, source *fr.FundRecord, now time.Time,
 	guard bool) (*fr.FundRecord, error) {
 	sc, c := scope(ctx), h.cmd
@@ -284,6 +284,15 @@ func (h *recordFund) judge(ctx context.Context, exec bentopg.Executor, d authori
 		if err = matchRemedy(h.remedy, c.OrderID, customer, f.Received, "/args/received_amount"); err != nil {
 			return nil, err
 		}
+		// The remedy settled already, by a refund or a credit note before (STL's own row, read without a lock: a
+		// preparation takes no number for it; two settlements at once still meet at the primary key, settledRemedy).
+		settled, err := postgres.RemedySettled(ctx, exec, sc, h.remedy.req.ClaimID, h.remedy.req.RemedyID)
+		if err != nil {
+			return nil, err
+		}
+		if settled {
+			return nil, remedySettled()
+		}
 	}
 	return f, nil
 }
@@ -294,8 +303,8 @@ func (h *recordFund) Apply(ctx context.Context, exec bentopg.Executor, d authori
 	if err != nil {
 		return action.Outcome{}, err
 	}
-	if !numberPrepared(h.number, h.numbered, f.Direction) {
-		return action.Outcome{}, errNumberNotPrepared
+	if err = checkPrepared(h.number, h.numbered, f.Direction); err != nil {
+		return action.Outcome{}, err
 	}
 	f.Number = h.number
 	if err = postgres.InsertFund(ctx, exec, sc, f); err != nil {

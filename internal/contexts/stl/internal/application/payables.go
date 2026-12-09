@@ -197,8 +197,8 @@ func (h *confirmAdjustment) Apply(ctx context.Context, exec bentopg.Executor, d 
 		return action.Outcome{}, err
 	}
 	if a.Status == settlement.AdjustmentConfirmed {
-		if !numberPrepared(h.number, "", "") {
-			return action.Outcome{}, errNumberNotPrepared
+		if err := checkPrepared(h.number, "", ""); err != nil {
+			return action.Outcome{}, err
 		}
 		a.Number = h.number
 	}
