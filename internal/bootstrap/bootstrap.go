@@ -415,7 +415,9 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 			// STL's fund records and credit notes (R38 STL→CNX; CreditNoteRef v1 for CN-AT11, S5 C10).
 			Funds: cnx.STLFunds(c.STL), CreditNotes: cnx.STLCreditNotes(c.STL),
 			// PTY's customs brokers (R77, ServiceRoleRef v1; S5R-D36).
-			Brokers: cnx.PTYBrokers(c.PTY)})
+			Brokers: cnx.PTYBrokers(c.PTY),
+			// S7-12: POL numbers an export declaration as its case is confirmed (NumberIssue v1, R50).
+			Numbers: c.POL})
 	}
 	if err == nil {
 		db, err = p.newDB()

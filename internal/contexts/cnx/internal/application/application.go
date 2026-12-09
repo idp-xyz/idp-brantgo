@@ -17,6 +17,8 @@ package application
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"slices"
 	"strings"
@@ -95,12 +97,39 @@ type Upstream struct {
 	CreditNotes CreditNotes
 	// PTY ServiceRoleRef v1 of customs brokers (R77; S5R-D36): the service role a broker's submission rests on.
 	Brokers Brokers
+	// POL NumberIssue v1 (R50, S7-12): our number of an export declaration, issued as a case is
+	// confirmed.
+	Numbers Numbers
 }
 
 // Complete reports whether every upstream is wired.
 func (u Upstream) Complete() bool {
 	return u.Orders != nil && u.Countries != nil && u.Profiles != nil && u.Programmes != nil && u.Configs != nil && u.Sources != nil &&
-		u.Exports != nil && u.Purchases != nil && u.Funds != nil && u.CreditNotes != nil && u.Brokers != nil
+		u.Exports != nil && u.Purchases != nil && u.Funds != nil && u.CreditNotes != nil && u.Brokers != nil && u.Numbers != nil
+}
+
+// Numbers is POL's NumberIssue v1 (Context Map R50): number.issue, which POL runs as the actor in
+// its own transaction before CNX's (polapi.Commands satisfies it).
+type Numbers interface {
+	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.NumberReceipt, error)
+}
+
+// numberKey is the idempotency key of POL's number.issue for CNX command name sent with key: the
+// same command sent again replays POL's action, and another command for the same case gets the
+// number its business reference has.
+func numberKey(name, key string) string {
+	sum := sha256.Sum256([]byte(name + "\n" + key))
+	return "cnx." + hex.EncodeToString(sum[:])[:56]
+}
+
+// passed is what a preparation does with its judgement of a command on the state as read: a
+// refusal is not answered there — the transaction judges again on what it locks, and refuses as it
+// always did — so it passes as nil; an error that is not a refusal is returned.
+func passed(err error) error {
+	if _, refused := kernel.AsRejection(err); refused {
+		return nil
+	}
+	return err
 }
 
 // Service runs CNX's use cases.

@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
+	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
 // The migrations of S7-12 batch 3 as brant-migrate applies them (newOldSchema: the context's schema of
@@ -88,6 +91,71 @@ func TestTheEarlierBinarysShipmentIsRefused(t *testing.T) {
 	}
 	if v := w.shipment("shipment.1"); v.Status != fulapi.StatusCancelled || v.Number != numberOf("SH-", 2) {
 		t.Fatalf("after the earlier binary's cancellation: %s %q", v.Status, v.Number)
+	}
+}
+
+// cnx/000011 on the declaration cases of two tenants: drafts, and cases confirmed, submitted and
+// accepted by CNX's commands, with their lots' licences, versions, confirmations and receipts.
+func TestTheDeclarationNumberMigrationAsItIsApplied(t *testing.T) {
+	var tenants []string
+	for range 2 {
+		w := newDeclWorld(t)
+		c, err := w.confirmCase(w.d.doc, w.lotDraft("1"))
+		w.must(err)
+		s, err := w.cnx.RecordSubmission(w.d.doc, cnxapi.RecordSubmission{IdempotencyKey: w.key(), DeclarationID: c.DeclarationID,
+			ExpectedVersion: c.RowVersion, OperationReference: "op.lot.1", Submitter: cnxapi.Submitter{Kind: cnxapi.SubmitterOwnClerk, Name: "合成报关员（测试）"},
+			SubmittedAt: kernel.FormatTimestamp(time.Now().Add(-time.Minute)), EvidenceIDs: []string{w.d.evidence}})
+		w.must(err)
+		_, err = w.cnx.RecordReceipt(w.d.doc, w.d.receipt(s, cnxapi.DeclarationAccepted, 1))
+		w.must(err)
+		w.lotDraft("2")
+		tenants = append(tenants, w.tenant)
+	}
+	// CNX's trade compliance tables reference each other both ways, so the copy takes the declaration
+	// tables only: they reference no table outside them.
+	o := newOldSchema(t, "cnx", "000011_cnx_declaration_number.sql")
+	o.only = []string{"declaration_case", "declaration_version", "declaration_confirmation", "declaration_submission", "declaration_receipt"}
+	o.applied(tenants, "declaration_case")
+}
+
+// The binary before cnx/000011 confirms a draft without a number: refused (its statement names no
+// number, which the trigger below stands in for, as for a PO change in batch 2). Its submission of a
+// case names no number either, and keeps the number the case has. Nothing takes a case's number off,
+// changes it, or numbers a draft but its confirmation.
+func TestTheEarlierBinarysDeclarationConfirmationIsRefused(t *testing.T) {
+	w := newDeclWorld(t)
+	p := w.lotDraft("1")
+	drop := stripNumber(w.world, "brant_cnx.declaration_case")
+	_, err := w.confirmCase(w.d.doc, p)
+	if err == nil || !strings.Contains(err.Error(), "a declaration is confirmed with its number") {
+		t.Fatalf("the earlier binary's confirmation: %v", err)
+	}
+	drop()
+	c, err := w.confirmCase(w.d.doc, p)
+	w.must(err)
+	// The earlier binary's SaveDeclaration of a submission, as written at main d3ab79f: no number.
+	if err = w.appTx(`UPDATE brant_cnx.declaration_case SET status = 'submitted', current_version = current_version, mapping = mapping,
+		declaration_number = NULL, exported_at = NULL, last_sequence = NULL, submissions = submissions + 1, receipts = receipts,
+		row_version = row_version + 1, updated_at = now() WHERE declaration_id = '` + c.DeclarationID + `'`); err != nil {
+		t.Fatalf("the earlier binary's submission: %v", err)
+	}
+	q := w.lotDraft("2")
+	for _, x := range []struct{ what, sql, want string }{
+		// Each a step SM-CNX-DECLARATION admits (a receipt of an unknown result), so the case guard lets it
+		// through and the number guard is what refuses it.
+		{"a number taken off", `UPDATE brant_cnx.declaration_case SET status = 'unknown', receipts = receipts + 1, number = NULL,
+			row_version = row_version + 1 WHERE declaration_id = '` + c.DeclarationID + `'`, "keeps its number"},
+		{"a case renumbered", `UPDATE brant_cnx.declaration_case SET status = 'unknown', receipts = receipts + 1, number = 'DEC-X-1',
+			row_version = row_version + 1 WHERE declaration_id = '` + c.DeclarationID + `'`, "keeps its number"},
+		{"a draft numbered without its confirmation", `UPDATE brant_cnx.declaration_case SET number = 'DEC-X-2', row_version = row_version + 1
+			WHERE declaration_id = '` + q.DeclarationID + `'`, "takes its number as it is confirmed"},
+	} {
+		if err = migratorTx(w.world, x.sql); err == nil || !strings.Contains(err.Error(), x.want) {
+			t.Fatalf("%s: %v", x.what, err)
+		}
+	}
+	if v := w.declaration(c.DeclarationID); v.Number != numberOf("DEC-", 1) || v.Status != cnxapi.DeclarationSubmitted {
+		t.Fatalf("the case: %q %s", v.Number, v.Status)
 	}
 }
 

@@ -46,7 +46,7 @@ func TestEveryJobThatRunsANumberedCommandIssuesNumbers(t *testing.T) {
 // Which document types take a number today is read from the code, not from the design: the
 // contexts whose code forms a request of NumberIssue v1 (polapi.IssueNumber) are the contexts of the
 // document types the catalogue marks as numbered (INQ among them from S7-12 batch 1, SUP and MFG
-// from batch 2, QLT from batch 3). A context that starts to take numbers without its row saying so, or a row that says
+// from batch 2, QLT and CNX from batch 3). A context that starts to take numbers without its row saying so, or a row that says
 // so of a context that takes none, fails here.
 func TestTheNumberedDocumentTypesAreThoseOfTheContextsThatTakeNumbers(t *testing.T) {
 	var calling []string
@@ -75,7 +75,7 @@ func TestTheNumberedDocumentTypesAreThoseOfTheContextsThatTakeNumbers(t *testing
 	}
 	slices.Sort(calling)
 	slices.Sort(numbered)
-	if !slices.Equal(calling, numbered) || !slices.Equal(calling, []string{"ful", "inq", "mfg", "pur", "qlt", "sup", "trd"}) {
+	if !slices.Equal(calling, numbered) || !slices.Equal(calling, []string{"cnx", "ful", "inq", "mfg", "pur", "qlt", "sup", "trd"}) {
 		t.Fatalf("the code of %v takes numbers; the catalogue says %v", calling, numbered)
 	}
 }

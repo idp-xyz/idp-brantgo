@@ -83,7 +83,7 @@ func (s Service) GetDeclaration(ctx context.Context, id string) (api.Declaration
 		}
 		v = api.DeclarationView{DeclarationID: c.ID, ExportLotID: c.ExportLotID, Attempt: c.Attempt, ShipmentID: c.ShipmentID, OrderID: c.OrderID,
 			OrderRevision: c.OrderRevision, OrderHash: c.OrderHash, CodeTableVersion: c.CodeTableVersion, Status: c.Status, RowVersion: c.RowVersion,
-			CurrentVersion: c.Version, Mapping: c.Mapping, DeclarationNumber: c.DeclarationNumber, CustomsReleased: dcl.Exported(c.Status),
+			CurrentVersion: c.Version, Mapping: c.Mapping, Number: c.Number, DeclarationNumber: c.DeclarationNumber, CustomsReleased: dcl.Exported(c.Status),
 			ExportedAt: c.ExportedAt, LastSequence: c.LastSequence, Versions: []api.DeclarationVersionView{},
 			Confirmations: []api.ConfirmationEntryView{}, Submissions: []api.SubmissionView{}, Receipts: []api.ReceiptView{}, OpenedBy: c.OpenedBy,
 			AuthorityEpoch: c.Epoch, OpenedAt: c.OpenedAt}
@@ -139,7 +139,7 @@ func (s Service) Declarations(ctx context.Context) ([]api.DeclarationSummary, er
 		cs, err := postgres.Declarations(ctx, exec, scope(ctx))
 		for _, c := range cs {
 			out = append(out, api.DeclarationSummary{DeclarationID: c.ID, ExportLotID: c.ExportLotID, Attempt: c.Attempt, Status: c.Status,
-				RowVersion: c.RowVersion, CurrentVersion: c.Version, Mapping: c.Mapping, DeclarationNumber: c.DeclarationNumber,
+				RowVersion: c.RowVersion, CurrentVersion: c.Version, Mapping: c.Mapping, Number: c.Number, DeclarationNumber: c.DeclarationNumber,
 				ExportedAt: c.ExportedAt, OpenedAt: c.OpenedAt})
 		}
 		return err

@@ -16,6 +16,7 @@
 package declaration
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"time"
@@ -133,7 +134,8 @@ type Case struct {
 	Status            string
 	Version           int
 	Mapping           string
-	DeclarationNumber string
+	DeclarationNumber string    // customs' declaration number, from a receipt
+	Number            string    // our formal number of the export declaration, taken as the case is confirmed (S7-12); empty before
 	ExportedAt        time.Time // zero: no export date
 	LastSequence      int64     // 0: no external result yet
 	Submissions       int
@@ -143,6 +145,13 @@ type Case struct {
 	Epoch             int64
 	OpenedAt          time.Time
 }
+
+// documentNumber is the form of a document number POL issues.
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
+// DocumentNumber reports whether s has the form of a document number POL issues: what a case is
+// confirmed with (S7-12).
+func DocumentNumber(s string) bool { return documentNumber.MatchString(s) }
 
 // CheckVersion compares the caller's expected row version with c's.
 func CheckVersion(c *Case, expected int64) error {

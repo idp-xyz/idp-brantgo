@@ -37,8 +37,8 @@ type DocumentType struct {
 // documentCatalogue is the table of numbering design chapter 02 (docs/00_START_HERE/tools/data/
 // document_numbering_design.json, which a test holds equal to this). The annual standard is
 // PREFIX-{yyyy}-{seq:6}, the monthly one PREFIX-{yyyy}{mm}-{seq:5}; no two standards can form the
-// same number. NumberedBy is read from the code of TRD, PUR, FUL, INQ, SUP, MFG and QLT, not from
-// the design.
+// same number. NumberedBy is read from the code of TRD, PUR, FUL, INQ, SUP, MFG, QLT and CNX, not
+// from the design.
 var documentCatalogue = []DocumentType{
 	{DocumentTypeQuote, "报价", "trd", []string{"quote.activate", "quote.replace"}, []string{"quote.activate", "quote.replace"}, "QT-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypePurchaseOrder, "采购订单", "pur", []string{"purchase.commitment.issue"}, []string{"purchase.commitment.issue"}, "PO-{yyyy}-{seq:6}", ResetAnnual},
@@ -71,7 +71,10 @@ var documentCatalogue = []DocumentType{
 	{DocumentTypeFundPayment, "付款单", "stl", []string{"fund.record"}, nil, "PV-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypeCharge, "费用单", "stl", []string{"charge.confirm"}, nil, "CHG-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypePayableAdjustment, "应付调整", "stl", []string{"payable_adjustment.confirm"}, nil, "APA-{yyyy}{mm}-{seq:5}", ResetMonthly},
-	{DocumentTypeExportDeclaration, "报关资料", "cnx", []string{"declaration_case.confirm"}, nil, "DEC-{yyyy}-{seq:6}", ResetAnnual},
+	// An export declaration takes our number as its case is confirmed (S7-12 batch 3); customs' own
+	// declaration number is recorded from a receipt, beside it.
+	{DocumentTypeExportDeclaration, "报关资料", "cnx", []string{"declaration_case.confirm"}, []string{"declaration_case.confirm"}, "DEC-{yyyy}-{seq:6}",
+		ResetAnnual},
 	// A shipment takes its number when it is first prepared (S7-12 batch 3): booking needs it.
 	{DocumentTypeShipment, "出运单", "ful", []string{"shipment.prepare"}, []string{"shipment.prepare"}, "SH-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeStockReceipt, "入库单", "stk", []string{"stock.receive"}, nil, "GRN-{yyyy}{mm}-{seq:5}", ResetMonthly},

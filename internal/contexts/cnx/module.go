@@ -181,7 +181,7 @@ func CATProfiles(profiles catapi.DeclarationProfileLookups) Profiles {
 // New wires CNX to db, a transaction owner that belongs to CNX alone, and to its upstreams.
 func New(db *bentopg.DB, u Upstream) (*Module, error) {
 	if !u.Complete() {
-		return nil, errors.New("cnx: module needs the ports to TRD, PTY (countries and brokers), CAT, FUL, PUR, STL and reference data and the lookups of POL and EVD")
+		return nil, errors.New("cnx: module needs the ports to TRD, PTY (countries and brokers), CAT, FUL, PUR, STL and reference data, the lookups of POL and EVD and POL's number.issue")
 	}
 	policy, err := authorization.NewPolicy(application.Rules()...)
 	if err != nil {

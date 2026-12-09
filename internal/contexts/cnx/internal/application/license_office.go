@@ -77,15 +77,16 @@ func quoted(s string) string {
 }
 
 // declarationLicense checks the declaration of export lot lotID of shipment shipmentID (case
-// declarationID, "" for a new one) against the licence that covers the lot, held FOR SHARE: the
+// declarationID, "" for a new one) against the licence that covers the lot, read under lock (FOR
+// SHARE in a transaction; no lock where declaration_case.confirm's preparation judges, S7-12): the
 // customs office it names (office, at officePath) must be the licence's (INVALID_KNOWN_VALUE); and
 // a single_use licence allocated to the whole shipment may be used by no other live declaration of
 // the shipment's lots (INVALID_STATE at lotPath: allocate a licence per export lot). Without a
 // covering licence nothing is checked: whether the goods need one is TradeComplianceGuard v1's
 // statement, which FUL's release asks.
 func declarationLicense(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, declarationID, lotID, shipmentID, office, officePath,
-	lotPath string) error {
-	l, kind, err := postgres.CoveringLicense(ctx, exec, sc, lotID, shipmentID, postgres.ForShare)
+	lotPath string, lock postgres.Lock) error {
+	l, kind, err := postgres.CoveringLicense(ctx, exec, sc, lotID, shipmentID, lock)
 	if err != nil || l == nil {
 		return err
 	}

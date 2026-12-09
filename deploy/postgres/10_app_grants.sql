@@ -518,6 +518,9 @@ GRANT SELECT, INSERT ON brant_cnx.declaration_case, brant_cnx.declaration_versio
     brant_cnx.external_reconciliation TO brant_app;
 GRANT UPDATE (status, current_version, mapping, declaration_number, exported_at, last_sequence, submissions, receipts, row_version,
     updated_at) ON brant_cnx.declaration_case TO brant_app;
+-- S7-12: a case takes our number of the export declaration as it is confirmed; every update of a case
+-- names the column, and the guard keeps it once set (cnx/000011).
+GRANT UPDATE (number) ON brant_cnx.declaration_case TO brant_app;
 GRANT UPDATE (status, checks, reconciliations, row_version, updated_at) ON brant_cnx.document_bundle TO brant_app;
 
 -- CNX certificate results (S5-10 CNX half): a certificate keeps its identity and kind and moves by one
