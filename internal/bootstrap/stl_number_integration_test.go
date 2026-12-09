@@ -718,7 +718,9 @@ func TestTheDocumentDecidesItsType(t *testing.T) {
 // statement from before is confirmed (and takes its number), a fund record from before is applied, resolved and
 // reversed, a credit note confirmed before is applied, a charge confirmed before is allocated (its event names no
 // number), an adjustment is confirmed on a purchase statement from before, and a statement from before is reversed.
-// POL issues nothing for the documents from before.
+// No command asks POL for a number of a document from before: POL records exactly two number.issue actions meanwhile,
+// the new credit note's and the new adjustment's (a request for a document from before would be a third, even though
+// POL answers it with the number it holds for the ID: unnumbered takes only STL's column off — review round, item 5).
 func TestSettlementDocumentsFromBeforeTheyWereNumbered(t *testing.T) {
 	w := newStlNumberWorld(t)
 	w.settle("st.old", "shipment.60")
@@ -750,6 +752,7 @@ func TestSettlementDocumentsFromBeforeTheyWereNumbered(t *testing.T) {
 		polapi.DocumentTypeCreditNote, polapi.DocumentTypeCharge, polapi.DocumentTypePayableAdjustment} {
 		issued[docType] = w.issuedOf(docType)
 	}
+	requests := w.numberRequests()
 
 	_, err = w.requestCredit(w.sales, "cn.new", "st.old", "order.sa", stlapi.CreditReturn, "10.00")
 	w.must(err)
@@ -794,4 +797,15 @@ func TestSettlementDocumentsFromBeforeTheyWereNumbered(t *testing.T) {
 			t.Fatalf("%s: %d numbers, want %d", docType, got, n)
 		}
 	}
+	if n := w.numberRequests() - requests; n != 2 {
+		t.Fatalf("POL was asked for %d numbers while the documents from before were carried on, want 2 (cn.new, adj.new)", n)
+	}
+}
+
+// numberRequests is how many number.issue actions POL recorded in company.A: one per request a command made, a
+// request for a reference that has its number included (POL answers it with that number and records the action).
+func (w *stlNumberWorld) numberRequests() (n int) {
+	w.t.Helper()
+	w.must(w.scanRow("company.A", `SELECT count(*) FROM brant_pol.action_result WHERE command = 'number.issue'`, &n))
+	return n
 }
