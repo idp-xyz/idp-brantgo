@@ -128,7 +128,7 @@ func TestRepositoryManifestLoads(t *testing.T) {
 		"brant:000004_ful_booking_documents", "brant:000005_ful_insurance", "brant:000006_ful_shipment_reviews",
 		"brant:000007_ful_documents_release_current_revision", "brant:000008_ful_release_consumption", "brant:000009_ful_s5r_documents",
 		"brant:000010_ful_commitment_shipped", "brant:000011_ful_stock_route", "brant:000012_ful_document_profile",
-		"brant:000013_ful_packing_assortment_and_carton", "brant:000014_ful_delivery_tolerance",
+		"brant:000013_ful_packing_assortment_and_carton", "brant:000014_ful_delivery_tolerance", "brant:000015_ful_shipment_number",
 		"brant:000001_clm_claims",
 		"brant:000001_crm_core",
 		"brant:000001_tsk_tasks", "brant:000002_tsk_action_executions", "brant:000003_tsk_goal_verifications",

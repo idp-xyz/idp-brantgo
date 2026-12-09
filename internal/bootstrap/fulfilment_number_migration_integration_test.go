@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
@@ -37,6 +38,57 @@ func TestTheInspectionNumberMigrationAsItIsApplied(t *testing.T) {
 		tenants = append(tenants, x.tenant)
 	}
 	newOldSchema(t, "qlt", "000005_qlt_inspection_number.sql").applied(tenants, "inspection")
+}
+
+// ful/000015 on the shipments of two tenants: prepared, confirmed and cancelled by FUL's commands,
+// with their lines, parties, prices and releases.
+func TestTheShipmentNumberMigrationAsItIsApplied(t *testing.T) {
+	var tenants []string
+	for range 2 {
+		w := newFulWorld(t)
+		d, rel := w.shipmentReady()
+		for _, id := range []string{"shipment.prepared", "shipment.confirmed", "shipment.cancelled"} {
+			_, err := w.prepare(w.merch, id, "20", d, rel)
+			w.must(err)
+		}
+		w.granted("shipment.confirmed")
+		_, err := w.confirm(w.merch, "shipment.confirmed", 1)
+		w.must(err)
+		_, err = w.ful.CancelShipment(w.merch, fulapi.CancelShipment{IdempotencyKey: w.key(), ShipmentID: "shipment.cancelled", ExpectedVersion: 1,
+			Reason: "取消"})
+		w.must(err)
+		tenants = append(tenants, w.tenant)
+	}
+	newOldSchema(t, "ful", "000015_ful_shipment_number.sql").applied(tenants, "shipment")
+}
+
+// The binary before ful/000015 inserts a shipment without a number: refused. Its packing and its
+// cancellation of a shipment write no number and go through.
+func TestTheEarlierBinarysShipmentIsRefused(t *testing.T) {
+	w := newFulWorld(t)
+	d, rel := w.shipmentReady()
+	drop := stripOnInsert(w.world, "brant_ful.shipment")
+	_, err := w.prepare(w.merch, "shipment.old", "20", d, rel)
+	if err == nil || !strings.Contains(err.Error(), "a shipment is prepared with its number") {
+		t.Fatalf("the earlier binary's insert of a shipment: %v", err)
+	}
+	drop()
+	_, err = w.prepare(w.merch, "shipment.1", "20", d, rel)
+	w.must(err)
+	renumber := `UPDATE brant_ful.shipment SET number = 'SH-X-1' WHERE shipment_id = 'shipment.1'`
+	if err = w.appTx(renumber); err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("a shipment renumbered by the application: %v", err)
+	}
+	if err = migratorTx(w.world, renumber); err == nil || !strings.Contains(err.Error(), "brant_ful.shipment") {
+		t.Fatalf("a shipment renumbered: %v", err)
+	}
+	if err = w.appTx(`UPDATE brant_ful.shipment SET status = 'cancelled', row_version = 2, cancelled_by_kind = 'human', cancelled_by_id = 'merch.1',
+		cancel_epoch = 1, cancelled_at = now(), cancel_reason = '取消' WHERE shipment_id = 'shipment.1'`); err != nil {
+		t.Fatalf("the earlier binary's cancellation: %v", err)
+	}
+	if v := w.shipment("shipment.1"); v.Status != fulapi.StatusCancelled || v.Number != numberOf("SH-", 2) {
+		t.Fatalf("after the earlier binary's cancellation: %s %q", v.Status, v.Number)
+	}
 }
 
 // stripOnInsert makes every insert into table in w's tenant write no number until the returned

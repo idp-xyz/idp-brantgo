@@ -8,7 +8,9 @@
 // PaymentConditionGuard v1) and EVD (R74: SourceRef v1 for evidence). A command reads them before
 // its transaction (the ledger's Preparer step); inside it, it calls their guard functions with FUL's
 // own executor, through the ports below. FUL never calls another context's transaction owner. It
-// publishes ShipmentFacts v1 to TRD (R70).
+// publishes ShipmentFacts v1 to TRD (R70). POL (R49) issues the numbers of FUL's documents through
+// NumberIssue v1 before FUL's transaction: the shipment's as it is prepared (S7-12, by document
+// type), the commercial invoice's and the packing list's from the sequence their command names.
 //
 // Lock order inside FUL's transactions (ADR-BR-011; tactical lockOrder "FUL 为出运根与订单履约根";
 // S5 decision D-3): the shipment its ID names FOR UPDATE; for shipment.prepare, shipment.confirm and
@@ -123,10 +125,21 @@ type Upstream struct {
 	Styles  Styles
 }
 
-// Complete reports whether every upstream is wired.
+// Complete reports whether every upstream is wired, POL's number.issue among them (S7-12: every
+// shipment takes its number as it is prepared).
 func (u Upstream) Complete() bool {
 	return u.Orders != nil && u.Releases != nil && u.Deliveries != nil && u.Screening != nil && u.Sources != nil && u.Compliance != nil &&
-		u.Payments != nil
+		u.Payments != nil && u.Documents.Numbers != nil
+}
+
+// passed is what a preparation does with its judgement of a command on the state as read: a
+// refusal is not answered there — the transaction judges again on what it locks, and refuses as it
+// always did — so it passes as nil; an error that is not a refusal is returned.
+func passed(err error) error {
+	if _, refused := kernel.AsRejection(err); refused {
+		return nil
+	}
+	return err
 }
 
 // Service runs FUL's use cases.

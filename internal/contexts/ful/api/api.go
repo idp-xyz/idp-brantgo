@@ -26,8 +26,16 @@
 //	                       to floor(ordered × (1 + per_line_over_pct)), the order up to floor(total
 //	                       ordered × (1 + over_pct)), over its confirmed shipments
 //	                       (DELIVERY_TOLERANCE_EXCEEDED) — and binds those ratios and the order's
-//	                       total; a generic shipment never exceeds its order line.
-//	packing.plan           human or AI: the planned packing of a prepared shipment — groups of equal
+//	                       total; a generic shipment never exceeds its order line. S7-12: the
+//	                       shipment takes its formal number as it is first prepared — booking needs
+//	                       it (POL's NumberIssue v1, R49, document type shipment, the company's rule
+//	                       in force for the type and no other; the command names none): no rule,
+//	                       several or none left, or a preparer without number.issue, is POL's
+//	                       refusal at /args/shipment_id and nothing is prepared. The same request
+//	                       again is answered from the shipment, which keeps its number; a cancelled
+//	                       shipment keeps it too. The number is on the reads and on ShipmentConfirmed
+//	                       (number).
+//	packing.plan          human or AI: the planned packing of a prepared shipment — groups of equal
 //	                       cartons with their contents per shipment line.
 //	packing.record_actual  human or AI: the actual packing — carton numbers, contents per carton (the
 //	                       SKU and size ratio), gross and net weight and volume per carton. Planned and
@@ -705,9 +713,13 @@ type CancellationView struct {
 }
 
 // ShipmentView is a shipment as the reads show it. DocumentProfile is the document profile of the
-// order it ships (generic or apparel; ADR-BR-EXT-003), stored when the shipment was prepared.
+// order it ships (generic or apparel; ADR-BR-EXT-003), stored when the shipment was prepared. Number
+// is the shipment's formal number (S7-12; POL document type shipment), which it took when it was
+// first prepared — booking needs it — and never changes, whatever becomes of the shipment; empty for
+// a shipment prepared before shipments were numbered.
 type ShipmentView struct {
 	ShipmentID      string
+	Number          string
 	DocumentProfile string
 	Status          string
 	RowVersion      int64
@@ -738,10 +750,11 @@ type FulfilmentLine struct {
 	Prepared      string
 }
 
-// FulfilmentShipment is one shipment of an order. ShipmentID is empty for one the reader does not
-// see.
+// FulfilmentShipment is one shipment of an order. ShipmentID and Number (its formal number, S7-12;
+// empty for one prepared before shipments were numbered) are empty for one the reader does not see.
 type FulfilmentShipment struct {
 	ShipmentID    string
+	Number        string
 	Status        string
 	OrderRevision int64
 	ConfirmedAt   time.Time

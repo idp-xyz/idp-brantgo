@@ -7,6 +7,7 @@
 package shipment
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"time"
@@ -119,10 +120,20 @@ type Cancellation struct {
 	Cancelled Act
 }
 
+// documentNumber is the form of a document number POL issues.
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
+// DocumentNumber reports whether s has the form of a document number POL issues: what a shipment is
+// prepared with (S7-12).
+func DocumentNumber(s string) bool { return documentNumber.MatchString(s) }
+
 // Shipment is the aggregate root. RowVersion counts its commands: 1 when prepared, one more for
-// every packing record and for its confirmation or cancellation.
+// every packing record and for its confirmation or cancellation. Number is its formal number (S7-12;
+// POL document type shipment), set as it is first prepared and never changed, whatever becomes of
+// the shipment; empty for a shipment prepared before shipments were numbered.
 type Shipment struct {
 	ID              string
+	Number          string
 	Status          string
 	RowVersion      int64
 	Route           string

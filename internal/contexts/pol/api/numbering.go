@@ -72,7 +72,8 @@ var documentCatalogue = []DocumentType{
 	{DocumentTypeCharge, "费用单", "stl", []string{"charge.confirm"}, nil, "CHG-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypePayableAdjustment, "应付调整", "stl", []string{"payable_adjustment.confirm"}, nil, "APA-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypeExportDeclaration, "报关资料", "cnx", []string{"declaration_case.confirm"}, nil, "DEC-{yyyy}-{seq:6}", ResetAnnual},
-	{DocumentTypeShipment, "出运单", "ful", []string{"shipment.prepare"}, nil, "SH-{yyyy}-{seq:6}", ResetAnnual},
+	// A shipment takes its number when it is first prepared (S7-12 batch 3): booking needs it.
+	{DocumentTypeShipment, "出运单", "ful", []string{"shipment.prepare"}, []string{"shipment.prepare"}, "SH-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeStockReceipt, "入库单", "stk", []string{"stock.receive"}, nil, "GRN-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypeStockIssue, "出库单", "stk", []string{"stock.issue"}, nil, "GIN-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypeStockAdjustment, "库存调整单", "stk", []string{"stock.adjust"}, nil, "SAJ-{yyyy}{mm}-{seq:5}", ResetMonthly},

@@ -104,6 +104,9 @@ func (h *confirmCommand) Apply(ctx context.Context, exec bentopg.Executor, d aut
 		Fields: map[string]any{"shipment_id": s.ID, "order_id": s.Order.OrderID, "order_revision": s.Order.OrderRevision, "order_hash": s.Order.OrderHash,
 			"route": s.Route, "lines": lines, "guards_sha256": c.EntriesSHA256, "unchecked_guards": c.Unchecked, "release_id": rel.ID,
 			"confirmed_at": kernel.FormatTimestamp(c.Confirmed.At)}}
+	if s.Number != "" {
+		event.Fields["number"] = s.Number // the shipment's formal number (S7-12); absent for one prepared before shipments were numbered
+	}
 	return action.Outcome{ObjectID: s.ID, RowVersion: s.RowVersion, Status: s.Status, Events: []action.Event{event}}, nil
 }
 

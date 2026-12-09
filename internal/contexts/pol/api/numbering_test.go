@@ -61,7 +61,8 @@ func TestTheCatalogueIsTheRegisterAndTheDesignsTable(t *testing.T) {
 // amendment when it is applied; from the second batch, the supplier RFQ when a draft without a
 // number is saved or issued, the purchase order change when it is applied, the supplier delivery note when a
 // claim of a delivery without a number is verified and the subcontract order when it is issued;
-// from the third batch, the inspection report when it is recorded.
+// from the third batch, the inspection report when it is recorded and the shipment when it is first
+// prepared.
 // S7-12 changes the rest row by row.
 func TestWhatIsNumberedToday(t *testing.T) {
 	want := map[string][]string{
@@ -78,6 +79,7 @@ func TestWhatIsNumberedToday(t *testing.T) {
 		DocumentTypeSupplierDelivery:    {"supplier_delivery.verify"},
 		DocumentTypeSubcontractOrder:    {"subcontract_order.issue"},
 		DocumentTypeInspection:          {"inspection.record"},
+		DocumentTypeShipment:            {"shipment.prepare"},
 	}
 	for _, d := range DocumentTypes() {
 		if !slices.Equal(d.NumberedBy, want[d.Code]) {

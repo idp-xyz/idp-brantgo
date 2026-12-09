@@ -43,7 +43,7 @@ func (s Service) GetShipment(ctx context.Context, id string) (api.ShipmentView, 
 }
 
 func shipmentView(s *shipment.Shipment) api.ShipmentView {
-	v := api.ShipmentView{ShipmentID: s.ID, DocumentProfile: profileOf(s), Status: s.Status, RowVersion: s.RowVersion, Route: s.Route, Order: api.OrderBinding{OrderID: s.Order.OrderID,
+	v := api.ShipmentView{ShipmentID: s.ID, Number: s.Number, DocumentProfile: profileOf(s), Status: s.Status, RowVersion: s.RowVersion, Route: s.Route, Order: api.OrderBinding{OrderID: s.Order.OrderID,
 		OrderRevision: s.Order.OrderRevision, OrderHash: s.Order.OrderHash}, CustomerID: s.CustomerID, Lines: []api.ShipmentLineView{},
 		Parties: []api.ShipmentParty{}, PreparedBy: s.Prepared.By, PreparedAt: s.Prepared.At, AuthorityEpoch: s.Prepared.Epoch}
 	for _, l := range s.Lines {
@@ -197,7 +197,7 @@ func fulfilmentView(f trdapi.ActiveOrderFact, list []postgres.OrderShipment, sum
 	for _, s := range list {
 		e := api.FulfilmentShipment{Status: s.Status, OrderRevision: s.OrderRevision, ConfirmedAt: s.ConfirmedAt}
 		if d.Sees(s.OwnerActor, s.OwnerTeam) {
-			e.ShipmentID = s.ID
+			e.ShipmentID, e.Number = s.ID, s.Number
 		}
 		v.Shipments = append(v.Shipments, e)
 	}
