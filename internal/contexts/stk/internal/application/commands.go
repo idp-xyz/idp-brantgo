@@ -2,9 +2,11 @@ package application
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stk/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stk/internal/adapters/postgres"
@@ -20,16 +22,81 @@ func (s Service) ConfigureModule(ctx context.Context, cmd api.ConfigureModule) (
 	return s.run(ctx, action.Command{Name: api.CommandConfigure, IdempotencyKey: cmd.IdempotencyKey, ObjectID: "module"}, cmd, cmd.Validate(), &configureCmd{s: s, cmd: cmd})
 }
 
+// ReceiveStock records a goods receipt (stock.receive) with its formal number (S7-12; POL document
+// type stock_receipt).
 func (s Service) ReceiveStock(ctx context.Context, cmd api.ReceiveStock) (api.Receipt, error) {
-	return s.run(ctx, action.Command{Name: api.CommandReceive, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.MovementID}, cmd, cmd.Validate(), &receiveCmd{s: s, cmd: cmd})
+	return s.numbered(ctx, api.CommandReceive, cmd.MovementID, func() (api.Receipt, error) {
+		return s.run(ctx, action.Command{Name: api.CommandReceive, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.MovementID}, cmd, cmd.Validate(),
+			&receiveCmd{s: s, cmd: cmd})
+	})
 }
 
+// IssueStock records a goods issue (stock.issue) with its formal number (S7-12; POL document type
+// stock_issue).
 func (s Service) IssueStock(ctx context.Context, cmd api.IssueStock) (api.Receipt, error) {
-	return s.run(ctx, action.Command{Name: api.CommandIssue, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.MovementID}, cmd, cmd.Validate(), &issueCmd{s: s, cmd: cmd})
+	return s.numbered(ctx, api.CommandIssue, cmd.MovementID, func() (api.Receipt, error) {
+		return s.run(ctx, action.Command{Name: api.CommandIssue, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.MovementID}, cmd, cmd.Validate(),
+			&issueCmd{s: s, cmd: cmd})
+	})
 }
 
+// AdjustStock records a stock adjustment (stock.adjust) with its formal number (S7-12; POL document
+// type stock_adjustment), in either direction.
 func (s Service) AdjustStock(ctx context.Context, cmd api.AdjustStock) (api.Receipt, error) {
-	return s.run(ctx, action.Command{Name: api.CommandAdjust, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.MovementID}, cmd, cmd.Validate(), &adjustCmd{s: s, cmd: cmd})
+	return s.numbered(ctx, api.CommandAdjust, cmd.MovementID, func() (api.Receipt, error) {
+		return s.run(ctx, action.Command{Name: api.CommandAdjust, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.MovementID}, cmd, cmd.Validate(),
+			&adjustCmd{s: s, cmd: cmd})
+	})
+}
+
+// errNumberNotPrepared is how the transaction of stock.receive, stock.issue or stock.adjust says that
+// it would record the movement and its preparation took no number, because the balance as read was
+// one the movement would be refused on and a command that committed meanwhile changed that (stock
+// received into it, say). It never leaves the command: the command is prepared again on what was
+// committed.
+var errNumberNotPrepared = errors.New("stk: the movement is recorded without the number its preparation was to take")
+
+// numbered runs a command that numbers its movement (S7-12), prepared again when its transaction
+// would record a movement its preparation took no number for (errNumberNotPrepared): what made the
+// movement pass has committed by then — the transaction read after it under the balance's lock — so
+// the next preparation reads it. A third finding is not expected; it is answered as the conflict a
+// caller retries on.
+func (s Service) numbered(ctx context.Context, name, movementID string, run func() (api.Receipt, error)) (api.Receipt, error) {
+	for attempt := 1; ; attempt++ {
+		res, err := run()
+		if errors.Is(err, errNumberNotPrepared) {
+			if attempt < 3 {
+				continue
+			}
+			err = kernel.Reject(kernel.CodeVersionConflict, "/args/movement_id", "")
+			if auditErr := s.Ledger.AuditRejected(ctx, name, movementID, kernel.CodeVersionConflict); auditErr != nil {
+				err = errors.Join(err, auditErr)
+			}
+		}
+		return res, err
+	}
+}
+
+// prepareNumber judges a movement command with judge on the balance as read — STK's own rows, read
+// without a lock — and, when the command would record the movement, POL issues its number (S7-12;
+// number.issue as the actor, NumberIssue v1, R92; documentType and no sequence: the company's rule in
+// force for the type, no other; business reference the movement ID, so a command that does not
+// commit and is sent again is recorded with the same number). A movement the state as read refuses
+// takes no number and is not refused here: the transaction decides, as before.
+func (s Service) prepareNumber(ctx context.Context, name, key, documentType, movementID string,
+	judge func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error) (string, error) {
+	err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		return judge(ctx, exec, d)
+	})
+	if err != nil {
+		return "", passed(err) // the transaction decides, and takes no number
+	}
+	issued, err := s.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(name, key), DocumentType: documentType,
+		BusinessRef: movementID})
+	if err != nil {
+		return "", polapi.AtDocument(err, "/args/movement_id")
+	}
+	return issued.ObjectID, nil
 }
 
 func (s Service) PlaceReservation(ctx context.Context, cmd api.PlaceReservation) (api.Receipt, error) {
@@ -82,13 +149,34 @@ func (h *configureCmd) Apply(ctx context.Context, exec bentopg.Executor, d autho
 }
 
 type receiveCmd struct {
-	s    Service
-	cmd  api.ReceiveStock
-	bal  *ledger.Balance
-	fact *purapi.ReceiptRequest
+	s      Service
+	cmd    api.ReceiveStock
+	bal    *ledger.Balance
+	fact   *purapi.ReceiptRequest
+	number string // the goods receipt's number POL issued in the preparation (S7-12)
 }
 
+// Prepare reads the company switch and PUR's ReceiptRequest v1 (no lock), refusing as before; then
+// the goods receipt's number (prepareNumber, S7-12).
 func (h *receiveCmd) Prepare(ctx context.Context) error {
+	h.number = ""
+	if err := h.prepareFacts(ctx); err != nil {
+		return err
+	}
+	var err error
+	h.number, err = h.s.prepareNumber(ctx, api.CommandReceive, h.cmd.IdempotencyKey, polapi.DocumentTypeStockReceipt, h.cmd.MovementID,
+		func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+			b, err := postgres.LoadBalance(ctx, exec, scope(ctx), keyOf(h.cmd.SkuID, h.cmd.LocationID, h.cmd.BatchID, h.cmd.CustodyKind), postgres.NoLock)
+			if err != nil {
+				return err
+			}
+			_, err = h.judge(ctx, exec, d, b)
+			return err
+		})
+	return err
+}
+
+func (h *receiveCmd) prepareFacts(ctx context.Context) error {
 	kind := h.cmd.SourceKind
 	if kind != api.SourceCommitment && kind != api.SourceHoldForReuse {
 		return stockErr(ledger.ReceiptSource(kind, false, false))
@@ -127,19 +215,21 @@ func (h *receiveCmd) Lock(ctx context.Context, exec bentopg.Executor) error {
 	return err
 }
 
-func (h *receiveCmd) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+// judge judges the receipt into bal — the balance as read, or as locked — every check of the command
+// in its order, and returns what it writes.
+func (h *receiveCmd) judge(ctx context.Context, exec bentopg.Executor, d authorization.Decision, bal *ledger.Balance) (inPlan, error) {
 	if err := h.s.requireEnabled(ctx, exec); err != nil {
-		return action.Outcome{}, err
+		return inPlan{}, err
 	}
 	if taken, err := postgres.LoadMovement(ctx, exec, scope(ctx), h.cmd.MovementID); err != nil || taken != nil {
 		if err != nil {
-			return action.Outcome{}, err
+			return inPlan{}, err
 		}
-		return action.Outcome{}, api.Reject(api.CodeBusinessKeyConflict, "/args/movement_id", "")
+		return inPlan{}, api.Reject(api.CodeBusinessKeyConflict, "/args/movement_id", "")
 	}
 	qty, err := qtyOf(h.cmd.Quantity)
 	if err != nil {
-		return action.Outcome{}, err
+		return inPlan{}, err
 	}
 	if h.fact != nil {
 		capQty := h.fact.OrderedQuantity
@@ -148,62 +238,125 @@ func (h *receiveCmd) Apply(ctx context.Context, exec bentopg.Executor, d authori
 		}
 		limit, err := qtyOf(capQty)
 		if err != nil || qty.Cmp(limit) > 0 {
-			return action.Outcome{}, kernel.Reject(kernel.CodeInvalidKnownValue, "/args/quantity", "")
+			return inPlan{}, kernel.Reject(kernel.CodeInvalidKnownValue, "/args/quantity", "")
 		}
 	}
-	return h.s.postIn(ctx, exec, d, inbound{
+	return h.s.judgeIn(ctx, exec, d, inbound{
 		id: h.cmd.MovementID, key: keyOf(h.cmd.SkuID, h.cmd.LocationID, h.cmd.BatchID, h.cmd.CustodyKind),
 		kind: ledger.KindReceive, qty: qty, unit: h.cmd.UnitID, revision: h.cmd.UnitRevision,
 		currency: h.cmd.Currency, minor: h.cmd.MinorUnits, cost: h.cmd.UnitCostMinor, basis: h.cmd.PriceBasisQty,
 		sourceKind: h.cmd.SourceKind, sourceID: h.cmd.SourceID, sourceLine: h.cmd.SourceLineID, reason: h.cmd.Reason,
-		at: h.cmd.ReceivedAt, links: h.cmd.Lineage, bal: h.bal, event: api.EventStockReceived,
+		at: h.cmd.ReceivedAt, links: h.cmd.Lineage, bal: bal, event: api.EventStockReceived,
 	})
+}
+
+func (h *receiveCmd) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+	plan, err := h.judge(ctx, exec, d, h.bal)
+	if err != nil {
+		return action.Outcome{}, err
+	}
+	if !ledger.DocumentNumber(h.number) {
+		return action.Outcome{}, errNumberNotPrepared
+	}
+	plan.in.number = h.number
+	return h.s.writeIn(ctx, exec, d, plan)
 }
 
 type issueCmd struct {
-	s   Service
-	cmd api.IssueStock
-	bal *ledger.Balance
-	res *reservation.Reservation
+	s      Service
+	cmd    api.IssueStock
+	bal    *ledger.Balance
+	res    *reservation.Reservation
+	number string // the goods issue's number POL issued in the preparation (S7-12)
 }
 
-func (h *issueCmd) Lock(ctx context.Context, exec bentopg.Executor) error {
-	b, err := postgres.LoadBalance(ctx, exec, scope(ctx), keyOf(h.cmd.SkuID, h.cmd.LocationID, h.cmd.BatchID, h.cmd.CustodyKind), postgres.ForUpdate)
-	if err != nil {
-		return err
-	}
-	h.bal = b
-	if h.cmd.ReservationID == "" {
-		return nil
-	}
-	h.res, err = postgres.LoadReservation(ctx, exec, scope(ctx), h.cmd.ReservationID, postgres.ForUpdate)
+// Prepare judges the issue on the balance and the reservation as read, and takes the goods issue's
+// number (prepareNumber, S7-12). Before S7-12 stock.issue had no preparation.
+func (h *issueCmd) Prepare(ctx context.Context) error {
+	var err error
+	h.number, err = h.s.prepareNumber(ctx, api.CommandIssue, h.cmd.IdempotencyKey, polapi.DocumentTypeStockIssue, h.cmd.MovementID,
+		func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+			b, r, err := h.load(ctx, exec, postgres.NoLock)
+			if err != nil {
+				return err
+			}
+			_, err = h.judge(ctx, exec, d, b, r, postgres.NoLock)
+			return err
+		})
 	return err
 }
 
-func (h *issueCmd) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+func (h *issueCmd) load(ctx context.Context, exec bentopg.Executor, lock postgres.Lock) (*ledger.Balance, *reservation.Reservation, error) {
+	b, err := postgres.LoadBalance(ctx, exec, scope(ctx), keyOf(h.cmd.SkuID, h.cmd.LocationID, h.cmd.BatchID, h.cmd.CustodyKind), lock)
+	if err != nil || h.cmd.ReservationID == "" {
+		return b, nil, err
+	}
+	r, err := postgres.LoadReservation(ctx, exec, scope(ctx), h.cmd.ReservationID, lock)
+	return b, r, err
+}
+
+func (h *issueCmd) Lock(ctx context.Context, exec bentopg.Executor) error {
+	var err error
+	h.bal, h.res, err = h.load(ctx, exec, postgres.ForUpdate)
+	return err
+}
+
+// judge judges the issue from bal under res — as read, or as locked, the cost layers read with lock —
+// every check of the command in its order, and returns what it writes.
+func (h *issueCmd) judge(ctx context.Context, exec bentopg.Executor, d authorization.Decision, bal *ledger.Balance, res *reservation.Reservation,
+	lock postgres.Lock) (outPlan, error) {
 	if err := h.s.requireEnabled(ctx, exec); err != nil {
-		return action.Outcome{}, err
+		return outPlan{}, err
 	}
 	if err := stockErr(ledger.IssueSource(h.cmd.SourceKind)); err != nil {
-		return action.Outcome{}, err
+		return outPlan{}, err
 	}
 	qty, err := qtyOf(h.cmd.Quantity)
 	if err != nil {
-		return action.Outcome{}, err
+		return outPlan{}, err
 	}
-	return h.s.postOut(ctx, exec, d, outbound{
+	return h.s.judgeOut(ctx, exec, d, outbound{
 		id: h.cmd.MovementID, key: keyOf(h.cmd.SkuID, h.cmd.LocationID, h.cmd.BatchID, h.cmd.CustodyKind),
 		kind: ledger.KindIssue, qty: qty, unit: h.cmd.UnitID, revision: h.cmd.UnitRevision,
 		sourceKind: h.cmd.SourceKind, sourceID: h.cmd.SourceID, sourceLine: h.cmd.SourceLineID,
-		reason: h.cmd.Reason, at: h.cmd.IssuedAt, bal: h.bal, res: h.res, reservationID: h.cmd.ReservationID,
+		reason: h.cmd.Reason, at: h.cmd.IssuedAt, bal: bal, res: res, reservationID: h.cmd.ReservationID,
 		event: api.EventStockIssued,
-	})
+	}, lock)
+}
+
+func (h *issueCmd) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+	plan, err := h.judge(ctx, exec, d, h.bal, h.res, postgres.ForUpdate)
+	if err != nil {
+		return action.Outcome{}, err
+	}
+	if !ledger.DocumentNumber(h.number) {
+		return action.Outcome{}, errNumberNotPrepared
+	}
+	plan.out.number = h.number
+	return h.s.writeOut(ctx, exec, d, plan)
 }
 
 type adjustCmd struct {
-	s   Service
-	cmd api.AdjustStock
-	bal *ledger.Balance
+	s      Service
+	cmd    api.AdjustStock
+	bal    *ledger.Balance
+	number string // the stock adjustment's number POL issued in the preparation (S7-12)
+}
+
+// Prepare judges the adjustment on the balance as read, and takes the stock adjustment's number
+// (prepareNumber, S7-12). Before S7-12 stock.adjust had no preparation.
+func (h *adjustCmd) Prepare(ctx context.Context) error {
+	var err error
+	h.number, err = h.s.prepareNumber(ctx, api.CommandAdjust, h.cmd.IdempotencyKey, polapi.DocumentTypeStockAdjustment, h.cmd.MovementID,
+		func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+			b, err := postgres.LoadBalance(ctx, exec, scope(ctx), keyOf(h.cmd.SkuID, h.cmd.LocationID, h.cmd.BatchID, h.cmd.CustodyKind), postgres.NoLock)
+			if err != nil {
+				return err
+			}
+			_, _, err = h.judge(ctx, exec, d, b, postgres.NoLock)
+			return err
+		})
+	return err
 }
 
 func (h *adjustCmd) Lock(ctx context.Context, exec bentopg.Executor) error {
@@ -212,27 +365,53 @@ func (h *adjustCmd) Lock(ctx context.Context, exec bentopg.Executor) error {
 	return err
 }
 
-func (h *adjustCmd) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+// judge judges the adjustment of bal — as read, or as locked, the cost layers of an adjustment out
+// read with lock — every check of the command in its order, and returns what it writes: in or out.
+func (h *adjustCmd) judge(ctx context.Context, exec bentopg.Executor, d authorization.Decision, bal *ledger.Balance,
+	lock postgres.Lock) (*inPlan, *outPlan, error) {
 	if err := h.s.requireEnabled(ctx, exec); err != nil {
-		return action.Outcome{}, err
+		return nil, nil, err
 	}
 	qty, err := qtyOf(h.cmd.Quantity)
 	if err != nil {
-		return action.Outcome{}, err
+		return nil, nil, err
 	}
 	key := keyOf(h.cmd.SkuID, h.cmd.LocationID, h.cmd.BatchID, h.cmd.CustodyKind)
 	if h.cmd.Direction == api.AdjustIn {
-		out, err := h.s.postIn(ctx, exec, d, inbound{
+		in, err := h.s.judgeIn(ctx, exec, d, inbound{
 			id: h.cmd.MovementID, key: key, kind: ledger.KindAdjustIn, qty: qty, unit: h.cmd.UnitID, revision: h.cmd.UnitRevision,
 			currency: h.cmd.Currency, minor: h.cmd.MinorUnits, cost: h.cmd.UnitCostMinor, basis: h.cmd.PriceBasisQty,
-			reason: h.cmd.Reason, at: h.cmd.AdjustedAt, bal: h.bal, event: api.EventStockAdjusted,
+			reason: h.cmd.Reason, at: h.cmd.AdjustedAt, bal: bal, event: api.EventStockAdjusted,
 		})
-		return out, err
+		if err != nil {
+			return nil, nil, err
+		}
+		return &in, nil, nil
 	}
-	return h.s.postOut(ctx, exec, d, outbound{
+	out, err := h.s.judgeOut(ctx, exec, d, outbound{
 		id: h.cmd.MovementID, key: key, kind: ledger.KindAdjustOut, qty: qty, unit: h.cmd.UnitID, revision: h.cmd.UnitRevision,
-		reason: h.cmd.Reason, at: h.cmd.AdjustedAt, bal: h.bal, event: api.EventStockAdjusted,
-	})
+		reason: h.cmd.Reason, at: h.cmd.AdjustedAt, bal: bal, event: api.EventStockAdjusted,
+	}, lock)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, &out, nil
+}
+
+func (h *adjustCmd) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+	in, out, err := h.judge(ctx, exec, d, h.bal, postgres.ForUpdate)
+	if err != nil {
+		return action.Outcome{}, err
+	}
+	if !ledger.DocumentNumber(h.number) {
+		return action.Outcome{}, errNumberNotPrepared
+	}
+	if in != nil {
+		in.in.number = h.number
+		return h.s.writeIn(ctx, exec, d, *in)
+	}
+	out.out.number = h.number
+	return h.s.writeOut(ctx, exec, d, *out)
 }
 
 type placeCmd struct {
@@ -441,6 +620,7 @@ type inbound struct {
 	key                                                                                        ledger.Key
 	links                                                                                      []api.LineageLink
 	bal                                                                                        *ledger.Balance
+	number                                                                                     string // the movement's formal number (S7-12); "" for a handover
 }
 
 type outbound struct {
@@ -451,22 +631,37 @@ type outbound struct {
 	bal                                                                                *ledger.Balance
 	res                                                                                *reservation.Reservation
 	total                                                                              *int64
+	number                                                                             string // the movement's formal number (S7-12); "" for a handover
 }
 
 func keyOf(sku, location, batch, custody string) ledger.Key {
 	return ledger.Key{SKU: sku, Location: location, Batch: batch, Custody: custody}
 }
 
-func (s Service) postIn(ctx context.Context, exec bentopg.Executor, d authorization.Decision, in inbound) (action.Outcome, error) {
+// inPlan is an inbound movement as judgeIn judged it: what writeIn writes. bal is the balance after
+// the movement, a copy; expected its row version before (0: a new balance).
+type inPlan struct {
+	in       inbound
+	when     time.Time
+	cost     int64
+	basis    kernel.Decimal
+	bal      ledger.Balance
+	expected int64
+	links    []batchlineage.Link
+}
+
+// judgeIn judges inbound movement in on in.bal — the balance as read or as locked, which it does not
+// change — and returns what writeIn writes.
+func (s Service) judgeIn(ctx context.Context, exec bentopg.Executor, d authorization.Decision, in inbound) (inPlan, error) {
 	if taken, err := postgres.LoadMovement(ctx, exec, scope(ctx), in.id); err != nil || taken != nil {
 		if err != nil {
-			return action.Outcome{}, err
+			return inPlan{}, err
 		}
-		return action.Outcome{}, api.Reject(api.CodeBusinessKeyConflict, "/args/movement_id", "")
+		return inPlan{}, api.Reject(api.CodeBusinessKeyConflict, "/args/movement_id", "")
 	}
 	when, err := instant(s.Clock, in.at)
 	if err != nil {
-		return action.Outcome{}, err
+		return inPlan{}, err
 	}
 	var cost int64
 	var basis kernel.Decimal
@@ -475,38 +670,68 @@ func (s Service) postIn(ctx context.Context, exec bentopg.Executor, d authorizat
 	} else {
 		cost, err = minorOf(in.currency, in.minor, in.cost)
 		if err != nil {
-			return action.Outcome{}, err
+			return inPlan{}, err
 		}
 		basis, err = qtyOf(in.basis)
 		if err != nil {
-			return action.Outcome{}, err
+			return inPlan{}, err
 		}
 		in.minorUnits = in.minor
 	}
-	kind, actor, team, epoch := actorOf(d)
-	bal := in.bal
-	if bal == nil {
-		bal = &ledger.Balance{Key: in.key, UnitID: in.unit, UnitRevision: in.revision, Currency: in.currency, MinorUnits: in.minorUnits, OwnerActor: actor, OwnerTeam: team}
-	}
-	if err = ledger.Receive(bal, in.qty, in.unit, in.revision, in.currency, in.minorUnits); err != nil {
-		return action.Outcome{}, stockErr(err)
+	_, actor, team, _ := actorOf(d)
+	bal := ledger.Balance{Key: in.key, UnitID: in.unit, UnitRevision: in.revision, Currency: in.currency, MinorUnits: in.minorUnits, OwnerActor: actor,
+		OwnerTeam: team}
+	if in.bal != nil {
+		bal = *in.bal
 	}
 	expected := bal.RowVersion
-	if expected == 0 {
+	if err = ledger.Receive(&bal, in.qty, in.unit, in.revision, in.currency, in.minorUnits); err != nil {
+		return inPlan{}, stockErr(err)
+	}
+	links := make([]batchlineage.Link, 0, len(in.links))
+	for _, link := range in.links {
+		norm, err := batchlineage.Normalize(link.InputBatchID, link.OutputBatchID, link.ShipmentID, link.ShipmentLineID, link.Quantity, in.unit, in.revision)
+		if err != nil {
+			return inPlan{}, kernel.Reject(kernel.CodeSchemaInvalid, "/args/lineage", "")
+		}
+		links = append(links, norm)
+	}
+	return inPlan{in: in, when: when, cost: cost, basis: basis, bal: bal, expected: expected, links: links}, nil
+}
+
+// postIn judges and writes inbound movement in.
+func (s Service) postIn(ctx context.Context, exec bentopg.Executor, d authorization.Decision, in inbound) (action.Outcome, error) {
+	plan, err := s.judgeIn(ctx, exec, d, in)
+	if err != nil {
+		return action.Outcome{}, err
+	}
+	return s.writeIn(ctx, exec, d, plan)
+}
+
+// writeIn writes the inbound movement judgeIn judged: the balance, the movement with its number, its
+// cost layer and its lineage, and its event.
+func (s Service) writeIn(ctx context.Context, exec bentopg.Executor, d authorization.Decision, plan inPlan) (action.Outcome, error) {
+	in, when, cost, basis, bal := plan.in, plan.when, plan.cost, plan.basis, plan.bal
+	var err error
+	if plan.expected == 0 {
 		bal.RowVersion = 1
-		if err = postgres.InsertBalance(ctx, exec, scope(ctx), *bal); err != nil {
+		if err = postgres.InsertBalance(ctx, exec, scope(ctx), bal); err != nil {
 			return action.Outcome{}, err
 		}
 	} else {
-		bal.RowVersion++
-		if err = postgres.SaveBalance(ctx, exec, scope(ctx), *bal, expected); err != nil {
+		bal.RowVersion = plan.expected + 1
+		if err = postgres.SaveBalance(ctx, exec, scope(ctx), bal, plan.expected); err != nil {
 			return action.Outcome{}, stockErr(err)
 		}
 	}
+	if in.bal != nil {
+		*in.bal = bal
+	}
+	kind, actor, team, epoch := actorOf(d)
 	if err = postgres.InsertMovement(ctx, exec, scope(ctx), postgres.Movement{
 		ID: in.id, Kind: in.kind, Key: in.key, Quantity: in.qty, UnitID: in.unit, UnitRev: in.revision,
 		SourceKind: in.sourceKind, SourceID: in.sourceID, SourceLine: in.sourceLine, Reason: in.reason, At: when,
-		ActorKind: kind, ActorID: actor, Epoch: epoch, OwnerActor: actor, OwnerTeam: team,
+		ActorKind: kind, ActorID: actor, Epoch: epoch, OwnerActor: actor, OwnerTeam: team, Number: in.number,
 	}); err != nil {
 		return action.Outcome{}, err
 	}
@@ -517,7 +742,7 @@ func (s Service) postIn(ctx context.Context, exec bentopg.Executor, d authorizat
 	}); err != nil {
 		return action.Outcome{}, err
 	}
-	if err = writeLineage(ctx, exec, in.id, in.links, in.unit, in.revision, when); err != nil {
+	if err = writeLineage(ctx, exec, in.id, plan.links, in.unit, in.revision, when); err != nil {
 		return action.Outcome{}, err
 	}
 	fields := map[string]any{
@@ -533,96 +758,132 @@ func (s Service) postIn(ctx context.Context, exec bentopg.Executor, d authorizat
 			"reason": in.reason, "adjusted_at": kernel.FormatTimestamp(when),
 		}
 	}
+	if in.number != "" {
+		fields["number"] = in.number // the goods receipt's or the stock adjustment's formal number (S7-12)
+	}
 	return action.Outcome{ObjectID: in.id, RowVersion: bal.RowVersion, Status: statusOf(in.kind), Events: []action.Event{{
 		Type: in.event, AggregateType: "StockLedger", AggregateID: in.id, AggregateVersion: bal.RowVersion, Fields: fields,
 	}}}, nil
 }
 
-func (s Service) postOut(ctx context.Context, exec bentopg.Executor, d authorization.Decision, out outbound) (action.Outcome, error) {
+// outPlan is an outbound movement as judgeOut judged it: what writeOut writes. bal and res are the
+// balance and the reservation after the movement, copies; takes are the cost layers it allocates.
+type outPlan struct {
+	out         outbound
+	when        time.Time
+	bal         ledger.Balance
+	expected    int64
+	res         *reservation.Reservation
+	resExpected int64
+	layers      []ledger.Layer
+	takes       []ledger.Take
+}
+
+// judgeOut judges outbound movement out on out.bal and out.res — as read or as locked, which it does
+// not change — and the balance's cost layers, read with lock, and returns what writeOut writes.
+func (s Service) judgeOut(ctx context.Context, exec bentopg.Executor, _ authorization.Decision, out outbound, lock postgres.Lock) (outPlan, error) {
 	if taken, err := postgres.LoadMovement(ctx, exec, scope(ctx), out.id); err != nil || taken != nil {
 		if err != nil {
-			return action.Outcome{}, err
+			return outPlan{}, err
 		}
-		return action.Outcome{}, api.Reject(api.CodeBusinessKeyConflict, "/args/movement_id", "")
+		return outPlan{}, api.Reject(api.CodeBusinessKeyConflict, "/args/movement_id", "")
 	}
 	if out.bal == nil {
-		return action.Outcome{}, api.Reject(api.CodeStockInsufficient, "/args/quantity", "available "+textDec(kernel.Decimal{}))
+		return outPlan{}, api.Reject(api.CodeStockInsufficient, "/args/quantity", "available "+textDec(kernel.Decimal{}))
 	}
-	if out.bal.UnitID != out.unit || out.bal.UnitRevision != out.revision {
-		return action.Outcome{}, stockErr(ledger.ErrUnit)
+	bal := *out.bal
+	if bal.UnitID != out.unit || bal.UnitRevision != out.revision {
+		return outPlan{}, stockErr(ledger.ErrUnit)
 	}
 	when, err := instant(s.Clock, out.at)
 	if err != nil {
-		return action.Outcome{}, err
+		return outPlan{}, err
 	}
-	var resExpected int64
+	plan := outPlan{out: out, when: when, expected: bal.RowVersion}
 	if out.reservationID != "" {
 		matched := out.res != nil && out.res.Status == reservation.StatusActive && out.res.SKU == out.key.SKU &&
 			out.res.Location == out.key.Location && out.res.Batch == out.key.Batch && out.res.Custody == out.key.Custody
 		if !matched {
-			return action.Outcome{}, api.Reject(api.CodeStockReservationConflict, "/args/reservation_id", "")
+			return outPlan{}, api.Reject(api.CodeStockReservationConflict, "/args/reservation_id", "")
 		}
 		if err = stockErr(ledger.IssueReservation(out.res.OrderID)); err != nil {
-			return action.Outcome{}, err
+			return outPlan{}, err
 		}
 		if out.res.Remaining.Cmp(out.qty) < 0 {
-			return action.Outcome{}, api.Reject(api.CodeStockReservationConflict, "/args/reservation_id", "")
+			return outPlan{}, api.Reject(api.CodeStockReservationConflict, "/args/reservation_id", "")
 		}
-		resExpected = out.res.RowVersion
-		on, reserved, _, err := ledger.ReservedIssue(out.bal.OnHand, out.bal.Reserved, out.res.Remaining, out.qty)
+		res := *out.res
+		plan.res, plan.resExpected = &res, res.RowVersion
+		on, reserved, _, err := ledger.ReservedIssue(bal.OnHand, bal.Reserved, res.Remaining, out.qty)
 		if err != nil {
-			return action.Outcome{}, api.Reject(api.CodeStockInsufficient, "/args/quantity", "available "+textDec(out.bal.Available()))
+			return outPlan{}, api.Reject(api.CodeStockInsufficient, "/args/quantity", "available "+textDec(bal.Available()))
 		}
-		if !out.res.Consume(out.qty) {
-			return action.Outcome{}, api.Reject(api.CodeStockReservationConflict, "/args/reservation_id", "")
+		if !res.Consume(out.qty) {
+			return outPlan{}, api.Reject(api.CodeStockReservationConflict, "/args/reservation_id", "")
 		}
-		out.bal.OnHand, out.bal.Reserved = on, reserved
+		bal.OnHand, bal.Reserved = on, reserved
 	} else {
-		on, err := ledger.UnreservedIssue(out.bal.OnHand, out.bal.Reserved, out.qty)
+		on, err := ledger.UnreservedIssue(bal.OnHand, bal.Reserved, out.qty)
 		if err != nil {
-			return action.Outcome{}, api.Reject(api.CodeStockInsufficient, "/args/quantity", "available "+textDec(out.bal.Available()))
+			return outPlan{}, api.Reject(api.CodeStockInsufficient, "/args/quantity", "available "+textDec(bal.Available()))
 		}
-		out.bal.OnHand = on
+		bal.OnHand = on
 	}
-	layers, err := postgres.LoadLayers(ctx, exec, scope(ctx), out.key, postgres.ForUpdate)
+	if plan.layers, err = postgres.LoadLayers(ctx, exec, scope(ctx), out.key, lock); err != nil {
+		return outPlan{}, err
+	}
+	if plan.takes, err = ledger.AllocateFIFO(plan.layers, out.qty); err != nil {
+		return outPlan{}, stockErr(err)
+	}
+	plan.bal = bal
+	return plan, nil
+}
+
+// postOut judges and writes outbound movement out.
+func (s Service) postOut(ctx context.Context, exec bentopg.Executor, d authorization.Decision, out outbound) (action.Outcome, error) {
+	plan, err := s.judgeOut(ctx, exec, d, out, postgres.ForUpdate)
 	if err != nil {
 		return action.Outcome{}, err
 	}
-	takes, err := ledger.AllocateFIFO(layers, out.qty)
-	if err != nil {
-		return action.Outcome{}, stockErr(err)
-	}
+	return s.writeOut(ctx, exec, d, plan)
+}
+
+// writeOut writes the outbound movement judgeOut judged: the balance, the reservation, the cost
+// layers it takes from, the movement with its number and its allocations, and its event.
+func (s Service) writeOut(ctx context.Context, exec bentopg.Executor, d authorization.Decision, plan outPlan) (action.Outcome, error) {
+	out, when, bal, layers, takes := plan.out, plan.when, plan.bal, plan.layers, plan.takes
 	if out.total != nil {
 		*out.total = ledger.TotalMinor(takes)
 	}
-	expected := out.bal.RowVersion
-	out.bal.RowVersion++
-	if err = postgres.SaveBalance(ctx, exec, scope(ctx), *out.bal, expected); err != nil {
+	bal.RowVersion = plan.expected + 1
+	if err := postgres.SaveBalance(ctx, exec, scope(ctx), bal, plan.expected); err != nil {
 		return action.Outcome{}, stockErr(err)
 	}
-	if out.res != nil && out.reservationID != "" {
-		if err = postgres.SaveReservation(ctx, exec, scope(ctx), *out.res, resExpected); err != nil {
+	*out.bal = bal
+	if plan.res != nil {
+		if err := postgres.SaveReservation(ctx, exec, scope(ctx), *plan.res, plan.resExpected); err != nil {
 			return action.Outcome{}, stockErr(err)
 		}
+		*out.res = *plan.res
 	}
 	for _, take := range takes {
 		for i := range layers {
 			if layers[i].ID == take.LayerID {
-				if err = postgres.SaveLayerRemaining(ctx, exec, scope(ctx), layers[i].ID, layers[i].Remaining.Sub(take.Quantity)); err != nil {
+				if err := postgres.SaveLayerRemaining(ctx, exec, scope(ctx), layers[i].ID, layers[i].Remaining.Sub(take.Quantity)); err != nil {
 					return action.Outcome{}, err
 				}
 			}
 		}
 	}
 	kind, actor, team, epoch := actorOf(d)
-	if err = postgres.InsertMovement(ctx, exec, scope(ctx), postgres.Movement{
+	if err := postgres.InsertMovement(ctx, exec, scope(ctx), postgres.Movement{
 		ID: out.id, Kind: out.kind, Key: out.key, Quantity: out.qty, UnitID: out.unit, UnitRev: out.revision,
 		SourceKind: out.sourceKind, SourceID: out.sourceID, SourceLine: out.sourceLine, Reason: out.reason, At: when,
-		ActorKind: kind, ActorID: actor, Epoch: epoch, OwnerActor: actor, OwnerTeam: team,
+		ActorKind: kind, ActorID: actor, Epoch: epoch, OwnerActor: actor, OwnerTeam: team, Number: out.number,
 	}); err != nil {
 		return action.Outcome{}, err
 	}
-	currency := out.bal.Currency
+	currency := bal.Currency
 	for _, take := range takes {
 		cur := currency
 		for _, layer := range layers {
@@ -630,7 +891,7 @@ func (s Service) postOut(ctx context.Context, exec bentopg.Executor, d authoriza
 				cur = layer.Currency
 			}
 		}
-		if err = postgres.InsertAllocation(ctx, exec, scope(ctx), postgres.Allocation{
+		if err := postgres.InsertAllocation(ctx, exec, scope(ctx), postgres.Allocation{
 			ID: action.NewID("alc", when), MovementID: out.id, LayerID: take.LayerID, Quantity: take.Quantity,
 			AmountMinor: take.AmountMinor, Currency: cur,
 		}); err != nil {
@@ -649,18 +910,17 @@ func (s Service) postOut(ctx context.Context, exec bentopg.Executor, d authoriza
 			"reason": out.reason, "adjusted_at": kernel.FormatTimestamp(when),
 		}
 	}
-	return action.Outcome{ObjectID: out.id, RowVersion: out.bal.RowVersion, Status: statusOf(out.kind), Events: []action.Event{{
-		Type: out.event, AggregateType: "StockLedger", AggregateID: out.id, AggregateVersion: out.bal.RowVersion, Fields: fields,
+	if out.number != "" {
+		fields["number"] = out.number // the goods issue's or the stock adjustment's formal number (S7-12)
+	}
+	return action.Outcome{ObjectID: out.id, RowVersion: bal.RowVersion, Status: statusOf(out.kind), Events: []action.Event{{
+		Type: out.event, AggregateType: "StockLedger", AggregateID: out.id, AggregateVersion: bal.RowVersion, Fields: fields,
 	}}}, nil
 }
 
-func writeLineage(ctx context.Context, exec bentopg.Executor, movementID string, links []api.LineageLink, unit string, revision int64, at time.Time) error {
-	for _, link := range links {
-		norm, err := batchlineage.Normalize(link.InputBatchID, link.OutputBatchID, link.ShipmentID, link.ShipmentLineID, link.Quantity, unit, revision)
-		if err != nil {
-			return kernel.Reject(kernel.CodeSchemaInvalid, "/args/lineage", "")
-		}
-		if err = postgres.InsertLineage(ctx, exec, scope(ctx), postgres.Lineage{
+func writeLineage(ctx context.Context, exec bentopg.Executor, movementID string, links []batchlineage.Link, unit string, revision int64, at time.Time) error {
+	for _, norm := range links {
+		if err := postgres.InsertLineage(ctx, exec, scope(ctx), postgres.Lineage{
 			ID: action.NewID("lin", at), MovementID: movementID, InputBatchID: norm.InputBatchID, OutputKind: norm.OutputKind,
 			OutputBatchID: norm.OutputBatchID, OutputID: norm.OutputID, OutputLineID: norm.OutputLineID,
 			Quantity: norm.Quantity, UnitID: unit, UnitRevision: revision, At: at,

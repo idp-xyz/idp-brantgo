@@ -39,8 +39,9 @@ func (w *fulWorld) useStock() {
 func (w *fulWorld) stockAdmin() context.Context {
 	w.t.Helper()
 	return w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "stk.wire"},
-		Permissions: []string{stkapi.CommandConfigure, stkapi.CommandReceive, stkapi.CommandPlace, stkapi.PermissionRead},
-		DataScope:   "company"})
+		Permissions: []string{stkapi.CommandConfigure, stkapi.CommandReceive, stkapi.CommandPlace, stkapi.PermissionRead,
+			"number.issue"}, // POL numbers the goods receipts as their recorder (S7-12)
+		DataScope: "company"})
 }
 
 func (w *fulWorld) stockReceive(admin context.Context, id, qty, cost, at string) {

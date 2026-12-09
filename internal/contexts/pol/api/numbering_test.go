@@ -53,7 +53,7 @@ func TestTheCatalogueIsTheRegisterAndTheDesignsTable(t *testing.T) {
 	}
 }
 
-// Which documents take a number today, as the code of TRD, PUR, FUL, INQ, SUP, MFG, QLT and CNX has it: the
+// Which documents take a number today, as the code of TRD, PUR, FUL, INQ, SUP, MFG, QLT, CNX and STK has it: the
 // quote at its formalization, the purchase order at its issue, the commercial invoice and the packing
 // list when the shipment documents are prepared, the proforma invoice when it is generated; from the
 // first batch of S7-12, the customer inquiry when its scope is confirmed, the sales order when it is
@@ -62,7 +62,8 @@ func TestTheCatalogueIsTheRegisterAndTheDesignsTable(t *testing.T) {
 // number is saved or issued, the purchase order change when it is applied, the supplier delivery note when a
 // claim of a delivery without a number is verified and the subcontract order when it is issued;
 // from the third batch, the inspection report when it is recorded, the shipment when it is first
-// prepared and the export declaration when its case is confirmed.
+// prepared, the export declaration when its case is confirmed, and the goods receipt, goods issue
+// and stock adjustment when their movement is recorded.
 // S7-12 changes the rest row by row.
 func TestWhatIsNumberedToday(t *testing.T) {
 	want := map[string][]string{
@@ -81,6 +82,9 @@ func TestWhatIsNumberedToday(t *testing.T) {
 		DocumentTypeInspection:          {"inspection.record"},
 		DocumentTypeShipment:            {"shipment.prepare"},
 		DocumentTypeExportDeclaration:   {"declaration_case.confirm"},
+		DocumentTypeStockReceipt:        {"stock.receive"},
+		DocumentTypeStockIssue:          {"stock.issue"},
+		DocumentTypeStockAdjustment:     {"stock.adjust"},
 	}
 	for _, d := range DocumentTypes() {
 		if !slices.Equal(d.NumberedBy, want[d.Code]) {

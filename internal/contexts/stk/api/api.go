@@ -296,9 +296,15 @@ type ReservationView struct {
 	RowVersion    int64
 }
 
-// MovementView is one append-only movement.
+// MovementView is one append-only movement. Number is the formal number of a goods receipt (kind
+// receive), a goods issue (issue) or a stock adjustment (adjust_in, adjust_out) (S7-12; POL document
+// types stock_receipt, stock_issue, stock_adjustment), taken as the movement is recorded; empty for
+// one recorded before stock documents were numbered, and always for the movements shipment.confirm
+// writes (shipment_issue: the shipment's number is their reference, SourceID the shipment) and
+// those of a handover.
 type MovementView struct {
 	MovementID   string
+	Number       string
 	Kind         string
 	SkuID        string
 	LocationID   string

@@ -243,18 +243,22 @@ type Movement struct {
 	Epoch      int64
 	OwnerActor string
 	OwnerTeam  string
+	// Number is the formal number of a goods receipt, goods issue or stock adjustment (S7-12); empty
+	// for a movement written by shipment.confirm or a handover, and for one from before.
+	Number string
 }
 
-// InsertMovement appends a movement.
+// InsertMovement appends a movement, with its number when it has one (the database requires it of a
+// receipt, an issue and an adjustment, S7-12).
 func InsertMovement(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, m Movement) error {
 	tenant, company := scope2(scope)
 	_, err := exec.Exec(ctx, `INSERT INTO brant_stk.stock_movement (tenant_id, company_id, movement_id, kind, sku_id, location_id,
 		batch_id, custody_kind, quantity, unit_id, unit_revision, source_kind, source_id, source_line_id, reason, at,
-		actor_kind, actor_id, authority_epoch, owner_actor_id, owner_team_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::numeric, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
+		actor_kind, actor_id, authority_epoch, owner_actor_id, owner_team_id, number)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::numeric, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)`,
 		tenant, company, m.ID, m.Kind, m.Key.SKU, m.Key.Location, m.Key.Batch, m.Key.Custody, Text(m.Quantity), m.UnitID, m.UnitRev,
 		empty(m.SourceKind), empty(m.SourceID), empty(m.SourceLine), empty(m.Reason), m.At, m.ActorKind, m.ActorID, m.Epoch,
-		m.OwnerActor, empty(m.OwnerTeam))
+		m.OwnerActor, empty(m.OwnerTeam), empty(m.Number))
 	return err
 }
 
@@ -266,10 +270,10 @@ func LoadMovement(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	var sourceKind, sourceID, sourceLine, reason, team *string
 	err := exec.QueryRow(ctx, `SELECT movement_id, kind, sku_id, location_id, batch_id, custody_kind, trim_scale(quantity)::text,
 		unit_id, unit_revision, source_kind, source_id, source_line_id, reason, at, actor_kind, actor_id, authority_epoch,
-		owner_actor_id, owner_team_id
+		owner_actor_id, owner_team_id, coalesce(number, '')
 		FROM brant_stk.stock_movement WHERE tenant_id = $1 AND company_id = $2 AND movement_id = $3`, tenant, company, id).
 		Scan(&m.ID, &m.Kind, &m.Key.SKU, &m.Key.Location, &m.Key.Batch, &m.Key.Custody, &qty, &m.UnitID, &m.UnitRev,
-			&sourceKind, &sourceID, &sourceLine, &reason, &m.At, &m.ActorKind, &m.ActorID, &m.Epoch, &m.OwnerActor, &team)
+			&sourceKind, &sourceID, &sourceLine, &reason, &m.At, &m.ActorKind, &m.ActorID, &m.Epoch, &m.OwnerActor, &team, &m.Number)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -291,7 +295,7 @@ func LoadMovement(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 func ListMovements(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, key ledger.Key) ([]Movement, error) {
 	tenant, company := scope2(scope)
 	rows, err := exec.Query(ctx, `SELECT movement_id, kind, trim_scale(quantity)::text, unit_id, unit_revision, source_kind, source_id,
-		source_line_id, reason, at FROM brant_stk.stock_movement
+		source_line_id, reason, at, coalesce(number, '') FROM brant_stk.stock_movement
 		WHERE tenant_id = $1 AND company_id = $2 AND sku_id = $3 AND location_id = $4 AND batch_id = $5 AND custody_kind = $6
 		ORDER BY at, movement_id`, tenant, company, key.SKU, key.Location, key.Batch, key.Custody)
 	if err != nil {
@@ -303,7 +307,7 @@ func ListMovements(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 		var m Movement
 		var qty string
 		var sourceKind, sourceID, sourceLine, reason *string
-		if err = rows.Scan(&m.ID, &m.Kind, &qty, &m.UnitID, &m.UnitRev, &sourceKind, &sourceID, &sourceLine, &reason, &m.At); err != nil {
+		if err = rows.Scan(&m.ID, &m.Kind, &qty, &m.UnitID, &m.UnitRev, &sourceKind, &sourceID, &sourceLine, &reason, &m.At, &m.Number); err != nil {
 			return nil, err
 		}
 		if m.Quantity, err = parseQty(qty); err != nil {

@@ -6,6 +6,7 @@ package ledger
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -96,6 +97,13 @@ func (k Key) Less(o Key) bool {
 func (k Key) Same(o Key) bool {
 	return k.SKU == o.SKU && k.Location == o.Location && k.Batch == o.Batch && k.Custody == o.Custody
 }
+
+// documentNumber is the form of a document number POL issues.
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
+// DocumentNumber reports whether s has the form of a document number POL issues: what a goods
+// receipt, a goods issue and a stock adjustment are recorded with (S7-12).
+func DocumentNumber(s string) bool { return documentNumber.MatchString(s) }
 
 // Balance is the on-hand and reserved quantity of one key. Available is on hand less reserved.
 type Balance struct {

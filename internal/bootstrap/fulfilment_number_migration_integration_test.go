@@ -9,10 +9,12 @@ import (
 	"testing"
 	"time"
 
+	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
+	stkapi "go.idp.xyz/idp-brant/internal/contexts/stk/api"
 	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -156,6 +158,71 @@ func TestTheEarlierBinarysDeclarationConfirmationIsRefused(t *testing.T) {
 	}
 	if v := w.declaration(c.DeclarationID); v.Number != numberOf("DEC-", 1) || v.Status != cnxapi.DeclarationSubmitted {
 		t.Fatalf("the case: %q %s", v.Number, v.Status)
+	}
+}
+
+// stk/000002 on the stock movements of two tenants: receipts, issues, adjustments in and out, a
+// reserved issue, a shipment's issue through StockAvailability v1 and a handover, with their balances,
+// layers, allocations and reservations.
+func TestTheMovementNumberMigrationAsItIsApplied(t *testing.T) {
+	var tenants []string
+	for range 2 {
+		s := newStkWorld(t)
+		_, err := s.c.STK.ReceiveStock(s.keeper, receive("mv.r1", "sku.1", "20", "100", "1", ""))
+		s.must(err)
+		_, err = s.issue(s.keeper, s.key(), "mv.i1", "2")
+		s.must(err)
+		_, err = s.adjust(s.keeper, s.key(), "mv.a1", stkapi.AdjustIn, "3")
+		s.must(err)
+		_, err = s.adjust(s.keeper, s.key(), "mv.a2", stkapi.AdjustOut, "1")
+		s.must(err)
+		_, err = s.c.STK.PlaceReservation(s.keeper, stkapi.PlaceReservation{IdempotencyKey: s.key(), ReservationID: "res.1", SkuID: "sku.1",
+			LocationID: "loc.1", BatchID: "batch.1", CustodyKind: stkapi.CustodyOwnWarehouse, Quantity: "2", UnitID: "PCS", UnitRevision: 1})
+		s.must(err)
+		db, err := bentopg.NewDB(pgtest.AppPool(t))
+		s.must(err)
+		if v := callIssue(t, db, s.scope("company.A"), shipment("shipment.1", "S1", "sku.1", "res.1", "2")); !v.OK() {
+			t.Fatalf("the shipment's issue: %+v", v)
+		}
+		_, err = s.c.STK.RecordHandover(s.keeper, stkapi.RecordHandover{IdempotencyKey: s.key(), MovementID: "mv.h1", Kind: stkapi.HandoverScrap,
+			SkuID: "sku.1", LocationID: "loc.1", BatchID: "batch.1", CustodyKind: stkapi.CustodyOwnWarehouse, Quantity: "1", UnitID: "PCS",
+			UnitRevision: 1, Reason: "报废"})
+		s.must(err)
+		tenants = append(tenants, s.tenant)
+	}
+	newOldSchema(t, "stk", "000002_stk_movement_number.sql").applied(tenants, "stock_movement")
+}
+
+// The binary before stk/000002 inserts a receipt, an issue or an adjustment without a number:
+// refused. A shipment's issue through StockAvailability v1 and a handover name none and go through;
+// a movement that names a number where it takes none is refused.
+func TestTheEarlierBinarysStockMovementIsRefused(t *testing.T) {
+	s := newStkWorld(t)
+	drop := stripOnInsert(s.world, "brant_stk.stock_movement")
+	_, err := s.c.STK.ReceiveStock(s.keeper, receive("mv.old", "sku.1", "20", "100", "1", ""))
+	if err == nil || !strings.Contains(err.Error(), "is recorded with its number") {
+		t.Fatalf("the earlier binary's receipt: %v", err)
+	}
+	drop()
+	_, err = s.c.STK.ReceiveStock(s.keeper, receive("mv.r1", "sku.1", "20", "100", "1", ""))
+	s.must(err)
+	drop = stripOnInsert(s.world, "brant_stk.stock_movement")
+	db, err := bentopg.NewDB(pgtest.AppPool(t))
+	s.must(err)
+	if v := callIssue(t, db, s.scope("company.A"), shipment("shipment.1", "S1", "sku.1", "", "2")); !v.OK() {
+		t.Fatalf("the shipment's issue: %+v", v)
+	}
+	_, err = s.c.STK.RecordHandover(s.keeper, stkapi.RecordHandover{IdempotencyKey: s.key(), MovementID: "mv.h1", Kind: stkapi.HandoverScrap,
+		SkuID: "sku.1", LocationID: "loc.1", BatchID: "batch.1", CustodyKind: stkapi.CustodyOwnWarehouse, Quantity: "1", UnitID: "PCS",
+		UnitRevision: 1, Reason: "报废"})
+	s.must(err)
+	drop()
+	err = migratorTx(s.world, `INSERT INTO brant_stk.stock_movement (tenant_id, company_id, movement_id, kind, sku_id, location_id, batch_id,
+		custody_kind, quantity, unit_id, unit_revision, source_kind, source_id, source_line_id, at, actor_kind, actor_id, authority_epoch,
+		owner_actor_id, number) VALUES ('`+s.tenant+`', 'company.A', 'mv.x', 'handover_scrap', 'sku.1', 'loc.1', 'batch.1', 'own_warehouse', 1,
+		'PCS', 1, NULL, NULL, NULL, now(), 'human', 'stk.keeper', 1, 'stk.keeper', 'GIN-X-1')`)
+	if err == nil || !strings.Contains(err.Error(), "takes no number of its own") {
+		t.Fatalf("a handover with a number: %v", err)
 	}
 }
 

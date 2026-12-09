@@ -37,8 +37,8 @@ type DocumentType struct {
 // documentCatalogue is the table of numbering design chapter 02 (docs/00_START_HERE/tools/data/
 // document_numbering_design.json, which a test holds equal to this). The annual standard is
 // PREFIX-{yyyy}-{seq:6}, the monthly one PREFIX-{yyyy}{mm}-{seq:5}; no two standards can form the
-// same number. NumberedBy is read from the code of TRD, PUR, FUL, INQ, SUP, MFG, QLT and CNX, not
-// from the design.
+// same number. NumberedBy is read from the code of TRD, PUR, FUL, INQ, SUP, MFG, QLT, CNX and STK,
+// not from the design.
 var documentCatalogue = []DocumentType{
 	{DocumentTypeQuote, "报价", "trd", []string{"quote.activate", "quote.replace"}, []string{"quote.activate", "quote.replace"}, "QT-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypePurchaseOrder, "采购订单", "pur", []string{"purchase.commitment.issue"}, []string{"purchase.commitment.issue"}, "PO-{yyyy}-{seq:6}", ResetAnnual},
@@ -77,9 +77,11 @@ var documentCatalogue = []DocumentType{
 		ResetAnnual},
 	// A shipment takes its number when it is first prepared (S7-12 batch 3): booking needs it.
 	{DocumentTypeShipment, "出运单", "ful", []string{"shipment.prepare"}, []string{"shipment.prepare"}, "SH-{yyyy}-{seq:6}", ResetAnnual},
-	{DocumentTypeStockReceipt, "入库单", "stk", []string{"stock.receive"}, nil, "GRN-{yyyy}{mm}-{seq:5}", ResetMonthly},
-	{DocumentTypeStockIssue, "出库单", "stk", []string{"stock.issue"}, nil, "GIN-{yyyy}{mm}-{seq:5}", ResetMonthly},
-	{DocumentTypeStockAdjustment, "库存调整单", "stk", []string{"stock.adjust"}, nil, "SAJ-{yyyy}{mm}-{seq:5}", ResetMonthly},
+	// A goods receipt, a goods issue and a stock adjustment take their numbers as their movement is
+	// recorded (S7-12 batch 3); the movements shipment.confirm writes and those of a handover take none.
+	{DocumentTypeStockReceipt, "入库单", "stk", []string{"stock.receive"}, []string{"stock.receive"}, "GRN-{yyyy}{mm}-{seq:5}", ResetMonthly},
+	{DocumentTypeStockIssue, "出库单", "stk", []string{"stock.issue"}, []string{"stock.issue"}, "GIN-{yyyy}{mm}-{seq:5}", ResetMonthly},
+	{DocumentTypeStockAdjustment, "库存调整单", "stk", []string{"stock.adjust"}, []string{"stock.adjust"}, "SAJ-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypeSubcontractOrder, "委外加工单", "mfg", []string{"subcontract_order.issue"}, []string{"subcontract_order.issue"}, "SUB-{yyyy}-{seq:6}",
 		ResetAnnual},
 	{DocumentTypeClaim, "索赔", "clm", []string{"claim.open"}, nil, "CLM-{yyyy}-{seq:6}", ResetAnnual},
