@@ -31,9 +31,13 @@ import (
 //  1. reads from POL the sales exchange rate the source revision was calculated with and the
 //     pricing policy's maximum age (ConfigRef v1, R15), as a formalization does, and what an
 //     industry order's guards read;
-//  2. reads the quote root and the order in a TRD transaction of its own and runs every check the
-//     command transaction will run (admitActivation and Order.Activate, on the order as read), so a
-//     refusal costs no number (S7-12), as a formalization does (formalize.go);
+//  2. reads the quote root and the order in a TRD transaction of its own and runs the checks of the
+//     command transaction that read TRD's own rows (steps 3–6 below, on the order as read: a refusal
+//     there costs no number). Since the review round of S7-12 batch 2 it runs none of the upstream
+//     guards of step 7, which lock rows of other contexts FOR SHARE, nor step 8, which judges the
+//     risks they find: both run in the transaction only, after TRD's roots. An activation refused
+//     there after the number was issued keeps the number for the order's next activation (the
+//     business reference is the order ID);
 //  3. has POL issue the order's own number by the company's rule in force for orders (no sequence
 //     is named; with no rule in force the activation is refused and nothing stands in for the
 //     number: number.issue as the activating human, NumberIssue v1,
@@ -323,9 +327,12 @@ type activation struct {
 // admitActivation runs every check of order.activate on the locked quote root and order at now, in
 // the order activation refuses in (steps 3–7 above); expected is the order's row version (0: not
 // checked, CheckOrder) and reviewID the review (""; no order gate, CheckOrder). The risks found are
-// in the result whatever the gate says.
+// in the result whatever the gate says. Without upstream it stops before step 7: the checks of TRD's
+// own rows (and the reviewers' grants, which the ledger's authority guard holds), none of the guards
+// that lock rows of other contexts and no risk — what the activation's preparation judges (S7-12
+// review round).
 func (s Service) admitActivation(ctx context.Context, exec bentopg.Executor, h *orderCommand, expected int64, reviewID string, fx salesFX,
-	now time.Time) (activation, error) {
+	now time.Time, upstream bool) (activation, error) {
 	var in activation
 	if err := h.o.CheckDraft(); err != nil {
 		return in, err
@@ -347,6 +354,9 @@ func (s Service) admitActivation(ctx context.Context, exec bentopg.Executor, h *
 		if in.review, err = h.o.Admit(reviewID, standings, now); err != nil {
 			return in, err
 		}
+	}
+	if !upstream {
+		return in, nil
 	}
 	if in.upstream, err = s.orderUpstream(ctx, exec, h, src, fx, true, now); err != nil {
 		return in, err
@@ -374,13 +384,16 @@ func (s Service) ActivateOrder(ctx context.Context, cmd api.ActivateOrder) (api.
 	var fx salesFX
 	var number string
 	// activate judges the activation on x — the quote root and the order as read, or as locked — at
-	// now and makes the order active: every check of the command, in its order.
-	activate := func(ctx context.Context, exec bentopg.Executor, d authorization.Decision, x *orderCommand, now time.Time) (activation, *order.Commit, error) {
+	// now and makes the order active: every check of the command, in its order. Without upstream —
+	// the preparation — it judges TRD's own rows and stops before the guards of other contexts and
+	// the risks they find (ORDER_RISK_UNACKNOWLEDGED).
+	activate := func(ctx context.Context, exec bentopg.Executor, d authorization.Decision, x *orderCommand, now time.Time,
+		upstream bool) (activation, *order.Commit, error) {
 		if err := x.admit(ctx, exec, d, "/args/order_id"); err != nil {
 			return activation{}, nil, err
 		}
-		in, err := s.admitActivation(ctx, exec, x, cmd.ExpectedVersion, cmd.ReviewID, fx, now)
-		if err != nil {
+		in, err := s.admitActivation(ctx, exec, x, cmd.ExpectedVersion, cmd.ReviewID, fx, now, upstream)
+		if err != nil || !upstream {
 			return in, nil, err
 		}
 		up := in.upstream
@@ -397,8 +410,12 @@ func (s Service) ActivateOrder(ctx context.Context, cmd api.ActivateOrder) (api.
 		if h.industry, err = s.orderIndustryOf(ctx, cmd.OrderID); err != nil {
 			return err
 		}
-		// The activation as the transaction will judge it, on the order as read: an order that is not
-		// activated takes no number.
+		// The activation on the order as read, as far as it is judged without the locks of other
+		// contexts (S7-12 review round): who sees it, the order a draft at the expected version, its
+		// source, the formalization approval and the order review. The upstream guards (CAT, CNX, CST,
+		// INQ, POL, PTY, STL) and the risks they find run in the transaction only; an activation they
+		// refuse after the number was issued keeps the number for the order's next activation — POL
+		// answers the number it holds for the order ID.
 		err = s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 			x := &orderCommand{s: s, orderID: cmd.OrderID, reviewID: cmd.ReviewID, industry: h.industry}
 			quoteID, err := postgres.OrderQuote(ctx, exec, scope(ctx), cmd.OrderID)
@@ -413,7 +430,7 @@ func (s Service) ActivateOrder(ctx context.Context, cmd api.ActivateOrder) (api.
 					return err
 				}
 			}
-			_, _, err = activate(ctx, exec, d, x, s.Clock.Now())
+			_, _, err = activate(ctx, exec, d, x, s.Clock.Now(), false)
 			return err
 		})
 		if err != nil {
@@ -424,7 +441,7 @@ func (s Service) ActivateOrder(ctx context.Context, cmd api.ActivateOrder) (api.
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 		now := s.Clock.Now()
-		in, c, err := activate(ctx, exec, d, h, now)
+		in, c, err := activate(ctx, exec, d, h, now, true)
 		if err != nil {
 			return action.Outcome{}, err
 		}
@@ -492,7 +509,7 @@ func (s Service) CheckOrder(ctx context.Context, orderID, reviewID string) (api.
 		now := kernel.Instant(s.Clock.Now())
 		v = api.OrderCheck{OrderID: h.o.ID, Status: string(h.o.Status), RowVersion: h.o.RowVersion, OrderHash: h.o.OrderHash, ReviewID: reviewID,
 			CheckedAt: now}
-		in, err := s.admitActivation(ctx, exec, h, 0, reviewID, fx, now)
+		in, err := s.admitActivation(ctx, exec, h, 0, reviewID, fx, now, true)
 		v.Risks, v.Unchecked = apiRisks(in.upstream.risks), in.upstream.unchecked
 		if err == nil && in.review != nil {
 			v.Unacknowledged = apiRisks(order.Unacknowledged(in.upstream.risks, in.review.Acknowledged))

@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/bootstrap"
+	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/pur"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
+	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	"go.idp.xyz/idp-brant/internal/foundation/bento"
 	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -531,8 +533,8 @@ func holdRow(t *testing.T, w *world, table, where string) (release func()) {
 // numberedWhileHeld runs apply while release's row is held and requires that the command's
 // preparation took documentType's number before the command waits — in its transaction, at the
 // guard of the row's context — for the row: the preparation locks nothing of another context (the
-// review round of S7-12 batch 2). Then the row is released and the command commits.
-func numberedWhileHeld(t *testing.T, w *world, documentType string, release func(), apply func() error) {
+// review round of S7-12 batch 2). Then the row is released, and the command's answer is returned.
+func numberedWhileHeld(t *testing.T, w *world, documentType string, release func(), apply func() error) error {
 	t.Helper()
 	done := make(chan error, 1)
 	go func() { done <- apply() }()
@@ -544,14 +546,15 @@ func numberedWhileHeld(t *testing.T, w *world, documentType string, release func
 		default:
 		}
 		if time.Now().After(deadline) {
+			numbers, waiting := w.issuedOf(documentType), waiters(t)
 			release()
 			t.Fatalf("while the row is held: %d numbers of %s, %d sessions waiting; the preparation waited for the other context",
-				w.issuedOf(documentType), documentType, waiters(t))
+				numbers, documentType, waiting)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	release()
-	w.must(<-done)
+	return <-done
 }
 
 // The application of a change asks for its number in a preparation that runs none of the upstream
@@ -561,8 +564,8 @@ func TestTheChangesNumberIsTakenWithoutLockingUpstream(t *testing.T) {
 	w := newPurWorld(t)
 	c := newPurChange(w.scenWorld, func() *pur.Module { return w.pur })
 	approvedChange(w, c, "purchase.a46", "commitment.1", "change.1")
-	numberedWhileHeld(t, w.world, polapi.DocumentTypePurchaseOrderChange, holdRow(t, w.world, "brant_cat.sku", "sku_id = 'sku.1'"),
-		func() error { _, err := c.apply(w.author, "change.1", 2); return err })
+	w.must(numberedWhileHeld(t, w.world, polapi.DocumentTypePurchaseOrderChange, holdRow(t, w.world, "brant_cat.sku", "sku_id = 'sku.1'"),
+		func() error { _, err := c.apply(w.author, "change.1", 2); return err }))
 	if v := c.view(w.author, "change.1"); v.Status != purapi.ChangeApplied || v.Number != "POA-"+shanghaiYear()+"-00001" {
 		t.Fatalf("the change: %+v", v)
 	}
@@ -586,11 +589,48 @@ func TestTheAmendmentsNumberIsTakenWithoutLockingUpstream(t *testing.T) {
 	decided := q.decidedAmendment(o.ObjectID, "amendment.1", p.RowVersion)
 	q.readyToApply(o.ObjectID, "amendment.1")
 	held := holdRow(t, q.world, "brant_pol.config_revision", "kind = 'tax_application' AND config_id = 'tax.sale2' AND revision = 1")
-	numberedWhileHeld(t, q.world, polapi.DocumentTypeOrderAmendment, held, func() error {
+	q.must(numberedWhileHeld(t, q.world, polapi.DocumentTypeOrderAmendment, held, func() error {
 		_, err := q.c.TRD.ApplyAmendment(q.author, q.applyCmd(o.ObjectID, "amendment.1", decided.RowVersion))
 		return err
-	})
+	}))
 	if v := q.getOrder(o.ObjectID); v.OrderRevision != 2 || v.Amendments[0].Number != "SCA-"+shanghaiYear()+"-00001" {
 		t.Fatalf("the amended order: %+v", v.Amendments)
+	}
+}
+
+// The same for the activation of an order (S7-12 batch 1, given the same treatment in the second
+// review round of batch 2): its preparation judges TRD's own rows — who sees the order, a draft at
+// the expected version, its source, the formalization approval and the order review — and asks for
+// the number; the upstream guards run in the transaction only, after the quote root and the order.
+// With CAT's SKU held by another transaction the number is issued, and the activation waits at
+// SkuGuard v1. The order was never put to trade compliance, so CNX's TradeComplianceGuard v1, the
+// next guard, refuses it once the SKU is released. That refusal comes after POL issued: the order
+// stays a draft at its row version without a number of its own, and POL holds the number for the
+// order ID. Cleared, the order's next activation — another command — takes that number: nothing
+// is issued twice, and the next order takes the next number.
+func TestAnActivationAnUpstreamGuardRefusesKeepsItsNumber(t *testing.T) {
+	q := newOrderWorld(t)
+	_, o := q.prepared("u1")
+	decided := q.approvedReview(o, "review.u1") // not readied for CNX's and STL's guards
+	err := numberedWhileHeld(t, q.world, polapi.DocumentTypeOrder, holdRow(t, q.world, "brant_cat.sku", "sku_id = 'sku.1'"), func() error {
+		_, err := q.c.TRD.ActivateOrder(q.author, q.activateOrderCmd(o.ObjectID, decided.RowVersion, "review.u1"))
+		return err
+	})
+	if code(err) != cnxapi.CodeTradeComplianceNotClear || path(err) != "/args/order_id" {
+		t.Fatalf("the activation of an order not cleared: %v", err)
+	}
+	issued := q.issuedFor(q.author, polapi.DocumentTypeOrder, o.ObjectID)
+	if v := q.getOrder(o.ObjectID); v.Status != trdapi.OrderDraft || v.OrderNumber != "" || v.RowVersion != decided.RowVersion ||
+		len(v.Commits) != 0 || len(issued) != 1 || issued[0].Number != orderNumber(1) {
+		t.Fatalf("after the refusal: the order %q (%s, version %d, %d commits), POL %+v", v.OrderNumber, v.Status, v.RowVersion,
+			len(v.Commits), issued)
+	}
+	q.readyToActivate(o.ObjectID)
+	_, err = q.c.TRD.ActivateOrder(q.author, q.activateOrderCmd(o.ObjectID, decided.RowVersion, "review.u1"))
+	q.must(err)
+	next := q.activeOrder("u2")
+	if a, b := q.getOrder(o.ObjectID), q.getOrder(next.ObjectID); a.Status != trdapi.OrderActive || a.OrderNumber != orderNumber(1) ||
+		b.OrderNumber != orderNumber(2) || q.orderNumbers() != 2 {
+		t.Fatalf("activated: %q (%s) and the next order %q; %d order numbers", a.OrderNumber, a.Status, b.OrderNumber, q.orderNumbers())
 	}
 }
