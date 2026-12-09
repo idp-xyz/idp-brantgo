@@ -52,6 +52,9 @@ type CreditNote struct {
 	OwnerTeam   string
 	Requested   fundrecord.Act
 	Decided     *fundrecord.Act // with the decision's reason
+	// Number is the credit note's formal number (S7-12 batch 4, document type credit_note), taken as
+	// credit.confirm confirms it; a requested or rejected credit note, and one confirmed before S7-12, has none.
+	Number string
 }
 
 // Rest is what of a confirmed credit note is not applied yet, given applied, what stands applied from it.

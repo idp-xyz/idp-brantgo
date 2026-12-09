@@ -23,12 +23,14 @@ import (
 // fixture that confirms an inquiry or prepares the sales chain.
 //
 // Since S7-12 batch 2 it gives the company the rules of purchasing and production as well
-// (purchaseNumbers), and since batch 3 those of quality, shipping, customs, stock and claims
-// (fulfilmentNumbers): every purchasing and fulfilment flow of the tests starts from a confirmed
-// inquiry, and a company whose documents are numbered by type has a rule in force for each of them.
+// (purchaseNumbers), since batch 3 those of quality, shipping, customs, stock and claims
+// (fulfilmentNumbers), and since batch 4 those of settlement (settlementNumbers): every purchasing,
+// fulfilment and settlement flow of the tests starts from a confirmed inquiry, and a company whose
+// documents are numbered by type has a rule in force for each of them.
 func (w *world) salesNumbers() {
 	w.purchaseNumbers()
 	w.fulfilmentNumbers()
+	w.settlementNumbers()
 	w.numbered.Do(func() {
 		for _, s := range [][3]string{{"rfq.seq", polapi.DocumentTypeRfq, "INQ-"}, {"order.seq", polapi.DocumentTypeOrder, "SC-"},
 			{"amendment.seq", polapi.DocumentTypeOrderAmendment, "SCA-"}} {
@@ -73,6 +75,28 @@ func (w *world) fulfilmentNumbers() {
 			{"export_declaration.seq", polapi.DocumentTypeExportDeclaration, "DEC-"}, {"stock_receipt.seq", polapi.DocumentTypeStockReceipt, "GRN-"},
 			{"stock_issue.seq", polapi.DocumentTypeStockIssue, "GIN-"}, {"stock_adjustment.seq", polapi.DocumentTypeStockAdjustment, "SAJ-"},
 			{"claim.seq", polapi.DocumentTypeClaim, "CLM-"}} {
+			w.publishedBeforeTheRule(s[0], fmt.Sprintf(`{"document_type":"%s","prefix":"%s","width":5,"reset":"annual","time_zone":"Asia/Shanghai"}`, s[1], s[2]))
+		}
+	})
+}
+
+// settlementNumbers gives company.A the number sequences settlement numbers its documents from since
+// S7-12 batch 4, stored as salesNumbers stores its own: one in force for customer statements
+// (sales_statement.seq, ARS-<year>-NNNNN), supplier statements (purchase_statement.seq, APS-<year>-NNNNN),
+// credit notes (credit_note.seq, CN-<year>-NNNNN), receipt vouchers (fund_receipt.seq, RV-<year>-NNNNN),
+// payment vouchers (fund_payment.seq, PV-<year>-NNNNN), charges (charge.seq, CHG-<year>-NNNNN) and payable
+// adjustments (payable_adjustment.seq, APA-<year>-NNNNN), years counted in Asia/Shanghai (the fixture
+// counts by year, as the others do; the standard rule of these types counts by month). settlement.confirm,
+// fund.record, credit.confirm, charge.confirm and payable_adjustment.confirm name no sequence and use the
+// one in force for their document type; a company without one is refused (TestSettlementWithoutARuleIsRefused).
+// It runs once per world, from salesNumbers and from the fixtures of worlds that settle without a
+// confirmed inquiry (STL's worlds with a stand-in for TRD's orders).
+func (w *world) settlementNumbers() {
+	w.settlementNumbered.Do(func() {
+		for _, s := range [][3]string{{"sales_statement.seq", polapi.DocumentTypeSalesStatement, "ARS-"},
+			{"purchase_statement.seq", polapi.DocumentTypePurchaseStatement, "APS-"}, {"credit_note.seq", polapi.DocumentTypeCreditNote, "CN-"},
+			{"fund_receipt.seq", polapi.DocumentTypeFundReceipt, "RV-"}, {"fund_payment.seq", polapi.DocumentTypeFundPayment, "PV-"},
+			{"charge.seq", polapi.DocumentTypeCharge, "CHG-"}, {"payable_adjustment.seq", polapi.DocumentTypePayableAdjustment, "APA-"}} {
 			w.publishedBeforeTheRule(s[0], fmt.Sprintf(`{"document_type":"%s","prefix":"%s","width":5,"reset":"annual","time_zone":"Asia/Shanghai"}`, s[1], s[2]))
 		}
 	})

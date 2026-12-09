@@ -2,8 +2,10 @@ package application
 
 import (
 	"context"
+	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/adapters/postgres"
 	fr "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/fundrecord"
@@ -109,11 +111,48 @@ func (s Service) RequestPayableAdjustment(ctx context.Context, cmd api.RequestPa
 }
 
 // confirmAdjustment runs payable_adjustment.confirm (STL-INV-013; human only, independent of the requester).
+// S7-12 batch 4: an adjustment it confirms is confirmed with its formal number (document type
+// payable_adjustment), which POL issues in the preparation (numbers.go); a rejection takes none.
 type confirmAdjustment struct {
 	s          Service
 	cmd        api.ConfirmPayableAdjustment
 	adjustment *settlement.PayableAdjustment
 	statement  *settlement.Statement
+	number     string // the adjustment's number POL issued in the preparation (S7-12 batch 4)
+}
+
+// Prepare judges the decision with judge on the adjustment and its statement as read, without a lock, and,
+// when it would confirm the adjustment, POL issues its number (S7-12 batch 4; number.issue as the deciding
+// human, NumberIssue v1, R33; document type payable_adjustment and no sequence: the company's rule in force
+// for the type, no other; business reference the adjustment ID). A decision the state as read refuses, and a
+// rejection, take no number and are not refused here: the transaction decides, as before.
+func (h *confirmAdjustment) Prepare(ctx context.Context) error {
+	h.number = ""
+	confirms := false
+	err := h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		sc := scope(ctx)
+		a, err := postgres.LoadAdjustment(ctx, exec, sc, h.cmd.AdjustmentID)
+		if err != nil {
+			return err
+		}
+		var st *settlement.Statement
+		if a != nil {
+			if st, err = postgres.LoadStatement(ctx, exec, sc, a.StatementID, false); err != nil {
+				return err
+			}
+		}
+		if err = h.judge(ctx, exec, d, a, st, kernel.Instant(h.s.Clock.Now())); err != nil {
+			return err
+		}
+		confirms = a.Status == settlement.AdjustmentConfirmed
+		return nil
+	})
+	if err != nil || !confirms {
+		return passed(err) // the transaction decides, and takes no number
+	}
+	h.number, err = h.s.issueNumber(ctx, api.CommandConfirmPayableAdjustment, h.cmd.IdempotencyKey, polapi.DocumentTypePayableAdjustment,
+		h.cmd.AdjustmentID, "/args/adjustment_id")
+	return err
 }
 
 func (h *confirmAdjustment) Lock(ctx context.Context, exec bentopg.Executor) error {
@@ -129,23 +168,42 @@ func (h *confirmAdjustment) Lock(ctx context.Context, exec bentopg.Executor) err
 	return err
 }
 
-func (h *confirmAdjustment) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
-	sc, c, a, st, now := scope(ctx), h.cmd, h.adjustment, h.statement, kernel.Instant(h.s.Clock.Now())
+// judge decides adjustment a of statement st by d's actor at now — read under the transaction's locks, or as
+// read in the preparation — every check of the command in its order: who sees it, its version, and the
+// decision's rules against what is open on the payable (Decide, which moves a to its decided state).
+func (h *confirmAdjustment) judge(ctx context.Context, exec bentopg.Executor, d authorization.Decision, a *settlement.PayableAdjustment,
+	st *settlement.Statement, now time.Time) error {
+	c := h.cmd
 	switch {
 	case a == nil || st == nil || !d.Sees(a.OwnerActor, a.OwnerTeam):
-		return action.Outcome{}, kernel.Reject(kernel.CodeNotFound, "/args/adjustment_id", "")
+		return kernel.Reject(kernel.CodeNotFound, "/args/adjustment_id", "")
 	case a.Version != c.ExpectedVersion:
-		return action.Outcome{}, kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
+		return kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
 	}
-	applied, err := postgres.InstallmentApplied(ctx, exec, sc, st)
+	applied, err := postgres.InstallmentApplied(ctx, exec, scope(ctx), st)
 	if err != nil {
+		return err
+	}
+	return a.Decide(c.Decision, st, st.Open(applied), fundAct(d, now, c.Reason))
+}
+
+func (h *confirmAdjustment) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+	sc, a, st, now := scope(ctx), h.adjustment, h.statement, kernel.Instant(h.s.Clock.Now())
+	var from int64
+	if a != nil {
+		from = a.Version
+	}
+	if err := h.judge(ctx, exec, d, a, st, now); err != nil {
 		return action.Outcome{}, err
 	}
-	from := a.Version
-	if err = a.Decide(c.Decision, st, st.Open(applied), fundAct(d, now, c.Reason)); err != nil {
-		return action.Outcome{}, err
+	if a.Status == settlement.AdjustmentConfirmed {
+		if !numberPrepared(h.number, "", "") {
+			return action.Outcome{}, errNumberNotPrepared
+		}
+		a.Number = h.number
 	}
-	if err = postgres.SaveAdjustmentDecision(ctx, exec, sc, a, from); err != nil {
+	err := postgres.SaveAdjustmentDecision(ctx, exec, sc, a, from)
+	if err != nil {
 		return action.Outcome{}, err
 	}
 	sv := st.Version
@@ -156,16 +214,21 @@ func (h *confirmAdjustment) Apply(ctx context.Context, exec bentopg.Executor, d 
 	out := action.Outcome{ObjectID: a.ID, RowVersion: a.Version, Status: a.Status}
 	if a.Status == settlement.AdjustmentConfirmed {
 		out.Events = []action.Event{statementEvent(api.EventPayableAdjustmentConfirmed, st, map[string]any{"adjustment_id": a.ID, "kind": a.Kind,
-			"amount_minor": a.Amount.MinorString(), "currency": a.Amount.Currency().Code(), "purchase_invoice_id": a.PurchaseInvoiceID})}
+			"amount_minor": a.Amount.MinorString(), "currency": a.Amount.Currency().Code(), "purchase_invoice_id": a.PurchaseInvoiceID,
+			"adjustment_number": a.Number})} // adjustment_number: the adjustment's formal number (S7-12 batch 4)
 	}
 	return out, nil
 }
 
-// ConfirmPayableAdjustment confirms or rejects a requested payable adjustment (payable_adjustment.confirm). Human only.
+// ConfirmPayableAdjustment confirms or rejects a requested payable adjustment (payable_adjustment.confirm); a
+// confirmed one with its formal number (S7-12 batch 4; POL document type payable_adjustment). Human only. Prepared
+// again when the transaction would confirm an adjustment its preparation took no number for (runNumbered).
 func (s Service) ConfirmPayableAdjustment(ctx context.Context, cmd api.ConfirmPayableAdjustment) (api.PayableAdjustmentReceipt, error) {
-	h := &confirmAdjustment{s: s, cmd: cmd}
-	res, err := s.run(ctx, action.Command{Name: api.CommandConfirmPayableAdjustment, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.AdjustmentID,
-		Reason: cmd.Reason}, cmd, cmd.Validate(), h)
+	res, err := s.runNumbered(ctx, api.CommandConfirmPayableAdjustment, cmd.AdjustmentID, "/args/adjustment_id", func() (api.Receipt, error) {
+		h := &confirmAdjustment{s: s, cmd: cmd}
+		return s.run(ctx, action.Command{Name: api.CommandConfirmPayableAdjustment, IdempotencyKey: cmd.IdempotencyKey,
+			ObjectID: cmd.AdjustmentID, Reason: cmd.Reason}, cmd, cmd.Validate(), h)
+	})
 	if err != nil {
 		return api.PayableAdjustmentReceipt{}, err
 	}
@@ -201,7 +264,7 @@ func adjustmentViews(list []settlement.PayableAdjustment, st *settlement.Stateme
 			continue
 		}
 		net, tax := a.Split(st)
-		v := api.PayableAdjustmentView{AdjustmentID: a.ID, AdjustmentKind: a.Kind, Status: a.Status, Version: a.Version,
+		v := api.PayableAdjustmentView{AdjustmentID: a.ID, Number: a.Number, AdjustmentKind: a.Kind, Status: a.Status, Version: a.Version,
 			Currency: a.Amount.Currency().Code(), AmountMinor: a.Amount.MinorString(), NetMinor: net.MinorString(), TaxMinor: tax.MinorString(),
 			PurchaseInvoiceID: a.PurchaseInvoiceID, Basis: a.Basis, EvidenceIDs: a.EvidenceIDs, Effective: a.Effective(st),
 			RequestedBy: a.Requested.By, RequestedAt: a.Requested.At}

@@ -74,7 +74,7 @@ func newR8World(t *testing.T) *r8World {
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
 	w.withCNX, err = stl.New(db, stl.Upstream{Orders: w.orders, Configs: w.c.POL, Parties: w.c.PTY, Sources: w.c.EVD,
-		Shipments: resultShipments{w.ful}, Deliveries: w.pur, Invoices: w.invoices})
+		Shipments: resultShipments{w.ful}, Deliveries: w.pur, Invoices: w.invoices, Numbers: w.c.POL})
 	w.must(err)
 	return w
 }

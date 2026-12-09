@@ -37,8 +37,8 @@ type DocumentType struct {
 // documentCatalogue is the table of numbering design chapter 02 (docs/00_START_HERE/tools/data/
 // document_numbering_design.json, which a test holds equal to this). The annual standard is
 // PREFIX-{yyyy}-{seq:6}, the monthly one PREFIX-{yyyy}{mm}-{seq:5}; no two standards can form the
-// same number. NumberedBy is read from the code of TRD, PUR, FUL, INQ, SUP, MFG, QLT, CNX, STK and
-// CLM, not from the design.
+// same number. NumberedBy is read from the code of TRD, PUR, FUL, INQ, SUP, MFG, QLT, CNX, STK, CLM
+// and STL, not from the design: since S7-12 batch 4 every type is numbered.
 var documentCatalogue = []DocumentType{
 	{DocumentTypeQuote, "报价", "trd", []string{"quote.activate", "quote.replace"}, []string{"quote.activate", "quote.replace"}, "QT-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypePurchaseOrder, "采购订单", "pur", []string{"purchase.commitment.issue"}, []string{"purchase.commitment.issue"}, "PO-{yyyy}-{seq:6}", ResetAnnual},
@@ -64,13 +64,23 @@ var documentCatalogue = []DocumentType{
 	// An inspection report takes its number as the inspection is recorded (S7-12 batch 3); a
 	// re-inspection or a correction is a new inspection with a number of its own.
 	{DocumentTypeInspection, "验货报告", "qlt", []string{"inspection.record"}, []string{"inspection.record"}, "QC-{yyyy}-{seq:6}", ResetAnnual},
-	{DocumentTypeSalesStatement, "客户对账单", "stl", []string{"settlement.confirm"}, nil, "ARS-{yyyy}{mm}-{seq:5}", ResetMonthly},
-	{DocumentTypePurchaseStatement, "供应商对账单", "stl", []string{"settlement.confirm"}, nil, "APS-{yyyy}{mm}-{seq:5}", ResetMonthly},
-	{DocumentTypeCreditNote, "贷项通知", "stl", []string{"credit.confirm"}, nil, "CN-{yyyy}{mm}-{seq:5}", ResetMonthly},
-	{DocumentTypeFundReceipt, "收款单", "stl", []string{"fund.record"}, nil, "RV-{yyyy}{mm}-{seq:5}", ResetMonthly},
-	{DocumentTypeFundPayment, "付款单", "stl", []string{"fund.record"}, nil, "PV-{yyyy}{mm}-{seq:5}", ResetMonthly},
-	{DocumentTypeCharge, "费用单", "stl", []string{"charge.confirm"}, nil, "CHG-{yyyy}{mm}-{seq:5}", ResetMonthly},
-	{DocumentTypePayableAdjustment, "应付调整", "stl", []string{"payable_adjustment.confirm"}, nil, "APA-{yyyy}{mm}-{seq:5}", ResetMonthly},
+	// A settlement statement takes its number as it is confirmed (S7-12 batch 4): a sales statement one of
+	// sales_statement, a purchase statement one of purchase_statement — the statement's kind decides which.
+	{DocumentTypeSalesStatement, "客户对账单", "stl", []string{"settlement.confirm"}, []string{"settlement.confirm"}, "ARS-{yyyy}{mm}-{seq:5}",
+		ResetMonthly},
+	{DocumentTypePurchaseStatement, "供应商对账单", "stl", []string{"settlement.confirm"}, []string{"settlement.confirm"}, "APS-{yyyy}{mm}-{seq:5}",
+		ResetMonthly},
+	// A credit note takes its number as it is confirmed (S7-12 batch 4); a rejected one takes none.
+	{DocumentTypeCreditNote, "贷项通知", "stl", []string{"credit.confirm"}, []string{"credit.confirm"}, "CN-{yyyy}{mm}-{seq:5}", ResetMonthly},
+	// A fund record takes its number as it is recorded (S7-12 batch 4): a receipt voucher's when the money
+	// came in, a payment voucher's when it went out — its direction decides which. An opening
+	// prepayment's record takes none.
+	{DocumentTypeFundReceipt, "收款单", "stl", []string{"fund.record"}, []string{"fund.record"}, "RV-{yyyy}{mm}-{seq:5}", ResetMonthly},
+	{DocumentTypeFundPayment, "付款单", "stl", []string{"fund.record"}, []string{"fund.record"}, "PV-{yyyy}{mm}-{seq:5}", ResetMonthly},
+	// A charge and a payable adjustment take their numbers as they are confirmed (S7-12 batch 4).
+	{DocumentTypeCharge, "费用单", "stl", []string{"charge.confirm"}, []string{"charge.confirm"}, "CHG-{yyyy}{mm}-{seq:5}", ResetMonthly},
+	{DocumentTypePayableAdjustment, "应付调整", "stl", []string{"payable_adjustment.confirm"}, []string{"payable_adjustment.confirm"},
+		"APA-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	// An export declaration takes our number as its case is confirmed (S7-12 batch 3); customs' own
 	// declaration number is recorded from a receipt, beside it.
 	{DocumentTypeExportDeclaration, "报关资料", "cnx", []string{"declaration_case.confirm"}, []string{"declaration_case.confirm"}, "DEC-{yyyy}-{seq:6}",

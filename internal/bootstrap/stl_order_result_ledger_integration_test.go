@@ -109,7 +109,7 @@ func newResultWorld(t *testing.T) *resultWorld {
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
 	fw.stl, err = stl.New(db, stl.Upstream{Orders: fw.orders, Configs: w.c.POL, Parties: w.c.PTY, Sources: w.c.EVD,
-		Shipments: resultShipments{w.ful}, Deliveries: w.pur})
+		Shipments: resultShipments{w.ful}, Deliveries: w.pur, Numbers: w.c.POL})
 	w.must(err)
 	w.officer = w.assign("officer.1", "credit_officer")
 	w.agent = w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorAI, ID: "agent.c9"},

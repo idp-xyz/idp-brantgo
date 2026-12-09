@@ -4,8 +4,10 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/adapters/postgres"
 	fa "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/application"
@@ -29,12 +31,18 @@ import (
 // installments, and moves the stage applications to the receivable. Two purchase statements of one
 // delivery line race on the source index: the second waits and fails, and the ledger's retry finds
 // the line settled (SETTLEMENT_SOURCE_DUPLICATE).
+//
+// S7-12 batch 4: the statement is confirmed with its formal number, which POL issues in the preparation
+// (numbers.go): of document type sales_statement for a sales statement, purchase_statement for a purchase
+// statement — the kind of the statement the judgement forms from its sources, never another member.
 type confirmSettlement struct {
 	s          Service
 	cmd        api.ConfirmSettlement
 	shipments  map[api.SettlementSourceRef]ShipmentSource
 	deliveries map[api.SettlementSourceRef]DeliverySource
 	evidence   map[string]bool
+	number     string // the statement's number POL issued in the preparation (S7-12 batch 4)
+	numbered   string // the kind of the statement the number was taken for
 
 	taken    bool
 	orderID  string
@@ -44,18 +52,72 @@ type confirmSettlement struct {
 	moved    []fa.Move
 }
 
+// Prepare reads the source lines (FUL or PUR) and the evidence (EVD), then judges the confirmation with
+// judge on STL's own rows as read — the statement ID, the order account (sales), the source lines settled
+// and what the order's statements put on its stages, without a lock — and, when it would confirm the
+// statement, POL issues its number (S7-12 batch 4; number.issue as the confirming human, NumberIssue v1,
+// R33; by the document type of the statement's kind and no sequence: the company's rule in force for the
+// type, no other; business reference the statement ID, so a confirmation that does not commit and is sent
+// again is confirmed with the same number). A confirmation the state as read refuses takes no number and is
+// not refused here: the transaction decides, as before.
 func (h *confirmSettlement) Prepare(ctx context.Context) error {
+	h.number, h.numbered = "", ""
 	var err error
 	if h.cmd.StatementKind == api.StatementSales {
 		h.shipments, err = h.s.Upstream.Shipments.ResolveShipmentSources(ctx, h.cmd.Sources)
 	} else {
 		h.deliveries, err = h.s.Upstream.Deliveries.ResolveDeliverySources(ctx, h.cmd.Sources)
 	}
-	if err != nil || len(h.cmd.EvidenceIDs) == 0 {
+	if err != nil {
 		return err
 	}
-	h.evidence, err = h.s.resolveEvidence(ctx, h.cmd.EvidenceIDs)
+	if len(h.cmd.EvidenceIDs) > 0 {
+		if h.evidence, err = h.s.resolveEvidence(ctx, h.cmd.EvidenceIDs); err != nil {
+			return err
+		}
+	}
+	var st *settlement.Statement
+	err = h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		sc := scope(ctx)
+		existing, err := postgres.LoadStatement(ctx, exec, sc, h.cmd.StatementID, false)
+		if err != nil {
+			return err
+		}
+		var account *oa.Account
+		if order := h.order(); order != "" {
+			if account, err = postgres.LoadAccount(ctx, exec, sc, order, false); err != nil {
+				return err
+			}
+		}
+		st, err = h.judge(ctx, exec, d, existing != nil, account, false, kernel.Instant(h.s.Clock.Now()))
+		return err
+	})
+	if err != nil || st == nil {
+		return passed(err) // the transaction decides, and takes no number
+	}
+	if st.Kind == settlement.KindSales {
+		h.number, err = h.s.issueNumber(ctx, api.CommandConfirmSettlement, h.cmd.IdempotencyKey, polapi.DocumentTypeSalesStatement, st.ID,
+			"/args/statement_id")
+	} else {
+		h.number, err = h.s.issueNumber(ctx, api.CommandConfirmSettlement, h.cmd.IdempotencyKey, polapi.DocumentTypePurchaseStatement, st.ID,
+			"/args/statement_id")
+	}
+	h.numbered = st.Kind
 	return err
+}
+
+// order is the order of a sales statement's sources as FUL showed them: the first source line FUL shows
+// ("" for a purchase statement, or when FUL shows none).
+func (h *confirmSettlement) order() string {
+	if h.cmd.StatementKind != api.StatementSales {
+		return ""
+	}
+	for _, ref := range h.cmd.Sources {
+		if src, ok := h.shipments[ref]; ok {
+			return src.Line.OrderID
+		}
+	}
+	return ""
 }
 
 // root is an aggregate root to lock FOR UPDATE; roots lock in ID order (kind breaks a tie).
@@ -95,16 +157,7 @@ func (h *confirmSettlement) Lock(ctx context.Context, exec bentopg.Executor) err
 		return err
 	}
 	h.taken = st != nil
-	if h.cmd.StatementKind != api.StatementSales {
-		return nil
-	}
-	for _, ref := range h.cmd.Sources {
-		if src, ok := h.shipments[ref]; ok {
-			h.orderID = src.Line.OrderID
-			break
-		}
-	}
-	if h.orderID == "" {
+	if h.orderID = h.order(); h.orderID == "" {
 		return nil
 	}
 	pre, err := postgres.StandingStageApplications(ctx, exec, sc, h.orderID, 1<<62)
@@ -144,13 +197,20 @@ func (h *confirmSettlement) Lock(ctx context.Context, exec bentopg.Executor) err
 	return nil
 }
 
-func (h *confirmSettlement) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
-	sc, c, now := scope(ctx), h.cmd, kernel.Instant(h.s.Clock.Now())
-	if h.taken {
-		return action.Outcome{}, kernel.Reject(kernel.CodeInvalidState, "/args/statement_id", "The statement ID is taken")
+// judge judges the confirmation by d's actor at now on STL's own rows read through exec — under the
+// transaction's locks, or as read in the preparation — every check of the command in its order: the
+// statement ID not taken, the evidence, each source line and its upstream's verdict, the lines settled by
+// a standing statement and, for a sales statement, the order's applications unchanged since the account was
+// locked (stale; never in the preparation, which locks nothing), the order account and what the order's
+// statements put on its stages. It returns the statement the command confirms, without its number.
+func (h *confirmSettlement) judge(ctx context.Context, exec bentopg.Executor, d authorization.Decision, taken bool, account *oa.Account, stale bool,
+	now time.Time) (*settlement.Statement, error) {
+	sc, c := scope(ctx), h.cmd
+	if taken {
+		return nil, kernel.Reject(kernel.CodeInvalidState, "/args/statement_id", "The statement ID is taken")
 	}
 	if err := evidenceFound(h.evidence, c.EvidenceIDs, "/args/evidence_ids"); err != nil {
-		return action.Outcome{}, err
+		return nil, err
 	}
 	keys := make([]settlement.SourceKey, 0, len(c.Sources))
 	for i, ref := range c.Sources {
@@ -159,58 +219,66 @@ func (h *confirmSettlement) Apply(ctx context.Context, exec bentopg.Executor, d 
 		if c.StatementKind == api.StatementSales {
 			src, ok := h.shipments[ref]
 			if !ok {
-				return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, p, "FUL shows no such shipment line")
+				return nil, kernel.Reject(kernel.CodeReferenceInvalid, p, "FUL shows no such shipment line")
 			}
 			check = src.Check
 			keys = append(keys, settlement.SourceKey{Kind: settlement.SourceShipmentLine, ID: ref.ShipmentID, LineID: ref.LineID})
 		} else {
 			src, ok := h.deliveries[ref]
 			if !ok {
-				return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, p, "PUR shows no such supplier delivery line")
+				return nil, kernel.Reject(kernel.CodeReferenceInvalid, p, "PUR shows no such supplier delivery line")
 			}
 			check = src.Check
 			keys = append(keys, settlement.SourceKey{Kind: settlement.SourceDeliveryLine, ID: ref.DeliveryID, LineID: ref.LineID})
 		}
 		if check != nil {
 			if err := check(p); err != nil {
-				return action.Outcome{}, err
+				return nil, err
 			}
 		}
 	}
 	settled, err := postgres.SettledSources(ctx, exec, sc, keys)
 	if err != nil {
-		return action.Outcome{}, err
+		return nil, err
 	}
 	by := fundAct(d, now, "")
-	var st *settlement.Statement
-	if c.StatementKind == api.StatementSales {
-		if h.stale {
-			return action.Outcome{}, kernel.Reject(kernel.CodeVersionConflict, "/args/sources", "The order's applications changed: send it again")
-		}
-		lines := make([]settlement.ShipmentLine, 0, len(c.Sources))
-		for _, ref := range c.Sources {
-			lines = append(lines, h.shipments[ref].Line)
-		}
-		var prior map[string]kernel.Money
-		if a := h.account; a != nil {
-			if prior, err = postgres.SettledByStage(ctx, exec, sc, a.OrderID, a.Currency()); err != nil {
-				return action.Outcome{}, err
-			}
-		}
-		if st, err = settlement.Sales(settlement.SalesInput{ID: c.StatementID, Account: h.account, Lines: lines, Settled: settled, Prior: prior,
-			EvidenceIDs: c.EvidenceIDs, By: by, Team: d.Team}); err != nil {
-			return action.Outcome{}, err
-		}
-		h.moved = fa.MoveToReceivable(st, h.standing, func() string { return action.NewID("app", now) }, by, d.Team)
-	} else {
+	if c.StatementKind != api.StatementSales {
 		lines := make([]settlement.DeliveryLine, 0, len(c.Sources))
 		for _, ref := range c.Sources {
 			lines = append(lines, h.deliveries[ref].Line)
 		}
-		if st, err = settlement.Purchase(settlement.PurchaseInput{ID: c.StatementID, Lines: lines, Settled: settled, EvidenceIDs: c.EvidenceIDs,
-			By: by, Team: d.Team}); err != nil {
-			return action.Outcome{}, err
+		return settlement.Purchase(settlement.PurchaseInput{ID: c.StatementID, Lines: lines, Settled: settled, EvidenceIDs: c.EvidenceIDs,
+			By: by, Team: d.Team})
+	}
+	if stale {
+		return nil, kernel.Reject(kernel.CodeVersionConflict, "/args/sources", "The order's applications changed: send it again")
+	}
+	lines := make([]settlement.ShipmentLine, 0, len(c.Sources))
+	for _, ref := range c.Sources {
+		lines = append(lines, h.shipments[ref].Line)
+	}
+	var prior map[string]kernel.Money
+	if account != nil {
+		if prior, err = postgres.SettledByStage(ctx, exec, sc, account.OrderID, account.Currency()); err != nil {
+			return nil, err
 		}
+	}
+	return settlement.Sales(settlement.SalesInput{ID: c.StatementID, Account: account, Lines: lines, Settled: settled, Prior: prior,
+		EvidenceIDs: c.EvidenceIDs, By: by, Team: d.Team})
+}
+
+func (h *confirmSettlement) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+	sc, now := scope(ctx), kernel.Instant(h.s.Clock.Now())
+	st, err := h.judge(ctx, exec, d, h.taken, h.account, h.stale, now)
+	if err != nil {
+		return action.Outcome{}, err
+	}
+	if !numberPrepared(h.number, h.numbered, st.Kind) {
+		return action.Outcome{}, errNumberNotPrepared
+	}
+	st.Number = h.number
+	if st.Kind == settlement.KindSales {
+		h.moved = fa.MoveToReceivable(st, h.standing, func() string { return action.NewID("app", now) }, fundAct(d, now, ""), d.Team)
 	}
 	if err = postgres.InsertStatement(ctx, exec, sc, st); err != nil {
 		return action.Outcome{}, err
@@ -235,7 +303,7 @@ func (h *confirmSettlement) Apply(ctx context.Context, exec bentopg.Executor, d 
 		moved = append(moved, entry)
 	}
 	fields := map[string]any{"statement_id": st.ID, "statement_version": st.Version, "kind": st.Kind, "counterparty_id": st.CounterpartyID,
-		"moved": moved}
+		"moved": moved, "number": st.Number} // number: the statement's formal number (S7-12 batch 4)
 	if st.OrderID != "" {
 		fields["order_id"], fields["order_revision"] = st.OrderID, st.OrderRevision
 	}
@@ -243,12 +311,15 @@ func (h *confirmSettlement) Apply(ctx context.Context, exec bentopg.Executor, d 
 		AggregateType: "SettlementStatement", AggregateID: st.ID, AggregateVersion: st.Version, Fields: fields}}}, nil
 }
 
-// ConfirmSettlement confirms a sales or purchase settlement statement (settlement.confirm). Human
-// only.
+// ConfirmSettlement confirms a sales or purchase settlement statement (settlement.confirm) with its formal
+// number (S7-12 batch 4; POL document type sales_statement or purchase_statement). Human only. Prepared
+// again when the transaction would confirm a statement its preparation took no number for (runNumbered).
 func (s Service) ConfirmSettlement(ctx context.Context, cmd api.ConfirmSettlement) (api.StatementReceipt, error) {
-	h := &confirmSettlement{s: s, cmd: cmd}
-	res, err := s.run(ctx, action.Command{Name: api.CommandConfirmSettlement, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.StatementID}, cmd,
-		cmd.Validate(), h)
+	res, err := s.runNumbered(ctx, api.CommandConfirmSettlement, cmd.StatementID, "/args/statement_id", func() (api.Receipt, error) {
+		h := &confirmSettlement{s: s, cmd: cmd}
+		return s.run(ctx, action.Command{Name: api.CommandConfirmSettlement, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.StatementID}, cmd,
+			cmd.Validate(), h)
+	})
 	if err != nil {
 		return api.StatementReceipt{}, err
 	}

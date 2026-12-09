@@ -182,6 +182,9 @@ type Charge struct {
 	ConfirmEvidence   []string
 	AllocationSeq     int // the allocation that counts; 0: none
 	Allocations       []Allocation
+	// Number is the charge's formal number (S7-12 batch 4, document type charge), taken as charge.confirm
+	// confirms it; an estimated or pending charge, and one confirmed before S7-12, has none.
+	Number string
 }
 
 // Allocation is one allocation of a charge (entity ChargeAllocation): its amount at the charge version it moved

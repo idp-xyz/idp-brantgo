@@ -91,6 +91,7 @@ func e2Policy() polapi.ConfigData {
 func newCreditWorld(t *testing.T) *creditWorld {
 	t.Helper()
 	w := newWorld(t)
+	w.settlementNumbers() // S7-12 batch 4: fund records, statements, credit notes, charges and adjustments are numbered
 	editor, reviewer := w.polActors()
 	cw := &creditWorld{world: w, orders: &creditOrders{orders: map[string]stl.Order{}}, editor: editor, reviewer: reviewer, win: newWindow()}
 	cw.usd, cw.cny = w.currency(editor, reviewer, "USD", cw.win), w.currency(editor, reviewer, "CNY", cw.win)
@@ -107,7 +108,7 @@ func newCreditWorld(t *testing.T) *creditWorld {
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
 	cw.stl, err = stl.New(db, stl.Upstream{Orders: cw.orders, Configs: w.c.POL, Parties: w.c.PTY, Sources: w.c.EVD,
-		Shipments: stlShipments(w.c), Deliveries: stlDeliveries(w.c)})
+		Shipments: stlShipments(w.c), Deliveries: stlDeliveries(w.c), Numbers: w.c.POL})
 	w.must(err)
 	return cw
 }

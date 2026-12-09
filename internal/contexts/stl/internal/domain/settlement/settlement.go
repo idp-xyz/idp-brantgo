@@ -122,6 +122,10 @@ type Statement struct {
 	OwnerTeam      string
 	Confirmed      fundrecord.Act
 	Opening        bool // an opening statement (C10, opening.go): no lines, no order
+	// Number is the statement's formal number (S7-12 batch 4): a customer statement's of document type
+	// sales_statement, a supplier statement's of purchase_statement, taken as settlement.confirm confirms it.
+	// An opening statement and a statement confirmed before S7-12 have none.
+	Number string
 }
 
 // Currency is the statement's currency.

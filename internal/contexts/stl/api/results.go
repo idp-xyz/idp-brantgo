@@ -520,9 +520,12 @@ type ChargeAllocationView struct {
 	AllocatedAt   time.Time
 }
 
-// ChargeView is a charge as charge.get shows it, as of CheckedAt.
+// ChargeView is a charge as charge.get shows it, as of CheckedAt. Number (S7-12 batch 4) is the charge's formal
+// number (费用单, document type charge), taken as charge.confirm confirms it; Source.Reference stays the issuer's.
+// Number is absent while the charge is estimated or pending and for a charge confirmed before charges were numbered.
 type ChargeView struct {
 	ChargeID          string
+	Number            string
 	Status            string
 	Version           int64
 	Source            ChargeSource

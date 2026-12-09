@@ -2,9 +2,11 @@ package application
 
 import (
 	"context"
+	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/adapters/postgres"
 	fa "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/application"
@@ -147,12 +149,50 @@ func (s Service) RequestCreditNote(ctx context.Context, cmd api.RequestCreditNot
 	return s.creditNoteReceipt(ctx, res)
 }
 
-// confirmCredit runs credit.confirm (SM-STL-CREDIT-NOTE; human only, independent of the requester).
+// confirmCredit runs credit.confirm (SM-STL-CREDIT-NOTE; human only, independent of the requester). S7-12
+// batch 4: a credit note it confirms is confirmed with its formal number (document type credit_note), which
+// POL issues in the preparation (numbers.go); a rejection takes none.
 type confirmCredit struct {
 	s         Service
 	cmd       api.ConfirmCredit
 	note      *settlement.CreditNote
 	statement *settlement.Statement
+	number    string // the credit note's number POL issued in the preparation (S7-12 batch 4)
+}
+
+// Prepare judges the decision with judge on the credit note and its statement as read, without a lock, and,
+// when it would confirm the credit note, POL issues its number (S7-12 batch 4; number.issue as the deciding
+// human, NumberIssue v1, R33; document type credit_note and no sequence: the company's rule in force for the
+// type, no other; business reference the credit note ID, so a confirmation that does not commit and is sent
+// again is confirmed with the same number). A decision the state as read refuses, and a rejection, take no
+// number and are not refused here: the transaction decides, as before.
+func (h *confirmCredit) Prepare(ctx context.Context) error {
+	h.number = ""
+	confirms := false
+	err := h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		sc := scope(ctx)
+		n, err := postgres.LoadCreditNote(ctx, exec, sc, h.cmd.CreditNoteID)
+		if err != nil {
+			return err
+		}
+		var st *settlement.Statement
+		if n != nil {
+			if st, err = postgres.LoadStatement(ctx, exec, sc, n.StatementID, false); err != nil {
+				return err
+			}
+		}
+		if err = h.judge(ctx, exec, d, n, st, kernel.Instant(h.s.Clock.Now())); err != nil {
+			return err
+		}
+		confirms = n.Status == settlement.CreditConfirmed
+		return nil
+	})
+	if err != nil || !confirms {
+		return passed(err) // the transaction decides, and takes no number
+	}
+	h.number, err = h.s.issueNumber(ctx, api.CommandConfirmCredit, h.cmd.IdempotencyKey, polapi.DocumentTypeCreditNote, h.cmd.CreditNoteID,
+		"/args/credit_note_id")
+	return err
 }
 
 func (h *confirmCredit) Lock(ctx context.Context, exec bentopg.Executor) error {
@@ -168,23 +208,42 @@ func (h *confirmCredit) Lock(ctx context.Context, exec bentopg.Executor) error {
 	return err
 }
 
-func (h *confirmCredit) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
-	sc, c, n, st, now := scope(ctx), h.cmd, h.note, h.statement, kernel.Instant(h.s.Clock.Now())
+// judge decides credit note n of statement st by d's actor at now — read under the transaction's locks, or as
+// read in the preparation — every check of the command in its order: who sees it, its version, and the
+// decision's rules against the statement's credit room (Decide, which moves n to its decided state).
+func (h *confirmCredit) judge(ctx context.Context, exec bentopg.Executor, d authorization.Decision, n *settlement.CreditNote,
+	st *settlement.Statement, now time.Time) error {
+	c := h.cmd
 	switch {
 	case n == nil || st == nil || !d.Sees(n.OwnerActor, n.OwnerTeam):
-		return action.Outcome{}, kernel.Reject(kernel.CodeNotFound, "/args/credit_note_id", "")
+		return kernel.Reject(kernel.CodeNotFound, "/args/credit_note_id", "")
 	case n.Version != c.ExpectedVersion:
-		return action.Outcome{}, kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
+		return kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
 	}
 	cs, err := readCredits(ctx, exec, st)
 	if err != nil {
+		return err
+	}
+	return n.Decide(c.Decision, st, settlement.CreditRoom(st, cs.applied, cs.notes, cs.noteApplied, n.ID), fundAct(d, now, c.Reason))
+}
+
+func (h *confirmCredit) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+	sc, n, st, now := scope(ctx), h.note, h.statement, kernel.Instant(h.s.Clock.Now())
+	var from int64
+	if n != nil {
+		from = n.Version
+	}
+	if err := h.judge(ctx, exec, d, n, st, now); err != nil {
 		return action.Outcome{}, err
 	}
-	from := n.Version
-	if err = n.Decide(c.Decision, st, settlement.CreditRoom(st, cs.applied, cs.notes, cs.noteApplied, n.ID), fundAct(d, now, c.Reason)); err != nil {
-		return action.Outcome{}, err
+	if n.Status == settlement.CreditConfirmed {
+		if !numberPrepared(h.number, "", "") {
+			return action.Outcome{}, errNumberNotPrepared
+		}
+		n.Number = h.number
 	}
-	if err = postgres.SaveCreditDecision(ctx, exec, sc, n, from); err != nil {
+	err := postgres.SaveCreditDecision(ctx, exec, sc, n, from)
+	if err != nil {
 		return action.Outcome{}, err
 	}
 	sv := st.Version
@@ -195,16 +254,21 @@ func (h *confirmCredit) Apply(ctx context.Context, exec bentopg.Executor, d auth
 	out := action.Outcome{ObjectID: n.ID, RowVersion: n.Version, Status: n.Status}
 	if n.Status == settlement.CreditConfirmed {
 		out.Events = []action.Event{statementEvent(api.EventCreditConfirmed, st, map[string]any{"credit_note_id": n.ID,
-			"credit_note_version": n.Version, "kind": n.Kind, "order_id": n.OrderID, "counterparty_id": st.CounterpartyID})}
+			"credit_note_version": n.Version, "kind": n.Kind, "order_id": n.OrderID, "counterparty_id": st.CounterpartyID,
+			"credit_note_number": n.Number})} // credit_note_number: the credit note's formal number (S7-12 batch 4)
 	}
 	return out, nil
 }
 
-// ConfirmCredit confirms or rejects a requested credit note (credit.confirm). Human only.
+// ConfirmCredit confirms or rejects a requested credit note (credit.confirm); a confirmed one with its formal
+// number (S7-12 batch 4; POL document type credit_note). Human only. Prepared again when the transaction would
+// confirm a credit note its preparation took no number for (runNumbered).
 func (s Service) ConfirmCredit(ctx context.Context, cmd api.ConfirmCredit) (api.CreditNoteReceipt, error) {
-	h := &confirmCredit{s: s, cmd: cmd}
-	res, err := s.run(ctx, action.Command{Name: api.CommandConfirmCredit, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.CreditNoteID,
-		Reason: cmd.Reason}, cmd, cmd.Validate(), h)
+	res, err := s.runNumbered(ctx, api.CommandConfirmCredit, cmd.CreditNoteID, "/args/credit_note_id", func() (api.Receipt, error) {
+		h := &confirmCredit{s: s, cmd: cmd}
+		return s.run(ctx, action.Command{Name: api.CommandConfirmCredit, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.CreditNoteID,
+			Reason: cmd.Reason}, cmd, cmd.Validate(), h)
+	})
 	if err != nil {
 		return api.CreditNoteReceipt{}, err
 	}
@@ -421,7 +485,7 @@ func creditNoteRef(ctx context.Context, exec bentopg.Executor, n *settlement.Cre
 		return api.CreditNoteRef{}, err
 	}
 	used := zeroIn(n.Amount.Currency())
-	r := api.CreditNoteRef{CreditNoteID: n.ID, CreditKind: n.Kind, Status: n.Status, Version: n.Version, StatementID: n.StatementID,
+	r := api.CreditNoteRef{CreditNoteID: n.ID, Number: n.Number, CreditKind: n.Kind, Status: n.Status, Version: n.Version, StatementID: n.StatementID,
 		StatementStatus: st.Status, OrderID: n.OrderID, CounterpartyID: st.CounterpartyID, Currency: n.Amount.Currency().Code(),
 		AmountMinor: n.Amount.MinorString(), Effective: n.Effective(st), Basis: n.Basis, EvidenceIDs: n.EvidenceIDs,
 		Applications: []api.AllocationView{}, Sources: []api.SettlementSourceRef{}, RequestedBy: n.Requested.By, RequestedAt: n.Requested.At}

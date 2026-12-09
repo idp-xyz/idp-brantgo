@@ -75,7 +75,7 @@ func fundRef(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, f *fr.
 	if err != nil {
 		return api.FundRecordRef{}, err
 	}
-	r := api.FundRecordRef{FundRecordID: f.ID, Kind: f.Kind, Direction: f.Direction, Status: f.Status, Version: f.Version,
+	r := api.FundRecordRef{FundRecordID: f.ID, Number: f.Number, Kind: f.Kind, Direction: f.Direction, Status: f.Status, Version: f.Version,
 		CounterpartyID: f.CounterpartyID, Currency: f.Currency().Code(), CurrencyRevision: f.CurrencyRevision,
 		BankAccount:   api.ConfigRef{Kind: api.KindBankAccount, ConfigID: f.BankAccountID, Revision: f.BankAccountRevision},
 		BankReference: f.BankReference, ValueDate: f.ValueDate, EvidenceIDs: f.EvidenceIDs, ReceivedMinor: f.Received.MinorString(),

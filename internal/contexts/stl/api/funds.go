@@ -497,8 +497,14 @@ type DrawView struct {
 // conversions, available for applications, still on the account), the conversion's sale, the
 // resolutions, the draws and the commercial allocations. CNX links it to its document bundles;
 // STL's allocations are commercial, not the administrative 出口收汇核销 (CN-R11).
+//
+// Number (S7-12 batch 4) is the record's formal number, taken as fund.record records it: a receipt voucher's
+// (收款单, document type fund_receipt) when the money came in (Direction in), a payment voucher's (付款单,
+// fund_payment) when it went out. BankReference stays the bank's. Number is absent for an opening prepayment's
+// record and a record from before fund records were numbered.
 type FundRecordRef struct {
 	FundRecordID       string
+	Number             string
 	Kind               string
 	Direction          string
 	Status             string

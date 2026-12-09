@@ -547,7 +547,7 @@ func TestTheStandardSchemeIsAdoptedFromWhatTheCatalogueStates(t *testing.T) {
 	// Before the company has a profile in force, the catalogue is all there is: no time zone, no
 	// standard draft.
 	s, states := scheme(editor)
-	if s.TimeZone != "" || s.DocumentTypes[0].Code != polapi.DocumentTypeQuote || !states["quote"].Numbered || !states["rfq"].Numbered || states["sales_statement"].Numbered ||
+	if s.TimeZone != "" || s.DocumentTypes[0].Code != polapi.DocumentTypeQuote || !states["quote"].Numbered || !states["rfq"].Numbered || !states["sales_statement"].Numbered ||
 		states["fund_receipt"].Name != "收款单" || states["fund_receipt"].Context != "stl" || !slices.Equal(states["fund_receipt"].Commands, []string{"fund.record"}) ||
 		states["fund_receipt"].StandardTemplate != "RV-{yyyy}{mm}-{seq:5}" || states["fund_receipt"].StandardReset != polapi.ResetMonthly ||
 		!slices.Equal(states["order"].NumberedBy, []string{"order.activate", "order.document.generate"}) {

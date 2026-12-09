@@ -109,6 +109,10 @@ type FundRecord struct {
 	Recorded            Act
 	Resolutions         []Resolution
 	Reversal            *Reversal // S5R-D22: the reversal of a reversed record
+	// Number is the record's formal number (S7-12 batch 4), taken as fund.record records it: of document type
+	// fund_receipt when the money came in (Direction in), fund_payment when it went out. An opening
+	// prepayment's record (opening_balance.record) and a record from before S7-12 have none.
+	Number string
 }
 
 // Reversal is a fund record's reversal (S5R-D22, STL-INV-014): who reversed it, why (By.Reason) and on which evidence.

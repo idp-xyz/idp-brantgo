@@ -81,6 +81,12 @@ func amountIn(c kernel.Currency, s, path string) (kernel.Money, error) {
 // counterparty (PTY), the evidence (EVD), the currency and the bank account (POL); inside it, it
 // locks the source a refund, return or conversion draws on FOR UPDATE, re-checks both POL revisions
 // with ConfigGuard and writes the record.
+//
+// S7-12 batch 4: the record is written with its formal number, which POL issues in the preparation
+// (numbers.go): of document type fund_receipt (收款单) when the money comes in, fund_payment (付款单) when it
+// goes out — the direction the record's rules give it (fundrecord.Record: a receipt, a non-goods receipt and
+// a conversion come in, a payment and a refund go out, a returned remittance goes the other way than its
+// source), never another member.
 type recordFund struct {
 	s        Service
 	cmd      api.RecordFund
@@ -91,9 +97,55 @@ type recordFund struct {
 	source   *fr.FundRecord
 	existing *fr.FundRecord
 	remedy   remedyCite
+	number   string // the record's number POL issued in the preparation (S7-12 batch 4)
+	numbered string // the direction of the money the number was taken for
 }
 
+// Prepare reads the counterparty (PTY), the evidence (EVD), the currency and bank account (POL) and the
+// remedy a refund settles (CLM), refusing as before; then it judges the record with judge on STL's own rows
+// as read — the fund record ID, the source a refund, return or conversion draws on and what is drawn on it,
+// the bank reference — without a lock and without POL's ConfigGuard, which runs in the transaction only
+// (design 3.8), and, when the command would record it, POL issues its number (S7-12 batch 4; number.issue as
+// the recording human, NumberIssue v1, R33; document type by the record's direction and no sequence: the
+// company's rule in force for the type, no other; business reference the fund record ID). A record the state
+// as read refuses takes no number and is not refused here: the transaction decides, as before.
 func (h *recordFund) Prepare(ctx context.Context) error {
+	h.number, h.numbered = "", ""
+	if err := h.prepareFacts(ctx); err != nil {
+		return err
+	}
+	var f *fr.FundRecord
+	err := h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		sc := scope(ctx)
+		existing, err := postgres.LoadFund(ctx, exec, sc, h.cmd.FundRecordID, false)
+		if err != nil {
+			return err
+		}
+		var source *fr.FundRecord
+		if h.cmd.SourceFundRecordID != "" {
+			if source, err = postgres.LoadFund(ctx, exec, sc, h.cmd.SourceFundRecordID, false); err != nil {
+				return err
+			}
+		}
+		f, err = h.judge(ctx, exec, d, existing, source, kernel.Instant(h.s.Clock.Now()), false)
+		return err
+	})
+	if err != nil || f == nil {
+		return passed(err) // the transaction decides, and takes no number
+	}
+	if f.Direction == fr.In {
+		h.number, err = h.s.issueNumber(ctx, api.CommandRecordFund, h.cmd.IdempotencyKey, polapi.DocumentTypeFundReceipt, f.ID,
+			"/args/fund_record_id")
+	} else {
+		h.number, err = h.s.issueNumber(ctx, api.CommandRecordFund, h.cmd.IdempotencyKey, polapi.DocumentTypeFundPayment, f.ID,
+			"/args/fund_record_id")
+	}
+	h.numbered = f.Direction
+	return err
+}
+
+// prepareFacts reads what fund.record names upstream, before its transaction.
+func (h *recordFund) prepareFacts(ctx context.Context) error {
 	c := h.cmd
 	if c.CounterpartyID != "" {
 		parties, err := h.s.Upstream.Parties.ResolveParties(ctx, ptyapi.Resolve{PartyIDs: []string{c.CounterpartyID}})
@@ -133,41 +185,50 @@ func (h *recordFund) Lock(ctx context.Context, exec bentopg.Executor) error {
 	return err
 }
 
-func (h *recordFund) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
-	sc, c, now := scope(ctx), h.cmd, kernel.Instant(h.s.Clock.Now())
+// judge judges the record by d's actor at now on STL's own rows read through exec — under the transaction's
+// locks, or as read in the preparation — every check of the command in its order: the fund record ID not
+// taken (existing), the counterparty, the source the record draws on (source) seen by the actor, the
+// evidence, the currency and bank account, POL's ConfigGuard of both (guard: in the transaction only), the
+// bank reference not recorded on the account, the amounts, the record's rules against its source and the
+// remedy a refund settles. It returns the record the command writes, without its number.
+func (h *recordFund) judge(ctx context.Context, exec bentopg.Executor, d authorization.Decision, existing, source *fr.FundRecord, now time.Time,
+	guard bool) (*fr.FundRecord, error) {
+	sc, c := scope(ctx), h.cmd
 	switch {
-	case h.existing != nil:
-		return action.Outcome{}, kernel.Reject(kernel.CodeInvalidState, "/args/fund_record_id", "The fund record ID is taken")
+	case existing != nil:
+		return nil, kernel.Reject(kernel.CodeInvalidState, "/args/fund_record_id", "The fund record ID is taken")
 	case c.CounterpartyID != "" && (h.party == nil || h.party.Status != ptyapi.StatusConfirmed):
-		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/counterparty_id", "PTY shows no such confirmed party")
-	case c.SourceFundRecordID != "" && (h.source == nil || !d.Sees(h.source.OwnerActor, h.source.OwnerTeam)):
-		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/source_fund_record_id", "STL has no such fund record")
+		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/counterparty_id", "PTY shows no such confirmed party")
+	case c.SourceFundRecordID != "" && (source == nil || !d.Sees(source.OwnerActor, source.OwnerTeam)):
+		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/source_fund_record_id", "STL has no such fund record")
 	}
 	if err := evidenceFound(h.sources, c.EvidenceIDs, "/args/evidence_ids"); err != nil {
-		return action.Outcome{}, err
+		return nil, err
 	}
 	cur, err := currencyOf(h.currency, "/args/currency")
 	if err != nil {
-		return action.Outcome{}, err
+		return nil, err
 	}
 	if err = h.account.Check("/args/bank_account"); err != nil {
-		return action.Outcome{}, err
+		return nil, err
 	}
 	bank := h.account.Data.BankAccount
 	if bank == nil {
-		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/bank_account", "Not a bank account")
+		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/bank_account", "Not a bank account")
 	}
-	if err = guardConfig(ctx, exec, polRef(c.Currency), h.currency.ContentHash, now, "/args/currency"); err != nil {
-		return action.Outcome{}, err
-	}
-	if err = guardConfig(ctx, exec, polRef(c.BankAccount), h.account.ContentHash, now, "/args/bank_account"); err != nil {
-		return action.Outcome{}, err
+	if guard {
+		if err = guardConfig(ctx, exec, polRef(c.Currency), h.currency.ContentHash, now, "/args/currency"); err != nil {
+			return nil, err
+		}
+		if err = guardConfig(ctx, exec, polRef(c.BankAccount), h.account.ContentHash, now, "/args/bank_account"); err != nil {
+			return nil, err
+		}
 	}
 	if taken, err := postgres.FundByReference(ctx, exec, sc, c.BankAccount.ConfigID, c.BankReference); err != nil || taken != "" {
 		if err == nil {
 			err = api.Reject(api.CodeBusinessKeyConflict, "/args/bank_reference", "The bank reference is recorded on the account as "+taken)
 		}
-		return action.Outcome{}, err
+		return nil, err
 	}
 	in := fr.Input{ID: c.FundRecordID, Kind: c.FundKind, CounterpartyID: c.CounterpartyID, Currency: cur, CurrencyRevision: c.Currency.Revision,
 		Account: fr.BankAccount{ID: c.BankAccount.ConfigID, Revision: c.BankAccount.Revision, OwnerKind: bank.OwnerKind, OwnerID: bank.OwnerID,
@@ -175,7 +236,7 @@ func (h *recordFund) Apply(ctx context.Context, exec bentopg.Executor, d authori
 		By: fundAct(d, now, ""), Team: d.Team}
 	in.ValueDate, _ = kernel.ParseTimestamp(c.ValueDate)
 	if in.Received, err = amountIn(cur, c.ReceivedAmount, "/args/received_amount"); err != nil {
-		return action.Outcome{}, err
+		return nil, err
 	}
 	for _, m := range []struct {
 		s, path string
@@ -184,66 +245,85 @@ func (h *recordFund) Apply(ctx context.Context, exec bentopg.Executor, d authori
 		if m.s != "" {
 			v, err := amountIn(cur, m.s, m.path)
 			if err != nil {
-				return action.Outcome{}, err
+				return nil, err
 			}
 			*m.to = &v
 		}
 	}
-	if h.source != nil {
-		entries, err := postgres.FundEntries(ctx, exec, sc, h.source)
+	if source != nil {
+		entries, err := postgres.FundEntries(ctx, exec, sc, source)
 		if err != nil {
-			return action.Outcome{}, err
+			return nil, err
 		}
-		in.Source = &fr.Source{Record: h.source, Entries: entries}
+		in.Source = &fr.Source{Record: source, Entries: entries}
 	}
-	if x := c.FX; x != nil && h.source != nil {
+	if x := c.FX; x != nil && source != nil {
 		fx := &fr.FX{}
-		if fx.Sold, err = amountIn(h.source.Currency(), x.SoldAmount, "/args/fx/sold_amount"); err != nil {
-			return action.Outcome{}, err
+		if fx.Sold, err = amountIn(source.Currency(), x.SoldAmount, "/args/fx/sold_amount"); err != nil {
+			return nil, err
 		}
 		fee := x.Fee
 		if fee == "" {
 			fee = "0"
 		}
 		if fx.Fee, err = amountIn(cur, fee, "/args/fx/fee"); err != nil {
-			return action.Outcome{}, err
+			return nil, err
 		}
 		fx.Rate, _ = kernel.ParseDecimal(x.BankRate, api.RateFormat)
 		in.FX = fx
 	}
 	f, err := fr.Record(in)
 	if err != nil {
+		return nil, err
+	}
+	if h.remedy.set {
+		customer := ""
+		if source != nil {
+			customer = source.CounterpartyID
+		}
+		if err = matchRemedy(h.remedy, c.OrderID, customer, f.Received, "/args/received_amount"); err != nil {
+			return nil, err
+		}
+	}
+	return f, nil
+}
+
+func (h *recordFund) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+	sc, c, now := scope(ctx), h.cmd, kernel.Instant(h.s.Clock.Now())
+	f, err := h.judge(ctx, exec, d, h.existing, h.source, now, true)
+	if err != nil {
 		return action.Outcome{}, err
 	}
+	if !numberPrepared(h.number, h.numbered, f.Direction) {
+		return action.Outcome{}, errNumberNotPrepared
+	}
+	f.Number = h.number
 	if err = postgres.InsertFund(ctx, exec, sc, f); err != nil {
 		return action.Outcome{}, err
 	}
 	if h.remedy.set {
-		customer := ""
-		if h.source != nil {
-			customer = h.source.CounterpartyID
-		}
-		if err = matchRemedy(h.remedy, c.OrderID, customer, f.Received, "/args/received_amount"); err != nil {
-			return action.Outcome{}, err
-		}
 		minor := f.Received.Minor().Int64()
 		if err = postgres.InsertRemedySettlement(ctx, exec, sc, postgres.RemedySettlement{ClaimID: h.remedy.req.ClaimID, RemedyID: h.remedy.req.RemedyID,
 			Kind: "refund", SettlementID: f.ID, OrderID: c.OrderID, AmountMinor: minor, Currency: f.Received.Currency().Code(), RecordedAt: now}); err != nil {
 			return action.Outcome{}, settledRemedy(err)
 		}
 	}
-	fields := map[string]any{"kind": f.Kind, "direction": f.Direction}
+	fields := map[string]any{"kind": f.Kind, "direction": f.Direction, "number": f.Number} // number: S7-12 batch 4
 	if f.SourceID != "" {
 		fields["source_fund_record_id"] = f.SourceID
 	}
 	return action.Outcome{ObjectID: f.ID, RowVersion: f.Version, Status: f.Status, Events: []action.Event{fundEvent(api.EventFundRecorded, f, fields)}}, nil
 }
 
-// RecordFund records a fund record (fund.record). Human only.
+// RecordFund records a fund record (fund.record) with its formal number (S7-12 batch 4; POL document type
+// fund_receipt or fund_payment by the money's direction). Human only. Prepared again when the transaction
+// would record what its preparation took no number for (runNumbered).
 func (s Service) RecordFund(ctx context.Context, cmd api.RecordFund) (api.FundRecordReceipt, error) {
-	h := &recordFund{s: s, cmd: cmd}
-	res, err := s.run(ctx, action.Command{Name: api.CommandRecordFund, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.FundRecordID}, cmd,
-		cmd.Validate(), h)
+	res, err := s.runNumbered(ctx, api.CommandRecordFund, cmd.FundRecordID, "/args/fund_record_id", func() (api.Receipt, error) {
+		h := &recordFund{s: s, cmd: cmd}
+		return s.run(ctx, action.Command{Name: api.CommandRecordFund, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.FundRecordID}, cmd,
+			cmd.Validate(), h)
+	})
 	if err != nil {
 		return api.FundRecordReceipt{}, err
 	}

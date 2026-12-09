@@ -94,8 +94,9 @@ func SaveCreditDecision(ctx context.Context, exec bentopg.Executor, sc kernel.Sc
 	t, c := ts(sc)
 	kind, id, epoch, at := fact(*n.Decided)
 	tag, err := exec.Exec(ctx, `UPDATE brant_stl.credit_note SET status = $4, version = $5, decided_by_kind = $6, decided_by_id = $7, decide_epoch = $8,
-		decided_at = $9, decision_reason = $10, updated_at = $9 WHERE tenant_id = $1 AND company_id = $2 AND credit_note_id = $3 AND version = $11`,
-		t, c, n.ID, n.Status, n.Version, kind, id, epoch, at, n.Decided.Reason, from)
+		decided_at = $9, decision_reason = $10, updated_at = $9, number = $12 WHERE tenant_id = $1 AND company_id = $2 AND credit_note_id = $3
+		AND version = $11`,
+		t, c, n.ID, n.Status, n.Version, kind, id, epoch, at, n.Decided.Reason, from, nullable(n.Number))
 	if err == nil && tag.RowsAffected() != 1 {
 		err = ErrConflict
 	}
@@ -104,7 +105,7 @@ func SaveCreditDecision(ctx context.Context, exec bentopg.Executor, sc kernel.Sc
 
 const creditNoteColumns = `credit_note_id, statement_id, coalesce(order_id, ''), kind, status, version, currency, minor_units, amount_minor::text, basis,
 	evidence_ids, owner_actor_id, coalesce(owner_team_id, ''), requested_by_kind, requested_by_id, request_epoch, requested_at, decided_by_kind,
-	decided_by_id, decide_epoch, decided_at, decision_reason`
+	decided_by_id, decide_epoch, decided_at, decision_reason, coalesce(number, '')`
 
 func scanCreditNote(row pgx.Row) (*settlement.CreditNote, error) {
 	var n settlement.CreditNote
@@ -116,7 +117,7 @@ func scanCreditNote(row pgx.Row) (*settlement.CreditNote, error) {
 	var dEpoch *int64
 	var dAt *time.Time
 	err := row.Scan(&n.ID, &n.StatementID, &n.OrderID, &n.Kind, &n.Status, &n.Version, &code, &units, &amount, &n.Basis, &n.EvidenceIDs, &n.OwnerActor,
-		&n.OwnerTeam, &kind, &by, &epoch, &at, &dKind, &dBy, &dEpoch, &dAt, &dReason)
+		&n.OwnerTeam, &kind, &by, &epoch, &at, &dKind, &dBy, &dEpoch, &dAt, &dReason, &n.Number)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

@@ -454,7 +454,8 @@ func (s Service) RecordCharge(ctx context.Context, cmd api.RecordCharge) (api.Ch
 	return s.chargeReceipt(ctx, res)
 }
 
-// confirmCharge runs charge.confirm (SM-STL-CHARGE; human only).
+// confirmCharge runs charge.confirm (SM-STL-CHARGE; human only). S7-12 batch 4: the charge is confirmed with its
+// formal number (document type charge, 费用单), which POL issues in the preparation (numbers.go).
 type confirmCharge struct {
 	s        Service
 	cmd      api.ConfirmCharge
@@ -462,14 +463,48 @@ type confirmCharge struct {
 	orderIDs []string
 	charge   *charge.Charge
 	results  map[string]*orderresult.Result
+	number   string // the charge's number POL issued in the preparation (S7-12 batch 4)
 }
 
+// Prepare reads the evidence (EVD) and the orders the charge benefits, then judges the confirmation with judge
+// on the charge and its orders' results as read, without a lock (a result no command touched yet is read as
+// open, as the transaction creates it), and, when it would confirm the charge, POL issues its number (S7-12
+// batch 4; number.issue as the confirming human, NumberIssue v1, R33; document type charge and no sequence:
+// the company's rule in force for the type, no other; business reference the charge ID). A confirmation the
+// state as read refuses takes no number and is not refused here: the transaction decides, as before.
 func (h *confirmCharge) Prepare(ctx context.Context) error {
+	h.number = ""
 	var err error
 	if h.evidence, err = h.s.resolveEvidence(ctx, h.cmd.EvidenceIDs); err != nil {
 		return err
 	}
-	h.orderIDs, err = h.s.chargeOrders(ctx, h.cmd.ChargeID)
+	if h.orderIDs, err = h.s.chargeOrders(ctx, h.cmd.ChargeID); err != nil {
+		return err
+	}
+	confirms := false
+	err = h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		sc := scope(ctx)
+		ch, err := postgres.LoadCharge(ctx, exec, sc, h.cmd.ChargeID, false)
+		if err != nil {
+			return err
+		}
+		results := map[string]*orderresult.Result{}
+		for _, id := range h.orderIDs {
+			if results[id], err = postgres.LoadResult(ctx, exec, sc, id, postgres.NoLock); err != nil {
+				return err
+			}
+		}
+		if err = h.judge(d, ch, results, kernel.Instant(h.s.Clock.Now())); err != nil {
+			return err
+		}
+		confirms = true
+		return nil
+	})
+	if err != nil || !confirms {
+		return passed(err) // the transaction decides, and takes no number
+	}
+	h.number, err = h.s.issueNumber(ctx, api.CommandConfirmCharge, h.cmd.IdempotencyKey, polapi.DocumentTypeCharge, h.cmd.ChargeID,
+		"/args/charge_id")
 	return err
 }
 
@@ -483,35 +518,55 @@ func (h *confirmCharge) Lock(ctx context.Context, exec bentopg.Executor) error {
 	return err
 }
 
-func (h *confirmCharge) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
-	sc, c, ch, now := scope(ctx), h.cmd, h.charge, kernel.Instant(h.s.Clock.Now())
+// judge judges the confirmation of charge ch by d's actor at now, with results, the results of the charge's
+// orders — read under the transaction's locks, or as read in the preparation — every check of the command in
+// its order: who sees it, its version, the evidence, no result of its orders settled, and Confirm (which
+// moves ch to confirmed).
+func (h *confirmCharge) judge(d authorization.Decision, ch *charge.Charge, results map[string]*orderresult.Result, now time.Time) error {
+	c := h.cmd
 	switch {
 	case ch == nil || !d.Sees(ch.OwnerActor, ch.OwnerTeam):
-		return action.Outcome{}, kernel.Reject(kernel.CodeNotFound, "/args/charge_id", "")
+		return kernel.Reject(kernel.CodeNotFound, "/args/charge_id", "")
 	case ch.Version != c.ExpectedVersion:
-		return action.Outcome{}, kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
+		return kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
 	}
 	if err := evidenceFound(h.evidence, c.EvidenceIDs, "/args/evidence_ids"); err != nil {
+		return err
+	}
+	if err := settledAmong(results, ch, "/args/charge_id"); err != nil {
+		return err
+	}
+	return ch.Confirm(fundAct(d, now, c.Reason), c.EvidenceIDs)
+}
+
+func (h *confirmCharge) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+	sc, ch, now := scope(ctx), h.charge, kernel.Instant(h.s.Clock.Now())
+	var from int64
+	if ch != nil {
+		from = ch.Version
+	}
+	if err := h.judge(d, ch, h.results, now); err != nil {
 		return action.Outcome{}, err
 	}
-	if err := settledAmong(h.results, ch, "/args/charge_id"); err != nil {
-		return action.Outcome{}, err
+	if !numberPrepared(h.number, "", "") {
+		return action.Outcome{}, errNumberNotPrepared
 	}
-	from := ch.Version
-	if err := ch.Confirm(fundAct(d, now, c.Reason), c.EvidenceIDs); err != nil {
-		return action.Outcome{}, err
-	}
+	ch.Number = h.number
 	if err := postgres.SaveCharge(ctx, exec, sc, ch, from, now); err != nil {
 		return action.Outcome{}, err
 	}
 	return action.Outcome{ObjectID: ch.ID, RowVersion: ch.Version, Status: ch.Status}, nil
 }
 
-// ConfirmCharge confirms a charge with its bill (charge.confirm). Human only.
+// ConfirmCharge confirms a charge with its bill (charge.confirm) and its formal number (S7-12 batch 4; POL
+// document type charge). Human only. Prepared again when the transaction would confirm a charge its preparation
+// took no number for (runNumbered).
 func (s Service) ConfirmCharge(ctx context.Context, cmd api.ConfirmCharge) (api.ChargeReceipt, error) {
-	h := &confirmCharge{s: s, cmd: cmd}
-	res, err := s.run(ctx, action.Command{Name: api.CommandConfirmCharge, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ChargeID,
-		Reason: cmd.Reason}, cmd, cmd.Validate(), h)
+	res, err := s.runNumbered(ctx, api.CommandConfirmCharge, cmd.ChargeID, "/args/charge_id", func() (api.Receipt, error) {
+		h := &confirmCharge{s: s, cmd: cmd}
+		return s.run(ctx, action.Command{Name: api.CommandConfirmCharge, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ChargeID,
+			Reason: cmd.Reason}, cmd, cmd.Validate(), h)
+	})
 	if err != nil {
 		return api.ChargeReceipt{}, err
 	}
@@ -605,6 +660,11 @@ func (h *allocateCharge) Apply(ctx context.Context, exec bentopg.Executor, d aut
 	ev := action.Event{Type: api.EventChargeAllocated, AggregateType: "Charge", AggregateID: ch.ID, AggregateVersion: ch.Version,
 		Fields: map[string]any{"charge_id": ch.ID, "charge_version": ch.Version, "allocation_seq": a.Seq, "status": ch.Status, "basis": a.Basis,
 			"order_ids": orders, "shipment_ids": nonNilStrings(shipments), "lines": targets}}
+	if ch.Number != "" {
+		// The charge's formal number (S7-12 batch 4): charge.confirm publishes no event, so the allocation of a
+		// confirmed charge is where it is named to others with it.
+		ev.Fields["number"] = ch.Number
+	}
 	return action.Outcome{ObjectID: ch.ID, RowVersion: ch.Version, Status: ch.Status, Events: []action.Event{ev}}, nil
 }
 
@@ -655,7 +715,7 @@ func allocationLines(a *charge.Allocation) []api.AllocationLineView {
 }
 
 func chargeView(c *charge.Charge) api.ChargeView {
-	v := api.ChargeView{ChargeID: c.ID, Status: c.Status, Version: c.Version, Source: api.ChargeSource{Kind: c.Source.Kind, PartyID: c.Source.PartyID,
+	v := api.ChargeView{ChargeID: c.ID, Number: c.Number, Status: c.Status, Version: c.Version, Source: api.ChargeSource{Kind: c.Source.Kind, PartyID: c.Source.PartyID,
 		Reference: c.Source.Reference}, EstimateReference: c.EstimateReference, FeeCategory: api.ConfigRef{Kind: api.KindFeeCategory,
 		ConfigID: c.FeeCategory.ID, Revision: c.FeeCategory.Revision}, Currency: c.Currency().Code(), CurrencyRevision: c.CurrencyRevision,
 		AmountMinor: c.Amount.MinorString(), Conversion: api.ChargeConversionView{Kind: c.Conversion.Kind}, CostComponent: c.CostComponent,
