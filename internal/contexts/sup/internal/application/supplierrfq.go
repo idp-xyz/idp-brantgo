@@ -80,10 +80,11 @@ func supplierRfqHash(d api.SupplierRfq) ([]byte, string, error) {
 	return data, hash, err
 }
 
-// errNumberNotPrepared is how the transaction of supplier_rfq.save_draft says that the save takes a
-// number and its preparation took none, because the request as read was one the save would refuse
-// (or had its number) and a command that committed meanwhile changed that. It never leaves
-// SaveSupplierRfq: the command is prepared again on what was committed.
+// errNumberNotPrepared is how the transaction of supplier_rfq.save_draft or supplier_rfq.record_issued
+// says that the command takes a number and its preparation took none, because the request as read was
+// one the command would refuse (or had its number) and a command that committed meanwhile changed
+// that. It never leaves SaveSupplierRfq or RecordSupplierRfqIssued: the command is prepared again on
+// what was committed.
 var errNumberNotPrepared = errors.New("sup: the save takes a number its preparation did not take")
 
 // SaveSupplierRfq saves a whole draft supplier RFQ (T02 §13.2 supplier_rfq.save_draft) and gives a
@@ -194,16 +195,52 @@ func (s Service) SaveSupplierRfq(ctx context.Context, cmd api.SaveSupplierRfq) (
 
 // RecordSupplierRfqIssued records the human sending of a complete draft and seals it (T02 §13.1,
 // §17.1: the supplier, the current ready RFQ and its lines are checked).
+//
+// A request issued has its formal number (S7-12, review round; the lead's decision of 2026-12-09):
+// the issue of a draft that has none — one saved last before supplier RFQs were numbered, never saved
+// since — takes it, as the save would have. Before SUP's transaction Prepare judges the issue on the
+// draft as read with the function the transaction judges with (issue: who sees it, the version, the
+// state, the references, the evidence); when it would pass and the draft has no number, POL answers
+// the number it holds for the supplier RFQ ID — one a save took and never stored, when a save and the
+// issue were sent at once — or issues one by the company's rule in force for supplier RFQs, with no
+// sequence named; with none, or several, the issue is refused at /args/id and nothing is recorded.
+// The transaction stores the number with the issue; when it would issue a draft without a number its
+// preparation took none for, the command is prepared again, as the save is.
 func (s Service) RecordSupplierRfqIssued(ctx context.Context, cmd api.RecordSupplierRfqIssued) (api.Receipt, error) {
 	var f facts
 	var seen int64
+	var number string
 	h := &rfqCommand{s: s, id: cmd.SupplierRfqID}
+	// issue judges the issue on r, the draft as read or as locked, at now: every check of the command,
+	// in its order.
+	issue := func(r *supplierrfq.SupplierRfq, visible bool, now time.Time) error {
+		if err := supplierrfq.Check(r, visible, cmd.ExpectedVersion, supplierrfq.Draft); err != nil {
+			return err
+		}
+		if r.RowVersion != seen {
+			// The draft changed after its references were read; issuing would judge stale facts.
+			return kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
+		}
+		var content api.SupplierRfq
+		if err := json.Unmarshal(r.Data, &content); err != nil {
+			return err
+		}
+		j := judge{f: f, at: now, seal: true}
+		if err := j.supplierRfq(&content); err != nil {
+			return err
+		}
+		return j.sources(cmd.Evidence, "/args/evidence")
+	}
 	prepare := func(ctx context.Context) error {
+		number, seen = "", 0
 		var r refs
 		r.evidence(cmd.Evidence)
+		var stored *supplierrfq.SupplierRfq
 		err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-			stored, err := postgres.LoadSupplierRfq(ctx, exec, scope(ctx), cmd.SupplierRfqID, false)
+			var err error
+			stored, err = postgres.LoadSupplierRfq(ctx, exec, scope(ctx), cmd.SupplierRfqID, false)
 			if err != nil || stored == nil || !d.Sees(stored.OwnerActor, stored.OwnerTeam) {
+				stored = nil
 				return err
 			}
 			var content api.SupplierRfq
@@ -217,35 +254,49 @@ func (s Service) RecordSupplierRfqIssued(ctx context.Context, cmd api.RecordSupp
 		if err != nil {
 			return err
 		}
-		f, err = s.gather(ctx, r, s.Clock.Now())
+		if f, err = s.gather(ctx, r, s.Clock.Now()); err != nil {
+			return err
+		}
+		if stored == nil || !supplierrfq.Unnumbered(stored) {
+			return nil // the transaction decides, and takes no number
+		}
+		if err = issue(stored, true, s.Clock.Now()); err != nil {
+			return passed(err)
+		}
+		number, err = s.issueNumber(ctx, api.CommandIssueSupplierRfq, cmd.IdempotencyKey, cmd.SupplierRfqID, "/args/id")
 		return err
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
-		if err := supplierrfq.Check(h.rfq, h.visible(d), cmd.ExpectedVersion, supplierrfq.Draft); err != nil {
-			return action.Outcome{}, err
-		}
-		if h.rfq.RowVersion != seen {
-			// The draft changed after its references were read; issuing would judge stale facts.
-			return action.Outcome{}, kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
-		}
-		var content api.SupplierRfq
-		if err := json.Unmarshal(h.rfq.Data, &content); err != nil {
-			return action.Outcome{}, err
-		}
 		now := s.Clock.Now()
-		j := judge{f: f, at: now, seal: true}
-		if err := j.supplierRfq(&content); err != nil {
+		if err := issue(h.rfq, h.visible(d), now); err != nil {
 			return action.Outcome{}, err
 		}
-		if err := j.sources(cmd.Evidence, "/args/evidence"); err != nil {
-			return action.Outcome{}, err
+		if supplierrfq.Unnumbered(h.rfq) {
+			if number == "" {
+				return action.Outcome{}, errNumberNotPrepared
+			}
+			if err := h.rfq.TakeNumber(number); err != nil {
+				return action.Outcome{}, err
+			}
 		}
 		h.rfq.RecordIssued(d.Actor, d.Epoch, cmd.Reason, toEvidence(cmd.Evidence), now)
 		return h.outcome(api.EventSupplierRfqIssued), postgres.UpdateSupplierRfq(ctx, exec, scope(ctx), h.rfq, h.from, now)
 	}
 	_, _, args := request(cmd)
-	return s.run(ctx, action.Command{Name: api.CommandIssueSupplierRfq, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.SupplierRfqID,
-		Reason: cmd.Reason}, args, cmd.Validate(), prepared{h, prepare})
+	for attempt := 1; ; attempt++ {
+		r, err := s.run(ctx, action.Command{Name: api.CommandIssueSupplierRfq, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.SupplierRfqID,
+			Reason: cmd.Reason}, args, cmd.Validate(), prepared{h, prepare})
+		if !errors.Is(err, errNumberNotPrepared) {
+			return r, err
+		}
+		if attempt == 3 {
+			conflict := kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
+			if auditErr := s.Ledger.AuditRejected(ctx, api.CommandIssueSupplierRfq, cmd.SupplierRfqID, kernel.CodeVersionConflict); auditErr != nil {
+				return api.Receipt{}, errors.Join(conflict, auditErr)
+			}
+			return api.Receipt{}, conflict
+		}
+	}
 }
 
 // CloseSupplierRfq closes an issued supplier RFQ; its issued content and version stay.

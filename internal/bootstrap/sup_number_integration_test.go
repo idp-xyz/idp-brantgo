@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"go.idp.xyz/idp-brant/internal/bootstrap"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
@@ -264,6 +265,133 @@ func TestSupplierRfqsFromBeforeSupplierRfqsWereNumbered(t *testing.T) {
 		closed != "" || len(s.numbersFor(s.author, polapi.DocumentTypeSupplierRfq, "request.old.issued")) != 0 {
 		t.Fatalf("the draft from before %q, the request issued before %q", old, closed)
 	}
+	// A draft from before that is issued without being saved again takes its number as it is issued
+	// (the lead's decision of 2026-12-09): every request issued after the release has one.
+	s.unnumberedCopy("request.draft", "request.old.unsent")
+	_, err = s.c.SUP.RecordSupplierRfqIssued(s.author, supapi.RecordSupplierRfqIssued{IdempotencyKey: s.key(), SupplierRfqID: "request.old.unsent",
+		ExpectedVersion: 1, Reason: "已发出", Evidence: evidenceOf("发送记录")})
+	s.must(err)
+	v, err := s.c.SUP.GetSupplierRfq(s.author, "request.old.unsent")
+	s.must(err)
+	var issued map[string]any
+	for _, e := range s.events("company.A", supapi.Source) {
+		if e.Type == supapi.EventSupplierRfqIssued && e.Payload["supplier_rfq_id"] == "request.old.unsent" {
+			issued = e.Payload
+		}
+	}
+	if v.Status != supapi.StatusIssued || v.Number != "RFQ-"+shanghaiYear()+"-00004" || issued == nil || issued["number"] != v.Number ||
+		!slices.Equal(s.numbersFor(s.author, polapi.DocumentTypeSupplierRfq, "request.old.unsent"), []string{v.Number}) {
+		t.Fatalf("an unsent draft from before issued: %+v, event %v", v, issued)
+	}
+}
+
+// A save and an issue of one draft from before, sent at once (the review round's race): the draft is
+// held while both wait for it, so both preparations read it without a number. The issue's preparation
+// has POL issue the number, the save's is answered the same one for the same supplier RFQ ID. Whichever
+// takes the draft first, the number POL issued for the ID ends on the request — issued with it, or
+// saved with it and then refused the stale issue —, and POL holds that one number for it.
+func TestASaveAndAnIssueOfAnOldDraftAtOnceEndWithItsNumber(t *testing.T) {
+	s := newSupWorld(t)
+	_, err := s.saveRequest(s.author, s.key(), "request.draft", 0)
+	s.must(err)
+	ctx := context.Background()
+	migrator := pgtest.MigratorPool(t)
+	for round, first := range []string{"issue", "save"} {
+		id := "request.old." + first
+		s.unnumberedCopy("request.draft", id)
+		held, err := migrator.Begin(ctx)
+		s.must(err)
+		_, err = held.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.company_id', 'company.A', true)`, s.tenant)
+		s.must(err)
+		var locked int
+		s.must(held.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM brant_sup.supplier_rfq WHERE supplier_rfq_id = $1 FOR UPDATE) r`, id).Scan(&locked))
+		if locked != 1 {
+			t.Fatalf("%s is not locked", id)
+		}
+		wait := func(n int, what string) {
+			t.Helper()
+			for deadline := time.Now().Add(20 * time.Second); waiters(t) < n; {
+				if time.Now().After(deadline) {
+					_ = held.Rollback(ctx)
+					t.Fatalf("round %d: %s does not wait for the draft", round, what)
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+		issue := func() error {
+			_, err := s.c.SUP.RecordSupplierRfqIssued(s.author, supapi.RecordSupplierRfqIssued{IdempotencyKey: s.key(), SupplierRfqID: id,
+				ExpectedVersion: 1, Reason: "已发出", Evidence: evidenceOf("发送记录")})
+			return err
+		}
+		save := func() error { _, err := s.saveRequest(s.author, s.key(), id, 1); return err }
+		commands := []func() error{issue, save}
+		if first == "save" {
+			commands = []func() error{save, issue}
+		}
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		for i, c := range commands {
+			wg.Add(1)
+			go func() { defer wg.Done(); errs[i] = c() }()
+			wait(i+1, "command "+first)
+		}
+		s.must(held.Commit(ctx))
+		wg.Wait()
+		v, err := s.c.SUP.GetSupplierRfq(s.author, id)
+		s.must(err)
+		numbers := s.numbersFor(s.author, polapi.DocumentTypeSupplierRfq, id)
+		if errs[0] != nil || code(errs[1]) == "OK" || len(numbers) != 1 || v.Number != numbers[0] {
+			t.Fatalf("round %s first: %v, %v; the request %+v; POL holds %v", first, errs[0], errs[1], v, numbers)
+		}
+		if _, refused := kernel.AsRejection(errs[1]); !refused {
+			t.Fatalf("round %s first: the second command answered an error that is no rejection: %v", first, errs[1])
+		}
+		if want := map[string]string{"issue": supapi.StatusIssued, "save": supapi.StatusDraft}[first]; v.Status != want {
+			t.Fatalf("round %s first: the request is %s", first, v.Status)
+		}
+	}
+}
+
+// Without the company's rule a supplier RFQ is neither saved nor, when it has no number, issued: no
+// rule in force, two rules from before the one-rule invariant, the rule exhausted. Each refusal is
+// POL's at /args/id with POL's reason; nothing is saved, issued or numbered.
+func TestASupplierRfqWithoutARuleIsRefused(t *testing.T) {
+	s := newSupWorld(t)
+	_, err := s.saveRequest(s.author, s.key(), "request.draft", 0)
+	s.must(err)
+	s.unnumberedCopy("request.draft", "request.old")
+	refused := func(when, wantCode, reasonPart string) {
+		t.Helper()
+		before := s.issuedOf(polapi.DocumentTypeSupplierRfq)
+		_, err := s.saveRequest(s.author, s.key(), "request.new", 0)
+		if code(err) != wantCode || path(err) != "/args/id" || !strings.Contains(reason(err), reasonPart) {
+			t.Fatalf("%s: the save %v at %s (%s)", when, err, path(err), reason(err))
+		}
+		_, err = s.c.SUP.RecordSupplierRfqIssued(s.author, supapi.RecordSupplierRfqIssued{IdempotencyKey: s.key(), SupplierRfqID: "request.old",
+			ExpectedVersion: 1, Reason: "已发出", Evidence: evidenceOf("发送记录")})
+		if code(err) != wantCode || path(err) != "/args/id" || !strings.Contains(reason(err), reasonPart) {
+			t.Fatalf("%s: the issue %v at %s (%s)", when, err, path(err), reason(err))
+		}
+		if _, err = s.c.SUP.GetSupplierRfq(s.author, "request.new"); code(err) != kernel.CodeNotFound {
+			t.Fatalf("%s: the refused save stored the request: %v", when, err)
+		}
+		if v, err := s.c.SUP.GetSupplierRfq(s.author, "request.old"); err != nil || v.Status != supapi.StatusDraft || v.Number != "" || v.RowVersion != 1 {
+			t.Fatalf("%s: the refused issue left %+v, %v", when, v, err)
+		}
+		if after := s.issuedOf(polapi.DocumentTypeSupplierRfq); after != before {
+			t.Fatalf("%s: %d numbers before, %d after", when, before, after)
+		}
+	}
+	s.retireRule(s.reviewer, "supplier_rfq.seq", 2)
+	refused("no rule in force", polapi.CodeConfigNotActive, "publish one in 设置 › 单据编号")
+	s.publishedBeforeTheRule("rfq.l1", `{"document_type":"supplier_rfq","prefix":"SRA-","width":5,"reset":"annual","time_zone":"Asia/Shanghai"}`)
+	s.publishedBeforeTheRule("rfq.l2", `{"document_type":"supplier_rfq","prefix":"SRB-","width":5,"reset":"annual","time_zone":"Asia/Shanghai"}`)
+	refused("two rules in force", polapi.CodeBusinessKeyConflict, "retire all but one in 设置 › 单据编号")
+	s.retireRule(s.reviewer, "rfq.l2", 2)
+	_, err = s.c.POL.IssueNumber(s.author, polapi.IssueNumber{IdempotencyKey: s.key(), DocumentType: polapi.DocumentTypeSupplierRfq, BusinessRef: "filler"})
+	s.must(err)
+	s.must(s.exec("company.A", `UPDATE brant_pol.number_counter SET last_value = 99999 WHERE document_type = 'supplier_rfq'`))
+	refused("the rule exhausted", polapi.CodeSequenceExhausted, "has issued the last number of period")
 }
 
 // unnumberedCopy stores a copy of supplier RFQ from under the ID to, without a number, the way a

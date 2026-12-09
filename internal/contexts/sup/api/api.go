@@ -245,6 +245,11 @@ type SaveSupplierRfq struct {
 
 // RecordSupplierRfqIssued records that a human sent the complete draft to its supplier, on evidence
 // of the sending, and seals its content. Only a human records it.
+//
+// A request is issued with its formal number (S7-12): a draft that has none — saved last before
+// supplier RFQs were numbered — takes it here, as SaveSupplierRfq says, under the same rules: POL
+// answers the number it holds for the supplier RFQ ID or issues one by the company's rule in force,
+// and with none, or several, the issue is refused at /args/id and nothing is recorded.
 type RecordSupplierRfqIssued struct {
 	IdempotencyKey  string
 	SupplierRfqID   string // args.id

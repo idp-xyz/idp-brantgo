@@ -12,8 +12,9 @@
 //
 // A supplier RFQ has a formal number (S7-12; POL document type supplier_rfq): the number is on what
 // is sent to the supplier, so a draft takes it when it is saved and has none — at its first save,
-// or, for a draft saved before supplier RFQs were numbered, at its next save — and keeps it. A
-// request issued or closed before then keeps none.
+// or, for a draft saved before supplier RFQs were numbered, at its next save — or, a draft from
+// before never saved again, when it is issued; and it keeps it. A request issued or closed before
+// then keeps none.
 package supplierrfq
 
 import (
@@ -87,16 +88,16 @@ func Check(r *SupplierRfq, visible bool, expected int64, allowed ...Status) erro
 
 var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
 
-// Unnumbered reports whether a save of r takes a number: a request not yet stored, or a draft that
-// has none.
+// Unnumbered reports whether a save or an issue of r takes a number: a request not yet stored, or a
+// draft that has none.
 func Unnumbered(r *SupplierRfq) bool { return r == nil || (r.Status == Draft && r.Number == "") }
 
-// TakeNumber gives the draft the formal number POL issued for it as it is saved: a draft that has
-// none takes it once. Anything else is a fault of the caller, not a rejection: the application asks
-// for a number only for a save it has judged.
+// TakeNumber gives the draft the formal number POL issued for it as it is saved or issued (before
+// RecordIssued): a draft that has none takes it once. Anything else is a fault of the caller, not a
+// rejection: the application asks for a number only for a save or an issue it has judged.
 func (r *SupplierRfq) TakeNumber(number string) error {
 	if r.Status != Draft || r.Number != "" || !documentNumber.MatchString(number) {
-		return errors.New("sup: a supplier RFQ takes its number once, as a draft is saved")
+		return errors.New("sup: a supplier RFQ takes its number once, as a draft is saved or issued")
 	}
 	r.Number = number
 	return nil
