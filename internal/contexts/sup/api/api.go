@@ -223,6 +223,19 @@ type Evidence struct {
 
 // SaveSupplierRfq creates a draft supplier RFQ at ExpectedVersion 0 or replaces its whole draft at
 // the current row version; an omitted field clears it.
+//
+// A save of a draft that has no number gives it its formal number (S7-12; POL document type
+// supplier_rfq), so that the number is on what is sent to the supplier: the first save, and the
+// next save of a draft saved before supplier RFQs were numbered. POL issues it before SUP's
+// transaction, as the saving actor (number.issue, NumberIssue v1, R07), for the supplier RFQ ID as
+// business reference, so a save tried again gets the same number; later saves keep it, and a draft
+// never issued leaves a gap in the sequence and nothing else. The command names no sequence: the
+// company's numbering rule in force for supplier RFQs numbers it, and there is no other way (the
+// owner's decision of 2026-12-02). A company with no rule in force for supplier RFQs is refused
+// CONFIG_NOT_ACTIVE, one with several from before that invariant BUSINESS_KEY_CONFLICT, and an
+// exhausted rule SEQUENCE_EXHAUSTED, each at /args/id with a reason that says what an administrator
+// does (设置 › 单据编号); nothing is saved and nothing is taken. A save of a draft that has its number
+// does not ask POL.
 type SaveSupplierRfq struct {
 	IdempotencyKey  string
 	SupplierRfqID   string // args.id
@@ -509,8 +522,14 @@ type Act struct {
 
 // SupplierRfqView is a supplier RFQ as its reader sees it. Issued is the row version the issue
 // sealed; the content never changes after it.
+//
+// Number is the supplier RFQ's formal number (S7-12; POL document type supplier_rfq), which a draft
+// takes when it is saved and has none, so that it is on what is sent to the supplier; it never
+// changes. Empty for a request issued or closed before supplier RFQs were numbered, and for a draft
+// saved last before then until its next save.
 type SupplierRfqView struct {
 	SupplierRfqID string
+	Number        string
 	Status        string
 	RowVersion    int64
 	ContentHash   string

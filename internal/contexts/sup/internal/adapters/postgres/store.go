@@ -99,7 +99,7 @@ func actArgs(a *revision.Act, withEvidence bool) ([]any, error) {
 
 const rfqColumns = `supplier_rfq_id, status, row_version, data, content_hash, owner_actor_id, coalesce(owner_team_id, ''), saved_by_kind,
 	saved_by_id, saved_epoch, saved_at, issued_version, issued_by_kind, issued_by_id, issue_epoch, issued_at, issue_reason, issue_evidence,
-	closed_by_kind, closed_by_id, close_epoch, closed_at, close_reason, close_evidence`
+	closed_by_kind, closed_by_id, close_epoch, closed_at, close_reason, close_evidence, coalesce(number, '')`
 
 // LoadSupplierRfq returns the supplier RFQ id, or nil; forUpdate locks its row.
 func LoadSupplierRfq(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string, forUpdate bool) (*supplierrfq.SupplierRfq, error) {
@@ -115,7 +115,7 @@ func LoadSupplierRfq(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 		AND supplier_rfq_id = $3`+lock, string(scope.Tenant), string(scope.Company), id).
 		Scan(&r.ID, &status, &r.RowVersion, &r.Data, &r.Hash, &r.OwnerActor, &r.OwnerTeam, &savedKind, &r.SavedBy.ID, &r.SavedEpoch, &r.SavedAt,
 			&issuedVersion, &issue.kind, &issue.id, &issue.epoch, &issue.at, &issue.reason, &issue.evidence,
-			&closing.kind, &closing.id, &closing.epoch, &closing.at, &closing.reason, &closing.evidence)
+			&closing.kind, &closing.id, &closing.epoch, &closing.at, &closing.reason, &closing.evidence, &r.Number)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -133,18 +133,18 @@ func LoadSupplierRfq(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	return &r, err
 }
 
-// InsertSupplierRfq stores a new draft supplier RFQ.
+// InsertSupplierRfq stores a new draft supplier RFQ with its number.
 func InsertSupplierRfq(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, r *supplierrfq.SupplierRfq, at time.Time) error {
 	_, err := exec.Exec(ctx, `INSERT INTO brant_sup.supplier_rfq (tenant_id, company_id, supplier_rfq_id, status, row_version, data, content_hash,
-		owner_actor_id, owner_team_id, saved_by_kind, saved_by_id, saved_epoch, saved_at, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, ''), $10, $11, $12, $13, $14, $14)`,
+		owner_actor_id, owner_team_id, saved_by_kind, saved_by_id, saved_epoch, saved_at, created_at, updated_at, number)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, ''), $10, $11, $12, $13, $14, $14, nullif($15, ''))`,
 		string(scope.Tenant), string(scope.Company), r.ID, string(r.Status), r.RowVersion, r.Data, r.Hash, r.OwnerActor, r.OwnerTeam,
-		string(r.SavedBy.Kind), r.SavedBy.ID, r.SavedEpoch, r.SavedAt, at)
+		string(r.SavedBy.Kind), r.SavedBy.ID, r.SavedEpoch, r.SavedAt, at, r.Number)
 	return err
 }
 
 // UpdateSupplierRfq writes r if the stored row is still at version from; the trigger refuses every
-// change of an issued request but its closing.
+// change of an issued request but its closing, and the number once a draft has one.
 func UpdateSupplierRfq(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, r *supplierrfq.SupplierRfq, from int64, at time.Time) error {
 	issue, err := actArgs(r.Issue, true)
 	if err != nil {
@@ -161,10 +161,12 @@ func UpdateSupplierRfq(ctx context.Context, exec bentopg.Executor, scope kernel.
 	args := []any{string(scope.Tenant), string(scope.Company), r.ID, from, string(r.Status), r.RowVersion, r.Data, r.Hash,
 		string(r.SavedBy.Kind), r.SavedBy.ID, r.SavedEpoch, r.SavedAt, issuedVersion, at}
 	args = append(append(args, issue...), closing...)
+	args = append(args, r.Number)
 	tag, err := exec.Exec(ctx, `UPDATE brant_sup.supplier_rfq SET status = $5, row_version = $6, data = $7, content_hash = $8,
 		saved_by_kind = $9, saved_by_id = $10, saved_epoch = $11, saved_at = $12, issued_version = $13, updated_at = $14,
 		issued_by_kind = $15, issued_by_id = $16, issue_epoch = $17, issued_at = $18, issue_reason = $19, issue_evidence = $20,
-		closed_by_kind = $21, closed_by_id = $22, close_epoch = $23, closed_at = $24, close_reason = $25, close_evidence = $26
+		closed_by_kind = $21, closed_by_id = $22, close_epoch = $23, closed_at = $24, close_reason = $25, close_evidence = $26,
+		number = nullif($27, '')
 		WHERE tenant_id = $1 AND company_id = $2 AND supplier_rfq_id = $3 AND row_version = $4`, args...)
 	if err == nil && tag.RowsAffected() != 1 {
 		err = ErrConflict

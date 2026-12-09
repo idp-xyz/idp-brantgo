@@ -31,15 +31,16 @@ var (
 
 // Upstream are the queries of SUP's upstream contexts: EVD's sources (R53), PTY's parties and
 // service roles (R05), CAT's SKU specifications and item code mappings (R06), INQ's RFQs (R04) and
-// POL's configurations (R07).
+// POL's configurations (R07); and POL's commands for NumberIssue v1 (R07), which number supplier
+// RFQs.
 type Upstream = application.Upstream
 
 // New wires SUP to db, a transaction owner that belongs to SUP alone, and to the queries of its
 // upstream contexts.
 func New(db *bentopg.DB, upstream Upstream) (*Module, error) {
 	u := upstream
-	if u.Sources == nil || u.Parties == nil || u.Skus == nil || u.Rfqs == nil || u.Configs == nil {
-		return nil, errors.New("sup: module needs the queries of EVD, PTY, CAT, INQ and POL")
+	if u.Sources == nil || u.Parties == nil || u.Skus == nil || u.Rfqs == nil || u.Configs == nil || u.Numbers == nil {
+		return nil, errors.New("sup: module needs the queries of EVD, PTY, CAT, INQ and POL and POL's number.issue")
 	}
 	policy, err := authorization.NewPolicy(application.Rules()...)
 	if err != nil {

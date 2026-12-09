@@ -5,7 +5,17 @@
 // distinct: transfer, consume, return and scrap are not aliases of each other.
 package subcontract
 
-import "go.idp.xyz/idp-brant/internal/kernel"
+import (
+	"regexp"
+
+	"go.idp.xyz/idp-brant/internal/kernel"
+)
+
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
+// DocumentNumber reports whether s has the form of a document number POL issues: what a subcontract
+// is issued with.
+func DocumentNumber(s string) bool { return documentNumber.MatchString(s) }
 
 // States of a subcontract order (SM-MFG-SUBCONTRACT). Issue creates it issued.
 const (
@@ -85,9 +95,12 @@ type Progress struct {
 	ActorID   string
 }
 
-// Order is one subcontract. Version 1 is the issue. Progress claims do not carry stock.
+// Order is one subcontract. Version 1 is the issue. Progress claims do not carry stock. Number is
+// its formal number (S7-12; POL document type subcontract_order), which it is issued with and never
+// changes; empty for a subcontract issued before subcontract orders were numbered.
 type Order struct {
 	ID          string
+	Number      string
 	Status      string
 	Version     int64
 	PlanID      string

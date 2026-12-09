@@ -157,6 +157,20 @@ type DecideCommitmentChange struct {
 }
 
 // ApplyCommitmentChange applies change ChangeID at ExpectedVersion. Human only.
+//
+// The application gives the change its formal number (S7-12; POL document type
+// purchase_order_change): POL issues it before PUR's transaction, as the applying human
+// (number.issue, NumberIssue v1, R48), for the change ID as business reference, so an application
+// tried again gets the same number. It is asked only when the change, judged on the commitment and
+// the change as read with every check of the application, would be applied; an application the
+// transaction refuses after that leaves the number with the change for its next application, and a
+// change never applied leaves a gap. The command names no sequence: the company's numbering rule in
+// force for purchase order changes numbers it, and there is no other way (the owner's decision of
+// 2026-12-02). A company with no rule in force for the type is refused CONFIG_NOT_ACTIVE, one with
+// several from before that invariant BUSINESS_KEY_CONFLICT, an exhausted rule SEQUENCE_EXHAUSTED,
+// each at /args/change_id with a reason that says what an administrator does (设置 › 单据编号);
+// nothing is applied and nothing is taken. A cancellation (CancelCommitment) is not numbered: it
+// cites the purchase order's number.
 type ApplyCommitmentChange struct {
 	IdempotencyKey  string
 	ChangeID        string
@@ -351,8 +365,14 @@ type DeviationView struct {
 // ChangeView is a change as the reads show it: what it binds, its state, its proposed revision's
 // document (the exact bytes ChangeHash covers, contract RevisionContract) with its lines and the
 // deviations an approval acknowledges, the reason and evidence, who prepared, decided and applied it.
+//
+// Number is the change's formal number (S7-12; POL document type purchase_order_change), which it
+// takes when it is applied: empty before, and for a change applied before changes were numbered. The
+// purchase order's own number is the commitment's (CommitmentView.PONumber); a cancellation is not
+// numbered.
 type ChangeView struct {
 	ChangeID         string
+	Number           string
 	CommitmentID     string
 	Status           string
 	RowVersion       int64
@@ -386,11 +406,14 @@ type ChangeView struct {
 }
 
 // RevisionView is a commitment revision after the first: a change's or the cancellation's, the order
-// revision and hash it binds, the hash of its document (a change's) and its lines.
+// revision and hash it binds, the hash of its document (a change's) and its lines. ChangeNumber is the
+// formal number of the change that made it (ChangeView.Number): empty for the cancellation and for a
+// change applied before changes were numbered.
 type RevisionView struct {
 	Revision       int64
 	Kind           string
 	ChangeID       string
+	ChangeNumber   string
 	OrderRevision  int64
 	OrderHash      string
 	DocumentHash   string

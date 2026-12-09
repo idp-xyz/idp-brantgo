@@ -199,6 +199,9 @@ GRANT UPDATE (status, row_version, data, content_hash, saved_by_kind, saved_by_i
               issued_by_kind, issued_by_id, issue_epoch, issued_at, issue_reason, issue_evidence, closed_by_kind, closed_by_id,
               close_epoch, closed_at, close_reason, close_evidence, updated_at)
     ON brant_sup.supplier_rfq TO brant_app;
+-- S7-12: a draft supplier RFQ takes its number as it is saved; every update names the column, and the
+-- trigger lets it change once (sup/000004).
+GRANT UPDATE (number) ON brant_sup.supplier_rfq TO brant_app;
 GRANT UPDATE (root_version, last_revision, updated_at) ON brant_sup.condition_root TO brant_app;
 GRANT UPDATE (status, data, content_hash, valid_from, valid_until, validity_mode, source_offer_id, source_offer_revision,
               saved_by_kind, saved_by_id, saved_epoch, saved_at, contributors, verified_by_kind, verified_by_id, verify_epoch,
@@ -315,6 +318,9 @@ GRANT EXECUTE ON FUNCTION brant_pur.order_commitments_v1(text) TO brant_app;
 -- needs the column grants. FUL's transactions execute SupplierDeliveryGuard v1 (R59).
 GRANT SELECT, INSERT ON brant_pur.supplier_delivery, brant_pur.supplier_delivery_version, brant_pur.supplier_delivery_line TO brant_app;
 GRANT UPDATE (row_version, latest_version, verified_version, updated_at) ON brant_pur.supplier_delivery TO brant_app;
+-- S7-12: a delivery takes its number as a claim of it is verified; every update of the root names the
+-- column, and the trigger lets it change once (pur/000008).
+GRANT UPDATE (number) ON brant_pur.supplier_delivery TO brant_app;
 GRANT UPDATE (status, decided_by_kind, decided_by_id, decide_epoch, decided_at, decision, decision_reason, decision_evidence,
               superseded_by_version, superseded_at)
     ON brant_pur.supplier_delivery_version TO brant_app;
@@ -329,6 +335,9 @@ GRANT SELECT, INSERT ON brant_pur.purchase_commitment_change, brant_pur.purchase
 GRANT UPDATE (status, row_version, decided_by_kind, decided_by_id, decide_epoch, decided_at, decision, decision_reason, acknowledgements,
               applied_by_kind, applied_by_id, apply_epoch, applied_at, applied_revision, updated_at)
     ON brant_pur.purchase_commitment_change TO brant_app;
+-- S7-12: a change takes its number as it is applied; every update of a change names the column, and the
+-- trigger admits it only with the application (pur/000008).
+GRANT UPDATE (number) ON brant_pur.purchase_commitment_change TO brant_app;
 GRANT UPDATE (revision, cancelled_by_kind, cancelled_by_id, cancel_epoch, cancelled_at, cancel_reason, cancel_evidence)
     ON brant_pur.purchase_commitment TO brant_app;
 GRANT EXECUTE ON FUNCTION brant_pur.commitment_lines(text, text, text), brant_pur.commitment_line_verified(text, text, text, text),

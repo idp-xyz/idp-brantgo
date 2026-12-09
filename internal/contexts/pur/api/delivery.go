@@ -101,6 +101,20 @@ type DeliveryVerifiedLine struct {
 // VerifySupplierDelivery decides the claim of delivery DeliveryID that awaits verification, at the
 // delivery's row version ExpectedVersion: Decision verify with every line of the claim in Lines, or
 // reject with Reason. Evidence is what the verifier adds to the claim's. Human only.
+//
+// A verification of a delivery that has no number gives it its formal number (S7-12; POL document
+// type supplier_delivery): POL issues it before PUR's transaction, as the verifying human
+// (number.issue, NumberIssue v1, R48), for the delivery ID as business reference, so a verification
+// tried again gets the same number. It is asked only when the verification, judged on the delivery
+// and its commitment as read with every check of the command, would pass; a verification the
+// transaction refuses after that leaves the number with the delivery for its next verification. A
+// rejection takes no number, and a delivery that has its number — a correction verified again —
+// keeps it and does not ask POL. The command names no sequence: the company's numbering rule in
+// force for supplier delivery notes numbers it, and there is no other way (the owner's decision of
+// 2026-12-02). A company with no rule in force for the type is refused CONFIG_NOT_ACTIVE, one with
+// several from before that invariant BUSINESS_KEY_CONFLICT, an exhausted rule SEQUENCE_EXHAUSTED,
+// each at /args/delivery_id with a reason that says what an administrator does (设置 › 单据编号);
+// nothing is verified and nothing is taken.
 type VerifySupplierDelivery struct {
 	IdempotencyKey  string
 	DeliveryID      string
@@ -293,8 +307,14 @@ type DeliveryVersionView struct {
 // order and supplier, its status now (verified while a version is the verified one, otherwise the
 // state of its latest claim), the version verified now and the one awaiting verification (0: none),
 // and every version.
+//
+// Number is the delivery's formal number of ours, the supplier delivery note's (S7-12; POL document
+// type supplier_delivery), which it takes when a claim of it is first verified: empty before, and
+// for a delivery verified before deliveries were numbered until a correction of it is verified. The
+// supplier's own number is each claim's SupplierReference, which stays what the supplier wrote.
 type DeliveryView struct {
 	DeliveryID      string
+	Number          string
 	Status          string
 	RowVersion      int64
 	CommitmentID    string

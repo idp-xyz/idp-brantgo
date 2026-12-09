@@ -1,6 +1,7 @@
 package api
 
 import (
+	"regexp"
 	"slices"
 	"time"
 
@@ -12,6 +13,10 @@ import (
 // seen as its read by ID decides it; the data scope is applied in the query. Together they are
 // what a comparison of the offers made for one customer RFQ is built from.
 
+// documentNumber is the form of a document number POL issues: 1 to 64 upper-case letters, digits
+// and hyphens, not starting with a hyphen.
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
 // SupplierRfqStatuses are the statuses a SupplierRfqQuery may name.
 var SupplierRfqStatuses = []string{StatusDraft, StatusIssued, StatusClosed}
 
@@ -19,12 +24,14 @@ var SupplierRfqStatuses = []string{StatusDraft, StatusIssued, StatusClosed}
 var OfferStatuses = []string{StatusDraft, StatusActive, StatusSuperseded, StatusWithdrawn, StatusDiscarded}
 
 // SupplierRfqQuery asks for a page of supplier RFQs. RfqID narrows to the ones sent for one
-// customer RFQ, SupplierID to one supplier's. After is the Next of the previous page, empty for
-// the first. Limit is 0 (kernel.DefaultListPage) to kernel.MaxListPage.
+// customer RFQ, SupplierID to one supplier's, Number to the one that has this formal number (S7-12).
+// After is the Next of the previous page, empty for the first. Limit is 0 (kernel.DefaultListPage)
+// to kernel.MaxListPage.
 type SupplierRfqQuery struct {
 	RfqID      string
 	SupplierID string
 	Status     string
+	Number     string
 	After      string
 	Limit      int
 }
@@ -38,6 +45,8 @@ func (q SupplierRfqQuery) Validate() error {
 		return schema("/supplier_id")
 	case q.Status != "" && !slices.Contains(SupplierRfqStatuses, q.Status):
 		return schema("/status")
+	case q.Number != "" && !documentNumber.MatchString(q.Number):
+		return schema("/number")
 	}
 	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
 		return schema("/" + field)
@@ -45,9 +54,11 @@ func (q SupplierRfqQuery) Validate() error {
 	return nil
 }
 
-// SupplierRfqSummary is one supplier RFQ of a list. Lines is the number of customer RFQ lines it asks about.
+// SupplierRfqSummary is one supplier RFQ of a list. Lines is the number of customer RFQ lines it
+// asks about. Number is its formal number, empty until it has one (SupplierRfqView).
 type SupplierRfqSummary struct {
 	SupplierRfqID string
+	Number        string
 	Status        string
 	RowVersion    int64
 	RfqID         string

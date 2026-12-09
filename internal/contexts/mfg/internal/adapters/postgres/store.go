@@ -282,11 +282,13 @@ func LoadSubcontract(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	var commitment *string
 	err := exec.QueryRow(ctx, `SELECT subcontract_id, status, row_version, plan_id, operation_id, quantity::text, unit_id, unit_revision,
 		currency_code, minor_units, processing_fee_minor, factory_party_id, sku_id, spec_revision, commitment_id, order_id, order_line_id,
-		order_revision, order_hash, subject_hash, issue_hash, request_hash, owner_actor_id, coalesce(owner_team_id, ''), opened_at
+		order_revision, order_hash, subject_hash, issue_hash, request_hash, owner_actor_id, coalesce(owner_team_id, ''), opened_at,
+		coalesce(number, '')
 		FROM brant_mfg.subcontract_order WHERE tenant_id = $1 AND company_id = $2 AND subcontract_id = $3`+string(lock),
 		t, c, id).Scan(&s.Order.ID, &s.Order.Status, &s.Order.Version, &s.Order.PlanID, &s.Order.OperationID, &q, &s.Order.UnitID,
 		&s.UnitRevision, &s.Currency, &minor, &s.FeeMinor, &s.FactoryID, &s.SkuID, &s.SpecRevision, &commitment, &s.OrderID, &s.OrderLineID,
-		&s.OrderRevision, &s.OrderHash, &s.SubjectHash, &s.Order.IssueHash, &s.Order.RequestHash, &s.Order.OwnerActor, &s.OwnerTeam, &s.OpenedAt)
+		&s.OrderRevision, &s.OrderHash, &s.SubjectHash, &s.Order.IssueHash, &s.Order.RequestHash, &s.Order.OwnerActor, &s.OwnerTeam, &s.OpenedAt,
+		&s.Order.Number)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -347,6 +349,7 @@ func SubcontractedQuantity(ctx context.Context, exec bentopg.Executor, scope ker
 }
 
 // InsertSubcontract inserts an issued subcontract.
+// The subcontract is stored with its number (S7-12), which no update writes.
 func InsertSubcontract(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, s *Subcontract, actor string, epoch int64, at time.Time) error {
 	t, c := scope2(scope)
 	var commitment *string
@@ -356,13 +359,13 @@ func InsertSubcontract(ctx context.Context, exec bentopg.Executor, scope kernel.
 	_, err := exec.Exec(ctx, `INSERT INTO brant_mfg.subcontract_order (tenant_id, company_id, subcontract_id, status, row_version,
 		plan_id, operation_id, quantity, unit_id, unit_revision, currency_code, minor_units, processing_fee_minor, factory_party_id,
 		sku_id, spec_revision, commitment_id, order_id, order_line_id, order_revision, order_hash, subject_hash, issue_hash, request_hash,
-		owner_actor_id, owner_team_id, opened_by_kind, opened_by_id, open_epoch, opened_at)
+		owner_actor_id, owner_team_id, opened_by_kind, opened_by_id, open_epoch, opened_at, number)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24,
-		$25, $26, 'human', $27, $28, $29)`,
+		$25, $26, 'human', $27, $28, $29, nullif($30, ''))`,
 		t, c, s.Order.ID, s.Order.Status, s.Order.Version, s.Order.PlanID, s.Order.OperationID, Text(s.Order.Quantity), s.Order.UnitID,
 		s.UnitRevision, s.Currency, s.MinorUnits, s.FeeMinor, s.FactoryID, s.SkuID, s.SpecRevision, commitment, s.OrderID, s.OrderLineID,
 		s.OrderRevision, s.OrderHash, s.SubjectHash, s.Order.IssueHash, s.Order.RequestHash, s.Order.OwnerActor, nullTeam(s.OwnerTeam),
-		actor, epoch, at)
+		actor, epoch, at, s.Order.Number)
 	return err
 }
 

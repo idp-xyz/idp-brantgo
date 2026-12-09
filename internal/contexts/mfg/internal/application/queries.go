@@ -146,7 +146,7 @@ func planView(p *plan.Plan) api.PlanView {
 }
 
 func subcontractView(row *postgres.Subcontract) api.SubcontractView {
-	return api.SubcontractView{SubcontractID: row.Order.ID, Status: row.Order.Status, RowVersion: row.Order.Version,
+	return api.SubcontractView{SubcontractID: row.Order.ID, Number: row.Order.Number, Status: row.Order.Status, RowVersion: row.Order.Version,
 		PlanID: row.Order.PlanID, OperationID: row.Order.OperationID, Quantity: postgres.Text(row.Order.Quantity),
 		UnitID: row.Order.UnitID, UnitRevision: row.UnitRevision, Currency: row.Currency, MinorUnits: row.MinorUnits,
 		ProcessingFeeMinor: row.FeeMinor, CommitmentID: row.CommitmentID, OrderID: row.OrderID, OrderLineID: row.OrderLineID}

@@ -158,16 +158,20 @@ func revisions(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, c
 	if c.Revision <= 1 {
 		return nil
 	}
-	rows, err := exec.Query(ctx, `SELECT revision, kind, coalesce(change_id, ''), order_revision, order_hash, coalesce(document, ''),
-		coalesce(document_hash, ''), created_by_kind, created_by_id, created_epoch, created_at FROM brant_pur.purchase_commitment_revision
-		WHERE tenant_id = $1 AND company_id = $2 AND commitment_id = $3 ORDER BY revision`, string(scope.Tenant), string(scope.Company), c.ID)
+	// A change's revision carries the change's number (S7-12), which the change row holds.
+	rows, err := exec.Query(ctx, `SELECT r.revision, r.kind, coalesce(r.change_id, ''), r.order_revision, r.order_hash, coalesce(r.document, ''),
+		coalesce(r.document_hash, ''), r.created_by_kind, r.created_by_id, r.created_epoch, r.created_at, coalesce(x.number, '')
+		FROM brant_pur.purchase_commitment_revision r
+		LEFT JOIN brant_pur.purchase_commitment_change x ON x.tenant_id = r.tenant_id AND x.company_id = r.company_id AND x.change_id = r.change_id
+		WHERE r.tenant_id = $1 AND r.company_id = $2 AND r.commitment_id = $3 ORDER BY r.revision`, string(scope.Tenant), string(scope.Company), c.ID)
 	if err != nil {
 		return err
 	}
 	c.Revisions, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (commitment.Revision, error) {
 		var x commitment.Revision
 		var doc, kind string
-		err := r.Scan(&x.Number, &x.Kind, &x.ChangeID, &x.OrderRevision, &x.OrderHash, &doc, &x.DocumentHash, &kind, &x.By.ID, &x.Epoch, &x.At)
+		err := r.Scan(&x.Number, &x.Kind, &x.ChangeID, &x.OrderRevision, &x.OrderHash, &doc, &x.DocumentHash, &kind, &x.By.ID, &x.Epoch, &x.At,
+			&x.ChangeNumber)
 		x.By.Kind, x.At = kernel.ActorKind(kind), kernel.Instant(x.At)
 		if doc != "" {
 			x.Document = []byte(doc)

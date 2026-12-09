@@ -27,7 +27,7 @@ func (s Service) GetSupplierRfq(ctx context.Context, id string) (api.SupplierRfq
 		if r == nil || !d.Sees(r.OwnerActor, r.OwnerTeam) {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
-		v = api.SupplierRfqView{SupplierRfqID: r.ID, Status: string(r.Status), RowVersion: r.RowVersion, ContentHash: r.Hash,
+		v = api.SupplierRfqView{SupplierRfqID: r.ID, Number: r.Number, Status: string(r.Status), RowVersion: r.RowVersion, ContentHash: r.Hash,
 			SavedBy: r.SavedBy, SavedAt: r.SavedAt, IssuedVersion: r.IssuedVersion, Issue: fromAct(r.Issue), Close: fromAct(r.Closing)}
 		return json.Unmarshal(r.Data, &v.Data)
 	})
