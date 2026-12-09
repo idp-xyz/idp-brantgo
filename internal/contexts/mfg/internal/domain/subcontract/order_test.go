@@ -1,6 +1,7 @@
 package subcontract_test
 
 import (
+	"strings"
 	"testing"
 
 	"go.idp.xyz/idp-brant/internal/contexts/mfg/internal/domain/subcontract"
@@ -100,4 +101,15 @@ func code(err error) string {
 		return ""
 	}
 	return rej.Code
+}
+
+// What a subcontract is issued with as its formal number (S7-12): a document number as POL issues
+// them, nothing else.
+func TestASubcontractNumberIsADocumentNumber(t *testing.T) {
+	for number, want := range map[string]bool{"SUB-2026-00001": true, "SUB202600001": true, "": false, "sub-2026-1": false, "-SUB1": false,
+		"SUB 1": false, strings.Repeat("S", 65): false} {
+		if subcontract.DocumentNumber(number) != want {
+			t.Errorf("%q: %v", number, !want)
+		}
+	}
 }

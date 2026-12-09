@@ -42,7 +42,7 @@ func verifiedText(l supplierdelivery.Line) string {
 // deliveryView is a stored delivery as the reads show it; poNumber is its commitment's purchase
 // order number.
 func deliveryView(d *supplierdelivery.Delivery, poNumber string) api.DeliveryView {
-	v := api.DeliveryView{DeliveryID: d.ID, Status: d.Status(), RowVersion: d.RowVersion, CommitmentID: d.CommitmentID, PONumber: poNumber,
+	v := api.DeliveryView{DeliveryID: d.ID, Number: d.Number, Status: d.Status(), RowVersion: d.RowVersion, CommitmentID: d.CommitmentID, PONumber: poNumber,
 		OrderID: d.OrderID, SupplierID: d.SupplierID, LatestVersion: d.LatestVersion, VerifiedVersion: d.VerifiedVersion,
 		Versions: []api.DeliveryVersionView{}}
 	if p := d.Pending(); p != nil {

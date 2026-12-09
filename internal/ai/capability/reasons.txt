@@ -492,6 +492,7 @@
 "TRD's order revision is not intact"
 "TRD's over-shipment allowance is not an amount"
 "TRD's payment stage IDs are not distinct identifiers"
+"Taking this document's number needs the permission number.issue too; ask an administrator to grant it"
 "That customs never received the declaration rests on the verification's evidence (the status customs' query shows, or the broker's written confirmation)"
 "The ID is taken"
 "The Incoterm of the trade terms is needed"

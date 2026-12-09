@@ -252,10 +252,12 @@ func TestAnOrderIsNumberedByTheCompanysRuleAndNothingElse(t *testing.T) {
 	}
 }
 
-// What an activation that does not commit leaves, as for an inquiry: one that TRD refuses takes no
-// number, since every check of the transaction runs on the order as read before POL is asked; one
+// What an activation that does not commit leaves, as for an inquiry: one that TRD refuses on its
+// own rows takes no number, since those checks run on the order as read before POL is asked; one
 // rolled back after POL answered leaves the number with the order ID, and the activation sent again
-// activates with it; two activations of one order at once have one winner and the order one number.
+// activates with it (as one an upstream guard refuses in the transaction does:
+// TestAnActivationAnUpstreamGuardRefusesKeepsItsNumber); two activations of one order at once have
+// one winner and the order one number.
 func TestAnOrdersNumberAcrossARefusalARollbackAndARace(t *testing.T) {
 	q := newOrderWorld(t)
 	_, first := q.prepared("r1")

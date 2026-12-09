@@ -12,6 +12,8 @@ package application
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
@@ -98,13 +100,54 @@ type Parties interface {
 	ResolveServiceRoles(ctx context.Context, refs []ptyapi.ServiceRoleRef, at time.Time) (map[ptyapi.ServiceRoleRef]ptyapi.ResolvedServiceRole, error)
 }
 
-// Upstream are the contexts SUP reads references from, before its own transaction.
+// Upstream are the contexts SUP reads references from, before its own transaction, and POL's
+// number.issue, which numbers its supplier RFQs (NumberIssue v1, R07).
 type Upstream struct {
 	Sources evdapi.Queries
 	Parties Parties
 	Skus    catapi.Queries
 	Rfqs    inqapi.RfqLookups
 	Configs polapi.Queries
+	Numbers Numbers
+}
+
+// Numbers is POL's NumberIssue v1 (Context Map R07): number.issue, which POL runs as the actor in
+// the context, in its own transaction before SUP's (polapi.Commands satisfies it).
+type Numbers interface {
+	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.NumberReceipt, error)
+}
+
+// numberKey is the idempotency key of POL's number.issue for SUP command name sent with key: the
+// same command sent again replays POL's action, and another command for the same supplier RFQ gets
+// the number its business reference has.
+func numberKey(name, key string) string {
+	sum := sha256.Sum256([]byte(name + "\n" + key))
+	return "sup." + hex.EncodeToString(sum[:])[:56]
+}
+
+// issueNumber has POL issue the number of supplier RFQ id (document type supplier_rfq, business
+// reference the supplier RFQ ID) for command name sent with key. No sequence is named: the
+// company's numbering rule in force for the type numbers it, and there is no other. POL's refusals
+// of the request — no rule in force, several, the rule exhausted or not valid now — and its
+// PERMISSION_DENIED for an actor without number.issue are returned at path, the member that names the
+// supplier RFQ (polapi.AtDocument).
+func (s Service) issueNumber(ctx context.Context, name, key, id, path string) (string, error) {
+	issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(name, key),
+		DocumentType: polapi.DocumentTypeSupplierRfq, BusinessRef: id})
+	if err != nil {
+		return "", polapi.AtDocument(err, path)
+	}
+	return issued.ObjectID, nil
+}
+
+// passed is what a preparation does with its judgement of a command on the state as read: a
+// refusal is not answered there — the transaction judges again on what it locks, and refuses as it
+// always did — so it passes as nil; an error that is not a refusal is returned.
+func passed(err error) error {
+	if _, refused := kernel.AsRejection(err); refused {
+		return nil
+	}
+	return err
 }
 
 // Service runs SUP's use cases.

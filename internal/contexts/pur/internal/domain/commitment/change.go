@@ -3,7 +3,9 @@ package commitment
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -63,11 +65,14 @@ func (q LineQuantity) Purchased() kernel.Decimal { return q.Allocated.Add(q.Over
 
 // Revision is a revision of a commitment after the first: a change's (with its document) or the
 // cancellation's, binding the order at the revision and hash it was prepared on, with a line per
-// line of the draft. Fresh marks one made since the commitment was loaded.
+// line of the draft. Fresh marks one made since the commitment was loaded. ChangeNumber is the formal
+// number of the change a change's revision was made by (S7-12), read from the change: empty for a
+// cancellation, which is not numbered, and for a change applied before changes were numbered.
 type Revision struct {
 	Number        int64
 	Kind          string
 	ChangeID      string
+	ChangeNumber  string
 	OrderRevision int64
 	OrderHash     string
 	Document      []byte
@@ -447,8 +452,13 @@ type ChangeDecision struct {
 }
 
 // Change is a commitment change (the entity CommitmentChange of PUR-AGG-PurchaseCommitment).
+//
+// Number is its formal number (S7-12; POL document type purchase_order_change), which it takes as
+// it is applied (TakeNumber) and never changes: empty before, and for a change applied before
+// changes were numbered.
 type Change struct {
 	ID               string
+	Number           string
 	CommitmentID     string
 	Status           string
 	RowVersion       int64
@@ -574,6 +584,19 @@ func (x *Change) Appliable(expected int64, c *Commitment) error {
 		return fail(kernel.CodeInvalidState, "/args/change_id", "The change is "+x.Status+", not approved")
 	}
 	return x.bound(c)
+}
+
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
+// TakeNumber gives the change the formal number POL issued for it, as it is applied (after Apply):
+// an applied change that has none takes it once. Anything else is a fault of the caller, not a
+// rejection: the application asks for a number only for an application it has judged.
+func (x *Change) TakeNumber(number string) error {
+	if x.Status != ChangeApplied || x.Number != "" || !documentNumber.MatchString(number) {
+		return errors.New("pur: a commitment change takes its number once, as it is applied")
+	}
+	x.Number = number
+	return nil
 }
 
 // Apply applies the approved change x by act (Appliable decided before): the commitment's next

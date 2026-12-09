@@ -268,11 +268,17 @@ type DecideOrderReview struct {
 // number, on the order and on its S/C alike, whichever of the two commands runs first; an
 // activation tried again gets the same one; several orders converted from one quote get one each.
 //
+// POL is asked after the checks of TRD's own rows (who sees the order, the draft at
+// expected_version, its source, the formalization approval, the order review) and before the
+// upstream guards, which lock rows of other contexts and run in TRD's transaction only with the
+// acknowledgement of the risks they find (S7-12 batch 2, review round): an activation refused there
+// after POL answered leaves the number with the order ID, and the order's next activation takes it.
+//
 // The command names no sequence: the company's numbering rule in force for document type order
 // numbers the order, and there is no other way (the owner's decision of 2026-12-02) — not the
 // quote's number in its place, not the standard template, not a retired rule. An order that has
-// its number (its S/C was generated first, or an activation was rolled back after POL answered)
-// keeps it whatever happened to the rule since. A company with no rule in force for orders is
+// its number (its S/C was generated first, or an activation was rolled back or refused by an
+// upstream guard after POL answered) keeps it whatever happened to the rule since. A company with no rule in force for orders is
 // refused CONFIG_NOT_ACTIVE, and one that has several from before that invariant
 // BUSINESS_KEY_CONFLICT, at /args/order_id, each with a reason that says what an administrator
 // does (设置 › 单据编号); the order stays a draft and nothing is taken.

@@ -54,9 +54,9 @@ func commitmentView(c *commitment.Commitment, now time.Time) api.CommitmentView 
 	}
 	v.Revision, v.Lines, v.Revisions, v.CancelEvidence = c.Revision, []api.CommitmentLineView{}, []api.RevisionView{}, []api.Evidence{}
 	for _, r := range c.Revisions {
-		v.Revisions = append(v.Revisions, api.RevisionView{Revision: r.Number, Kind: r.Kind, ChangeID: r.ChangeID, OrderRevision: r.OrderRevision,
-			OrderHash: r.OrderHash, DocumentHash: r.DocumentHash, Lines: revisionLines(r.Lines), CreatedBy: r.By, CreatedAt: r.At,
-			AuthorityEpoch: r.Epoch})
+		v.Revisions = append(v.Revisions, api.RevisionView{Revision: r.Number, Kind: r.Kind, ChangeID: r.ChangeID, ChangeNumber: r.ChangeNumber,
+			OrderRevision: r.OrderRevision, OrderHash: r.OrderHash, DocumentHash: r.DocumentHash, Lines: revisionLines(r.Lines), CreatedBy: r.By,
+			CreatedAt: r.At, AuthorityEpoch: r.Epoch})
 	}
 	if x := c.Cancellation; x != nil {
 		v.CancelledBy, v.CancelledAt, v.CancelEpoch, v.CancelReason, v.CancelEvidence = x.By, x.At, x.Epoch, x.Reason, evidenceView(x.Evidence)

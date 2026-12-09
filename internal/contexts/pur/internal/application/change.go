@@ -2,12 +2,14 @@ package application
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/domain/allocation"
@@ -248,16 +250,21 @@ type heldChange struct {
 // lockChange locks the commitment of change id FOR UPDATE, then its draft's allocation roots, then
 // the change row.
 func lockChange(ctx context.Context, exec bentopg.Executor, id string) (heldChange, error) {
+	return holdChange(ctx, exec, id, postgres.ForUpdate)
+}
+
+// holdChange is lockChange with the lock given (postgres.NoLock: the rows as they stand).
+func holdChange(ctx context.Context, exec bentopg.Executor, id string, lock postgres.Lock) (heldChange, error) {
 	sc := scope(ctx)
 	cid, err := postgres.ChangeCommitment(ctx, exec, sc, id)
 	if err != nil || cid == "" {
 		return heldChange{}, err
 	}
-	l, err := lockCommitment(ctx, exec, cid, true)
+	l, err := holdCommitment(ctx, exec, cid, true, lock)
 	if err != nil || l.c == nil {
 		return heldChange{l: l}, err
 	}
-	x, err := postgres.LoadChange(ctx, exec, sc, id, postgres.ForUpdate)
+	x, err := postgres.LoadChange(ctx, exec, sc, id, lock)
 	return heldChange{l: l, x: x}, err
 }
 
@@ -551,17 +558,57 @@ func (s Service) DecideCommitmentChange(ctx context.Context, cmd api.DecideCommi
 	return s.changeReceipt(ctx, res)
 }
 
+// errNumberNotPrepared is how the transaction of purchase.commitment.change.apply says that it would
+// apply the change and its preparation took no number, because the change as read was one the
+// application would refuse and a command that committed meanwhile changed that (a decision and an
+// application sent at once). It never leaves ApplyCommitmentChange: the command is prepared again.
+var errNumberNotPrepared = errors.New("pur: the change became appliable after its number was to be prepared")
+
 // applyChange runs purchase.commitment.change.apply.
 type applyChange struct {
-	s   Service
-	cmd api.ApplyCommitmentChange
-	f   revisionFacts
-	h   heldChange
+	s      Service
+	cmd    api.ApplyCommitmentChange
+	f      revisionFacts
+	h      heldChange
+	number string // the change's number POL issued in the preparation (S7-12)
 }
 
+// Prepare reads the facts the proposed revision is prepared again on (changeFacts, the upstream
+// contexts' lookups, no lock) and judges the application on the commitment, its allocation roots and
+// the change as read with judge, without the upstream guards: who sees it first, so that nothing is
+// asked of POL in the name of an actor who does not see the change, then the change's own state and
+// version, the verified deliveries, the revision prepared again on the facts as read and the moves of
+// the allocation. When that passes, POL issues the change's number (S7-12; number.issue as the
+// applying human, NumberIssue v1, R48; document type purchase_order_change and no sequence: the
+// company's rule in force for the type, no other; business reference the change ID). An application
+// the state as read refuses takes no number: the transaction judges it, as before. The upstream guards
+// (CAT, CST, POL, PTY, SUP, TRD's OrderGuard v1) run in the transaction only, in the lock order they
+// always had: the preparation holds no row of another context (S7-12 review round). An application
+// one of them refuses after the number was issued leaves the number with the change for its next
+// application; a change never applied leaves a gap.
 func (h *applyChange) Prepare(ctx context.Context) error {
+	h.f, h.number = revisionFacts{}, ""
 	var err error
-	h.f, err = h.s.changeFacts(ctx, h.cmd.ChangeID)
+	if h.f, err = h.s.changeFacts(ctx, h.cmd.ChangeID); err != nil {
+		return err
+	}
+	appliable := false
+	err = h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		held, err := holdChange(ctx, exec, h.cmd.ChangeID, postgres.NoLock)
+		if err != nil {
+			return err
+		}
+		if _, err = h.judge(ctx, exec, d, held, kernel.Instant(h.s.Clock.Now()), false); err != nil {
+			return err
+		}
+		appliable = held.x.Number == ""
+		return nil
+	})
+	if err != nil || !appliable {
+		return passed(err) // the transaction decides, and takes no number
+	}
+	h.number, err = h.s.issueNumber(ctx, api.CommandApplyCommitmentChange, h.cmd.IdempotencyKey, polapi.DocumentTypePurchaseOrderChange,
+		h.cmd.ChangeID, "/args/change_id")
 	return err
 }
 
@@ -571,65 +618,97 @@ func (h *applyChange) Lock(ctx context.Context, exec bentopg.Executor) error {
 	return err
 }
 
+// judged is what an application decided before anything is written: the revision prepared again,
+// what the commitment's deliveries verified, and the allocation roots moved to the revision's
+// quantities, sorted.
+type judged struct {
+	p        *draft.Prepared
+	verified map[string]kernel.Decimal
+	touched  []*allocation.Allocation
+}
+
+// judge judges the application on held — the commitment, its draft and allocation roots and the
+// change, as read or as locked — at now, every check in the order Apply states, and moves held's
+// allocation roots to the revision's quantities. guards runs the upstream guards, which only the
+// transaction does: they lock rows of other contexts FOR SHARE.
+func (h *applyChange) judge(ctx context.Context, exec bentopg.Executor, d authorization.Decision, held heldChange, now time.Time,
+	guards bool) (judged, error) {
+	var out judged
+	if err := changeDraft(ctx, d, held); err != nil {
+		return out, err
+	}
+	c, dr, x := held.l.c, held.l.dr, held.x
+	if err := x.Appliable(h.cmd.ExpectedVersion, c); err != nil {
+		return out, err
+	}
+	var err error
+	if out.verified, err = postgres.VerifiedOfCommitment(ctx, exec, scope(ctx), c.ID, ""); err != nil {
+		return out, err
+	}
+	if err = keeps(x.Lines, out.verified, lineOrder(x), "/change/"); err != nil {
+		return out, err
+	}
+	if out.p, err = h.s.revise(ctx, h.f, c, dr, held.l.roots, x.Prepared.By, x.Prepared.Epoch, now, "/change/"); err != nil {
+		return out, err
+	}
+	if err = draft.RecomputeRevision(x.Document, out.p, "/args/change_id"); err != nil {
+		return out, err
+	}
+	if guards {
+		if _, err = h.s.guardRevision(ctx, exec, out.p, "/change/", now); err != nil {
+			return out, err
+		}
+	}
+	// The revision was prepared against the allocation without the draft's entries; the roots move to
+	// the revision's quantities, each under one version.
+	prepared := map[allocation.Key]*allocation.Allocation{}
+	for _, a := range out.p.Allocations {
+		prepared[a.Key] = a
+	}
+	for _, l := range x.Lines {
+		key := allocation.Key{OrderID: dr.OrderID, LineID: l.OrderLineID}
+		a := held.l.roots[key]
+		if a == nil {
+			return out, kernel.Reject(kernel.CodeReferenceInvalid, "/args/change_id", "The commitment's allocation is missing")
+		}
+		revision, demand := a.OrderRevision, a.Demand
+		if j := prepared[key]; j != nil {
+			revision, demand = j.OrderRevision, j.Demand
+		}
+		if err = a.Move(dr.ID, c.Revision+1, l.Allocated, revision, a.Unit, demand, now, "/change/lines"); err != nil {
+			return out, err
+		}
+		out.touched = append(out.touched, a)
+	}
+	allocation.Sort(out.touched)
+	return out, nil
+}
+
 // Apply refuses, in this order: a change the applier does not see (NOT_FOUND), a draft not intact
 // (REFERENCE_INVALID), Appliable's refusals (VERSION_CONFLICT, INVALID_STATE,
 // PURCHASE_COMMITMENT_CHANGE_STALE), a line below its verified deliveries
 // (SUPPLIER_DELIVERY_EXCEEDED), revise's refusals on the allocation roots as they are now (an increase
 // another draft has taken the room for since is PURCHASE_ALLOCATION_EXCEEDED), a proposed revision
-// that is no longer equal (PURCHASE_DRAFT_STALE) and the upstream guards'. Then the commitment moves
-// to the change's revision, issued again; the allocation entries of the revision it replaces are
-// released and those of the new one taken.
+// that is no longer equal (PURCHASE_DRAFT_STALE), the upstream guards' and the allocation's. Then the
+// commitment moves to the change's revision, issued again; the allocation entries of the revision it
+// replaces are released and those of the new one taken; the change takes the number its preparation
+// had POL issue (S7-12).
 func (h *applyChange) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 	sc := scope(ctx)
-	if err := changeDraft(ctx, d, h.h); err != nil {
-		return action.Outcome{}, err
-	}
-	c, dr, x := h.h.l.c, h.h.l.dr, h.h.x
-	if err := x.Appliable(h.cmd.ExpectedVersion, c); err != nil {
-		return action.Outcome{}, err
-	}
-	verified, err := postgres.VerifiedOfCommitment(ctx, exec, sc, c.ID, "")
-	if err != nil {
-		return action.Outcome{}, err
-	}
-	if err = keeps(x.Lines, verified, lineOrder(x), "/change/"); err != nil {
-		return action.Outcome{}, err
-	}
 	now := kernel.Instant(h.s.Clock.Now())
-	p, err := h.s.revise(ctx, h.f, c, dr, h.h.l.roots, x.Prepared.By, x.Prepared.Epoch, now, "/change/")
+	j, err := h.judge(ctx, exec, d, h.h, now, true)
 	if err != nil {
 		return action.Outcome{}, err
 	}
-	if err = draft.RecomputeRevision(x.Document, p, "/args/change_id"); err != nil {
-		return action.Outcome{}, err
+	if h.number == "" {
+		return action.Outcome{}, errNumberNotPrepared
 	}
-	if _, err = h.s.guardRevision(ctx, exec, p, "/change/", now); err != nil {
-		return action.Outcome{}, err
-	}
-	// The preparation judged the allocation without the draft's entries; the stored roots move to the
-	// revision's quantities, each under one version.
-	judged := map[allocation.Key]*allocation.Allocation{}
-	for _, a := range p.Allocations {
-		judged[a.Key] = a
-	}
-	var touched []*allocation.Allocation
-	for _, l := range x.Lines {
-		key := allocation.Key{OrderID: dr.OrderID, LineID: l.OrderLineID}
-		a := h.h.l.roots[key]
-		if a == nil {
-			return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/change_id", "The commitment's allocation is missing")
-		}
-		revision, demand := a.OrderRevision, a.Demand
-		if j := judged[key]; j != nil {
-			revision, demand = j.OrderRevision, j.Demand
-		}
-		if err = a.Move(dr.ID, c.Revision+1, l.Allocated, revision, a.Unit, demand, now, "/change/lines"); err != nil {
-			return action.Outcome{}, err
-		}
-		touched = append(touched, a)
-	}
-	allocation.Sort(touched)
+	c, x, verified, touched := h.h.l.c, h.h.x, j.verified, j.touched
 	r := c.Apply(x, commitment.Act{By: d.Actor, Epoch: d.Epoch, At: now})
+	if err = x.TakeNumber(h.number); err != nil {
+		return action.Outcome{}, err
+	}
+	r.ChangeNumber = x.Number
 	if err = postgres.SaveCommitment(ctx, exec, sc, c, now); err != nil {
 		return action.Outcome{}, err
 	}
@@ -646,20 +725,38 @@ func (h *applyChange) Apply(ctx context.Context, exec bentopg.Executor, d author
 	}
 	event := commitmentEvent(c, api.EventPurchaseCommitmentChanged, map[string]any{"order_revision": r.OrderRevision, "order_hash": r.OrderHash,
 		"change_id": x.ID, "change_hash": x.Hash, "revision": r.Number, "base_revision": x.BaseRevision, "po_number": poNumber(c),
-		"commitment_status": c.Status, "fulfilled": commitment.Fulfilled(r.Lines, verified), "lines": lines, "applied_by": d.Actor.ID})
+		"commitment_status": c.Status, "fulfilled": commitment.Fulfilled(r.Lines, verified), "lines": lines, "applied_by": d.Actor.ID,
+		"change_number": x.Number}) // the change's formal number (S7-12)
 	return changeOutcome(x, event), nil
 }
 
 // ApplyCommitmentChange makes an approved change the commitment's next revision
-// (purchase.commitment.change.apply; PUR-INV-011). Human only.
+// (purchase.commitment.change.apply; PUR-INV-011) and gives the change its formal number (S7-12).
+// Human only.
+//
+// Prepared again when the transaction would apply a change its preparation took no number for
+// (errNumberNotPrepared): the command that made the change appliable has committed by then — the
+// transaction waited for it on the commitment root — so the next preparation reads it appliable. A
+// third finding is not expected; it is answered as the conflict a caller retries on.
 func (s Service) ApplyCommitmentChange(ctx context.Context, cmd api.ApplyCommitmentChange) (api.ChangeReceipt, error) {
-	h := &applyChange{s: s, cmd: cmd}
-	res, err := s.run(ctx, action.Command{Name: api.CommandApplyCommitmentChange, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ChangeID},
-		cmd, cmd.Validate(), h)
-	if err != nil {
-		return api.ChangeReceipt{}, err
+	for attempt := 1; ; attempt++ {
+		h := &applyChange{s: s, cmd: cmd}
+		res, err := s.run(ctx, action.Command{Name: api.CommandApplyCommitmentChange, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ChangeID},
+			cmd, cmd.Validate(), h)
+		if errors.Is(err, errNumberNotPrepared) {
+			if attempt < 3 {
+				continue
+			}
+			err = kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
+			if auditErr := s.Ledger.AuditRejected(ctx, api.CommandApplyCommitmentChange, cmd.ChangeID, kernel.CodeVersionConflict); auditErr != nil {
+				err = errors.Join(err, auditErr)
+			}
+		}
+		if err != nil {
+			return api.ChangeReceipt{}, err
+		}
+		return s.changeReceipt(ctx, res)
 	}
-	return s.changeReceipt(ctx, res)
 }
 
 // cancelCommand runs purchase.commitment.cancel.

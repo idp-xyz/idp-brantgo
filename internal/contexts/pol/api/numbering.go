@@ -37,7 +37,8 @@ type DocumentType struct {
 // documentCatalogue is the table of numbering design chapter 02 (docs/00_START_HERE/tools/data/
 // document_numbering_design.json, which a test holds equal to this). The annual standard is
 // PREFIX-{yyyy}-{seq:6}, the monthly one PREFIX-{yyyy}{mm}-{seq:5}; no two standards can form the
-// same number. NumberedBy is read from the code of TRD, PUR, FUL and INQ, not from the design.
+// same number. NumberedBy is read from the code of TRD, PUR, FUL, INQ, SUP and MFG, not from the
+// design.
 var documentCatalogue = []DocumentType{
 	{DocumentTypeQuote, "报价", "trd", []string{"quote.activate", "quote.replace"}, []string{"quote.activate", "quote.replace"}, "QT-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypePurchaseOrder, "采购订单", "pur", []string{"purchase.commitment.issue"}, []string{"purchase.commitment.issue"}, "PO-{yyyy}-{seq:6}", ResetAnnual},
@@ -45,14 +46,21 @@ var documentCatalogue = []DocumentType{
 	{DocumentTypePackingList, "装箱单", "ful", []string{"shipment_document.prepare"}, []string{"shipment_document.prepare"}, "PL-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeProformaInvoice, "形式发票", "trd", []string{"order.document.generate"}, []string{"order.document.generate"}, "PI-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeRfq, "客户询价", "inq", []string{"rfq.confirm_scope"}, []string{"rfq.confirm_scope"}, "INQ-{yyyy}-{seq:6}", ResetAnnual},
-	{DocumentTypeSupplierRfq, "供应商询价", "sup", []string{"supplier_rfq.save_draft"}, nil, "RFQ-{yyyy}-{seq:6}", ResetAnnual},
+	// A supplier RFQ takes its number when it is saved and has none (S7-12 batch 2): the number is on
+	// what is sent to the supplier. A draft saved before supplier RFQs were numbered and issued
+	// without being saved again takes it as it is issued (the review round of batch 2), so
+	// supplier_rfq.record_issued numbers it too.
+	{DocumentTypeSupplierRfq, "供应商询价", "sup", []string{"supplier_rfq.save_draft"}, []string{"supplier_rfq.save_draft", "supplier_rfq.record_issued"},
+		"RFQ-{yyyy}-{seq:6}", ResetAnnual},
 	// One sales order has one number of this type (S7-12): the order takes it when it is activated,
 	// and its sales contract document carries the same one, whichever of the two commands comes
 	// first (the business reference of both is the order ID).
 	{DocumentTypeOrder, "销售订单（销售合同）", "trd", []string{"order.activate"}, []string{"order.activate", "order.document.generate"}, "SC-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeOrderAmendment, "合同变更", "trd", []string{"order.amendment.apply"}, []string{"order.amendment.apply"}, "SCA-{yyyy}-{seq:6}", ResetAnnual},
-	{DocumentTypePurchaseOrderChange, "采购订单变更", "pur", []string{"purchase.commitment.change.apply"}, nil, "POA-{yyyy}-{seq:6}", ResetAnnual},
-	{DocumentTypeSupplierDelivery, "供应商交货单", "pur", []string{"supplier_delivery.verify"}, nil, "SDN-{yyyy}-{seq:6}", ResetAnnual},
+	{DocumentTypePurchaseOrderChange, "采购订单变更", "pur", []string{"purchase.commitment.change.apply"}, []string{"purchase.commitment.change.apply"},
+		"POA-{yyyy}-{seq:6}", ResetAnnual},
+	{DocumentTypeSupplierDelivery, "供应商交货单", "pur", []string{"supplier_delivery.verify"}, []string{"supplier_delivery.verify"}, "SDN-{yyyy}-{seq:6}",
+		ResetAnnual},
 	{DocumentTypeInspection, "验货报告", "qlt", []string{"inspection.record"}, nil, "QC-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeSalesStatement, "客户对账单", "stl", []string{"settlement.confirm"}, nil, "ARS-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypePurchaseStatement, "供应商对账单", "stl", []string{"settlement.confirm"}, nil, "APS-{yyyy}{mm}-{seq:5}", ResetMonthly},
@@ -66,7 +74,8 @@ var documentCatalogue = []DocumentType{
 	{DocumentTypeStockReceipt, "入库单", "stk", []string{"stock.receive"}, nil, "GRN-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypeStockIssue, "出库单", "stk", []string{"stock.issue"}, nil, "GIN-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypeStockAdjustment, "库存调整单", "stk", []string{"stock.adjust"}, nil, "SAJ-{yyyy}{mm}-{seq:5}", ResetMonthly},
-	{DocumentTypeSubcontractOrder, "委外加工单", "mfg", []string{"subcontract_order.issue"}, nil, "SUB-{yyyy}-{seq:6}", ResetAnnual},
+	{DocumentTypeSubcontractOrder, "委外加工单", "mfg", []string{"subcontract_order.issue"}, []string{"subcontract_order.issue"}, "SUB-{yyyy}-{seq:6}",
+		ResetAnnual},
 	{DocumentTypeClaim, "索赔", "clm", []string{"claim.open"}, nil, "CLM-{yyyy}-{seq:6}", ResetAnnual},
 }
 

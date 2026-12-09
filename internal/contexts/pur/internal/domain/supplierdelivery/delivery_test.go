@@ -309,3 +309,44 @@ func TestCodes(t *testing.T) {
 		}
 	}
 }
+
+// A delivery takes its formal number (S7-12; document type supplier_delivery) as a claim of it is
+// verified, once: not as a claim, not as it is rejected, only a document number as POL issues them,
+// and a corrected delivery verified again keeps the number it has (the application asks POL for
+// none then). The supplier's own reference on the claim is not touched.
+func TestADeliveryTakesItsNumberOnceWhenVerified(t *testing.T) {
+	d := recorded(t, "60", "")
+	if err := d.TakeNumber("SDN-2026-00001"); err == nil || d.Number != "" {
+		t.Fatal("a claim took a number")
+	}
+	rejected := recorded(t, "60", "")
+	rejected.Reject(Act{By: verifier, Epoch: 4, At: now, Reason: "No evidence"})
+	if err := rejected.TakeNumber("SDN-2026-00001"); err == nil || rejected.Number != "" {
+		t.Fatal("a rejection took a number")
+	}
+	if err := d.Verify(verification(t, nil, "L1", "60"), act(verifier)); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "sdn-2026-1", "-SDN1", "SDN 1"} {
+		if err := d.TakeNumber(bad); err == nil || d.Number != "" {
+			t.Fatalf("%q was taken as a number", bad)
+		}
+	}
+	if err := d.TakeNumber("SDN-2026-00001"); err != nil || d.Number != "SDN-2026-00001" {
+		t.Fatalf("%q, %v", d.Number, err)
+	}
+	if err := d.TakeNumber("SDN-2026-00002"); err == nil || d.Number != "SDN-2026-00001" {
+		t.Fatalf("a second number: %q, %v", d.Number, err)
+	}
+	correction := claimOf(t, "40", "")
+	correction.Reason, correction.RequestHash, correction.SupplierReference = "The receipt counted 40", "hash.2", "DN-778"
+	if err := d.Correct(2, correction, inputs(t, other)); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Verify(verification(t, nil, "L1", "40"), act(verifier)); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.TakeNumber("SDN-2026-00002"); err == nil || d.Number != "SDN-2026-00001" || d.Versions[1].SupplierReference != "DN-778" {
+		t.Fatalf("the corrected delivery: %q, %q, %v", d.Number, d.Versions[1].SupplierReference, err)
+	}
+}

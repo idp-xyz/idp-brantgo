@@ -551,11 +551,13 @@ type amendmentApplied struct {
 //     caller sees them (and the root's object control): an actor who does not see the order is
 //     answered NOT_FOUND before anything is read upstream or asked of POL in their name;
 //  2. reads what the application re-checks upstream (amendmentInputs, the industry policy);
-//  3. when the order as read says the amendment is one the transaction goes on to apply (approved
-//     at the expected version, on an active order it is not stale for), runs every check of the
-//     transaction on the order as read (apply, below), so that a refusal costs no number — the
-//     shipments, the quantity placed and the credit are read there without the locks the
-//     transaction reads them under, which the transaction then repeats;
+//  3. reads the order again and asks whether the amendment is one the transaction goes on to apply
+//     (approved at the expected version, on an active order it is not stale for) — what needs no
+//     lock of another context. Since the review round of S7-12 batch 2 the preparation runs none of
+//     the upstream guards (the sample approvals, CAT, POL, STL's credit): they lock rows of other
+//     contexts FOR SHARE, which a transaction does only after it locked its own root, so they run
+//     in the transaction alone; an application one of them refuses after the number was issued
+//     leaves the number with the amendment for its next application;
 //  4. has POL issue the amendment's number (number.issue as the applying human, NumberIssue v1,
 //     R15). POL returns the number a business reference has, so an application that does not
 //     commit and is sent again applies with the same number.
@@ -685,8 +687,12 @@ func (s Service) ApplyAmendment(ctx context.Context, cmd api.ApplyAmendment) (ap
 		if h.industry, err = s.orderIndustryOf(ctx, cmd.OrderID); err != nil {
 			return err
 		}
-		// The application as the transaction will judge it, on the order as read: an amendment that
-		// is not applied takes no number.
+		// The application on the order as read, as far as it is judged without the locks of other
+		// contexts (S7-12 review round): who sees the order, and the amendment approved at the expected
+		// version on an active order it is not stale for. The checks that read upstream under a lock
+		// (the sample approvals, CAT, POL, the credit) run in the transaction only, where they always
+		// ran; an application one of them refuses after the number was issued leaves the number with
+		// the amendment for its next application.
 		wanted := false
 		err = s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 			x, err := read(ctx, exec)
@@ -696,15 +702,11 @@ func (s Service) ApplyAmendment(ctx context.Context, cmd api.ApplyAmendment) (ap
 			if err = x.admit(ctx, exec, d, "/args/order_id"); err != nil {
 				return err
 			}
-			if !applicable(x.o, x.o.Amendment(cmd.AmendmentID)) {
-				return nil // the transaction decides, and takes no number
-			}
-			wanted = true
-			_, err = apply(ctx, exec, d, x, s.Clock.Now())
-			return err
+			wanted = applicable(x.o, x.o.Amendment(cmd.AmendmentID))
+			return nil
 		})
 		if err != nil || !wanted {
-			return err
+			return err // the transaction decides, and takes no number
 		}
 		number, err = s.issueNumber(ctx, api.CommandApplyAmendment, cmd.IdempotencyKey, polapi.DocumentTypeOrderAmendment,
 			api.AmendmentRef(cmd.OrderID, cmd.AmendmentID), "/args/amendment_id")

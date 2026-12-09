@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -97,5 +98,30 @@ func TestReferencesAndQueries(t *testing.T) {
 		if r := Reject(code, "/x"); r.Code != code || r.Fields[0].Path != "/x" {
 			t.Fatal(r)
 		}
+	}
+}
+
+// A command that takes a number by document type answers POL's refusals at the member that names its
+// document (S7-12): the refusals of the rule at /args/document_type keep POL's reason, and a
+// PERMISSION_DENIED — the actor holds the command and not number.issue — names the permission it
+// lacks. Anything else is POL's answer as it is.
+func TestAtDocument(t *testing.T) {
+	noRule := Reject(CodeConfigNotActive, "/args/document_type")
+	noRule.Fields[0].Reason = "publish one in 设置 › 单据编号"
+	got := AtDocument(noRule, "/args/change_id")
+	if r, _ := kernel.AsRejection(got); code(got) != "CONFIG_NOT_ACTIVE /args/change_id" || r.Fields[0].Reason != "publish one in 设置 › 单据编号" ||
+		noRule.Fields[0].Path != "/args/document_type" {
+		t.Fatalf("a refusal of the rule: %v", got)
+	}
+	denied := errors.Join(kernel.Reject(kernel.CodePermissionDenied, "/", ""), errors.New("authorization: forbidden"))
+	got = AtDocument(denied, "/args/id")
+	if r, _ := kernel.AsRejection(got); code(got) != "PERMISSION_DENIED /args/id" || r.Fields[0].Reason != NumberPermissionReason ||
+		r.Category != kernel.CategoryForbidden || len(NumberPermissionReason) > 200 {
+		t.Fatalf("a PERMISSION_DENIED: %v", got)
+	}
+	other := kernel.Reject(kernel.CodeReferenceInvalid, "/args/sequence", "")
+	plain := errors.New("connection reset")
+	if r, _ := kernel.AsRejection(AtDocument(other, "/args/id")); r != other || !errors.Is(AtDocument(plain, "/args/id"), plain) {
+		t.Fatal("anything else is changed")
 	}
 }

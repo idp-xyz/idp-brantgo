@@ -19,7 +19,7 @@ import (
 const changeColumns = `change_id, commitment_id, status, row_version, base_revision, draft_id, order_id, order_revision, order_hash,
 	supplier_id, currency, supply_valid_until, request, request_hash, document, change_hash, reason, evidence, prepared_by_kind,
 	prepared_by_id, prepare_epoch, prepared_at, decided_by_kind, decided_by_id, decide_epoch, decided_at, decision, decision_reason,
-	acknowledgements, applied_by_kind, applied_by_id, apply_epoch, applied_at, applied_revision`
+	acknowledgements, applied_by_kind, applied_by_id, apply_epoch, applied_at, applied_revision, coalesce(number, '')`
 
 func scanChange(r row) (*commitment.Change, error) {
 	x := &commitment.Change{}
@@ -30,7 +30,7 @@ func scanChange(r row) (*commitment.Change, error) {
 	if err := r.Scan(&x.ID, &x.CommitmentID, &x.Status, &x.RowVersion, &x.BaseRevision, &x.DraftID, &x.OrderID, &x.OrderRevision, &x.OrderHash,
 		&x.SupplierID, &x.Currency, &x.SupplyValidUntil, &request, &x.RequestHash, &document, &x.Hash, &x.Reason, &evidence, &pKind,
 		&x.Prepared.By.ID, &x.Prepared.Epoch, &x.Prepared.At, &dKind, &dID, &dEpoch, &dAt, &decision, &dReason, &acks, &aKind, &aID, &aEpoch,
-		&aAt, &applied); err != nil {
+		&aAt, &applied, &x.Number); err != nil {
 		return nil, err
 	}
 	x.Stored, x.Request, x.Document = x.RowVersion, []byte(request), []byte(document)
@@ -151,8 +151,8 @@ func InsertChange(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	return nil
 }
 
-// SaveChange writes x's state, decision and application if the stored row is still at the version
-// it was loaded at (ErrConflict otherwise).
+// SaveChange writes x's state, decision, application and number if the stored row is still at the
+// version it was loaded at (ErrConflict otherwise).
 func SaveChange(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, x *commitment.Change, at time.Time) error {
 	var dKind, dID, decision, dReason, acks *string
 	var dEpoch *int64
@@ -175,10 +175,11 @@ func SaveChange(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	}
 	tag, err := exec.Exec(ctx, `UPDATE brant_pur.purchase_commitment_change SET status = $4, row_version = $5, decided_by_kind = $6,
 		decided_by_id = $7, decide_epoch = $8, decided_at = $9, decision = $10, decision_reason = $11, acknowledgements = $12,
-		applied_by_kind = $13, applied_by_id = $14, apply_epoch = $15, applied_at = $16, applied_revision = $17, updated_at = $18
+		applied_by_kind = $13, applied_by_id = $14, apply_epoch = $15, applied_at = $16, applied_revision = $17, updated_at = $18,
+		number = nullif($20, '')
 		WHERE tenant_id = $1 AND company_id = $2 AND change_id = $3 AND row_version = $19`,
 		string(scope.Tenant), string(scope.Company), x.ID, x.Status, x.RowVersion, dKind, dID, dEpoch, dAt, decision, dReason, acks,
-		aKind, aID, aEpoch, aAt, applied, at, x.Stored)
+		aKind, aID, aEpoch, aAt, applied, at, x.Stored, x.Number)
 	if err == nil && tag.RowsAffected() != 1 {
 		err = ErrConflict
 	}

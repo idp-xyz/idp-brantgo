@@ -136,6 +136,39 @@ func TestChangeAppliesTheNextRevision(t *testing.T) {
 	}
 }
 
+// A change takes its formal number (S7-12; document type purchase_order_change) as it is applied,
+// once: not as a draft or approved, not a second time, and only a document number as POL issues
+// them. A cancellation has no number of its own.
+func TestAChangeTakesItsNumberOnceWhenApplied(t *testing.T) {
+	c := issued(t, fixture())
+	x := changeOf(t, c, buyer, lineQ("110", "0"))
+	if err := x.TakeNumber("POA-2026-00001"); err == nil || x.Number != "" {
+		t.Fatal("a draft took a number")
+	}
+	if err := x.Approve(nil, nil, Act{By: reviewer, At: now.Add(2 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.TakeNumber("POA-2026-00001"); err == nil || x.Number != "" {
+		t.Fatal("an approved change took a number")
+	}
+	c.Apply(x, Act{By: buyer, Epoch: 8, At: now.Add(3 * time.Hour)})
+	for _, bad := range []string{"", "poa-2026-1", "-POA1", "POA 1"} {
+		if err := x.TakeNumber(bad); err == nil || x.Number != "" {
+			t.Fatalf("%q was taken as a number", bad)
+		}
+	}
+	if err := x.TakeNumber("POA-2026-00001"); err != nil || x.Number != "POA-2026-00001" {
+		t.Fatalf("%q, %v", x.Number, err)
+	}
+	if err := x.TakeNumber("POA-2026-00002"); err == nil || x.Number != "POA-2026-00001" {
+		t.Fatalf("a second number: %q, %v", x.Number, err)
+	}
+	r, err := c.Cancel(c.RowVersion, []LineQuantity{lineQ("110", "0")}, nil, nil, Act{By: buyer, At: now.Add(4 * time.Hour), Reason: "x"}, nil)
+	if err != nil || r.ChangeID != "" || r.ChangeNumber != "" {
+		t.Fatalf("the cancellation: %+v, %v", r, err)
+	}
+}
+
 // PUR-INV-011 "已核实交付量不被变更或取消抹去" (PUR-INV-008): no revision buys less of a line than was
 // verified delivered (SUPPLIER_DELIVERY_EXCEEDED); a short receipt — exactly the verified quantity —
 // is fulfilled.

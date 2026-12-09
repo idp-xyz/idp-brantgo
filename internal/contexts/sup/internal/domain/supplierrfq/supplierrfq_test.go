@@ -49,3 +49,43 @@ func TestSupplierRfqStates(t *testing.T) {
 		t.Fatal("no request is answerable")
 	}
 }
+
+// A supplier RFQ takes its formal number (S7-12; document type supplier_rfq) when it is saved and has
+// none — a new request, or a draft saved before supplier RFQs were numbered —, once, and keeps it
+// through its issue and its closing; a request issued without one keeps none.
+func TestASupplierRfqTakesItsNumberOnceWhenSaved(t *testing.T) {
+	at := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	human := kernel.ActorRef{Kind: kernel.ActorHuman, ID: "buyer"}
+	evidence := []revision.Evidence{{SourceID: "email.1", Locator: "sent"}}
+	if !Unnumbered(nil) {
+		t.Fatal("a new request takes no number")
+	}
+	r := New("request.1", "buyer", "trade")
+	r.Replace([]byte(`{}`), "h1", human, 1, at)
+	if !Unnumbered(r) {
+		t.Fatal("a draft without a number takes none")
+	}
+	for _, bad := range []string{"", "rfq-2026-1", "-RFQ1", "RFQ 1"} {
+		if err := r.TakeNumber(bad); err == nil || r.Number != "" {
+			t.Fatalf("%q was taken as a number", bad)
+		}
+	}
+	if err := r.TakeNumber("RFQ-2026-00001"); err != nil || r.Number != "RFQ-2026-00001" || Unnumbered(r) {
+		t.Fatalf("%q, %v", r.Number, err)
+	}
+	r.Replace([]byte(`{"rfq_line_ids":["L1"]}`), "h2", human, 1, at)
+	if err := r.TakeNumber("RFQ-2026-00002"); err == nil || r.Number != "RFQ-2026-00001" {
+		t.Fatalf("a second number: %q, %v", r.Number, err)
+	}
+	r.RecordIssued(human, 3, "人工发送", evidence, at)
+	r.Close(human, 3, "已收到报价", evidence, at)
+	if r.Number != "RFQ-2026-00001" || Unnumbered(r) {
+		t.Fatalf("closed %+v", r)
+	}
+	old := New("request.old", "buyer", "trade")
+	old.Replace([]byte(`{}`), "h1", human, 1, at)
+	old.RecordIssued(human, 3, "人工发送", evidence, at)
+	if Unnumbered(old) || old.TakeNumber("RFQ-2026-00003") == nil || old.Number != "" {
+		t.Fatalf("an issued request without a number: %+v", old)
+	}
+}

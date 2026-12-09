@@ -47,7 +47,7 @@ func (s Service) ListSupplierRfqs(ctx context.Context, q api.SupplierRfqQuery) (
 	size, more, err := s.listRead(ctx, CommandListSupplierRfqs, q.Validate(), q.After, q.Limit,
 		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) (int, error) {
 			var err error
-			rows, err = postgres.ListSupplierRfqs(ctx, exec, scope(ctx), q.RfqID, q.SupplierID, q.Status, sight)
+			rows, err = postgres.ListSupplierRfqs(ctx, exec, scope(ctx), q.RfqID, q.SupplierID, q.Status, q.Number, sight)
 			return len(rows), err
 		})
 	if err != nil {
@@ -59,7 +59,7 @@ func (s Service) ListSupplierRfqs(ctx context.Context, q api.SupplierRfqQuery) (
 		out.Next = kernel.ListCursor{At: rows[size-1].UpdatedAt, ID: rows[size-1].ID}.String()
 	}
 	for _, r := range rows {
-		out.SupplierRfqs = append(out.SupplierRfqs, api.SupplierRfqSummary{SupplierRfqID: r.ID, Status: r.Status, RowVersion: r.RowVersion,
+		out.SupplierRfqs = append(out.SupplierRfqs, api.SupplierRfqSummary{SupplierRfqID: r.ID, Number: r.Number, Status: r.Status, RowVersion: r.RowVersion,
 			RfqID: r.RfqID, SupplierID: r.SupplierID, Lines: r.Lines, OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt})
 	}
 	return out, nil

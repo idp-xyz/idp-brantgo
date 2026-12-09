@@ -2,7 +2,7 @@
  "artifact": "IDP Brant Document Numbering Design Data",
  "version": "0.1",
  "date": "2026-12-02",
- "status": "机制与编号页面的后端在 main（拉取请求 #28、#29）；S7-12 第 1 批（客户询价、销售订单、合同变更取号）已建成于本机分支 s7/12a-sales-numbers（197324f），不在 main；页面在前端仓库，不是本档案的证据；其余 18 类单据的取号：已定、未建",
+ "status": "机制、编号页面的后端与 S7-12 第 1 批（客户询价、销售订单、合同变更）在 main（拉取请求 #28、#29、#30）；S7-12 第 2 批（供应商询价、采购订单变更、供应商交货单、委外加工单）已建成于本机分支 s7/12b-purchase-numbers（a01629d），不在 main；页面在前端仓库，不是本档案的证据；其余 14 类单据的取号：已定、未建",
  "code": {
   "what": "机制（S7-10）",
   "branch": "s7/10-platform-numbering",
@@ -77,7 +77,7 @@
   {
    "id": "ADR-BR-NUM-002",
    "title": "每一种会被人引用的业务单据都有正式编号",
-   "decision": "已有编号的五种之外，再给 21 类单据正式编号（含启用已登记而无人取号的 rfq，以及让订单取自己的号）。取号时机、默认模板与重置周期、前缀与不编号的范围见第 02 章的原则与表。 第 1 批（客户询价、销售订单、合同变更）已建成于本机分支 s7/12a-sales-numbers（197324f），不在 main；其余三批未开始。",
+   "decision": "已有编号的五种之外，再给 21 类单据正式编号（含启用已登记而无人取号的 rfq，以及让订单取自己的号）。取号时机、默认模板与重置周期、前缀与不编号的范围见第 02 章的原则与表。 第 1 批（客户询价、销售订单、合同变更）随拉取请求 #30 在 main；第 2 批（供应商询价、采购订单变更、供应商交货单、委外加工单）已建成于本机分支 s7/12b-purchase-numbers（a01629d），不在 main；其余两批未开始。",
    "by": "负责人决定范围（原话第 3 句“都需要”）；原则、逐单据的表与不编号的清单由主导者受负责人委托拟定（原话第 4 句），负责人看过后要求落成文档，没有提出异议",
    "supersedes": "—",
    "state": "DECIDED"
@@ -109,10 +109,10 @@
   {
    "id": "ADR-BR-NUM-006",
    "title": "用哪条编号规则是确定的：一种单据类型在一家公司里只有一条在用的规则，取号不选规则、不回退",
-   "decision": "config.publish 不发布同一单据类型的第二条规则：另一份配置已有该类型的已发布修订（在效的，或已发布而此刻不在有效期内的）时，答 BUSINESS_KEY_CONFLICT，指向 /args/data/document_type，理由里写出占着的那条规则；同一公司的编号规则发布本来就排队，两份同时发布只有一份成功。规则用它自己的新修订来改（计数接着发），或先退役再换一条。草稿的预览与目录里草稿的一行事先给出这个拒绝，并用 rule_of_type 指出那条规则。客户询价、销售订单、合同变更三条取号命令不带 sequence_ref，用该类型在用的规则；没有在用的规则就拒绝（CONFIG_NOT_ACTIVE），不占号，也没有任何东西顶替（标准模板、只是草稿的规则、已退役的规则、别的类型的规则、订单的来源报价号都不行）；两条都在用（只可能是这条规则之前就有的公司）就拒绝（BUSINESS_KEY_CONFLICT），直到退役到只剩一条，系统不替人选。单据取到的号不随规则以后的变化而改变：规则出了新修订、被退役、被另一条取代，已发的号照旧，同一业务引用再问取回原号。此前已经取号的五条命令保留它们的 sequence_ref（第 06 章）。",
+   "decision": "config.publish 不发布同一单据类型的第二条规则：另一份配置已有该类型的已发布修订（在效的，或已发布而此刻不在有效期内的）时，答 BUSINESS_KEY_CONFLICT，指向 /args/data/document_type，理由里写出占着的那条规则；同一公司的编号规则发布本来就排队，两份同时发布只有一份成功。规则用它自己的新修订来改（计数接着发），或先退役再换一条。草稿的预览与目录里草稿的一行事先给出这个拒绝，并用 rule_of_type 指出那条规则。按单据类型取号的命令（第 1 批的客户询价、销售订单、合同变更，第 2 批的供应商询价、采购订单变更、供应商交货单、委外加工单）不带 sequence_ref，用该类型在用的规则；没有在用的规则就拒绝（CONFIG_NOT_ACTIVE），不占号，也没有任何东西顶替（标准模板、只是草稿的规则、已退役的规则、别的类型的规则、订单的来源报价号都不行）；两条都在用（只可能是这条规则之前就有的公司）就拒绝（BUSINESS_KEY_CONFLICT），直到退役到只剩一条，系统不替人选。单据取到的号不随规则以后的变化而改变：规则出了新修订、被退役、被另一条取代，已发的号照旧，同一业务引用再问取回原号。此前已经取号的五条命令保留它们的 sequence_ref（第 06 章）。 第 1 批随拉取请求 #30 在 main；第 2 批在本机分支。",
    "by": "负责人决定（2026-12-02，原话第 6 句）；落成的做法（发布时拒绝第二条、命令去掉 sequence_ref、拒绝的理由与指向）由主导者拟定，代码单元实现，经一个独立代理只读评审",
    "supersedes": "设计第 06 章原先的“命令加可选的 sequence_ref”，与 order 一行的“两处须指同一个序列，否则 BUSINESS_KEY_CONFLICT”",
-   "state": "BUILT_BRANCH"
+   "state": "BUILT"
   }
  ],
  "principles": [
@@ -273,12 +273,12 @@
    "command": [
     "rfq.confirm_scope"
    ],
-   "state": "ISSUED_BRANCH",
+   "state": "ISSUED",
    "runBy": [
     "sales_clerk"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（本机分支 s7/12a-sales-numbers（197324f），不在 main）：确认范围（rfq.confirm_scope）时，在处理器的准备阶段、INQ 的事务之前取，用公司 rfq 类型在用的规则，业务引用是询价 ID；存在 brant_inq.customer_rfq.number（迁移 inq/000008），公司内唯一、写入后不可改；按 ID 读取、列表（过滤 ?number=）与事件 rfq_scope_confirmed.v1 都带它",
+   "today": "已取号（随拉取请求 #30 在 main）：确认范围（rfq.confirm_scope）时，在处理器的准备阶段、INQ 的事务之前取，用公司 rfq 类型在用的规则，业务引用是询价 ID；存在 brant_inq.customer_rfq.number（迁移 inq/000008），公司内唯一、写入后不可改；按 ID 读取、列表（过滤 ?number=）与事件 rfq_scope_confirmed.v1 都带它",
    "toBuild": "无（第 1 批）。原来写的“ConfirmRfqScope 加 sequence_ref”被负责人 2026-12-02 的决定取代：命令不带 sequence_ref（ADR-BR-NUM-006）",
    "note": "改动之前已确认、取消或关闭的询价没有号，之后也不补发",
    "template": "INQ-{yyyy}-{seq:6}",
@@ -296,16 +296,19 @@
    "command": [
     "supplier_rfq.save_draft"
    ],
-   "state": "REGISTERED",
+   "state": "ISSUED_BRANCH",
    "runBy": [
     "purchaser"
    ],
    "lackNumberIssue": [],
-   "today": "没有编号；supplier_rfq.record_issued 记的是“已经发出”，号码要在发出之前就有",
-   "toBuild": "第一次保存时取号（号码要印在发给供应商的询价上）；SUP 的取号端口；成员、列（UPDATE 授权）、迁移；SupplierRfqView、SupplierRfqSummary",
-   "note": "",
+   "today": "已取号（本机分支 s7/12b-purchase-numbers（a01629d），不在 main）：保存一份还没有编号的询价时（新询价的第一次保存，或改动之前保存的草稿的下一次保存）取号，号码印在发给供应商的询价上；这样的草稿不再保存而直接登记发出（supplier_rfq.record_issued）时，在发出时取号，所以从这一版起发出的每一份询价都有号；目录的 numbered_by 列出这两条命令。业务引用是供应商询价 ID；存在 brant_sup.supplier_rfq.number（迁移 sup/000004），公司内唯一、写入后不可改；按 ID 读取（有 200 响应的 schema）、列表（过滤 ?number=）与事件 supplier_rfq_issued.v1 带它",
+   "toBuild": "无（第 2 批）。原来写的“第一次保存时取号”落成为“保存或登记发出一份还没有编号的询价时”",
+   "note": "改动之前已发出或已关闭的询价没有号，之后也不补发；号码不在询价的内容与内容哈希里",
    "template": "RFQ-{yyyy}-{seq:6}",
-   "numberedBy": []
+   "numberedBy": [
+    "supplier_rfq.save_draft",
+    "supplier_rfq.record_issued"
+   ]
   },
   {
    "no": "3",
@@ -317,12 +320,12 @@
    "command": [
     "order.activate"
    ],
-   "state": "ISSUED_BRANCH",
+   "state": "ISSUED",
    "runBy": [
     "sales_clerk"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（本机分支 s7/12a-sales-numbers（197324f），不在 main）：订单生效（order.activate）或生成销售合同文件（order.document.generate），哪个先就由哪个取，业务引用都是订单 ID，所以订单与它的销售合同是同一个号；存在 brant_trd.sales_order.order_number（迁移 trd/000017），公司内唯一、写入后不可改；按 ID 读取与列表的 order_number、列表过滤 ?order_number=、事件 order_activated.v1 的 order_number。成员 number 与事件 order_prepared.v1、order_activated.v1 里的 number 仍是来源报价的号，quote_number 是它名副其实的名字",
+   "today": "已取号（随拉取请求 #30 在 main）：订单生效（order.activate）或生成销售合同文件（order.document.generate），哪个先就由哪个取，业务引用都是订单 ID，所以订单与它的销售合同是同一个号；存在 brant_trd.sales_order.order_number（迁移 trd/000017），公司内唯一、写入后不可改；按 ID 读取与列表的 order_number、列表过滤 ?order_number=、事件 order_activated.v1 的 order_number。成员 number 与事件 order_prepared.v1、order_activated.v1 里的 number 仍是来源报价的号，quote_number 是它名副其实的名字。生效的准备阶段只判断 TRD 自己的行（谁看得见、草稿与期望版本、来源、正式化审批、订单复核），然后问 POL 要号；上游守卫与风险确认只在 TRD 的事务里，被上游守卫拒绝的生效把号留给订单 ID，订单下一次生效取同一个号（第 2 批评审轮的第二轮，本机分支）",
    "toBuild": "无（第 1 批）。原来写的“两处须指同一个序列，否则 BUSINESS_KEY_CONFLICT”已被取代：生成合同时说明单据类型，业务引用已有号就取回原号，不论是哪一个序列发的",
    "note": "外贸里销售合同号与报价单号是两个号；一份报价可以分批下多张订单，各有各的号。改动之前的订单不补号；只有已经生成过销售合同文件的，迁移把那份合同的号抄到订单上（没有发新号）",
    "template": "SC-{yyyy}-{seq:6}",
@@ -341,12 +344,12 @@
    "command": [
     "order.amendment.apply"
    ],
-   "state": "ISSUED_BRANCH",
+   "state": "ISSUED",
    "runBy": [
     "order_reviewer"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（本机分支 s7/12a-sales-numbers（197324f），不在 main）：应用变更（order.amendment.apply）时，在可见性与能在读到的订单上做的检查都通过之后、TRD 的事务之前取；业务引用由订单 ID 与变更 ID 组成（trdapi.AmendmentRef：“订单 ID 的长度:订单 ID:变更 ID”，超过 64 个字符时是 amd. 加 60 位摘要）；存在 brant_trd.sales_order_amendment.number，订单读取的 amendments[].number 与事件 order_amended.v1 的 amendment_number。事务拿到号之后仍可能拒绝（出运、信用、样衣批准要在锁里判定），号留给这份变更的下一次应用；从未应用的变更留下空号",
+   "today": "已取号（随拉取请求 #30 在 main）：应用变更（order.amendment.apply）时，在应用人看得见订单、变更在期望版本已获批、订单在效且变更没有过期之后，TRD 的事务之前取（第 2 批评审轮起准备阶段不再运行上游守卫，本机分支）；业务引用由订单 ID 与变更 ID 组成（trdapi.AmendmentRef：“订单 ID 的长度:订单 ID:变更 ID”，超过 64 个字符时是 amd. 加 60 位摘要）；存在 brant_trd.sales_order_amendment.number，订单读取的 amendments[].number 与事件 order_amended.v1 的 amendment_number。事务拿到号之后仍可能拒绝（出运、信用、样衣批准与上游守卫都在锁里判定），号留给这份变更的下一次应用；从未应用的变更留下空号",
    "toBuild": "无（第 1 批）",
    "note": "改动之前已应用的变更没有号",
    "template": "SCA-{yyyy}-{seq:6}",
@@ -364,16 +367,18 @@
    "command": [
     "purchase.commitment.change.apply"
    ],
-   "state": "REGISTERED",
+   "state": "ISSUED_BRANCH",
    "runBy": [
     "purchaser"
    ],
    "lackNumberIssue": [],
-   "today": "没有编号",
-   "toBuild": "成员（PUR 已有取号端口）；列（UPDATE）；迁移；ChangeView、RevisionView",
-   "note": "采购订单取消不单独编号，引用原采购订单号",
+   "today": "已取号（本机分支 s7/12b-purchase-numbers（a01629d），不在 main）：应用变更（purchase.commitment.change.apply）时取号，业务引用是变更 ID；存在 brant_pur.purchase_commitment_change.number（迁移 pur/000008）；变更读取的 number、承诺读取的 revisions[].change_number、承诺的变更列表 [].number、事件 purchase_commitment_changed.v1 的 change_number（po_number 仍是采购订单的号）。没有按号过滤（PUR 没有变更的分页列表）；按号找单据用 GET /pol/issued_numbers?number=，业务引用就是变更 ID",
+   "toBuild": "无（第 2 批）",
+   "note": "采购订单取消不单独编号，引用原采购订单号；改动之前已应用的变更没有号",
    "template": "POA-{yyyy}-{seq:6}",
-   "numberedBy": []
+   "numberedBy": [
+    "purchase.commitment.change.apply"
+   ]
   },
   {
    "no": "6",
@@ -385,16 +390,18 @@
    "command": [
     "supplier_delivery.verify"
    ],
-   "state": "REGISTERED",
+   "state": "ISSUED_BRANCH",
    "runBy": [
     "purchaser"
    ],
    "lackNumberIssue": [],
-   "today": "没有我方编号；表里的 supplier_reference 是供应商自己的号",
-   "toBuild": "成员；列；迁移；DeliveryView",
-   "note": "",
+   "today": "已取号（本机分支 s7/12b-purchase-numbers（a01629d），不在 main）：核实（supplier_delivery.verify，结论为核实）一份还没有编号的交付时取号，也就是它的第一次核实；驳回不取号；之后核实的更正保留原号、不再问 POL。一份交付一个号，号在交付的根上（brant_pur.supplier_delivery.number，迁移 pur/000008）；交付读取与承诺的交付列表 deliveries[].number、事件 supplier_delivery_verified.v1 的 number。供应商自己的号仍在 versions[].supplier_reference，不变",
+   "toBuild": "无（第 2 批）",
+   "note": "改动之前已核实的交付，只有在发布之后核实它的更正时才取号",
    "template": "SDN-{yyyy}-{seq:6}",
-   "numberedBy": []
+   "numberedBy": [
+    "supplier_delivery.verify"
+   ]
   },
   {
    "no": "7",
@@ -679,16 +686,18 @@
    "command": [
     "subcontract_order.issue"
    ],
-   "state": "REGISTERED",
+   "state": "ISSUED_BRANCH",
    "runBy": [
     "purchaser"
    ],
    "lackNumberIssue": [],
-   "today": "没有编号；MFG 与 POL 没有关系",
-   "toBuild": "Context Map 新增 POL→MFG 并 make allowlist；取号端口；成员；INSERT 时写列；迁移；SubcontractView",
-   "note": "",
+   "today": "已取号（本机分支 s7/12b-purchase-numbers（a01629d），不在 main）：下达委外加工单（subcontract_order.issue，创建委外单时）取号，业务引用是委外单 ID；随插入写进 brant_mfg.subcontract_order.number（迁移 mfg/000002）；进程内读取 mfgapi.SubcontractView.Number 与事件 subcontract_order_issued.v1 的 number。MFG 没有 HTTP 读取，工作台现在看不到这个号。Context Map 新增 R90 POL → MFG",
+   "toBuild": "无（第 2 批）；MFG 的 HTTP 读取不在本批",
+   "note": "改动之前下达的委外单没有号",
    "template": "SUB-{yyyy}-{seq:6}",
-   "numberedBy": []
+   "numberedBy": [
+    "subcontract_order.issue"
+   ]
   },
   {
    "no": "18",
@@ -882,7 +891,7 @@
   {
    "n": 5,
    "what": "Context Map",
-   "text": "随 S7-12 做：第 1 批在 INQ（R47）的契约里加了 NumberIssue v1（本机分支；允许清单只是表头的哈希变了）；TRD（R15）本来就有。SUP（R07）、STL（R33）、CNX（R50）已有 POL 上游，随它们的批次在契约里加 NumberIssue v1。QLT、STK、MFG、CLM 与 POL 没有关系：各新增一条并执行 make allowlist，模块得到取号端口并在 internal/bootstrap 装配。",
+   "text": "随 S7-12 做：第 1 批在 INQ（R47）的契约里加了 NumberIssue v1（随 #30 在 main），TRD（R15）本来就有；第 2 批在 SUP（R07）、PUR（R48）的事实与契约里写明取号，并新增 R90 POL → MFG、执行 make allowlist（允许清单多了 mfg pol 一行），MFG 得到取号端口并在 internal/bootstrap 装配（本机分支）。STL（R33）、CNX（R50）已有 POL 上游，随它们的批次在契约里加 NumberIssue v1。QLT、STK、CLM 与 POL 没有关系：各新增一条并执行 make allowlist。",
    "state": "DECIDED"
   }
  ],
@@ -898,7 +907,7 @@
   ],
   "invariants": [
    "一种单据类型在哪个命令上取号",
-   "一种单据类型在一家公司里只有一条在用的编号规则：第二条不予发布；取号的命令不选规则，没有在用的规则就拒绝、不回退（负责人决定 2026-12-02，ADR-BR-NUM-006；建成于本机分支）",
+   "一种单据类型在一家公司里只有一条在用的编号规则：第二条不予发布；取号的命令不选规则，没有在用的规则就拒绝、不回退（负责人决定 2026-12-02，ADR-BR-NUM-006）",
    "单据取到的号不随规则以后的变化而改变（规则的新修订、退役、换一条规则）",
    "号码在公司内唯一（跨单据类型）",
    "两份规则的格式不能形成同样的号码：会相撞的规则在发布时被拒绝（已建成）",
@@ -978,8 +987,8 @@
     "what": "一种单据类型只有一条规则（ADR-BR-NUM-006）在页面上的样子：草稿发布会因为该类型已有规则而被拒时，预览与目录里草稿的一行都事先给出这个拒绝（BUSINESS_KEY_CONFLICT，/args/data/document_type），并用 rule_of_type 指出那条规则；目录里有草稿的序列带 draft（修订、publication_refusal、rule_of_type、collides_with），页面不必逐个草稿问预览。预览的 numbers_at_local 是 numbers_at 在规则时区里的写法；没有 numbers_at 时也没有 last_value",
     "name": "pol.document_type.list 的 sequences[].draft；pol.number_sequence.preview 的 rule_of_type 与 numbers_at_local",
     "exists": true,
-    "state": "BUILT_BRANCH",
-    "where": "本机分支 s7/12a-sales-numbers（197324f）"
+    "state": "BUILT",
+    "where": "main（拉取请求 #30）"
    },
    {
     "what": "工作台“单据编号”页面",
@@ -1005,15 +1014,15 @@
   },
   {
    "n": 2,
-   "what": "销售链：客户询价、销售订单（销售合同）、合同变更。已建成于本机分支 s7/12a-sales-numbers（197324f），不在 main：三条命令按类型在用的规则取号，不带 sequence_ref；一种单据类型一条在用的规则（ADR-BR-NUM-006）",
+   "what": "销售链：客户询价、销售订单（销售合同）、合同变更。随拉取请求 #30 在 main：三条命令按类型在用的规则取号，不带 sequence_ref；一种单据类型一条在用的规则（ADR-BR-NUM-006）",
    "scope": "INQ、TRD",
-   "state": "BUILT_BRANCH"
+   "state": "BUILT"
   },
   {
    "n": 3,
-   "what": "采购与生产：供应商询价、采购订单变更、供应商交货单、委外加工单",
+   "what": "采购与生产：供应商询价、采购订单变更、供应商交货单、委外加工单。已建成于本机分支 s7/12b-purchase-numbers（a01629d），不在 main；取号前的准备只判断本上下文的行与可见性，上游守卫只在事务里（第 03 章 3.8）",
    "scope": "SUP、PUR、MFG",
-   "state": "DECIDED"
+   "state": "BUILT_BRANCH"
   },
   {
    "n": 4,
@@ -1129,8 +1138,8 @@
   "branch": "s7/12a-sales-numbers",
   "commit": "197324f",
   "base": "main fecde75",
-  "onMain": false,
-  "pushed": false,
+  "onMain": true,
+  "pushed": true,
   "commits": [
    "048536e",
    "a93cc41",
@@ -1138,7 +1147,15 @@
    "33e8861",
    "197324f"
   ],
-  "review": "一个独立代理的只读评审（不是人的评审）提出九个问题，在一轮修改（33e8861）里都已处理；运维须知随后补全（197324f）"
+  "review": "一个独立代理的只读评审（不是人的评审）提出九个问题，在一轮修改（33e8861）里都已处理；运维须知随后补全（197324f）",
+  "pullRequest": 30,
+  "prHead": "9ee12b8",
+  "prChecks": "32 项检查全部成功",
+  "mergedAt": "2026-12-03T05:03:40Z",
+  "mergeCommit": "17ec313",
+  "pushRun": 47039801178,
+  "pushRunConclusion": "success",
+  "pushRunJobs": "16 项作业全部成功"
  },
  "salesGates": [
   {
@@ -1155,6 +1172,64 @@
    "cmd": "CI=true make ai-eval PG_PORT=56800（脚本化）",
    "result": "退出 0",
    "seen": "85 次试次 85 次通过；这是脚本化运行，不是真实模型评测"
+  }
+ ],
+ "purchase": {
+  "what": "S7-12 第 2 批：供应商询价、采购订单变更、供应商交货单、委外加工单取号",
+  "branch": "s7/12b-purchase-numbers",
+  "commit": "a01629d",
+  "base": "main 17ec313",
+  "onMain": false,
+  "pushed": false,
+  "commits": [
+   "1ab2fd1",
+   "e51a5fe",
+   "02b5c74",
+   "c2c12bb",
+   "535fb77",
+   "da078b1",
+   "8ea45b8",
+   "3d0cef0",
+   "9fbaee7",
+   "de6d94a",
+   "acdfd5c",
+   "c1b38ea",
+   "a01629d"
+  ],
+  "review": "一个独立代理的只读评审（不是人的评审）提出六个问题，在一轮修改里都已处理；之后按主导者的决定做了第二轮（c1b38ea：订单生效的准备阶段也不再锁别的上下文）",
+  "gatesCommit": "c1b38ea",
+  "catalogueFix": "a01629d：目录的 numbered_by 为 supplier_rfq 加上 supplier_rfq.record_issued；把目录与代码逐条命令对照的测试换成更严的一条"
+ },
+ "purchaseGates": [
+  {
+   "cmd": "CI=true make check",
+   "result": "退出 0",
+   "seen": "代码单元：lint 0 issues，单元测试通过，dependency-check 无违规；主导者在 c1b38ea 上另跑了一次，退出 0",
+   "at": "c1b38ea"
+  },
+  {
+   "cmd": "CI=true make integration PG_PORT=56810 SHARDS=4",
+   "result": "退出 0",
+   "seen": "internal/bootstrap 973 个测试分 4 片（251＋233＋228＋261）全部通过，每个恰好一次；其余 222 个包退出 0；墙钟 10 分 13 秒。容器 brant-pg16-s712b 为这次新建",
+   "at": "c1b38ea"
+  },
+  {
+   "cmd": "CI=true make ai-eval PG_PORT=56810（脚本化）",
+   "result": "退出 0",
+   "seen": "第一次运行 85 次试次 85 次通过（17 族各 5 次，an06 5／5）；执行包 q01.agent 的哈希仍是钉住的 145cf2ae…；这是脚本化运行，不是真实模型评测",
+   "at": "c1b38ea"
+  },
+  {
+   "at": "a01629d",
+   "cmd": "CI=true make check",
+   "result": "退出 0",
+   "seen": "代码单元：lint 0 issues，单元测试通过（新的 TestEveryCommandThatAsksForANumberIsInItsTypesNumberedBy 在其中），dependency-check 无违规；主导者在合并后的 a46d1a1 上另跑了一次，退出 0"
+  },
+  {
+   "at": "a01629d",
+   "cmd": "go test -tags integration（定向，两次运行）",
+   "result": "退出 0、0",
+   "seen": "目录与供应商询价的 19 个测试通过（第一次 16 个，第二次 3 个）。完整的集成与脚本化评测没有重跑：这个提交只改目录的数据与测试"
   }
  ]
 }

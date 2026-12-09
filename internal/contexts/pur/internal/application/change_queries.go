@@ -13,7 +13,7 @@ import (
 
 // changeView is a stored change as the reads show it.
 func changeView(x *commitment.Change) api.ChangeView {
-	v := api.ChangeView{ChangeID: x.ID, CommitmentID: x.CommitmentID, Status: x.Status, RowVersion: x.RowVersion, BaseRevision: x.BaseRevision,
+	v := api.ChangeView{ChangeID: x.ID, Number: x.Number, CommitmentID: x.CommitmentID, Status: x.Status, RowVersion: x.RowVersion, BaseRevision: x.BaseRevision,
 		DraftID: x.DraftID, OrderID: x.OrderID, OrderRevision: x.OrderRevision, OrderHash: x.OrderHash, SupplierID: x.SupplierID,
 		Currency: x.Currency, SupplyValidUntil: x.SupplyValidUntil, ChangeHash: x.Hash, Document: string(x.Document),
 		Lines: revisionLines(x.Lines), Deviations: []api.DeviationView{}, Reason: x.Reason, Evidence: evidenceView(x.Evidence),

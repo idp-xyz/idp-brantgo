@@ -145,6 +145,19 @@ type PublishPlan struct {
 // IssueSubcontract creates subcontract SubcontractID against an operation of a published,
 // in-progress or paused plan. CommitmentID, when set, cites PUR SubcontractDemand v1 (R23);
 // the processing quantity is not a sales demand. Human only.
+//
+// The subcontract is issued with its formal number (S7-12; POL document type subcontract_order):
+// POL issues it before MFG's transaction, as the issuing human (number.issue, NumberIssue v1, R90),
+// for the subcontract ID as business reference, so an issue tried again gets the same number. It
+// is asked only when the issue, judged on the plan and the subcontract as read with every check of
+// the command, would create the subcontract; an issue the transaction refuses after that leaves the
+// number with the subcontract ID, and one never issued leaves a gap. An issue answered from the
+// subcontract it already created asks nothing. The command names no sequence: the company's
+// numbering rule in force for subcontract orders numbers it, and there is no other way (the owner's
+// decision of 2026-12-02). A company with no rule in force for the type is refused
+// CONFIG_NOT_ACTIVE, one with several from before that invariant BUSINESS_KEY_CONFLICT, an
+// exhausted rule SEQUENCE_EXHAUSTED, each at /args/subcontract_id with a reason that says what an
+// administrator does (设置 › 单据编号); nothing is issued and nothing is taken.
 type IssueSubcontract struct {
 	IdempotencyKey     string
 	SubcontractID      string
@@ -256,8 +269,11 @@ type PlanView struct {
 }
 
 // SubcontractView is a subcontract order. DemandCommitmentID is empty when the issue cited none.
+// Number is its formal number (S7-12; POL document type subcontract_order), which it is issued with:
+// empty for a subcontract issued before subcontract orders were numbered.
 type SubcontractView struct {
 	SubcontractID      string
+	Number             string
 	Status             string
 	RowVersion         int64
 	PlanID             string

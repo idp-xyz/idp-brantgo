@@ -1959,8 +1959,8 @@
       "frm": "POL",
       "to": "SUP",
       "pattern": "OHS / Published Language",
-      "fact": "币种、单位、税价口径、贸易与付款条款",
-      "contract": "ConfigRef v1（kind＋id＋revision）",
+      "fact": "币种、单位、税价口径、贸易与付款条款；供应商询价的正式编号（S7-12 第 2 批：保存或登记发出一份还没有编号的询价时取号，按公司 supplier_rfq 类型在用的规则，命令不选规则）",
+      "contract": "ConfigRef v1（kind＋id＋revision）、NumberIssue v1（供应商询价编号）",
       "authority": "POL",
       "risk": "按同名条款推定相等",
       "contractStatus": "DESIGN",
@@ -2451,8 +2451,8 @@
       "frm": "POL",
       "to": "PUR",
       "pattern": "OHS / Published Language",
-      "fact": "单位、税价、贸易与付款条件配置",
-      "contract": "ConfigRef v1、ConfigGuard v1、NumberIssue v1（采购单编号）",
+      "fact": "单位、税价、贸易与付款条件配置；采购订单变更与供应商交货单的正式编号（S7-12 第 2 批：应用变更时、核实尚无编号的交付时取号，按公司该类型在用的规则，命令不选规则）",
+      "contract": "ConfigRef v1、ConfigGuard v1、NumberIssue v1（采购单、采购订单变更、供应商交货单编号）",
       "authority": "POL",
       "risk": "草稿采用已失效配置",
       "contractStatus": "DESIGN",
@@ -2949,6 +2949,18 @@
       "risk": "插件转入只读排空或停用的同时仍新建或正式化 apparel 单据、任务",
       "contractStatus": "DESIGN",
       "guardLock": true
+    },
+    {
+      "id": "R90",
+      "frm": "POL",
+      "to": "MFG",
+      "pattern": "OHS / Published Language",
+      "fact": "委外加工单的正式编号（S7-12 第 2 批：下达委外加工单时按公司 subcontract_order 类型在用的规则取号，命令不选规则）",
+      "contract": "NumberIssue v1（委外加工单编号；number.issue 以下达人的身份、在 MFG 事务之前调用，业务引用是委外单 ID，不加锁）",
+      "authority": "POL",
+      "risk": "委外加工单没有正式编号，或无规则时以别的号码顶替",
+      "contractStatus": "DESIGN",
+      "guardLock": false
     }
   ],
   "platformCommands": [

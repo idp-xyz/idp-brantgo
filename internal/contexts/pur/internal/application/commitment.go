@@ -67,8 +67,14 @@ type locked struct {
 // lockCommitment locks commitment id FOR UPDATE and reads its draft; with roots, it then locks the
 // DemandAllocation roots of the draft's lines FOR UPDATE and reads the draft again.
 func lockCommitment(ctx context.Context, exec bentopg.Executor, id string, roots bool) (locked, error) {
+	return holdCommitment(ctx, exec, id, roots, postgres.ForUpdate)
+}
+
+// holdCommitment is lockCommitment with the lock given: postgres.NoLock reads the same rows as they
+// stand, for the judgement of a command on the state as read before its transaction.
+func holdCommitment(ctx context.Context, exec bentopg.Executor, id string, roots bool, lock postgres.Lock) (locked, error) {
 	sc := scope(ctx)
-	c, err := postgres.LoadCommitment(ctx, exec, sc, id, postgres.ForUpdate)
+	c, err := postgres.LoadCommitment(ctx, exec, sc, id, lock)
 	if err != nil || c == nil {
 		return locked{}, err
 	}
@@ -83,7 +89,7 @@ func lockCommitment(ctx context.Context, exec bentopg.Executor, id string, roots
 		}
 	}
 	slices.SortFunc(keys, allocation.Compare)
-	if out.roots, err = postgres.LoadAllocations(ctx, exec, sc, keys, postgres.ForUpdate); err != nil {
+	if out.roots, err = postgres.LoadAllocations(ctx, exec, sc, keys, lock); err != nil {
 		return out, err
 	}
 	out.dr, err = postgres.LoadDraft(ctx, exec, sc, c.DraftID, postgres.NoLock)
@@ -616,6 +622,33 @@ func (h *issueCommand) Prepare(ctx context.Context) error {
 
 // numberKey is the idempotency key of POL's number.issue for PUR command name sent with key.
 func numberKey(name, key string) string { return "pur." + draft.Hash([]byte(name + "\n" + key))[:56] }
+
+// issueNumber has POL issue the number of documentType for businessRef — a change ID or a delivery
+// ID, each unique in its company, so that no two documents share a reference — for the PUR command
+// name sent with key (S7-12). No sequence is named: the company's numbering rule in force for the
+// document type numbers it, and there is no other; POL returns the number a reference has, so the
+// same command sent again, or another application of the same document, gets the same number.
+// POL's refusals of the request — no rule in force, several, the rule exhausted or not valid now —
+// and its PERMISSION_DENIED for an actor without number.issue are returned at path, the member that
+// names the document (polapi.AtDocument).
+func (s Service) issueNumber(ctx context.Context, name, key, documentType, businessRef, path string) (string, error) {
+	issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(name, key), DocumentType: documentType,
+		BusinessRef: businessRef})
+	if err != nil {
+		return "", polapi.AtDocument(err, path)
+	}
+	return issued.ObjectID, nil
+}
+
+// passed is what a preparation does with its judgement of a command on the state as read: a
+// refusal is not answered there — the transaction judges again on what it locks, and refuses as it
+// always did — so it passes as nil; an error that is not a refusal is returned.
+func passed(err error) error {
+	if _, refused := kernel.AsRejection(err); refused {
+		return nil
+	}
+	return err
+}
 
 // factErr passes on an upstream lookup's refusal at path: NOT_FOUND there is REFERENCE_INVALID here.
 func factErr(err error, path string) error {

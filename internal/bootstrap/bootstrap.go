@@ -297,7 +297,7 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		db, err = p.newDB()
 	}
 	if err == nil {
-		c.SUP, err = sup.New(db, sup.Upstream{Sources: c.EVD, Parties: c.PTY, Skus: c.CAT, Rfqs: c.INQ, Configs: c.POL})
+		c.SUP, err = sup.New(db, sup.Upstream{Sources: c.EVD, Parties: c.PTY, Skus: c.CAT, Rfqs: c.INQ, Configs: c.POL, Numbers: c.POL})
 	}
 	if err == nil {
 		db, err = p.newDB()
@@ -357,8 +357,9 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		if err == nil {
 			// MFG (S6-02) after STK: SubcontractDemand v1 is read from PUR before the subcontract
 			// transaction (R23). MaterialHandover v1 is STK's command, called before MFG records the
-			// association (R42). The company switch defaults to off.
-			c.MFG, err = mfg.New(db, c.PUR, stkHandover{stock: c.STK})
+			// association (R42). The company switch defaults to off. POL numbers a subcontract order
+			// as it is issued (NumberIssue v1, R90; S7-12).
+			c.MFG, err = mfg.New(db, c.PUR, stkHandover{stock: c.STK}, c.POL)
 		}
 		if err == nil {
 			// S7-03: InspectionSubject v1 states the document profile of the order a subcontract

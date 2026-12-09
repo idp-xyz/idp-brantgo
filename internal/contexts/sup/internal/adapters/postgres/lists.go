@@ -22,14 +22,17 @@ const (
 // SupplierRfqListRow is one supplier RFQ of a list.
 type SupplierRfqListRow struct {
 	ID, Status, RfqID, SupplierID, OwnerActor string
+	Number                                    string
 	RowVersion                                int64
 	Lines                                     int
 	UpdatedAt                                 time.Time
 }
 
 // ListSupplierRfqs returns the supplier RFQs of the scope the caller sees, in (updated_at,
-// supplier_rfq_id) descending order (index supplier_rfq_listing), without locks.
-func ListSupplierRfqs(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, rfq, supplier, status string, s listquery.Sight) ([]SupplierRfqListRow, error) {
+// supplier_rfq_id) descending order (index supplier_rfq_listing), without locks; number narrows to
+// the one with that formal number (index supplier_rfq_number).
+func ListSupplierRfqs(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, rfq, supplier, status, number string,
+	s listquery.Sight) ([]SupplierRfqListRow, error) {
 	var w listquery.Where
 	w.Scope("", scope)
 	if rfq != "" {
@@ -41,10 +44,14 @@ func ListSupplierRfqs(ctx context.Context, exec bentopg.Executor, scope kernel.S
 	if status != "" {
 		w.Add("status = " + w.Arg(status))
 	}
+	if number != "" {
+		w.Add("number = " + w.Arg(number))
+	}
 	w.Sees(s, "owner_actor_id", "owner_team_id")
 	w.After(s, "updated_at", "supplier_rfq_id")
 	rows, err := exec.Query(ctx, `SELECT supplier_rfq_id, status, row_version, coalesce(`+requestRfq+`, ''), coalesce(`+requestSupplier+`, ''),
-		CASE WHEN jsonb_typeof(data -> 'rfq_line_ids') = 'array' THEN jsonb_array_length(data -> 'rfq_line_ids') ELSE 0 END, owner_actor_id, updated_at
+		CASE WHEN jsonb_typeof(data -> 'rfq_line_ids') = 'array' THEN jsonb_array_length(data -> 'rfq_line_ids') ELSE 0 END, owner_actor_id, updated_at,
+		coalesce(number, '')
 		FROM brant_sup.supplier_rfq WHERE `+w.SQL()+` ORDER BY updated_at DESC, supplier_rfq_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
 	if err != nil {
 		return nil, err
@@ -53,7 +60,7 @@ func ListSupplierRfqs(ctx context.Context, exec bentopg.Executor, scope kernel.S
 	var out []SupplierRfqListRow
 	for rows.Next() {
 		var r SupplierRfqListRow
-		if err := rows.Scan(&r.ID, &r.Status, &r.RowVersion, &r.RfqID, &r.SupplierID, &r.Lines, &r.OwnerActor, &r.UpdatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.Status, &r.RowVersion, &r.RfqID, &r.SupplierID, &r.Lines, &r.OwnerActor, &r.UpdatedAt, &r.Number); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

@@ -77,7 +77,7 @@ var listRoutes = map[string]listRoute{
 	"/api/brant/v1/pty/contacts":        {filters: []string{"party_id", "status", "q"}, page: reflect.TypeFor[ptyapi.ContactPage]()},
 	"/api/brant/v1/cat/skus":            {filters: []string{"status", "q"}, page: reflect.TypeFor[catapi.SkuPage]()},
 	"/api/brant/v1/pol/configs/{kind}":  {filters: []string{"q"}, flags: []string{"active"}, page: reflect.TypeFor[polapi.ConfigPage]()},
-	"/api/brant/v1/sup/supplier_rfqs":   {filters: []string{"rfq_id", "supplier_id", "status"}, page: reflect.TypeFor[supapi.SupplierRfqPage]()},
+	"/api/brant/v1/sup/supplier_rfqs":   {filters: []string{"rfq_id", "supplier_id", "status", "number"}, page: reflect.TypeFor[supapi.SupplierRfqPage]()},
 	"/api/brant/v1/sup/supplier_offers": {filters: []string{"rfq_id", "supplier_id", "status"}, page: reflect.TypeFor[supapi.OfferPage]()},
 	"/api/brant/v1/inq/rfqs":            {filters: []string{"status", "customer_id", "number"}, page: reflect.TypeFor[inqapi.RfqPage]()},
 	"/api/brant/v1/trd/quotes":          {filters: []string{"status", "customer_id", "rfq_id"}, flags: []string{"awaiting_response"}, page: reflect.TypeFor[trdapi.QuotePage]()},
@@ -240,7 +240,8 @@ func (s *server) listSupplierRfqs(w http.ResponseWriter, r *http.Request) {
 	p, limit, err := listRoutes["/api/brant/v1/sup/supplier_rfqs"].params(r)
 	if err == nil {
 		var page supapi.SupplierRfqPage
-		if page, err = s.cfg.SUP.ListSupplierRfqs(r.Context(), supapi.SupplierRfqQuery{RfqID: p["rfq_id"], SupplierID: p["supplier_id"], Status: p["status"], After: p["after"], Limit: limit}); err == nil {
+		if page, err = s.cfg.SUP.ListSupplierRfqs(r.Context(), supapi.SupplierRfqQuery{RfqID: p["rfq_id"], SupplierID: p["supplier_id"], Status: p["status"], Number: p["number"],
+			After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}

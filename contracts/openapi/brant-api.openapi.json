@@ -85878,6 +85878,15 @@
             }
           },
           {
+            "in": "query",
+            "name": "number",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
             "description": "The next of the previous page",
             "in": "query",
             "name": "after",
@@ -85919,6 +85928,10 @@
                         "properties": {
                           "lines": {
                             "type": "integer"
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "type": "string"
                           },
                           "owner_actor_id": {
                             "minLength": 1,
@@ -86187,6 +86200,10 @@
                     },
                     "issued_version": {
                       "type": "integer"
+                    },
+                    "number": {
+                      "minLength": 1,
+                      "type": "string"
                     },
                     "ok": {
                       "type": "boolean"

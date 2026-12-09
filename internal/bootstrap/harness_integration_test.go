@@ -75,6 +75,8 @@ type world struct {
 	tenant   string
 	serial   atomic.Int64 // keys may be drawn from concurrent goroutines
 	numbered sync.Once    // salesNumbers ran (sales_numbers_fixture_integration_test.go)
+	// purchaseNumbered: purchaseNumbers ran (sales_numbers_fixture_integration_test.go, S7-12 batch 2).
+	purchaseNumbered sync.Once
 }
 
 func newWorld(t *testing.T) *world { return newWorldWith(t, bootstrap.PlatformConfig{}) }

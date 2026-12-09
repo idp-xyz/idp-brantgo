@@ -29,6 +29,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	"go.idp.xyz/idp-brant/internal/contexts/mfg/internal/adapters/postgres"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
@@ -63,13 +64,38 @@ func Rules() []authorization.Rule {
 // cites a commitment. Handovers is the composition root's port to STK's MaterialHandover v1 (R42);
 // nil refuses a handover. MFG does not import STK. Profiles is TRD's OrderProfile v1 (S7-03): the
 // document profile InspectionSubject v1 states of the order a subcontract operation serves; nil
-// states none.
+// states none. Numbers is POL's NumberIssue v1 (R90, S7-12), which numbers subcontract orders.
 type Service struct {
 	Ledger    *action.Ledger
 	Clock     application.Clock
 	Demands   purapi.SubcontractDemands
 	Handovers api.Handovers
 	Profiles  OrderProfiles
+	Numbers   Numbers
+}
+
+// Numbers is POL's NumberIssue v1 (Context Map R90): number.issue, which POL runs as the actor in
+// the context, in its own transaction before MFG's (polapi.Commands satisfies it).
+type Numbers interface {
+	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.NumberReceipt, error)
+}
+
+// numberKey is the idempotency key of POL's number.issue for MFG command name sent with key: the
+// same command sent again replays POL's action, another command for the same subcontract gets the
+// number its business reference has.
+func numberKey(name, key string) string {
+	sum := sha256.Sum256([]byte(name + "\n" + key))
+	return "mfg." + hex.EncodeToString(sum[:])[:56]
+}
+
+// passed is what a preparation does with its judgement of a command on the state as read: a
+// refusal is not answered there — the transaction judges again on what it locks, and refuses as it
+// always did — so it passes as nil; an error that is not a refusal is returned.
+func passed(err error) error {
+	if _, refused := kernel.AsRejection(err); refused {
+		return nil
+	}
+	return err
 }
 
 // OrderProfiles is MFG's port to TRD's OrderProfile v1 (brant_trd.order_profile_v1; WBS S7-03,

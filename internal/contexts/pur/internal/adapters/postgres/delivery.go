@@ -17,7 +17,7 @@ import (
 // locks, its versions and their lines.
 
 const deliveryColumns = `d.delivery_id, d.row_version, d.commitment_id, d.order_id, d.supplier_id, d.latest_version,
-	coalesce(d.verified_version, 0), d.owner_actor_id, coalesce(d.owner_team_id, ''), d.created_at`
+	coalesce(d.verified_version, 0), d.owner_actor_id, coalesce(d.owner_team_id, ''), d.created_at, coalesce(d.number, '')`
 
 type fileDoc struct {
 	FileID string `json:"file_id"`
@@ -69,7 +69,7 @@ func deliveryFilesOf(s string) ([]supplierdelivery.File, error) {
 func scanDelivery(r row) (*supplierdelivery.Delivery, error) {
 	d := &supplierdelivery.Delivery{}
 	if err := r.Scan(&d.ID, &d.RowVersion, &d.CommitmentID, &d.OrderID, &d.SupplierID, &d.LatestVersion, &d.VerifiedVersion, &d.OwnerActor,
-		&d.OwnerTeam, &d.CreatedAt); err != nil {
+		&d.OwnerTeam, &d.CreatedAt, &d.Number); err != nil {
 		return nil, err
 	}
 	d.Stored, d.CreatedAt = d.RowVersion, kernel.Instant(d.CreatedAt)
@@ -290,8 +290,8 @@ func SaveDelivery(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 		verified = &d.VerifiedVersion
 	}
 	tag, err := exec.Exec(ctx, `UPDATE brant_pur.supplier_delivery SET row_version = $4, latest_version = $5, verified_version = $6,
-		updated_at = $7 WHERE tenant_id = $1 AND company_id = $2 AND delivery_id = $3 AND row_version = $8`,
-		t, c, d.ID, d.RowVersion, d.LatestVersion, verified, at, d.Stored)
+		updated_at = $7, number = nullif($9, '') WHERE tenant_id = $1 AND company_id = $2 AND delivery_id = $3 AND row_version = $8`,
+		t, c, d.ID, d.RowVersion, d.LatestVersion, verified, at, d.Stored, d.Number)
 	if err == nil && tag.RowsAffected() != 1 {
 		err = ErrConflict
 	}

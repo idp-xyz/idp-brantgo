@@ -26,9 +26,18 @@
 // and then the commitment root FOR UPDATE, on which the verifications of one commitment serialize;
 // the verified quantity of a commitment line is derived from the verified delivery lines, never
 // stored as a balance (D-3). FUL's SupplierDeliveryGuard v1 holds the delivery root FOR SHARE.
+//
+// A delivery has a formal number of ours, the supplier delivery note's (S7-12; POL document type
+// supplier_delivery), which it takes when a claim of it is verified and it has none — its first
+// verification, or the first verification of a correction of a delivery verified before deliveries
+// were numbered — and keeps through every later correction and verification. A rejection takes
+// none. The supplier's own reference on a claim (SupplierReference) is the supplier's number and
+// stays what it is.
 package supplierdelivery
 
 import (
+	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -191,6 +200,7 @@ func (v *Version) Line(id string) (Line, bool) {
 // the row version as loaded (0: new).
 type Delivery struct {
 	ID              string
+	Number          string // the delivery's formal number, empty until a verification gives it one (TakeNumber)
 	RowVersion      int64
 	Stored          int64
 	CommitmentID    string
@@ -483,6 +493,19 @@ func (d *Delivery) Verify(x Verification, act Act) error {
 	}
 	p.Status, p.Decision = StatusVerified, &Decision{Act: act, Verify: true, Evidence: evidence}
 	d.VerifiedVersion, d.RowVersion, d.decided = p.Number, d.RowVersion+1, p
+	return nil
+}
+
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
+// TakeNumber gives the delivery the formal number POL issued for it, as a claim of it is verified
+// (after Verify): a delivery that has none takes it once. Anything else is a fault of the caller,
+// not a rejection: the application asks for a number only for a verification it has judged.
+func (d *Delivery) TakeNumber(number string) error {
+	if d.decided == nil || d.decided.Status != StatusVerified || d.Number != "" || !documentNumber.MatchString(number) {
+		return errors.New("pur: a supplier delivery takes its number once, as a claim of it is verified")
+	}
+	d.Number = number
 	return nil
 }
 

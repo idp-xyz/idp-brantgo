@@ -123,7 +123,8 @@ func (s Service) GenerateOrderDocument(ctx context.Context, cmd api.GenerateOrde
 		issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: documentNumberKey(cmd.IdempotencyKey),
 			Sequence: polRef(seq), DocumentType: in.plan.Number.DocumentType, BusinessRef: in.plan.Number.BusinessRef})
 		if err != nil {
-			return moved(err, "/args/sequence", "/args/sequence_ref")
+			// An actor without number.issue is refused at the order, with the permission named (S7-12).
+			return moved(polapi.AtDocument(err, "/args/order_id"), "/args/sequence", "/args/sequence_ref")
 		}
 		// The binding names the revision that issued the number, which POL's receipt states: the
 		// sequence named here when it issued now, and the rule of the day the order was numbered when

@@ -269,6 +269,14 @@ func (s *setupRun) foundation(w *world) {
 		s.config(w, "number_sequence", id, map[string]any{"document_type": n[0], "prefix": n[1], "width": 6, "reset": "annual",
 			"time_zone": "Asia/Shanghai"})
 	}
+	// Purchasing and production number theirs too (S7-12 batch 2): supplier_rfq.save_draft,
+	// purchase.commitment.change.apply, supplier_delivery.verify and subcontract_order.issue use the
+	// sequence in force for their document type, unnamed.
+	for id, n := range map[string][2]string{"supplier_rfq.seq": {"supplier_rfq", "RFQ-"}, "po_change.seq": {"purchase_order_change", "POA-"},
+		"delivery.seq": {"supplier_delivery", "SDN-"}, "subcontract.seq": {"subcontract_order", "SUB-"}} {
+		s.config(w, "number_sequence", id, map[string]any{"document_type": n[0], "prefix": n[1], "width": 6, "reset": "annual",
+			"time_zone": "Asia/Shanghai"})
+	}
 	// S5R-D38: the regulation enables the country programme lists CNX evaluates against.
 	s.config(w, "screening_regulation", "screening", map[string]any{"lists": []any{map[string]any{"list_code": "cn.uel", "jurisdiction": "CN"}},
 		"rescreen_interval_days": 30, "programmes": []any{map[string]any{"list_code": cnProgrammes, "jurisdiction": "CN"},
