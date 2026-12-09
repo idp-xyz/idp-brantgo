@@ -9,6 +9,16 @@
 | `CI=true make integration PG_PORT=56810 SHARDS=4` | 0 | `internal/bootstrap` “all 973 tests passed, each exactly once, in its own shard (251 + 233 + 228 + 261)”；其余 222 个包退出 0；墙钟 10 分 13 秒 |
 | `CI=true make ai-eval PG_PORT=56810`（脚本化） | 0 | 第一次运行 `20261209T062200Z`：17 族 × 5 次，85／85 通过（`an06` 5／5）；执行包 `q01.agent` 的哈希是钉住的 `145cf2ae…251c21`。`summary.md` 与 `report.json` 原样在 `05_scripted_eval-20261209T062200Z/`。这是脚本化运行，不是真实模型评测 |
 
+## 目录修正 `a01629d` 的门禁（定向）
+
+`a01629d`（在 `c1b38ea` 上）只改单据类型目录的数据与测试：`supplier_rfq` 的 `numbered_by` 加上 `supplier_rfq.record_issued`；`TestEveryCommandThatAsksForANumberIsInItsTypesNumberedBy`（单元测试，在 `make check` 里）代替按类型对照的旧测试，它读代码里每一个取号请求（13 个：8 个按类型、5 个指定序列），在 `c1b38ea` 的目录上只在 `supplier_rfq.record_issued` 一处失败。它的门禁由代码单元执行，是定向的；**完整的集成与脚本化评测没有在它上面重跑**。
+
+| 命令 | 退出 | 见到的 |
+|---|---|---|
+| `scripts/dev-postgres.sh`（`brant-pg16-s712b`，56810） | 0 | 应用全部迁移，再执行一次什么都不应用 |
+| `CI=true make check` | 0 | lint `0 issues.`；单元测试通过（新测试在其中）；dependency-check 无违规。**主导者在合并后的文档分支 `a46d1a1` 上另跑了一次，退出 0** |
+| `go test -tags integration`，目录与供应商询价，两次定向运行 | 0、0 | 19 个测试通过：第一次 16 个（目录的测试、按类型发号、标准方案、草稿的发布判定、`sup_number_` 的测试、供应商询价的迁移与旧二进制、`TestTheSupplierRfqNeedsNumberIssue`、`TestSupplierRfqIssueAndAnsweringOffer` 等），第二次 3 个（`TestNumberingReadsAnswerWhatTheirSchemasSay`、`TestTheJobsThatRunNumberedCommandsTakeANumber`、`TestASaveAndAnIssueOfAnOldDraftAtOnceEndWithItsNumber`） |
+
 **评测族 `an06` 在更早的树上。** 第一轮评审之后的树 `acdfd5c` 上，同样的评测前两次各是 84／85：每次都是一个 `an06` 试次的 `brant-api` 绑不上端口（“address already in use”），第三次 85／85。代码单元的分析（评测框架先要一个临时端口再交给 `brant-api`，绑定之前端口可能被别的连接占去）见设计文件 6.6；框架没有改。
 
 **两个方向的二进制（实际运行，代码单元）。** `main` `17ec313` 用 `git archive` 取出，在单元的容器里另建一个数据库，由 `main` 的 `pg-prepare.sh` 准备（142 个迁移）：
@@ -37,4 +47,4 @@
 
 ## 没有执行
 
-GitHub Actions（这条分支没有推送）；`make race`、`make ai-eval-live`、`make eer-live`；负载套件（它的循环不包含这四条命令）；在租户自己的数据库上发布 S7-12 第 2 批。进程日志与 `trace/` 不进本目录。
+GitHub Actions（这条分支没有推送）；`make race`、`make ai-eval-live`、`make eer-live`；负载套件（它的循环不包含这四条命令）；在 `a01629d` 上的完整集成与脚本化评测；在租户自己的数据库上发布 S7-12 第 2 批。进程日志与 `trace/` 不进本目录。

@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-09T06:38:06Z",
+  "recorded_at": "2026-12-09T06:55:00Z",
   "recorded_by": "Archive unit s7-12b-docs. Documents only: it changed no Go file, test, migration or contract, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code unit's runs on c1b38ea as its report gives them, and the lead's make check and demo-copy run as the lead gave them. The scripted evaluation's summary.md and report.json are copied as the harness wrote them (no trace, no process log). The archive unit ran gh to read pull request #30 and its push run, the archive builder, make allowlist (the header hash of the Context Map after the R07 fact was corrected) and make check on its own commit.",
   "archive_version": "1.22",
   "archive_date": "2026-12-09",
@@ -25,16 +25,18 @@
       "9fbaee7",
       "de6d94a",
       "acdfd5c",
-      "c1b38ea"
+      "c1b38ea",
+      "a01629d"
     ],
-    "code_tip": "c1b38eaf1307368079243af337f888757912b2e3",
-    "tree_commit_when_recorded": "c1b38eaf1307368079243af337f888757912b2e3",
+    "code_tip": "a01629d58d5f926dddd851b3fad846555ba771d4",
+    "tree_commit_when_recorded": "a01629d58d5f926dddd851b3fad846555ba771d4",
     "base": "17ec3135e5cc6fa323474bbd1e254d2df72264db",
     "base_is": "main, the merge of pull request #30 (S7-12 batch 1 and archive V1.21)",
     "on_main": false,
     "pushed": false,
     "repository": "idp-xyz/idp-brantgo",
-    "review": "one independent review by an agent (read-only, not a person); its six findings were addressed in one round (c2c12bb to acdfd5c); then a second round by the lead's decision (c1b38ea: order.activate's preparation locks nothing of another context); this snapshot includes both"
+    "review": "one independent review by an agent (read-only, not a person); its six findings were addressed in one round (c2c12bb to acdfd5c); then a second round by the lead's decision (c1b38ea: order.activate's preparation locks nothing of another context); then a01629d, the catalogue fix (supplier_rfq's numbered_by names supplier_rfq.record_issued too; the catalogue test reads every command); this snapshot includes all of them",
+    "archive_branch_tip_when_recorded": "a46d1a1, the archive commit eea3484 with a01629d merged into it; no source file of the snapshot differs from a01629d"
   },
   "main": {
     "pull_request": 30,
@@ -51,7 +53,7 @@
     "push_run_finished": "2026-12-03T05:10:38Z",
     "what": "S7-12 batch 1: the customer inquiry, the sales order and the contract amendment take formal numbers; archive V1.21"
   },
-  "gates_by": "the code unit, on c1b38ea with a clean tree, WSL2 Ubuntu on this host, PostgreSQL 16 container brant-pg16-s712b (port 56810, created again before the gates and removed afterwards); the lead ran CI=true make check on c1b38ea again (exit 0) and applied the three migrations to a copy of the owner's demo database with scripts/pg-prepare.sh (3 applied, then 0)",
+  "gates_by": "the code unit, on c1b38ea with a clean tree, WSL2 Ubuntu on this host, PostgreSQL 16 container brant-pg16-s712b (port 56810, created again before the gates and removed afterwards); the lead ran CI=true make check on c1b38ea again (exit 0) and applied the three migrations to a copy of the owner's demo database with scripts/pg-prepare.sh (3 applied, then 0). a01629d (catalogue data and tests only) has targeted gates only: the code unit's CI=true make check 0 and 19 catalogue and supplier RFQ integration tests in two targeted runs (16, then 3), exit 0 each; the lead's CI=true make check on a46d1a1, exit 0; the full integration suite and the scripted evaluation were not run again on it",
   "scripted_evaluation": {
     "folder": "05_scripted_eval-20261209T062200Z",
     "trials": 85,
@@ -73,6 +75,7 @@
     "make ai-eval-live",
     "make eer-live",
     "the load suite (its cycle runs none of the four commands)",
+    "the full integration suite and the scripted evaluation on a01629d (targeted gates only)",
     "the workbench pages (in the frontend repository; nothing of them is evidence here)",
     "an HTTP read of the subcontract order's number (MFG has no HTTP read)",
     "numbering any of the other 14 documents (S7-12 batches 3 and 4, not started)",

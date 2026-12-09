@@ -2,7 +2,7 @@
 
 ## V1.22 · 2026-12-09 · S7-12 第 2 批：供应商询价、采购订单变更、供应商交货单、委外加工单取正式编号（本机分支，不在 main）；第 1 批在 main
 
-基于 `main` `17ec313`（拉取请求 #30 的合并）加本机分支 `s7/12b-purchase-numbers` 的十二个代码提交（`1ab2fd1` 至 `c1b38ea`）。档案单元只改文档；代码是另一个单元的，**没有推送、不在 `main`、没有远程运行**。它经过一轮独立评审：评审者是一个独立的代理，只读，不是人；提出的六个问题在一轮修改（`c2c12bb` 至 `acdfd5c`）里都已处理；之后按主导者的决定做了第二轮（`c1b38ea`）。
+基于 `main` `17ec313`（拉取请求 #30 的合并）加本机分支 `s7/12b-purchase-numbers` 的十三个代码提交（`1ab2fd1` 至 `a01629d`）。档案单元只改文档；代码是另一个单元的，**没有推送、不在 `main`、没有远程运行**。它经过一轮独立评审：评审者是一个独立的代理，只读，不是人；提出的六个问题在一轮修改（`c2c12bb` 至 `acdfd5c`）里都已处理；之后按主导者的决定做了第二轮（`c1b38ea`）。最后一个提交 `a01629d` 修正单据类型目录（见二）。
 
 ### 升级须知（给运维；随这部分代码发布时生效）
 1. **发布之前，每家公司都要为供应商询价（`supplier_rfq`）、采购订单变更（`purchase_order_change`）、供应商交货单（`supplier_delivery`）、委外加工单（`subcontract_order`）发布编号规则**（设置 › 单据编号，或对每个类型的 `number_sequence` 执行 `config.save_draft` 与 `config.publish`）。命令只从类型在用的规则取号，没有别的来源（负责人 2026-12-02 的决定，不回退）。没有规则时，`supplier_rfq.save_draft`（新询价，以及还没有编号的草稿）、`supplier_rfq.record_issued`（还没有编号的草稿）、`purchase.commitment.change.apply`、`supplier_delivery.verify`（还没有编号的交付）与 `subcontract_order.issue` 被拒（`CONFIG_NOT_ACTIVE`），理由写明缺哪条规则。某个类型有两条在用规则的公司被拒（`BUSINESS_KEY_CONFLICT`），直到退役到只剩一条；没有迁移替它修。
@@ -19,19 +19,19 @@
 - `S7-12` 仍为 `PARTIAL`：四批中两批建成。第 1 批与档案 V1.21 已随拉取请求 [#30](https://github.com/idp-xyz/idp-brantgo/pull/30)（头提交 `9ee12b8`，32 项检查全部成功）于 2026-12-03T05:03:40Z 进入 `main`，合并提交 `17ec313`，推送运行 [47039801178](https://github.com/idp-xyz/idp-brantgo/actions/runs/47039801178) 结论成功，16 项作业全部成功；V1.21 写的“没有推送、不在 main”是它归档时的情况，V1.21 的条目（下）保持原样。第 2 批建成于本机分支；第 3、4 批（14 类单据）未开始。
 
 ### 二、已建成（代码单元，本机分支 `c1b38ea`）
-- **供应商询价**在保存一份还没有编号的询价时取号（新询价的第一次保存，或改动之前保存的草稿的下一次保存），这样的草稿不再保存而直接登记发出（`supplier_rfq.record_issued`）时在发出时取号（`supplier_rfq.number`，迁移 `sup/000004`）；按 ID 读取、列表（过滤 `?number=`）与事件 `supplier_rfq_issued.v1` 带它。目录的 `numbered_by` 只列 `supplier_rfq.save_draft`。
+- **供应商询价**在保存一份还没有编号的询价时取号（新询价的第一次保存，或改动之前保存的草稿的下一次保存），这样的草稿不再保存而直接登记发出（`supplier_rfq.record_issued`）时在发出时取号（`supplier_rfq.number`，迁移 `sup/000004`）；按 ID 读取、列表（过滤 `?number=`）与事件 `supplier_rfq_issued.v1` 带它。目录的 `numbered_by` 列出这两条命令：`c1b38ea` 的目录只列了 `save_draft`，档案单元与前端的走查（`RFQ-2026-000002` 是在发出时取的号）都发现了，代码单元在 `a01629d` 里补上，并把目录与代码对照的测试换成逐条命令读取代码里每一次取号请求的一条（13 个请求，8 个按类型、5 个指定序列；其余 25 行与代码一致）。设计指定的命令仍是 `save_draft` 一条。
 - **采购订单变更**在 `purchase.commitment.change.apply` 时取号（`purchase_commitment_change.number`，迁移 `pur/000008`），取消不编号；变更读取的 `number`、承诺读取的 `revisions[].change_number`、事件 `purchase_commitment_changed.v1` 的 `change_number`（`po_number` 仍是采购订单的号）。
 - **供应商交货单**在交付第一次核实时取号（交付根上的 `supplier_delivery.number`），驳回不取号，之后核实的更正保留原号；交付读取、承诺的交付列表与 `supplier_delivery_verified.v1` 带它；供应商自己的号仍是 `versions[].supplier_reference`。
 - **委外加工单**在 `subcontract_order.issue` 创建委外单时取号（`subcontract_order.number`，迁移 `mfg/000002`）；只有进程内读取与事件 `subcontract_order_issued.v1` 带它——MFG 没有 HTTP 读取。Context Map 新增 R90 POL → MFG（共 90 条关系），R07 与 R48 写明取号。
 - 四条命令都不带 `sequence_ref`，按单据类型、以执行人的身份、以单据自己的标识为业务引用取号；没有新成员、请求哈希不变、回执里没有号码。PUR 没有变更与交付的分页列表，没有按号过滤；按号找用 `pol.issued_number.list`。
 - **取号的时机**（设计文件新 3.8，主导者的决定）：准备阶段只判断本上下文的行与可见性，上游守卫只在事务里。评审轮把第 1 批的 `order.amendment.apply`、第二轮把 `order.activate` 也改成这样：被上游守卫拒绝的生效或应用把号留给下一次；上游守卫与 POL 都会拒绝时命令先答 POL 的拒绝，`order.check` 仍先答守卫的。
 - **评审轮也改了第 1 批**：`rfq.confirm_scope`、`order.activate`、`order.amendment.apply`、`order.document.generate` 的执行人缺 `number.issue` 时，在单据的成员上答 `PERMISSION_DENIED`，理由写明 `number.issue`（`polapi.AtDocument`；此前在 `/` 上）。以命名序列取号的四条命令不变。
-- 门禁（**代码单元**在 `c1b38ea` 上执行，档案单元没有重跑）：`CI=true make check` 0（**主导者**另跑一次，0）；`CI=true make integration` 0（973 个 bootstrap 测试，251＋233＋228＋261，与 222 个包，墙钟 10 分 13 秒）；`CI=true make ai-eval` 第一次运行 0（脚本化 85／85，`summary.md` 与 `report.json` 收进证据目录）。代码单元把两个方向的二进制都实际跑过。主导者另把三个迁移应用到负责人演示数据库的一份副本上（3 个已应用，再执行一次 0 个）。没有执行 `make race`、负载、真实模型套件与 GitHub Actions。
+- 门禁（**代码单元**在 `c1b38ea` 上执行，档案单元没有重跑）：`CI=true make check` 0（**主导者**另跑一次，0）；`CI=true make integration` 0（973 个 bootstrap 测试，251＋233＋228＋261，与 222 个包，墙钟 10 分 13 秒）；`CI=true make ai-eval` 第一次运行 0（脚本化 85／85，`summary.md` 与 `report.json` 收进证据目录）。代码单元把两个方向的二进制都实际跑过。主导者另把三个迁移应用到负责人演示数据库的一份副本上（3 个已应用，再执行一次 0 个）。目录修正 `a01629d` 的门禁是定向的（它只改目录的数据与测试）：**代码单元**的 `CI=true make check` 0，目录与供应商询价的 19 个集成测试在两次定向运行里通过（16 个、3 个）；**主导者**在合并后的 `a46d1a1` 上 `CI=true make check` 0；完整的集成与脚本化评测没有在它上面重跑。没有执行 `make race`、负载、真实模型套件与 GitHub Actions。
 
 ### 三、还开着的（记为未决，不是决定）
 - `quote.formalize` 的准备阶段（`S3-04`）仍在事务之前的查找里运行上游守卫，正是 3.8 从 `S7-12` 的命令里去掉的做法；不在 `S7-12` 之内，没有改。
 - 评测族 `an06` 偶尔丢一次试次：评测框架为它的 `brant-api` 选的临时端口，在 `brant-api` 绑定之前可能被占去（代码单元的分析）；`acdfd5c` 上前两次运行各 84／85，`c1b38ea` 上第一次 85／85。框架没有改。
-- 目录的 `numbered_by` 对 `supplier_rfq` 只列 `save_draft`，而 `record_issued` 也会取号；改动之前核实的交付在更正被核实时取号；MFG 没有 HTTP 读取。见设计文件 6.6。
+- 改动之前核实的交付在更正被核实时取号（代码单元的选择）；MFG 没有 HTTP 读取。代码单元把这两点交主导者定夺。见设计文件 6.6。
 
 ### 四、文档改了哪里
 - 《单据编号设计 V0.1》：封面；第 02 章的表（第 1 批“已在取号”，第 2 批四种标着在本机分支）；3.7 补“取号的人要有 `number.issue`”；新 3.8 取号的时机；5.5 补第 2 批的命令与指向；6.1、6.3；6.4 第 1 批在 `main`，并写明它的准备阶段随第 2 批改了；新 6.5 第 2 批（含运维须知）；原 6.5“还开着的”移为 6.6 并补上第 2 批的未决项；第 07 章。
@@ -42,7 +42,7 @@
 
 ### 五、构建器与证据
 - 构建器：版本 1.22，归档日 2026-12-09；“已在取号：本机分支”的标签改为第 2 批的分支；读 `pol/api/numbering.go` 目录的表达式允许一行在“今天取号的命令”之后换行（gofmt 把第 2 批的四行折开了，原表达式读不到它们）；新增证据目录 23 的文件检查，源码快照先对照 23 号目录。没有改动或放宽其他检查。
-- 证据目录 `09_IMPLEMENTATION_PLAN/23_S7_PURCHASE_NUMBERS_EVIDENCE`：#30 与推送运行、本版的源码快照（`c1b38ea` 的源码，1,710 个文件）、代码单元与主导者的本机门禁、脚本化评测的 `summary.md` 与 `report.json`、运维须知。22 号目录仍是 V1.21 的记录。
+- 证据目录 `09_IMPLEMENTATION_PLAN/23_S7_PURCHASE_NUMBERS_EVIDENCE`：#30 与推送运行、本版的源码快照（`a01629d` 的源码，1,710 个文件）、代码单元与主导者的本机门禁、脚本化评测的 `summary.md` 与 `report.json`、运维须知。22 号目录仍是 V1.21 的记录。
 - 本版自己的提交没有推送。G0–G5 仍为 NO-GO。
 
 ## V1.21 · 2026-12-02 · S7-12 第 1 批：客户询价、销售订单、合同变更取正式编号（本机分支，不在 main）；一种单据类型一条编号规则，不回退

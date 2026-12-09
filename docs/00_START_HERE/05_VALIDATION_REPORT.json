@@ -354,7 +354,7 @@
     "sapReferenceGaps": 0,
     "sapReferencePartial": 4,
     "goPackages": 223,
-    "goSourceLines": 406771,
+    "goSourceLines": 407165,
     "goTestFunctions": 2683,
     "goIntegrationTests": 1073,
     "goFuzzTargets": 9,
