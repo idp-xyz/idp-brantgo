@@ -323,7 +323,7 @@ func (h *issueCmd) Prepare(ctx context.Context) error {
 	issued, err := h.s.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(api.CommandIssue, h.cmd.IdempotencyKey),
 		DocumentType: polapi.DocumentTypeSubcontractOrder, BusinessRef: h.cmd.SubcontractID})
 	if err != nil {
-		return numberRefusal(err, "/args/subcontract_id")
+		return polapi.AtDocument(err, "/args/subcontract_id")
 	}
 	h.number = issued.ObjectID
 	return nil

@@ -552,6 +552,33 @@ type NumberReceipt struct {
 	Sequence ConfigRef
 }
 
+// NumberPermissionReason is the reason of the PERMISSION_DENIED a command that takes a number by
+// document type answers when POL refuses number.issue to its actor: the actor was authorized for the
+// command itself, so what is missing is POL's permission (S7-12, review round).
+const NumberPermissionReason = "Taking this document's number needs the permission number.issue too; ask an administrator to grant it"
+
+// AtDocument returns POL's refusal of a number.issue that names a document type, err, at path: the
+// member of the caller's command that names the document (S7-12). POL answers the refusals of such a
+// request — no rule in force, several, the rule exhausted or not valid now — at /args/document_type,
+// and an actor who lacks number.issue PERMISSION_DENIED at /; neither member is the command's, and
+// the caller's command has no member that chooses a rule. The first keep POL's reason, which says
+// what to do; the second gets NumberPermissionReason. Anything else is returned as it is.
+func AtDocument(err error, path string) error {
+	rej, ok := kernel.AsRejection(err)
+	switch {
+	case !ok:
+		return err
+	case rej.Code == kernel.CodePermissionDenied:
+		return kernel.Reject(kernel.CodePermissionDenied, path, NumberPermissionReason)
+	case len(rej.Fields) > 0 && rej.Fields[0].Path == "/args/document_type":
+		out := *rej
+		out.Fields = slices.Clone(rej.Fields)
+		out.Fields[0].Path = path
+		return &out
+	}
+	return err
+}
+
 // Commands is POL's command entry point. Errors are *kernel.Rejection for refusals.
 type Commands interface {
 	SaveDraft(ctx context.Context, cmd SaveDraft) (Receipt, error)

@@ -629,13 +629,13 @@ func numberKey(name, key string) string { return "pur." + draft.Hash([]byte(name
 // document type numbers it, and there is no other; POL returns the number a reference has, so the
 // same command sent again, or another application of the same document, gets the same number.
 // POL's refusals of the request — no rule in force, several, the rule exhausted or not valid now —
-// are at /args/document_type, a member PUR's commands do not have: they are returned at path, the
-// member that names the document, with POL's reason, which says what to do.
+// and its PERMISSION_DENIED for an actor without number.issue are returned at path, the member that
+// names the document (polapi.AtDocument).
 func (s Service) issueNumber(ctx context.Context, name, key, documentType, businessRef, path string) (string, error) {
 	issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(name, key), DocumentType: documentType,
 		BusinessRef: businessRef})
 	if err != nil {
-		return "", moved(err, "/args/document_type", path)
+		return "", polapi.AtDocument(err, path)
 	}
 	return issued.ObjectID, nil
 }

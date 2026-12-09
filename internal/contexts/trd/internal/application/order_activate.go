@@ -363,7 +363,7 @@ func (s Service) issueNumber(ctx context.Context, name, key, documentType, busin
 	issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(name, key), DocumentType: documentType,
 		BusinessRef: businessRef})
 	if err != nil {
-		return "", moved(err, "/args/document_type", path)
+		return "", polapi.AtDocument(err, path)
 	}
 	return issued.ObjectID, nil
 }

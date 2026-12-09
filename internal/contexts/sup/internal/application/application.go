@@ -15,7 +15,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -129,28 +128,16 @@ func numberKey(name, key string) string {
 // issueNumber has POL issue the number of supplier RFQ id (document type supplier_rfq, business
 // reference the supplier RFQ ID) for command name sent with key. No sequence is named: the
 // company's numbering rule in force for the type numbers it, and there is no other. POL's refusals
-// of the request — no rule in force, several, the rule exhausted or not valid now — are at
-// /args/document_type, a member SUP's commands do not have: they are returned at path, the member
-// that names the supplier RFQ, with POL's reason, which says what to do.
+// of the request — no rule in force, several, the rule exhausted or not valid now — and its
+// PERMISSION_DENIED for an actor without number.issue are returned at path, the member that names the
+// supplier RFQ (polapi.AtDocument).
 func (s Service) issueNumber(ctx context.Context, name, key, id, path string) (string, error) {
 	issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(name, key),
 		DocumentType: polapi.DocumentTypeSupplierRfq, BusinessRef: id})
 	if err != nil {
-		return "", numberRefusal(err, path)
+		return "", polapi.AtDocument(err, path)
 	}
 	return issued.ObjectID, nil
-}
-
-// numberRefusal returns POL's refusal at /args/document_type at path; anything else as it is.
-func numberRefusal(err error, path string) error {
-	rej, ok := kernel.AsRejection(err)
-	if !ok || len(rej.Fields) == 0 || rej.Fields[0].Path != "/args/document_type" {
-		return err
-	}
-	out := *rej
-	out.Fields = slices.Clone(rej.Fields)
-	out.Fields[0].Path = path
-	return &out
 }
 
 // passed is what a preparation does with its judgement of a command on the state as read: a

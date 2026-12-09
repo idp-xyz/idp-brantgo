@@ -23,7 +23,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"slices"
 	"strings"
 
 	"go.idp.xyz/idp-bento-go/application"
@@ -87,21 +86,6 @@ type Numbers interface {
 func numberKey(name, key string) string {
 	sum := sha256.Sum256([]byte(name + "\n" + key))
 	return "mfg." + hex.EncodeToString(sum[:])[:56]
-}
-
-// numberRefusal returns POL's refusal of a request that names no sequence — no numbering rule in
-// force, several, the rule exhausted or not valid now, all at /args/document_type, a member MFG's
-// commands do not have — at path, the member that names the document, with POL's reason, which
-// says what to do. Anything else is returned as it is.
-func numberRefusal(err error, path string) error {
-	rej, ok := kernel.AsRejection(err)
-	if !ok || len(rej.Fields) == 0 || rej.Fields[0].Path != "/args/document_type" {
-		return err
-	}
-	out := *rej
-	out.Fields = slices.Clone(rej.Fields)
-	out.Fields[0].Path = path
-	return &out
 }
 
 // passed is what a preparation does with its judgement of a command on the state as read: a

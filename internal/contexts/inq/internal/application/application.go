@@ -84,20 +84,6 @@ func numberKey(key string) string {
 	return "inq." + hex.EncodeToString(sum[:])[:56]
 }
 
-// numbered returns POL's refusal of a number — the company has no numbering rule in force for
-// inquiries, or several — at the RFQ the confirmation names: the command has no member that chooses
-// a rule, and the reason says what an administrator does.
-func numbered(err error) error {
-	rej, ok := kernel.AsRejection(err)
-	if !ok || len(rej.Fields) == 0 || rej.Fields[0].Path != "/args/document_type" {
-		return err
-	}
-	out := *rej
-	out.Fields = slices.Clone(rej.Fields)
-	out.Fields[0].Path = "/args/id"
-	return &out
-}
-
 // Service runs INQ's use cases. Opportunities is optional (R40): nil means CRM is not composed,
 // and a save that cites an opportunity is DEPENDENCY_NOT_SUPPORTED (BC-AT24).
 type Service struct {
@@ -334,7 +320,7 @@ func (s Service) ConfirmRfqScope(ctx context.Context, cmd api.ConfirmRfqScope) (
 		issued, err := s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(cmd.IdempotencyKey),
 			DocumentType: polapi.DocumentTypeRfq, BusinessRef: cmd.RfqID})
 		if err != nil {
-			return numbered(err)
+			return polapi.AtDocument(err, "/args/id")
 		}
 		number = issued.ObjectID
 		return nil
