@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"go.idp.xyz/idp-brant/internal/bootstrap"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
@@ -112,4 +114,57 @@ func unnumbered(w *world, table, key, id string) {
 		w.must(err)
 	}
 	w.must(tx.Commit(ctx))
+}
+
+// waiters counts the sessions that wait for the row the test holds (holding), directly or behind one
+// another, and no session that waits for another session's row in the same database (S7-12 batch 3
+// review round: the loop tests order their commits by it).
+func TestWaitersCountsOnlyTheTestsOwnSessions(t *testing.T) {
+	w := newWorld(t)
+	w.fulfilmentNumbers()
+	ctx := context.Background()
+	migrator := pgtest.MigratorPool(t)
+	lock := func(id string) pgx.Tx {
+		tx, err := migrator.Begin(ctx)
+		w.must(err)
+		_, err = tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.company_id', 'company.A', true)`, w.tenant)
+		w.must(err)
+		var n int
+		w.must(tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM brant_pol.config_root WHERE config_id = $1 FOR UPDATE) r`, id).Scan(&n))
+		return tx
+	}
+	release := holdRow(t, w, "brant_pol.config_root", "config_id = 'inspection.seq'")
+	foreign := lock("shipment.seq") // another session's row, not the test's
+	waiting := make(chan pgx.Tx, 3)
+	started := 0
+	t.Cleanup(func() { // whatever happened, no session is left waiting
+		_ = foreign.Rollback(ctx)
+		release()
+		for ; started > 0; started-- {
+			select {
+			case tx := <-waiting:
+				_ = tx.Rollback(ctx)
+			case <-time.After(20 * time.Second):
+				return
+			}
+		}
+	})
+	started++
+	go func() { waiting <- lock("shipment.seq") }() // waits for the foreign row
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if n := waiters(t); n != 0 {
+			t.Fatalf("a session waiting for another session's row is counted: %d", n)
+		}
+	}
+	started += 2
+	go func() { waiting <- lock("inspection.seq") }() // waits for the test's row
+	go func() { waiting <- lock("inspection.seq") }() // and behind that one
+	for deadline := time.Now().Add(20 * time.Second); waiters(t) < 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the test's own waiters: %d, want 2", waiters(t))
+		}
+	}
+	if n := waiters(t); n != 2 {
+		t.Fatalf("the test's own waiters: %d, want 2", n)
+	}
 }

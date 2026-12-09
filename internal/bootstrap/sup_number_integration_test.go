@@ -309,6 +309,7 @@ func TestASaveAndAnIssueOfAnOldDraftAtOnceEndWithItsNumber(t *testing.T) {
 		if locked != 1 {
 			t.Fatalf("%s is not locked", id)
 		}
+		holding(t, ctx, held)
 		wait := func(n int, what string) {
 			t.Helper()
 			for deadline := time.Now().Add(20 * time.Second); waiters(t) < n; {

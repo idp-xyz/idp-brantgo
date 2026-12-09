@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"go.idp.xyz/idp-brant/internal/bootstrap"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
@@ -144,11 +145,39 @@ func TestActivationAndContractGenerationAtOnceGiveOneNumber(t *testing.T) {
 	}
 }
 
-// waiters is how many sessions of this database wait for a lock.
+// holders are the backend pids of the sessions the tests hold a row with, by test (holding).
+var holders sync.Map // *testing.T -> int
+
+// holding records tx as the session test t holds a row with now, for waiters. A test holds one row
+// at a time; a later call replaces the earlier session.
+func holding(t *testing.T, ctx context.Context, tx pgx.Tx) {
+	t.Helper()
+	var pid int
+	if err := tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	if _, loaded := holders.Swap(t, pid); !loaded {
+		t.Cleanup(func() { holders.Delete(t) })
+	}
+}
+
+// waiters is how many sessions wait for a lock the session test t holds a row with (holding) holds:
+// directly, or behind another session that waits for it. It counts the test's own commands and
+// nothing else — not a session of another test or package that waits for something else in the
+// same database meanwhile (make integration SHARDS=N runs the other packages in shard 1's database
+// while shard 1 runs; S7-12 batch 3 review round).
 func waiters(t *testing.T) (n int) {
 	t.Helper()
-	if err := pgtest.MigratorPool(t).QueryRow(context.Background(), `SELECT count(DISTINCT l.pid) FROM pg_locks l
-		JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND a.datname = current_database()`).Scan(&n); err != nil {
+	pid, ok := holders.Load(t)
+	if !ok {
+		t.Fatal("waiters: the test holds no row (holding)")
+	}
+	if err := pgtest.MigratorPool(t).QueryRow(context.Background(), `WITH RECURSIVE blocked(pid) AS (
+			SELECT a.pid FROM pg_stat_activity a WHERE a.datname = current_database() AND $1 = ANY (pg_blocking_pids(a.pid))
+			UNION
+			SELECT a.pid FROM pg_stat_activity a JOIN blocked b ON b.pid = ANY (pg_blocking_pids(a.pid))
+			WHERE a.datname = current_database())
+		SELECT count(*) FROM blocked`, pid.(int)).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -194,6 +223,7 @@ func TestAnAmendmentApprovedAndAppliedAtOnce(t *testing.T) {
 		if locked != 1 {
 			t.Fatalf("the quote root of %s is not locked", v.QuoteID)
 		}
+		holding(t, ctx, held)
 		wait := func(n int, what string) {
 			t.Helper()
 			for deadline := time.Now().Add(20 * time.Second); waiters(t) < n; {

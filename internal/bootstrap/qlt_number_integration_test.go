@@ -195,3 +195,50 @@ func TestAnInspectionFromBeforeInspectionsWereNumbered(t *testing.T) {
 		t.Fatalf("after the release: the old %q (%s), the re-inspection %q", old.Number, old.Status, x.inspectionNumber("insp.again"))
 	}
 }
+
+// A recording sent behind a re-inspection that will make room for it: the subject (100) is covered
+// by insp.1 (100); insp.2 supersedes it with 60, and insp.3 records 40 more. insp.3 prepares while
+// insp.1 still counts — its judgement refuses (INSPECTION_QUANTITY_EXCEEDED), so no number is taken —
+// and its transaction, which waited for the subject's inspections behind insp.2, finds the room. It is
+// then prepared again, takes the next number and is recorded; it is never an internal error. The
+// order of the two commits is made certain: a session holds insp.1's row, which both recordings lock
+// with the subject's inspections; insp.2 queues on it first, then insp.3.
+func TestARecordingPreparedBeforeTheReinspectionThatMakesRoom(t *testing.T) {
+	x := newQltWorld(t)
+	x.subjects.put(commitmentLine("commitment.1", "100"))
+	subject := subjectOf("commitment.1")
+	_, err := x.inspect(x.qc, "insp.1", subject, "100", "100", internal)
+	x.must(err)
+	release := holdRow(t, x.world, "brant_qlt.inspection", "inspection_id = 'insp.1'")
+	until := func(n int) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); waiters(t) < n; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				release()
+				t.Fatalf("%d sessions waiting, want %d", waiters(t), n)
+			}
+		}
+	}
+	superseded, recorded := make(chan error, 1), make(chan error, 1)
+	go func() {
+		_, err := x.inspect(x.qc, "insp.2", subject, "60", "60", internal, func(c *qltapi.RecordInspection) {
+			c.SupersedesInspectionID, c.Reason = "insp.1", "复检：其余 40 件另行检验"
+		})
+		superseded <- err
+	}()
+	until(1)
+	go func() { _, err := x.inspect(x.qc, "insp.3", subject, "40", "40", internal); recorded <- err }()
+	until(2)
+	if n := x.issuedOf(polapi.DocumentTypeInspection); n != 2 {
+		release()
+		t.Fatalf("while both wait: %d inspection numbers, want insp.1's and insp.2's", n)
+	}
+	release()
+	x.must(<-superseded)
+	x.must(<-recorded)
+	if x.inspectionNumber("insp.2") != numberOf("QC-", 2) || x.inspectionNumber("insp.3") != numberOf("QC-", 3) ||
+		x.issuedOf(polapi.DocumentTypeInspection) != 3 {
+		t.Fatalf("insp.2 %q, insp.3 %q, %d numbers", x.inspectionNumber("insp.2"), x.inspectionNumber("insp.3"),
+			x.issuedOf(polapi.DocumentTypeInspection))
+	}
+}
