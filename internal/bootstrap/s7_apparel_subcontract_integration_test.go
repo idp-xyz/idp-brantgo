@@ -58,7 +58,8 @@ func TestApparelChecksOnASubcontractOperation(t *testing.T) {
 	// what its operation issues): for the generic order and for the apparel order, each on its purchase
 	// commitment, and one that cites no commitment and names an order TRD does not have (S6 admits that).
 	maker := q.provision(bootstrap.Grant{Scope: q.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "maker.1"},
-		Permissions: []string{mfgapi.CommandConfigure, mfgapi.CommandPublish, mfgapi.CommandIssue, mfgapi.PermissionRead}, DataScope: "company"})
+		// number.issue: POL issues the subcontract's number as its issuer (S7-12), as the purchaser's job has it.
+		Permissions: []string{mfgapi.CommandConfigure, mfgapi.CommandPublish, mfgapi.CommandIssue, mfgapi.PermissionRead, "number.issue"}, DataScope: "company"})
 	_, err = q.c.MFG.ConfigureModule(maker, mfgapi.ConfigureModule{IdempotencyKey: q.key(), Enabled: true})
 	q.must(err)
 	var operations []mfgapi.OperationInput
@@ -223,7 +224,8 @@ func TestNoReleaseBeforeTheOrderASubcontractNamesExists(t *testing.T) {
 	d := q.apparelData() // makes the apparel inquiry, costing, style and sample; no order yet
 	line := d.Lines[0]
 	maker := q.provision(bootstrap.Grant{Scope: q.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "maker.1"},
-		Permissions: []string{mfgapi.CommandConfigure, mfgapi.CommandPublish, mfgapi.CommandIssue, mfgapi.PermissionRead}, DataScope: "company"})
+		// number.issue: POL issues the subcontract's number as its issuer (S7-12), as the purchaser's job has it.
+		Permissions: []string{mfgapi.CommandConfigure, mfgapi.CommandPublish, mfgapi.CommandIssue, mfgapi.PermissionRead, "number.issue"}, DataScope: "company"})
 	_, err = q.c.MFG.ConfigureModule(maker, mfgapi.ConfigureModule{IdempotencyKey: q.key(), Enabled: true})
 	q.must(err)
 	_, err = q.c.MFG.PublishPlan(maker, mfgapi.PublishPlan{IdempotencyKey: q.key(), PlanID: "plan.early", Target: mfgapi.StatusPublished,
