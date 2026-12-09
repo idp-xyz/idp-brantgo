@@ -13,7 +13,9 @@
 --    inspection reports (document type inspection) in 设置 › 单据编号; without it inspection.record
 --    is refused CONFIG_NOT_ACTIVE at /args/inspection_id (no fallback, owner decision 2026-12-02).
 --    An actor granted inspection.record directly, not through the quality inspector's role, needs
---    number.issue too (PERMISSION_DENIED at /args/inspection_id otherwise).
+--    number.issue too (PERMISSION_DENIED at /args/inspection_id otherwise), and so does a quality
+--    inspector assigned the role before 2026-12-02 and not assigned again: assign every actor that
+--    holds a role template again before the release (point 2 of ful/000015).
 --  - The binary before this file does not run on the schema after it: the trigger below refuses
 --    its insert of an inspection (it names no number). The binary with this file does not run on
 --    the schema before it (the column is missing).

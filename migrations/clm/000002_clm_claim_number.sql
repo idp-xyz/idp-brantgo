@@ -11,7 +11,9 @@
 --    (document type claim) in 设置 › 单据编号; without it claim.open is refused CONFIG_NOT_ACTIVE
 --    at /args/claim_id (no fallback, owner decision 2026-12-02). An actor granted claim.open
 --    directly, not through the sales clerk's or the merchandiser's role, needs number.issue too
---    (PERMISSION_DENIED at /args/claim_id otherwise).
+--    (PERMISSION_DENIED at /args/claim_id otherwise), and so does a merchandiser assigned the role
+--    before 2026-12-02 and not assigned again: assign every actor that holds a role template again
+--    before the release (point 2 of ful/000015).
 --  - The binary before this file does not run on the schema after it: the trigger below refuses
 --    its insert of a claim (it names no number). Its returns, remedies and closings write no number
 --    and go through. The binary with this file does not run on the schema before it (the column is
