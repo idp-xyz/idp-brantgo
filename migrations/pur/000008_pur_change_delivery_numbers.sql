@@ -26,39 +26,50 @@
 --     config.publish of a number_sequence of each type. The commands take the number from the
 --     type's rule in force and from nothing else (the owner's decision of 2026-12-02: no fallback).
 --     Without the rule, supplier_rfq.save_draft (of a new request, and of a draft that has no
---     number), purchase.commitment.change.apply, supplier_delivery.verify (a verification of a
---     delivery that has no number) and subcontract_order.issue are refused CONFIG_NOT_ACTIVE and say
---     which rule is missing; nothing else stops working. A company that has two sequences of one of
---     these types in force is refused BUSINESS_KEY_CONFLICT until all but one are retired; no file
---     repairs that.
---  2. brant-api and every brant-worker are stopped while the three files are applied, and the
+--     number), supplier_rfq.record_issued (of a draft that has no number),
+--     purchase.commitment.change.apply, supplier_delivery.verify (a verification of a delivery that
+--     has no number) and subcontract_order.issue are refused CONFIG_NOT_ACTIVE and say which rule is
+--     missing. A company that has two sequences of one of these types in force is refused
+--     BUSINESS_KEY_CONFLICT until all but one are retired; no file repairs that.
+--  2. Who runs these commands needs number.issue too: POL issues the number as the person who runs
+--     the command. The purchaser's role template holds it; an actor granted one of the commands
+--     directly, not through a role that holds number.issue, is refused PERMISSION_DENIED at the
+--     document's member (/args/id, /args/change_id, /args/delivery_id, /args/subcontract_id) with a
+--     reason that names number.issue, where the same call went through before the release. Grant
+--     number.issue to such actors before the release. The same holds since S7-12 batch 1 for
+--     rfq.confirm_scope, order.activate, order.amendment.apply and order.document.generate, which
+--     answer it the same way from this release on (before it they answered PERMISSION_DENIED at /).
+--  3. brant-api and every brant-worker are stopped while the three files are applied, and the
 --     binary and the files are deployed together. The binary before them does not run on the schema
---     after them: the guards refuse its insert of a supplier RFQ and its save of a draft that has no
---     number (sup/000004), its application of a change (below: a change is applied only with its
---     number), its verification of a delivery that has none (below, at commit) and its insert of a
---     subcontract order (mfg/000002). The binary with them does not run on the schema before them
---     (the columns are missing). After them, going back to the earlier binary needs a restore of the
---     database. (Both were run for S7-12 batch 2: the earlier binary's tests of these four commands
---     against a database migrated with the three files — they ran up to these commands, recording a
---     delivery's claim, preparing and deciding a change, publishing a plan, and stopped there —, and
---     this binary's against one migrated without them, which stopped at their first read of the
---     altered tables.)
---  3. Locks. Each file holds ACCESS EXCLUSIVE on the tables it alters from the ALTER TABLE to its
---     commit, through the building of one unique index per table (one scan of the table, whose rows
---     all have no number): here purchase_commitment_change and supplier_delivery; supplier_rfq in
---     sup/000004; subcontract_order in mfg/000002. brant-migrate sets no lock_timeout.
---  4. Run deploy/postgres/10_app_grants.sql again after brant-migrate: the application role needs
+--     after them: the guards refuse its insert of a supplier RFQ, its save and its issue of a draft
+--     that has no number (sup/000004), its application of a change (below: a change is applied only
+--     with its number), its verification of a delivery that has none (below, at commit) and its
+--     insert of a subcontract order (mfg/000002). The binary with them does not run on the schema
+--     before them (the columns are missing). After them, going back to the earlier binary needs a
+--     restore of the database. (Both directions were run for S7-12 batch 2: the earlier binary's
+--     tests of these commands against a database migrated with the three files ran up to these
+--     commands and stopped there; this binary's against one migrated without them stopped at their
+--     first read of the altered tables.)
+--  4. Locks, each held from its statement to the file's commit (brant-migrate sets no
+--     lock_timeout). ACCESS EXCLUSIVE on every table a file alters — here purchase_commitment_change
+--     and supplier_delivery; supplier_rfq in sup/000004; subcontract_order in mfg/000002 — through a
+--     scan of the table that checks the constraints its ALTER TABLE adds with the new column and one
+--     more that builds its unique index. Here also SHARE ROW EXCLUSIVE on supplier_delivery_version,
+--     which the constraint trigger supplier_delivery_zz_numbered is created on: no claim is recorded
+--     or decided until the file commits. The tables' rows all have no number, so the scans find
+--     nothing to refuse; their length is the tables' size.
+--  5. Run deploy/postgres/10_app_grants.sql again after brant-migrate: the application role needs
 --     UPDATE (number) on supplier_rfq, purchase_commitment_change and supplier_delivery. Without
 --     them every save, issue and close of a supplier RFQ fails, every decision and application of
 --     a change, and every record of a correction and every decision of a delivery (each names the
 --     column). subcontract_order needs nothing new (its number is written by the insert).
---  5. A command whose idempotency key was in flight across the release is safe to send again: the
+--  6. A command whose idempotency key was in flight across the release is safe to send again: the
 --     four commands asked POL nothing before this release, their request hashes are unchanged, and
 --     the key they ask POL under is derived from theirs.
---  6. No number is issued for the past: documents from before keep none. A draft supplier RFQ from
---     before takes its number at its next save (it has not been sent); a delivery verified before
---     takes one only if a correction of it is verified after the release; changes applied and
---     subcontracts issued before keep none.
+--  7. No number is issued for the past: documents from before keep none. A draft supplier RFQ from
+--     before takes its number at its next save, or as it is issued if it is not saved again; a
+--     delivery verified before takes one only if a correction of it is verified after the release;
+--     changes applied and subcontracts issued before keep none.
 
 ALTER TABLE brant_pur.purchase_commitment_change
     ADD COLUMN number text CHECK (number ~ '^[A-Z0-9][A-Z0-9-]{0,63}$'),

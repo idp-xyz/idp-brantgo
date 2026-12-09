@@ -10,11 +10,14 @@
 --  - Before the release, every company that issues subcontract orders publishes a numbering rule
 --    for them (document type subcontract_order) in 设置 › 单据编号; without it
 --    subcontract_order.issue is refused CONFIG_NOT_ACTIVE (no fallback, owner decision 2026-12-02).
+--    An actor granted subcontract_order.issue directly, not through the purchaser's role, needs
+--    number.issue too (PERMISSION_DENIED at /args/subcontract_id otherwise).
 --  - The binary before this file does not run on the schema after it: the trigger below refuses
 --    its insert of a subcontract (it names no number). The binary with this file does not run on
 --    the schema before it (the column is missing).
 --  - The file holds ACCESS EXCLUSIVE on subcontract_order from the ALTER TABLE to its commit,
---    through the building of the unique index (one scan of the table).
+--    through the check of the new column's constraint and the building of the unique index (a scan
+--    of the table each).
 --  - deploy/postgres/10_app_grants.sql needs nothing new for this file: the number is written by
 --    the insert (INSERT is granted on the table), and no update writes it.
 
