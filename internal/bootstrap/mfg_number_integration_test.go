@@ -21,7 +21,8 @@ import (
 
 // mfgWorld is a company with manufacturing enabled, the published plan plan.pub (operation op.1,
 // 100 PCS of sku.1) and the issuer: a human with MFG's commands and number.issue, as the purchaser's
-// job has them. withRules gives it purchaseNumbers.
+// job has them (and operation.record_progress, the merchandiser's). withRules gives it
+// purchaseNumbers.
 type mfgWorld struct {
 	*world
 	issuer context.Context
@@ -34,8 +35,8 @@ func newMfgWorld(t *testing.T, withRules bool) *mfgWorld {
 	}
 	m := &mfgWorld{world: w}
 	m.issuer = w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: actorRef("human", "mfg.buyer"),
-		Permissions: []string{mfgapi.CommandConfigure, mfgapi.CommandPublish, mfgapi.CommandIssue, mfgapi.PermissionRead, mfgapi.PermissionAudit,
-			"number.issue", "pol.read"}, DataScope: "company"})
+		Permissions: []string{mfgapi.CommandConfigure, mfgapi.CommandPublish, mfgapi.CommandIssue, mfgapi.CommandProgress, mfgapi.PermissionRead,
+			mfgapi.PermissionAudit, "number.issue", "pol.read"}, DataScope: "company"})
 	_, err := w.c.MFG.ConfigureModule(m.issuer, mfgapi.ConfigureModule{IdempotencyKey: w.key(), Enabled: true})
 	w.must(err)
 	ops := []mfgapi.OperationInput{{OperationID: "op.1", Name: "sew", Sequence: 1, SkuID: "sku.1", SpecRevision: 1, Quantity: "100", UnitID: "PCS", UnitRevision: 1}}

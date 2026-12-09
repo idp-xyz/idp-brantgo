@@ -4,37 +4,49 @@ package bootstrap_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.idp.xyz/idp-brant/internal/contexts/pur"
+	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
+	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
 )
 
-// Migrations sup/000004, pur/000008 and mfg/000002 (S7-12 batch 2) as brant-migrate applies them —
-// as the migrator, in one transaction, with no scope set — on schemas of each context's earlier
-// migrations holding rows of several tenants: the rows keep no number (none is issued for the past),
-// the tables are as a deployed database has them afterwards, and the guards hold the numbers.
+// Migrations sup/000004, pur/000008 and mfg/000002 (S7-12 batch 2) as brant-migrate applies them, on
+// the state a deployed database has before them; and the writes of the binary before them, run as
+// the application role on the schema after them (S7-12 review round, item 6a).
+//
+// The "before" state: a schema of the context's migrations before the file, every constraint and
+// guard in place, holding rows of two tenants that the context's commands wrote. The commands run in
+// test worlds on the database's own schema; their rows are copied, column by column, into the schema
+// of the earlier files — without the new column, which is what the binary before the file writes —
+// in the order of the foreign keys, every CHECK and foreign key checked as the rows arrive. Only the
+// guards are lifted while the copy writes (they admit no row in a later state than its first; the rows
+// passed them when the commands wrote them), in the transaction that writes, so nothing else ever
+// sees them lifted. Then the file is applied as brant-migrate applies a file: as the migrator, in one
+// transaction, with no scope set.
 
 // oldSchema is a schema with a context's tables as its migrations before file made them, and the
 // SQL of file for it.
 type oldSchema struct {
 	t        *testing.T
 	migrator *pgxpool.Pool
+	real     string // brant_<dir>
 	schema   string
 	file     string
 }
 
-// newOldSchema builds the schema of context dir (brant_<dir>) from its migration files before file.
+// newOldSchema builds the schema of context dir from its migration files before file.
 func newOldSchema(t *testing.T, dir, file string) *oldSchema {
-	o := &oldSchema{t: t, migrator: pgtest.MigratorPool(t)}
-	real := "brant_" + dir
+	o := &oldSchema{t: t, migrator: pgtest.MigratorPool(t), real: "brant_" + dir}
 	o.schema = pgtest.SchemaFunc(t, o.migrator, pgtest.AppPool(t), "brant_t_"+dir+"_", func(name string) string {
 		files, err := filepath.Glob("../../migrations/" + dir + "/*.sql")
 		if err != nil || len(files) == 0 {
@@ -47,7 +59,7 @@ func newOldSchema(t *testing.T, dir, file string) *oldSchema {
 			if err != nil {
 				t.Fatal(err)
 			}
-			sql := strings.ReplaceAll(string(raw), real, name)
+			sql := strings.ReplaceAll(string(raw), o.real, name)
 			switch base := filepath.Base(f); {
 			case base < file:
 				before += strings.Replace(sql, "CREATE SCHEMA "+name+";", "", 1) + "\n"
@@ -64,330 +76,311 @@ func newOldSchema(t *testing.T, dir, file string) *oldSchema {
 	return o
 }
 
-// exec runs statements in one transaction of the migrator, with no scope set.
-func (o *oldSchema) exec(statements ...string) error {
+// tables returns the context's tables but its ledger in the order of their foreign keys: a table
+// after every table it references.
+func (o *oldSchema) tables() []string {
+	o.t.Helper()
 	ctx := context.Background()
-	return pgx.BeginFunc(ctx, o.migrator, func(tx pgx.Tx) error {
-		for _, s := range statements {
-			if _, err := tx.Exec(ctx, s); err != nil {
-				return fmt.Errorf("%w\n%s", err, s)
+	rows, err := o.migrator.Query(ctx, `SELECT c.relname FROM pg_class c WHERE c.relnamespace = $1::regnamespace AND c.relkind = 'r'
+		AND c.relname NOT IN ('action_result', 'audit_event') ORDER BY c.relname`, o.schema)
+	o.must(err)
+	all, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	o.must(err)
+	rows, err = o.migrator.Query(ctx, `SELECT c.relname, p.relname FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
+		JOIN pg_class p ON p.oid = k.confrelid WHERE k.contype = 'f' AND c.relnamespace = $1::regnamespace AND p.relnamespace = $1::regnamespace
+		AND c.oid <> p.oid`, o.schema)
+	o.must(err)
+	parents := map[string][]string{}
+	var child, parent string
+	_, err = pgx.ForEachRow(rows, []any{&child, &parent}, func() error {
+		parents[child] = append(parents[child], parent)
+		return nil
+	})
+	o.must(err)
+	var out []string
+	for len(out) < len(all) {
+		before := len(out)
+		for _, t := range all {
+			if slices.Contains(out, t) {
+				continue
+			}
+			ready := true
+			for _, p := range parents[t] {
+				ready = ready && (slices.Contains(out, p) || !slices.Contains(all, p))
+			}
+			if ready {
+				out = append(out, t)
+			}
+		}
+		if len(out) == before {
+			o.t.Fatalf("the foreign keys of %s form a cycle: %v", o.schema, parents)
+		}
+	}
+	return out
+}
+
+func (o *oldSchema) must(err error) {
+	o.t.Helper()
+	if err != nil {
+		o.t.Fatal(err)
+	}
+}
+
+// copyFrom copies the rows of the context's tables in tenant's company.A, as the commands wrote them
+// in the database's own schema, into the old schema, every column the old schema has.
+func (o *oldSchema) copyFrom(tenant string) {
+	o.t.Helper()
+	ctx := context.Background()
+	tables := o.tables()
+	err := pgx.BeginFunc(ctx, o.migrator, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.company_id', 'company.A', true)`, tenant); err != nil {
+			return err
+		}
+		for _, table := range tables {
+			if _, err := tx.Exec(ctx, "ALTER TABLE "+o.schema+"."+table+" DISABLE TRIGGER USER"); err != nil {
+				return err
+			}
+		}
+		for _, table := range tables {
+			rows, err := tx.Query(ctx, `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2
+				AND is_generated = 'NEVER' ORDER BY ordinal_position`, o.schema, table)
+			if err != nil {
+				return err
+			}
+			columns, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				return err
+			}
+			list := strings.Join(columns, ", ")
+			if _, err = tx.Exec(ctx, "INSERT INTO "+o.schema+"."+table+" ("+list+") OVERRIDING SYSTEM VALUE SELECT "+list+" FROM "+o.real+"."+table); err != nil {
+				return fmt.Errorf("%s: %w", table, err)
+			}
+		}
+		for _, table := range tables {
+			if _, err := tx.Exec(ctx, "ALTER TABLE "+o.schema+"."+table+" ENABLE TRIGGER USER"); err != nil {
+				return err
 			}
 		}
 		return nil
 	})
+	o.must(err)
 }
 
-// scoped runs sql in one transaction of the migrator in tenant's company.A scope.
-func (o *oldSchema) scoped(tenant, sql string, dest ...any) error {
+// migrate applies the file as brant-migrate applies a file: as the migrator, in one transaction,
+// with no scope set.
+func (o *oldSchema) migrate() error {
 	ctx := context.Background()
 	return pgx.BeginFunc(ctx, o.migrator, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, o.file)
+		return err
+	})
+}
+
+// count returns how many rows of table tenant's company.A has, and how many of them have a number
+// (the column the file adds, when numbered).
+func (o *oldSchema) count(tenant, table string, numbered bool) (rows, withNumber int) {
+	o.t.Helper()
+	ctx := context.Background()
+	sql := "SELECT count(*), 0 FROM " + o.schema + "." + table
+	if numbered {
+		sql = "SELECT count(*), count(number) FROM " + o.schema + "." + table
+	}
+	o.must(pgx.BeginFunc(ctx, o.migrator, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.company_id', 'company.A', true)`, tenant); err != nil {
 			return err
 		}
-		if len(dest) == 0 {
-			_, err := tx.Exec(ctx, sql)
-			return err
-		}
-		return tx.QueryRow(ctx, sql).Scan(dest...)
-	})
+		return tx.QueryRow(ctx, sql).Scan(&rows, &withNumber)
+	}))
+	return rows, withNumber
 }
 
-// fill stores rows of tables the way a database filled before the file has them, without the rest
-// of their world: the constraints that tie them to it (foreign keys, checks) are lifted and the
-// guards and the forced row level security put back before the file runs. Every column the rows do
-// not name gets a value of its type.
-func (o *oldSchema) fill(tables []string, rows map[string][]map[string]any) {
+// applied copies the rows of tenants into the old schema, applies the file and requires that every
+// table the file numbers keeps its rows, none of them with a number (none is issued for the past),
+// and that each tenant had rows of each.
+func (o *oldSchema) applied(tenants []string, numbered ...string) {
 	o.t.Helper()
-	ctx := context.Background()
-	var lift, restore []string
-	for _, table := range tables {
-		qualified := o.schema + "." + table
-		constraints, err := o.migrator.Query(ctx, `SELECT conname FROM pg_constraint WHERE conrelid = $1::regclass AND contype IN ('f', 'c')`, qualified)
-		if err != nil {
-			o.t.Fatal(err)
-		}
-		names, err := pgx.CollectRows(constraints, pgx.RowTo[string])
-		if err != nil {
-			o.t.Fatal(err)
-		}
-		for _, n := range names {
-			lift = append(lift, "ALTER TABLE "+qualified+" DROP CONSTRAINT "+pgx.Identifier{n}.Sanitize())
-		}
-		lift = append(lift, "ALTER TABLE "+qualified+" DISABLE TRIGGER USER", "ALTER TABLE "+qualified+" NO FORCE ROW LEVEL SECURITY")
-		restore = append(restore, "ALTER TABLE "+qualified+" ENABLE TRIGGER USER", "ALTER TABLE "+qualified+" FORCE ROW LEVEL SECURITY")
+	for _, tenant := range tenants {
+		o.copyFrom(tenant)
 	}
-	if err := o.exec(lift...); err != nil {
+	before := map[string]int{}
+	for _, tenant := range tenants {
+		for _, table := range numbered {
+			n, _ := o.count(tenant, table, false)
+			if n == 0 {
+				o.t.Fatalf("%s has no %s to migrate", tenant, table)
+			}
+			before[tenant+"/"+table] = n
+		}
+	}
+	if err := o.migrate(); err != nil {
 		o.t.Fatal(err)
 	}
-	for _, table := range tables {
-		columns, err := o.migrator.Query(ctx, `SELECT column_name, data_type FROM information_schema.columns
-			WHERE table_schema = $1 AND table_name = $2 AND is_nullable = 'NO' AND column_default IS NULL AND is_identity = 'NO'
-			ORDER BY ordinal_position`, o.schema, table)
-		if err != nil {
-			o.t.Fatal(err)
-		}
-		type column struct{ name, kind string }
-		required, err := pgx.CollectRows(columns, func(row pgx.CollectableRow) (column, error) {
-			var c column
-			return c, row.Scan(&c.name, &c.kind)
-		})
-		if err != nil {
-			o.t.Fatal(err)
-		}
-		for _, row := range rows[table] {
-			var names, values []string
-			var args []any
-			seen := map[string]bool{}
-			add := func(name, value string, arg any) {
-				seen[name] = true
-				names = append(names, pgx.Identifier{name}.Sanitize())
-				if arg != nil {
-					args = append(args, arg)
-					value = fmt.Sprintf("$%d", len(args))
-				}
-				values = append(values, value)
-			}
-			for _, c := range required {
-				if v, ok := row[c.name]; ok {
-					add(c.name, "", v)
-					continue
-				}
-				switch {
-				case strings.Contains(c.kind, "timestamp"):
-					add(c.name, "now()", nil)
-				case c.kind == "bigint" || c.kind == "integer" || c.kind == "numeric" || c.kind == "smallint":
-					add(c.name, "1", nil)
-				case c.kind == "boolean":
-					add(c.name, "false", nil)
-				case c.kind == "jsonb":
-					add(c.name, "'{}'::jsonb", nil)
-				case c.kind == "ARRAY":
-					add(c.name, "'{x}'", nil)
-				case c.kind == "date":
-					add(c.name, "current_date", nil)
-				default:
-					add(c.name, "'x'", nil)
-				}
-			}
-			for name, v := range row {
-				if !seen[name] {
-					add(name, "", v)
-				}
-			}
-			if _, err := o.migrator.Exec(ctx, "INSERT INTO "+o.schema+"."+table+" ("+strings.Join(names, ", ")+") VALUES ("+strings.Join(values, ", ")+")",
-				args...); err != nil {
-				o.t.Fatalf("%s %v: %v", table, row, err)
+	for _, tenant := range tenants {
+		for _, table := range numbered {
+			if n, withNumber := o.count(tenant, table, true); n != before[tenant+"/"+table] || withNumber != 0 {
+				o.t.Fatalf("%s %s after the file: %d rows (%d before), %d with a number", tenant, table, n, before[tenant+"/"+table], withNumber)
 			}
 		}
-	}
-	if err := o.exec(restore...); err != nil {
-		o.t.Fatal(err)
 	}
 }
 
-// migrate applies the file as brant-migrate applies a file.
-func (o *oldSchema) migrate() error { return o.exec(o.file) }
-
-var errRolledBack = errors.New("rolled back")
-
-// numbered counts the rows of table that have a number, in every tenant, with row level security
-// lifted for the read; and checks that the table has its row level security forced and its triggers
-// on again.
-func (o *oldSchema) numbered(table string) int {
-	o.t.Helper()
-	ctx := context.Background()
-	var n, unforced, disabled int
-	err := pgx.BeginFunc(ctx, o.migrator, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM pg_class WHERE oid = $1::regclass AND NOT (relrowsecurity AND relforcerowsecurity)`,
-			o.schema+"."+table).Scan(&unforced); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled <> 'O' AND tgrelid = $1::regclass`,
-			o.schema+"."+table).Scan(&disabled); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "ALTER TABLE "+o.schema+"."+table+" NO FORCE ROW LEVEL SECURITY"); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+o.schema+"."+table+" WHERE number IS NOT NULL").Scan(&n); err != nil {
-			return err
-		}
-		return errRolledBack // the lifted security is rolled back
-	})
-	if !errors.Is(err, errRolledBack) {
-		o.t.Fatal(err)
-	}
-	if unforced != 0 || disabled != 0 {
-		o.t.Fatalf("%s after the migration: row level security not forced (%d), %d triggers off", table, unforced, disabled)
-	}
-	return n
-}
-
-// wantRefused runs sql in tenant's scope and requires it refused with a message containing want.
-func (o *oldSchema) wantRefused(what, tenant, sql, want string) {
-	o.t.Helper()
-	if err := o.scoped(tenant, sql); err == nil || !strings.Contains(err.Error(), want) {
-		o.t.Fatalf("%s: %v (want %q)", what, err, want)
-	}
-}
-
-// sup/000004 on supplier RFQs of two tenants (drafts, issued, closed): none has a number afterwards.
-// A request is stored only with a number — the insert the binary before the file runs (it names no
-// number) is refused, and so is its save of a draft that has none —; a draft that has none takes one
-// as it is saved; a number is not changed, and one company holds a number once.
+// sup/000004 on the supplier RFQs of two tenants — drafts, issued and closed requests saved, issued
+// and closed by SUP's commands.
 func TestTheSupplierRfqNumberMigrationAsItIsApplied(t *testing.T) {
-	o := newOldSchema(t, "sup", "000004_sup_supplier_rfq_number.sql")
-	rfq := func(tenant, id, status string) map[string]any {
-		r := map[string]any{"tenant_id": tenant, "company_id": "company.A", "supplier_rfq_id": id, "status": status, "row_version": 3,
-			"content_hash": strings.Repeat("a", 64), "saved_by_kind": "human"}
-		if status != "draft" {
-			r["issued_version"], r["issued_by_kind"], r["issued_by_id"], r["issue_epoch"], r["issued_at"] = 2, "human", "buyer", 1, "2026-11-01T00:00:00Z"
-			r["issue_reason"], r["issue_evidence"] = "sent", `[{"source_id":"s","locator":"l"}]`
+	var tenants []string
+	for range 2 {
+		s := newSupWorld(t)
+		for _, id := range []string{"request.draft", "request.issued", "request.closed"} {
+			_, err := s.saveRequest(s.author, s.key(), id, 0)
+			s.must(err)
 		}
-		return r
+		for _, id := range []string{"request.issued", "request.closed"} {
+			_, err := s.c.SUP.RecordSupplierRfqIssued(s.author, supapi.RecordSupplierRfqIssued{IdempotencyKey: s.key(), SupplierRfqID: id,
+				ExpectedVersion: 1, Reason: "已发出", Evidence: evidenceOf("发送记录")})
+			s.must(err)
+		}
+		_, err := s.c.SUP.CloseSupplierRfq(s.author, supapi.CloseSupplierRfq{IdempotencyKey: s.key(), SupplierRfqID: "request.closed",
+			ExpectedVersion: 2, Reason: "已收到报价", Evidence: evidenceOf("报价")})
+		s.must(err)
+		tenants = append(tenants, s.tenant)
 	}
-	o.fill([]string{"supplier_rfq"}, map[string][]map[string]any{"supplier_rfq": {
-		rfq("tenant.a", "request.1", "draft"), rfq("tenant.a", "request.2", "issued"), rfq("tenant.a", "request.3", "closed"),
-		rfq("tenant.b", "request.1", "draft"), rfq("tenant.b", "request.9", "issued"),
-	}})
-	if err := o.migrate(); err != nil {
-		t.Fatal(err)
-	}
-	if n := o.numbered("supplier_rfq"); n != 0 {
-		t.Fatalf("%d supplier RFQs from before have a number", n)
-	}
-	s := o.schema + ".supplier_rfq"
-	// The statements of the binary before the file (adapters/postgres/store.go at main 17ec313).
-	o.wantRefused("the earlier binary's insert", "tenant.a", `INSERT INTO `+s+` (tenant_id, company_id, supplier_rfq_id, status, row_version, data,
-		content_hash, owner_actor_id, owner_team_id, saved_by_kind, saved_by_id, saved_epoch, saved_at, created_at, updated_at)
-		VALUES ('tenant.a', 'company.A', 'request.new', 'draft', 1, '{}', repeat('b', 64), 'buyer', NULL, 'human', 'buyer', 1, now(), now(), now())`,
-		"a supplier RFQ is saved with its number")
-	o.wantRefused("the earlier binary's save of a draft without a number", "tenant.a", `UPDATE `+s+` SET row_version = 4, data = '{"x":1}',
-		updated_at = now() WHERE supplier_rfq_id = 'request.1'`, "a draft is saved with its number")
-	if err := o.scoped("tenant.a", `UPDATE `+s+` SET row_version = 4, number = 'RFQ-2026-000001', updated_at = now() WHERE supplier_rfq_id = 'request.1'`); err != nil {
-		t.Fatalf("a draft from before takes its number as it is saved: %v", err)
-	}
-	o.wantRefused("a number changed", "tenant.a", `UPDATE `+s+` SET row_version = 5, number = 'RFQ-2026-000002' WHERE supplier_rfq_id = 'request.1'`,
-		"takes its number once")
-	o.wantRefused("an issued request numbered", "tenant.a", `UPDATE `+s+` SET row_version = 4, number = 'RFQ-2026-000003' WHERE supplier_rfq_id = 'request.2'`,
-		"is not edited")
-	o.wantRefused("one number twice in a company", "tenant.a", `INSERT INTO `+s+` (tenant_id, company_id, supplier_rfq_id, status, row_version, data,
-		content_hash, owner_actor_id, saved_by_kind, saved_by_id, saved_epoch, saved_at, created_at, updated_at, number)
-		VALUES ('tenant.a', 'company.A', 'request.new', 'draft', 1, '{}', repeat('b', 64), 'buyer', 'human', 'buyer', 1, now(), now(), now(),
-		'RFQ-2026-000001')`, "supplier_rfq_number")
-	if err := o.scoped("tenant.b", `UPDATE `+s+` SET row_version = 4, number = 'RFQ-2026-000001', updated_at = now() WHERE supplier_rfq_id = 'request.1'`); err != nil {
-		t.Fatalf("another tenant's company holds the same number: %v", err)
-	}
+	newOldSchema(t, "sup", "000004_sup_supplier_rfq_number.sql").applied(tenants, "supplier_rfq")
 }
 
-// pur/000008 on changes and deliveries of two tenants: none has a number afterwards. A change is
-// applied only with its number — the application the binary before the file runs (it names no
-// number) is refused, the same with a number goes through —, a change not applied has none, and a
-// delivery's number is set once, by the update that verifies a claim of it.
+// pur/000008 on the changes and deliveries of two tenants: changes applied, approved and rejected,
+// deliveries verified, corrected and verified again, rejected and awaiting verification — with the
+// drafts, allocations, commitments and revisions they stand on.
 func TestThePurchaseNumberMigrationAsItIsApplied(t *testing.T) {
-	o := newOldSchema(t, "pur", "000008_pur_change_delivery_numbers.sql")
-	change := func(tenant, id, status string) map[string]any {
-		r := map[string]any{"tenant_id": tenant, "company_id": "company.A", "change_id": id, "commitment_id": "commitment.1", "status": status,
-			"base_revision": 1, "order_hash": strings.Repeat("c", 64), "currency": "USD", "request": `{}`, "request_hash": strings.Repeat("d", 64),
-			"document": `{}`, "change_hash": strings.Repeat("e", 64), "evidence": `[{"source_id":"s","locator":"l"}]`, "prepared_by_kind": "human",
-			"prepared_by_id": "buyer", "row_version": 2, "decided_by_kind": "human", "decided_by_id": "reviewer", "decide_epoch": 1,
-			"decided_at": "2026-11-01T00:00:00Z", "decision": "approve", "acknowledgements": "[]"}
-		if status == "applied" {
-			r["row_version"], r["applied_by_kind"], r["applied_by_id"], r["apply_epoch"], r["applied_at"], r["applied_revision"] = 3, "human",
-				"buyer", 1, "2026-11-02T00:00:00Z", 2
+	var tenants []string
+	for range 2 {
+		w := newPurWorld(t)
+		c := newPurChange(w.scenWorld, func() *pur.Module { return w.pur })
+		approvedChange(w, c, "purchase.a46", "commitment.1", "change.applied")
+		_, err := c.apply(w.author, "change.applied", 2)
+		w.must(err)
+		c.approved("change.approved", "commitment.1", 2, changeLine("105", "offer.1", ""))
+		r, err := c.prepare(w.author, "change.rejected", "commitment.1", 2, changeLine("108", "offer.1", ""))
+		w.must(err)
+		_, err = w.pur.DecideCommitmentChange(w.reviewer, purapi.DecideCommitmentChange{IdempotencyKey: w.key(), ChangeID: "change.rejected",
+			ExpectedVersion: r.RowVersion, ChangeHash: r.ChangeHash, Decision: purapi.DecisionReject, Reason: "合成：不接受"})
+		w.must(err)
+		x := c.x
+		for _, id := range []string{"delivery.verified", "delivery.rejected", "delivery.pending"} {
+			_, err = x.record(w.author, id, "commitment.1", "20")
+			w.must(err)
 		}
-		return r
+		_, err = x.verify(w.reviewer, "delivery.verified", 1, "20")
+		w.must(err)
+		_, err = x.correct(w.author, "delivery.verified", "commitment.1", "15", 2)
+		w.must(err)
+		_, err = x.verify(w.reviewer, "delivery.verified", 3, "15")
+		w.must(err)
+		_, err = x.reject(w.reviewer, "delivery.rejected", 1)
+		w.must(err)
+		tenants = append(tenants, w.tenant)
 	}
-	o.fill([]string{"purchase_commitment", "purchase_commitment_revision", "purchase_commitment_change", "supplier_delivery"},
-		map[string][]map[string]any{
-			"purchase_commitment": {
-				{"tenant_id": "tenant.a", "company_id": "company.A", "commitment_id": "commitment.1", "status": "issued", "revision": 2,
-					"requested_by_id": "requester"},
-				{"tenant_id": "tenant.b", "company_id": "company.A", "commitment_id": "commitment.1", "status": "issued", "revision": 2,
-					"requested_by_id": "requester"},
-			},
-			"purchase_commitment_revision": {
-				{"tenant_id": "tenant.a", "company_id": "company.A", "commitment_id": "commitment.1", "revision": 2, "kind": "change", "change_id": "change.2"},
-				{"tenant_id": "tenant.b", "company_id": "company.A", "commitment_id": "commitment.1", "revision": 2, "kind": "change", "change_id": "change.1"},
-			},
-			"purchase_commitment_change": {
-				change("tenant.a", "change.1", "applied"), change("tenant.a", "change.2", "approved"), change("tenant.b", "change.1", "applied"),
-			},
-			"supplier_delivery": {
-				{"tenant_id": "tenant.a", "company_id": "company.A", "delivery_id": "delivery.1", "row_version": 2, "latest_version": 1, "verified_version": 1},
-				{"tenant_id": "tenant.a", "company_id": "company.A", "delivery_id": "delivery.2", "row_version": 1, "latest_version": 1},
-				{"tenant_id": "tenant.b", "company_id": "company.A", "delivery_id": "delivery.1", "row_version": 2, "latest_version": 1, "verified_version": 1},
-			},
-		})
-	if err := o.migrate(); err != nil {
-		t.Fatal(err)
-	}
-	if a, b := o.numbered("purchase_commitment_change"), o.numbered("supplier_delivery"); a != 0 || b != 0 {
-		t.Fatalf("from before: %d changes and %d deliveries have a number", a, b)
-	}
-	x, d := o.schema+".purchase_commitment_change", o.schema+".supplier_delivery"
-	// The application of change.2, which made revision 2: as the binary before the file writes it
-	// (adapters/postgres/change.go SaveChange at main 17ec313), and with the number.
-	apply := `UPDATE ` + x + ` SET status = 'applied', row_version = 3, applied_by_kind = 'human', applied_by_id = 'buyer', apply_epoch = 1,
-		applied_at = now(), applied_revision = 2, updated_at = now()`
-	o.wantRefused("the earlier binary's application", "tenant.a", apply+` WHERE change_id = 'change.2'`, "changes only along SM-PUR-COMMITMENT-CHANGE")
-	if err := o.scoped("tenant.a", apply+`, number = 'POA-2026-000001' WHERE change_id = 'change.2'`); err != nil {
-		t.Fatalf("the application with its number: %v", err)
-	}
-	o.wantRefused("an applied change renumbered", "tenant.a", `UPDATE `+x+` SET row_version = 4, number = 'POA-2026-000002' WHERE change_id = 'change.2'`,
-		"changes only along")
-	o.wantRefused("a change from before numbered", "tenant.a", `UPDATE `+x+` SET row_version = 4, number = 'POA-2026-000002' WHERE change_id = 'change.1'`,
-		"changes only along")
-	// A delivery's number goes with a verification and with nothing else.
-	o.wantRefused("a delivery numbered without a verification", "tenant.a", `UPDATE `+d+` SET row_version = 3, number = 'SDN-2026-000001'
-		WHERE delivery_id = 'delivery.1'`, "takes its number once")
-	// The root's guard alone: the deferred check that a delivery is whole at commit (its versions, which
-	// these rows do not have) is set aside for the statement.
-	if err := o.exec("ALTER TABLE " + d + " DISABLE TRIGGER supplier_delivery_whole"); err != nil {
-		t.Fatal(err)
-	}
-	if err := o.scoped("tenant.a", `UPDATE `+d+` SET row_version = 2, verified_version = 1, number = 'SDN-2026-000001'
-		WHERE delivery_id = 'delivery.2'`); err != nil {
-		t.Fatalf("a delivery numbered by its verification: %v", err)
-	}
-	o.wantRefused("a delivery renumbered", "tenant.a", `UPDATE `+d+` SET row_version = 3, latest_version = 2, number = 'SDN-2026-000002'
-		WHERE delivery_id = 'delivery.2'`, "takes its number once")
-	if err := o.exec("ALTER TABLE " + d + " ENABLE TRIGGER supplier_delivery_whole"); err != nil {
-		t.Fatal(err)
-	}
+	newOldSchema(t, "pur", "000008_pur_change_delivery_numbers.sql").applied(tenants, "purchase_commitment_change", "supplier_delivery")
 }
 
-// mfg/000002 on subcontracts of two tenants: none has a number afterwards; a subcontract is inserted
-// only with a number — the insert the binary before the file runs is refused —, and the number never
-// changes.
+// mfg/000002 on the subcontract orders of two tenants, issued and progressed by MFG's commands.
 func TestTheSubcontractNumberMigrationAsItIsApplied(t *testing.T) {
-	o := newOldSchema(t, "mfg", "000002_mfg_subcontract_number.sql")
-	sc := func(tenant, id string) map[string]any {
-		return map[string]any{"tenant_id": tenant, "company_id": "company.A", "subcontract_id": id, "status": "issued", "currency_code": "USD",
-			"processing_fee_minor": "0", "order_hash": strings.Repeat("a", 64), "subject_hash": strings.Repeat("b", 64),
-			"issue_hash": strings.Repeat("c", 64), "request_hash": strings.Repeat("c", 64), "opened_by_kind": "human"}
+	var tenants []string
+	for range 2 {
+		m := newMfgWorld(t, true)
+		for _, id := range []string{"sc.1", "sc.2"} {
+			_, err := m.issue(m.issuer, m.key(), id, "10")
+			m.must(err)
+		}
+		_, err := m.c.MFG.RecordProgress(m.issuer, mfgProgress("sc.2", "pg.1", 1, "in_progress", "4"))
+		m.must(err)
+		tenants = append(tenants, m.tenant)
 	}
-	o.fill([]string{"subcontract_order"}, map[string][]map[string]any{"subcontract_order": {sc("tenant.a", "sc.1"), sc("tenant.a", "sc.2"), sc("tenant.b", "sc.1")}})
-	if err := o.migrate(); err != nil {
-		t.Fatal(err)
+	newOldSchema(t, "mfg", "000002_mfg_subcontract_number.sql").applied(tenants, "subcontract_order")
+}
+
+// The writes of the binary before the files, as the application role in a company's scope, on the
+// schema after them. Where the earlier binary's statement is short it is run as written at main
+// 17ec313 (adapters/postgres); for the application of a change, which writes six tables, today's
+// command runs with a trigger of the test's tenant that takes the number off the change's row as it
+// is written — exactly what the earlier binary's statement, which names no number, leaves there.
+// The guards refuse each; the same statements with a number, and the earlier binary's writes that
+// number nothing, go through.
+func TestTheEarlierBinarysWritesAreRefused(t *testing.T) {
+	s := newSupWorld(t)
+	_, err := s.saveRequest(s.author, s.key(), "request.1", 0)
+	s.must(err)
+	s.unnumberedCopy("request.1", "request.old")
+	insert := `INSERT INTO brant_sup.supplier_rfq (tenant_id, company_id, supplier_rfq_id, status, row_version, data, content_hash,
+		owner_actor_id, owner_team_id, saved_by_kind, saved_by_id, saved_epoch, saved_at, created_at, updated_at)
+		VALUES ('` + s.tenant + `', 'company.A', 'request.new', 'draft', 1, '{}', repeat('b', 64), 'editor', 'trade', 'human', 'editor', 1, now(), now(), now())`
+	save := func(id string) string {
+		return `UPDATE brant_sup.supplier_rfq SET status = 'draft', row_version = row_version + 1, data = '{"x":1}', content_hash = repeat('c', 64),
+			updated_at = now() WHERE supplier_rfq_id = '` + id + `'`
 	}
-	if n := o.numbered("subcontract_order"); n != 0 {
-		t.Fatalf("%d subcontracts from before have a number", n)
+	issue := `UPDATE brant_sup.supplier_rfq SET status = 'issued', row_version = 2, issued_version = 2, updated_at = now(), issued_by_kind = 'human',
+		issued_by_id = 'editor', issue_epoch = 1, issued_at = now(), issue_reason = '已发出', issue_evidence = '[{"source_id":"s","locator":"l"}]'
+		WHERE supplier_rfq_id = 'request.old'`
+	for _, c := range []struct{ what, sql, want string }{
+		{"the earlier binary's insert of a supplier RFQ", insert, "a supplier RFQ is saved with its number"},
+		{"its save of a draft without a number", save("request.old"), "a draft is saved and issued only with its number"},
+		{"its issue of a draft without a number", issue, "a draft is saved and issued only with its number"},
+		{"a number changed", `UPDATE brant_sup.supplier_rfq SET row_version = row_version + 1, number = 'RFQ-X-1' WHERE supplier_rfq_id = 'request.1'`,
+			"takes its number once"},
+	} {
+		if err = s.appTx(c.sql); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("%s: %v", c.what, err)
+		}
 	}
-	s := o.schema + ".subcontract_order"
-	insert := `INSERT INTO ` + s + ` (tenant_id, company_id, subcontract_id, status, row_version, plan_id, operation_id, quantity, unit_id,
-		unit_revision, currency_code, minor_units, processing_fee_minor, factory_party_id, sku_id, spec_revision, commitment_id, order_id,
-		order_line_id, order_revision, order_hash, subject_hash, issue_hash, request_hash, owner_actor_id, owner_team_id, opened_by_kind,
-		opened_by_id, open_epoch, opened_at%s) VALUES ('tenant.a', 'company.A', 'sc.new', 'issued', 1, 'plan.1', 'op.1', 1, 'PCS', 1, 'USD', 2, '0',
-		'factory.1', 'sku.1', 1, NULL, 'order.1', 'L1', 1, repeat('a', 64), repeat('b', 64), repeat('c', 64), repeat('c', 64), 'buyer', NULL, 'human',
-		'buyer', 1, now()%s)`
-	o.wantRefused("the earlier binary's insert (adapters/postgres/store.go at main 17ec313)", "tenant.a", fmt.Sprintf(insert, "", ""),
-		"a subcontract is issued with its number")
-	if err := o.scoped("tenant.a", fmt.Sprintf(insert, ", number", ", 'SUB-2026-000001'")); err != nil {
-		t.Fatalf("an issue with its number: %v", err)
+	// Its save of a draft that has its number names no number and leaves it: that goes through.
+	s.must(s.appTx(save("request.1")))
+	if s.requestNumber(s.author, "request.1") != "RFQ-"+shanghaiYear()+"-00001" {
+		t.Fatal("the earlier binary's save took the number off")
 	}
-	o.wantRefused("a number changed", "tenant.a", `UPDATE `+s+` SET row_version = 2, number = 'SUB-2026-000002' WHERE subcontract_id = 'sc.new'`,
-		"keeps the number it was issued with")
-	o.wantRefused("one from before numbered", "tenant.a", `UPDATE `+s+` SET row_version = 2, number = 'SUB-2026-000002' WHERE subcontract_id = 'sc.1'`,
-		"keeps the number it was issued with")
+
+	w := newPurWorld(t)
+	c := newPurChange(w.scenWorld, func() *pur.Module { return w.pur })
+	approvedChange(w, c, "purchase.a46", "commitment.1", "change.1")
+	drop := stripNumber(w.world, "brant_pur.purchase_commitment_change")
+	_, err = c.apply(w.author, "change.1", 2)
+	if err == nil || !strings.Contains(err.Error(), "changes only along SM-PUR-COMMITMENT-CHANGE") {
+		t.Fatalf("the application without the number: %v", err)
+	}
+	drop()
+	_, err = c.apply(w.author, "change.1", 2)
+	w.must(err)
+	if err = w.appTx(`UPDATE brant_pur.purchase_commitment_change SET row_version = 4, number = 'POA-X-1' WHERE change_id = 'change.1'`); err == nil ||
+		!strings.Contains(err.Error(), "changes only along") {
+		t.Fatalf("an applied change renumbered: %v", err)
+	}
+
+	m := newMfgWorld(t, true)
+	subcontract := `INSERT INTO brant_mfg.subcontract_order (tenant_id, company_id, subcontract_id, status, row_version,
+		plan_id, operation_id, quantity, unit_id, unit_revision, currency_code, minor_units, processing_fee_minor, factory_party_id,
+		sku_id, spec_revision, commitment_id, order_id, order_line_id, order_revision, order_hash, subject_hash, issue_hash, request_hash,
+		owner_actor_id, owner_team_id, opened_by_kind, opened_by_id, open_epoch, opened_at%s)
+		VALUES ('` + m.tenant + `', 'company.A', 'sc.old', 'issued', 1, 'plan.pub', 'op.1', 1::numeric, 'PCS', 1, 'USD', 2, '0', 'factory.1',
+		'sku.1', 1, NULL, 'order.1', 'L1', 1, repeat('a', 64), repeat('b', 64), repeat('c', 64), repeat('c', 64), 'mfg.buyer', NULL, 'human',
+		'mfg.buyer', 1, now()%s)`
+	if err = m.appTx(fmt.Sprintf(subcontract, "", "")); err == nil || !strings.Contains(err.Error(), "a subcontract is issued with its number") {
+		t.Fatalf("the earlier binary's insert of a subcontract: %v", err)
+	}
+	m.must(m.appTx(fmt.Sprintf(subcontract, ", number", ", 'SUB-X-1'")))
+}
+
+// stripNumber makes every update of table in w's tenant write no number until the returned function
+// drops the trigger: the row as the binary before pur/000008 writes it. Its name puts it before the
+// table's guards (the triggers of one event fire in the order of their names).
+func stripNumber(w *world, table string) func() {
+	w.t.Helper()
+	migrator := pgtest.MigratorPool(w.t)
+	trigger := "a_" + strings.ReplaceAll(pgtest.UniqueID(w.t, "strip_"), ".", "_")
+	pgtest.Schema(w.t, migrator, pgtest.AppPool(w.t), "brant_t_strip_", fmt.Sprintf(`
+CREATE FUNCTION {{schema}}.strip() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN NEW.number := NULL; RETURN NEW; END $$;
+CREATE TRIGGER %s BEFORE UPDATE ON %s FOR EACH ROW WHEN (NEW.tenant_id = '%s') EXECUTE FUNCTION {{schema}}.strip();`, trigger, table, w.tenant))
+	return func() {
+		if _, err := migrator.Exec(context.Background(), "DROP TRIGGER "+trigger+" ON "+table); err != nil {
+			w.t.Fatal(err)
+		}
+	}
 }
