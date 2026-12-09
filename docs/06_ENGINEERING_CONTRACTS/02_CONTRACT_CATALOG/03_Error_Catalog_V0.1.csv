@@ -4,11 +4,11 @@ SCHEMA_INVALID,契约与传输,422,否,ALL,结构、类型或精度不合法
 REQUEST_TOO_LARGE,契约与传输,413,否,ALL,超过 1 MiB 等入口限制
 INVALID_KNOWN_VALUE,契约与传输,422,否,ALL,已提供但非法的已知值；处置量超过已核实交付减已确认出运时 PUR 答此码（R14）
 CALCULATION_LIMIT_EXCEEDED,契约与传输,422,否,SUP／CST／TRD／PUR,输入或运算超过资源预算
-PERMISSION_DENIED,授权,403,否,ALL,无权或 AI 执行人工命令；不泄露存在性。自 S7-12 第 2 批（本机分支）起，按单据类型取号的命令（rfq.confirm_scope、order.activate、order.amendment.apply、supplier_rfq.save_draft、supplier_rfq.record_issued、purchase.commitment.change.apply、supplier_delivery.verify、subcontract_order.issue）与 order.document.generate 的执行人没有 number.issue 时，在指向单据的成员（/args/id、/args/order_id、/args/amendment_id、/args/change_id、/args/delivery_id、/args/subcontract_id）上答它，理由写明还需要 number.issue；此前第 1 批的命令在 / 上答它。以命名序列取号的 quote.activate、quote.replace、purchase.commitment.issue、shipment_document.prepare 仍在 / 上答
+PERMISSION_DENIED,授权,403,否,ALL,无权或 AI 执行人工命令；不泄露存在性。自 S7-12 第 2 批起，按单据类型取号的命令（rfq.confirm_scope、order.activate、order.amendment.apply、supplier_rfq.save_draft、supplier_rfq.record_issued、purchase.commitment.change.apply、supplier_delivery.verify、subcontract_order.issue，第 3 批（本机分支）的 inspection.record、shipment.prepare、declaration_case.confirm、stock.receive、stock.issue、stock.adjust、claim.open）与 order.document.generate 的执行人没有 number.issue 时，在指向单据的成员（/args/id、/args/order_id、/args/amendment_id、/args/change_id、/args/delivery_id、/args/subcontract_id、/args/inspection_id、/args/shipment_id、/args/declaration_id、/args/movement_id、/args/claim_id）上答它，理由写明还需要 number.issue；此前第 1 批的命令在 / 上答它。以命名序列取号的 quote.activate、quote.replace、purchase.commitment.issue、shipment_document.prepare 仍在 / 上答
 NOT_FOUND,授权,404,否,ALL,作用域内不存在
 VERSION_CONFLICT,并发与幂等,409,刷新后重试,ALL,CAS 过期；plugin.disable 读取在途情况时所见的排空行版本在事务内已变（重发 plugin.disable，S7-04）
 IDEMPOTENCY_PAYLOAD_CONFLICT,并发与幂等,409,否,ALL,同键异参
-BUSINESS_KEY_CONFLICT,并发与幂等,409,否,POL／CAT／INQ／SUP／TRD／PUR／MFG／QLT／FUL／STL／CNX／TSK／reference,业务键冲突；自 S7-10 起在 POL 也指：发布的 number_sequence 的号码可能与本公司另一份规则的号码相同（/args/data/template 或 /args/data/prefix），以及一次发号连续跳过的已占用号码超过上限（/args/sequence）；自 S7-12 第 1 批起还指：发布某一单据类型的第二条编号规则（/args/data/document_type，理由写出占着的规则；ADR-BR-NUM-006），以及按单据类型取号时公司有两条以上在用的规则（这条规则之前就有的公司；number.issue 在 /args/document_type，rfq.confirm_scope、order.activate、order.amendment.apply 在各自指向单据的成员 /args/id、/args/order_id、/args/amendment_id；第 2 批（本机分支）的 supplier_rfq.save_draft、supplier_rfq.record_issued 在 /args/id，purchase.commitment.change.apply 在 /args/change_id，supplier_delivery.verify 在 /args/delivery_id，subcontract_order.issue 在 /args/subcontract_id）
+BUSINESS_KEY_CONFLICT,并发与幂等,409,否,POL／CAT／INQ／SUP／TRD／PUR／MFG／QLT／FUL／STK／STL／CNX／CLM／TSK／reference,业务键冲突；自 S7-10 起在 POL 也指：发布的 number_sequence 的号码可能与本公司另一份规则的号码相同（/args/data/template 或 /args/data/prefix），以及一次发号连续跳过的已占用号码超过上限（/args/sequence）；自 S7-12 第 1 批起还指：发布某一单据类型的第二条编号规则（/args/data/document_type，理由写出占着的规则；ADR-BR-NUM-006），以及按单据类型取号时公司有两条以上在用的规则（这条规则之前就有的公司；number.issue 在 /args/document_type，rfq.confirm_scope、order.activate、order.amendment.apply 在各自指向单据的成员 /args/id、/args/order_id、/args/amendment_id；第 2 批的 supplier_rfq.save_draft、supplier_rfq.record_issued 在 /args/id，purchase.commitment.change.apply 在 /args/change_id，supplier_delivery.verify 在 /args/delivery_id，subcontract_order.issue 在 /args/subcontract_id；第 3 批（本机分支）的 inspection.record 在 /args/inspection_id，shipment.prepare 在 /args/shipment_id，declaration_case.confirm 在 /args/declaration_id，stock.receive、stock.issue、stock.adjust 在 /args/movement_id，claim.open 在 /args/claim_id）。在同一成员上它也可能是“这个标识已经属于另一个请求”（例如重复点击）；页面只显示理由，不链接到编号规则
 OBJECT_CONTROL_CONFLICT,并发与幂等,409,否,TRD／PUR,根已被其他任务绑定或缺少当前控制上下文
 CONTROL_EPOCH_STALE,并发与幂等,409,否,TRD／TSK,旧控制代次提交（TRD 与 TSK 返回）
 CONVERSION_SLOT_CONFLICT,并发与幂等,409,否,TRD,同根 full_v1 已被占用
@@ -39,7 +39,7 @@ DEPENDENCY_NOT_SUPPORTED,引用,422,否,CST／TRD／PUR／QLT／FUL／STK／MFG�
 UNSUPPORTED_PRICING_MODE,引用,422,否,SUP／CST／PUR,未实现的计价模式
 ORDER_LINE_NOT_FOUND,引用,404,否,PUR,订单行不存在
 CONFIG_EXPIRED,配置与政策,422,否,POL／TRD,配置已过有效期
-CONFIG_NOT_ACTIVE,配置与政策,422,否,POL／INQ／SUP／TRD／PUR／MFG,配置未发布或已退役；自 S7-12 第 1 批起也指：按单据类型取号时公司没有该类型在用的编号规则，没有任何东西顶替，不占号（number.issue 在 /args/document_type；rfq.confirm_scope、order.activate、order.amendment.apply 在 /args/id、/args/order_id、/args/amendment_id；第 2 批（本机分支）的 supplier_rfq.save_draft、supplier_rfq.record_issued 在 /args/id，purchase.commitment.change.apply 在 /args/change_id，supplier_delivery.verify 在 /args/delivery_id，subcontract_order.issue 在 /args/subcontract_id；理由写明去 设置 › 单据编号 发布）
+CONFIG_NOT_ACTIVE,配置与政策,422,否,POL／INQ／SUP／TRD／PUR／MFG／QLT／FUL／CNX／STK／CLM,配置未发布或已退役；自 S7-12 第 1 批起也指：按单据类型取号时公司没有该类型在用的编号规则，没有任何东西顶替，不占号（number.issue 在 /args/document_type；rfq.confirm_scope、order.activate、order.amendment.apply 在 /args/id、/args/order_id、/args/amendment_id；第 2 批的 supplier_rfq.save_draft、supplier_rfq.record_issued 在 /args/id，purchase.commitment.change.apply 在 /args/change_id，supplier_delivery.verify 在 /args/delivery_id，subcontract_order.issue 在 /args/subcontract_id；第 3 批（本机分支）的 inspection.record、shipment.prepare、declaration_case.confirm、stock.receive、stock.issue、stock.adjust、claim.open 在 /args/inspection_id、/args/shipment_id、/args/declaration_id、/args/movement_id、/args/claim_id；理由写明去 设置 › 单据编号 发布）
 FX_SCOPE_MISMATCH,配置与政策,422,否,POL／TRD／STL,汇率方向或用途不符，或缺少该用途（如 credit、settlement）的汇率
 FX_STALE,配置与政策,422,更新汇率后重提,POL／TRD,汇率观察时效过期
 FX_NOT_APPLICABLE,配置与政策,422,否,CST,汇率用途不适用
@@ -47,7 +47,7 @@ UNIT_SCOPE_MISMATCH,配置与政策,422,否,POL,单位换算范围不符
 TAX_POLICY_UNCONFIRMED,配置与政策,422,否,POL／TRD,税适用依据未确认
 TAX_TREATMENT_UNKNOWN,配置与政策,422,否,CST／PUR,税额成本处理未核实
 TEMPLATE_INVALID,配置与政策,422,否,POL,模板字段非法；自 S7-10 起也指被拒绝的编号模板（number_sequence 的 template：不接受的令牌、流水令牌不是恰好一个或位宽不在 4—12、周期没有写全、校验位不在末尾或跟着 36 进制流水）
-SEQUENCE_EXHAUSTED,配置与政策,422,否,POL／INQ／SUP／TRD／PUR／MFG,编号序列耗尽；按单据类型取号的命令把 POL 的这个拒绝放在指向单据的成员上，理由写明加宽位宽或改重置周期（S7-12）
+SEQUENCE_EXHAUSTED,配置与政策,422,否,POL／INQ／SUP／TRD／PUR／MFG／QLT／FUL／CNX／STK／CLM,编号序列耗尽；按单据类型取号的命令把 POL 的这个拒绝放在指向单据的成员上，理由写明加宽位宽或改重置周期（S7-12）
 FILE_INVALID,配置与政策,422,否,EVD／POL,文件类型、大小或哈希不合法
 INDEPENDENT_REVIEW_REQUIRED,配置与政策,422,否,POL／PTY／SUP／TRD／PUR／STL／CAT／CLM,需要独立复核；客诉补救与结案独立于开案人（S6-D03）
 PAYMENT_TOTAL_MISMATCH,配置与政策,422,否,POL／TRD,付款比例或金额不守恒
