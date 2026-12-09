@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-09T09:58:39Z",
+  "recorded_at": "2026-12-09T11:43:05Z",
   "recorded_by": "Archive unit s7-12c-docs. Documents only: it changed no Go file, test, migration or contract, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code unit's runs on 1373ea6 as its report and the ends of its logs give them, and the lead's make check and demo-copy run as the lead gave them. The scripted evaluation's summary.md and report.json are copied as the harness wrote them (no trace, no process log). The archive unit ran gh to read pull request #31 and its runs, the archive builder and make check on its own commit.",
   "archive_version": "1.23",
   "archive_date": "2026-12-09",
@@ -22,16 +22,35 @@
       "3a3cb0f",
       "50799ae",
       "c73a105",
-      "1373ea6"
+      "1373ea6",
+      "27fc6b6"
     ],
-    "code_tip": "1373ea618714d8cbfa1f8f5b2e7da1abd545bfe5",
-    "tree_commit_when_recorded": "1373ea618714d8cbfa1f8f5b2e7da1abd545bfe5",
+    "code_tip": "27fc6b64c37349916eb6a60c713a6e181bc63085",
+    "tree_commit_when_recorded": "27fc6b64c37349916eb6a60c713a6e181bc63085",
     "base": "d3ab79f338826f1090470e1b121728416051f21f",
     "base_is": "main, the merge of pull request #31 (S7-12 batch 2 and archive V1.22)",
     "on_main": false,
     "pushed": false,
     "repository": "idp-xyz/idp-brantgo",
-    "review": "one independent review by an agent (read-only, not a person): no high- or medium-severity defect in the code; its findings on the operator's note, the frontend contract and two loop tests were addressed in one round (c73a105, 1373ea6), which this snapshot includes"
+    "review": "one independent review by an agent (read-only, not a person): no high- or medium-severity defect in the code; its findings on the operator's note, the frontend contract and two loop tests were addressed in one round (c73a105, 1373ea6); then 27fc6b6, the CI fix (one migrator pool per test; pull request #32's shard 6 had exhausted CI's 100 PostgreSQL connections); this snapshot includes all of them",
+    "archive_branch_tip_when_recorded": "df95321, the archive commit 4ae5dc6 with 27fc6b6 merged into it; no source file of the snapshot differs from 27fc6b6"
+  },
+  "pr_32_first_cut": {
+    "pull_request": 32,
+    "head": "4ae5dc66f0d90237f4358683dc32f6fced0a21a9",
+    "state_when_read": "OPEN",
+    "runs": {
+      "push": 48277608052,
+      "pull_request": 48277621367
+    },
+    "failed_jobs_both_runs": [
+      "bootstrap 6/6",
+      "bootstrap race 6/6",
+      "static (modules, formatting, vet, lint, package rules)",
+      "brant-ci"
+    ],
+    "why": "bootstrap 6/6 and race 6/6: TestWaitersCountsOnlyTheTestsOwnSessions, 'remaining connection slots are reserved for roles with the SUPERUSER attribute' (the test helper opened a migrator pool on every poll); static: a 502 from gopkg.in fetching gopkg.in/yaml.v3, an outside outage; brant-ci: the aggregate",
+    "fix": "27fc6b6, merged into the archive branch as df95321; no remote run of it when recorded"
   },
   "main": {
     "pull_request": 31,
@@ -60,7 +79,7 @@
     "record": "ADR-BR-NUM-007 (numbering design chapter 01)",
     "means": "the HTTP reads of MFG, STK and CLM are one later unit after S7-12; decided, not started"
   },
-  "gates_by": "the code unit, on 1373ea6 with a clean tree, on this host, PostgreSQL 16 container brant-pg16-s712c (port 56820, created again before the gates and removed afterwards); the lead ran CI=true make check on 1373ea6 again (exit 0) and applied the five migrations to a copy of the owner's demo database with scripts/pg-prepare.sh (5 applied, then 0)",
+  "gates_by": "the code unit, on 1373ea6 with a clean tree, on this host, PostgreSQL 16 container brant-pg16-s712c (port 56820, created again before the gates and removed afterwards); the lead ran CI=true make check on 1373ea6 again (exit 0) and applied the five migrations to a copy of the owner's demo database with scripts/pg-prepare.sh (5 applied, then 0). The CI fix 27fc6b6 was run by the code unit on a container started with max_connections 100: shard 6 as CI runs it, plain and race, 183 of 183 each (the same run on 1373ea6 failed as CI did); make integration SHARDS=4, 1009 bootstrap tests and 222 packages, exit 0; make check 0. The lead ran CI=true make check on df95321, exit 0. The scripted evaluation was not run again on 27fc6b6 (it changes tests only)",
   "scripted_evaluation": {
     "folder": "05_scripted_eval-20261209T094036Z",
     "trials": 85,
@@ -84,6 +103,8 @@
     "make ai-eval-live",
     "make eer-live",
     "the load suite",
+    "any remote run of the CI fix 27fc6b6",
+    "the scripted evaluation on 27fc6b6",
     "the workbench pages (in the frontend repository; nothing of them is evidence here)",
     "an HTTP read of the stock documents', the claim's or the subcontract order's number (STK, CLM and MFG have none; decided as one later unit, not started)",
     "numbering the other 7 documents (S7-12 batch 4, settlement; not started)",
@@ -110,6 +131,7 @@
         "internal/bootstrap/numbering_catalogue_test.go",
         "internal/bootstrap/pol_numbering_reads_integration_test.go",
         "internal/bootstrap/pur_number_integration_test.go",
+        "internal/bootstrap/purchase_before_release_integration_test.go",
         "internal/bootstrap/purchase_number_migration_integration_test.go",
         "internal/bootstrap/qlt_integration_test.go",
         "internal/bootstrap/s6_clm_integration_test.go",
@@ -118,6 +140,7 @@
         "internal/bootstrap/s6_wire_integration_test.go",
         "internal/bootstrap/sales_numbers_fixture_integration_test.go",
         "internal/bootstrap/sup_number_integration_test.go",
+        "internal/bootstrap/trd_order_number_integration_test.go",
         "internal/bootstrap/trd_order_number_review_integration_test.go",
         "internal/contexts/clm/api/api.go",
         "internal/contexts/clm/internal/adapters/postgres/store.go",

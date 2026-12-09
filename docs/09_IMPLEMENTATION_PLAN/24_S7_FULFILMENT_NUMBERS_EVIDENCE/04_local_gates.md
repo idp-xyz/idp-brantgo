@@ -25,6 +25,24 @@
 
 **在演示数据上的一次运行（不是测试）。** 主导者用 `scripts/pg-prepare.sh`（先 `brant-migrate`，再执行一次应当什么都不应用的 `brant-migrate`，再执行授权文件）把 `qlt/000005`、`ful/000015`、`cnx/000011`、`stk/000002`、`clm/000002` 应用到负责人演示数据库的一份副本上：第一次 5 个已应用，第二次 0 个。
 
+## CI 修正 `27fc6b6` 与它的运行（100 个连接）
+
+拉取请求 #32 在 GitHub 上第 6 片（普通与竞态）失败（`03_github_actions.md`）。`27fc6b6`（在 `1373ea6` 上，只改测试）让每个测试只开一个迁移角色连接池，在它第一次用到时开、测试结束时关；让锁等待的会话保留它们自己的连接池。这个测试单独运行时连接数从 92 个（然后被拒）降到峰值 5 个。同一提交把 `TestAnInspectionsNumberAcrossARollbackAndARace` 的竞态挪到它自己的受检对象上：在原来已用掉 50 的受检对象上，排在后面的那份重复记录被判 `INSPECTION_QUANTITY_EXCEEDED`（单独重复 40 次失败 4 次）；挪开之后 40 次全过。QLT 的行为没有改（见设计文件 6.7 的未决项）。
+
+以下由**代码单元**在 2026-12-09 执行，容器 `brant-pg16-s712c` 以 `BRANT_PG_MAX_CONNECTIONS=100` 新建（`SHOW max_connections` = 100），事后连同数据卷删除；**档案单元没有重跑**，结果取自代码单元报告的 “CI fix” 一节：
+
+| 命令 | 树 | 退出 | 见到的 |
+|---|---|---|---|
+| `CI=true scripts/test-shards.sh shard integration 6 6` | `1373ea6` | 1 | `TestWaitersCountsOnlyTheTestsOwnSessions` 在第 155 行，与 CI 同样的错误；其余 182 个通过 |
+| 同上 | `27fc6b6` | 0 | 第 6 片 183 个测试全部通过 |
+| `CI=true scripts/test-shards.sh shard race 6 6` | `27fc6b6` | 0 | 183 个全部通过 |
+| `CI=true make integration PG_PORT=56820 SHARDS=4` | `27fc6b6` | 0 | 1009 个测试（257＋252＋235＋265）全部通过，每个恰好一次；其余 222 个包退出 0；墙钟 1163 秒 |
+| `CI=true make check` | `27fc6b6` | 0 | `0 issues.`；dependency-check 无违规。**主导者在合并后的 `df95321` 上另跑了一次，退出 0** |
+
+修正之前的一个中间提交在同一容器上跑完整的集成时，失败的是上面那个 QLT 竞态测试（不是连接错误）；修正时每秒采样一次，整台服务器的峰值是 38 个客户端连接。脚本化评测没有在 `27fc6b6` 上重跑（只改了测试）。
+
+**本机测试容器的连接数，由负责人定（未决）。** CI 每个作业一台 PostgreSQL（100 个连接，97 个可用）；本机 `make integration SHARDS=4` 让四片与其余的包共用一台服务器。本机整台设 100 比 CI 略严（五个运行同时到峰值时本机可能失败而 CI 不会），对单个测试则一样严；完全照 CI 的做法是服务器保持 300，每片的数据库设 `CONNECTION LIMIT 97`，其余的包用单独的数据库（现在它们与第 1 片共用）。现在没有改。
+
 ## 这些门禁里证明了什么（测试在 `internal/bootstrap` 的 `qlt_number_`、`ful_number_`、`cnx_number_`、`stk_number_`、`clm_number_`、`fulfilment_number_migration_` 各文件）
 
 - 七种单据各在设计的命令上取一次号：被拒的命令不占号（包括读者看不见的单据）；第一次成功取 `<前缀>-<年>-00001`；同一命令再发被重放，另一个键下的同一请求得到回答（不取第二个号），同一 ID 下的另一个请求被拒；读取、列表与事件带它；POL 的发号记录；目录。复检取自己的号，被取代的保留它的；出运取消与确认之后号还在；海关的报关单号与我方的号并列；出运的出库与交接的流水没有号；索赔退货之后号还在。
@@ -39,4 +57,4 @@
 
 ## 没有执行
 
-GitHub Actions（这条分支没有推送）；`make race`、`make ai-eval-live`、`make eer-live`；负载套件；在租户自己的数据库上发布 S7-12 第 3 批；STK、CLM、MFG 的 HTTP 读取（没有，已定以后一起做）。进程日志与 `trace/` 不进本目录。
+GitHub Actions：第一稿随 #32 推送过（`03_github_actions.md`），修正之后的树没有远程运行；脚本化评测在 `27fc6b6` 上；`make race`、`make ai-eval-live`、`make eer-live`；负载套件；在租户自己的数据库上发布 S7-12 第 3 批；STK、CLM、MFG 的 HTTP 读取（没有，已定以后一起做）。进程日志与 `trace/` 不进本目录。
