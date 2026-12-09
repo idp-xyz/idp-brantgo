@@ -381,7 +381,7 @@ func TestTheEarlierBinarysWritesAreRefused(t *testing.T) {
 // table's guards (the triggers of one event fire in the order of their names).
 func stripNumber(w *world, table string) func() {
 	w.t.Helper()
-	migrator := pgtest.MigratorPool(w.t)
+	migrator := migratorOf(w.t)
 	trigger := "a_" + strings.ReplaceAll(pgtest.UniqueID(w.t, "strip_"), ".", "_")
 	pgtest.Schema(w.t, migrator, pgtest.AppPool(w.t), "brant_t_strip_", fmt.Sprintf(`
 CREATE FUNCTION {{schema}}.strip() RETURNS trigger LANGUAGE plpgsql AS $$
