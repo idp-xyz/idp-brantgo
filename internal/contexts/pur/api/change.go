@@ -162,9 +162,11 @@ type DecideCommitmentChange struct {
 // purchase_order_change): POL issues it before PUR's transaction, as the applying human
 // (number.issue, NumberIssue v1, R48), for the change ID as business reference, so an application
 // tried again gets the same number. It is asked only when the change, judged on the commitment and
-// the change as read with every check of the application, would be applied; an application the
+// the change as read with every check of the application but the upstream guards (which lock rows
+// of other contexts and run in the transaction only), would be applied; an application the
 // transaction refuses after that leaves the number with the change for its next application, and a
-// change never applied leaves a gap. The command names no sequence: the company's numbering rule in
+// change never applied leaves a gap. An actor without number.issue is refused PERMISSION_DENIED at
+// /args/change_id. The command names no sequence: the company's numbering rule in
 // force for purchase order changes numbers it, and there is no other way (the owner's decision of
 // 2026-12-02). A company with no rule in force for the type is refused CONFIG_NOT_ACTIVE, one with
 // several from before that invariant BUSINESS_KEY_CONFLICT, an exhausted rule SEQUENCE_EXHAUSTED,
