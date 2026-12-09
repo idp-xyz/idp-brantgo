@@ -59,7 +59,7 @@ func TestTheCatalogueIsTheRegisterAndTheDesignsTable(t *testing.T) {
 // first batch of S7-12, the customer inquiry when its scope is confirmed, the sales order when it is
 // activated or its sales contract generated (one number, whichever comes first) and the contract
 // amendment when it is applied; from the second batch, the supplier RFQ when a draft without a
-// number is saved, the purchase order change when it is applied, the supplier delivery note when a
+// number is saved or issued, the purchase order change when it is applied, the supplier delivery note when a
 // claim of a delivery without a number is verified and the subcontract order when it is issued.
 // S7-12 changes the rest row by row.
 func TestWhatIsNumberedToday(t *testing.T) {
@@ -72,7 +72,7 @@ func TestWhatIsNumberedToday(t *testing.T) {
 		DocumentTypeRfq:                 {"rfq.confirm_scope"},
 		DocumentTypeOrder:               {"order.activate", "order.document.generate"},
 		DocumentTypeOrderAmendment:      {"order.amendment.apply"},
-		DocumentTypeSupplierRfq:         {"supplier_rfq.save_draft"},
+		DocumentTypeSupplierRfq:         {"supplier_rfq.save_draft", "supplier_rfq.record_issued"},
 		DocumentTypePurchaseOrderChange: {"purchase.commitment.change.apply"},
 		DocumentTypeSupplierDelivery:    {"supplier_delivery.verify"},
 		DocumentTypeSubcontractOrder:    {"subcontract_order.issue"},

@@ -94,8 +94,9 @@ func (s *supWorld) requestNumber(ctx context.Context, id string) string {
 // (the fixture's RFQ-<year>-NNNNN), for its ID as business reference, and keeps the number through
 // every later save, its issue and its closing: POL issues one. The read by ID and the list show it,
 // the list finds it by it, the event that announces the issue carries it, and the catalogue says
-// supplier_rfq.save_draft takes it. A save refused — by its references, by its expected version —
-// takes none.
+// supplier_rfq.save_draft takes it, and supplier_rfq.record_issued (which numbers a draft from
+// before as it is issued: TestSupplierRfqsFromBeforeSupplierRfqsWereNumbered). A save refused — by
+// its references, by its expected version — takes none.
 func TestASupplierRfqIsNumberedAtItsFirstSave(t *testing.T) {
 	s := newSupWorld(t)
 	year := shanghaiYear()
@@ -158,7 +159,7 @@ func TestASupplierRfqIsNumberedAtItsFirstSave(t *testing.T) {
 	if issued == nil || issued["number"] != first {
 		t.Fatalf("supplier_rfq_issued.v1: %v", issued)
 	}
-	if by := s.numberedBy(s.author, polapi.DocumentTypeSupplierRfq); !slices.Equal(by, []string{supapi.CommandSaveSupplierRfq}) {
+	if by := s.numberedBy(s.author, polapi.DocumentTypeSupplierRfq); !slices.Equal(by, []string{supapi.CommandSaveSupplierRfq, supapi.CommandIssueSupplierRfq}) {
 		t.Fatalf("the catalogue: %v", by)
 	}
 }

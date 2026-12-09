@@ -47,8 +47,11 @@ var documentCatalogue = []DocumentType{
 	{DocumentTypeProformaInvoice, "形式发票", "trd", []string{"order.document.generate"}, []string{"order.document.generate"}, "PI-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeRfq, "客户询价", "inq", []string{"rfq.confirm_scope"}, []string{"rfq.confirm_scope"}, "INQ-{yyyy}-{seq:6}", ResetAnnual},
 	// A supplier RFQ takes its number when it is saved and has none (S7-12 batch 2): the number is on
-	// what is sent to the supplier.
-	{DocumentTypeSupplierRfq, "供应商询价", "sup", []string{"supplier_rfq.save_draft"}, []string{"supplier_rfq.save_draft"}, "RFQ-{yyyy}-{seq:6}", ResetAnnual},
+	// what is sent to the supplier. A draft saved before supplier RFQs were numbered and issued
+	// without being saved again takes it as it is issued (the review round of batch 2), so
+	// supplier_rfq.record_issued numbers it too.
+	{DocumentTypeSupplierRfq, "供应商询价", "sup", []string{"supplier_rfq.save_draft"}, []string{"supplier_rfq.save_draft", "supplier_rfq.record_issued"},
+		"RFQ-{yyyy}-{seq:6}", ResetAnnual},
 	// One sales order has one number of this type (S7-12): the order takes it when it is activated,
 	// and its sales contract document carries the same one, whichever of the two commands comes
 	// first (the business reference of both is the order ID).
