@@ -2,11 +2,13 @@ package application
 
 import (
 	"context"
+	"errors"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	"go.idp.xyz/idp-brant/internal/contexts/clm/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/clm/internal/domain/claim"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -34,9 +36,45 @@ type openCommand struct {
 	units    int
 	existing *claim.Case
 	replay   bool
+	number   string // the claim's number POL issued in the preparation (S7-12)
 }
 
+// Prepare reads the shipment line from FUL, the currency's minor units and the evidence, refusing
+// as before (prepareFacts); then it judges the opening with judge on the claim its ID names as read
+// and, when the command would open the claim, POL issues its number (S7-12; number.issue as the
+// opener, NumberIssue v1, R93; document type claim and no sequence: the company's rule in force for
+// the type, no other; business reference the claim ID, so an opening that does not commit and is
+// sent again is opened with the same number). An opening answered from the stored claim takes no
+// number.
 func (h *openCommand) Prepare(ctx context.Context) error {
+	h.number = ""
+	if err := h.prepareFacts(ctx); err != nil {
+		return err
+	}
+	opens := false
+	err := h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		c, err := postgres.LoadCase(ctx, exec, scopeOf(ctx), h.cmd.ClaimID, postgres.NoLock)
+		if err != nil || c != nil {
+			return err // answered from the stored claim: no number
+		}
+		c, err = h.judge(d)
+		opens = c != nil
+		return err
+	})
+	if err != nil || !opens {
+		return passed(err) // the transaction decides, and takes no number
+	}
+	issued, err := h.s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(api.CommandOpenClaim, h.cmd.IdempotencyKey),
+		DocumentType: polapi.DocumentTypeClaim, BusinessRef: h.cmd.ClaimID})
+	if err != nil {
+		return polapi.AtDocument(err, "/args/claim_id")
+	}
+	h.number = issued.ObjectID
+	return nil
+}
+
+// prepareFacts reads the upstream facts of the opening, before its transaction.
+func (h *openCommand) prepareFacts(ctx context.Context) error {
 	var taken bool
 	err := h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
 		c, err := postgres.LoadCase(ctx, exec, scopeOf(ctx), h.cmd.ClaimID, postgres.NoLock)
@@ -88,39 +126,72 @@ func (h *openCommand) Apply(ctx context.Context, exec bentopg.Executor, d author
 		h.replay = true
 		return done(c), nil
 	}
-	q, err := kernel.ParseDecimal(h.line.Quantity, kernel.QuantityFormat)
-	if err != nil || q.Sign() <= 0 {
-		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/shipment_line_id", "The shipment line has no quantity")
-	}
-	cur, err := kernel.NewCurrency(h.line.CurrencyCode, h.units)
+	c, err := h.judge(d)
 	if err != nil {
-		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/shipment_line_id", "The shipment currency is not usable")
+		return action.Outcome{}, err
 	}
-	now := kernel.Instant(h.s.Clock.Now())
-	c := &claim.Case{ID: h.cmd.ClaimID, Status: claim.StatusOpen, Version: 1, ShipmentID: h.cmd.ShipmentID, LineID: h.cmd.ShipmentLineID,
-		ShipmentVersion: h.line.Version, OrderID: h.line.OrderID, OrderRevision: h.line.OrderRevision, OrderHash: h.line.OrderHash,
-		CustomerID: h.line.CustomerID, OrderLineID: h.line.OrderLineID, SkuID: h.line.SkuID, SpecRevision: h.line.SpecRevision,
-		UnitID: h.line.UnitID, UnitRevision: h.line.UnitRevision, Shipped: q, Currency: cur, CurrencyRevision: h.line.CurrencyRevision,
-		Reason: h.cmd.Reason, Evidence: append([]string(nil), h.cmd.EvidenceIDs...), RequestHash: requestHash(h.cmd),
-		OwnerActor: d.Actor.ID, OwnerTeam: d.Team, Opened: claim.Act{By: d.Actor, Epoch: d.Epoch, At: now, Team: d.Team}}
+	if !claim.DocumentNumber(h.number) {
+		return action.Outcome{}, errNumberNotPrepared
+	}
+	c.Number = h.number
 	if err = postgres.InsertCase(ctx, exec, scopeOf(ctx), c); err != nil {
 		return action.Outcome{}, err
 	}
 	ev := action.Event{Type: api.EventClaimOpened, AggregateType: "ClaimCase", AggregateID: c.ID, AggregateVersion: c.Version,
 		Fields: map[string]any{"claim_id": c.ID, "shipment_id": c.ShipmentID, "shipment_line_id": c.LineID, "order_id": c.OrderID,
-			"customer_party_id": c.CustomerID}}
+			"customer_party_id": c.CustomerID, "number": c.Number}} // number: the claim's formal number (S7-12)
 	return done(c, ev), nil
 }
 
-func (s Service) OpenClaim(ctx context.Context, cmd api.OpenClaim) (api.Receipt, error) {
-	h := &openCommand{s: s, cmd: cmd}
-	res, err := s.run(ctx, action.Command{Name: api.CommandOpenClaim, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ClaimID,
-		Reason: cmd.Reason}, cmd, cmd.Validate(), h)
-	if err != nil {
-		return api.Receipt{}, err
+// judge judges the opening of a new claim on the shipment line read before the transaction, by
+// d's actor: every check of the command after the claim its ID names. It returns the claim the
+// command opens, without its number.
+func (h *openCommand) judge(d authorization.Decision) (*claim.Case, error) {
+	q, err := kernel.ParseDecimal(h.line.Quantity, kernel.QuantityFormat)
+	if err != nil || q.Sign() <= 0 {
+		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/shipment_line_id", "The shipment line has no quantity")
 	}
-	res.Replayed = res.Replayed || h.replay
-	return res, nil
+	cur, err := kernel.NewCurrency(h.line.CurrencyCode, h.units)
+	if err != nil {
+		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/shipment_line_id", "The shipment currency is not usable")
+	}
+	now := kernel.Instant(h.s.Clock.Now())
+	return &claim.Case{ID: h.cmd.ClaimID, Status: claim.StatusOpen, Version: 1, ShipmentID: h.cmd.ShipmentID, LineID: h.cmd.ShipmentLineID,
+		ShipmentVersion: h.line.Version, OrderID: h.line.OrderID, OrderRevision: h.line.OrderRevision, OrderHash: h.line.OrderHash,
+		CustomerID: h.line.CustomerID, OrderLineID: h.line.OrderLineID, SkuID: h.line.SkuID, SpecRevision: h.line.SpecRevision,
+		UnitID: h.line.UnitID, UnitRevision: h.line.UnitRevision, Shipped: q, Currency: cur, CurrencyRevision: h.line.CurrencyRevision,
+		Reason: h.cmd.Reason, Evidence: append([]string(nil), h.cmd.EvidenceIDs...), RequestHash: requestHash(h.cmd),
+		OwnerActor: d.Actor.ID, OwnerTeam: d.Team, Opened: claim.Act{By: d.Actor, Epoch: d.Epoch, At: now, Team: d.Team}}, nil
+}
+
+// errNumberNotPrepared is how the transaction of claim.open says that it would open the claim and
+// its preparation took no number. The preparation judges what the transaction judges, on facts read
+// before both, so this is not expected; it never leaves OpenClaim: the command is prepared again.
+var errNumberNotPrepared = errors.New("clm: the opening creates a claim its preparation took no number for")
+
+// OpenClaim opens a claim (claim.open) with its formal number (S7-12; POL document type claim).
+// Prepared again when the transaction would open a claim its preparation took no number for
+// (errNumberNotPrepared), at most three times, then the conflict a caller retries on.
+func (s Service) OpenClaim(ctx context.Context, cmd api.OpenClaim) (api.Receipt, error) {
+	for attempt := 1; ; attempt++ {
+		h := &openCommand{s: s, cmd: cmd}
+		res, err := s.run(ctx, action.Command{Name: api.CommandOpenClaim, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ClaimID,
+			Reason: cmd.Reason}, cmd, cmd.Validate(), h)
+		if errors.Is(err, errNumberNotPrepared) {
+			if attempt < 3 {
+				continue
+			}
+			err = kernel.Reject(kernel.CodeVersionConflict, "/args/claim_id", "")
+			if auditErr := s.Ledger.AuditRejected(ctx, api.CommandOpenClaim, cmd.ClaimID, kernel.CodeVersionConflict); auditErr != nil {
+				err = errors.Join(err, auditErr)
+			}
+		}
+		if err != nil {
+			return api.Receipt{}, err
+		}
+		res.Replayed = res.Replayed || h.replay
+		return res, nil
+	}
 }
 
 type returnCommand struct {

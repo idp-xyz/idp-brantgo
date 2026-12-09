@@ -174,7 +174,7 @@ func newFulWorld(t *testing.T) *fulWorld {
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
 	w.qlt, err = qlt.New(db, qlt.Upstream{Subjects: w.subjects, Sources: q.c.EVD, Agencies: qlt.PTYAgencies(q.c.PTY),
-		Consumption: qlt.FULReleaseConsumption()})
+		Consumption: qlt.FULReleaseConsumption(), Numbers: q.c.POL})
 	w.must(err)
 	db, err = bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
@@ -185,7 +185,8 @@ func newFulWorld(t *testing.T) *fulWorld {
 	w.must(err)
 	w.qc, w.merch, w.merch2 = q.assign("qc.1", "quality_inspector"), q.assign("merch.1", "merchandiser"), q.assign("merch.2", "merchandiser")
 	w.agent = q.provision(bootstrap.Grant{Scope: q.scope("company.A"), Actor: actorRef("ai", "agent.ful"), DataScope: "company",
-		Permissions: []string{"shipment.prepare", "packing.plan", "packing.record_actual", "shipment.cancel", "shipment.confirm", "ful.read", "evd.read"}})
+		Permissions: []string{"shipment.prepare", "packing.plan", "packing.record_actual", "shipment.cancel", "shipment.confirm", "ful.read", "evd.read",
+			"number.issue"}}) // POL issues a shipment's number as its preparer (S7-12)
 	q.source(w.qc, "standard", "合成检验标准：AQL 2.5，一般检验水平 II")
 	_, err = q.file(w.qc, "report", "final-inspection.txt", evdapi.MimeText, "合成验货报告", "")
 	w.must(err)

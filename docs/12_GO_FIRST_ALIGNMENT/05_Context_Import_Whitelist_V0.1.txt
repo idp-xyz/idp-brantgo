@@ -1,5 +1,5 @@
 # tools/dependency-check 规则由 Context Map V0.1 的 relationships 生成，不手工编辑
-# 来源：03_STRATEGIC_DDD/01_IDP_Brant_Strategic_Context_Map_V0.1_Draft.json（90 条关系，其中以平台提供方为上游的 6 条）
+# 来源：03_STRATEGIC_DDD/01_IDP_Brant_Strategic_Context_Map_V0.1_Draft.json（93 条关系，其中以平台提供方为上游的 6 条）
 allow internal/contexts/pty/... -> internal/contexts/{evd,pol}/api
 allow internal/contexts/pty/... -> internal/reference/api            # 平台提供方 REF（S5R-D34）
 allow internal/contexts/cat/... -> internal/contexts/evd/api
@@ -14,11 +14,11 @@ allow internal/contexts/trd/... -> internal/contexts/{cat,cnx,cst,evd,ful,inq,po
 # trd：平台提供方 EXT 属于 foundation 层（internal/foundation/plugin），上下文本可导入；该关系登记的是守卫锁，不产生放行行
 allow internal/contexts/pur/... -> internal/contexts/{cat,cst,evd,ful,pol,pty,sup,trd}/api
 allow internal/contexts/mfg/... -> internal/contexts/{pol,pur,trd}/api
-allow internal/contexts/qlt/... -> internal/contexts/{cat,evd,ful,mfg,pty,pur}/api
-allow internal/contexts/stk/... -> internal/contexts/{mfg,pur}/api
+allow internal/contexts/qlt/... -> internal/contexts/{cat,evd,ful,mfg,pol,pty,pur}/api
+allow internal/contexts/stk/... -> internal/contexts/{mfg,pol,pur}/api
 allow internal/contexts/ful/... -> internal/contexts/{cat,cnx,cst,evd,pol,pty,pur,qlt,stk,stl,trd}/api
 allow internal/contexts/stl/... -> internal/contexts/{clm,cnx,evd,ful,pol,pty,pur,stk,trd}/api
-allow internal/contexts/clm/... -> internal/contexts/ful/api
+allow internal/contexts/clm/... -> internal/contexts/{ful,pol}/api
 allow internal/contexts/cnx/... -> internal/contexts/{cat,evd,ful,pol,pty,pur,stl,trd}/api
 allow internal/contexts/cnx/... -> internal/reference/api            # 平台提供方 REF（S5R-D34）
 # crm：无已登记上游（只依赖 kernel 与 foundation）

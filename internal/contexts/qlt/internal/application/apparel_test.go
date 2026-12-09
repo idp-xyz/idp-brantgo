@@ -74,9 +74,10 @@ func TestApparelChecksAreAdmittedOnlyForAnApparelSubjectWithAValidator(t *testin
 	if rej == nil || rej.Fields[0].Reason != "Apparel checks are not recorded on this subject: MFG states none" {
 		t.Fatalf("%+v", rej)
 	}
-	// Neither port is needed by a process that records no apparel checks.
+	// Neither port is needed by a process that records no apparel checks. (POL's number.issue is,
+	// since S7-12: every inspection report takes its number.)
 	if (Upstream{}).Complete() || !(Upstream{Subjects: NotWired{}, Sources: struct{ evdapi.Queries }{}, Agencies: struct{ Agencies }{},
-		Consumption: func(context.Context, bentopg.Executor, string) ([]Consumed, error) { return nil, nil }}).Complete() {
+		Consumption: func(context.Context, bentopg.Executor, string) ([]Consumed, error) { return nil, nil }, Numbers: struct{ Numbers }{}}).Complete() {
 		t.Fatal("Complete")
 	}
 }

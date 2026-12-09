@@ -680,7 +680,8 @@ func newDeclWorld(t *testing.T) *declWorld {
 		Programmes: cnx.REFProgrammes(f.c.REF), Configs: f.c.POL, Sources: f.c.EVD,
 		Exports: cnx.FULExports(func() cnx.FULLookups { return f.ful }, f.c.POL, cnx.PTYCountries(f.c.PTY)), Purchases: cnx.PURLines(f.c.PUR),
 		Funds: cnx.STLFunds(f.c.STL), CreditNotes: cnx.STLCreditNotes(f.c.STL),
-		Brokers: cnx.PTYBrokers(f.c.PTY)}) // S5R-D36
+		Brokers: cnx.PTYBrokers(f.c.PTY), // S5R-D36
+		Numbers: f.c.POL})                // S7-12
 	w.must(err)
 	w.d = declarer{t: t, cnx: w.cnx, doc: w.cx.doc1, key: w.key, evidence: w.source(w.cx.doc1, "customs.receipt.ful", "合成报关单回执（测试数据）")}
 	return w

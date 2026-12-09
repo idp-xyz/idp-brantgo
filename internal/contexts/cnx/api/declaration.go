@@ -31,7 +31,14 @@ import (
 //	declaration_case.confirm        human only: confirms the draft's current version, whose every item
 //	                                has a verified mapping (DECLARATION_MAPPING_UNVERIFIED otherwise,
 //	                                CN-AT03) on profiles still verified now (REFERENCE_STALE otherwise).
-//	                                The confirmed version is the data handed over for submission.
+//	                                The confirmed version is the data handed over for submission. The
+//	                                case takes our formal number of the export declaration as it is
+//	                                confirmed (S7-12; POL's NumberIssue v1, R50, document type
+//	                                export_declaration, the company's rule in force for the type and no
+//	                                other; the command names none): no rule, several or none left, or a
+//	                                confirmer without number.issue, is POL's refusal at
+//	                                /args/declaration_id and nothing is confirmed. Customs' declaration
+//	                                number (declaration_number, from a receipt) is another member.
 //	declaration_case.record_submission  human only: the manual submission by a broker (PTY party and the
 //	                                verified service role customs_broker it rests on, ServiceRoleRef v1 on
 //	                                R77, S5R-D36) or our own clerk, under operation_reference, the business
@@ -593,9 +600,13 @@ type ReceiptView struct {
 
 // DeclarationView is a declaration case as the reads show it. CustomsReleased is whether customs
 // released the goods (a released or amended case): it is not a departure nor a delivery, which are
-// FUL's milestones (CN-R07). ExportedAt is the export date customs states (zero: none).
+// FUL's milestones (CN-R07). ExportedAt is the export date customs states (zero: none). Number is our
+// formal number of the export declaration (S7-12; POL document type export_declaration), which the
+// case took as it was confirmed and never changes; empty for a draft and for a case confirmed before
+// export declarations were numbered. DeclarationNumber is customs' own number, from a receipt.
 type DeclarationView struct {
 	DeclarationID     string
+	Number            string
 	ExportLotID       string
 	Attempt           int
 	ShipmentID        string
@@ -620,9 +631,10 @@ type DeclarationView struct {
 	OpenedAt          time.Time
 }
 
-// DeclarationSummary is one case of the company's.
+// DeclarationSummary is one case of the company's; Number is our number of it, as on the read by ID.
 type DeclarationSummary struct {
 	DeclarationID     string
+	Number            string
 	ExportLotID       string
 	Attempt           int
 	Status            string

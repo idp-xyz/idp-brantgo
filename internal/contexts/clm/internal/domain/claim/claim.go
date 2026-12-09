@@ -11,6 +11,7 @@
 package claim
 
 import (
+	"regexp"
 	"slices"
 	"time"
 
@@ -96,10 +97,18 @@ type Closure struct {
 	By          Act
 }
 
+// documentNumber is the form of a document number POL issues.
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
+// DocumentNumber reports whether s has the form of a document number POL issues: what a claim is
+// opened with (S7-12).
+func DocumentNumber(s string) bool { return documentNumber.MatchString(s) }
+
 // Case is one claim. Shipped is the confirmed quantity of its shipment line. Currency is that
 // line's currency.
 type Case struct {
 	ID               string
+	Number           string // the claim's formal number, taken as it is opened (S7-12); empty for one opened before
 	Status           string
 	Version          int64
 	ShipmentID       string

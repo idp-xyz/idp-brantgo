@@ -37,8 +37,8 @@ type DocumentType struct {
 // documentCatalogue is the table of numbering design chapter 02 (docs/00_START_HERE/tools/data/
 // document_numbering_design.json, which a test holds equal to this). The annual standard is
 // PREFIX-{yyyy}-{seq:6}, the monthly one PREFIX-{yyyy}{mm}-{seq:5}; no two standards can form the
-// same number. NumberedBy is read from the code of TRD, PUR, FUL, INQ, SUP and MFG, not from the
-// design.
+// same number. NumberedBy is read from the code of TRD, PUR, FUL, INQ, SUP, MFG, QLT, CNX, STK and
+// CLM, not from the design.
 var documentCatalogue = []DocumentType{
 	{DocumentTypeQuote, "报价", "trd", []string{"quote.activate", "quote.replace"}, []string{"quote.activate", "quote.replace"}, "QT-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypePurchaseOrder, "采购订单", "pur", []string{"purchase.commitment.issue"}, []string{"purchase.commitment.issue"}, "PO-{yyyy}-{seq:6}", ResetAnnual},
@@ -61,7 +61,9 @@ var documentCatalogue = []DocumentType{
 		"POA-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeSupplierDelivery, "供应商交货单", "pur", []string{"supplier_delivery.verify"}, []string{"supplier_delivery.verify"}, "SDN-{yyyy}-{seq:6}",
 		ResetAnnual},
-	{DocumentTypeInspection, "验货报告", "qlt", []string{"inspection.record"}, nil, "QC-{yyyy}-{seq:6}", ResetAnnual},
+	// An inspection report takes its number as the inspection is recorded (S7-12 batch 3); a
+	// re-inspection or a correction is a new inspection with a number of its own.
+	{DocumentTypeInspection, "验货报告", "qlt", []string{"inspection.record"}, []string{"inspection.record"}, "QC-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeSalesStatement, "客户对账单", "stl", []string{"settlement.confirm"}, nil, "ARS-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypePurchaseStatement, "供应商对账单", "stl", []string{"settlement.confirm"}, nil, "APS-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypeCreditNote, "贷项通知", "stl", []string{"credit.confirm"}, nil, "CN-{yyyy}{mm}-{seq:5}", ResetMonthly},
@@ -69,14 +71,21 @@ var documentCatalogue = []DocumentType{
 	{DocumentTypeFundPayment, "付款单", "stl", []string{"fund.record"}, nil, "PV-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypeCharge, "费用单", "stl", []string{"charge.confirm"}, nil, "CHG-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypePayableAdjustment, "应付调整", "stl", []string{"payable_adjustment.confirm"}, nil, "APA-{yyyy}{mm}-{seq:5}", ResetMonthly},
-	{DocumentTypeExportDeclaration, "报关资料", "cnx", []string{"declaration_case.confirm"}, nil, "DEC-{yyyy}-{seq:6}", ResetAnnual},
-	{DocumentTypeShipment, "出运单", "ful", []string{"shipment.prepare"}, nil, "SH-{yyyy}-{seq:6}", ResetAnnual},
-	{DocumentTypeStockReceipt, "入库单", "stk", []string{"stock.receive"}, nil, "GRN-{yyyy}{mm}-{seq:5}", ResetMonthly},
-	{DocumentTypeStockIssue, "出库单", "stk", []string{"stock.issue"}, nil, "GIN-{yyyy}{mm}-{seq:5}", ResetMonthly},
-	{DocumentTypeStockAdjustment, "库存调整单", "stk", []string{"stock.adjust"}, nil, "SAJ-{yyyy}{mm}-{seq:5}", ResetMonthly},
+	// An export declaration takes our number as its case is confirmed (S7-12 batch 3); customs' own
+	// declaration number is recorded from a receipt, beside it.
+	{DocumentTypeExportDeclaration, "报关资料", "cnx", []string{"declaration_case.confirm"}, []string{"declaration_case.confirm"}, "DEC-{yyyy}-{seq:6}",
+		ResetAnnual},
+	// A shipment takes its number when it is first prepared (S7-12 batch 3): booking needs it.
+	{DocumentTypeShipment, "出运单", "ful", []string{"shipment.prepare"}, []string{"shipment.prepare"}, "SH-{yyyy}-{seq:6}", ResetAnnual},
+	// A goods receipt, a goods issue and a stock adjustment take their numbers as their movement is
+	// recorded (S7-12 batch 3); the movements shipment.confirm writes and those of a handover take none.
+	{DocumentTypeStockReceipt, "入库单", "stk", []string{"stock.receive"}, []string{"stock.receive"}, "GRN-{yyyy}{mm}-{seq:5}", ResetMonthly},
+	{DocumentTypeStockIssue, "出库单", "stk", []string{"stock.issue"}, []string{"stock.issue"}, "GIN-{yyyy}{mm}-{seq:5}", ResetMonthly},
+	{DocumentTypeStockAdjustment, "库存调整单", "stk", []string{"stock.adjust"}, []string{"stock.adjust"}, "SAJ-{yyyy}{mm}-{seq:5}", ResetMonthly},
 	{DocumentTypeSubcontractOrder, "委外加工单", "mfg", []string{"subcontract_order.issue"}, []string{"subcontract_order.issue"}, "SUB-{yyyy}-{seq:6}",
 		ResetAnnual},
-	{DocumentTypeClaim, "索赔", "clm", []string{"claim.open"}, nil, "CLM-{yyyy}-{seq:6}", ResetAnnual},
+	// A claim takes its number as it is opened (S7-12 batch 3).
+	{DocumentTypeClaim, "索赔", "clm", []string{"claim.open"}, []string{"claim.open"}, "CLM-{yyyy}-{seq:6}", ResetAnnual},
 }
 
 // DocumentTypes returns the catalogue of document types, in the order of the design's table.

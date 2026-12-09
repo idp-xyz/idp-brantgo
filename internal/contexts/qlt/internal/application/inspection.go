@@ -8,6 +8,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	"go.idp.xyz/idp-brant/internal/contexts/qlt/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/qlt/internal/domain/inspection"
@@ -59,9 +60,11 @@ func recordRequest(cmd api.RecordInspection) inspection.Request {
 // recordCommand runs inspection.record. Before the transaction it reads the subject from PUR, the
 // standard, evidence and report from EVD, the agency from PTY (QLT's port Agencies, S5R-D36) and,
 // for a recording with apparel checks, the style cell from CAT (QLT's port ApparelItems, S7-03);
-// inside it, it locks the
+// then it judges the recording on QLT's own rows as read and, when it would record the inspection,
+// has POL issue the inspection report's number (S7-12). Inside the transaction it locks the
 // inspection its ID names, or else every inspection of the subject FOR UPDATE, decides and writes
-// the inspection and, for a re-inspection or correction, the supersession of the one it cites.
+// the inspection with its number and, for a re-inspection or correction, the supersession of the
+// one it cites.
 type recordCommand struct {
 	s        Service
 	cmd      api.RecordInspection
@@ -76,9 +79,50 @@ type recordCommand struct {
 	existing *inspection.Inspection
 	others   []*inspection.Inspection
 	replay   bool
+	number   string // the inspection report's number POL issued in the preparation (S7-12)
 }
 
+// Prepare reads the upstream facts the recording is judged on (reads, no lock), then judges it with
+// judge on the inspection its ID names and the subject's inspections as read — who sees them among
+// the rest — and, when it would record the inspection, POL issues the inspection report's number
+// (S7-12; number.issue as the recorder, NumberIssue v1, R91; document type inspection and no
+// sequence: the company's rule in force for the type, no other; business reference the inspection
+// ID, so a recording that does not commit and is sent again is recorded with the same number). A
+// recording the state as read refuses, or answers from the stored inspection, takes no number and is
+// not refused here: the transaction decides, as before. No row of another context is locked.
 func (h *recordCommand) Prepare(ctx context.Context) error {
+	h.number = ""
+	if err := h.prepareFacts(ctx); err != nil {
+		return err
+	}
+	records := false
+	err := h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		i, err := postgres.LoadInspection(ctx, exec, scope(ctx), h.req.ID, postgres.NoLock)
+		if err != nil || i != nil {
+			return err // answered from the stored inspection: no number
+		}
+		others, err := postgres.LoadSubjectInspections(ctx, exec, scope(ctx), h.req.Subject)
+		if err != nil {
+			return err
+		}
+		rec, _, err := h.judge(d, others)
+		records = rec != nil
+		return err
+	})
+	if err != nil || !records {
+		return passed(err) // the transaction decides, and takes no number
+	}
+	issued, err := h.s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(api.CommandRecordInspection, h.cmd.IdempotencyKey),
+		DocumentType: polapi.DocumentTypeInspection, BusinessRef: h.req.ID})
+	if err != nil {
+		return polapi.AtDocument(err, "/args/inspection_id")
+	}
+	h.number = issued.ObjectID
+	return nil
+}
+
+// prepareFacts reads what the recording is judged on from QLT's upstreams, before its transaction.
+func (h *recordCommand) prepareFacts(ctx context.Context) error {
 	var taken bool
 	err := h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
 		i, err := postgres.LoadInspection(ctx, exec, scope(ctx), h.req.ID, postgres.NoLock)
@@ -172,18 +216,14 @@ func (h *recordCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 		h.replay = true
 		return action.Outcome{ObjectID: i.ID, RowVersion: i.RowVersion, Status: i.Status}, nil
 	}
-	if len(h.req.ApparelChecks) > 0 && h.subject != nil && h.code == "" {
-		if err := h.s.admitApparel(h.profile); err != nil {
-			return action.Outcome{}, err
-		}
-	}
-	in := inspection.Inputs{Subject: h.subject, SubjectCode: h.code, Existing: h.others,
-		Visible: func(i *inspection.Inspection) bool { return d.Sees(i.OwnerActor, i.OwnerTeam) }, Sources: h.sources, Report: h.report,
-		Agency: h.agency, ApparelItem: h.item, Recorder: d.Actor, Epoch: d.Epoch, Team: d.Team, Now: h.s.Clock.Now()}
-	i, old, err := inspection.Record(h.req, in)
+	i, old, err := h.judge(d, h.others)
 	if err != nil {
 		return action.Outcome{}, err
 	}
+	if !inspection.DocumentNumber(h.number) {
+		return action.Outcome{}, errNumberNotPrepared
+	}
+	i.Number = h.number
 	if err = postgres.InsertInspection(ctx, exec, sc, i); err != nil {
 		return action.Outcome{}, err
 	}
@@ -193,7 +233,7 @@ func (h *recordCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 		"unit_id": i.Subject.UnitID, "inspected_quantity": postgres.Text(i.Inspected), "conforming_quantity": postgres.Text(i.Conforming),
 		"nonconforming_quantity": postgres.Text(i.Nonconforming), "inspector_kind": i.Inspector.Kind, "standard_source_id": i.Standard.ID,
 		"standard_sha256": i.Standard.SHA256, "report_file_id": i.Report.ID, "report_sha256": i.Report.SHA256,
-		"inspected_at": kernel.FormatTimestamp(i.InspectedAt)}
+		"inspected_at": kernel.FormatTimestamp(i.InspectedAt), "number": i.Number} // number: the inspection report's (S7-12)
 	if i.Inspector.Kind == inspection.InspectorAgency {
 		fields["agency_party_id"], fields["agency_service_role_id"], fields["agency_role_revision"] =
 			i.Inspector.PartyID, i.Inspector.ServiceRoleID, i.Inspector.RoleRevision
@@ -209,6 +249,29 @@ func (h *recordCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 	return action.Outcome{ObjectID: i.ID, RowVersion: i.RowVersion, Status: i.Status, Events: []action.Event{event}}, nil
 }
 
+// judge judges the recording on others — the subject's inspections, as read or as locked — with
+// who sees them: every check of the command after the inspection its ID names, in its order. It
+// returns the inspection the recording creates, without its number, and the inspection it
+// supersedes, changed (others holds it).
+func (h *recordCommand) judge(d authorization.Decision, others []*inspection.Inspection) (*inspection.Inspection, *inspection.Inspection, error) {
+	if len(h.req.ApparelChecks) > 0 && h.subject != nil && h.code == "" {
+		if err := h.s.admitApparel(h.profile); err != nil {
+			return nil, nil, err
+		}
+	}
+	in := inspection.Inputs{Subject: h.subject, SubjectCode: h.code, Existing: others,
+		Visible: func(i *inspection.Inspection) bool { return d.Sees(i.OwnerActor, i.OwnerTeam) }, Sources: h.sources, Report: h.report,
+		Agency: h.agency, ApparelItem: h.item, Recorder: d.Actor, Epoch: d.Epoch, Team: d.Team, Now: h.s.Clock.Now()}
+	return inspection.Record(h.req, in)
+}
+
+// errNumberNotPrepared is how the transaction of inspection.record says that it would record the
+// inspection and its preparation took no number, because the subject's inspections as read were
+// ones the recording would be refused on and a command that committed meanwhile changed that (an
+// inspection superseded, say). It never leaves RecordInspection: the command is prepared again on
+// what was committed.
+var errNumberNotPrepared = errors.New("qlt: the recording creates an inspection its preparation took no number for")
+
 // conflict is VERSION_CONFLICT for a compare-and-set that found another version.
 func conflict(err error) error {
 	if errors.Is(err, postgres.ErrConflict) {
@@ -218,20 +281,35 @@ func conflict(err error) error {
 }
 
 // RecordInspection records an inspection (inspection.record; SM-QLT-INSPECTION, QLT-INV-001, F-06,
-// BT08).
+// BT08) with its inspection report's formal number (S7-12; POL document type inspection). Prepared
+// again when the transaction would record an inspection its preparation took no number for
+// (errNumberNotPrepared): what made the recording pass has committed by then — the transaction read
+// after it under the subject's lock — so the next preparation reads it. A third finding is not
+// expected; it is answered as the conflict a caller retries on.
 func (s Service) RecordInspection(ctx context.Context, cmd api.RecordInspection) (api.InspectionReceipt, error) {
-	h := &recordCommand{s: s, cmd: cmd}
-	err := cmd.Validate()
-	if err == nil {
-		h.req = recordRequest(cmd)
+	for attempt := 1; ; attempt++ {
+		h := &recordCommand{s: s, cmd: cmd}
+		err := cmd.Validate()
+		if err == nil {
+			h.req = recordRequest(cmd)
+		}
+		res, err := s.run(ctx, action.Command{Name: api.CommandRecordInspection, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.InspectionID,
+			Reason: cmd.Reason}, cmd, err, h)
+		if errors.Is(err, errNumberNotPrepared) {
+			if attempt < 3 {
+				continue
+			}
+			err = kernel.Reject(kernel.CodeVersionConflict, "/args/inspection_id", "")
+			if auditErr := s.Ledger.AuditRejected(ctx, api.CommandRecordInspection, cmd.InspectionID, kernel.CodeVersionConflict); auditErr != nil {
+				err = errors.Join(err, auditErr)
+			}
+		}
+		if err != nil {
+			return api.InspectionReceipt{}, err
+		}
+		res.Replayed = res.Replayed || h.replay
+		return s.inspectionReceipt(ctx, res)
 	}
-	res, err := s.run(ctx, action.Command{Name: api.CommandRecordInspection, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.InspectionID,
-		Reason: cmd.Reason}, cmd, err, h)
-	if err != nil {
-		return api.InspectionReceipt{}, err
-	}
-	res.Replayed = res.Replayed || h.replay
-	return s.inspectionReceipt(ctx, res)
 }
 
 // disposeCommand runs disposition.decide: it locks the inspection FOR UPDATE, decides the

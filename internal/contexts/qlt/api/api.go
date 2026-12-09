@@ -16,8 +16,13 @@
 //	                       supersedes the one it cites, with a reason; it restates that result —
 //	                       for the goods shipped too — instead of adding to it (BT08, baseline 7.5),
 //	                       and the valid inspections of a subject never cover more than its quantity
-//	                       (INSPECTION_QUANTITY_EXCEEDED).
-//	disposition.decide     human only: the disposition of an inspection's whole nonconforming
+//	                       (INSPECTION_QUANTITY_EXCEEDED). The inspection report takes its formal
+//	                       number as it is recorded (S7-12; POL's NumberIssue v1, R91, document type
+//	                       inspection, the company's rule in force for the type and no other; the
+//	                       command names none): no rule, several or none left, or a recorder without
+//	                       number.issue, is POL's refusal at /args/inspection_id and nothing is
+//	                       recorded. The number is on the reads and on InspectionRecorded (number).
+//	disposition.decide    human only: the disposition of an inspection's whole nonconforming
 //	                       quantity — rework, concession, return, scrap — with a reason. It never
 //	                       creates supply or credit (UL QLT-Disposition). A concession accepts goods
 //	                       on the customer's consent, which it cites in evidence_ids
@@ -556,9 +561,12 @@ type DispositionView struct {
 	AuthorityEpoch int64
 }
 
-// InspectionView is an inspection as the reads show it.
+// InspectionView is an inspection as the reads show it. Number is the inspection report's formal
+// number (S7-12; POL document type inspection), which the inspection took as it was recorded and
+// never changes; empty for an inspection recorded before inspection reports were numbered.
 type InspectionView struct {
 	InspectionID           string
+	Number                 string
 	Status                 string
 	RowVersion             int64
 	Subject                SubjectBinding
@@ -624,11 +632,13 @@ type ReleaseView struct {
 	CheckedAt          time.Time
 }
 
-// SubjectInspection is one inspection of a subject. InspectionID is empty for one the reader does
-// not see; Conceded is what its disposition accepts by concession; Counted says whether its result
-// counts for the subject's specification now.
+// SubjectInspection is one inspection of a subject. InspectionID and Number (its inspection
+// report's formal number, S7-12; empty for one recorded before inspection reports were numbered)
+// are empty for one the reader does not see; Conceded is what its disposition accepts by
+// concession; Counted says whether its result counts for the subject's specification now.
 type SubjectInspection struct {
 	InspectionID string
+	Number       string
 	Status       string
 	Inspected    string
 	Conforming   string

@@ -42,6 +42,7 @@ type oldSchema struct {
 	real     string // brant_<dir>
 	schema   string
 	file     string
+	only     []string // the tables copied, all of the context's when empty (S7-12 batch 3: CNX's have foreign key cycles elsewhere)
 }
 
 // newOldSchema builds the schema of context dir from its migration files before file.
@@ -86,6 +87,9 @@ func (o *oldSchema) tables() []string {
 	o.must(err)
 	all, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	o.must(err)
+	if len(o.only) > 0 {
+		all = slices.DeleteFunc(all, func(t string) bool { return !slices.Contains(o.only, t) })
+	}
 	rows, err = o.migrator.Query(ctx, `SELECT c.relname, p.relname FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
 		JOIN pg_class p ON p.oid = k.confrelid WHERE k.contype = 'f' AND c.relnamespace = $1::regnamespace AND p.relnamespace = $1::regnamespace
 		AND c.oid <> p.oid`, o.schema)
@@ -155,6 +159,11 @@ func (o *oldSchema) copyFrom(tenant string) {
 			if _, err = tx.Exec(ctx, "INSERT INTO "+o.schema+"."+table+" ("+list+") OVERRIDING SYSTEM VALUE SELECT "+list+" FROM "+o.real+"."+table); err != nil {
 				return fmt.Errorf("%s: %w", table, err)
 			}
+		}
+		// Deferred foreign keys (CNX's declaration versions and receipts) are checked now, before the
+		// guards are put back, which a table with pending trigger events does not allow.
+		if _, err := tx.Exec(ctx, "SET CONSTRAINTS ALL IMMEDIATE"); err != nil {
+			return err
 		}
 		for _, table := range tables {
 			if _, err := tx.Exec(ctx, "ALTER TABLE "+o.schema+"."+table+" ENABLE TRIGGER USER"); err != nil {
@@ -372,7 +381,7 @@ func TestTheEarlierBinarysWritesAreRefused(t *testing.T) {
 // table's guards (the triggers of one event fire in the order of their names).
 func stripNumber(w *world, table string) func() {
 	w.t.Helper()
-	migrator := pgtest.MigratorPool(w.t)
+	migrator := migratorOf(w.t)
 	trigger := "a_" + strings.ReplaceAll(pgtest.UniqueID(w.t, "strip_"), ".", "_")
 	pgtest.Schema(w.t, migrator, pgtest.AppPool(w.t), "brant_t_strip_", fmt.Sprintf(`
 CREATE FUNCTION {{schema}}.strip() RETURNS trigger LANGUAGE plpgsql AS $$

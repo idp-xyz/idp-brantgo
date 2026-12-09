@@ -4,8 +4,10 @@
 // QLT's upstream contexts are PUR (Context Map R24, InspectionSubject v1, through QLT's own port
 // Subjects), EVD (R72, SourceRef v1 for standards and evidence, FileRef v1 for reports), PTY (R73,
 // ServiceRoleRef v1 for external inspection agencies, through QLT's own port Agencies; S5R-D36) and
-// FUL (R79, ReleaseConsumption v1, through the port ReleaseConsumption; S5R-D18). None of these
-// relationships is a guard edge. PUR, EVD and PTY are read through their api packages before QLT's
+// FUL (R79, ReleaseConsumption v1, through the port ReleaseConsumption; S5R-D18), and POL (R91,
+// NumberIssue v1, through the port Numbers; S7-12), which issues an inspection report's number in
+// inspection.record's preparation, before QLT's transaction. None of these relationships is a guard
+// edge. PUR, EVD and PTY are read through their api packages before QLT's
 // transaction begins (the ledger's Preparer step) and the domain judges what they said inside it;
 // FUL's ReleaseConsumption v1 is the reverse read of R26 (S5-D33): quality_release.revoke runs it
 // with QLT's own executor inside its transaction, after it locked the release row, without a lock.
@@ -24,12 +26,15 @@ package application
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 
 	"go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	"go.idp.xyz/idp-brant/internal/contexts/qlt/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
@@ -71,11 +76,37 @@ type Upstream struct {
 	// that rests on some, is refused.
 	Items      ApparelItems
 	Inspection plugin.InspectionValidator
+	// Numbers is POL's NumberIssue v1 (Context Map R91, S7-12), which numbers inspection reports.
+	Numbers Numbers
 }
 
 // Complete reports whether every upstream is wired.
 func (u Upstream) Complete() bool {
-	return u.Subjects != nil && u.Sources != nil && u.Agencies != nil && u.Consumption != nil
+	return u.Subjects != nil && u.Sources != nil && u.Agencies != nil && u.Consumption != nil && u.Numbers != nil
+}
+
+// Numbers is POL's NumberIssue v1 (Context Map R91): number.issue, which POL runs as the actor in
+// its own transaction before QLT's (polapi.Commands satisfies it).
+type Numbers interface {
+	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.NumberReceipt, error)
+}
+
+// numberKey is the idempotency key of POL's number.issue for QLT command name sent with key: the
+// same command sent again replays POL's action, and another command for the same inspection gets
+// the number its business reference has.
+func numberKey(name, key string) string {
+	sum := sha256.Sum256([]byte(name + "\n" + key))
+	return "qlt." + hex.EncodeToString(sum[:])[:56]
+}
+
+// passed is what a preparation does with its judgement of a command on the state as read: a
+// refusal is not answered there — the transaction judges again on what it locks, and refuses as it
+// always did — so it passes as nil; an error that is not a refusal is returned.
+func passed(err error) error {
+	if _, refused := kernel.AsRejection(err); refused {
+		return nil
+	}
+	return err
 }
 
 // Service runs QLT's use cases.

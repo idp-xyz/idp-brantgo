@@ -244,7 +244,7 @@ func (h *prepareDeclaration) Apply(ctx context.Context, exec bentopg.Executor, d
 	}
 	// S5R-D04 (license_office.go): the customs office of the licence covering the lot.
 	if err = declarationLicense(ctx, exec, sc, cmd.DeclarationID, cmd.ExportLotID, shipmentID, cmd.CustomsOffice, "/args/customs_office",
-		lotPath); err != nil {
+		lotPath, postgres.ForShare); err != nil {
 		return action.Outcome{}, err
 	}
 	now := kernel.Instant(h.s.Clock.Now())
@@ -304,22 +304,32 @@ func (s Service) PrepareDeclaration(ctx context.Context, cmd api.PrepareDeclarat
 
 // declaration_case.confirm (human only; documentation). Before CNX's transaction: the case's
 // current version (without a lock), the profiles verified now of its lines (CAT) and the evidence
-// (EVD). In the transaction, after the case FOR UPDATE: NOT_FOUND, VERSION_CONFLICT, then
-// dcl.CheckConfirm (INVALID_STATE, REFERENCE_STALE, DECLARATION_MAPPING_UNVERIFIED), a line whose
-// profile CAT verified anew or no longer answers verified (REFERENCE_STALE: prepare again), the
-// evidence (REFERENCE_INVALID), then, S5R-D04, the licence covering the lot held FOR SHARE: the
-// version names another customs office (INVALID_KNOWN_VALUE /args/version), a single_use licence of
-// the whole shipment another lot's declaration uses (INVALID_STATE). Nothing is published.
+// (EVD); then the confirmation judged on CNX's own rows as read and, when it would confirm the case,
+// our number of the export declaration issued by POL (S7-12). In the transaction, after the case FOR
+// UPDATE: NOT_FOUND, VERSION_CONFLICT, then dcl.CheckConfirm (INVALID_STATE, REFERENCE_STALE,
+// DECLARATION_MAPPING_UNVERIFIED), a line whose profile CAT verified anew or no longer answers
+// verified (REFERENCE_STALE: prepare again), the evidence (REFERENCE_INVALID), then, S5R-D04, the
+// licence covering the lot held FOR SHARE: the version names another customs office
+// (INVALID_KNOWN_VALUE /args/version), a single_use licence of the whole shipment another lot's
+// declaration uses (INVALID_STATE). The case is confirmed with its number. Nothing is published.
 type confirmDeclaration struct {
 	s           Service
 	cmd         api.ConfirmDeclaration
 	profiles    map[ProfileRef]dcl.Profile
 	sources     map[string]evdapi.SourceRef
 	declaration *dcl.Case
+	number      string // our number of the export declaration POL issued in the preparation (S7-12)
 }
 
+// Prepare reads the facts the confirmation is judged on (reads, no lock), then judges it with judge
+// on the case as read, the licence covering its lot read without a lock, and when it would confirm
+// the case, POL issues our number of the export declaration (S7-12; number.issue as the confirming
+// human, NumberIssue v1, R50; document type export_declaration and no sequence: the company's rule in
+// force for the type, no other; business reference the declaration ID, so a confirmation that does
+// not commit and is sent again is confirmed with the same number). A confirmation the state as read
+// refuses takes no number and is not refused here: the transaction decides, as before.
 func (h *confirmDeclaration) Prepare(ctx context.Context) error {
-	h.profiles = nil
+	h.profiles, h.number = nil, ""
 	var err error
 	if h.sources, err = h.s.sources(ctx, h.cmd.EvidenceIDs); err != nil {
 		return err
@@ -338,8 +348,31 @@ func (h *confirmDeclaration) Prepare(ctx context.Context) error {
 	}); err != nil || v == nil {
 		return err
 	}
-	h.profiles, err = h.s.Upstream.Profiles.ResolveDeclarationProfiles(ctx, versionProfileRefs(v))
-	return err
+	if h.profiles, err = h.s.Upstream.Profiles.ResolveDeclarationProfiles(ctx, versionProfileRefs(v)); err != nil {
+		return err
+	}
+	confirms := false
+	err = h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
+		c, err := postgres.LoadDeclaration(ctx, exec, scope(ctx), h.cmd.DeclarationID, postgres.NoLock)
+		if err != nil {
+			return err
+		}
+		if _, _, err = h.judge(ctx, exec, c, postgres.NoLock); err != nil {
+			return err
+		}
+		confirms = true
+		return nil
+	})
+	if err != nil || !confirms {
+		return passed(err) // the transaction decides, and takes no number
+	}
+	issued, err := h.s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(api.CommandConfirmDeclaration,
+		h.cmd.IdempotencyKey), DocumentType: polapi.DocumentTypeExportDeclaration, BusinessRef: h.cmd.DeclarationID})
+	if err != nil {
+		return polapi.AtDocument(err, "/args/declaration_id")
+	}
+	h.number = issued.ObjectID
+	return nil
 }
 
 func versionProfileRefs(v *dcl.Version) []ProfileRef {
@@ -361,47 +394,63 @@ func (h *confirmDeclaration) Lock(ctx context.Context, exec bentopg.Executor) er
 	return err
 }
 
-func (h *confirmDeclaration) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
-	sc, cmd, c := scope(ctx), h.cmd, h.declaration
+// judge judges the confirmation of case c — as read, or as locked — every check of the command in
+// its order; the licence covering its lot is read under lock (FOR SHARE in the transaction, no lock
+// in the preparation). It returns the version confirmed and the evidence the confirmation records.
+func (h *confirmDeclaration) judge(ctx context.Context, exec bentopg.Executor, c *dcl.Case, lock postgres.Lock) (*dcl.Version, []dcl.Evidence, error) {
+	sc, cmd := scope(ctx), h.cmd
 	if c == nil {
-		return action.Outcome{}, kernel.Reject(kernel.CodeNotFound, "/args/declaration_id", "")
+		return nil, nil, kernel.Reject(kernel.CodeNotFound, "/args/declaration_id", "")
 	}
 	if err := dcl.CheckVersion(c, cmd.ExpectedVersion); err != nil {
-		return action.Outcome{}, err
+		return nil, nil, err
 	}
 	vs, err := postgres.Versions(ctx, exec, sc, c.ID, c.Version)
 	if err != nil {
-		return action.Outcome{}, err
+		return nil, nil, err
 	}
 	if len(vs) != 1 {
-		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/version", "The declaration has no such version")
+		return nil, nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/version", "The declaration has no such version")
 	}
 	v := vs[0]
 	if err = dcl.CheckConfirm(c, cmd.Version, dcl.Items(v.Document)); err != nil {
-		return action.Outcome{}, err
+		return nil, nil, err
 	}
 	for _, it := range v.Items {
 		for _, l := range it.Lines {
 			p, ok := h.profiles[ProfileRef{SkuID: l.SkuID, SpecRevision: l.SpecRevision, CodeTableVersion: v.CodeTableVersion}]
 			if !ok || !p.Verified || p.Revision != l.Profile.Revision || p.ContentHash != l.Profile.ContentHash {
-				return action.Outcome{}, api.Reject(api.CodeReferenceStale, "/args/version", "The declaration profile of line "+l.LineID+
+				return nil, nil, api.Reject(api.CodeReferenceStale, "/args/version", "The declaration profile of line "+l.LineID+
 					" is no longer the one verified now: prepare the declaration again")
 			}
 		}
 	}
 	evidence, err := declarationEvidence(h.sources, cmd.EvidenceIDs, "/args/evidence_ids")
 	if err != nil {
-		return action.Outcome{}, err
+		return nil, nil, err
 	}
 	// S5R-D04 (license_office.go): the version handed over names the licence's customs office.
 	if err = declarationLicense(ctx, exec, sc, c.ID, c.ExportLotID, c.ShipmentID, v.CustomsOffice, "/args/version",
-		"/args/declaration_id"); err != nil {
+		"/args/declaration_id", lock); err != nil {
+		return nil, nil, err
+	}
+	return v, evidence, nil
+}
+
+func (h *confirmDeclaration) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+	sc, cmd, c := scope(ctx), h.cmd, h.declaration
+	_, evidence, err := h.judge(ctx, exec, c, postgres.ForShare)
+	if err != nil {
 		return action.Outcome{}, err
+	}
+	if !dcl.DocumentNumber(h.number) {
+		return action.Outcome{}, errNumberNotPrepared
 	}
 	now := kernel.Instant(h.s.Clock.Now())
 	from := c.RowVersion
 	c.RowVersion++
 	c.Status = dcl.Confirmed
+	c.Number = h.number
 	if err = postgres.InsertConfirmation(ctx, exec, sc, &dcl.Confirmation{DeclarationID: c.ID, Version: c.Version, Evidence: evidence,
 		Reason: cmd.Reason, By: d.Actor, Epoch: d.Epoch, At: now}); err == nil {
 		err = postgres.SaveDeclaration(ctx, exec, sc, c, from, now)
@@ -412,11 +461,34 @@ func (h *confirmDeclaration) Apply(ctx context.Context, exec bentopg.Executor, d
 	return action.Outcome{ObjectID: c.ID, RowVersion: c.RowVersion, Status: c.Status}, nil
 }
 
-// ConfirmDeclaration confirms a declaration's current version (declaration_case.confirm).
+// errNumberNotPrepared is how the transaction of declaration_case.confirm says that it would confirm
+// the case and its preparation took no number, because the case as read was one the confirmation
+// would be refused on and a command that committed meanwhile changed that. It never leaves
+// ConfirmDeclaration: the command is prepared again on what was committed.
+var errNumberNotPrepared = errors.New("cnx: the confirmation confirms a case its preparation took no number for")
+
+// ConfirmDeclaration confirms a declaration's current version (declaration_case.confirm) with our
+// number of the export declaration (S7-12; POL document type export_declaration). Prepared again
+// when the transaction would confirm a case its preparation took no number for
+// (errNumberNotPrepared): what made the confirmation pass has committed by then — the transaction
+// read after it under the case's lock — so the next preparation reads it. A third finding is not
+// expected; it is answered as the conflict a caller retries on.
 func (s Service) ConfirmDeclaration(ctx context.Context, cmd api.ConfirmDeclaration) (api.DeclarationReceipt, error) {
-	h := &confirmDeclaration{s: s, cmd: cmd}
-	return s.runDeclaration(ctx, action.Command{Name: api.CommandConfirmDeclaration, IdempotencyKey: cmd.IdempotencyKey,
-		ObjectID: cmd.DeclarationID, Reason: cmd.Reason}, cmd, cmd.Validate(), h, "")
+	for attempt := 1; ; attempt++ {
+		h := &confirmDeclaration{s: s, cmd: cmd}
+		res, err := s.runDeclaration(ctx, action.Command{Name: api.CommandConfirmDeclaration, IdempotencyKey: cmd.IdempotencyKey,
+			ObjectID: cmd.DeclarationID, Reason: cmd.Reason}, cmd, cmd.Validate(), h, "")
+		if errors.Is(err, errNumberNotPrepared) {
+			if attempt < 3 {
+				continue
+			}
+			err = kernel.Reject(kernel.CodeVersionConflict, "/args/declaration_id", "")
+			if auditErr := s.Ledger.AuditRejected(ctx, api.CommandConfirmDeclaration, cmd.DeclarationID, kernel.CodeVersionConflict); auditErr != nil {
+				err = errors.Join(err, auditErr)
+			}
+		}
+		return res, err
+	}
 }
 
 // declaration_case.record_submission (human only; documentation). Before CNX's transaction: the
@@ -651,6 +723,9 @@ func (h *recordReceipt) Apply(ctx context.Context, exec bentopg.Executor, d auth
 		"version": c.Version}
 	if r.Sequence > 0 {
 		fields["external_sequence"], fields["mapping_version"], fields["declaration_number"] = r.Sequence, r.MappingVersion, c.DeclarationNumber
+	}
+	if c.Number != "" {
+		fields["number"] = c.Number // our number of the export declaration (S7-12); declaration_number is customs'
 	}
 	if !c.ExportedAt.IsZero() {
 		fields["exported_at"] = kernel.FormatTimestamp(c.ExportedAt)

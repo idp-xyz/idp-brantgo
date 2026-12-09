@@ -4,15 +4,24 @@
 // reservation FOR UPDATE when the command names one, then the company authority guard FOR SHARE
 // (the ledger), then cost layers FOR UPDATE in FIFO order (received_at, layer_id). STK locks no
 // row of FUL. PUR's ReceiptRequest v1 (R28) is read in Prepare, before the transaction.
+//
+// S7-12: stock.receive, stock.issue and stock.adjust number the movement they record — the goods
+// receipt, goods issue or stock adjustment — through POL's NumberIssue v1 (R92) in their
+// preparation, before the transaction, after judging the movement on the balance as read (no lock).
+// The movements FUL's shipment.confirm writes through StockAvailability v1 and those of a handover
+// take no number.
 package application
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"time"
 
 	"go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stk/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stk/internal/adapters/postgres"
@@ -50,11 +59,37 @@ func Rules() []authorization.Rule {
 }
 
 // Service runs STK's use cases. Receipts is PUR's ReceiptRequest v1 (R28); nil refuses a receipt
-// that cites PUR.
+// that cites PUR. Numbers is POL's NumberIssue v1 (R92, S7-12), which numbers goods receipts, goods
+// issues and stock adjustments.
 type Service struct {
 	Ledger   *action.Ledger
 	Clock    application.Clock
 	Receipts purapi.ReceiptRequests
+	Numbers  Numbers
+}
+
+// Numbers is POL's NumberIssue v1 (Context Map R92): number.issue, which POL runs as the actor in
+// its own transaction before STK's (polapi.Commands satisfies it).
+type Numbers interface {
+	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.NumberReceipt, error)
+}
+
+// numberKey is the idempotency key of POL's number.issue for STK command name sent with key: the
+// same command sent again replays POL's action, and another command for the same movement gets the
+// number its business reference has.
+func numberKey(name, key string) string {
+	sum := sha256.Sum256([]byte(name + "\n" + key))
+	return "stk." + hex.EncodeToString(sum[:])[:56]
+}
+
+// passed is what a preparation does with its judgement of a command on the state as read: a
+// refusal is not answered there — the transaction judges again on what it locks, and refuses as it
+// always did — so it passes as nil; an error that is not a refusal is returned.
+func passed(err error) error {
+	if _, refused := kernel.AsRejection(err); refused {
+		return nil
+	}
+	return err
 }
 
 func scope(ctx context.Context) kernel.Scope {

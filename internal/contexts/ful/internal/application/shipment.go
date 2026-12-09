@@ -2,12 +2,14 @@ package application
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipment"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
 	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	stkapi "go.idp.xyz/idp-brant/internal/contexts/stk/api"
@@ -27,6 +29,10 @@ import (
 // order's fulfilment root, reads what the order's confirmed shipments consumed, decides, re-checks the
 // order with OrderGuard v1 and writes the shipment with the price of each line at the order revision
 // it binds (S5-03b). Nothing is reserved: shipment.confirm decides again.
+//
+// S7-12: a shipment has a formal number from its first preparation (booking needs it). After the
+// reads, the preparation judges the shipment on FUL's own rows as read and, when it would prepare
+// it, POL issues the number (prepareNumber); the transaction stores it with the shipment.
 type prepareCommand struct {
 	s          Service
 	cmd        api.PrepareShipment
@@ -41,6 +47,7 @@ type prepareCommand struct {
 	existing   *shipment.Shipment
 	consumed   shipment.Consumed
 	replay     bool
+	number     string // the shipment's number POL issued in the preparation (S7-12)
 }
 
 func (h *prepareCommand) rejectMixedProfiles(ctx context.Context) error {
@@ -72,7 +79,89 @@ func (h *prepareCommand) rejectMixedProfiles(ctx context.Context) error {
 	return kernel.Reject(kernel.CodeInvalidKnownValue, "/args/order_ids", "A shipment prepares one order")
 }
 
+// Prepare reads what the shipment is judged on from FUL's upstreams (prepareFacts: api reads, no
+// lock), then has its number issued (prepareNumber, S7-12).
 func (h *prepareCommand) Prepare(ctx context.Context) error {
+	h.number = ""
+	if err := h.prepareFacts(ctx); err != nil {
+		return err
+	}
+	return h.prepareNumber(ctx)
+}
+
+// prepareNumber judges the preparation with judge on FUL's own rows as read — the shipment its ID
+// names and what the order's confirmed shipments consumed — with who prepares it, and, when it
+// would prepare the shipment, POL issues the shipment's number (S7-12; number.issue as the preparer,
+// NumberIssue v1, R49; document type shipment and no sequence: the company's rule in force for the
+// type, no other; business reference the shipment ID, so a preparation that does not commit and is
+// sent again is prepared with the same number). TRD's OrderGuard runs in the transaction only, no
+// row of another context is locked here. A preparation the state as read refuses, or answers from
+// the stored shipment, takes no number and is not refused here: the transaction decides, as
+// before.
+func (h *prepareCommand) prepareNumber(ctx context.Context) error {
+	prepares := false
+	err := h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		sc := scope(ctx)
+		s, err := postgres.LoadShipment(ctx, exec, sc, h.req.ID, postgres.NoLock)
+		if err != nil || s != nil {
+			return err // answered from the stored shipment: no number
+		}
+		refs, ids := h.consumedRefs()
+		consumed, err := postgres.LoadConsumed(ctx, exec, sc, h.req.OrderID, refs, ids)
+		if err != nil {
+			return err
+		}
+		s, _, err = h.judge(d, consumed)
+		prepares = s != nil
+		return err
+	})
+	if err != nil || !prepares {
+		return passed(err) // the transaction decides, and takes no number
+	}
+	issued, err := h.s.Upstream.Documents.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(api.CommandPrepareShipment,
+		h.cmd.IdempotencyKey), DocumentType: polapi.DocumentTypeShipment, BusinessRef: h.req.ID})
+	if err != nil {
+		return polapi.AtDocument(err, "/args/shipment_id")
+	}
+	h.number = issued.ObjectID
+	return nil
+}
+
+// judge judges the preparation on consumed — what the order's confirmed shipments consumed, as read
+// or as held under the order's fulfilment root — and the upstream facts read before: every check of
+// the command after the shipment its ID names and before TRD's OrderGuard, in its order. It returns
+// the shipment the command prepares, without its number, and the price of each line.
+func (h *prepareCommand) judge(d authorization.Decision, consumed shipment.Consumed) (*shipment.Shipment, map[string]shipment.Price, error) {
+	s, err := shipment.Prepare(h.req, shipment.Inputs{Order: h.order, Releases: h.releases, Deliveries: h.deliveries, EndUser: h.endUser,
+		Consumed: consumed, Preparer: d.Actor, Epoch: d.Epoch, Team: d.Team, Now: h.s.Clock.Now(), StockEnabled: h.stockOn, Stock: h.stock})
+	if err != nil {
+		return nil, nil, err
+	}
+	prices, err := s.Prices(h.prices)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s, prices, nil
+}
+
+// consumedRefs are the delivery lines and the quality releases the request's lines name, whose
+// consumption the shipment is judged on.
+func (h *prepareCommand) consumedRefs() ([]shipment.DeliveryRef, []string) {
+	var refs []shipment.DeliveryRef
+	var ids []string
+	for _, l := range h.req.Lines {
+		if l.Delivery.DeliveryID != "" {
+			refs = append(refs, l.Delivery)
+		}
+		if l.ReleaseID != "" {
+			ids = append(ids, l.ReleaseID)
+		}
+	}
+	return refs, ids
+}
+
+// prepareFacts reads the upstream facts of the preparation, before its transaction.
+func (h *prepareCommand) prepareFacts(ctx context.Context) error {
 	var taken bool
 	err := h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
 		s, err := postgres.LoadShipment(ctx, exec, scope(ctx), h.req.ID, postgres.NoLock)
@@ -261,16 +350,7 @@ func (h *prepareCommand) Lock(ctx context.Context, exec bentopg.Executor) error 
 	if err = postgres.OpenFulfilment(ctx, exec, sc, h.req.OrderID, p.Actor, h.s.Clock.Now()); err != nil {
 		return err
 	}
-	var refs []shipment.DeliveryRef
-	var ids []string
-	for _, l := range h.req.Lines {
-		if l.Delivery.DeliveryID != "" {
-			refs = append(refs, l.Delivery)
-		}
-		if l.ReleaseID != "" {
-			ids = append(ids, l.ReleaseID)
-		}
-	}
+	refs, ids := h.consumedRefs()
 	h.consumed, err = postgres.LoadConsumed(ctx, exec, sc, h.req.OrderID, refs, ids)
 	return err
 }
@@ -286,12 +366,7 @@ func (h *prepareCommand) Apply(ctx context.Context, exec bentopg.Executor, d aut
 		h.replay = true
 		return action.Outcome{ObjectID: s.ID, RowVersion: s.RowVersion, Status: s.Status}, nil
 	}
-	s, err := shipment.Prepare(h.req, shipment.Inputs{Order: h.order, Releases: h.releases, Deliveries: h.deliveries, EndUser: h.endUser,
-		Consumed: h.consumed, Preparer: d.Actor, Epoch: d.Epoch, Team: d.Team, Now: h.s.Clock.Now(), StockEnabled: h.stockOn, Stock: h.stock})
-	if err != nil {
-		return action.Outcome{}, err
-	}
-	prices, err := s.Prices(h.prices)
+	s, prices, err := h.judge(d, h.consumed)
 	if err != nil {
 		return action.Outcome{}, err
 	}
@@ -302,6 +377,10 @@ func (h *prepareCommand) Apply(ctx context.Context, exec bentopg.Executor, d aut
 	if _, err = shipment.CheckOrder(s.Order, orderVerdict(v), "/args/order_id"); err != nil {
 		return action.Outcome{}, err
 	}
+	if !shipment.DocumentNumber(h.number) {
+		return action.Outcome{}, errNumberNotPrepared
+	}
+	s.Number = h.number
 	if err = postgres.InsertShipment(ctx, exec, scope(ctx), s); err != nil {
 		return action.Outcome{}, err
 	}
@@ -311,10 +390,39 @@ func (h *prepareCommand) Apply(ctx context.Context, exec bentopg.Executor, d aut
 	return action.Outcome{ObjectID: s.ID, RowVersion: s.RowVersion, Status: s.Status}, nil
 }
 
+// errNumberNotPrepared is how the transaction of shipment.prepare says that it would prepare the
+// shipment and its preparation took no number, because what the order's shipments consumed as read
+// was what the preparation would be refused on and a command that committed meanwhile changed that.
+// It never leaves PrepareShipment: the command is prepared again on what was committed.
+var errNumberNotPrepared = errors.New("ful: the preparation creates a shipment its preparation took no number for")
+
 // PrepareShipment prepares a shipment of an active order (shipment.prepare; SM-FUL-SHIPMENT, R27,
 // R26, R59, D-10, BT11; S5R-D35 the bound revision, S5R-D40 the notify party and the stated end
-// user).
+// user) with its formal number (S7-12; POL document type shipment). Prepared again when the
+// transaction would prepare a shipment its preparation took no number for (errNumberNotPrepared):
+// what made the preparation pass has committed by then — the transaction read after it under the
+// order's fulfilment root — so the next preparation reads it. A third finding is not expected; it is
+// answered as the conflict a caller retries on.
 func (s Service) PrepareShipment(ctx context.Context, cmd api.PrepareShipment) (api.ShipmentReceipt, error) {
+	for attempt := 1; ; attempt++ {
+		res, err := s.prepareShipment(ctx, cmd)
+		if errors.Is(err, errNumberNotPrepared) {
+			if attempt < 3 {
+				continue
+			}
+			err = kernel.Reject(kernel.CodeVersionConflict, "/args/shipment_id", "")
+			if auditErr := s.Ledger.AuditRejected(ctx, api.CommandPrepareShipment, cmd.ShipmentID, kernel.CodeVersionConflict); auditErr != nil {
+				err = errors.Join(err, auditErr)
+			}
+		}
+		if err != nil {
+			return api.ShipmentReceipt{}, err
+		}
+		return res, nil
+	}
+}
+
+func (s Service) prepareShipment(ctx context.Context, cmd api.PrepareShipment) (api.ShipmentReceipt, error) {
 	h := &prepareCommand{s: s, cmd: cmd}
 	err := cmd.Validate()
 	if err == nil {

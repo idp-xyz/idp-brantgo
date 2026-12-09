@@ -336,7 +336,8 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 	if err == nil {
 		// STK (S6-01) after PUR: stock.receive reads ReceiptRequest v1 (R28) before its transaction.
 		// The company switch defaults to off, so existing flows do not post stock.
-		c.STK, err = stk.New(db, c.PUR)
+		// S7-12: POL numbers goods receipts, issues and adjustments as they are recorded (NumberIssue v1, R92).
+		c.STK, err = stk.New(db, c.PUR, c.POL)
 	}
 	if err == nil {
 		db, err = p.newDB()
@@ -350,7 +351,9 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 			Agencies: qlt.PTYAgencies(c.PTY), Consumption: qlt.FULReleaseConsumption(),
 			// S7-03: apparel inspections read the style cell from CAT and are judged by the apparel
 			// plugin's inspection.validate.v1.
-			Items: qltItems{Items: c.CAT}, Inspection: apparelPlugin.Inspection})
+			Items: qltItems{Items: c.CAT}, Inspection: apparelPlugin.Inspection,
+			// S7-12: POL numbers an inspection report as it is recorded (NumberIssue v1, R91).
+			Numbers: c.POL})
 		if err == nil {
 			db, err = p.newDB()
 		}
@@ -413,7 +416,9 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 			// STL's fund records and credit notes (R38 STL→CNX; CreditNoteRef v1 for CN-AT11, S5 C10).
 			Funds: cnx.STLFunds(c.STL), CreditNotes: cnx.STLCreditNotes(c.STL),
 			// PTY's customs brokers (R77, ServiceRoleRef v1; S5R-D36).
-			Brokers: cnx.PTYBrokers(c.PTY)})
+			Brokers: cnx.PTYBrokers(c.PTY),
+			// S7-12: POL numbers an export declaration as its case is confirmed (NumberIssue v1, R50).
+			Numbers: c.POL})
 	}
 	if err == nil {
 		db, err = p.newDB()
@@ -439,7 +444,9 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		// CLM (S6-03) after FUL: it reads ShipmentLineRef v1 before its transaction (R34) and
 		// publishes CreditRequest v1 for STL (R35). It calls no guard.
 		c.CLM, err = clm.New(db, clm.Upstream{Lines: clm.FULLines(c.FUL), Evidence: clmEvidence{Sources: c.EVD},
-			Currency: clmCurrency{Configs: c.POL}})
+			Currency: clmCurrency{Configs: c.POL},
+			// S7-12: POL numbers a claim as it is opened (NumberIssue v1, R93).
+			Numbers: c.POL})
 	}
 	if err == nil {
 		db, err = p.newDB()

@@ -428,6 +428,9 @@ func (h *ingestReceipts) Apply(ctx context.Context, exec bentopg.Executor, d aut
 		if r.Sequence > 0 {
 			fields["external_sequence"], fields["mapping_version"], fields["declaration_number"] = r.Sequence, r.MappingVersion, c.DeclarationNumber
 		}
+		if c.Number != "" {
+			fields["number"] = c.Number // our number of the export declaration (S7-12); declaration_number is customs'
+		}
 		if !c.ExportedAt.IsZero() {
 			fields["exported_at"] = kernel.FormatTimestamp(c.ExportedAt)
 		}

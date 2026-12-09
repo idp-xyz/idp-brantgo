@@ -24,7 +24,8 @@ import (
 
 func TestS6ManufacturingSubcontractAndHandover(t *testing.T) {
 	w := newWorld(t)
-	w.purchaseNumbers() // a subcontract order takes its number as it is issued (S7-12)
+	w.purchaseNumbers()   // a subcontract order takes its number as it is issued (S7-12)
+	w.fulfilmentNumbers() // a goods receipt and an inspection report take theirs as they are recorded (S7-12 batch 3)
 	// number.issue: POL issues the subcontract's number as its issuer (S7-12), as the purchaser's job has it.
 	admin := w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "mfg.admin"},
 		Permissions: []string{mfgapi.CommandConfigure, mfgapi.CommandPublish, mfgapi.CommandIssue, mfgapi.CommandProgress,

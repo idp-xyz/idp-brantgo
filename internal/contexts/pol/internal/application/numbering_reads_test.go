@@ -133,7 +133,7 @@ func TestDocumentTypeStates(t *testing.T) {
 		}
 	}
 	if q := states["quote"]; !q.Numbered || !slices.Equal(q.NumberedBy, []string{"quote.activate", "quote.replace"}) || q.Name != "报价" || q.Context != "trd" ||
-		q.StandardTemplate != "QT-{yyyy}-{seq:6}" || q.StandardReset != api.ResetAnnual || states["claim"].Numbered {
+		q.StandardTemplate != "QT-{yyyy}-{seq:6}" || q.StandardReset != api.ResetAnnual || states["sales_statement"].Numbered {
 		t.Errorf("%+v", q)
 	}
 	// The sequence a number.issue that names none uses (S7-12) is the one the catalogue states as in

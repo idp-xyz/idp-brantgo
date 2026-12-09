@@ -53,7 +53,8 @@ const inspectionColumns = `inspection_id, status, row_version, subject_kind, sub
 	coalesce(agency_party_id, ''), coalesce(agency_service_role_id, ''), coalesce(agency_role_revision, 0), report_file_id, report_sha256,
 	report_mime_type, inspected_at, coalesce(supersedes_inspection_id, ''), coalesce(reason, ''), evidence_ids, request_hash, owner_actor_id,
 	coalesce(owner_team_id, ''), recorded_by_kind, recorded_by_id, record_epoch, recorded_at, disposed_by_kind, disposed_by_id,
-	dispose_epoch, disposed_at, disposition_reason, disposition_evidence_ids, coalesce(superseded_by_inspection_id, ''), superseded_at`
+	dispose_epoch, disposed_at, disposition_reason, disposition_evidence_ids, coalesce(superseded_by_inspection_id, ''), superseded_at,
+	coalesce(number, '')`
 
 func scanInspection(row pgx.Row) (*inspection.Inspection, error) {
 	var i inspection.Inspection
@@ -71,7 +72,7 @@ func scanInspection(row pgx.Row) (*inspection.Inspection, error) {
 		&i.Inspector.Kind, &i.Inspector.ActorID, &i.Inspector.PartyID, &i.Inspector.ServiceRoleID, &i.Inspector.RoleRevision, &i.Report.ID,
 		&i.Report.SHA256, &i.Report.MimeType, &i.InspectedAt, &i.Supersedes, &i.Reason, &i.Evidence, &i.RequestHash, &i.OwnerActor,
 		&i.OwnerTeam, &recordedKind, &i.Recorded.By.ID, &i.Recorded.Epoch, &i.Recorded.At, &dKind, &dID, &dEpoch, &dAt, &dReason, &dEvidence,
-		&i.SupersededBy, &sAt)
+		&i.SupersededBy, &sAt, &i.Number)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +202,7 @@ func nullable(s string) *string {
 	return &s
 }
 
-// InsertInspection stores a new inspection.
+// InsertInspection stores a new inspection with its number (S7-12; the database refuses one without).
 func InsertInspection(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, i *inspection.Inspection) error {
 	t, c := scope2(scope)
 	s := i.Subject
@@ -224,16 +225,16 @@ func InsertInspection(ctx context.Context, exec bentopg.Executor, scope kernel.S
 		sampling_method, sample_size, sampling_plan, standard_source_id, standard_sha256, inspector_kind, inspector_actor_id,
 		agency_party_id, agency_service_role_id, agency_role_revision, report_file_id, report_sha256, report_mime_type, inspected_at,
 		supersedes_inspection_id, reason, evidence_ids, request_hash, owner_actor_id, owner_team_id, recorded_by_kind, recorded_by_id,
-		record_epoch, recorded_at)
+		record_epoch, recorded_at, number)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21::numeric, $22::numeric,
 		$23::numeric, $24::numeric, $25, $26::numeric, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43,
-		$44, $45, $46, $47, $48)`,
+		$44, $45, $46, $47, $48, $49)`,
 		t, c, i.ID, i.Status, i.RowVersion, s.Ref.Kind, s.Ref.ID, s.Ref.LineID, i.Seq, s.Revision, s.Hash, s.SupplierID, s.OrderID,
 		s.OrderRevision, s.OrderHash, s.OrderLineID, s.SkuID, s.SpecRevision, s.UnitID, s.UnitRevision, Text(s.Quantity), Text(i.Inspected),
 		Text(i.Conforming), Text(i.Nonconforming), i.Sampling.Method, sampleSize, nullable(i.Sampling.Plan), i.Standard.ID, i.Standard.SHA256,
 		i.Inspector.Kind, nullable(i.Inspector.ActorID), nullable(i.Inspector.PartyID), nullable(i.Inspector.ServiceRoleID), role, i.Report.ID,
 		i.Report.SHA256, i.Report.MimeType, i.InspectedAt, nullable(i.Supersedes), nullable(i.Reason), evidence, i.RequestHash, i.OwnerActor,
-		nullable(i.OwnerTeam), string(i.Recorded.By.Kind), i.Recorded.By.ID, i.Recorded.Epoch, i.Recorded.At)
+		nullable(i.OwnerTeam), string(i.Recorded.By.Kind), i.Recorded.By.ID, i.Recorded.Epoch, i.Recorded.At, nullable(i.Number))
 	if err != nil {
 		return err
 	}

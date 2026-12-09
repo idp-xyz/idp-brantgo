@@ -5,11 +5,14 @@
 // does not lock the shipment. Evidence sources and the shipment currency's minor units are read
 // the same way, through ports the composition root implements. A claim transaction locks its own
 // claim root FOR UPDATE, then the authority guard FOR SHARE, and for a return or a remedy the
-// shipment line's lock row FOR UPDATE. It never calls FUL, EVD, POL or STL.
+// shipment line's lock row FOR UPDATE. It never calls FUL, EVD, POL or STL inside it. S7-12: POL's
+// NumberIssue v1 (R93) numbers a claim in claim.open's preparation, before the transaction.
 package application
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 
@@ -17,6 +20,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	"go.idp.xyz/idp-brant/internal/contexts/clm/internal/adapters/postgres"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/bento"
@@ -39,16 +43,42 @@ func Rules() []authorization.Rule {
 	}
 }
 
-// Upstream are the facts CLM reads before its transaction.
+// Upstream are the facts CLM reads before its transaction, and POL's number.issue (Numbers, R93,
+// S7-12), which numbers a claim as it is opened.
 type Upstream struct {
 	Lines    ShipmentLines
 	Evidence Evidence
 	Currency Currencies
+	Numbers  Numbers
 }
 
 // Complete reports whether every upstream is wired.
 func (u Upstream) Complete() bool {
-	return u.Lines != nil && u.Evidence != nil && u.Currency != nil
+	return u.Lines != nil && u.Evidence != nil && u.Currency != nil && u.Numbers != nil
+}
+
+// Numbers is POL's NumberIssue v1 (Context Map R93): number.issue, which POL runs as the actor in
+// its own transaction before CLM's (polapi.Commands satisfies it).
+type Numbers interface {
+	IssueNumber(ctx context.Context, cmd polapi.IssueNumber) (polapi.NumberReceipt, error)
+}
+
+// numberKey is the idempotency key of POL's number.issue for CLM command name sent with key: the
+// same command sent again replays POL's action, and another command for the same claim gets the
+// number its business reference has.
+func numberKey(name, key string) string {
+	sum := sha256.Sum256([]byte(name + "\n" + key))
+	return "clm." + hex.EncodeToString(sum[:])[:56]
+}
+
+// passed is what a preparation does with its judgement of a command on the state as read: a
+// refusal is not answered there — the transaction judges again on what it locks, and refuses as it
+// always did — so it passes as nil; an error that is not a refusal is returned.
+func passed(err error) error {
+	if _, refused := kernel.AsRejection(err); refused {
+		return nil
+	}
+	return err
 }
 
 // Service runs CLM's use cases.

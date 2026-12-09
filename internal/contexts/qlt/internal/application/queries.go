@@ -89,7 +89,7 @@ func bindingView(s inspection.Subject) api.SubjectBinding {
 }
 
 func inspectionView(i *inspection.Inspection) api.InspectionView {
-	v := api.InspectionView{InspectionID: i.ID, Status: i.Status, RowVersion: i.RowVersion, Subject: bindingView(i.Subject),
+	v := api.InspectionView{InspectionID: i.ID, Number: i.Number, Status: i.Status, RowVersion: i.RowVersion, Subject: bindingView(i.Subject),
 		InspectedQuantity: postgres.Text(i.Inspected), ConformingQuantity: postgres.Text(i.Conforming),
 		NonconformingQuantity: postgres.Text(i.Nonconforming), Sampling: api.Sampling{Method: i.Sampling.Method, Plan: i.Sampling.Plan},
 		Standard:    api.SourceBinding{SourceID: i.Standard.ID, ContentSHA256: i.Standard.SHA256},
@@ -228,7 +228,7 @@ func subjectView(subject inspection.Subject, is []*inspection.Inspection, rs []*
 		e := api.SubjectInspection{Status: i.Status, Inspected: postgres.Text(i.Inspected), Conforming: postgres.Text(i.Conforming),
 			Conceded: postgres.Text(i.Conceded()), Counted: i.Counts(spec)}
 		if d.Sees(i.OwnerActor, i.OwnerTeam) {
-			e.InspectionID = i.ID
+			e.InspectionID, e.Number = i.ID, i.Number
 		}
 		v.Inspections = append(v.Inspections, e)
 	}

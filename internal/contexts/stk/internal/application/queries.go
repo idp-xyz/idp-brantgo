@@ -89,7 +89,7 @@ func (s Service) ListMovements(ctx context.Context, key api.BalanceKey) ([]api.M
 		}
 		view = make([]api.MovementView, len(rows))
 		for i, m := range rows {
-			view[i] = api.MovementView{MovementID: m.ID, Kind: m.Kind, SkuID: m.Key.SKU, LocationID: m.Key.Location, BatchID: m.Key.Batch,
+			view[i] = api.MovementView{MovementID: m.ID, Number: m.Number, Kind: m.Kind, SkuID: m.Key.SKU, LocationID: m.Key.Location, BatchID: m.Key.Batch,
 				CustodyKind: m.Key.Custody, Quantity: textDec(m.Quantity), UnitID: m.UnitID, UnitRevision: m.UnitRev,
 				SourceKind: m.SourceKind, SourceID: m.SourceID, SourceLineID: m.SourceLine, Reason: m.Reason,
 				At: kernel.FormatTimestamp(m.At)}

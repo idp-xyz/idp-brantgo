@@ -27,9 +27,11 @@ import (
 
 func TestS6StockDefaultsOffThenFIFO(t *testing.T) {
 	w := newWorld(t)
+	w.fulfilmentNumbers() // goods receipts, issues and adjustments take their numbers (S7-12)
 	admin := w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "stk.admin"},
 		Permissions: []string{stkapi.CommandConfigure, stkapi.CommandReceive, stkapi.CommandIssue, stkapi.CommandAdjust,
-			stkapi.CommandPlace, stkapi.CommandRelease, stkapi.PermissionRead, stkapi.PermissionAudit},
+			stkapi.CommandPlace, stkapi.CommandRelease, stkapi.PermissionRead, stkapi.PermissionAudit,
+			"number.issue"}, // POL numbers the receipts, issues and adjustments as their recorder (S7-12)
 		DataScope: "company"})
 	stock := w.c.STK
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
@@ -144,9 +146,11 @@ func TestS6StockDefaultsOffThenFIFO(t *testing.T) {
 
 func TestS6StockReservationAndConcurrency(t *testing.T) {
 	w := newWorld(t)
+	w.fulfilmentNumbers() // goods receipts, issues and adjustments take their numbers (S7-12)
 	admin := w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "stk.admin"},
-		Permissions: []string{stkapi.CommandConfigure, stkapi.CommandReceive, stkapi.CommandIssue, stkapi.CommandPlace, stkapi.CommandRelease, stkapi.PermissionRead},
-		DataScope:   "company"})
+		Permissions: []string{stkapi.CommandConfigure, stkapi.CommandReceive, stkapi.CommandIssue, stkapi.CommandPlace, stkapi.CommandRelease, stkapi.PermissionRead,
+			"number.issue"}, // S7-12
+		DataScope: "company"})
 	w.must(enable(w, admin))
 	stock := w.c.STK
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
@@ -271,8 +275,10 @@ func TestS6StockReservationAndConcurrency(t *testing.T) {
 
 func TestS6StockDirectShipAndIsolation(t *testing.T) {
 	w := newWorld(t)
+	w.fulfilmentNumbers() // goods receipts, issues and adjustments take their numbers (S7-12)
 	admin := w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "stk.admin"},
-		Permissions: []string{stkapi.CommandConfigure, stkapi.CommandReceive, stkapi.CommandAdjust, stkapi.PermissionRead}, DataScope: "company"})
+		Permissions: []string{stkapi.CommandConfigure, stkapi.CommandReceive, stkapi.CommandAdjust, stkapi.PermissionRead,
+			"number.issue"}, DataScope: "company"}) // S7-12
 	w.must(enable(w, admin))
 	stock := w.c.STK
 	bad := receive("mv.ship", "sku.direct", "1", "100", "1", "")
@@ -285,7 +291,7 @@ func TestS6StockDirectShipAndIsolation(t *testing.T) {
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
 	mod, err := stkmod.New(db, fakeReceipts{req: purapi.ReceiptRequest{CommitmentID: "c.1", OrderLineID: "L1", Status: "issued", SkuID: "sku.fact",
-		UnitID: "PCS", UnitRevision: 1, OrderedQuantity: "10", Currency: "USD", MinorUnits: 2, DirectShip: true}})
+		UnitID: "PCS", UnitRevision: 1, OrderedQuantity: "10", Currency: "USD", MinorUnits: 2, DirectShip: true}}, w.c.POL)
 	w.must(err)
 	cited := receive("mv.fact", "sku.fact", "1", "100", "1", "")
 	cited.SourceKind, cited.SourceID, cited.SourceLineID = stkapi.SourceCommitment, "c.1", "L1"

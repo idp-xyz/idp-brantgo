@@ -16,7 +16,6 @@ import (
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
-	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -491,7 +490,7 @@ func (q *trdWorld) unnumbered(id string) {
 func (q *trdWorld) asMigrator(statements ...string) {
 	q.t.Helper()
 	ctx := context.Background()
-	q.must(pgx.BeginFunc(ctx, pgtest.MigratorPool(q.t), func(tx pgx.Tx) error {
+	q.must(pgx.BeginFunc(ctx, migratorOf(q.t), func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.company_id', 'company.A', true)`, q.tenant); err != nil {
 			return err
 		}

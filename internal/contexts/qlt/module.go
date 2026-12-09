@@ -36,9 +36,10 @@ var (
 
 // Upstream are the lookups of QLT's upstream contexts: PUR's inspection subjects through QLT's port
 // Subjects (R24), EVD's sources and files (R72), PTY's inspection agencies through QLT's port
-// Agencies (R73, S5R-D36) and FUL's ReleaseConsumption v1 (R79, S5R-D18). Items (the style cells of
-// apparel inspections) and Inspection (the apparel plugin's inspection.validate.v1) are optional
-// and serve apparel inspections only (S7-03).
+// Agencies (R73, S5R-D36), FUL's ReleaseConsumption v1 (R79, S5R-D18) and POL's NumberIssue v1
+// (R91, S7-12: Numbers, which polapi.Commands satisfies). Items (the style cells of apparel
+// inspections) and Inspection (the apparel plugin's inspection.validate.v1) are optional and serve
+// apparel inspections only (S7-03).
 type Upstream = application.Upstream
 
 // The ports to PUR (InspectionSubject v1), PTY (inspection agencies) and FUL (ReleaseConsumption v1)
@@ -54,6 +55,8 @@ type (
 	// QLT in the Context Map; the composition root adapts CAT's style read).
 	ApparelItems = application.ApparelItems
 	ApparelItem  = application.ApparelItem
+	// Numbers is the port to POL's number.issue (R91, S7-12).
+	Numbers = application.Numbers
 )
 
 // SubjectsNotWired is the port to PUR while PUR publishes no InspectionSubject v1 (S5 unit A4):
@@ -74,7 +77,7 @@ func FULReleaseConsumption() ReleaseConsumption { return consumption.FULReleases
 // New wires QLT to db, a transaction owner that belongs to QLT alone, and to its upstreams.
 func New(db *bentopg.DB, upstream Upstream) (*Module, error) {
 	if !upstream.Complete() {
-		return nil, errors.New("qlt: module needs PUR's subjects, the lookups of EVD and PTY and FUL's ReleaseConsumption")
+		return nil, errors.New("qlt: module needs PUR's subjects, the lookups of EVD and PTY, FUL's ReleaseConsumption and POL's number.issue")
 	}
 	policy, err := authorization.NewPolicy(application.Rules()...)
 	if err != nil {

@@ -95,7 +95,8 @@ func LockFulfilment(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 const shipmentColumns = `shipment_id, status, row_version, route, order_id, order_revision, order_hash, customer_id, packing_records, request_hash, document_profile,
 	owner_actor_id, coalesce(owner_team_id, ''), prepared_by_kind, prepared_by_id, prepare_epoch, prepared_at, confirmed_by_kind, confirmed_by_id,
 	confirm_epoch, confirmed_at, confirm_evidence_ids, guard_entries, guard_entries_sha256, unchecked_guards, cancelled_by_kind, cancelled_by_id,
-	cancel_epoch, cancelled_at, cancel_reason, tolerance_over_pct::text, tolerance_line_over_pct::text, trim_scale(order_total_quantity)::text`
+	cancel_epoch, cancelled_at, cancel_reason, tolerance_over_pct::text, tolerance_line_over_pct::text, trim_scale(order_total_quantity)::text,
+	coalesce(number, '')`
 
 func scanShipment(row pgx.Row) (*shipment.Shipment, error) {
 	var s shipment.Shipment
@@ -108,7 +109,7 @@ func scanShipment(row pgx.Row) (*shipment.Shipment, error) {
 	var total *string
 	err := row.Scan(&s.ID, &s.Status, &s.RowVersion, &s.Route, &s.Order.OrderID, &s.Order.OrderRevision, &s.Order.OrderHash, &s.CustomerID,
 		&s.PackingRecords, &s.RequestHash, &s.DocumentProfile, &s.OwnerActor, &s.OwnerTeam, &preparedKind, &s.Prepared.By.ID, &s.Prepared.Epoch, &s.Prepared.At,
-		&cKind, &cID, &cEpoch, &cAt, &evidence, &entries, &sum, &unchecked, &xKind, &xID, &xEpoch, &xAt, &reason, &over, &lineOver, &total)
+		&cKind, &cID, &cEpoch, &cAt, &evidence, &entries, &sum, &unchecked, &xKind, &xID, &xEpoch, &xAt, &reason, &over, &lineOver, &total, &s.Number)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +352,8 @@ func LoadOrderLineAmounts(ctx context.Context, exec bentopg.Executor, scope kern
 	return out, currency, rows.Err()
 }
 
-// InsertShipment stores a new prepared shipment with its lines and parties.
+// InsertShipment stores a new prepared shipment with its number (S7-12; the database refuses one
+// without), its lines and parties.
 func InsertShipment(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, s *shipment.Shipment) error {
 	t, c := scope2(scope)
 	profile := s.DocumentProfile
@@ -360,12 +362,12 @@ func InsertShipment(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 	}
 	if _, err := exec.Exec(ctx, `INSERT INTO brant_ful.shipment (tenant_id, company_id, shipment_id, status, row_version, route, order_id,
 		order_revision, order_hash, customer_id, line_count, party_count, packing_records, request_hash, document_profile, owner_actor_id, owner_team_id,
-		prepared_by_kind, prepared_by_id, prepare_epoch, prepared_at, tolerance_over_pct, tolerance_line_over_pct, order_total_quantity)
+		prepared_by_kind, prepared_by_id, prepare_epoch, prepared_at, tolerance_over_pct, tolerance_line_over_pct, order_total_quantity, number)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22::text::numeric,
-			$23::text::numeric, $24::text::numeric)`,
+			$23::text::numeric, $24::text::numeric, $25)`,
 		t, c, s.ID, s.Status, s.RowVersion, s.Route, s.Order.OrderID, s.Order.OrderRevision, s.Order.OrderHash, s.CustomerID, len(s.Lines),
 		len(s.Parties), s.PackingRecords, s.RequestHash, profile, s.OwnerActor, nullable(s.OwnerTeam), string(s.Prepared.By.Kind), s.Prepared.By.ID,
-		s.Prepared.Epoch, s.Prepared.At, s.Tolerance.Over.String(), s.Tolerance.LineOver.String(), orderTotal(s)); err != nil {
+		s.Prepared.Epoch, s.Prepared.At, s.Tolerance.Over.String(), s.Tolerance.LineOver.String(), orderTotal(s), nullable(s.Number)); err != nil {
 		return err
 	}
 	for i, l := range s.Lines {
@@ -536,6 +538,7 @@ func LoadConsumed(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 // OrderShipment is one shipment of an order as the fulfilment read lists it.
 type OrderShipment struct {
 	ID            string
+	Number        string // empty for a shipment prepared before shipments were numbered
 	Status        string
 	OrderRevision int64
 	OwnerActor    string
@@ -557,15 +560,15 @@ type OrderLineSums struct {
 // their lines per order line and unit, in order line order.
 func LoadOrderShipments(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, orderID string) ([]OrderShipment, []OrderLineSums, error) {
 	t, c := scope2(scope)
-	rows, err := exec.Query(ctx, `SELECT shipment_id, status, order_revision, owner_actor_id, coalesce(owner_team_id, ''), confirmed_at
-		FROM brant_ful.shipment WHERE tenant_id = $1 AND company_id = $2 AND order_id = $3 ORDER BY shipment_id COLLATE "C"`, t, c, orderID)
+	rows, err := exec.Query(ctx, `SELECT shipment_id, coalesce(number, ''), status, order_revision, owner_actor_id, coalesce(owner_team_id, ''),
+		confirmed_at FROM brant_ful.shipment WHERE tenant_id = $1 AND company_id = $2 AND order_id = $3 ORDER BY shipment_id COLLATE "C"`, t, c, orderID)
 	if err != nil {
 		return nil, nil, err
 	}
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (OrderShipment, error) {
 		var s OrderShipment
 		var at *time.Time
-		err := row.Scan(&s.ID, &s.Status, &s.OrderRevision, &s.OwnerActor, &s.OwnerTeam, &at)
+		err := row.Scan(&s.ID, &s.Number, &s.Status, &s.OrderRevision, &s.OwnerActor, &s.OwnerTeam, &at)
 		if at != nil {
 			s.ConfirmedAt = kernel.Instant(*at)
 		}

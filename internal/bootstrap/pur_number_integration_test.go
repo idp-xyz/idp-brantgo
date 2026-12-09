@@ -146,6 +146,7 @@ func TestAChangeApprovedAndAppliedAtOnce(t *testing.T) {
 		if locked != 1 {
 			t.Fatal("the commitment root is not locked")
 		}
+		holding(t, ctx, held)
 		wait := func(n int, what string) {
 			t.Helper()
 			for deadline := time.Now().Add(20 * time.Second); waiters(t) < n; {
@@ -515,7 +516,7 @@ func TestThePurchasingNumbersOverHTTP(t *testing.T) {
 func holdRow(t *testing.T, w *world, table, where string) (release func()) {
 	t.Helper()
 	ctx := context.Background()
-	held, err := pgtest.MigratorPool(t).Begin(ctx)
+	held, err := migratorOf(t).Begin(ctx)
 	w.must(err)
 	_, err = held.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.company_id', 'company.A', true)`, w.tenant)
 	w.must(err)
@@ -524,6 +525,7 @@ func holdRow(t *testing.T, w *world, table, where string) (release func()) {
 	if locked != 1 {
 		t.Fatalf("%s %s is not locked", table, where)
 	}
+	holding(t, ctx, held)
 	var once sync.Once
 	release = func() { once.Do(func() { w.must(held.Commit(ctx)) }) }
 	t.Cleanup(release)

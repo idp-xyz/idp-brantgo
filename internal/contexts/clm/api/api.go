@@ -6,7 +6,12 @@
 //	                  shipment line. An unconfirmed or cancelled line is INVALID_STATE; an
 //	                  unknown shipment or line is REFERENCE_INVALID. The shipment is not changed
 //	                  (CLM-INV-001). Evidence IDs, when cited, are read from EVD before the
-//	                  transaction. Emits ClaimOpened.
+//	                  transaction. Emits ClaimOpened. S7-12: the claim takes its formal number
+//	                  as it is opened (POL's NumberIssue v1, R93, document type claim, the
+//	                  company's rule in force for the type and no other; the command names
+//	                  none): no rule, several or none left, or an opener without number.issue,
+//	                  is POL's refusal at /args/claim_id and nothing is opened. The number is on
+//	                  ClaimView and ClaimOpened (number).
 //	return.register   human or AI: records a returned quantity in the shipment line's unit.
 //	                  Across every claim of that line that is not rejected, the sum of registered
 //	                  quantities is at most the confirmed shipped quantity; one more is
@@ -170,9 +175,11 @@ type RemedyView struct {
 }
 
 // ClaimView is a claim as claim.get shows it. There is no HTTP route for this read: the Context
-// Map lists no CLM query.
+// Map lists no CLM query. Number is the claim's formal number (S7-12; POL document type claim),
+// taken as it was opened and never changed; empty for a claim opened before claims were numbered.
 type ClaimView struct {
 	ClaimID         string
+	Number          string
 	Status          string
 	RowVersion      int64
 	OrderID         string

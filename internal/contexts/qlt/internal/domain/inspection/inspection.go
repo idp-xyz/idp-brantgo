@@ -12,9 +12,15 @@
 // quantity; it releases nothing itself, but the quantity it accepts by concession — on the
 // customer's consent, which it cites as evidence — may be released next to the conforming quantity
 // while the inspection is valid (S5R-D18, UL QLT-Disposition).
+//
+// An inspection report has a formal number of the company's (S7-12; POL document type inspection),
+// which the inspection takes as it is recorded and keeps: a re-inspection or a correction is a new
+// inspection with a number of its own. An inspection recorded before inspections were numbered has
+// none.
 package inspection
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"time"
@@ -153,10 +159,20 @@ type Disposition struct {
 	Decided  Act
 }
 
+// documentNumber is the form of a document number POL issues.
+var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
+// DocumentNumber reports whether s has the form of a document number POL issues: what an
+// inspection is recorded with.
+func DocumentNumber(s string) bool { return documentNumber.MatchString(s) }
+
 // Inspection is the aggregate root. RowVersion is 1 when recorded and moves by one with the
-// disposition and with the supersession. Seq numbers the subject's inspections from 1.
+// disposition and with the supersession. Seq numbers the subject's inspections from 1. Number is
+// the inspection report's formal number, set as it is recorded (empty for one recorded before
+// inspections were numbered); it never changes.
 type Inspection struct {
 	ID            string
+	Number        string
 	Status        string
 	RowVersion    int64
 	Seq           int64

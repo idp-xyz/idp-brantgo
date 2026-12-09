@@ -1,5 +1,59 @@
 # IDP Brant 主档案变更记录
 
+## V1.23 · 2026-12-09 · S7-12 第 3 批：验货报告、出运单、报关资料、入库单、出库单、库存调整单、索赔取正式编号（本机分支，不在 main）；第 2 批在 main
+
+基于 `main` `d3ab79f`（拉取请求 #31 的合并）加本机分支 `s7/12c-fulfilment-numbers` 的十个代码提交（`234fc68` 至 `27fc6b6`）。档案单元只改文档；代码是另一个单元的，**没有推送、不在 `main`、没有远程运行**。它经过一轮独立评审：评审者是一个独立的代理，只读，不是人；代码里没有高或中等严重度的缺陷，它对运维须知、给前端的契约与两个循环测试的意见在一轮修改（`c73a105`、`1373ea6`）里都已处理。
+
+### 升级须知（给运维；随这部分代码发布时生效）
+1. **发布之前，每家公司都要为验货报告（`inspection`）、出运单（`shipment`）、报关资料（`export_declaration`）、入库单（`stock_receipt`）、出库单（`stock_issue`）、库存调整单（`stock_adjustment`）、索赔（`claim`）发布编号规则**（设置 › 单据编号，或对每个类型的 `number_sequence` 执行 `config.save_draft` 与 `config.publish`）。命令只从类型在用的规则取号，没有别的来源（负责人 2026-12-02 的决定，不回退）。没有规则时，`inspection.record`、`shipment.prepare`（新出运）、`declaration_case.confirm`、`stock.receive`、`stock.issue`、`stock.adjust` 与 `claim.open` 在指向单据的成员（`/args/inspection_id`、`/args/shipment_id`、`/args/declaration_id`、`/args/movement_id`、`/args/claim_id`）上被拒（`CONFIG_NOT_ACTIVE`），理由写明缺哪条规则。某个类型有两条在用规则的公司被拒（`BUSINESS_KEY_CONFLICT`），直到退役到只剩一条；没有迁移替它修。没有启用 STK 的公司照旧被拒（`DEPENDENCY_NOT_SUPPORTED`），启用之前不需要库存单据的规则。
+2. **执行这些命令的人还要持有 `number.issue`，并且发布之前要重新分配岗位。** POL 以执行命令的人的身份发号。持有这些命令的岗位模板（`quality_inspector`、`merchandiser`、`documentation`、`purchaser`、`administrator`、`sales_clerk`）都持有它，但岗位模板的权限是在分配岗位时复制进操作者的授权的，而 `quality_inspector` 与 `merchandiser` 自 2026-12-02（`4a6dcdb`）才持有 `number.issue`。在那之前分配、之后没有重新分配的质检或跟单，持有 `inspection.record`、`shipment.prepare` 或 `claim.open` 却没有 `number.issue`，**从这一版起被拒**——同样的调用在发布之前是能通过的（在单据的成员上答 `PERMISSION_DENIED`，理由写明 `number.issue`；对质检，是第一条需要它的质检命令）。**发布之前，用这一版的二进制把每一个持有岗位模板的操作者重新分配一次**（`brant-admin assign`；由模板组成的租户岗位用 `brant-admin role`），并给每一个直接被授予其中某条命令、不是经由这样的岗位得到它的人加上 `number.issue`。
+3. **应用 `qlt/000005`、`ful/000015`、`cnx/000011`、`stk/000002`、`clm/000002` 时 `brant-api` 与全部 `brant-worker` 停着**，二进制与文件一起部署。迁移之前的二进制在迁移之后的结构上跑不了：守卫拒绝它插入检验、出运、入库／出库／调整流水与索赔，以及确认报关案（都没有号）；带着迁移的二进制在迁移之前的结构上也跑不了（缺列）。**迁移之后要退回旧二进制只能恢复数据库。**（两个方向都实际运行过。）
+4. 锁，每把从它的语句持有到文件提交（`brant-migrate` 不设 `lock_timeout`）：`inspection`、`shipment`、`declaration_case`、`stock_movement`、`claim_case` 持 `ACCESS EXCLUSIVE`，期间扫描一遍表检查新列带来的约束、再扫描一遍建唯一索引；表里的行都没有编号，扫描不会拒绝什么，时长取决于表的大小。`stk/000002` 提交之前，库存不能收、发、调整、交接，也不能从库存出运。
+5. `brant-migrate` 之后**再执行一次 `deploy/postgres/10_app_grants.sql`**：应用角色需要 `brant_cnx.declaration_case` 的 `UPDATE (number)`；没有它，报关案的每一次修订、确认、提交与回执都会失败。其余四张表不需要新授权。
+6. 发布时还在途中的命令，**等它的第一次尝试结束之后**，可以用原来的幂等键再发：这七条命令在发布之前不问 POL，请求哈希不变，问 POL 用的键由它们自己的键导出。第一次尝试还在运行时重发，可能被拒而不是得到回答（STK 在 `/args/movement_id` 上答 `BUSINESS_KEY_CONFLICT`，发布之前就是这样）。
+7. 不为过去发号：改动之前的检验、出运、库存流水与索赔没有号，改动之前确认的报关案也没有；改动之前编制、发布之后确认的报关案在确认时取号。出运确认与物料交接写的库存流水永远不单独取号。
+
+同样的步骤在 `migrations/ful/000015_ful_shipment_number.sql` 的开头与仓库根目录的 `README.md`。
+
+### 一、负责人的决定（2026-12-09）
+- “**同意，那三个模块的读取接口之后一起做**”（原话第 7 句，`ADR-BR-NUM-007`）：MFG（委外加工单）、STK（入库单、出库单、库存调整单）、CLM（索赔）的 HTTP 读取在 `S7-12` 之后作为一个单元一起做。已定、未开始；在那之前这些单据的号存下了、随事件发出，工作台看不到。WBS 没有为它新增一项。
+
+### 二、状态
+- `S7-12` 仍为 `PARTIAL`：四批中三批建成。第 2 批与档案 V1.22 已随拉取请求 [#31](https://github.com/idp-xyz/idp-brantgo/pull/31)（头提交 `f1e0e07`，32 项检查全部成功）于 2026-12-09T07:22:32Z 进入 `main`，合并提交 `d3ab79f`，`main` 上的推送运行 [48251467305](https://github.com/idp-xyz/idp-brantgo/actions/runs/48251467305) 结论成功，16 项作业全部成功。分支上的推送运行 48249266413 与拉取请求运行 48249276736 第一次都在静态检查失败（汇总作业 `brant-ci` 随之失败）：GitHub 的运行器从 `gopkg.in` 取 Go 模块时得到 502（`yaml.v3`，以及它要的 `check.v1`），是外部故障；重跑之后两次运行都是 16 项作业全部成功。V1.22 写的“没有推送、不在 main”是它归档时的情况，V1.22 的条目（下）保持原样。第 3 批建成于本机分支；第 4 批（结算，7 类单据）未开始。
+
+### 三、已建成（代码单元，本机分支 `1373ea6`）
+- **验货报告**在每一次 `inspection.record` 时取号（`inspection.number`，迁移 `qlt/000005`）；复检或更正是新的检验，取自己的号，被取代的保留它的号。检验读取、受检对象读取与 `inspection_recorded.v1` 带它。
+- **出运单**在一个出运 ID 第一次 `shipment.prepare` 时取号（`shipment.number`，迁移 `ful/000015`），随装箱、确认、取消保留，取消的出运留下空号。出运读取、订单履约读取与 `shipment_confirmed.v1` 带它。
+- **报关资料**在 `declaration_case.confirm` 时取我方的号（`declaration_case.number`，迁移 `cnx/000011`），与海关的 `declaration_number` 并列；报关案读取与列表、`declaration_receipt_recorded.v1` 带它，确认本身不发事件。
+- **入库单、出库单、库存调整单**在 `stock.receive`、`stock.issue`、`stock.adjust` 时各给一条流水取号（`stock_movement.number`，迁移 `stk/000002`，按月重置）；**索赔**在 `claim.open` 时取号（`claim_case.number`，迁移 `clm/000002`）。这两处只在进程内读取与事件里有号：STK、CLM 没有 HTTP 读取（见一）。
+- **副作用记录不单独取号**：出运确认时 FUL 经 StockAvailability v1 写的出库流水（引用出运单）与物料交接的流水（引用交接；委外发料单的编号留到以后）。
+- **争用之下的空号**：准备阶段能通过就取号，锁只在事务里；评审者观察到余额 10、同时五条 `stock.issue`，取了 5 个号、写下 3 条流水。这是设计文件 3.8 接受的空号；按月的入库与出库序列在负载下会有空号。
+- 七条命令都不带 `sequence_ref`，按单据类型、以执行人的身份、以单据自己的标识为业务引用取号；拒绝都在指向单据的成员上。没有新读取，已有读取只多了 `number` 成员，OpenAPI 文件没有变；没有分页列表，所以没有按号过滤。Context Map 新增 R91 POL → QLT、R92 POL → STK、R93 POL → CLM（共 93 条关系），R49、R50 写明取号。岗位模板没有改。
+- **工作台对取号拒绝的做法**（设计文件新 5.6，主导者定）：`CONFIG_NOT_ACTIVE` 与 `SEQUENCE_EXHAUSTED` 链接到编号规则；`BUSINESS_KEY_CONFLICT` 只显示理由、不链接（它也可能是“这个标识已经属于另一个请求”，例如重复点击）；写明 `number.issue` 的 `PERMISSION_DENIED` 请管理员授权。
+- 测试共用的辅助函数 `waiters()` 现在只数在等测试自己持有的那一行的会话，第 1、2 批的测试也用它；QLT、CNX、STK 的重新准备各有一个测试证明（重试次数设为 0 时它们失败）。
+- 门禁（**代码单元**在 `1373ea6` 上执行，档案单元没有重跑）：`CI=true make check` 0（**主导者**另跑一次，0）；`CI=true make integration` 0（1009 个 bootstrap 测试，257＋252＋235＋265，与 222 个包，墙钟 602 秒）；`CI=true make ai-eval` 0（脚本化 85／85，`summary.md` 与 `report.json` 收进证据目录）。代码单元把两个方向的二进制都实际跑过。主导者另把五个迁移应用到负责人演示数据库的一份副本上（5 个已应用，再执行一次 0 个）。没有执行 `make race`、负载、真实模型套件与 GitHub Actions。
+
+### CI 上的失败与修正
+本版的第一稿（`4ae5dc6`）随拉取请求 #32 推送后，分支上的推送运行 48277608052 与拉取请求运行 48277621367 都失败了：作业“bootstrap 6/6”与“bootstrap race 6/6”在 `TestWaitersCountsOnlyTheTestsOwnSessions` 上报 “remaining connection slots are reserved for roles with the SUPERUSER attribute”——测试的辅助函数 `waiters()` 每次轮询都新开一个迁移角色连接池、到测试结束才关，这个测试有意轮询 5 秒，把 CI 的 PostgreSQL（默认 100 个连接）用尽；本机的测试容器给了 300 个连接，所以代码单元的本机门禁通过了。两次运行的静态检查还都遇到外部故障（运行器从 `gopkg.in` 取 `yaml.v3` 得到 502）。CI 修正 `27fc6b6` 让每个测试只开一个迁移角色连接池（这个测试的峰值从 92 降到 5），并把一个偶发失败的 QLT 竞态测试挪到它自己的受检对象上；代码单元在一个 `max_connections` 为 100 的容器上照 CI 的切法跑了第 6 片（普通与竞态各 183／183；同样的运行在 `1373ea6` 上失败），又跑了完整的集成（1009 个 bootstrap 测试与 222 个包），`make check` 0；主导者在合并后的 `df95321` 上 `make check` 0。脚本化评测没有重跑（只改了测试），修正还没有远程运行。
+
+### 四、还开着的（记为未决，不是决定）
+- STK 对同一个键的并发重发答 `BUSINESS_KEY_CONFLICT`，而不是重放第一次的回答（发布之前就是这样；运维须知第 6 条据此要求等第一次尝试结束再重发）。
+- QLT 对一份新检验的并发重复记录（同一请求、另一个键），在受检对象放不下两份时被拒（`INSPECTION_QUANTITY_EXCEEDED`），而不是得到第一份的回答（发布之前就是这样，与上一条同一类；CI 修正时发现）。
+- **本机的测试容器要不要用 CI 的 100 个连接，由负责人定。** 代码单元的分析：CI 每个作业一台服务器（100 个，97 个可用），本机四片与其余的包共用一台，所以本机整台设 100 比 CI 略严、对单个测试一样严；完全照 CI 的做法是服务器保持 300，每片的数据库设 `CONNECTION LIMIT 97`，其余的包用单独的数据库。修正之后整个本机运行的峰值约 38 个连接。现在没有改。
+- 此前各项照旧：`quote.formalize` 的准备阶段（`S3-04`）；评测族 `an06` 的端口问题；改动之前核实的交付；此前已取号的五条命令的 `sequence_ref`；老公司里两条在用规则时这五条命令的做法；订单读取里的 `number`。见设计文件 6.7（原 6.6）。
+
+### 五、文档改了哪里
+- 《单据编号设计 V0.1》：封面；第 01 章负责人原话第 7 句与 `ADR-BR-NUM-007`（七项裁决）；第 02 章的表（第 2 批“已在取号”，第 3 批七种标着在本机分支）与 2.3 的副作用记录；3.7、3.8（第 3 批照此建成，争用之下的空号）；5.5 补第 3 批的命令与指向；新 5.6 页面怎样对待取号的拒绝；6.1、6.3；6.5 第 2 批在 `main`（含 #31 的运行）；新 6.6 第 3 批（含运维须知）；“还开着的”移为 6.7；第 07 章。
+- 错误码目录：`PERMISSION_DENIED`、`BUSINESS_KEY_CONFLICT`、`CONFIG_NOT_ACTIVE`、`SEQUENCE_EXHAUSTED` 的说明与所属上下文。
+- 战术模型：`QLT-AGG-Inspection`、`FUL-AGG-Shipment`、`CNX-AGG-DeclarationCase`、`STK-AGG-StockLedger`、`CLM-AGG-ClaimCase` 的备注；第 2 批的备注改为在 `main`；`POL-AGG-DocumentNumberSequence` 的备注与 `POL-INV-008` 的状态。
+- Context Map：R91—R93 与 R49、R50 的文字是代码单元写的，原样；生成页与哈希随之更新。
+- 工程契约页的读取目录说明（没有新读取，仍是 157 条）、战术页的单据编号一段、实施总计划与 WBS（`S7-12`）。
+
+### 六、构建器与证据
+- 构建器：版本 1.23；“已在取号：本机分支”的标签改为第 3 批的分支；负责人原话表的表头不再只写 2026-12-02；新增证据目录 24 的文件检查，源码快照先对照 24 号目录。没有改动或放宽其他检查。
+- 证据目录 `09_IMPLEMENTATION_PLAN/24_S7_FULFILMENT_NUMBERS_EVIDENCE`：#31 与它在分支和 `main` 上的运行、本版的源码快照（`27fc6b6` 的源码）、代码单元与主导者的本机门禁、脚本化评测的 `summary.md` 与 `report.json`、运维须知。23 号目录仍是 V1.22 的记录。
+- 本版自己的提交没有推送。G0–G5 仍为 NO-GO。
+
 ## V1.22 · 2026-12-09 · S7-12 第 2 批：供应商询价、采购订单变更、供应商交货单、委外加工单取正式编号（本机分支，不在 main）；第 1 批在 main
 
 基于 `main` `17ec313`（拉取请求 #30 的合并）加本机分支 `s7/12b-purchase-numbers` 的十三个代码提交（`1ab2fd1` 至 `a01629d`）。档案单元只改文档；代码是另一个单元的，**没有推送、不在 `main`、没有远程运行**。它经过一轮独立评审：评审者是一个独立的代理，只读，不是人；提出的六个问题在一轮修改（`c2c12bb` 至 `acdfd5c`）里都已处理；之后按主导者的决定做了第二轮（`c1b38ea`）。最后一个提交 `a01629d` 修正单据类型目录（见二）。

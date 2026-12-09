@@ -21,7 +21,7 @@ const ForShare Lock = " FOR SHARE"
 
 const declarationColumns = `declaration_id, export_lot_id, attempt, shipment_id, order_id, order_revision, order_hash, code_table_version,
 	status, current_version, mapping, coalesce(declaration_number, ''), exported_at, coalesce(last_sequence, 0), submissions, receipts,
-	row_version, opened_by_kind, opened_by_id, authority_epoch, opened_at`
+	row_version, opened_by_kind, opened_by_id, authority_epoch, opened_at, coalesce(number, '')`
 
 func scanDeclaration(row pgx.Row) (*dcl.Case, error) {
 	var c dcl.Case
@@ -29,7 +29,7 @@ func scanDeclaration(row pgx.Row) (*dcl.Case, error) {
 	var exported *time.Time
 	err := row.Scan(&c.ID, &c.ExportLotID, &c.Attempt, &c.ShipmentID, &c.OrderID, &c.OrderRevision, &c.OrderHash, &c.CodeTableVersion, &c.Status,
 		&c.Version, &c.Mapping, &c.DeclarationNumber, &exported, &c.LastSequence, &c.Submissions, &c.Receipts, &c.RowVersion, &kind, &c.OpenedBy.ID,
-		&c.Epoch, &c.OpenedAt)
+		&c.Epoch, &c.OpenedAt, &c.Number)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -104,21 +104,25 @@ func InsertDeclaration(ctx context.Context, exec bentopg.Executor, scope kernel.
 	return err
 }
 
-// SaveDeclaration moves case c from row version from to what it holds now.
+// SaveDeclaration moves case c from row version from to what it holds now, our number with it (S7-12:
+// the database takes it only as a draft is confirmed, and keeps it).
 func SaveDeclaration(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, c *dcl.Case, from int64, at time.Time) error {
-	var number *string
+	var number, ours *string
 	if c.DeclarationNumber != "" {
 		number = &c.DeclarationNumber
+	}
+	if c.Number != "" {
+		ours = &c.Number
 	}
 	var sequence *int64
 	if c.LastSequence > 0 {
 		sequence = &c.LastSequence
 	}
 	tag, err := exec.Exec(ctx, `UPDATE brant_cnx.declaration_case SET status = $4, current_version = $5, mapping = $6, declaration_number = $7,
-		exported_at = $8, last_sequence = $9, submissions = $10, receipts = $11, row_version = $12, updated_at = $13
+		exported_at = $8, last_sequence = $9, submissions = $10, receipts = $11, row_version = $12, updated_at = $13, number = $15
 		WHERE tenant_id = $1 AND company_id = $2 AND declaration_id = $3 AND row_version = $14`,
 		scoped(scope, c.ID, c.Status, c.Version, c.Mapping, number, optionalTime(c.ExportedAt), sequence, c.Submissions, c.Receipts, c.RowVersion,
-			kernel.Instant(at), from)...)
+			kernel.Instant(at), from, ours)...)
 	if err == nil && tag.RowsAffected() != 1 {
 		err = ErrConflict
 	}
