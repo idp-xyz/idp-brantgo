@@ -506,3 +506,91 @@ func TestThePurchasingNumbersOverHTTP(t *testing.T) {
 		t.Fatalf("a save without the rule over HTTP: %d %v", status, out)
 	}
 }
+
+// holdRow locks the row of table that where names in company.A FOR UPDATE, in a transaction of the
+// migrator, as a command of the row's context in flight holds it: a guard function that locks it FOR
+// SHARE waits for it. release commits.
+func holdRow(t *testing.T, w *world, table, where string) (release func()) {
+	t.Helper()
+	ctx := context.Background()
+	held, err := pgtest.MigratorPool(t).Begin(ctx)
+	w.must(err)
+	_, err = held.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.company_id', 'company.A', true)`, w.tenant)
+	w.must(err)
+	var locked int
+	w.must(held.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM `+table+` WHERE `+where+` FOR UPDATE) r`).Scan(&locked))
+	if locked != 1 {
+		t.Fatalf("%s %s is not locked", table, where)
+	}
+	var once sync.Once
+	release = func() { once.Do(func() { w.must(held.Commit(ctx)) }) }
+	t.Cleanup(release)
+	return release
+}
+
+// numberedWhileHeld runs apply while release's row is held and requires that the command's
+// preparation took documentType's number before the command waits — in its transaction, at the
+// guard of the row's context — for the row: the preparation locks nothing of another context (the
+// review round of S7-12 batch 2). Then the row is released and the command commits.
+func numberedWhileHeld(t *testing.T, w *world, documentType string, release func(), apply func() error) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- apply() }()
+	for deadline := time.Now().Add(20 * time.Second); w.issuedOf(documentType) < 1 || waiters(t) < 1; {
+		select {
+		case err := <-done:
+			release()
+			t.Fatalf("the command finished while the row was held: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			release()
+			t.Fatalf("while the row is held: %d numbers of %s, %d sessions waiting; the preparation waited for the other context",
+				w.issuedOf(documentType), documentType, waiters(t))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	release()
+	w.must(<-done)
+}
+
+// The application of a change asks for its number in a preparation that runs none of the upstream
+// guards: with CAT's SKU held by another transaction, the number is issued and the application then
+// waits in its own transaction, at SkuGuard v1, after its own roots — the lock order of AGENTS.md.
+func TestTheChangesNumberIsTakenWithoutLockingUpstream(t *testing.T) {
+	w := newPurWorld(t)
+	c := newPurChange(w.scenWorld, func() *pur.Module { return w.pur })
+	approvedChange(w, c, "purchase.a46", "commitment.1", "change.1")
+	numberedWhileHeld(t, w.world, polapi.DocumentTypePurchaseOrderChange, holdRow(t, w.world, "brant_cat.sku", "sku_id = 'sku.1'"),
+		func() error { _, err := c.apply(w.author, "change.1", 2); return err })
+	if v := c.view(w.author, "change.1"); v.Status != purapi.ChangeApplied || v.Number != "POA-"+shanghaiYear()+"-00001" {
+		t.Fatalf("the change: %+v", v)
+	}
+}
+
+// The same for the application of an amendment (S7-12 batch 1, given the same treatment): its
+// preparation judges the order as read — who sees it, the amendment approved at the expected version,
+// the order active and the amendment not stale — and runs no guard of CAT, POL, PTY or STL. The
+// amendment adopts another sales tax application, which the application re-checks with POL's
+// ConfigGuard v1; that revision's row is held.
+func TestTheAmendmentsNumberIsTakenWithoutLockingUpstream(t *testing.T) {
+	q := newOrderWorld(t)
+	o := q.activeOrder("p1")
+	sale2 := q.configure(q.author, q.reviewer, polapi.KindTaxApplication, "tax.sale2", 0, q.win.from, time.Time{}, polapi.ConfigData{
+		TaxApplication: &polapi.TaxApplication{Name: "sale 2", Side: polapi.TaxSideSales, SubjectKind: polapi.SubjectSKU, SubjectID: "sku.1",
+			TaxProfile: q.tax, Jurisdiction: "CN", BasisNote: "synthetic"}}, true)
+	cmd := q.amendCmd(o.ObjectID, "amendment.1", 0, o.OrderRevision, o.OrderHash, "110")
+	cmd.Lines[0].TaxApplicationRef = tref(sale2)
+	p, err := q.c.TRD.PrepareAmendment(q.author, cmd)
+	q.must(err)
+	decided := q.decidedAmendment(o.ObjectID, "amendment.1", p.RowVersion)
+	q.readyToApply(o.ObjectID, "amendment.1")
+	held := holdRow(t, q.world, "brant_pol.config_revision", "kind = 'tax_application' AND config_id = 'tax.sale2' AND revision = 1")
+	numberedWhileHeld(t, q.world, polapi.DocumentTypeOrderAmendment, held, func() error {
+		_, err := q.c.TRD.ApplyAmendment(q.author, q.applyCmd(o.ObjectID, "amendment.1", decided.RowVersion))
+		return err
+	})
+	if v := q.getOrder(o.ObjectID); v.OrderRevision != 2 || v.Amendments[0].Number != "SCA-"+shanghaiYear()+"-00001" {
+		t.Fatalf("the amended order: %+v", v.Amendments)
+	}
+}

@@ -573,13 +573,19 @@ type applyChange struct {
 	number string // the change's number POL issued in the preparation (S7-12)
 }
 
-// Prepare reads the facts the proposed revision is prepared again on (changeFacts) and judges the
-// application on the commitment, its allocation roots and the change as read, with judge — who sees
-// it first, so that nothing is asked of POL for a change the applier does not see. When the
-// application would pass, POL issues the change's number (S7-12; number.issue as the applying human,
-// NumberIssue v1, R48; document type purchase_order_change and no sequence: the company's rule in
-// force for the type, no other; business reference the change ID). An application the state as
-// read refuses takes no number: the transaction judges it, as before.
+// Prepare reads the facts the proposed revision is prepared again on (changeFacts, the upstream
+// contexts' lookups, no lock) and judges the application on the commitment, its allocation roots and
+// the change as read with judge, without the upstream guards: who sees it first, so that nothing is
+// asked of POL in the name of an actor who does not see the change, then the change's own state and
+// version, the verified deliveries, the revision prepared again on the facts as read and the moves of
+// the allocation. When that passes, POL issues the change's number (S7-12; number.issue as the
+// applying human, NumberIssue v1, R48; document type purchase_order_change and no sequence: the
+// company's rule in force for the type, no other; business reference the change ID). An application
+// the state as read refuses takes no number: the transaction judges it, as before. The upstream guards
+// (CAT, CST, POL, PTY, SUP, TRD's OrderGuard v1) run in the transaction only, in the lock order they
+// always had: the preparation holds no row of another context (S7-12 review round). An application
+// one of them refuses after the number was issued leaves the number with the change for its next
+// application; a change never applied leaves a gap.
 func (h *applyChange) Prepare(ctx context.Context) error {
 	h.f, h.number = revisionFacts{}, ""
 	var err error
@@ -592,7 +598,7 @@ func (h *applyChange) Prepare(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if _, _, err = h.judge(ctx, exec, d, held, kernel.Instant(h.s.Clock.Now())); err != nil {
+		if _, err = h.judge(ctx, exec, d, held, kernel.Instant(h.s.Clock.Now()), false); err != nil {
 			return err
 		}
 		appliable = held.x.Number == ""
@@ -612,36 +618,70 @@ func (h *applyChange) Lock(ctx context.Context, exec bentopg.Executor) error {
 	return err
 }
 
+// judged is what an application decided before anything is written: the revision prepared again,
+// what the commitment's deliveries verified, and the allocation roots moved to the revision's
+// quantities, sorted.
+type judged struct {
+	p        *draft.Prepared
+	verified map[string]kernel.Decimal
+	touched  []*allocation.Allocation
+}
+
 // judge judges the application on held — the commitment, its draft and allocation roots and the
-// change, as read or as locked — at now, every check in the order Apply states, and returns the
-// revision prepared again and what the commitment's deliveries verified.
-func (h *applyChange) judge(ctx context.Context, exec bentopg.Executor, d authorization.Decision, held heldChange,
-	now time.Time) (*draft.Prepared, map[string]kernel.Decimal, error) {
+// change, as read or as locked — at now, every check in the order Apply states, and moves held's
+// allocation roots to the revision's quantities. guards runs the upstream guards, which only the
+// transaction does: they lock rows of other contexts FOR SHARE.
+func (h *applyChange) judge(ctx context.Context, exec bentopg.Executor, d authorization.Decision, held heldChange, now time.Time,
+	guards bool) (judged, error) {
+	var out judged
 	if err := changeDraft(ctx, d, held); err != nil {
-		return nil, nil, err
+		return out, err
 	}
 	c, dr, x := held.l.c, held.l.dr, held.x
 	if err := x.Appliable(h.cmd.ExpectedVersion, c); err != nil {
-		return nil, nil, err
+		return out, err
 	}
-	verified, err := postgres.VerifiedOfCommitment(ctx, exec, scope(ctx), c.ID, "")
-	if err != nil {
-		return nil, nil, err
+	var err error
+	if out.verified, err = postgres.VerifiedOfCommitment(ctx, exec, scope(ctx), c.ID, ""); err != nil {
+		return out, err
 	}
-	if err = keeps(x.Lines, verified, lineOrder(x), "/change/"); err != nil {
-		return nil, nil, err
+	if err = keeps(x.Lines, out.verified, lineOrder(x), "/change/"); err != nil {
+		return out, err
 	}
-	p, err := h.s.revise(ctx, h.f, c, dr, held.l.roots, x.Prepared.By, x.Prepared.Epoch, now, "/change/")
-	if err != nil {
-		return nil, nil, err
+	if out.p, err = h.s.revise(ctx, h.f, c, dr, held.l.roots, x.Prepared.By, x.Prepared.Epoch, now, "/change/"); err != nil {
+		return out, err
 	}
-	if err = draft.RecomputeRevision(x.Document, p, "/args/change_id"); err != nil {
-		return nil, nil, err
+	if err = draft.RecomputeRevision(x.Document, out.p, "/args/change_id"); err != nil {
+		return out, err
 	}
-	if _, err = h.s.guardRevision(ctx, exec, p, "/change/", now); err != nil {
-		return nil, nil, err
+	if guards {
+		if _, err = h.s.guardRevision(ctx, exec, out.p, "/change/", now); err != nil {
+			return out, err
+		}
 	}
-	return p, verified, nil
+	// The revision was prepared against the allocation without the draft's entries; the roots move to
+	// the revision's quantities, each under one version.
+	prepared := map[allocation.Key]*allocation.Allocation{}
+	for _, a := range out.p.Allocations {
+		prepared[a.Key] = a
+	}
+	for _, l := range x.Lines {
+		key := allocation.Key{OrderID: dr.OrderID, LineID: l.OrderLineID}
+		a := held.l.roots[key]
+		if a == nil {
+			return out, kernel.Reject(kernel.CodeReferenceInvalid, "/args/change_id", "The commitment's allocation is missing")
+		}
+		revision, demand := a.OrderRevision, a.Demand
+		if j := prepared[key]; j != nil {
+			revision, demand = j.OrderRevision, j.Demand
+		}
+		if err = a.Move(dr.ID, c.Revision+1, l.Allocated, revision, a.Unit, demand, now, "/change/lines"); err != nil {
+			return out, err
+		}
+		out.touched = append(out.touched, a)
+	}
+	allocation.Sort(out.touched)
+	return out, nil
 }
 
 // Apply refuses, in this order: a change the applier does not see (NOT_FOUND), a draft not intact
@@ -649,44 +689,21 @@ func (h *applyChange) judge(ctx context.Context, exec bentopg.Executor, d author
 // PURCHASE_COMMITMENT_CHANGE_STALE), a line below its verified deliveries
 // (SUPPLIER_DELIVERY_EXCEEDED), revise's refusals on the allocation roots as they are now (an increase
 // another draft has taken the room for since is PURCHASE_ALLOCATION_EXCEEDED), a proposed revision
-// that is no longer equal (PURCHASE_DRAFT_STALE) and the upstream guards'. Then the commitment moves
-// to the change's revision, issued again; the allocation entries of the revision it replaces are
-// released and those of the new one taken; the change takes the number its preparation had POL
-// issue (S7-12).
+// that is no longer equal (PURCHASE_DRAFT_STALE), the upstream guards' and the allocation's. Then the
+// commitment moves to the change's revision, issued again; the allocation entries of the revision it
+// replaces are released and those of the new one taken; the change takes the number its preparation
+// had POL issue (S7-12).
 func (h *applyChange) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 	sc := scope(ctx)
 	now := kernel.Instant(h.s.Clock.Now())
-	p, verified, err := h.judge(ctx, exec, d, h.h, now)
+	j, err := h.judge(ctx, exec, d, h.h, now, true)
 	if err != nil {
 		return action.Outcome{}, err
 	}
 	if h.number == "" {
 		return action.Outcome{}, errNumberNotPrepared
 	}
-	c, dr, x := h.h.l.c, h.h.l.dr, h.h.x
-	// The preparation judged the allocation without the draft's entries; the stored roots move to the
-	// revision's quantities, each under one version.
-	judged := map[allocation.Key]*allocation.Allocation{}
-	for _, a := range p.Allocations {
-		judged[a.Key] = a
-	}
-	var touched []*allocation.Allocation
-	for _, l := range x.Lines {
-		key := allocation.Key{OrderID: dr.OrderID, LineID: l.OrderLineID}
-		a := h.h.l.roots[key]
-		if a == nil {
-			return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/change_id", "The commitment's allocation is missing")
-		}
-		revision, demand := a.OrderRevision, a.Demand
-		if j := judged[key]; j != nil {
-			revision, demand = j.OrderRevision, j.Demand
-		}
-		if err = a.Move(dr.ID, c.Revision+1, l.Allocated, revision, a.Unit, demand, now, "/change/lines"); err != nil {
-			return action.Outcome{}, err
-		}
-		touched = append(touched, a)
-	}
-	allocation.Sort(touched)
+	c, x, verified, touched := h.h.l.c, h.h.x, j.verified, j.touched
 	r := c.Apply(x, commitment.Act{By: d.Actor, Epoch: d.Epoch, At: now})
 	if err = x.TakeNumber(h.number); err != nil {
 		return action.Outcome{}, err
