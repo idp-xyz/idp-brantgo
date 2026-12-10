@@ -50,11 +50,10 @@ func (s Service) GetClaim(ctx context.Context, claimID string) (api.ClaimView, e
 		if err != nil {
 			return err
 		}
-		if c == nil {
+		// A claim outside the caller's data scope is answered as a missing one, at the same path:
+		// the answer does not tell whether it exists.
+		if c == nil || !d.Sees(c.OwnerActor, c.OwnerTeam) {
 			return kernel.Reject(kernel.CodeNotFound, "/claim_id", "")
-		}
-		if err = seen(d, c.OwnerActor, c.OwnerTeam); err != nil {
-			return err
 		}
 		view = viewOf(c)
 		return nil
@@ -77,11 +76,10 @@ func (s Service) ResolveCreditRequest(ctx context.Context, claimID, remedyID str
 		if err != nil {
 			return err
 		}
-		if c == nil {
+		// A claim outside the caller's data scope is answered as a missing one, at the same path:
+		// the answer does not tell whether it exists.
+		if c == nil || !d.Sees(c.OwnerActor, c.OwnerTeam) {
 			return kernel.Reject(kernel.CodeNotFound, "/claim_id", "")
-		}
-		if err = seen(d, c.OwnerActor, c.OwnerTeam); err != nil {
-			return err
 		}
 		if c.Remedy == nil || c.Remedy.ID != remedyID {
 			return kernel.Reject(kernel.CodeNotFound, "/remedy_id", "")
