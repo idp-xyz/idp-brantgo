@@ -226,6 +226,7 @@ func TestAnUnknownModelCallIsPaidByTheTaskForGood(t *testing.T) {
 		{"another cause on an unknown call", `UPDATE brant_ai.model_call SET unknown_cause = 'stop'` + where(c1), settledOnce, settledOnce},
 		{"another time on an unknown call", `UPDATE brant_ai.model_call SET assumed_at = now()` + where(c1), settledOnce, settledOnce},
 		{"a reservation changed", `UPDATE brant_ai.model_call SET reserved_minor = 0` + where(c1), privilege, settledOnce},
+		{"a reserved call's deadline moved", `UPDATE brant_ai.model_call SET settle_by = now() + interval '1 day'` + where(reserved), privilege, settledOnce},
 		{"an unknown call moved to unavailable at zero", `UPDATE brant_ai.model_call SET state = 'unavailable', cost_minor = 0, unknown_cause = NULL,
 			charge_basis = NULL, charge_rule = NULL, assumed_at = NULL` + where(c1), settledOnce, settledOnce},
 		{"an unknown call moved to a cost above the cap", `UPDATE brant_ai.model_call SET state = 'succeeded', cost_minor = 100000, code = NULL,
@@ -565,12 +566,15 @@ func (d later) Now() time.Time { return time.Now().Add(time.Duration(d)) }
 // settles it under the same rule once it can no longer be in flight: unknown, cause interrupted,
 // charged its reservation by assumption. The budget does not move — what was open is assumed.
 //
-// "Can no longer be in flight" is the age of the reservation: more than twice the model timeout
-// the workers share, the grace of a stop and a minute. A younger call is left alone, as is every
-// call when the runner knows no model timeout; a tool call is never taken (it reserves nothing and
-// counts in no limit). The runner that made the call, should it settle after all, is refused like
-// any second settlement; and of a settlement and the sweeps that race it exactly one records the
-// call.
+// "Can no longer be in flight" is the call's own deadline, which its runner states with the
+// reservation: its model timeout, the grace of a stop and a minute. Whoever looks goes by that
+// deadline, not by a timeout of its own, so workers with different timeouts cannot take each
+// other's calls in flight. A call reserved without a deadline (before the ledger kept them, or by a
+// runner that knows no timeout) is taken by the age of its reservation against the looking
+// runner's own bound — its timeout twice, the grace and a minute — and never by a runner that
+// knows no timeout. A tool call is never taken (it reserves nothing and counts in no limit). The
+// runner that made the call, should it settle after all, is refused like any second settlement;
+// and of a settlement and the sweeps that race it exactly one records the call.
 func TestAgentRunnerSettlesAModelCallLeftReserved(t *testing.T) {
 	w := newAgentWorld(t, false)
 	ev := w.c.AI.Evidence
@@ -646,7 +650,7 @@ func TestAgentRunnerSettlesAModelCallLeftReserved(t *testing.T) {
 	if _, err := ev.Settle(w.agent, c.CallID, late); err == nil || !strings.Contains(err.Error(), "already unknown") {
 		t.Fatalf("a settlement after the call was taken for interrupted: %v", err)
 	}
-	again, err := ev.SettleInterrupted(w.agent, "task.left", time.Now().Add(time.Hour))
+	again, err := ev.SettleInterrupted(w.agent, "task.left", time.Now().Add(time.Hour), time.Minute)
 	if err != nil || len(again) != 0 || states("task.left") != "[model/unknown/interrupted tool/reserved/ model/succeeded/]" {
 		t.Fatalf("a second sweep: %+v, %v; %s", again, err, states("task.left"))
 	}
@@ -678,6 +682,42 @@ func TestAgentRunnerSettlesAModelCallLeftReserved(t *testing.T) {
 	}
 	w.spendIs("task.left", 3, 2, "0", "2", "0")
 
+	// A call with a deadline of its own — its runner's timeout was an hour, so the deadline is an
+	// hour, ten seconds and a minute after the reservation. A runner with a timeout of a second
+	// leaves it, ten minutes on and an hour on; only past the deadline is it taken, and then also
+	// by a runner that knows no timeout: the deadline is the call's, not the looking runner's.
+	stamped := func(task string) executionevidence.Call {
+		t.Helper()
+		c, err := ev.Reserve(w.agent, limits, executionevidence.Reservation{TaskID: task, TaskVersion: 1, Kind: executionevidence.KindModel,
+			Bundle: r.Ref(), Profile: &priced, PromptSHA: r.Bundle.PromptSHA256, SettleWithin: time.Hour + 10*time.Second + time.Minute})
+		w.must(err)
+		return c
+	}
+	long := stamped("task.left")
+	if got := long.SettleBy.Sub(long.ReservedAt); got != time.Hour+70*time.Second {
+		t.Fatalf("the deadline is %s after the reservation", got)
+	}
+	r.ModelTimeout = time.Second
+	for _, ahead := range []time.Duration{10 * time.Minute, time.Hour} {
+		r.Clock = later(ahead)
+		if res := w.turnOn(r, "task.left"); res.ModelCalls != 0 {
+			t.Fatalf("the turn %s on: %+v", ahead, res)
+		}
+		if rows := w.ledger("task.left"); rows[4].CallID != long.CallID || rows[4].State != executionevidence.StateReserved ||
+			!rows[4].SettleBy.Equal(long.SettleBy) {
+			t.Fatalf("a call in flight by its own deadline was taken %s on by a runner with a shorter timeout: %+v", ahead, rows[4])
+		}
+	}
+	r.ModelTimeout, r.Clock = 0, later(time.Hour+80*time.Second)
+	if res := w.turnOn(r, "task.left"); res.ModelCalls != 0 {
+		t.Fatalf("the turn past the deadline: %+v", res)
+	}
+	if rows := w.ledger("task.left"); rows[4].State != executionevidence.StateUnknown || rows[4].UnknownCause != executionevidence.CauseInterrupted ||
+		!rows[4].SettleBy.Equal(long.SettleBy) {
+		t.Fatalf("a call past its own deadline: %+v", rows[4])
+	}
+	w.spendIs("task.left", 4, 3, "0", "3", "0")
+
 	// One call, its runner's settlement and eight sweeps at once: exactly one of them records it.
 	for round := range 4 {
 		task := fmt.Sprintf("task.left.race.%d", round)
@@ -698,7 +738,7 @@ func TestAgentRunnerSettlesAModelCallLeftReserved(t *testing.T) {
 		for range 8 {
 			go func() {
 				start.Wait()
-				swept, err := ev.SettleInterrupted(w.agent, task, time.Now().Add(time.Hour))
+				swept, err := ev.SettleInterrupted(w.agent, task, time.Now().Add(time.Hour), time.Minute)
 				switch {
 				case err != nil:
 					outcomes <- err.Error()
@@ -725,6 +765,151 @@ func TestAgentRunnerSettlesAModelCallLeftReserved(t *testing.T) {
 			t.Fatalf("round %d: %v recorded the call; the row is %s/%s", round, won, rows[0].State, rows[0].UnknownCause)
 		}
 	}
+}
+
+// heldModel is a model whose answer waits: it says when it was asked and answers when released.
+type heldModel struct {
+	asked, release chan struct{}
+	answer         model.Step
+}
+
+func (m heldModel) Complete(ctx context.Context, _ model.Request) (model.Response, error) {
+	close(m.asked)
+	select {
+	case <-m.release:
+	case <-ctx.Done():
+		return model.Response{}, ctx.Err()
+	}
+	return model.Response{Model: "scripted-q01-v1", Message: model.Message{Role: model.RoleAssistant, Content: m.answer.Reply.Content,
+		ToolCalls: m.answer.Reply.ToolCalls}, FinishReason: "stop", Usage: m.answer.Usage}, nil
+}
+
+// Two workers on one task. The first is in a model call; the second takes a turn on the task
+// meanwhile.
+//
+// Clocks that agree: the second leaves the call alone — its deadline, the first worker's own, has
+// not passed, however short the second worker's timeout is — and the first settles it with the
+// answer it got.
+//
+// A second worker whose clock is ten minutes ahead (far beyond the minute a deadline allows): it
+// takes the call for interrupted while the first is still in it. The first worker's settlement is
+// then refused, and that is not an error of its turn: the turn ends, the answer is not used (the
+// call is charged by assumption, once), the task pauses for its owner with what to look at, and no
+// later pass makes another call whose answer would be thrown away the same way.
+func TestAgentRunnerWhoseCallWasTakenForInterruptedPausesTheTask(t *testing.T) {
+	w := newAgentWorld(t, false)
+	source := func(id string) model.Step {
+		return calls(tc("c."+id, evdapi.CommandRegisterSource, evdapi.RegisterSource{SourceID: "src." + id, SourceKind: evdapi.KindManualText,
+			ContentText: "合成询价 " + id}))
+	}
+	for _, tc := range []struct {
+		task  string
+		ahead time.Duration
+		taken bool
+	}{
+		{"task.two.agree", 0, false},
+		{"task.two.ahead", 10 * time.Minute, true},
+	} {
+		held := heldModel{asked: make(chan struct{}), release: make(chan struct{}), answer: done("没有可做的事。")}
+		first := w.pricedRunner(held)
+		first.ModelTimeout = 2 * time.Minute
+		var log bytes.Buffer
+		first.Logger = slog.New(slog.NewTextHandler(&log, nil))
+		budget := &tskapi.Budget{MaxModelCalls: 3, MaxRetries: 2}
+		w.aiTask(tc.task, tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, budget, bundleRef(first), evdapi.CommandRegisterSource)
+		type outcome struct {
+			res execution.TurnResult
+			err error
+		}
+		turned := make(chan outcome, 1)
+		go func() {
+			res, err := first.Turn(context.Background(), w.scope("company.A"), agentID, tc.task)
+			turned <- outcome{res, err}
+		}()
+		<-held.asked
+
+		// The second worker: a timeout of a second, one step a turn so that it leaves the task running.
+		second := w.pricedRunner(model.NewScripted("scripted-q01-v1", source(tc.task)))
+		second.ModelTimeout, second.MaxSteps, second.Clock = time.Second, 1, later(tc.ahead)
+		if res := w.turnOn(second, tc.task); res.ModelCalls != 1 || res.ToolCalls != 1 || res.Lifecycle != tskapi.StateRunning {
+			t.Fatalf("%s: the second worker's turn %+v", tc.task, res)
+		}
+		inFlight := w.ledger(tc.task)[0]
+		if (inFlight.State == executionevidence.StateUnknown) != tc.taken || inFlight.SettleBy.Sub(inFlight.ReservedAt) != 3*time.Minute+10*time.Second {
+			t.Fatalf("%s: the call in flight after the second worker's turn: %+v", tc.task, inFlight)
+		}
+
+		close(held.release)
+		got := <-turned
+		if got.err != nil {
+			t.Fatalf("%s: the first worker's turn failed: %+v, %v", tc.task, got.res, got.err)
+		}
+		rows := w.ledger(tc.task)
+		if !tc.taken {
+			if got.res.Paused != "" || rows[0].State != executionevidence.StateSucceeded || rows[0].Cost == nil || rows[0].Cost.MinorString() != "1" ||
+				strings.Contains(log.String(), "settled late") {
+				t.Fatalf("%s: the first worker's turn %+v, its call %+v\n%s", tc.task, got.res, rows[0], log.String())
+			}
+			continue
+		}
+		v := w.taskView(tc.task)
+		if got.res.Paused != tskapi.PauseConflict || got.res.Lifecycle != tskapi.StatePaused || v.Pause == nil || v.Pause.Cause != tskapi.PauseConflict ||
+			!strings.Contains(v.Pause.Reason, "INVALID_STATE: model call "+rows[0].CallID+" was recorded as interrupted") ||
+			!strings.Contains(v.Pause.Reason, "its answer was not used") || !strings.Contains(v.Pause.Reason, "clocks differ by more than a minute") ||
+			!strings.Contains(v.Pause.ResumeCondition, "clocks agree") {
+			t.Fatalf("%s: the first worker's turn %+v, pause %+v", tc.task, got.res, v.Pause)
+		}
+		if rows[0].State != executionevidence.StateUnknown || rows[0].UnknownCause != executionevidence.CauseInterrupted || rows[0].Cost != nil ||
+			rows[0].OutputTokens != nil || strings.Count(log.String(), `msg="model call settled late"`) != 1 ||
+			strings.Contains(log.String(), "agent turn failed") {
+			t.Fatalf("%s: the taken call %+v\n%s", tc.task, rows[0], log.String())
+		}
+		// Charged once, by assumption; the second worker's own call at its cost; and no further call:
+		// the paused task gets none from either worker.
+		before := w.spendIs(tc.task, 2, 1, "1", "1", "0")
+		for _, r := range []*execution.Runner{first, second} {
+			if res := w.turnOn(r, tc.task); res.ModelCalls != 0 || res.Lifecycle != tskapi.StatePaused {
+				t.Fatalf("%s: a turn on the paused task %+v", tc.task, res)
+			}
+		}
+		if after := w.spendIs(tc.task, 2, 1, "1", "1", "0"); after.ToolCalls != before.ToolCalls {
+			t.Fatalf("%s: spend moved on the paused task: %+v", tc.task, after)
+		}
+	}
+}
+
+// A success that is no answer — a 202 from a gateway in front of the service, the same for every
+// request — is an unknown outcome, charged once, and not retried: the task pauses as for a request
+// the model refused, after one call. Retried like an incomplete answer it would be asked, and
+// charged, once and max_retries times more for the same 202.
+func TestAgentRunnerDoesNotRetryASuccessThatIsNoAnswer(t *testing.T) {
+	w := newAgentWorld(t, false)
+	accepted := &model.CallError{Err: fmt.Errorf("%w: status 202", model.ErrNotAnAnswer), Facts: model.CallFacts{Status: 202}}
+	m := model.NewScripted("scripted-q01-v1", model.Step{Err: accepted}, model.Step{Err: accepted}, model.Step{Err: accepted})
+	r := w.pricedRunner(m)
+	var log bytes.Buffer
+	r.Logger = slog.New(slog.NewTextHandler(&log, nil))
+	budget := &tskapi.Budget{MaxModelCalls: 10, MaxRetries: 2}
+	w.aiTask("task.202", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, budget, bundleRef(r), evdapi.CommandRegisterSource)
+	res := w.turnOn(r, "task.202")
+	if res.Paused != tskapi.PauseModelUnavailable || res.ModelCalls != 1 || m.Remaining() != 2 || res.Lifecycle != tskapi.StatePaused {
+		t.Fatalf("turn %+v, %d steps left", res, m.Remaining())
+	}
+	rows := w.ledger("task.202")
+	if charge, ok := rows[0].AssumedCharge(); len(rows) != 1 || !ok || charge.MinorString() != "1" || rows[0].Retry ||
+		rows[0].UnknownCause != executionevidence.CauseIncompleteAnswer {
+		t.Fatalf("ledger %+v", rows)
+	}
+	v := w.taskView("task.202")
+	if !strings.Contains(v.Pause.Reason, "the model refused or broke the request") ||
+		!strings.Contains(v.Pause.Reason, "0.01 USD assumed for 1 calls of unknown outcome") {
+		t.Fatalf("pause %+v", v.Pause)
+	}
+	if line := log.String(); strings.Count(line, `msg="model call failed"`) != 1 || !strings.Contains(line, "class=incomplete") ||
+		!strings.Contains(line, "http_status=202") {
+		t.Fatalf("log:\n%s", line)
+	}
+	w.spendIs("task.202", 1, 1, "0", "1", "0")
 }
 
 // ai/000007 as brant-migrate applies it (newOldSchema: brant_ai's execution evidence as its earlier

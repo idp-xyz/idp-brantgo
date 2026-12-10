@@ -131,21 +131,27 @@ func TestModelFailClassNamesTheUnknownOutcomes(t *testing.T) {
 			t.Errorf("not sent, ended with %v: class %q", ended, got)
 		}
 	}
+	// A success that is no answer leaves an unknown outcome like an incomplete answer, and is not an
+	// unavailable model: it is not retried.
+	notAnAnswer := &model.CallError{Err: fmt.Errorf("%w: status 202", model.ErrNotAnAnswer), Facts: model.CallFacts{Status: 202}}
+	if modelFailClass(notAnAnswer) != "incomplete" || errors.Is(notAnAnswer, model.ErrUnavailable) {
+		t.Fatalf("a success that is no answer: class %q, retried %t", modelFailClass(notAnAnswer), errors.Is(notAnAnswer, model.ErrUnavailable))
+	}
 	if !errors.Is(errNotAsked, model.ErrNotSent) || !errors.Is(model.ErrNotSent, model.ErrUnavailable) {
 		t.Fatal("a call not asked is a call not sent, and a call not sent is an unavailable model")
 	}
 }
 
-// A model call still reserved is taken for interrupted when its reservation is older than twice the
-// model timeout, the grace of a stop and a minute — and never by a runner that knows no model
-// timeout.
-func TestInterruptedBeforeIsTwiceTheModelTimeoutTheGraceAndAMinute(t *testing.T) {
-	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
-	if _, ok := (&Runner{}).interruptedBefore(now); ok {
-		t.Fatal("a runner without a model timeout settles interrupted calls")
+// A runner states with each model call until when it may still settle the call itself: its model
+// timeout, the grace of a stop and a minute. A call without such a deadline it takes for
+// interrupted only when the reservation is older than that and its timeout once more. A runner that
+// knows no model timeout states no deadline and takes no call without one.
+func TestARunnerStatesUntilWhenItSettlesItsModelCalls(t *testing.T) {
+	if r := (&Runner{}); r.settleWithin() != 0 || r.unstampedAfter() != 0 {
+		t.Fatalf("a runner without a model timeout: %s, %s", r.settleWithin(), r.unstampedAfter())
 	}
-	before, ok := (&Runner{ModelTimeout: 2 * time.Minute}).interruptedBefore(now)
-	if want := now.Add(-(5*time.Minute + 10*time.Second)); !ok || !before.Equal(want) {
-		t.Fatalf("%s, %t; want %s", before, ok, want)
+	r := &Runner{ModelTimeout: 2 * time.Minute}
+	if r.settleWithin() != 3*time.Minute+10*time.Second || r.unstampedAfter() != 5*time.Minute+10*time.Second {
+		t.Fatalf("%s, %s", r.settleWithin(), r.unstampedAfter())
 	}
 }

@@ -73,8 +73,8 @@ type RunnerConfig struct {
 	// Runtime is an external execution runtime (internal/ai/runtime; the EER adapter) whose
 	// operation of a stopping task must end before the stop barrier completes; nil: none.
 	Runtime runtime.Port
-	// ModelTimeout is the model port's timeout of one call (execution.Runner.ModelTimeout): with it
-	// the runner settles model calls an earlier runner reserved and never settled. Zero: it does not.
+	// ModelTimeout is the model port's timeout of one call (execution.Runner.ModelTimeout): the
+	// runner's model calls carry the deadline it gives them. Zero: they carry none.
 	ModelTimeout time.Duration
 }
 

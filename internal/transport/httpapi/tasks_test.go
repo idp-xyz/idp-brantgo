@@ -120,7 +120,8 @@ func (f *fakeAI) ModelCalls(_ context.Context, id string) ([]executionevidence.C
 		// 2026-12-10).
 		{CallID: "call.3", TaskID: id, Seq: 3, Kind: "model", State: "unknown", ActorID: "agent.1", ModelRequested: "scripted",
 			Bundle: executionevidence.Ref{BundleID: "q01.agent", SHA256: strings.Repeat("b", 64)}, Reserved: cent,
-			ReservedAt: time.Date(2026, 11, 13, 8, 0, 2, 0, time.UTC), Code: "TOOL_UNAVAILABLE", SettledAt: time.Date(2026, 11, 13, 8, 2, 2, 0, time.UTC),
+			ReservedAt: time.Date(2026, 11, 13, 8, 0, 2, 0, time.UTC), SettleBy: time.Date(2026, 11, 13, 8, 3, 12, 0, time.UTC),
+			Code: "TOOL_UNAVAILABLE", SettledAt: time.Date(2026, 11, 13, 8, 2, 2, 0, time.UTC),
 			UnknownCause: executionevidence.CauseTimeout, ChargeBasis: executionevidence.ChargeAssumedReservation,
 			ChargeRule: executionevidence.RuleUnknownCharge, AssumedAt: time.Date(2026, 11, 13, 8, 2, 2, 0, time.UTC)}}, nil
 }
@@ -336,7 +337,7 @@ func TestAICommandsAndReads(t *testing.T) {
 		t.Fatalf("%v", c)
 	}
 	// A call of a known outcome has no member of an assumed charge.
-	for _, member := range []string{"unknown_cause", "assumed_charge", "charge_basis", "charge_rule", "assumed_at"} {
+	for _, member := range []string{"unknown_cause", "assumed_charge", "charge_basis", "charge_rule", "assumed_at", "settle_by"} {
 		if _, has := c[member]; has {
 			t.Fatalf("a succeeded call has %s: %v", member, c)
 		}
@@ -347,7 +348,7 @@ func TestAICommandsAndReads(t *testing.T) {
 	if _, has := c["cost"]; has || c["state"] != "unknown" || c["unknown_cause"] != "timeout" || c["charge_basis"] != "assumed_reservation" ||
 		c["charge_rule"] != "ai.unknown_call_charge.v1" || c["assumed_at"] != "2026-11-13T08:02:02.000000Z" ||
 		c["assumed_charge"].(map[string]any)["amount"] != "0.01" || c["assumed_charge"].(map[string]any)["currency"] != "USD" ||
-		c["reserved"].(map[string]any)["amount"] != "0.01" {
+		c["reserved"].(map[string]any)["amount"] != "0.01" || c["settle_by"] != "2026-11-13T08:03:12.000000Z" {
 		t.Fatalf("%v", c)
 	}
 	// A refused tool call shows where and why it was refused (S4 G3).

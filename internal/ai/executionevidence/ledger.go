@@ -81,7 +81,7 @@ const (
 	CauseIncompleteAnswer = "incomplete_answer"
 	// CauseInterrupted: the call was reserved and the runner that made it never settled it — it was
 	// killed, or its settlement failed. SettleInterrupted records it once the call can no longer be
-	// in flight; Settle does not take it.
+	// in flight (its own deadline, Call.SettleBy, has passed); Settle does not take it.
 	CauseInterrupted = "interrupted"
 	// CauseNotRecorded is the cause of a call settled unknown before migrations/ai/000007: the ledger
 	// did not keep it then. Only that migration writes it.
@@ -101,6 +101,11 @@ type Reservation struct {
 	Profile     *ModelProfile // model calls
 	PromptSHA   string        // model calls
 	ToolCommand string        // tool calls
+	// SettleWithin is how long after the reservation the caller may still settle a model call
+	// itself: the longest the call can take and what its settlement may add. The ledger records
+	// the deadline with the reservation (Call.SettleBy); a call still reserved past it was never
+	// settled by its runner (SettleInterrupted). Zero: no deadline is recorded.
+	SettleWithin time.Duration
 }
 
 // Outcome settles a reserved call. A model call reports what the provider returned; Cost is the
@@ -154,6 +159,7 @@ type Call struct {
 	ToolCommand    string
 	Reserved       kernel.Money
 	ReservedAt     time.Time
+	SettleBy       time.Time // a model call's own deadline (Reservation.SettleWithin); zero: none recorded
 	ModelReturned  string
 	InputSHA256    string
 	OutputSHA256   string
@@ -358,16 +364,21 @@ func (l Ledger) Reserve(ctx context.Context, limits Limits, r Reservation) (Call
 		out = Call{CallID: CallID(r.TaskID, seq+1), TaskID: r.TaskID, Seq: seq + 1, Kind: r.Kind, Retry: r.Retry, State: StateReserved,
 			ActorID: p.Actor.ID, TaskVersion: r.TaskVersion, Bundle: r.Bundle, ToolCommand: r.ToolCommand, Reserved: reserve,
 			ReservedAt: kernel.Instant(l.Clock.Now())}
+		var settleBy *time.Time
 		if r.Kind == KindModel {
 			out.ProfileID, out.Provider, out.ModelRequested, out.PromptSHA256 = r.Profile.ProfileID, r.Profile.Provider, r.Profile.Model, r.PromptSHA
+			if r.SettleWithin > 0 {
+				out.SettleBy = kernel.Instant(out.ReservedAt.Add(r.SettleWithin))
+				settleBy = &out.SettleBy
+			}
 		}
 		_, err = exec.Exec(ctx, `INSERT INTO brant_ai.model_call (tenant_id, company_id, call_id, task_id, seq, kind, retry, state, actor_id,
 			task_version, bundle_id, bundle_sha256, profile_id, provider, model_requested, prompt_sha256, tool_command, currency, minor_units,
-			reserved_minor, reserved_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, nullif($13, ''), nullif($14, ''),
-			nullif($15, ''), nullif($16, ''), nullif($17, ''), $18, $19, $20::numeric, $21)`,
+			reserved_minor, reserved_at, settle_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, nullif($13, ''), nullif($14, ''),
+			nullif($15, ''), nullif($16, ''), nullif($17, ''), $18, $19, $20::numeric, $21, $22)`,
 			string(p.Scope.Tenant), string(p.Scope.Company), out.CallID, out.TaskID, out.Seq, out.Kind, out.Retry, out.State, out.ActorID,
 			out.TaskVersion, out.Bundle.BundleID, out.Bundle.SHA256, out.ProfileID, out.Provider, out.ModelRequested, out.PromptSHA256,
-			out.ToolCommand, reserve.Currency().Code(), reserve.Currency().MinorUnits(), reserve.MinorString(), out.ReservedAt)
+			out.ToolCommand, reserve.Currency().Code(), reserve.Currency().MinorUnits(), reserve.MinorString(), out.ReservedAt, settleBy)
 		return err
 	})
 	return out, err
@@ -386,6 +397,8 @@ func (r Reservation) check() error {
 		return bad("a tool call names its command")
 	case r.Kind != KindModel && r.Kind != KindTool:
 		return bad("kind")
+	case r.SettleWithin < 0 || (r.SettleWithin > 0 && r.Kind != KindModel):
+		return bad("only a model call has a deadline for its settlement")
 	}
 	if r.Profile != nil {
 		return r.Profile.Validate()
@@ -417,7 +430,7 @@ func (l Ledger) Settle(ctx context.Context, callID string, o Outcome) (Call, err
 		}
 		c := calls[0]
 		if c.State != StateReserved {
-			return fmt.Errorf("executionevidence: call %s is already %s", callID, c.State)
+			return &SettledError{CallID: callID, State: c.State, UnknownCause: c.UnknownCause}
 		}
 		cost := ""
 		if o.Cost != nil {
@@ -460,28 +473,46 @@ func (l Ledger) Settle(ctx context.Context, callID string, o Outcome) (Call, err
 	return out, err
 }
 
-// SettleInterrupted settles the model calls of a task that are still reserved and were reserved
-// before `before` as unknown, cause CauseInterrupted, charged by assumption (RuleUnknownCharge), and
+// SettledError is a settlement of a call that is not reserved any more: it was settled before, and
+// a call is settled once. UnknownCause is the cause of a call found unknown — CauseInterrupted when
+// a turn took the call for one its runner would never settle (SettleInterrupted).
+type SettledError struct {
+	CallID       string
+	State        string
+	UnknownCause string
+}
+
+func (e *SettledError) Error() string {
+	return fmt.Sprintf("executionevidence: call %s is already %s", e.CallID, e.State)
+}
+
+// SettleInterrupted settles the model calls of a task that are still reserved and can no longer be
+// in flight as unknown, cause CauseInterrupted, charged by assumption (RuleUnknownCharge), and
 // returns them. Such a call was never settled by the runner that made it: the process was killed
 // during the call or before it recorded the outcome, or its settlement failed. Whether the provider
 // served it cannot be learned, and until it is settled the row looks like a call in flight for ever.
 // The task's budget does not move: the call and its reservation were counted as open and are
 // counted as assumed.
 //
-// The caller chooses before so that no runner can still be in such a call (execution.Runner: the
-// longest a model call may take, the grace of a stop, and a margin). Should a runner settle its
-// call after all, its settlement finds the call already unknown and is refused, as any second
-// settlement is: the row keeps the assumed charge. Each call is settled by one statement or by
-// none, whatever runs beside it.
-func (l Ledger) SettleInterrupted(ctx context.Context, taskID string, before time.Time) ([]Call, error) {
+// No longer in flight, at now: the call's own deadline has passed (Call.SettleBy, which its runner
+// stated with the reservation); or, for a call without one, the reservation is older than
+// unstamped — the caller's own bound for such calls; zero takes none of them.
+//
+// Should a runner settle its call after all — its clock is far behind, or it was held up past its
+// own deadline — its settlement finds the call already unknown and is refused (SettledError), as
+// any second settlement is: the row keeps the assumed charge. Each call is settled by one
+// statement or by none, whatever runs beside it.
+func (l Ledger) SettleInterrupted(ctx context.Context, taskID string, now time.Time, unstamped time.Duration) ([]Call, error) {
 	var out []Call
 	err := l.within(ctx, func(ctx context.Context, exec bentopg.Executor, p identity.Principal) error {
-		now := kernel.Instant(l.Clock.Now())
+		settled := kernel.Instant(l.Clock.Now())
 		rows, err := exec.Query(ctx, `UPDATE brant_ai.model_call SET state = $4, code = $5, settled_at = $6, unknown_cause = $7,
 			charge_basis = $8, charge_rule = $9, assumed_at = $6
-			WHERE tenant_id = $1 AND company_id = $2 AND task_id = $3 AND kind = $10 AND state = $11 AND reserved_at < $12
-			RETURNING call_id`, string(p.Scope.Tenant), string(p.Scope.Company), taskID, StateUnknown, codes.ToolUnavailable, now,
-			CauseInterrupted, ChargeAssumedReservation, RuleUnknownCharge, KindModel, StateReserved, kernel.Instant(before))
+			WHERE tenant_id = $1 AND company_id = $2 AND task_id = $3 AND kind = $10 AND state = $11
+				AND (settle_by < $12 OR (settle_by IS NULL AND $13 AND reserved_at < $14))
+			RETURNING call_id`, string(p.Scope.Tenant), string(p.Scope.Company), taskID, StateUnknown, codes.ToolUnavailable, settled,
+			CauseInterrupted, ChargeAssumedReservation, RuleUnknownCharge, KindModel, StateReserved, kernel.Instant(now), unstamped > 0,
+			kernel.Instant(now.Add(-unstamped)))
 		if err != nil {
 			return err
 		}
@@ -679,7 +710,7 @@ const selectCall = `SELECT call_id, task_id, seq, kind, retry, state, actor_id, 
 	currency, minor_units, reserved_minor::text, reserved_at, coalesce(model_returned, ''), coalesce(input_sha256, ''),
 	coalesce(output_sha256, ''), input_tokens, output_tokens, latency_ms, coalesce(finish_reason, ''), coalesce(action_id, ''),
 	coalesce(code, ''), cost_minor::text, settled_at, coalesce(refusal_path, ''), coalesce(refusal_reason, ''),
-	coalesce(unknown_cause, ''), coalesce(charge_basis, ''), coalesce(charge_rule, ''), assumed_at
+	coalesce(unknown_cause, ''), coalesce(charge_basis, ''), coalesce(charge_rule, ''), assumed_at, settle_by
 	FROM brant_ai.model_call WHERE tenant_id = $1 AND company_id = $2 AND `
 
 func loadCalls(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, where string, arg string) ([]Call, error) {
@@ -692,12 +723,12 @@ func loadCalls(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, w
 		var code, reserved string
 		var units int
 		var cost *string
-		var settled, assumed *time.Time
+		var settled, assumed, settleBy *time.Time
 		err := row.Scan(&c.CallID, &c.TaskID, &c.Seq, &c.Kind, &c.Retry, &c.State, &c.ActorID, &c.TaskVersion, &c.Bundle.BundleID,
 			&c.Bundle.SHA256, &c.ProfileID, &c.Provider, &c.ModelRequested, &c.PromptSHA256, &c.ToolCommand, &code, &units, &reserved,
 			&c.ReservedAt, &c.ModelReturned, &c.InputSHA256, &c.OutputSHA256, &c.InputTokens, &c.OutputTokens, &c.LatencyMS,
 			&c.FinishReason, &c.ActionID, &c.Code, &cost, &settled, &c.RefusalPath, &c.RefusalReason,
-			&c.UnknownCause, &c.ChargeBasis, &c.ChargeRule, &assumed)
+			&c.UnknownCause, &c.ChargeBasis, &c.ChargeRule, &assumed, &settleBy)
 		if err != nil {
 			return Call{}, err
 		}
@@ -721,6 +752,9 @@ func loadCalls(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, w
 		}
 		if assumed != nil {
 			c.AssumedAt = assumed.UTC()
+		}
+		if settleBy != nil {
+			c.SettleBy = settleBy.UTC()
 		}
 		return c, nil
 	})
