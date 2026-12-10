@@ -25,7 +25,8 @@ var stkReaders = []string{stkapi.CommandReceive, stkapi.CommandIssue, stkapi.Com
 
 // stkFixture is the stock of TestMovementListFollowsTheReadByID and of the schema test: movements of
 // every kind, recorded by owners in two teams and one who sees only its own, some of them on a
-// balance another owns.
+// balance another owns — a balance's owner does not see them for that (the owner's decision of
+// 2026-12-10).
 //
 //	mv.r1  receive     10 sku.1 (K1)   lead (store)   2026-01-01   K1 is the lead's
 //	mv.r2  receive      5 sku.2 (K2)   eve (east)     2026-01-02   K2 is eve's
@@ -109,10 +110,13 @@ var (
 
 // stock.movement.list and stock.movement.get over HTTP (S7-12 follow-up, ADR-BR-NUM-007): a page of
 // the stock movements the caller sees, most recent first, each with its formal number, and the
-// movement by ID with its cost. A movement is seen by whoever sees its own owner or the owner of its
-// balance: the read by ID shows exactly what the list lists, for the company, the team, the owner and
-// another company; the movements of a balance (ListMovements, in process) are never one the read by
-// ID hides; an entry states what the read by ID shows. Each filter narrows, the cursor pages, a
+// movement by ID with its cost. A movement is seen by whoever sees its owner, within the caller's data
+// scope, and by nobody for seeing its balance (the owner's decision of 2026-12-10): the read by ID
+// shows exactly what the list lists, for the company, the team, the owner, another company, another
+// tenant, an AI and a system actor; the movements of a balance (ListMovements, in process) follow the
+// same rule; a shipment issue and a handover leg are hidden from a caller who does not see their
+// owner; an issue taken from another's receipt names that receipt only to a caller who reads it, and
+// nothing of its layer but the layer's ID; an entry states what the read by ID shows. Each filter narrows, the cursor pages, a
 // refused query is audited, and a caller without stk.read is refused.
 func TestMovementListFollowsTheReadByID(t *testing.T) {
 	s := newStkFixture(t)
@@ -144,18 +148,35 @@ func TestMovementListFollowsTheReadByID(t *testing.T) {
 		want []string
 	}{
 		{s.lead, "the lead", everything},
-		{s.ann, "the east team (eve's movements, and those of eve's balance)", []string{"mv.a2", "mv.i1", "mv.r2"}},
-		{s.mate, "the lead's team (the lead's movements, and those of the lead's balances)", []string{"mv.h1.in", "mv.h1", s.ship, "mv.a2", "mv.a1",
-			"mv.i2", "mv.i1", "mv.r1"}},
+		{s.ann, "the east team (eve's movements; not the lead's on eve's balance)", []string{"mv.i1", "mv.r2"}},
+		{s.mate, "the lead's team (the lead's movements; not the others' on the lead's balance)", []string{"mv.h1.in", "mv.h1", "mv.a2", "mv.a1",
+			"mv.r1"}},
 		{s.solo, "an own-scope actor (its own, one of them on the lead's balance)", []string{"mv.r3", "mv.i2"}},
 		{s.outside, "another company", []string{}},
-		{callers[7].ctx, callers[7].name + " (as the east team)", []string{"mv.a2", "mv.i1", "mv.r2"}},
+		{callers[7].ctx, callers[7].name + " (as the east team)", []string{"mv.i1", "mv.r2"}},
 		{callers[8].ctx, callers[8].name, everything},
 		{callers[9].ctx, callers[9].name, []string{}},
 	} {
 		if got := all(c.ctx); !slices.Equal(got, c.want) {
 			t.Errorf("%s lists %v, want %v (most recent first)", c.name, got, c.want)
 		}
+	}
+	// A balance viewer does not see the movements others recorded on it: the lead's team reads the
+	// lead's balance K1 and none of eve's issue, solo's issue or the shipment issue on it (recorded by
+	// FUL's actor, who has no team); the east team none of the handover's legs (the lead's).
+	if _, err := s.c.STK.GetBalance(s.mate, stkK1); err != nil {
+		t.Fatalf("the lead's team reads the lead's balance: %v", err)
+	}
+	for c, ids := range map[listCaller][]string{{"the lead's team", s.mate}: {"mv.i1", "mv.i2", s.ship}, {"the east team", s.ann}: {"mv.h1", "mv.h1.in", "mv.a2"}} {
+		for _, id := range ids {
+			if err := get(c.ctx, id); code(err) != kernel.CodeNotFound {
+				t.Errorf("%s reads %s: %s", c.name, id, code(err))
+			}
+		}
+	}
+	if ms, err := s.c.STK.ListMovements(s.mate, stkK1); err != nil || len(ms) != 3 || ms[0].MovementID != "mv.r1" || ms[1].MovementID != "mv.a1" ||
+		ms[2].MovementID != "mv.h1" {
+		t.Errorf("the movements of the lead's balance, to the lead's team: %+v %v", ms, err)
 	}
 	// The movements of a balance, as ListMovements shows them, are never one the read by ID hides.
 	for _, c := range callers {
@@ -205,8 +226,21 @@ func TestMovementListFollowsTheReadByID(t *testing.T) {
 		*r1.TotalCostMinor != 100 || kernel.FormatTimestamp(r1.At) != "2026-01-04T00:00:00.000000Z" {
 		t.Errorf("mv.i2 to its owner: %+v", r1)
 	}
+	// solo's issue took from the lead's receipt, which solo does not read: the allocation names the
+	// layer and not the receipt (and states nothing else of the layer: MovementAllocation has no such
+	// member, and the schema test reads the answer's members). The lead, who reads both, is told the
+	// receipt.
+	lead2, err := s.c.STK.GetMovement(s.lead, "mv.i2")
+	s.must(err)
+	if r1.Allocations[0].LayerID == "" || r1.Allocations[0].LayerMovementID != "" || len(lead2.Allocations) != 1 ||
+		lead2.Allocations[0].LayerID != r1.Allocations[0].LayerID || lead2.Allocations[0].LayerMovementID != "mv.r1" {
+		t.Errorf("the allocation of mv.i2 to solo %+v and to the lead %+v", r1.Allocations, lead2.Allocations)
+	}
 	receipt, err := s.c.STK.GetMovement(s.lead, "mv.r1")
 	s.must(err)
+	if receipt.CostLayer == nil || receipt.CostLayer.LayerID != r1.Allocations[0].LayerID {
+		t.Errorf("mv.i2 took from %s, mv.r1 opened %+v", r1.Allocations[0].LayerID, receipt.CostLayer)
+	}
 	if l := receipt.CostLayer; l == nil || l.Currency != "USD" || l.MinorUnits != 2 || l.UnitCostMinor != 100 || l.PriceBasisQuantity != "1" ||
 		l.OriginalQuantity != "10" || l.RemainingQuantity != "4" || kernel.FormatTimestamp(l.ReceivedAt) != "2026-01-01T00:00:00.000000Z" ||
 		receipt.Allocations != nil || receipt.TotalCostMinor != nil {

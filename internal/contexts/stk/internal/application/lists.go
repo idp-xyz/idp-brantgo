@@ -12,17 +12,6 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
-// movementSeen reports whether d's actor sees movement m: its own owner (as Visible decides for the
-// stored result of the command that recorded it), or the owner of its balance (as ListMovements
-// decides for the movements of a balance). ListMovementRows applies the same rule in SQL.
-func movementSeen(ctx context.Context, exec bentopg.Executor, d authorization.Decision, m *postgres.Movement) (bool, error) {
-	if d.Sees(m.OwnerActor, m.OwnerTeam) {
-		return true, nil
-	}
-	b, err := postgres.LoadBalance(ctx, exec, scope(ctx), m.Key, postgres.NoLock)
-	return err == nil && b != nil && d.Sees(b.OwnerActor, b.OwnerTeam), err
-}
-
 // GetMovement returns one movement the actor sees, with its cost, audited as stock.movement.get.
 // A movement the actor does not see is NOT_FOUND, as a missing one. Like the other reads it answers
 // whether the company has enabled STK or not: what was recorded stays readable.
@@ -36,13 +25,9 @@ func (s Service) GetMovement(ctx context.Context, id string) (api.MovementDetail
 		if err != nil {
 			return err
 		}
-		seen := false
-		if m != nil {
-			if seen, err = movementSeen(ctx, exec, d, m); err != nil {
-				return err
-			}
-		}
-		if !seen {
+		// Seen through its owner, as every read of a movement decides (the owner's decision of
+		// 2026-12-10); one the caller does not see is answered as a missing one.
+		if m == nil || !d.Sees(m.OwnerActor, m.OwnerTeam) {
 			return kernel.Reject(kernel.CodeNotFound, "/movement_id", "")
 		}
 		view = api.MovementDetail{MovementID: m.ID, Number: m.Number, Kind: m.Kind, SkuID: m.Key.SKU, LocationID: m.Key.Location,
@@ -64,8 +49,12 @@ func (s Service) GetMovement(ctx context.Context, id string) (api.MovementDetail
 		}
 		var total int64
 		for _, a := range allocations {
-			view.Allocations = append(view.Allocations, api.MovementAllocation{LayerID: a.LayerID, Quantity: textDec(a.Quantity),
-				AmountMinor: a.AmountMinor, Currency: a.Currency, MinorUnits: a.MinorUnits})
+			e := api.MovementAllocation{LayerID: a.LayerID, Quantity: textDec(a.Quantity), AmountMinor: a.AmountMinor, Currency: a.Currency,
+				MinorUnits: a.MinorUnits}
+			if d.Sees(a.LayerOwnerActor, a.LayerOwnerTeam) {
+				e.LayerMovementID = a.LayerMovementID // a reference, and only to the movement the caller reads
+			}
+			view.Allocations = append(view.Allocations, e)
 			total += a.AmountMinor
 		}
 		view.TotalCostMinor = &total

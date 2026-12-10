@@ -291,11 +291,12 @@ func LoadMovement(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	return &m, nil
 }
 
-// ListMovements returns the movements of a balance, oldest first.
+// ListMovements returns the movements of a balance, oldest first, with their owners (the caller
+// decides which it may show).
 func ListMovements(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, key ledger.Key) ([]Movement, error) {
 	tenant, company := scope2(scope)
 	rows, err := exec.Query(ctx, `SELECT movement_id, kind, trim_scale(quantity)::text, unit_id, unit_revision, source_kind, source_id,
-		source_line_id, reason, at, coalesce(number, '') FROM brant_stk.stock_movement
+		source_line_id, reason, at, coalesce(number, ''), owner_actor_id, coalesce(owner_team_id, '') FROM brant_stk.stock_movement
 		WHERE tenant_id = $1 AND company_id = $2 AND sku_id = $3 AND location_id = $4 AND batch_id = $5 AND custody_kind = $6
 		ORDER BY at, movement_id`, tenant, company, key.SKU, key.Location, key.Batch, key.Custody)
 	if err != nil {
@@ -307,7 +308,8 @@ func ListMovements(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 		var m Movement
 		var qty string
 		var sourceKind, sourceID, sourceLine, reason *string
-		if err = rows.Scan(&m.ID, &m.Kind, &qty, &m.UnitID, &m.UnitRev, &sourceKind, &sourceID, &sourceLine, &reason, &m.At, &m.Number); err != nil {
+		if err = rows.Scan(&m.ID, &m.Kind, &qty, &m.UnitID, &m.UnitRev, &sourceKind, &sourceID, &sourceLine, &reason, &m.At, &m.Number,
+			&m.OwnerActor, &m.OwnerTeam); err != nil {
 			return nil, err
 		}
 		if m.Quantity, err = parseQty(qty); err != nil {

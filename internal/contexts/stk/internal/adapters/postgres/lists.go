@@ -33,9 +33,8 @@ type MovementListRow struct {
 
 // ListMovementRows returns the movements of the scope the caller sees, in (at, movement_id)
 // descending order (index stock_movement_listing, 000003), without locks. A movement is seen through
-// its own owner or the owner of its balance (MovementSeen): the balance is joined for its owner only,
-// and a movement whose balance the caller does not see is still listed when the caller sees its own
-// owner. The filter's members narrow when set: the balance key by stock_movement_of_balance, the
+// its owner, whatever the owner of its balance (the owner's decision of 2026-12-10). The filter's
+// members narrow when set: the balance key by stock_movement_of_balance, the
 // source by stock_movement_of_source (000003), the number by stock_movement_number (000002); search
 // matches the ID or the number.
 func ListMovementRows(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f MovementFilter, s listquery.Sight) ([]MovementListRow, error) {
@@ -59,17 +58,12 @@ func ListMovementRows(ctx context.Context, exec bentopg.Executor, scope kernel.S
 	if f.Search != "" {
 		w.Contains(f.Search, "m.movement_id", "m.number")
 	}
-	own := w.SeesClause(s, "m.owner_actor_id", "m.owner_team_id")
-	if own != "" {
-		w.Add("(" + own + " OR " + w.SeesClause(s, "b.owner_actor_id", "b.owner_team_id") + ")")
-	}
+	w.Sees(s, "m.owner_actor_id", "m.owner_team_id")
 	w.After(s, "m.at", "m.movement_id")
 	rows, err := exec.Query(ctx, `SELECT m.movement_id, coalesce(m.number, ''), m.kind, m.sku_id, m.location_id, m.batch_id, m.custody_kind,
 		trim_scale(m.quantity)::text, m.unit_id, m.unit_revision, coalesce(m.source_kind, ''), coalesce(m.source_id, ''),
 		coalesce(m.source_line_id, ''), coalesce(m.reason, ''), m.actor_kind, m.actor_id, m.owner_actor_id, m.at
 		FROM brant_stk.stock_movement m
-		LEFT JOIN brant_stk.stock_balance b ON b.tenant_id = m.tenant_id AND b.company_id = m.company_id AND b.sku_id = m.sku_id
-			AND b.location_id = m.location_id AND b.batch_id = m.batch_id AND b.custody_kind = m.custody_kind
 		WHERE `+w.SQL()+` ORDER BY m.at DESC, m.movement_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
 	if err != nil {
 		return nil, err
@@ -112,19 +106,23 @@ func LayerOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id 
 }
 
 // MovementAllocation is one cost allocation of an outbound movement, with the minor units of its
-// layer's currency.
+// layer's currency and the inbound movement that opened the layer with that movement's owner, for the
+// caller to decide whether it may name it.
 type MovementAllocation struct {
 	Allocation
-	MinorUnits int
+	MinorUnits                                       int
+	LayerMovementID, LayerOwnerActor, LayerOwnerTeam string
 }
 
 // AllocationsOf returns the cost allocations of outbound movement id in FIFO order (the layers'
 // received_at, then layer_id), none for an inbound movement.
 func AllocationsOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string) ([]MovementAllocation, error) {
 	tenant, company := scope2(scope)
-	rows, err := exec.Query(ctx, `SELECT a.allocation_id, a.layer_id, trim_scale(a.quantity)::text, a.amount_minor, a.currency, l.minor_units
+	rows, err := exec.Query(ctx, `SELECT a.allocation_id, a.layer_id, trim_scale(a.quantity)::text, a.amount_minor, a.currency, l.minor_units,
+		l.movement_id, r.owner_actor_id, coalesce(r.owner_team_id, '')
 		FROM brant_stk.cost_allocation a
 		JOIN brant_stk.cost_layer l ON l.tenant_id = a.tenant_id AND l.company_id = a.company_id AND l.layer_id = a.layer_id
+		JOIN brant_stk.stock_movement r ON r.tenant_id = l.tenant_id AND r.company_id = l.company_id AND r.movement_id = l.movement_id
 		WHERE a.tenant_id = $1 AND a.company_id = $2 AND a.issue_movement_id = $3
 		ORDER BY l.received_at, l.layer_id`, tenant, company, id)
 	if err != nil {
@@ -136,7 +134,8 @@ func AllocationsOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 		a := MovementAllocation{Allocation: Allocation{MovementID: id}}
 		var qty string
 		var minor int16
-		if err = rows.Scan(&a.ID, &a.LayerID, &qty, &a.AmountMinor, &a.Currency, &minor); err != nil {
+		if err = rows.Scan(&a.ID, &a.LayerID, &qty, &a.AmountMinor, &a.Currency, &minor, &a.LayerMovementID, &a.LayerOwnerActor,
+			&a.LayerOwnerTeam); err != nil {
 			return nil, err
 		}
 		a.MinorUnits = int(minor)

@@ -14,13 +14,13 @@ import (
 // (stock.movement.get) and finds it in a page (stock.movement.list, the rule of the movements of a
 // balance), both under stk.read.
 //
-// A movement is seen by a caller who sees its own owner — whoever recorded it, as the reconciliation
-// of stock.receive, stock.issue and stock.adjust decides — or the owner of its balance, as the
-// movements of a balance (ListMovements) are shown: the read by ID shows it exactly when one of the
-// reads that already showed it would, and the page lists exactly what the read by ID shows, with the
-// data scope applied in the query. A movement never changes, so the page is ordered by its time (At:
-// the time the command stated, or when it was recorded), most recent first. An entry states what the
-// stored row holds and computes nothing.
+// A movement is seen by a caller who sees its owner — whoever recorded it, within the caller's data
+// scope (own, team, company), as every other document is (the owner's decision of 2026-12-10). Seeing
+// a balance does not show its movements: the read by ID, the page and the movements of a balance
+// (ListMovements) all decide by the movement's owner, as the reconciliation of the command that
+// recorded it does; the page applies the data scope in the query. A movement never changes, so the
+// page is ordered by its time (At: the time the command stated, or when it was recorded), most recent
+// first. An entry states what the stored row holds and computes nothing.
 
 // Kinds of a movement. AdjustIn, AdjustOut and the Handover kinds are declared with the commands.
 const (
@@ -169,10 +169,14 @@ type MovementPage struct {
 
 // MovementDetail is one stock movement as stock.movement.get shows it: the members of
 // MovementSummary and its cost as STK stored it. CostLayer is the FIFO cost layer an inbound movement
-// opened (a receipt, an adjustment in, the arrival of a handover transfer or return), with what of it
-// remains now; Allocations are the layers an outbound movement took, oldest first, each amount
-// rounded once HALF_UP when it was posted, and TotalCostMinor their sum, as CostLayerRef v1 states it
-// for a shipment line. A movement has the one or the other; neither is set for none.
+// opened (a receipt, an adjustment in, the arrival of a handover transfer or return) — the movement's
+// own layer — with what of it remains now (the remaining quantity falls as later issues take from it;
+// who took it is not stated). Allocations are what an outbound movement took, oldest layer first,
+// each amount rounded once HALF_UP when it was posted, and TotalCostMinor their sum, as CostLayerRef
+// v1 states it for a shipment line: the outbound movement's own facts. Of the layer an allocation took
+// from, the allocation names only the layer and, when the caller sees it, the inbound movement that
+// opened it; nothing else of that layer (its unit cost, what remains, when it was received). A
+// movement has the one or the other; neither is set for none.
 type MovementDetail struct {
 	MovementID     string
 	Number         string
@@ -197,13 +201,16 @@ type MovementDetail struct {
 }
 
 // MovementAllocation is the part of one cost layer an outbound movement took: Quantity of layer
-// LayerID for AmountMinor in Currency, which has MinorUnits.
+// LayerID for AmountMinor in Currency, which has MinorUnits. LayerMovementID is the inbound movement
+// that opened the layer, a reference stated only when the caller sees that movement (its owner within
+// the caller's data scope); empty otherwise.
 type MovementAllocation struct {
-	LayerID     string
-	Quantity    string
-	AmountMinor int64
-	Currency    string
-	MinorUnits  int
+	LayerID         string
+	LayerMovementID string
+	Quantity        string
+	AmountMinor     int64
+	Currency        string
+	MinorUnits      int
 }
 
 // MovementCostLayer is the cost layer an inbound movement opened: UnitCostMinor per

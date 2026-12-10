@@ -156,14 +156,30 @@ func TestDocumentReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		if status, out := solo.client.do("GET", api+"/stk/movements/mv.r1", nil); status != http.StatusNotFound || out["code"] != "NOT_FOUND" {
 			t.Errorf("an own-scope actor reads the lead's receipt: %d %v", status, out)
 		}
-		// Its own issue on the lead's balance: the movement, not the balance.
-		solo.get(api+"/stk/movements/{id}", api+"/stk/movements/mv.i2")
+		// Its own issue on the lead's balance: the movement, not the balance; of the lead's receipt it
+		// took from, the layer's ID and nothing else.
+		own := solo.get(api+"/stk/movements/{id}", api+"/stk/movements/mv.i2")
+		if a := own["allocations"].([]any)[0].(map[string]any); !slices.Equal(slices.Sorted(maps.Keys(a)),
+			[]string{"amount_minor", "currency", "layer_id", "minor_units", "quantity"}) {
+			t.Errorf("an own issue from another's receipt states %v", a)
+		}
+		if a := p.get(api+"/stk/movements/{id}", api+"/stk/movements/mv.i2")["allocations"].([]any)[0].(map[string]any); a["layer_movement_id"] != "mv.r1" {
+			t.Errorf("the lead reads mv.i2's allocation %v", a)
+		}
 		if status, out := solo.client.do("GET", api+"/stk/balances/sku.1/loc.1/batch.1/own_warehouse", nil); status != http.StatusNotFound {
 			t.Errorf("an own-scope actor reads the lead's balance: %d %v", status, out)
 		}
 		if status, out := p.client.do("GET", api+"/stk/balances/sku.1/loc.1/batch.1/warehouse", nil); status == http.StatusOK {
 			t.Errorf("a balance of no custody kind: %d %v", status, out)
 		}
+		// A balance viewer is not shown a shipment issue (FUL's actor's) or another's issue on the balance;
+		// the east team not a handover leg (the lead's).
+		mate := documentProbe(t, s.platform, s.tenant, "stk.mate")
+		unseenAsMissing(t, mate.client, [][2]string{{api + "/stk/movements/" + s.ship, api + "/stk/movements/mv.none"},
+			{api + "/stk/movements/mv.i1", api + "/stk/movements/mv.none"}, {api + "/stk/movements?source_id=shipment.1", api + "/stk/movements?source_id=shipment.none"}})
+		ann := documentProbe(t, s.platform, s.tenant, "stk.ann")
+		unseenAsMissing(t, ann.client, [][2]string{{api + "/stk/movements/mv.h1", api + "/stk/movements/mv.none"},
+			{api + "/stk/movements?source_kind=mfg_handover", api + "/stk/movements?source_kind=none"}})
 		unseenAsMissing(t, solo.client, [][2]string{
 			{api + "/stk/movements/mv.r1", api + "/stk/movements/mv.none"},
 			{api + "/stk/balances/sku.1/loc.1/batch.1/own_warehouse", api + "/stk/balances/sku.none/loc.1/batch.1/own_warehouse"},
