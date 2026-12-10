@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-10T15:21:32Z",
+  "recorded_at": "2026-12-10T15:32:18Z",
   "recorded_by": "Archive unit model-call-reconcile-docs. Documents only: it changed no Go file, test, migration, script, contract or AGENTS.md, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code unit's runs on the code tip as its report and the ends of its logs give them, and the lead's make check as the lead gave it. The scripted evaluation's summary.md and report.json are copied as the harness wrote them (no trials/ directory, no process log). The archive unit ran gh to read pull request #35 and its runs, and ran the archive builder and make check on its own commit.",
   "archive_version": "1.27",
   "archive_date": "2026-12-10",
@@ -107,7 +107,7 @@
     "push_run_finished": "2026-12-10T09:55:25Z",
     "what": "the AI runner's stop (fix/agent-trace-flake, 300857a) and archive V1.26 (S7-12 DONE_CI)"
   },
-  "gates_by": "the code unit, on this host, PostgreSQL 16 container brant-pg16-mcr (port 56860, 100 connections), recreated for each edit of the migration and removed with its volume afterwards. On 4da770e: CI=true make check (exit 0, 154 packages ok); go test -tags integration ./cmd/brant-migrate/... ./internal/ai/... (20 packages ok); the 74 AI tests of internal/bootstrap (74 of 74, TestEERLiveStopBarrierOfATask needs the eerlive tag and was not run). The full make integration (1051 + 222, 11m23s) and make ai-eval (20261210T145632Z) last ran on 725fe92; whether the full integration ran on 4da770e is stated in 04_local_gates.md. The lead ran CI=true make check on the merge commit da03fb6 (4da770e and this archive's 6d508e7), exit 0, and before on 1c800c6, exit 0. Earlier tree a9b8d24: integration 1049, scripted run 20261210T140803Z 85 of 85.",
+  "gates_by": "the code unit, on this host, PostgreSQL 16 container brant-pg16-mcr (port 56860, 100 connections), recreated for each edit of the migration and removed with its volume afterwards. On 4da770e: CI=true make check (exit 0, 154 packages ok); go test -tags integration ./cmd/brant-migrate/... ./internal/ai/... (20 packages ok); the 74 AI tests of internal/bootstrap (74 of 74, TestEERLiveStopBarrierOfATask needs the eerlive tag and was not run). The lead ran the full make integration on 4da770e (2026-12-10, a clean worktree, own container brant-pg16-mcrl on port 56862, 100 connections, migrations applied fresh with 155 files recorded): exit 0, 1052 tests of internal/bootstrap (271 + 260 + 248 + 273) and 222 packages, wall 12m38s. make ai-eval (20261210T145632Z) last ran on 725fe92, as did the code unit's full integration (1051 + 222, 11m23s). The lead ran CI=true make check on the merge commit da03fb6 (4da770e and this archive's 6d508e7), exit 0, and before on 1c800c6, exit 0. Earlier tree a9b8d24: integration 1049, scripted run 20261210T140803Z 85 of 85.",
   "scripted_evaluation": {
     "folder": "05_scripted_eval-20261210T145632Z",
     "trials": 85,
@@ -121,7 +121,7 @@
     "unknown_calls": 0,
     "model_calls_with_settle_by": 485,
     "bundle_q01_agent_sha256": "145cf2ae0bfa319c568745adfdb43f49fd849f56432ee307da32dc5776251c21",
-    "ran_on": "725fe92, not on 4da770e",
+    "ran_on": "725fe92, not on 4da770e (the full integration did run on 4da770e, by the lead)",
     "kind": "scripted model, not the live model service"
   },
   "migrations_sha256": {

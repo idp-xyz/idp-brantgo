@@ -9,12 +9,12 @@
 | `CI=true make check`（代码单元，约 15:13） | 0 | lint `0 issues.`；154 个包的单元测试 `ok`；dependency-check 无违规。**主导者在合并提交 `da03fb6`（`4da770e` 加本档案的 `6d508e7`）上另跑了一次，退出 0** |
 | `go test -tags integration ./cmd/brant-migrate/... ./internal/ai/...`（代码单元） | 0 | 20 个包 `ok`，没有失败 |
 | `go test -tags integration ./internal/bootstrap/`，只选 AI 测试（代码单元，约 15:16） | 0 | 74／74 通过，没有跳过：16 个 `ai_*`、`s7_ai_*` 集成测试文件里的全部顶层测试，只有要 `eerlive` 标签的 `TestEERLiveStopBarrierOfATask` 不在内；`ok go.idp.xyz/idp-brant/internal/bootstrap 160.066s` |
-| `CI=true make integration SHARDS=4`（完整） | **在 `4da770e` 上没有跑** | 主导者正在 `4da770e` 上跑，写本文件时还没有结果。完整的集成最后一次在 `725fe92` 上（见下） |
+| `CI=true make integration SHARDS=4`（完整，主导者执行） | 0 | 主导者 2026-12-10 在 `4da770e` 的干净工作树上，用自己的容器 `brant-pg16-mcrl`（端口 56862，PostgreSQL 16，100 个连接，迁移从头应用，记录了 155 个文件）跑 `CI=true make integration PG_PORT=56862 SHARDS=4`：`internal/bootstrap` “all 1052 tests passed, each exactly once, in its own shard (271 + 260 + 248 + 273)”（各片 12 分 02 秒、12 分 09 秒、12 分 01 秒、12 分 13 秒）；其余 222 个包退出 0（25 秒）；墙钟 12 分 38 秒（含建库）；事后删除容器与数据卷。档案单元没有看到它的日志，按主导者的话记 |
 | `CI=true make ai-eval`（脚本化） | **在 `4da770e` 上没有跑** | 最后一次在 `725fe92` 上（见下）；评测的 worker 用默认的两分钟超时，远在新上限之内 |
 
-完整的 `make integration` 在 `4da770e` 上**没有跑**（主导者正在跑，结果到了再记）；`make ai-eval` 在 `4da770e` 上没有跑。
+完整的 `make integration` 在 `4da770e` 上由主导者跑过（退出 0）；`make ai-eval` 在 `4da770e` 上没有跑。
 
-## 在 `725fe92` 上（第二轮评审之后；完整的集成与评测最后一次在这里）
+## 在 `725fe92` 上（第二轮评审之后；脚本化评测最后一次在这里）
 
 | 命令 | 退出 | 见到的 |
 |---|---|---|
@@ -32,4 +32,4 @@
 
 ## 没有执行
 
-GitHub Actions（这条分支没有推送）；`4da770e` 上的 `make ai-eval`与完整的 `make integration`；全量 `make race`、`make load`、`make ai-eval-live`、`make eer-live`；对模型服务的任何调用；在租户自己的数据库上跨 `ai/000007` 的升级。进程日志与评测的 `trials/` 不进本目录。
+GitHub Actions（这条分支没有推送）；`4da770e` 上的 `make ai-eval`；全量 `make race`、`make load`、`make ai-eval-live`、`make eer-live`；对模型服务的任何调用；在租户自己的数据库上跨 `ai/000007` 的升级。进程日志与评测的 `trials/` 不进本目录。
