@@ -87,11 +87,17 @@ PUR,pur.purchase_commitment_change.list,GET /api/brant/v1/pur/purchase_commitmen
 PUR,pur.supplier_delivery.list,GET /api/brant/v1/pur/purchase_commitments/{id}/deliveries,pur.read,是
 PUR,pur.purchase_draft.get,GET /api/brant/v1/pur/purchase_drafts/{id},pur.read,是
 PUR,pur.supplier_delivery.get,GET /api/brant/v1/pur/supplier_deliveries/{id},pur.read,是
+MFG,mfg.subcontract_order.list,GET /api/brant/v1/mfg/subcontracts,mfg.read,是
+MFG,mfg.subcontract_order.get,GET /api/brant/v1/mfg/subcontracts/{id},mfg.read,是
+MFG,mfg.collaboration_plan.get,GET /api/brant/v1/mfg/collaboration_plans/{id},mfg.read,是
 QLT,qlt.inspection.get,GET /api/brant/v1/qlt/inspections/{id},qlt.read,是
 QLT,qlt.quality_release.get,GET /api/brant/v1/qlt/quality_releases/{id},qlt.read,是
 QLT,qlt.inspection_subject.get,GET /api/brant/v1/qlt/subjects/{kind}/{id}/lines/{line_id},qlt.read,是
 STK,stk.stock_availability.v1,—（进程内查询，STK api，StockAvailability v1）,—,否
 STK,stk.cost_layer.ref,—（进程内查询，STK api，CostLayerRef v1）,—,否
+STK,stk.stock_movement.list,GET /api/brant/v1/stk/movements,stk.read,是
+STK,stk.stock_movement.get,GET /api/brant/v1/stk/movements/{id},stk.read,是
+STK,stk.stock_balance.get,GET /api/brant/v1/stk/balances/{sku_id}/{location_id}/{batch_id}/{custody_kind},stk.read,是
 FUL,ful.commercial_release.get,GET /api/brant/v1/ful/commercial_releases/{id},ful.read,是
 FUL,ful.shipment_document_set.get,GET /api/brant/v1/ful/document_sets/{id},ful.read,是
 FUL,ful.shipment_document.get,GET /api/brant/v1/ful/document_sets/{id}/documents/{kind}/versions/{version}/{language},ful.read,是
@@ -120,6 +126,8 @@ STL,stl.order_settlement.get,GET /api/brant/v1/stl/orders/{id}/settlement,stl.re
 STL,stl.payable.get,GET /api/brant/v1/stl/payables/{id},stl.read,是
 STL,stl.receivable.get,GET /api/brant/v1/stl/receivables/{id},stl.read,是
 STL,stl.settlement_statement.get,GET /api/brant/v1/stl/settlement_statements/{id},stl.read,是
+CLM,clm.claim.list,GET /api/brant/v1/clm/claims,clm.read,是
+CLM,clm.claim.get,GET /api/brant/v1/clm/claims/{id},clm.read,是
 CNX,cnx.certificate.list,GET /api/brant/v1/cnx/certificates,cnx.read,是
 CNX,cnx.certificate.get,GET /api/brant/v1/cnx/certificates/{id},cnx.read,是
 CNX,cnx.certificate.applicability,GET /api/brant/v1/cnx/certificates/{id}/applicability,cnx.read,是

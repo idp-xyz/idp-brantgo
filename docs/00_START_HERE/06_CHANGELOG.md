@@ -1,5 +1,47 @@
 # IDP Brant 主档案变更记录
 
+## V1.25 · 2026-12-10 · MFG、STK、CLM 的 HTTP 读取（本机分支，不在 main）；库存流水按它自己的所有人可见（负责人）；本机测试容器用 CI 的 100 个连接（负责人）；S7-12 第 4 批在 main
+
+基于 `main` `9f5984a`（拉取请求 #33 的合并）上的本机分支 `s7/12e-reads`，尖端 `1f770a4`：十一个代码提交（`e8a3b36` 至 `a7b8cb2` 七个，评审轮的 `b50fe29`、`9259a51`、`55e99d9`、`1f770a4` 四个）。档案单元只改文档；代码是另一个单元的，**没有推送、不在 `main`、没有远程运行**。
+
+### 运维须知（随这部分代码发布时生效）
+1. 迁移 `mfg/000003`、`stk/000003`、`clm/000003` **只建索引**，用的是 `CREATE INDEX`（不是 `CONCURRENTLY`）。`brant-migrate` 在一个事务里执行一个文件，所以 `brant_mfg.subcontract_order`、`brant_stk.stock_movement`、`brant_clm.claim_case` 各从文件里第一个建索引的语句起持 `SHARE` 锁，直到文件提交（`brant-migrate` 不设 `lock_timeout`）：**那段时间不能写委外加工单、库存流水（包括出运确认与物料交接写下的）与索赔**，这些命令等着；读不受影响；表越大，时间越长。
+2. 不改列，授权文件 `deploy/postgres/10_app_grants.sql` 没有变；没有新命令、权限、岗位与授权。
+3. 读取的权限是各上下文已有的 `mfg.read`、`stk.read`、`clm.read`。主导者说明：在演示数据里，只有持有包含这三项权限的岗位模板的操作者能用这些读取（十五个人工岗位模板都持有）；手工授权的演示操作者不能。
+
+### 一、负责人的决定
+- **2026-12-09**，原话“同意改成100，然后做三个模块的读取接口”：本机的测试容器改用 CI 的 100 个连接——`scripts/dev-postgres.sh` 新建的容器默认 `max_connections` 100，`BRANT_PG_MAX_CONNECTIONS` 可以覆盖，已有的容器保留自己的设置；本机比 CI 多给连接（原来 300，`2da45f9`）两次掩盖了 CI 的失败（S4 执行报告的 `S4-D36`；拉取请求 #32）。V1.23 起列为未决的这一项关闭。然后做 MFG、STK、CLM 的 HTTP 读取（`ADR-BR-NUM-007` 从“已定、未开始”变为建成于本机分支）。
+- **2026-12-10**，原话“同意，按你的建议改”（`ADR-BR-NUM-008`，规则由主导者建议）：**一条库存流水，谁看得见它自己的所有人（记录它的人），谁就看得见它**，与其他单据一样；按 ID 读取、列表与进程内的“一份结存的流水”都按这一条；看得见一份结存不等于看得见上面的流水，结存的读取只给数量。自己的出库流水的分配与合计照样可见；所取的成本层只作为引用——层 ID，开出它的入库流水 ID（`layer_movement_id`）只在调用者看得见那条入库流水时才给。理由：读取单元第一版的规则“流水的所有人或结存的所有人”会让看得见一份结存的人看到别人记的流水、它们的成本、FUL 的出运行与 MFG 交接的各段。
+- 主导者的决定（记录在案）：FUL 的出运读取与 STL 的订单经营结果在它们自己的单据里给出出运出库流水的 ID 与总成本——出运自己的成本——按那些单据的可见性，维持原样。
+
+### 二、已建成（代码单元，本机分支 `1f770a4`）
+- **八条读取**（都记入审计；人、AI 与系统身份都可以读；只在上下文装配了时才有路由）：`mfg.subcontract_order.list`（`GET /mfg/subcontracts`）、`mfg.subcontract_order.get`（`GET /mfg/subcontracts/{id}`）、`mfg.collaboration_plan.get`（`GET /mfg/collaboration_plans/{id}`）；`stk.stock_movement.list`（`GET /stk/movements`，审计名 `stock.movement.list`）、`stk.stock_movement.get`（`GET /stk/movements/{id}`）、`stk.stock_balance.get`（`GET /stk/balances/{sku_id}/{location_id}/{batch_id}/{custody_kind}`）；`clm.claim.list`（`GET /clm/claims`）、`clm.claim.get`（`GET /clm/claims/{id}`）。读取目录由 157 条变为 165 条；CLM 第一次有条目。OpenAPI 文件只加了这八条路径，已有的路径与组件不变（档案单元对照 `9f5984a` 按 JSON 比较过）。
+- **号码看得见了**：委外加工单、入库单、出库单、库存调整单与索赔的号在这些读取里；三个列表都能按号精确过滤，`q` 匹配 ID 或号码。已发号码的业务引用就是单据的标识：`subcontract_order` → `GET /mfg/subcontracts/{业务引用}`，`stock_receipt`、`stock_issue`、`stock_adjustment` → `GET /stk/movements/{业务引用}`，`claim` → `GET /clm/claims/{业务引用}`；已发号码的列表按公司，单据按它自己的数据范围，看不见的答 404。
+- 三个列表按签发、立案或流水的时间倒序，按不变的键翻页；没有“最近改动”的顺序（这些行不存改动时间）。委外加工单的读取不含物料交接（它们有自己的所有人）。
+- **评审轮**（一个独立代理只读评审，不是人的评审；没有高严重度的问题，一轮修改）：看不见的索赔与不存在的答得一样（`NOT_FOUND` 在 `/claim_id`），STL 引用索赔的命令（CreditRequest v1）也是这样，CLM 自己的命令仍都答在 `/args/claim_id`；流水时间段的零时刻与其他时刻一样界定时间段；可见性测试加了另一个租户、AI 与系统身份。
+- 门禁（**代码单元**在 `1f770a4` 上执行，容器由改过的脚本以默认的 100 个连接新建；档案单元没有重跑）：`CI=true make check` 0（**主导者**另跑一次，0）；`CI=true make integration PG_PORT=56840 SHARDS=4` 0（1032 个 bootstrap 测试，262＋255＋245＋270，与 222 个包，墙钟 10 分 39 秒）；`CI=true make ai-eval` 0（脚本化 85／85，运行 `20261210T045345Z`，`summary.md` 与 `report.json` 收进证据目录）。**主导者**用 `scripts/pg-prepare.sh` 把三个迁移应用到负责人演示数据库的一份副本上：3 个已应用，再执行一次 0 个——演示数据上的一次运行，不是测试。没有执行：`make race`、`make load`、`make drill`、`make ai-eval-live`、`make eer-live`、GitHub Actions。
+
+### 三、S7-12 第 4 批在 main
+- 第 4 批与档案 V1.24 已随拉取请求 [#33](https://github.com/idp-xyz/idp-brantgo/pull/33)（头提交 `8d07c4b`，32 项检查第一次运行即全部成功）于 2026-12-10T02:54:04Z 进入 `main`，合并提交 `9f5984a`，`main` 上的推送运行 [48460184507](https://github.com/idp-xyz/idp-brantgo/actions/runs/48460184507) 结论成功，16 项作业全部成功。S7-12 的四批都在 `main`，26 种单据都有命令取号。
+- `S7-12` 仍为 `PARTIAL`：验收里“列表与详情读取显示正式编号”对委外加工单、入库单、出库单、库存调整单与索赔要等这些读取进入 `main`。`S7-11` 仍为 `PARTIAL`（页面在前端仓库，已经建成并在使用，不是本档案的证据）。
+
+### 四、还开着的（记为未决，不是决定）
+- 没有结存的列表（只有按键读取一份结存）；委外加工单的读取不含物料交接。
+- 偶发测试 `TestWorkerAgentTraceIsOptInAndHoldsNoCredential`（早已存在）：见过两次，都是重跑后成功；原因没有查明。
+- 此前各项照旧（设计文件 6.9，原 6.8）。
+
+### 五、文档改了哪里
+- 《单据编号设计 V0.1》：封面（负责人的决定五项）、原话第 8、9 句、裁决八项；第 02 章的表（委外加工单、入库单、出库单、库存调整单、索赔的“今天”写明哪条读取显示号码）；3.7、3.8 与 6.7 的第 4 批改为在 `main`；6.5、6.6 的行写明读取；新的 6.8（读取、库存流水的可见性、运维须知、门禁）；6.9 还开着的（去掉 MFG、STK、CLM 的读取与本机连接数两项）；07。
+- Context Map：MFG、STK、CLM 的 `queries` 加八条，`make allowlist` 重生成白名单（只有头部的哈希变了）。
+- 错误码目录：`NOT_FOUND`（看不见的与不存在的答得一样；索赔的路径）。
+- 战术模型：`MFG-AGG-SubcontractOrder`、`MFG-AGG-CollaborationPlan`、`STK-AGG-StockLedger`、`CLM-AGG-ClaimCase`、`POL-AGG-DocumentNumberSequence` 的备注；第 4 批的备注改为在 `main`；`POL-INV-008` 的状态。
+- 工程契约页（读取 165 条）、战术页、实施总计划与 WBS（`S7-12` 的说明，仍为 `PARTIAL`）、S4 执行报告 `S4-D36` 的后记、仓库根目录 `README.md`（本机门禁一节写明 100 个连接与 `BRANT_PG_MAX_CONNECTIONS`；V1.23 段“本机容器有 300 个连接”改为当时如此；V1.25 段与三个迁移的升级段）。
+
+### 六、构建器与证据
+- 构建器：版本 1.25；“已在取号：本机分支”的标签不再带分支名（现在没有这种类型）；KPI 改为 #28—#33 在 `main` 与读取单元的提交；新增读取单元门禁表与证据目录 26 的文件检查，源码快照先对照 26 号目录。没有改动或放宽其他检查。
+- 证据目录 `09_IMPLEMENTATION_PLAN/26_S7_DOCUMENT_READS_EVIDENCE`：#33 与它在分支和 `main` 上的运行、本版的源码快照（`1f770a4` 的源码）、代码单元与主导者的本机门禁、脚本化评测的 `summary.md` 与 `report.json`、运维须知。25 号目录仍是 V1.24 当天的记录。
+- 本版自己的提交没有推送。G0–G5 仍为 NO-GO。
+
 ## V1.24 · 2026-12-09 · S7-12 第 4 批：客户与供应商对账单、贷项通知、收款单、付款单、费用单、应付调整取正式编号——26 种单据都有命令取号（本机分支，不在 main）；第 3 批在 main
 
 基于 `main` `d0be7dd`（拉取请求 #32 的合并）上的本机分支 `s7/12d-settlement-numbers`，尖端 `bbeba5e`：五个代码提交（`1d6cde6` 至 `f4a90fc`），主导者把 `main` 合并进来（`8008bbc`），再加评审轮的三个提交（`4f424ef`、`77cbdcf`、`bbeba5e`）。档案单元只改文档；代码是另一个单元的，**没有推送、不在 `main`、没有远程运行**。它经过一轮独立评审：评审者是一个独立的代理，只读，不是人；它提出一个中等缺陷（为一项已经结清的索赔补救退款时取了付款单号）、一个合并后的问题（没有测试再走到下面的 QLT 修正）与三个低级问题，都在一轮修改里处理了。**从这一批起，门禁在一个与 CI 一样只有 100 个连接的容器上跑。**
