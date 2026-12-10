@@ -23,9 +23,14 @@ DB=brant
 cd "$(dirname "$0")/.."
 
 if ! docker inspect "$NAME" >/dev/null 2>&1; then
-  # Sharded local gates (make integration|race SHARDS=N) run N shards plus the other packages against one
-  # container; the image's default of 100 connections is exhausted at SHARDS=4 on a busy host.
-  volumes=() server=(-c "max_connections=${BRANT_PG_MAX_CONNECTIONS:-300}")
+  # max_connections is CI's: GitHub's service container runs the image's default, 100, so a local gate
+  # refuses what CI refuses. A local limit above CI's (300 from 2da45f9) hid CI failures twice: a test
+  # fixture that opened a pool on every call passed here and exhausted CI's connections (archive
+  # S4-D36), and again on pull request #32 (2026-12-09). Sharded local gates (make integration|race
+  # SHARDS=N) run N shards and the other packages against this one container, where CI gives each
+  # shard a container of its own. BRANT_PG_MAX_CONNECTIONS overrides the limit (an existing container
+  # keeps its own until ALTER SYSTEM SET max_connections and a restart).
+  volumes=() server=(-c "max_connections=${BRANT_PG_MAX_CONNECTIONS:-100}")
   if [ "$WAL_ARCHIVE" = 1 ]; then
     if ! [ "$ARCHIVE_TIMEOUT" -ge 1 ] 2>/dev/null || [ "$ARCHIVE_TIMEOUT" -gt 900 ]; then
       echo "BRANT_PG_ARCHIVE_TIMEOUT must be 1..900 seconds, got ${ARCHIVE_TIMEOUT}" >&2
