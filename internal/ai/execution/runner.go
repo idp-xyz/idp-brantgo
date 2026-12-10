@@ -98,6 +98,12 @@ type Sources interface {
 // until the runtime's operation of the task (runtime.OperationOf) has ended: the runner asks the
 // runtime to cancel it and finishes the stop only once the runtime shows it ended or never had it
 // (runtime.Barrier; IG-10).
+//
+// Told to stop (the context of Run, Pass or Turn ends: brant-worker's SIGTERM), the runner begins
+// no new turn, and the turn under way stops at its next model call — a call under way is cut — but
+// never between a command and what follows it: the turn's commands, reads, ledger settlements and
+// trace run under a context the stop does not cancel (for up to stopGrace), so a turn that moved a
+// task reads and records where it left it.
 type Runner struct {
 	Executor Executor
 	Tasks    RunnerTasks
@@ -144,7 +150,32 @@ type TurnResult struct {
 	Waiting    string   // the wait when the turn made the task wait
 	Verified   bool     // goal.verify ran
 	Stopped    bool     // task.finish_stop completed the stop barrier
-	Skipped    string   // why nothing was done
+	Skipped    string   // why nothing was done, or why the turn stopped short
+}
+
+// stopGrace bounds how long a turn under way goes on once the runner was told to stop: long enough
+// to read and record what it did, short of the 15 s a supervisor such as the evaluation harness
+// waits after SIGTERM before it kills. A database that does not answer within it ends the turn with
+// its error.
+const stopGrace = 10 * time.Second
+
+// afterStop returns the context a turn works under: ctx's values without its end. It ends grace
+// after ctx ended, or when cancel is called.
+func afterStop(ctx context.Context, grace time.Duration) (context.Context, context.CancelFunc) {
+	work, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	unregister := context.AfterFunc(ctx, func() {
+		timer := time.NewTimer(grace)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+			cancel()
+		case <-work.Done():
+		}
+	})
+	return work, func() {
+		unregister()
+		cancel()
+	}
 }
 
 // Init checks the configuration, computes the bundle's reference and records the bundle in every
@@ -196,7 +227,8 @@ func (r *Runner) Init(ctx context.Context) error {
 // its execution_bundle.
 func (r *Runner) Ref() executionevidence.Ref { return r.ref }
 
-// Run passes over the runner's tasks every poll until ctx ends.
+// Run passes over the runner's tasks every poll until ctx ends. The turn under way when it ends
+// records what it did (Turn); no other begins.
 func (r *Runner) Run(ctx context.Context, poll time.Duration) error {
 	if err := r.Init(ctx); err != nil {
 		return err
@@ -214,7 +246,8 @@ func (r *Runner) Run(ctx context.Context, poll time.Duration) error {
 }
 
 // Pass takes one turn on every task of every scope and agent; a failing task does not stop the
-// others (its error is logged and returned joined).
+// others (its error is logged and returned joined). Once ctx ended it begins no turn and returns
+// what it did with ctx's error.
 func (r *Runner) Pass(ctx context.Context) ([]TurnResult, error) {
 	if err := r.Init(ctx); err != nil {
 		return nil, err
@@ -223,12 +256,18 @@ func (r *Runner) Pass(ctx context.Context) ([]TurnResult, error) {
 	var errs []error
 	for _, scope := range r.Scopes {
 		for _, agent := range r.Agents {
+			if ctx.Err() != nil {
+				return out, errors.Join(append(errs, ctx.Err())...)
+			}
 			tasks, err := r.tasksOf(ctx, scope, agent)
 			if err != nil {
 				errs = append(errs, err)
 				continue
 			}
 			for _, task := range tasks {
+				if ctx.Err() != nil {
+					return out, errors.Join(append(errs, ctx.Err())...)
+				}
 				if r.isEnded(scope, task) {
 					continue
 				}
@@ -316,10 +355,14 @@ type turn struct {
 	r *Runner
 	// p is the task profile the turn runs under: the runner's own until the task's bundle named
 	// another one the runner serves (servedFor).
-	p      served
-	scope  kernel.Scope
-	agent  context.Context // the AI agent's Principal
-	system context.Context // RunnerActor's Principal
+	p     served
+	scope kernel.Scope
+	// agent and system carry the Principals of the AI agent and of RunnerActor on the turn's work
+	// context (afterStop): the runner's stop does not cut them. stop is the caller's context: its
+	// end stops the turn at its next model call and cuts one under way.
+	agent  context.Context
+	system context.Context
+	stop   context.Context
 	view   tskapi.TaskView
 	limits executionevidence.Limits
 	dels   []policy.Delegation
@@ -332,16 +375,26 @@ type turn struct {
 }
 
 // Turn takes one turn on task as agent in scope.
+//
+// ctx's end (the worker told to stop) does not cut the turn between a command and the reads and
+// records after it: they run on a context that outlives ctx by up to stopGrace. Ended, ctx stops
+// the turn before its next model call and cuts one under way (ask); the turn then ends without an
+// error, Skipped saying so, and the next turn goes on from the records.
 func (r *Runner) Turn(ctx context.Context, scope kernel.Scope, agent, task string) (TurnResult, error) {
+	if err := ctx.Err(); err != nil {
+		return TurnResult{TaskID: task}, err
+	}
 	if err := r.Init(ctx); err != nil {
 		return TurnResult{}, err
 	}
-	t := &turn{r: r, p: r.own, scope: scope, res: TurnResult{TaskID: task}, others: map[string]bool{}}
+	work, cancel := afterStop(ctx, stopGrace)
+	defer cancel()
+	t := &turn{r: r, p: r.own, scope: scope, stop: ctx, res: TurnResult{TaskID: task}, others: map[string]bool{}}
 	var err error
-	if t.agent, err = withPrincipal(ctx, kernel.ActorAI, agent, scope); err != nil {
+	if t.agent, err = withPrincipal(work, kernel.ActorAI, agent, scope); err != nil {
 		return t.res, err
 	}
-	if t.system, err = withPrincipal(ctx, kernel.ActorSystem, RunnerActor, scope); err != nil {
+	if t.system, err = withPrincipal(work, kernel.ActorSystem, RunnerActor, scope); err != nil {
 		return t.res, err
 	}
 	if err = t.refresh(); err != nil {
@@ -661,10 +714,18 @@ func (t *turn) tools() ([]model.Tool, map[string]policy.Delegation, error) {
 // settled with what the provider returned; an unavailable model is retried within max_retries,
 // then the task pauses (BC-AT26). A call that does not succeed is logged once, with its class and
 // the port's status facts, and traced the same way.
+//
+// Once the runner was told to stop (t.stop ended) no call is made, and a call under way is cut: it
+// is settled as a timed-out one is — its outcome unknown, the service may have answered and charged
+// — and neither logged nor traced as the model's failure. The turn ends there, Skipped saying why.
 func (t *turn) ask(messages []model.Message, tools []model.Tool) (model.Response, bool, error) {
 	req := model.Request{Profile: t.p.bundle.Model.ProfileID, Messages: messages, Tools: tools, MaxOutputTokens: t.p.bundle.Model.MaxOutputTokens}
 	profile := t.p.bundle.Model
 	for retry := false; ; retry = true {
+		if t.stopping() {
+			t.res.Skipped = "the runner is stopping; the next turn goes on from what was recorded"
+			return model.Response{}, true, nil
+		}
 		call, err := t.r.Evidence.Reserve(t.agent, t.limits, executionevidence.Reservation{TaskID: t.view.TaskID, TaskVersion: t.view.TaskVersion,
 			Kind: executionevidence.KindModel, Retry: retry, Bundle: t.p.ref, Profile: &profile, PromptSHA: t.p.bundle.PromptSHA256})
 		if err != nil {
@@ -672,10 +733,17 @@ func (t *turn) ask(messages []model.Message, tools []model.Tool) (model.Response
 		}
 		t.res.ModelCalls++
 		start := t.r.Clock.Now()
-		resp, callErr := t.r.Model.Complete(t.agent, req)
+		resp, callErr := t.complete(req)
 		latency := t.r.Clock.Now().Sub(start)
 		if resp.Latency > 0 {
 			latency = resp.Latency
+		}
+		if cut := callErr != nil && t.stopping(); cut {
+			if _, err = t.settleModel(call, req, resp, callErr, latency, cut); err != nil {
+				return model.Response{}, true, err
+			}
+			t.res.Skipped = "the runner stopped while the model was answering; the call's outcome is unknown and the next turn asks again"
+			return model.Response{}, true, nil
 		}
 		// class is the runner's own word (timeout, unavailable, refused). The facts are the
 		// port's: status, type, code, transport. The log line is what the live harness reads
@@ -687,7 +755,7 @@ func (t *turn) ask(messages []model.Message, tools []model.Tool) (model.Response
 		} else {
 			t.trace.modelError(t.r.Clock.Now(), class, retry, facts.Status, facts.Transport)
 		}
-		out, err := t.settleModel(call, req, resp, callErr, latency)
+		out, err := t.settleModel(call, req, resp, callErr, latency, false)
 		if err != nil {
 			return model.Response{}, true, err
 		}
@@ -701,14 +769,24 @@ func (t *turn) ask(messages []model.Message, tools []model.Tool) (model.Response
 			return resp, false, nil
 		case errors.Is(callErr, model.ErrUnavailable):
 			continue
-		case t.agent.Err() != nil:
-			return model.Response{}, true, t.agent.Err()
 		default:
 			// A refusal of the request or a broken answer: not retried; the task pauses for people.
 			return model.Response{}, true, t.pause(tskapi.PauseModelUnavailable, codes.ToolUnavailable+": the model refused or broke the request",
 				"The model service answers the task's requests again and the owner resumes the task, or takes control (BC-AT26).")
 		}
 	}
+}
+
+// stopping reports whether the runner was told to stop: the caller's context of the turn ended.
+func (t *turn) stopping() bool { return t.stop.Err() != nil }
+
+// complete makes the model call on a context the runner's stop cuts: of what a turn waits for, only
+// the model takes long (its timeout is minutes), so it alone does not outlive the stop.
+func (t *turn) complete(req model.Request) (model.Response, error) {
+	ctx, cancel := context.WithCancel(t.agent)
+	defer cancel()
+	defer context.AfterFunc(t.stop, cancel)()
+	return t.r.Model.Complete(ctx, req)
 }
 
 // modelFailClass is the runner's class of a model call that did not succeed: a deadline is
@@ -727,7 +805,9 @@ func modelFailClass(err error) string {
 	}
 }
 
-func (t *turn) settleModel(call executionevidence.Call, req model.Request, resp model.Response, callErr error, latency time.Duration) (executionevidence.Call, error) {
+// settleModel records a model call's outcome; cut is a call the runner's stop cut.
+func (t *turn) settleModel(call executionevidence.Call, req model.Request, resp model.Response, callErr error, latency time.Duration,
+	cut bool) (executionevidence.Call, error) {
 	zero, _ := kernel.NewMoney(t.limits.Currency, 0)
 	o := executionevidence.Outcome{Latency: latency, InputSHA256: hashJSON(req)}
 	switch {
@@ -740,8 +820,9 @@ func (t *turn) settleModel(call executionevidence.Call, req model.Request, resp 
 		o.State, o.ModelReturned, o.OutputSHA256, o.FinishReason, o.Cost = executionevidence.StateSucceeded, bounded(resp.Model, 200),
 			hashJSON(resp.Message), bounded(resp.FinishReason, 40), &cost
 		o.InputTokens, o.OutputTokens = &in, &out
-	case errors.Is(callErr, context.DeadlineExceeded):
-		// The provider may have worked and charged: the reservation stays counted until reconciled.
+	case errors.Is(callErr, context.DeadlineExceeded), cut:
+		// Timed out, or cut by the runner's stop: the provider may have worked and charged, so the
+		// reservation stays counted until reconciled.
 		o.State, o.Code = executionevidence.StateUnknown, codes.ToolUnavailable
 	case errors.Is(callErr, model.ErrUnavailable):
 		o.State, o.Code, o.Cost = executionevidence.StateUnavailable, codes.ToolUnavailable, &zero
