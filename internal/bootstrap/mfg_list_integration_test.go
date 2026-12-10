@@ -22,12 +22,13 @@ var mfgReaders = []string{mfgapi.CommandConfigure, mfgapi.CommandPublish, mfgapi
 // mfgFixture is the subcontracts of TestSubcontractListFollowsTheReadByID and of the schema test, in
 // the order world with its purchase commitment:
 //
+//	sc.nt    plan.nt op.1, factory.3  2 PCS, names order.nt                    a company-scope owner without a team   issued
 //	sc.lead  plan.a op.1, factory.1   10 PCS, fee 125.00, cites commitment.1   the lead (make)   in progress
 //	sc.eve   plan.a op.1, factory.1   20.5 PCS, names order.other              eve (east)        cancelled
 //	sc.solo  plan.solo op.1, factory.2  5 PCS                                  solo (own)        issued
 type mfgFixture struct {
 	*fulPurWorld
-	lead, eve, ann, mate, solo, outside, none context.Context
+	lead, eve, ann, mate, solo, outside, none, noTeam context.Context
 }
 
 func newMfgFixture(t *testing.T) *mfgFixture {
@@ -43,17 +44,18 @@ func newMfgFixture(t *testing.T) *mfgFixture {
 	w.solo = human("company.A", "mfg.solo", "own", "west", mfgReaders)
 	w.outside = human("company.B", "mfg.outside", authorization.DataScopeCompany, "", mfgReaders)
 	w.none = human("company.A", "mfg.none", authorization.DataScopeCompany, "", []string{mfgapi.CommandIssue})
+	w.noTeam = human("company.A", "mfg.noteam", authorization.DataScopeCompany, "", mfgReaders)
 	lead, eve, solo := w.lead, w.eve, w.solo
 	_, err := w.c.MFG.ConfigureModule(lead, mfgapi.ConfigureModule{IdempotencyKey: w.key(), Enabled: true})
 	w.must(err)
 	sku, unit := w.line.Sku, w.line.UnitRef
-	plan := func(ctx context.Context, id, factory, qty string) {
+	plan := func(ctx context.Context, id, factory, qty, note, loss string) {
 		t.Helper()
 		_, err := w.c.MFG.PublishPlan(ctx, mfgapi.PublishPlan{IdempotencyKey: w.key(), PlanID: id, Target: mfgapi.StatusPublished,
-			FactoryPartyID: factory, Operations: []mfgapi.OperationInput{{OperationID: "op.1", Name: "sew", Sequence: 1, SkuID: sku.SkuID,
+			FactoryPartyID: factory, Note: note, Operations: []mfgapi.OperationInput{{OperationID: "op.1", Name: "sew", Sequence: 1, SkuID: sku.SkuID,
 				SpecRevision: sku.SpecRevision, Quantity: qty, UnitID: unit.ID, UnitRevision: unit.Revision}},
 			Materials: []mfgapi.MaterialInput{{MaterialID: "mat.1", Kind: mfgapi.MaterialOurSupply, SkuID: "sku.cloth", Quantity: qty,
-				UnitID: unit.ID, UnitRevision: unit.Revision}}})
+				UnitID: unit.ID, UnitRevision: unit.Revision, LossBasis: loss}}})
 		w.must(err)
 	}
 	issue := func(ctx context.Context, id, planID, qty, fee, commitment, order string) {
@@ -70,10 +72,13 @@ func newMfgFixture(t *testing.T) *mfgFixture {
 		w.must(err)
 	}
 	// The lead's subcontract cites the world's purchase commitment and is in progress; eve's names an
-	// order TRD does not have (S6 admits that without a commitment) and is cancelled; solo issues on a
-	// plan of its own, with another factory.
-	plan(lead, "plan.a", "factory.1", "200")
-	plan(solo, "plan.solo", "factory.2", "10")
+	// order TRD does not have (S6 admits that without a commitment) and is cancelled; solo and an owner
+	// without a team (whose subcontract has no owner team) issue on plans of their own, with other
+	// factories.
+	plan(w.noTeam, "plan.nt", "factory.3", "10", "", "")
+	issue(w.noTeam, "sc.nt", "plan.nt", "2", "0", "", "order.nt")
+	plan(lead, "plan.a", "factory.1", "200", "首单，面料由我方提供", "按款式损耗 3%")
+	plan(solo, "plan.solo", "factory.2", "10", "", "")
 	issue(lead, "sc.lead", "plan.a", "10", "12500", "commitment.1", w.order.ObjectID)
 	progress(lead, "sc.lead", 1, mfgapi.StatusInProgress, "4")
 	issue(eve, "sc.eve", "plan.a", "20.5", "0", "", "order.other")
@@ -92,9 +97,10 @@ func newMfgFixture(t *testing.T) *mfgFixture {
 func TestSubcontractListFollowsTheReadByID(t *testing.T) {
 	w := newMfgFixture(t)
 	lead, eve, ann, mate, solo, outside, none := w.lead, w.eve, w.ann, w.mate, w.solo, w.outside, w.none
-	callers := []listCaller{{"the lead", lead}, {"the east owner", eve}, {"the east team", ann}, {"the lead's team", mate},
-		{"an own-scope actor", solo}, {"another company", outside}}
-	universe := []string{"sc.lead", "sc.eve", "sc.solo"}
+	callers := append([]listCaller{{"the lead", lead}, {"the east owner", eve}, {"the east team", ann}, {"the lead's team", mate},
+		{"an own-scope actor", solo}, {"another company", outside}, {"an owner without a team", w.noTeam}},
+		otherCallers(w.world, "mfg", mfgReaders)...)
+	universe := []string{"sc.nt", "sc.lead", "sc.eve", "sc.solo"}
 
 	list := func(ctx context.Context, q mfgapi.SubcontractListQuery) []string {
 		t.Helper()
@@ -112,8 +118,9 @@ func TestSubcontractListFollowsTheReadByID(t *testing.T) {
 		return err
 	}
 	sameSight(t, "subcontract", callers, universe, all, get)
-	for name, want := range map[string][]string{"the lead": {"sc.solo", "sc.eve", "sc.lead"}, "the east team": {"sc.eve"},
-		"the lead's team": {"sc.lead"}, "an own-scope actor": {"sc.solo"}, "another company": {}} {
+	for name, want := range map[string][]string{"the lead": {"sc.solo", "sc.eve", "sc.lead", "sc.nt"}, "the east team": {"sc.eve"},
+		"the lead's team": {"sc.lead"}, "an own-scope actor": {"sc.solo"}, "another company": {}, "an owner without a team": {"sc.solo", "sc.eve", "sc.lead", "sc.nt"},
+		"an AI actor of the east team": {"sc.eve"}, "a system actor": {"sc.solo", "sc.eve", "sc.lead", "sc.nt"}, "another tenant": {}} {
 		for _, c := range callers {
 			if c.name == name {
 				if got := all(c.ctx); !slices.Equal(got, want) {
@@ -141,7 +148,7 @@ func TestSubcontractListFollowsTheReadByID(t *testing.T) {
 		numbers[e.SubcontractID] = e.Number
 	}
 	lead1 := page.Subcontracts[2]
-	if lead1.SubcontractID != "sc.lead" || lead1.Number != "SUB-"+shanghaiYear()+"-00001" || lead1.Status != mfgapi.StatusInProgress ||
+	if lead1.SubcontractID != "sc.lead" || lead1.Number != "SUB-"+shanghaiYear()+"-00002" || lead1.Status != mfgapi.StatusInProgress ||
 		lead1.RowVersion != 2 || lead1.FactoryPartyID != "factory.1" || lead1.Quantity != "10" || lead1.ProcessingFeeMinor != "12500" ||
 		lead1.CommitmentID != "commitment.1" || lead1.OrderID != w.order.ObjectID || lead1.OwnerActorID != "mfg.lead" {
 		t.Errorf("sc.lead is listed %+v", lead1)
@@ -164,7 +171,7 @@ func TestSubcontractListFollowsTheReadByID(t *testing.T) {
 	}{
 		{mfgapi.SubcontractListQuery{Status: mfgapi.StatusInProgress}, []string{"sc.lead"}},
 		{mfgapi.SubcontractListQuery{Status: mfgapi.StatusCancelled}, []string{"sc.eve"}},
-		{mfgapi.SubcontractListQuery{Status: mfgapi.StatusIssued}, []string{"sc.solo"}},
+		{mfgapi.SubcontractListQuery{Status: mfgapi.StatusIssued}, []string{"sc.solo", "sc.nt"}},
 		{mfgapi.SubcontractListQuery{Status: mfgapi.StatusCompleted}, []string{}},
 		{mfgapi.SubcontractListQuery{PlanID: "plan.a"}, []string{"sc.eve", "sc.lead"}},
 		{mfgapi.SubcontractListQuery{PlanID: "plan.none"}, []string{}},
@@ -177,7 +184,7 @@ func TestSubcontractListFollowsTheReadByID(t *testing.T) {
 		{mfgapi.SubcontractListQuery{Number: "SUB-1999-99999"}, []string{}},
 		{mfgapi.SubcontractListQuery{Search: "EVE"}, []string{"sc.eve"}},
 		{mfgapi.SubcontractListQuery{Search: strings.ToLower(numbers["sc.solo"][4:])}, []string{"sc.solo"}},
-		{mfgapi.SubcontractListQuery{Search: "sc."}, []string{"sc.solo", "sc.eve", "sc.lead"}},
+		{mfgapi.SubcontractListQuery{Search: "sc."}, []string{"sc.solo", "sc.eve", "sc.lead", "sc.nt"}},
 		{mfgapi.SubcontractListQuery{Search: "%"}, []string{}},
 		{mfgapi.SubcontractListQuery{PlanID: "plan.a", Status: mfgapi.StatusInProgress, OrderID: w.order.ObjectID, CommitmentID: "commitment.1",
 			FactoryID: "factory.1", Number: numbers["sc.lead"], Search: "lead"}, []string{"sc.lead"}},
@@ -194,7 +201,7 @@ func TestSubcontractListFollowsTheReadByID(t *testing.T) {
 	// Paging: one at a time, in the order of the whole list, the last page without a cursor.
 	var paged []string
 	after := ""
-	for range 4 {
+	for range 5 {
 		p, err := w.c.MFG.ListSubcontracts(lead, mfgapi.SubcontractListQuery{Limit: 1, After: after})
 		w.must(err)
 		for _, s := range p.Subcontracts {
@@ -204,10 +211,10 @@ func TestSubcontractListFollowsTheReadByID(t *testing.T) {
 			break
 		}
 	}
-	if !slices.Equal(paged, []string{"sc.solo", "sc.eve", "sc.lead"}) || after != "" {
+	if !slices.Equal(paged, []string{"sc.solo", "sc.eve", "sc.lead", "sc.nt"}) || after != "" {
 		t.Errorf("paged %v, last cursor %q", paged, after)
 	}
-	if p, err := w.c.MFG.ListSubcontracts(lead, mfgapi.SubcontractListQuery{Limit: 3}); err != nil || len(p.Subcontracts) != 3 || p.Next != "" {
+	if p, err := w.c.MFG.ListSubcontracts(lead, mfgapi.SubcontractListQuery{Limit: 4}); err != nil || len(p.Subcontracts) != 4 || p.Next != "" {
 		t.Errorf("a page that holds them all: %+v %v", p, err)
 	}
 

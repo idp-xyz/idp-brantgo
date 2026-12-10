@@ -116,8 +116,8 @@ var (
 // refused query is audited, and a caller without stk.read is refused.
 func TestMovementListFollowsTheReadByID(t *testing.T) {
 	s := newStkFixture(t)
-	callers := []listCaller{{"the lead", s.lead}, {"the east owner", s.eve}, {"the east team", s.ann}, {"the lead's team", s.mate},
-		{"an own-scope actor", s.solo}, {"another company", s.outside}, {"the keeper", s.keeper}}
+	callers := append([]listCaller{{"the lead", s.lead}, {"the east owner", s.eve}, {"the east team", s.ann}, {"the lead's team", s.mate},
+		{"an own-scope actor", s.solo}, {"another company", s.outside}, {"the keeper", s.keeper}}, otherCallers(s.world, "stk", stkReaders)...)
 	universe := []string{"mv.r1", "mv.r2", "mv.r3", "mv.i1", "mv.i2", "mv.a1", "mv.a2", s.ship, "mv.h1", "mv.h1.in"}
 	list := func(ctx context.Context, q stkapi.MovementListQuery) []string {
 		t.Helper()
@@ -149,6 +149,9 @@ func TestMovementListFollowsTheReadByID(t *testing.T) {
 			"mv.i2", "mv.i1", "mv.r1"}},
 		{s.solo, "an own-scope actor (its own, one of them on the lead's balance)", []string{"mv.r3", "mv.i2"}},
 		{s.outside, "another company", []string{}},
+		{callers[7].ctx, callers[7].name + " (as the east team)", []string{"mv.a2", "mv.i1", "mv.r2"}},
+		{callers[8].ctx, callers[8].name, everything},
+		{callers[9].ctx, callers[9].name, []string{}},
 	} {
 		if got := all(c.ctx); !slices.Equal(got, c.want) {
 			t.Errorf("%s lists %v, want %v (most recent first)", c.name, got, c.want)
@@ -246,6 +249,9 @@ func TestMovementListFollowsTheReadByID(t *testing.T) {
 		{stkapi.MovementListQuery{From: "2026-01-03T00:00:00.000000Z", Until: "2026-01-06T00:00:00.000000Z"}, []string{"mv.a1", "mv.i2", "mv.i1"}},
 		{stkapi.MovementListQuery{From: "2026-01-08T00:00:00Z"}, []string{"mv.h1.in", "mv.h1", s.ship, "mv.r3"}},
 		{stkapi.MovementListQuery{Until: "2026-01-02T00:00:00.000001Z"}, []string{"mv.r2", "mv.r1"}},
+		// The zero instant bounds a period like any other: nothing is before it, everything after it.
+		{stkapi.MovementListQuery{Until: "0001-01-01T00:00:00Z"}, []string{}},
+		{stkapi.MovementListQuery{From: "0001-01-01T00:00:00Z"}, everything},
 		{stkapi.MovementListQuery{Search: "I2"}, []string{"mv.i2"}},
 		{stkapi.MovementListQuery{Search: strings.ToLower(numbers["mv.r1"])}, []string{"mv.r1"}},
 		{stkapi.MovementListQuery{Search: "_"}, []string{}},
@@ -282,11 +288,12 @@ func TestMovementListFollowsTheReadByID(t *testing.T) {
 	// Refusals, each audited; a caller without stk.read; a movement that does not exist.
 	bad := []stkapi.MovementListQuery{{Kind: "transfer"}, {DocumentType: "claim"}, {Number: "grn-1"}, {SkuID: "a b"}, {LocationID: "-x"},
 		{BatchID: "b/1"}, {CustodyKind: "warehouse"}, {SourceKind: "x y"}, {SourceID: "a:b c"}, {From: "2026-01-01"}, {Until: "tomorrow"},
-		{From: "2026-01-02T00:00:00Z", Until: "2026-01-02T00:00:00Z"}, {Search: "a\nb"}, {After: "x"}, {Limit: kernel.MaxListPage + 1}}
+		{From: "2026-01-02T00:00:00Z", Until: "2026-01-02T00:00:00Z"}, {From: "0001-01-01T00:00:00Z", Until: "0001-01-01T00:00:00Z"},
+		{From: "2026-01-03T00:00:00Z", Until: "2026-01-02T00:00:00Z"}, {Search: "a\nb"}, {After: "x"}, {Limit: kernel.MaxListPage + 1}}
 	for _, q := range bad {
 		_, err = s.c.STK.ListMovementPage(s.lead, q)
-		if code(err) != kernel.CodeSchemaInvalid {
-			t.Errorf("%+v: %s", q, code(err))
+		if code(err) != kernel.CodeSchemaInvalid || (q.From != "" && q.Until != "" && path(err) != "/until") {
+			t.Errorf("%+v: %s at %s", q, code(err), path(err))
 		}
 	}
 	_, err = s.c.STK.ListMovementPage(s.none, stkapi.MovementListQuery{})

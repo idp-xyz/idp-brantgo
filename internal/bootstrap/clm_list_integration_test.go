@@ -23,7 +23,7 @@ var clmOpeners = []string{clmapi.CommandOpenClaim, clmapi.CommandRegisterReturn,
 // clmFixture is the claims of TestClaimListFollowsTheReadByID and of the schema test, on two confirmed
 // shipments of the order world:
 //
-//	claim.m1  shipment.1  the merchandiser (no team)   open, a return of 10
+//	claim.m1  shipment.1  the merchandiser (no team)   open, citing evidence, a return of 10 with evidence and a note
 //	claim.e1  shipment.1  eve (east)                   a credit note of 100.00 decided, closed
 //	claim.l1  shipment.2  the lead (after-sales)       open, a rejection decided
 type clmFixture struct {
@@ -47,10 +47,10 @@ func newClmFixture(t *testing.T) *clmFixture {
 	w.outside = human("company.B", "clm.outside", authorization.DataScopeCompany, "", clmOpeners)
 	w.none = human("company.A", "clm.none", authorization.DataScopeCompany, "", []string{clmapi.CommandOpenClaim, "ful.read"})
 	w.reviewer = w.assign("clm.reviewer", "order_reviewer")
-	open := func(ctx context.Context, id, shipment, reason string) {
+	open := func(ctx context.Context, id, shipment, reason string, evidence ...string) {
 		t.Helper()
 		_, err := w.c.CLM.OpenClaim(ctx, clmapi.OpenClaim{IdempotencyKey: w.key(), ClaimID: id, OrderID: w.order.ObjectID, ShipmentID: shipment,
-			ShipmentLineID: "S1", Reason: reason})
+			ShipmentLineID: "S1", Reason: reason, EvidenceIDs: evidence})
 		w.must(err)
 	}
 	decide := func(id, kind, amount string, version int64) {
@@ -59,9 +59,9 @@ func newClmFixture(t *testing.T) *clmFixture {
 			AmountMinor: amount, Reason: "复核", ExpectedVersion: version})
 		w.must(err)
 	}
-	open(w.merch, "claim.m1", "shipment.1", "客户投诉：色差")
+	open(w.merch, "claim.m1", "shipment.1", "客户投诉：色差", "evidence")
 	_, err := w.c.CLM.RegisterReturn(w.merch, clmapi.RegisterReturn{IdempotencyKey: w.key(), ClaimID: "claim.m1", ReturnID: "return.1",
-		Quantity: "10", Condition: "色差"})
+		Quantity: "10", Condition: "色差", Note: "退回 10 件，待复检", EvidenceIDs: []string{"evidence"}})
 	w.must(err)
 	open(w.eve, "claim.e1", "shipment.1", "客户投诉：短装")
 	decide("claim.e1", clmapi.KindCreditNote, "10000", 1)
@@ -81,8 +81,8 @@ func newClmFixture(t *testing.T) *clmFixture {
 // refused.
 func TestClaimListFollowsTheReadByID(t *testing.T) {
 	w := newClmFixture(t)
-	callers := []listCaller{{"the merchandiser", w.merch}, {"the lead", w.lead}, {"the east owner", w.eve}, {"the east team", w.ann},
-		{"the lead's team", w.mate}, {"an own-scope actor", w.solo}, {"another company", w.outside}}
+	callers := append([]listCaller{{"the merchandiser", w.merch}, {"the lead", w.lead}, {"the east owner", w.eve}, {"the east team", w.ann},
+		{"the lead's team", w.mate}, {"an own-scope actor", w.solo}, {"another company", w.outside}}, otherCallers(w.world, "clm", clmOpeners)...)
 	universe := []string{"claim.m1", "claim.e1", "claim.l1"}
 	list := func(ctx context.Context, q clmapi.ClaimListQuery) []string {
 		t.Helper()
@@ -110,6 +110,9 @@ func TestClaimListFollowsTheReadByID(t *testing.T) {
 		{w.mate, "the lead's team", []string{"claim.l1"}},
 		{w.solo, "an own-scope actor", []string{}},
 		{w.outside, "another company", []string{}},
+		{callers[7].ctx, callers[7].name + " (as the east team)", []string{"claim.e1"}},
+		{callers[8].ctx, callers[8].name, []string{"claim.l1", "claim.e1", "claim.m1"}},
+		{callers[9].ctx, callers[9].name, []string{}},
 	} {
 		if got := all(c.ctx); !slices.Equal(got, c.want) {
 			t.Errorf("%s lists %v, want %v (most recently opened first)", c.name, got, c.want)

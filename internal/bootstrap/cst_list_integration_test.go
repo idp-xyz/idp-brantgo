@@ -4,6 +4,7 @@ package bootstrap_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/bootstrap"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
+	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -538,5 +540,30 @@ func TestCostingListsFollowTheReadByID(t *testing.T) {
 		if refused[command] != n || read[command] == 0 {
 			t.Errorf("%s: %d refused queries and %d reads in the audit trail, want %d refused", command, refused[command], read[command], n)
 		}
+	}
+}
+
+// otherCallers are the callers a list's visibility is checked for besides the people of a test (S7-12
+// follow-up review): an AI actor of the east team, a system actor with the company's sight, and an
+// actor of company.A in another tenant, each holding permissions. Their IDs start with prefix.
+//
+// A team-scope actor without a team is not among them because it cannot exist: its grant is refused
+// (SetDataScope, and the constraint actor_grant_team_scope), as otherCallers checks.
+func otherCallers(w *world, prefix string, permissions []string) []listCaller {
+	w.t.Helper()
+	if _, err := w.platform.Provision(context.Background(), bootstrap.Grant{Scope: w.scope("company.A"),
+		Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: prefix + ".teamless"}, Permissions: permissions, DataScope: authorization.DataScopeTeam}); !errors.Is(err, authorization.ErrInvalidPolicy) {
+		w.t.Fatalf("a team-scope grant without a team: %v", err)
+	}
+	foreign, err := kernel.NewScope(pgtest.UniqueID(w.t, "tn."), "company.A")
+	w.must(err)
+	grant := func(scope kernel.Scope, kind kernel.ActorKind, id string, ds authorization.DataScope, team string) context.Context {
+		return w.provision(bootstrap.Grant{Scope: scope, Actor: kernel.ActorRef{Kind: kind, ID: prefix + id}, Permissions: permissions,
+			DataScope: ds, Team: team})
+	}
+	return []listCaller{
+		{"an AI actor of the east team", grant(w.scope("company.A"), kernel.ActorAI, ".agent", authorization.DataScopeTeam, "east")},
+		{"a system actor", grant(w.scope("company.A"), kernel.ActorSystem, ".system", authorization.DataScopeCompany, "")},
+		{"another tenant", grant(foreign, kernel.ActorHuman, ".foreign", authorization.DataScopeCompany, "")},
 	}
 }
