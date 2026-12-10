@@ -13,7 +13,8 @@ import (
 
 func viewOf(c *claim.Case) api.ClaimView {
 	v := api.ClaimView{ClaimID: c.ID, Number: c.Number, Status: c.Status, RowVersion: c.Version, OrderID: c.OrderID, CustomerID: c.CustomerID,
-		ShipmentID: c.ShipmentID, ShipmentLineID: c.LineID, ShippedQuantity: postgres.Text(c.Shipped), UnitID: c.UnitID,
+		ShipmentID: c.ShipmentID, ShipmentLineID: c.LineID, OrderLineID: c.OrderLineID, SkuID: c.SkuID, SpecRevision: c.SpecRevision,
+		ShippedQuantity: postgres.Text(c.Shipped), UnitID: c.UnitID,
 		Currency: c.Currency.Code(), MinorUnits: c.Currency.MinorUnits(), Reason: c.Reason, EvidenceIDs: append([]string(nil), c.Evidence...),
 		OpenedBy: c.Opened.By, OpenedAt: c.Opened.At}
 	for _, r := range c.Returns {

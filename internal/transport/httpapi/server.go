@@ -341,6 +341,9 @@ func New(cfg Config) (http.Handler, error) {
 	if cfg.MFG != nil {
 		s.mfgRoutes(mux)
 	}
+	if cfg.CLM != nil {
+		s.clmRoutes(mux)
+	}
 	if cfg.TSK != nil {
 		s.tskRoutes(mux)
 	}

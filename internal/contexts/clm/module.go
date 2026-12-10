@@ -29,6 +29,7 @@ var (
 	_ api.Auditor       = (*Module)(nil)
 	_ api.Reconciler    = (*Module)(nil)
 	_ api.CreditLookups = (*Module)(nil)
+	_ api.ListQueries   = (*Module)(nil)
 )
 
 // Upstream are the lookups CLM reads before its transaction: FUL's shipment lines (R34) and the

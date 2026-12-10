@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
+	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
@@ -107,6 +108,7 @@ var listRoutes = map[string]listRoute{
 		page: reflect.TypeFor[mfgapi.SubcontractPage]()},
 	stkMovements: {filters: []string{"kind", "document_type", "number", "sku_id", "location_id", "batch_id", "custody_kind", "source_kind",
 		"source_id", "from", "until", "q"}, page: reflect.TypeFor[stkapi.MovementPage]()},
+	clmClaims: {filters: []string{"status", "order_id", "customer_id", "shipment_id", "number", "q"}, page: reflect.TypeFor[clmapi.ClaimPage]()},
 }
 
 // params is listParams for the route at path, flags included.

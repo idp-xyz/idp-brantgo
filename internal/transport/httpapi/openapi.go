@@ -10,6 +10,7 @@ import (
 	"time"
 
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
+	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
@@ -104,7 +105,7 @@ func OpenAPI() ([]byte, error) {
 			}
 		}
 	}
-	for _, r := range slices.Concat(reads, stlReads, cnxReads, fulReads, stkReads, mfgReads, tskReads, aiReads) {
+	for _, r := range slices.Concat(reads, stlReads, cnxReads, fulReads, stkReads, mfgReads, clmReads, tskReads, aiReads) {
 		get := map[string]any{"operationId": r.id, "tags": []string{r.tag}, "summary": r.summary, "responses": readResponses()}
 		var params []any
 		for _, p := range r.params {
@@ -471,6 +472,7 @@ var apiViews = map[string]reflect.Type{
 	"/api/brant/v1/mfg/collaboration_plans/{id}": reflect.TypeFor[mfgapi.PlanView](),
 	stkMovements + "/{id}":                       reflect.TypeFor[stkapi.MovementDetail](),
 	stkBalance:                                   reflect.TypeFor[stkapi.BalanceView](),
+	clmClaims + "/{id}":                          reflect.TypeFor[clmapi.ClaimView](),
 }
 
 // memberViews are the reads that answer {"ok", "<owner>": "<id>", "<member>": [...]}: the list of
