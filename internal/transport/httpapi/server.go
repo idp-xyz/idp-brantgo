@@ -109,8 +109,8 @@ type Config struct {
 	STL STL
 	CNX CNX
 	FUL FUL
-	STK STK // S6, optional: nil leaves stock commands out (the company switch defaults to off)
-	MFG MFG // S6, optional: nil leaves manufacturing commands out (the company switch defaults to off)
+	STK STK // S6, optional: nil leaves stock commands and reads out (the company switch defaults to off)
+	MFG MFG // S6, optional: nil leaves manufacturing commands and reads out (the company switch defaults to off)
 	CLM CLM // S6, optional for a transport that is not the composed process: nil leaves claims out
 	// CRM is optional (S6-D04, BC-AT24). Nil leaves its commands unregistered.
 	CRM      CRM
