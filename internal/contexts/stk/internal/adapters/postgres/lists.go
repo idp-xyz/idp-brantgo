@@ -13,13 +13,13 @@ import (
 
 // MovementFilter narrows a list of movements; an empty member does not narrow. Kind is one kind,
 // Kinds those of a document type: both set, a movement is of both. From and Until bound at, From
-// included; zero does not bound.
+// included; nil does not bound (any instant does, the zero instant included).
 type MovementFilter struct {
 	Kind                                  string
 	Kinds                                 []string
 	Number, SKU, Location, Batch, Custody string
 	SourceKind, SourceID, Search          string
-	From, Until                           time.Time
+	From, Until                           *time.Time
 }
 
 // MovementListRow is one movement of a list: the stored row.
@@ -50,11 +50,11 @@ func ListMovementRows(ctx context.Context, exec bentopg.Executor, scope kernel.S
 			w.Add(c.column + " = " + w.Arg(c.value))
 		}
 	}
-	if !f.From.IsZero() {
-		w.Add("m.at >= " + w.Arg(f.From))
+	if f.From != nil {
+		w.Add("m.at >= " + w.Arg(*f.From))
 	}
-	if !f.Until.IsZero() {
-		w.Add("m.at < " + w.Arg(f.Until))
+	if f.Until != nil {
+		w.Add("m.at < " + w.Arg(*f.Until))
 	}
 	if f.Search != "" {
 		w.Contains(f.Search, "m.movement_id", "m.number")

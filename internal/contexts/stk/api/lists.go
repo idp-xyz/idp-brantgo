@@ -106,7 +106,7 @@ func (q MovementListQuery) Validate() error {
 	if err != nil {
 		return err
 	}
-	if !from.IsZero() && !until.IsZero() && !from.Before(until) {
+	if from != nil && until != nil && !from.Before(*until) {
 		return schema("/until") // the period is empty
 	}
 	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
@@ -115,22 +115,24 @@ func (q MovementListQuery) Validate() error {
 	return nil
 }
 
-// Period returns From and Until as instants, zero when not set. Validate has accepted them.
-func (q MovementListQuery) Period() (from, until time.Time) {
+// Period returns From and Until as instants, nil when not set: any instant a timestamp names bounds
+// the period, the zero instant 0001-01-01T00:00:00Z included. Validate has accepted them.
+func (q MovementListQuery) Period() (from, until *time.Time) {
 	from, _ = bound(q.From, "")
 	until, _ = bound(q.Until, "")
 	return from, until
 }
 
-func bound(s, path string) (time.Time, error) {
+func bound(s, path string) (*time.Time, error) {
 	if s == "" {
-		return time.Time{}, nil
+		return nil, nil
 	}
 	t, err := kernel.ParseTimestamp(s)
 	if err != nil {
-		return time.Time{}, schema(path)
+		return nil, schema(path)
 	}
-	return kernel.Instant(t), nil
+	at := kernel.Instant(t)
+	return &at, nil
 }
 
 // MovementSummary is one stock movement of a list: the stored row as stock.movement.get shows it,
