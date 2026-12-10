@@ -19,29 +19,31 @@ import (
 var mfgReaders = []string{mfgapi.CommandConfigure, mfgapi.CommandPublish, mfgapi.CommandIssue, mfgapi.CommandProgress, mfgapi.PermissionRead,
 	mfgapi.PermissionAudit, "number.issue", "pol.read"}
 
-// subcontract_order.list (S7-12 follow-up, ADR-BR-NUM-007): a page of the subcontract orders the
-// caller sees, most recently issued first, each with its formal number. A subcontract is listed to a
-// caller exactly when subcontract_order.get shows it — its owner within the caller's data scope, for
-// the company, the team, the owner and another company alike — and an entry states what the read by
-// ID shows of it. Each filter narrows (status, plan, factory, the sales order served, the purchase
-// commitment cited, the number, the text of the ID or the number), the cursor pages, a refused query
-// is audited, and a caller without mfg.read is refused.
-func TestSubcontractListFollowsTheReadByID(t *testing.T) {
-	w := newFulPurWorld(t)
+// mfgFixture is the subcontracts of TestSubcontractListFollowsTheReadByID and of the schema test, in
+// the order world with its purchase commitment:
+//
+//	sc.lead  plan.a op.1, factory.1   10 PCS, fee 125.00, cites commitment.1   the lead (make)   in progress
+//	sc.eve   plan.a op.1, factory.1   20.5 PCS, names order.other              eve (east)        cancelled
+//	sc.solo  plan.solo op.1, factory.2  5 PCS                                  solo (own)        issued
+type mfgFixture struct {
+	*fulPurWorld
+	lead, eve, ann, mate, solo, outside, none context.Context
+}
+
+func newMfgFixture(t *testing.T) *mfgFixture {
+	w := &mfgFixture{fulPurWorld: newFulPurWorld(t)}
 	human := func(company, id string, ds authorization.DataScope, team string, permissions []string) context.Context {
 		return w.provision(bootstrap.Grant{Scope: w.scope(company), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: id},
 			Permissions: permissions, DataScope: ds, Team: team})
 	}
-	lead := human("company.A", "mfg.lead", authorization.DataScopeCompany, "make", mfgReaders)
-	eve := human("company.A", "mfg.eve", authorization.DataScopeCompany, "east", mfgReaders)
-	ann := human("company.A", "mfg.ann", authorization.DataScopeTeam, "east", mfgReaders)
-	mate := human("company.A", "mfg.mate", authorization.DataScopeTeam, "make", mfgReaders)
-	solo := human("company.A", "mfg.solo", "own", "west", mfgReaders)
-	outside := human("company.B", "mfg.outside", authorization.DataScopeCompany, "", mfgReaders)
-	none := human("company.A", "mfg.none", authorization.DataScopeCompany, "", []string{mfgapi.CommandIssue})
-	callers := []listCaller{{"the lead", lead}, {"the east owner", eve}, {"the east team", ann}, {"the lead's team", mate},
-		{"an own-scope actor", solo}, {"another company", outside}}
-
+	w.lead = human("company.A", "mfg.lead", authorization.DataScopeCompany, "make", mfgReaders)
+	w.eve = human("company.A", "mfg.eve", authorization.DataScopeCompany, "east", mfgReaders)
+	w.ann = human("company.A", "mfg.ann", authorization.DataScopeTeam, "east", mfgReaders)
+	w.mate = human("company.A", "mfg.mate", authorization.DataScopeTeam, "make", mfgReaders)
+	w.solo = human("company.A", "mfg.solo", "own", "west", mfgReaders)
+	w.outside = human("company.B", "mfg.outside", authorization.DataScopeCompany, "", mfgReaders)
+	w.none = human("company.A", "mfg.none", authorization.DataScopeCompany, "", []string{mfgapi.CommandIssue})
+	lead, eve, solo := w.lead, w.eve, w.solo
 	_, err := w.c.MFG.ConfigureModule(lead, mfgapi.ConfigureModule{IdempotencyKey: w.key(), Enabled: true})
 	w.must(err)
 	sku, unit := w.line.Sku, w.line.UnitRef
@@ -77,6 +79,21 @@ func TestSubcontractListFollowsTheReadByID(t *testing.T) {
 	issue(eve, "sc.eve", "plan.a", "20.5", "0", "", "order.other")
 	progress(eve, "sc.eve", 1, mfgapi.StatusCancelled, "1")
 	issue(solo, "sc.solo", "plan.solo", "5", "300", "", w.order.ObjectID)
+	return w
+}
+
+// subcontract_order.list (S7-12 follow-up, ADR-BR-NUM-007): a page of the subcontract orders the
+// caller sees, most recently issued first, each with its formal number. A subcontract is listed to a
+// caller exactly when subcontract_order.get shows it — its owner within the caller's data scope, for
+// the company, the team, the owner and another company alike — and an entry states what the read by
+// ID shows of it. Each filter narrows (status, plan, factory, the sales order served, the purchase
+// commitment cited, the number, the text of the ID or the number), the cursor pages, a refused query
+// is audited, and a caller without mfg.read is refused.
+func TestSubcontractListFollowsTheReadByID(t *testing.T) {
+	w := newMfgFixture(t)
+	lead, eve, ann, mate, solo, outside, none := w.lead, w.eve, w.ann, w.mate, w.solo, w.outside, w.none
+	callers := []listCaller{{"the lead", lead}, {"the east owner", eve}, {"the east team", ann}, {"the lead's team", mate},
+		{"an own-scope actor", solo}, {"another company", outside}}
 	universe := []string{"sc.lead", "sc.eve", "sc.solo"}
 
 	list := func(ctx context.Context, q mfgapi.SubcontractListQuery) []string {
