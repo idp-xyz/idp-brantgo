@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/ai/adapters/model"
+	"go.idp.xyz/idp-brant/internal/ai/executionevidence"
 )
 
 // modelFunc is a model port that answers nothing and returns what f returns for the call's context.
@@ -153,5 +155,19 @@ func TestARunnerStatesUntilWhenItSettlesItsModelCalls(t *testing.T) {
 	r := &Runner{ModelTimeout: 2 * time.Minute}
 	if r.settleWithin() != 3*time.Minute+10*time.Second || r.unstampedAfter() != 5*time.Minute+10*time.Second {
 		t.Fatalf("%s, %s", r.settleWithin(), r.unstampedAfter())
+	}
+	// The deadline lies within a day of the reservation (the ledger's check), so the longest model
+	// timeout is a day less the grace and the minute; a runner with a longer one does not start.
+	if MaxModelTimeout != 23*time.Hour+58*time.Minute+50*time.Second ||
+		(&Runner{ModelTimeout: MaxModelTimeout}).settleWithin() != executionevidence.MaxSettleWithin {
+		t.Fatalf("the longest model timeout is %s", MaxModelTimeout)
+	}
+	if err := (&Runner{ModelTimeout: MaxModelTimeout + time.Second}).Init(context.Background()); err == nil ||
+		!strings.Contains(err.Error(), "model timeout of 23h58m51s") {
+		t.Fatalf("a runner with a model timeout beyond the longest: %v", err)
+	}
+	// At the longest timeout Init goes on to its next check, not this one.
+	if err := (&Runner{ModelTimeout: MaxModelTimeout}).Init(context.Background()); err == nil || strings.Contains(err.Error(), "model timeout") {
+		t.Fatalf("a runner with the longest model timeout: %v", err)
 	}
 }

@@ -40,9 +40,12 @@
 -- waits). A call still reserved after it was never settled by its runner, and any runner's next
 -- turn on the task records it as interrupted. The deadline is the reserving runner's own, so
 -- workers that run with different timeouts need not agree on anything. It is part of the
--- reservation and never changes. NULL: a tool call, or a call reserved before this file or by a
--- runner that knows no timeout; a runner that takes such a call for interrupted goes by the age of
--- the reservation against its own timeout.
+-- reservation and never changes. It lies within a day of the reservation — a deadline that never
+-- comes ('infinity', or years on) would leave the call reserved for ever, which is what the column is
+-- there to end — so the longest model timeout a runner may have is a day less the grace and the
+-- minute; the runner refuses a longer one before it reserves anything. NULL: a tool call, or a call
+-- reserved before this file or by a runner that knows no timeout; a runner that takes such a call
+-- for interrupted goes by the age of the reservation against its own timeout.
 --
 -- Final: from this file on nothing settles a call out of unknown. The guard took one such move
 -- before (to succeeded, failed or unavailable); no code ever made it, and as it stood it would have
@@ -71,7 +74,8 @@ ALTER TABLE brant_ai.model_call
     ADD COLUMN charge_basis  text CHECK (charge_basis IN ('assumed_reservation')),
     ADD COLUMN charge_rule   text CHECK (charge_rule IN ('ai.unknown_call_charge.v1')),
     ADD COLUMN assumed_at    timestamptz,
-    ADD COLUMN settle_by     timestamptz CHECK (settle_by >= reserved_at),
+    ADD COLUMN settle_by     timestamptz,
+    ADD CONSTRAINT model_call_settle_by_bound CHECK (settle_by >= reserved_at AND settle_by <= reserved_at + interval '1 day'),
     ADD CONSTRAINT model_call_settle_by_check CHECK (settle_by IS NULL OR kind = 'model');
 
 -- The rows already unknown fall under the rule: every tenant's, so FORCE row level security, which

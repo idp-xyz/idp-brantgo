@@ -171,6 +171,13 @@ type TurnResult struct {
 // has its call taken while it is in flight (settledLate).
 const interruptedMargin = time.Minute
 
+// MaxModelTimeout is the longest model timeout a runner may have: the deadline it states with each
+// model call (settleWithin) must lie within executionevidence.MaxSettleWithin of the reservation, or
+// the ledger refuses the reservation. A day less the stop's grace and the margin: 23h58m50s. Init
+// refuses a longer one (brant-worker -model-timeout), so the worker does not start rather than fail
+// every model call.
+const MaxModelTimeout = executionevidence.MaxSettleWithin - stopGrace - interruptedMargin
+
 // settleWithin is how long after reserving a model call this runner may still settle it itself: the
 // port ends the call within ModelTimeout, the settlement follows at once — within stopGrace when
 // the runner was told to stop meanwhile — and interruptedMargin is the allowance. The ledger records
@@ -236,6 +243,9 @@ func (t *turn) settledLate(call executionevidence.Call, err error) (ok bool, _ e
 		t.res.Skipped = "the model call was recorded as interrupted before this runner settled it; its answer is not used"
 		return true, nil
 	}
+	// A runner told to stop meanwhile leaves the pause to the next turn (pause's stop point), and so
+	// does a task that changed between this read and the pause (VERSION_CONFLICT, the turn's error):
+	// the next turn then asks once more before it comes here again, which is one more call.
 	return true, t.pause(tskapi.PauseConflict, kernel.CodeInvalidState+": model call "+call.CallID+" was recorded as interrupted while this runner "+
 		"was still in it, and its answer was not used; the call is charged by assumption. The workers' clocks differ by more than a minute, "+
 		"or this worker was held up for longer than the call's deadline allows",
@@ -276,6 +286,9 @@ func (r *Runner) Init(ctx context.Context) error {
 		return nil
 	}
 	switch {
+	case r.ModelTimeout > MaxModelTimeout:
+		return fmt.Errorf("execution: a model timeout of %s is longer than %s, the longest whose deadline the ledger records", r.ModelTimeout,
+			MaxModelTimeout)
 	case r.Tasks == nil || r.Model == nil || r.DB == nil || r.Clock == nil || len(r.Scopes) == 0 || len(r.Agents) == 0:
 		return errors.New("execution: the runner needs TSK, a model, brant_ai, a clock, scopes and agents")
 	case executionevidence.SHA256Hex([]byte(r.Prompt)) != r.Bundle.PromptSHA256:

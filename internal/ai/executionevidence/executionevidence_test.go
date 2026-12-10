@@ -160,6 +160,7 @@ func TestReservationsAndOutcomesAreChecked(t *testing.T) {
 		// Only a model call has a deadline for its settlement, and it lies after the reservation.
 		{TaskID: "t.1", TaskVersion: 1, Kind: KindTool, Bundle: ref, ToolCommand: "x.y", SettleWithin: time.Minute},
 		{TaskID: "t.1", TaskVersion: 1, Kind: KindModel, Bundle: ref, Profile: &p, PromptSHA: ok.PromptSHA, SettleWithin: -time.Second},
+		{TaskID: "t.1", TaskVersion: 1, Kind: KindModel, Bundle: ref, Profile: &p, PromptSHA: ok.PromptSHA, SettleWithin: MaxSettleWithin + time.Second},
 	}
 	for i, r := range bad {
 		if err := r.check(); !errors.Is(err, ErrInvalid) {
