@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-10T14:21:03Z",
+  "recorded_at": "2026-12-10T15:06:10Z",
   "recorded_by": "Archive unit model-call-reconcile-docs. Documents only: it changed no Go file, test, migration, script, contract or AGENTS.md, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code unit's runs on the code tip as its report and the ends of its logs give them, and the lead's make check as the lead gave it. The scripted evaluation's summary.md and report.json are copied as the harness wrote them (no trials/ directory, no process log). The archive unit ran gh to read pull request #35 and its runs, and ran the archive builder and make check on its own commit.",
   "archive_version": "1.27",
   "archive_date": "2026-12-10",
@@ -19,16 +19,19 @@
       "93e6b9b",
       "6f40e3f",
       "0517aa8",
-      "a9b8d24"
+      "a9b8d24",
+      "e867ede",
+      "492883d",
+      "725fe92"
     ],
-    "code_tip": "a9b8d2462aed181279aa0e44510f0f434d13b058",
-    "tree_commit_when_recorded": "a9b8d2462aed181279aa0e44510f0f434d13b058",
+    "code_tip": "725fe926e6224d4172b56a3371ba8b7171c08b4e",
+    "tree_commit_when_recorded": "725fe926e6224d4172b56a3371ba8b7171c08b4e",
     "base": "6084795cc1a9195154497859d9772602eda582c4",
     "base_is": "main, the merge of pull request #35 (the AI runner's stop and archive V1.26)",
     "on_main": false,
     "pushed": false,
     "repository": "idp-xyz/idp-brantgo",
-    "review": "one independent review by an agent (read-only, not a person) of 77bf436: no defect in the budget arithmetic, the migration or the runner's next step; eight findings, seven fixed in one round (93e6b9b, 6f40e3f, 0517aa8, a9b8d24: whether a request was sent, tests that pin what they say, the interrupted call, 'for good' in the ledger, the deployment note, the evaluation's sums), which this snapshot includes; the eighth, a line for AGENTS.md, left for the owner. A second review of the fix round was requested; no outcome when recorded."
+    "review": "two independent reviews by an agent (read-only, not a person). First, of 77bf436: no defect in the budget arithmetic, the migration or the runner's next step; eight findings, seven fixed in one round (93e6b9b, 6f40e3f, 0517aa8, a9b8d24), the eighth (a line for AGENTS.md) left for the owner. Second, of the fix round: nothing that was never sent is still charged (dial and TLS timeouts, a dead kept-alive connection, a CONNECT refusal, failed writes at several offsets, redirects, the stalled 429); the tightened guard and Settle hold; all eight of the reviewer's mutations were caught; three findings, fixed in a second round (e867ede, 492883d, 725fe92): on HTTP/2 a failed write after the request went out made a fully sent request 'not sent' and uncharged; the interrupted-call sweep could take a call still in flight when workers' timeouts or clocks differed (the late answer discarded, the turn failing INTERNAL pass after pass); a caller's RoundTripper that reports no try made every failure 'not sent'. No third review has run on the second round's code; a third narrow look was requested (as the lead gave it)."
   },
   "decisions": {
     "owner_2026_12_10": {
@@ -56,18 +59,21 @@
       "unknown_cause (timeout, stop, incomplete_answer, interrupted, not_recorded)",
       "charge_basis (assumed_reservation)",
       "charge_rule (ai.unknown_call_charge.v1)",
-      "assumed_at"
+      "assumed_at",
+      "settle_by (model calls: reserved_at + model timeout + 10 s stop grace + 60 s margin, written at Reserve; the guard refuses a change)"
     ],
-    "read": "ai.model_call.list gains unknown_cause, assumed_charge, charge_basis, charge_rule, assumed_at; cost absent for an unknown call",
+    "read": "ai.model_call.list gains unknown_cause, assumed_charge, charge_basis, charge_rule, assumed_at (an unknown call only; cost absent) and settle_by",
     "evaluation": "cost record optional unknown_calls and assumed_cost, per family and in the totals, and a summary line; absent when a run has none",
-    "interrupted_bound": "2 x model timeout + 10 s + 1 min (5m10s at the default 2m)"
+    "interrupted": "a reserved model call past its own settle_by (3m10s after the reservation at the default timeout) is settled unknown, interrupted, at the start of a later turn; a reservation without settle_by falls back to 2 x the looking runner's timeout + 70 s; a late settlement ends its turn without an error and pauses the task conflict (INVALID_STATE: model call ... was recorded as interrupted ...), log msg=\"model call settled late\"",
+    "not_an_answer": "a 2xx other than 200 (model.ErrNotAnAnswer) is unknown, incomplete_answer, charged once, not retried; the task pauses model_unavailable"
   },
-  "operator_note": "Stop brant-worker -agent and brant-api; apply ai/000007; apply deploy/postgres/10_app_grants.sql (without it every settlement of the new binary fails, of model and tool calls alike); start the new binaries; never run a worker of the earlier binary on the migrated schema. Every worker of a deployment uses the same -model-timeout. A model base URL that relied on a redirect no longer works (a 3xx is a status, class failed, cost zero). New pause wording: '...cost X settled, Y assumed for N calls of unknown outcome and Z open'; log class incomplete and msg=\"model call interrupted\".",
+  "operator_note": "Stop brant-worker -agent and brant-api; apply ai/000007; apply deploy/postgres/10_app_grants.sql (without it every settlement of the new binary fails, of model and tool calls alike); start the new binaries; never run a worker of the earlier binary on the migrated schema. Keep the workers' clocks within a minute of each other (the margin of settle_by); workers may run with different -model-timeout values. A model base URL that relied on a redirect no longer works (a 3xx is a status, class failed, cost zero). New pause wording: '...cost X settled, Y assumed for N calls of unknown outcome and Z open'; log class incomplete, msg=\"model call interrupted\" and msg=\"model call settled late\".",
   "open": [
     "the person's correction: decided in principle, not built (a migration reopening the move with who, epoch, statement and the row's former values; a human-only command; a decision on corrections above the reservation; the workbench page)",
-    "a task that gets no further turn keeps a reserved call younger than the bound (needs a job or an operator's command over Ledger.SettleInterrupted)",
-    "tool calls left reserved by a kill are not covered (an05-4 leaves one in the scripted run)",
+    "a task that gets no further turn keeps a reserved call whose deadline had not passed (needs a job or an operator's command over Ledger.SettleInterrupted)",
+    "tool calls left reserved by a kill are not covered (an05-1 and an05-4 leave one each in the scripted run)",
     "no start-up check of the schema or the grants",
+    "workers' clocks more than the margin apart: a call in flight is taken for interrupted; it ends in a pause (conflict), not in a loop",
     "a line for AGENTS.md drafted by the code unit: the lead asks the owner; the archive does not edit AGENTS.md"
   ],
   "main": {
@@ -91,9 +97,9 @@
     "push_run_finished": "2026-12-10T09:55:25Z",
     "what": "the AI runner's stop (fix/agent-trace-flake, 300857a) and archive V1.26 (S7-12 DONE_CI)"
   },
-  "gates_by": "the code unit, on a9b8d24, on this host, PostgreSQL 16 container brant-pg16-mcr (port 56860, 100 connections), recreated for the edited migration and removed with its volume afterwards; the lead ran CI=true make check on a9b8d24 again (exit 0)",
+  "gates_by": "the code unit, on 725fe92, on this host, PostgreSQL 16 container brant-pg16-mcr (port 56860, 100 connections), recreated for the edited migration and removed with its volume afterwards; the lead ran CI=true make check on the merge commit 1c800c6 (725fe92 and the archive's first V1.27 commit d0ef671), exit 0. The gates had passed on a9b8d24 before the second review round too (integration 1049 tests, scripted run 20261210T140803Z 85 of 85; the lead's check on a9b8d24 0).",
   "scripted_evaluation": {
-    "folder": "05_scripted_eval-20261210T140803Z",
+    "folder": "05_scripted_eval-20261210T145632Z",
     "trials": 85,
     "passed": 85,
     "families": 17,
@@ -103,11 +109,12 @@
     "cost": "0.00",
     "same_as": "20261210T091004Z per family and in total (the code unit's script)",
     "unknown_calls": 0,
+    "model_calls_with_settle_by": 485,
     "bundle_q01_agent_sha256": "145cf2ae0bfa319c568745adfdb43f49fd849f56432ee307da32dc5776251c21",
     "kind": "scripted model, not the live model service"
   },
   "migrations_sha256": {
-    "migrations/ai/000007_ai_model_call_unknown_charge.sql": "317f1fbe2268de22b80bb054d6bca006862d49937ff6452906b5c64ffd7d00e9",
+    "migrations/ai/000007_ai_model_call_unknown_charge.sql": "c323e03ff2538c1d7afa902361ae247c714121148f0bc43167617b9d7321147a",
     "deploy/postgres/10_app_grants.sql": "faf13d1773994760d27355a2525ad87365472abebb875ed8bc6ce26b77220a38"
   },
   "not_executed": [

@@ -1058,16 +1058,16 @@ an09 的脚本规定「账本里 3 次 VERSION_CONFLICT」在真实套件上记�
 
 负责人 2026-12-10 说：“合并后做那个模型调用对账”——第 15.5 节记下的那一项。代码单元查明事实之后，主导者向负责人提出四点，负责人答“同意”：（1）结果系统无从得知的模型调用由任务**立即且永久**承担——占一次允许的模型调用、按预留计费，标明是假定；（2）被本方 worker 的停止切断的调用不退还调用次数；（3）由人按服务方的实际数字替换假定费用：原则上同意，接入有真实价格的服务方时再建；（4）请求已发出而回答没有读全的，同样是 `unknown`，按同一条规则。主导者在落实时定了三点（告知了负责人）：没有发出的请求——包括在写出任何东西之前就超时或被停止切断的——按第 4 点自己的道理记为 `unavailable`、不计费；**在更正命令建成之前，账本拒绝任何从 `unknown` 转出**（“永久”由代码与守卫一起保证），由建更正的那个迁移连同“谁更正、依据哪份对账单”一起打开；被死掉的进程留在 `reserved` 的模型调用，由运行器在之后一轮的开头记为 `unknown`、原因 `interrupted`。规则标识 `ai.unknown_call_charge.v1`；它实现的设计是产品基线 17.4（“未知费用留待对账…标识为估算…实际推理与工具费用全部计量”）、17.2 与 18.2（“不把超时当未发生”），三处都没有改。
 
-代码在本机分支 `fix/model-call-reconcile`，六个提交（`386f6bf`、`77bf436`、`93e6b9b`、`6f40e3f`、`0517aa8`、`a9b8d24`），基于 `main` `6084795`；**写本节时没有推送、不在 `main`、没有远程运行。** 一个独立代理只读评审了 `77bf436`（不是人的评审）：预算的算术、迁移与运行器的下一步没有缺陷，另有八项要改；七项在修改轮里改了（`93e6b9b`、`6f40e3f`、`0517aa8`、`a9b8d24`），第八项是给 `AGENTS.md` 加一行，代码单元没有改——那是项目给代理的说明文件，要负责人同意，主导者去问。主导者另请人对修改轮再看一次，写本节时还没有结果。
+代码在本机分支 `fix/model-call-reconcile`，九个提交（`386f6bf`、`77bf436`，第一轮评审后的 `93e6b9b`、`6f40e3f`、`0517aa8`、`a9b8d24`，第二轮评审后的 `e867ede`、`492883d`、`725fe92`），基于 `main` `6084795`；**写本节时没有推送、不在 `main`、没有远程运行。** 一个独立代理只读评审了两轮（不是人的评审）。第一轮（`77bf436`）：预算的算术、迁移与运行器的下一步没有缺陷，另有八项要改；七项改了，第八项是给 `AGENTS.md` 加一行，代码单元没有改——那是项目给代理的说明文件，要负责人同意，主导者去问。第二轮（修改轮）：没有发出的请求不再计费（拨号与 TLS 超时、已死的复用连接、CONNECT 被拒、在几个位置失败的写、重定向、挂起的 429 都对），收紧的守卫与 `Settle` 守得住，评审者的八个变异都被测试抓住；三项发现都在第二轮修改里改了：（1）在 HTTP/2 上请求发出之后的一次写失败会把整个已发出的请求当作“没有发出”、不计费；（2）各 worker 的超时或时钟不同时，中断调用的扫描可能拿走还在进行的调用——迟到的回答被丢掉，一轮失败为 `INTERNAL`，一次又一次；（3）调用方的传输不报告尝试时，每一次失败都成了“没有发出”。第二轮的代码没有再经第三次评审（主导者已请求一次窄范围的复看，有改动时告知）。
 
 > [!warn] 运维须知：升级跨迁移 `ai/000007`
-> 1. 停 `brant-worker -agent` **与** `brant-api`：新的 API 读账本时读新的四列，旧的 API 会继续读没有它们的表。
-> 2. 应用 `ai/000007`（`brant-migrate -apply`）。它给 `brant_ai.model_call` 加 `unknown_cause`、`charge_basis`、`charge_rule`、`assumed_at`，把所有租户已有的 `unknown` 行记为原因 `not_recorded` 并按假定计费，并关闭守卫：从此没有调用能从 `unknown` 转出。
-> 3. 再执行一次 `deploy/postgres/10_app_grants.sql`。**没有它，新二进制的每一次结算都失败**——模型调用与工具调用都一样，不只是 unknown 的：结算一次调用的那一条 `UPDATE` 写这四列，应用角色只有经这个文件才有它们的权限。
+> 1. 停 `brant-worker -agent` **与** `brant-api`：新的 API 读账本时读新的列，旧的 API 会继续读没有它们的表。
+> 2. 应用 `ai/000007`（`brant-migrate -apply`）。它给 `brant_ai.model_call` 加 `unknown_cause`、`charge_basis`、`charge_rule`、`assumed_at` 与 `settle_by`，把所有租户已有的 `unknown` 行记为原因 `not_recorded` 并按假定计费，并关闭守卫：从此没有调用能从 `unknown` 转出。
+> 3. 再执行一次 `deploy/postgres/10_app_grants.sql`。**没有它，新二进制的每一次结算都失败**——模型调用与工具调用都一样，不只是 unknown 的：结算一次调用的那一条 `UPDATE` 写四个计费列，应用角色只有经这个文件才有它们的权限。
 > 4. 启动新的二进制。**不要在迁移后的结构上运行旧的 worker**：它记不下结果不明的调用（表拒绝没有写明费用的 unknown 行），它的一轮失败，调用留在 `reserved`，之后每一次扫描都为这个任务再发一次真实的模型调用，直到 `max_model_calls` 用完。
-> 5. 一个部署的所有 worker 用同一个 `-model-timeout`。一次预留了而没有结算的模型调用，在它比“两倍超时 ＋ 停止的 10 秒宽限 ＋ 1 分钟”更老之后被当作中断（默认超时 2 分钟时是 5 分 10 秒）；超时更长的 worker 的调用可能还在进行就被这样记下，它自己的结算随后被拒。
+> 5. 各 worker 的时钟相差不能超过 1 分钟。每次模型调用在预留时记下自己的结算期限 `settle_by`（预留时间 ＋ 这个 worker 的 `-model-timeout` ＋ 停止的 10 秒宽限 ＋ 1 分钟；默认超时 2 分钟时是 3 分 10 秒），过了它而仍是 `reserved` 才被当作中断——各 worker 可以用不同的超时。时钟相差超过这一分钟、或 worker 被拖过自己的期限时，进行中的调用会被当作中断：它的回答不用，费用按假定只计一次，任务暂停（`conflict`，原因以 `INVALID_STATE: model call … was recorded as interrupted` 开头），等所有人恢复；不会循环。没有期限的预留（迁移之前的二进制写的）按旧的时限：比“两倍查看者的超时 ＋ 10 秒 ＋ 1 分钟”更老。
 > 6. 依赖重定向的模型基础地址不再可用：客户端不跟随重定向，3xx 就是回答，类别 `failed`、不计费，任务暂停。
-> 7. 暂停原因的新写法：“…cost X settled, Y assumed for N calls of unknown outcome and Z open”（没有结果不明的调用时与以前相同）；worker 日志多了类别 `class=incomplete` 与 `msg="model call interrupted"`。
+> 7. 暂停原因的新写法：“…cost X settled, Y assumed for N calls of unknown outcome and Z open”（没有结果不明的调用时与以前相同）；worker 日志多了类别 `class=incomplete`、`msg="model call interrupted"` 与 `msg="model call settled late"`。200 以外的 2xx 计费一次、不重试，任务暂停 `model_unavailable`。
 
 ### 16.1 为什么不能“查明”
 
@@ -1076,7 +1076,7 @@ an09 的脚本规定「账本里 3 次 VERSION_CONFLICT」在真实套件上记�
 ### 16.2 规则
 
 1. 请求已发出、或可能已发出，而结果没有得知的模型调用，**由任务立即且永久承担**：一次允许的模型调用与它的预留，标明是假定。什么都不退还，本方 worker 的停止切断的也一样。
-2. 行保持 `state = unknown`（这是关于结果的实话，真实模型评测的 NOT EXECUTED 规则也靠它），`cost_minor` 保持为空（没有已知的费用）。迁移 `ai/000007` 加的四列只由结算到 `unknown` 写：
+2. 行保持 `state = unknown`（这是关于结果的实话，真实模型评测的 NOT EXECUTED 规则也靠它），`cost_minor` 保持为空（没有已知的费用）。迁移 `ai/000007` 加五列：前四列只由结算到 `unknown` 写，`settle_by` 由预留写：
 
 | 列 | 值 |
 |---|---|
@@ -1084,66 +1084,75 @@ an09 的脚本规定「账本里 3 次 VERSION_CONFLICT」在真实套件上记�
 | `charge_basis` | `assumed_reservation`：计的是 `reserved_minor`，是假定，不是服务方报的数 |
 | `charge_rule` | `ai.unknown_call_charge.v1` |
 | `assumed_at` | 结算的时间（`settled_at`）；迁移找到的旧行是迁移的时间 |
+| `settle_by` | 只在模型调用上：预留时写下的结算期限，预留时间 ＋ 模型超时 ＋ 10 秒 ＋ 60 秒；守卫拒绝改它；迁移之前的预留与不知道超时的运行器写的预留没有它 |
 
 3. 账本的花费分三部分，互不混合：已结算（已知费用）、假定（结果不明的调用按预留，连同调用数）、未结（还在进行的）。三者之和与以前算法相同，所以预留在原来拒绝的地方照样拒绝：**超时与被停止切断的调用，预算的数字不变**（以前就计一次调用与预留）；**读到一半的回答变了**——以前计 0，现在占它的预留。
 4. 账本拒绝任何从 `unknown` 转出（对代理、人与系统身份都测过）；守卫拒绝 `unknown → 已知`；`reserved → unknown` 只能按规则写费用（原因不是 `not_recorded`，`assumed_at = settled_at`，规则与依据由检查约束）；不是 unknown 的调用一列都不带。
-5. **中断的调用**：一次模型调用预留之后，若比“两倍模型超时 ＋ 10 秒 ＋ 1 分钟”更老而仍是 `reserved`，运行器在之后任何一轮的开头（不论任务在做什么；停止之后不做）把它记为 `unknown`、原因 `interrupted`，未结变成假定，预算不动。没有“一个任务只有一个运行器”的认领可以替代年龄：两个 worker 可能处理同一个任务。若时限错了（某个 worker 的超时更长、时钟偏得远），迟到的运行器自己的结算像任何第二次结算一样被拒，它的一轮失败，调用仍按假定计费：预算从不少算，一行不会写两次（测试里一次结算与八次扫描同时跑，恰好一个记下）。`Runner.ModelTimeout` 来自 `brant-worker -model-timeout`，没有它的运行器不做这件事。
+5. **中断的调用**：每次模型调用在预留时记下自己的结算期限 `settle_by`（预留时间 ＋ 做这次调用的 worker 的模型超时 ＋ 10 秒 ＋ 60 秒）。过了这个期限而仍是 `reserved` 的模型调用，运行器在之后任何一轮的开头（不论任务在做什么；停止之后不做）把它记为 `unknown`、原因 `interrupted`，未结变成假定，预算不动；看的是调用自己的期限，不是查看者的超时，所以各 worker 可以用不同的超时。没有期限的预留按旧的时限（比“两倍查看者的超时 ＋ 10 秒 ＋ 60 秒”更老），不知道超时的运行器不碰它们。这一分钟要盖住查看的 worker 的时钟比预留的 worker 快多少，以及一次结算在数据库上可能等多久。若仍然迟到（时钟相差超过一分钟，或 worker 被拖过自己的期限），迟到的结算像任何第二次结算一样被拒，**这一轮不带错误结束**，回答不用，调用仍按假定只计一次，**任务暂停**（`conflict`，原因 `INVALID_STATE: model call … was recorded as interrupted while this runner was still in it, and its answer was not used …`，带恢复条件；任务已经不在 `running` 时这一轮只是结束并说明），日志 `msg="model call settled late"`；暂停的任务之后不再有调用。没有“一个任务只有一个运行器”的认领可以替代期限：两个 worker 可能处理同一个任务。测试里两个 worker 处理同一个任务：时钟一致时，超时只有一秒的第二个 worker 不碰第一个的调用；第二个的时钟快十分钟时，调用被拿走，第一个 worker 的一轮以暂停结束，账本里一个假定费用加第二个 worker 自己的调用，之后两者都不再发调用。`Runner.ModelTimeout` 来自 `brant-worker -model-timeout`。
 
 ### 16.3 适配器的失败，逐项
 
-模型适配器（`openaicompat`）现在报告请求有没有发出（端口错误 `model.ErrNotSent`，包着 `ErrUnavailable`）。判断“发出了”看每一次尝试：没有拿到连接、写失败、或者拿到连接以来一个字节都没写出，就是“没有发出”；否则“可能已发出”，结果不明就计费。不能区分、因而偏向计费的：超时时请求正写出一半；内核接下了字节而对端已经不在；客户端不计数的连接（调用方自己的 `RoundTripper` 或 `DialTLSContext`、与别的调用共享的 HTTP/2 连接）——拿到连接就算发出。客户端不跟随重定向；错误状态不论它的正文怎样都保持状态的类别。
+模型适配器（`openaicompat`）现在报告请求有没有发出（端口错误 `model.ErrNotSent`，包着 `ErrUnavailable`）。判断看每一次尝试：没有拿到连接，或拿到连接以来一个字节都没写出，就是“没有发出”；**写失败**只在确知是 HTTP/1 的尝试上算“没有发出”（TLS 协商的协议，或明文连接不以 HTTP/2 的前言开始）；在 HTTP/2 上要传输层报告写请求失败，或一个字节都没写出；协议不知道时没有写的规则——拿不准就是“可能已发出”。调用方自己的、不报告尝试的传输（`RoundTripper`）：它的沉默说明不了什么，经它的每一次失败都“可能已发出”，结果不明就计费；客户端自己的 `*http.Transport` 报告每一次尝试，所以对它“没有尝试”仍是“没有发出”。不能区分、因而偏向计费的：超时时请求正写出一半；内核接下了字节而对端已经不在；客户端不计数的连接。客户端不跟随重定向；错误状态不论它的正文怎样都保持状态的类别。新的端口错误 `model.ErrNotAnAnswer`：200 以外的 2xx，对账本是结果不明，对运行器不是“模型不可用”，所以只计一次、不重试。
 
-| 情形 | 端口报告 | 账本 |
-|---|---|---|
-| 无效请求（校验、序列化） | `ErrInvalidRequest` | `failed`，0 |
-| 连接被拒、DNS 或 TLS 失败 | `ErrNotSent` | `unavailable`，0 |
-| 拨号超时、TLS 握手超时、拨号挂到客户端超时 | `ErrNotSent` ＋ 超时 | `unavailable`，0（以前是 `unknown`／`timeout` 并计费） |
-| 拨号时停止或调用方放弃 | `ErrNotSent` ＋ 取消 | `unavailable`，0（以前是 `unknown`／`stop` 并计费） |
-| 拿到连接，第一次或之后的写失败；超时或取消时一个字节都没写出；复用的连接已死而新连接被拒 | `ErrNotSent` | `unavailable`，0 |
-| 3xx（不跟随） | `ErrInvalidRequest`，带状态 | `failed`，0（以前跟随重定向） |
-| 401、403 | `ErrAuthentication` | `unavailable`，0 |
-| 408、429、5xx | `ErrUnavailable`，带状态 | `unavailable`，0 |
-| 其他 4xx | `ErrInvalidRequest`，带状态 | `failed`，0 |
-| 上面这些状态的正文中断、挂到超时或超过客户端读取的长度 | 状态的类别 | 同状态（以前挂起的正文是 `unknown`／`timeout`，正文坏了的 4xx 是 `unavailable`） |
-| 200 以外的 2xx | `ErrMalformed`（不完整） | `unknown`，`incomplete_answer`（以前是 `failed`，0） |
-| 200 而不是对话补全、过长或中断 | `ErrIncompleteAnswer` | `unknown`，`incomplete_answer`（以前是 `unavailable`，0） |
-| 200 的正文挂到客户端超时 | 超时 | `unknown`，`timeout` |
-| 请求已发出，连接断了、没有回答 | `ErrIncompleteAnswer` | `unknown`，`incomplete_answer` |
-| 请求已发出，调用方放弃（不是停止） | `ErrIncompleteAnswer` ＋ 取消 | `unknown`，`incomplete_answer` |
-| 请求已发出，停止切断调用 | 取消 | `unknown`，`stop` |
-| 请求已发出，客户端超时 | 超时 | `unknown`，`timeout` |
-| 预留了而一直没有结算、比时限更老 | — | `unknown`，`interrupted` |
+| 情形 | 端口报告 | 账本 | 之后 |
+|---|---|---|---|
+| 无效请求 | `ErrInvalidRequest` | `failed`，0 | 暂停 |
+| 连接被拒、DNS 或 TLS 失败；拨号或 TLS 握手超时；拨号挂到客户端超时；拨号时停止或调用方放弃 | `ErrNotSent` | `unavailable`，0 | 重试（停止：下一轮） |
+| 客户端自己的传输还没开始尝试，调用就结束了 | `ErrNotSent` | `unavailable`，0 | 重试 |
+| 拿到连接，调用结束时一个字节都没写出 | `ErrNotSent` | `unavailable`，0 | 重试 |
+| HTTP/1：拿到连接，一次写失败 | `ErrNotSent` | `unavailable`，0 | 重试 |
+| HTTP/2：传输层报告写请求失败 | `ErrNotSent` | `unavailable`，0 | 重试 |
+| **HTTP/2：请求发出之后一次写失败** | `ErrIncompleteAnswer` | `unknown`，`incomplete_answer` | 重试 |
+| 协议不知道的连接上一次写失败 | `ErrIncompleteAnswer` | `unknown`，`incomplete_answer` | 重试 |
+| **经调用方不报告尝试的传输的任何失败** | `ErrIncompleteAnswer` 或超时 | `unknown` | 重试 |
+| 复用的连接已死，新连接被拒 | `ErrNotSent` | `unavailable`，0 | 重试 |
+| 3xx（不跟随） | `ErrInvalidRequest`，带状态 | `failed`，0 | 暂停 |
+| 401、403、408、429、5xx（不论正文怎样） | 状态的类别 | `unavailable`，0 | 重试 |
+| 其他 4xx（不论正文怎样） | `ErrInvalidRequest`，带状态 | `failed`，0 | 暂停 |
+| **200 以外的 2xx** | `ErrNotAnAnswer` | `unknown`，`incomplete_answer` | **暂停，不重试** |
+| 200 而不是对话补全、过长或中断 | `ErrIncompleteAnswer` | `unknown`，`incomplete_answer` | 重试 |
+| 200 的正文挂到客户端超时 | 超时 | `unknown`，`timeout` | 重试 |
+| 请求已发出，连接断了、没有回答 | `ErrIncompleteAnswer` | `unknown`，`incomplete_answer` | 重试 |
+| 请求已发出，调用方放弃（不是停止） | `ErrIncompleteAnswer` ＋ 取消 | `unknown`，`incomplete_answer` | 重试 |
+| 请求已发出，停止切断调用 | 取消 | `unknown`，`stop` | 下一轮 |
+| 请求已发出，客户端超时 | 超时 | `unknown`，`timeout` | 重试 |
+| 预留了而一直没有结算、过了它自己的 `settle_by` | — | `unknown`，`interrupted` | — |
 
-由此带来的变化：正文坏了的 4xx 现在是 `failed`（不重试、任务暂停），以前是 `unavailable`（重试）；200 以外的 2xx 现在计费（代码单元的读法：服务方说成功而客户端没有读到回答；可以改回）；中间层给的 502、504 按主导者的指示保持 `unavailable`、不计费（客户端分不出它们与服务方自己的）。新出现的结果不明情形，运行器走原来的分支：作为重试再问一次，重试用完就暂停 `model_unavailable`，与模型不可用时的次数相同；有价格的档案与费用上限下，反复读到一半的回答现在会碰到上限（`BUDGET_EXHAUSTED`，`/budget/max_cost`）。
+加粗的行是第二轮评审改的。“重试”在 `max_retries` 之内，用完任务暂停。
+
+由此带来的变化（与改动之前相比）：拨号与 TLS 超时、拨号时被停止，以前按 `unknown` 计费，现在不计费；正文坏了的 4xx 现在是 `failed`（不重试、任务暂停），以前是 `unavailable`（重试）；200 以外的 2xx 以前是 `failed`、0，现在计费一次、不重试、任务暂停（代码单元的读法：服务方说成功而客户端没有读到回答）；重定向不再跟随；中间层给的 502、504 按主导者的指示保持 `unavailable`、不计费（客户端分不出它们与服务方自己的）。新出现的结果不明情形（200 以外的 2xx 除外），运行器走原来的分支：作为重试再问一次，重试用完就暂停 `model_unavailable`，与模型不可用时的次数相同；有价格的档案与费用上限下，反复读到一半的回答现在会碰到上限（`BUDGET_EXHAUSTED`，`/budget/max_cost`）。
 
 ### 16.4 读者看到什么
 
-- **HTTP 读取 `ai.model_call.list`**（`GET /api/brant/v1/ai/tasks/{id}/model_calls`）：一次调用多五个成员——`unknown_cause`、`assumed_charge`（`currency`、`minor_units`、`amount`）、`charge_basis`、`charge_rule`、`assumed_at`，只有结果不明的调用才有；它没有 `cost`。OpenAPI 已重新生成。读取不给任务级的合计：页面自己把 `cost` 与 `assumed_charge` 分开加。
+- **HTTP 读取 `ai.model_call.list`**（`GET /api/brant/v1/ai/tasks/{id}/model_calls`）：一次调用多六个成员——`unknown_cause`、`assumed_charge`（`currency`、`minor_units`、`amount`）、`charge_basis`、`charge_rule`、`assumed_at`，只有结果不明的调用才有，它没有 `cost`；`settle_by` 在带期限的模型调用上（过了它仍是 `reserved` 的调用，任务下一轮之后会是 `unknown`、`interrupted`）。OpenAPI 已重新生成。读取不给任务级的合计：页面自己把 `cost` 与 `assumed_charge` 分开加。
 - **暂停原因**与 **worker 日志**：见上面的运维须知第 7 条。第 13 节的分析用的类别（refused、unavailable、timeout）此后多一个 `incomplete`。
 - **评测报告**（`tests/ai-evaluation`）：真实模型评测的 NOT EXECUTED 规则不变（它认的是 `state = unknown`）；它的备用类别词（worker 日志没有失败行时用）改读 `unknown_cause`，是 `incomplete` 或 `stopped`，不再总是 `timeout`。成本记录的 `cost` 不变；多两个可选成员 `unknown_calls` 与 `assumed_cost`，逐族与合计都加，`summary.md` 多一行写明是哪些族——一次运行没有结果不明的调用时这些都不出现。代码单元用一个临时测试核对过：档案里的 29 份 `report.json` 解析并重新写出与改动之前完全一样（20 份 JSON 与 summary 逐字节相同，9 份较早的格式与以前一样不同）。
 - **工作台**（另一个仓库，没有改）：今天任务页的费用一栏显示 `cost ?? reserved`，会让假定费用看起来像费用；重新生成 schema 之后应显示 `assumed_charge` 并标为“按假定计费”。
 
 ### 16.5 证据
 
-在 `a9b8d24` 上执行的门禁（代码单元执行，PostgreSQL 16 容器 `brant-pg16-mcr` 以 100 个连接新建，事后删除；档案单元没有重跑；没有远程运行）：
+在 `725fe92` 上执行的门禁（代码单元执行，PostgreSQL 16 容器 `brant-pg16-mcr` 以 100 个连接为改过的迁移重新新建，事后删除；档案单元没有重跑；没有远程运行）：
 
 | 执行的命令 | 结果 | 见到的 |
 |---|---|---|
-| `CI=true make check` | 退出 0 | lint 0 issues；154 个包的单元测试 `ok`；dependency-check 无违规；Q01 工具清单与执行包的钉住值不变（没有改任何进入执行包的文件）。**主导者在 `a9b8d24` 上另跑了一次，退出 0** |
-| `CI=true make integration PG_PORT=56860 SHARDS=4` | 退出 0 | `internal/bootstrap` 1049 个测试分 4 片（271＋257＋248＋273）全部通过，每个恰好一次；其余 222 个包退出 0；墙钟 10 分 32 秒 |
-| `CI=true make ai-eval PG_PORT=56860`（脚本化） | 退出 0 | 运行 `20261210T140803Z`：85／85；485 次模型调用、450 次工具调用、837900 个令牌、费用 0.00，逐族与合计都与归档的 `20261210T091004Z` 相同（脚本比较）；935 次账本调用里没有结果不明的，报告没有 `unknown_calls`、`assumed_cost`；没有 worker 日志有 “agent turn failed” 或 “model call interrupted”。这是脚本化运行，不是真实模型评测 |
+| `CI=true make check` | 退出 0 | lint 0 issues；154 个包的单元测试 `ok`；dependency-check 无违规；Q01 工具清单与执行包的钉住值不变。**主导者在合并提交 `1c800c6`（`725fe92` 加本档案）上另跑了一次，退出 0** |
+| `CI=true make integration PG_PORT=56860 SHARDS=4` | 退出 0 | `internal/bootstrap` 1051 个测试分 4 片（271＋259＋248＋273）全部通过，每个恰好一次；其余 222 个包退出 0；墙钟 11 分 23 秒 |
+| `CI=true make ai-eval PG_PORT=56860`（脚本化） | 退出 0 | 运行 `20261210T145632Z`：85／85；485 次模型调用、450 次工具调用、837900 个令牌、费用 0.00，逐族与合计都与归档的 `20261210T091004Z` 相同；485 次模型调用都带 `settle_by`；935 次账本调用里没有结果不明的；没有 worker 日志有 “agent turn failed”、“model call interrupted” 或 “settled late”。这是脚本化运行，不是真实模型评测 |
+
+此前的树：第一轮评审之后的 `a9b8d24` 上同样三项门禁都通过（集成 1049 个测试，脚本化评测 `20261210T140803Z` 85／85），主导者在 `a9b8d24` 上的 `make check` 也是 0。
 
 没有执行：全量 `make race`、`make ai-eval-live`、`make eer-live`、负载、GitHub Actions（没有推送）；没有用模型服务的密钥。
 
-测试（`internal/bootstrap/ai_unknown_charge_integration_test.go` 等）证明的：每一种上限在前后的数字（已知费用不为零）；费用上限被已知、假定与未结填满后预留被拒；任何身份都不能把调用从 `unknown` 转出；十六条语句被拒，各按拒绝它的东西断言（守卫、检查或缺少的权限，分别以应用角色与结构所有者执行）；八次结算与八次预留同时到达，一次结算胜出，四次预留装得下；有价格的档案下已知 0.02 加假定 0.02 填满 0.04 的上限后暂停 `budget_exhausted`；没有发出的超时与停止切断不计费；预留了的调用过了时限被记为 `interrupted`、迟到的结算被拒；迁移在两个租户的旧数据上回填并拒绝旧二进制的语句；适配器的逐项情形对真实的服务器与注入的连接。代码单元做过的变异（每个都被测试抓住，事后复原）：去掉连接检查、写失败检查、字节计数、每次尝试的重置；跟随重定向；正文坏了时跳过状态规则；`Settled` 里丢掉已知费用；运行器忽略 `ErrNotSent`；缩短中断的时限；扫描拿工具调用；停止之后仍扫描。
+测试（`internal/bootstrap/ai_unknown_charge_integration_test.go` 等）证明的：每一种上限在前后的数字（已知费用不为零）；费用上限被已知、假定与未结填满后预留被拒；任何身份都不能把调用从 `unknown` 转出；十六条语句被拒，各按拒绝它的东西断言（守卫、检查或缺少的权限，分别以应用角色与结构所有者执行）；八次结算与八次预留同时到达，一次结算胜出，四次预留装得下；有价格的档案下已知 0.02 加假定 0.02 填满 0.04 的上限后暂停 `budget_exhausted`；没有发出的超时与停止切断不计费；预留了的调用过了它自己的期限被记为 `interrupted`、迟到的结算被拒；两个 worker 处理同一个任务，时钟一致时互不干扰、时钟相差十分钟时任务以暂停结束而不是循环；200 以外的 2xx 只问一次；HTTP/2 上请求发出之后的写失败计费；不报告尝试的传输上的失败计费；迁移在两个租户的旧数据上回填并拒绝旧二进制的语句；适配器的逐项情形对真实的服务器与注入的连接。代码单元做过的变异（每个都被测试抓住，事后复原）：去掉连接检查、写失败检查、字节计数、每次尝试的重置；跟随重定向；正文坏了时跳过状态规则；`Settled` 里丢掉已知费用；运行器忽略 `ErrNotSent`；缩短中断的时限；扫描拿工具调用；停止之后仍扫描。第二轮又做了九个（同样都被抓住）：失败写的规则用到 HTTP/2；忽略 HTTP/2 上写请求失败的报告；把沉默的传输当作“没有发出”；把沉默的自有传输当作“已发出”；重试 200 以外的 2xx；扫描按查看者的时限；迟到的结算留下错误；不计费“不是回答的成功”；运行器不写期限。
 
-脚本化评测里的一个观察（不是失败）：试次 `an05-4`（在 `order.prepare` 提交之后杀掉 worker 的那一族）在账本里留下一次 `reserved` 的**工具**调用（`order.prepare`，序号 17）——16.2 第 5 条不处理这种行：它不预留费用、除重试外不计入任何上限，但永远看起来像未结。
+脚本化评测里的一个观察（不是失败）：试次 `an05-1` 与 `an05-4`（在 `order.prepare` 提交之后杀掉 worker 的那一族）各在账本里留下一次 `reserved` 的**工具**调用（`order.prepare`，序号 17）——16.2 第 5 条不处理这种行：它不预留费用、除重试外不计入任何上限，但永远看起来像未结。
 
 ### 16.6 仍开着
 
 - **人的更正**（负责人原则上同意，没有建）。要做的：一个迁移重新打开从 `unknown` 转出，同时加上谁更正、在哪个授权代次之下、依据哪份对账单（一份 EVD 文件），以及这一行原来写的（原来的 `settled_at`、`code`、`latency_ms`、`input_sha256`，以及 `assumed_at`、原因、依据与规则都要保留）；一条只给人的命令（例如 `ai.model_call.correct`）及它的权限、岗位模板与写路由，拒绝 `ai` 身份；对高于预留的更正要有决定（结算时没有东西检查上限，可能事后把任务推过上限）；工作台的页面。
-- **没有下一轮的任务**（运行器不碰已结束的任务）留着一次在它最后一轮时还不到时限的 `reserved` 调用。要关掉它需要一个作业或一条运维命令调用 `Ledger.SettleInterrupted`；没有建。
-- **被杀掉的进程留在 `reserved` 的工具调用**不处理（见 16.5 的观察）。
-- **启动时不检查结构与授权**：新二进制在没有应用 `ai/000007` 或没有再执行授权文件的数据库上照样启动，问题要到用到新列时才暴露（例如第一次结算）。
+- **没有下一轮的任务**（运行器不碰已结束的任务）留着一次在它最后一轮时还没过期限的 `reserved` 调用。要关掉它需要一个作业或一条运维命令调用 `Ledger.SettleInterrupted`；没有建。
+- **被杀掉的进程留在 `reserved` 的工具调用**不处理（见 16.5 的观察：`an05-1`、`an05-4`）。
+- **启动时不检查结构与授权**：新二进制在没有应用 `ai/000007` 或没有再执行授权文件的数据库上照样启动，问题要到用到新列时才暴露（例如第一次预留或结算）。
+- **时钟相差超过一分钟的 worker**：进行中的调用会被当作中断，结果是任务暂停（`conflict`），不是循环；要有人恢复。
 - **`AGENTS.md` 的一行**（代码单元起草，见它的报告）：要负责人同意，主导者去问；本档案不改 `AGENTS.md`。
 - 被切断的调用仍没有跟踪记录（第 15.5 节）。

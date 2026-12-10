@@ -8366,14 +8366,14 @@
       "context": "AI",
       "aggregate": "Execution",
       "rule": "预算与重试上限由执行入口在每次模型或工具调用前强制检查，不依赖提示词；达到上限任务暂停并记录原因、成本与恢复条件；恢复前核查已有副作用。结果不明的模型调用（请求已发出或可能已发出，结果没有得知：超时、被停止切断、回答没有读全、被中断而没有结算）按规则 ai.unknown_call_charge.v1 由任务立即且永久承担：占一次允许的模型调用、按预留计费，标明是假定，记录写明原因、依据、规则与时间；什么都不退还；在人的更正建成之前不能转出 unknown。没有发出的请求记为 unavailable、不计费（负责人决定 2026-12-10，主导者落实）。",
-      "enforcement": "internal/ai execution 入口额度保留；executionevidence.RuleUnknownCharge（结算与花费的三部分：已结算、假定、未结）；migrations/ai/000007（四列、检查与守卫）；适配器报告请求是否发出（model.ErrNotSent）",
+      "enforcement": "internal/ai execution 入口额度保留；executionevidence.RuleUnknownCharge（结算与花费的三部分：已结算、假定、未结）；migrations/ai/000007（四列、检查与守卫）；适配器报告请求是否发出（model.ErrNotSent）；每次模型调用在预留时记下自己的结算期限 settle_by，过了它才被当作中断",
       "positive": "预算内完成 Q01 草稿步骤",
       "negative": "预算耗尽返回 BUDGET_EXHAUSTED，任务进入 paused；工具持续不可用返回 TOOL_UNAVAILABLE；已记为 unknown 的调用不能再转出——改为 unavailable 释放费用、改记任何费用或再记一次 unknown 都被账本与守卫拒绝",
-      "concurrency": "并发步骤的额度保留不超出预算；同一次调用的结算只有一个赢家，假定费用只计一次；中断的扫描与迟到的结算只有一个记下",
+      "concurrency": "并发步骤的额度保留不超出预算；同一次调用的结算只有一个赢家，假定费用只计一次；中断的扫描与迟到的结算只有一个记下，迟到的一方让任务暂停（conflict）而不是失败",
       "errors": "BUDGET_EXHAUSTED、TOOL_UNAVAILABLE",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
-      "status": "ACCEPTED（负责人决定 2026-11-12）；2026-12-10 补充结果不明的模型调用（负责人决定；本机分支 fix/model-call-reconcile 的提交 a9b8d24，写入时不在 main）"
+      "status": "ACCEPTED（负责人决定 2026-11-12）；2026-12-10 补充结果不明的模型调用（负责人决定；本机分支 fix/model-call-reconcile 的提交 725fe92，写入时不在 main）"
     },
     {
       "id": "AI-INV-004",

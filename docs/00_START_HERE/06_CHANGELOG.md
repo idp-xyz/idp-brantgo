@@ -2,15 +2,15 @@
 
 ## V1.27 · 2026-12-10 · 结果不明的模型调用由任务立即且永久承担，按假定计费（本机分支，不在 main）；AI 运行器的停止在 main
 
-基于 `main` `6084795`（拉取请求 #35 的合并）上的本机分支 `fix/model-call-reconcile`，尖端 `a9b8d24`：六个代码提交（`386f6bf`、`77bf436`，评审轮的 `93e6b9b`、`6f40e3f`、`0517aa8`、`a9b8d24`）。档案单元只改文档；代码是另一个单元的，**没有推送、不在 `main`、没有远程运行**。
+基于 `main` `6084795`（拉取请求 #35 的合并）上的本机分支 `fix/model-call-reconcile`，尖端 `725fe92`：九个代码提交（`386f6bf`、`77bf436`，第一轮评审后的 `93e6b9b`、`6f40e3f`、`0517aa8`、`a9b8d24`，第二轮评审后的 `e867ede`、`492883d`、`725fe92`）；主导者把它合并进档案分支（`1c800c6`），本版在那之上刷新。档案单元只改文档；代码是另一个单元的，**没有推送、不在 `main`、没有远程运行**。
 
 ### 升级须知（给运维；随这部分代码发布时生效）
-1. **停 `brant-worker -agent` 与 `brant-api`**：新的 API 读账本的新四列，旧的 API 会继续读没有它们的表。
-2. **应用 `ai/000007`**（`brant-migrate -apply`）：`brant_ai.model_call` 加 `unknown_cause`、`charge_basis`、`charge_rule`、`assumed_at`；所有租户已有的 `unknown` 行记为原因 `not_recorded` 并按假定计费；守卫关闭从 `unknown` 转出。
+1. **停 `brant-worker -agent` 与 `brant-api`**：新的 API 读账本的新列，旧的 API 会继续读没有它们的表。
+2. **应用 `ai/000007`**（`brant-migrate -apply`）：`brant_ai.model_call` 加 `unknown_cause`、`charge_basis`、`charge_rule`、`assumed_at` 与 `settle_by`；所有租户已有的 `unknown` 行记为原因 `not_recorded` 并按假定计费；守卫关闭从 `unknown` 转出。
 3. **再执行一次 `deploy/postgres/10_app_grants.sql`。没有它，新二进制的每一次结算都失败**——模型调用与工具调用都一样，不只是 unknown 的。
 4. **启动新的二进制。迁移后的结构上不要运行旧的 worker**：它记不下结果不明的调用，它的一轮失败，调用留在 `reserved`，之后每次扫描都为这个任务再发一次真实的模型调用，直到 `max_model_calls` 用完。
-5. **一个部署的所有 worker 用同一个 `-model-timeout`**：预留了而没有结算的模型调用比“两倍超时 ＋ 10 秒 ＋ 1 分钟”（默认 5 分 10 秒）更老即记为中断。
-6. 依赖重定向的模型基础地址不再可用（客户端不跟随 3xx，任务暂停）。暂停原因的新写法“…cost X settled, Y assumed for N calls of unknown outcome and Z open”；worker 日志多 `class=incomplete` 与 `msg="model call interrupted"`。
+5. **各 worker 的时钟相差不能超过 1 分钟**：每次模型调用在预留时记下自己的结算期限 `settle_by`（预留时间 ＋ 模型超时 ＋ 10 秒 ＋ 1 分钟，默认 3 分 10 秒），过了它而仍是 `reserved` 即记为中断，所以各 worker 可以用不同的超时；时钟相差更多时，进行中的调用会被当作中断，任务暂停（`conflict`，`INVALID_STATE: model call … was recorded as interrupted`），等所有人恢复。
+6. 依赖重定向的模型基础地址不再可用（客户端不跟随 3xx，任务暂停）。暂停原因的新写法“…cost X settled, Y assumed for N calls of unknown outcome and Z open”；worker 日志多 `class=incomplete`、`msg="model call interrupted"` 与 `msg="model call settled late"`。200 以外的 2xx 计费一次、不重试，任务暂停。
 
 同样的步骤在 `migrations/ai/000007_ai_model_call_unknown_charge.sql` 的开头、仓库根目录的 `README.md` 与 S4 执行报告第 16 节。
 
@@ -19,23 +19,24 @@
 - 主导者落实时定（告知了负责人）：没有发出的请求——包括在写出任何东西之前就超时或被停止切断的——记为 `unavailable`、不计费；在更正命令建成之前账本拒绝任何从 `unknown` 转出，由建更正的迁移连同“谁更正、依据哪份对账单”一起打开；被死掉的进程留在 `reserved` 的模型调用，由运行器在之后一轮的开头记为 `unknown`、原因 `interrupted`。
 - 规则标识 `ai.unknown_call_charge.v1`；它实现产品基线 17.4、17.2、18.2，三处没有改。
 
-### 二、已建成（代码单元，本机分支 `a9b8d24`）
+### 二、已建成（代码单元，本机分支 `725fe92`）
 - 事后无从查明一次结果不明的调用：请求不带 ID 或幂等键，不读响应头，不用流式，模型端口没有查询。所以没有对账任务，规则在结算时执行。
-- 迁移 `ai/000007`：四列、检查（unknown 行必须写明四列，别的行一列都不带）、守卫（只有 `reserved → unknown` 写它们；`unknown` 不能再转出）、回填。账本的花费分三部分：已结算、假定（连同调用数）、未结；三者之和不变，所以超时与被停止切断的调用预算数字不变，读到一半的回答以前计 0、现在占预留。
-- 适配器报告请求有没有发出（`model.ErrNotSent`）；不跟随重定向；错误状态不论正文怎样都保持类别；200 以外的 2xx 与没有读全的 200 是 `unknown`、`incomplete_answer`。逐项对照在 S4 执行报告 16.3。
-- 中断的调用：预留了而比时限更老仍是 `reserved` 的模型调用，运行器在之后任何一轮的开头记为 `unknown`、`interrupted`；迟到的结算被拒，费用只计一次。
-- `ai.model_call.list` 多五个成员（`unknown_cause`、`assumed_charge`、`charge_basis`、`charge_rule`、`assumed_at`），unknown 的调用没有 `cost`；OpenAPI 重新生成。评测报告的成本记录多可选的 `unknown_calls` 与 `assumed_cost`（逐族与合计），`summary.md` 多一行；没有结果不明的调用时都不出现；档案里的 29 份 `report.json` 重新写出与以前一样。
-- **评审**（一个独立代理只读评审了 `77bf436`，不是人的评审）：预算的算术、迁移与运行器的下一步没有缺陷；八项意见里七项在一轮修改里改了（请求是否发出的判断、测试断言、中断的调用、账本的“永久”、部署说明、评测的合计），第八项是给 `AGENTS.md` 加一行，代码单元没有改，要负责人同意，主导者去问。主导者另请人对修改轮再看一次，写本条时还没有结果。
-- 门禁（**代码单元**在 `a9b8d24` 上执行，容器 100 个连接；档案单元没有重跑）：`CI=true make check` 0（**主导者**另跑一次，0）；`CI=true make integration PG_PORT=56860 SHARDS=4` 0（1049 个 bootstrap 测试，271＋257＋248＋273，与 222 个包，墙钟 10 分 32 秒）；`CI=true make ai-eval` 0（脚本化 85／85，运行 `20261210T140803Z`，逐族与合计与 `20261210T091004Z` 相同，`summary.md` 与 `report.json` 收进证据目录）。没有执行：全量 `make race`、`make ai-eval-live`、`make eer-live`、负载、GitHub Actions；没有用模型服务的密钥。
+- 迁移 `ai/000007`：计费的四列与 `settle_by`（每次模型调用自己的结算期限，由预留写，守卫拒绝改它）、检查（unknown 行必须写明四个计费列，别的行一列都不带）、守卫（只有 `reserved → unknown` 写它们；`unknown` 不能再转出）、回填。账本的花费分三部分：已结算、假定（连同调用数）、未结；三者之和不变，所以超时与被停止切断的调用预算数字不变，读到一半的回答以前计 0、现在占预留。
+- 适配器报告请求有没有发出（`model.ErrNotSent`）：写失败只在确知是 HTTP/1 时算“没有发出”，HTTP/2 上要传输层报告写请求失败或一个字节都没写出，协议不知道或调用方的传输不报告尝试时算“可能已发出”；不跟随重定向；错误状态不论正文怎样都保持类别；没有读全的 200 是 `unknown`、`incomplete_answer`；200 以外的 2xx（`model.ErrNotAnAnswer`）同样计费，但只问一次、不重试，任务暂停。逐项对照在 S4 执行报告 16.3。
+- 中断的调用：过了它自己的 `settle_by` 仍是 `reserved` 的模型调用，运行器在之后任何一轮的开头记为 `unknown`、`interrupted`（没有期限的旧预留按“两倍查看者的超时 ＋ 70 秒”）；迟到的结算被拒，费用只计一次，迟到的一轮不带错误结束，任务暂停 `conflict`，不再有调用。
+- `ai.model_call.list` 多六个成员（`unknown_cause`、`assumed_charge`、`charge_basis`、`charge_rule`、`assumed_at`，以及模型调用的 `settle_by`），unknown 的调用没有 `cost`；OpenAPI 重新生成。评测报告的成本记录多可选的 `unknown_calls` 与 `assumed_cost`（逐族与合计），`summary.md` 多一行；没有结果不明的调用时都不出现；档案里的 29 份 `report.json` 重新写出与以前一样。
+- **评审**（一个独立代理只读评审两轮，不是人的评审）。第一轮（`77bf436`）：预算的算术、迁移与运行器的下一步没有缺陷；八项意见里七项在一轮修改里改了（请求是否发出的判断、测试断言、中断的调用、账本的“永久”、部署说明、评测的合计），第八项是给 `AGENTS.md` 加一行，代码单元没有改，要负责人同意，主导者去问。第二轮（修改轮）：没有发出的请求不再计费（拨号与 TLS 超时、已死的复用连接、CONNECT 被拒、在几个位置失败的写、重定向、挂起的 429 都对），收紧的守卫与 `Settle` 守得住，评审者的八个变异都被抓住；三项发现在第二轮修改（`e867ede`、`492883d`、`725fe92`）里改了：HTTP/2 上请求发出之后的写失败把已发出的请求当作“没有发出”；各 worker 的超时或时钟不同时扫描拿走进行中的调用（迟到的回答被丢掉，一轮一次又一次失败为 `INTERNAL`）；调用方的传输不报告尝试时每一次失败都成了“没有发出”。第二轮的代码没有再经第三次评审（主导者已请求一次窄范围的复看）。
+- 门禁（**代码单元**在 `725fe92` 上执行，容器 100 个连接；档案单元没有重跑）：`CI=true make check` 0；`CI=true make integration PG_PORT=56860 SHARDS=4` 0（1051 个 bootstrap 测试，271＋259＋248＋273，与 222 个包，墙钟 11 分 23 秒）；`CI=true make ai-eval` 0（脚本化 85／85，运行 `20261210T145632Z`，逐族与合计与 `20261210T091004Z` 相同，485 次模型调用都带 `settle_by`，`summary.md` 与 `report.json` 收进证据目录）。**主导者**在合并提交 `1c800c6` 上的 `make check` 0。第一轮之后的 `a9b8d24` 上三项门禁也都通过（集成 1049 个测试）。没有执行：全量 `make race`、`make ai-eval-live`、`make eer-live`、负载、GitHub Actions；没有用模型服务的密钥。
 
 ### 三、V1.26 在 main
 - AI 运行器停止的修正与档案 V1.26 已随拉取请求 [#35](https://github.com/idp-xyz/idp-brantgo/pull/35)（头提交 `3cadc25`，32 项检查第一次运行即全部成功）于 2026-12-10T09:46:13Z 进入 `main`，合并提交 `6084795`，`main` 上的推送运行 [48517990997](https://github.com/idp-xyz/idp-brantgo/actions/runs/48517990997) 结论成功，16 项作业全部成功。
 
 ### 四、还开着的（记为未决，不是决定）
 - 人的更正：负责人原则上同意，没有建。要一个重新打开从 `unknown` 转出的迁移（同时记下谁更正、授权代次、依据哪份对账单、这一行原来写的）、一条只给人的命令与它的权限和写路由、对高于预留的更正的决定，以及工作台的页面。
-- 没有下一轮的任务留着一次在它最后一轮时还不到时限的 `reserved` 调用：要一个作业或一条运维命令调用 `Ledger.SettleInterrupted`，没有建。
-- 被杀掉的进程留在 `reserved` 的**工具**调用不处理（脚本化运行里 `an05-4` 留下一次）。
+- 没有下一轮的任务留着一次在它最后一轮时还没过期限的 `reserved` 调用：要一个作业或一条运维命令调用 `Ledger.SettleInterrupted`，没有建。
+- 被杀掉的进程留在 `reserved` 的**工具**调用不处理（脚本化运行里 `an05-1`、`an05-4` 各留下一次）。
 - 启动时不检查结构与授权。
+- 时钟相差超过 1 分钟的 worker：进行中的调用被当作中断，结果是任务暂停（`conflict`），不是循环。
 - `AGENTS.md` 的一行（代码单元起草）：主导者去问负责人；本档案不改 `AGENTS.md`。
 - 被切断的调用仍没有跟踪记录；此前各项照旧。
 
@@ -43,12 +44,12 @@
 - S4 执行报告：新增第 16 节（决定、运维须知、为什么不能查明、规则、适配器逐项、读者看到什么、证据、仍开着），开头一条后记；15.5 的第一项记为已关闭；“实现的缺口与限制”的“执行”一行；15.2 补 V1.27 的细分，并更正 V1.26 写错的一处（“400／401 是 `failed`”，401 在代码里一直是 `unavailable`）；第 15 节写明随 #35 在 `main`。
 - 战术模型：`AI-INV-003`（规则、执行方式、反例、并发、状态）；`TSK-AGG-BusinessTask` 的备注（停止的修正在 `main`；那一未决项已关闭）。
 - ADR 登记：`ADR-BR-IMP-003` 的迁移列表加 `ai/000006`（此前漏记）与 `ai/000007`。
-- 错误码目录：`TOOL_UNAVAILABLE`。工程契约页：`ai.model_call.list` 的五个新成员。R1 发布规格：任务默认预算一行与 `brant-worker`（`-agent`）一行。产品说明：模型调用账本一行。《单据编号设计 V0.1》6.9：停止的修正在 `main`。
+- 错误码目录：`TOOL_UNAVAILABLE`。工程契约页：`ai.model_call.list` 的六个新成员。R1 发布规格：任务默认预算一行与 `brant-worker`（`-agent`）一行。产品说明：模型调用账本一行。《单据编号设计 V0.1》6.9：停止的修正在 `main`。
 - 实施总计划（S7 的状态一节）、WBS 状态说明（`S4-03` 仍为 `DONE_CI`，没有新增项）、两份 README、本变更记录。
 
 ### 六、构建器与证据
 - 构建器：版本 1.27；新增证据目录 28 的文件检查，源码快照先对照 28 号目录。没有改动或放宽其他检查。
-- 证据目录 `09_IMPLEMENTATION_PLAN/28_AI_MODEL_CALL_CHARGE_EVIDENCE`：#35 与它在分支和 `main` 上的运行、本版的源码快照（`a9b8d24` 的源码）、代码单元与主导者的本机门禁、脚本化评测的 `summary.md` 与 `report.json`、运维须知。27 号目录仍是 V1.26 当天的记录。
+- 证据目录 `09_IMPLEMENTATION_PLAN/28_AI_MODEL_CALL_CHARGE_EVIDENCE`：#35 与它在分支和 `main` 上的运行、本版的源码快照（`725fe92` 的源码；第一稿在 `a9b8d24` 上，第二轮评审之后刷新）、代码单元与主导者的本机门禁、脚本化评测的 `summary.md` 与 `report.json`、运维须知。27 号目录仍是 V1.26 当天的记录。
 - 本版自己的提交没有推送。G0–G5 仍为 NO-GO。
 
 ## V1.26 · 2026-12-10 · AI 运行器的停止：做完进行中的写入、不再开始新的（偶发测试的原因与修正；本机分支，不在 main）；S7-12 DONE_CI
