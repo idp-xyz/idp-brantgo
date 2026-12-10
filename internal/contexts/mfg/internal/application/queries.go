@@ -146,8 +146,16 @@ func planView(p *plan.Plan) api.PlanView {
 }
 
 func subcontractView(row *postgres.Subcontract) api.SubcontractView {
-	return api.SubcontractView{SubcontractID: row.Order.ID, Number: row.Order.Number, Status: row.Order.Status, RowVersion: row.Order.Version,
+	v := api.SubcontractView{SubcontractID: row.Order.ID, Number: row.Order.Number, Status: row.Order.Status, RowVersion: row.Order.Version,
 		PlanID: row.Order.PlanID, OperationID: row.Order.OperationID, Quantity: postgres.Text(row.Order.Quantity),
 		UnitID: row.Order.UnitID, UnitRevision: row.UnitRevision, Currency: row.Currency, MinorUnits: row.MinorUnits,
-		ProcessingFeeMinor: row.FeeMinor, CommitmentID: row.CommitmentID, OrderID: row.OrderID, OrderLineID: row.OrderLineID}
+		ProcessingFeeMinor: row.FeeMinor, CommitmentID: row.CommitmentID, OrderID: row.OrderID, OrderLineID: row.OrderLineID,
+		FactoryPartyID: row.FactoryID, SkuID: row.SkuID, SpecRevision: row.SpecRevision, OrderRevision: row.OrderRevision,
+		IssuedBy: kernel.ActorRef{Kind: kernel.ActorKind(row.OpenedByKind), ID: row.OpenedByID}, IssuedAt: row.OpenedAt,
+		Progress: []api.ProgressView{}}
+	for _, p := range row.Order.Claims {
+		v.Progress = append(v.Progress, api.ProgressView{ProgressID: p.ID, OperationID: p.Operation, Kind: p.Kind, Quantity: postgres.Text(p.Quantity),
+			UnitID: p.UnitID, ReportedAt: p.ReportedAt, RecordedBy: kernel.ActorRef{Kind: kernel.ActorKind(p.ActorKind), ID: p.ActorID}})
+	}
+	return v
 }

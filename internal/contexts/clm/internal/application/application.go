@@ -39,6 +39,7 @@ func Rules() []authorization.Rule {
 		authorization.HumanOnly(api.CommandDecideRemedy, api.CommandDecideRemedy),
 		authorization.HumanOnly(api.CommandCloseClaim, api.CommandCloseClaim),
 		{Command: api.CommandGetClaim, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListClaims, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandAudit, Permission: api.PermissionAudit, ActorKinds: anyActor},
 	}
 }

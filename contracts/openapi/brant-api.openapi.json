@@ -6070,6 +6070,550 @@
         ]
       }
     },
+    "/api/brant/v1/clm/claims": {
+      "get": {
+        "operationId": "clm.claim.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "customer_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "shipment_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "number",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "claims": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "claim_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "closed_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "customer_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "minor_units": {
+                            "type": "integer"
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "opened_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "opened_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_line_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "owner_actor_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "remedy_amount_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "remedy_kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          },
+                          "shipment_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "shipment_line_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "shipped_quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sku_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the claims the caller sees, most recently opened first, each with its formal number (absent for one opened before claims were numbered), status, the order, customer, shipment line and SKU it is on with the quantity shipped, its reason, the kind and amount of its remedy once one is decided, who opened it and when, and when it was closed; order_id, customer_id and shipment_id keep the claims on them, number the one that has this number, q those whose ID or number contains the text (?status=, ?order_id=, ?customer_id=, ?shipment_id=, ?number=, ?q=, ?after=, ?limit=)",
+        "tags": [
+          "clm"
+        ]
+      }
+    },
+    "/api/brant/v1/clm/claims/{id}": {
+      "get": {
+        "operationId": "clm.claim.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "claim_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "closed_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "closed_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "currency": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "customer_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "evidence_ids": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "minor_units": {
+                      "type": "integer"
+                    },
+                    "number": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "opened_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "opened_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "order_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "order_line_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "reason": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "remedy": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "amount_minor": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "currency": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "decided_at": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "decided_by": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "reason": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "remedy_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "returns": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "condition": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "evidence_ids": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "note": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "registered_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "registered_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "return_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "row_version": {
+                      "type": "integer"
+                    },
+                    "shipment_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "shipment_line_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "shipped_quantity": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "sku_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "spec_revision": {
+                      "type": "integer"
+                    },
+                    "status": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "summary": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "unit_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A claim: its formal number (absent for one opened before claims were numbered), status, the confirmed shipment line it is on — order, customer, order line, SKU specification, quantity shipped, currency — its reason and evidence, who opened it and when, its returns, its remedy with who decided it, and its closure",
+        "tags": [
+          "clm"
+        ]
+      }
+    },
     "/api/brant/v1/clm/commands/claim.close": {
       "post": {
         "description": "Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
@@ -45260,6 +45804,189 @@
         ]
       }
     },
+    "/api/brant/v1/mfg/collaboration_plans/{id}": {
+      "get": {
+        "operationId": "mfg.collaboration_plan.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "factory_party_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "materials": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "loss_basis": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "material_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sku_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "note": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "operations": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "operation_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sequence": {
+                            "type": "integer"
+                          },
+                          "sku_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "spec_revision": {
+                            "type": "integer"
+                          },
+                          "unit_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "plan_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "row_version": {
+                      "type": "integer"
+                    },
+                    "status": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A collaboration plan: its status, factory, note, operations and material responsibilities",
+        "tags": [
+          "mfg"
+        ]
+      }
+    },
     "/api/brant/v1/mfg/commands/collaboration_plan.publish": {
       "post": {
         "description": "Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
@@ -46681,6 +47408,477 @@
           }
         },
         "summary": "What became of subcontract_order.issue sent with this idempotency key (动作对账)",
+        "tags": [
+          "mfg"
+        ]
+      }
+    },
+    "/api/brant/v1/mfg/subcontracts": {
+      "get": {
+        "operationId": "mfg.subcontract_order.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "plan_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "factory_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "commitment_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "number",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "subcontracts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "commitment_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "factory_party_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "issued_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "minor_units": {
+                            "type": "integer"
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "operation_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_line_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "owner_actor_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "plan_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "processing_fee_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          },
+                          "sku_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "spec_revision": {
+                            "type": "integer"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "subcontract_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the subcontract orders the caller sees, most recently issued first, each with its formal number (absent for one issued before subcontract orders were numbered) and what its issue bound: plan and operation, factory, SKU, quantity, processing fee, the sales order line it serves and the purchase commitment it cites; plan_id, factory_id, order_id and commitment_id keep the subcontracts that name them, number the one that has this number, q those whose ID or number contains the text (?status=, ?plan_id=, ?factory_id=, ?order_id=, ?commitment_id=, ?number=, ?q=, ?after=, ?limit=)",
+        "tags": [
+          "mfg"
+        ]
+      }
+    },
+    "/api/brant/v1/mfg/subcontracts/{id}": {
+      "get": {
+        "operationId": "mfg.subcontract_order.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "commitment_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "currency": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "factory_party_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "issued_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "issued_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "minor_units": {
+                      "type": "integer"
+                    },
+                    "number": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "operation_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "order_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "order_line_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "order_revision": {
+                      "type": "integer"
+                    },
+                    "plan_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "processing_fee_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "progress": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "operation_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "progress_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "recorded_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "reported_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "quantity": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "row_version": {
+                      "type": "integer"
+                    },
+                    "sku_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "spec_revision": {
+                      "type": "integer"
+                    },
+                    "status": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "subcontract_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "unit_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "unit_revision": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A subcontract order: its formal number (absent for one issued before subcontract orders were numbered), status, what its issue bound — plan and operation, factory, SKU specification, quantity, processing fee, the sales order line and revision it serves, the purchase commitment it cites — who issued it and when, and the factory's progress claims recorded on it, oldest first (a claim is not a stock receipt or a quality release)",
         "tags": [
           "mfg"
         ]
@@ -61309,6 +62507,165 @@
         ]
       }
     },
+    "/api/brant/v1/stk/balances/{sku_id}/{location_id}/{batch_id}/{custody_kind}": {
+      "get": {
+        "operationId": "stk.stock_balance.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sku_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "location_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "custody_kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "available": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "batch_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "currency": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "custody_kind": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "location_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "minor_units": {
+                      "type": "integer"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "on_hand": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "reserved": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "row_version": {
+                      "type": "integer"
+                    },
+                    "sku_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "unit_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "unit_revision": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A stock balance the caller sees: on hand, reserved and available now, in its unit, with the currency of its cost; not its movements",
+        "tags": [
+          "stk"
+        ]
+      }
+    },
     "/api/brant/v1/stk/commands/reservation.place": {
       "post": {
         "description": "Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
@@ -63420,6 +64777,534 @@
           }
         },
         "summary": "What became of stock.receive sent with this idempotency key (动作对账)",
+        "tags": [
+          "stk"
+        ]
+      }
+    },
+    "/api/brant/v1/stk/movements": {
+      "get": {
+        "operationId": "stk.stock_movement.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "document_type",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "number",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sku_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "location_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "custody_kind",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_kind",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "movements": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "batch_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "custody_kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "location_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "movement_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "owner_actor_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "recorded_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "sku_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "source_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "source_kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "source_line_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the stock movements the caller sees — those whose owner (who recorded it) is within the caller's data scope; seeing a balance does not show its movements — most recent first by the movement's time, each with its formal number (a goods receipt, goods issue or stock adjustment; absent for one recorded before stock documents were numbered, and for a shipment issue or a handover, which take none); kind or document_type (stock_receipt, stock_issue, stock_adjustment) keep those kinds, number the movement with this number, sku_id, location_id, batch_id and custody_kind the balances they name, source_kind and source_id those that cite the source (a shipment: ful_shipment_line and its ID), from (included) and until (excluded) bound the movement's time, q keeps those whose ID or number contains the text (?kind=, ?document_type=, ?number=, ?sku_id=, ?location_id=, ?batch_id=, ?custody_kind=, ?source_kind=, ?source_id=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
+        "tags": [
+          "stk"
+        ]
+      }
+    },
+    "/api/brant/v1/stk/movements/{id}": {
+      "get": {
+        "operationId": "stk.stock_movement.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "allocations": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount_minor": {
+                            "type": "integer"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "layer_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "layer_movement_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "minor_units": {
+                            "type": "integer"
+                          },
+                          "quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "batch_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "cost_layer": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "currency": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "layer_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "minor_units": {
+                          "type": "integer"
+                        },
+                        "original_quantity": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "price_basis_quantity": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "received_at": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "remaining_quantity": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "unit_cost_minor": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "custody_kind": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "kind": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "location_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "movement_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "number": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "owner_actor_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "quantity": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "reason": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "recorded_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "sku_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "source_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "source_kind": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "source_line_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "total_cost_minor": {
+                      "type": "integer"
+                    },
+                    "unit_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "unit_revision": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A stock movement whose owner (who recorded it) is within the caller's data scope: its formal number, kind, balance, quantity, source, reason, who recorded it and its time; and its cost: the FIFO cost layer an inbound movement opened with what remains of it now, or what an outbound movement took of each layer with each amount and their total, naming the inbound movement that opened a layer only when the caller sees that movement",
         "tags": [
           "stk"
         ]

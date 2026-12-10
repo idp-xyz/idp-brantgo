@@ -44,6 +44,7 @@ const (
 	CommandGetBalance     = "stock.balance.get"
 	CommandGetReservation = "reservation.get"
 	CommandListMovements  = "stock.movement.list"
+	CommandGetMovement    = "stock.movement.get"
 	CommandAudit          = "stk.audit"
 	PermissionRead        = "stk.read"
 	PermissionAudit       = "stk.audit"
@@ -320,7 +321,8 @@ type MovementView struct {
 	At           string
 }
 
-// Queries are the in-process reads. They are not HTTP routes.
+// Queries are the in-process reads. GetBalance is also the HTTP read
+// GET /stk/balances/{sku_id}/{location_id}/{batch_id}/{custody_kind} (S7-12 follow-up).
 type Queries interface {
 	GetSetting(ctx context.Context) (SettingView, error)
 	GetBalance(ctx context.Context, key BalanceKey) (BalanceView, error)

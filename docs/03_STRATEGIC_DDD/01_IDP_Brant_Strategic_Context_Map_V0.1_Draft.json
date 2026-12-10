@@ -1061,7 +1061,26 @@
         "SubcontractOrderIssued",
         "OperationProgressRecorded"
       ],
-      "queries": [],
+      "queries": [
+        {
+          "name": "mfg.subcontract_order.list",
+          "route": "GET /api/brant/v1/mfg/subcontracts",
+          "permission": "mfg.read",
+          "audited": true
+        },
+        {
+          "name": "mfg.subcontract_order.get",
+          "route": "GET /api/brant/v1/mfg/subcontracts/{id}",
+          "permission": "mfg.read",
+          "audited": true
+        },
+        {
+          "name": "mfg.collaboration_plan.get",
+          "route": "GET /api/brant/v1/mfg/collaboration_plans/{id}",
+          "permission": "mfg.read",
+          "audited": true
+        }
+      ],
       "invariants": [],
       "boundary": "不拥有自有车间完整制造（MRP／MES）；外厂上报完成只是来源声明，不形成合格库存或客户交付。",
       "decision": "仅在客户选择供料或工序委外组合时启用；Python 无实现。 S6（2026-11-20，S6-D02）：公司级启用开关 mfg.module.configure（管理员、仅人工，默认关闭；关闭时返回 DEPENDENCY_NOT_SUPPORTED）。协作计划状态为草稿、已发布、执行中、暂停、完成、取消；委外单状态为已签发、执行中、完成、取消。operation.record_progress 只记录外厂来源声明，不形成合格库存或客户交付。R23 读取 PUR 的委外需求（加工量不算销售需求），R25 向 QLT 提供受检种类 mfg_subcontract_operation，R42 向 STK 交接并区分转移、耗用、退回与损耗。",
@@ -1162,6 +1181,24 @@
           "route": "—（进程内查询，STK api，CostLayerRef v1）",
           "permission": "—",
           "audited": false
+        },
+        {
+          "name": "stk.stock_movement.list",
+          "route": "GET /api/brant/v1/stk/movements",
+          "permission": "stk.read",
+          "audited": true
+        },
+        {
+          "name": "stk.stock_movement.get",
+          "route": "GET /api/brant/v1/stk/movements/{id}",
+          "permission": "stk.read",
+          "audited": true
+        },
+        {
+          "name": "stk.stock_balance.get",
+          "route": "GET /api/brant/v1/stk/balances/{sku_id}/{location_id}/{batch_id}/{custody_kind}",
+          "permission": "stk.read",
+          "audited": true
         }
       ],
       "invariants": [],
@@ -1504,7 +1541,20 @@
         "RemedyDecided",
         "ClaimClosed"
       ],
-      "queries": [],
+      "queries": [
+        {
+          "name": "clm.claim.list",
+          "route": "GET /api/brant/v1/clm/claims",
+          "permission": "clm.read",
+          "audited": true
+        },
+        {
+          "name": "clm.claim.get",
+          "route": "GET /api/brant/v1/clm/claims/{id}",
+          "permission": "clm.read",
+          "audited": true
+        }
+      ],
       "invariants": [],
       "boundary": "退货不抹去原发货，也不隐式创建补发；财务与库存仍由原模块受控维护。",
       "decision": "首发最小：客诉、退货／贷项／退款及来源关联。 S6（2026-11-20，S6-D03）：ClaimCase 是唯一聚合根，ReturnRecord 与 Remedy 是其子实体，同一客诉案件行锁串行全部迁移。同一已确认出运行可有多笔客诉，未拒绝案件的累计退货不超过 ShipmentLineRef 数量，超出返回 CLAIM_RETURN_EXCEEDS_SHIPPED；R1 退货只是 CLM 事实，不写 STK，不改原出运。remedy.decide 与 claim.close 仅人工，且独立于开案人（INDEPENDENT_REVIEW_REQUIRED）；remedy.decide 在订单审核人与信用经理，不在管理员。R35 CreditRequest v1 由 STL 在 credit_note.request 与 fund.record（kind=refund）的事务前读取，核对获批补救及订单、相对方、币种与金额上限，并在 brant_stl 禁止同一获批补救再次贷项或退款（CLAIM_REMEDY_ALREADY_SETTLED）；不设自动过账的收件箱消费方。未决案件使经营结果的 claims 维 unmet，阻断 order_result.close。",

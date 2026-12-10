@@ -57,6 +57,8 @@ type Subcontract struct {
 	SubjectHash   string
 	OwnerTeam     string
 	OpenedAt      time.Time
+	OpenedByKind  string
+	OpenedByID    string
 }
 
 // Handover is the association of one stock movement to a subcontract.
@@ -283,12 +285,12 @@ func LoadSubcontract(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	err := exec.QueryRow(ctx, `SELECT subcontract_id, status, row_version, plan_id, operation_id, quantity::text, unit_id, unit_revision,
 		currency_code, minor_units, processing_fee_minor, factory_party_id, sku_id, spec_revision, commitment_id, order_id, order_line_id,
 		order_revision, order_hash, subject_hash, issue_hash, request_hash, owner_actor_id, coalesce(owner_team_id, ''), opened_at,
-		coalesce(number, '')
+		coalesce(number, ''), opened_by_kind, opened_by_id
 		FROM brant_mfg.subcontract_order WHERE tenant_id = $1 AND company_id = $2 AND subcontract_id = $3`+string(lock),
 		t, c, id).Scan(&s.Order.ID, &s.Order.Status, &s.Order.Version, &s.Order.PlanID, &s.Order.OperationID, &q, &s.Order.UnitID,
 		&s.UnitRevision, &s.Currency, &minor, &s.FeeMinor, &s.FactoryID, &s.SkuID, &s.SpecRevision, &commitment, &s.OrderID, &s.OrderLineID,
 		&s.OrderRevision, &s.OrderHash, &s.SubjectHash, &s.Order.IssueHash, &s.Order.RequestHash, &s.Order.OwnerActor, &s.OwnerTeam, &s.OpenedAt,
-		&s.Order.Number)
+		&s.Order.Number, &s.OpenedByKind, &s.OpenedByID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -311,7 +313,8 @@ func LoadSubcontract(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 
 func loadProgress(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, s *Subcontract) error {
 	t, c := scope2(scope)
-	rows, err := exec.Query(ctx, `SELECT progress_id, operation_id, progress_kind, quantity::text, unit_id, request_hash, actor_id
+	rows, err := exec.Query(ctx, `SELECT progress_id, operation_id, progress_kind, quantity::text, unit_id, request_hash, actor_id,
+		actor_kind, reported_at
 		FROM brant_mfg.operation_progress WHERE tenant_id = $1 AND company_id = $2 AND subcontract_id = $3 ORDER BY reported_at, progress_id`,
 		t, c, s.Order.ID)
 	if err != nil {
@@ -321,9 +324,10 @@ func loadProgress(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	for rows.Next() {
 		var p subcontract.Progress
 		var q string
-		if err = rows.Scan(&p.ID, &p.Operation, &p.Kind, &q, &p.UnitID, &p.Hash, &p.ActorID); err != nil {
+		if err = rows.Scan(&p.ID, &p.Operation, &p.Kind, &q, &p.UnitID, &p.Hash, &p.ActorID, &p.ActorKind, &p.ReportedAt); err != nil {
 			return err
 		}
+		p.ReportedAt = kernel.Instant(p.ReportedAt)
 		if p.Quantity, err = quantity(q); err != nil {
 			return err
 		}

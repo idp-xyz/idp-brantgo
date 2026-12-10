@@ -58,6 +58,7 @@ const (
 	CommandDecideRemedy   = "remedy.decide"
 	CommandCloseClaim     = "claim.close"
 	CommandGetClaim       = "claim.get"
+	CommandListClaims     = "claim.list"
 	CommandAudit          = "clm.audit"
 	PermissionRead        = "clm.read"
 	PermissionAudit       = "clm.audit"
@@ -174,9 +175,11 @@ type RemedyView struct {
 	DecidedAt   time.Time
 }
 
-// ClaimView is a claim as claim.get shows it. There is no HTTP route for this read: the Context
-// Map lists no CLM query. Number is the claim's formal number (S7-12; POL document type claim),
-// taken as it was opened and never changed; empty for a claim opened before claims were numbered.
+// ClaimView is a claim as claim.get shows it, in process and over HTTP as GET /clm/claims/{id}
+// (S7-12 follow-up, ADR-BR-NUM-007). Number is the claim's formal number (S7-12; POL document type
+// claim), taken as it was opened and never changed; empty for a claim opened before claims were
+// numbered. OrderLineID, SkuID and SpecRevision are what the confirmed shipment line it was opened on
+// shipped, with ShippedQuantity.
 type ClaimView struct {
 	ClaimID         string
 	Number          string
@@ -186,6 +189,9 @@ type ClaimView struct {
 	CustomerID      string
 	ShipmentID      string
 	ShipmentLineID  string
+	OrderLineID     string
+	SkuID           string
+	SpecRevision    int64
 	ShippedQuantity string
 	UnitID          string
 	Currency        string
@@ -239,7 +245,7 @@ type Commands interface {
 	CloseClaim(ctx context.Context, cmd CloseClaim) (Receipt, error)
 }
 
-// Queries is CLM's audited read side. GetClaim is in-process only.
+// Queries is CLM's audited read side. GetClaim is also the HTTP read GET /clm/claims/{id}.
 type Queries interface {
 	// GetClaim returns a claim the caller sees, audited as claim.get (clm.read): NOT_FOUND otherwise.
 	GetClaim(ctx context.Context, claimID string) (ClaimView, error)

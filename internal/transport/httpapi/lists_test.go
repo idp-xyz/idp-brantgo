@@ -1,6 +1,10 @@
 package httpapi
 
-import "testing"
+import (
+	"testing"
+
+	"go.idp.xyz/idp-bento-go/application"
+)
 
 // The list reads of the costing, cost BOM and style pages (S7-06 unit F) refuse a malformed query
 // at the transport, before the context is asked: a parameter the route does not have (another
@@ -22,6 +26,44 @@ func TestCostingAndStyleListRoutesRefuseMalformedQueries(t *testing.T) {
 		}
 		if a := call(t, h, "GET", route, "", ""); a.status != 401 {
 			t.Errorf("%s without a token: %d %v", route, a.status, a.body)
+		}
+	}
+}
+
+// The reads of MFG, STK and CLM (S7-12 follow-up, ADR-BR-NUM-007) are routed only when the context
+// is composed, and their lists refuse a malformed query at the transport, before the context is
+// asked: a parameter the route does not have (another of the three lists' filters included), a
+// repeated or an empty one, and a limit outside 1 to 200. Every read needs a token.
+func TestDocumentReadRoutesRefuseMalformedQueries(t *testing.T) {
+	reads := []string{"/api/brant/v1/mfg/subcontracts", "/api/brant/v1/mfg/subcontracts/sc.1", "/api/brant/v1/mfg/collaboration_plans/plan.1",
+		"/api/brant/v1/stk/movements", "/api/brant/v1/stk/movements/mv.1", "/api/brant/v1/stk/balances/sku.1/loc.1/batch.1/own_warehouse",
+		"/api/brant/v1/clm/claims", "/api/brant/v1/clm/claims/claim.1"}
+	without := newServer(t, &fakeINQ{})
+	for _, path := range reads {
+		if a := call(t, without, "GET", path, "Bearer good", ""); a.status != 404 || a.body["code"] != "NOT_FOUND" {
+			t.Errorf("%s without its context composed: %d %v", path, a.status, a.body)
+		}
+	}
+	h, err := New(Config{EVD: struct{ EVD }{}, PTY: struct{ PTY }{}, CAT: struct{ CAT }{}, INQ: &fakeINQ{}, POL: struct{ POL }{}, REF: struct{ REF }{},
+		SUP: struct{ SUP }{}, CST: struct{ CST }{}, TRD: struct{ TRD }{}, PUR: struct{ PUR }{}, STK: struct{ STK }{}, MFG: struct{ MFG }{},
+		CLM: struct{ CLM }{}, Verifier: tokens{"Bearer good": alice}, Clock: application.Clock(fixedClock{})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range reads {
+		if a := call(t, h, "GET", path, "", ""); a.status != 401 || a.body["code"] != "UNAUTHENTICATED" {
+			t.Errorf("%s without a token: %d %v", path, a.status, a.body)
+		}
+	}
+	for route, foreign := range map[string]string{
+		"/api/brant/v1/mfg/subcontracts": "kind=receive",
+		"/api/brant/v1/stk/movements":    "status=open",
+		"/api/brant/v1/clm/claims":       "plan_id=plan.1",
+	} {
+		for _, query := range []string{foreign, "owner=u1", "number=A&number=B", "q=", "after=a&after=b", "after=", "limit=0", "limit=201", "limit=x"} {
+			if a := call(t, h, "GET", route+"?"+query, "Bearer good", ""); a.status != 422 || a.body["code"] != "SCHEMA_INVALID" {
+				t.Errorf("%s?%s: %d %v", route, query, a.status, a.body)
+			}
 		}
 	}
 }

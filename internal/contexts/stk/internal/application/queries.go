@@ -68,7 +68,9 @@ func (s Service) GetReservation(ctx context.Context, id string) (api.Reservation
 	return view, err
 }
 
-// ListMovements returns the movements of a balance the actor can see, oldest first.
+// ListMovements returns the movements of a balance the actor can see, oldest first: of them, those
+// whose owner the actor sees, as every read of a movement decides (the owner's decision of
+// 2026-12-10). Seeing the balance does not show the movements others recorded on it.
 func (s Service) ListMovements(ctx context.Context, key api.BalanceKey) ([]api.MovementView, error) {
 	if err := key.Validate(); err != nil {
 		return nil, err
@@ -87,12 +89,15 @@ func (s Service) ListMovements(ctx context.Context, key api.BalanceKey) ([]api.M
 		if err != nil {
 			return err
 		}
-		view = make([]api.MovementView, len(rows))
-		for i, m := range rows {
-			view[i] = api.MovementView{MovementID: m.ID, Number: m.Number, Kind: m.Kind, SkuID: m.Key.SKU, LocationID: m.Key.Location, BatchID: m.Key.Batch,
+		view = make([]api.MovementView, 0, len(rows))
+		for _, m := range rows {
+			if !d.Sees(m.OwnerActor, m.OwnerTeam) {
+				continue
+			}
+			view = append(view, api.MovementView{MovementID: m.ID, Number: m.Number, Kind: m.Kind, SkuID: m.Key.SKU, LocationID: m.Key.Location, BatchID: m.Key.Batch,
 				CustodyKind: m.Key.Custody, Quantity: textDec(m.Quantity), UnitID: m.UnitID, UnitRevision: m.UnitRev,
 				SourceKind: m.SourceKind, SourceID: m.SourceID, SourceLineID: m.SourceLine, Reason: m.Reason,
-				At: kernel.FormatTimestamp(m.At)}
+				At: kernel.FormatTimestamp(m.At)})
 		}
 		return nil
 	})

@@ -74,3 +74,33 @@ func TestHalfUpCostIsAnIntegerMinorAmount(t *testing.T) {
 		t.Fatal("a fractional minor unit was accepted")
 	}
 }
+
+// A period of the movement list is bounded by any instant a timestamp names, the zero instant
+// 0001-01-01T00:00:00Z included: Period says a bound is set apart from its value, so the zero instant
+// is never read as "not set" (which would widen until=0001-01-01T00:00:00Z to every movement). An
+// empty period — from at or after until — is refused at /until.
+func TestAMovementPeriodIsBoundedByTheInstantsItNames(t *testing.T) {
+	const zero = "0001-01-01T00:00:00Z"
+	for _, q := range []MovementListQuery{{Until: zero}, {From: zero}, {From: zero, Until: "0001-01-01T00:00:00.000001Z"}} {
+		if err := q.Validate(); err != nil {
+			t.Fatalf("%+v: %v", q, err)
+		}
+		from, until := q.Period()
+		if (from != nil) != (q.From != "") || (until != nil) != (q.Until != "") {
+			t.Fatalf("%+v: period %v %v", q, from, until)
+		}
+		if from != nil && !from.IsZero() || until != nil && q.Until == zero && !until.IsZero() {
+			t.Fatalf("%+v: the zero instant read as %v %v", q, from, until)
+		}
+	}
+	if from, until := (MovementListQuery{}).Period(); from != nil || until != nil {
+		t.Fatalf("no period: %v %v", from, until)
+	}
+	for _, q := range []MovementListQuery{{From: zero, Until: zero}, {From: "2026-01-02T00:00:00Z", Until: "2026-01-02T00:00:00.000000Z"},
+		{From: "2026-01-02T00:00:00Z", Until: "2026-01-01T00:00:00Z"}} {
+		rej, ok := kernel.AsRejection(q.Validate())
+		if !ok || rej.Code != kernel.CodeSchemaInvalid || rej.Fields[0].Path != "/until" {
+			t.Fatalf("%+v: %v", q, q.Validate())
+		}
+	}
+}

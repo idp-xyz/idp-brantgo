@@ -23,10 +23,11 @@ type Module struct {
 }
 
 var (
-	_ api.Commands   = (*Module)(nil)
-	_ api.Queries    = (*Module)(nil)
-	_ api.Auditor    = (*Module)(nil)
-	_ api.Reconciler = (*Module)(nil)
+	_ api.Commands    = (*Module)(nil)
+	_ api.Queries     = (*Module)(nil)
+	_ api.Auditor     = (*Module)(nil)
+	_ api.Reconciler  = (*Module)(nil)
+	_ api.ListQueries = (*Module)(nil)
 )
 
 // OrderProfiles is MFG's port to TRD's OrderProfile v1 (S7-03).

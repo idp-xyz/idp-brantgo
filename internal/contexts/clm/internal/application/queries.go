@@ -13,7 +13,8 @@ import (
 
 func viewOf(c *claim.Case) api.ClaimView {
 	v := api.ClaimView{ClaimID: c.ID, Number: c.Number, Status: c.Status, RowVersion: c.Version, OrderID: c.OrderID, CustomerID: c.CustomerID,
-		ShipmentID: c.ShipmentID, ShipmentLineID: c.LineID, ShippedQuantity: postgres.Text(c.Shipped), UnitID: c.UnitID,
+		ShipmentID: c.ShipmentID, ShipmentLineID: c.LineID, OrderLineID: c.OrderLineID, SkuID: c.SkuID, SpecRevision: c.SpecRevision,
+		ShippedQuantity: postgres.Text(c.Shipped), UnitID: c.UnitID,
 		Currency: c.Currency.Code(), MinorUnits: c.Currency.MinorUnits(), Reason: c.Reason, EvidenceIDs: append([]string(nil), c.Evidence...),
 		OpenedBy: c.Opened.By, OpenedAt: c.Opened.At}
 	for _, r := range c.Returns {
@@ -49,11 +50,10 @@ func (s Service) GetClaim(ctx context.Context, claimID string) (api.ClaimView, e
 		if err != nil {
 			return err
 		}
-		if c == nil {
+		// A claim outside the caller's data scope is answered as a missing one, at the same path:
+		// the answer does not tell whether it exists.
+		if c == nil || !d.Sees(c.OwnerActor, c.OwnerTeam) {
 			return kernel.Reject(kernel.CodeNotFound, "/claim_id", "")
-		}
-		if err = seen(d, c.OwnerActor, c.OwnerTeam); err != nil {
-			return err
 		}
 		view = viewOf(c)
 		return nil
@@ -76,11 +76,10 @@ func (s Service) ResolveCreditRequest(ctx context.Context, claimID, remedyID str
 		if err != nil {
 			return err
 		}
-		if c == nil {
+		// A claim outside the caller's data scope is answered as a missing one, at the same path:
+		// the answer does not tell whether it exists.
+		if c == nil || !d.Sees(c.OwnerActor, c.OwnerTeam) {
 			return kernel.Reject(kernel.CodeNotFound, "/claim_id", "")
-		}
-		if err = seen(d, c.OwnerActor, c.OwnerTeam); err != nil {
-			return err
 		}
 		if c.Remedy == nil || c.Remedy.ID != remedyID {
 			return kernel.Reject(kernel.CodeNotFound, "/remedy_id", "")

@@ -1,0 +1,172 @@
+{
+  "recorded_at": "2026-12-10T05:12:23Z",
+  "recorded_by": "Archive unit s7-12e-docs. Documents only: it changed no Go file, test, migration, script or contract, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code unit's runs on 1f770a4 as its report and the ends of its logs give them, and the lead's make check and demo-copy run as the lead gave them. The scripted evaluation's summary.md and report.json are copied as the harness wrote them (no trials/ directory, no process log). The archive unit ran gh to read pull request #33 and its runs, compared the OpenAPI file of 1f770a4 with that of 9f5984a, and ran the archive builder, make allowlist and make check on its own commit.",
+  "archive_version": "1.25",
+  "archive_date": "2026-12-10",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20
+  },
+  "git": {
+    "branch": "s7/12e-docs",
+    "code_branch": "s7/12e-reads",
+    "code_commits": [
+      "e8a3b36",
+      "3f08f66",
+      "1b50cea",
+      "d4890fd",
+      "167bc6e",
+      "43fd86c",
+      "a7b8cb2",
+      "b50fe29",
+      "9259a51",
+      "55e99d9",
+      "1f770a4"
+    ],
+    "code_tip": "1f770a48e6b039285a550cce0b08d704081848f3",
+    "tree_commit_when_recorded": "1f770a48e6b039285a550cce0b08d704081848f3",
+    "base": "9f5984ac9a35fc9fc0aeb3950b74123571f2eaac",
+    "base_is": "main, the merge of pull request #33 (S7-12 batch 4 and archive V1.24)",
+    "on_main": false,
+    "pushed": false,
+    "repository": "idp-xyz/idp-brantgo",
+    "review": "one independent review by an agent (read-only, not a person): no high defect; its findings were addressed in one round (b50fe29: the zero instant bounds a movement period; 9259a51: a claim outside the caller's data scope is answered as a missing one, also to STL commands citing it; 55e99d9: tests for another tenant, AI and system actors, every schema member, unseen as missing), and 1f770a4 builds the owner's decision of 2026-12-10 on stock movement visibility; this snapshot includes all four"
+  },
+  "decisions": {
+    "owner_2026_12_09": {
+      "words": "同意改成100，然后做三个模块的读取接口",
+      "what": "local test containers start with CI's 100 connections (scripts/dev-postgres.sh, BRANT_PG_MAX_CONNECTIONS overrides); the HTTP reads of MFG, STK and CLM are built (ADR-BR-NUM-007)"
+    },
+    "owner_2026_12_10": {
+      "words": "同意，按你的建议改",
+      "adr": "ADR-BR-NUM-008",
+      "proposed_by": "the lead",
+      "what": "a stock movement is visible to whoever sees its own owner, as every other document; seeing a balance does not show its movements; an own outbound movement keeps its allocations and total, the layer it took from is a reference only (layer_id; layer_movement_id only to a caller who sees that receipt); the balance read (quantities) unchanged",
+      "why": "the branch's first rule, the movement's owner or its balance's owner, showed whoever sees a balance others' movements, their cost, FUL's shipment lines and MFG's handover legs"
+    },
+    "lead": "FUL's shipment read and STL's order result keep showing a shipment issue's movement ID and total cost inside their own documents, under those documents' visibility (the shipment's own cost); left as is"
+  },
+  "reads": {
+    "mfg.read": [
+      "mfg.subcontract_order.list GET /api/brant/v1/mfg/subcontracts",
+      "mfg.subcontract_order.get GET /api/brant/v1/mfg/subcontracts/{id}",
+      "mfg.collaboration_plan.get GET /api/brant/v1/mfg/collaboration_plans/{id}"
+    ],
+    "stk.read": [
+      "stk.stock_movement.list GET /api/brant/v1/stk/movements (audit name stock.movement.list)",
+      "stk.stock_movement.get GET /api/brant/v1/stk/movements/{id}",
+      "stk.stock_balance.get GET /api/brant/v1/stk/balances/{sku_id}/{location_id}/{batch_id}/{custody_kind}"
+    ],
+    "clm.read": [
+      "clm.claim.list GET /api/brant/v1/clm/claims",
+      "clm.claim.get GET /api/brant/v1/clm/claims/{id}"
+    ],
+    "catalogue": "165 reads (157 before)",
+    "openapi": "against 9f5984a only these eight paths are added; every existing path and component is unchanged (compared as JSON by the archive unit)"
+  },
+  "main": {
+    "pull_request": 33,
+    "title": "Settlement documents take formal numbers (all 26 types numbered); a QLT race fixed; archive V1.24",
+    "pr_branch": "s7/12d-docs",
+    "pr_head": "8d07c4b78b9d8d9e83cfacf6eed85eb404fd9c90",
+    "pr_checks": "32 of 32 SUCCESS",
+    "merged_at": "2026-12-10T02:54:04Z",
+    "merge_commit": "9f5984ac9a35fc9fc0aeb3950b74123571f2eaac",
+    "branch_runs_on_8d07c4b": {
+      "push": "48457062344, attempt 1, success, 16 of 16 (2026-12-10T02:30:51Z to 02:39:49Z)",
+      "pull_request": "48457081602, attempt 1, success, 16 of 16 (2026-12-10T02:30:58Z to 02:44:17Z)"
+    },
+    "push_run": 48460184507,
+    "push_run_attempt": 1,
+    "push_run_status": "completed",
+    "push_run_conclusion": "success",
+    "push_run_jobs": "16 of 16 success",
+    "push_run_created": "2026-12-10T02:54:07Z",
+    "push_run_finished": "2026-12-10T03:02:48Z",
+    "what": "S7-12 batch 4: statements, credit notes, receipt and payment vouchers, charges and payable adjustments numbered; f4a90fc (QLT); archive V1.24"
+  },
+  "gates_by": "the code unit, on 1f770a4 with a clean tree, on this host, PostgreSQL 16 container brant-pg16-s712e (port 56840), created again by the changed scripts/dev-postgres.sh with no override (SHOW max_connections 100 at creation, before and after the integration run) and removed with its volume afterwards; the lead ran CI=true make check on 1f770a4 again (exit 0) and applied the three migrations with scripts/pg-prepare.sh to a copy of the owner's demo database (3 applied, then 0)",
+  "scripted_evaluation": {
+    "folder": "05_scripted_eval-20261210T045345Z",
+    "trials": 85,
+    "passed": 85,
+    "families": 17,
+    "bundle_q01_agent_sha256": "145cf2ae0bfa319c568745adfdb43f49fd849f56432ee307da32dc5776251c21",
+    "kind": "scripted model, not the live model service"
+  },
+  "operator_note": "mfg/000003, stk/000003 and clm/000003 only create indexes, with plain CREATE INDEX (not CONCURRENTLY). brant-migrate runs a file in one transaction, so brant_mfg.subcontract_order, brant_stk.stock_movement and brant_clm.claim_case are each held in SHARE mode from the first index statement of its file until the file commits (no lock_timeout): no subcontract order, stock movement (also those a shipment confirmation or a material handover writes) or claim is written meanwhile; reads go on. No column and no grant changes. In the owner's demo data only actors holding a role template with mfg.read, stk.read and clm.read can use the reads (the lead); the actors granted by hand cannot.",
+  "migrations_sha256": {
+    "migrations/mfg/000003_mfg_subcontract_listing.sql": "20f60d10bba3a479e40732e95ff49e76118edfe7f7a401926dfc1d9a930ad655",
+    "migrations/stk/000003_stk_movement_listing.sql": "34c20f07dfc27a1e607f9f1dc4f0206bccf6ce9950d2b1338f0dc5e2ab3e686e",
+    "migrations/clm/000003_clm_claim_listing.sql": "f42398382ec5cc053a1fa70dd26e1069a7e1148d5d656bc8395b0efe0331ed82"
+  },
+  "not_executed": [
+    "GitHub Actions on the code branch or on this version (nothing was pushed)",
+    "any gate by the archive unit itself except the archive builder, make allowlist and make check on its own commit",
+    "make race",
+    "make load",
+    "make drill",
+    "make ai-eval-live",
+    "make eer-live",
+    "the workbench pages (in the frontend repository; nothing of them is evidence here)",
+    "an upgrade of a tenant's own database; the lead applied the three migrations to a copy of the owner's demo database, which is a run on demo data, not a release"
+  ],
+  "source_manifest": {
+    "file": "02_go_source_manifest.txt",
+    "files": 1747,
+    "go_files": 1584,
+    "sql_files": 156,
+    "against_25_S7_SETTLEMENT_NUMBERS_EVIDENCE": {
+      "changed": [
+        "cmd/brant-migrate/main_test.go",
+        "internal/bootstrap/cst_list_integration_test.go",
+        "internal/contexts/clm/api/api.go",
+        "internal/contexts/clm/internal/application/application.go",
+        "internal/contexts/clm/internal/application/queries.go",
+        "internal/contexts/clm/module.go",
+        "internal/contexts/mfg/api/api.go",
+        "internal/contexts/mfg/internal/adapters/postgres/store.go",
+        "internal/contexts/mfg/internal/application/application.go",
+        "internal/contexts/mfg/internal/application/queries.go",
+        "internal/contexts/mfg/internal/domain/subcontract/order.go",
+        "internal/contexts/mfg/module.go",
+        "internal/contexts/stk/api/api.go",
+        "internal/contexts/stk/api/api_test.go",
+        "internal/contexts/stk/internal/adapters/postgres/store.go",
+        "internal/contexts/stk/internal/application/application.go",
+        "internal/contexts/stk/internal/application/queries.go",
+        "internal/contexts/stk/module.go",
+        "internal/transport/httpapi/claims.go",
+        "internal/transport/httpapi/lists.go",
+        "internal/transport/httpapi/lists_test.go",
+        "internal/transport/httpapi/manufacturing.go",
+        "internal/transport/httpapi/openapi.go",
+        "internal/transport/httpapi/server.go",
+        "internal/transport/httpapi/stock.go",
+        "scripts/dev-postgres.sh"
+      ],
+      "added": [
+        "internal/bootstrap/clm_list_integration_test.go",
+        "internal/bootstrap/document_read_schema_integration_test.go",
+        "internal/bootstrap/mfg_list_integration_test.go",
+        "internal/bootstrap/stk_list_integration_test.go",
+        "internal/contexts/clm/api/lists.go",
+        "internal/contexts/clm/internal/adapters/postgres/lists.go",
+        "internal/contexts/clm/internal/application/lists.go",
+        "internal/contexts/mfg/api/lists.go",
+        "internal/contexts/mfg/internal/adapters/postgres/lists.go",
+        "internal/contexts/mfg/internal/application/lists.go",
+        "internal/contexts/stk/api/lists.go",
+        "internal/contexts/stk/internal/adapters/postgres/lists.go",
+        "internal/contexts/stk/internal/application/lists.go",
+        "migrations/clm/000003_clm_claim_listing.sql",
+        "migrations/mfg/000003_mfg_subcontract_listing.sql",
+        "migrations/stk/000003_stk_movement_listing.sql"
+      ],
+      "removed": []
+    }
+  }
+}
