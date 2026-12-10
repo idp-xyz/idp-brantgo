@@ -290,6 +290,43 @@ func TestCostRecordKeepsAssumedChargesApart(t *testing.T) {
 	}
 }
 
+// The family sums, the totals and the summary say what the run's unknown calls were charged by
+// assumption, beside the known cost and never in it; a run without an unknown call has none of
+// those members and not the line, so its report.json and summary.md are what they were.
+func TestFamilyAndTotalCostKeepAssumedChargesApart(t *testing.T) {
+	families := []*family{{name: "normal", design: []string{"BRC-001"}, goal: "g", expected: "e"},
+		{name: "an03", design: []string{"AN03"}, goal: "g", expected: "e"}}
+	trial := func(fam string, n int, c CostRecord) *TrialRecord {
+		return &TrialRecord{Family: fam, Trial: n, Pass: true, Outcome: "completed", Lifecycle: "completed", Cost: c}
+	}
+	without := &EvalRun{Trials: []*TrialRecord{trial("normal", 1, CostRecord{ModelCalls: 3, Cost: "0.02"}),
+		trial("an03", 1, CostRecord{ModelCalls: 2, Cost: "0.01"})}}
+	without.summarize(families)
+	raw, err := json.Marshal(without)
+	if err != nil || without.Totals.Cost != "0.03" || without.Totals.UnknownCalls != 0 || without.Totals.AssumedCost != "" ||
+		strings.Contains(string(raw), "unknown_calls") || strings.Contains(string(raw), "assumed_cost") ||
+		strings.Contains(without.markdown(), "unknown outcome") {
+		t.Fatalf("a run without an unknown call: %+v %v\n%s", without.Totals, err, raw)
+	}
+
+	with := &EvalRun{Trials: []*TrialRecord{
+		trial("normal", 1, CostRecord{ModelCalls: 3, Cost: "0.02", Unknown: 1, AssumedCost: "0.05"}),
+		trial("normal", 2, CostRecord{ModelCalls: 4, Cost: "0.03", Unknown: 2, AssumedCost: "0.10"}),
+		trial("an03", 1, CostRecord{ModelCalls: 2, Cost: "0.01"})}}
+	with.summarize(families)
+	normal, an03 := with.Families[0], with.Families[1]
+	if normal.Cost != "0.05" || normal.UnknownCalls != 3 || normal.AssumedCost != "0.15" || an03.Cost != "0.01" || an03.UnknownCalls != 0 ||
+		an03.AssumedCost != "" || with.Totals.Cost != "0.06" || with.Totals.UnknownCalls != 3 || with.Totals.AssumedCost != "0.15" ||
+		with.Totals.ModelCalls != 9 {
+		t.Fatalf("%+v %+v %+v", normal, an03, with.Totals)
+	}
+	md := with.markdown()
+	if !strings.Contains(md, "cost 0.06,") || !strings.Contains(md, "3 model calls of unknown outcome") ||
+		!strings.Contains(md, "charged 0.15 by assumption") || !strings.Contains(md, "not part of it: normal 3 (0.15).") {
+		t.Fatalf("summary:\n%s", md)
+	}
+}
+
 func TestPhaseCommittedNothing(t *testing.T) {
 	tr := &trial{rec: &TrialRecord{Phases: []PhaseRecord{{Name: "revise", Diagnosis: "no write: the phase ended with the task waiting_input after 5 model calls and 0 tool calls, and committed no action"}}}}
 	err := tr.phaseCommittedNothing("revise", "quote.save_draft")
