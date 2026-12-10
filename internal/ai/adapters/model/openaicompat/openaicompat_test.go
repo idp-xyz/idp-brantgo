@@ -626,13 +626,14 @@ func TestAStatusKeepsItsClassWhateverBecomesOfItsBody(t *testing.T) {
 		status     int
 		want       error
 		incomplete bool
+		retried    bool // an unavailable model: the runner asks again
 	}{
-		{"to-a-refusing-host", http.StatusTemporaryRedirect, model.ErrInvalidRequest, false},
-		{"to-a-login-page", http.StatusFound, model.ErrInvalidRequest, false},
-		{"429-then-stalled", http.StatusTooManyRequests, model.ErrUnavailable, false},
-		{"400-then-stalled", http.StatusBadRequest, model.ErrInvalidRequest, false},
-		{"204", http.StatusNoContent, model.ErrNotAnAnswer, false},
-		{"201", http.StatusCreated, model.ErrNotAnAnswer, false},
+		{"to-a-refusing-host", http.StatusTemporaryRedirect, model.ErrInvalidRequest, false, false},
+		{"to-a-login-page", http.StatusFound, model.ErrInvalidRequest, false, false},
+		{"429-then-stalled", http.StatusTooManyRequests, model.ErrUnavailable, false, true},
+		{"400-then-stalled", http.StatusBadRequest, model.ErrInvalidRequest, false, false},
+		{"204", http.StatusNoContent, model.ErrNotAnAnswer, false, false},
+		{"201", http.StatusCreated, model.ErrNotAnAnswer, false, false},
 	} {
 		c, err := New(Config{BaseURL: srv.URL + "/" + tc.mode, Model: "m", Timeout: 150 * time.Millisecond})
 		if err != nil {
@@ -642,7 +643,7 @@ func TestAStatusKeepsItsClassWhateverBecomesOfItsBody(t *testing.T) {
 		facts, _ := model.FactsOf(err)
 		if !errors.Is(err, tc.want) || errors.Is(err, model.ErrIncompleteAnswer) != tc.incomplete || errors.Is(err, model.ErrNotSent) ||
 			errors.Is(err, context.DeadlineExceeded) || facts.Status != tc.status || facts.Transport != "" ||
-			errors.Is(err, model.ErrUnavailable) != (tc.want == model.ErrUnavailable) {
+			errors.Is(err, model.ErrUnavailable) != tc.retried {
 			t.Errorf("%s: %v (incomplete %t, retried %t, facts %+v)", tc.mode, err, errors.Is(err, model.ErrIncompleteAnswer),
 				errors.Is(err, model.ErrUnavailable), facts)
 		}
