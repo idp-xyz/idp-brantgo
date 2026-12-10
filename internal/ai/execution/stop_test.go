@@ -2,6 +2,7 @@ package execution
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -61,13 +62,15 @@ func TestAModelCallEndsWithTheStop(t *testing.T) {
 	caller, stop := context.WithCancel(context.Background())
 	work, cancel := afterStop(caller, time.Hour)
 	defer cancel()
-	ended := make(chan error, 1)
+	asked, ended := make(chan struct{}), make(chan error, 1)
 	tr := &turn{r: &Runner{Model: modelFunc(func(ctx context.Context) error {
+		close(asked)
 		<-ctx.Done()
 		ended <- ctx.Err()
 		return ctx.Err()
 	})}, agent: work, stop: caller}
 	go func() { _, _ = tr.complete(model.Request{}) }()
+	<-asked
 	stop()
 	select {
 	case err := <-ended:
@@ -76,5 +79,22 @@ func TestAModelCallEndsWithTheStop(t *testing.T) {
 		}
 	case <-time.After(time.Minute):
 		t.Fatal("the stop did not cut the model call")
+	}
+}
+
+// A stop that came after ask's stop point and before the call was sent (while it was reserved) sends
+// nothing: complete does not ask the model and answers an unavailable call (nothing charged).
+func TestAStoppedRunnerSendsNoModelCall(t *testing.T) {
+	caller, stop := context.WithCancel(context.Background())
+	work, cancel := afterStop(caller, time.Hour)
+	defer cancel()
+	stop()
+	asked := false
+	tr := &turn{r: &Runner{Model: modelFunc(func(context.Context) error {
+		asked = true
+		return nil
+	})}, agent: work, stop: caller}
+	if _, err := tr.complete(model.Request{}); asked || !errors.Is(err, model.ErrUnavailable) {
+		t.Fatalf("after the stop the model was asked %v; complete answered %v", asked, err)
 	}
 }

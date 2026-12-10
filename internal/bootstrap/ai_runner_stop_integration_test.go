@@ -400,6 +400,53 @@ func TestAgentRunnerStoppedBeforeAPauseLeavesItToTheNextTurn(t *testing.T) {
 	}
 }
 
+// A model failure that comes back after the runner was told to stop keeps its class: only a call the
+// stop itself cancelled is cut (unknown). A refusal is failed and logged as the model's failure, and
+// the pause it calls for is the next turn's; an unavailable model is unavailable and not retried.
+func TestAgentRunnerKeepsTheClassOfAModelFailureAfterTheStop(t *testing.T) {
+	w := newAgentWorld(t, false)
+	r := w.runner(model.NewScripted("scripted-q01-v1"))
+	var logs bytes.Buffer
+	r.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	refused := &model.CallError{Err: fmt.Errorf("%w: status 400 invalid_request_error", model.ErrInvalidRequest),
+		Facts: model.CallFacts{Status: 400, Type: "invalid_request_error"}}
+	w.aiTask("task.stop.refused", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, budgetOf(10, 2), bundleRef(r),
+		evdapi.CommandRegisterSource)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	r.Model = stopModel{stop: stop, err: refused}
+	res := w.stoppedTurn(r, ctx, "task.stop.refused")
+	if res.Paused != "" || res.Lifecycle != tskapi.StateRunning || res.ModelCalls != 1 ||
+		res.Skipped != "the runner is stopping; the pause ("+tskapi.PauseModelUnavailable+") is left to the next turn" {
+		t.Fatalf("refused after the stop: %+v", res)
+	}
+	if calls := w.modelCalls("task.stop.refused"); len(calls) != 1 || calls[executionevidence.StateFailed] != 1 {
+		t.Fatalf("model calls %v", calls)
+	}
+	if !strings.Contains(logs.String(), `msg="model call failed"`) || !strings.Contains(logs.String(), "class=refused") {
+		t.Fatalf("the runner's log:\n%s", logs.String())
+	}
+	r.Model = model.NewScripted("scripted-q01-v1", model.Step{Err: refused})
+	if res = w.turnOn(r, "task.stop.refused"); res.Paused != tskapi.PauseModelUnavailable || res.Lifecycle != tskapi.StatePaused {
+		t.Fatalf("the next turn %+v", res)
+	}
+
+	// The model is unavailable after the stop: the call is unavailable, not cut, and not retried.
+	w.aiTask("task.stop.down", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, budgetOf(10, 2), bundleRef(r),
+		evdapi.CommandRegisterSource)
+	ctx, stop = context.WithCancel(context.Background())
+	defer stop()
+	r.Model = stopModel{stop: stop, err: &model.CallError{Err: fmt.Errorf("%w: status 503", model.ErrUnavailable), Facts: model.CallFacts{Status: 503}}}
+	res = w.stoppedTurn(r, ctx, "task.stop.down")
+	if res.Paused != "" || res.Lifecycle != tskapi.StateRunning || res.ModelCalls != 1 ||
+		res.Skipped != "the runner is stopping; the next model call is left to the next turn" {
+		t.Fatalf("unavailable after the stop: %+v", res)
+	}
+	if calls := w.modelCalls("task.stop.down"); len(calls) != 1 || calls[executionevidence.StateUnavailable] != 1 {
+		t.Fatalf("model calls %v", calls)
+	}
+}
+
 // Stopped before it sends what a person approved, the runner sends nothing in that turn — stopped
 // before the resume on the grant, after it, or while it reconciles the task's actions — and the next
 // turn sends exactly the approved request.

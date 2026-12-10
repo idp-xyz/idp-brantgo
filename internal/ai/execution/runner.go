@@ -732,10 +732,12 @@ func (t *turn) tools() ([]model.Tool, map[string]policy.Delegation, error) {
 // then the task pauses (BC-AT26). A call that does not succeed is logged once, with its class and
 // the port's status facts, and traced the same way.
 //
-// Once the runner was told to stop (t.stop ended) no call is made (halt), and a call under way is
-// cut: it is settled as a timed-out one is — its outcome unknown, the service may have answered and
-// charged — and neither logged nor traced as the model's failure. The turn ends there, Skipped
-// saying why.
+// Once the runner was told to stop (t.stop ended) no call is made (halt; complete checks again after
+// the reservation: a call reserved and not sent is settled unavailable, nothing charged), and a call
+// under way is cut: the stop cancels it, and a call that ends with that cancellation is settled as a
+// timed-out one is — its outcome unknown, the service may have answered and charged — and neither
+// logged nor traced as the model's failure. A call that failed otherwise keeps its class, also after
+// the stop. The turn ends there, Skipped saying why.
 func (t *turn) ask(messages []model.Message, tools []model.Tool) (model.Response, bool, error) {
 	req := model.Request{Profile: t.p.bundle.Model.ProfileID, Messages: messages, Tools: tools, MaxOutputTokens: t.p.bundle.Model.MaxOutputTokens}
 	profile := t.p.bundle.Model
@@ -755,11 +757,14 @@ func (t *turn) ask(messages []model.Message, tools []model.Tool) (model.Response
 		if resp.Latency > 0 {
 			latency = resp.Latency
 		}
-		if cut := callErr != nil && t.stopping(); cut {
+		if notAsked, cut := errors.Is(callErr, errNotAsked), errors.Is(callErr, context.Canceled) && t.stopping(); notAsked || cut {
 			if _, err = t.settleModel(call, req, resp, callErr, latency, cut); err != nil {
 				return model.Response{}, true, err
 			}
-			t.res.Skipped = "the runner stopped while the model was answering; the call's outcome is unknown and the next turn asks again"
+			t.res.Skipped = "the runner is stopping; the next model call is left to the next turn"
+			if cut {
+				t.res.Skipped = "the runner stopped while the model was answering; the call's outcome is unknown and the next turn asks again"
+			}
 			return model.Response{}, true, errStopping
 		}
 		// class is the runner's own word (timeout, unavailable, refused). The facts are the
@@ -811,12 +816,19 @@ func (t *turn) halt(next string) error {
 	return errStopping
 }
 
+// errNotAsked is a reserved model call the runner did not send because it was told to stop.
+var errNotAsked = fmt.Errorf("%w: the runner stopped before the model was asked", model.ErrUnavailable)
+
 // complete makes the model call on a context the runner's stop cuts: of what a turn waits for, only
-// the model takes long (its timeout is minutes), so it alone does not outlive the stop.
+// the model takes long (its timeout is minutes), so it alone does not outlive the stop. A stop that
+// came before the call is sent (after ask's halt, during the reservation) sends nothing: errNotAsked.
 func (t *turn) complete(req model.Request) (model.Response, error) {
 	ctx, cancel := context.WithCancel(t.agent)
 	defer cancel()
 	defer context.AfterFunc(t.stop, cancel)()
+	if t.stopping() {
+		return model.Response{}, errNotAsked
+	}
 	return t.r.Model.Complete(ctx, req)
 }
 
@@ -852,8 +864,9 @@ func (t *turn) settleModel(call executionevidence.Call, req model.Request, resp 
 			hashJSON(resp.Message), bounded(resp.FinishReason, 40), &cost
 		o.InputTokens, o.OutputTokens = &in, &out
 	case errors.Is(callErr, context.DeadlineExceeded), cut:
-		// Timed out, or cut by the runner's stop: the provider may have worked and charged, so the
-		// reservation stays counted until reconciled.
+		// Timed out, or cut by the runner's stop: the provider may have worked and charged. The call
+		// stays unknown and its reservation counts against the task's budget for good: nothing settles
+		// an unknown model call later (Settle would accept one; no reconciler calls it).
 		o.State, o.Code = executionevidence.StateUnknown, codes.ToolUnavailable
 	case errors.Is(callErr, model.ErrUnavailable):
 		o.State, o.Code, o.Cost = executionevidence.StateUnavailable, codes.ToolUnavailable, &zero
