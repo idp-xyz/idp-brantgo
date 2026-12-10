@@ -35,6 +35,10 @@
 // is for synthetic trials on a developer's machine: the worker refuses it under CI=true, it is not
 // evidence, and it never holds the model service's key (the key travels only in the HTTP
 // Authorization header; a record that would hold its value is written with it replaced).
+//
+// SIGINT or SIGTERM stops the worker: the agent runner begins no new turn, and the turn under way
+// finishes the write in flight, records it and ends within 10 s (a model call under way is cut). A
+// second SIGINT or SIGTERM ends the process at once.
 package main
 
 import (
@@ -67,7 +71,8 @@ type agentFlags struct {
 
 func defineAgentFlags() agentFlags {
 	return agentFlags{
-		on:      flag.Bool("agent", false, "run the AI agent runner"),
+		on: flag.Bool("agent", false, "run the AI agent runner; on SIGINT or SIGTERM the turn under way finishes the write in flight and ends "+
+			"within 10 s, and a second signal ends the process at once"),
 		scopes:  flag.String("agent-scope", "", "tenant/company pairs the runner serves, comma-separated"),
 		agents:  flag.String("agent-id", "", "AI actor IDs the runner acts as, comma-separated"),
 		accepts: flag.String("agent-accept-bundles", "", "SHA-256s of earlier ExecutionBundles the runner still runs, comma-separated"),
@@ -111,6 +116,24 @@ func (f agentFlags) config(logger *slog.Logger) (bootstrap.AgentConfig, error) {
 	}
 	return bootstrap.AgentConfig{Scopes: scopes, Agents: agents, Model: m, Profile: profile, Accepts: split(*f.accepts),
 		MaxSteps: *f.steps, Logger: logger, TraceDir: *f.trace, TraceSecrets: []string{mc.APIKey}}, nil
+}
+
+// stopOnSignal returns a context that ends at the first SIGINT or SIGTERM. The signals' default
+// handling is back before it ends, so a second one ends the process at once instead of waiting for
+// the graceful stop (the turn the agent runner finishes).
+func stopOnSignal() (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		select {
+		case <-signals:
+		case <-ctx.Done():
+		}
+		signal.Stop(signals)
+		cancel()
+	}()
+	return ctx, cancel
 }
 
 func split(list string) []string {
@@ -162,7 +185,7 @@ func run() error {
 		return errors.New("-probe-interval must not be negative, and 0 < -lag-alert < -lag-incident")
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := stopOnSignal()
 	defer stop()
 
 	platform, err := bootstrap.Open(ctx, bootstrap.Config{PostgresDSN: dsn, BentoSchema: *schema})

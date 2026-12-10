@@ -607,6 +607,6 @@ func TestWorkerAgentTraceIsOptInAndHoldsNoCredential(t *testing.T) {
 	}
 	if end := recs[6]; end["lifecycle"] != tskapi.StateWaitingInput || end["model_calls"] != float64(2) || end["tool_calls"] != float64(1) ||
 		end["verified"] != true {
-		t.Fatalf("the end record %v", end)
+		t.Fatalf("the end record %v\nthe worker's log:\n%s", end, logs)
 	}
 }
