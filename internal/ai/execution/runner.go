@@ -72,9 +72,8 @@ type Sources interface {
 // for, one turn per task and pass:
 //
 //   - a running task in control mode ai whose agent it serves: the ExecutionBundle is checked
-//     (EXECUTION_BUNDLE_INCOMPATIBLE: paused, CT14), every open action reconciled first (恢复前核查已有副作用)
-//     and a model call an earlier runner reserved and never settled recorded as interrupted
-//     (settleInterrupted), then the model is asked — with the tools the task's delegations allow and the task's facts —
+//     (EXECUTION_BUNDLE_INCOMPATIBLE: paused, CT14), every open action reconciled first (恢复前核查已有副作用),
+//     then the model is asked — with the tools the task's delegations allow and the task's facts —
 //     and each tool call runs through the gateway and the Executor; budget and retries are
 //     reserved in brant_ai before every model and tool call (AI-INV-003: BUDGET_EXHAUSTED pauses
 //     the task; an unavailable model or tool is retried within max_retries, then the task pauses,
@@ -87,7 +86,9 @@ type Sources interface {
 //   - a verifying task is verified (goal.verify);
 //   - a stopping task of its agent (a take-over, a hand-back, a cancellation) has its stop barrier
 //     completed: open actions reconciled, then task.finish_stop;
-//   - a running task without an active delegation is paused for its owner (AN04).
+//   - a running task without an active delegation is paused for its owner (AN04);
+//   - any task the agent sees: a model call an earlier runner reserved for it and never settled is
+//     recorded as interrupted once it can no longer be in flight (settleInterrupted).
 //
 // A task that starts from an uploaded file (source kind evd_file, S4 G2) is told its file; once a
 // committed source.register of the task registered that file's extract, the facts name the source
@@ -183,7 +184,10 @@ func (r *Runner) interruptedBefore(now time.Time) (time.Time, bool) {
 // runner that made them was killed, or could not record the outcome — once they can no longer be
 // in flight: unknown, cause interrupted, charged by assumption like every call of unknown outcome
 // (executionevidence.RuleUnknownCharge). Until then such a call counts as open, with the same
-// reservation; it only stops looking like a call in flight for ever.
+// reservation; it only stops looking like a call in flight for ever. Every turn on a task the
+// agent sees does this first, so a call is recorded by the first turn after it passed the bound; a
+// task that gets no further turn (the runner leaves an ended task alone) keeps a call that was
+// younger than the bound at its last one.
 func (t *turn) settleInterrupted() error {
 	before, ok := t.r.interruptedBefore(t.r.Clock.Now())
 	if !ok {
@@ -474,6 +478,14 @@ func (t *turn) refresh() error {
 
 func (t *turn) run() error {
 	v := t.view
+	// Whatever the task is doing now — running, waiting, paused, taken over, ended: a model call an
+	// earlier runner reserved for it and never settled is the AI layer's own open record, and is
+	// closed here once it can no longer be in flight. Not after a stop: that begins no new write.
+	if !t.stopping() {
+		if err := t.settleInterrupted(); err != nil {
+			return err
+		}
+	}
 	if v.Lifecycle == tskapi.StateStopping && v.AgentID == actorID(t.agent) {
 		return t.finishStop()
 	}
@@ -541,9 +553,6 @@ func (t *turn) run() error {
 	}
 	// 恢复前核查已有副作用: what an earlier turn left in flight is settled before the model is asked.
 	if err = t.halt("the reconciliation of the task's open actions"); err != nil {
-		return err
-	}
-	if err = t.settleInterrupted(); err != nil {
 		return err
 	}
 	actions, err := t.r.Executor.Recover(t.agent, v.TaskID)

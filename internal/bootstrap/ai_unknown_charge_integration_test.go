@@ -652,6 +652,32 @@ func TestAgentRunnerSettlesAModelCallLeftReserved(t *testing.T) {
 	}
 	w.spendIs("task.left", 2, 1, "0", "1", "0")
 
+	// A task that is not running gets its call recorded too: the turn does nothing else for a task
+	// that waits for people. And a runner told to stop begins no such write.
+	waiting := left("task.left", executionevidence.KindModel)
+	r.Clock = later(5*time.Minute + 20*time.Second)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	tasks := r.Tasks
+	r.Tasks = newStopTasks(r, stop, 1, "") // told to stop as the turn reads the task
+	if res := w.stoppedTurn(r, ctx, "task.left"); res.ModelCalls != 0 || res.Lifecycle != tskapi.StateWaitingInput {
+		t.Fatalf("the stopped turn on the waiting task: %+v", res)
+	}
+	r.Tasks = tasks
+	if got := states("task.left"); got != "[model/unknown/interrupted tool/reserved/ model/succeeded/ model/reserved/]" {
+		t.Fatalf("a stopped runner settled an interrupted call: %s", got)
+	}
+	if res := w.turnOn(r, "task.left"); res.ModelCalls != 0 || res.Lifecycle != tskapi.StateWaitingInput || !strings.Contains(res.Skipped, tskapi.StateWaitingInput) {
+		t.Fatalf("the turn on the waiting task: %+v", res)
+	}
+	if got := states("task.left"); got != "[model/unknown/interrupted tool/reserved/ model/succeeded/ model/unknown/interrupted]" {
+		t.Fatalf("a waiting task's call past the bound: %s", got)
+	}
+	if rows := w.ledger("task.left"); rows[3].CallID != waiting.CallID || !rows[3].AssumedAt.Equal(rows[3].SettledAt) {
+		t.Fatalf("the waiting task's call %+v", rows[3])
+	}
+	w.spendIs("task.left", 3, 2, "0", "2", "0")
+
 	// One call, its runner's settlement and eight sweeps at once: exactly one of them records it.
 	for round := range 4 {
 		task := fmt.Sprintf("task.left.race.%d", round)
