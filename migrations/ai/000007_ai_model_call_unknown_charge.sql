@@ -2,12 +2,12 @@
 -- product baseline 17.4 "未知费用留待对账…标识为估算…实际推理与工具费用全部计量", 17.2 and 18.2
 -- "不把超时当未发生"; AI-INV-003).
 --
--- A call is settled unknown when the request was sent, or may have been, and the answer was not
+-- A call is settled unknown when its request was sent, or may have been, and the answer was not
 -- read whole: the client's timeout, the runner's stop cutting the call, an answer that broke off or
--- could not be read. The system cannot find out afterwards whether the provider did the work and
--- charged: the request carries no identifier the provider could be asked about, and the provider
--- offers no such question. So nothing "reconciles" such a call later. The rule
--- (ai.unknown_call_charge.v1):
+-- could not be read, a runner that ended before it recorded what came of the call. The system
+-- cannot find out afterwards whether the provider did the work and charged: the request carries no
+-- identifier the provider could be asked about, and the provider offers no such question. So
+-- nothing "reconciles" such a call later. The rule (ai.unknown_call_charge.v1):
 --
 --   the task pays for the call as if it ran — one of its allowed model calls and the cost reserved
 --   for it — from the moment its outcome is recorded as unknown, and for good. Nothing is given
@@ -17,29 +17,49 @@
 -- the outcome, and cost_minor stays NULL: no cost is known. Beside that it records
 --
 --   unknown_cause   timeout (the client's deadline), stop (cut by the runner's stop),
---                   incomplete_answer (sent, and the answer broke off or could not be read) or
---                   not_recorded (a row settled unknown before this migration: the ledger did not
---                   keep the cause then, and it cannot be told now);
+--                   incomplete_answer (sent, and the answer broke off or could not be read),
+--                   interrupted (reserved, and never settled by the runner that made the call: it
+--                   was killed or its settlement failed; a later turn records it once the call can
+--                   no longer be in flight) or not_recorded (a row settled unknown before this
+--                   migration: the ledger did not keep the cause then, and it cannot be told now;
+--                   only this file writes it);
 --   charge_basis    assumed_reservation: the amount charged is reserved_minor, an assumption, not
 --                   what the provider reported;
 --   charge_rule     the rule that says so;
---   assumed_at      when the assumption was made: the settlement for a call settled from now on,
---                   this migration for the rows it found.
+--   assumed_at      when the assumption was made: the settlement (settled_at) for a call settled
+--                   from now on, this migration for the rows it found.
 --
 -- Until now the reservation of an unknown call was counted as "open", like a call still in flight,
--- and the table said "until a later settlement". The numbers do not change: one call and its
--- reservation were counted before and are counted now. What changes is that the row is final and
--- says what it is.
+-- and the table said "until a later settlement". For those rows the numbers do not change: one call
+-- and its reservation were counted before and are counted now. What changes is that the row is
+-- final and says what it is.
 --
--- A person may still replace the assumption with what the provider's statement shows: the guard
--- keeps the one move out of unknown (to succeeded, failed or unavailable, with a known cost), and
--- these four columns then stay as the record of the assumption that was replaced. No command does
--- that yet.
+-- Final: from this file on nothing settles a call out of unknown. The guard took one such move
+-- before (to succeeded, failed or unavailable); no code ever made it, and as it stood it would have
+-- let the application role release a charge or record any cost with no record of who did. A person
+-- replacing the assumption with what the provider's statement shows is decided in principle and not
+-- built; the migration that builds it opens the move again together with the columns that say who
+-- corrected, from which statement, and what the row said before.
+--
+-- Deployment. This file and the binaries change together:
+--
+--   1. stop brant-worker -agent and brant-api (the new API's read of the ledger names the new
+--      columns; the earlier one would go on reading without them);
+--   2. apply this file (brant-migrate);
+--   3. apply deploy/postgres/10_app_grants.sql: without its grant on the four columns every
+--      settlement of the new binary fails, of model and tool calls alike, not only of unknown ones
+--      (the one UPDATE that settles a call names them);
+--   4. start the new binaries.
+--
+-- A worker of the earlier binary on this schema cannot record an unknown outcome (the check below
+-- refuses an unknown row without its charge): its turn fails, the call stays reserved, and every
+-- later pass makes a new, real model call for the task until max_model_calls is used. Do not run
+-- one.
 
 ALTER TABLE brant_ai.model_call
-    ADD COLUMN unknown_cause text CHECK (unknown_cause IN ('timeout', 'stop', 'incomplete_answer', 'not_recorded')),
+    ADD COLUMN unknown_cause text CHECK (unknown_cause IN ('timeout', 'stop', 'incomplete_answer', 'interrupted', 'not_recorded')),
     ADD COLUMN charge_basis  text CHECK (charge_basis IN ('assumed_reservation')),
-    ADD COLUMN charge_rule   text CHECK (charge_rule ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$'),
+    ADD COLUMN charge_rule   text CHECK (charge_rule IN ('ai.unknown_call_charge.v1')),
     ADD COLUMN assumed_at    timestamptz;
 
 -- The rows already unknown fall under the rule: every tenant's, so FORCE row level security, which
@@ -53,24 +73,26 @@ UPDATE brant_ai.model_call SET unknown_cause = 'not_recorded', charge_basis = 'a
 ALTER TABLE brant_ai.model_call FORCE ROW LEVEL SECURITY;
 ALTER TABLE brant_ai.model_call ENABLE TRIGGER model_call_guard;
 
--- The four are recorded together or not at all; an unknown call always has them; a call that never
--- was unknown never does (the guard below: they are set only by the settlement to unknown).
+-- An unknown call has all four, and no other call has any.
 ALTER TABLE brant_ai.model_call ADD CONSTRAINT model_call_assumed_charge_check
-    CHECK (CASE WHEN unknown_cause IS NULL
-        THEN charge_basis IS NULL AND charge_rule IS NULL AND assumed_at IS NULL AND state <> 'unknown'
-        ELSE charge_basis IS NOT NULL AND charge_rule IS NOT NULL AND assumed_at IS NOT NULL AND state <> 'reserved' END);
+    CHECK (CASE WHEN state = 'unknown'
+        THEN unknown_cause IS NOT NULL AND charge_basis IS NOT NULL AND charge_rule IS NOT NULL AND assumed_at IS NOT NULL
+        ELSE unknown_cause IS NULL AND charge_basis IS NULL AND charge_rule IS NULL AND assumed_at IS NULL END);
 
 COMMENT ON COLUMN brant_ai.model_call.unknown_cause IS
-    'why the outcome is unknown: timeout, stop, incomplete_answer; not_recorded for a row settled unknown before ai 000007';
+    'why the outcome is unknown: timeout, stop, incomplete_answer, interrupted; not_recorded for a row settled unknown before ai 000007';
 COMMENT ON COLUMN brant_ai.model_call.charge_basis IS
     'assumed_reservation: the call is charged reserved_minor by assumption (ai.unknown_call_charge.v1); cost_minor stays NULL';
 COMMENT ON COLUMN brant_ai.model_call.charge_rule IS 'the rule under which the assumed charge was made';
 COMMENT ON COLUMN brant_ai.model_call.assumed_at IS 'when the assumption was made';
 
--- The guard, as before with one addition: the assumed charge is written by the settlement from
--- reserved to unknown and by nothing else. A settlement to a known outcome leaves the four columns
--- as they are: NULL for a call settled from reserved, and the record of the replaced assumption for
--- a call a person settles from unknown.
+-- The guard. A call is settled from reserved once and never again:
+--
+--   to unknown, with its assumed charge in the same statement — a cause the ledger can state
+--   (never not_recorded), the basis and the rule above, and assumed_at the time of the settlement;
+--   to succeeded, failed, unavailable or waiting, with none of the four.
+--
+-- Nothing changes a settled call, an unknown one included.
 CREATE OR REPLACE FUNCTION brant_ai.guard_execution_evidence() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     settled constant text[] := ARRAY['state', 'model_returned', 'input_sha256', 'output_sha256', 'input_tokens',
@@ -90,10 +112,13 @@ BEGIN
         END IF;
         IF OLD.state = 'reserved' AND NEW.state = 'unknown'
                 AND (to_jsonb(OLD) - settled - assumed) = (to_jsonb(NEW) - settled - assumed) THEN
+            IF NEW.unknown_cause IS NOT DISTINCT FROM 'not_recorded' OR NEW.assumed_at IS DISTINCT FROM NEW.settled_at THEN
+                RAISE EXCEPTION 'brant_ai.model_call: call % is settled unknown with its cause and its charge assumed at the settlement', OLD.call_id
+                    USING ERRCODE = 'integrity_constraint_violation';
+            END IF;
             RETURN NEW;
         END IF;
-        IF ((OLD.state = 'reserved' AND NEW.state IN ('succeeded', 'failed', 'unavailable', 'waiting'))
-                OR (OLD.state = 'unknown' AND NEW.state IN ('succeeded', 'failed', 'unavailable')))
+        IF OLD.state = 'reserved' AND NEW.state IN ('succeeded', 'failed', 'unavailable', 'waiting')
                 AND (to_jsonb(OLD) - settled) = (to_jsonb(NEW) - settled) THEN
             RETURN NEW;
         END IF;

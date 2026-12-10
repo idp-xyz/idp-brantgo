@@ -2,6 +2,7 @@ package openaicompat
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,7 +10,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -184,6 +188,10 @@ func TestFailuresMapToThePortsErrors(t *testing.T) {
 		if got := errors.Is(err, model.ErrIncompleteAnswer); got != tc.incomplete {
 			t.Errorf("status %d (%.20s): an incomplete answer %t, want %t: %v", tc.status, tc.body, got, tc.incomplete, err)
 		}
+		// Every one of these requests reached the service.
+		if errors.Is(err, model.ErrNotSent) {
+			t.Errorf("status %d (%.20s): reported as not sent: %v", tc.status, tc.body, err)
+		}
 	}
 	// Nobody listening.
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -203,7 +211,7 @@ func TestFailuresMapToThePortsErrors(t *testing.T) {
 		strings.Contains(err.Error(), "chat/completions") || strings.Contains(err.Error(), secret) {
 		t.Fatalf("connection refused facts %+v ok=%v err=%v", facts, ok, err)
 	}
-	if errors.Is(err, model.ErrIncompleteAnswer) {
+	if errors.Is(err, model.ErrIncompleteAnswer) || !errors.Is(err, model.ErrNotSent) {
 		t.Fatalf("nothing was sent to a refused connection: %v", err)
 	}
 	// An invalid request is refused before anything is sent.
@@ -214,7 +222,8 @@ func TestFailuresMapToThePortsErrors(t *testing.T) {
 	// context's error.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err = c.Complete(ctx, req); !errors.Is(err, context.Canceled) || errors.Is(err, model.ErrIncompleteAnswer) {
+	if _, err = c.Complete(ctx, req); !errors.Is(err, context.Canceled) || errors.Is(err, model.ErrIncompleteAnswer) ||
+		!errors.Is(err, model.ErrNotSent) {
 		t.Fatalf("cancelled: %v", err)
 	}
 }
@@ -340,5 +349,301 @@ func TestTransportWord(t *testing.T) {
 	reset := &net.OpError{Err: syscall.ECONNRESET}
 	if got := transportWord(reset, dctx); got != model.TransportTimeout {
 		t.Fatalf("a deadline is a timeout, got %q", got)
+	}
+}
+
+// scriptedConn is a connection whose writes the test decides: write, when set, replaces the
+// connection's own; a write that blocks returns when the connection is closed.
+type scriptedConn struct {
+	net.Conn
+	write  func(c *scriptedConn, b []byte) (int, error)
+	once   sync.Once
+	closed chan struct{}
+}
+
+func (c *scriptedConn) Write(b []byte) (int, error) {
+	if c.write != nil {
+		return c.write(c, b)
+	}
+	return c.Conn.Write(b)
+}
+
+func (c *scriptedConn) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return c.Conn.Close()
+}
+
+// A call whose request certainly did not reach the service says so (model.ErrNotSent), however it
+// ended, and the ledger then charges nothing for it (owner decision 2026-12-10, point 4: not sent,
+// class kept, cost zero). A timeout or a cancellation alone does not say whether anything was sent:
+// what does is whether the try obtained a connection, whether a write failed, and whether one byte
+// was written to the connection.
+//
+//   - no connection: the dial times out (the transport's own timeout), the TLS handshake times
+//     out, the dial hangs until the client's timeout, or the caller gives up during the dial;
+//   - a connection and a failed write: the first write fails, or a later one after part of a large
+//     request went out — a request that is not whole cannot be served;
+//   - a connection and not one byte written, when the client's timeout comes or the caller gives up.
+//
+// Against that: once the request was written, a timeout is a timeout of a request that was sent.
+func TestACallThatWasNotSentSaysSo(t *testing.T) {
+	answered := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case <-answered:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(answered)
+	addr := srv.Listener.Addr().String()
+	// A listener that takes connections and says nothing: a TLS handshake against it never ends.
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = silent.Close() }()
+	go func() {
+		for {
+			conn, err := silent.Accept()
+			if err != nil {
+				return
+			}
+			defer func() { _ = conn.Close() }()
+		}
+	}()
+
+	dialTo := func(write func(c *scriptedConn, b []byte) (int, error)) func(context.Context, string, string) (net.Conn, error) {
+		return func(ctx context.Context, network, _ string) (net.Conn, error) {
+			conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			return &scriptedConn{Conn: conn, write: write, closed: make(chan struct{})}, nil
+		}
+	}
+	hang := func(ctx context.Context, _, _ string) (net.Conn, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	brokenPipe := &net.OpError{Op: "write", Net: "tcp", Err: syscall.EPIPE}
+	var passed atomic.Int64
+	writing := make(chan struct{}, 4)
+	blocked := func(c *scriptedConn, _ []byte) (int, error) {
+		writing <- struct{}{}
+		<-c.closed
+		return 0, net.ErrClosed
+	}
+	small := model.Request{Messages: []model.Message{{Role: model.RoleUser, Content: "x"}}}
+	large := model.Request{Messages: []model.Message{{Role: model.RoleUser, Content: strings.Repeat("x", 256<<10)}}}
+
+	for _, tc := range []struct {
+		name      string
+		base      string
+		transport *http.Transport
+		timeout   time.Duration
+		req       model.Request
+		cancel    bool // the caller gives up once the call is under way
+		sent      bool
+		deadline  bool
+		transp    string
+	}{
+		{name: "the dial times out", transport: &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+			time.Sleep(20 * time.Millisecond)
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded}
+		}}, timeout: 5 * time.Second, req: small, deadline: true, transp: model.TransportTimeout},
+		{name: "the TLS handshake times out", base: "https://" + silent.Addr().String(),
+			transport: &http.Transport{TLSHandshakeTimeout: 100 * time.Millisecond}, timeout: 5 * time.Second, req: small, deadline: true,
+			transp: model.TransportTimeout},
+		{name: "the dial hangs until the client's timeout", transport: &http.Transport{DialContext: hang}, timeout: 100 * time.Millisecond,
+			req: small, deadline: true, transp: model.TransportTimeout},
+		{name: "the caller gives up during the dial", transport: &http.Transport{DialContext: hang}, timeout: 5 * time.Second, req: small,
+			cancel: true, transp: model.TransportOther},
+		{name: "the first write fails", transport: &http.Transport{DialContext: dialTo(func(*scriptedConn, []byte) (int, error) {
+			return 0, brokenPipe
+		})}, timeout: 5 * time.Second, req: small, transp: model.TransportOther},
+		{name: "a write fails after part of the request went out", transport: &http.Transport{DialContext: dialTo(func(c *scriptedConn, b []byte) (int, error) {
+			if passed.Add(int64(len(b))) > 16<<10 {
+				return 0, brokenPipe
+			}
+			return c.Conn.Write(b)
+		})}, timeout: 5 * time.Second, req: large, transp: model.TransportOther},
+		{name: "nothing written when the client's timeout comes", transport: &http.Transport{DialContext: dialTo(blocked)},
+			timeout: 100 * time.Millisecond, req: small, deadline: true, transp: model.TransportTimeout},
+		{name: "nothing written when the caller gives up", transport: &http.Transport{DialContext: dialTo(blocked)}, timeout: 5 * time.Second,
+			req: small, cancel: true, transp: model.TransportOther},
+		// The request went out and the service holds it: the timeout is of a request that was sent.
+		{name: "written, then the client's timeout", transport: &http.Transport{DialContext: dialTo(nil)}, timeout: 100 * time.Millisecond,
+			req: small, sent: true, deadline: true, transp: model.TransportTimeout},
+		{name: "a large request written, then the client's timeout", transport: &http.Transport{DialContext: dialTo(nil)},
+			timeout: 300 * time.Millisecond, req: large, sent: true, deadline: true, transp: model.TransportTimeout},
+	} {
+		base := tc.base
+		if base == "" {
+			base = srv.URL
+		}
+		c, err := New(Config{BaseURL: base, Model: "m", Timeout: tc.timeout, HTTPClient: &http.Client{Transport: tc.transport}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		if tc.cancel {
+			go func() {
+				select {
+				case <-writing:
+				case <-time.After(50 * time.Millisecond):
+				}
+				cancel()
+			}()
+		}
+		_, err = c.Complete(ctx, tc.req)
+		cancel()
+		facts, _ := model.FactsOf(err)
+		if !errors.Is(err, model.ErrUnavailable) || errors.Is(err, model.ErrNotSent) == tc.sent || errors.Is(err, model.ErrIncompleteAnswer) ||
+			errors.Is(err, context.DeadlineExceeded) != tc.deadline || errors.Is(err, context.Canceled) != tc.cancel ||
+			facts.Status != 0 || facts.Transport != tc.transp {
+			t.Errorf("%s: %v (not sent %t, deadline %t, cancelled %t, facts %+v)", tc.name, err, errors.Is(err, model.ErrNotSent),
+				errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled), facts)
+		}
+		tc.transport.CloseIdleConnections()
+	}
+}
+
+// A connection kept alive from an earlier call and dead by now, whose replacement cannot be
+// dialled: the transport tries the request again by itself, and what the first try did is not what
+// the call reports — nothing reached the service, on either connection. Over a connection the
+// client counts (plain HTTP through the transport's dialler) and over one it does not (the
+// transport's own TLS dialler), where only the new try's missing connection says so.
+func TestADeadKeptAliveConnectionIsNotARequestSent(t *testing.T) {
+	const answer = `{"model":"m","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, answer)
+	})
+	req := model.Request{Messages: []model.Message{{Role: model.RoleUser, Content: "x"}}}
+	for _, secure := range []bool{false, true} {
+		srv := httptest.NewUnstartedServer(handler)
+		if secure {
+			srv.StartTLS()
+		} else {
+			srv.Start()
+		}
+		addr := srv.Listener.Addr().String()
+		var dials atomic.Int64
+		var dead atomic.Bool
+		// dial gives the first connection, which stops taking writes once dead, and refuses every later one.
+		dial := func(ctx context.Context, network string) (net.Conn, error) {
+			if dials.Add(1) > 1 {
+				return nil, &net.OpError{Op: "dial", Net: network, Err: syscall.ECONNREFUSED}
+			}
+			var conn net.Conn
+			var err error
+			if secure {
+				conn, err = (&tls.Dialer{Config: srv.Client().Transport.(*http.Transport).TLSClientConfig}).DialContext(ctx, network, addr)
+			} else {
+				conn, err = (&net.Dialer{}).DialContext(ctx, network, addr)
+			}
+			if err != nil {
+				return nil, err
+			}
+			return &scriptedConn{Conn: conn, closed: make(chan struct{}), write: func(c *scriptedConn, b []byte) (int, error) {
+				if dead.Load() {
+					return 0, &net.OpError{Op: "write", Net: "tcp", Err: syscall.EPIPE}
+				}
+				return c.Conn.Write(b)
+			}}, nil
+		}
+		transport := &http.Transport{}
+		if secure {
+			transport.DialTLSContext = func(ctx context.Context, network, _ string) (net.Conn, error) { return dial(ctx, network) }
+		} else {
+			transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) { return dial(ctx, network) }
+		}
+		c, err := New(Config{BaseURL: srv.URL, Model: "m", Timeout: 5 * time.Second, HTTPClient: &http.Client{Transport: transport}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = c.Complete(context.Background(), req); err != nil {
+			t.Fatalf("secure %t: the first call: %v", secure, err)
+		}
+		dead.Store(true)
+		_, err = c.Complete(context.Background(), req)
+		if facts, _ := model.FactsOf(err); !errors.Is(err, model.ErrNotSent) || errors.Is(err, model.ErrIncompleteAnswer) || dials.Load() != 2 ||
+			facts.Transport != model.TransportRefused {
+			t.Errorf("secure %t: the second call: %v (dials %d, facts %+v)", secure, err, dials.Load(), facts)
+		}
+		srv.Close()
+	}
+}
+
+// A status that is not a success is the answer, and keeps its class whatever becomes of its body:
+// a redirect is not followed (the request is not sent again to a place the configuration does not
+// name — a host that refuses, a login page that answers 200), and an error status whose body
+// stalls until the client's timeout is that status, not a timeout of unknown outcome. A success
+// that is not 200 carries no chat completion: the request was served in some way the client cannot
+// read.
+func TestAStatusKeepsItsClassWhateverBecomesOfItsBody(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refusing := "http://" + l.Addr().String()
+	_ = l.Close()
+	var followed atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mode, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		_, _ = io.Copy(io.Discard, r.Body)
+		switch mode {
+		case "login":
+			followed.Add(1)
+			_, _ = io.WriteString(w, "<html>sign in</html>")
+		case "to-a-refusing-host":
+			w.Header().Set("Location", refusing+"/"+rest)
+			w.WriteHeader(http.StatusTemporaryRedirect)
+		case "to-a-login-page":
+			w.Header().Set("Location", "/login")
+			w.WriteHeader(http.StatusFound)
+		case "429-then-stalled", "400-then-stalled":
+			w.WriteHeader(map[string]int{"429-then-stalled": http.StatusTooManyRequests, "400-then-stalled": http.StatusBadRequest}[mode])
+			_, _ = io.WriteString(w, `{"error":{"type":"rate_`)
+			w.(http.Flusher).Flush()
+			time.Sleep(400 * time.Millisecond)
+		case "204":
+			w.WriteHeader(http.StatusNoContent)
+		case "201":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"model":"m","choices":[{"message":{"role":"assistant","content":"ok"}}]}`)
+		}
+	}))
+	defer srv.Close()
+	req := model.Request{Messages: []model.Message{{Role: model.RoleUser, Content: "x"}}}
+	for _, tc := range []struct {
+		mode       string
+		status     int
+		want       error
+		incomplete bool
+	}{
+		{"to-a-refusing-host", http.StatusTemporaryRedirect, model.ErrInvalidRequest, false},
+		{"to-a-login-page", http.StatusFound, model.ErrInvalidRequest, false},
+		{"429-then-stalled", http.StatusTooManyRequests, model.ErrUnavailable, false},
+		{"400-then-stalled", http.StatusBadRequest, model.ErrInvalidRequest, false},
+		{"204", http.StatusNoContent, ErrMalformed, true},
+		{"201", http.StatusCreated, ErrMalformed, true},
+	} {
+		c, err := New(Config{BaseURL: srv.URL + "/" + tc.mode, Model: "m", Timeout: 150 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = c.Complete(context.Background(), req)
+		facts, _ := model.FactsOf(err)
+		if !errors.Is(err, tc.want) || errors.Is(err, model.ErrIncompleteAnswer) != tc.incomplete || errors.Is(err, model.ErrNotSent) ||
+			errors.Is(err, context.DeadlineExceeded) || facts.Status != tc.status || facts.Transport != "" {
+			t.Errorf("%s: %v (incomplete %t, facts %+v)", tc.mode, err, errors.Is(err, model.ErrIncompleteAnswer), facts)
+		}
+	}
+	if followed.Load() != 0 {
+		t.Fatalf("a redirect was followed %d times", followed.Load())
 	}
 }

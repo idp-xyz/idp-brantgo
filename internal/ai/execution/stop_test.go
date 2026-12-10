@@ -123,4 +123,29 @@ func TestModelFailClassNamesTheUnknownOutcomes(t *testing.T) {
 		errors.Is(errNotAsked, model.ErrIncompleteAnswer) {
 		t.Fatal("an incomplete answer is retried as an unavailable model; a timeout and a call not sent are not incomplete answers")
 	}
+	// A call the port says was not sent is an unavailable model, however it ended: a timeout while
+	// the connection was being made is not class timeout, which names an unknown outcome. The
+	// runner's own call not asked because of the stop is such a call.
+	for _, ended := range []error{context.DeadlineExceeded, context.Canceled, io.ErrUnexpectedEOF} {
+		if got := modelFailClass(&model.CallError{Err: fmt.Errorf("%w: %w", model.ErrNotSent, ended)}); got != "unavailable" {
+			t.Errorf("not sent, ended with %v: class %q", ended, got)
+		}
+	}
+	if !errors.Is(errNotAsked, model.ErrNotSent) || !errors.Is(model.ErrNotSent, model.ErrUnavailable) {
+		t.Fatal("a call not asked is a call not sent, and a call not sent is an unavailable model")
+	}
+}
+
+// A model call still reserved is taken for interrupted when its reservation is older than twice the
+// model timeout, the grace of a stop and a minute — and never by a runner that knows no model
+// timeout.
+func TestInterruptedBeforeIsTwiceTheModelTimeoutTheGraceAndAMinute(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	if _, ok := (&Runner{}).interruptedBefore(now); ok {
+		t.Fatal("a runner without a model timeout settles interrupted calls")
+	}
+	before, ok := (&Runner{ModelTimeout: 2 * time.Minute}).interruptedBefore(now)
+	if want := now.Add(-(5*time.Minute + 10*time.Second)); !ok || !before.Equal(want) {
+		t.Fatalf("%s, %t; want %s", before, ok, want)
+	}
 }

@@ -5,6 +5,7 @@ package bootstrap_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,6 +16,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"go.idp.xyz/idp-brant/internal/ai"
 	"go.idp.xyz/idp-brant/internal/ai/adapters/model"
 	"go.idp.xyz/idp-brant/internal/ai/adapters/model/openaicompat"
 	"go.idp.xyz/idp-brant/internal/ai/execution"
@@ -55,12 +58,25 @@ func (w *agentWorld) spendIs(task string, calls, unknown int, settled, assumed, 
 	return s
 }
 
+// refusedBy says what refused a statement: the SQLSTATE and the message PostgreSQL gave.
+func refusedBy(err error) string {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return pg.Code + " " + pg.Message
+	}
+	if err == nil {
+		return "not refused"
+	}
+	return "no SQLSTATE: " + err.Error()
+}
+
 // The budget before and after, for each limit. Cost: a reservation is open until it is settled; an
-// unknown outcome moves it to the assumed part, where it stays and fills the cap like a known cost,
-// for a timeout, a stop and an incomplete answer alike. Model calls: an unknown call keeps its place,
-// so a task out of calls because of unknown calls stays out. The row cannot be changed or settled
-// unknown twice; the one move the ledger still takes is a person's correction to a known outcome
-// (not built as a command), which keeps the record of the assumption and frees what it overcharged.
+// unknown outcome moves it to the assumed part, where it stays and fills the cap beside the known
+// cost of the other calls, for a timeout, a stop and an incomplete answer alike. Model calls: an
+// unknown call keeps its place, so a task out of calls because of unknown calls stays out. For
+// good: nothing settles a call out of unknown — not the ledger's Settle, by any principal, and not a
+// statement of the application role or of the schema's owner — and the settlement to unknown takes
+// the charge only as the rule states it.
 func TestAnUnknownModelCallIsPaidByTheTaskForGood(t *testing.T) {
 	w := newAgentWorld(t, false)
 	r := w.runner(model.NewScripted("scripted-q01-v1"))
@@ -71,8 +87,8 @@ func TestAnUnknownModelCallIsPaidByTheTaskForGood(t *testing.T) {
 		return executionevidence.Reservation{TaskID: task, TaskVersion: 1, Kind: executionevidence.KindModel, Bundle: r.Ref(), Profile: p,
 			PromptSHA: r.Bundle.PromptSHA256}
 	}
-	three, _ := kernel.NewMoney(usd, 3)
-	capped := executionevidence.Limits{MaxModelCalls: 10, Currency: usd, Source: "task", MaxCost: &three}
+	five, _ := kernel.NewMoney(usd, 5)
+	capped := executionevidence.Limits{MaxModelCalls: 10, Currency: usd, Source: "task", MaxCost: &five}
 	reserve := func() executionevidence.Call {
 		t.Helper()
 		c, err := ev.Reserve(w.agent, capped, reservation("task.assumed", &priced))
@@ -95,26 +111,43 @@ func TestAnUnknownModelCallIsPaidByTheTaskForGood(t *testing.T) {
 	}
 	w.spendIs("task.assumed", 1, 1, "0", "1", "0")
 
-	// A known outcome beside it: settled, at its actual cost (0.004 USD → 0.00); the assumed charge
-	// does not move, and no token is counted for the call nothing is known about.
+	// A known outcome beside it, at a cost that is not zero and not its reservation: 2000 input
+	// tokens at 10 USD a million are 0.02 USD. It is settled; the assumed charge does not move, and
+	// no token is counted for the call nothing is known about.
 	c2 := reserve()
-	in, out := int64(100), int64(100)
+	in, out := int64(2000), int64(0)
 	cost, err := priced.Cost(usd, in, out)
 	w.must(err)
 	known := executionevidence.Outcome{State: executionevidence.StateSucceeded, ModelReturned: "m", InputTokens: &in, OutputTokens: &out, Cost: &cost}
 	c2, err = ev.Settle(w.agent, c2.CallID, known)
 	w.must(err)
-	if _, charged = c2.AssumedCharge(); charged || c2.UnknownCause != "" || c2.ChargeBasis != "" || c2.ChargeRule != "" || !c2.AssumedAt.IsZero() {
-		t.Fatalf("a succeeded call carries an assumed charge: %+v", c2)
+	if _, charged = c2.AssumedCharge(); charged || cost.MinorString() != "2" || c2.UnknownCause != "" || c2.ChargeBasis != "" || c2.ChargeRule != "" ||
+		!c2.AssumedAt.IsZero() {
+		t.Fatalf("a succeeded call carries an assumed charge: %+v (cost %s)", c2, cost.MinorString())
 	}
-	if s := w.spendIs("task.assumed", 2, 1, "0", "1", "0"); s.Tokens != 200 || s.Total().MinorString() != "1" {
+	if s := w.spendIs("task.assumed", 2, 1, "2", "1", "0"); s.Tokens != 2000 || s.Total().MinorString() != "3" {
 		t.Fatalf("spend %+v", s)
 	}
 
 	// The runner's own stop and an answer that was not read whole are charged the same.
 	c3, err := ev.Settle(w.agent, reserve().CallID, unknownOutcome(executionevidence.CauseStop))
 	w.must(err)
-	c4, err := ev.Settle(w.agent, reserve().CallID, unknownOutcome(executionevidence.CauseIncompleteAnswer))
+	w.spendIs("task.assumed", 3, 2, "2", "2", "0")
+	open := reserve()
+	w.spendIs("task.assumed", 4, 2, "2", "2", "1")
+
+	// The cost cap is 0.05: 0.02 known, 0.02 assumed and 0.01 open fill it. The next reservation is
+	// refused at the cost cap, and still is once the open call is unknown too: its reservation
+	// moved from open to assumed and nothing came back.
+	refusedAtTheCap := func(when string) {
+		t.Helper()
+		_, err := ev.Reserve(w.agent, capped, reservation("task.assumed", &priced))
+		if code(err) != "BUDGET_EXHAUSTED" || path(err) != "/budget/max_cost" {
+			t.Fatalf("a reservation beyond the cap %s: %s at %q", when, code(err), path(err))
+		}
+	}
+	refusedAtTheCap("with a call open")
+	c4, err := ev.Settle(w.agent, open.CallID, unknownOutcome(executionevidence.CauseIncompleteAnswer))
 	w.must(err)
 	for _, c := range []executionevidence.Call{c3, c4} {
 		if charge, charged = c.AssumedCharge(); !charged || charge.MinorString() != "1" || c.ChargeRule != executionevidence.RuleUnknownCharge {
@@ -124,17 +157,11 @@ func TestAnUnknownModelCallIsPaidByTheTaskForGood(t *testing.T) {
 	if c3.UnknownCause != executionevidence.CauseStop || c4.UnknownCause != executionevidence.CauseIncompleteAnswer {
 		t.Fatalf("causes %s, %s", c3.UnknownCause, c4.UnknownCause)
 	}
-	w.spendIs("task.assumed", 4, 3, "0", "3", "0")
-
-	// The cost cap is 0.03 and three assumed charges fill it: the next reservation is refused, and
-	// stays refused — nothing gives an unknown call's reservation back.
-	for range 2 {
-		_, err = ev.Reserve(w.agent, capped, reservation("task.assumed", &priced))
-		if code(err) != "BUDGET_EXHAUSTED" || path(err) != "/budget/max_cost" {
-			t.Fatalf("a reservation beyond the assumed charges: %s at %q", code(err), path(err))
-		}
+	if s := w.spendIs("task.assumed", 4, 3, "2", "3", "0"); s.Total().MinorString() != "5" {
+		t.Fatalf("spend %+v", s)
 	}
-	w.spendIs("task.assumed", 4, 3, "0", "3", "0")
+	refusedAtTheCap("with every call settled")
+	refusedAtTheCap("again")
 
 	// Model calls: two allowed, both of unknown outcome (a timeout and a stop), free profile. The
 	// third is refused: the task is out of calls only because of unknown calls, and stays out.
@@ -151,67 +178,97 @@ func TestAnUnknownModelCallIsPaidByTheTaskForGood(t *testing.T) {
 	}
 	w.spendIs("task.calls", 2, 2, "0", "0", "0")
 
-	// An unknown call is not settled unknown again, a known one never becomes unknown, and an
-	// outcome without its cause is not an unknown outcome.
-	if _, err = ev.Settle(w.agent, c1.CallID, unknownOutcome(executionevidence.CauseStop)); err == nil || !strings.Contains(err.Error(), "already unknown") {
-		t.Fatalf("an unknown call settled unknown again: %v", err)
+	// For good, in the ledger's own code: no call is settled out of unknown — to unknown again, to a
+	// known outcome at its cost, to "unavailable" at zero (which would release the charge) — by the
+	// agent, a person or the system; a known call never becomes unknown; an unknown outcome names a
+	// cause the settlement can state.
+	zero, _ := kernel.NewMoney(usd, 0)
+	released := executionevidence.Outcome{State: executionevidence.StateUnavailable, Code: "TOOL_UNAVAILABLE", Cost: &zero}
+	for who, ctx := range map[string]context.Context{"the agent": w.agent, "a person": w.clerk, "the system": w.sys} {
+		for what, o := range map[string]executionevidence.Outcome{"unknown again": unknownOutcome(executionevidence.CauseStop),
+			"a known outcome": known, "unavailable at zero": released} {
+			if _, err = ev.Settle(ctx, c1.CallID, o); err == nil || !strings.Contains(err.Error(), "already unknown") {
+				t.Fatalf("%s settled an unknown call to %s: %v", who, what, err)
+			}
+		}
 	}
 	if _, err = ev.Settle(w.agent, c2.CallID, unknownOutcome(executionevidence.CauseTimeout)); err == nil {
 		t.Fatal("a succeeded call became unknown")
 	}
-	if _, err = ev.Settle(w.agent, c1.CallID, executionevidence.Outcome{State: executionevidence.StateUnknown, Code: "TOOL_UNAVAILABLE"}); err == nil {
-		t.Fatal("an unknown outcome without a cause was taken")
-	}
-
-	// The table's guard, for the application role: the assumed charge is written by the settlement to
-	// unknown and by nothing else.
-	open, err := ev.Reserve(w.agent, executionevidence.Limits{MaxModelCalls: 10, Currency: usd, Source: "task"}, reservation("task.guard", &priced))
-	w.must(err)
-	where := func(c executionevidence.Call) string { return ` WHERE call_id = '` + c.CallID + `'` }
-	for what, stmt := range map[string]string{
-		"another rule on an unknown call":  `UPDATE brant_ai.model_call SET charge_rule = 'other.rule'` + where(c1),
-		"another cause on an unknown call": `UPDATE brant_ai.model_call SET unknown_cause = 'stop'` + where(c1),
-		"another time on an unknown call":  `UPDATE brant_ai.model_call SET assumed_at = now()` + where(c1),
-		"a reservation changed":            `UPDATE brant_ai.model_call SET reserved_minor = 0` + where(c1),
-		"an assumed charge on a known call": `UPDATE brant_ai.model_call SET unknown_cause = 'timeout', charge_basis = 'assumed_reservation',
-			charge_rule = 'ai.unknown_call_charge.v1', assumed_at = now()` + where(c2),
-		"the assumption erased on the way out of unknown": `UPDATE brant_ai.model_call SET state = 'unavailable', cost_minor = 0, unknown_cause = NULL,
-			charge_basis = NULL, charge_rule = NULL, assumed_at = NULL` + where(c1),
-		"unknown without its charge": `UPDATE brant_ai.model_call SET state = 'unknown', code = 'TOOL_UNAVAILABLE', settled_at = now()` + where(open),
-		"a cause the ledger does not know": `UPDATE brant_ai.model_call SET state = 'unknown', code = 'TOOL_UNAVAILABLE', settled_at = now(),
-			unknown_cause = 'lost', charge_basis = 'assumed_reservation', charge_rule = 'ai.unknown_call_charge.v1', assumed_at = now()` + where(open),
-		"an unknown call deleted": `DELETE FROM brant_ai.model_call` + where(c1),
-	} {
-		if err := w.exec("company.A", stmt); err == nil {
-			t.Fatalf("%s: the statement went through", what)
+	for _, cause := range []string{"", executionevidence.CauseNotRecorded, executionevidence.CauseInterrupted, "lost"} {
+		fresh, err := ev.Reserve(w.agent, executionevidence.Limits{MaxModelCalls: 10, Currency: usd, Source: "task"}, reservation("task.causes", &free))
+		w.must(err)
+		if _, err = ev.Settle(w.agent, fresh.CallID, unknownOutcome(cause)); !errors.Is(err, executionevidence.ErrInvalid) {
+			t.Fatalf("an unknown outcome with the cause %q: %v", cause, err)
 		}
 	}
+
+	// And in the table, whoever writes: each statement is refused, and by what is named — the guard
+	// (23000, its own words), a check (23514) or, for the application role, a privilege it does not
+	// hold (42501); the schema's owner, who holds every privilege, meets the guard there. The
+	// statements a reviewer got through before the guard closed are among them: an unknown call
+	// moved to "unavailable" at zero, or to a cost of any size, and a charge under a cause, a rule
+	// or a time of the writer's choosing.
+	reserved, err := ev.Reserve(w.agent, executionevidence.Limits{MaxModelCalls: 10, Currency: usd, Source: "task"}, reservation("task.guard", &priced))
+	w.must(err)
+	where := func(c executionevidence.Call) string { return ` WHERE call_id = '` + c.CallID + `'` }
+	const (
+		settledOnce = "23000 brant_ai.model_call: call"
+		withCharge  = "is settled unknown with its cause and its charge assumed at the settlement"
+		noDelete    = "23000 model_call: execution evidence is never deleted"
+		check       = "23514 "
+		privilege   = "42501 permission denied for table model_call"
+		toUnknown   = `UPDATE brant_ai.model_call SET state = 'unknown', code = 'TOOL_UNAVAILABLE', settled_at = now()`
+		theCharge   = `, charge_basis = 'assumed_reservation', charge_rule = 'ai.unknown_call_charge.v1'`
+	)
+	for _, x := range []struct{ what, stmt, app, owner string }{
+		{"another rule on an unknown call", `UPDATE brant_ai.model_call SET charge_rule = 'other.rule'` + where(c1), settledOnce, settledOnce},
+		{"another cause on an unknown call", `UPDATE brant_ai.model_call SET unknown_cause = 'stop'` + where(c1), settledOnce, settledOnce},
+		{"another time on an unknown call", `UPDATE brant_ai.model_call SET assumed_at = now()` + where(c1), settledOnce, settledOnce},
+		{"a reservation changed", `UPDATE brant_ai.model_call SET reserved_minor = 0` + where(c1), privilege, settledOnce},
+		{"an unknown call moved to unavailable at zero", `UPDATE brant_ai.model_call SET state = 'unavailable', cost_minor = 0, unknown_cause = NULL,
+			charge_basis = NULL, charge_rule = NULL, assumed_at = NULL` + where(c1), settledOnce, settledOnce},
+		{"an unknown call moved to a cost above the cap", `UPDATE brant_ai.model_call SET state = 'succeeded', cost_minor = 100000, code = NULL,
+			model_returned = 'm', unknown_cause = NULL, charge_basis = NULL, charge_rule = NULL, assumed_at = NULL` + where(c1), settledOnce, settledOnce},
+		{"an unknown call moved to a known outcome, the assumption kept", `UPDATE brant_ai.model_call SET state = 'succeeded', cost_minor = 0,
+			code = NULL, model_returned = 'm'` + where(c1), settledOnce, settledOnce},
+		{"an assumed charge on a known call", `UPDATE brant_ai.model_call SET unknown_cause = 'timeout', assumed_at = now()` + theCharge + where(c2),
+			settledOnce, settledOnce},
+		{"unknown without its charge", toUnknown + where(reserved), withCharge, withCharge},
+		{"unknown with the cause of the rows before the ledger kept it", toUnknown + `, unknown_cause = 'not_recorded', assumed_at = now()` +
+			theCharge + where(reserved), withCharge, withCharge},
+		{"unknown with a time of its own", toUnknown + `, unknown_cause = 'timeout', assumed_at = now() - interval '1 day'` + theCharge +
+			where(reserved), withCharge, withCharge},
+		{"unknown with a cause the ledger does not know", toUnknown + `, unknown_cause = 'lost', assumed_at = now()` + theCharge + where(reserved),
+			check, check},
+		{"unknown under a rule of its own", toUnknown + `, unknown_cause = 'timeout', assumed_at = now(), charge_basis = 'assumed_reservation',
+			charge_rule = 'other.rule'` + where(reserved), check, check},
+		{"unknown on a basis of its own", toUnknown + `, unknown_cause = 'timeout', assumed_at = now(), charge_basis = 'free',
+			charge_rule = 'ai.unknown_call_charge.v1'` + where(reserved), check, check},
+		{"a known outcome with an assumed charge", `UPDATE brant_ai.model_call SET state = 'unavailable', code = 'TOOL_UNAVAILABLE', cost_minor = 0,
+			settled_at = now(), unknown_cause = 'timeout', assumed_at = now()` + theCharge + where(reserved), settledOnce, settledOnce},
+		{"an unknown call deleted", `DELETE FROM brant_ai.model_call` + where(c1), privilege, noDelete},
+	} {
+		if got := refusedBy(w.exec("company.A", x.stmt)); !strings.Contains(got, x.app) {
+			t.Errorf("%s, as the application role: %s; want %q", x.what, got, x.app)
+		}
+		if got := refusedBy(migratorTx(w.world, x.stmt)); !strings.Contains(got, x.owner) {
+			t.Errorf("%s, as the schema's owner: %s; want %q", x.what, got, x.owner)
+		}
+	}
+	// What the ledger itself writes is what the guard takes: the one statement of a settlement to
+	// unknown, as the application role (Settle above), and nothing else moved.
 	rows, err := ev.Calls(w.agent, "task.assumed")
 	w.must(err)
 	if got := rows[0]; got.State != executionevidence.StateUnknown || got.UnknownCause != executionevidence.CauseTimeout ||
-		got.ChargeRule != executionevidence.RuleUnknownCharge || !got.AssumedAt.Equal(c1.AssumedAt) || got.Reserved.MinorString() != "1" {
+		got.ChargeRule != executionevidence.RuleUnknownCharge || !got.AssumedAt.Equal(c1.AssumedAt) || got.Reserved.MinorString() != "1" ||
+		got.Cost != nil {
 		t.Fatalf("the unknown call after the refused statements: %+v", got)
 	}
-
-	// The move the ledger still takes, once: out of unknown to a known outcome with a known cost —
-	// what a person would record from the provider's statement (no command does it yet). The row
-	// keeps why it was unknown, the basis, the rule and the time of the assumption it replaces; the
-	// charge is the known cost from then on, and what the assumption overcharged is free again.
-	corrected, err := ev.Settle(w.agent, c3.CallID, known)
-	w.must(err)
-	if _, charged = corrected.AssumedCharge(); charged || corrected.State != executionevidence.StateSucceeded || corrected.Cost == nil ||
-		!corrected.Cost.IsZero() || corrected.UnknownCause != executionevidence.CauseStop ||
-		corrected.ChargeBasis != executionevidence.ChargeAssumedReservation || corrected.ChargeRule != executionevidence.RuleUnknownCharge ||
-		!corrected.AssumedAt.Equal(c3.AssumedAt) || corrected.SettledAt.Before(c3.SettledAt) {
-		t.Fatalf("the corrected call %+v", corrected)
+	if left, err := ev.Calls(w.agent, "task.guard"); err != nil || len(left) != 1 || left[0].State != executionevidence.StateReserved {
+		t.Fatalf("the reserved call after the refused statements: %+v, %v", left, err)
 	}
-	w.spendIs("task.assumed", 4, 2, "0", "2", "0")
-	if _, err = ev.Settle(w.agent, c3.CallID, known); err == nil {
-		t.Fatal("a corrected call was settled again")
-	}
-	_, err = ev.Reserve(w.agent, capped, reservation("task.assumed", &priced))
-	w.must(err)
-	w.spendIs("task.assumed", 5, 2, "0", "2", "1")
+	w.spendIs("task.assumed", 4, 3, "2", "3", "0")
 }
 
 // Once and only once, under concurrency: eight settlements of one reserved call as unknown, with
@@ -370,13 +427,289 @@ func TestAgentRunnerChargesAnAnswerItCouldNotRead(t *testing.T) {
 	}
 }
 
+// pricedRunner is the agent runner of the world's company with model m under the priced profile:
+// its bundle is that profile's, and every model call reserves 0.01 USD.
+func (w *agentWorld) pricedRunner(m model.Port) *execution.Runner {
+	w.t.Helper()
+	r, err := w.c.AI.Runner(ai.RunnerConfig{Scopes: []kernel.Scope{w.scope("company.A")}, Agents: []string{agentID}, Model: m,
+		Profile: pricedProfile(), Budget: execution.Q01DefaultBudget(), Sources: w.c.EVD})
+	w.must(err)
+	w.must(r.Init(context.Background()))
+	return r
+}
+
+// The cost cap reached through the runner, with money: a priced model, a task capped at 0.04 USD.
+// The first call succeeds and costs 0.02 (2000 input tokens; its reservation was 0.01). The next
+// two answers cannot be read: each is charged its reservation, 0.01, by assumption. That is the
+// cap — 0.02 known and 0.02 assumed — so the reservation of the third retry is refused for the
+// cost, the task pauses budget_exhausted (not model_unavailable: retries were left), the model is
+// not asked again, and the pause says what is known and what is assumed.
+func TestAgentRunnerPausesWhenKnownAndAssumedCostFillTheCap(t *testing.T) {
+	w := newAgentWorld(t, false)
+	unreadable := &model.CallError{Err: openaicompat.ErrMalformed, Facts: model.CallFacts{Status: 200}}
+	first := calls(tc("c1", evdapi.CommandRegisterSource, evdapi.RegisterSource{SourceID: "src.cap", SourceKind: evdapi.KindManualText,
+		ContentText: "合成询价 cap"}))
+	first.Usage = model.Usage{InputTokens: 2000}
+	m := model.NewScripted("scripted-q01-v1", first, model.Step{Err: unreadable}, model.Step{Err: unreadable}, done("没有可做的事。"))
+	r := w.pricedRunner(m)
+	budget := &tskapi.Budget{MaxModelCalls: 10, MaxRetries: 5, MaxCost: &tskapi.CostCap{Currency: "USD", MinorUnits: 2, Amount: "0.04"}}
+	w.aiTask("task.cap", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, budget, bundleRef(r), evdapi.CommandRegisterSource)
+	res := w.turnOn(r, "task.cap")
+	if res.Paused != tskapi.PauseBudgetExhausted || res.ModelCalls != 3 || res.ToolCalls != 1 || m.Remaining() != 1 || res.Lifecycle != tskapi.StatePaused {
+		t.Fatalf("turn %+v, %d steps left", res, m.Remaining())
+	}
+	var rows []string
+	for _, c := range w.ledger("task.cap") {
+		if c.Kind != executionevidence.KindModel {
+			continue
+		}
+		row := c.State + "/" + c.UnknownCause + "/reserved " + c.Reserved.MinorString()
+		if c.Cost != nil {
+			row += "/cost " + c.Cost.MinorString()
+		}
+		if charge, ok := c.AssumedCharge(); ok {
+			row += "/assumed " + charge.MinorString()
+		}
+		rows = append(rows, row)
+	}
+	if fmt.Sprint(rows) != "[succeeded//reserved 1/cost 2 unknown/incomplete_answer/reserved 1/assumed 1 unknown/incomplete_answer/reserved 1/assumed 1]" {
+		t.Fatalf("ledger %v", rows)
+	}
+	v := w.taskView("task.cap")
+	if v.Pause == nil || v.Pause.Cause != tskapi.PauseBudgetExhausted || !strings.Contains(v.Pause.Reason, "BUDGET_EXHAUSTED at /budget/max_cost") ||
+		!strings.Contains(v.Pause.Reason, "spent 3 model calls, 1 tool calls, 1 retries, 2000 tokens") ||
+		!strings.Contains(v.Pause.Reason, "cost 0.02 USD settled, 0.02 USD assumed for 2 calls of unknown outcome and 0.00 USD open of 0.04 USD") {
+		t.Fatalf("pause %+v", v.Pause)
+	}
+	if s := w.spendIs("task.cap", 3, 2, "2", "2", "0"); s.Total().MinorString() != "4" || s.Limits.MaxCost == nil || s.Limits.MaxCost.MinorString() != "4" {
+		t.Fatalf("spend %+v", s)
+	}
+}
+
+// A call the port says was not sent costs nothing, however it ended (owner decision 2026-12-10,
+// point 4: not sent, class kept, cost zero): a connection that could not be made before the timeout
+// is an unavailable model — not an unknown outcome charged by assumption — and is retried as one;
+// and a call the runner's stop ended while its connection was still being made is a call not made:
+// unavailable, nothing charged, the next turn asks. Under the priced profile, so that a charge
+// would show.
+func TestAgentRunnerChargesNothingForACallThatWasNotSent(t *testing.T) {
+	w := newAgentWorld(t, false)
+	noConnection := &model.CallError{Err: fmt.Errorf("%w: %w", model.ErrNotSent, context.DeadlineExceeded),
+		Facts: model.CallFacts{Transport: model.TransportTimeout}}
+	m := model.NewScripted("scripted-q01-v1", model.Step{Err: noConnection}, model.Step{Err: noConnection}, done("没有可做的事。"))
+	r := w.pricedRunner(m)
+	var log bytes.Buffer
+	r.Logger = slog.New(slog.NewTextHandler(&log, nil))
+	budget := &tskapi.Budget{MaxModelCalls: 10, MaxRetries: 2, MaxCost: &tskapi.CostCap{Currency: "USD", MinorUnits: 2, Amount: "0.02"}}
+	w.aiTask("task.unsent", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, budget, bundleRef(r), evdapi.CommandRegisterSource)
+	res := w.turnOn(r, "task.unsent")
+	if res.Paused != "" || res.ModelCalls != 3 || res.Lifecycle != tskapi.StateWaitingInput || m.Remaining() != 0 {
+		t.Fatalf("turn %+v, %d steps left", res, m.Remaining())
+	}
+	var rows []string
+	for _, c := range w.ledger("task.unsent") {
+		if c.Kind != executionevidence.KindModel {
+			continue
+		}
+		row := fmt.Sprintf("%s/%s/%t", c.State, c.UnknownCause, c.Retry)
+		if c.Cost != nil {
+			row += "/cost " + c.Cost.MinorString()
+		}
+		rows = append(rows, row)
+	}
+	if fmt.Sprint(rows) != "[unavailable//false/cost 0 unavailable//true/cost 0 succeeded//true/cost 1]" {
+		t.Fatalf("ledger %v", rows)
+	}
+	// Charged by assumption, the two calls would have filled the cap of 0.02 and the third been refused.
+	w.spendIs("task.unsent", 3, 0, "1", "0", "0")
+	if line := log.String(); strings.Count(line, `msg="model call failed"`) != 2 || strings.Count(line, "class=unavailable") != 2 ||
+		strings.Count(line, "transport="+model.TransportTimeout) != 2 || strings.Contains(line, "class=timeout") {
+		t.Fatalf("log:\n%s", line)
+	}
+
+	// The stop ends a call whose connection is still being made.
+	w.aiTask("task.unsent.stop", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, budget, bundleRef(r), evdapi.CommandRegisterSource)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	r.Model = stopModel{stop: stop, err: &model.CallError{Err: fmt.Errorf("%w: %w", model.ErrNotSent, context.Canceled),
+		Facts: model.CallFacts{Transport: model.TransportOther}}}
+	log.Reset()
+	res = w.stoppedTurn(r, ctx, "task.unsent.stop")
+	if res.Paused != "" || res.Lifecycle != tskapi.StateRunning || res.ModelCalls != 1 ||
+		res.Skipped != "the runner is stopping; the next model call is left to the next turn" {
+		t.Fatalf("stopped during the connection: %+v", res)
+	}
+	stopped := w.ledger("task.unsent.stop")
+	if len(stopped) != 1 || stopped[0].State != executionevidence.StateUnavailable || stopped[0].Cost == nil || !stopped[0].Cost.IsZero() ||
+		stopped[0].UnknownCause != "" || stopped[0].Retry {
+		t.Fatalf("ledger %+v", stopped)
+	}
+	w.spendIs("task.unsent.stop", 1, 0, "0", "0", "0")
+	if strings.Contains(log.String(), "model call failed") {
+		t.Fatalf("the stop was logged as the model's failure:\n%s", log.String())
+	}
+	r.Model = model.NewScripted("scripted-q01-v1", done("没有可做的事。"))
+	if res = w.turnOn(r, "task.unsent.stop"); res.ModelCalls != 1 || res.Lifecycle != tskapi.StateWaitingInput {
+		t.Fatalf("the next turn %+v", res)
+	}
+}
+
+// later is a clock ahead of the system's.
+type later time.Duration
+
+func (d later) Now() time.Time { return time.Now().Add(time.Duration(d)) }
+
+// A model call that was reserved and never settled — the worker was killed during the call or
+// before it recorded the outcome, or its settlement failed — used to stay reserved for ever: one
+// call and its reservation held as "open", looking like a call in flight. The next turn on the task
+// settles it under the same rule once it can no longer be in flight: unknown, cause interrupted,
+// charged its reservation by assumption. The budget does not move — what was open is assumed.
+//
+// "Can no longer be in flight" is the age of the reservation: more than twice the model timeout
+// the workers share, the grace of a stop and a minute. A younger call is left alone, as is every
+// call when the runner knows no model timeout; a tool call is never taken (it reserves nothing and
+// counts in no limit). The runner that made the call, should it settle after all, is refused like
+// any second settlement; and of a settlement and the sweeps that race it exactly one records the
+// call.
+func TestAgentRunnerSettlesAModelCallLeftReserved(t *testing.T) {
+	w := newAgentWorld(t, false)
+	ev := w.c.AI.Evidence
+	usd := kernel.MustCurrency("USD", 2)
+	priced := pricedProfile()
+	limits := executionevidence.Limits{MaxModelCalls: 10, MaxRetries: 2, Currency: usd, Source: "task"}
+	var r *execution.Runner
+	left := func(task, kind string) executionevidence.Call {
+		t.Helper()
+		res := executionevidence.Reservation{TaskID: task, TaskVersion: 1, Kind: kind, Bundle: r.Ref()}
+		if kind == executionevidence.KindModel {
+			res.Profile, res.PromptSHA = &priced, r.Bundle.PromptSHA256
+		} else {
+			res.ToolCommand = evdapi.CommandRegisterSource
+		}
+		c, err := ev.Reserve(w.agent, limits, res)
+		w.must(err)
+		return c
+	}
+	states := func(task string) string {
+		t.Helper()
+		var out []string
+		for _, c := range w.ledger(task) {
+			out = append(out, c.Kind+"/"+c.State+"/"+c.UnknownCause)
+		}
+		return fmt.Sprint(out)
+	}
+	turn := func(task string, timeout time.Duration, ahead time.Duration) string {
+		t.Helper()
+		r = w.runner(model.NewScripted("scripted-q01-v1", done("没有可做的事。")))
+		var log bytes.Buffer
+		r.Logger, r.ModelTimeout, r.Clock = slog.New(slog.NewTextHandler(&log, nil)), timeout, later(ahead)
+		w.aiTask(task, tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, budgetOf(10, 2), bundleRef(r), evdapi.CommandRegisterSource)
+		left(task, executionevidence.KindModel)
+		left(task, executionevidence.KindTool)
+		w.spendIs(task, 1, 0, "0", "0", "1")
+		if res := w.turnOn(r, task); res.ModelCalls != 1 || res.Lifecycle != tskapi.StateWaitingInput {
+			t.Fatalf("the turn on %s: %+v", task, res)
+		}
+		return log.String()
+	}
+	const timeout = 2 * time.Minute // twice that, the stop's grace and a minute: 5m10s
+
+	// Not yet: the reservation is five minutes old. And never, for a runner that knows no timeout.
+	if log := turn("task.left.young", timeout, 5*time.Minute); states("task.left.young") != "[model/reserved/ tool/reserved/ model/succeeded/]" ||
+		strings.Contains(log, "model call interrupted") {
+		t.Fatalf("a call five minutes old: %s\n%s", states("task.left.young"), log)
+	}
+	w.spendIs("task.left.young", 2, 0, "0", "0", "1")
+	if log := turn("task.left.unbounded", 0, 10*time.Minute); states("task.left.unbounded") != "[model/reserved/ tool/reserved/ model/succeeded/]" ||
+		strings.Contains(log, "model call interrupted") {
+		t.Fatalf("a runner without a model timeout: %s\n%s", states("task.left.unbounded"), log)
+	}
+
+	// Five minutes and twenty seconds old: settled before the model is asked, the tool call left.
+	log := turn("task.left", timeout, 5*time.Minute+20*time.Second)
+	if states("task.left") != "[model/unknown/interrupted tool/reserved/ model/succeeded/]" || strings.Count(log, `msg="model call interrupted"`) != 1 {
+		t.Fatalf("a call past the bound: %s\n%s", states("task.left"), log)
+	}
+	c := w.ledger("task.left")[0]
+	if charge, ok := c.AssumedCharge(); !ok || charge.MinorString() != "1" || c.Cost != nil || c.Code != "TOOL_UNAVAILABLE" ||
+		c.ChargeBasis != executionevidence.ChargeAssumedReservation || c.ChargeRule != executionevidence.RuleUnknownCharge ||
+		c.AssumedAt.IsZero() || !c.AssumedAt.Equal(c.SettledAt) || c.LatencyMS != nil || c.InputSHA256 != "" {
+		t.Fatalf("the interrupted call %+v", c)
+	}
+	// What was open is assumed: one call, 0.01, before and after.
+	w.spendIs("task.left", 2, 1, "0", "1", "0")
+
+	// The runner that made the call settles after all: refused, and the row is what it was.
+	zero, _ := kernel.NewMoney(usd, 0)
+	in := int64(10)
+	late := executionevidence.Outcome{State: executionevidence.StateSucceeded, ModelReturned: "m", InputTokens: &in, OutputTokens: &in, Cost: &zero}
+	if _, err := ev.Settle(w.agent, c.CallID, late); err == nil || !strings.Contains(err.Error(), "already unknown") {
+		t.Fatalf("a settlement after the call was taken for interrupted: %v", err)
+	}
+	again, err := ev.SettleInterrupted(w.agent, "task.left", time.Now().Add(time.Hour))
+	if err != nil || len(again) != 0 || states("task.left") != "[model/unknown/interrupted tool/reserved/ model/succeeded/]" {
+		t.Fatalf("a second sweep: %+v, %v; %s", again, err, states("task.left"))
+	}
+	w.spendIs("task.left", 2, 1, "0", "1", "0")
+
+	// One call, its runner's settlement and eight sweeps at once: exactly one of them records it.
+	for round := range 4 {
+		task := fmt.Sprintf("task.left.race.%d", round)
+		raced := left(task, executionevidence.KindModel)
+		outcomes := make(chan string, 9)
+		var start sync.WaitGroup
+		start.Add(1)
+		go func() {
+			start.Wait()
+			if _, err := ev.Settle(w.agent, raced.CallID, late); err == nil {
+				outcomes <- "settled"
+			} else if strings.Contains(err.Error(), "already unknown") {
+				outcomes <- ""
+			} else {
+				outcomes <- err.Error()
+			}
+		}()
+		for range 8 {
+			go func() {
+				start.Wait()
+				swept, err := ev.SettleInterrupted(w.agent, task, time.Now().Add(time.Hour))
+				switch {
+				case err != nil:
+					outcomes <- err.Error()
+				case len(swept) == 1 && swept[0].CallID == raced.CallID && swept[0].UnknownCause == executionevidence.CauseInterrupted:
+					outcomes <- "interrupted"
+				case len(swept) == 0:
+					outcomes <- ""
+				default:
+					outcomes <- fmt.Sprintf("swept %+v", swept)
+				}
+			}()
+		}
+		start.Done()
+		var won []string
+		for range 9 {
+			if o := <-outcomes; o != "" {
+				won = append(won, o)
+			}
+		}
+		rows, err := ev.Calls(w.agent, task)
+		w.must(err)
+		want := map[string]string{"settled": executionevidence.StateSucceeded, "interrupted": executionevidence.StateUnknown}
+		if len(won) != 1 || len(rows) != 1 || want[won[0]] == "" || rows[0].State != want[won[0]] {
+			t.Fatalf("round %d: %v recorded the call; the row is %s/%s", round, won, rows[0].State, rows[0].UnknownCause)
+		}
+	}
+}
+
 // ai/000007 as brant-migrate applies it (newOldSchema: brant_ai's execution evidence as its earlier
 // files made it, holding the calls of two tenants as the ledger wrote them — one still reserved, one
 // succeeded, two of unknown outcome — copied without the new columns; then the file as the
 // migrator, in one transaction, with no scope set). Every row stays. The unknown calls of both
 // tenants fall under the rule: charged at the reservation by assumption, their cause "not
 // recorded" (the ledger did not keep it then), the time the migration's. The other calls carry
-// nothing of it. The guard is back in place afterwards.
+// nothing of it. The guard is back in place afterwards, and closed: it takes no move out of
+// unknown, and not the unknown outcome of the binary before the file, which states no charge (so a
+// worker of that binary must not run on the migrated schema: migrations/ai/000007, deployment).
 func TestTheUnknownChargeMigrationAsItIsApplied(t *testing.T) {
 	usd := kernel.MustCurrency("USD", 2)
 	priced := pricedProfile()
@@ -484,11 +817,15 @@ func TestTheUnknownChargeMigrationAsItIsApplied(t *testing.T) {
 		return nil
 	}))
 	for what, stmt := range map[string]string{
-		"the cause of a migrated call":        `UPDATE ` + o.schema + `.model_call SET unknown_cause = 'timeout' WHERE state = 'unknown'`,
-		"the rule of a migrated call":         `UPDATE ` + o.schema + `.model_call SET charge_rule = 'other.rule' WHERE state = 'unknown'`,
-		"an assumed charge on a known call":   `UPDATE ` + o.schema + `.model_call SET unknown_cause = 'not_recorded' WHERE state = 'succeeded'`,
-		"a reserved call unknown, no charge":  `UPDATE ` + o.schema + `.model_call SET state = 'unknown', code = 'TOOL_UNAVAILABLE', settled_at = now() WHERE state = 'reserved'`,
-		"a migrated call's reservation moved": `UPDATE ` + o.schema + `.model_call SET reserved_minor = 0 WHERE state = 'unknown'`,
+		"the cause of a migrated call":      `UPDATE ` + o.schema + `.model_call SET unknown_cause = 'timeout' WHERE state = 'unknown'`,
+		"the rule of a migrated call":       `UPDATE ` + o.schema + `.model_call SET charge_rule = 'other.rule' WHERE state = 'unknown'`,
+		"an assumed charge on a known call": `UPDATE ` + o.schema + `.model_call SET unknown_cause = 'not_recorded' WHERE state = 'succeeded'`,
+		"a migrated call's reservation":     `UPDATE ` + o.schema + `.model_call SET reserved_minor = 0 WHERE state = 'unknown'`,
+		"a migrated call moved out of unknown": `UPDATE ` + o.schema + `.model_call SET state = 'succeeded', cost_minor = 0, code = NULL,
+			model_returned = 'm', settled_at = now() WHERE seq = 3`,
+		// The settlement of the binary before this file: unknown, and nothing about its charge.
+		"the earlier binary's unknown outcome": `UPDATE ` + o.schema + `.model_call SET state = 'unknown', code = 'TOOL_UNAVAILABLE', settled_at = now()
+			WHERE state = 'reserved'`,
 	} {
 		err := scoped(tenants[0], func(ctx context.Context, tx pgx.Tx) error {
 			tag, err := tx.Exec(ctx, stmt)
@@ -497,25 +834,21 @@ func TestTheUnknownChargeMigrationAsItIsApplied(t *testing.T) {
 			}
 			return err
 		})
-		if err == nil || strings.Contains(err.Error(), "met no row") {
-			t.Fatalf("%s: %v", what, err)
+		if got := refusedBy(err); !strings.HasPrefix(got, "23000 ") && !strings.HasPrefix(got, "23514 ") {
+			t.Fatalf("%s: %s", what, got)
 		}
 	}
 	// A settlement as the ledger writes it from now on, in the migrated schema: reserved to unknown
-	// with its charge in the one statement; and the one move out of unknown, which keeps the record.
+	// with its charge in the one statement, the time of the assumption the settlement's.
 	o.must(scoped(tenants[0], func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE `+o.schema+`.model_call SET state = 'unknown', code = 'TOOL_UNAVAILABLE', settled_at = now(),
+		_, err := tx.Exec(ctx, `UPDATE `+o.schema+`.model_call SET state = 'unknown', code = 'TOOL_UNAVAILABLE', settled_at = now(),
 			unknown_cause = 'incomplete_answer', charge_basis = 'assumed_reservation', charge_rule = 'ai.unknown_call_charge.v1', assumed_at = now()
-			WHERE state = 'reserved'`); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `UPDATE `+o.schema+`.model_call SET state = 'succeeded', cost_minor = 0, code = NULL, model_returned = 'm',
-			settled_at = now() WHERE seq = 3`)
+			WHERE state = 'reserved'`)
 		return err
 	}))
 	if got := fmt.Sprint(rowsOf(tenants[0], true)); got != "[{1 unknown incomplete_answer assumed_reservation ai.unknown_call_charge.v1 1 true false}"+
-		" {2 succeeded    1 false true} {3 succeeded not_recorded assumed_reservation ai.unknown_call_charge.v1 1 true true}"+
+		" {2 succeeded    1 false true} {3 unknown not_recorded assumed_reservation ai.unknown_call_charge.v1 1 true false}"+
 		" {4 unknown not_recorded assumed_reservation ai.unknown_call_charge.v1 1 true false}]" {
-		t.Fatalf("after the settlements in the migrated schema: %s", got)
+		t.Fatalf("after the settlement in the migrated schema: %s", got)
 	}
 }

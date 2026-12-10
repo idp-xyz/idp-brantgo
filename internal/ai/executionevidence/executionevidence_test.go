@@ -176,6 +176,7 @@ func TestReservationsAndOutcomesAreChecked(t *testing.T) {
 		"unknown without a cause":      {State: StateUnknown},
 		"unknown, cause not recorded":  {State: StateUnknown, UnknownCause: CauseNotRecorded},
 		"unknown, a cause of its own":  {State: StateUnknown, UnknownCause: "lost"},
+		"unknown, interrupted":         {State: StateUnknown, UnknownCause: CauseInterrupted}, // SettleInterrupted's, not a settlement's
 		"a known outcome with a cause": {State: StateUnavailable, Code: "TOOL_UNAVAILABLE", Cost: &zero, UnknownCause: CauseTimeout},
 		// S4 G3: where and why a call was refused is a refused call's only; the path is a plain
 		// pointer, the reason at most 200 characters.
@@ -208,7 +209,7 @@ func TestReservationsAndOutcomesAreChecked(t *testing.T) {
 // Owner decision 2026-12-10 (RuleUnknownCharge): a call of unknown outcome is charged its
 // reservation by assumption, and the three parts of a task's cost are never mixed. Only a call in
 // state unknown has an assumed charge: one still reserved is open, one of a known outcome has its
-// cost — also a call a person settled from unknown, which keeps the record of the assumption.
+// cost.
 func TestAnUnknownCallIsChargedItsReservationByAssumption(t *testing.T) {
 	usd := kernel.MustCurrency("USD", 2)
 	money := func(minor int64) kernel.Money {
@@ -221,8 +222,12 @@ func TestAnUnknownCallIsChargedItsReservationByAssumption(t *testing.T) {
 	three, one := money(3), money(1)
 	for state, want := range map[string]bool{StateUnknown: true, StateReserved: false, StateSucceeded: false, StateFailed: false,
 		StateUnavailable: false, StateWaiting: false} {
-		c := Call{State: state, Reserved: three, UnknownCause: CauseTimeout, ChargeBasis: ChargeAssumedReservation, ChargeRule: RuleUnknownCharge}
-		if state != StateUnknown && state != StateReserved {
+		c := Call{State: state, Reserved: three}
+		switch state {
+		case StateUnknown:
+			c.UnknownCause, c.ChargeBasis, c.ChargeRule = CauseTimeout, ChargeAssumedReservation, RuleUnknownCharge
+		case StateReserved:
+		default:
 			c.Cost = &one
 		}
 		charge, ok := c.AssumedCharge()

@@ -126,17 +126,22 @@ type Runner struct {
 	Rfqs Inquiries
 	// Profiles are the industry task profiles the runner serves beside its own, each under a bundle
 	// of its own (industry.go; WBS S7-04). Empty: only Bundle is served, as before.
-	Profiles    []Profile
-	Clock       application.Clock
-	Logger      *slog.Logger
-	ref         executionevidence.Ref
-	defaults    executionevidence.Limits
-	own         served          // the runner's own task profile
-	profiles    []served        // the industry task profiles, in the order of Profiles
-	recorded    map[string]bool // industry bundles recorded, by scope and bundle ID
-	mu          sync.Mutex
-	ended       map[string]bool
-	initialized bool
+	Profiles []Profile
+	// ModelTimeout is the longest one model call of any runner working on these tasks may take: the
+	// model port's own timeout (brant-worker -model-timeout, which every worker of a deployment is
+	// to share). It is what lets a turn tell a reserved model call that can no longer be in flight
+	// from one that is (interruptedBefore). Zero: the runner settles no interrupted call.
+	ModelTimeout time.Duration
+	Clock        application.Clock
+	Logger       *slog.Logger
+	ref          executionevidence.Ref
+	defaults     executionevidence.Limits
+	own          served          // the runner's own task profile
+	profiles     []served        // the industry task profiles, in the order of Profiles
+	recorded     map[string]bool // industry bundles recorded, by scope and bundle ID
+	mu           sync.Mutex
+	ended        map[string]bool
+	initialized  bool
 }
 
 // TurnResult reports what one turn did to a task.
@@ -152,6 +157,42 @@ type TurnResult struct {
 	Verified   bool     // goal.verify ran
 	Stopped    bool     // task.finish_stop completed the stop barrier
 	Skipped    string   // why nothing was done, or why the turn stopped short
+}
+
+// interruptedMargin is added to what a model call and its settlement may take before a call still
+// reserved is taken for interrupted: room for the clocks of two workers to differ and for a
+// settlement that waits on the database.
+const interruptedMargin = time.Minute
+
+// interruptedBefore is the time before which a model call still reserved can no longer be in
+// flight: a runner settles its call within ModelTimeout of reserving it (the port ends the call by
+// then) and, told to stop, within stopGrace after that; ModelTimeout once more and
+// interruptedMargin are the allowance. No claim says which runner holds a task — two workers may
+// work on one — so the age of the reservation is all there is to go by; a worker that runs with a
+// longer timeout than this one's breaks the bound (its settlement is then refused, and its turn
+// fails, with the call charged by assumption).
+func (r *Runner) interruptedBefore(now time.Time) (time.Time, bool) {
+	if r.ModelTimeout <= 0 {
+		return time.Time{}, false
+	}
+	return now.Add(-(2*r.ModelTimeout + stopGrace + interruptedMargin)), true
+}
+
+// settleInterrupted records the task's model calls that were reserved and never settled — the
+// runner that made them was killed, or could not record the outcome — once they can no longer be
+// in flight: unknown, cause interrupted, charged by assumption like every call of unknown outcome
+// (executionevidence.RuleUnknownCharge). Until then such a call counts as open, with the same
+// reservation; it only stops looking like a call in flight for ever.
+func (t *turn) settleInterrupted() error {
+	before, ok := t.r.interruptedBefore(t.r.Clock.Now())
+	if !ok {
+		return nil
+	}
+	calls, err := t.r.Evidence.SettleInterrupted(t.agent, t.view.TaskID, before)
+	for _, c := range calls {
+		t.r.Logger.Info("model call interrupted", "task", t.view.TaskID, "call", c.CallID, "reserved_at", c.ReservedAt)
+	}
+	return err
 }
 
 // stopGrace bounds how long a turn under way goes on once the runner was told to stop: long enough
@@ -501,6 +542,9 @@ func (t *turn) run() error {
 	if err = t.halt("the reconciliation of the task's open actions"); err != nil {
 		return err
 	}
+	if err = t.settleInterrupted(); err != nil {
+		return err
+	}
 	actions, err := t.r.Executor.Recover(t.agent, v.TaskID)
 	if err != nil {
 		return err
@@ -736,14 +780,16 @@ func (t *turn) tools() ([]model.Tool, map[string]policy.Delegation, error) {
 // out, or the answer broke off or could not be read — is settled unknown and charged its
 // reservation by assumption (settleModel). It is retried like an unavailable model: the retry is a
 // new request, which the service cannot tell from the first, and it is bounded by max_retries as
-// before.
+// before. A call the port says was not sent (model.ErrNotSent: no connection, or the request could
+// not be written) is an unavailable model that cost nothing, also when it ended as a timeout.
 //
 // Once the runner was told to stop (t.stop ended) no call is made (halt; complete checks again after
 // the reservation: a call reserved and not sent is settled unavailable, nothing charged), and a call
 // under way is cut: the stop cancels it, and a call that ends with that cancellation is settled
-// unknown too — the service may have answered and charged — and neither logged nor traced as the
-// model's failure. A call that failed otherwise keeps its class, also after the stop. The turn ends
-// there, Skipped saying why.
+// unknown too — the service may have answered and charged — unless the port says the request had
+// not been sent yet, which is a call not made: unavailable, nothing charged. Neither is logged or
+// traced as the model's failure. A call that failed otherwise keeps its class, also after the stop.
+// The turn ends there, Skipped saying why.
 func (t *turn) ask(messages []model.Message, tools []model.Tool) (model.Response, bool, error) {
 	req := model.Request{Profile: t.p.bundle.Model.ProfileID, Messages: messages, Tools: tools, MaxOutputTokens: t.p.bundle.Model.MaxOutputTokens}
 	profile := t.p.bundle.Model
@@ -763,7 +809,9 @@ func (t *turn) ask(messages []model.Message, tools []model.Tool) (model.Response
 		if resp.Latency > 0 {
 			latency = resp.Latency
 		}
-		if notAsked, cut := errors.Is(callErr, errNotAsked), errors.Is(callErr, context.Canceled) && t.stopping(); notAsked || cut {
+		if stopped := errors.Is(callErr, context.Canceled) && t.stopping(); stopped || errors.Is(callErr, errNotAsked) {
+			// cut: the stop ended a call whose request was sent, or may have been.
+			cut := stopped && !errors.Is(callErr, model.ErrNotSent)
 			if _, err = t.settleModel(call, req, resp, callErr, latency, cut); err != nil {
 				return model.Response{}, true, err
 			}
@@ -823,7 +871,7 @@ func (t *turn) halt(next string) error {
 }
 
 // errNotAsked is a reserved model call the runner did not send because it was told to stop.
-var errNotAsked = fmt.Errorf("%w: the runner stopped before the model was asked", model.ErrUnavailable)
+var errNotAsked = fmt.Errorf("%w: the runner stopped before the model was asked", model.ErrNotSent)
 
 // complete makes the model call on a context the runner's stop cuts: of what a turn waits for, only
 // the model takes long (its timeout is minutes), so it alone does not outlive the stop. A stop that
@@ -841,12 +889,14 @@ func (t *turn) complete(req model.Request) (model.Response, error) {
 // modelFailClass is the runner's class of a model call that did not succeed: a deadline is
 // timeout and a request that was sent and not answered whole is incomplete (both checked before
 // ErrUnavailable, and retried because the port wraps them as that; both leave the call's outcome
-// unknown), ErrUnavailable is unavailable, and anything else — a request the port refuses — is
-// refused.
+// unknown), ErrUnavailable is unavailable — and so is every call the port says was not sent,
+// however it ended — and anything else — a request the port refuses — is refused.
 func modelFailClass(err error) string {
 	switch {
 	case err == nil:
 		return ""
+	case errors.Is(err, model.ErrNotSent):
+		return "unavailable"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
 	case errors.Is(err, model.ErrIncompleteAnswer):
@@ -873,6 +923,11 @@ func (t *turn) settleModel(call executionevidence.Call, req model.Request, resp 
 		o.State, o.ModelReturned, o.OutputSHA256, o.FinishReason, o.Cost = executionevidence.StateSucceeded, bounded(resp.Model, 200),
 			hashJSON(resp.Message), bounded(resp.FinishReason, 40), &cost
 		o.InputTokens, o.OutputTokens = &in, &out
+	case errors.Is(callErr, model.ErrNotSent):
+		// The request certainly did not reach the service — whether the call then ended as a
+		// timeout, was cancelled by the stop or was refused a connection: nothing can have been done
+		// or charged. An unavailable model, at a known cost of zero.
+		o.State, o.Code, o.Cost = executionevidence.StateUnavailable, codes.ToolUnavailable, &zero
 	case cut, errors.Is(callErr, context.DeadlineExceeded), errors.Is(callErr, model.ErrIncompleteAnswer):
 		// Cut by the runner's stop, timed out, or sent and not answered whole: the provider may have
 		// worked and charged, and nothing can find that out afterwards. The outcome is recorded as

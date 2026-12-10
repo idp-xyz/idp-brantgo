@@ -193,11 +193,10 @@ func moneyOf(m kernel.Money) moneyView {
 //
 // Cost is the call's known cost and is absent for a call of unknown outcome. Such a call (state
 // unknown) is charged its reservation by assumption, and says so in members of its own, never in
-// Cost: UnknownCause (timeout, stop, incomplete_answer; not_recorded for a call recorded before the
-// ledger kept the cause), AssumedCharge (the amount: the reservation), ChargeBasis
-// (assumed_reservation), ChargeRule (the rule) and AssumedAt. A call a person later settled to a
-// known outcome has its Cost and keeps cause, basis, rule and time as the record of the assumption
-// that was replaced, without an AssumedCharge.
+// Cost: UnknownCause (timeout, stop, incomplete_answer, interrupted; not_recorded for a call
+// recorded before the ledger kept the cause), AssumedCharge (the amount: the reservation),
+// ChargeBasis (assumed_reservation), ChargeRule (the rule) and AssumedAt. No other call has any of
+// the five, and an unknown call stays one: nothing settles it later.
 type callView struct {
 	CallID         string     `json:"call_id"`
 	Seq            int        `json:"seq"`

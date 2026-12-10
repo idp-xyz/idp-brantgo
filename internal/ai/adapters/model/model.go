@@ -25,7 +25,8 @@ type Port interface {
 	// unreachable, overloaded or timed-out model is ErrUnavailable (TOOL_UNAVAILABLE): the caller
 	// retries within the task's budget and then pauses the task (AI-INV-003, BC-AT26). Of those, a
 	// request that was sent and whose answer was not read whole is ErrIncompleteAnswer, and a
-	// timeout wraps context.DeadlineExceeded: for both the caller records an unknown outcome.
+	// timeout wraps context.DeadlineExceeded: for both the caller records an unknown outcome,
+	// unless the error is ErrNotSent — the request certainly did not reach the service.
 	Complete(ctx context.Context, req Request) (Response, error)
 }
 
@@ -35,12 +36,23 @@ var ErrUnavailable = errors.New("model: unavailable")
 
 // ErrIncompleteAnswer is a request that was sent and whose answer was not read whole or could not be
 // read: the connection broke after the request went out, the answer broke off, or the service
-// answered 200 with something that is not an answer. The service may have done the work, and
-// charged for it; the port cannot find out. It wraps ErrUnavailable, so the caller retries within
-// the budget as it does for an unavailable model, but it records the call's outcome as unknown
-// (charged by assumption), never as a call known to have cost nothing. A timeout is not this: it
-// wraps context.DeadlineExceeded and is unknown for its own cause.
+// answered with success and something that is not an answer. The service may have done the work,
+// and charged for it; the port cannot find out. It wraps ErrUnavailable, so the caller retries
+// within the budget as it does for an unavailable model, but it records the call's outcome as
+// unknown (charged by assumption), never as a call known to have cost nothing. A timeout is not
+// this: it wraps context.DeadlineExceeded and is unknown for its own cause.
 var ErrIncompleteAnswer = fmt.Errorf("%w: the request was sent and its answer was not read whole", ErrUnavailable)
+
+// ErrNotSent is a call whose request certainly did not reach the service: no connection was
+// obtained, or the request could not be written. The service cannot have done any work, so the call
+// is known to have cost nothing, however it ended — also when it ended as a timeout or was
+// cancelled (an error may wrap ErrNotSent and context.DeadlineExceeded or context.Canceled at
+// once; ErrNotSent decides). It wraps ErrUnavailable.
+//
+// A port reports whether the request was sent: an error that says neither ErrNotSent nor
+// ErrInvalidRequest is taken as a request that may have been sent, and a timeout or a cancellation
+// of such a call leaves its outcome unknown.
+var ErrNotSent = fmt.Errorf("%w: the request was not sent", ErrUnavailable)
 
 // ErrInvalidRequest is a request the port refuses to send.
 var ErrInvalidRequest = errors.New("model: invalid request")

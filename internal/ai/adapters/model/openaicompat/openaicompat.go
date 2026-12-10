@@ -17,14 +17,17 @@ package openaicompat
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -53,7 +56,10 @@ type Config struct {
 	Timeout time.Duration
 	// MaxResponseBytes bounds the answer read (DefaultMaxResponseBytes when zero).
 	MaxResponseBytes int64
-	// HTTPClient, when set, sends the requests (its own Timeout applies too).
+	// HTTPClient, when set, sends the requests (its own Timeout applies too). The client is copied:
+	// it follows no redirect (a 3xx is answered as the status it is), and an *http.Transport of
+	// it is cloned to dial through its DialContext with the bytes each connection writes counted
+	// (attempt).
 	HTTPClient *http.Client
 }
 
@@ -93,10 +99,113 @@ func New(cfg Config) (*Client, error) {
 	if c.limit <= 0 {
 		c.limit = DefaultMaxResponseBytes
 	}
-	if c.http == nil {
-		c.http = &http.Client{}
+	client := http.Client{}
+	if cfg.HTTPClient != nil {
+		client = *cfg.HTTPClient
 	}
+	switch t := client.Transport.(type) {
+	case nil:
+		if d, ok := http.DefaultTransport.(*http.Transport); ok {
+			client.Transport = counting(d)
+		}
+	case *http.Transport:
+		client.Transport = counting(t)
+	}
+	// A redirect is not followed: the request would be sent again, to a place the configuration
+	// does not name. The 3xx is the answer, and statusError gives it its class.
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	c.http = &client
 	return c, nil
+}
+
+// countingConn counts the bytes written to a connection, so a call can tell whether anything of
+// its request left the process.
+type countingConn struct {
+	net.Conn
+	written atomic.Int64
+}
+
+func (c *countingConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	c.written.Add(int64(n))
+	return n, err
+}
+
+// counting returns a copy of t whose connections are countingConns.
+func counting(t *http.Transport) *http.Transport {
+	t = t.Clone()
+	dial := t.DialContext
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return &countingConn{Conn: conn}, nil
+	}
+	return t
+}
+
+// attempt follows one call through the transport, to answer one question when the call fails
+// without an HTTP answer: did the request reach the service, or may it have?
+//
+// The transport may try more than once inside one Do (a kept-alive connection that turns out
+// dead is replaced), and each try begins with GetConn: what an earlier try did is forgotten there.
+// GotConn is the connection the try writes on, dialled and, for https, past its handshake.
+//
+// sent is false — the request certainly did not go out whole — when the last try obtained no
+// connection (the dial or the handshake failed, timed out, or the call ended during it), when the
+// failure is a failed write, or when not one byte was written to the connection since the try got
+// it. Otherwise it is true, which says "may have": bytes were written and nothing reported a
+// failed write. That errs toward a charge in the cases a client cannot tell apart — a request
+// still leaving when the timeout came; bytes the kernel took for a peer that was already gone; a
+// connection the client does not count (a caller's own RoundTripper or DialTLSContext, or an
+// HTTP/2 connection shared with another call), where a connection obtained counts as sent.
+//
+// The transport's own WroteRequest event is not used: for a request smaller than the transport's
+// write buffer it fires, without an error, before the first byte is written.
+type attempt struct {
+	mu        sync.Mutex
+	connected bool
+	conn      *countingConn
+	start     int64
+}
+
+func (a *attempt) trace() *httptrace.ClientTrace {
+	return &httptrace.ClientTrace{
+		GetConn: func(string) {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			a.connected, a.conn, a.start = false, nil, 0
+		},
+		GotConn: func(info httptrace.GotConnInfo) {
+			conn := info.Conn
+			if t, ok := conn.(*tls.Conn); ok {
+				conn = t.NetConn()
+			}
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			a.connected = true
+			if c, ok := conn.(*countingConn); ok {
+				a.conn, a.start = c, c.written.Load()
+			}
+		},
+	}
+}
+
+func (a *attempt) sent(err error) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.connected {
+		return false
+	}
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "write" {
+		return false
+	}
+	return a.conn == nil || a.conn.written.Load() > a.start
 }
 
 // String names the endpoint and model, never the key.
@@ -113,8 +222,8 @@ var (
 	// ErrAuthentication: the service refused the credentials (401, 403). Retrying does not help;
 	// it wraps model.ErrUnavailable, so the task pauses once its retries are used.
 	ErrAuthentication = fmt.Errorf("%w: the service refused the credentials", model.ErrUnavailable)
-	// ErrMalformed: the service answered 200 and the answer is not a chat completion, or is longer
-	// than the client reads. The service may have done the work: model.ErrIncompleteAnswer.
+	// ErrMalformed: the service answered with success and the answer is not a chat completion, or is
+	// longer than the client reads. The service may have done the work: model.ErrIncompleteAnswer.
 	ErrMalformed = fmt.Errorf("%w: the answer is not a chat completion", model.ErrIncompleteAnswer)
 )
 
@@ -182,14 +291,20 @@ func WireName(name string) string { return strings.ReplaceAll(name, ".", "__") }
 // What a failure says about the work (owner decision 2026-12-10; the ledger charges an unknown
 // outcome by assumption and a known failure nothing):
 //
-//   - nothing was sent, or the service refused before any work — the request is invalid, the
-//     connection was refused or broke before the request was written, or the service answered with
-//     an error status (statusError): model.ErrInvalidRequest or model.ErrUnavailable;
-//   - the request was sent and the answer was not read whole — the connection broke after the
-//     request was written, a 200 answer broke off, is longer than the client reads or is not a chat
-//     completion: model.ErrIncompleteAnswer (ErrMalformed for an answer that arrived);
-//   - the client's timeout: model.ErrUnavailable wrapping context.DeadlineExceeded, whether or not
-//     the request had been written by then.
+//   - the request is invalid: model.ErrInvalidRequest, nothing sent;
+//   - the request certainly did not reach the service (attempt.sent) — the connection was refused,
+//     timed out or was given up while it was being made, or the request could not be written:
+//     model.ErrNotSent, also when the call ended as a timeout or was cancelled;
+//   - the service answered with a status that is not a success: the status's class (statusError),
+//     whatever became of the answer's body afterwards — it broke off, stalled until the timeout or
+//     is longer than the client reads. The status already said the request was not served. A
+//     redirect is such a status: it is not followed;
+//   - the request was sent, or may have been, and no whole answer was read — the connection broke
+//     or the caller gave up after the request went out, or a success answer broke off, is longer
+//     than the client reads or is not a chat completion: model.ErrIncompleteAnswer (ErrMalformed
+//     for an answer that arrived);
+//   - the request was sent, or may have been, and the client's timeout came before a whole answer:
+//     model.ErrUnavailable wrapping context.DeadlineExceeded.
 //
 // The request carries no identifier the service could be asked about later and the port has no
 // such question, so an outcome that is not learned here is never learned.
@@ -217,13 +332,8 @@ func (c *Client) Complete(ctx context.Context, req model.Request) (model.Respons
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	// sent: the transport wrote the whole request. Before that the service cannot have done the work.
-	var sent atomic.Bool
-	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
-		if info.Err == nil {
-			sent.Store(true)
-		}
-	}})
+	var tried attempt
+	ctx = httptrace.WithClientTrace(ctx, tried.trace())
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(raw))
 	if err != nil {
 		return model.Response{}, fmt.Errorf("%w: %w", model.ErrInvalidRequest, err)
@@ -236,39 +346,50 @@ func (c *Client) Complete(ctx context.Context, req model.Request) (model.Respons
 	start := time.Now()
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
-		// Connection refused, reset, DNS, TLS or the timeout: the model cannot answer now. A failure
-		// other than the timeout after the request was written leaves its outcome unknown.
+		// No HTTP answer: the connection was refused or reset, DNS, TLS or a timeout. The model
+		// cannot answer now. Whether the call cost anything turns on whether the request went out:
+		// not sent, it did not; sent, the outcome is unknown — for the timeout's cause when the
+		// call timed out, as an incomplete answer otherwise.
 		word := transportWord(err, ctx)
-		class := model.ErrUnavailable
-		if sent.Load() && word != model.TransportTimeout {
-			class = model.ErrIncompleteAnswer
+		class := model.ErrNotSent
+		if tried.sent(err) {
+			class = model.ErrUnavailable
+			if word != model.TransportTimeout {
+				class = model.ErrIncompleteAnswer
+			}
 		}
 		return model.Response{}, &model.CallError{Err: fmt.Errorf("%w: %w", class, sanitize(err, ctx)), Facts: model.CallFacts{Transport: word}}
 	}
 	defer func() { _ = resp.Body.Close() }()
+	success := resp.StatusCode >= 200 && resp.StatusCode <= 299
 	data, err := io.ReadAll(io.LimitReader(resp.Body, c.limit+1))
 	latency := time.Since(start)
+	if !success {
+		// The status said the request was not served. What became of the body does not change
+		// that: only a body read whole and within the limit adds the error's type and code.
+		if err != nil || int64(len(data)) > c.limit {
+			data = nil
+		}
+		return model.Response{}, statusError(resp.StatusCode, data)
+	}
 	if err != nil {
-		// The answer broke off. Under a 200 the service was answering the request; an error status
-		// already said it did not.
+		// A success answer broke off, or stalled until the timeout: the service was answering.
 		word := transportWord(err, ctx)
 		class := model.ErrUnavailable
-		if resp.StatusCode == http.StatusOK && word != model.TransportTimeout {
+		if word != model.TransportTimeout {
 			class = model.ErrIncompleteAnswer
 		}
 		return model.Response{}, &model.CallError{Err: fmt.Errorf("%w: reading the answer: %w", class, sanitize(err, ctx)),
 			Facts: model.CallFacts{Transport: word}}
 	}
 	if int64(len(data)) > c.limit {
-		class := ErrMalformed
-		if resp.StatusCode != http.StatusOK {
-			class = fmt.Errorf("%w: status %d", model.ErrUnavailable, resp.StatusCode)
-		}
-		return model.Response{}, &model.CallError{Err: fmt.Errorf("%w: the answer exceeds %d bytes", class, c.limit),
+		return model.Response{}, &model.CallError{Err: fmt.Errorf("%w: the answer exceeds %d bytes", ErrMalformed, c.limit),
 			Facts: model.CallFacts{Status: resp.StatusCode}}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return model.Response{}, statusError(resp.StatusCode, data)
+		// 201, 204 and the like: a success that is not the answer of a chat completion.
+		return model.Response{}, &model.CallError{Err: fmt.Errorf("%w: status %d", ErrMalformed, resp.StatusCode),
+			Facts: model.CallFacts{Status: resp.StatusCode}}
 	}
 	var out wireResponse
 	if err = json.Unmarshal(data, &out); err != nil || len(out.Choices) == 0 {
@@ -347,13 +468,14 @@ func arguments(raw json.RawMessage) json.RawMessage {
 	return quoted
 }
 
-// statusError maps a non-200 answer: 401/403 ErrAuthentication; 408, 429 and 5xx
-// model.ErrUnavailable; other 4xx model.ErrInvalidRequest. An error status is the service saying
-// it did not serve the request, so none of these is model.ErrIncompleteAnswer: the call keeps its
-// class and costs nothing. (The client cannot tell an intermediary's 502 or 504 from the
-// service's own.) Only the status and the error type and code the service gave are kept (an error
-// message may echo the request). The same type and code, bounded as here, travel on
-// model.CallError for the worker log.
+// statusError maps an answer whose status is not a success: 401/403 ErrAuthentication; 408, 429
+// and 5xx model.ErrUnavailable; every other status — the other 4xx, and a 3xx, which is a
+// misconfigured address and is not followed — model.ErrInvalidRequest. Such a status is the
+// service saying it did not serve the request, so none of these is model.ErrIncompleteAnswer: the
+// call keeps its class and costs nothing. (The client cannot tell an intermediary's 502 or 504 from
+// the service's own.) Only the status and the error type and code the service gave are kept (an
+// error message may echo the request); body is nil when the answer's body was not read whole. The
+// same type and code, bounded as here, travel on model.CallError for the worker log.
 func statusError(status int, body []byte) error {
 	typ, code := errorFields(body)
 	detail := ""

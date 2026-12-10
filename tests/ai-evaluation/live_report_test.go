@@ -248,6 +248,7 @@ func TestLedgerModelClassReadsTheCauseOfAnUnknownCall(t *testing.T) {
 		{"unknown", "not_recorded", "timeout"},
 		{"unknown", "incomplete_answer", "incomplete"},
 		{"unknown", "stop", "stopped"},
+		{"unknown", "interrupted", "interrupted"},
 		{"unavailable", "", "unavailable"},
 		{"failed", "", "refused"},
 		{"succeeded", "", ""},

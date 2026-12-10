@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/ai/adapters/model"
@@ -72,6 +73,9 @@ type RunnerConfig struct {
 	// Runtime is an external execution runtime (internal/ai/runtime; the EER adapter) whose
 	// operation of a stopping task must end before the stop barrier completes; nil: none.
 	Runtime runtime.Port
+	// ModelTimeout is the model port's timeout of one call (execution.Runner.ModelTimeout): with it
+	// the runner settles model calls an earlier runner reserved and never settled. Zero: it does not.
+	ModelTimeout time.Duration
 }
 
 // Bundle returns the ExecutionBundle the runner of cfg runs with: the Q01 task profile over the
@@ -112,7 +116,7 @@ func (l *Layer) Runner(cfg RunnerConfig) (*execution.Runner, error) {
 	return &execution.Runner{Executor: l.Execution, Tasks: l.tasks, Gateway: l.Gateway, DB: l.ledger.DB, Evidence: l.Evidence,
 		Model: cfg.Model, Bundle: bundle, Prompt: execution.Q01Prompt, Accepts: cfg.Accepts, Sources: cfg.Sources, Scopes: cfg.Scopes,
 		Agents: cfg.Agents, MaxSteps: cfg.MaxSteps, Clock: l.Evidence.Clock, Logger: cfg.Logger, Runtime: cfg.Runtime, Trace: cfg.Trace,
-		Profiles: profiles, Rfqs: l.Inquiries}, nil
+		Profiles: profiles, Rfqs: l.Inquiries, ModelTimeout: cfg.ModelTimeout}, nil
 }
 
 // ModelCalls returns the model and tool calls of a task (ai.read), audited as ai.model_call.list,

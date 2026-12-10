@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -48,9 +49,10 @@ const (
 // migrations/ai/000007).
 //
 // A call is settled unknown when its request was sent, or may have been, and its answer was not
-// read whole. The system cannot find out afterwards whether the provider did the work and charged:
-// the request carries no identifier the provider could be asked about and the provider offers no
-// such question. Nothing reconciles such a call later, so the rule is applied when it is recorded:
+// read whole — or when the runner that made it ended without recording what came of it. The system
+// cannot find out afterwards whether the provider did the work and charged: the request carries no
+// identifier the provider could be asked about and the provider offers no such question. Nothing
+// reconciles such a call later, so the rule is applied when it is recorded:
 //
 //	the task pays for the call as if it ran — one of its allowed model calls and the cost reserved
 //	for it — from then on and for good. Nothing is given back, whatever the cause, the runner's own
@@ -60,10 +62,10 @@ const (
 // its cause, ChargeAssumedReservation, RuleUnknownCharge and when the assumption was made. Spend
 // counts it as Assumed, apart from what is settled at a known cost and from what is still open.
 //
-// A person may still replace the assumption with what the provider's statement shows: Settle and
-// the table's guard keep the one move out of unknown to a known outcome, and the row then keeps its
-// cause, basis, rule and time as the record of the assumption that was replaced. No command does
-// that yet.
+// For good: nothing settles a call out of unknown. Settle refuses it and so does the table's guard.
+// A person replacing the assumption with what the provider's statement shows is decided in
+// principle and not built; what builds it opens that move together with the record of who
+// corrected, from which statement, and what the row said before.
 const (
 	// RuleUnknownCharge names the rule on every row it charged.
 	RuleUnknownCharge = "ai.unknown_call_charge.v1"
@@ -77,8 +79,12 @@ const (
 	CauseStop = "stop"
 	// CauseIncompleteAnswer: the request was sent and the answer broke off or could not be read.
 	CauseIncompleteAnswer = "incomplete_answer"
+	// CauseInterrupted: the call was reserved and the runner that made it never settled it — it was
+	// killed, or its settlement failed. SettleInterrupted records it once the call can no longer be
+	// in flight; Settle does not take it.
+	CauseInterrupted = "interrupted"
 	// CauseNotRecorded is the cause of a call settled unknown before migrations/ai/000007: the ledger
-	// did not keep it then. Settle never writes it.
+	// did not keep it then. Only that migration writes it.
 	CauseNotRecorded = "not_recorded"
 )
 
@@ -161,9 +167,9 @@ type Call struct {
 	RefusalReason  string
 	Cost           *kernel.Money
 	SettledAt      time.Time
-	// The assumed charge of a call settled unknown (RuleUnknownCharge): why its outcome is unknown,
-	// the basis and the rule of the charge and when the assumption was made. Empty and zero for a
-	// call that never was unknown; kept when a person later settles the call to a known outcome.
+	// The assumed charge of a call of unknown outcome (RuleUnknownCharge): why its outcome is
+	// unknown, the basis and the rule of the charge and when the assumption was made. Empty and
+	// zero for every other call.
 	UnknownCause string
 	ChargeBasis  string
 	ChargeRule   string
@@ -393,11 +399,9 @@ func CallID(task string, seq int) string {
 	return "aic." + hex.EncodeToString(sum[:20])
 }
 
-// Settle records the outcome of a reserved call once. An unknown outcome (Outcome.UnknownCause) is
-// final for the system: the row records the assumed charge (RuleUnknownCharge) and nothing settles
-// it again by itself. The one further move the ledger takes is out of unknown to a known outcome
-// with a known cost — a person's correction from the provider's statement, which no command makes
-// yet; the row keeps the record of the assumption it replaces.
+// Settle records the outcome of a reserved call, once. An unknown outcome (Outcome.UnknownCause) is
+// final: the row records the assumed charge (RuleUnknownCharge), and no call is settled out of
+// unknown — by no principal, a person's correction not being built yet.
 func (l Ledger) Settle(ctx context.Context, callID string, o Outcome) (Call, error) {
 	if err := o.check(); err != nil {
 		return Call{}, err
@@ -412,7 +416,7 @@ func (l Ledger) Settle(ctx context.Context, callID string, o Outcome) (Call, err
 			return fmt.Errorf("executionevidence: no call %s", callID)
 		}
 		c := calls[0]
-		if c.State != StateReserved && (c.State != StateUnknown || o.State == StateUnknown) {
+		if c.State != StateReserved {
 			return fmt.Errorf("executionevidence: call %s is already %s", callID, c.State)
 		}
 		cost := ""
@@ -427,9 +431,9 @@ func (l Ledger) Settle(ctx context.Context, callID string, o Outcome) (Call, err
 			ms := o.Latency.Milliseconds()
 			latency = &ms
 		}
-		// The assumed charge is written with the settlement to unknown, in the one statement (the
-		// table's guard and its check take nothing else); any other settlement leaves the four
-		// columns as they are.
+		// The assumed charge is written with the settlement to unknown, in the one statement, its time
+		// the settlement's (the table's guard and its check take nothing else); a known outcome has
+		// none of the four.
 		basis, rule := "", ""
 		if o.State == StateUnknown {
 			basis, rule = ChargeAssumedReservation, RuleUnknownCharge
@@ -439,8 +443,8 @@ func (l Ledger) Settle(ctx context.Context, callID string, o Outcome) (Call, err
 			output_sha256 = nullif($7, ''), input_tokens = $8, output_tokens = $9, latency_ms = $10, finish_reason = nullif($11, ''),
 			action_id = nullif($12, ''), code = nullif($13, ''), cost_minor = nullif($14, '')::numeric, settled_at = $15,
 			refusal_path = nullif($16, ''), refusal_reason = nullif($17, ''),
-			unknown_cause = coalesce(nullif($18, ''), unknown_cause), charge_basis = coalesce(nullif($19, ''), charge_basis),
-			charge_rule = coalesce(nullif($20, ''), charge_rule), assumed_at = CASE WHEN $18 <> '' THEN $15 ELSE assumed_at END
+			unknown_cause = nullif($18, ''), charge_basis = nullif($19, ''), charge_rule = nullif($20, ''),
+			assumed_at = CASE WHEN $18 <> '' THEN $15::timestamptz END
 			WHERE tenant_id = $1 AND company_id = $2 AND call_id = $3`, string(p.Scope.Tenant), string(p.Scope.Company), callID,
 			o.State, o.ModelReturned, o.InputSHA256, o.OutputSHA256, o.InputTokens, o.OutputTokens, latency, o.FinishReason, o.ActionID,
 			o.Code, cost, now, o.RefusalPath, o.RefusalReason, o.UnknownCause, basis, rule)
@@ -452,6 +456,49 @@ func (l Ledger) Settle(ctx context.Context, callID string, o Outcome) (Call, err
 			out = calls[0]
 		}
 		return err
+	})
+	return out, err
+}
+
+// SettleInterrupted settles the model calls of a task that are still reserved and were reserved
+// before `before` as unknown, cause CauseInterrupted, charged by assumption (RuleUnknownCharge), and
+// returns them. Such a call was never settled by the runner that made it: the process was killed
+// during the call or before it recorded the outcome, or its settlement failed. Whether the provider
+// served it cannot be learned, and until it is settled the row looks like a call in flight for ever.
+// The task's budget does not move: the call and its reservation were counted as open and are
+// counted as assumed.
+//
+// The caller chooses before so that no runner can still be in such a call (execution.Runner: the
+// longest a model call may take, the grace of a stop, and a margin). Should a runner settle its
+// call after all, its settlement finds the call already unknown and is refused, as any second
+// settlement is: the row keeps the assumed charge. Each call is settled by one statement or by
+// none, whatever runs beside it.
+func (l Ledger) SettleInterrupted(ctx context.Context, taskID string, before time.Time) ([]Call, error) {
+	var out []Call
+	err := l.within(ctx, func(ctx context.Context, exec bentopg.Executor, p identity.Principal) error {
+		now := kernel.Instant(l.Clock.Now())
+		rows, err := exec.Query(ctx, `UPDATE brant_ai.model_call SET state = $4, code = $5, settled_at = $6, unknown_cause = $7,
+			charge_basis = $8, charge_rule = $9, assumed_at = $6
+			WHERE tenant_id = $1 AND company_id = $2 AND task_id = $3 AND kind = $10 AND state = $11 AND reserved_at < $12
+			RETURNING call_id`, string(p.Scope.Tenant), string(p.Scope.Company), taskID, StateUnknown, codes.ToolUnavailable, now,
+			CauseInterrupted, ChargeAssumedReservation, RuleUnknownCharge, KindModel, StateReserved, kernel.Instant(before))
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		calls, err := LoadCalls(ctx, exec, p.Scope, taskID)
+		if err != nil {
+			return err
+		}
+		for _, c := range calls {
+			if slices.Contains(ids, c.CallID) {
+				out = append(out, c)
+			}
+		}
+		return nil
 	})
 	return out, err
 }

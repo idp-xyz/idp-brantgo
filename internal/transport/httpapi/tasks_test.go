@@ -116,18 +116,13 @@ func (f *fakeAI) ModelCalls(_ context.Context, id string) ([]executionevidence.C
 			Bundle: executionevidence.Ref{BundleID: "q01.agent", SHA256: strings.Repeat("b", 64)}, Reserved: zero, Cost: &zero,
 			ReservedAt: time.Date(2026, 11, 13, 8, 0, 1, 0, time.UTC), Code: kernel.CodeReferenceInvalid,
 			RefusalPath: "/args/data/currency_ref/kind", RefusalReason: "The reference is not of the kind its field takes"},
-		// A model call of unknown outcome, charged its reservation by assumption, and one a person
-		// settled from unknown to what the provider's statement showed (owner decision 2026-12-10).
+		// A model call of unknown outcome, charged its reservation by assumption (owner decision
+		// 2026-12-10).
 		{CallID: "call.3", TaskID: id, Seq: 3, Kind: "model", State: "unknown", ActorID: "agent.1", ModelRequested: "scripted",
 			Bundle: executionevidence.Ref{BundleID: "q01.agent", SHA256: strings.Repeat("b", 64)}, Reserved: cent,
 			ReservedAt: time.Date(2026, 11, 13, 8, 0, 2, 0, time.UTC), Code: "TOOL_UNAVAILABLE", SettledAt: time.Date(2026, 11, 13, 8, 2, 2, 0, time.UTC),
 			UnknownCause: executionevidence.CauseTimeout, ChargeBasis: executionevidence.ChargeAssumedReservation,
-			ChargeRule: executionevidence.RuleUnknownCharge, AssumedAt: time.Date(2026, 11, 13, 8, 2, 2, 0, time.UTC)},
-		{CallID: "call.4", TaskID: id, Seq: 4, Kind: "model", State: "succeeded", ActorID: "agent.1", ModelRequested: "scripted",
-			Bundle: executionevidence.Ref{BundleID: "q01.agent", SHA256: strings.Repeat("b", 64)}, Reserved: cent, Cost: &zero,
-			ReservedAt: time.Date(2026, 11, 13, 8, 0, 3, 0, time.UTC), SettledAt: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC),
-			UnknownCause: executionevidence.CauseStop, ChargeBasis: executionevidence.ChargeAssumedReservation,
-			ChargeRule: executionevidence.RuleUnknownCharge, AssumedAt: time.Date(2026, 11, 13, 8, 0, 4, 0, time.UTC)}}, nil
+			ChargeRule: executionevidence.RuleUnknownCharge, AssumedAt: time.Date(2026, 11, 13, 8, 2, 2, 0, time.UTC)}}, nil
 }
 
 // RunStep plays the execution entry: it records the step, sends the command with the action's key
@@ -332,7 +327,7 @@ func TestAICommandsAndReads(t *testing.T) {
 	}
 	a = call(t, h, "GET", "/api/brant/v1/ai/tasks/task.1/model_calls", "Bearer good", "")
 	calls, _ := a.body["calls"].([]any)
-	if a.status != 200 || len(calls) != 4 {
+	if a.status != 200 || len(calls) != 3 {
 		t.Fatalf("%d %v", a.status, a.body)
 	}
 	c := calls[0].(map[string]any)
@@ -353,13 +348,6 @@ func TestAICommandsAndReads(t *testing.T) {
 		c["charge_rule"] != "ai.unknown_call_charge.v1" || c["assumed_at"] != "2026-11-13T08:02:02.000000Z" ||
 		c["assumed_charge"].(map[string]any)["amount"] != "0.01" || c["assumed_charge"].(map[string]any)["currency"] != "USD" ||
 		c["reserved"].(map[string]any)["amount"] != "0.01" {
-		t.Fatalf("%v", c)
-	}
-	// A call a person settled from unknown has its cost and no assumed charge any more; what was
-	// assumed, why and when stays on it.
-	c = calls[3].(map[string]any)
-	if _, has := c["assumed_charge"]; has || c["state"] != "succeeded" || c["cost"].(map[string]any)["amount"] != "0.00" ||
-		c["unknown_cause"] != "stop" || c["charge_rule"] != "ai.unknown_call_charge.v1" || c["assumed_at"] != "2026-11-13T08:00:04.000000Z" {
 		t.Fatalf("%v", c)
 	}
 	// A refused tool call shows where and why it was refused (S4 G3).

@@ -78,6 +78,10 @@ type AgentConfig struct {
 	// that would hold one is written with it replaced.
 	TraceDir     string
 	TraceSecrets []string
+	// ModelTimeout is the timeout of one call of Model (ModelConfig.Timeout; the adapter's default
+	// when zero). The runner needs it to tell a model call that was reserved and never settled —
+	// its worker was killed — from one still in flight (execution.Runner.ModelTimeout).
+	ModelTimeout time.Duration
 }
 
 // Agent assembles the agent runner over c: the Q01 bundle with cfg's model profile and the default
@@ -103,8 +107,13 @@ func (c *Contexts) Agent(cfg AgentConfig) (*execution.Runner, error) {
 			}
 		}
 	}
+	timeout := cfg.ModelTimeout
+	if timeout <= 0 {
+		timeout = openaicompat.DefaultTimeout
+	}
 	return c.AI.Runner(ai.RunnerConfig{Scopes: cfg.Scopes, Agents: cfg.Agents, Model: cfg.Model, Profile: cfg.Profile,
-		Budget: execution.Q01DefaultBudget(), Accepts: cfg.Accepts, Sources: c.EVD, MaxSteps: cfg.MaxSteps, Logger: cfg.Logger, Trace: trace})
+		Budget: execution.Q01DefaultBudget(), Accepts: cfg.Accepts, Sources: c.EVD, MaxSteps: cfg.MaxSteps, Logger: cfg.Logger, Trace: trace,
+		ModelTimeout: timeout})
 }
 
 // Agent wires every context and returns the agent runner over them. Call it at most once per

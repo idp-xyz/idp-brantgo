@@ -74,6 +74,8 @@ func ledgerModelClass(state, unknownCause string) string {
 			return "incomplete"
 		case "stop":
 			return "stopped"
+		case "interrupted":
+			return "interrupted"
 		}
 		return "timeout"
 	case "unavailable":
