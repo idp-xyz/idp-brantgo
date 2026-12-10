@@ -2356,6 +2356,10 @@
                           "seq": {
                             "type": "integer"
                           },
+                          "settle_by": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "settled_at": {
                             "minLength": 1,
                             "type": "string"
@@ -2450,7 +2454,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "The model and tool calls of a task in order: reservation, outcome, the model ID as returned, prompt/input/output hashes, tokens, latency, cost, the action a tool call ran and, for a refused tool call, the code, the request path and the refusing context's static reason; a call of unknown outcome has no cost and states its cause, the charge assumed for it (its reservation), the basis, the rule and when (ai.model_call.list; no prompt or output content)",
+        "summary": "The model and tool calls of a task in order: reservation, outcome, the model ID as returned, prompt/input/output hashes, tokens, latency, cost, the action a tool call ran and, for a refused tool call, the code, the request path and the refusing context's static reason; a call of unknown outcome has no cost and states its cause, the charge assumed for it (its reservation), the basis, the rule and when; a model call states until when its runner settles it (ai.model_call.list; no prompt or output content)",
         "tags": [
           "ai"
         ]

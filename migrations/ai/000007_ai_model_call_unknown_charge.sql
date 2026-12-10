@@ -34,6 +34,16 @@
 -- and its reservation were counted before and are counted now. What changes is that the row is
 -- final and says what it is.
 --
+-- settle_by is when a reserved model call stops being in flight: the reserving runner states, with
+-- the reservation, the instant after which it will no longer settle the call itself (the timeout of
+-- its model port, the grace of a stop, and a minute for clocks that differ and a settlement that
+-- waits). A call still reserved after it was never settled by its runner, and any runner's next
+-- turn on the task records it as interrupted. The deadline is the reserving runner's own, so
+-- workers that run with different timeouts need not agree on anything. It is part of the
+-- reservation and never changes. NULL: a tool call, or a call reserved before this file or by a
+-- runner that knows no timeout; a runner that takes such a call for interrupted goes by the age of
+-- the reservation against its own timeout.
+--
 -- Final: from this file on nothing settles a call out of unknown. The guard took one such move
 -- before (to succeeded, failed or unavailable); no code ever made it, and as it stood it would have
 -- let the application role release a charge or record any cost with no record of who did. A person
@@ -60,7 +70,9 @@ ALTER TABLE brant_ai.model_call
     ADD COLUMN unknown_cause text CHECK (unknown_cause IN ('timeout', 'stop', 'incomplete_answer', 'interrupted', 'not_recorded')),
     ADD COLUMN charge_basis  text CHECK (charge_basis IN ('assumed_reservation')),
     ADD COLUMN charge_rule   text CHECK (charge_rule IN ('ai.unknown_call_charge.v1')),
-    ADD COLUMN assumed_at    timestamptz;
+    ADD COLUMN assumed_at    timestamptz,
+    ADD COLUMN settle_by     timestamptz CHECK (settle_by >= reserved_at),
+    ADD CONSTRAINT model_call_settle_by_check CHECK (settle_by IS NULL OR kind = 'model');
 
 -- The rows already unknown fall under the rule: every tenant's, so FORCE row level security, which
 -- binds the owner too, is lifted for this statement only (the migration runs in one transaction),
@@ -85,6 +97,8 @@ COMMENT ON COLUMN brant_ai.model_call.charge_basis IS
     'assumed_reservation: the call is charged reserved_minor by assumption (ai.unknown_call_charge.v1); cost_minor stays NULL';
 COMMENT ON COLUMN brant_ai.model_call.charge_rule IS 'the rule under which the assumed charge was made';
 COMMENT ON COLUMN brant_ai.model_call.assumed_at IS 'when the assumption was made';
+COMMENT ON COLUMN brant_ai.model_call.settle_by IS
+    'a model call''s reservation: the instant after which the reserving runner no longer settles it; still reserved then, it is interrupted';
 
 -- The guard. A call is settled from reserved once and never again:
 --
@@ -92,7 +106,8 @@ COMMENT ON COLUMN brant_ai.model_call.assumed_at IS 'when the assumption was mad
 --   (never not_recorded), the basis and the rule above, and assumed_at the time of the settlement;
 --   to succeeded, failed, unavailable or waiting, with none of the four.
 --
--- Nothing changes a settled call, an unknown one included.
+-- Nothing changes a settled call, an unknown one included; and nothing changes a reservation, its
+-- settle_by included (it is none of the columns a settlement may write).
 CREATE OR REPLACE FUNCTION brant_ai.guard_execution_evidence() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     settled constant text[] := ARRAY['state', 'model_returned', 'input_sha256', 'output_sha256', 'input_tokens',

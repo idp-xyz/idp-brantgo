@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -156,6 +157,9 @@ func TestReservationsAndOutcomesAreChecked(t *testing.T) {
 		{TaskID: "t.1", TaskVersion: 1, Kind: KindTool, Bundle: ref, Profile: &p, ToolCommand: "x.y"},
 		{TaskID: "t.1", TaskVersion: 1, Kind: "other", Bundle: ref, ToolCommand: "x.y"},
 		{TaskID: "t.1", TaskVersion: 1, Kind: KindTool, Bundle: Ref{BundleID: "b"}, ToolCommand: "x.y"},
+		// Only a model call has a deadline for its settlement, and it lies after the reservation.
+		{TaskID: "t.1", TaskVersion: 1, Kind: KindTool, Bundle: ref, ToolCommand: "x.y", SettleWithin: time.Minute},
+		{TaskID: "t.1", TaskVersion: 1, Kind: KindModel, Bundle: ref, Profile: &p, PromptSHA: ok.PromptSHA, SettleWithin: -time.Second},
 	}
 	for i, r := range bad {
 		if err := r.check(); !errors.Is(err, ErrInvalid) {

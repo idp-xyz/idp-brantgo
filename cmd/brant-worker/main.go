@@ -85,7 +85,7 @@ func defineAgentFlags() agentFlags {
 		name:    flag.String("model-name", "", "model name (default scripted-q01-v1 or qwen3.8-flash-next-iq3_xxs)"),
 		baseURL: flag.String("model-base-url", "http://127.0.0.1:8080", "base URL of the OpenAI-compatible service"),
 		keyEnv:  flag.String("model-key-env", "IDP_BRANT_MODEL_API_KEY", "environment variable holding the service's optional bearer key"),
-		timeout: flag.Duration("model-timeout", 2*time.Minute, "timeout of one model call; every worker of a deployment uses the same value (a model call reserved and not settled is taken for interrupted after twice this, the stop grace and a minute)"),
+		timeout: flag.Duration("model-timeout", 2*time.Minute, "timeout of one model call (a model call this worker reserves and does not settle within it, the stop grace and a minute is taken for interrupted)"),
 	}
 }
 

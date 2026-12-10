@@ -79,8 +79,9 @@ type AgentConfig struct {
 	TraceDir     string
 	TraceSecrets []string
 	// ModelTimeout is the timeout of one call of Model (ModelConfig.Timeout; the adapter's default
-	// when zero). The runner needs it to tell a model call that was reserved and never settled —
-	// its worker was killed — from one still in flight (execution.Runner.ModelTimeout).
+	// when zero). The runner states with every model call it reserves until when it may still
+	// settle it, so that a call reserved and never settled — its worker was killed — is told from
+	// one still in flight (execution.Runner.ModelTimeout).
 	ModelTimeout time.Duration
 }
 
