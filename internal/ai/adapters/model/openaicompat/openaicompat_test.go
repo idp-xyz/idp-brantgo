@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"os"
 	"strings"
 	"sync"
@@ -582,8 +583,9 @@ func TestADeadKeptAliveConnectionIsNotARequestSent(t *testing.T) {
 // a redirect is not followed (the request is not sent again to a place the configuration does not
 // name — a host that refuses, a login page that answers 200), and an error status whose body
 // stalls until the client's timeout is that status, not a timeout of unknown outcome. A success
-// that is not 200 carries no chat completion: the request was served in some way the client cannot
-// read.
+// that is not 200 carries no chat completion, whatever its body: the request may have been served
+// (model.ErrNotAnAnswer, an unknown outcome), and since the same request would get the same answer
+// it is not an unavailable model and is not retried.
 func TestAStatusKeepsItsClassWhateverBecomesOfItsBody(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -629,8 +631,8 @@ func TestAStatusKeepsItsClassWhateverBecomesOfItsBody(t *testing.T) {
 		{"to-a-login-page", http.StatusFound, model.ErrInvalidRequest, false},
 		{"429-then-stalled", http.StatusTooManyRequests, model.ErrUnavailable, false},
 		{"400-then-stalled", http.StatusBadRequest, model.ErrInvalidRequest, false},
-		{"204", http.StatusNoContent, ErrMalformed, true},
-		{"201", http.StatusCreated, ErrMalformed, true},
+		{"204", http.StatusNoContent, model.ErrNotAnAnswer, false},
+		{"201", http.StatusCreated, model.ErrNotAnAnswer, false},
 	} {
 		c, err := New(Config{BaseURL: srv.URL + "/" + tc.mode, Model: "m", Timeout: 150 * time.Millisecond})
 		if err != nil {
@@ -639,11 +641,163 @@ func TestAStatusKeepsItsClassWhateverBecomesOfItsBody(t *testing.T) {
 		_, err = c.Complete(context.Background(), req)
 		facts, _ := model.FactsOf(err)
 		if !errors.Is(err, tc.want) || errors.Is(err, model.ErrIncompleteAnswer) != tc.incomplete || errors.Is(err, model.ErrNotSent) ||
-			errors.Is(err, context.DeadlineExceeded) || facts.Status != tc.status || facts.Transport != "" {
-			t.Errorf("%s: %v (incomplete %t, facts %+v)", tc.mode, err, errors.Is(err, model.ErrIncompleteAnswer), facts)
+			errors.Is(err, context.DeadlineExceeded) || facts.Status != tc.status || facts.Transport != "" ||
+			errors.Is(err, model.ErrUnavailable) != (tc.want == model.ErrUnavailable) {
+			t.Errorf("%s: %v (incomplete %t, retried %t, facts %+v)", tc.mode, err, errors.Is(err, model.ErrIncompleteAnswer),
+				errors.Is(err, model.ErrUnavailable), facts)
 		}
 	}
 	if followed.Load() != 0 {
 		t.Fatalf("a redirect was followed %d times", followed.Load())
+	}
+}
+
+// roundTripper is a transport of the caller's own.
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// On HTTP/2 a failed write does not say the request was not sent: the client goes on writing after
+// the request went out (here a ping, when the connection has been silent), and one such write
+// failing ends the request with that error — a request the service has read whole and is working
+// on. It may have been served: an incomplete answer, charged, not "not sent". What does say an
+// HTTP/2 request was not sent is the transport reporting that writing it failed, or not one byte
+// leaving on the connection. Against a real HTTP/2 server.
+func TestOnHTTP2AFailedWriteAfterTheRequestIsNotARequestNotSent(t *testing.T) {
+	type seen struct {
+		proto int
+		body  int64
+	}
+	received := make(chan seen, 4)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n, _ := io.Copy(io.Discard, r.Body)
+		received <- seen{r.ProtoMajor, n}
+		<-r.Context().Done()
+	}))
+	srv.EnableHTTP2 = true
+	// The service pings a connection that has been silent, and the client answers: a write of the
+	// client's after its request went out.
+	srv.Config.HTTP2 = &http.HTTP2Config{SendPingTimeout: 50 * time.Millisecond, PingTimeout: 5 * time.Second}
+	srv.StartTLS()
+	defer srv.Close()
+	addr := srv.Listener.Addr().String()
+	large := model.Request{Messages: []model.Message{{Role: model.RoleUser, Content: strings.Repeat("x", 256<<10)}}}
+	brokenPipe := &net.OpError{Op: "write", Net: "tcp", Err: syscall.EPIPE}
+
+	// client is a client of the server whose connection fails every write once fail says so.
+	client := func(fail func(written int64) bool) *Client {
+		transport := srv.Client().Transport.(*http.Transport).Clone()
+		transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			var written atomic.Int64
+			return &scriptedConn{Conn: conn, closed: make(chan struct{}), write: func(c *scriptedConn, b []byte) (int, error) {
+				if fail(written.Load()) {
+					return 0, brokenPipe
+				}
+				n, err := c.Conn.Write(b)
+				written.Add(int64(n))
+				return n, err
+			}}, nil
+		}
+		c, err := New(Config{BaseURL: srv.URL, Model: "m", Timeout: 5 * time.Second, HTTPClient: &http.Client{Transport: transport}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	// The service has the whole request; then the connection takes no more writes, and the client's
+	// next write — its answer to the service's ping — fails with a write error, which is what the
+	// request ends with.
+	var dead atomic.Bool
+	c := client(func(int64) bool { return dead.Load() })
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Complete(context.Background(), large)
+		done <- err
+	}()
+	got := <-received
+	dead.Store(true)
+	err := <-done
+	var op *net.OpError
+	if got.proto != 2 || got.body < 256<<10 || !errors.Is(err, model.ErrIncompleteAnswer) || errors.Is(err, model.ErrNotSent) ||
+		errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("HTTP/%d, %d body bytes read by the service: %v", got.proto, got.body, err)
+	}
+	if !errors.As(err, &op) || op.Op != "write" {
+		t.Fatalf("the request did not end with the failed write this test is about: %v", err)
+	}
+
+	// The connection stops taking writes while the request's body is leaving: the transport says the
+	// request was not written, and the service never has it whole.
+	var connected atomic.Int64
+	c = client(func(written int64) bool { at := connected.Load(); return at > 0 && written > at+(32<<10) })
+	// The test's own trace notes how much the connection had written when the try got it (the
+	// handshake and the protocol's preface), so that the failure falls inside the request.
+	started := make(chan struct{})
+	ctx := httptrace.WithClientTrace(context.Background(), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { close(started) }})
+	go func() {
+		<-started
+		connected.Store(1)
+	}()
+	_, err = c.Complete(ctx, large)
+	select {
+	case got = <-received:
+		t.Fatalf("the service read a request whose writing failed: HTTP/%d, %d bytes", got.proto, got.body)
+	default:
+	}
+	if !errors.Is(err, model.ErrNotSent) || errors.Is(err, model.ErrIncompleteAnswer) {
+		t.Fatalf("the request's own write failed: %v", err)
+	}
+}
+
+// A transport of the caller's own may report nothing of what it did with a request. Its silence is
+// not evidence that the request was not sent — the port's contract is that a port which cannot tell
+// is charged — so a failure through it may have been sent, whatever it is. A transport that passes
+// the request on to an *http.Transport reports through it, and is believed. (The client's own
+// transport reports every try: with it, no try reported means the call ended before one began.)
+func TestATransportThatReportsNothingIsNotBelievedToHaveSentNothing(t *testing.T) {
+	req := model.Request{Messages: []model.Message{{Role: model.RoleUser, Content: "x"}}}
+	silent := func(err error) *Client {
+		c, newErr := New(Config{BaseURL: "http://model.invalid", Model: "m", Timeout: 5 * time.Second,
+			HTTPClient: &http.Client{Transport: roundTripper(func(*http.Request) (*http.Response, error) { return nil, err })}})
+		if newErr != nil {
+			t.Fatal(newErr)
+		}
+		return c
+	}
+	_, err := silent(errors.New("the gateway's client failed")).Complete(context.Background(), req)
+	if !errors.Is(err, model.ErrIncompleteAnswer) || errors.Is(err, model.ErrNotSent) {
+		t.Fatalf("a failure of a silent transport: %v", err)
+	}
+	_, err = silent(&net.OpError{Op: "write", Net: "tcp", Err: syscall.EPIPE}).Complete(context.Background(), req)
+	if !errors.Is(err, model.ErrIncompleteAnswer) || errors.Is(err, model.ErrNotSent) {
+		t.Fatalf("a failed write a silent transport reports: %v", err)
+	}
+	_, err = silent(&net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded}).Complete(context.Background(), req)
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, model.ErrNotSent) || errors.Is(err, model.ErrIncompleteAnswer) {
+		t.Fatalf("a timeout a silent transport reports: %v", err)
+	}
+
+	// A wrapper around a real transport: the request's trace travels with its context, the inner
+	// transport reports the try, and a connection that was refused is a request not sent.
+	l, lerr := net.Listen("tcp", "127.0.0.1:0")
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	refusing := "http://" + l.Addr().String()
+	_ = l.Close()
+	inner := &http.Transport{}
+	defer inner.CloseIdleConnections()
+	wrapped, newErr := New(Config{BaseURL: refusing, Model: "m", Timeout: 5 * time.Second,
+		HTTPClient: &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) { return inner.RoundTrip(r) })}})
+	if newErr != nil {
+		t.Fatal(newErr)
+	}
+	if _, err = wrapped.Complete(context.Background(), req); !errors.Is(err, model.ErrNotSent) {
+		t.Fatalf("a refused connection through a wrapping transport: %v", err)
 	}
 }

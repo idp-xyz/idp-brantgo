@@ -43,6 +43,13 @@ var ErrUnavailable = errors.New("model: unavailable")
 // this: it wraps context.DeadlineExceeded and is unknown for its own cause.
 var ErrIncompleteAnswer = fmt.Errorf("%w: the request was sent and its answer was not read whole", ErrUnavailable)
 
+// ErrNotAnAnswer is a request the service answered with success in a form that is no answer of
+// the protocol at all (a 2xx other than 200, as a gateway in front of the service may give). The
+// request was sent and may have been served, so the caller records the outcome as unknown, charged
+// by assumption, as for ErrIncompleteAnswer; but nothing about it is transient, so it does not wrap
+// ErrUnavailable and is not retried: asking again would be charged again for the same answer.
+var ErrNotAnAnswer = errors.New("model: the service answered with success and no answer")
+
 // ErrNotSent is a call whose request certainly did not reach the service: no connection was
 // obtained, or the request could not be written. The service cannot have done any work, so the call
 // is known to have cost nothing, however it ended — also when it ended as a timeout or was
@@ -51,7 +58,7 @@ var ErrIncompleteAnswer = fmt.Errorf("%w: the request was sent and its answer wa
 //
 // A port reports whether the request was sent: an error that says neither ErrNotSent nor
 // ErrInvalidRequest is taken as a request that may have been sent, and a timeout or a cancellation
-// of such a call leaves its outcome unknown.
+// of such a call leaves its outcome unknown. A port that cannot tell says nothing, and is charged.
 var ErrNotSent = fmt.Errorf("%w: the request was not sent", ErrUnavailable)
 
 // ErrInvalidRequest is a request the port refuses to send.

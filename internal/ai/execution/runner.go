@@ -790,7 +790,9 @@ func (t *turn) tools() ([]model.Tool, map[string]policy.Delegation, error) {
 // out, or the answer broke off or could not be read — is settled unknown and charged its
 // reservation by assumption (settleModel). It is retried like an unavailable model: the retry is a
 // new request, which the service cannot tell from the first, and it is bounded by max_retries as
-// before. A call the port says was not sent (model.ErrNotSent: no connection, or the request could
+// before. A success that is no answer at all (model.ErrNotAnAnswer: a 2xx other than 200) is
+// settled unknown and charged once, and not retried: the task pauses as for a request the model
+// refused. A call the port says was not sent (model.ErrNotSent: no connection, or the request could
 // not be written) is an unavailable model that cost nothing, also when it ended as a timeout.
 //
 // Once the runner was told to stop (t.stop ended) no call is made (halt; complete checks again after
@@ -899,8 +901,9 @@ func (t *turn) complete(req model.Request) (model.Response, error) {
 // modelFailClass is the runner's class of a model call that did not succeed: a deadline is
 // timeout and a request that was sent and not answered whole is incomplete (both checked before
 // ErrUnavailable, and retried because the port wraps them as that; both leave the call's outcome
-// unknown), ErrUnavailable is unavailable — and so is every call the port says was not sent,
-// however it ended — and anything else — a request the port refuses — is refused.
+// unknown; a success that is no answer is incomplete too, and not retried), ErrUnavailable is
+// unavailable — and so is every call the port says was not sent, however it ended — and anything
+// else — a request the port refuses — is refused.
 func modelFailClass(err error) string {
 	switch {
 	case err == nil:
@@ -909,7 +912,7 @@ func modelFailClass(err error) string {
 		return "unavailable"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
-	case errors.Is(err, model.ErrIncompleteAnswer):
+	case errors.Is(err, model.ErrIncompleteAnswer), errors.Is(err, model.ErrNotAnAnswer):
 		return "incomplete"
 	case errors.Is(err, model.ErrUnavailable):
 		return "unavailable"
@@ -938,7 +941,8 @@ func (t *turn) settleModel(call executionevidence.Call, req model.Request, resp 
 		// timeout, was cancelled by the stop or was refused a connection: nothing can have been done
 		// or charged. An unavailable model, at a known cost of zero.
 		o.State, o.Code, o.Cost = executionevidence.StateUnavailable, codes.ToolUnavailable, &zero
-	case cut, errors.Is(callErr, context.DeadlineExceeded), errors.Is(callErr, model.ErrIncompleteAnswer):
+	case cut, errors.Is(callErr, context.DeadlineExceeded), errors.Is(callErr, model.ErrIncompleteAnswer),
+		errors.Is(callErr, model.ErrNotAnAnswer):
 		// Cut by the runner's stop, timed out, or sent and not answered whole: the provider may have
 		// worked and charged, and nothing can find that out afterwards. The outcome is recorded as
 		// unknown with its cause, and the task pays for the call as if it ran — one of its model

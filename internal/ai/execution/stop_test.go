@@ -131,6 +131,12 @@ func TestModelFailClassNamesTheUnknownOutcomes(t *testing.T) {
 			t.Errorf("not sent, ended with %v: class %q", ended, got)
 		}
 	}
+	// A success that is no answer leaves an unknown outcome like an incomplete answer, and is not an
+	// unavailable model: it is not retried.
+	notAnAnswer := &model.CallError{Err: fmt.Errorf("%w: status 202", model.ErrNotAnAnswer), Facts: model.CallFacts{Status: 202}}
+	if modelFailClass(notAnAnswer) != "incomplete" || errors.Is(notAnAnswer, model.ErrUnavailable) {
+		t.Fatalf("a success that is no answer: class %q, retried %t", modelFailClass(notAnAnswer), errors.Is(notAnAnswer, model.ErrUnavailable))
+	}
 	if !errors.Is(errNotAsked, model.ErrNotSent) || !errors.Is(model.ErrNotSent, model.ErrUnavailable) {
 		t.Fatal("a call not asked is a call not sent, and a call not sent is an unavailable model")
 	}
