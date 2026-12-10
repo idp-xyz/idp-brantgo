@@ -235,8 +235,13 @@ type ConversionView struct {
 // statement's sales (Effective: confirmed on a standing statement), basis, evidence, who requested and
 // decided it, and its applications. CNX cites it in its own records of the impact (CN-AT11); it adjusts no
 // tax-refund material by itself.
+//
+// Number (S7-12 batch 4) is the credit note's formal number (document type credit_note), taken as
+// credit.confirm confirms it: absent while it is requested, when it was rejected, and for a credit note
+// confirmed before credit notes were numbered.
 type CreditNoteRef struct {
 	CreditNoteID    string
+	Number          string
 	CreditKind      string `json:"kind"`
 	Status          string
 	Version         int64

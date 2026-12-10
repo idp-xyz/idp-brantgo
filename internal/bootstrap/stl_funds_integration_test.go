@@ -53,6 +53,7 @@ func bank(owner, id, currency, purpose string) polapi.ConfigData {
 func newFundWorld(t *testing.T) *fundWorld {
 	t.Helper()
 	w := newWorld(t)
+	w.settlementNumbers() // S7-12 batch 4: fund records, statements, credit notes, charges and adjustments are numbered
 	editor, reviewer := w.polActors()
 	fw := &fundWorld{world: w, orders: &creditOrders{orders: map[string]stl.Order{}}, editor: editor, reviewer: reviewer}
 	win := newWindow()
@@ -77,7 +78,7 @@ func newFundWorld(t *testing.T) *fundWorld {
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
 	fw.stl, err = stl.New(db, stl.Upstream{Orders: fw.orders, Configs: w.c.POL, Parties: w.c.PTY, Sources: w.c.EVD,
-		Shipments: stlShipments(w.c), Deliveries: stlDeliveries(w.c)})
+		Shipments: stlShipments(w.c), Deliveries: stlDeliveries(w.c), Numbers: w.c.POL})
 	w.must(err)
 	return fw
 }

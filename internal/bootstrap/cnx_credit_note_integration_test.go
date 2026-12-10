@@ -61,7 +61,7 @@ func TestCNAT11CreditNoteAfterExportIsReflectedInCNX(t *testing.T) {
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
 	ledger, err := stl.New(db, stl.Upstream{Orders: stl.TRDOrders(w.c.TRD), Configs: w.c.POL, Parties: w.c.PTY, Sources: w.c.EVD,
-		Shipments: stl.FULShipmentLines(func() fulapi.ShipmentLineLookups { return w.ful }), Deliveries: stlDeliveries(w.c)})
+		Shipments: stl.FULShipmentLines(func() fulapi.ShipmentLineLookups { return w.ful }), Deliveries: stlDeliveries(w.c), Numbers: w.c.POL})
 	w.must(err)
 	// The FUL world paid the order's stage in full before shipment; that prepayment is unapplied so the receivable
 	// stays open and has room for the credit note (C8's credit room).

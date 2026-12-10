@@ -81,7 +81,7 @@ func balance(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, st *se
 	for _, a := range payments {
 		paid, _ = paid.Add(a)
 	}
-	v := api.BalanceView{StatementID: st.ID, Kind: fa.TargetOf(st.Kind), Status: st.Status, CounterpartyID: st.CounterpartyID, OrderID: st.OrderID,
+	v := api.BalanceView{StatementID: st.ID, Number: st.Number, Kind: fa.TargetOf(st.Kind), Status: st.Status, CounterpartyID: st.CounterpartyID, OrderID: st.OrderID,
 		OrderRevision: st.OrderRevision, Currency: st.Currency().Code(), AmountMinor: st.Amount.MinorString(), AppliedMinor: paid.MinorString(),
 		OpenMinor: open.MinorString(), Installments: installmentViews(st, applied, now), Applications: []api.AllocationView{},
 		AdjustedMinor: adjusted.MinorString(), Adjustments: []api.PayableAdjustmentView{}, Invoices: []api.PurchaseInvoiceView{},
@@ -189,7 +189,7 @@ func (s Service) GetStatement(ctx context.Context, id string) (api.StatementView
 		if err != nil {
 			return err
 		}
-		v = api.StatementView{StatementID: st.ID, Kind: st.Kind, Status: st.Status, Version: st.Version, CounterpartyID: st.CounterpartyID,
+		v = api.StatementView{StatementID: st.ID, Number: st.Number, Kind: st.Kind, Status: st.Status, Version: st.Version, CounterpartyID: st.CounterpartyID,
 			OrderID: st.OrderID, OrderRevision: st.OrderRevision, OrderHash: st.OrderHash, ShippedAt: st.ShippedAt, Currency: b.Currency,
 			NetMinor: st.Net.MinorString(), TaxMinor: st.Tax.MinorString(), AmountMinor: b.AmountMinor, AppliedMinor: b.AppliedMinor,
 			OpenMinor: b.OpenMinor, EvidenceIDs: st.EvidenceIDs, Lines: []api.StatementLineView{}, Installments: b.Installments,

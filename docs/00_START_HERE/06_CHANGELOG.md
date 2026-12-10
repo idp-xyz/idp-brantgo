@@ -1,5 +1,52 @@
 # IDP Brant 主档案变更记录
 
+## V1.24 · 2026-12-09 · S7-12 第 4 批：客户与供应商对账单、贷项通知、收款单、付款单、费用单、应付调整取正式编号——26 种单据都有命令取号（本机分支，不在 main）；第 3 批在 main
+
+基于 `main` `d0be7dd`（拉取请求 #32 的合并）上的本机分支 `s7/12d-settlement-numbers`，尖端 `bbeba5e`：五个代码提交（`1d6cde6` 至 `f4a90fc`），主导者把 `main` 合并进来（`8008bbc`），再加评审轮的三个提交（`4f424ef`、`77cbdcf`、`bbeba5e`）。档案单元只改文档；代码是另一个单元的，**没有推送、不在 `main`、没有远程运行**。它经过一轮独立评审：评审者是一个独立的代理，只读，不是人；它提出一个中等缺陷（为一项已经结清的索赔补救退款时取了付款单号）、一个合并后的问题（没有测试再走到下面的 QLT 修正）与三个低级问题，都在一轮修改里处理了。**从这一批起，门禁在一个与 CI 一样只有 100 个连接的容器上跑。**
+
+### 升级须知（给运维；随这部分代码发布时生效）
+1. **发布之前，每家公司都要为客户对账单（`sales_statement`）、供应商对账单（`purchase_statement`）、贷项通知（`credit_note`）、收款单（`fund_receipt`）、付款单（`fund_payment`）、费用单（`charge`）、应付调整（`payable_adjustment`）发布编号规则**（设置 › 单据编号，或对每个类型的 `number_sequence` 执行 `config.save_draft` 与 `config.publish`）。命令只从类型在用的规则取号，没有别的来源（负责人 2026-12-02 的决定，不回退）。没有规则时，`settlement.confirm`、`fund.record`、`credit.confirm`（确认；驳回不需要规则）、`charge.confirm` 与 `payable_adjustment.confirm`（确认）在指向单据的成员（`/args/statement_id`、`/args/fund_record_id`、`/args/credit_note_id`、`/args/charge_id`、`/args/adjustment_id`）上被拒（`CONFIG_NOT_ACTIVE`），理由写明缺哪条规则：销售对账单要 `sales_statement` 的规则，采购对账单要 `purchase_statement` 的规则，钱进来要 `fund_receipt` 的规则，钱出去（付款、退款、退回的收款）要 `fund_payment` 的规则。某个类型有两条在用规则的公司被拒（`BUSINESS_KEY_CONFLICT`），直到退役到只剩一条；没有迁移替它修。
+2. **执行这些命令的人还要持有 `number.issue`，并且发布之前要重新分配岗位。** 持有这些命令的岗位模板——资金（`treasury`：`settlement.confirm`、`fund.record`、`charge.confirm`）与信用经理（`credit_manager`：`credit.confirm`、`payable_adjustment.confirm`）——都持有它，但岗位模板的权限是在分配岗位时复制进授权的，而这两个模板自 2026-12-02（`4a6dcdb`）才持有 `number.issue`。在那之前分配、之后没有重新分配的资金或信用经理**从这一版起被拒**（在单据的成员上答 `PERMISSION_DENIED`，理由写明 `number.issue`），同样的调用在发布之前是能通过的。**发布之前，用这一版的二进制把每一个持有岗位模板的操作者重新分配一次**（`brant-admin assign`；由模板组成的租户岗位用 `brant-admin role`），并给每一个直接被授予其中某条命令的人加上 `number.issue`。
+3. **应用 `stl/000012` 时 `brant-api` 与全部 `brant-worker` 停着**，二进制与文件一起部署：迁移之前的二进制在新结构上被守卫拒绝（没有号的对账单在插入时、资金记录在提交时，以及没有号的贷项、应付调整与费用的确认），带着迁移的二进制在旧结构上缺列。**迁移之后要退回旧二进制只能恢复数据库。**（两个方向都实际运行过。）
+4. 锁，每把从它的语句持有到文件提交（`brant-migrate` 不设 `lock_timeout`）：`settlement_statement`、`fund_record`、`credit_note`、`payable_adjustment`、`charge` 持 `ACCESS EXCLUSIVE`（检查新约束与建唯一索引，各扫描一遍表），`opening_balance` 从在它上面建约束触发器起持 `SHARE ROW EXCLUSIVE`。文件运行期间 STL 的结算、资金、信用、费用、核销与期初命令都不能运行，任何锁对账单或资金记录的操作也不能。表里的行都没有编号，扫描不会拒绝什么，时长取决于表的大小。
+5. `brant-migrate` 之后**再执行一次 `deploy/postgres/10_app_grants.sql`**：应用角色需要 `credit_note`、`payable_adjustment` 与 `charge` 的 `UPDATE (number)`；没有它，贷项与应付调整的每一次决定、费用的每一次开票、确认与分摊都会失败。
+6. 发布时还在途中的命令，**等它的第一次尝试结束之后**，可以用原来的幂等键再发。
+7. 不为过去发号：改动之前的对账单、资金记录，以及改动之前确认的贷项、调整与费用没有号；改动之前申请或登记、发布之后确认的贷项、调整与费用在确认时取号。期初余额与冲销永远不取号。
+
+同样的步骤在 `migrations/stl/000012_stl_settlement_numbers.sql` 的开头与仓库根目录的 `README.md`。
+
+### 一、状态
+- **26 种单据都有命令取号**（第 4 批在本机分支）。`S7-12` 仍为 `PARTIAL`：第 1—3 批在 `main`，第 4 批进入 `main` 并有成功的远程运行之前不改状态。之后还有两件不属于 `S7-12` 的：`S7-11` 的工作台“单据编号”页面（在前端仓库，已经建成并在使用，不是本档案的证据，`S7-11` 仍为 `PARTIAL`），以及 MFG、STK、CLM 的 HTTP 读取（`ADR-BR-NUM-007`，已定、未开始）。
+- 第 3 批与档案 V1.23 已随拉取请求 [#32](https://github.com/idp-xyz/idp-brantgo/pull/32)（头提交 `91ebc90`，32 项检查全部成功）于 2026-12-09T12:06:52Z 进入 `main`，合并提交 `d0be7dd`，`main` 上的推送运行 [48298253742](https://github.com/idp-xyz/idp-brantgo/actions/runs/48298253742) 结论成功，16 项作业全部成功。修正之后的树在分支上的推送运行 48294576071 一次成功；拉取请求运行 48294589642 第一次在“bootstrap race 6/6”失败：`TestWorkerAgentTraceIsOptInAndHoldsNoCredential` 的结束记录是 `verifying`／`INTERNAL`；重跑那一项后成功。这个测试与 `S7-12` 无关，早已存在：拉取请求 #22 的运行 45833306207 第一次尝试的“bootstrap 6/6”是同样的现象。V1.23 写的“没有推送、不在 main”是它归档时的情况，V1.23 的条目（下）保持原样。
+
+### 二、已建成（代码单元，本机分支 `bbeba5e`）
+- **对账单**：`settlement.confirm` 确认对账单时取号，**类型由对账单定**——由 FUL 的出运行建出的销售对账单取 `sales_statement`（客户对账单），由 PUR 的交付行建出的采购对账单取 `purchase_statement`（供应商对账单），两者分开计数；号随贷项、调整、核销与冲销保留。
+- **资金记录**：`fund.record` 登记时取号，**类型由钱的方向定**：钱进来——收款（`receipt`）、非货款收款（`non_goods`）、结汇（`fx_conversion`）、退回的付款——取 `fund_receipt`（收款单）；钱出去——付款（`payment`）、退款（`refund`）、退回的收款——取 `fund_payment`（付款单）。**六种资金记录都编号，结汇取收款单号**：这是主导者在评审轮定的（设计原来只写了收款单与付款单）。
+- **贷项通知、费用单、应付调整**：在 `credit.confirm`、`charge.confirm`、`payable_adjustment.confirm` 确认时取号；贷项与调整被驳回时不取号，也不需要规则。`credit.confirm` 与 `payable_adjustment.confirm` 新加了准备阶段。
+- **不取号的**：期初余额（期初应收、应付、预收、预付）不是单据，迁移的守卫拦着；`settlement.reverse` 与 `fund.reverse` 不写新的对账单或资金记录，被冲销的单据保留它的号，冲销凭证留给 `S7-08`。
+- 号存在各自的表（迁移 `stl/000012`），公司内唯一、不可改；读取与事件带它（贷项与调整的事件用 `credit_note_number`、`adjustment_number`）；没有新读取，OpenAPI 文件没有变；没有分页列表，所以没有按号过滤。Context Map 的 R33 POL → STL 加 `NumberIssue v1`，关系仍是 93 条。
+- **评审轮修正的中等缺陷**：为一项已经结清的索赔补救退款，原来在准备阶段取了付款单号；现在准备阶段就答 `CLAIM_REMEDY_ALREADY_SETTLED`，不取号。
+- **范围之外（`f4a90fc`，QLT）**：同一份新检验的两次记录同时到达时，第二份现在由第一份回答，不再被判 `INSPECTION_QUANTITY_EXCEEDED`；它取代了 `27fc6b6` 挪开竞态测试的做法，竞态测试回到原来的受检对象上并被做成确定的。V1.23 记下的“QLT 对并发重复记录拒绝而不是回答”因此在本机分支上关闭。
+- 门禁（**代码单元**在 `bbeba5e` 上执行，容器以 100 个连接新建；档案单元没有重跑）：`CI=true make check` 0（**主导者**另跑一次，0）；`CI=true make integration` 0（1028 个 bootstrap 测试，262＋254＋244＋268，与 222 个包，墙钟 628 秒）；`CI=true make ai-eval` 0（脚本化 85／85，`summary.md` 与 `report.json` 收进证据目录）。代码单元把两个方向的二进制都实际跑过。主导者另把 `stl/000012` 应用到负责人演示数据库的一份副本上（1 个已应用，再执行一次 0 个），那里的单据类型目录报告 26 种单据都有命令取号——这是演示数据上的一次运行，不是测试。没有执行 `make race`、负载、真实模型套件与 GitHub Actions。
+
+### 三、还开着的（记为未决，不是决定）
+- 偶发测试 `TestWorkerAgentTraceIsOptInAndHoldsNoCredential`（早已存在，与 `S7-12` 无关）：见过两次（#22 的“bootstrap 6/6”、#32 的“bootstrap race 6/6”），都是重跑后成功；原因没有查明。
+- 本机测试容器要不要用 CI 的 100 个连接，仍由负责人定（代码单元从这一批起已经在 100 个连接上跑门禁）。
+- 争用之下号会取给最终没有写下的单据（例如同一笔收款的两次退款同时到达，可能都取了付款单号而只写下一条）；按月的收付款单序列在负载下会有空号——设计文件 3.8 接受的空号。
+- 此前各项照旧（设计文件 6.8，原 6.7）。
+
+### 四、文档改了哪里
+- 《单据编号设计 V0.1》：封面；第 02 章的表（第 3 批“已在取号”，第 4 批七种标着在本机分支；26 种都已取号）与 2.3（期初余额与冲销）；3.7 新增“单据决定类型”；3.8、5.5、5.6 补第 4 批；6.1、6.3；6.6 第 3 批在 `main`（含 #32 的运行）；新 6.7 第 4 批（含运维须知）；“还开着的”移为 6.8；第 07 章。
+- 错误码目录：`PERMISSION_DENIED`、`BUSINESS_KEY_CONFLICT`、`CONFIG_NOT_ACTIVE`、`SEQUENCE_EXHAUSTED` 的说明（第 4 批的命令与指向）与所属上下文。
+- 战术模型：`STL-AGG-SettlementStatement`（含贷项与应付调整）、`STL-AGG-FundRecord`、`STL-AGG-Charge` 的备注；`QLT-AGG-Inspection` 的备注（`f4a90fc`）；第 3 批的备注改为在 `main`；`POL-AGG-DocumentNumberSequence` 的备注与 `POL-INV-008` 的状态。
+- Context Map：R33 的文字是代码单元写的，原样；生成页与哈希随之更新。
+- 工程契约页（没有新读取，仍是 157 条）、战术页、实施总计划与 WBS（`S7-11`、`S7-12`）。
+
+### 五、构建器与证据
+- 构建器：版本 1.24；“已在取号：本机分支”的标签改为第 4 批的分支；新增证据目录 25 的文件检查，源码快照先对照 25 号目录。没有改动或放宽其他检查。
+- 证据目录 `09_IMPLEMENTATION_PLAN/25_S7_SETTLEMENT_NUMBERS_EVIDENCE`：#32 与它在分支和 `main` 上的运行、本版的源码快照（`bbeba5e` 的源码）、代码单元与主导者的本机门禁、脚本化评测的 `summary.md` 与 `report.json`、运维须知。24 号目录仍是 V1.23 的记录。
+- 本版自己的提交没有推送。G0–G5 仍为 NO-GO。
+
 ## V1.23 · 2026-12-09 · S7-12 第 3 批：验货报告、出运单、报关资料、入库单、出库单、库存调整单、索赔取正式编号（本机分支，不在 main）；第 2 批在 main
 
 基于 `main` `d3ab79f`（拉取请求 #31 的合并）加本机分支 `s7/12c-fulfilment-numbers` 的十个代码提交（`234fc68` 至 `27fc6b6`）。档案单元只改文档；代码是另一个单元的，**没有推送、不在 `main`、没有远程运行**。它经过一轮独立评审：评审者是一个独立的代理，只读，不是人；代码里没有高或中等严重度的缺陷，它对运维须知、给前端的契约与两个循环测试的意见在一轮修改（`c73a105`、`1373ea6`）里都已处理。

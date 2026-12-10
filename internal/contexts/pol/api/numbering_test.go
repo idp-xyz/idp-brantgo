@@ -86,6 +86,14 @@ func TestWhatIsNumberedToday(t *testing.T) {
 		DocumentTypeStockIssue:          {"stock.issue"},
 		DocumentTypeStockAdjustment:     {"stock.adjust"},
 		DocumentTypeClaim:               {"claim.open"},
+		// S7-12 batch 4: STL's seven; one command numbers each pair by the document's kind or direction.
+		DocumentTypeSalesStatement:    {"settlement.confirm"},
+		DocumentTypePurchaseStatement: {"settlement.confirm"},
+		DocumentTypeCreditNote:        {"credit.confirm"},
+		DocumentTypeFundReceipt:       {"fund.record"},
+		DocumentTypeFundPayment:       {"fund.record"},
+		DocumentTypeCharge:            {"charge.confirm"},
+		DocumentTypePayableAdjustment: {"payable_adjustment.confirm"},
 	}
 	for _, d := range DocumentTypes() {
 		if !slices.Equal(d.NumberedBy, want[d.Code]) {

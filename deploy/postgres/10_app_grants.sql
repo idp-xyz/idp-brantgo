@@ -467,6 +467,10 @@ GRANT SELECT, INSERT ON brant_stl.fund_payer_verification TO brant_app;
 GRANT SELECT, INSERT ON brant_stl.fund_reversal, brant_stl.payable_adjustment TO brant_app;
 GRANT UPDATE (status, version, decided_by_kind, decided_by_id, decide_epoch, decided_at, decision_reason, updated_at)
     ON brant_stl.payable_adjustment TO brant_app;
+-- S7-12 batch 4: a credit note, a payable adjustment and a charge take their numbers as they are confirmed; every update
+-- of one names the column (the guards allow it to change only then, never again). A statement and a fund record take
+-- theirs in the insert, granted above.
+GRANT UPDATE (number) ON brant_stl.credit_note, brant_stl.payable_adjustment, brant_stl.charge TO brant_app;
 
 -- CNX: a trade compliance check moves its state, current evaluation and decision and its version
 -- along SM-CNX-COMPLIANCE (trigger: binding, owner and opening fixed); evaluations, decisions and

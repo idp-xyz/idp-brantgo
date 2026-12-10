@@ -83,7 +83,8 @@ func rateArgs(r *charge.RateUse) (id *string, revision *int64, hash, rate, to *s
 	return &r.ID, &r.Revision, &r.Hash, &v, &r.To
 }
 
-// SaveCharge moves charge c from version from to its state now (a bill, a confirmation or a new allocation).
+// SaveCharge moves charge c from version from to its state now (a bill, a confirmation or a new allocation); its
+// number (S7-12 batch 4) is the one its confirmation took, none before.
 func SaveCharge(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, c *charge.Charge, from int64, now time.Time) error {
 	t, co := ts(sc)
 	bKind, bID, bEpoch, bAt := optFact(c.Billed)
@@ -96,11 +97,11 @@ func SaveCharge(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, c *
 	tag, err := exec.Exec(ctx, `UPDATE brant_stl.charge SET status = $4, version = $5, source_kind = $6, source_party_id = $7, source_reference = $8,
 		estimate_reference = $9, amount_minor = $10::text::numeric, occurred_on = $11, analysis_on = $12, basis = $13, evidence_ids = $14,
 		billed_by_kind = $15, billed_by_id = $16, bill_epoch = $17, billed_at = $18, confirmed_by_kind = $19, confirmed_by_id = $20,
-		confirm_epoch = $21, confirmed_at = $22, confirm_evidence_ids = $23, confirm_reason = $24, allocation_seq = $25, updated_at = $26
-		WHERE tenant_id = $1 AND company_id = $2 AND charge_id = $3 AND version = $27`,
+		confirm_epoch = $21, confirmed_at = $22, confirm_evidence_ids = $23, confirm_reason = $24, allocation_seq = $25, updated_at = $26,
+		number = $28 WHERE tenant_id = $1 AND company_id = $2 AND charge_id = $3 AND version = $27`,
 		t, co, c.ID, c.Status, c.Version, c.Source.Kind, nullable(c.Source.PartyID), nullable(c.Source.Reference), nullable(c.EstimateReference),
 		c.Amount.MinorString(), c.OccurredOn, c.AnalysisOn, c.Basis, nonNil(c.EvidenceIDs), bKind, bID, bEpoch, bAt, cKind, cID, cEpoch, cAt,
-		confirmEvidence, reason, c.AllocationSeq, kernel.Instant(now), from)
+		confirmEvidence, reason, c.AllocationSeq, kernel.Instant(now), from, nullable(c.Number))
 	if err == nil && tag.RowsAffected() != 1 {
 		err = ErrConflict
 	}
@@ -135,7 +136,7 @@ const chargeColumns = `charge_id, status, version, source_kind, coalesce(source_
 	amount_minor::text, conversion_kind, fx_rate_id, fx_rate_revision, fx_rate_hash, fx_rate::text, fx_target_currency, occurred_on, analysis_on,
 	basis, evidence_ids, owner_actor_id, coalesce(owner_team_id, ''), recorded_by_kind, recorded_by_id, record_epoch, recorded_at, billed_by_kind,
 	billed_by_id, bill_epoch, billed_at, confirmed_by_kind, confirmed_by_id, confirm_epoch, confirmed_at, confirm_evidence_ids, confirm_reason,
-	allocation_seq, cost_component, recharged`
+	allocation_seq, cost_component, recharged, coalesce(number, '')`
 
 func scanCharge(row pgx.Row) (*charge.Charge, error) {
 	var c charge.Charge
@@ -151,7 +152,7 @@ func scanCharge(row pgx.Row) (*charge.Charge, error) {
 	err := row.Scan(&c.ID, &c.Status, &c.Version, &c.Source.Kind, &c.Source.PartyID, &c.Source.Reference, &c.EstimateReference, &c.FeeCategory.ID,
 		&c.FeeCategory.Revision, &code, &units, &c.CurrencyRevision, &estimate, &amount, &c.Conversion.Kind, &rateID, &rateRevision, &rateHash, &rate,
 		&rateTo, &c.OccurredOn, &c.AnalysisOn, &c.Basis, &c.EvidenceIDs, &c.OwnerActor, &c.OwnerTeam, &rKind, &rBy, &rEpoch, &rAt, &bKind, &bBy,
-		&bEpoch, &bAt, &cKind, &cBy, &cEpoch, &cAt, &c.ConfirmEvidence, &cReason, &c.AllocationSeq, &c.CostComponent, &c.Recharged)
+		&bEpoch, &bAt, &cKind, &cBy, &cEpoch, &cAt, &c.ConfirmEvidence, &cReason, &c.AllocationSeq, &c.CostComponent, &c.Recharged, &c.Number)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

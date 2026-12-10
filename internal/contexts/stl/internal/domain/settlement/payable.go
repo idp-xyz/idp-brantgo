@@ -41,6 +41,10 @@ type PayableAdjustment struct {
 	OwnerTeam         string
 	Requested         fundrecord.Act
 	Decided           *fundrecord.Act // with the decision's reason
+	// Number is the adjustment's formal number (S7-12 batch 4, document type payable_adjustment), taken as
+	// payable_adjustment.confirm confirms it; a requested or rejected adjustment, and one confirmed before S7-12,
+	// has none.
+	Number string
 }
 
 // Effective reports whether the adjustment counts against the payable: confirmed, on a statement that stands.

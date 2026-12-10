@@ -67,8 +67,12 @@ var (
 )
 
 // Upstream are the lookups of STL's upstream contexts: TRD's orders through STL's port Orders (R32),
-// POL's configurations (R33), PTY's parties and trading profiles (R43) and EVD's sources (R75).
+// POL's configurations (R33), PTY's parties and trading profiles (R43) and EVD's sources (R75); and POL's
+// number.issue (R33, S7-12 batch 4), which numbers STL's documents.
 type Upstream = application.Upstream
+
+// Numbers is STL's port to POL's NumberIssue v1 (R33, S7-12 batch 4); polapi.Commands satisfies it.
+type Numbers = application.Numbers
 
 // Parties is STL's port to PTY (R43): PartyRef v1 and TradingProfileRef v1 (S5R-D21).
 type Parties = application.Parties
@@ -172,7 +176,8 @@ func (c clmCredits) ResolveOrderClaims(ctx context.Context, orderID string) ([]c
 // New wires STL to db, a transaction owner that belongs to STL alone, and to its upstreams.
 func New(db *bentopg.DB, upstream Upstream) (*Module, error) {
 	if !upstream.Complete() {
-		return nil, errors.New("stl: module needs TRD's orders, the lookups of POL, PTY and EVD, and the settlement sources of FUL and PUR")
+		return nil, errors.New("stl: module needs TRD's orders, the lookups of POL, PTY and EVD, the settlement sources of FUL and PUR, " +
+			"and POL's number.issue")
 	}
 	policy, err := authorization.NewPolicy(application.Rules()...)
 	if err != nil {

@@ -166,8 +166,8 @@ func SaveAdjustmentDecision(ctx context.Context, exec bentopg.Executor, sc kerne
 	t, c := ts(sc)
 	kind, id, epoch, at := fact(*a.Decided)
 	tag, err := exec.Exec(ctx, `UPDATE brant_stl.payable_adjustment SET status = $4, version = $5, decided_by_kind = $6, decided_by_id = $7,
-		decide_epoch = $8, decided_at = $9, decision_reason = $10, updated_at = $9 WHERE tenant_id = $1 AND company_id = $2 AND adjustment_id = $3
-		AND version = $11`, t, c, a.ID, a.Status, a.Version, kind, id, epoch, at, a.Decided.Reason, from)
+		decide_epoch = $8, decided_at = $9, decision_reason = $10, updated_at = $9, number = $12 WHERE tenant_id = $1 AND company_id = $2
+		AND adjustment_id = $3 AND version = $11`, t, c, a.ID, a.Status, a.Version, kind, id, epoch, at, a.Decided.Reason, from, nullable(a.Number))
 	if err == nil && tag.RowsAffected() != 1 {
 		err = ErrConflict
 	}
@@ -176,7 +176,7 @@ func SaveAdjustmentDecision(ctx context.Context, exec bentopg.Executor, sc kerne
 
 const adjustmentColumns = `adjustment_id, statement_id, kind, status, version, currency, minor_units, amount_minor::text, purchase_invoice_id, basis,
 	evidence_ids, owner_actor_id, coalesce(owner_team_id, ''), requested_by_kind, requested_by_id, request_epoch, requested_at, decided_by_kind,
-	decided_by_id, decide_epoch, decided_at, decision_reason`
+	decided_by_id, decide_epoch, decided_at, decision_reason, coalesce(number, '')`
 
 func scanAdjustment(row pgx.Row) (*settlement.PayableAdjustment, error) {
 	var a settlement.PayableAdjustment
@@ -188,7 +188,7 @@ func scanAdjustment(row pgx.Row) (*settlement.PayableAdjustment, error) {
 	var dEpoch *int64
 	var dAt *time.Time
 	err := row.Scan(&a.ID, &a.StatementID, &a.Kind, &a.Status, &a.Version, &code, &units, &amount, &a.PurchaseInvoiceID, &a.Basis, &a.EvidenceIDs,
-		&a.OwnerActor, &a.OwnerTeam, &kind, &by, &epoch, &at, &dKind, &dBy, &dEpoch, &dAt, &dReason)
+		&a.OwnerActor, &a.OwnerTeam, &kind, &by, &epoch, &at, &dKind, &dBy, &dEpoch, &dAt, &dReason, &a.Number)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

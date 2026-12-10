@@ -401,6 +401,9 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 				return c.CLM
 			}),
 			Stock: c.STK,
+			// POL's NumberIssue v1 (R33, S7-12 batch 4): the formal numbers of STL's statements, fund records, credit
+			// notes, charges and payable adjustments.
+			Numbers: c.POL,
 		})
 	}
 	if err == nil {

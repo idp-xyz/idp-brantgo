@@ -61,7 +61,7 @@ func withShipments(w *world, orders stl.Orders) (*stl.Module, *shipmentLines) {
 	db, err := bentopg.NewDB(pgtest.AppPool(w.t))
 	w.must(err)
 	m, err := stl.New(db, stl.Upstream{Orders: orders, Configs: w.c.POL, Parties: w.c.PTY, Sources: w.c.EVD, Shipments: f,
-		Deliveries: stlDeliveries(w.c)})
+		Deliveries: stlDeliveries(w.c), Numbers: w.c.POL})
 	w.must(err)
 	return m, f
 }

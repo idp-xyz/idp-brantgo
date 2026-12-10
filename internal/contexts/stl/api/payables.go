@@ -169,9 +169,12 @@ type PayableAdjustmentReceipt struct {
 
 // PayableAdjustmentView is a payable adjustment as the reads of its statement show it: kind, state, amount with its
 // net and tax parts (S5R-D46(2)), the invoice, basis, evidence, who requested and decided it, and whether it counts
-// (Effective: confirmed on a standing statement).
+// (Effective: confirmed on a standing statement). Number (S7-12 batch 4) is its formal number (document type
+// payable_adjustment), taken as payable_adjustment.confirm confirms it; absent before that, for a rejected one and
+// for one confirmed before adjustments were numbered.
 type PayableAdjustmentView struct {
 	AdjustmentID      string
+	Number            string
 	AdjustmentKind    string `json:"kind"`
 	Status            string
 	Version           int64

@@ -10,7 +10,9 @@
 // and the ledger locked the authority guard FOR SHARE, POL's ConfigGuard v1 re-checks every
 // configuration revision the command decides by, locking it FOR SHARE until STL commits (R33 guard
 // lock, ADR-BR-004 option B, ADR-BR-011). STL locks no TRD, PTY or EVD row and never calls another
-// context's transaction owner. STL publishes CreditGuard v1 (R57) for TRD (api/guard.go).
+// context's transaction owner. STL publishes CreditGuard v1 (R57) for TRD (api/guard.go). S7-12 batch 4:
+// POL's NumberIssue v1 (R33) numbers STL's statements, fund records, credit notes, charges and payable
+// adjustments in the preparation of the command that takes each, before STL's transaction (numbers.go).
 package application
 
 import (
@@ -125,11 +127,16 @@ type Upstream struct {
 	// result records as a gap. Neither is required to construct STL.
 	Claims Claims
 	Stock  StockCosts
+	// Numbers is POL's NumberIssue v1 (R33, S7-12 batch 4, numbers.go): the formal numbers of statements, fund
+	// records, credit notes, charges and payable adjustments, issued in the preparation of the command that takes
+	// each. Required.
+	Numbers Numbers
 }
 
 // Complete reports whether every upstream is wired.
 func (u Upstream) Complete() bool {
-	return u.Orders != nil && u.Configs != nil && u.Parties != nil && u.Sources != nil && u.Shipments != nil && u.Deliveries != nil
+	return u.Orders != nil && u.Configs != nil && u.Parties != nil && u.Sources != nil && u.Shipments != nil && u.Deliveries != nil &&
+		u.Numbers != nil
 }
 
 // Service runs STL's use cases.

@@ -1,0 +1,152 @@
+{
+  "recorded_at": "2026-12-09T13:05:39Z",
+  "recorded_by": "Archive unit s7-12d-docs. Documents only: it changed no Go file, test, migration or contract, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code unit's runs on bbeba5e as its report and the ends of its logs give them, and the lead's make check and demo-copy run as the lead gave them. The scripted evaluation's summary.md and report.json are copied as the harness wrote them (no trace, no process log). The archive unit ran gh to read pull request #32 and its runs (and pull request #22's run for the flaky test), the archive builder and make check on its own commit.",
+  "archive_version": "1.24",
+  "archive_date": "2026-12-09",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20
+  },
+  "git": {
+    "branch": "s7/12d-docs",
+    "code_branch": "s7/12d-settlement-numbers",
+    "code_commits": [
+      "1d6cde6",
+      "a6d352c",
+      "5637d81",
+      "f019c20",
+      "f4a90fc",
+      "8008bbc (the lead's merge of main d0be7dd)",
+      "4f424ef",
+      "77cbdcf",
+      "bbeba5e"
+    ],
+    "code_tip": "bbeba5e77ea6fe2974450a95693be1a9b7af8ef0",
+    "tree_commit_when_recorded": "bbeba5e77ea6fe2974450a95693be1a9b7af8ef0",
+    "base": "d0be7ddc33c584d97c5a31cb54bba18a23b05700",
+    "base_is": "main, the merge of pull request #32 (S7-12 batch 3 and archive V1.23), merged into the code branch as 8008bbc",
+    "on_main": false,
+    "pushed": false,
+    "repository": "idp-xyz/idp-brantgo",
+    "review": "one independent review by an agent (read-only, not a person): one medium defect (a refund of an already settled claim remedy took a payment voucher's number), a merge issue (no test exercised f4a90fc any more) and three low items, addressed in one round (4f424ef, 77cbdcf, bbeba5e), which this snapshot includes",
+    "outside_the_batch": "f4a90fc (QLT): a concurrent duplicate inspection recording is answered from the first; closes V1.23's open item"
+  },
+  "main": {
+    "pull_request": 32,
+    "title": "Inspection, shipment, export declaration, stock and claim documents take formal numbers; archive V1.23",
+    "pr_head": "91ebc9034ad6e168a675b4578adf9c91f3b8fb6f",
+    "pr_checks": "32 of 32 SUCCESS",
+    "merged_at": "2026-12-09T12:06:52Z",
+    "merge_commit": "d0be7ddc33c584d97c5a31cb54bba18a23b05700",
+    "push_run": 48298253742,
+    "push_run_status": "completed",
+    "push_run_conclusion": "success",
+    "push_run_jobs": "16 of 16 success",
+    "push_run_created": "2026-12-09T12:06:55Z",
+    "push_run_finished": "2026-12-09T12:14:56Z",
+    "branch_runs_on_91ebc90": {
+      "push": "48294576071, attempt 1, success, 16 of 16",
+      "pull_request": "48294589642: attempt 1 failure, jobs bootstrap race 6/6 and the aggregate brant-ci (TestWorkerAgentTraceIsOptInAndHoldsNoCredential, end record lifecycle verifying, error_class INTERNAL, ai_file_source_integration_test.go:610); attempt 2 success, 16 of 16"
+    },
+    "earlier_runs_on_4ae5dc6": "48277608052 and 48277621367 failed (recorded in folder 24)",
+    "flaky_test_seen_before": "pull request #22, run 45833306207, attempt 1, job bootstrap 6/6, the same test and end record; attempt 2 success",
+    "what": "S7-12 batch 3: inspection, shipment, export declaration, stock receipt/issue/adjustment and claim numbered; archive V1.23"
+  },
+  "gates_by": "the code unit, on bbeba5e with a clean tree, on this host, PostgreSQL 16 container brant-pg16-s712d (port 56830, created again before the gates with BRANT_PG_MAX_CONNECTIONS=100, show max_connections 100, and removed afterwards); the lead ran CI=true make check on bbeba5e again (exit 0) and applied stl/000012 to a copy of the owner's demo database with scripts/pg-prepare.sh (1 applied, then 0; the catalogue there reported 26 of 26 types numbered)",
+  "scripted_evaluation": {
+    "folder": "05_scripted_eval-20261209T125047Z",
+    "trials": 85,
+    "passed": 85,
+    "families": 17,
+    "bundle_q01_agent_sha256": "145cf2ae0bfa319c568745adfdb43f49fd849f56432ee307da32dc5776251c21",
+    "kind": "scripted model, not the live model service"
+  },
+  "type_decided_by_the_document": {
+    "settlement.confirm": "a sales statement (from FUL's shipment lines) -> sales_statement; a purchase statement (from PUR's delivery lines) -> purchase_statement",
+    "fund.record": "money in (receipt, non_goods, fx_conversion, a returned payment) -> fund_receipt; money out (payment, refund, a returned receipt) -> fund_payment; all six kinds numbered (the lead's decision in the review round)"
+  },
+  "upgrade_note": "Before the release, every company publishes numbering rules for sales_statement, purchase_statement, credit_note, fund_receipt, fund_payment, charge and payable_adjustment, or settlement.confirm, fund.record, credit.confirm (of a confirmation), charge.confirm and payable_adjustment.confirm (of a confirmation) are refused CONFIG_NOT_ACTIVE at the document's member. Before the release, every actor that holds a role template is assigned again with a binary of this release (treasury and credit_manager hold number.issue only since 2026-12-02), and number.issue is added to actors granted a command directly. brant-api and every brant-worker are stopped while stl/000012 is applied; the binaries before and after are not interchangeable; going back afterwards needs a database restore. ACCESS EXCLUSIVE on settlement_statement, fund_record, credit_note, payable_adjustment and charge, SHARE ROW EXCLUSIVE on opening_balance, to the file's commit. deploy/postgres/10_app_grants.sql is run again (UPDATE (number) on credit_note, payable_adjustment and charge). A command in flight across the release is safe to send again once its first attempt has finished. No number is issued for the past; opening balances and reversals are never numbered.",
+  "migrations_sha256": {
+    "migrations/stl/000012_stl_settlement_numbers.sql": "0cd4830982e435821f663a44fa5cd1eba31cc59a5c43323077e3d3f90b8d3944"
+  },
+  "not_executed": [
+    "GitHub Actions on the code branch or on this version (nothing was pushed)",
+    "any gate by the archive unit itself except the archive builder and make check on its own commit",
+    "make race",
+    "make ai-eval-live",
+    "make eer-live",
+    "the load suite",
+    "the workbench pages (in the frontend repository; nothing of them is evidence here)",
+    "the HTTP reads of MFG, STK and CLM (decided as one later unit, not started)",
+    "an upgrade of a tenant's own database; the lead applied stl/000012 to a copy of the owner's demo database, which is a run on demo data, not a release"
+  ],
+  "source_manifest": {
+    "file": "02_go_source_manifest.txt",
+    "files": 1731,
+    "go_files": 1571,
+    "sql_files": 153,
+    "against_24_S7_FULFILMENT_NUMBERS_EVIDENCE": {
+      "changed": [
+        "cmd/brant-migrate/main_test.go",
+        "deploy/postgres/10_app_grants.sql",
+        "internal/bootstrap/bootstrap.go",
+        "internal/bootstrap/cnx_credit_note_integration_test.go",
+        "internal/bootstrap/harness_integration_test.go",
+        "internal/bootstrap/numbering_catalogue_test.go",
+        "internal/bootstrap/pol_numbering_reads_integration_test.go",
+        "internal/bootstrap/qlt_number_integration_test.go",
+        "internal/bootstrap/s5r_stl_settlement_integration_test.go",
+        "internal/bootstrap/sales_numbers_fixture_integration_test.go",
+        "internal/bootstrap/stl_credit_integration_test.go",
+        "internal/bootstrap/stl_funds_integration_test.go",
+        "internal/bootstrap/stl_order_result_ledger_integration_test.go",
+        "internal/bootstrap/stl_settlement_ledger_integration_test.go",
+        "internal/contexts/pol/api/numbering.go",
+        "internal/contexts/pol/api/numbering_test.go",
+        "internal/contexts/pol/internal/application/numbering_reads_test.go",
+        "internal/contexts/qlt/internal/application/inspection.go",
+        "internal/contexts/stl/api/creditnotes.go",
+        "internal/contexts/stl/api/funds.go",
+        "internal/contexts/stl/api/payables.go",
+        "internal/contexts/stl/api/results.go",
+        "internal/contexts/stl/api/settlement.go",
+        "internal/contexts/stl/internal/adapters/postgres/claim_remedy.go",
+        "internal/contexts/stl/internal/adapters/postgres/creditnotes.go",
+        "internal/contexts/stl/internal/adapters/postgres/funds.go",
+        "internal/contexts/stl/internal/adapters/postgres/payables.go",
+        "internal/contexts/stl/internal/adapters/postgres/results.go",
+        "internal/contexts/stl/internal/adapters/postgres/settlements.go",
+        "internal/contexts/stl/internal/application/application.go",
+        "internal/contexts/stl/internal/application/charges.go",
+        "internal/contexts/stl/internal/application/claim.go",
+        "internal/contexts/stl/internal/application/creditnote.go",
+        "internal/contexts/stl/internal/application/fund.go",
+        "internal/contexts/stl/internal/application/fundqueries.go",
+        "internal/contexts/stl/internal/application/payables.go",
+        "internal/contexts/stl/internal/application/settlement.go",
+        "internal/contexts/stl/internal/application/settlement_queries.go",
+        "internal/contexts/stl/internal/domain/charge/charge.go",
+        "internal/contexts/stl/internal/domain/fundrecord/fundrecord.go",
+        "internal/contexts/stl/internal/domain/settlement/creditnote.go",
+        "internal/contexts/stl/internal/domain/settlement/payable.go",
+        "internal/contexts/stl/internal/domain/settlement/settlement.go",
+        "internal/contexts/stl/module.go"
+      ],
+      "added": [
+        "internal/bootstrap/settlement_number_migration_integration_test.go",
+        "internal/bootstrap/settlement_number_refs_test.go",
+        "internal/bootstrap/stl_number_http_integration_test.go",
+        "internal/bootstrap/stl_number_integration_test.go",
+        "internal/bootstrap/stl_number_loop_integration_test.go",
+        "internal/bootstrap/stl_number_review_integration_test.go",
+        "internal/contexts/stl/internal/application/numbers.go",
+        "internal/contexts/stl/internal/application/numbers_test.go",
+        "migrations/stl/000012_stl_settlement_numbers.sql"
+      ],
+      "removed": []
+    }
+  }
+}

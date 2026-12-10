@@ -194,8 +194,10 @@ type InstallmentView struct {
 // BalanceView is a business receivable or payable now (receivable.get, payable.get): its statement,
 // kind (receivable or payable), party, order (receivable), currency, amount, what stands applied and
 // is open, the installments, the applications the caller sees and the earliest open due instant.
+// Number is its statement's formal number (S7-12 batch 4), absent when the statement has none.
 type BalanceView struct {
 	StatementID    string
+	Number         string
 	Kind           string
 	Status         string
 	CounterpartyID string
@@ -221,12 +223,17 @@ type BalanceView struct {
 	CheckedAt       time.Time
 }
 
-// StatementView is a settlement statement as settlement_statement.get shows it: its kind, state,
-// party, order and the account revision it was confirmed against (sales), when its first goods left,
-// currency, net, tax and total, what stands applied and is open, its evidence, lines, installments
-// and the applications the caller sees.
+// StatementView is a settlement statement as settlement_statement.get shows it: its formal number,
+// kind, state, party, order and the account revision it was confirmed against (sales), when its first
+// goods left, currency, net, tax and total, what stands applied and is open, its evidence, lines,
+// installments and the applications the caller sees.
+//
+// Number (S7-12 batch 4) is the number settlement.confirm took for it: of document type sales_statement
+// (客户对账单) for a sales statement, purchase_statement (供应商对账单) for a purchase statement. It is
+// absent for an opening statement and a statement confirmed before statements were numbered.
 type StatementView struct {
 	StatementID    string
+	Number         string
 	Kind           string
 	Status         string
 	Version        int64
