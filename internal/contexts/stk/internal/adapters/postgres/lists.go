@@ -111,11 +111,18 @@ func LayerOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id 
 	return &l, nil
 }
 
+// MovementAllocation is one cost allocation of an outbound movement, with the minor units of its
+// layer's currency.
+type MovementAllocation struct {
+	Allocation
+	MinorUnits int
+}
+
 // AllocationsOf returns the cost allocations of outbound movement id in FIFO order (the layers'
 // received_at, then layer_id), none for an inbound movement.
-func AllocationsOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string) ([]Allocation, error) {
+func AllocationsOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string) ([]MovementAllocation, error) {
 	tenant, company := scope2(scope)
-	rows, err := exec.Query(ctx, `SELECT a.allocation_id, a.layer_id, trim_scale(a.quantity)::text, a.amount_minor, a.currency
+	rows, err := exec.Query(ctx, `SELECT a.allocation_id, a.layer_id, trim_scale(a.quantity)::text, a.amount_minor, a.currency, l.minor_units
 		FROM brant_stk.cost_allocation a
 		JOIN brant_stk.cost_layer l ON l.tenant_id = a.tenant_id AND l.company_id = a.company_id AND l.layer_id = a.layer_id
 		WHERE a.tenant_id = $1 AND a.company_id = $2 AND a.issue_movement_id = $3
@@ -124,13 +131,15 @@ func AllocationsOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Allocation
+	var out []MovementAllocation
 	for rows.Next() {
-		a := Allocation{MovementID: id}
+		a := MovementAllocation{Allocation: Allocation{MovementID: id}}
 		var qty string
-		if err = rows.Scan(&a.ID, &a.LayerID, &qty, &a.AmountMinor, &a.Currency); err != nil {
+		var minor int16
+		if err = rows.Scan(&a.ID, &a.LayerID, &qty, &a.AmountMinor, &a.Currency, &minor); err != nil {
 			return nil, err
 		}
+		a.MinorUnits = int(minor)
 		if a.Quantity, err = parseQty(qty); err != nil {
 			return nil, err
 		}

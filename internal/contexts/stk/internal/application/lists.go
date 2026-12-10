@@ -64,8 +64,8 @@ func (s Service) GetMovement(ctx context.Context, id string) (api.MovementDetail
 		}
 		var total int64
 		for _, a := range allocations {
-			view.Allocations = append(view.Allocations, api.CostAllocation{LayerID: a.LayerID, Quantity: textDec(a.Quantity),
-				AmountMinor: a.AmountMinor, Currency: a.Currency})
+			view.Allocations = append(view.Allocations, api.MovementAllocation{LayerID: a.LayerID, Quantity: textDec(a.Quantity),
+				AmountMinor: a.AmountMinor, Currency: a.Currency, MinorUnits: a.MinorUnits})
 			total += a.AmountMinor
 		}
 		view.TotalCostMinor = &total

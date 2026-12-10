@@ -157,7 +157,7 @@ func TestDocumentReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		}
 		entry := p.get(api+"/clm/claims", api+"/clm/claims?q=e1")["claims"].([]any)[0].(map[string]any)
 		members := slices.Sorted(maps.Keys(entry))
-		want := []string{"claim_id", "closed_at", "currency", "customer_id", "number", "opened_at", "opened_by", "order_id", "order_line_id",
+		want := []string{"claim_id", "closed_at", "currency", "customer_id", "minor_units", "number", "opened_at", "opened_by", "order_id", "order_line_id",
 			"owner_actor_id", "reason", "remedy_amount_minor", "remedy_kind", "row_version", "shipment_id", "shipment_line_id", "shipped_quantity",
 			"sku_id", "status", "unit_id"}
 		if !slices.Equal(members, want) {

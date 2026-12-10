@@ -59,8 +59,8 @@ func (q ClaimListQuery) Validate() error {
 
 // ClaimSummary is one claim of a list: the claim as claim.get shows it, without its evidence, its
 // returns and the remedy's reason. Number is its formal number, empty for a claim opened before
-// claims were numbered. RemedyKind and RemedyAmountMinor (integer minor units of Currency, "0" for a
-// kind that moves no money) are the remedy decided, empty while none is. ClosedAt is empty while the
+// claims were numbered. RemedyKind and RemedyAmountMinor (integer minor units of Currency, which has
+// MinorUnits; "0" for a kind that moves no money) are the remedy decided, empty while none is. ClosedAt is empty while the
 // claim is open. OpenedAt is the order of the list.
 type ClaimSummary struct {
 	ClaimID           string
@@ -76,6 +76,7 @@ type ClaimSummary struct {
 	ShippedQuantity   string
 	UnitID            string
 	Currency          string
+	MinorUnits        int
 	Reason            string
 	RemedyKind        string
 	RemedyAmountMinor string

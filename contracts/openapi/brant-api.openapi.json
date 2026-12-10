@@ -6177,6 +6177,9 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "minor_units": {
+                            "type": "integer"
+                          },
                           "number": {
                             "minLength": 1,
                             "type": "string"
@@ -65104,6 +65107,9 @@
                           "layer_id": {
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "minor_units": {
+                            "type": "integer"
                           },
                           "quantity": {
                             "minLength": 1,

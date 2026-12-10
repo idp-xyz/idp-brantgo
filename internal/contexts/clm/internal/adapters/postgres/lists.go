@@ -20,6 +20,7 @@ type ClaimListRow struct {
 	ID, Number, Status, OrderID, CustomerID, ShipmentID, LineID, OrderLineID, SkuID, Shipped, UnitID string
 	Currency, Reason, RemedyKind, RemedyAmount, OpenedKind, OpenedID, OwnerActor                     string
 	RowVersion                                                                                       int64
+	MinorUnits                                                                                       int
 	OpenedAt, ClosedAt                                                                               time.Time
 }
 
@@ -44,7 +45,7 @@ func ListClaims(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	w.Sees(s, "c.owner_actor_id", "c.owner_team_id")
 	w.After(s, "c.opened_at", "c.claim_id")
 	rows, err := exec.Query(ctx, `SELECT c.claim_id, coalesce(c.number, ''), c.status, c.row_version, c.order_id, c.customer_party_id,
-		c.shipment_id, c.shipment_line_id, c.order_line_id, c.sku_id, c.shipped_quantity::text, c.unit_id, c.currency_code, c.reason,
+		c.shipment_id, c.shipment_line_id, c.order_line_id, c.sku_id, c.shipped_quantity::text, c.unit_id, c.currency_code, c.minor_units, c.reason,
 		coalesce(r.kind, ''), coalesce(r.amount_minor, ''), c.opened_by_kind, c.opened_by_id, c.owner_actor_id, c.opened_at, c.closed_at
 		FROM brant_clm.claim_case c
 		LEFT JOIN brant_clm.claim_remedy r ON r.tenant_id = c.tenant_id AND r.company_id = c.company_id AND r.claim_id = c.claim_id
@@ -55,8 +56,9 @@ func ListClaims(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ClaimListRow, error) {
 		var r ClaimListRow
 		var closed *time.Time
+		var minor int16
 		if err := row.Scan(&r.ID, &r.Number, &r.Status, &r.RowVersion, &r.OrderID, &r.CustomerID, &r.ShipmentID, &r.LineID, &r.OrderLineID,
-			&r.SkuID, &r.Shipped, &r.UnitID, &r.Currency, &r.Reason, &r.RemedyKind, &r.RemedyAmount, &r.OpenedKind, &r.OpenedID, &r.OwnerActor,
+			&r.SkuID, &r.Shipped, &r.UnitID, &r.Currency, &minor, &r.Reason, &r.RemedyKind, &r.RemedyAmount, &r.OpenedKind, &r.OpenedID, &r.OwnerActor,
 			&r.OpenedAt, &closed); err != nil {
 			return r, err
 		}
@@ -65,7 +67,7 @@ func ListClaims(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 		if err != nil {
 			return r, err
 		}
-		r.Shipped, r.OpenedAt = Text(q), kernel.Instant(r.OpenedAt)
+		r.Shipped, r.MinorUnits, r.OpenedAt = Text(q), int(minor), kernel.Instant(r.OpenedAt)
 		if closed != nil {
 			r.ClosedAt = kernel.Instant(*closed)
 		}

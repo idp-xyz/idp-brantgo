@@ -41,7 +41,7 @@ func (s Service) ListClaims(ctx context.Context, q api.ClaimListQuery) (api.Clai
 		for _, r := range rows {
 			out.Claims = append(out.Claims, api.ClaimSummary{ClaimID: r.ID, Number: r.Number, Status: r.Status, RowVersion: r.RowVersion,
 				OrderID: r.OrderID, CustomerID: r.CustomerID, ShipmentID: r.ShipmentID, ShipmentLineID: r.LineID, OrderLineID: r.OrderLineID,
-				SkuID: r.SkuID, ShippedQuantity: r.Shipped, UnitID: r.UnitID, Currency: r.Currency, Reason: r.Reason, RemedyKind: r.RemedyKind,
+				SkuID: r.SkuID, ShippedQuantity: r.Shipped, UnitID: r.UnitID, Currency: r.Currency, MinorUnits: r.MinorUnits, Reason: r.Reason, RemedyKind: r.RemedyKind,
 				RemedyAmountMinor: r.RemedyAmount, OpenedBy: kernel.ActorRef{Kind: kernel.ActorKind(r.OpenedKind), ID: r.OpenedID},
 				OwnerActorID: r.OwnerActor, OpenedAt: r.OpenedAt, ClosedAt: r.ClosedAt})
 		}

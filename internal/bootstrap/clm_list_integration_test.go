@@ -129,7 +129,8 @@ func TestClaimListFollowsTheReadByID(t *testing.T) {
 		}
 		if e.Number == "" || e.Number != v.Number || e.Status != v.Status || e.RowVersion != v.RowVersion || e.OrderID != v.OrderID ||
 			e.CustomerID != v.CustomerID || e.ShipmentID != v.ShipmentID || e.ShipmentLineID != v.ShipmentLineID || e.OrderLineID != v.OrderLineID ||
-			e.SkuID != v.SkuID || e.ShippedQuantity != v.ShippedQuantity || e.UnitID != v.UnitID || e.Currency != v.Currency || e.Reason != v.Reason ||
+			e.SkuID != v.SkuID || e.ShippedQuantity != v.ShippedQuantity || e.UnitID != v.UnitID || e.Currency != v.Currency ||
+			e.MinorUnits != v.MinorUnits || e.Reason != v.Reason ||
 			e.RemedyKind != kind || e.RemedyAmountMinor != amount || e.OpenedBy != v.OpenedBy || e.OwnerActorID != v.OpenedBy.ID ||
 			!e.OpenedAt.Equal(v.OpenedAt) || e.OpenedAt.IsZero() || !e.ClosedAt.Equal(v.ClosedAt) {
 			t.Errorf("the entry %+v is not what the read by ID shows: %+v", e, v)
@@ -143,7 +144,7 @@ func TestClaimListFollowsTheReadByID(t *testing.T) {
 	closed, err := w.c.CLM.GetClaim(w.eve, "claim.e1")
 	w.must(err)
 	if e := page.Claims[1]; e.Status != clmapi.StatusClosed || e.RemedyKind != clmapi.KindCreditNote || e.RemedyAmountMinor != "10000" ||
-		e.Currency != "USD" || e.ShippedQuantity != "100" || e.ClosedAt.IsZero() || e.OwnerActorID != "clm.eve" || e.SkuID == "" ||
+		e.Currency != "USD" || e.MinorUnits != 2 || e.ShippedQuantity != "100" || e.ClosedAt.IsZero() || e.OwnerActorID != "clm.eve" || e.SkuID == "" ||
 		closed.SkuID != e.SkuID || closed.SpecRevision < 1 || closed.OrderLineID != "L1" {
 		t.Errorf("claim.e1 is listed %+v, read %+v", e, closed)
 	}

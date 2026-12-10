@@ -197,7 +197,8 @@ func TestMovementListFollowsTheReadByID(t *testing.T) {
 	r1, err := s.c.STK.GetMovement(s.solo, "mv.i2")
 	s.must(err)
 	if r1.RecordedBy != actorRef("human", "stk.solo") || r1.OwnerActorID != "stk.solo" || r1.Reason != "领用" || r1.CostLayer != nil ||
-		len(r1.Allocations) != 1 || r1.Allocations[0].Quantity != "1" || r1.Allocations[0].AmountMinor != 100 || r1.TotalCostMinor == nil ||
+		len(r1.Allocations) != 1 || r1.Allocations[0].Quantity != "1" || r1.Allocations[0].AmountMinor != 100 ||
+		r1.Allocations[0].Currency != "USD" || r1.Allocations[0].MinorUnits != 2 || r1.TotalCostMinor == nil ||
 		*r1.TotalCostMinor != 100 || kernel.FormatTimestamp(r1.At) != "2026-01-04T00:00:00.000000Z" {
 		t.Errorf("mv.i2 to its owner: %+v", r1)
 	}

@@ -190,8 +190,18 @@ type MovementDetail struct {
 	OwnerActorID   string
 	At             time.Time
 	CostLayer      *MovementCostLayer
-	Allocations    []CostAllocation
+	Allocations    []MovementAllocation
 	TotalCostMinor *int64
+}
+
+// MovementAllocation is the part of one cost layer an outbound movement took: Quantity of layer
+// LayerID for AmountMinor in Currency, which has MinorUnits.
+type MovementAllocation struct {
+	LayerID     string
+	Quantity    string
+	AmountMinor int64
+	Currency    string
+	MinorUnits  int
 }
 
 // MovementCostLayer is the cost layer an inbound movement opened: UnitCostMinor per
