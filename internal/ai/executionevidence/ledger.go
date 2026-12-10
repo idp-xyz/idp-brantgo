@@ -102,11 +102,16 @@ type Reservation struct {
 	PromptSHA   string        // model calls
 	ToolCommand string        // tool calls
 	// SettleWithin is how long after the reservation the caller may still settle a model call
-	// itself: the longest the call can take and what its settlement may add. The ledger records
-	// the deadline with the reservation (Call.SettleBy); a call still reserved past it was never
-	// settled by its runner (SettleInterrupted). Zero: no deadline is recorded.
+	// itself: the longest the call can take and what its settlement may add, at most
+	// MaxSettleWithin. The ledger records the deadline with the reservation (Call.SettleBy); a call
+	// still reserved past it was never settled by its runner (SettleInterrupted). Zero: no deadline
+	// is recorded.
 	SettleWithin time.Duration
 }
+
+// MaxSettleWithin is the longest a model call's deadline may lie after its reservation (the table's
+// check, migrations/ai/000007): a deadline that never comes would leave the call reserved for ever.
+const MaxSettleWithin = 24 * time.Hour
 
 // Outcome settles a reserved call. A model call reports what the provider returned; Cost is the
 // actual cost (nil: unknown, then State must be unknown and UnknownCause says why: CauseTimeout,
@@ -399,6 +404,8 @@ func (r Reservation) check() error {
 		return bad("kind")
 	case r.SettleWithin < 0 || (r.SettleWithin > 0 && r.Kind != KindModel):
 		return bad("only a model call has a deadline for its settlement")
+	case r.SettleWithin > MaxSettleWithin:
+		return bad("the deadline for the settlement is more than a day after the reservation")
 	}
 	if r.Profile != nil {
 		return r.Profile.Validate()

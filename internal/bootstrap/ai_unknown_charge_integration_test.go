@@ -270,6 +270,47 @@ func TestAnUnknownModelCallIsPaidByTheTaskForGood(t *testing.T) {
 		t.Fatalf("the reserved call after the refused statements: %+v, %v", left, err)
 	}
 	w.spendIs("task.assumed", 4, 3, "2", "3", "0")
+
+	// A reservation's deadline is bounded: the application role cannot insert a model call that is
+	// never taken for interrupted — a deadline that never comes, or one more than a day after the
+	// reservation — nor a deadline before the reservation or on a tool call. A check refuses each
+	// (23514), the one named; a deadline a day after the reservation is the longest it takes.
+	probe := func(id string, seq int, kind, deadline string) error {
+		model := `profile_id, provider, model_requested, prompt_sha256, NULL`
+		if kind == executionevidence.KindTool {
+			model = `NULL, NULL, NULL, NULL, 'source.register'`
+		}
+		return w.exec("company.A", `INSERT INTO brant_ai.model_call (tenant_id, company_id, call_id, task_id, seq, kind, retry, state, actor_id,
+			task_version, bundle_id, bundle_sha256, profile_id, provider, model_requested, prompt_sha256, tool_command, currency, minor_units,
+			reserved_minor, reserved_at, settle_by)
+			SELECT tenant_id, company_id, '`+id+`', task_id, `+fmt.Sprint(seq)+`, '`+kind+`', retry, 'reserved', actor_id, task_version, bundle_id,
+				bundle_sha256, `+model+`, currency, minor_units, reserved_minor, reserved_at, `+deadline+`
+			FROM brant_ai.model_call`+where(reserved))
+	}
+	for what, x := range map[string]struct{ kind, deadline, constraint string }{
+		"a deadline that never comes":       {executionevidence.KindModel, `'infinity'`, "model_call_settle_by_bound"},
+		"a deadline past a day":             {executionevidence.KindModel, `reserved_at + interval '1 day 1 second'`, "model_call_settle_by_bound"},
+		"a deadline years on":               {executionevidence.KindModel, `reserved_at + interval '10 years'`, "model_call_settle_by_bound"},
+		"a deadline before the reservation": {executionevidence.KindModel, `reserved_at - interval '1 second'`, "model_call_settle_by_bound"},
+		"a deadline on a tool call":         {executionevidence.KindTool, `reserved_at + interval '1 minute'`, "model_call_settle_by_check"},
+	} {
+		err := probe("aic.probe.refused", 90, x.kind, x.deadline)
+		var pg *pgconn.PgError
+		if got := refusedBy(err); !strings.HasPrefix(got, check) || !errors.As(err, &pg) || pg.ConstraintName != x.constraint {
+			t.Errorf("%s: %s; want a violation of %s", what, got, x.constraint)
+		}
+	}
+	w.must(probe("aic.probe.day", 91, executionevidence.KindModel, `reserved_at + interval '1 day'`))
+	if left, err := ev.Calls(w.agent, "task.guard"); err != nil || len(left) != 2 || left[1].CallID != "aic.probe.day" ||
+		left[1].SettleBy.Sub(left[1].ReservedAt) != executionevidence.MaxSettleWithin {
+		t.Fatalf("the calls of the guard's task after the probes: %+v, %v", left, err)
+	}
+	// And the ledger's own Reserve refuses a deadline beyond that before it reaches the table.
+	if _, err = ev.Reserve(w.agent, executionevidence.Limits{MaxModelCalls: 10, Currency: usd, Source: "task"}, executionevidence.Reservation{
+		TaskID: "task.guard", TaskVersion: 1, Kind: executionevidence.KindModel, Bundle: r.Ref(), Profile: &priced, PromptSHA: r.Bundle.PromptSHA256,
+		SettleWithin: executionevidence.MaxSettleWithin + time.Second}); !errors.Is(err, executionevidence.ErrInvalid) {
+		t.Fatalf("a reservation with a deadline beyond a day: %v", err)
+	}
 }
 
 // Once and only once, under concurrency: eight settlements of one reserved call as unknown, with
@@ -874,6 +915,49 @@ func TestAgentRunnerWhoseCallWasTakenForInterruptedPausesTheTask(t *testing.T) {
 		}
 		if after := w.spendIs(tc.task, 2, 1, "1", "1", "0"); after.ToolCalls != before.ToolCalls {
 			t.Fatalf("%s: spend moved on the paused task: %+v", tc.task, after)
+		}
+	}
+}
+
+// Only a settlement that finds its call taken for interrupted ends the turn that way. Any other
+// settlement of a call that is settled already — here the call was recorded as timed out, or as
+// answered, while the runner was still in it — is what it always was: a call is settled once, the
+// second settlement is the turn's error, and the task is not paused for it.
+func TestAgentRunnerWhoseCallWasSettledOtherwiseFailsItsTurn(t *testing.T) {
+	w := newAgentWorld(t, false)
+	ev := w.c.AI.Evidence
+	usd := kernel.MustCurrency("USD", 2)
+	zero, _ := kernel.NewMoney(usd, 0)
+	in := int64(10)
+	for task, settledAs := range map[string]executionevidence.Outcome{
+		"task.settled.timeout": unknownOutcome(executionevidence.CauseTimeout),
+		"task.settled.known":   {State: executionevidence.StateSucceeded, ModelReturned: "m", InputTokens: &in, OutputTokens: &in, Cost: &zero},
+	} {
+		held := heldModel{asked: make(chan struct{}), release: make(chan struct{}), answer: done("没有可做的事。")}
+		r := w.pricedRunner(held)
+		r.ModelTimeout = 2 * time.Minute
+		w.aiTask(task, tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, budgetOf(3, 2), bundleRef(r), evdapi.CommandRegisterSource)
+		turned := make(chan error, 1)
+		go func() {
+			_, err := r.Turn(context.Background(), w.scope("company.A"), agentID, task)
+			turned <- err
+		}()
+		<-held.asked
+		inFlight := w.ledger(task)[0]
+		_, err := ev.Settle(w.agent, inFlight.CallID, settledAs)
+		w.must(err)
+		close(held.release)
+		err = <-turned
+		var settled *executionevidence.SettledError
+		if !errors.As(err, &settled) || settled.CallID != inFlight.CallID || settled.State != settledAs.State ||
+			settled.UnknownCause == executionevidence.CauseInterrupted {
+			t.Fatalf("%s: the turn's error: %v", task, err)
+		}
+		if v := w.taskView(task); v.Lifecycle != tskapi.StateRunning || v.Pause != nil {
+			t.Fatalf("%s: the task is %s, pause %+v", task, v.Lifecycle, v.Pause)
+		}
+		if rows := w.ledger(task); len(rows) != 1 || rows[0].State != settledAs.State || rows[0].UnknownCause != settledAs.UnknownCause {
+			t.Fatalf("%s: ledger %+v", task, rows)
 		}
 	}
 }
