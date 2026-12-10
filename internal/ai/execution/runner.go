@@ -100,10 +100,11 @@ type Sources interface {
 // (runtime.Barrier; IG-10).
 //
 // Told to stop (the context of Run, Pass or Turn ends: brant-worker's SIGTERM), the runner begins
-// no new turn, and the turn under way stops at its next model call — a call under way is cut — but
-// never between a command and what follows it: the turn's commands, reads, ledger settlements and
-// trace run under a context the stop does not cancel (for up to stopGrace), so a turn that moved a
-// task reads and records where it left it.
+// no new turn, and the turn under way finishes the write in flight and starts no new one: it ends at
+// its next stop point (halt) — before a model call, a tool call, the send of an approved request, a
+// TSK command or a reconciliation — and a model call under way is cut. What the turn did is read and
+// recorded first: its commands, reads, ledger settlements and trace run under a context the stop does
+// not cancel (for up to stopGrace). The next turn replans from the records, as after a crash.
 type Runner struct {
 	Executor Executor
 	Tasks    RunnerTasks
@@ -378,8 +379,8 @@ type turn struct {
 //
 // ctx's end (the worker told to stop) does not cut the turn between a command and the reads and
 // records after it: they run on a context that outlives ctx by up to stopGrace. Ended, ctx stops
-// the turn before its next model call and cuts one under way (ask); the turn then ends without an
-// error, Skipped saying so, and the next turn goes on from the records.
+// the turn at its next stop point (halt) and cuts a model call under way (ask); the turn then reads
+// the task once more and ends without an error, Skipped saying what it left to the next turn.
 func (r *Runner) Turn(ctx context.Context, scope kernel.Scope, agent, task string) (TurnResult, error) {
 	if err := ctx.Err(); err != nil {
 		return TurnResult{TaskID: task}, err
@@ -405,6 +406,10 @@ func (r *Runner) Turn(ctx context.Context, scope kernel.Scope, agent, task strin
 		return t.res, err
 	}
 	err = t.run()
+	if errors.Is(err, errStopping) {
+		// Told to stop at a stop point: what the write in flight did is read; the rest is the next turn's.
+		err = t.refresh()
+	}
 	t.res.Lifecycle = t.view.Lifecycle
 	switch t.view.Lifecycle {
 	case tskapi.StateCompleted, tskapi.StateClosedUnfulfilled, tskapi.StateCancelled, tskapi.StateFailed:
@@ -493,6 +498,9 @@ func (t *turn) run() error {
 		return err
 	}
 	// 恢复前核查已有副作用: what an earlier turn left in flight is settled before the model is asked.
+	if err = t.halt("the reconciliation of the task's open actions"); err != nil {
+		return err
+	}
 	actions, err := t.r.Executor.Recover(t.agent, v.TaskID)
 	if err != nil {
 		return err
@@ -514,6 +522,9 @@ func (t *turn) run() error {
 		return err
 	}
 	if sentAny {
+		if err = t.halt("the reconciliation of the task's open actions"); err != nil {
+			return err
+		}
 		if actions, err = t.r.Executor.Recover(t.agent, v.TaskID); err != nil {
 			return err
 		}
@@ -541,6 +552,9 @@ func (t *turn) resumeOnGrant() (bool, error) {
 		if ProposalID(t.view.TaskID, g.Command, g.RequestHash, g.ObjectVersion) != awaited.ID {
 			continue
 		}
+		if err = t.halt(tskapi.CommandResume); err != nil {
+			return false, err
+		}
 		_, err = t.r.Tasks.ResumeTask(t.system, tskapi.ResumeTask{IdempotencyKey: commandKey(t.view, "resume"), TaskID: t.view.TaskID,
 			ExpectedVersion: t.view.TaskVersion, Arrival: &tskapi.ObjectRef{Kind: ArrivalApprovalGrant, ID: g.GrantID, Version: g.ObjectVersion}})
 		if err != nil {
@@ -562,6 +576,9 @@ func (t *turn) bindCreatedRoot(actions []tskapi.ActionView) error {
 		if a.Target.Context != tskapi.TargetTRD || a.Target.Command != trdapi.CommandSaveDraft || a.State != tskapi.ActionCommitted ||
 			a.Result == nil || (t.view.Target.QuoteID != "" && a.Result.ObjectID != t.view.Target.QuoteID) {
 			continue
+		}
+		if err := t.halt(tskapi.CommandBindObject); err != nil {
+			return err
 		}
 		_, err := t.r.Tasks.BindObject(t.system, tskapi.BindObject{IdempotencyKey: commandKey(t.view, "bind"), TaskID: t.view.TaskID,
 			ExpectedVersion: t.view.TaskVersion, QuoteID: a.Result.ObjectID})
@@ -715,16 +732,16 @@ func (t *turn) tools() ([]model.Tool, map[string]policy.Delegation, error) {
 // then the task pauses (BC-AT26). A call that does not succeed is logged once, with its class and
 // the port's status facts, and traced the same way.
 //
-// Once the runner was told to stop (t.stop ended) no call is made, and a call under way is cut: it
-// is settled as a timed-out one is — its outcome unknown, the service may have answered and charged
-// — and neither logged nor traced as the model's failure. The turn ends there, Skipped saying why.
+// Once the runner was told to stop (t.stop ended) no call is made (halt), and a call under way is
+// cut: it is settled as a timed-out one is — its outcome unknown, the service may have answered and
+// charged — and neither logged nor traced as the model's failure. The turn ends there, Skipped
+// saying why.
 func (t *turn) ask(messages []model.Message, tools []model.Tool) (model.Response, bool, error) {
 	req := model.Request{Profile: t.p.bundle.Model.ProfileID, Messages: messages, Tools: tools, MaxOutputTokens: t.p.bundle.Model.MaxOutputTokens}
 	profile := t.p.bundle.Model
 	for retry := false; ; retry = true {
-		if t.stopping() {
-			t.res.Skipped = "the runner is stopping; the next turn goes on from what was recorded"
-			return model.Response{}, true, nil
+		if err := t.halt("the next model call"); err != nil {
+			return model.Response{}, true, err
 		}
 		call, err := t.r.Evidence.Reserve(t.agent, t.limits, executionevidence.Reservation{TaskID: t.view.TaskID, TaskVersion: t.view.TaskVersion,
 			Kind: executionevidence.KindModel, Retry: retry, Bundle: t.p.ref, Profile: &profile, PromptSHA: t.p.bundle.PromptSHA256})
@@ -743,7 +760,7 @@ func (t *turn) ask(messages []model.Message, tools []model.Tool) (model.Response
 				return model.Response{}, true, err
 			}
 			t.res.Skipped = "the runner stopped while the model was answering; the call's outcome is unknown and the next turn asks again"
-			return model.Response{}, true, nil
+			return model.Response{}, true, errStopping
 		}
 		// class is the runner's own word (timeout, unavailable, refused). The facts are the
 		// port's: status, type, code, transport. The log line is what the live harness reads
@@ -779,6 +796,20 @@ func (t *turn) ask(messages []model.Message, tools []model.Tool) (model.Response
 
 // stopping reports whether the runner was told to stop: the caller's context of the turn ended.
 func (t *turn) stopping() bool { return t.stop.Err() != nil }
+
+// errStopping ends a turn at a stop point: Turn ends it without an error.
+var errStopping = errors.New("execution: the runner is stopping")
+
+// halt is a stop point: before the turn begins a model call or a write — a tool call, the send of an
+// approved request, a TSK command, a reconciliation — it returns errStopping once the runner was told
+// to stop, Skipped naming what is left to the next turn. A write that began goes on to its end.
+func (t *turn) halt(next string) error {
+	if !t.stopping() {
+		return nil
+	}
+	t.res.Skipped = "the runner is stopping; " + next + " is left to the next turn"
+	return errStopping
+}
 
 // complete makes the model call on a context the runner's stop cuts: of what a turn waits for, only
 // the model takes long (its timeout is minutes), so it alone does not outlive the stop.
@@ -837,6 +868,9 @@ func (t *turn) settleModel(call executionevidence.Call, req model.Request, resp 
 func (t *turn) toolCall(call model.ToolCall, toolDel map[string]policy.Delegation) (string, bool, error) {
 	name := auditName(call.Name)
 	for retry := false; ; retry = true {
+		if err := t.halt("the tool call " + name); err != nil {
+			return "", true, err
+		}
 		reserved, err := t.r.Evidence.Reserve(t.agent, t.limits, executionevidence.Reservation{TaskID: t.view.TaskID,
 			TaskVersion: t.view.TaskVersion, Kind: executionevidence.KindTool, Retry: retry, Bundle: t.p.ref, ToolCommand: name})
 		if err != nil {
@@ -1037,6 +1071,9 @@ func (t *turn) finish() error {
 	if t.view.Lifecycle != tskapi.StateRunning {
 		return nil
 	}
+	if err := t.halt(tskapi.CommandVerify); err != nil {
+		return err
+	}
 	_, err := t.r.Tasks.VerifyTask(t.system, tskapi.VerifyTask{IdempotencyKey: commandKey(t.view, "verify"), TaskID: t.view.TaskID,
 		ExpectedVersion: t.view.TaskVersion})
 	if rej, ok := kernel.AsRejection(err); ok && rej.Code == tskapi.CodeExternalResultUnknown {
@@ -1065,6 +1102,9 @@ const RuntimeStopReason = "IDP Brant stop barrier: the task is stopping (take-ov
 func (t *turn) finishStop() error {
 	if t.r.Runtime != nil {
 		// The runtime half of the barrier first: the runtime takes no further step of the task.
+		if err := t.halt("the runtime half of the stop barrier"); err != nil {
+			return err
+		}
 		st, err := runtime.Barrier(t.system, t.r.Runtime, runtime.OperationOf(t.scope, t.view.TaskID), RuntimeStopReason)
 		if err != nil {
 			return fmt.Errorf("the stop barrier cannot settle the runtime's operation: %w", err)
@@ -1074,10 +1114,16 @@ func (t *turn) finishStop() error {
 			return nil
 		}
 	}
+	if err := t.halt("the reconciliation of the task's open actions"); err != nil {
+		return err
+	}
 	if _, err := t.r.Executor.Recover(t.agent, t.view.TaskID); err != nil {
 		if _, ok := kernel.AsRejection(err); !ok {
 			return err
 		}
+	}
+	if err := t.halt(tskapi.CommandFinishStop); err != nil {
+		return err
 	}
 	_, err := t.r.Tasks.FinishStop(t.system, tskapi.FinishStop{IdempotencyKey: commandKey(t.view, "finish_stop"), TaskID: t.view.TaskID,
 		ExpectedVersion: t.view.TaskVersion})
@@ -1100,6 +1146,9 @@ func boolRank(b bool) int {
 }
 
 func (t *turn) verifyGoal() error {
+	if err := t.halt(tskapi.CommandVerifyGoal); err != nil {
+		return err
+	}
 	_, err := t.r.Tasks.VerifyGoal(t.system, tskapi.VerifyGoal{IdempotencyKey: commandKey(t.view, "goal"), TaskID: t.view.TaskID,
 		ExpectedVersion: t.view.TaskVersion})
 	if err != nil {
@@ -1127,6 +1176,9 @@ func (t *turn) exhausted(err error, retry bool, cause string) error {
 // pause pauses the task as RunnerActor for cause, naming the code, the spend and the condition to
 // resume (AI-INV-003: 暂停并记录原因、成本与恢复条件).
 func (t *turn) pause(cause, why, condition string) error {
+	if err := t.halt("the pause (" + cause + ")"); err != nil {
+		return err
+	}
 	reason := "paused by the agent runner: " + why
 	if spend, ok, err := t.r.Evidence.Spend(t.agent, t.view.TaskID); err == nil && ok {
 		reason += fmt.Sprintf("; spent %d model calls, %d tool calls, %d retries, %d tokens, cost %s settled and %s open",

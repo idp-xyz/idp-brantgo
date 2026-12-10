@@ -131,7 +131,8 @@ func (t *turn) closeSent(id string, rcpt Receipt) error {
 }
 
 // sendApproved sends, without asking the model, the proposals of the task that a person approved.
-// It reports whether it sent anything (the task's actions have changed then).
+// It reports whether it sent anything (the task's actions have changed then). Told to stop, it
+// begins no other send (halt).
 func (t *turn) sendApproved() (bool, error) {
 	ps, err := t.r.proposals().OfTask(t.agent, t.view.TaskID)
 	if err != nil {
@@ -141,6 +142,9 @@ func (t *turn) sendApproved() (bool, error) {
 	for _, p := range ps {
 		if !p.Open() {
 			continue
+		}
+		if err = t.halt("the send of the approved request " + p.ProposalID); err != nil {
+			return sentAny, err
 		}
 		did, err := t.sendProposal(p)
 		sentAny = sentAny || did
@@ -183,6 +187,11 @@ func (t *turn) sendProposal(p proposal.Proposal) (bool, error) {
 		return false, t.voidProposal(p.ProposalID, code, path)
 	}
 	for retry := false; ; retry = true {
+		if retry {
+			if err := t.halt("the send of the approved request " + p.ProposalID); err != nil {
+				return true, err
+			}
+		}
 		var reserved executionevidence.Call
 		var reserveErr error
 		res, err := t.dispatch(p.ProposalID, d, *g, c, func() error {
