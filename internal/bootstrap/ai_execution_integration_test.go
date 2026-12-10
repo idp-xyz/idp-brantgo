@@ -469,6 +469,12 @@ func TestAgentRunnerRecordsAFailedModelCall(t *testing.T) {
 	if fmt.Sprint(states) != "[unknown/false succeeded/true]" {
 		t.Fatalf("model calls %v", states)
 	}
+	// The timed-out call is charged its reservation by assumption, and says so (owner decision
+	// 2026-12-10, executionevidence.RuleUnknownCharge).
+	if c := w.ledger("task.timeout")[0]; c.UnknownCause != executionevidence.CauseTimeout || c.Cost != nil ||
+		c.ChargeBasis != executionevidence.ChargeAssumedReservation || c.ChargeRule != executionevidence.RuleUnknownCharge || c.AssumedAt.IsZero() {
+		t.Fatalf("the timed-out call %+v", c)
+	}
 	if strings.Count(timeLog.String(), `msg="model call failed"`) != 1 || !strings.Contains(timeLog.String(), "class=timeout") ||
 		!strings.Contains(timeLog.String(), "http_status=0") || !strings.Contains(timeLog.String(), "transport="+model.TransportTimeout) {
 		t.Fatalf("timeout log:\n%s", timeLog.String())

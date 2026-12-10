@@ -43,6 +43,45 @@ const (
 	CodeWaitingApproval = "WAITING_APPROVAL"
 )
 
+// What a call of unknown outcome is charged (owner decision 2026-12-10; product baseline 17.4
+// "未知费用留待对账…标识为估算…实际推理与工具费用全部计量", 17.2 and 18.2 "不把超时当未发生"; AI-INV-003;
+// migrations/ai/000007).
+//
+// A call is settled unknown when its request was sent, or may have been, and its answer was not
+// read whole. The system cannot find out afterwards whether the provider did the work and charged:
+// the request carries no identifier the provider could be asked about and the provider offers no
+// such question. Nothing reconciles such a call later, so the rule is applied when it is recorded:
+//
+//	the task pays for the call as if it ran — one of its allowed model calls and the cost reserved
+//	for it — from then on and for good. Nothing is given back, whatever the cause, the runner's own
+//	stop included.
+//
+// The charge is an assumption and the row says so: it stays StateUnknown with no cost, and records
+// its cause, ChargeAssumedReservation, RuleUnknownCharge and when the assumption was made. Spend
+// counts it as Assumed, apart from what is settled at a known cost and from what is still open.
+//
+// A person may still replace the assumption with what the provider's statement shows: Settle and
+// the table's guard keep the one move out of unknown to a known outcome, and the row then keeps its
+// cause, basis, rule and time as the record of the assumption that was replaced. No command does
+// that yet.
+const (
+	// RuleUnknownCharge names the rule on every row it charged.
+	RuleUnknownCharge = "ai.unknown_call_charge.v1"
+	// ChargeAssumedReservation is the basis of the charge of an unknown call: its reservation, by
+	// assumption, not a cost the provider reported.
+	ChargeAssumedReservation = "assumed_reservation"
+
+	// CauseTimeout: the client's deadline passed without an answer.
+	CauseTimeout = "timeout"
+	// CauseStop: the runner's stop cut the call while the model was answering.
+	CauseStop = "stop"
+	// CauseIncompleteAnswer: the request was sent and the answer broke off or could not be read.
+	CauseIncompleteAnswer = "incomplete_answer"
+	// CauseNotRecorded is the cause of a call settled unknown before migrations/ai/000007: the ledger
+	// did not keep it then. Settle never writes it.
+	CauseNotRecorded = "not_recorded"
+)
+
 // Reservation asks for one model or tool call of a task before it is made. Retry marks a call that
 // repeats an unavailable one (it counts against MaxRetries). A model call names its profile and the
 // SHA-256 of the prompt template; a tool call the command the model asked for ("invalid" when the
@@ -59,7 +98,9 @@ type Reservation struct {
 }
 
 // Outcome settles a reserved call. A model call reports what the provider returned; Cost is the
-// actual cost (nil: unknown, then State must be unknown). Code is the refusal or failure code
+// actual cost (nil: unknown, then State must be unknown and UnknownCause says why: CauseTimeout,
+// CauseStop or CauseIncompleteAnswer; the call is then charged its reservation by assumption,
+// RuleUnknownCharge). Code is the refusal or failure code
 // (failed, unavailable). RefusalPath and RefusalReason are a refused tool call's (state failed; S4
 // G3): the request member the rejection points at and the reason the refusing context stated. The
 // ledger keeps a path only of plain pointer characters (RefusalPathOK) and whatever reason its
@@ -78,6 +119,7 @@ type Outcome struct {
 	RefusalPath   string
 	RefusalReason string
 	Cost          *kernel.Money
+	UnknownCause  string
 }
 
 // refusalPath is the form of a refusal's path the ledger keeps: a JSON Pointer of the characters
@@ -119,24 +161,46 @@ type Call struct {
 	RefusalReason  string
 	Cost           *kernel.Money
 	SettledAt      time.Time
+	// The assumed charge of a call settled unknown (RuleUnknownCharge): why its outcome is unknown,
+	// the basis and the rule of the charge and when the assumption was made. Empty and zero for a
+	// call that never was unknown; kept when a person later settles the call to a known outcome.
+	UnknownCause string
+	ChargeBasis  string
+	ChargeRule   string
+	AssumedAt    time.Time
+}
+
+// AssumedCharge returns what a call of unknown outcome is charged by assumption: its reservation
+// (RuleUnknownCharge). ok is false for every other call: one still reserved is open, and one of a
+// known outcome has its cost.
+func (c Call) AssumedCharge() (charge kernel.Money, ok bool) {
+	if c.State != StateUnknown {
+		return kernel.Money{}, false
+	}
+	return c.Reserved, true
 }
 
 // Spend is what a task has used of its budget: its limits, the model calls, tool calls and retries
-// reserved so far (whatever their outcome), the settled cost and the cost still reserved by calls
-// not yet settled or of unknown outcome.
+// reserved so far (whatever their outcome), and its cost in three parts that are never mixed —
+// Settled, the known cost of the calls of a known outcome; Assumed, the reservations of the
+// UnknownCalls calls whose outcome is unknown, charged by assumption (RuleUnknownCharge); Open, the
+// reservations of the calls not yet settled.
 type Spend struct {
-	Limits     Limits
-	ModelCalls int
-	ToolCalls  int
-	Retries    int
-	Settled    kernel.Money
-	Open       kernel.Money
-	Tokens     int64
+	Limits       Limits
+	ModelCalls   int
+	ToolCalls    int
+	Retries      int
+	UnknownCalls int
+	Settled      kernel.Money
+	Assumed      kernel.Money
+	Open         kernel.Money
+	Tokens       int64
 }
 
-// Total returns the cost counted against the budget: settled plus open.
+// Total returns the cost counted against the budget: settled plus assumed plus open.
 func (s Spend) Total() kernel.Money {
-	t, _ := s.Settled.Add(s.Open)
+	t, _ := s.Settled.Add(s.Assumed)
+	t, _ = t.Add(s.Open)
 	return t
 }
 
@@ -242,8 +306,11 @@ func LoadBundle(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 //
 //   - a model call beyond max_model_calls (/budget/max_model_calls);
 //   - a retry beyond max_retries (/budget/max_retries);
-//   - a reservation that would take the settled and open cost beyond the cost cap
+//   - a reservation that would take the settled, assumed and open cost beyond the cost cap
 //     (/budget/max_cost), or a model whose prices are in another currency (/budget/max_cost/currency).
+//
+// Every call reserved counts, whatever became of it: a call of unknown outcome keeps its place among
+// the model calls and its reservation among the cost for good (RuleUnknownCharge).
 //
 // The caller's actor is recorded as the call's actor.
 func (l Ledger) Reserve(ctx context.Context, limits Limits, r Reservation) (Call, error) {
@@ -326,7 +393,11 @@ func CallID(task string, seq int) string {
 	return "aic." + hex.EncodeToString(sum[:20])
 }
 
-// Settle records the outcome of a reserved call (or of one whose outcome was unknown) once.
+// Settle records the outcome of a reserved call once. An unknown outcome (Outcome.UnknownCause) is
+// final for the system: the row records the assumed charge (RuleUnknownCharge) and nothing settles
+// it again by itself. The one further move the ledger takes is out of unknown to a known outcome
+// with a known cost — a person's correction from the provider's statement, which no command makes
+// yet; the row keeps the record of the assumption it replaces.
 func (l Ledger) Settle(ctx context.Context, callID string, o Outcome) (Call, error) {
 	if err := o.check(); err != nil {
 		return Call{}, err
@@ -341,7 +412,7 @@ func (l Ledger) Settle(ctx context.Context, callID string, o Outcome) (Call, err
 			return fmt.Errorf("executionevidence: no call %s", callID)
 		}
 		c := calls[0]
-		if c.State != StateReserved && c.State != StateUnknown {
+		if c.State != StateReserved && (c.State != StateUnknown || o.State == StateUnknown) {
 			return fmt.Errorf("executionevidence: call %s is already %s", callID, c.State)
 		}
 		cost := ""
@@ -356,14 +427,23 @@ func (l Ledger) Settle(ctx context.Context, callID string, o Outcome) (Call, err
 			ms := o.Latency.Milliseconds()
 			latency = &ms
 		}
+		// The assumed charge is written with the settlement to unknown, in the one statement (the
+		// table's guard and its check take nothing else); any other settlement leaves the four
+		// columns as they are.
+		basis, rule := "", ""
+		if o.State == StateUnknown {
+			basis, rule = ChargeAssumedReservation, RuleUnknownCharge
+		}
 		now := kernel.Instant(l.Clock.Now())
 		_, err = exec.Exec(ctx, `UPDATE brant_ai.model_call SET state = $4, model_returned = nullif($5, ''), input_sha256 = nullif($6, ''),
 			output_sha256 = nullif($7, ''), input_tokens = $8, output_tokens = $9, latency_ms = $10, finish_reason = nullif($11, ''),
 			action_id = nullif($12, ''), code = nullif($13, ''), cost_minor = nullif($14, '')::numeric, settled_at = $15,
-			refusal_path = nullif($16, ''), refusal_reason = nullif($17, '')
+			refusal_path = nullif($16, ''), refusal_reason = nullif($17, ''),
+			unknown_cause = coalesce(nullif($18, ''), unknown_cause), charge_basis = coalesce(nullif($19, ''), charge_basis),
+			charge_rule = coalesce(nullif($20, ''), charge_rule), assumed_at = CASE WHEN $18 <> '' THEN $15 ELSE assumed_at END
 			WHERE tenant_id = $1 AND company_id = $2 AND call_id = $3`, string(p.Scope.Tenant), string(p.Scope.Company), callID,
 			o.State, o.ModelReturned, o.InputSHA256, o.OutputSHA256, o.InputTokens, o.OutputTokens, latency, o.FinishReason, o.ActionID,
-			o.Code, cost, now, o.RefusalPath, o.RefusalReason)
+			o.Code, cost, now, o.RefusalPath, o.RefusalReason, o.UnknownCause, basis, rule)
 		if err != nil {
 			return err
 		}
@@ -387,8 +467,14 @@ func (o Outcome) check() error {
 		if o.Cost != nil {
 			return bad("an unknown outcome has no cost")
 		}
+		if o.UnknownCause != CauseTimeout && o.UnknownCause != CauseStop && o.UnknownCause != CauseIncompleteAnswer {
+			return bad("an unknown outcome names its cause: " + CauseTimeout + ", " + CauseStop + " or " + CauseIncompleteAnswer)
+		}
 	default:
 		return bad("state " + o.State)
+	}
+	if o.State != StateUnknown && o.UnknownCause != "" {
+		return bad("only an unknown outcome has a cause of being unknown")
 	}
 	if (o.State == StateFailed || o.State == StateUnavailable) && o.Code == "" {
 		return bad("a failed or unavailable call has a code")
@@ -503,7 +589,7 @@ func spendOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, tas
 	if err != nil {
 		return Spend{}, 0, err
 	}
-	s := Spend{Limits: limits, Settled: zero(limits.Currency), Open: zero(limits.Currency)}
+	s := Spend{Limits: limits, Settled: zero(limits.Currency), Assumed: zero(limits.Currency), Open: zero(limits.Currency)}
 	seq := 0
 	for _, c := range calls {
 		seq = max(seq, c.Seq)
@@ -522,11 +608,19 @@ func spendOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, tas
 		if c.OutputTokens != nil {
 			s.Tokens += *c.OutputTokens
 		}
-		if c.Cost != nil {
-			if s.Settled, err = s.Settled.Add(*c.Cost); err != nil {
-				return Spend{}, 0, err
-			}
-		} else if s.Open, err = s.Open.Add(c.Reserved); err != nil {
+		// The cost: what is known is settled; an unknown call's reservation is charged by assumption
+		// (RuleUnknownCharge), whenever it was recorded; a call not yet settled holds its reservation.
+		assumed, unknown := c.AssumedCharge()
+		switch {
+		case c.Cost != nil:
+			s.Settled, err = s.Settled.Add(*c.Cost)
+		case unknown:
+			s.UnknownCalls++
+			s.Assumed, err = s.Assumed.Add(assumed)
+		default:
+			s.Open, err = s.Open.Add(c.Reserved)
+		}
+		if err != nil {
 			return Spend{}, 0, err
 		}
 	}
@@ -537,7 +631,8 @@ const selectCall = `SELECT call_id, task_id, seq, kind, retry, state, actor_id, 
 	coalesce(profile_id, ''), coalesce(provider, ''), coalesce(model_requested, ''), coalesce(prompt_sha256, ''), coalesce(tool_command, ''),
 	currency, minor_units, reserved_minor::text, reserved_at, coalesce(model_returned, ''), coalesce(input_sha256, ''),
 	coalesce(output_sha256, ''), input_tokens, output_tokens, latency_ms, coalesce(finish_reason, ''), coalesce(action_id, ''),
-	coalesce(code, ''), cost_minor::text, settled_at, coalesce(refusal_path, ''), coalesce(refusal_reason, '')
+	coalesce(code, ''), cost_minor::text, settled_at, coalesce(refusal_path, ''), coalesce(refusal_reason, ''),
+	coalesce(unknown_cause, ''), coalesce(charge_basis, ''), coalesce(charge_rule, ''), assumed_at
 	FROM brant_ai.model_call WHERE tenant_id = $1 AND company_id = $2 AND `
 
 func loadCalls(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, where string, arg string) ([]Call, error) {
@@ -550,11 +645,12 @@ func loadCalls(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, w
 		var code, reserved string
 		var units int
 		var cost *string
-		var settled *time.Time
+		var settled, assumed *time.Time
 		err := row.Scan(&c.CallID, &c.TaskID, &c.Seq, &c.Kind, &c.Retry, &c.State, &c.ActorID, &c.TaskVersion, &c.Bundle.BundleID,
 			&c.Bundle.SHA256, &c.ProfileID, &c.Provider, &c.ModelRequested, &c.PromptSHA256, &c.ToolCommand, &code, &units, &reserved,
 			&c.ReservedAt, &c.ModelReturned, &c.InputSHA256, &c.OutputSHA256, &c.InputTokens, &c.OutputTokens, &c.LatencyMS,
-			&c.FinishReason, &c.ActionID, &c.Code, &cost, &settled, &c.RefusalPath, &c.RefusalReason)
+			&c.FinishReason, &c.ActionID, &c.Code, &cost, &settled, &c.RefusalPath, &c.RefusalReason,
+			&c.UnknownCause, &c.ChargeBasis, &c.ChargeRule, &assumed)
 		if err != nil {
 			return Call{}, err
 		}
@@ -575,6 +671,9 @@ func loadCalls(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, w
 		c.ReservedAt = c.ReservedAt.UTC()
 		if settled != nil {
 			c.SettledAt = settled.UTC()
+		}
+		if assumed != nil {
+			c.AssumedAt = assumed.UTC()
 		}
 		return c, nil
 	})

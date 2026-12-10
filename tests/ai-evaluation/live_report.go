@@ -62,9 +62,19 @@ func modelServiceDidNotRun(suite string, view map[string]any, lastModelState str
 	}
 }
 
-func ledgerModelClass(state string) string {
+// ledgerModelClass is the runner's class word of a model call that did not succeed, from the
+// ledger: its state and, for an unknown outcome, the cause the ledger records (a call recorded
+// before the ledger kept the cause was a timeout: nothing else was settled unknown then but a call
+// cut by the runner's stop, which does not pause a task).
+func ledgerModelClass(state, unknownCause string) string {
 	switch state {
 	case "unknown":
+		switch unknownCause {
+		case "incomplete_answer":
+			return "incomplete"
+		case "stop":
+			return "stopped"
+		}
 		return "timeout"
 	case "unavailable":
 		return "unavailable"

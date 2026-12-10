@@ -238,6 +238,26 @@ func TestModelServiceDidNotRun(t *testing.T) {
 	}
 }
 
+// The class word of a failed model call when the worker log has none: from the ledger's state and,
+// for an unknown outcome, the cause it records (owner decision 2026-12-10: a request that was sent
+// and not answered whole is unknown too, and is not a timeout).
+func TestLedgerModelClassReadsTheCauseOfAnUnknownCall(t *testing.T) {
+	for _, c := range []struct{ state, cause, want string }{
+		{"unknown", "timeout", "timeout"},
+		{"unknown", "", "timeout"},
+		{"unknown", "not_recorded", "timeout"},
+		{"unknown", "incomplete_answer", "incomplete"},
+		{"unknown", "stop", "stopped"},
+		{"unavailable", "", "unavailable"},
+		{"failed", "", "refused"},
+		{"succeeded", "", ""},
+	} {
+		if got := ledgerModelClass(c.state, c.cause); got != c.want {
+			t.Errorf("%s/%s: %q, want %q", c.state, c.cause, got, c.want)
+		}
+	}
+}
+
 func TestPhaseCommittedNothing(t *testing.T) {
 	tr := &trial{rec: &TrialRecord{Phases: []PhaseRecord{{Name: "revise", Diagnosis: "no write: the phase ended with the task waiting_input after 5 model calls and 0 tool calls, and committed no action"}}}}
 	err := tr.phaseCommittedNothing("revise", "quote.save_draft")

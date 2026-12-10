@@ -22,8 +22,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -111,8 +113,9 @@ var (
 	// ErrAuthentication: the service refused the credentials (401, 403). Retrying does not help;
 	// it wraps model.ErrUnavailable, so the task pauses once its retries are used.
 	ErrAuthentication = fmt.Errorf("%w: the service refused the credentials", model.ErrUnavailable)
-	// ErrMalformed: the answer is not a chat completion.
-	ErrMalformed = fmt.Errorf("%w: the answer is not a chat completion", model.ErrUnavailable)
+	// ErrMalformed: the service answered 200 and the answer is not a chat completion, or is longer
+	// than the client reads. The service may have done the work: model.ErrIncompleteAnswer.
+	ErrMalformed = fmt.Errorf("%w: the answer is not a chat completion", model.ErrIncompleteAnswer)
 )
 
 type wireFunction struct {
@@ -175,6 +178,21 @@ type wireError struct {
 func WireName(name string) string { return strings.ReplaceAll(name, ".", "__") }
 
 // Complete sends one turn.
+//
+// What a failure says about the work (owner decision 2026-12-10; the ledger charges an unknown
+// outcome by assumption and a known failure nothing):
+//
+//   - nothing was sent, or the service refused before any work — the request is invalid, the
+//     connection was refused or broke before the request was written, or the service answered with
+//     an error status (statusError): model.ErrInvalidRequest or model.ErrUnavailable;
+//   - the request was sent and the answer was not read whole — the connection broke after the
+//     request was written, a 200 answer broke off, is longer than the client reads or is not a chat
+//     completion: model.ErrIncompleteAnswer (ErrMalformed for an answer that arrived);
+//   - the client's timeout: model.ErrUnavailable wrapping context.DeadlineExceeded, whether or not
+//     the request had been written by then.
+//
+// The request carries no identifier the service could be asked about later and the port has no
+// such question, so an outcome that is not learned here is never learned.
 func (c *Client) Complete(ctx context.Context, req model.Request) (model.Response, error) {
 	if err := req.Validate(); err != nil {
 		return model.Response{}, err
@@ -199,6 +217,13 @@ func (c *Client) Complete(ctx context.Context, req model.Request) (model.Respons
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
+	// sent: the transport wrote the whole request. Before that the service cannot have done the work.
+	var sent atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
+		if info.Err == nil {
+			sent.Store(true)
+		}
+	}})
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(raw))
 	if err != nil {
 		return model.Response{}, fmt.Errorf("%w: %w", model.ErrInvalidRequest, err)
@@ -211,19 +236,35 @@ func (c *Client) Complete(ctx context.Context, req model.Request) (model.Respons
 	start := time.Now()
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
-		// Connection refused, reset, DNS, TLS or the timeout: the model cannot answer now.
-		return model.Response{}, &model.CallError{Err: fmt.Errorf("%w: %w", model.ErrUnavailable, sanitize(err, ctx)),
-			Facts: model.CallFacts{Transport: transportWord(err, ctx)}}
+		// Connection refused, reset, DNS, TLS or the timeout: the model cannot answer now. A failure
+		// other than the timeout after the request was written leaves its outcome unknown.
+		word := transportWord(err, ctx)
+		class := model.ErrUnavailable
+		if sent.Load() && word != model.TransportTimeout {
+			class = model.ErrIncompleteAnswer
+		}
+		return model.Response{}, &model.CallError{Err: fmt.Errorf("%w: %w", class, sanitize(err, ctx)), Facts: model.CallFacts{Transport: word}}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, c.limit+1))
 	latency := time.Since(start)
 	if err != nil {
-		return model.Response{}, &model.CallError{Err: fmt.Errorf("%w: reading the answer: %w", model.ErrUnavailable, sanitize(err, ctx)),
-			Facts: model.CallFacts{Transport: transportWord(err, ctx)}}
+		// The answer broke off. Under a 200 the service was answering the request; an error status
+		// already said it did not.
+		word := transportWord(err, ctx)
+		class := model.ErrUnavailable
+		if resp.StatusCode == http.StatusOK && word != model.TransportTimeout {
+			class = model.ErrIncompleteAnswer
+		}
+		return model.Response{}, &model.CallError{Err: fmt.Errorf("%w: reading the answer: %w", class, sanitize(err, ctx)),
+			Facts: model.CallFacts{Transport: word}}
 	}
 	if int64(len(data)) > c.limit {
-		return model.Response{}, &model.CallError{Err: fmt.Errorf("%w: the answer exceeds %d bytes", ErrMalformed, c.limit),
+		class := ErrMalformed
+		if resp.StatusCode != http.StatusOK {
+			class = fmt.Errorf("%w: status %d", model.ErrUnavailable, resp.StatusCode)
+		}
+		return model.Response{}, &model.CallError{Err: fmt.Errorf("%w: the answer exceeds %d bytes", class, c.limit),
 			Facts: model.CallFacts{Status: resp.StatusCode}}
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -307,9 +348,12 @@ func arguments(raw json.RawMessage) json.RawMessage {
 }
 
 // statusError maps a non-200 answer: 401/403 ErrAuthentication; 408, 429 and 5xx
-// model.ErrUnavailable; other 4xx model.ErrInvalidRequest. Only the status and the error type and
-// code the service gave are kept (an error message may echo the request). The same type and code,
-// bounded as here, travel on model.CallError for the worker log.
+// model.ErrUnavailable; other 4xx model.ErrInvalidRequest. An error status is the service saying
+// it did not serve the request, so none of these is model.ErrIncompleteAnswer: the call keeps its
+// class and costs nothing. (The client cannot tell an intermediary's 502 or 504 from the
+// service's own.) Only the status and the error type and code the service gave are kept (an error
+// message may echo the request). The same type and code, bounded as here, travel on
+// model.CallError for the worker log.
 func statusError(status int, body []byte) error {
 	typ, code := errorFields(body)
 	detail := ""

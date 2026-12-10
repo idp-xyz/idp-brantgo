@@ -132,27 +132,34 @@ func TestFailuresMapToThePortsErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 	req := model.Request{Messages: []model.Message{{Role: model.RoleUser, Content: "x"}}}
+	// incomplete: the request was sent and the answer was not read whole, so the service may have
+	// done the work (model.ErrIncompleteAnswer; the ledger records the outcome as unknown and charges
+	// by assumption). Every other failure here is the service saying it did not serve the request —
+	// an error status — or the client's timeout, which is unknown for its own cause.
 	cases := []struct {
 		status            int
 		body              string
 		want              []error
 		http              int
 		typ, code, transp string
+		incomplete        bool
 	}{
-		{401, `{"error":{"message":"missing or wrong API key ` + secret + `","type":"authentication_error"}}`, []error{ErrAuthentication, model.ErrUnavailable}, 401, "authentication_error", "", ""},
-		{403, `{}`, []error{ErrAuthentication, model.ErrUnavailable}, 403, "", "", ""},
-		{429, `{"error":{"type":"rate_limit","code":429,"message":"` + secret + `"}}`, []error{model.ErrUnavailable}, 429, "rate_limit", "429", ""},
-		{503, ``, []error{model.ErrUnavailable}, 503, "", "", ""},
-		{500, `{"error":{"message":"` + secret + `","type":"server_error","code":"internal"}}`, []error{model.ErrUnavailable}, 500, "server_error", "internal", ""},
-		{408, ``, []error{model.ErrUnavailable}, 408, "", "", ""},
-		{400, `{"error":{"message":"bad ` + secret + `","type":"invalid_request_error"}}`, []error{model.ErrInvalidRequest}, 400, "invalid_request_error", "", ""},
-		{404, `{"error":{"message":"` + secret + `","type":"not_found_error","code":"model_not_found"}}`, []error{model.ErrInvalidRequest}, 404, "not_found_error", "model_not_found", ""},
-		{409, `{"error":{"message":"` + secret + `","type":"conflict","code":"conflict"}}`, []error{model.ErrInvalidRequest}, 409, "conflict", "conflict", ""},
-		{422, `{"error":{"message":"` + secret + `","type":"unprocessable","code":422}}`, []error{model.ErrInvalidRequest}, 422, "unprocessable", "422", ""},
-		{200, `{"choices":[]}`, []error{ErrMalformed, model.ErrUnavailable}, 200, "", "", ""},
-		{200, `not json`, []error{ErrMalformed, model.ErrUnavailable}, 200, "", "", ""},
-		{200, `{"choices":[{"message":{"role":"assistant","content":"` + strings.Repeat("x", 2048) + `"}}]}`, []error{ErrMalformed}, 200, "", "", ""},
-		{-1, ``, []error{model.ErrUnavailable, context.DeadlineExceeded}, 0, "", "", model.TransportTimeout},
+		{401, `{"error":{"message":"missing or wrong API key ` + secret + `","type":"authentication_error"}}`, []error{ErrAuthentication, model.ErrUnavailable}, 401, "authentication_error", "", "", false},
+		{403, `{}`, []error{ErrAuthentication, model.ErrUnavailable}, 403, "", "", "", false},
+		{429, `{"error":{"type":"rate_limit","code":429,"message":"` + secret + `"}}`, []error{model.ErrUnavailable}, 429, "rate_limit", "429", "", false},
+		{503, ``, []error{model.ErrUnavailable}, 503, "", "", "", false},
+		{500, `{"error":{"message":"` + secret + `","type":"server_error","code":"internal"}}`, []error{model.ErrUnavailable}, 500, "server_error", "internal", "", false},
+		{408, ``, []error{model.ErrUnavailable}, 408, "", "", "", false},
+		{400, `{"error":{"message":"bad ` + secret + `","type":"invalid_request_error"}}`, []error{model.ErrInvalidRequest}, 400, "invalid_request_error", "", "", false},
+		{404, `{"error":{"message":"` + secret + `","type":"not_found_error","code":"model_not_found"}}`, []error{model.ErrInvalidRequest}, 404, "not_found_error", "model_not_found", "", false},
+		{409, `{"error":{"message":"` + secret + `","type":"conflict","code":"conflict"}}`, []error{model.ErrInvalidRequest}, 409, "conflict", "conflict", "", false},
+		{422, `{"error":{"message":"` + secret + `","type":"unprocessable","code":422}}`, []error{model.ErrInvalidRequest}, 422, "unprocessable", "422", "", false},
+		{200, `{"choices":[]}`, []error{ErrMalformed, model.ErrUnavailable}, 200, "", "", "", true},
+		{200, `not json`, []error{ErrMalformed, model.ErrUnavailable}, 200, "", "", "", true},
+		{200, `{"choices":[{"message":{"role":"assistant","content":"` + strings.Repeat("x", 2048) + `"}}]}`, []error{ErrMalformed}, 200, "", "", "", true},
+		// An error status with an answer longer than the client reads is still an error status.
+		{500, `{"error":{"type":"server_error","message":"` + strings.Repeat("x", 2048) + `"}}`, []error{model.ErrUnavailable}, 500, "", "", "", false},
+		{-1, ``, []error{model.ErrUnavailable, context.DeadlineExceeded}, 0, "", "", model.TransportTimeout, false},
 	}
 	c, err := New(Config{BaseURL: srv.URL, Model: "m", APIKey: secret, Timeout: 100 * time.Millisecond, MaxResponseBytes: 1024})
 	if err != nil {
@@ -174,6 +181,9 @@ func TestFailuresMapToThePortsErrors(t *testing.T) {
 			strings.Contains(facts.Type, secret) || strings.Contains(facts.Code, secret) {
 			t.Errorf("status %d: facts %+v ok=%v", tc.status, facts, ok)
 		}
+		if got := errors.Is(err, model.ErrIncompleteAnswer); got != tc.incomplete {
+			t.Errorf("status %d (%.20s): an incomplete answer %t, want %t: %v", tc.status, tc.body, got, tc.incomplete, err)
+		}
 	}
 	// Nobody listening.
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -193,6 +203,9 @@ func TestFailuresMapToThePortsErrors(t *testing.T) {
 		strings.Contains(err.Error(), "chat/completions") || strings.Contains(err.Error(), secret) {
 		t.Fatalf("connection refused facts %+v ok=%v err=%v", facts, ok, err)
 	}
+	if errors.Is(err, model.ErrIncompleteAnswer) {
+		t.Fatalf("nothing was sent to a refused connection: %v", err)
+	}
 	// An invalid request is refused before anything is sent.
 	if _, err = c.Complete(context.Background(), model.Request{}); !errors.Is(err, model.ErrInvalidRequest) {
 		t.Fatalf("empty request: %v", err)
@@ -201,8 +214,91 @@ func TestFailuresMapToThePortsErrors(t *testing.T) {
 	// context's error.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err = c.Complete(ctx, req); !errors.Is(err, context.Canceled) {
+	if _, err = c.Complete(ctx, req); !errors.Is(err, context.Canceled) || errors.Is(err, model.ErrIncompleteAnswer) {
 		t.Fatalf("cancelled: %v", err)
+	}
+}
+
+// Owner decision 2026-12-10: a request that was sent and whose answer was not read whole may have
+// been served, and charged; the port says so (model.ErrIncompleteAnswer) instead of reporting an
+// unavailable model that cost nothing. What separates the cases is whether the whole request was
+// written and what, if anything, the service said:
+//
+//   - the service closes the connection after reading the request, without a word;
+//   - a 200 answer breaks off in its body;
+//   - the caller gives up after the request was written (not the client's timeout);
+//
+// are incomplete answers. A 200 whose body stalls until the client's timeout is a timeout, a 500
+// whose body breaks off is an error status, and neither is an incomplete answer.
+func TestARequestSentAndNotAnsweredWholeIsAnIncompleteAnswer(t *testing.T) {
+	// The first segment of the base URL's path says what the service does with the request.
+	received := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mode, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		_, _ = io.Copy(io.Discard, r.Body)
+		hang := func() {
+			c, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				_ = c.Close()
+			}
+		}
+		switch mode {
+		case "closed-without-an-answer":
+			hang()
+		case "200-cut-mid-body", "500-cut-mid-body":
+			w.Header().Set("Content-Length", "1000")
+			w.WriteHeader(map[string]int{"200-cut-mid-body": 200, "500-cut-mid-body": 500}[mode])
+			_, _ = io.WriteString(w, `{"choices":[`)
+			w.(http.Flusher).Flush()
+			hang()
+		case "200-then-stalled":
+			w.WriteHeader(200)
+			w.(http.Flusher).Flush()
+			time.Sleep(400 * time.Millisecond)
+		case "caller-gives-up":
+			received <- struct{}{}
+			<-r.Context().Done()
+		}
+	}))
+	defer srv.Close()
+	client := func(mode string, timeout time.Duration) *Client {
+		c, err := New(Config{BaseURL: srv.URL + "/" + mode, Model: "m", Timeout: timeout})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	req := model.Request{Messages: []model.Message{{Role: model.RoleUser, Content: "x"}}}
+	for _, tc := range []struct {
+		mode       string
+		incomplete bool
+		deadline   bool
+	}{
+		{"closed-without-an-answer", true, false},
+		{"200-cut-mid-body", true, false},
+		{"500-cut-mid-body", false, false},
+		{"200-then-stalled", false, true},
+	} {
+		_, err := client(tc.mode, 150*time.Millisecond).Complete(context.Background(), req)
+		if !errors.Is(err, model.ErrUnavailable) || errors.Is(err, model.ErrIncompleteAnswer) != tc.incomplete ||
+			errors.Is(err, context.DeadlineExceeded) != tc.deadline {
+			t.Errorf("%s: %v (incomplete %t, deadline %t)", tc.mode, err, errors.Is(err, model.ErrIncompleteAnswer), errors.Is(err, context.DeadlineExceeded))
+		}
+		if strings.Contains(err.Error(), "chat/completions") {
+			t.Errorf("%s: the error names the endpoint: %v", tc.mode, err)
+		}
+	}
+	// The caller's context ends while the service holds the request it received: the request was
+	// sent, so the outcome is not known. (The runner's stop is such a caller; it records the call
+	// as cut by the stop.)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-received
+		cancel()
+	}()
+	if _, err := client("caller-gives-up", 30*time.Second).Complete(ctx, req); !errors.Is(err, context.Canceled) || !errors.Is(err, model.ErrIncompleteAnswer) ||
+		errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the caller gave up after the request was sent: %v", err)
 	}
 }
 

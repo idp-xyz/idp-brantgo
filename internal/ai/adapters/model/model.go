@@ -23,13 +23,24 @@ import (
 type Port interface {
 	// Complete sends the conversation and the tools on offer and returns the model's answer. An
 	// unreachable, overloaded or timed-out model is ErrUnavailable (TOOL_UNAVAILABLE): the caller
-	// retries within the task's budget and then pauses the task (AI-INV-003, BC-AT26).
+	// retries within the task's budget and then pauses the task (AI-INV-003, BC-AT26). Of those, a
+	// request that was sent and whose answer was not read whole is ErrIncompleteAnswer, and a
+	// timeout wraps context.DeadlineExceeded: for both the caller records an unknown outcome.
 	Complete(ctx context.Context, req Request) (Response, error)
 }
 
 // ErrUnavailable is a model or tool that cannot answer now (error catalog TOOL_UNAVAILABLE, 503,
 // retryable).
 var ErrUnavailable = errors.New("model: unavailable")
+
+// ErrIncompleteAnswer is a request that was sent and whose answer was not read whole or could not be
+// read: the connection broke after the request went out, the answer broke off, or the service
+// answered 200 with something that is not an answer. The service may have done the work, and
+// charged for it; the port cannot find out. It wraps ErrUnavailable, so the caller retries within
+// the budget as it does for an unavailable model, but it records the call's outcome as unknown
+// (charged by assumption), never as a call known to have cost nothing. A timeout is not this: it
+// wraps context.DeadlineExceeded and is unknown for its own cause.
+var ErrIncompleteAnswer = fmt.Errorf("%w: the request was sent and its answer was not read whole", ErrUnavailable)
 
 // ErrInvalidRequest is a request the port refuses to send.
 var ErrInvalidRequest = errors.New("model: invalid request")

@@ -136,6 +136,7 @@ func TestRepositoryManifestLoads(t *testing.T) {
 		"brant:000004_tsk_barrier_reconciliation", "brant:000005_tsk_source_file", "brant:000006_tsk_resume_arrival", "brant:000007_tsk_task_listing",
 		"brant:000001_ai_delegations", "brant:000002_ai_model_calls", "brant:000003_ai_model_call_waiting",
 		"brant:000004_ai_model_call_refusal", "brant:000005_ai_proposal", "brant:000006_ai_bundle_plugins",
+		"brant:000007_ai_model_call_unknown_charge",
 	}
 	if got := strings.Join(ids, " "); got != strings.Join(want, " ") {
 		t.Fatalf("migration order = %s", got)

@@ -171,6 +171,12 @@ func TestReservationsAndOutcomesAreChecked(t *testing.T) {
 		"reserved":             {State: StateReserved, Cost: &zero},
 		"negative":             {State: StateSucceeded, Cost: &neg},
 		"unavailable, no code": {State: StateUnavailable, Cost: &zero},
+		// An unknown outcome names why it is unknown, and only an unknown outcome does; the cause of
+		// the rows that were recorded before the ledger kept it is never written by a settlement.
+		"unknown without a cause":      {State: StateUnknown},
+		"unknown, cause not recorded":  {State: StateUnknown, UnknownCause: CauseNotRecorded},
+		"unknown, a cause of its own":  {State: StateUnknown, UnknownCause: "lost"},
+		"a known outcome with a cause": {State: StateUnavailable, Code: "TOOL_UNAVAILABLE", Cost: &zero, UnknownCause: CauseTimeout},
 		// S4 G3: where and why a call was refused is a refused call's only; the path is a plain
 		// pointer, the reason at most 200 characters.
 		"a refusal's path on a success":  {State: StateSucceeded, Cost: &zero, RefusalPath: "/args/id"},
@@ -191,6 +197,45 @@ func TestReservationsAndOutcomesAreChecked(t *testing.T) {
 	}
 	if CallID("t.1", 1) == CallID("t.1", 2) || CallID("t.1", 1) == CallID("t.2", 1) || !kernel.ValidIdentifier(CallID("t.1", 1)) {
 		t.Fatal("call IDs")
+	}
+	for _, cause := range []string{CauseTimeout, CauseStop, CauseIncompleteAnswer} {
+		if err := (Outcome{State: StateUnknown, Code: "TOOL_UNAVAILABLE", UnknownCause: cause}).check(); err != nil {
+			t.Errorf("unknown for %s: %v", cause, err)
+		}
+	}
+}
+
+// Owner decision 2026-12-10 (RuleUnknownCharge): a call of unknown outcome is charged its
+// reservation by assumption, and the three parts of a task's cost are never mixed. Only a call in
+// state unknown has an assumed charge: one still reserved is open, one of a known outcome has its
+// cost — also a call a person settled from unknown, which keeps the record of the assumption.
+func TestAnUnknownCallIsChargedItsReservationByAssumption(t *testing.T) {
+	usd := kernel.MustCurrency("USD", 2)
+	money := func(minor int64) kernel.Money {
+		m, err := kernel.NewMoney(usd, minor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	three, one := money(3), money(1)
+	for state, want := range map[string]bool{StateUnknown: true, StateReserved: false, StateSucceeded: false, StateFailed: false,
+		StateUnavailable: false, StateWaiting: false} {
+		c := Call{State: state, Reserved: three, UnknownCause: CauseTimeout, ChargeBasis: ChargeAssumedReservation, ChargeRule: RuleUnknownCharge}
+		if state != StateUnknown && state != StateReserved {
+			c.Cost = &one
+		}
+		charge, ok := c.AssumedCharge()
+		if ok != want || (ok && charge.MinorString() != "3") {
+			t.Errorf("%s: assumed charge %v, %t", state, charge, ok)
+		}
+	}
+	s := Spend{Settled: money(5), Assumed: money(3), Open: money(2)}
+	if s.Total().MinorString() != "10" {
+		t.Fatalf("total %s", s.Total())
+	}
+	if !kernel.ValidIdentifier(RuleUnknownCharge) {
+		t.Fatal("the rule's identifier")
 	}
 }
 

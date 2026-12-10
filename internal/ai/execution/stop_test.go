@@ -3,6 +3,8 @@ package execution
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"testing"
 	"time"
 
@@ -96,5 +98,29 @@ func TestAStoppedRunnerSendsNoModelCall(t *testing.T) {
 	})}, agent: work, stop: caller}
 	if _, err := tr.complete(model.Request{}); asked || !errors.Is(err, model.ErrUnavailable) {
 		t.Fatalf("after the stop the model was asked %v; complete answered %v", asked, err)
+	}
+}
+
+// The runner's class word of a failed model call (the worker log and the trace carry it): a deadline
+// and a request that was sent and not answered whole have words of their own, because the ledger
+// records both as an unknown outcome and charges them by assumption (owner decision 2026-12-10),
+// and both are retried as an unavailable model is.
+func TestModelFailClassNamesTheUnknownOutcomes(t *testing.T) {
+	timeout := &model.CallError{Err: fmt.Errorf("%w: %w", model.ErrUnavailable, context.DeadlineExceeded)}
+	incomplete := &model.CallError{Err: fmt.Errorf("%w: %w", model.ErrIncompleteAnswer, io.ErrUnexpectedEOF)}
+	for want, err := range map[string]error{
+		"":            nil,
+		"timeout":     timeout,
+		"incomplete":  incomplete,
+		"unavailable": model.ErrUnavailable,
+		"refused":     model.ErrInvalidRequest,
+	} {
+		if got := modelFailClass(err); got != want {
+			t.Errorf("%v: class %q, want %q", err, got, want)
+		}
+	}
+	if !errors.Is(incomplete, model.ErrUnavailable) || errors.Is(timeout, model.ErrIncompleteAnswer) ||
+		errors.Is(errNotAsked, model.ErrIncompleteAnswer) {
+		t.Fatal("an incomplete answer is retried as an unavailable model; a timeout and a call not sent are not incomplete answers")
 	}
 }
