@@ -676,7 +676,10 @@ GRANT UPDATE (state, model_returned, input_sha256, output_sha256, input_tokens, 
 GRANT UPDATE (refusal_path, refusal_reason) ON brant_ai.model_call TO brant_app;
 -- A call settled unknown is charged its reservation by assumption, and the row says why its outcome
 -- is unknown, on what basis and under which rule it is charged, and when (ai 000007; owner decision
--- 2026-12-10). The guard lets only the settlement to unknown write these.
+-- 2026-12-10). The guard lets only the settlement to unknown write these. The one UPDATE that
+-- settles a call names the four columns whatever the outcome, so without this grant every
+-- settlement fails, of model and tool calls alike: apply this file after ai 000007 and before the
+-- new binaries start.
 GRANT UPDATE (unknown_cause, charge_basis, charge_rule, assumed_at) ON brant_ai.model_call TO brant_app;
 -- The request an agent proposed and a person is asked to approve (S4 unit G7b, ai 000005): made once,
 -- then claimed, sent and settled through the status columns only (trigger); never deleted.

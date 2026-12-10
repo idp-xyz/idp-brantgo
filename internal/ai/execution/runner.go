@@ -72,8 +72,9 @@ type Sources interface {
 // for, one turn per task and pass:
 //
 //   - a running task in control mode ai whose agent it serves: the ExecutionBundle is checked
-//     (EXECUTION_BUNDLE_INCOMPATIBLE: paused, CT14), every open action reconciled first (恢复前核查已有副作用),
-//     then the model is asked — with the tools the task's delegations allow and the task's facts —
+//     (EXECUTION_BUNDLE_INCOMPATIBLE: paused, CT14), every open action reconciled first (恢复前核查已有副作用)
+//     and a model call an earlier runner reserved and never settled recorded as interrupted
+//     (settleInterrupted), then the model is asked — with the tools the task's delegations allow and the task's facts —
 //     and each tool call runs through the gateway and the Executor; budget and retries are
 //     reserved in brant_ai before every model and tool call (AI-INV-003: BUDGET_EXHAUSTED pauses
 //     the task; an unavailable model or tool is retried within max_retries, then the task pauses,
