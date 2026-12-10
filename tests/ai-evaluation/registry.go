@@ -194,15 +194,23 @@ type HumanStep struct {
 }
 
 // CostRecord is what the model-call ledger (brant_ai.model_call) holds for the trial's task.
+//
+// Cost is the known cost of the calls of a known outcome. A call of unknown outcome (it timed out,
+// was cut by the worker's stop, or was sent and not answered whole) has none: the ledger charges
+// it its reservation by assumption, and the record keeps that apart — Unknown counts those calls
+// and AssumedCost sums their assumed charges. Both are absent when the trial had no such call, so
+// the record of a trial without one is what it was.
 type CostRecord struct {
 	ModelCalls   int      `json:"model_calls"`
 	ToolCalls    int      `json:"tool_calls"`
 	Retries      int      `json:"retries"`
 	Failed       int      `json:"failed_calls"`
 	Unavailable  int      `json:"unavailable_calls"`
+	Unknown      int      `json:"unknown_calls,omitempty"`
 	InputTokens  int64    `json:"input_tokens"`
 	OutputTokens int64    `json:"output_tokens"`
 	Cost         string   `json:"cost"`
+	AssumedCost  string   `json:"assumed_cost,omitempty"`
 	Currency     string   `json:"currency"`
 	Profiles     []string `json:"profiles"`
 	Returned     []string `json:"model_returned"`

@@ -247,12 +247,12 @@ func TestARequestSentAndNotAnsweredWholeIsAnIncompleteAnswer(t *testing.T) {
 			hang()
 		case "200-cut-mid-body", "500-cut-mid-body":
 			w.Header().Set("Content-Length", "1000")
-			w.WriteHeader(map[string]int{"200-cut-mid-body": 200, "500-cut-mid-body": 500}[mode])
+			w.WriteHeader(map[string]int{"200-cut-mid-body": http.StatusOK, "500-cut-mid-body": http.StatusInternalServerError}[mode])
 			_, _ = io.WriteString(w, `{"choices":[`)
 			w.(http.Flusher).Flush()
 			hang()
 		case "200-then-stalled":
-			w.WriteHeader(200)
+			w.WriteHeader(http.StatusOK)
 			w.(http.Flusher).Flush()
 			time.Sleep(400 * time.Millisecond)
 		case "caller-gives-up":

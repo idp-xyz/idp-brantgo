@@ -258,6 +258,37 @@ func TestLedgerModelClassReadsTheCauseOfAnUnknownCall(t *testing.T) {
 	}
 }
 
+// The cost record keeps what is known and what is assumed apart: the known cost is the sum of the
+// calls' costs, and a call of unknown outcome adds to unknown_calls and assumed_cost only. A trial
+// without such a call has neither member, so its record is what it was before the ledger charged
+// unknown calls by assumption.
+func TestCostRecordKeepsAssumedChargesApart(t *testing.T) {
+	money := func(amount string) map[string]any {
+		return map[string]any{"currency": "USD", "minor_units": float64(2), "amount": amount}
+	}
+	known := []any{
+		map[string]any{"kind": "model", "state": "succeeded", "profile_id": "p", "model_returned": "m", "input_tokens": float64(10),
+			"output_tokens": float64(5), "cost": money("0.02"), "reserved": money("0.05")},
+		map[string]any{"kind": "model", "state": "unavailable", "retry": true, "cost": money("0.00"), "reserved": money("0.05")},
+		map[string]any{"kind": "tool", "state": "failed", "tool_command": "rfq.save_draft", "cost": money("0.00"), "reserved": money("0.00")},
+	}
+	c := costOf(known)
+	raw, err := json.Marshal(c)
+	if err != nil || c.ModelCalls != 2 || c.ToolCalls != 1 || c.Retries != 1 || c.Failed != 1 || c.Unavailable != 1 || c.Unknown != 0 ||
+		c.Cost != "0.02" || c.AssumedCost != "" || strings.Contains(string(raw), "unknown_calls") || strings.Contains(string(raw), "assumed_cost") {
+		t.Fatalf("%+v %s %v", c, raw, err)
+	}
+	unknown := append(known,
+		map[string]any{"kind": "model", "state": "unknown", "unknown_cause": "timeout", "assumed_charge": money("0.05"), "reserved": money("0.05")},
+		map[string]any{"kind": "model", "state": "unknown", "unknown_cause": "incomplete_answer", "retry": true, "assumed_charge": money("0.05"),
+			"reserved": money("0.05")})
+	c = costOf(unknown)
+	if c.ModelCalls != 4 || c.Retries != 2 || c.Unknown != 2 || c.Cost != "0.02" || c.AssumedCost != "0.10" || c.Failed != 1 || c.Unavailable != 1 ||
+		c.InputTokens != 10 || c.OutputTokens != 5 {
+		t.Fatalf("%+v", c)
+	}
+}
+
 func TestPhaseCommittedNothing(t *testing.T) {
 	tr := &trial{rec: &TrialRecord{Phases: []PhaseRecord{{Name: "revise", Diagnosis: "no write: the phase ended with the task waiting_input after 5 model calls and 0 tool calls, and committed no action"}}}}
 	err := tr.phaseCommittedNothing("revise", "quote.save_draft")
