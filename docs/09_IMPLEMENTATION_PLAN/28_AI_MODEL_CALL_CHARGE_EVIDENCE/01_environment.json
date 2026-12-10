@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-10T15:06:10Z",
+  "recorded_at": "2026-12-10T15:21:32Z",
   "recorded_by": "Archive unit model-call-reconcile-docs. Documents only: it changed no Go file, test, migration, script, contract or AGENTS.md, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code unit's runs on the code tip as its report and the ends of its logs give them, and the lead's make check as the lead gave it. The scripted evaluation's summary.md and report.json are copied as the harness wrote them (no trials/ directory, no process log). The archive unit ran gh to read pull request #35 and its runs, and ran the archive builder and make check on its own commit.",
   "archive_version": "1.27",
   "archive_date": "2026-12-10",
@@ -22,16 +22,17 @@
       "a9b8d24",
       "e867ede",
       "492883d",
-      "725fe92"
+      "725fe92",
+      "4da770e"
     ],
-    "code_tip": "725fe926e6224d4172b56a3371ba8b7171c08b4e",
-    "tree_commit_when_recorded": "725fe926e6224d4172b56a3371ba8b7171c08b4e",
+    "code_tip": "4da770e9485a0ca436587c2eb64bcb2242a573e2",
+    "tree_commit_when_recorded": "4da770e9485a0ca436587c2eb64bcb2242a573e2",
     "base": "6084795cc1a9195154497859d9772602eda582c4",
     "base_is": "main, the merge of pull request #35 (the AI runner's stop and archive V1.26)",
     "on_main": false,
     "pushed": false,
     "repository": "idp-xyz/idp-brantgo",
-    "review": "two independent reviews by an agent (read-only, not a person). First, of 77bf436: no defect in the budget arithmetic, the migration or the runner's next step; eight findings, seven fixed in one round (93e6b9b, 6f40e3f, 0517aa8, a9b8d24), the eighth (a line for AGENTS.md) left for the owner. Second, of the fix round: nothing that was never sent is still charged (dial and TLS timeouts, a dead kept-alive connection, a CONNECT refusal, failed writes at several offsets, redirects, the stalled 429); the tightened guard and Settle hold; all eight of the reviewer's mutations were caught; three findings, fixed in a second round (e867ede, 492883d, 725fe92): on HTTP/2 a failed write after the request went out made a fully sent request 'not sent' and uncharged; the interrupted-call sweep could take a call still in flight when workers' timeouts or clocks differed (the late answer discarded, the turn failing INTERNAL pass after pass); a caller's RoundTripper that reports no try made every failure 'not sent'. No third review has run on the second round's code; a third narrow look was requested (as the lead gave it)."
+    "review": "two independent reviews by an agent (read-only, not a person). First, of 77bf436: no defect in the budget arithmetic, the migration or the runner's next step; eight findings, seven fixed in one round (93e6b9b, 6f40e3f, 0517aa8, a9b8d24), the eighth (a line for AGENTS.md) left for the owner. Second, of the fix round: nothing that was never sent is still charged (dial and TLS timeouts, a dead kept-alive connection, a CONNECT refusal, failed writes at several offsets, redirects, the stalled 429); the tightened guard and Settle hold; all eight of the reviewer's mutations were caught; three findings, fixed in a second round (e867ede, 492883d, 725fe92): on HTTP/2 a failed write after the request went out made a fully sent request 'not sent' and uncharged; the interrupted-call sweep could take a call still in flight when workers' timeouts or clocks differed (the late answer discarded, the turn failing INTERNAL pass after pass); a caller's RoundTripper that reports no try made every failure 'not sent'. Third, a narrow look at the second round's code only: no defect found (the HTTP/2 ping probe charged, HTTP/2 in the clear detected, a silent wrapper charged, every not-sent case still ErrNotSent; settle_by written at the one model reservation site and not movable by the application role; two runners with clocks 12 minutes apart give one assumed charge, the pause and no further call; the stop honoured; another tenant's sweep touches 0 rows); two low items closed in 4da770e: settle_by could be 'infinity' (check model_call_settle_by_bound, reserved_at <= settle_by <= reserved_at + 1 day; Reserve refuses a deadline beyond a day; a worker whose -model-timeout is above 23h58m50s does not start) and no test pinned that only a late settlement pauses (TestAgentRunnerWhoseCallWasSettledOtherwiseFailsItsTurn). As the lead gave it, and the code unit's report."
   },
   "decisions": {
     "owner_2026_12_10": {
@@ -60,21 +61,30 @@
       "charge_basis (assumed_reservation)",
       "charge_rule (ai.unknown_call_charge.v1)",
       "assumed_at",
-      "settle_by (model calls: reserved_at + model timeout + 10 s stop grace + 60 s margin, written at Reserve; the guard refuses a change)"
+      "settle_by (model calls: reserved_at + model timeout + 10 s stop grace + 60 s margin, written at Reserve; the guard refuses a change; check model_call_settle_by_bound: within a day of reserved_at)"
     ],
     "read": "ai.model_call.list gains unknown_cause, assumed_charge, charge_basis, charge_rule, assumed_at (an unknown call only; cost absent) and settle_by",
     "evaluation": "cost record optional unknown_calls and assumed_cost, per family and in the totals, and a summary line; absent when a run has none",
     "interrupted": "a reserved model call past its own settle_by (3m10s after the reservation at the default timeout) is settled unknown, interrupted, at the start of a later turn; a reservation without settle_by falls back to 2 x the looking runner's timeout + 70 s; a late settlement ends its turn without an error and pauses the task conflict (INVALID_STATE: model call ... was recorded as interrupted ...), log msg=\"model call settled late\"",
     "not_an_answer": "a 2xx other than 200 (model.ErrNotAnAnswer) is unknown, incomplete_answer, charged once, not retried; the task pauses model_unavailable"
   },
-  "operator_note": "Stop brant-worker -agent and brant-api; apply ai/000007; apply deploy/postgres/10_app_grants.sql (without it every settlement of the new binary fails, of model and tool calls alike); start the new binaries; never run a worker of the earlier binary on the migrated schema. Keep the workers' clocks within a minute of each other (the margin of settle_by); workers may run with different -model-timeout values. A model base URL that relied on a redirect no longer works (a 3xx is a status, class failed, cost zero). New pause wording: '...cost X settled, Y assumed for N calls of unknown outcome and Z open'; log class incomplete, msg=\"model call interrupted\" and msg=\"model call settled late\".",
+  "operator_note": "Stop brant-worker -agent and brant-api; apply ai/000007; apply deploy/postgres/10_app_grants.sql (without it every settlement of the new binary fails, of model and tool calls alike); start the new binaries; never run a worker of the earlier binary on the migrated schema. Keep the workers' clocks within about 70 seconds of each other (the stop grace and the margin of settle_by); workers may run with different -model-timeout values, at most 23h58m50s (a worker with a longer one does not start). A model base URL that relied on a redirect no longer works (a 3xx is a status, class failed, cost zero). New pause wording: '...cost X settled, Y assumed for N calls of unknown outcome and Z open'; log class incomplete, msg=\"model call interrupted\" and msg=\"model call settled late\".",
   "open": [
     "the person's correction: decided in principle, not built (a migration reopening the move with who, epoch, statement and the row's former values; a human-only command; a decision on corrections above the reservation; the workbench page)",
     "a task that gets no further turn keeps a reserved call whose deadline had not passed (needs a job or an operator's command over Ledger.SettleInterrupted)",
     "tool calls left reserved by a kill are not covered (an05-1 and an05-4 leave one each in the scripted run)",
     "no start-up check of the schema or the grants",
-    "workers' clocks more than the margin apart: a call in flight is taken for interrupted; it ends in a pause (conflict), not in a loop",
+    "workers' clocks more than about 70 seconds apart: a call in flight is taken for interrupted; it ends in a pause (conflict), not in a loop",
     "a line for AGENTS.md drafted by the code unit: the lead asks the owner; the archive does not edit AGENTS.md"
+  ],
+  "known_limits": [
+    "clock tolerance about 70 s (grace plus margin), where the first round's bound gave the timeout plus 70 s",
+    "a stop arriving with the late answer leaves the pause to the next turn, which asks once more and is taken again before it pauses: two assumed charges (confirmed by running)",
+    "a VERSION_CONFLICT on the pause fails that turn the same way",
+    "a task that left running is not paused",
+    "the discarded late answer, its tokens and cost are recorded nowhere in the ledger or TSK (the local agent trace, if on, has the reply)",
+    "a 2xx other than 200 whose body breaks off is still an incomplete answer and retried",
+    "HTTP/2 in the clear through a SOCKS proxy would be taken for HTTP/1 (by reading)"
   ],
   "main": {
     "pull_request": 35,
@@ -97,7 +107,7 @@
     "push_run_finished": "2026-12-10T09:55:25Z",
     "what": "the AI runner's stop (fix/agent-trace-flake, 300857a) and archive V1.26 (S7-12 DONE_CI)"
   },
-  "gates_by": "the code unit, on 725fe92, on this host, PostgreSQL 16 container brant-pg16-mcr (port 56860, 100 connections), recreated for the edited migration and removed with its volume afterwards; the lead ran CI=true make check on the merge commit 1c800c6 (725fe92 and the archive's first V1.27 commit d0ef671), exit 0. The gates had passed on a9b8d24 before the second review round too (integration 1049 tests, scripted run 20261210T140803Z 85 of 85; the lead's check on a9b8d24 0).",
+  "gates_by": "the code unit, on this host, PostgreSQL 16 container brant-pg16-mcr (port 56860, 100 connections), recreated for each edit of the migration and removed with its volume afterwards. On 4da770e: CI=true make check (exit 0, 154 packages ok); go test -tags integration ./cmd/brant-migrate/... ./internal/ai/... (20 packages ok); the 74 AI tests of internal/bootstrap (74 of 74, TestEERLiveStopBarrierOfATask needs the eerlive tag and was not run). The full make integration (1051 + 222, 11m23s) and make ai-eval (20261210T145632Z) last ran on 725fe92; whether the full integration ran on 4da770e is stated in 04_local_gates.md. The lead ran CI=true make check on the merge commit da03fb6 (4da770e and this archive's 6d508e7), exit 0, and before on 1c800c6, exit 0. Earlier tree a9b8d24: integration 1049, scripted run 20261210T140803Z 85 of 85.",
   "scripted_evaluation": {
     "folder": "05_scripted_eval-20261210T145632Z",
     "trials": 85,
@@ -111,10 +121,11 @@
     "unknown_calls": 0,
     "model_calls_with_settle_by": 485,
     "bundle_q01_agent_sha256": "145cf2ae0bfa319c568745adfdb43f49fd849f56432ee307da32dc5776251c21",
+    "ran_on": "725fe92, not on 4da770e",
     "kind": "scripted model, not the live model service"
   },
   "migrations_sha256": {
-    "migrations/ai/000007_ai_model_call_unknown_charge.sql": "c323e03ff2538c1d7afa902361ae247c714121148f0bc43167617b9d7321147a",
+    "migrations/ai/000007_ai_model_call_unknown_charge.sql": "b50a39257e5de176744421b6f95488adbfc5e35e66f7b9fea43e069ff050d7b8",
     "deploy/postgres/10_app_grants.sql": "faf13d1773994760d27355a2525ad87365472abebb875ed8bc6ce26b77220a38"
   },
   "not_executed": [
