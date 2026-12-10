@@ -9,6 +9,7 @@ import (
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
+	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
@@ -99,6 +100,10 @@ var listRoutes = map[string]listRoute{
 	"/api/brant/v1/pol/number_counters": {filters: []string{"document_type"}, page: reflect.TypeFor[polapi.CounterPage]()},
 	"/api/brant/v1/pol/issued_numbers": {filters: []string{"number", "document_type", "business_ref", "period", "sequence_id"},
 		page: reflect.TypeFor[polapi.IssuedNumberPage]()},
+
+	// The documents of MFG, STK and CLM and their formal numbers (S7-12 follow-up, ADR-BR-NUM-007).
+	mfgSubcontracts: {filters: []string{"status", "plan_id", "factory_id", "order_id", "commitment_id", "number", "q"},
+		page: reflect.TypeFor[mfgapi.SubcontractPage]()},
 }
 
 // params is listParams for the route at path, flags included.

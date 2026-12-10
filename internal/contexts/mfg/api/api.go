@@ -22,6 +22,7 @@ package api
 
 import (
 	"context"
+	"time"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -40,13 +41,14 @@ const (
 	CommandProgress  = "operation.record_progress"
 	CommandHandover  = "material.handover" // in process only (R42); not an HTTP route
 
-	CommandGetSetting     = "mfg.setting.get"
-	CommandGetPlan        = "collaboration_plan.get"
-	CommandGetSubcontract = "subcontract_order.get"
-	CommandGetSubject     = "inspection_subject.get"
-	CommandAudit          = "mfg.audit"
-	PermissionRead        = "mfg.read"
-	PermissionAudit       = "mfg.audit"
+	CommandGetSetting       = "mfg.setting.get"
+	CommandGetPlan          = "collaboration_plan.get"
+	CommandGetSubcontract   = "subcontract_order.get"
+	CommandListSubcontracts = "subcontract_order.list"
+	CommandGetSubject       = "inspection_subject.get"
+	CommandAudit            = "mfg.audit"
+	PermissionRead          = "mfg.read"
+	PermissionAudit         = "mfg.audit"
 
 	EventPlanPublished     = "idp-brant.mfg.collaboration_plan_published.v1"
 	EventSubcontractIssued = "idp-brant.mfg.subcontract_order_issued.v1"
@@ -268,9 +270,14 @@ type PlanView struct {
 	Materials      []MaterialView
 }
 
-// SubcontractView is a subcontract order. DemandCommitmentID is empty when the issue cited none.
+// SubcontractView is a subcontract order. CommitmentID is empty when the issue cited none.
 // Number is its formal number (S7-12; POL document type subcontract_order), which it is issued with:
 // empty for a subcontract issued before subcontract orders were numbered.
+//
+// The members after OrderLineID (S7-12 follow-up, the HTTP read GET /mfg/subcontracts/{id}) are what
+// the issue bound besides: the factory, the SKU specification revision and the order revision, who
+// issued it and when, and Progress, the factory's source claims recorded on it, oldest first (by the
+// time reported, then ID). A claim is not a stock receipt or a quality release (MFG-INV-001).
 type SubcontractView struct {
 	SubcontractID      string
 	Number             string
@@ -287,6 +294,25 @@ type SubcontractView struct {
 	CommitmentID       string
 	OrderID            string
 	OrderLineID        string
+	FactoryPartyID     string
+	SkuID              string
+	SpecRevision       int64
+	OrderRevision      int64
+	IssuedBy           kernel.ActorRef
+	IssuedAt           time.Time
+	Progress           []ProgressView
+}
+
+// ProgressView is one source claim of a subcontract (operation.record_progress): the kind the
+// factory reported, the quantity, when it says, and who recorded it.
+type ProgressView struct {
+	ProgressID  string
+	OperationID string
+	Kind        string
+	Quantity    string
+	UnitID      string
+	ReportedAt  time.Time
+	RecordedBy  kernel.ActorRef
 }
 
 // InspectionSubject is InspectionSubject v1 for kind mfg_subcontract_operation (R25). Code is
@@ -327,7 +353,8 @@ type InspectionSubject struct {
 	ProfileReason   string
 }
 
-// Queries are the in-process reads. They are not HTTP routes.
+// Queries are MFG's audited reads. GetPlan and GetSubcontract are also the HTTP reads
+// GET /mfg/collaboration_plans/{id} and GET /mfg/subcontracts/{id} (S7-12 follow-up).
 type Queries interface {
 	GetSetting(ctx context.Context) (SettingView, error)
 	GetPlan(ctx context.Context, planID string) (PlanView, error)

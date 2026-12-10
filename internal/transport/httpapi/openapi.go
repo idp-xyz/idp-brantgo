@@ -12,6 +12,7 @@ import (
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
+	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
@@ -102,7 +103,7 @@ func OpenAPI() ([]byte, error) {
 			}
 		}
 	}
-	for _, r := range slices.Concat(reads, stlReads, cnxReads, fulReads, tskReads, aiReads) {
+	for _, r := range slices.Concat(reads, stlReads, cnxReads, fulReads, mfgReads, tskReads, aiReads) {
 		get := map[string]any{"operationId": r.id, "tags": []string{r.tag}, "summary": r.summary, "responses": readResponses()}
 		var params []any
 		for _, p := range r.params {
@@ -464,6 +465,9 @@ var apiViews = map[string]reflect.Type{
 	"/api/brant/v1/ext/plugins":                                            reflect.TypeFor[plugin.PluginList](),
 	"/api/brant/v1/pol/document_types":                                     reflect.TypeFor[polapi.DocumentTypeScheme](),
 	"/api/brant/v1/pol/number_sequences/{id}/revisions/{revision}/preview": reflect.TypeFor[polapi.NumberPreview](),
+	// The reads of MFG, STK and CLM (S7-12 follow-up, ADR-BR-NUM-007).
+	mfgSubcontracts + "/{id}":                    reflect.TypeFor[mfgapi.SubcontractView](),
+	"/api/brant/v1/mfg/collaboration_plans/{id}": reflect.TypeFor[mfgapi.PlanView](),
 }
 
 // memberViews are the reads that answer {"ok", "<owner>": "<id>", "<member>": [...]}: the list of

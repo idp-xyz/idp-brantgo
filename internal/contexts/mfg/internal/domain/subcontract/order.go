@@ -7,6 +7,7 @@ package subcontract
 
 import (
 	"regexp"
+	"time"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -93,6 +94,10 @@ type Progress struct {
 	UnitID    string
 	Hash      string
 	ActorID   string
+	// ActorKind and ReportedAt are what a stored claim states besides, for the read of the
+	// subcontract; the rules of this package do not use them.
+	ActorKind  string
+	ReportedAt time.Time
 }
 
 // Order is one subcontract. Version 1 is the issue. Progress claims do not carry stock. Number is
