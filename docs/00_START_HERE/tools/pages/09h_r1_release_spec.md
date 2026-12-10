@@ -78,7 +78,7 @@ R1 唯一纳入评测范围的 AI 业务链为 **Q01（从客户询价文件到�
 | PDF 页数与解析上限 | `≤ 20` 页；流解压 `≤ 8 MiB`；单页 `≤ 16 MiB` | 确定性纯函数解析，同字节同版本得到一致 SHA-256 与来源定位 |
 | XLSX 工作表规模 | `≤ 3` 个工作表（含隐藏表）；每表有效行 `≤ 500`、列 `≤ 40` | 仅读取值，不执行外部引用或动态重算 |
 | 抽取字符与报价行 | 单文件及单任务总抽取字符 `≤ 50,000`；候选报价行 `≤ 200` | 人工必须依据来源定位核实草稿字段（BC-AT27），抽取结果绝非业务事实 |
-| 任务默认预算 | 每任务默认 `40` 次模型调用、`3` 次重试、费用上限 `3.00 USD` | 账本写入前执行预算检查，超限自动暂停 `budget_exhausted`（AN09） |
+| 任务默认预算 | 每任务默认 `40` 次模型调用、`3` 次重试、费用上限 `3.00 USD` | 账本写入前执行预算检查，超限自动暂停 `budget_exhausted`（AN09）。结果不明的模型调用（超时、被停止切断、回答没有读全、中断）占一次调用、按预留计费并标明是假定，与已知费用分开记，永不退还（规则 `ai.unknown_call_charge.v1`，档案 V1.27，本机分支 `fix/model-call-reconcile`）；暂停原因写“…cost X settled, Y assumed for N calls of unknown outcome and Z open” |
 
 **Q01 固定 14 族评测支持与实测对照**（脚本化 CI 在 `8066e1c` 通过；现场模型评测跑在 `1264d61`，模型 `qwen3.8-flash-next-iq3_xxs` @ `http://127.0.0.1:8080`，详情见 [S6 执行报告第 05 章](14_IDP_Brant_S6_Execution_Report_V0.1.html#s5)）：
 
@@ -181,7 +181,7 @@ Brant 采用**单仓库、单 Go Module（`go.idp.xyz/idp-brant`）的模块化�
 |---|---|---|---|
 | `brant-api` | HTTP / OpenAPI 3.1 服务入口 | `brant_app`（`IDP_BRANT_POSTGRES_DSN`） | `-listen`（默认 `127.0.0.1:8080`）、`-oidc-issuer`、`-oidc-audience`、`-oidc-jwks`、`-oidc-token-types`（默认仅 `at+jwt`）、`-disable-crm`（或 `BRANT_DISABLE_CRM=true`）、`-replay-dispatch`／`-replay-sink`。**严禁生产开启 `-oidc-insecure-http`** |
 | `brant-worker`（`-dispatch`） | Outbox 中继与 8 个系统消费方进程内分发 | `brant_app`（`IDP_BRANT_POSTGRES_DSN`） | 参考部署 **至少 2 个进程，负载下扩至 3 个**；`-batch 10`、`-lease 1m`（须大于 `batch × sink-timeout`）、`-poll 1s`、`-max-failures 10`、`-max-attempts 50`、`-probe-interval 15s`、`-lag-alert 60s`、`-lag-incident 300s`、`-metrics-listen`（**无鉴权，严禁暴露公网**） |
-| `brant-worker`（`-agent`） | AI 受控代理运行器（可独立或与 `-dispatch` 并行） | `brant_app` ＋ `IDP_BRANT_MODEL_API_KEY`（仅环境变量） | `-agent`、`-agent-scope tenant/company`、`-agent-id agent.q01`、`-agent-accept-bundles`、`-model openaicompat`、`-model-base-url`、`-model-name`、`-model-timeout 2m`。**禁止生产使用 `-model scripted`；`-agent-trace-dir` 含明文业务内容且在 `CI=true` 下被拒绝，仅限本地合成排障**。停止（档案 V1.26，本机分支 `fix/agent-trace-flake`，写入时不在 `main`）：第一个 SIGINT／SIGTERM 之后不再开始新的一轮，进行中的一轮做完正在进行的那次写入、不再开始新的，最多再跑 10 秒；正在进行的模型调用被切断，记为 unknown；第二个信号立即结束进程（S4 执行报告第 15 节） |
+| `brant-worker`（`-agent`） | AI 受控代理运行器（可独立或与 `-dispatch` 并行） | `brant_app` ＋ `IDP_BRANT_MODEL_API_KEY`（仅环境变量） | `-agent`、`-agent-scope tenant/company`、`-agent-id agent.q01`、`-agent-accept-bundles`、`-model openaicompat`、`-model-base-url`、`-model-name`、`-model-timeout 2m`。所有 worker 用同一个 `-model-timeout`（预留了而没有结算的模型调用比“两倍超时＋10 秒＋1 分钟”更老即记为中断，档案 V1.27）；模型基础地址不能依赖重定向（3xx 不跟随）；日志类别多 `incomplete` 与 `model call interrupted`。**禁止生产使用 `-model scripted`；`-agent-trace-dir` 含明文业务内容且在 `CI=true` 下被拒绝，仅限本地合成排障**。停止（档案 V1.26，随拉取请求 #35 在 `main`）：第一个 SIGINT／SIGTERM 之后不再开始新的一轮，进行中的一轮做完正在进行的那次写入、不再开始新的，最多再跑 10 秒；正在进行的模型调用被切断，记为 unknown；第二个信号立即结束进程（S4 执行报告第 15 节） |
 | `brant-migrate` | 按拓扑序执行全部 SQL 迁移与 Bento schema 检查 | `brant_migrator`（`IDP_BRANT_MIGRATOR_DSN`） | `-manifest migrations/manifest/contexts.txt`、`-apply`；幂等重跑无副作用，已应用迁移永不修改 |
 | `brant-admin` | 离线／运维授权初始化（角色、消费方、AI 运行器） | `brant_app`（`IDP_BRANT_POSTGRES_DSN`） | `grant` / `role` / `assign` / `inbox` / `agent`；每个公司上线及消费方权限变更后必须执行 `brant-admin inbox`；启用 AI 时须执行 `brant-admin agent` 并为 AI 账号分配 `ai_q01_agent` |
 | `brant-cli` | 基础算术与本地演示工具 | `brant_app`（`IDP_BRANT_POSTGRES_DSN`） | `foundation-demo`；仅用于工程演示与核对，非生产业务入口 |

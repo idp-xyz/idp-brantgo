@@ -1,0 +1,159 @@
+{
+  "recorded_at": "2026-12-10T14:21:03Z",
+  "recorded_by": "Archive unit model-call-reconcile-docs. Documents only: it changed no Go file, test, migration, script, contract or AGENTS.md, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code unit's runs on the code tip as its report and the ends of its logs give them, and the lead's make check as the lead gave it. The scripted evaluation's summary.md and report.json are copied as the harness wrote them (no trials/ directory, no process log). The archive unit ran gh to read pull request #35 and its runs, and ran the archive builder and make check on its own commit.",
+  "archive_version": "1.27",
+  "archive_date": "2026-12-10",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20
+  },
+  "git": {
+    "branch": "fix/model-call-reconcile-docs",
+    "code_branch": "fix/model-call-reconcile",
+    "code_commits": [
+      "386f6bf",
+      "77bf436",
+      "93e6b9b",
+      "6f40e3f",
+      "0517aa8",
+      "a9b8d24"
+    ],
+    "code_tip": "a9b8d2462aed181279aa0e44510f0f434d13b058",
+    "tree_commit_when_recorded": "a9b8d2462aed181279aa0e44510f0f434d13b058",
+    "base": "6084795cc1a9195154497859d9772602eda582c4",
+    "base_is": "main, the merge of pull request #35 (the AI runner's stop and archive V1.26)",
+    "on_main": false,
+    "pushed": false,
+    "repository": "idp-xyz/idp-brantgo",
+    "review": "one independent review by an agent (read-only, not a person) of 77bf436: no defect in the budget arithmetic, the migration or the runner's next step; eight findings, seven fixed in one round (93e6b9b, 6f40e3f, 0517aa8, a9b8d24: whether a request was sent, tests that pin what they say, the interrupted call, 'for good' in the ledger, the deployment note, the evaluation's sums), which this snapshot includes; the eighth, a line for AGENTS.md, left for the owner. A second review of the fix round was requested; no outcome when recorded."
+  },
+  "decisions": {
+    "owner_2026_12_10": {
+      "words": [
+        "合并后做那个模型调用对账",
+        "同意"
+      ],
+      "points": [
+        "a model call whose outcome the system does not learn is paid by the task at once and for good: one allowed call and the reserved cost, marked assumed",
+        "a call cut by our own worker's stop does not get its call count back",
+        "a person replacing the assumed charge with the provider's actual figure: yes in principle, built when a provider with real prices is connected",
+        "a request that was sent and whose answer was not read whole is unknown under the same rule"
+      ]
+    },
+    "lead_applying_them_owner_informed": [
+      "a request that was not sent, including a timeout or a stop cut before anything was written, is unavailable at zero",
+      "the ledger refuses any move out of unknown until the correction command exists; the correction's own migration opens it together with who corrected and on what statement",
+      "a model call left reserved by a process that died is settled unknown, cause interrupted, by the runner at the start of a later turn"
+    ],
+    "rule": "ai.unknown_call_charge.v1",
+    "design_implemented": "product baseline 17.4, 17.2, 18.2 (unchanged)"
+  },
+  "record": {
+    "columns": [
+      "unknown_cause (timeout, stop, incomplete_answer, interrupted, not_recorded)",
+      "charge_basis (assumed_reservation)",
+      "charge_rule (ai.unknown_call_charge.v1)",
+      "assumed_at"
+    ],
+    "read": "ai.model_call.list gains unknown_cause, assumed_charge, charge_basis, charge_rule, assumed_at; cost absent for an unknown call",
+    "evaluation": "cost record optional unknown_calls and assumed_cost, per family and in the totals, and a summary line; absent when a run has none",
+    "interrupted_bound": "2 x model timeout + 10 s + 1 min (5m10s at the default 2m)"
+  },
+  "operator_note": "Stop brant-worker -agent and brant-api; apply ai/000007; apply deploy/postgres/10_app_grants.sql (without it every settlement of the new binary fails, of model and tool calls alike); start the new binaries; never run a worker of the earlier binary on the migrated schema. Every worker of a deployment uses the same -model-timeout. A model base URL that relied on a redirect no longer works (a 3xx is a status, class failed, cost zero). New pause wording: '...cost X settled, Y assumed for N calls of unknown outcome and Z open'; log class incomplete and msg=\"model call interrupted\".",
+  "open": [
+    "the person's correction: decided in principle, not built (a migration reopening the move with who, epoch, statement and the row's former values; a human-only command; a decision on corrections above the reservation; the workbench page)",
+    "a task that gets no further turn keeps a reserved call younger than the bound (needs a job or an operator's command over Ledger.SettleInterrupted)",
+    "tool calls left reserved by a kill are not covered (an05-4 leaves one in the scripted run)",
+    "no start-up check of the schema or the grants",
+    "a line for AGENTS.md drafted by the code unit: the lead asks the owner; the archive does not edit AGENTS.md"
+  ],
+  "main": {
+    "pull_request": 35,
+    "title": "AI runner: a stop finishes the write in flight and starts no new one; archive V1.26 (S7-12 done)",
+    "pr_branch": "fix/agent-trace-flake-docs",
+    "pr_head": "3cadc258a81139e787239bb396866292d808cc39",
+    "pr_checks": "32 of 32 SUCCESS",
+    "merged_at": "2026-12-10T09:46:13Z",
+    "merge_commit": "6084795cc1a9195154497859d9772602eda582c4",
+    "branch_runs_on_3cadc25": {
+      "push": "48515395789, attempt 1, success, 16 of 16 (2026-12-10T09:31:22Z to 09:41:23Z)",
+      "pull_request": "48515407365, attempt 1, success, 16 of 16 (2026-12-10T09:31:26Z to 09:45:54Z)"
+    },
+    "push_run": 48517990997,
+    "push_run_attempt": 1,
+    "push_run_status": "completed",
+    "push_run_conclusion": "success",
+    "push_run_jobs": "16 of 16 success",
+    "push_run_created": "2026-12-10T09:46:16Z",
+    "push_run_finished": "2026-12-10T09:55:25Z",
+    "what": "the AI runner's stop (fix/agent-trace-flake, 300857a) and archive V1.26 (S7-12 DONE_CI)"
+  },
+  "gates_by": "the code unit, on a9b8d24, on this host, PostgreSQL 16 container brant-pg16-mcr (port 56860, 100 connections), recreated for the edited migration and removed with its volume afterwards; the lead ran CI=true make check on a9b8d24 again (exit 0)",
+  "scripted_evaluation": {
+    "folder": "05_scripted_eval-20261210T140803Z",
+    "trials": 85,
+    "passed": 85,
+    "families": 17,
+    "model_calls": 485,
+    "tool_calls": 450,
+    "tokens": 837900,
+    "cost": "0.00",
+    "same_as": "20261210T091004Z per family and in total (the code unit's script)",
+    "unknown_calls": 0,
+    "bundle_q01_agent_sha256": "145cf2ae0bfa319c568745adfdb43f49fd849f56432ee307da32dc5776251c21",
+    "kind": "scripted model, not the live model service"
+  },
+  "migrations_sha256": {
+    "migrations/ai/000007_ai_model_call_unknown_charge.sql": "317f1fbe2268de22b80bb054d6bca006862d49937ff6452906b5c64ffd7d00e9",
+    "deploy/postgres/10_app_grants.sql": "faf13d1773994760d27355a2525ad87365472abebb875ed8bc6ce26b77220a38"
+  },
+  "not_executed": [
+    "GitHub Actions on the code branch or on this version (nothing was pushed)",
+    "any gate by the archive unit itself except the archive builder and make check on its own commit",
+    "make race over the whole suite",
+    "make load",
+    "make ai-eval-live",
+    "make eer-live",
+    "a run against the model service (no model key was used; the tests use fake services)",
+    "an upgrade of a tenant's own database across ai/000007"
+  ],
+  "source_manifest": {
+    "file": "02_go_source_manifest.txt",
+    "files": 1752,
+    "go_files": 1588,
+    "sql_files": 157,
+    "against_27_AI_RUNNER_STOP_EVIDENCE": {
+      "changed": [
+        "cmd/brant-migrate/main_test.go",
+        "cmd/brant-worker/main.go",
+        "deploy/postgres/10_app_grants.sql",
+        "internal/ai/adapters/model/model.go",
+        "internal/ai/adapters/model/openaicompat/openaicompat.go",
+        "internal/ai/adapters/model/openaicompat/openaicompat_test.go",
+        "internal/ai/execution.go",
+        "internal/ai/execution/runner.go",
+        "internal/ai/execution/stop_test.go",
+        "internal/ai/executionevidence/executionevidence_test.go",
+        "internal/ai/executionevidence/ledger.go",
+        "internal/bootstrap/ai.go",
+        "internal/bootstrap/ai_execution_integration_test.go",
+        "internal/bootstrap/ai_runner_stop_integration_test.go",
+        "internal/transport/httpapi/ai.go",
+        "internal/transport/httpapi/tasks_test.go",
+        "tests/ai-evaluation/agent.go",
+        "tests/ai-evaluation/live_report.go",
+        "tests/ai-evaluation/live_report_test.go",
+        "tests/ai-evaluation/registry.go",
+        "tests/ai-evaluation/trial.go"
+      ],
+      "added": [
+        "internal/bootstrap/ai_unknown_charge_integration_test.go",
+        "migrations/ai/000007_ai_model_call_unknown_charge.sql"
+      ],
+      "removed": []
+    }
+  }
+}
