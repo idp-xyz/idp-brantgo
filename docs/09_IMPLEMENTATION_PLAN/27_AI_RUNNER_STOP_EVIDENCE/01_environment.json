@@ -1,0 +1,110 @@
+{
+  "recorded_at": "2026-12-10T09:26:31Z",
+  "recorded_by": "Archive unit agent-trace-flake-docs. Documents only: it changed no Go file, test, migration, script or contract, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code unit's runs on 300857a as its report and the ends of its logs give them, and the lead's make check and the reviewer's runs as the lead gave them. The scripted evaluation's summary.md and report.json are copied as the harness wrote them (no trials/ directory, no process log). The archive unit ran gh to read pull request #34 and its runs, and ran the archive builder and make check on its own commit.",
+  "archive_version": "1.26",
+  "archive_date": "2026-12-10",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20
+  },
+  "git": {
+    "branch": "fix/agent-trace-flake-docs",
+    "code_branch": "fix/agent-trace-flake",
+    "code_commits": [
+      "7cc4720",
+      "e987eca",
+      "a76d3b1",
+      "ecc23d4",
+      "300857a"
+    ],
+    "code_tip": "300857a0d87c706c33d3877ab02495c52a04bfca",
+    "tree_commit_when_recorded": "300857a0d87c706c33d3877ab02495c52a04bfca",
+    "base": "1dfac745b50d34088a9d71acc849cd6a5c3aed44",
+    "base_is": "main, the merge of pull request #34 (the reads of MFG, STK and CLM, and archive V1.25)",
+    "on_main": false,
+    "pushed": false,
+    "repository": "idp-xyz/idp-brantgo",
+    "review": "one independent review by an agent (read-only, not a person) of e987eca: the round-1 fix confirmed and the ledgers consistent; one medium finding (a stopped turn still began new writes) and four low ones (an untested guard before the model call; any failure after the stop taken as cut; a model call could be sent just after the stop; a second signal did nothing), addressed in one round (a76d3b1, ecc23d4, 300857a), which this snapshot includes; one pre-existing problem recorded as open"
+  },
+  "owner_words": [
+    "先查那个偶发失败的AI测试",
+    "好，评审回来后直接修好合并"
+  ],
+  "cause": "brant-worker's SIGTERM cancelled the context every call of the agent runner's turn used; a stop landing right after goal.verify committed made the next read fail with context canceled, classed INTERNAL; the trace's end record took lifecycle verifying from the last read that succeeded. A race in the runner, not a transient database error. Seen on CI in pull request #22 run 45833306207 (bootstrap 6/6) and pull request #32 run 48294589642 (bootstrap race 6/6).",
+  "behaviour_after_the_fix": "On a first SIGINT or SIGTERM the runner begins no new turn; the turn under way finishes the write in flight and starts no new one (tool call, approved send, task.resume, reconciliation, task.bind_object, task.verify, goal.verify, pause, the stop barrier's three steps, the next model call), ends without an error, reads the task once more and states in Skipped what is left to the next turn. Its calls run on a context the stop does not cancel, for at most 10 s after the stop. A model call under way is cut; only the stop's own cancellation counts as cut (unknown, TOOL_UNAVAILABLE, not retried, no pause); a real failure keeps its class; no model call is sent after the stop (a reserved one is settled unavailable, nothing charged). A second SIGINT or SIGTERM ends the process at once. Trace format, prompt, tools and bundles unchanged; no pin moved.",
+  "open": [
+    "an unknown model call is never reconciled (nothing calls Settle from unknown): each timed-out call and each call cut by a stop keeps one of the task's allowed model calls and its reservation for good (pre-existing)",
+    "a cut call, or one not sent, has no trace record of its own; the end record's model_calls counts it and skipped says why"
+  ],
+  "main": {
+    "pull_request": 34,
+    "title": "HTTP reads of MFG, STK and CLM; stock movements seen by their owner's viewers; local tests at 100 connections; archive V1.25",
+    "pr_branch": "s7/12e-docs",
+    "pr_head": "bca670b9fdab3b4acce68c313c3912436fa7a7eb",
+    "pr_checks": "32 of 32 SUCCESS",
+    "merged_at": "2026-12-10T06:36:08Z",
+    "merge_commit": "1dfac745b50d34088a9d71acc849cd6a5c3aed44",
+    "branch_runs_on_bca670b": {
+      "push": "48486733466, attempt 1, success, 16 of 16 (2026-12-10T06:21:49Z to 06:31:11Z)",
+      "pull_request": "48486742058, attempt 1, success, 16 of 16 (2026-12-10T06:21:53Z to 06:35:53Z)"
+    },
+    "push_run": 48488684792,
+    "push_run_attempt": 1,
+    "push_run_status": "completed",
+    "push_run_conclusion": "success",
+    "push_run_jobs": "16 of 16 success",
+    "push_run_created": "2026-12-10T06:36:11Z",
+    "push_run_finished": "2026-12-10T06:44:19Z",
+    "what": "the HTTP reads of MFG, STK and CLM (ADR-BR-NUM-007, -008), local test containers at 100 connections, archive V1.25",
+    "s7_12": "DONE_CI: batches 1-4 (#30-#33) and the reads (#34) on main; push runs on main 47039801178, 48251467305, 48298253742, 48460184507, 48488684792, all success"
+  },
+  "gates_by": "the code unit, on 300857a, on this host, PostgreSQL 16 container brant-pg16-flake (port 56850, 100 connections), recreated for the review round and removed with its volume afterwards; the lead ran CI=true make check on 300857a again (exit 0); the reviewer ran the flaky test 100 times plain and 40 times race on e987eca, all passed (as the lead gave it)",
+  "scripted_evaluation": {
+    "folder": "05_scripted_eval-20261210T091004Z",
+    "trials": 85,
+    "passed": 85,
+    "families": 17,
+    "model_calls": 485,
+    "tool_calls": 450,
+    "bundle_q01_agent_sha256": "145cf2ae0bfa319c568745adfdb43f49fd849f56432ee307da32dc5776251c21",
+    "kind": "scripted model, not the live model service"
+  },
+  "flaky_test_runs": {
+    "base_1dfac74": "plain GOMAXPROCS=2: 1 of 60 failed (the CI record); race: 30 of 30 passed; 1 s forced delay: 6 of 6 failed (1 by hand, 5 with -count=5)",
+    "round_1_e987eca_and_later": "281 runs without a forced delay (160 plain, 121 race, some under CPU load and beside shard 6), 0 failed; 8 with a forced delay, 0 failed",
+    "final_300857a": "plain GOMAXPROCS=2 100 of 100; race GOMAXPROCS=2 50 of 50; 1 s forced delay (scratch copy) 5 of 5; and once in the integration gate"
+  },
+  "operator_note": "A stopped brant-worker -agent takes up to 10 s to end (the write in flight); a second SIGINT or SIGTERM ends it at once. A model call cut by the stop is recorded unknown and keeps counting against the task's budget. No migration, configuration, permission or flag change.",
+  "not_executed": [
+    "GitHub Actions on the code branch or on this version (nothing was pushed)",
+    "any gate by the archive unit itself except the archive builder and make check on its own commit",
+    "make race over the whole suite",
+    "make load",
+    "make ai-eval-live",
+    "make eer-live",
+    "a run against the model service (no model key was used; the tests use fake services)"
+  ],
+  "source_manifest": {
+    "file": "02_go_source_manifest.txt",
+    "files": 1750,
+    "go_files": 1587,
+    "sql_files": 156,
+    "against_26_S7_DOCUMENT_READS_EVIDENCE": {
+      "changed": [
+        "cmd/brant-worker/main.go",
+        "internal/ai/execution/approved.go",
+        "internal/ai/execution/runner.go",
+        "internal/bootstrap/ai_file_source_integration_test.go"
+      ],
+      "added": [
+        "cmd/brant-worker/main_test.go",
+        "internal/ai/execution/stop_test.go",
+        "internal/bootstrap/ai_runner_stop_integration_test.go"
+      ],
+      "removed": []
+    }
+  }
+}
