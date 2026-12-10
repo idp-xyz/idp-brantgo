@@ -54,6 +54,7 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandGetBalance, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetReservation, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListMovements, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandGetMovement, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandAudit, Permission: api.PermissionAudit, ActorKinds: anyActor},
 	}
 }
