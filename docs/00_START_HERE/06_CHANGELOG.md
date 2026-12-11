@@ -2,7 +2,7 @@
 
 ## V1.27 · 2026-12-10 · 结果不明的模型调用由任务立即且永久承担，按假定计费（本机分支，不在 main）；AI 运行器的停止在 main
 
-基于 `main` `6084795`（拉取请求 #35 的合并）上的本机分支 `fix/model-call-reconcile`，尖端 `4da770e`：十个代码提交（`386f6bf`、`77bf436`，第一轮评审后的 `93e6b9b`、`6f40e3f`、`0517aa8`、`a9b8d24`，第二轮评审后的 `e867ede`、`492883d`、`725fe92`，第三轮评审后的 `4da770e`）；主导者把它合并进档案分支（第二轮 `1c800c6`，第三轮 `da03fb6`），本版在那之上刷新。档案单元只改文档；代码是另一个单元的，**没有推送、不在 `main`、没有远程运行**。
+基于 `main` `6084795`（拉取请求 #35 的合并）上的本机分支 `fix/model-call-reconcile`，尖端 `4da770e`：十个代码提交（`386f6bf`、`77bf436`，第一轮评审后的 `93e6b9b`、`6f40e3f`、`0517aa8`、`a9b8d24`，第二轮评审后的 `e867ede`、`492883d`、`725fe92`，第三轮评审后的 `4da770e`）；主导者把它合并进档案分支（第二轮 `1c800c6`，第三轮 `da03fb6`），本版在那之上刷新；`AGENTS.md` 的一行是主导者的提交 `6bcd7d2`。档案单元只改文档；代码是另一个单元的，**没有推送、不在 `main`、没有远程运行**。
 
 ### 升级须知（给运维；随这部分代码发布时生效）
 1. **停 `brant-worker -agent` 与 `brant-api`**：新的 API 读账本的新列，旧的 API 会继续读没有它们的表。
@@ -25,7 +25,7 @@
 - 适配器报告请求有没有发出（`model.ErrNotSent`）：写失败只在确知是 HTTP/1 时算“没有发出”，HTTP/2 上要传输层报告写请求失败或一个字节都没写出，协议不知道或调用方的传输不报告尝试时算“可能已发出”；不跟随重定向；错误状态不论正文怎样都保持类别；没有读全的 200 是 `unknown`、`incomplete_answer`；200 以外的 2xx（`model.ErrNotAnAnswer`）同样计费，但只问一次、不重试，任务暂停。逐项对照在 S4 执行报告 16.3。
 - 中断的调用：过了它自己的 `settle_by` 仍是 `reserved` 的模型调用，运行器在之后任何一轮的开头记为 `unknown`、`interrupted`（没有期限的旧预留按“两倍查看者的超时 ＋ 70 秒”）；迟到的结算被拒，费用只计一次，迟到的一轮不带错误结束，任务暂停 `conflict`，不再有调用。
 - `ai.model_call.list` 多六个成员（`unknown_cause`、`assumed_charge`、`charge_basis`、`charge_rule`、`assumed_at`，以及模型调用的 `settle_by`），unknown 的调用没有 `cost`；OpenAPI 重新生成。评测报告的成本记录多可选的 `unknown_calls` 与 `assumed_cost`（逐族与合计），`summary.md` 多一行；没有结果不明的调用时都不出现；档案里的 29 份 `report.json` 重新写出与以前一样。
-- **评审**（一个独立代理只读评审三轮，不是人的评审）。第一轮（`77bf436`）：预算的算术、迁移与运行器的下一步没有缺陷；八项意见里七项在一轮修改里改了（请求是否发出的判断、测试断言、中断的调用、账本的“永久”、部署说明、评测的合计），第八项是给 `AGENTS.md` 加一行，代码单元没有改，要负责人同意，主导者去问。第二轮（修改轮）：没有发出的请求不再计费（拨号与 TLS 超时、已死的复用连接、CONNECT 被拒、在几个位置失败的写、重定向、挂起的 429 都对），收紧的守卫与 `Settle` 守得住，评审者的八个变异都被抓住；三项发现在第二轮修改（`e867ede`、`492883d`、`725fe92`）里改了：HTTP/2 上请求发出之后的写失败把已发出的请求当作“没有发出”；各 worker 的超时或时钟不同时扫描拿走进行中的调用（迟到的回答被丢掉，一轮一次又一次失败为 `INTERNAL`）；调用方的传输不报告尝试时每一次失败都成了“没有发出”。第三轮只看第二轮的代码，**没有发现缺陷**（HTTP/2 上 ping 的探测计费、明文 HTTP/2 被识别、沉默的包装传输计费、每一种没有发出的情形仍是 `ErrNotSent`；`settle_by` 只在唯一的模型预留处写、应用角色改不了；时钟相差 12 分钟的两个运行器得到一个假定费用、暂停、不再有调用；停止被遵守；另一个租户的扫描碰 0 行）；两个低级问题在 `4da770e` 关掉：结算期限可以是 `infinity`（加检查 `model_call_settle_by_bound`，`Reserve` 拒绝超过一天，`-model-timeout` 上限 23h58m50s）；没有测试钉住只有迟到的结算才暂停（`TestAgentRunnerWhoseCallWasSettledOtherwiseFailsItsTurn`）。评审者要求写明的已知限制在 S4 执行报告 16.7。
+- **评审**（一个独立代理只读评审三轮，不是人的评审）。第一轮（`77bf436`）：预算的算术、迁移与运行器的下一步没有缺陷；八项意见里七项在一轮修改里改了（请求是否发出的判断、测试断言、中断的调用、账本的“永久”、部署说明、评测的合计），第八项是给 `AGENTS.md` 加一行，代码单元没有改，要负责人同意；负责人 2026-12-10 同意（答主导者的问题：“全部”），主导者在提交 `6bcd7d2` 加在 “Rules the reviewers enforce” 里，原文：“A model call whose request was sent, or may have been, and whose outcome is not learned is settled `unknown` and charged by rule `ai.unknown_call_charge.v1`: one model call and its reservation, by assumption, for good. A model adapter reports whether the request was sent (`model.ErrNotSent`: class kept, cost zero). Nothing settles a call out of `unknown` until the correction command exists.”第二轮（修改轮）：没有发出的请求不再计费（拨号与 TLS 超时、已死的复用连接、CONNECT 被拒、在几个位置失败的写、重定向、挂起的 429 都对），收紧的守卫与 `Settle` 守得住，评审者的八个变异都被抓住；三项发现在第二轮修改（`e867ede`、`492883d`、`725fe92`）里改了：HTTP/2 上请求发出之后的写失败把已发出的请求当作“没有发出”；各 worker 的超时或时钟不同时扫描拿走进行中的调用（迟到的回答被丢掉，一轮一次又一次失败为 `INTERNAL`）；调用方的传输不报告尝试时每一次失败都成了“没有发出”。第三轮只看第二轮的代码，**没有发现缺陷**（HTTP/2 上 ping 的探测计费、明文 HTTP/2 被识别、沉默的包装传输计费、每一种没有发出的情形仍是 `ErrNotSent`；`settle_by` 只在唯一的模型预留处写、应用角色改不了；时钟相差 12 分钟的两个运行器得到一个假定费用、暂停、不再有调用；停止被遵守；另一个租户的扫描碰 0 行）；两个低级问题在 `4da770e` 关掉：结算期限可以是 `infinity`（加检查 `model_call_settle_by_bound`，`Reserve` 拒绝超过一天，`-model-timeout` 上限 23h58m50s）；没有测试钉住只有迟到的结算才暂停（`TestAgentRunnerWhoseCallWasSettledOtherwiseFailsItsTurn`）。评审者要求写明的已知限制在 S4 执行报告 16.7。
 - 门禁（**代码单元**执行，容器 100 个连接；档案单元没有重跑）：在 `4da770e` 上 `CI=true make check` 0、`go test -tags integration` 于 `cmd/brant-migrate` 与 `internal/ai` 20 个包 `ok`、`internal/bootstrap` 的 74 个 AI 测试 74／74；**主导者**在 `4da770e` 上跑了完整的 `CI=true make integration PG_PORT=56862 SHARDS=4`，退出 0（1052 个 bootstrap 测试，271＋260＋248＋273，与 222 个包，墙钟 12 分 38 秒；他自己的容器，100 个连接）；`make ai-eval` 最后一次在 `725fe92` 上。代码单元在 `725fe92` 上：`CI=true make integration PG_PORT=56860 SHARDS=4` 0（1051 个 bootstrap 测试，271＋259＋248＋273，与 222 个包，墙钟 11 分 23 秒）、`CI=true make ai-eval` 0（脚本化 85／85，运行 `20261210T145632Z`，逐族与合计与 `20261210T091004Z` 相同，485 次模型调用都带 `settle_by`，`summary.md` 与 `report.json` 收进证据目录）。**主导者**在合并提交 `da03fb6` 上的 `make check` 0（此前在 `1c800c6` 上也是 0）。第一轮之后的 `a9b8d24` 上三项门禁也都通过（集成 1049 个测试）。没有执行：全量 `make race`、`make ai-eval-live`、`make eer-live`、负载、GitHub Actions；没有用模型服务的密钥。
 
 ### 三、V1.26 在 main
@@ -38,7 +38,7 @@
 - 启动时不检查结构与授权。
 - 时钟相差超过约 70 秒的 worker：进行中的调用被当作中断，结果是任务暂停（`conflict`），不是循环。
 - 评审者要求写明的已知限制（S4 执行报告 16.7）：停止与迟到的回答同时到达时，暂停留给下一轮，下一轮再问一次、再被拿走，两次假定费用；暂停时遇到 `VERSION_CONFLICT` 这一轮失败；已离开 `running` 的任务不暂停；被丢掉的迟到回答与它的令牌和费用在账本与 TSK 里都没有记；200 以外的 2xx 而正文中断的仍会重试；经 SOCKS 代理的明文 HTTP/2 会被当作 HTTP/1。
-- `AGENTS.md` 的一行（代码单元起草）：主导者去问负责人；本档案不改 `AGENTS.md`。
+- 已关闭：`AGENTS.md` 的一行（负责人同意，主导者在 `6bcd7d2` 加上；本档案没有改 `AGENTS.md`）。
 - 被切断的调用仍没有跟踪记录；此前各项照旧。
 
 ### 五、文档改了哪里
@@ -51,7 +51,7 @@
 ### 六、构建器与证据
 - 构建器：版本 1.27；新增证据目录 28 的文件检查，源码快照先对照 28 号目录。没有改动或放宽其他检查。
 - 证据目录 `09_IMPLEMENTATION_PLAN/28_AI_MODEL_CALL_CHARGE_EVIDENCE`：#35 与它在分支和 `main` 上的运行、本版的源码快照（`4da770e` 的源码；第一稿在 `a9b8d24` 上，第二轮与第三轮评审之后各刷新一次）、代码单元与主导者的本机门禁、脚本化评测的 `summary.md` 与 `report.json`、运维须知。27 号目录仍是 V1.26 当天的记录。
-- 本版自己的提交没有推送。G0–G5 仍为 NO-GO。
+- 档案 V1.27 的提交在本提交之后由主导者推送；拉取请求与它的运行用 `gh` 读取，记在下一版。G0–G5 仍为 NO-GO。
 
 ## V1.26 · 2026-12-10 · AI 运行器的停止：做完进行中的写入、不再开始新的（偶发测试的原因与修正；本机分支，不在 main）；S7-12 DONE_CI
 

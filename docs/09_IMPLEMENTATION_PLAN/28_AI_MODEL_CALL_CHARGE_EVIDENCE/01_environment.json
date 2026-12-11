@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-10T15:32:18Z",
+  "recorded_at": "2026-12-11T01:06:12Z",
   "recorded_by": "Archive unit model-call-reconcile-docs. Documents only: it changed no Go file, test, migration, script, contract or AGENTS.md, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code unit's runs on the code tip as its report and the ends of its logs give them, and the lead's make check as the lead gave it. The scripted evaluation's summary.md and report.json are copied as the harness wrote them (no trials/ directory, no process log). The archive unit ran gh to read pull request #35 and its runs, and ran the archive builder and make check on its own commit.",
   "archive_version": "1.27",
   "archive_date": "2026-12-10",
@@ -27,12 +27,13 @@
     ],
     "code_tip": "4da770e9485a0ca436587c2eb64bcb2242a573e2",
     "tree_commit_when_recorded": "4da770e9485a0ca436587c2eb64bcb2242a573e2",
+    "tree_also_holds": "6bcd7d2 (the lead's AGENTS.md line, not in the source manifest)",
     "base": "6084795cc1a9195154497859d9772602eda582c4",
     "base_is": "main, the merge of pull request #35 (the AI runner's stop and archive V1.26)",
     "on_main": false,
     "pushed": false,
     "repository": "idp-xyz/idp-brantgo",
-    "review": "two independent reviews by an agent (read-only, not a person). First, of 77bf436: no defect in the budget arithmetic, the migration or the runner's next step; eight findings, seven fixed in one round (93e6b9b, 6f40e3f, 0517aa8, a9b8d24), the eighth (a line for AGENTS.md) left for the owner. Second, of the fix round: nothing that was never sent is still charged (dial and TLS timeouts, a dead kept-alive connection, a CONNECT refusal, failed writes at several offsets, redirects, the stalled 429); the tightened guard and Settle hold; all eight of the reviewer's mutations were caught; three findings, fixed in a second round (e867ede, 492883d, 725fe92): on HTTP/2 a failed write after the request went out made a fully sent request 'not sent' and uncharged; the interrupted-call sweep could take a call still in flight when workers' timeouts or clocks differed (the late answer discarded, the turn failing INTERNAL pass after pass); a caller's RoundTripper that reports no try made every failure 'not sent'. Third, a narrow look at the second round's code only: no defect found (the HTTP/2 ping probe charged, HTTP/2 in the clear detected, a silent wrapper charged, every not-sent case still ErrNotSent; settle_by written at the one model reservation site and not movable by the application role; two runners with clocks 12 minutes apart give one assumed charge, the pause and no further call; the stop honoured; another tenant's sweep touches 0 rows); two low items closed in 4da770e: settle_by could be 'infinity' (check model_call_settle_by_bound, reserved_at <= settle_by <= reserved_at + 1 day; Reserve refuses a deadline beyond a day; a worker whose -model-timeout is above 23h58m50s does not start) and no test pinned that only a late settlement pauses (TestAgentRunnerWhoseCallWasSettledOtherwiseFailsItsTurn). As the lead gave it, and the code unit's report."
+    "review": "two independent reviews by an agent (read-only, not a person). First, of 77bf436: no defect in the budget arithmetic, the migration or the runner's next step; eight findings, seven fixed in one round (93e6b9b, 6f40e3f, 0517aa8, a9b8d24), the eighth (a line for AGENTS.md) agreed by the owner on 2026-12-10 and added by the lead in 6bcd7d2. Second, of the fix round: nothing that was never sent is still charged (dial and TLS timeouts, a dead kept-alive connection, a CONNECT refusal, failed writes at several offsets, redirects, the stalled 429); the tightened guard and Settle hold; all eight of the reviewer's mutations were caught; three findings, fixed in a second round (e867ede, 492883d, 725fe92): on HTTP/2 a failed write after the request went out made a fully sent request 'not sent' and uncharged; the interrupted-call sweep could take a call still in flight when workers' timeouts or clocks differed (the late answer discarded, the turn failing INTERNAL pass after pass); a caller's RoundTripper that reports no try made every failure 'not sent'. Third, a narrow look at the second round's code only: no defect found (the HTTP/2 ping probe charged, HTTP/2 in the clear detected, a silent wrapper charged, every not-sent case still ErrNotSent; settle_by written at the one model reservation site and not movable by the application role; two runners with clocks 12 minutes apart give one assumed charge, the pause and no further call; the stop honoured; another tenant's sweep touches 0 rows); two low items closed in 4da770e: settle_by could be 'infinity' (check model_call_settle_by_bound, reserved_at <= settle_by <= reserved_at + 1 day; Reserve refuses a deadline beyond a day; a worker whose -model-timeout is above 23h58m50s does not start) and no test pinned that only a late settlement pauses (TestAgentRunnerWhoseCallWasSettledOtherwiseFailsItsTurn). As the lead gave it, and the code unit's report."
   },
   "decisions": {
     "owner_2026_12_10": {
@@ -74,9 +75,10 @@
     "a task that gets no further turn keeps a reserved call whose deadline had not passed (needs a job or an operator's command over Ledger.SettleInterrupted)",
     "tool calls left reserved by a kill are not covered (an05-1 and an05-4 leave one each in the scripted run)",
     "no start-up check of the schema or the grants",
-    "workers' clocks more than about 70 seconds apart: a call in flight is taken for interrupted; it ends in a pause (conflict), not in a loop",
-    "a line for AGENTS.md drafted by the code unit: the lead asks the owner; the archive does not edit AGENTS.md"
+    "workers' clocks more than about 70 seconds apart: a call in flight is taken for interrupted; it ends in a pause (conflict), not in a loop"
   ],
+  "agents_md": "the line for AGENTS.md drafted by the code unit was agreed by the owner on 2026-12-10 ('全部', to the lead's question) and added by the lead in 6bcd7d2 under 'Rules the reviewers enforce'; the archive unit did not edit AGENTS.md. AGENTS.md is not in the source manifest (which lists .go, .sql, .sh, .mod and .sum files and the Makefile), so the snapshot is code 4da770e's sources; the tree recorded is 4da770e plus 6bcd7d2's AGENTS.md",
+  "push": "the lead pushes after this commit; the pull request and its runs are read with gh and recorded in the next version",
   "known_limits": [
     "clock tolerance about 70 s (grace plus margin), where the first round's bound gave the timeout plus 70 s",
     "a stop arriving with the late answer leaves the pause to the next turn, which asks once more and is taken again before it pauses: two assumed charges (confirmed by running)",
