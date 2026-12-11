@@ -240,6 +240,17 @@ func TestAgentRunnerStoppedDuringAModelCallCutsItAndEndsTheTurn(t *testing.T) {
 		calls[0].Code != "TOOL_UNAVAILABLE" || calls[0].Cost != nil || calls[0].Retry {
 		t.Fatalf("ledger %+v", calls)
 	}
+	// Cut by our own stop, the call is paid by the task like any call of unknown outcome: it keeps its
+	// place among the model calls and its reservation is charged by assumption (owner decision
+	// 2026-12-10, point 2).
+	if charge, charged := calls[0].AssumedCharge(); !charged || !charge.IsZero() || calls[0].UnknownCause != executionevidence.CauseStop ||
+		calls[0].ChargeBasis != executionevidence.ChargeAssumedReservation || calls[0].ChargeRule != executionevidence.RuleUnknownCharge ||
+		!calls[0].AssumedAt.Equal(calls[0].SettledAt) {
+		t.Fatalf("the cut call %+v", calls[0])
+	}
+	if spend, ok, err := w.c.AI.Evidence.Spend(w.agent, "task.stop.m"); err != nil || !ok || spend.ModelCalls != 1 || spend.UnknownCalls != 1 {
+		t.Fatalf("spend %+v, %v", spend, err)
+	}
 	if strings.Contains(logs.String(), "model call failed") || strings.Contains(logs.String(), "agent turn failed") {
 		t.Fatalf("the runner's log:\n%s", logs.String())
 	}

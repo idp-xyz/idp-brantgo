@@ -107,6 +107,7 @@ func (f *fakeAI) RevokeDelegation(_ context.Context, c policy.RevokeDelegation) 
 func (f *fakeAI) ModelCalls(_ context.Context, id string) ([]executionevidence.Call, error) {
 	usd, _ := kernel.NewCurrency("USD", 2)
 	zero, _ := kernel.NewMoney(usd, 0)
+	cent, _ := kernel.NewMoney(usd, 1)
 	in := int64(120)
 	return []executionevidence.Call{{CallID: "call.1", TaskID: id, Seq: 1, Kind: "model", State: "succeeded", ActorID: "agent.1",
 		Bundle: executionevidence.Ref{BundleID: "q01.agent", SHA256: strings.Repeat("b", 64)}, ModelRequested: "scripted", Reserved: zero,
@@ -114,7 +115,15 @@ func (f *fakeAI) ModelCalls(_ context.Context, id string) ([]executionevidence.C
 		{CallID: "call.2", TaskID: id, Seq: 2, Kind: "tool", State: "failed", ActorID: "agent.1", ToolCommand: "quote.save_draft",
 			Bundle: executionevidence.Ref{BundleID: "q01.agent", SHA256: strings.Repeat("b", 64)}, Reserved: zero, Cost: &zero,
 			ReservedAt: time.Date(2026, 11, 13, 8, 0, 1, 0, time.UTC), Code: kernel.CodeReferenceInvalid,
-			RefusalPath: "/args/data/currency_ref/kind", RefusalReason: "The reference is not of the kind its field takes"}}, nil
+			RefusalPath: "/args/data/currency_ref/kind", RefusalReason: "The reference is not of the kind its field takes"},
+		// A model call of unknown outcome, charged its reservation by assumption (owner decision
+		// 2026-12-10).
+		{CallID: "call.3", TaskID: id, Seq: 3, Kind: "model", State: "unknown", ActorID: "agent.1", ModelRequested: "scripted",
+			Bundle: executionevidence.Ref{BundleID: "q01.agent", SHA256: strings.Repeat("b", 64)}, Reserved: cent,
+			ReservedAt: time.Date(2026, 11, 13, 8, 0, 2, 0, time.UTC), SettleBy: time.Date(2026, 11, 13, 8, 3, 12, 0, time.UTC),
+			Code: "TOOL_UNAVAILABLE", SettledAt: time.Date(2026, 11, 13, 8, 2, 2, 0, time.UTC),
+			UnknownCause: executionevidence.CauseTimeout, ChargeBasis: executionevidence.ChargeAssumedReservation,
+			ChargeRule: executionevidence.RuleUnknownCharge, AssumedAt: time.Date(2026, 11, 13, 8, 2, 2, 0, time.UTC)}}, nil
 }
 
 // RunStep plays the execution entry: it records the step, sends the command with the action's key
@@ -319,12 +328,27 @@ func TestAICommandsAndReads(t *testing.T) {
 	}
 	a = call(t, h, "GET", "/api/brant/v1/ai/tasks/task.1/model_calls", "Bearer good", "")
 	calls, _ := a.body["calls"].([]any)
-	if a.status != 200 || len(calls) != 2 {
+	if a.status != 200 || len(calls) != 3 {
 		t.Fatalf("%d %v", a.status, a.body)
 	}
 	c := calls[0].(map[string]any)
 	if c["reserved"].(map[string]any)["amount"] != "0.00" || c["input_tokens"] != float64(120) || c["bundle_id"] != "q01.agent" ||
 		c["reserved_at"] != "2026-11-13T08:00:00.000000Z" || c["refusal_path"] != nil || c["refusal_reason"] != nil {
+		t.Fatalf("%v", c)
+	}
+	// A call of a known outcome has no member of an assumed charge.
+	for _, member := range []string{"unknown_cause", "assumed_charge", "charge_basis", "charge_rule", "assumed_at", "settle_by"} {
+		if _, has := c[member]; has {
+			t.Fatalf("a succeeded call has %s: %v", member, c)
+		}
+	}
+	// A call of unknown outcome has no cost: it states the charge assumed for it, apart, with the
+	// cause, the basis, the rule and the time.
+	c = calls[2].(map[string]any)
+	if _, has := c["cost"]; has || c["state"] != "unknown" || c["unknown_cause"] != "timeout" || c["charge_basis"] != "assumed_reservation" ||
+		c["charge_rule"] != "ai.unknown_call_charge.v1" || c["assumed_at"] != "2026-11-13T08:02:02.000000Z" ||
+		c["assumed_charge"].(map[string]any)["amount"] != "0.01" || c["assumed_charge"].(map[string]any)["currency"] != "USD" ||
+		c["reserved"].(map[string]any)["amount"] != "0.01" || c["settle_by"] != "2026-11-13T08:03:12.000000Z" {
 		t.Fatalf("%v", c)
 	}
 	// A refused tool call shows where and why it was refused (S4 G3).

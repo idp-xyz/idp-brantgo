@@ -515,38 +515,7 @@ func (t *trial) collect(ctx context.Context) {
 		t.save("verifications.json", vs)
 	}
 	if mc, err := clerk.get(ctx, "/api/brant/v1/ai/tasks/"+taskID+"/model_calls"); err == nil {
-		c := CostRecord{Currency: "USD"}
-		var cost int64
-		for _, x := range list(mc["calls"]) {
-			switch str(dig(x, "kind")) {
-			case "model":
-				c.ModelCalls++
-				c.InputTokens += num(dig(x, "input_tokens"))
-				c.OutputTokens += num(dig(x, "output_tokens"))
-				if p := str(dig(x, "profile_id")); p != "" && !slices.Contains(c.Profiles, p) {
-					c.Profiles = append(c.Profiles, p)
-				}
-				if m := str(dig(x, "model_returned")); m != "" && !slices.Contains(c.Returned, m) {
-					c.Returned = append(c.Returned, m)
-				}
-			default:
-				c.ToolCalls++
-			}
-			if dig(x, "retry") == true {
-				c.Retries++
-			}
-			switch str(dig(x, "state")) {
-			case "failed":
-				c.Failed++
-			case "unavailable":
-				c.Unavailable++
-			}
-			if cur := str(dig(x, "cost", "currency")); cur != "" {
-				c.Currency = cur
-			}
-			cost += minorOf(str(dig(x, "cost", "amount")))
-		}
-		c.Cost = formatMinor(cost)
+		c := costOf(list(mc["calls"]))
 		t.rec.Cost = c
 		t.save("model_calls.json", mc)
 	}
@@ -619,4 +588,48 @@ func (t *trial) save(name string, v any) {
 	if raw, err := json.MarshalIndent(v, "", "  "); err == nil {
 		_ = os.WriteFile(filepath.Join(t.dir, name), raw, 0o644)
 	}
+}
+
+// costOf is the cost record of a task's ledger calls as ai.model_call.list returns them.
+func costOf(calls []any) CostRecord {
+	c := CostRecord{Currency: "USD"}
+	var cost, assumed int64
+	for _, x := range calls {
+		switch str(dig(x, "kind")) {
+		case "model":
+			c.ModelCalls++
+			c.InputTokens += num(dig(x, "input_tokens"))
+			c.OutputTokens += num(dig(x, "output_tokens"))
+			if p := str(dig(x, "profile_id")); p != "" && !slices.Contains(c.Profiles, p) {
+				c.Profiles = append(c.Profiles, p)
+			}
+			if m := str(dig(x, "model_returned")); m != "" && !slices.Contains(c.Returned, m) {
+				c.Returned = append(c.Returned, m)
+			}
+		default:
+			c.ToolCalls++
+		}
+		if dig(x, "retry") == true {
+			c.Retries++
+		}
+		switch str(dig(x, "state")) {
+		case "failed":
+			c.Failed++
+		case "unavailable":
+			c.Unavailable++
+		case "unknown":
+			// Charged by assumption, never part of the known cost.
+			c.Unknown++
+			assumed += minorOf(str(dig(x, "assumed_charge", "amount")))
+		}
+		if cur := str(dig(x, "cost", "currency")); cur != "" {
+			c.Currency = cur
+		}
+		cost += minorOf(str(dig(x, "cost", "amount")))
+	}
+	c.Cost = formatMinor(cost)
+	if c.Unknown > 0 {
+		c.AssumedCost = formatMinor(assumed)
+	}
+	return c
 }

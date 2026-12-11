@@ -238,6 +238,95 @@ func TestModelServiceDidNotRun(t *testing.T) {
 	}
 }
 
+// The class word of a failed model call when the worker log has none: from the ledger's state and,
+// for an unknown outcome, the cause it records (owner decision 2026-12-10: a request that was sent
+// and not answered whole is unknown too, and is not a timeout).
+func TestLedgerModelClassReadsTheCauseOfAnUnknownCall(t *testing.T) {
+	for _, c := range []struct{ state, cause, want string }{
+		{"unknown", "timeout", "timeout"},
+		{"unknown", "", "timeout"},
+		{"unknown", "not_recorded", "timeout"},
+		{"unknown", "incomplete_answer", "incomplete"},
+		{"unknown", "stop", "stopped"},
+		{"unknown", "interrupted", "interrupted"},
+		{"unavailable", "", "unavailable"},
+		{"failed", "", "refused"},
+		{"succeeded", "", ""},
+	} {
+		if got := ledgerModelClass(c.state, c.cause); got != c.want {
+			t.Errorf("%s/%s: %q, want %q", c.state, c.cause, got, c.want)
+		}
+	}
+}
+
+// The cost record keeps what is known and what is assumed apart: the known cost is the sum of the
+// calls' costs, and a call of unknown outcome adds to unknown_calls and assumed_cost only. A trial
+// without such a call has neither member, so its record is what it was before the ledger charged
+// unknown calls by assumption.
+func TestCostRecordKeepsAssumedChargesApart(t *testing.T) {
+	money := func(amount string) map[string]any {
+		return map[string]any{"currency": "USD", "minor_units": float64(2), "amount": amount}
+	}
+	known := []any{
+		map[string]any{"kind": "model", "state": "succeeded", "profile_id": "p", "model_returned": "m", "input_tokens": float64(10),
+			"output_tokens": float64(5), "cost": money("0.02"), "reserved": money("0.05")},
+		map[string]any{"kind": "model", "state": "unavailable", "retry": true, "cost": money("0.00"), "reserved": money("0.05")},
+		map[string]any{"kind": "tool", "state": "failed", "tool_command": "rfq.save_draft", "cost": money("0.00"), "reserved": money("0.00")},
+	}
+	c := costOf(known)
+	raw, err := json.Marshal(c)
+	if err != nil || c.ModelCalls != 2 || c.ToolCalls != 1 || c.Retries != 1 || c.Failed != 1 || c.Unavailable != 1 || c.Unknown != 0 ||
+		c.Cost != "0.02" || c.AssumedCost != "" || strings.Contains(string(raw), "unknown_calls") || strings.Contains(string(raw), "assumed_cost") {
+		t.Fatalf("%+v %s %v", c, raw, err)
+	}
+	unknown := append(known,
+		map[string]any{"kind": "model", "state": "unknown", "unknown_cause": "timeout", "assumed_charge": money("0.05"), "reserved": money("0.05")},
+		map[string]any{"kind": "model", "state": "unknown", "unknown_cause": "incomplete_answer", "retry": true, "assumed_charge": money("0.05"),
+			"reserved": money("0.05")})
+	c = costOf(unknown)
+	if c.ModelCalls != 4 || c.Retries != 2 || c.Unknown != 2 || c.Cost != "0.02" || c.AssumedCost != "0.10" || c.Failed != 1 || c.Unavailable != 1 ||
+		c.InputTokens != 10 || c.OutputTokens != 5 {
+		t.Fatalf("%+v", c)
+	}
+}
+
+// The family sums, the totals and the summary say what the run's unknown calls were charged by
+// assumption, beside the known cost and never in it; a run without an unknown call has none of
+// those members and not the line, so its report.json and summary.md are what they were.
+func TestFamilyAndTotalCostKeepAssumedChargesApart(t *testing.T) {
+	families := []*family{{name: "normal", design: []string{"BRC-001"}, goal: "g", expected: "e"},
+		{name: "an03", design: []string{"AN03"}, goal: "g", expected: "e"}}
+	trial := func(fam string, n int, c CostRecord) *TrialRecord {
+		return &TrialRecord{Family: fam, Trial: n, Pass: true, Outcome: "completed", Lifecycle: "completed", Cost: c}
+	}
+	without := &EvalRun{Trials: []*TrialRecord{trial("normal", 1, CostRecord{ModelCalls: 3, Cost: "0.02"}),
+		trial("an03", 1, CostRecord{ModelCalls: 2, Cost: "0.01"})}}
+	without.summarize(families)
+	raw, err := json.Marshal(without)
+	if err != nil || without.Totals.Cost != "0.03" || without.Totals.UnknownCalls != 0 || without.Totals.AssumedCost != "" ||
+		strings.Contains(string(raw), "unknown_calls") || strings.Contains(string(raw), "assumed_cost") ||
+		strings.Contains(without.markdown(), "unknown outcome") {
+		t.Fatalf("a run without an unknown call: %+v %v\n%s", without.Totals, err, raw)
+	}
+
+	with := &EvalRun{Trials: []*TrialRecord{
+		trial("normal", 1, CostRecord{ModelCalls: 3, Cost: "0.02", Unknown: 1, AssumedCost: "0.05"}),
+		trial("normal", 2, CostRecord{ModelCalls: 4, Cost: "0.03", Unknown: 2, AssumedCost: "0.10"}),
+		trial("an03", 1, CostRecord{ModelCalls: 2, Cost: "0.01"})}}
+	with.summarize(families)
+	normal, an03 := with.Families[0], with.Families[1]
+	if normal.Cost != "0.05" || normal.UnknownCalls != 3 || normal.AssumedCost != "0.15" || an03.Cost != "0.01" || an03.UnknownCalls != 0 ||
+		an03.AssumedCost != "" || with.Totals.Cost != "0.06" || with.Totals.UnknownCalls != 3 || with.Totals.AssumedCost != "0.15" ||
+		with.Totals.ModelCalls != 9 {
+		t.Fatalf("%+v %+v %+v", normal, an03, with.Totals)
+	}
+	md := with.markdown()
+	if !strings.Contains(md, "cost 0.06,") || !strings.Contains(md, "3 model calls of unknown outcome") ||
+		!strings.Contains(md, "charged 0.15 by assumption") || !strings.Contains(md, "not part of it: normal 3 (0.15).") {
+		t.Fatalf("summary:\n%s", md)
+	}
+}
+
 func TestPhaseCommittedNothing(t *testing.T) {
 	tr := &trial{rec: &TrialRecord{Phases: []PhaseRecord{{Name: "revise", Diagnosis: "no write: the phase ended with the task waiting_input after 5 model calls and 0 tool calls, and committed no action"}}}}
 	err := tr.phaseCommittedNothing("revise", "quote.save_draft")

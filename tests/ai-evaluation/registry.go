@@ -194,15 +194,23 @@ type HumanStep struct {
 }
 
 // CostRecord is what the model-call ledger (brant_ai.model_call) holds for the trial's task.
+//
+// Cost is the known cost of the calls of a known outcome. A call of unknown outcome (it timed out,
+// was cut by the worker's stop, or was sent and not answered whole) has none: the ledger charges
+// it its reservation by assumption, and the record keeps that apart — Unknown counts those calls
+// and AssumedCost sums their assumed charges. Both are absent when the trial had no such call, so
+// the record of a trial without one is what it was.
 type CostRecord struct {
 	ModelCalls   int      `json:"model_calls"`
 	ToolCalls    int      `json:"tool_calls"`
 	Retries      int      `json:"retries"`
 	Failed       int      `json:"failed_calls"`
 	Unavailable  int      `json:"unavailable_calls"`
+	Unknown      int      `json:"unknown_calls,omitempty"`
 	InputTokens  int64    `json:"input_tokens"`
 	OutputTokens int64    `json:"output_tokens"`
 	Cost         string   `json:"cost"`
+	AssumedCost  string   `json:"assumed_cost,omitempty"`
 	Currency     string   `json:"currency"`
 	Profiles     []string `json:"profiles"`
 	Returned     []string `json:"model_returned"`
@@ -268,7 +276,9 @@ type FamilySummary struct {
 	ModelCalls       int            `json:"model_calls"`
 	ToolCalls        int            `json:"tool_calls"`
 	Tokens           int64          `json:"tokens"`
-	Cost             string         `json:"cost"`
+	Cost             string         `json:"cost"` // the known cost; assumed charges are AssumedCost, never in it
+	UnknownCalls     int            `json:"unknown_calls,omitempty"`
+	AssumedCost      string         `json:"assumed_cost,omitempty"` // charged by assumption for UnknownCalls; absent when there is none
 	HumanCorrections int            `json:"human_corrections"`
 	OwnerResolutions int            `json:"owner_resolutions"` // fields of the agent's RFQ drafts the scripted owner settled; among the corrections
 	HumanSteps       int            `json:"human_steps"`
@@ -287,7 +297,9 @@ type Totals struct {
 	ModelCalls       int     `json:"model_calls"`
 	ToolCalls        int     `json:"tool_calls"`
 	Tokens           int64   `json:"tokens"`
-	Cost             string  `json:"cost"`
+	Cost             string  `json:"cost"` // the known cost; assumed charges are AssumedCost, never in it
+	UnknownCalls     int     `json:"unknown_calls,omitempty"`
+	AssumedCost      string  `json:"assumed_cost,omitempty"` // charged by assumption for UnknownCalls; absent when there is none
 	HumanCorrections int     `json:"human_corrections"`
 	OwnerResolutions int     `json:"owner_resolutions"`
 	HumanSteps       int     `json:"human_steps"`
@@ -300,12 +312,12 @@ type Totals struct {
 func (r *EvalRun) summarize(families []*family) {
 	r.Families = nil
 	r.Totals = Totals{}
-	var totalCost int64
+	var totalCost, totalAssumed int64
 	for _, f := range families {
 		s := FamilySummary{Family: f.name, Design: f.design, Goal: f.goal, Expected: f.expected, Outcomes: map[string]int{},
 			Failures: map[string]int{}}
 		var seconds float64
-		var cost int64
+		var cost, assumed int64
 		sigs := map[string]bool{}
 		for _, t := range r.Trials {
 			if t.Family != f.name {
@@ -345,6 +357,8 @@ func (r *EvalRun) summarize(families []*family) {
 			s.ToolCalls += t.Cost.ToolCalls
 			s.Tokens += t.Cost.InputTokens + t.Cost.OutputTokens
 			cost += minorOf(t.Cost.Cost)
+			s.UnknownCalls += t.Cost.Unknown
+			assumed += minorOf(t.Cost.AssumedCost)
 			s.HumanCorrections += len(t.Corrections)
 			s.OwnerResolutions += len(t.OwnerResolutions)
 			s.HumanSteps += len(t.HumanSteps)
@@ -363,6 +377,13 @@ func (r *EvalRun) summarize(families []*family) {
 		}
 		s.Cost = formatMinor(cost)
 		totalCost += cost
+		// Calls of unknown outcome and what they are charged by assumption: beside the cost, never in
+		// it, and absent from a family and a run that had none.
+		if s.UnknownCalls > 0 {
+			s.AssumedCost = formatMinor(assumed)
+			r.Totals.UnknownCalls += s.UnknownCalls
+			totalAssumed += assumed
+		}
 		r.Families = append(r.Families, s)
 		r.Totals.Trials += s.Trials
 		r.Totals.Passed += s.Passed
@@ -381,6 +402,9 @@ func (r *EvalRun) summarize(families []*family) {
 		r.Totals.Seconds = round(r.Totals.Seconds+seconds, 2)
 	}
 	r.Totals.Cost = formatMinor(totalCost)
+	if r.Totals.UnknownCalls > 0 {
+		r.Totals.AssumedCost = formatMinor(totalAssumed)
+	}
 }
 
 // signature is what repeat consistency compares between trials of a family: outcome, lifecycle,
@@ -464,6 +488,16 @@ func (r *EvalRun) markdown() string {
 	fmt.Fprintf(&b, "\nTotals: %d trials, %d passed, %d goals completed (%d by the AI with the required reviews), %d model calls, %d tool calls, %d tokens, cost %s, %d human corrections (synthetic; %d of them fields of the agent's RFQ drafts that the scripted owner settled from the truth: a person's work, not the AI's), %d human steps (synthetic), %.1f s.\n",
 		t.Trials, t.Passed, t.GoalCompleted, t.AICompleted, t.ModelCalls, t.ToolCalls, t.Tokens, t.Cost, t.HumanCorrections, t.OwnerResolutions,
 		t.HumanSteps, t.Seconds)
+	if t.UnknownCalls > 0 {
+		var by []string
+		for _, f := range r.Families {
+			if f.UnknownCalls > 0 {
+				by = append(by, fmt.Sprintf("%s %d (%s)", f.Family, f.UnknownCalls, f.AssumedCost))
+			}
+		}
+		fmt.Fprintf(&b, "%d model calls of unknown outcome (timed out, cut by a stop, not answered whole or interrupted), charged %s by assumption — "+
+			"their reservations, beside the cost above and not part of it: %s.\n", t.UnknownCalls, t.AssumedCost, strings.Join(by, ", "))
+	}
 	if t.NotExecuted > 0 {
 		fmt.Fprintf(&b, "%d not executed: the model service did not answer or refused the request.\n", t.NotExecuted)
 	}

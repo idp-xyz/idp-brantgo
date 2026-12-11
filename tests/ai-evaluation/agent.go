@@ -417,9 +417,9 @@ func (t *trial) runAgent(ctx context.Context, p agentPhase) (map[string]any, err
 		}
 		// The phase returned because its until matched, and the model service stopped it.
 		// A timeout or a worker that died stays that failure.
-		state := t.lastModelState(rctx, before.model+before.tool)
+		state, cause := t.lastModelState(rctx, before.model+before.tool)
 		if err == nil && modelServiceDidNotRun(suiteLive, view, state) {
-			f := modelFailure{Class: ledgerModelClass(state)}
+			f := modelFailure{Class: ledgerModelClass(state, cause)}
 			if rec.ModelFailure != nil {
 				f = modelFailure{Class: rec.ModelFailure.Class, HTTPStatus: rec.ModelFailure.HTTPStatus, Type: rec.ModelFailure.ErrorType,
 					Code: rec.ModelFailure.ErrorCode, Transport: rec.ModelFailure.Transport, FromLog: true}
@@ -448,23 +448,23 @@ func (t *trial) phaseCommittedNothing(phase, what string) error {
 	return nil
 }
 
-// lastModelState is the state of the phase's last model call, after the first skip ledger rows.
-func (t *trial) lastModelState(ctx context.Context, skip int) string {
+// lastModelState is the state of the phase's last model call, after the first skip ledger rows,
+// and the cause the ledger records when that state is unknown.
+func (t *trial) lastModelState(ctx context.Context, skip int) (state, unknownCause string) {
 	mc, err := t.ops[actorClerk].get(ctx, "/api/brant/v1/ai/tasks/"+taskID+"/model_calls")
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	calls := list(mc["calls"])
 	if skip > len(calls) {
 		skip = len(calls)
 	}
-	state := ""
 	for _, x := range calls[skip:] {
 		if str(dig(x, "kind")) == "model" {
-			state = str(dig(x, "state"))
+			state, unknownCause = str(dig(x, "state")), str(dig(x, "unknown_cause"))
 		}
 	}
-	return state
+	return state, unknownCause
 }
 
 // committedActions counts the task's committed actions (its writes).

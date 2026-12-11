@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -156,6 +157,10 @@ func TestReservationsAndOutcomesAreChecked(t *testing.T) {
 		{TaskID: "t.1", TaskVersion: 1, Kind: KindTool, Bundle: ref, Profile: &p, ToolCommand: "x.y"},
 		{TaskID: "t.1", TaskVersion: 1, Kind: "other", Bundle: ref, ToolCommand: "x.y"},
 		{TaskID: "t.1", TaskVersion: 1, Kind: KindTool, Bundle: Ref{BundleID: "b"}, ToolCommand: "x.y"},
+		// Only a model call has a deadline for its settlement, and it lies after the reservation.
+		{TaskID: "t.1", TaskVersion: 1, Kind: KindTool, Bundle: ref, ToolCommand: "x.y", SettleWithin: time.Minute},
+		{TaskID: "t.1", TaskVersion: 1, Kind: KindModel, Bundle: ref, Profile: &p, PromptSHA: ok.PromptSHA, SettleWithin: -time.Second},
+		{TaskID: "t.1", TaskVersion: 1, Kind: KindModel, Bundle: ref, Profile: &p, PromptSHA: ok.PromptSHA, SettleWithin: MaxSettleWithin + time.Second},
 	}
 	for i, r := range bad {
 		if err := r.check(); !errors.Is(err, ErrInvalid) {
@@ -171,6 +176,13 @@ func TestReservationsAndOutcomesAreChecked(t *testing.T) {
 		"reserved":             {State: StateReserved, Cost: &zero},
 		"negative":             {State: StateSucceeded, Cost: &neg},
 		"unavailable, no code": {State: StateUnavailable, Cost: &zero},
+		// An unknown outcome names why it is unknown, and only an unknown outcome does; the cause of
+		// the rows that were recorded before the ledger kept it is never written by a settlement.
+		"unknown without a cause":      {State: StateUnknown},
+		"unknown, cause not recorded":  {State: StateUnknown, UnknownCause: CauseNotRecorded},
+		"unknown, a cause of its own":  {State: StateUnknown, UnknownCause: "lost"},
+		"unknown, interrupted":         {State: StateUnknown, UnknownCause: CauseInterrupted}, // SettleInterrupted's, not a settlement's
+		"a known outcome with a cause": {State: StateUnavailable, Code: "TOOL_UNAVAILABLE", Cost: &zero, UnknownCause: CauseTimeout},
 		// S4 G3: where and why a call was refused is a refused call's only; the path is a plain
 		// pointer, the reason at most 200 characters.
 		"a refusal's path on a success":  {State: StateSucceeded, Cost: &zero, RefusalPath: "/args/id"},
@@ -191,6 +203,49 @@ func TestReservationsAndOutcomesAreChecked(t *testing.T) {
 	}
 	if CallID("t.1", 1) == CallID("t.1", 2) || CallID("t.1", 1) == CallID("t.2", 1) || !kernel.ValidIdentifier(CallID("t.1", 1)) {
 		t.Fatal("call IDs")
+	}
+	for _, cause := range []string{CauseTimeout, CauseStop, CauseIncompleteAnswer} {
+		if err := (Outcome{State: StateUnknown, Code: "TOOL_UNAVAILABLE", UnknownCause: cause}).check(); err != nil {
+			t.Errorf("unknown for %s: %v", cause, err)
+		}
+	}
+}
+
+// Owner decision 2026-12-10 (RuleUnknownCharge): a call of unknown outcome is charged its
+// reservation by assumption, and the three parts of a task's cost are never mixed. Only a call in
+// state unknown has an assumed charge: one still reserved is open, one of a known outcome has its
+// cost.
+func TestAnUnknownCallIsChargedItsReservationByAssumption(t *testing.T) {
+	usd := kernel.MustCurrency("USD", 2)
+	money := func(minor int64) kernel.Money {
+		m, err := kernel.NewMoney(usd, minor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	three, one := money(3), money(1)
+	for state, want := range map[string]bool{StateUnknown: true, StateReserved: false, StateSucceeded: false, StateFailed: false,
+		StateUnavailable: false, StateWaiting: false} {
+		c := Call{State: state, Reserved: three}
+		switch state {
+		case StateUnknown:
+			c.UnknownCause, c.ChargeBasis, c.ChargeRule = CauseTimeout, ChargeAssumedReservation, RuleUnknownCharge
+		case StateReserved:
+		default:
+			c.Cost = &one
+		}
+		charge, ok := c.AssumedCharge()
+		if ok != want || (ok && charge.MinorString() != "3") {
+			t.Errorf("%s: assumed charge %v, %t", state, charge, ok)
+		}
+	}
+	s := Spend{Settled: money(5), Assumed: money(3), Open: money(2)}
+	if s.Total().MinorString() != "10" {
+		t.Fatalf("total %s", s.Total())
+	}
+	if !kernel.ValidIdentifier(RuleUnknownCharge) {
+		t.Fatal("the rule's identifier")
 	}
 }
 

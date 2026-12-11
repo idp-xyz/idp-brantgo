@@ -2214,6 +2214,27 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "assumed_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "assumed_charge": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "currency": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "minor_units": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "bundle_id": {
                             "minLength": 1,
                             "type": "string"
@@ -2223,6 +2244,14 @@
                             "type": "string"
                           },
                           "call_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "charge_basis": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "charge_rule": {
                             "minLength": 1,
                             "type": "string"
                           },
@@ -2327,6 +2356,10 @@
                           "seq": {
                             "type": "integer"
                           },
+                          "settle_by": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "settled_at": {
                             "minLength": 1,
                             "type": "string"
@@ -2339,6 +2372,10 @@
                             "type": "integer"
                           },
                           "tool_command": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unknown_cause": {
                             "minLength": 1,
                             "type": "string"
                           }
@@ -2417,7 +2454,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "The model and tool calls of a task in order: reservation, outcome, the model ID as returned, prompt/input/output hashes, tokens, latency, cost, the action a tool call ran and, for a refused tool call, the code, the request path and the refusing context's static reason (ai.model_call.list; no prompt or output content)",
+        "summary": "The model and tool calls of a task in order: reservation, outcome, the model ID as returned, prompt/input/output hashes, tokens, latency, cost, the action a tool call ran and, for a refused tool call, the code, the request path and the refusing context's static reason; a call of unknown outcome has no cost and states its cause, the charge assumed for it (its reservation), the basis, the rule and when; a model call states until when its runner settles it (ai.model_call.list; no prompt or output content)",
         "tags": [
           "ai"
         ]

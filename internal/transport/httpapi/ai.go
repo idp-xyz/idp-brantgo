@@ -129,7 +129,7 @@ var aiReads = []readRoute{
 	{"/api/brant/v1/ai/proposals/{id}", "ai.proposal.get", "ai",
 		"The request an AI agent proposed and a person is asked to approve with an approval grant: the command, the arguments of the request as the agent made them (without the idempotency key), its hash, the object and version a grant binds, the delegation, the status (pending, sending, sent, refused, void) and, once settled, the refusal's code and path or the TSK action that committed it (ai.proposal.get)", []string{"id"}, false},
 	{"/api/brant/v1/ai/tasks/{id}/model_calls", "ai.model_call.list", "ai",
-		"The model and tool calls of a task in order: reservation, outcome, the model ID as returned, prompt/input/output hashes, tokens, latency, cost, the action a tool call ran and, for a refused tool call, the code, the request path and the refusing context's static reason (ai.model_call.list; no prompt or output content)", []string{"id"}, false},
+		"The model and tool calls of a task in order: reservation, outcome, the model ID as returned, prompt/input/output hashes, tokens, latency, cost, the action a tool call ran and, for a refused tool call, the code, the request path and the refusing context's static reason; a call of unknown outcome has no cost and states its cause, the charge assumed for it (its reservation), the basis, the rule and when; a model call states until when its runner settles it (ai.model_call.list; no prompt or output content)", []string{"id"}, false},
 	{"/api/brant/v1/ai/execution_bundles/{id}/{sha256}", "ai.execution_bundle.get", "ai",
 		"A recorded ExecutionBundle by its ID and the SHA-256 of its canonical JSON, with that canonical document (ai.execution_bundle.get)", []string{"id", "sha256"}, false},
 }
@@ -190,6 +190,17 @@ func moneyOf(m kernel.Money) moneyView {
 }
 
 // callView is one model or tool call of a task (executionevidence.Call).
+//
+// Cost is the call's known cost and is absent for a call of unknown outcome. Such a call (state
+// unknown) is charged its reservation by assumption, and says so in members of its own, never in
+// Cost: UnknownCause (timeout, stop, incomplete_answer, interrupted; not_recorded for a call
+// recorded before the ledger kept the cause), AssumedCharge (the amount: the reservation),
+// ChargeBasis (assumed_reservation), ChargeRule (the rule) and AssumedAt. No other call has any of
+// the five, and an unknown call stays one: nothing settles it later.
+//
+// SettleBy is a model call's own deadline, stated by the runner that reserved it: a call still
+// reserved after it was never settled by that runner, and the next turn on the task records it as
+// unknown, cause interrupted. Absent for a tool call and for a call reserved without one.
 type callView struct {
 	CallID         string     `json:"call_id"`
 	Seq            int        `json:"seq"`
@@ -207,6 +218,7 @@ type callView struct {
 	ToolCommand    string     `json:"tool_command,omitempty"`
 	Reserved       moneyView  `json:"reserved"`
 	ReservedAt     string     `json:"reserved_at"`
+	SettleBy       string     `json:"settle_by,omitempty"`
 	ModelReturned  string     `json:"model_returned,omitempty"`
 	InputSHA256    string     `json:"input_sha256,omitempty"`
 	OutputSHA256   string     `json:"output_sha256,omitempty"`
@@ -220,6 +232,11 @@ type callView struct {
 	RefusalReason  string     `json:"refusal_reason,omitempty"`
 	Cost           *moneyView `json:"cost,omitempty"`
 	SettledAt      string     `json:"settled_at,omitempty"`
+	UnknownCause   string     `json:"unknown_cause,omitempty"`
+	AssumedCharge  *moneyView `json:"assumed_charge,omitempty"`
+	ChargeBasis    string     `json:"charge_basis,omitempty"`
+	ChargeRule     string     `json:"charge_rule,omitempty"`
+	AssumedAt      string     `json:"assumed_at,omitempty"`
 }
 
 // modelCalls answers GET /api/brant/v1/ai/tasks/<task_id>/model_calls.
@@ -236,10 +253,21 @@ func (s *server) modelCalls(w http.ResponseWriter, r *http.Request) {
 			ModelRequested: c.ModelRequested, PromptSHA256: c.PromptSHA256, ToolCommand: c.ToolCommand, Reserved: moneyOf(c.Reserved),
 			ReservedAt: timestamp(c.ReservedAt), ModelReturned: c.ModelReturned, InputSHA256: c.InputSHA256, OutputSHA256: c.OutputSHA256,
 			InputTokens: c.InputTokens, OutputTokens: c.OutputTokens, LatencyMS: c.LatencyMS, FinishReason: c.FinishReason,
-			ActionID: c.ActionID, Code: c.Code, RefusalPath: c.RefusalPath, RefusalReason: c.RefusalReason}
+			ActionID: c.ActionID, Code: c.Code, RefusalPath: c.RefusalPath, RefusalReason: c.RefusalReason,
+			UnknownCause: c.UnknownCause, ChargeBasis: c.ChargeBasis, ChargeRule: c.ChargeRule}
 		if c.Cost != nil {
 			m := moneyOf(*c.Cost)
 			v.Cost = &m
+		}
+		if charge, ok := c.AssumedCharge(); ok {
+			m := moneyOf(charge)
+			v.AssumedCharge = &m
+		}
+		if !c.AssumedAt.IsZero() {
+			v.AssumedAt = timestamp(c.AssumedAt)
+		}
+		if !c.SettleBy.IsZero() {
+			v.SettleBy = timestamp(c.SettleBy)
 		}
 		if !c.SettledAt.IsZero() {
 			v.SettledAt = timestamp(c.SettledAt)

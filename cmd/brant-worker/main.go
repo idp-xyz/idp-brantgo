@@ -85,7 +85,7 @@ func defineAgentFlags() agentFlags {
 		name:    flag.String("model-name", "", "model name (default scripted-q01-v1 or qwen3.8-flash-next-iq3_xxs)"),
 		baseURL: flag.String("model-base-url", "http://127.0.0.1:8080", "base URL of the OpenAI-compatible service"),
 		keyEnv:  flag.String("model-key-env", "IDP_BRANT_MODEL_API_KEY", "environment variable holding the service's optional bearer key"),
-		timeout: flag.Duration("model-timeout", 2*time.Minute, "timeout of one model call"),
+		timeout: flag.Duration("model-timeout", 2*time.Minute, "timeout of one model call (a model call this worker reserves and does not settle within it, the stop grace and a minute is taken for interrupted)"),
 	}
 }
 
@@ -115,7 +115,7 @@ func (f agentFlags) config(logger *slog.Logger) (bootstrap.AgentConfig, error) {
 		return bootstrap.AgentConfig{}, err
 	}
 	return bootstrap.AgentConfig{Scopes: scopes, Agents: agents, Model: m, Profile: profile, Accepts: split(*f.accepts),
-		MaxSteps: *f.steps, Logger: logger, TraceDir: *f.trace, TraceSecrets: []string{mc.APIKey}}, nil
+		MaxSteps: *f.steps, Logger: logger, TraceDir: *f.trace, TraceSecrets: []string{mc.APIKey}, ModelTimeout: mc.Timeout}, nil
 }
 
 // stopOnSignal returns a context that ends at the first SIGINT or SIGTERM. The signals' default
