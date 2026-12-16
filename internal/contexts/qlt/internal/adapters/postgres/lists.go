@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/qlt/internal/domain/inspection"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -49,6 +50,8 @@ type InspectionFilter struct {
 	Status, SubjectKind, SubjectID, SubjectLineID, SupplierID, OrderID, Number, Search string
 	Nonconforming                                                                      bool
 	From, Until                                                                        *time.Time
+	// IDs, when not nil, keeps the rows with these IDs: the audited read of a page that was scanned.
+	IDs []string
 }
 
 // InspectionListRow is one inspection of a list: the stored row without its bindings' hashes,
@@ -83,6 +86,9 @@ func ListInspections(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	if f.Until != nil {
 		w.Add("inspected_at < " + w.Arg(*f.Until))
 	}
+	if f.IDs != nil {
+		w.Add("inspection_id = ANY (" + w.Arg(f.IDs) + ")")
+	}
 	w.Sees(s, "owner_actor_id", "owner_team_id")
 	w.After(s, "recorded_at", "inspection_id")
 	rows, err := exec.Query(ctx, `SELECT inspection_id, coalesce(number, ''), status, row_version, subject_kind, subject_id, subject_line_id,
@@ -111,6 +117,8 @@ func ListInspections(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 // releases judged on that inspection.
 type ReleaseFilter struct {
 	Status, SubjectKind, SubjectID, SubjectLineID, SupplierID, OrderID, InspectionID, Search string
+	// IDs, when not nil, keeps the rows with these IDs: the audited read of a page that was scanned.
+	IDs []string
 }
 
 // ReleaseListRow is one release of a list: the stored row without its bindings' hashes, the
@@ -137,6 +145,9 @@ func ListReleases(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	if f.Search != "" {
 		w.Contains(f.Search, "release_id")
 	}
+	if f.IDs != nil {
+		w.Add("release_id = ANY (" + w.Arg(f.IDs) + ")")
+	}
 	w.Sees(s, "owner_actor_id", "owner_team_id")
 	w.After(s, "granted_at", "release_id")
 	rows, err := exec.Query(ctx, `SELECT release_id, status, row_version, subject_kind, subject_id, subject_line_id, supplier_id, order_id,
@@ -157,4 +168,34 @@ func ListReleases(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 		r.ValidFrom, r.ValidUntil, r.GrantedAt, r.RevokedAt = kernel.Instant(r.ValidFrom), kernel.Instant(r.ValidUntil), kernel.Instant(r.GrantedAt), instant(revoked)
 		return r, exact(&r.Quantity, &r.Concession)
 	})
+}
+
+// LoadInspectionsCited returns the inspections ids that exist with what they cite — standard,
+// evidence, disposition evidence and apparel checks — in two statements: what LoadInspection returns
+// of each without its disposition items, for the inspections of a page.
+func LoadInspectionsCited(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, ids []string) (map[string]*inspection.Inspection, error) {
+	out := map[string]*inspection.Inspection{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	t, c := scope2(scope)
+	rows, err := exec.Query(ctx, `SELECT `+inspectionColumns+` FROM brant_qlt.inspection WHERE tenant_id = $1 AND company_id = $2
+		AND inspection_id = ANY ($3)`, t, c, ids)
+	if err != nil {
+		return nil, err
+	}
+	var list []*inspection.Inspection
+	for rows.Next() {
+		i, err := scanInspection(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		list, out[i.ID] = append(list, i), i
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, loadApparel(ctx, exec, scope, list)
 }

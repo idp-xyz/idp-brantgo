@@ -9,18 +9,24 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	"go.idp.xyz/idp-brant/internal/contexts/qlt/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/qlt/internal/domain/inspection"
-	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
-// The list reads (api/lists.go), audited under qlt.read. Each follows its read by ID in two steps:
-// the owner within the caller's data scope decides in the query what is listed at all (the read by
-// ID's NOT_FOUND), and what the read by ID asks before its transaction — whether the caller still
-// reads the subject where it lives and, for an inspection, its standard and every source it cites
-// in EVD — is asked for the objects of the page before the audited read: an object refused there,
-// or one that was not asked about because it entered the page or changed in between, is listed
-// restricted.
+// The list reads (api/lists.go), audited under qlt.read. Each follows its read by ID:
+//
+//   - The owner within the caller's data scope decides in the query what the caller sees at all
+//     (the read by ID's NOT_FOUND).
+//   - What the read by ID asks before its transaction — whether the caller reads the subject where
+//     it lives and, for an inspection, its standard and every source it cites in EVD — is asked for
+//     the rows the list scans, between its own transactions. A row the read by ID would refuse, and
+//     a row that cannot be judged because the question failed (a subject whose owner does not
+//     answer: manufacturing switched off, a lookup that is not wired), is restricted: listed with
+//     nothing but what identifies it when the query has no filter, and not listed at all when it
+//     has one (listquery.Scan). A question that fails never fails the list: only the list's own
+//     query does.
+//   - The rows are scanned under the list's own permission and the page is read again by ID in
+//     the audited read (listquery.Run).
 
 // refuseList audits a list query that failed validation and returns the refusal.
 func (s Service) refuseList(ctx context.Context, command string, validation error) error {
@@ -32,145 +38,159 @@ func (s Service) refuseList(ctx context.Context, command string, validation erro
 	return validation
 }
 
-// sightOf is d as a list query applies it.
-func sightOf(d authorization.Decision, after *kernel.ListCursor, limit int) listquery.Sight {
-	return listquery.Sight{DataScope: string(d.DataScope), ActorID: d.Actor.ID, Team: d.Team, After: after, Limit: limit}
-}
-
-// readableSubjects asks, before QLT's read transaction, which of the subjects refs the caller reads
-// where they live (subjectReadable for the subjects of a page).
-func (s Service) readableSubjects(ctx context.Context, refs []api.SubjectRef) (map[api.SubjectRef]bool, error) {
-	var asked []api.SubjectRef
+// readableSubjects asks, between QLT's transactions, which of the subjects refs the caller reads
+// where they live (subjectReadable for the subjects of a page), each once. The subjects of a kind
+// are asked together, so that an owner that does not answer (manufacturing switched off) leaves
+// only its own subjects unjudged; when the owner refuses a batch, its subjects are asked one by
+// one. A subject that could not be asked about is not readable.
+func (s Service) readableSubjects(ctx context.Context, refs []api.SubjectRef) map[api.SubjectRef]bool {
+	byKind := map[string][]api.SubjectRef{}
 	for _, r := range refs {
-		if !slices.Contains(asked, r) {
-			asked = append(asked, r)
+		if !slices.Contains(byKind[r.Kind], r) {
+			byKind[r.Kind] = append(byKind[r.Kind], r)
 		}
 	}
 	out := map[api.SubjectRef]bool{}
-	for chunk := range slices.Chunk(asked, api.MaxLookup) {
-		got, err := s.subjects(ctx, chunk, "/")
-		if err != nil {
-			return nil, err
-		}
-		for ref := range got {
-			out[ref] = true
+	for _, asked := range byKind {
+		for chunk := range slices.Chunk(asked, api.MaxLookup) {
+			got, err := s.Upstream.Subjects.ResolveSubjects(ctx, chunk)
+			if err != nil && len(chunk) > 1 {
+				for _, ref := range chunk {
+					if one, err := s.Upstream.Subjects.ResolveSubjects(ctx, []api.SubjectRef{ref}); err == nil {
+						if _, ok := one[ref]; ok {
+							out[ref] = true
+						}
+					}
+				}
+				continue
+			}
+			if err != nil {
+				continue
+			}
+			for ref := range got {
+				out[ref] = true
+			}
 		}
 	}
-	return out, nil
+	return out
 }
 
 // readableSources asks EVD which of the sources ids the caller reads, with their content hashes
-// (sources for the sources of a page). A caller EVD refuses outright (no evd.read) reads none: the
-// read by ID of every inspection refuses that caller, and the list lists them restricted.
-func (s Service) readableSources(ctx context.Context, ids []string) (map[string]string, error) {
+// (sources for the sources of a page), each once. A caller EVD refuses outright (no evd.read) reads
+// none, and neither does a question that fails: the inspections that cite them are not readable.
+func (s Service) readableSources(ctx context.Context, ids []string) map[string]string {
 	slices.Sort(ids)
 	out := map[string]string{}
 	for chunk := range slices.Chunk(slices.Compact(ids), api.MaxLookup) {
 		found, err := s.sources(ctx, chunk)
-		if rej, ok := kernel.AsRejection(err); ok && rej.Code == kernel.CodePermissionDenied {
-			return map[string]string{}, nil
-		}
 		if err != nil {
-			return nil, err
+			continue
 		}
 		for id, hash := range found {
 			out[id] = hash
 		}
 	}
-	return out, nil
+	return out
 }
 
 func version(n int64) *int64 { return &n }
 
+func subjectOfRow(kind, id, line string) api.SubjectRef {
+	return api.SubjectRef{Kind: kind, ID: id, LineID: line}
+}
+
+// inspectionRow is an inspection of a list with, while it is scanned, what it cites.
+type inspectionRow struct {
+	postgres.InspectionListRow
+	loaded           bool
+	standard, sha256 string
+	cited            []string
+}
+
 // ListInspections returns a page of the inspections the caller sees, most recently recorded first,
 // audited as inspection.list (api/lists.go). A query that fails validation is refused and audited.
 //
-// What inspection.get re-checks of one inspection is checked for the inspections of the page before
-// the audited read. An inspection passes at the row version it had then: a disposition adds sources
-// to what it cites, so one that changed in between is listed restricted until the next read.
+// What inspection.get re-checks of one inspection is checked for the inspections the list scans.
+// An inspection passes at the row version it had then: a disposition adds sources to what it cites,
+// so one that changed before the audited read is restricted until the next read. The inspections of
+// a round are loaded in two statements, and each distinct subject and source is asked about once.
 func (s Service) ListInspections(ctx context.Context, q api.InspectionListQuery) (api.InspectionPage, error) {
 	if err := q.Validate(); err != nil {
 		return api.InspectionPage{}, s.refuseList(ctx, api.CommandListInspections, err)
 	}
 	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
-	size := kernel.ListSize(q.Limit)
 	f := postgres.InspectionFilter{Status: q.Status, Nonconforming: q.Nonconforming, SubjectKind: q.SubjectKind, SubjectID: q.SubjectID,
 		SubjectLineID: q.SubjectLineID, SupplierID: q.SupplierID, OrderID: q.OrderID, Number: q.Number, Search: q.Search}
 	f.From, f.Until = q.Period()
-	type cited struct {
-		version               int64
-		subject               api.SubjectRef
-		standard, standardSHA string
-		sources               []string
-	}
-	page := map[string]cited{}
-	var refs []api.SubjectRef
-	var sourceIDs []string
-	if err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		sc := scope(ctx)
-		rows, err := postgres.ListInspections(ctx, exec, sc, f, sightOf(d, pos, size))
-		if err != nil {
-			return err
-		}
-		for _, r := range rows {
-			i, err := postgres.LoadInspection(ctx, exec, sc, r.ID, postgres.NoLock)
+	rows, next, err := listquery.Run(ctx, s.Ledger, listquery.Read[inspectionRow]{Command: api.CommandListInspections,
+		Size: kernel.ListSize(q.Limit), After: pos, Filtered: q != (api.InspectionListQuery{After: q.After, Limit: q.Limit}),
+		List: func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight, ids []string) ([]inspectionRow, error) {
+			by := f
+			by.IDs = ids
+			sc := scope(ctx)
+			rows, err := postgres.ListInspections(ctx, exec, sc, by, sight)
 			if err != nil {
-				return err
+				return nil, err
 			}
-			if i == nil {
-				continue
+			out := make([]inspectionRow, len(rows))
+			for i, r := range rows {
+				out[i].InspectionListRow = r
 			}
-			c := cited{version: i.RowVersion, subject: apiRef(i.Subject.Ref), standard: i.Standard.ID, standardSHA: i.Standard.SHA256, sources: append([]string{i.Standard.ID}, i.Evidence...)}
-			if i.Disposition != nil {
-				c.sources = append(c.sources, i.Disposition.Evidence...)
+			if ids != nil {
+				return out, nil // the audited read compares row versions and judges nothing
 			}
-			c.sources = append(c.sources, i.Apparel.Sources()...)
-			page[r.ID], refs, sourceIDs = c, append(refs, c.subject), append(sourceIDs, c.sources...)
-		}
-		return nil
-	}); err != nil {
-		return api.InspectionPage{}, err
-	}
-	subjects, err := s.readableSubjects(ctx, refs)
-	if err != nil {
-		return api.InspectionPage{}, err
-	}
-	found, err := s.readableSources(ctx, sourceIDs)
-	if err != nil {
-		return api.InspectionPage{}, err
-	}
-	reads := func(id string, rowVersion int64) bool {
-		c, asked := page[id]
-		return asked && c.version == rowVersion && subjects[c.subject] && inspection.Readable(c.sources, found, "/id") == nil &&
-			found[c.standard] == c.standardSHA
-	}
-	var out api.InspectionPage
-	err = s.Ledger.Read(ctx, api.CommandListInspections, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		rows, err := postgres.ListInspections(ctx, exec, scope(ctx), f, sightOf(d, pos, size+1))
-		if err != nil {
-			return err
-		}
-		out = api.InspectionPage{Inspections: []api.InspectionSummary{}}
-		if len(rows) > size {
-			rows = rows[:size]
-			out.Next = kernel.ListCursor{At: rows[size-1].RecordedAt, ID: rows[size-1].ID}.String()
-		}
-		for _, r := range rows {
-			e := api.InspectionSummary{InspectionID: r.ID, Restricted: !reads(r.ID, r.RowVersion), OwnerActorID: r.OwnerActor, RecordedAt: r.RecordedAt}
-			if !e.Restricted {
-				e.Number, e.Status, e.RowVersion, e.SubjectKind, e.SubjectID, e.SubjectLineID = r.Number, r.Status, version(r.RowVersion), r.SubjectKind, r.SubjectID, r.SubjectLineID
-				e.SupplierID, e.OrderID, e.OrderLineID, e.SkuID, e.UnitID = r.SupplierID, r.OrderID, r.OrderLineID, r.SkuID, r.UnitID
-				e.InspectedQuantity, e.ConformingQuantity, e.NonconformingQuantity = r.Inspected, r.Conforming, r.Nonconforming
-				e.SamplingMethod, e.InspectorKind, e.InspectorActorID, e.AgencyPartyID = r.SamplingMethod, r.InspectorKind, r.InspectorActor, r.AgencyParty
-				e.InspectedAt, e.SupersedesInspectionID, e.SupersededByInspectionID = r.InspectedAt, r.Supersedes, r.SupersededBy
-				e.DisposedAt, e.SupersededAt = r.DisposedAt, r.SupersededAt
+			load := make([]string, len(rows))
+			for i, r := range rows {
+				load[i] = r.ID
 			}
-			out.Inspections = append(out.Inspections, e)
-		}
-		return nil
+			stored, err := postgres.LoadInspectionsCited(ctx, exec, sc, load)
+			for n := range out {
+				i := stored[out[n].ID]
+				if i == nil || i.RowVersion != out[n].RowVersion {
+					continue
+				}
+				cited := append([]string{i.Standard.ID}, i.Evidence...)
+				if i.Disposition != nil {
+					cited = append(cited, i.Disposition.Evidence...)
+				}
+				out[n].loaded, out[n].standard, out[n].sha256 = true, i.Standard.ID, i.Standard.SHA256
+				out[n].cited = append(cited, i.Apparel.Sources()...)
+			}
+			return out, err
+		},
+		Judge: func(ctx context.Context, rows []inspectionRow) []bool {
+			var refs []api.SubjectRef
+			var sourceIDs []string
+			for _, r := range rows {
+				refs, sourceIDs = append(refs, subjectOfRow(r.SubjectKind, r.SubjectID, r.SubjectLineID)), append(sourceIDs, r.cited...)
+			}
+			subjects, found := s.readableSubjects(ctx, refs), s.readableSources(ctx, sourceIDs)
+			full := make([]bool, len(rows))
+			for i, r := range rows {
+				full[i] = r.loaded && subjects[subjectOfRow(r.SubjectKind, r.SubjectID, r.SubjectLineID)] &&
+					inspection.Readable(r.cited, found, "/id") == nil && found[r.standard] == r.sha256
+			}
+			return full
+		},
+		Same: func(judged, now inspectionRow) bool { return judged.RowVersion == now.RowVersion },
+		Key:  func(r inspectionRow) kernel.ListCursor { return kernel.ListCursor{At: r.RecordedAt, ID: r.ID} },
 	})
 	if err != nil {
 		return api.InspectionPage{}, err
+	}
+	out := api.InspectionPage{Inspections: []api.InspectionSummary{}, Next: next}
+	for _, l := range rows {
+		r := l.Row
+		e := api.InspectionSummary{InspectionID: r.ID, Restricted: !l.Full, OwnerActorID: r.OwnerActor, RecordedAt: r.RecordedAt}
+		if l.Full {
+			e.Number, e.Status, e.RowVersion, e.SubjectKind, e.SubjectID, e.SubjectLineID = r.Number, r.Status, version(r.RowVersion), r.SubjectKind, r.SubjectID, r.SubjectLineID
+			e.SupplierID, e.OrderID, e.OrderLineID, e.SkuID, e.UnitID = r.SupplierID, r.OrderID, r.OrderLineID, r.SkuID, r.UnitID
+			e.InspectedQuantity, e.ConformingQuantity, e.NonconformingQuantity = r.Inspected, r.Conforming, r.Nonconforming
+			e.SamplingMethod, e.InspectorKind, e.InspectorActorID, e.AgencyPartyID = r.SamplingMethod, r.InspectorKind, r.InspectorActor, r.AgencyParty
+			e.InspectedAt, e.SupersedesInspectionID, e.SupersededByInspectionID = r.InspectedAt, r.Supersedes, r.SupersededBy
+			e.DisposedAt, e.SupersededAt = r.DisposedAt, r.SupersededAt
+		}
+		out.Inspections = append(out.Inspections, e)
 	}
 	return out, nil
 }
@@ -183,49 +203,46 @@ func (s Service) ListReleases(ctx context.Context, q api.ReleaseListQuery) (api.
 		return api.ReleasePage{}, s.refuseList(ctx, api.CommandListReleases, err)
 	}
 	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
-	size := kernel.ListSize(q.Limit)
 	f := postgres.ReleaseFilter{Status: q.Status, SubjectKind: q.SubjectKind, SubjectID: q.SubjectID, SubjectLineID: q.SubjectLineID,
 		SupplierID: q.SupplierID, OrderID: q.OrderID, InspectionID: q.InspectionID, Search: q.Search}
-	var refs []api.SubjectRef
-	if err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		rows, err := postgres.ListReleases(ctx, exec, scope(ctx), f, sightOf(d, pos, size))
-		for _, r := range rows {
-			refs = append(refs, api.SubjectRef{Kind: r.SubjectKind, ID: r.SubjectID, LineID: r.SubjectLineID})
-		}
-		return err
-	}); err != nil {
-		return api.ReleasePage{}, err
+	subject := func(r postgres.ReleaseListRow) api.SubjectRef {
+		return subjectOfRow(r.SubjectKind, r.SubjectID, r.SubjectLineID)
 	}
-	subjects, err := s.readableSubjects(ctx, refs)
-	if err != nil {
-		return api.ReleasePage{}, err
-	}
-	var out api.ReleasePage
-	err = s.Ledger.Read(ctx, api.CommandListReleases, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		rows, err := postgres.ListReleases(ctx, exec, scope(ctx), f, sightOf(d, pos, size+1))
-		if err != nil {
-			return err
-		}
-		out = api.ReleasePage{Releases: []api.ReleaseSummary{}}
-		if len(rows) > size {
-			rows = rows[:size]
-			out.Next = kernel.ListCursor{At: rows[size-1].GrantedAt, ID: rows[size-1].ID}.String()
-		}
-		for _, r := range rows {
-			e := api.ReleaseSummary{ReleaseID: r.ID, OwnerActorID: r.OwnerActor, GrantedAt: r.GrantedAt,
-				Restricted: !subjects[api.SubjectRef{Kind: r.SubjectKind, ID: r.SubjectID, LineID: r.SubjectLineID}]}
-			if !e.Restricted {
-				e.Status, e.RowVersion, e.SubjectKind, e.SubjectID, e.SubjectLineID = r.Status, version(r.RowVersion), r.SubjectKind, r.SubjectID, r.SubjectLineID
-				e.SupplierID, e.OrderID, e.OrderLineID, e.SkuID, e.UnitID = r.SupplierID, r.OrderID, r.OrderLineID, r.SkuID, r.UnitID
-				e.Quantity, e.ConcessionQuantity, e.ValidFrom, e.ValidUntil = r.Quantity, r.Concession, r.ValidFrom, r.ValidUntil
-				e.InspectionIDs, e.RevokedAt = r.InspectionIDs, r.RevokedAt
+	rows, next, err := listquery.Run(ctx, s.Ledger, listquery.Read[postgres.ReleaseListRow]{Command: api.CommandListReleases,
+		Size: kernel.ListSize(q.Limit), After: pos, Filtered: q != (api.ReleaseListQuery{After: q.After, Limit: q.Limit}),
+		List: func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight, ids []string) ([]postgres.ReleaseListRow, error) {
+			by := f
+			by.IDs = ids
+			return postgres.ListReleases(ctx, exec, scope(ctx), by, sight)
+		},
+		Judge: func(ctx context.Context, rows []postgres.ReleaseListRow) []bool {
+			refs := make([]api.SubjectRef, len(rows))
+			for i, r := range rows {
+				refs[i] = subject(r)
 			}
-			out.Releases = append(out.Releases, e)
-		}
-		return nil
+			subjects, full := s.readableSubjects(ctx, refs), make([]bool, len(rows))
+			for i, r := range rows {
+				full[i] = subjects[subject(r)]
+			}
+			return full
+		},
+		Same: func(judged, now postgres.ReleaseListRow) bool { return subject(judged) == subject(now) },
+		Key:  func(r postgres.ReleaseListRow) kernel.ListCursor { return kernel.ListCursor{At: r.GrantedAt, ID: r.ID} },
 	})
 	if err != nil {
 		return api.ReleasePage{}, err
+	}
+	out := api.ReleasePage{Releases: []api.ReleaseSummary{}, Next: next}
+	for _, l := range rows {
+		r := l.Row
+		e := api.ReleaseSummary{ReleaseID: r.ID, Restricted: !l.Full, OwnerActorID: r.OwnerActor, GrantedAt: r.GrantedAt}
+		if l.Full {
+			e.Status, e.RowVersion, e.SubjectKind, e.SubjectID, e.SubjectLineID = r.Status, version(r.RowVersion), r.SubjectKind, r.SubjectID, r.SubjectLineID
+			e.SupplierID, e.OrderID, e.OrderLineID, e.SkuID, e.UnitID = r.SupplierID, r.OrderID, r.OrderLineID, r.SkuID, r.UnitID
+			e.Quantity, e.ConcessionQuantity, e.ValidFrom, e.ValidUntil = r.Quantity, r.Concession, r.ValidFrom, r.ValidUntil
+			e.InspectionIDs, e.RevokedAt = r.InspectionIDs, r.RevokedAt
+		}
+		out.Releases = append(out.Releases, e)
 	}
 	return out, nil
 }
