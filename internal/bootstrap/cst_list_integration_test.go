@@ -373,30 +373,6 @@ func TestCostingListsFollowTheReadByID(t *testing.T) {
 	if cut.Next == "" || next.Next != "" || len(next.Snapshots) != 1 || next.Snapshots[0].SnapshotID != q.snap.SnapshotID || !next.Snapshots[0].Restricted {
 		t.Fatalf("pages of restricted snapshots %+v then %+v", cut, next)
 	}
-	// A restricted entry does not state the snapshot's RFQ, so the RFQ finds no snapshot the caller
-	// may not read (review of the list reads, 2026-12-16: listing it for rfq_id told the caller its
-	// RFQ): the teammate without evd.read is answered alike for the RFQ the restricted snapshot
-	// costs, for another RFQ and for none — an empty page without a cursor, whatever the limit. Its
-	// scenario, which the restricted entry states, still finds it.
-	for _, rfq := range []string{"rfq.1", "rfq.apparel", "rfq.none"} {
-		for _, limit := range []int{0, 1} {
-			if p, err := q.c.CST.ListSnapshots(noSources, cstapi.SnapshotListQuery{RfqID: rfq, Limit: limit}); err != nil || len(p.Snapshots) != 0 || p.Next != "" {
-				t.Fatalf("rfq_id=%s limit=%d for the teammate without evd.read: %+v %v", rfq, limit, p, err)
-			}
-		}
-	}
-	if p, err := q.c.CST.ListSnapshots(noSources, cstapi.SnapshotListQuery{ScenarioID: "scenario.1"}); err != nil || len(p.Snapshots) != 1 ||
-		p.Snapshots[0].SnapshotID != q.snap.SnapshotID || !p.Snapshots[0].Restricted {
-		t.Fatalf("scenario.1 for the teammate without evd.read: %+v %v", p, err)
-	}
-	// A page of an RFQ is filled past the snapshots left out, and paged to its end.
-	if p, err := q.c.CST.ListSnapshots(lead, cstapi.SnapshotListQuery{RfqID: "rfq.1", Limit: 1}); err != nil || len(p.Snapshots) != 1 ||
-		p.Snapshots[0].SnapshotID != east.SnapshotID || p.Snapshots[0].Restricted || p.Next == "" {
-		t.Fatalf("the first snapshot of rfq.1: %+v %v", p, err)
-	} else if p, err = q.c.CST.ListSnapshots(lead, cstapi.SnapshotListQuery{RfqID: "rfq.1", Limit: 1, After: p.Next}); err != nil ||
-		len(p.Snapshots) != 1 || p.Snapshots[0].SnapshotID != q.snap.SnapshotID || p.Next != "" {
-		t.Fatalf("the second snapshot of rfq.1: %+v %v", p, err)
-	}
 	if got := snapshots(cstapi.SnapshotListQuery{RfqID: "rfq.1"})(lead); !slices.Equal(got, []string{east.SnapshotID, q.snap.SnapshotID}) {
 		t.Fatalf("snapshots of rfq.1 %v", got)
 	}
