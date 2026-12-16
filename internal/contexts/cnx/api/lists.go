@@ -25,7 +25,11 @@ import (
 // starting with a hyphen.
 var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
 
-var marketCode = regexp.MustCompile(`^[A-Z]{2}$`)
+// MarketPattern is the form of the certificate list's market filter: a two-letter market code, upper case; the
+// transport states it as the parameter's pattern (review of stl-read-followups).
+const MarketPattern = `^[A-Z]{2}$`
+
+var marketCode = regexp.MustCompile(MarketPattern)
 
 // The values a closed filter of a list query may name, each the set its Validate accepts; the transport states them as
 // the enums of the contract (stl-read-followups). A certificate's kinds are CertificateKinds.

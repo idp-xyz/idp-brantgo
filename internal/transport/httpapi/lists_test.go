@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"go.idp.xyz/idp-bento-go/application"
@@ -283,13 +284,19 @@ type validated interface{ Validate() error }
 // The closed filters of the lists of settlement and customs carry their values in the contract, and their periods the
 // form they take (stl-read-followups): each value the document names is one the context's query accepts when the
 // transport hands it on, a value it does not name is refused at its member, a period of timestamps takes a UTC
-// timestamp and refuses a day, a period of days (charges) the reverse. Every enum, timestamp and day of every list
-// route names a filter of the route.
+// timestamp and refuses a day, a period of days (charges) the reverse, and the certificate list's market takes its
+// pattern's form and refuses others. Every enum, pattern, timestamp and day of every list route names a filter of the
+// route.
 func TestSettlementAndCustomsListsStateTheirClosedFilters(t *testing.T) {
 	for path, l := range listRoutes {
 		for f, values := range l.enums {
 			if !slices.Contains(l.filters, f) || len(values) == 0 || len(slices.Compact(slices.Sorted(slices.Values(values)))) != len(values) {
 				t.Errorf("%s: the enum of %s is %v", path, f, values)
+			}
+		}
+		for f := range l.patterns {
+			if !slices.Contains(l.filters, f) || l.enums[f] != nil {
+				t.Errorf("%s: %s has a pattern it does not take", path, f)
 			}
 		}
 		for _, f := range slices.Concat(l.times, l.days) {
@@ -369,8 +376,11 @@ func TestSettlementAndCustomsListsStateTheirClosedFilters(t *testing.T) {
 					t.Errorf("%s?%s=%v is refused by the context: %v", path, f, v, err)
 				}
 			}
-			if err := asked(path, f+"=not_"+f); !refusedAt(err, "/"+f) {
-				t.Errorf("%s?%s=not_%s is not refused at /%s: %v", path, f, f, f, err)
+			// Values outside the set: another word, and a value of the set in another case.
+			for _, outside := range []string{"not_" + f, strings.ToUpper(want.enums[f][0])} {
+				if err := asked(path, f+"="+url.QueryEscape(outside)); !refusedAt(err, "/"+f) {
+					t.Errorf("%s?%s=%s is not refused at /%s: %v", path, f, outside, f, err)
+				}
 			}
 		}
 		for _, f := range want.times {
@@ -395,7 +405,24 @@ func TestSettlementAndCustomsListsStateTheirClosedFilters(t *testing.T) {
 				t.Errorf("%s?%s=<timestamp> is not refused: %v", path, f, err)
 			}
 		}
+		// The certificate list's market is a pattern: a value of the form is handed on and accepted, others refused.
+		if path == api+"/cnx/certificates" {
+			if params["market"]["pattern"] != cnxapi.MarketPattern {
+				t.Errorf("%s: the contract says market is %v", path, params["market"])
+			}
+			if err := asked(path, "market=DE"); err != nil {
+				t.Errorf("%s?market=DE is refused: %v", path, err)
+			}
+			for _, outside := range []string{"de", "DEU", "D1"} {
+				if err := asked(path, "market="+outside); !refusedAt(err, "/market") {
+					t.Errorf("%s?market=%s is not refused at /market: %v", path, outside, err)
+				}
+			}
+		}
 		for f, schema := range params {
+			if _, ok := schema["pattern"]; ok && (path != api+"/cnx/certificates" || f != "market") {
+				t.Errorf("%s: %s has the pattern %v", path, f, schema["pattern"])
+			}
 			if _, ok := schema["enum"]; ok && want.enums[f] == nil {
 				t.Errorf("%s: %s has an enum %v", path, f, schema["enum"])
 			}

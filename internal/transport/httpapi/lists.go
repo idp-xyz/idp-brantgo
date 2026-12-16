@@ -90,6 +90,8 @@ type listRoute struct {
 	enums map[string][]string
 	times []string
 	days  []string
+	// patterns names the form of the filters that are neither a closed set nor a period (a certificate's market).
+	patterns map[string]string
 }
 
 var listRoutes = map[string]listRoute{
@@ -153,8 +155,9 @@ var listRoutes = map[string]listRoute{
 	cnxBundles: {filters: []string{"status", "export_lot_id", "order_id", "from", "until", "q"}, page: reflect.TypeFor[cnxapi.BundlePage](),
 		enums: map[string][]string{"status": cnxapi.BundleStatuses}, times: period},
 	cnxCertificates: {filters: []string{"kind", "market", "object_kind", "object_id", "number", "q"},
-		page:  reflect.TypeFor[cnxapi.CertificatePage](),
-		enums: map[string][]string{"kind": cnxapi.CertificateKinds, "object_kind": cnxapi.CertificateObjectKinds}},
+		page:     reflect.TypeFor[cnxapi.CertificatePage](),
+		enums:    map[string][]string{"kind": cnxapi.CertificateKinds, "object_kind": cnxapi.CertificateObjectKinds},
+		patterns: map[string]string{"market": cnxapi.MarketPattern}},
 	// The documents of purchasing, quality and shipping (the pages 采购, 供应商交货, 检验与放行 and 出运; owner 2026-12-15).
 	purDrafts: {filters: []string{"status", "supplier_id", "order_id", "q", "from", "until"}, page: reflect.TypeFor[purapi.DraftPage](),
 		enums: map[string][]string{"status": purapi.DraftStatuses}, times: period},
