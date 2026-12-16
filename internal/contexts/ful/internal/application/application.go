@@ -83,6 +83,7 @@ func Rules() []authorization.Rule {
 		authorization.HumanOnly(api.CommandGrantReleaseException, api.CommandGrantReleaseException),
 		authorization.HumanOnly(api.CommandRecordDocumentRelease, api.CommandRecordDocumentRelease),
 		{Command: api.CommandGetShipment, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListShipments, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetFulfilment, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetRelease, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListShipmentReleases, Permission: api.PermissionRead, ActorKinds: anyActor},
