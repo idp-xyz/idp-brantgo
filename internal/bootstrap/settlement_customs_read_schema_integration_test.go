@@ -313,8 +313,9 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			api + "/stl/charges/{id}":           paths("/stl/charges/", "ch.lead", "ch.eve", "ch.solo", "ch.usd"),
 			api + "/stl/order_accounts/{id}":    paths("/stl/order_accounts/", "order.sa", "order.sb", "order.sc"),
 			api + "/stl/orders/{id}/settlement": {api + "/stl/orders/order.sa/settlement", api + "/stl/orders/order.sb/settlement", api + "/stl/orders/order.sc/settlement"},
-			api + "/stl/opening_balances":       {api + "/stl/opening_balances", api + "/stl/opening_balances?cutoff_at=" + at(time.Now().Add(-12*24*time.Hour).Truncate(time.Second))},
-			api + "/stl/opening_balances/{id}":  paths("/stl/opening_balances/", "ob.ar", "ob.ap", "ob.pre"),
+			api + "/stl/opening_balances": {api + "/stl/opening_balances", api + "/stl/opening_balances?cutoff_at=" + at(time.Now().Add(-12*24*time.Hour).Truncate(time.Second)),
+				api + "/stl/opening_balances?limit=1"}, // a page, with next (stl-read-followups)
+			api + "/stl/opening_balances/{id}": paths("/stl/opening_balances/", "ob.ar", "ob.ap", "ob.pre"),
 		}, slices.Concat(
 			// A purchase statement's payable adjustments and the purchase invoices of its lines come from CNX's purchase
 			// invoices (PurchaseInvoiceRef v1): an adjustment is requested against a reversed invoice matched to a

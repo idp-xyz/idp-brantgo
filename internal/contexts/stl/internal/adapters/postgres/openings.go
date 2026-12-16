@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/settlement"
+	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -81,16 +82,18 @@ func StandingOpening(ctx context.Context, exec bentopg.Executor, sc kernel.Scope
 		AND kind = $3 AND source_document = $4 AND status = 'recorded'`, t, c, kind, document))
 }
 
-// Openings returns the opening items, of cutoff only when it is not zero, by cutoff and ID.
-func Openings(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, cutoff time.Time) ([]*settlement.Opening, error) {
-	t, c := ts(sc)
-	var at *time.Time
-	if !cutoff.IsZero() {
-		x := kernel.Instant(cutoff)
-		at = &x
+// ListOpenings returns the opening items of the scope the caller sees — their own owner (who recorded them) within
+// its data scope, as opening_balance.get decides it — of cutoff when it is set, in no order. It returns all of them:
+// opening_balance.list adds up every one it selects, whichever page it answers, and orders and pages them itself
+// (index opening_balance_cutoff finds a cutoff's items).
+func ListOpenings(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, cutoff *time.Time, s listquery.Sight) ([]*settlement.Opening, error) {
+	var w listquery.Where
+	w.Scope("", sc)
+	if cutoff != nil {
+		w.Add("cutoff_at = " + w.Arg(kernel.Instant(*cutoff)))
 	}
-	rows, err := exec.Query(ctx, `SELECT `+openingColumns+` FROM brant_stl.opening_balance WHERE tenant_id = $1 AND company_id = $2
-		AND ($3::timestamptz IS NULL OR cutoff_at = $3) ORDER BY cutoff_at, opening_id`, t, c, at)
+	w.Sees(s, "owner_actor_id", "owner_team_id")
+	rows, err := exec.Query(ctx, `SELECT `+openingColumns+` FROM brant_stl.opening_balance WHERE `+w.SQL(), w.Args...)
 	if err != nil {
 		return nil, err
 	}

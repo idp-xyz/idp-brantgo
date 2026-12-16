@@ -114,6 +114,11 @@ func (f *listedSTL) ListCharges(_ context.Context, q stlapi.ChargeListQuery) (st
 	return stlapi.ChargePage{}, nil
 }
 
+func (f *listedSTL) Openings(_ context.Context, q stlapi.OpeningListQuery) (stlapi.OpeningsView, error) {
+	f.asked = append(f.asked, q)
+	return stlapi.OpeningsView{}, nil
+}
+
 type listedCNX struct {
 	CNX
 	asked []any
@@ -163,6 +168,8 @@ func TestSettlementAndCustomsListRoutes(t *testing.T) {
 		{api + "/stl/charges", "status=pending&source_kind=internal&source_party_id=p.1&order_id=o.1&cost_component=other&number=CHG-1&from=f&until=u&q=x",
 			"counterparty_id=c.1", stlapi.ChargeListQuery{Status: "pending", SourceKind: "internal", SourcePartyID: "p.1", OrderID: "o.1",
 				CostComponent: "other", Number: "CHG-1", From: "f", Until: "u", Search: "x", After: "a", Limit: 7}},
+		// The opening items, a list since stl-read-followups (until then any other parameter was ignored).
+		{api + "/stl/opening_balances", "cutoff_at=c", "kind=receivable", stlapi.OpeningListQuery{CutoffAt: "c", After: "a", Limit: 7}},
 		{api + "/cnx/declaration_cases", "status=draft&shipment_id=s.1&export_lot_id=l.1&order_id=o.1&number=DEC-1&from=f&until=u&q=x", "kind=sales",
 			cnxapi.DeclarationListQuery{Status: "draft", ShipmentID: "s.1", ExportLotID: "l.1", OrderID: "o.1", Number: "DEC-1", From: "f", Until: "u",
 				Search: "x", After: "a", Limit: 7}},

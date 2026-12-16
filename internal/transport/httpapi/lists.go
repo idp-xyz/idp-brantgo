@@ -144,6 +144,8 @@ var listRoutes = map[string]listRoute{
 	stlCharges: {filters: []string{"status", "source_kind", "source_party_id", "order_id", "cost_component", "number", "from", "until", "q"},
 		page: reflect.TypeFor[stlapi.ChargePage](), enums: map[string][]string{"status": stlapi.ChargeStatuses, "source_kind": stlapi.ChargeSourceKinds,
 			"cost_component": stlapi.CostComponents}, days: period},
+	// The opening items, paged since stl-read-followups (until then every item at once, and any other parameter ignored).
+	stlOpenings: {filters: []string{"cutoff_at"}, page: reflect.TypeFor[stlapi.OpeningsView](), times: []string{"cutoff_at"}},
 
 	// The documents of CNX's page 报关: until then each of the three answered every object of the company at once.
 	cnxDeclarations: {filters: []string{"status", "shipment_id", "export_lot_id", "order_id", "number", "from", "until", "q"},

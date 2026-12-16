@@ -171,6 +171,12 @@ func OpenAPI() ([]byte, error) {
 					return nil, errors.New("httpapi: " + r.path + " never writes " + member + ", which its view does not name")
 				}
 			}
+			if _, list := listRoutes[r.path]; list {
+				// A list whose page has members a place never writes: its responses are a list's.
+				list := listResponses(view)
+				list["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"] = schema
+				responses = list
+			}
 			get["responses"] = responses
 		}
 		if m, ok := memberViews[r.path]; ok {
@@ -515,7 +521,7 @@ var apiViews = map[string]reflect.Type{
 	"/api/brant/v1/stl/applications/{id}":      reflect.TypeFor[stlapi.ApplicationView](),
 	"/api/brant/v1/stl/order_accounts/{id}":    reflect.TypeFor[stlapi.OrderAccountView](),
 	"/api/brant/v1/stl/orders/{id}/settlement": reflect.TypeFor[stlapi.OrderSettlementView](),
-	"/api/brant/v1/stl/opening_balances":       reflect.TypeFor[stlapi.OpeningsView](),
+	stlOpenings:                                reflect.TypeFor[stlapi.OpeningsView](),
 	"/api/brant/v1/stl/opening_balances/{id}":  reflect.TypeFor[stlapi.OpeningView](),
 	// A payable adjustment by its ID (stl-read-followups).
 	"/api/brant/v1/stl/payable_adjustments/{id}": reflect.TypeFor[stlapi.PayableAdjustmentDetail](),
@@ -719,7 +725,7 @@ var neverWritten = map[string][]string{
 	"/api/brant/v1/stl/orders/{id}/settlement": {"receivables[].adjustments", "receivables[].invoices", "payables[].order_id",
 		"payables[].installments[].stage_id", "payables[].installments[].trigger", "payables[].installments[].release_control"},
 	// An opening statement binds no order and takes no formal number.
-	"/api/brant/v1/stl/opening_balances":      {"items[].balance.number", "items[].balance.order_id"},
+	stlOpenings: {"items[].balance.number", "items[].balance.order_id"},
 	"/api/brant/v1/stl/opening_balances/{id}": {"balance.number", "balance.order_id"},
 }
 

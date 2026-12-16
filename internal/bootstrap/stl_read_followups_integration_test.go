@@ -3,8 +3,11 @@
 package bootstrap_test
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -12,6 +15,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/bootstrap"
+	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl"
 	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
@@ -398,4 +402,266 @@ func TestTheOrderSettlementIsReadByTheReadersOfTheOrderAccount(t *testing.T) {
 	if v := lead.get(route, api+"/stl/orders/order.sd/settlement"); len(scList(v, "receivables")) != 2 || len(scList(v, "payables")) != 1 {
 		t.Errorf("the lead reads order.sd over HTTP as %v", v)
 	}
+}
+
+// srfOpenings records the opening items of TestTheOpeningListIsPagedWithTheTotalsOfAllItSelects in the settlement list
+// fixture, by ob.fin (company scope, team fin) and ob.east (company scope, team east):
+//
+//	cutoff A (12 days ago): ob.a1 receivable 100.00 of 150.00 (fin; 25.00 applied since), ob.a2 payable 30.00 of
+//	                        40.00 (east; supplier.ob), ob.a3 customer prepayment 40.00 of 50.00 (fin), ob.a4 receivable 60.00 of
+//	                        60.00 (east), ob.a5 receivable 10.00 (fin; reversed)
+//	cutoff B (30 days ago): ob.b1 receivable 70.00 (east), ob.b2 receivable 20.00 (fin)
+func srfOpenings(t *testing.T, w *stlListFixture) (cutoffA, cutoffB time.Time, record func(ctx context.Context, id, kind, document string,
+	cutoff time.Time, source, amount string)) {
+	t.Helper()
+	recorder := func(id, team string) context.Context {
+		return w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: id},
+			Permissions: slices.Concat(allPermissions, stlReaders, []string{stlapi.CommandRecordOpening}), DataScope: authorization.DataScopeCompany,
+			Team: team})
+	}
+	fin, east := recorder("ob.fin", "fin"), recorder("ob.east", "east")
+	_, err := w.c.PTY.SaveParty(w.editor, ptyapi.SaveParty{IdempotencyKey: w.key(), PartyID: "supplier.ob", Name: "supplier.ob",
+		Roles: []string{ptyapi.RoleSupplier}})
+	w.must(err)
+	_, err = w.c.PTY.ConfirmParty(w.editor, ptyapi.ConfirmParty{IdempotencyKey: w.key(), PartyID: "supplier.ob", ExpectedVersion: 1,
+		EvidenceIDs: []string{"evidence"}})
+	w.must(err)
+	cutoffA = kernel.Instant(time.Now().Add(-12 * 24 * time.Hour).Truncate(time.Second))
+	cutoffB = kernel.Instant(time.Now().Add(-30 * 24 * time.Hour).Truncate(time.Second))
+	record = func(ctx context.Context, id, kind, document string, cutoff time.Time, source, amount string) {
+		t.Helper()
+		c := stlapi.RecordOpening{IdempotencyKey: w.key(), OpeningID: id, OpeningKind: kind, CutoffAt: kernel.FormatTimestamp(cutoff),
+			Source:         stlapi.OpeningSource{Document: document, IssuedAt: kernel.FormatTimestamp(cutoff.AddDate(0, 0, -20)), Amount: source},
+			CounterpartyID: "customer.1", OrderReference: "SO-" + document, Currency: stlRef(w.usd), Amount: amount, EvidenceIDs: []string{w.advice}}
+		switch kind {
+		case stlapi.OpeningCustomerPrepayment:
+			bank := stlRef(w.bankUSD)
+			c.BankAccount, c.BankReference, c.ValueDate = &bank, "OB-"+id, kernel.FormatTimestamp(cutoff.AddDate(0, 0, -20))
+		case stlapi.OpeningPayable:
+			c.CounterpartyID = "supplier.ob"
+			fallthrough
+		default:
+			c.Installments = []stlapi.OpeningInstallment{{Amount: amount, DueAt: kernel.FormatTimestamp(time.Now().Add(10 * 24 * time.Hour))}}
+		}
+		_, err := w.stl.RecordOpening(ctx, c)
+		w.must(err)
+	}
+	record(fin, "ob.b2", stlapi.OpeningReceivable, "AR-B-2", cutoffB, "20.00", "20.00")
+	record(east, "ob.b1", stlapi.OpeningReceivable, "AR-B-1", cutoffB, "70.00", "70.00")
+	record(fin, "ob.a1", stlapi.OpeningReceivable, "AR-A-1", cutoffA, "150.00", "100.00")
+	record(east, "ob.a2", stlapi.OpeningPayable, "AP-A-2", cutoffA, "40.00", "30.00")
+	record(fin, "ob.a3", stlapi.OpeningCustomerPrepayment, "RCV-A-3", cutoffA, "50.00", "40.00")
+	record(east, "ob.a4", stlapi.OpeningReceivable, "AR-A-4", cutoffA, "60.00", "60.00")
+	record(fin, "ob.a5", stlapi.OpeningReceivable, "AR-A-5", cutoffA, "10.00", "10.00")
+	_, err = w.stl.Apply(w.treasury, stlapi.Apply{IdempotencyKey: w.key(), ApplicationID: "app.ob.a1", FundRecordID: "fund.lead",
+		Target: toStatement(stlapi.TargetReceivable, "ob.a1", ""), Amount: "25.00"})
+	w.must(err)
+	_, err = w.reverse(w.treasury2, "ob.a5", 1)
+	w.must(err)
+	return cutoffA, cutoffB, record
+}
+
+// srfOpeningPages reads every page of q as ctx, limit entries a page: the IDs in order and the totals of each page.
+func srfOpeningPages(t *testing.T, w *stlListFixture, ctx context.Context, q stlapi.OpeningListQuery) (ids []string, items []stlapi.OpeningView,
+	totals [][]stlapi.OpeningTotalView) {
+	t.Helper()
+	ids = []string{}
+	for range 50 {
+		page, err := w.stl.Openings(ctx, q)
+		w.must(err)
+		for _, v := range page.Items {
+			ids, items = append(ids, v.OpeningID), append(items, v)
+		}
+		totals = append(totals, page.Totals)
+		if page.Next == "" {
+			return ids, items, totals
+		}
+		q.After = page.Next
+	}
+	t.Fatalf("%+v: more than 50 pages", q)
+	return nil, nil, nil
+}
+
+// srfTotalsOf adds up, per cutoff, kind and currency (oldest cutoff, then kind, then currency first), the standing
+// items among views as the read by ID states each.
+func srfTotalsOf(t *testing.T, views []stlapi.OpeningView) []stlapi.OpeningTotalView {
+	t.Helper()
+	type key struct {
+		at         time.Time
+		kind, code string
+	}
+	sums := map[key]*stlapi.OpeningTotalView{}
+	add := func(into *string, minor string) {
+		*into = kernel.MustDecimal(*into).Add(kernel.MustDecimal(minor)).String()
+	}
+	for _, v := range views {
+		if v.Status != stlapi.OpeningRecorded {
+			continue
+		}
+		k := key{v.CutoffAt, v.OpeningKind, v.Currency}
+		s, ok := sums[k]
+		if !ok {
+			s = &stlapi.OpeningTotalView{CutoffAt: v.CutoffAt, OpeningKind: v.OpeningKind, Currency: v.Currency, SourceAmountMinor: "0",
+				SettledBeforeMinor: "0", AmountMinor: "0", AppliedSinceMinor: "0", OpenMinor: "0"}
+			sums[k] = s
+		}
+		s.Items++
+		add(&s.SourceAmountMinor, v.SourceAmountMinor)
+		add(&s.SettledBeforeMinor, v.SettledBeforeMinor)
+		add(&s.AmountMinor, v.AmountMinor)
+		add(&s.AppliedSinceMinor, v.AppliedSinceMinor)
+		add(&s.OpenMinor, v.OpenMinor)
+	}
+	keys := slices.SortedFunc(maps.Keys(sums), func(a, b key) int {
+		return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.kind, b.kind), cmp.Compare(a.code, b.code))
+	})
+	out := []stlapi.OpeningTotalView{}
+	for _, k := range keys {
+		out = append(out, *sums[k])
+	}
+	return out
+}
+
+// GET /stl/opening_balances (opening_balance.list) is a list read: nothing bounds how many opening items a cutoff
+// holds (one per source document and kind of the books it replaced), so the items come a page at a time, most
+// recently changed first, with the totals of all the standing items the query selects on every page. For each caller
+// the pages hold exactly the items opening_balance.get answers it, each as that read states it; every page's totals
+// are those of all the items, as their reads by ID state them, for the whole list and for one cutoff; a page reads on
+// past an item that changed (it moves to the front) and one recorded since. The query is checked as every list's: a
+// cutoff, after or limit the context refuses is SCHEMA_INVALID at its member and audited, an unknown, repeated or
+// empty parameter is 422 at the transport (until then ignored: ?limit=1 answered every item); a caller without
+// stl.read is refused. Over HTTP the pages satisfy their schema.
+func TestTheOpeningListIsPagedWithTheTotalsOfAllItSelects(t *testing.T) {
+	w := newStlListFixture(t)
+	cutoffA, cutoffB, record := srfOpenings(t, w)
+	universe := []string{"ob.a1", "ob.a2", "ob.a3", "ob.a4", "ob.a5", "ob.b1", "ob.b2"}
+
+	whole := func(ctx context.Context) []string {
+		ids, _, _ := srfOpeningPages(t, w, ctx, stlapi.OpeningListQuery{Limit: 2})
+		return ids
+	}
+	sameSight(t, "opening_balance.list", w.callers(), universe, whole, func(ctx context.Context, id string) error {
+		_, err := w.stl.GetOpening(ctx, id)
+		return err
+	})
+	team := map[string][]string{"the lead's team": {"ob.a5", "ob.a3", "ob.a1", "ob.b2"}, "the east team": {"ob.a4", "ob.a2", "ob.b1"},
+		"an own-scope owner": {}, "the lead": {"ob.a5", "ob.a4", "ob.a3", "ob.a2", "ob.a1", "ob.b1", "ob.b2"}}
+	scExpectLists(t, "opening items, most recently changed first", w.callers(), whole, team)
+
+	for _, c := range []listCaller{{"the lead", w.lead}, {"the lead's team", w.mate}, {"the east team", w.ann}} {
+		for _, q := range []stlapi.OpeningListQuery{{}, {CutoffAt: kernel.FormatTimestamp(cutoffA)}, {CutoffAt: kernel.FormatTimestamp(cutoffB)}} {
+			all, err := w.stl.Openings(c.ctx, stlapi.OpeningListQuery{CutoffAt: q.CutoffAt, Limit: kernel.MaxListPage})
+			w.must(err)
+			if all.Next != "" || !reflect.DeepEqual(all.Totals, srfTotalsOf(t, all.Items)) {
+				t.Errorf("%s, cutoff %q: the totals %+v are not those of the items %+v", c.name, q.CutoffAt, all.Totals, srfTotalsOf(t, all.Items))
+			}
+			for _, v := range all.Items {
+				byID, err := w.stl.GetOpening(c.ctx, v.OpeningID)
+				w.must(err)
+				if (q.CutoffAt != "" && kernel.FormatTimestamp(v.CutoffAt) != q.CutoffAt) || !reflect.DeepEqual(scrubbed(byID), scrubbed(v)) {
+					t.Errorf("%s lists %+v, its read by ID is %+v", c.name, v, byID)
+				}
+			}
+			for limit := 1; limit <= 3; limit++ {
+				q.Limit = limit
+				ids, items, totals := srfOpeningPages(t, w, c.ctx, q)
+				listed := []string{}
+				for _, v := range all.Items {
+					listed = append(listed, v.OpeningID)
+				}
+				if !slices.Equal(ids, listed) || len(items) != len(all.Items) {
+					t.Errorf("%s, cutoff %q, pages of %d: %v, the whole list %v", c.name, q.CutoffAt, limit, ids, listed)
+				}
+				for i, page := range totals {
+					if !reflect.DeepEqual(page, all.Totals) {
+						t.Errorf("%s, cutoff %q, page %d of %d: totals %+v, the whole list's %+v", c.name, q.CutoffAt, i, limit, page, all.Totals)
+					}
+				}
+			}
+		}
+	}
+	// The lead's totals at cutoff A: the receivables ob.a1 and ob.a4 (ob.a5 reversed counts nothing).
+	lead, err := w.stl.Openings(w.lead, stlapi.OpeningListQuery{CutoffAt: kernel.FormatTimestamp(cutoffA)})
+	w.must(err)
+	want := []stlapi.OpeningTotalView{
+		{CutoffAt: cutoffA, OpeningKind: stlapi.OpeningCustomerPrepayment, Currency: "USD", Items: 1, SourceAmountMinor: "5000", SettledBeforeMinor: "1000",
+			AmountMinor: "4000", AppliedSinceMinor: "0", OpenMinor: "4000"},
+		{CutoffAt: cutoffA, OpeningKind: stlapi.OpeningPayable, Currency: "USD", Items: 1, SourceAmountMinor: "4000", SettledBeforeMinor: "1000",
+			AmountMinor: "3000", AppliedSinceMinor: "0", OpenMinor: "3000"},
+		{CutoffAt: cutoffA, OpeningKind: stlapi.OpeningReceivable, Currency: "USD", Items: 2, SourceAmountMinor: "21000", SettledBeforeMinor: "5000",
+			AmountMinor: "16000", AppliedSinceMinor: "2500", OpenMinor: "13500"},
+	}
+	if !reflect.DeepEqual(lead.Totals, want) || len(lead.Items) != 5 || lead.Next != "" {
+		t.Errorf("the lead's cutoff A: %+v, want totals %+v", lead, want)
+	}
+
+	// Paging while an item not yet met changes (the payable ob.a2, which nothing is applied to, is reversed) and one is
+	// recorded: no item twice, every unchanged one met; the changed one and the new one are at the front of the next
+	// pass.
+	first, err := w.stl.Openings(w.lead, stlapi.OpeningListQuery{Limit: 2})
+	w.must(err)
+	if got := []string{first.Items[0].OpeningID, first.Items[1].OpeningID}; !slices.Equal(got, []string{"ob.a5", "ob.a4"}) {
+		t.Fatalf("the first page %v", got)
+	}
+	_, err = w.reverse(w.treasury2, "ob.a2", 1)
+	w.must(err)
+	record(w.treasury, "ob.new", stlapi.OpeningReceivable, "AR-NEW", cutoffA, "5.00", "5.00")
+	rest, _, _ := srfOpeningPages(t, w, w.lead, stlapi.OpeningListQuery{Limit: 2, After: first.Next})
+	if !slices.Equal(rest, []string{"ob.a3", "ob.a1", "ob.b1", "ob.b2"}) {
+		t.Errorf("the pages after the first, while ob.a2 changed and ob.new was recorded: %v", rest)
+	}
+	if again := whole(w.lead); !slices.Equal(again, []string{"ob.new", "ob.a2", "ob.a5", "ob.a4", "ob.a3", "ob.a1", "ob.b1", "ob.b2"}) {
+		t.Errorf("the next pass: %v", again)
+	}
+
+	// Refusals of the context, each audited; a caller without stl.read.
+	for _, x := range []struct {
+		q    stlapi.OpeningListQuery
+		path string
+	}{
+		{stlapi.OpeningListQuery{CutoffAt: "yesterday"}, "/cutoff_at"},
+		{stlapi.OpeningListQuery{CutoffAt: "2026-12-01"}, "/cutoff_at"},
+		{stlapi.OpeningListQuery{After: "not-a-cursor"}, "/after"},
+		{stlapi.OpeningListQuery{Limit: kernel.MaxListPage + 1}, "/limit"},
+		{stlapi.OpeningListQuery{Limit: -1}, "/limit"},
+	} {
+		_, err := w.stl.Openings(w.lead, x.q)
+		wantRefused(t, x.path, err, kernel.CodeSchemaInvalid, x.path)
+	}
+	w.refusedAndAudited(stlapi.CommandOpenings, 5)
+	_, err = w.stl.Openings(w.none, stlapi.OpeningListQuery{})
+	wantRefused(t, "a caller without stl.read", err, kernel.CodePermissionDenied, "/")
+
+	// Over HTTP: the pages satisfy their schema; ?limit=1 is a page; the transport refuses what every list refuses.
+	const api = "/api/brant/v1"
+	route := api + "/stl/opening_balances"
+	p := documentProbe(t, w.platform, w.tenant, "stl.lead")
+	second, err := w.stl.Openings(w.lead, stlapi.OpeningListQuery{Limit: 1, After: first.Next})
+	w.must(err)
+	// Every answer satisfies the list's schema (which members some answer holds is TestSettlementAndCustomsReadsAnswer…'s
+	// concern, on the fixture with every kind of application and fund record).
+	for _, path := range []string{route, route + "?cutoff_at=" + url.QueryEscape(kernel.FormatTimestamp(cutoffB)), route + "?limit=1",
+		route + "?limit=1&after=" + url.QueryEscape(second.Next)} {
+		p.get(route, path)
+	}
+	if out := p.get(route, route+"?limit=1"); len(scList(out, "items")) != 1 || out["next"] == nil || len(scList(out, "totals")) != 3 {
+		t.Errorf("GET %s?limit=1: %v", route, out)
+	}
+	for _, query := range []string{"foo=1", "cutoff_at=", "cutoff_at=a&cutoff_at=b", "after=", "limit=0", "limit=201", "kind=receivable"} {
+		if status, out := p.client.do("GET", route+"?"+query, nil); status != http.StatusUnprocessableEntity || out["code"] != kernel.CodeSchemaInvalid {
+			t.Errorf("GET %s?%s: %d %v", route, query, status, out)
+		}
+	}
+	w.refusedAndAudited(stlapi.CommandOpenings, 5)
+}
+
+// scrubbed is an opening item without the instant it was read at.
+func scrubbed(v stlapi.OpeningView) stlapi.OpeningView {
+	v.CheckedAt = time.Time{}
+	if v.Balance != nil {
+		b := *v.Balance
+		b.CheckedAt = time.Time{}
+		v.Balance = &b
+	}
+	return v
 }
