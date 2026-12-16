@@ -451,8 +451,9 @@ func TestTheOrderSettlementIsReadByTheReadersOfTheOrderAccount(t *testing.T) {
 // fixture, by ob.fin (company scope, team fin) and ob.east (company scope, team east):
 //
 //	cutoff A (12 days ago): ob.a1 receivable 100.00 of 150.00 (fin; 25.00 applied since), ob.a2 payable 30.00 of
-//	                        40.00 (east; supplier.ob), ob.a3 customer prepayment 40.00 of 50.00 (fin), ob.a4 receivable 60.00 of
-//	                        60.00 (east), ob.a5 receivable 10.00 (fin; reversed)
+//	                        40.00 (east; supplier.ob), ob.a3 customer prepayment 40.00 of 50.00 (fin; 15.00 of it
+//	                        applied since, to ob.a4), ob.a4 receivable 60.00 of 60.00 (east), ob.a5 receivable 10.00
+//	                        (fin; reversed)
 //	cutoff B (30 days ago): ob.b1 receivable 70.00 (east), ob.b2 receivable 20.00 (fin)
 func srfOpenings(t *testing.T, w *stlListFixture) (cutoffA, cutoffB time.Time, record func(ctx context.Context, id, kind, document string,
 	cutoff time.Time, source, amount string)) {
@@ -498,6 +499,10 @@ func srfOpenings(t *testing.T, w *stlListFixture) (cutoffA, cutoffB time.Time, r
 	record(fin, "ob.a5", stlapi.OpeningReceivable, "AR-A-5", cutoffA, "10.00", "10.00")
 	_, err = w.stl.Apply(w.treasury, stlapi.Apply{IdempotencyKey: w.key(), ApplicationID: "app.ob.a1", FundRecordID: "fund.lead",
 		Target: toStatement(stlapi.TargetReceivable, "ob.a1", ""), Amount: "25.00"})
+	w.must(err)
+	// The prepayment is applied in part, so what a prepayment's total counts as applied since is not its whole amount.
+	_, err = w.stl.Apply(w.treasury, stlapi.Apply{IdempotencyKey: w.key(), ApplicationID: "app.ob.a3", FundRecordID: "ob.a3",
+		Target: toStatement(stlapi.TargetReceivable, "ob.a4", ""), Amount: "15.00"})
 	w.must(err)
 	_, err = w.reverse(w.treasury2, "ob.a5", 1)
 	w.must(err)
@@ -571,8 +576,8 @@ func srfTotalsOf(t *testing.T, views []stlapi.OpeningView) []stlapi.OpeningTotal
 // recently changed first, with the totals of all the standing items the query selects on the first page and on no
 // other. For each caller the pages hold exactly the items opening_balance.get answers it, each as that read states it;
 // the first page's totals, whatever its size, are those of all the items, as their reads by ID state them, for the
-// whole list and for one cutoff; a page reads on past an item that changed (it moves to the front) and one recorded
-// since. The query is checked as every list's: a
+// whole list and for one cutoff (a prepayment applied in part included); a page reads on past an item that changed (it
+// moves to the front) and one recorded since. The query is checked as every list's: a
 // cutoff, after or limit the context refuses is SCHEMA_INVALID at its member and audited, an unknown, repeated or
 // empty parameter is 422 at the transport (until then ignored: ?limit=1 answered every item); a caller without
 // stl.read is refused. Over HTTP the pages satisfy their schema.
@@ -630,11 +635,11 @@ func TestTheOpeningListIsPagedWithTheTotalsOfAllItSelects(t *testing.T) {
 	w.must(err)
 	want := []stlapi.OpeningTotalView{
 		{CutoffAt: cutoffA, OpeningKind: stlapi.OpeningCustomerPrepayment, Currency: "USD", Items: 1, SourceAmountMinor: "5000", SettledBeforeMinor: "1000",
-			AmountMinor: "4000", AppliedSinceMinor: "0", OpenMinor: "4000"},
+			AmountMinor: "4000", AppliedSinceMinor: "1500", OpenMinor: "2500"},
 		{CutoffAt: cutoffA, OpeningKind: stlapi.OpeningPayable, Currency: "USD", Items: 1, SourceAmountMinor: "4000", SettledBeforeMinor: "1000",
 			AmountMinor: "3000", AppliedSinceMinor: "0", OpenMinor: "3000"},
 		{CutoffAt: cutoffA, OpeningKind: stlapi.OpeningReceivable, Currency: "USD", Items: 2, SourceAmountMinor: "21000", SettledBeforeMinor: "5000",
-			AmountMinor: "16000", AppliedSinceMinor: "2500", OpenMinor: "13500"},
+			AmountMinor: "16000", AppliedSinceMinor: "4000", OpenMinor: "12000"},
 	}
 	if !reflect.DeepEqual(lead.Totals, want) || len(lead.Items) != 5 || lead.Next != "" {
 		t.Errorf("the lead's cutoff A: %+v, want totals %+v", lead, want)
