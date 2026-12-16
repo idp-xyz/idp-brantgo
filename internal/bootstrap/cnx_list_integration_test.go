@@ -515,17 +515,18 @@ func TestCertificateListFollowsTheReadByID(t *testing.T) {
 }
 
 // One certificate that cannot be verified never makes the certificate list unusable (the lead's decision in the
-// review round). A certificate whose current revision no longer matches its hash, and one left without its revision,
-// are listed as entries that say they are not intact, with what their own rows hold and nothing a revision states;
-// the page they are on, and the page whose lookahead row they are, are answered; the filters on the certificate's own
-// row keep them and the filters on what a revision states do not, and a page such a certificate is left out of is
-// filled from the rows after it. The read by ID refuses the one whose revision is not intact and answers the one
-// without a revision with no revision and no state.
+// review round). A certificate whose current revision no longer matches its hash, one left without its revision and
+// one whose stored document matches its hash and cannot be read are listed as entries that say they are not intact
+// and which case it is, with what their own rows hold and nothing a revision states; the page they are on, and the
+// page whose lookahead row they are, are answered; the filters on the certificate's own row keep them and the filters
+// on what a revision states do not. The read by ID refuses the one whose revision does not match and the unreadable
+// one, and answers the one without a revision with no revision and no state.
 func TestACertificateThatIsNotIntactIsListedAsSuch(t *testing.T) {
 	w := newCnxListFixture(t)
 	de, us, expired, pref := w.cert["de"], w.cert["us"], w.cert["expired"], w.cert["pref"]
 	w.tamperCertificates("UPDATE brant_cnx.certificate_revision SET document_sha256 = repeat('0', 64) WHERE certificate_id = '"+expired+"'",
-		"DELETE FROM brant_cnx.certificate_revision WHERE certificate_id = '"+de+"'")
+		"DELETE FROM brant_cnx.certificate_revision WHERE certificate_id = '"+de+"'",
+		"UPDATE brant_cnx.certificate_revision SET document = '{}', document_sha256 = encode(sha256('{}'::bytea), 'hex') WHERE certificate_id = '"+pref+"'")
 	whole := []string{us, pref, expired, de}
 	page, err := w.cnx.ListCertificates(w.doc, cnxapi.CertificateListQuery{})
 	w.must(err)
@@ -533,22 +534,22 @@ func TestACertificateThatIsNotIntactIsListedAsSuch(t *testing.T) {
 		t.Fatalf("the list is %v, want %v", got, whole)
 	}
 	for i, want := range []struct {
-		intact bool
-		reason string
-		number string
-	}{{true, "", "SYN-CO-US"}, {true, "", "SYN-PCO-1"}, {false, "A certificate revision is not intact", "SYN-CO-OLD"},
-		{false, "A certificate stands on no revision", "SYN-CO-DE"}} {
+		kind, reason, number string
+	}{{"", "", "SYN-CO-US"}, {cnxapi.CertificateUnreadable, "", "SYN-PCO-1"},
+		{cnxapi.CertificateRevisionMismatch, "A certificate revision is not intact", "SYN-CO-OLD"},
+		{cnxapi.CertificateNoRevision, "A certificate stands on no revision", "SYN-CO-DE"}} {
 		e := page.Certificates[i]
-		if e.Intact != want.intact || e.NotIntactReason != want.reason || e.Number != want.number || e.Issuer == "" || e.Kind == "" ||
-			e.CurrentRevision < 1 || e.RowVersion < 1 || e.RegisteredAt.IsZero() || e.UpdatedAt.IsZero() || e.CheckedAt.IsZero() {
-			t.Errorf("entry %d is %+v, want intact %v (%s)", i, e, want.intact, want.reason)
+		if e.Intact != (want.kind == "") || e.NotIntactKind != want.kind || e.NotIntactReason != want.reason || e.Number != want.number ||
+			e.Issuer == "" || e.Kind == "" || e.CurrentRevision < 1 || e.RowVersion < 1 || e.RegisteredAt.IsZero() || e.UpdatedAt.IsZero() ||
+			e.CheckedAt.IsZero() {
+			t.Errorf("entry %d is %+v, want kind %q (%s)", i, e, want.kind, want.reason)
 		}
 		ofRevision := e.Market != "" || e.ObjectKind != "" || e.ObjectID != "" || !e.ValidFrom.IsZero() || !e.ValidUntil.IsZero() || e.State != "" ||
 			e.AgreementCode != ""
-		if !want.intact && ofRevision {
+		if !e.Intact && ofRevision {
 			t.Errorf("an entry that is not intact states what a revision states: %+v", e)
 		}
-		if want.intact && (e.Market == "" || e.ObjectKind == "" || e.ValidFrom.IsZero() || e.ValidUntil.IsZero() || e.State == "") {
+		if e.Intact && (e.Market == "" || e.ObjectKind == "" || e.ValidFrom.IsZero() || e.ValidUntil.IsZero() || e.State == "") {
 			t.Errorf("an intact entry does not state its revision: %+v", e)
 		}
 	}
@@ -575,38 +576,75 @@ func TestACertificateThatIsNotIntactIsListedAsSuch(t *testing.T) {
 		want []string
 	}{
 		{cnxapi.CertificateListQuery{Kind: cnxapi.CertificateOfOrigin}, []string{us, expired, de}},
+		{cnxapi.CertificateListQuery{Kind: cnxapi.CertificatePreferentialOrigin}, []string{pref}},
 		{cnxapi.CertificateListQuery{Number: "SYN-CO-OLD"}, []string{expired}},
 		{cnxapi.CertificateListQuery{Number: "SYN-CO-DE"}, []string{de}},
 		{cnxapi.CertificateListQuery{Search: "co-d"}, []string{de}},
 		{cnxapi.CertificateListQuery{Search: "syn"}, whole},
 		{cnxapi.CertificateListQuery{Market: "DE"}, []string{}},
-		{cnxapi.CertificateListQuery{Market: "JP"}, []string{pref}},
-		{cnxapi.CertificateListQuery{ObjectKind: cnxapi.ObjectSkuSpec}, []string{pref}},
+		{cnxapi.CertificateListQuery{Market: "JP"}, []string{}},
+		{cnxapi.CertificateListQuery{ObjectKind: cnxapi.ObjectSkuSpec}, []string{}},
 		{cnxapi.CertificateListQuery{ObjectKind: cnxapi.ObjectExportLot, ObjectID: "lot.a"}, []string{us}},
 		{cnxapi.CertificateListQuery{Kind: cnxapi.CertificateOfOrigin, Market: "DE"}, []string{}},
 		{cnxapi.CertificateListQuery{Number: "SYN-CO-OLD", ObjectKind: cnxapi.ObjectSkuSpec}, []string{}},
+		{cnxapi.CertificateListQuery{ObjectKind: cnxapi.ObjectSkuSpec, Limit: 1}, []string{}},
 	} {
 		p, err := w.cnx.ListCertificates(w.doc, x.q)
 		if err != nil || !slices.Equal(cnxCertificateIDs(p), x.want) || p.Next != "" {
 			t.Errorf("%+v lists %v next %q (%v), want %v", x.q, cnxCertificateIDs(p), p.Next, err, x.want)
 		}
 	}
-	// A page of one that the certificates left out would have emptied is filled from the rows after them, and ends.
-	for _, q := range []cnxapi.CertificateListQuery{{ObjectKind: cnxapi.ObjectSkuSpec, Limit: 1}, {Market: "DE", Limit: 1}} {
-		p, err := w.cnx.ListCertificates(w.doc, q)
-		want := []string{pref}
-		if q.Market != "" {
-			want = []string{}
-		}
-		if err != nil || !slices.Equal(cnxCertificateIDs(p), want) || p.Next != "" {
-			t.Errorf("%+v lists %v next %q (%v), want %v and no next", q, cnxCertificateIDs(p), p.Next, err, want)
-		}
-	}
-	// The reads by ID: every revision is verified there.
+	// The reads by ID: every revision is verified there. A revision that does not match is REFERENCE_INVALID; a
+	// certificate without its revision is answered with none. The unreadable one is refused too — today with the
+	// error of reading it, not with a rejection (an open item that predates the list; this test does not hold it).
 	_, err = w.cnx.GetCertificate(w.doc, expired)
-	wantRefused(t, "the read by ID of a certificate whose revision is not intact", err, kernel.CodeReferenceInvalid, "/id")
+	wantRefused(t, "the read by ID of a certificate whose revision does not match", err, kernel.CodeReferenceInvalid, "/id")
 	bare, err := w.cnx.GetCertificate(w.doc, de)
 	if err != nil || len(bare.Revisions) != 0 || bare.State != "" || bare.CurrentRevision != 1 {
 		t.Errorf("the read by ID of a certificate without its revision: %+v %v", bare, err)
+	}
+	if _, err = w.cnx.GetCertificate(w.doc, pref); err == nil {
+		t.Error("the read by ID of a certificate whose revision cannot be read answers it")
+	}
+}
+
+// With a filter on what a revision states, a certificate the filter leaves out because it is not intact does not
+// end the list early: the rows after it are read on and fill the page. Only the expired certificate is tampered
+// with; of the three certificates of SKU specifications (pref, expired, de, in the list's order) pages of one meet
+// pref, then de — with a single read per page de, behind the broken one, would be lost.
+func TestTheCertificateListReadsOnPastACertificateItLeavesOut(t *testing.T) {
+	w := newCnxListFixture(t)
+	de, expired, pref := w.cert["de"], w.cert["expired"], w.cert["pref"]
+	w.tamperCertificates("UPDATE brant_cnx.certificate_revision SET document_sha256 = repeat('0', 64) WHERE certificate_id = '" + expired + "'")
+	for _, q := range []cnxapi.CertificateListQuery{{ObjectKind: cnxapi.ObjectSkuSpec}, {Market: "DE"}} {
+		want := []string{pref, de}
+		if q.Market != "" {
+			want = []string{de}
+		}
+		for _, size := range []int{1, 2, 3} {
+			met, next, pages := []string{}, "", 0
+			for {
+				q.Limit, q.After = size, next
+				p, err := w.cnx.ListCertificates(w.doc, q)
+				w.must(err)
+				if len(p.Certificates) == 0 && p.Next != "" {
+					t.Errorf("%+v: an empty page with a next", q)
+				}
+				met, next, pages = append(met, cnxCertificateIDs(p)...), p.Next, pages+1
+				if next == "" || pages > 5 {
+					break
+				}
+			}
+			if !slices.Equal(met, want) {
+				t.Errorf("%+v in pages of %d met %v, want %v", q, size, met, want)
+			}
+		}
+	}
+	// Without such a filter the broken certificate is an entry of the page it falls on.
+	p, err := w.cnx.ListCertificates(w.doc, cnxapi.CertificateListQuery{Kind: cnxapi.CertificateOfOrigin, Limit: 2})
+	w.must(err)
+	if len(p.Certificates) != 2 || p.Certificates[1].CertificateID != expired || p.Certificates[1].NotIntactKind != cnxapi.CertificateRevisionMismatch ||
+		p.Next == "" {
+		t.Errorf("the page with the broken certificate: %+v", p)
 	}
 }

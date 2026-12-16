@@ -628,6 +628,10 @@ func schemaFor(t reflect.Type, written bool) map[string]any {
 				continue
 			}
 			props[name] = schemaFor(f.Type, written)
+			if values := f.Tag.Get("enum"); values != "" && f.Type.Kind() == reflect.String {
+				// A text member of a closed set (`enum:"a,b"` on the api structure) states the set.
+				props[name].(map[string]any)["enum"] = strings.Split(values, ",")
+			}
 			if written && f.Type.Kind() == reflect.Struct {
 				delete(props[name].(map[string]any), "required")
 			}

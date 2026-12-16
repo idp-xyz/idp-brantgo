@@ -265,3 +265,28 @@ func TestWireSchemaRequiresNothingOfAStructureWrittenByValue(t *testing.T) {
 		t.Errorf("a request's by requires %v", r)
 	}
 }
+
+// A text member of a closed set of values states the set in its schema: the api structure names it with an enum
+// tag, which the tagged copy keeps. The certificate list's not_intact_kind is one.
+func TestWireSchemaStatesAClosedSetOfValues(t *testing.T) {
+	type view struct {
+		Kind  string `enum:"a,b"`
+		Other string
+		Count int `enum:"1,2"` // only a text member states a set
+	}
+	props := wireSchemaOf(reflect.TypeFor[view]())["properties"].(map[string]any)
+	if got, _ := props["kind"].(map[string]any)["enum"].([]string); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("kind states %v", props["kind"])
+	}
+	if props["other"].(map[string]any)["enum"] != nil || props["count"].(map[string]any)["enum"] != nil {
+		t.Errorf("other %v, count %v", props["other"], props["count"])
+	}
+	if b, err := json.Marshal(wire(view{Kind: "a"})); err != nil || string(b) != `{"kind":"a","count":0}` {
+		t.Errorf("the view is written as %s (%v)", b, err)
+	}
+	page := wireSchemaOf(listRoutes[cnxCertificates].page)
+	entry := page["properties"].(map[string]any)["certificates"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+	if got, _ := entry["not_intact_kind"].(map[string]any)["enum"].([]string); !slices.Equal(got, []string{"no_revision", "revision_mismatch", "unreadable"}) {
+		t.Errorf("a certificate entry's not_intact_kind states %v", entry["not_intact_kind"])
+	}
+}

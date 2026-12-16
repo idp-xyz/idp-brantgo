@@ -86,6 +86,10 @@ func taggedKind(t reflect.Type) reflect.Type {
 				// a view reads back as a valid request. A zero number is a value (minor_units 0).
 				tag = `json:"` + name + `,omitempty"`
 			}
+			if values := f.Tag.Get("enum"); values != "" {
+				// A member of a closed set of values keeps the set: the schema states it (schemaFor).
+				tag += ` enum:"` + values + `"`
+			}
 			fields = append(fields, reflect.StructField{Name: f.Name, Type: taggedType(f.Type), Tag: reflect.StructTag(tag)})
 		}
 		out = reflect.StructOf(fields)

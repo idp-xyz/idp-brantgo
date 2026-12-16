@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/bootstrap"
+	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl"
@@ -87,6 +88,22 @@ func (s *scStructures) unmet() []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// scList is the list an answer holds at member, and nil when it holds none: an assertion on it fails, it does not
+// stop the test binary. scEntry is entry i of that list, an empty object when there is none.
+func scList(out map[string]any, member string) []any {
+	l, _ := out[member].([]any)
+	return l
+}
+
+func scEntry(out map[string]any, member string, i int) map[string]any {
+	if l := scList(out, member); i < len(l) {
+		if e, ok := l[i].(map[string]any); ok {
+			return e
+		}
+	}
+	return map[string]any{}
 }
 
 // scUnder is each member of names at the place prefix.
@@ -350,7 +367,7 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		// The east team's reader sees eve's documents and not the lead's: over HTTP a document of the lead is answered
 		// exactly as one that does not exist, by the reads by ID and by the lists narrowed to it.
 		ann := documentProbe(t, w.platform, w.tenant, "stl.ann")
-		if out := ann.get(api+"/stl/settlement_statements", api+"/stl/settlement_statements"); len(out["statements"].([]any)) != 2 {
+		if out := ann.get(api+"/stl/settlement_statements", api+"/stl/settlement_statements"); len(scList(out, "statements")) != 2 {
 			t.Errorf("the east team lists %v", out)
 		}
 		ann.get(api+"/stl/fund_records/{id}", api+"/stl/fund_records/fund.eve")
@@ -360,7 +377,7 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		if v := ann.get(api+"/stl/credit_notes/{id}", api+"/stl/credit_notes/cn.cross"); v["statement_id"] != "st.lead" || v["counterparty_id"] != "customer.1" {
 			t.Errorf("the east team reads eve's note on the lead's statement as %v", v)
 		}
-		if out := ann.get(api+"/stl/credit_notes", api+"/stl/credit_notes?statement_id=st.lead"); len(out["credit_notes"].([]any)) != 1 ||
+		if out := ann.get(api+"/stl/credit_notes", api+"/stl/credit_notes?statement_id=st.lead"); len(scList(out, "credit_notes")) != 1 ||
 			brcDig(out, "credit_notes", 0, "credit_note_id") != "cn.cross" {
 			t.Errorf("the east team lists the notes of st.lead as %v", out)
 		}
@@ -447,11 +464,17 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			api + "/cnx/certificates": {"", "?kind=certificate_of_origin&market=FR&object_kind=export_lot&object_id=lot.a&number=SYN-CO-US&q=syn",
 				"?market=DE", "?number=SYN-CO-OLD", "?q=nothing", "?limit=1"},
 		})
-		broken := p.get(api+"/cnx/certificates", api+"/cnx/certificates?number=SYN-CO-OLD")["certificates"].([]any)[0].(map[string]any)
+		broken := scEntry(p.get(api+"/cnx/certificates", api+"/cnx/certificates?number=SYN-CO-OLD"), "certificates", 0)
 		if got, want := slices.Sorted(maps.Keys(broken)), []string{"certificate_id", "checked_at", "current_revision", "intact", "issuer", "kind",
-			"not_intact_reason", "number", "registered_at", "row_version", "updated_at"}; !slices.Equal(got, want) || broken["intact"] != false ||
+			"not_intact_kind", "not_intact_reason", "number", "registered_at", "row_version", "updated_at"}; !slices.Equal(got, want) ||
+			broken["intact"] != false || broken["not_intact_kind"] != cnxapi.CertificateRevisionMismatch ||
 			broken["not_intact_reason"] != "A certificate revision is not intact" {
 			t.Errorf("a certificate that is not intact is listed %v", broken)
+		}
+		// The schema states the closed set not_intact_kind is of.
+		kinds, _ := brcDig(p.schema(api+"/cnx/certificates"), "properties", "certificates", "items", "properties", "not_intact_kind", "enum").([]any)
+		if !slices.Equal(kinds, []any{cnxapi.CertificateNoRevision, cnxapi.CertificateRevisionMismatch, cnxapi.CertificateUnreadable}) {
+			t.Errorf("the schema says not_intact_kind is one of %v", kinds)
 		}
 		if status, out := p.client.do("GET", api+"/cnx/certificates/"+w.cert["expired"], nil); status != http.StatusUnprocessableEntity ||
 			out["code"] != kernel.CodeReferenceInvalid {
@@ -459,14 +482,14 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		}
 		released := p.get(api+"/cnx/declaration_cases/{id}", api+"/cnx/declaration_cases/"+w.decl["a"])
 		if released["customs_released"] != true || released["declaration_number"] != "SYN-DECL-lot.a" || released["number"] == nil ||
-			len(released["receipts"].([]any)) != 1 || released["exported_at"] == nil {
+			len(scList(released, "receipts")) != 1 || released["exported_at"] == nil {
 			t.Errorf("the released case over HTTP: %v", released)
 		}
 		if draft := p.get(api+"/cnx/declaration_cases/{id}", api+"/cnx/declaration_cases/"+w.decl["c"]); draft["number"] != nil ||
 			draft["customs_released"] != false || draft["status"] != "draft" {
 			t.Errorf("the draft over HTTP: %v", draft)
 		}
-		entry := p.get(api+"/cnx/declaration_cases", api+"/cnx/declaration_cases?status=released")["declaration_cases"].([]any)[0].(map[string]any)
+		entry := scEntry(p.get(api+"/cnx/declaration_cases", api+"/cnx/declaration_cases?status=released"), "declaration_cases", 0)
 		if got, want := slices.Sorted(maps.Keys(entry)), []string{"attempt", "current_version", "declaration_id", "declaration_number", "export_lot_id",
 			"exported_at", "mapping", "number", "opened_at", "opened_by", "order_id", "row_version", "shipment_id", "status", "updated_at"}; !slices.Equal(got, want) {
 			t.Errorf("a released case's entry holds %v, want %v", got, want)
@@ -476,7 +499,7 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		// answered as if they did not exist.
 		own := documentProbe(t, w.platform, w.tenant, "cnx.own")
 		own.get(api+"/cnx/declaration_cases/{id}", api+"/cnx/declaration_cases/"+w.decl["a"])
-		if out := own.get(api+"/cnx/certificates", api+"/cnx/certificates"); len(out["certificates"].([]any)) != 4 {
+		if out := own.get(api+"/cnx/certificates", api+"/cnx/certificates"); len(scList(out, "certificates")) != 4 {
 			t.Errorf("an own-scope reader lists %v", out)
 		}
 		is := newIssuer(t)

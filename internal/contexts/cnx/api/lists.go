@@ -164,7 +164,8 @@ type BundlePage struct {
 // (a certificate takes no number of ours). Search keeps those whose ID, issuer's number or issuer contains the text.
 // A certificate that is not intact (CertificateSummary) is kept by Kind, Number and Search, which its own row
 // answers, and by neither Market nor ObjectKind nor ObjectID, which only a revision states. After and Limit page as
-// on every list.
+// on every list; with Market, ObjectKind or ObjectID a page stops after 1,000 certificates read, so it may hold fewer
+// entries than Limit, or none, and still have a Next.
 type CertificateListQuery struct {
 	Kind       string
 	Market     string
