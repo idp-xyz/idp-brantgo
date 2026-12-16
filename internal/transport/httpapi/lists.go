@@ -82,6 +82,11 @@ type listRoute struct {
 	page     reflect.Type
 	repeated string
 	max      int
+	// enums names the values of the filters that take one of a closed set, and times the filters
+	// that are UTC timestamps: the document states them for a client's generated types. A route
+	// that names neither is described as before.
+	enums map[string][]string
+	times []string
 }
 
 var listRoutes = map[string]listRoute{
@@ -120,18 +125,26 @@ var listRoutes = map[string]listRoute{
 	clmClaims: {filters: []string{"status", "order_id", "customer_id", "shipment_id", "number", "q"}, page: reflect.TypeFor[clmapi.ClaimPage]()},
 
 	// The documents of purchasing, quality and shipping (the pages 采购, 供应商交货, 检验与放行 and 出运; owner 2026-12-15).
-	purDrafts: {filters: []string{"status", "supplier_id", "order_id", "q", "from", "until"}, page: reflect.TypeFor[purapi.DraftPage]()},
+	purDrafts: {filters: []string{"status", "supplier_id", "order_id", "q", "from", "until"}, page: reflect.TypeFor[purapi.DraftPage](),
+		enums: map[string][]string{"status": purapi.DraftStatuses}, times: period},
 	purCommitments: {filters: []string{"status", "supplier_id", "order_id", "draft_id", "number", "q", "from", "until"},
-		page: reflect.TypeFor[purapi.CommitmentPage]()},
+		page: reflect.TypeFor[purapi.CommitmentPage](), enums: map[string][]string{"status": purapi.CommitmentStatuses}, times: period},
 	purDeliveries: {filters: []string{"status", "commitment_id", "supplier_id", "order_id", "number", "q", "from", "until"},
-		flags: []string{"pending"}, page: reflect.TypeFor[purapi.DeliveryPage]()},
+		flags: []string{"pending"}, page: reflect.TypeFor[purapi.DeliveryPage](), enums: map[string][]string{"status": purapi.DeliveryStatuses},
+		times: period},
 	qltInspections: {filters: []string{"status", "subject_kind", "subject_id", "subject_line_id", "supplier_id", "order_id", "number", "q",
-		"from", "until"}, flags: []string{"nonconforming"}, page: reflect.TypeFor[qltapi.InspectionPage]()},
+		"from", "until"}, flags: []string{"nonconforming"}, page: reflect.TypeFor[qltapi.InspectionPage](),
+		enums: map[string][]string{"status": qltapi.InspectionStatuses, "subject_kind": qltapi.SubjectKinds}, times: period},
 	qltReleases: {filters: []string{"status", "subject_kind", "subject_id", "subject_line_id", "supplier_id", "order_id", "inspection_id", "q"},
-		page: reflect.TypeFor[qltapi.ReleasePage]()},
+		page:  reflect.TypeFor[qltapi.ReleasePage](),
+		enums: map[string][]string{"status": qltapi.ReleaseStatuses, "subject_kind": qltapi.SubjectKinds}},
 	fulShipments: {filters: []string{"status", "route", "order_id", "customer_id", "commitment_id", "delivery_id", "quality_release_id",
-		"number", "q", "from", "until"}, page: reflect.TypeFor[fulapi.ShipmentPage]()},
+		"number", "q", "from", "until"}, page: reflect.TypeFor[fulapi.ShipmentPage](),
+		enums: map[string][]string{"status": fulapi.ShipmentStatuses, "route": fulapi.ShipmentRoutes}, times: period},
 }
+
+// period are the filters that bound a period: UTC timestamps.
+var period = []string{"from", "until"}
 
 // params is listParams for the route at path, flags included.
 func (l listRoute) params(r *http.Request) (map[string]string, int, error) {

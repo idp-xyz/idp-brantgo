@@ -125,7 +125,14 @@ func OpenAPI() ([]byte, error) {
 		}
 		if l, ok := listRoutes[r.path]; ok {
 			for _, f := range l.filters {
-				params = append(params, map[string]any{"name": f, "in": "query", "required": false, "schema": map[string]any{"type": "string", "minLength": 1}})
+				schema := map[string]any{"type": "string", "minLength": 1}
+				if values, ok := l.enums[f]; ok {
+					schema["enum"] = values
+				}
+				if slices.Contains(l.times, f) {
+					schema["format"] = "date-time"
+				}
+				params = append(params, map[string]any{"name": f, "in": "query", "required": false, "schema": schema})
 			}
 			for _, f := range l.flags {
 				params = append(params, map[string]any{"name": f, "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"true"}}})

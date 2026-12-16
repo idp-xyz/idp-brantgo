@@ -44892,6 +44892,11 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "prepared",
+                "confirmed",
+                "cancelled"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -44901,6 +44906,10 @@
             "name": "route",
             "required": false,
             "schema": {
+              "enum": [
+                "supplier_direct",
+                "stock"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -44973,6 +44982,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -44982,6 +44992,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -63927,6 +63938,15 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "requested",
+                "approved",
+                "rejected",
+                "revoked",
+                "issued",
+                "confirmed",
+                "cancelled"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -63981,6 +64001,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -63990,6 +64011,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -65531,6 +65553,10 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "prepared",
+                "voided"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -65567,6 +65593,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -65576,6 +65603,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -66063,6 +66091,11 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "recorded",
+                "verified",
+                "rejected"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -66117,6 +66150,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -66126,6 +66160,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -68182,6 +68217,11 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "recorded",
+                "disposed",
+                "superseded"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -68191,6 +68231,10 @@
             "name": "subject_kind",
             "required": false,
             "schema": {
+              "enum": [
+                "purchase_commitment_line",
+                "mfg_subcontract_operation"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -68254,6 +68298,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -68263,6 +68308,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -68950,6 +68996,10 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "granted",
+                "revoked"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -68959,6 +69009,10 @@
             "name": "subject_kind",
             "required": false,
             "schema": {
+              "enum": [
+                "purchase_commitment_line",
+                "mfg_subcontract_operation"
+              ],
               "minLength": 1,
               "type": "string"
             }
