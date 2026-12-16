@@ -12,16 +12,24 @@ import (
 // The lists of purchase drafts, purchase commitments and supplier deliveries (the workbench's pages
 // 采购 and 供应商交货): a page of the objects the caller sees, audited under pur.read.
 //
-// An object is listed exactly when its read by ID does not answer NOT_FOUND: its owner is within
-// the caller's data scope, and the data scope is applied in the query. The read by ID then asks
-// TRD whether the caller still reads the object's order (and, for a draft, SUP whether the caller
-// reads every supply condition it binds) and answers REFERENCE_INVALID when not. The list asks the
-// same, for the objects of the page, before its audited read: an object the read by ID would
-// refuse that way is listed with Restricted true and nothing but what identifies it — its ID, its
-// owner and the time the list is ordered by — as a cost snapshot is (cost_snapshot.list). An object
-// that entered the page between the question and the audited read, and whose order (for a draft:
-// the draft itself) was therefore not asked about, is listed restricted, never in full: the next
-// read lists it as its read by ID decides.
+// What a caller sees at all is what its read by ID does not answer NOT_FOUND for: the owner within
+// the caller's data scope, applied in the query. The read by ID then asks TRD whether the caller
+// still reads the object's order (and, for a draft, SUP whether the caller reads every supply
+// condition it binds) and answers REFERENCE_INVALID when not. The list asks the same for the rows
+// it scans, and what it does with a row the read by ID would refuse — or that it cannot judge,
+// because the question failed — depends on the query:
+//
+//   - Without a filter the row is listed with Restricted true and nothing but what identifies it:
+//     its ID, its owner and the time the list is ordered by, as a cost snapshot is
+//     (cost_snapshot.list).
+//   - With any filter (anything but After and Limit; Search is a filter) the row is not listed at
+//     all: a row the caller may not read matches no filter, or every filter value would tell the
+//     caller that value of it. The page is filled from the rows that follow, within a bound
+//     (listquery.Scan): a page shorter than its limit that has a Next means that matching rows
+//     were left out.
+//
+// The page is read again by ID in the audited read: a row that left the caller's sight or the
+// filter meanwhile is not in the answer.
 //
 // Commitments and deliveries are ordered by their last change, most recent first; drafts by their
 // preparation (a draft row stores no time of a later change but its voiding). An entry states what

@@ -12,16 +12,25 @@ import (
 // The lists of inspections and quality releases (the workbench's page 检验与放行): a page of the
 // objects the caller sees, audited as inspection.list and quality_release.list under qlt.read.
 //
-// An object is listed exactly when its read by ID does not answer NOT_FOUND: its owner is within
-// the caller's data scope, and the data scope is applied in the query. The read by ID then asks,
-// before its transaction, whether the caller still reads the subject where it lives (PUR, or MFG
-// for a subcontract operation) and, for an inspection, its standard and every source it cites in
-// EVD, and refuses when not. The list asks the same for the objects of the page before its audited
-// read: an object the read by ID would refuse that way is listed with Restricted true and nothing
-// but what identifies it — its ID, its owner and the time the list is ordered by — as a cost
-// snapshot is (cost_snapshot.list). An object that entered the page, or changed, between the
-// question and the audited read is listed restricted, never in full: the next read lists it as its
-// read by ID decides.
+// What a caller sees at all is what its read by ID does not answer NOT_FOUND for: the owner within
+// the caller's data scope, applied in the query. The read by ID then asks, before its transaction,
+// whether the caller still reads the subject where it lives (PUR, or MFG for a subcontract
+// operation) and, for an inspection, its standard and every source it cites in EVD, and refuses
+// when not. The list asks the same for the rows it scans, and what it does with a row the read by
+// ID would refuse — or that it cannot judge, because the subject's owner does not answer
+// (manufacturing switched off) — depends on the query:
+//
+//   - Without a filter the row is listed with Restricted true and nothing but what identifies it:
+//     its ID, its owner and the time the list is ordered by, as a cost snapshot is
+//     (cost_snapshot.list).
+//   - With any filter (anything but After and Limit; Search is a filter) the row is not listed at
+//     all: a row the caller may not read matches no filter, or every filter value would tell the
+//     caller that value of it. The page is filled from the rows that follow, within a bound
+//     (listquery.Scan): a page shorter than its limit that has a Next means that matching rows
+//     were left out.
+//
+// The page is read again by ID in the audited read: a row that left the caller's sight or the
+// filter meanwhile is not in the answer, and an inspection that changed meanwhile is restricted.
 //
 // Inspections are ordered by their record and releases by their grant, most recent first: neither
 // row stores a time of its last change, and both times never change, so an inspection that is
