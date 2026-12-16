@@ -162,9 +162,10 @@ func (w *goodsFlow) withQuality() *goodsFlow {
 		Items: []qltapi.DispositionItem{{Action: qltapi.DispositionRework, Quantity: "2"}}, Reason: "合成：返工后复验", EvidenceIDs: []string{"evidence.b"}})
 	w.must(err)
 	_, err = w.c.QLT.GrantRelease(w.buyer, qltapi.GrantRelease{IdempotencyKey: w.key(), ReleaseID: "rel.b", Subject: subject("c.b"), Quantity: "10",
-		ValidUntil: until})
+		ValidUntil: until, EvidenceIDs: []string{"evidence.b"}})
 	w.must(err)
-	_, err = w.c.QLT.RevokeRelease(w.buyer, qltapi.RevokeRelease{IdempotencyKey: w.key(), ReleaseID: "rel.b", Reason: "合成：复验发现问题"})
+	_, err = w.c.QLT.RevokeRelease(w.buyer, qltapi.RevokeRelease{IdempotencyKey: w.key(), ReleaseID: "rel.b", Reason: "合成：复验发现问题",
+		EvidenceIDs: []string{"evidence.b"}})
 	w.must(err)
 	// East inspects and releases 10 PCS of the author's commitment on its own standard and report:
 	// east's team reads what the inspection cites and not its subject.
