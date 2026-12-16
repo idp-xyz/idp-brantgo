@@ -64,6 +64,7 @@ var (
 	_ api.PayerCommands = (*Module)(nil)
 
 	_ api.PayableCommands = (*Module)(nil) // S5R-D20, S5R-D22 (R8)
+	_ api.PayableQueries  = (*Module)(nil) // a payable adjustment by its ID (stl-read-followups)
 
 	_ api.ListQueries = (*Module)(nil) // the lists of the workbench's settlement pages
 )

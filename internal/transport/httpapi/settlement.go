@@ -25,6 +25,7 @@ type STL interface {
 	stlapi.OpeningQueries
 	stlapi.PayerCommands
 	stlapi.PayableCommands
+	stlapi.PayableQueries
 	stlapi.ListQueries
 	stlapi.Reconciler
 	stlapi.Auditor
@@ -96,6 +97,8 @@ func (s *server) stlRoutes(mux routeMux) {
 	mux.Handle("GET /api/brant/v1/stl/settlement_statements/{id}", s.authenticated(read(s, s.cfg.STL.GetStatement, okView[stlapi.StatementView])))
 	mux.Handle("GET /api/brant/v1/stl/receivables/{id}", s.authenticated(read(s, s.cfg.STL.GetReceivable, okView[stlapi.BalanceView])))
 	mux.Handle("GET /api/brant/v1/stl/payables/{id}", s.authenticated(read(s, s.cfg.STL.GetPayable, okView[stlapi.BalanceView])))
+	mux.Handle("GET /api/brant/v1/stl/payable_adjustments/{id}", s.authenticated(read(s, s.cfg.STL.GetPayableAdjustment,
+		okView[stlapi.PayableAdjustmentDetail])))
 	mux.Handle("GET /api/brant/v1/stl/orders/{id}/settlement", s.authenticated(read(s, s.cfg.STL.GetOrderSettlement,
 		okView[stlapi.OrderSettlementView])))
 	mux.Handle("GET /api/brant/v1/stl/credit_notes/{id}", s.authenticated(read(s, s.cfg.STL.GetCreditNote, okView[stlapi.CreditNoteView])))
@@ -237,6 +240,8 @@ var stlReads = []readRoute{
 		"The business receivable of a sales statement: amount, applied and open, the installments by payment stage with their due instants and overdue days, and the applications on it (moved prepayments name the stage application they replace)", []string{"id"}, false},
 	{"/api/brant/v1/stl/payables/{id}", "stl.payable.get", "stl",
 		"The business payable of a purchase statement: amount, applied and open, its installment and the payments applied to it", []string{"id"}, false},
+	{"/api/brant/v1/stl/payable_adjustments/{id}", "stl.payable_adjustment.get", "stl",
+		"A payable adjustment (price_allowance, under_invoiced) of a purchase statement's payable: its formal number (absent while requested, when rejected and for one confirmed before adjustments were numbered), state (requested, confirmed, rejected), amount with its net and tax parts, the CNX purchase invoice that evidences it, basis, evidence, who requested and decided it and why, whether it counts (confirmed on a standing statement), and the statement it adjusts — ID, formal number, status, supplier. The caller reads it exactly when the payable's read shows it: the statement's owner and the adjustment's requester within the caller's data scope; otherwise NOT_FOUND, as one that does not exist", []string{"id"}, false},
 	{"/api/brant/v1/stl/orders/{id}/settlement", "stl.order_settlement.get", "stl",
 		"An order's settlement position: each payment stage of the order account's revision with what stands prepaid, settled and paid on it, the order's receivables (settled, applied, open, overdue; a reversed statement counts nothing), net sales less effective credit notes, the purchase statement lines of the order with their payables, and its cross-currency applications with their business settlement FX differences", []string{"id"}, false},
 	{"/api/brant/v1/stl/credit_notes/{id}", "stl.credit_note.get", "stl",
