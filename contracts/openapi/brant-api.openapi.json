@@ -92732,7 +92732,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "An order's settlement position: each payment stage of the order account's revision with what stands prepaid, settled and paid on it, the order's receivables (settled, applied, open, overdue; a reversed statement counts nothing), net sales less effective credit notes, the purchase statement lines of the order with their payables, and its cross-currency applications with their business settlement FX differences",
+        "summary": "An order's settlement position: each payment stage of the order account's revision with what stands prepaid, settled and paid on it, the order's receivables (settled, applied, open, overdue; a reversed statement counts nothing), net sales less effective credit notes, the purchase statement lines of the order with their payables, and its cross-currency applications with their business settlement FX differences. It is the order account's position and is read by a caller who reads the account (GET /stl/order_accounts/{id}); to any other it is NOT_FOUND, as an order without an account. order_revision, currency, prepaid_minor and stages are the account's and count every statement and application of the order; receivables, purchase_lines, payables and fx_differences are those the caller sees, each as its own read shows it; settled_minor, applied_minor, open_minor, overdue_minor, credited_minor and net_sales_minor add up the receivables listed",
         "tags": [
           "stl"
         ]

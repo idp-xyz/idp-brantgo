@@ -259,8 +259,16 @@ func (s Service) GetPayable(ctx context.Context, id string) (api.BalanceView, er
 
 // GetOrderSettlement returns an order's settlement position (order_settlement.get): the account's
 // stages with what stands prepaid, settled and paid on each; the order's receivables; the purchase
-// statement lines of the order and their payables. NOT_FOUND when the caller sees neither the order
-// account nor a statement of the order.
+// statement lines of the order and their payables.
+//
+// The position is the order account's, in its currency, on its revision and stages: a caller reads it exactly when it
+// reads the account (order_account.get: the account's owner within its data scope), and is answered NOT_FOUND
+// otherwise, as for an order that has no account (stl-read-followups: until then a caller who saw a statement of the
+// order and not its account was answered the part it saw — no revision, currency or stages; its statements of the
+// order are in the lists, narrowed by order_id). The account's figures count every statement and application of the
+// order, as the account's read counts every application; the receivables, the purchase lines with their payables and
+// the cross-currency applications are those the caller sees, each as its own read shows it, and the totals of settled,
+// applied, open, overdue, credited and net sales add up the receivables listed.
 func (s Service) GetOrderSettlement(ctx context.Context, orderID string) (api.OrderSettlementView, error) {
 	var v api.OrderSettlementView
 	var inv map[string]invoiceFacts
@@ -274,61 +282,56 @@ func (s Service) GetOrderSettlement(ctx context.Context, orderID string) (api.Or
 		sc, now := scope(ctx), kernel.Instant(s.Clock.Now())
 		v = api.OrderSettlementView{OrderID: orderID, Stages: []api.StagePositionView{}, Receivables: []api.BalanceView{},
 			PurchaseLines: []api.PurchasePositionView{}, Payables: []api.BalanceView{}, CheckedAt: now}
-		found := false
 		a, err := postgres.LoadAccount(ctx, exec, sc, orderID, false)
 		if err != nil {
 			return err
+		}
+		if a == nil || !d.Sees(a.OwnerActor, a.OwnerTeam) {
+			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
 		sales, err := postgres.Statements(ctx, exec, sc, settlement.KindSales, orderID)
 		if err != nil {
 			return err
 		}
+		c := a.Currency()
+		v.OrderRevision, v.Currency = a.OrderRevision, c.Code()
 		var prepaid, settledBy, paidBy map[string]kernel.Money
-		if a != nil && d.Sees(a.OwnerActor, a.OwnerTeam) {
-			found = true
-			c := a.Currency()
-			v.OrderRevision, v.Currency = a.OrderRevision, c.Code()
-			if prepaid, err = postgres.StagePrepaid(ctx, exec, sc, orderID, a.OrderRevision, c); err != nil {
-				return err
-			}
-			if settledBy, err = postgres.SettledByStage(ctx, exec, sc, orderID, c); err != nil {
-				return err
-			}
-			if paidBy, err = postgres.StageApplied(ctx, exec, sc, a); err != nil {
-				return err
-			}
-			total := zeroIn(c)
-			for _, m := range prepaid {
-				total, _ = total.Add(m)
-			}
-			v.PrepaidMinor = total.MinorString()
-			for _, st := range a.Stages {
-				get := func(m map[string]kernel.Money) kernel.Money {
-					if x, ok := m[st.StageID]; ok {
-						return x
-					}
-					return zeroIn(c)
+		if prepaid, err = postgres.StagePrepaid(ctx, exec, sc, orderID, a.OrderRevision, c); err != nil {
+			return err
+		}
+		if settledBy, err = postgres.SettledByStage(ctx, exec, sc, orderID, c); err != nil {
+			return err
+		}
+		if paidBy, err = postgres.StageApplied(ctx, exec, sc, a); err != nil {
+			return err
+		}
+		total := zeroIn(c)
+		for _, m := range prepaid {
+			total, _ = total.Add(m)
+		}
+		v.PrepaidMinor = total.MinorString()
+		for _, st := range a.Stages {
+			get := func(m map[string]kernel.Money) kernel.Money {
+				if x, ok := m[st.StageID]; ok {
+					return x
 				}
-				unsettled, _ := st.Amount.Sub(get(settledBy))
-				v.Stages = append(v.Stages, api.StagePositionView{StageID: st.StageID, Seq: st.Seq, Trigger: st.Trigger, ReleaseControl: st.ReleaseControl,
-					AmountMinor: st.Amount.MinorString(), PrepaidMinor: get(prepaid).MinorString(), SettledMinor: get(settledBy).MinorString(),
-					PaidMinor: get(paidBy).MinorString(), UnsettledMinor: unsettled.MinorString()})
+				return zeroIn(c)
 			}
+			unsettled, _ := st.Amount.Sub(get(settledBy))
+			v.Stages = append(v.Stages, api.StagePositionView{StageID: st.StageID, Seq: st.Seq, Trigger: st.Trigger, ReleaseControl: st.ReleaseControl,
+				AmountMinor: st.Amount.MinorString(), PrepaidMinor: get(prepaid).MinorString(), SettledMinor: get(settledBy).MinorString(),
+				PaidMinor: get(paidBy).MinorString(), UnsettledMinor: unsettled.MinorString()})
 		}
 		var settledSum, appliedSum, openSum, overdueSum, netSum, creditedSum kernel.Money
 		for _, st := range sales {
 			if !d.Sees(st.OwnerActor, st.OwnerTeam) {
 				continue
 			}
-			found = true
 			b, err := balance(ctx, exec, sc, st, d, now, invoiceFacts{})
 			if err != nil {
 				return err
 			}
 			v.Receivables = append(v.Receivables, b)
-			if v.Currency == "" {
-				v.Currency = st.Currency().Code()
-			}
 			if settledSum.Currency().IsZero() {
 				settledSum, appliedSum, openSum, overdueSum = zeroIn(st.Currency()), zeroIn(st.Currency()), zeroIn(st.Currency()), zeroIn(st.Currency())
 				netSum, creditedSum = zeroIn(st.Currency()), zeroIn(st.Currency())
@@ -366,7 +369,7 @@ func (s Service) GetOrderSettlement(ctx context.Context, orderID string) (api.Or
 			v.SettledMinor, v.AppliedMinor, v.OpenMinor, v.OverdueMinor = settledSum.MinorString(), appliedSum.MinorString(), openSum.MinorString(),
 				overdueSum.MinorString()
 			v.CreditedMinor, v.NetSalesMinor = creditedSum.MinorString(), netSum.MinorString()
-		} else if v.Currency != "" {
+		} else {
 			v.SettledMinor, v.AppliedMinor, v.OpenMinor, v.OverdueMinor, v.CreditedMinor, v.NetSalesMinor = "0", "0", "0", "0", "0", "0"
 		}
 		if v.FXDifferences, err = fxDifferences(ctx, exec, orderID, d); err != nil {
@@ -380,7 +383,6 @@ func (s Service) GetOrderSettlement(ctx context.Context, orderID string) (api.Or
 			if !d.Sees(st.OwnerActor, st.OwnerTeam) {
 				continue
 			}
-			found = true
 			for _, l := range st.Lines {
 				if l.OrderID != orderID || st.Status != settlement.StatusConfirmed {
 					continue // C8: a reversed purchase statement settles none of its lines
@@ -394,9 +396,6 @@ func (s Service) GetOrderSettlement(ctx context.Context, orderID string) (api.Or
 				return err
 			}
 			v.Payables = append(v.Payables, b)
-		}
-		if !found {
-			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
 		return nil
 	})

@@ -306,6 +306,13 @@ type PurchasePositionView struct {
 // NetSalesMinor is the net of the standing sales statements less their effective credit notes
 // (CreditedMinor; baseline 4.5 confirmed net sales); FXDifferences are the order's cross-currency
 // applications with their business settlement FX differences (STL-INV-007).
+//
+// What depends on what the caller sees (stl-read-followups): the position is read by a caller who reads the order's
+// account (order_account.get), and is NOT_FOUND to any other, as for an order without an account. OrderRevision,
+// Currency, PrepaidMinor and the Stages with their prepaid, settled, paid and unsettled amounts are the account's
+// and count every statement and application of the order; Receivables, PurchaseLines, Payables and FXDifferences are
+// the statements and applications the caller sees, each as its own read shows it; SettledMinor, AppliedMinor,
+// OpenMinor, OverdueMinor, CreditedMinor and NetSalesMinor add up the Receivables listed ("0" when none is).
 type OrderSettlementView struct {
 	OrderID       string
 	OrderRevision int64
@@ -331,7 +338,8 @@ type SettlementCommands interface {
 }
 
 // SettlementQueries is the audited read side of statements (stl.read); statements outside the
-// caller's data scope are NOT_FOUND.
+// caller's data scope are NOT_FOUND, and so is an order's settlement position to a caller who does
+// not read its order account.
 type SettlementQueries interface {
 	GetStatement(ctx context.Context, id string) (StatementView, error)
 	GetReceivable(ctx context.Context, id string) (BalanceView, error)
