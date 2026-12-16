@@ -270,7 +270,8 @@ type StatementView struct {
 // StagePositionView is a payment stage of the order account's revision as the order's settlement
 // position shows it: its amount, what stands prepaid on the stage (not yet settled), what the order's
 // receivables put on it (settled), what is paid on it (prepaid and received on its installments),
-// and what is not settled yet.
+// and what is not settled yet. PrepaidMinor, SettledMinor and UnsettledMinor are absent when they are
+// withheld from the caller (OrderSettlementView.SumsWithheld).
 type StagePositionView struct {
 	StageID        string
 	Seq            int
@@ -309,10 +310,13 @@ type PurchasePositionView struct {
 //
 // What depends on what the caller sees (stl-read-followups): the position is read by a caller who reads the order's
 // account (order_account.get), and is NOT_FOUND to any other, as for an order without an account. OrderRevision,
-// Currency, PrepaidMinor and the Stages with their prepaid, settled, paid and unsettled amounts are the account's
-// and count every statement and application of the order; Receivables, PurchaseLines, Payables and FXDifferences are
-// the statements and applications the caller sees, each as its own read shows it; SettledMinor, AppliedMinor,
-// OpenMinor, OverdueMinor, CreditedMinor and NetSalesMinor add up the Receivables listed ("0" when none is).
+// Currency and the Stages with their amount and what stands paid on each are the account's, as its read shows them.
+// A stage's SettledMinor and UnsettledMinor count every standing sales statement of the order, its PrepaidMinor and
+// the PrepaidMinor of the position every standing stage application and the fund record or credit note it comes from:
+// a sum that counts a document the caller does not see is withheld — absent, never zero — and SumsWithheld is true.
+// Receivables, PurchaseLines, Payables and FXDifferences are the statements and applications the caller sees, each as
+// its own read shows it; SettledMinor, AppliedMinor, OpenMinor, OverdueMinor, CreditedMinor and NetSalesMinor add up
+// the Receivables listed ("0" when none is).
 type OrderSettlementView struct {
 	OrderID       string
 	OrderRevision int64
@@ -329,6 +333,7 @@ type OrderSettlementView struct {
 	PurchaseLines []PurchasePositionView
 	Payables      []BalanceView
 	FXDifferences []FXDifferenceView
+	SumsWithheld  bool
 	CheckedAt     time.Time
 }
 

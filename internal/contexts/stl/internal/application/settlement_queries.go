@@ -265,9 +265,13 @@ func (s Service) GetPayable(ctx context.Context, id string) (api.BalanceView, er
 // reads the account (order_account.get: the account's owner within its data scope), and is answered NOT_FOUND
 // otherwise, as for an order that has no account (stl-read-followups: until then a caller who saw a statement of the
 // order and not its account was answered the part it saw — no revision, currency or stages; its statements of the
-// order are in the lists, narrowed by order_id). The account's figures count every statement and application of the
-// order, as the account's read counts every application; the receivables, the purchase lines with their payables and
-// the cross-currency applications are those the caller sees, each as its own read shows it, and the totals of settled,
+// order are in the lists, narrowed by order_id). The account's own figures — its revision, currency, the stages with
+// what stands paid on each, as the account's read shows them — are given to every reader of the account; a sum over
+// documents of other owners is given only to a caller who sees every document it counts and is withheld otherwise
+// (absent, never zero; SumsWithheld): what is settled and unsettled on each stage counts the order's standing sales
+// statements, what stands prepaid on each stage and in all counts the stage applications and the fund records or
+// credit notes they come from (stageSums). The receivables, the purchase lines with their payables and the
+// cross-currency applications are those the caller sees, each as its own read shows it, and the totals of settled,
 // applied, open, overdue, credited and net sales add up the receivables listed.
 func (s Service) GetOrderSettlement(ctx context.Context, orderID string) (api.OrderSettlementView, error) {
 	var v api.OrderSettlementView
@@ -305,11 +309,18 @@ func (s Service) GetOrderSettlement(ctx context.Context, orderID string) (api.Or
 		if paidBy, err = postgres.StageApplied(ctx, exec, sc, a); err != nil {
 			return err
 		}
+		settledSeen, prepaidSeen, err := stageSums(ctx, exec, sales, orderID, a.OrderRevision, d)
+		if err != nil {
+			return err
+		}
+		v.SumsWithheld = !settledSeen || !prepaidSeen
 		total := zeroIn(c)
 		for _, m := range prepaid {
 			total, _ = total.Add(m)
 		}
-		v.PrepaidMinor = total.MinorString()
+		if prepaidSeen {
+			v.PrepaidMinor = total.MinorString()
+		}
 		for _, st := range a.Stages {
 			get := func(m map[string]kernel.Money) kernel.Money {
 				if x, ok := m[st.StageID]; ok {
@@ -318,9 +329,15 @@ func (s Service) GetOrderSettlement(ctx context.Context, orderID string) (api.Or
 				return zeroIn(c)
 			}
 			unsettled, _ := st.Amount.Sub(get(settledBy))
-			v.Stages = append(v.Stages, api.StagePositionView{StageID: st.StageID, Seq: st.Seq, Trigger: st.Trigger, ReleaseControl: st.ReleaseControl,
-				AmountMinor: st.Amount.MinorString(), PrepaidMinor: get(prepaid).MinorString(), SettledMinor: get(settledBy).MinorString(),
-				PaidMinor: get(paidBy).MinorString(), UnsettledMinor: unsettled.MinorString()})
+			p := api.StagePositionView{StageID: st.StageID, Seq: st.Seq, Trigger: st.Trigger, ReleaseControl: st.ReleaseControl,
+				AmountMinor: st.Amount.MinorString(), PaidMinor: get(paidBy).MinorString()}
+			if prepaidSeen {
+				p.PrepaidMinor = get(prepaid).MinorString()
+			}
+			if settledSeen {
+				p.SettledMinor, p.UnsettledMinor = get(settledBy).MinorString(), unsettled.MinorString()
+			}
+			v.Stages = append(v.Stages, p)
 		}
 		var settledSum, appliedSum, openSum, overdueSum, netSum, creditedSum kernel.Money
 		for _, st := range sales {
@@ -400,6 +417,42 @@ func (s Service) GetOrderSettlement(ctx context.Context, orderID string) (api.Or
 		return nil
 	})
 	return v, err
+}
+
+// stageSums reports whether d sees every document the sums of order orderID's stages count: settled, every standing
+// sales statement of sales (the order's: SettledByStage counts their installments); prepaid, every stage application
+// standing at revision or before (StagePrepaid) and the fund record or credit note it comes from.
+func stageSums(ctx context.Context, exec bentopg.Executor, sales []*settlement.Statement, orderID string, revision int64,
+	d authorization.Decision) (settled, prepaid bool, err error) {
+	settled = true
+	for _, st := range sales {
+		if st.Status == settlement.StatusConfirmed && !d.Sees(st.OwnerActor, st.OwnerTeam) {
+			settled = false
+		}
+	}
+	sc := scope(ctx)
+	apps, err := postgres.StandingStageApplications(ctx, exec, sc, orderID, revision)
+	if err != nil {
+		return false, false, err
+	}
+	for i := range apps {
+		x := &apps[i]
+		if !d.Sees(x.OwnerActor, x.OwnerTeam) {
+			return settled, false, nil
+		}
+		if x.CreditNoteID != "" {
+			n, err := postgres.LoadCreditNote(ctx, exec, sc, x.CreditNoteID)
+			if err != nil || n == nil || !d.Sees(n.OwnerActor, n.OwnerTeam) {
+				return settled, false, err
+			}
+			continue
+		}
+		f, err := postgres.LoadFund(ctx, exec, sc, x.FundRecordID, false)
+		if err != nil || f == nil || !d.Sees(f.OwnerActor, f.OwnerTeam) {
+			return settled, false, err
+		}
+	}
+	return settled, true, nil
 }
 
 // creditsOf is the sum of statement st's effective credit notes (confirmed, the statement standing; baseline

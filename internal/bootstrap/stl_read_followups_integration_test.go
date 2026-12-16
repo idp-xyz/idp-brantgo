@@ -285,14 +285,17 @@ func TestAPayableAdjustmentIsReadAsItsPayableShowsIt(t *testing.T) {
 // its account (the east team on order.sb; the lead's team on order.sa, order.sb and order.sd; the own-scope owner on
 // order.sa) is no longer answered the part it sees, and still lists its statements of the order by order_id. A reader
 // of the account who does not see every statement of the order (the east team on order.sd, whose account a person of
-// that team opened) reads the account's figures, which count every statement, the receivables and payables it sees,
-// and totals that add up the receivables listed. Over HTTP the answer satisfies its schema and an unread order's
+// that team opened, with a statement of the lead's and a prepayment the treasurer applied) reads the account's own
+// figures (amounts, what is paid), the receivables and payables it sees and totals that add up the receivables listed;
+// the sums over documents it does not see — settled, unsettled and prepaid — are withheld (absent, sums_withheld). A
+// reader of the account who sees every document (the east team on order.se, all of whose documents are its team's;
+// the lead on both) reads them, equal to the whole. Over HTTP the answer satisfies its schema and an unread order's
 // position is answered exactly as a missing one.
 func TestTheOrderSettlementIsReadByTheReadersOfTheOrderAccount(t *testing.T) {
 	w := newStlListFixture(t)
 	opener := w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "acct.east"},
-		Permissions: slices.Concat(allPermissions, stlReaders, []string{stlapi.PermissionOpenOrderAccount}), DataScope: authorization.DataScopeCompany,
-		Team: "east"})
+		Permissions: slices.Concat(allPermissions, stlReaders, []string{stlapi.PermissionOpenOrderAccount, stlapi.CommandApply}),
+		DataScope:   authorization.DataScopeCompany, Team: "east"})
 	sd := stl.Order{Binding: stl.OrderBinding{OrderID: "order.sd", OrderRevision: 1, OrderHash: orderHashOf("order.sd", 1)}, Status: stl.OrderActive,
 		CustomerID: "customer.1", Currency: stl.CurrencyRef{ID: w.usd.ConfigID, Revision: w.usd.Revision}, Stages: []stl.OrderStage{
 			payStage("P1", "order_confirmed", "10000"), {StageID: "P2", Trigger: "after_shipment", Days: 30, Percent: "90", AmountMinor: "90000"}}}
@@ -309,8 +312,23 @@ func TestTheOrderSettlementIsReadByTheReadersOfTheOrderAccount(t *testing.T) {
 	_, err = w.stl.ConfirmSettlement(w.lead, stlapi.ConfirmSettlement{IdempotencyKey: w.key(), StatementID: "st.p.sd", StatementKind: stlapi.StatementPurchase,
 		Sources: []stlapi.SettlementSourceRef{{DeliveryID: "delivery.sd", LineID: "L1", Version: 1}}})
 	w.must(err)
+	// The treasurer (company scope, no team) prepays 10.00 of order.sd's unsettled P2 from the lead's receipt.
+	_, err = w.stl.Apply(w.treasury, w.applyCmd("app.sd.pre", "fund.lead", "order.sd", "P2", "10.00"))
+	w.must(err)
+	// order.se of customer.2: its account opened by the east team's person, its statement eve's, its prepayment of
+	// 50.00 on P2 applied by the east team's person from eve's receipt — every document of the east team.
+	se := stl.Order{Binding: stl.OrderBinding{OrderID: "order.se", OrderRevision: 1, OrderHash: orderHashOf("order.se", 1)}, Status: stl.OrderActive,
+		CustomerID: "customer.2", Currency: stl.CurrencyRef{ID: w.usd.ConfigID, Revision: w.usd.Revision}, Stages: sd.Stages}
+	w.orders.put(se)
+	_, err = w.stl.OpenOrderAccount(opener, w.openCmd(se))
+	w.must(err)
+	w.ful.shipped(se, "shipment.se.eve", "20", "20000", time.Now().Add(-3*time.Hour))
+	_, err = w.stl.ConfirmSettlement(w.eve, salesCmd(w.key(), "st.se.eve", "shipment.se.eve"))
+	w.must(err)
+	_, err = w.stl.Apply(opener, w.applyCmd("app.se.pre", "fund.eve", "order.se", "P2", "50.00"))
+	w.must(err)
 
-	orders := []string{"order.sa", "order.sb", "order.sd", "order.none"}
+	orders := []string{"order.sa", "order.sb", "order.sd", "order.se", "order.none"}
 	reads := map[string][]string{}
 	for _, c := range w.callers() {
 		reads[c.name] = []string{}
@@ -328,10 +346,10 @@ func TestTheOrderSettlementIsReadByTheReadersOfTheOrderAccount(t *testing.T) {
 			}
 		}
 	}
-	every := []string{"order.sa", "order.sb", "order.sd"}
+	every := []string{"order.sa", "order.sb", "order.sd", "order.se"}
 	for name, want := range map[string][]string{
 		"the lead": every, "the east owner": every, "treasury": every, "the credit manager": every, "a system actor": every,
-		"the east team": {"order.sd"}, "an AI actor of the east team": {"order.sd"},
+		"the east team": {"order.sd", "order.se"}, "an AI actor of the east team": {"order.sd", "order.se"},
 		"the lead's team": {}, "an own-scope owner": {}, "another company": {}, "another tenant": {},
 	} {
 		if !slices.Equal(reads[name], want) {
@@ -356,20 +374,39 @@ func TestTheOrderSettlementIsReadByTheReadersOfTheOrderAccount(t *testing.T) {
 		}
 		return out
 	}
-	// The company sees the whole order.
+	stageSums := func(v stlapi.OrderSettlementView) [][4]string {
+		out := [][4]string{}
+		for _, x := range v.Stages {
+			out = append(out, [4]string{x.SettledMinor, x.UnsettledMinor, x.PrepaidMinor, x.PaidMinor})
+		}
+		return out
+	}
+	// The company sees the whole order, with every sum.
 	whole, err := w.stl.GetOrderSettlement(w.lead, "order.sd")
 	w.must(err)
 	if !slices.Equal(receivables(whole), []string{"st.sd.eve", "st.sd.lead"}) || !slices.Equal(payables(whole), []string{"st.p.sd"}) ||
-		len(whole.PurchaseLines) != 1 || whole.SettledMinor != "50000" || whole.Stages[0].SettledMinor != "10000" || whole.Stages[1].SettledMinor != "40000" {
+		len(whole.PurchaseLines) != 1 || whole.SettledMinor != "50000" || whole.SumsWithheld || whole.PrepaidMinor != "1000" ||
+		!reflect.DeepEqual(stageSums(whole), [][4]string{{"10000", "0", "0", "0"}, {"40000", "50000", "1000", "1000"}}) {
 		t.Errorf("the lead reads order.sd as %+v", whole)
 	}
-	// The east team reads the account's figures (every statement), its own receivable, and totals of what it lists.
+	// The east team reads the account's own figures, its own receivable and totals of what it lists; the sums that
+	// count the lead's statement and the treasurer's prepayment are withheld, not zero.
 	east, err := w.stl.GetOrderSettlement(w.ann, "order.sd")
 	w.must(err)
 	if !slices.Equal(receivables(east), []string{"st.sd.eve"}) || len(east.Payables) != 0 || len(east.PurchaseLines) != 0 ||
-		east.SettledMinor != "20000" || east.OpenMinor != "20000" || east.Stages[0].SettledMinor != "10000" || east.Stages[1].SettledMinor != "40000" ||
-		east.PrepaidMinor != whole.PrepaidMinor || !reflect.DeepEqual(east.Stages, whole.Stages) {
+		east.SettledMinor != "20000" || east.OpenMinor != "20000" || !east.SumsWithheld || east.PrepaidMinor != "" ||
+		!reflect.DeepEqual(stageSums(east), [][4]string{{"", "", "", "0"}, {"", "", "", "1000"}}) ||
+		east.Stages[0].AmountMinor != whole.Stages[0].AmountMinor || east.Stages[1].AmountMinor != whole.Stages[1].AmountMinor {
 		t.Errorf("the east team reads order.sd as %+v", east)
+	}
+	// On order.se the east team sees every document: the sums are there, equal to what the company reads.
+	eastSE, err := w.stl.GetOrderSettlement(w.ann, "order.se")
+	w.must(err)
+	wholeSE, err := w.stl.GetOrderSettlement(w.lead, "order.se")
+	w.must(err)
+	if eastSE.SumsWithheld || eastSE.PrepaidMinor != "5000" || !reflect.DeepEqual(eastSE.Stages, wholeSE.Stages) || wholeSE.SumsWithheld ||
+		!reflect.DeepEqual(stageSums(eastSE), [][4]string{{"10000", "0", "0", "0"}, {"10000", "80000", "5000", "5000"}}) {
+		t.Errorf("order.se: the east team reads %+v, the lead %+v", eastSE, wholeSE)
 	}
 	// A reader of statements of an order whose account it does not read finds them in the lists by the order.
 	if got := scListedIDs(t, w.ann, w.stl.ListReceivables, stlapi.BalanceListQuery{OrderID: "order.sb"}, stlReceivableIDs); !slices.Equal(got,
@@ -385,8 +422,14 @@ func TestTheOrderSettlementIsReadByTheReadersOfTheOrderAccount(t *testing.T) {
 	route := api + "/stl/orders/{id}/settlement"
 	ann := documentProbe(t, w.platform, w.tenant, "stl.ann")
 	if v := ann.get(route, api+"/stl/orders/order.sd/settlement"); v["currency"] != "USD" || v["order_revision"] != float64(1) ||
-		len(scList(v, "stages")) != 2 || len(scList(v, "receivables")) != 1 || v["settled_minor"] != "20000" {
+		len(scList(v, "stages")) != 2 || len(scList(v, "receivables")) != 1 || v["settled_minor"] != "20000" || v["sums_withheld"] != true ||
+		v["prepaid_minor"] != nil || !reflect.DeepEqual(slices.Sorted(maps.Keys(scEntry(v, "stages", 1))),
+		[]string{"amount_minor", "paid_minor", "seq", "stage_id", "trigger"}) {
 		t.Errorf("the east team reads order.sd over HTTP as %v", v)
+	}
+	if v := ann.get(route, api+"/stl/orders/order.se/settlement"); v["sums_withheld"] != false || v["prepaid_minor"] != "5000" ||
+		scEntry(v, "stages", 1)["settled_minor"] != "10000" || scEntry(v, "stages", 1)["unsettled_minor"] != "80000" {
+		t.Errorf("the east team reads order.se over HTTP as %v", v)
 	}
 	unseenAsMissing(t, ann.client, [][2]string{
 		{api + "/stl/orders/order.sb/settlement", api + "/stl/orders/order.none/settlement"},
