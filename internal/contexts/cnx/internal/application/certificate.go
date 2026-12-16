@@ -502,36 +502,6 @@ func (s Service) GetCertificate(ctx context.Context, certificateID string) (api.
 	return v, err
 }
 
-// Certificates returns the company's certificates, newest first, each as its current revision states
-// it (certificate.list, cnx.read).
-func (s Service) Certificates(ctx context.Context) ([]api.CertificateSummary, error) {
-	out := []api.CertificateSummary{}
-	err := s.Ledger.Read(ctx, api.CommandCertificates, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
-		sc := scope(ctx)
-		list, err := postgres.Certificates(ctx, exec, sc)
-		if err != nil {
-			return err
-		}
-		now := kernel.Instant(s.Clock.Now())
-		for _, c := range list {
-			revisions, err := postgres.CertificateRevisions(ctx, exec, sc, c.ID)
-			if err != nil {
-				return err
-			}
-			i := slices.IndexFunc(revisions, func(r *cert.Revision) bool { return r.Revision == c.CurrentRevision })
-			if i < 0 {
-				return kernel.Reject(kernel.CodeReferenceInvalid, "/certificates", "A certificate stands on no revision")
-			}
-			r := revisions[i]
-			out = append(out, api.CertificateSummary{CertificateID: c.ID, Kind: c.Kind, AgreementCode: r.AgreementCode, Number: r.Number, Issuer: r.Issuer, Market: r.Market,
-				ObjectKind: r.Object.Kind, ObjectID: r.Object.ID, ValidFrom: r.Validity.From, ValidUntil: r.Validity.Until, State: r.State(now),
-				CurrentRevision: int64(c.CurrentRevision), RowVersion: c.RowVersion, CheckedAt: now})
-		}
-		return nil
-	})
-	return out, err
-}
-
 // CertificateApplicability returns what CertificateResultRef v1 answers now for the certificate's
 // current revision, of its own kind, on target (certificate.applicability, cnx.read): the target
 // through FUL before CNX's read.

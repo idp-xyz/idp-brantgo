@@ -448,15 +448,20 @@ type BundleView struct {
 	OpenedAt        time.Time
 }
 
-// BundleSummary is one bundle of the company's.
+// BundleSummary is one bundle of a list: the bundle's row as document_bundle.get shows it, with how many checks and
+// reconciliations it has, without them. UpdatedAt is when its row last changed — a check or a reconciliation — and
+// the order of the list.
 type BundleSummary struct {
 	BundleID        string
 	ExportLotID     string
+	OrderID         string
 	Status          string
 	RowVersion      int64
 	Checks          int
 	Reconciliations int
+	OpenedBy        kernel.ActorRef
 	OpenedAt        time.Time
+	UpdatedAt       time.Time
 }
 
 // BundleQueries is the audited read of document bundles (cnx.read).
@@ -464,6 +469,7 @@ type BundleQueries interface {
 	// GetBundle returns a bundle, audited as document_bundle.get: NOT_FOUND otherwise; a check
 	// document that does not match its hash is REFERENCE_INVALID.
 	GetBundle(ctx context.Context, bundleID string) (BundleView, error)
-	// Bundles returns the company's bundles, newest first, audited as document_bundle.list.
-	Bundles(ctx context.Context) ([]BundleSummary, error)
+	// ListBundles returns a page of the company's bundles, most recently changed first, audited as
+	// document_bundle.list (lists.go); a query that fails validation is SCHEMA_INVALID, and audited.
+	ListBundles(ctx context.Context, q BundleListQuery) (BundlePage, error)
 }

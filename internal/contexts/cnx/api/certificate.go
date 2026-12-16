@@ -424,7 +424,10 @@ type CertificateView struct {
 	CheckedAt       time.Time
 }
 
-// CertificateSummary is one certificate of the company, its current revision as of CheckedAt.
+// CertificateSummary is one certificate of a list, its current revision as of CheckedAt: the issuer's number, the
+// issuer, the market, the object it names (no ObjectID for SKU specifications), its validity and the State that
+// validity gives at CheckedAt, as certificate.get states it. UpdatedAt is when its row last changed — its
+// registration, or its latest correction — and the order of the list.
 type CertificateSummary struct {
 	CertificateID   string
 	Kind            string
@@ -439,6 +442,8 @@ type CertificateSummary struct {
 	State           string
 	CurrentRevision int64
 	RowVersion      int64
+	RegisteredAt    time.Time
+	UpdatedAt       time.Time
 	CheckedAt       time.Time
 }
 
@@ -455,8 +460,9 @@ type CertificateQueries interface {
 	// GetCertificate returns a certificate with every revision, audited as certificate.get: NOT_FOUND
 	// otherwise; a revision that does not match its hash is REFERENCE_INVALID.
 	GetCertificate(ctx context.Context, certificateID string) (CertificateView, error)
-	// Certificates returns the company's certificates, newest first, audited as certificate.list.
-	Certificates(ctx context.Context) ([]CertificateSummary, error)
+	// ListCertificates returns a page of the company's certificates, most recently changed first, audited as
+	// certificate.list (lists.go); a query that fails validation is SCHEMA_INVALID, and audited.
+	ListCertificates(ctx context.Context, q CertificateListQuery) (CertificatePage, error)
 	// CertificateApplicability returns what CertificateResultRef v1 answers now for the certificate's
 	// current revision on target, audited as certificate.applicability: NOT_FOUND for a certificate the
 	// company lacks.

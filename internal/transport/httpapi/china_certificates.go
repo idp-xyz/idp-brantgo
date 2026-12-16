@@ -9,22 +9,23 @@ import (
 
 // cnxCertificateRoutes registers CNX's certificate reads (S5 C5).
 func (s *server) cnxCertificateRoutes(mux routeMux) {
-	mux.Handle("GET /api/brant/v1/cnx/certificates", s.authenticated(s.certificates))
-	mux.Handle("GET /api/brant/v1/cnx/certificates/{id}", s.authenticated(read(s, s.cfg.CNX.GetCertificate, okView[cnxapi.CertificateView])))
-	mux.Handle("GET /api/brant/v1/cnx/certificates/{id}/applicability", s.authenticated(s.certificateApplicability))
+	mux.Handle("GET "+cnxCertificates, s.authenticated(s.certificates))
+	mux.Handle("GET "+cnxCertificates+"/{id}", s.authenticated(read(s, s.cfg.CNX.GetCertificate, okView[cnxapi.CertificateView])))
+	mux.Handle("GET "+cnxCertificates+"/{id}/applicability", s.authenticated(s.certificateApplicability))
 }
 
-// certificates answers GET /api/brant/v1/cnx/certificates.
+// certificates answers GET /api/brant/v1/cnx/certificates: a page, as declarationCases.
 func (s *server) certificates(w http.ResponseWriter, r *http.Request) {
-	v, err := s.cfg.CNX.Certificates(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
-		return
+	p, limit, err := listRoutes[cnxCertificates].params(r)
+	if err == nil {
+		var page cnxapi.CertificatePage
+		if page, err = s.cfg.CNX.ListCertificates(r.Context(), cnxapi.CertificateListQuery{Kind: p["kind"], Market: p["market"],
+			ObjectKind: p["object_kind"], ObjectID: p["object_id"], Number: p["number"], Search: p["q"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
 	}
-	if v == nil {
-		v = []cnxapi.CertificateSummary{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "certificates": wire(v)})
+	s.fail(w, r, err)
 }
 
 // certificateApplicability answers GET /api/brant/v1/cnx/certificates/<id>/applicability

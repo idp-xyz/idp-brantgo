@@ -486,6 +486,10 @@ var apiViews = map[string]reflect.Type{
 	"/api/brant/v1/stl/orders/{id}/settlement": reflect.TypeFor[stlapi.OrderSettlementView](),
 	"/api/brant/v1/stl/opening_balances":       reflect.TypeFor[stlapi.OpeningsView](),
 	"/api/brant/v1/stl/opening_balances/{id}":  reflect.TypeFor[stlapi.OpeningView](),
+	// The reads by ID of CNX's page 报关.
+	cnxDeclarations + "/{id}": reflect.TypeFor[cnxapi.DeclarationView](),
+	cnxBundles + "/{id}":      reflect.TypeFor[cnxapi.BundleView](),
+	cnxCertificates + "/{id}": reflect.TypeFor[cnxapi.CertificateView](),
 }
 
 // memberViews are the reads that answer {"ok", "<owner>": "<id>", "<member>": [...]}: the list of

@@ -48,25 +48,6 @@ func CertificateByKey(ctx context.Context, exec bentopg.Executor, scope kernel.S
 	return id, err
 }
 
-// Certificates returns the scope's certificates, newest first.
-func Certificates(ctx context.Context, exec bentopg.Executor, scope kernel.Scope) ([]*cert.Certificate, error) {
-	rows, err := exec.Query(ctx, `SELECT `+certificateColumns+` FROM brant_cnx.certificate_result WHERE tenant_id = $1 AND company_id = $2
-		ORDER BY registered_at DESC, certificate_id`, scoped(scope)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []*cert.Certificate
-	for rows.Next() {
-		c, err := scanCertificate(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
-}
-
 // InsertCertificate opens certificate c at revision 1; its revision follows in the same transaction.
 func InsertCertificate(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, c *cert.Certificate) error {
 	_, err := exec.Exec(ctx, `INSERT INTO brant_cnx.certificate_result (tenant_id, company_id, certificate_id, kind, issuer, number,

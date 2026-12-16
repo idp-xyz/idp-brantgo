@@ -8,6 +8,7 @@ import (
 
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
+	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
@@ -124,6 +125,13 @@ var listRoutes = map[string]listRoute{
 		page: reflect.TypeFor[stlapi.CreditNotePage]()},
 	stlCharges: {filters: []string{"status", "source_kind", "source_party_id", "order_id", "cost_component", "number", "from", "until", "q"},
 		page: reflect.TypeFor[stlapi.ChargePage]()},
+
+	// The documents of CNX's page 报关: until then each of the three answered every object of the company at once.
+	cnxDeclarations: {filters: []string{"status", "shipment_id", "export_lot_id", "order_id", "number", "from", "until", "q"},
+		page: reflect.TypeFor[cnxapi.DeclarationPage]()},
+	cnxBundles: {filters: []string{"status", "export_lot_id", "order_id", "from", "until", "q"}, page: reflect.TypeFor[cnxapi.BundlePage]()},
+	cnxCertificates: {filters: []string{"kind", "market", "object_kind", "object_id", "number", "q"},
+		page: reflect.TypeFor[cnxapi.CertificatePage]()},
 }
 
 // params is listParams for the route at path, flags included.

@@ -575,8 +575,9 @@ func TestCNAT14BundleListsWhatIsMissingAndPresenceIsNotValidity(t *testing.T) {
 		checked[0].Payload["unverified"].([]any)[0] != "ci" || checked[1].Payload["status"] != "complete" {
 		t.Fatalf("events %+v", checked)
 	}
-	if list, err := w.cnx.Bundles(w.tax); err != nil || len(list) != 1 || list[0].Reconciliations != 1 {
-		t.Fatalf("bundles %+v %v", list, err)
+	if page, err := w.cnx.ListBundles(w.tax, cnxapi.BundleListQuery{}); err != nil || len(page.DocumentBundles) != 1 ||
+		page.DocumentBundles[0].Reconciliations != 1 {
+		t.Fatalf("bundles %+v %v", page, err)
 	}
 }
 
@@ -788,8 +789,8 @@ func TestCNAT02DeclaresMultiLineLotsFromFUL(t *testing.T) {
 	if len(v.Versions[0].Items) != 2 || v.Versions[0].Items[0].Lines[0].LineID != "E2" || !declared.Equal(shipped) || declared.String() != "60" {
 		t.Fatalf("lot.2 declared %+v against %+v", v.Versions[0].Items, lot.Lines)
 	}
-	if list, err := w.cnx.Declarations(w.d.doc); err != nil || len(list) != 2 {
-		t.Fatalf("declarations %+v %v", list, err)
+	if page, err := w.cnx.ListDeclarations(w.d.doc, cnxapi.DeclarationListQuery{}); err != nil || len(page.DeclarationCases) != 2 {
+		t.Fatalf("declarations %+v %v", page, err)
 	}
 }
 

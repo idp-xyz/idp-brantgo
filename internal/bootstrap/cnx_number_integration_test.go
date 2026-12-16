@@ -101,8 +101,9 @@ func TestADeclarationIsConfirmedWithItsNumber(t *testing.T) {
 	if v.Number != numberOf("DEC-", 1) || v.DeclarationNumber != "SYN-DECL-lot.1" || v.Status != cnxapi.DeclarationAccepted {
 		t.Fatalf("after the receipt: ours %q, customs' %q, %s", v.Number, v.DeclarationNumber, v.Status)
 	}
-	list, err := w.cnx.Declarations(w.d.doc)
+	page, err := w.cnx.ListDeclarations(w.d.doc, cnxapi.DeclarationListQuery{})
 	w.must(err)
+	list := page.DeclarationCases
 	if i := slices.IndexFunc(list, func(d cnxapi.DeclarationSummary) bool { return d.DeclarationID == p.DeclarationID }); i < 0 ||
 		list[i].Number != numberOf("DEC-", 1) || list[i].DeclarationNumber != "SYN-DECL-lot.1" {
 		t.Fatalf("the list: %+v", list)

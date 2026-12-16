@@ -631,19 +631,27 @@ type DeclarationView struct {
 	OpenedAt          time.Time
 }
 
-// DeclarationSummary is one case of the company's; Number is our number of it, as on the read by ID.
+// DeclarationSummary is one case of a list: the case's row as declaration_case.get shows it, without its versions,
+// confirmations, submissions and receipts. Number is our number of it, as on the read by ID: empty until the case is
+// confirmed and for one confirmed before declarations were numbered; DeclarationNumber is customs' own, once a
+// receipt states it; ExportedAt the export date of a released case. UpdatedAt is when its row last changed — a
+// version, a confirmation, a submission, a receipt — and the order of the list.
 type DeclarationSummary struct {
 	DeclarationID     string
 	Number            string
 	ExportLotID       string
 	Attempt           int
+	ShipmentID        string
+	OrderID           string
 	Status            string
 	RowVersion        int64
 	CurrentVersion    int
 	Mapping           string
 	DeclarationNumber string
 	ExportedAt        time.Time
+	OpenedBy          kernel.ActorRef
 	OpenedAt          time.Time
+	UpdatedAt         time.Time
 }
 
 // DeclarationQueries is the audited read of declarations (cnx.read).
@@ -651,6 +659,7 @@ type DeclarationQueries interface {
 	// GetDeclaration returns a case, audited as declaration_case.get: NOT_FOUND otherwise; a version
 	// document that does not match its hash is REFERENCE_INVALID.
 	GetDeclaration(ctx context.Context, declarationID string) (DeclarationView, error)
-	// Declarations returns the company's cases, newest first, audited as declaration_case.list.
-	Declarations(ctx context.Context) ([]DeclarationSummary, error)
+	// ListDeclarations returns a page of the company's cases, most recently changed first, audited as
+	// declaration_case.list (lists.go); a query that fails validation is SCHEMA_INVALID, and audited.
+	ListDeclarations(ctx context.Context, q DeclarationListQuery) (DeclarationPage, error)
 }

@@ -44,25 +44,6 @@ func BundleOfLot(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 		WHERE tenant_id = $1 AND company_id = $2 AND export_lot_id = $3`+string(lock), scoped(scope, lotID)...))
 }
 
-// Bundles returns the scope's bundles, newest first.
-func Bundles(ctx context.Context, exec bentopg.Executor, scope kernel.Scope) ([]*db.Bundle, error) {
-	rows, err := exec.Query(ctx, `SELECT `+bundleColumns+` FROM brant_cnx.document_bundle WHERE tenant_id = $1 AND company_id = $2
-		ORDER BY opened_at DESC, bundle_id`, scoped(scope)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []*db.Bundle
-	for rows.Next() {
-		b, err := scanBundle(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
-}
-
 // InsertBundle opens bundle b with its first check at row version 1.
 func InsertBundle(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, b *db.Bundle) error {
 	_, err := exec.Exec(ctx, `INSERT INTO brant_cnx.document_bundle (tenant_id, company_id, bundle_id, export_lot_id, order_id, status, checks,
