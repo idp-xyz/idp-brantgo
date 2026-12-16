@@ -19,10 +19,12 @@ import (
 // its audited read.
 type betweenSteps struct {
 	qlt.Subjects
-	then func()
+	then  func()
+	asked int // how often it was asked
 }
 
 func (b *betweenSteps) ResolveSubjects(ctx context.Context, refs []qltapi.SubjectRef) (map[qltapi.SubjectRef]qlt.Subject, error) {
+	b.asked++
 	if then := b.then; then != nil {
 		b.then = nil
 		then()
@@ -83,5 +85,25 @@ func TestAnInspectionThatChangesWhileItIsListedIsNotListedInFull(t *testing.T) {
 	}
 	if p, err = m.ListInspections(w.qc, qltapi.InspectionListQuery{Status: qltapi.StatusDisposed}); err != nil || len(p.Inspections) != 2 || p.Inspections[0].Restricted {
 		t.Fatalf("the disposed inspections afterwards: %+v %v", p, err)
+	}
+
+	// One refusal that decides for every row is not scanned for (second review, 2026-12-16): a reader
+	// without evd.read reads nothing an inspection cites, so every inspection it sees is restricted.
+	// Under a filter it is answered the empty last page at once, and the subjects' owner is not asked
+	// about a single row; without a filter the inspections are listed restricted, the owner not asked
+	// either.
+	noEvd := w.provision(goodsGrant(w.world, "qc.noevd", "company", "", []string{qltapi.PermissionRead, "pur.read", "trd.read"}))
+	port.asked = 0
+	if p, err = m.ListInspections(noEvd, qltapi.InspectionListQuery{Status: qltapi.StatusDisposed, Limit: 1}); err != nil || len(p.Inspections) != 0 ||
+		p.Next != "" || port.asked != 0 {
+		t.Fatalf("a reader without evd.read, filtered: %+v %v, the subjects' owner asked %d times", p, err, port.asked)
+	}
+	if p, err = m.ListInspections(noEvd, qltapi.InspectionListQuery{}); err != nil || len(p.Inspections) != 2 || !p.Inspections[0].Restricted ||
+		!p.Inspections[1].Restricted || port.asked != 0 {
+		t.Fatalf("a reader without evd.read, unfiltered: %+v %v, the subjects' owner asked %d times", p, err, port.asked)
+	}
+	if p, err = m.ListInspections(w.qc, qltapi.InspectionListQuery{Status: qltapi.StatusDisposed, Limit: 1}); err != nil || len(p.Inspections) != 1 ||
+		p.Next == "" || port.asked == 0 {
+		t.Fatalf("the inspector, filtered: %+v %v, the subjects' owner asked %d times", p, err, port.asked)
 	}
 }

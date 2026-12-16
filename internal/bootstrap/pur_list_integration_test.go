@@ -360,26 +360,29 @@ func TestPurchaseListsFollowTheReadsByID(t *testing.T) {
 		t.Errorf("without a filter the buyer's team is listed %v", got)
 	}
 
-	// The bound of a filtered scan: the buyer has seven deliveries on c.b now, all restricted to its
-	// team. Asked for one of them at a time, a read scans listquery.ScanRounds rows, finds none it
-	// may list and answers an empty page with a cursor; the next read scans the two left and ends.
-	// Without a filter the same rows are listed, restricted, a page at a time.
+	// A filtered scan does not give up after a handful of rows (second review, 2026-12-16: a bound
+	// that followed the page size was five rows at limit=1, and the cursor of such an answer named a
+	// row left out). The buyer has seven deliveries on c.b now, all restricted to its team: asked for
+	// one of them at a time, the read scans them all, lists none and answers the empty last page,
+	// without a cursor — from the start and from the position after any of them. The bound itself,
+	// listquery.ScanRows rows whatever the limit, is tested with the scan (listquery). Without a
+	// filter the same rows are listed, restricted, a page at a time.
 	for _, id := range []string{"dl.b2", "dl.b3", "dl.b4", "dl.b5", "dl.b6", "dl.b7"} {
 		_, err := w.px.record(w.merch, id, "c.b", "1")
 		w.must(err)
 	}
-	bounded, err := m.ListDeliveries(w.buyMate, purapi.DeliveryListQuery{CommitmentID: "c.b", Limit: 1})
-	w.must(err)
-	if len(bounded.Deliveries) != 0 || bounded.Next == "" {
-		t.Fatalf("a scan that reached its bound: %+v", bounded)
-	}
-	if at, perr := kernel.ParseListCursor(bounded.Next); perr != nil || at.ID != "dl.b3" { // the fifth of dl.b7 … dl.b1
-		t.Errorf("the cursor of a scan that found nothing names %+v (%v), want the last row scanned", at, perr)
-	}
-	rest, err := m.ListDeliveries(w.buyMate, purapi.DeliveryListQuery{CommitmentID: "c.b", Limit: 1, After: bounded.Next})
-	w.must(err)
-	if len(rest.Deliveries) != 0 || rest.Next != "" {
-		t.Errorf("the read after the bound: %+v", rest)
+	for after := ""; ; {
+		p, err := m.ListDeliveries(w.buyMate, purapi.DeliveryListQuery{CommitmentID: "c.b", Limit: 1, After: after})
+		w.must(err)
+		if len(p.Deliveries) != 0 || p.Next != "" {
+			t.Fatalf("seven restricted deliveries, asked for one at a time after %q: %+v", after, p)
+		}
+		// The next start: the position after one more restricted row, as the unfiltered list gives it.
+		u, err := m.ListDeliveries(w.buyMate, purapi.DeliveryListQuery{Limit: 1, After: after})
+		w.must(err)
+		if after = u.Next; after == "" {
+			break
+		}
 	}
 	if p, err := m.ListDeliveries(w.buyMate, purapi.DeliveryListQuery{CommitmentID: "c.b"}); err != nil || len(p.Deliveries) != 0 || p.Next != "" {
 		t.Errorf("seven rows left out within the bound of the default page: %+v %v", p, err)
@@ -492,6 +495,14 @@ func TestPurchaseListsFollowTheReadsByID(t *testing.T) {
 	}
 	if p, err := deaf.ListDrafts(author, purapi.DraftListQuery{}); err != nil || len(p.Drafts) != 4 || !p.Drafts[0].Restricted {
 		t.Errorf("drafts while TRD does not answer: %+v %v", p, err)
+	}
+	// One refusal that decides for every row is not scanned for (second review): TRD not answering
+	// leaves no row listable, so a filtered read answers the empty last page after one question —
+	// it does not read on through the nine deliveries to leave them all out.
+	asked = 0
+	if p, err := deaf.ListDeliveries(author, purapi.DeliveryListQuery{OrderID: w.order.ObjectID, Limit: 1}); err != nil || len(p.Deliveries) != 0 ||
+		p.Next != "" || asked != 1 {
+		t.Errorf("filtered deliveries while TRD does not answer: %+v %v, TRD asked %d times", p, err, asked)
 	}
 
 	// A caller without pur.read is refused before any row is read or any question asked (item 5):
