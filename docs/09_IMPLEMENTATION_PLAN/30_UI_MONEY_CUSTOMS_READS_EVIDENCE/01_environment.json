@@ -1,0 +1,154 @@
+{
+  "recorded_at": "2026-12-16T08:56:40Z",
+  "recorded_by": "Archive unit ui-reads-b-docs. Documents only: it changed no Go file, test, migration, script, contract or AGENTS.md, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code unit's runs as its report and the ends of its logs give them, and the lead's on the merged tree as the lead gave them. The archive unit ran gh to read pull request #37 and its runs, compared the OpenAPI file of ae77c46 with that of b03ab10, and ran the archive builder, make allowlist and make check on its own commit.",
+  "archive_version": "1.29",
+  "archive_date": "2026-12-16",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20
+  },
+  "git": {
+    "branch": "ui/ui-reads-b-docs",
+    "code_branch": "ui/ui-reads-b",
+    "code_commits": [
+      "99bc2bd",
+      "2658fcc",
+      "6a9e129",
+      "e9f25a2",
+      "bf02350",
+      "2ac66cf",
+      "3cc7425",
+      "7933c5d",
+      "1e69b7b"
+    ],
+    "code_tip": "1e69b7b",
+    "tree_commit_when_recorded": "ae77c467d4f7eecd6a0e8ab7aaf487acee596463",
+    "tree_is": "ae77c46: the lead's merge of ui/ui-reads-b (1e69b7b) with archive V1.28 (42cddbf); conflicts in httpapi/lists.go, lists_test.go and openapi.go, both sides kept, contract regenerated with no difference",
+    "base": "7ad13a6867db577854c17b16685f5b43494d4524",
+    "base_is": "main, the merge of pull request #36",
+    "on_main": false,
+    "pushed": false,
+    "repository": "idp-xyz/idp-brantgo",
+    "review": "two rounds by an independent read-only reviewer (not a person). First: no visibility or money defect; per-row subqueries behind the order_id and commitment_id filters (693-982 ms on 200k statements, 0.2-1.1 ms after), a helper name declared by both units, a test that could not tell a credit note's owner from its statement's, the certificate list's behaviour on a bad row; all fixed (2ac66cf, 3cc7425, 7933c5d). Second: the fix round sound (261 filter combinations identical to the old predicate); four low items in the certificate list, fixed in 1e69b7b, which was not reviewed again"
+  },
+  "decisions": {
+    "owner_2026_12_15": "先做结算、采购、发运、质检、报关的单据页面 (the second backend unit)",
+    "lead_after_first_review": "one bad certificate never makes the list unusable: an entry with intact false and not_intact_kind",
+    "kept_by_the_lead": "money as minor-unit text with currency and minor_units; no balances in lists; CNX lists company-wide; installments in the entries",
+    "known_to_the_owner": "no balances in STL lists (STL stores none, S5 plan D-3): no outstanding column, no open-only filter; told 2026-12-16, not asked for"
+  },
+  "reads": {
+    "stl_lists": [
+      "stl.settlement_statement.list GET /stl/settlement_statements",
+      "stl.receivable.list GET /stl/receivables",
+      "stl.payable.list GET /stl/payables",
+      "stl.fund_record.list GET /stl/fund_records",
+      "stl.credit_note.list GET /stl/credit_notes",
+      "stl.charge.list GET /stl/charges"
+    ],
+    "cnx_lists_changed_same_ids": [
+      "cnx.declaration_case.list",
+      "cnx.document_bundle.list",
+      "cnx.certificate.list"
+    ],
+    "catalogue": "177 reads (171 before)",
+    "openapi": "against b03ab10 (V1.28): 6 paths added, 17 changed (the 3 CNX lists: parameters, responses, summary; 14 reads by ID: their 200 response), nothing removed, components identical (compared as JSON by the archive unit)"
+  },
+  "main": {
+    "pull_request": 37,
+    "title": "List reads for purchasing, quality and shipping; archive V1.28",
+    "pr_branch": "ui/ui-reads-a-docs",
+    "pr_head": "42cddbf1553f0594149f63134ac39154e7af4881",
+    "pr_checks": "32 of 32 SUCCESS",
+    "merged_at": "2026-12-16T08:43:13Z",
+    "merge_commit": "2723c8ad7730520a87bfe2a090863fb9b904d9d3",
+    "branch_runs_on_42cddbf": {
+      "push": "49753659698, attempt 1, success, 16 of 16 (2026-12-16T08:28:49Z to 08:38:41Z)",
+      "pull_request": "49753670503, attempt 1, success, 16 of 16 (2026-12-16T08:28:53Z to 08:42:54Z)"
+    },
+    "push_run": "49756121069, attempt 1, completed, success, 16 of 16 (2026-12-16T08:43:16Z to 08:53:04Z)",
+    "what": "the reads of PUR, QLT and FUL (ui/ui-reads-a, b03ab10) and archive V1.28"
+  },
+  "gates_by": "the code unit on 7933c5d (container brant-pg16-rdb, port 56872, 100 connections: make check 0; make integration SHARDS=4 1061 + 222, 11m11s) and on 1e69b7b (the same container recreated on port 56871: make check 0; integration-tagged CNX and httpapi packages, 13 ok; 83 tests of internal/bootstrap); the lead on the merged tree ae77c46, 2026-12-16, own container at 100 connections, removed afterwards: CI=true make check 0; CI=true make integration PG_PORT=56876 SHARDS=4 exit 0, 1068 tests of internal/bootstrap (274 + 263 + 255 + 276) each exactly once, 222 other packages exit 0, wall 11m57s (as the lead gave it)",
+  "operator_note": "stl/000013 (eight indexes on six tables) and cnx/000012 (five indexes on three tables) create indexes only, plain CREATE INDEX: a file runs in one transaction, so its tables stay closed to writes until all its indexes are built; reads go on; no column and no grant change; with V1.28's pur/000009, qlt/000006, ful/000016 from main alike. stl/000013 was edited in place during review: a database that applied its first version must be recreated; the demo database was never migrated to this branch.",
+  "migrations_sha256": {
+    "migrations/stl/000013_stl_document_listing.sql": "6ae7094521cf93b2871f13fb63e7747a48c4af5915b45c92ad3d31ae3c14f27b",
+    "migrations/cnx/000012_cnx_document_listing.sql": "e74b74e4e345e373793dd73a13d7b2d627f2b254873d7b21cf9f0f211e4a7b33"
+  },
+  "open": [
+    "balances in STL lists (a decision)",
+    "names instead of IDs (counterparty, order, SKU)",
+    "no list of applications, payable adjustments, order accounts or payment plan reviews",
+    "orders/{id}/result, credit_decisions/{id} and payment plan reviews untyped; opening balances un-paged",
+    "the other CNX lists (licences, purchase invoices, tax refund cases, tax openings, compliance) un-paged and untyped",
+    "certificate.get answers 503 for an unreadable stored document (predates the unit)",
+    "31 STL and 45 CNX schema members held by no answer in the conformance test (which keys a structure by its set of member names)",
+    "a q that matches nothing walks the listing index",
+    "3cc7425 alone is red for a bisect"
+  ],
+  "not_executed": [
+    "GitHub Actions on the code branch or on this version (nothing was pushed)",
+    "any gate by the archive unit itself except the archive builder, make allowlist and make check on its own commit",
+    "make ai-eval (no AI package touched)",
+    "make race",
+    "make ai-eval-live",
+    "make eer-live",
+    "load",
+    "a review of 1e69b7b after the second look"
+  ],
+  "source_manifest": {
+    "file": "02_go_source_manifest.txt",
+    "files": 1788,
+    "go_files": 1619,
+    "sql_files": 162,
+    "against_29_UI_GOODS_FLOW_READS_EVIDENCE": {
+      "changed": [
+        "cmd/brant-migrate/main_test.go",
+        "internal/bootstrap/cnx_certificate_integration_test.go",
+        "internal/bootstrap/cnx_declaration_integration_test.go",
+        "internal/bootstrap/cnx_number_integration_test.go",
+        "internal/contexts/cnx/api/bundle.go",
+        "internal/contexts/cnx/api/certificate.go",
+        "internal/contexts/cnx/api/declaration.go",
+        "internal/contexts/cnx/internal/adapters/postgres/bundles.go",
+        "internal/contexts/cnx/internal/adapters/postgres/certificates.go",
+        "internal/contexts/cnx/internal/adapters/postgres/declarations.go",
+        "internal/contexts/cnx/internal/application/certificate.go",
+        "internal/contexts/cnx/internal/application/declaration_queries.go",
+        "internal/contexts/stl/internal/application/application.go",
+        "internal/contexts/stl/module.go",
+        "internal/transport/httpapi/china.go",
+        "internal/transport/httpapi/china_certificates.go",
+        "internal/transport/httpapi/china_certificates_test.go",
+        "internal/transport/httpapi/china_declarations.go",
+        "internal/transport/httpapi/china_declarations_test.go",
+        "internal/transport/httpapi/lists.go",
+        "internal/transport/httpapi/lists_test.go",
+        "internal/transport/httpapi/openapi.go",
+        "internal/transport/httpapi/openapi_views_test.go",
+        "internal/transport/httpapi/reflectjson.go",
+        "internal/transport/httpapi/settlement.go"
+      ],
+      "added": [
+        "internal/bootstrap/cnx_list_integration_test.go",
+        "internal/bootstrap/settlement_customs_read_schema_integration_test.go",
+        "internal/bootstrap/stl_list_integration_test.go",
+        "internal/contexts/cnx/api/lists.go",
+        "internal/contexts/cnx/api/lists_test.go",
+        "internal/contexts/cnx/internal/adapters/postgres/lists.go",
+        "internal/contexts/cnx/internal/adapters/postgres/lists_test.go",
+        "internal/contexts/cnx/internal/application/lists.go",
+        "internal/contexts/stl/api/lists.go",
+        "internal/contexts/stl/api/lists_test.go",
+        "internal/contexts/stl/internal/adapters/postgres/lists.go",
+        "internal/contexts/stl/internal/application/lists.go",
+        "migrations/cnx/000012_cnx_document_listing.sql",
+        "migrations/stl/000013_stl_document_listing.sql"
+      ],
+      "removed": []
+    }
+  }
+}

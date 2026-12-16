@@ -215,7 +215,7 @@
     "purchaser"
    ],
    "lackNumberIssue": [],
-   "today": "已取号：采购承诺下达时取，业务引用是承诺 ID",
+   "today": "已取号：采购承诺下达时取，业务引用是承诺 ID。列表：GET /pur/purchase_commitments 的 po_number，?number= 精确过滤（档案 V1.28，随拉取请求 #37 在 main）",
    "toBuild": "无",
    "note": "",
    "template": "PO-{yyyy}-{seq:6}",
@@ -426,7 +426,7 @@
     "purchaser"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（随拉取请求 #31 在 main）：核实（supplier_delivery.verify，结论为核实）一份还没有编号的交付时取号，也就是它的第一次核实；驳回不取号；之后核实的更正保留原号、不再问 POL。一份交付一个号，号在交付的根上（brant_pur.supplier_delivery.number，迁移 pur/000008）；交付读取与承诺的交付列表 deliveries[].number、事件 supplier_delivery_verified.v1 的 number。供应商自己的号仍在 versions[].supplier_reference，不变",
+   "today": "已取号（随拉取请求 #31 在 main）：核实（supplier_delivery.verify，结论为核实）一份还没有编号的交付时取号，也就是它的第一次核实；驳回不取号；之后核实的更正保留原号、不再问 POL。一份交付一个号，号在交付的根上（brant_pur.supplier_delivery.number，迁移 pur/000008）；交付读取与承诺的交付列表 deliveries[].number、事件 supplier_delivery_verified.v1 的 number。供应商自己的号仍在 versions[].supplier_reference，不变。列表：GET /pur/supplier_deliveries 的 number，?number= 精确过滤（档案 V1.28，随拉取请求 #37 在 main）",
    "toBuild": "无（第 2 批）",
    "note": "改动之前已核实的交付，只有在发布之后核实它的更正时才取号",
    "template": "SDN-{yyyy}-{seq:6}",
@@ -449,7 +449,7 @@
     "quality_inspector"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（随拉取请求 #32 在 main）：每一次 inspection.record 都取号；复检或更正是一份新的检验（新 ID），取自己的号，被取代的那份保留它的号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_qlt.inspection.number，迁移 qlt/000005）；检验读取 GET /qlt/inspections/{id} 的 number、受检对象读取的 inspections[].number（只对读者看得见的检验）、事件 inspection_recorded.v1 的 number",
+   "today": "已取号（随拉取请求 #32 在 main）：每一次 inspection.record 都取号；复检或更正是一份新的检验（新 ID），取自己的号，被取代的那份保留它的号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_qlt.inspection.number，迁移 qlt/000005）；检验读取 GET /qlt/inspections/{id} 的 number、受检对象读取的 inspections[].number（只对读者看得见的检验）、事件 inspection_recorded.v1 的 number。列表：GET /qlt/inspections 的 number，?number= 精确过滤（档案 V1.28，随拉取请求 #37 在 main）",
    "toBuild": "无（第 3 批）。Context Map 新增 R91 POL → QLT",
    "note": "改动之前的检验没有号",
    "template": "QC-{yyyy}-{seq:6}",
@@ -472,7 +472,7 @@
     "treasury"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（随拉取请求 #33 在 main）：settlement.confirm 确认一份销售对账单时取号——类型由对账单的种类定（由 FUL 的出运行建出的是销售对账单），不由命令的成员定。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stl.settlement_statement.number，迁移 stl/000012）；对账单读取、应收读取、订单结算位置的 receivables[].number、事件 settlement_confirmed.v1 的 number。号随贷项、调整、核销与冲销保留；冲销释放的行再结一次是新的对账单、取新号。期初应收不是单据，不取号",
+   "today": "已取号（随拉取请求 #33 在 main）：settlement.confirm 确认一份销售对账单时取号——类型由对账单的种类定（由 FUL 的出运行建出的是销售对账单），不由命令的成员定。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stl.settlement_statement.number，迁移 stl/000012）；对账单读取、应收读取、订单结算位置的 receivables[].number、事件 settlement_confirmed.v1 的 number。号随贷项、调整、核销与冲销保留；冲销释放的行再结一次是新的对账单、取新号。期初应收不是单据，不取号。列表：GET /stl/settlement_statements 与 GET /stl/receivables 的 number，?number= 精确过滤，按调用者的数据范围（档案 V1.29，本机分支 ui/ui-reads-b，写入时不在 main）",
    "toBuild": "无（第 4 批）",
    "note": "改动之前的对账单没有号；与供应商对账单分开计数",
    "template": "ARS-{yyyy}{mm}-{seq:5}",
@@ -495,7 +495,7 @@
     "treasury"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（随拉取请求 #33 在 main）：settlement.confirm 确认一份采购对账单时取号（由 PUR 的交付行建出的是采购对账单）。业务引用就是单据自己的标识；公司内唯一、写入后不可改（同一列）；对账单读取、应付读取、订单结算位置的 payables[].number、事件 settlement_confirmed.v1 的 number。期初应付不取号",
+   "today": "已取号（随拉取请求 #33 在 main）：settlement.confirm 确认一份采购对账单时取号（由 PUR 的交付行建出的是采购对账单）。业务引用就是单据自己的标识；公司内唯一、写入后不可改（同一列）；对账单读取、应付读取、订单结算位置的 payables[].number、事件 settlement_confirmed.v1 的 number。期初应付不取号。列表：GET /stl/settlement_statements 与 GET /stl/payables 的 number，?number= 精确过滤，按调用者的数据范围（档案 V1.29，本机分支 ui/ui-reads-b，写入时不在 main）",
    "toBuild": "无（第 4 批）",
    "note": "改动之前的对账单没有号；与客户对账单分开计数",
    "template": "APS-{yyyy}{mm}-{seq:5}",
@@ -518,7 +518,7 @@
     "credit_manager"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（随拉取请求 #33 在 main）：credit.confirm 的结论是确认时取号；驳回不取号，也不需要规则。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stl.credit_note.number，列授权 UPDATE (number)）；贷项读取、对账单的 credit_notes[].number、CreditNoteRef v1（CNX 读）的 Number、事件 credit_confirmed.v1 的 credit_note_number",
+   "today": "已取号（随拉取请求 #33 在 main）：credit.confirm 的结论是确认时取号；驳回不取号，也不需要规则。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stl.credit_note.number，列授权 UPDATE (number)）；贷项读取、对账单的 credit_notes[].number、CreditNoteRef v1（CNX 读）的 Number、事件 credit_confirmed.v1 的 credit_note_number。列表：GET /stl/credit_notes 的 number，?number= 精确过滤，按调用者的数据范围（档案 V1.29，本机分支 ui/ui-reads-b，写入时不在 main）",
    "toBuild": "无（第 4 批）",
    "note": "改动之前确认的贷项没有号；改动之前申请、之后确认的在确认时取号",
    "template": "CN-{yyyy}{mm}-{seq:5}",
@@ -541,7 +541,7 @@
     "treasury"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（随拉取请求 #33 在 main）：fund.record 登记钱进来的资金记录时取号。一份资金记录一个号，由钱的方向定类型：钱进来（收款 receipt、非货款收款 non_goods、结汇 fx_conversion、退回的付款）是收款单，钱出去（付款 payment、退款 refund、退回的收款）是付款单；六种资金记录都编号（主导者在评审轮定：结汇取收款单号）。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stl.fund_record.number）；资金记录读取、FundRecordRef v1（CNX 读）的 Number、事件 fund_recorded.v1 的 number；号随差额处理、付款人核实与冲销保留。期初预收不取号",
+   "today": "已取号（随拉取请求 #33 在 main）：fund.record 登记钱进来的资金记录时取号。一份资金记录一个号，由钱的方向定类型：钱进来（收款 receipt、非货款收款 non_goods、结汇 fx_conversion、退回的付款）是收款单，钱出去（付款 payment、退款 refund、退回的收款）是付款单；六种资金记录都编号（主导者在评审轮定：结汇取收款单号）。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stl.fund_record.number）；资金记录读取、FundRecordRef v1（CNX 读）的 Number、事件 fund_recorded.v1 的 number；号随差额处理、付款人核实与冲销保留。期初预收不取号。列表：GET /stl/fund_records 的 number（direction=in），?number= 精确过滤，按调用者的数据范围（档案 V1.29，本机分支 ui/ui-reads-b，写入时不在 main）",
    "toBuild": "无（第 4 批）",
    "note": "银行的流水号仍是 bank_reference；改动之前的资金记录没有号",
    "template": "RV-{yyyy}{mm}-{seq:5}",
@@ -564,7 +564,7 @@
     "treasury"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（随拉取请求 #33 在 main）：fund.record 登记钱出去的资金记录时取号（付款、退款、退回的收款）。业务引用就是单据自己的标识；公司内唯一、写入后不可改（同一列）；读取与事件同收款单。期初预付不取号；为已结清的索赔补救退款被拒，不取号",
+   "today": "已取号（随拉取请求 #33 在 main）：fund.record 登记钱出去的资金记录时取号（付款、退款、退回的收款）。业务引用就是单据自己的标识；公司内唯一、写入后不可改（同一列）；读取与事件同收款单。期初预付不取号；为已结清的索赔补救退款被拒，不取号。列表：GET /stl/fund_records 的 number（direction=out），?number= 精确过滤，按调用者的数据范围（档案 V1.29，本机分支 ui/ui-reads-b，写入时不在 main）",
    "toBuild": "无（第 4 批）",
    "note": "与收款单分开计数；改动之前的资金记录没有号",
    "template": "PV-{yyyy}{mm}-{seq:5}",
@@ -587,7 +587,7 @@
     "treasury"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（随拉取请求 #33 在 main）：charge.confirm 确认费用时取号（只能确认一次）。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stl.charge.number，列授权 UPDATE (number)：开票、确认、分摊每次更新都写这一列）；费用读取的 number；charge.confirm 不发事件，事件 charge_allocated.v1 在费用有号时带 number",
+   "today": "已取号（随拉取请求 #33 在 main）：charge.confirm 确认费用时取号（只能确认一次）。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stl.charge.number，列授权 UPDATE (number)：开票、确认、分摊每次更新都写这一列）；费用读取的 number；charge.confirm 不发事件，事件 charge_allocated.v1 在费用有号时带 number。列表：GET /stl/charges 的 number，?number= 精确过滤，按调用者的数据范围（档案 V1.29，本机分支 ui/ui-reads-b，写入时不在 main）",
    "toBuild": "无（第 4 批）",
    "note": "开票方的号仍是 source.reference；改动之前确认的费用没有号；改动之前登记、之后确认的在确认时取号",
    "template": "CHG-{yyyy}{mm}-{seq:5}",
@@ -633,7 +633,7 @@
     "documentation"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（随拉取请求 #32 在 main）：declaration_case.confirm 确认报关案时取号（只能从草稿确认一次），号随提交、回执与修改保留；被退回的报关案留着它的号，该批次下一次报关是新的报关案、取新号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_cnx.declaration_case.number，迁移 cnx/000011，列授权 UPDATE (number)）；报关案读取与列表的 number（与海关的 declaration_number 并列）、事件 declaration_receipt_recorded.v1 的 number；确认本身不发事件",
+   "today": "已取号（随拉取请求 #32 在 main）：declaration_case.confirm 确认报关案时取号（只能从草稿确认一次），号随提交、回执与修改保留；被退回的报关案留着它的号，该批次下一次报关是新的报关案、取新号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_cnx.declaration_case.number，迁移 cnx/000011，列授权 UPDATE (number)）；报关案读取与列表的 number（与海关的 declaration_number 并列）、事件 declaration_receipt_recorded.v1 的 number；确认本身不发事件。列表 GET /cnx/declaration_cases 自此分页，?number= 按我方号码精确过滤（档案 V1.29，本机分支 ui/ui-reads-b，写入时不在 main）",
    "toBuild": "无（第 3 批）",
    "note": "海关的报关单号另存（declaration_number），不变；改动之前确认的报关案没有号，改动之前编制、之后确认的在确认时取号",
    "template": "DEC-{yyyy}-{seq:6}",
@@ -656,7 +656,7 @@
     "merchandiser"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（随拉取请求 #32 在 main）：一个出运单 ID 第一次 shipment.prepare 时取号；同一 ID 再次编制由已存的出运回答，不再问 POL；号随装箱、确认、取消保留。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_ful.shipment.number，迁移 ful/000015）；出运读取 GET /ful/shipments/{id} 的 number、订单履约读取的 shipments[].number、事件 shipment_confirmed.v1 的 number",
+   "today": "已取号（随拉取请求 #32 在 main）：一个出运单 ID 第一次 shipment.prepare 时取号；同一 ID 再次编制由已存的出运回答，不再问 POL；号随装箱、确认、取消保留。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_ful.shipment.number，迁移 ful/000015）；出运读取 GET /ful/shipments/{id} 的 number、订单履约读取的 shipments[].number、事件 shipment_confirmed.v1 的 number。列表：GET /ful/shipments 的 number，?number= 精确过滤（档案 V1.28，随拉取请求 #37 在 main）",
    "toBuild": "无（第 3 批）",
    "note": "出运一建立就取号（订舱要用）；取消的出运留下空号；改动之前的出运没有号",
    "template": "SH-{yyyy}-{seq:6}",

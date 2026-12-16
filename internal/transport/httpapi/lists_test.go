@@ -1,9 +1,13 @@
 package httpapi
 
 import (
+	"context"
+	"reflect"
 	"testing"
 
 	"go.idp.xyz/idp-bento-go/application"
+	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
+	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 )
 
 // The list reads of the costing, cost BOM and style pages (S7-06 unit F) refuse a malformed query
@@ -65,6 +69,150 @@ func TestDocumentReadRoutesRefuseMalformedQueries(t *testing.T) {
 				t.Errorf("%s?%s: %d %v", route, query, a.status, a.body)
 			}
 		}
+	}
+}
+
+// listedSTL and listedCNX are STL and CNX as far as their list reads go: each records the query it was asked.
+type listedSTL struct {
+	STL
+	asked []any
+}
+
+func (f *listedSTL) ListStatements(_ context.Context, q stlapi.StatementListQuery) (stlapi.StatementPage, error) {
+	f.asked = append(f.asked, q)
+	return stlapi.StatementPage{}, nil
+}
+
+func (f *listedSTL) ListReceivables(_ context.Context, q stlapi.BalanceListQuery) (stlapi.ReceivablePage, error) {
+	f.asked = append(f.asked, q)
+	return stlapi.ReceivablePage{}, nil
+}
+
+func (f *listedSTL) ListPayables(_ context.Context, q stlapi.BalanceListQuery) (stlapi.PayablePage, error) {
+	f.asked = append(f.asked, q)
+	return stlapi.PayablePage{Payables: []stlapi.PayableSummary{{StatementID: "st.1", Kind: "payable", AmountMinor: "100", Currency: "CNY", MinorUnits: 2}},
+		Next: "next.1"}, nil
+}
+
+func (f *listedSTL) ListFundRecords(_ context.Context, q stlapi.FundRecordListQuery) (stlapi.FundRecordPage, error) {
+	f.asked = append(f.asked, q)
+	return stlapi.FundRecordPage{}, nil
+}
+
+func (f *listedSTL) ListCreditNotes(_ context.Context, q stlapi.CreditNoteListQuery) (stlapi.CreditNotePage, error) {
+	f.asked = append(f.asked, q)
+	return stlapi.CreditNotePage{}, nil
+}
+
+func (f *listedSTL) ListCharges(_ context.Context, q stlapi.ChargeListQuery) (stlapi.ChargePage, error) {
+	f.asked = append(f.asked, q)
+	return stlapi.ChargePage{}, nil
+}
+
+type listedCNX struct {
+	CNX
+	asked []any
+}
+
+func (f *listedCNX) ListDeclarations(_ context.Context, q cnxapi.DeclarationListQuery) (cnxapi.DeclarationPage, error) {
+	f.asked = append(f.asked, q)
+	return cnxapi.DeclarationPage{}, nil
+}
+
+func (f *listedCNX) ListBundles(_ context.Context, q cnxapi.BundleListQuery) (cnxapi.BundlePage, error) {
+	f.asked = append(f.asked, q)
+	return cnxapi.BundlePage{}, nil
+}
+
+func (f *listedCNX) ListCertificates(_ context.Context, q cnxapi.CertificateListQuery) (cnxapi.CertificatePage, error) {
+	f.asked = append(f.asked, q)
+	return cnxapi.CertificatePage{}, nil
+}
+
+// The list reads of the settlement and customs pages (owner 2026-12-15) are routed only when their context is
+// composed, need a token, hand every filter of the query to the member of the context's query it names — with after
+// and limit — and refuse a malformed query at the transport, before the context is asked: a parameter the route does
+// not have (another list's filter included), a repeated or an empty one, and a limit outside 1 to 200. A page is
+// written with its entries and next; a page without an entry is {"ok": true}.
+func TestSettlementAndCustomsListRoutes(t *testing.T) {
+	const api = "/api/brant/v1"
+	routes := []struct {
+		path, query, foreign string
+		want                 any
+	}{
+		{api + "/stl/settlement_statements", "kind=sales&status=confirmed&counterparty_id=c.1&order_id=o.1&commitment_id=m.1&number=ARS-1&from=f&until=u&q=x",
+			"due_from=f", stlapi.StatementListQuery{Kind: "sales", Status: "confirmed", CounterpartyID: "c.1", OrderID: "o.1", CommitmentID: "m.1",
+				Number: "ARS-1", From: "f", Until: "u", Search: "x", After: "a", Limit: 7}},
+		{api + "/stl/receivables", "status=confirmed&counterparty_id=c.1&order_id=o.1&number=ARS-1&due_from=f&due_until=u&q=x", "commitment_id=m.1",
+			stlapi.BalanceListQuery{Status: "confirmed", CounterpartyID: "c.1", OrderID: "o.1", Number: "ARS-1", DueFrom: "f", DueUntil: "u",
+				Search: "x", After: "a", Limit: 7}},
+		{api + "/stl/payables", "status=confirmed&counterparty_id=c.1&order_id=o.1&commitment_id=m.1&number=APS-1&due_from=f&due_until=u&q=x", "kind=purchase",
+			stlapi.BalanceListQuery{Status: "confirmed", CounterpartyID: "c.1", OrderID: "o.1", CommitmentID: "m.1", Number: "APS-1", DueFrom: "f",
+				DueUntil: "u", Search: "x", After: "a", Limit: 7}},
+		{api + "/stl/fund_records", "direction=in&kind=receipt&status=recorded&counterparty_id=c.1&number=RV-1&from=f&until=u&q=x", "order_id=o.1",
+			stlapi.FundRecordListQuery{Direction: "in", Kind: "receipt", Status: "recorded", CounterpartyID: "c.1", Number: "RV-1", From: "f",
+				Until: "u", Search: "x", After: "a", Limit: 7}},
+		{api + "/stl/credit_notes", "kind=return&status=requested&statement_id=s.1&order_id=o.1&counterparty_id=c.1&number=CN-1&from=f&until=u&q=x",
+			"direction=in", stlapi.CreditNoteListQuery{Kind: "return", Status: "requested", StatementID: "s.1", OrderID: "o.1", CounterpartyID: "c.1",
+				Number: "CN-1", From: "f", Until: "u", Search: "x", After: "a", Limit: 7}},
+		{api + "/stl/charges", "status=pending&source_kind=internal&source_party_id=p.1&order_id=o.1&cost_component=other&number=CHG-1&from=f&until=u&q=x",
+			"counterparty_id=c.1", stlapi.ChargeListQuery{Status: "pending", SourceKind: "internal", SourcePartyID: "p.1", OrderID: "o.1",
+				CostComponent: "other", Number: "CHG-1", From: "f", Until: "u", Search: "x", After: "a", Limit: 7}},
+		{api + "/cnx/declaration_cases", "status=draft&shipment_id=s.1&export_lot_id=l.1&order_id=o.1&number=DEC-1&from=f&until=u&q=x", "kind=sales",
+			cnxapi.DeclarationListQuery{Status: "draft", ShipmentID: "s.1", ExportLotID: "l.1", OrderID: "o.1", Number: "DEC-1", From: "f", Until: "u",
+				Search: "x", After: "a", Limit: 7}},
+		{api + "/cnx/document_bundles", "status=complete&export_lot_id=l.1&order_id=o.1&from=f&until=u&q=x", "shipment_id=s.1",
+			cnxapi.BundleListQuery{Status: "complete", ExportLotID: "l.1", OrderID: "o.1", From: "f", Until: "u", Search: "x", After: "a", Limit: 7}},
+		{api + "/cnx/certificates", "kind=license_copy&market=DE&object_kind=shipment&object_id=s.1&number=N-1&q=x", "status=valid",
+			cnxapi.CertificateListQuery{Kind: "license_copy", Market: "DE", ObjectKind: "shipment", ObjectID: "s.1", Number: "N-1", Search: "x",
+				After: "a", Limit: 7}},
+	}
+	base := Config{EVD: struct{ EVD }{}, PTY: struct{ PTY }{}, CAT: struct{ CAT }{}, INQ: &fakeINQ{}, POL: struct{ POL }{}, REF: struct{ REF }{},
+		SUP: struct{ SUP }{}, CST: struct{ CST }{}, TRD: struct{ TRD }{}, PUR: struct{ PUR }{}, Verifier: tokens{"Bearer good": alice},
+		Clock: application.Clock(fixedClock{})}
+	without, err := New(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range routes {
+		if a := call(t, without, "GET", r.path, "Bearer good", ""); a.status != 404 || a.body["code"] != "NOT_FOUND" {
+			t.Errorf("%s without its context composed: %d %v", r.path, a.status, a.body)
+		}
+	}
+	stl, cnx := &listedSTL{}, &listedCNX{}
+	base.STL, base.CNX = stl, cnx
+	h, err := New(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range routes {
+		if a := call(t, h, "GET", r.path, "", ""); a.status != 401 || a.body["code"] != "UNAUTHENTICATED" {
+			t.Errorf("%s without a token: %d %v", r.path, a.status, a.body)
+		}
+		for _, query := range []string{r.foreign, "owner=u1", "q=A&q=B", "q=", "after=a&after=b", "after=", "limit=0", "limit=201", "limit=x"} {
+			if a := call(t, h, "GET", r.path+"?"+query, "Bearer good", ""); a.status != 422 || a.body["code"] != "SCHEMA_INVALID" {
+				t.Errorf("%s?%s: %d %v", r.path, query, a.status, a.body)
+			}
+		}
+	}
+	if len(stl.asked)+len(cnx.asked) != 0 {
+		t.Fatalf("a context was asked a malformed query: %v %v", stl.asked, cnx.asked)
+	}
+	for _, r := range routes {
+		a := call(t, h, "GET", r.path+"?"+r.query+"&after=a&limit=7", "Bearer good", "")
+		asked := append(append([]any{}, stl.asked...), cnx.asked...)
+		if a.status != 200 || a.body["ok"] != true || len(asked) == 0 || !reflect.DeepEqual(asked[len(asked)-1], r.want) {
+			t.Errorf("%s?%s: %d %v; the context was asked %+v, want %+v", r.path, r.query, a.status, a.body, asked, r.want)
+		}
+		if r.path == api+"/stl/payables" {
+			list, _ := a.body["payables"].([]any)
+			if len(list) != 1 || a.body["next"] != "next.1" || list[0].(map[string]any)["amount_minor"] != "100" {
+				t.Errorf("a page of payables is written %v", a.body)
+			}
+		} else if len(a.body) != 1 {
+			t.Errorf("%s: a page without an entry is written %v", r.path, a.body)
+		}
+		stl.asked, cnx.asked = nil, nil
 	}
 }
 

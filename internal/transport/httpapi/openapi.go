@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -159,7 +161,14 @@ func OpenAPI() ([]byte, error) {
 			get["responses"] = responses
 		}
 		if view, ok := apiViews[r.path]; ok {
-			get["responses"] = apiViewResponses(view)
+			responses := apiViewResponses(view)
+			schema := responses["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+			for _, member := range neverWritten[r.path] {
+				if !leaveOut(schema, member) {
+					return nil, errors.New("httpapi: " + r.path + " never writes " + member + ", which its view does not name")
+				}
+			}
+			get["responses"] = responses
 		}
 		if m, ok := memberViews[r.path]; ok {
 			get["responses"] = memberViewResponses(m.owner, m.member, m.elem, m.tagged)
@@ -493,6 +502,22 @@ var apiViews = map[string]reflect.Type{
 	stkMovements + "/{id}":                       reflect.TypeFor[stkapi.MovementDetail](),
 	stkBalance:                                   reflect.TypeFor[stkapi.BalanceView](),
 	clmClaims + "/{id}":                          reflect.TypeFor[clmapi.ClaimView](),
+	// The reads by ID of STL's documents (the workbench's pages 对账结算, 收款与核销 and 费用与应付).
+	stlStatements + "/{id}":                    reflect.TypeFor[stlapi.StatementView](),
+	stlReceivables + "/{id}":                   reflect.TypeFor[stlapi.BalanceView](),
+	stlPayables + "/{id}":                      reflect.TypeFor[stlapi.BalanceView](),
+	stlFundRecords + "/{id}":                   reflect.TypeFor[stlapi.FundRecordView](),
+	stlCreditNotes + "/{id}":                   reflect.TypeFor[stlapi.CreditNoteView](),
+	stlCharges + "/{id}":                       reflect.TypeFor[stlapi.ChargeView](),
+	"/api/brant/v1/stl/applications/{id}":      reflect.TypeFor[stlapi.ApplicationView](),
+	"/api/brant/v1/stl/order_accounts/{id}":    reflect.TypeFor[stlapi.OrderAccountView](),
+	"/api/brant/v1/stl/orders/{id}/settlement": reflect.TypeFor[stlapi.OrderSettlementView](),
+	"/api/brant/v1/stl/opening_balances":       reflect.TypeFor[stlapi.OpeningsView](),
+	"/api/brant/v1/stl/opening_balances/{id}":  reflect.TypeFor[stlapi.OpeningView](),
+	// The reads by ID of CNX's page 报关.
+	cnxDeclarations + "/{id}": reflect.TypeFor[cnxapi.DeclarationView](),
+	cnxBundles + "/{id}":      reflect.TypeFor[cnxapi.BundleView](),
+	cnxCertificates + "/{id}": reflect.TypeFor[cnxapi.CertificateView](),
 	// The reads by ID of purchasing, quality and shipping the pages 采购, 供应商交货, 检验与放行 and 出运
 	// are built on (owner 2026-12-15).
 	purDrafts + "/{id}":                                      reflect.TypeFor[purapi.DraftView](),
@@ -629,10 +654,25 @@ func schemaFor(t reflect.Type, written bool) map[string]any {
 		var required []string
 		for f := range t.Fields() {
 			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if embedded := embeddedStruct(f); embedded != nil && name == "" {
+				// An embedded structure's members are written inline, as encoding/json writes them (a fund
+				// record's FundRecordRef in its view). No member of it has the name of another member of t
+				// (TestResponseSchemasDescribeWhatIsWritten).
+				inner := schemaFor(embedded, written)
+				maps.Copy(props, inner["properties"].(map[string]any))
+				if r, ok := inner["required"].([]string); ok {
+					required = append(required, r...)
+				}
+				continue
+			}
 			if name == "" || name == "-" || !f.IsExported() {
 				continue
 			}
 			props[name] = schemaFor(f.Type, written)
+			if values := f.Tag.Get("enum"); values != "" && f.Type.Kind() == reflect.String {
+				// A text member of a closed set (`enum:"a,b"` on the api structure) states the set.
+				props[name].(map[string]any)["enum"] = strings.Split(values, ",")
+			}
 			if written && f.Type.Kind() == reflect.Struct {
 				delete(props[name].(map[string]any), "required")
 			}
@@ -647,6 +687,60 @@ func schemaFor(t reflect.Type, written bool) map[string]any {
 		return out
 	}
 	return map[string]any{}
+}
+
+// embeddedStruct is the structure f embeds by value, nil when f is not one. Only that embedding is described: an
+// embedded pointer writes nothing when it is nil, an embedded named scalar is written under its type's name, and an
+// embedded time encodes itself; no view may hold one of those (TestResponseSchemasDescribeWhatIsWritten).
+func embeddedStruct(f reflect.StructField) reflect.Type {
+	if !f.Anonymous || f.Type.Kind() != reflect.Struct || f.Type == reflect.TypeFor[time.Time]() {
+		return nil
+	}
+	return f.Type
+}
+
+// neverWritten names, for a read whose view is a structure other reads share, the members of that structure this
+// read never writes: a receivable has no payable adjustment and no purchase invoice, a payable no order of its own
+// and no payment stage on its installment, a credit note's sources are shipment lines and never a delivery. The
+// read's 200 schema is its view's without them, so a client is not told of a member it will never be sent; the
+// written JSON is the view's, unchanged. A member is listed here only when the structure's own rules make it
+// impossible in this place — the conformance tests would refuse it if it were written (the schemas are closed).
+// A path names a member of the view; "[]" follows a list.
+var neverWritten = map[string][]string{
+	stlReceivables + "/{id}": {"adjustments", "invoices"},
+	stlPayables + "/{id}":    {"order_id", "installments[].stage_id", "installments[].trigger", "installments[].release_control"},
+	stlCreditNotes + "/{id}": {"sources[].delivery_id"},
+	stlStatements + "/{id}":  {"credit_notes[].sources[].delivery_id"},
+	"/api/brant/v1/stl/orders/{id}/settlement": {"receivables[].adjustments", "receivables[].invoices", "payables[].order_id",
+		"payables[].installments[].stage_id", "payables[].installments[].trigger", "payables[].installments[].release_control"},
+	// An opening statement binds no order and takes no formal number.
+	"/api/brant/v1/stl/opening_balances":      {"items[].balance.number", "items[].balance.order_id"},
+	"/api/brant/v1/stl/opening_balances/{id}": {"balance.number", "balance.order_id"},
+}
+
+// leaveOut takes the member path names out of schema, and reports whether the schema named it.
+func leaveOut(schema map[string]any, path string) bool {
+	name, rest, nested := strings.Cut(path, ".")
+	list := strings.HasSuffix(name, "[]")
+	name = strings.TrimSuffix(name, "[]")
+	props, _ := schema["properties"].(map[string]any)
+	member, ok := props[name].(map[string]any)
+	if !ok {
+		return false
+	}
+	if list {
+		if member, ok = member["items"].(map[string]any); !ok {
+			return false
+		}
+	}
+	if nested {
+		return leaveOut(member, rest)
+	}
+	if list {
+		return false // a path ends at a member, not at a list's elements
+	}
+	delete(props, name)
+	return true
 }
 
 func bytesText(n int) string {

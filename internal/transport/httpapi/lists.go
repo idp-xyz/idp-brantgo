@@ -9,6 +9,7 @@ import (
 
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
+	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
@@ -18,6 +19,7 @@ import (
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	stkapi "go.idp.xyz/idp-brant/internal/contexts/stk/api"
+	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
@@ -124,6 +126,26 @@ var listRoutes = map[string]listRoute{
 		"source_id", "from", "until", "q"}, page: reflect.TypeFor[stkapi.MovementPage]()},
 	clmClaims: {filters: []string{"status", "order_id", "customer_id", "shipment_id", "number", "q"}, page: reflect.TypeFor[clmapi.ClaimPage]()},
 
+	// The documents of STL (the workbench's pages 对账结算, 收款与核销 and 费用与应付).
+	stlStatements: {filters: []string{"kind", "status", "counterparty_id", "order_id", "commitment_id", "number", "from", "until", "q"},
+		page: reflect.TypeFor[stlapi.StatementPage]()},
+	stlReceivables: {filters: []string{"status", "counterparty_id", "order_id", "number", "due_from", "due_until", "q"},
+		page: reflect.TypeFor[stlapi.ReceivablePage]()},
+	stlPayables: {filters: []string{"status", "counterparty_id", "order_id", "commitment_id", "number", "due_from", "due_until", "q"},
+		page: reflect.TypeFor[stlapi.PayablePage]()},
+	stlFundRecords: {filters: []string{"direction", "kind", "status", "counterparty_id", "number", "from", "until", "q"},
+		page: reflect.TypeFor[stlapi.FundRecordPage]()},
+	stlCreditNotes: {filters: []string{"kind", "status", "statement_id", "order_id", "counterparty_id", "number", "from", "until", "q"},
+		page: reflect.TypeFor[stlapi.CreditNotePage]()},
+	stlCharges: {filters: []string{"status", "source_kind", "source_party_id", "order_id", "cost_component", "number", "from", "until", "q"},
+		page: reflect.TypeFor[stlapi.ChargePage]()},
+
+	// The documents of CNX's page 报关: until then each of the three answered every object of the company at once.
+	cnxDeclarations: {filters: []string{"status", "shipment_id", "export_lot_id", "order_id", "number", "from", "until", "q"},
+		page: reflect.TypeFor[cnxapi.DeclarationPage]()},
+	cnxBundles: {filters: []string{"status", "export_lot_id", "order_id", "from", "until", "q"}, page: reflect.TypeFor[cnxapi.BundlePage]()},
+	cnxCertificates: {filters: []string{"kind", "market", "object_kind", "object_id", "number", "q"},
+		page: reflect.TypeFor[cnxapi.CertificatePage]()},
 	// The documents of purchasing, quality and shipping (the pages 采购, 供应商交货, 检验与放行 and 出运; owner 2026-12-15).
 	purDrafts: {filters: []string{"status", "supplier_id", "order_id", "q", "from", "until"}, page: reflect.TypeFor[purapi.DraftPage](),
 		enums: map[string][]string{"status": purapi.DraftStatuses}, times: period},

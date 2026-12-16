@@ -209,8 +209,9 @@ func TestCNAT14CertificateResultsApplyOnlyToTheirObjectMarketAndValidity(t *test
 		g.Revisions[0].Object.OrderID != w.order.ObjectID {
 		t.Fatalf("shipment certificate %+v %v", g, err)
 	}
-	list, err := w.cnx.Certificates(w.doc)
+	page, err := w.cnx.ListCertificates(w.doc, cnxapi.CertificateListQuery{})
 	w.must(err)
+	list := page.Certificates
 	states := map[string]string{}
 	for _, s := range list {
 		states[s.CertificateID] = s.State

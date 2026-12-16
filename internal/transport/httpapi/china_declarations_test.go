@@ -50,10 +50,13 @@ func (f *fakeDeclarations) ResolveReconciliation(_ context.Context, cmd cnxapi.R
 	return cnxapi.BundleReceipt{Receipt: cnxapi.Receipt{ActionID: "act-2", ObjectID: "dbn-1", RowVersion: 3, Status: "complete"}}, nil
 }
 
-func (f *fakeDeclarations) Declarations(context.Context) ([]cnxapi.DeclarationSummary, error) {
-	return nil, nil
+func (f *fakeDeclarations) ListDeclarations(context.Context, cnxapi.DeclarationListQuery) (cnxapi.DeclarationPage, error) {
+	return cnxapi.DeclarationPage{}, nil
 }
-func (f *fakeDeclarations) Bundles(context.Context) ([]cnxapi.BundleSummary, error) { return nil, nil }
+
+func (f *fakeDeclarations) ListBundles(context.Context, cnxapi.BundleListQuery) (cnxapi.BundlePage, error) {
+	return cnxapi.BundlePage{DocumentBundles: []cnxapi.BundleSummary{}}, nil
+}
 
 // The declaration and bundle commands decode by the reflective mapping — items with lines and unit
 // conversions, the submitter, the external receipt with amended items, the requirements with owner,
@@ -114,8 +117,9 @@ func TestCNXDeclarationAndBundleCommandsDecodeTheirMembers(t *testing.T) {
 	}
 	for _, route := range []struct{ path, member string }{{"/api/brant/v1/cnx/declaration_cases", "declaration_cases"},
 		{"/api/brant/v1/cnx/document_bundles", "document_bundles"}} {
+		// A page without an entry is {"ok": true}: the member is absent, as on every list read.
 		a = call(t, h, http.MethodGet, route.path, "Bearer good", "")
-		if list, ok := a.body[route.member].([]any); a.status != http.StatusOK || !ok || len(list) != 0 {
+		if _, has := a.body[route.member]; a.status != http.StatusOK || a.body["ok"] != true || has || len(a.body) != 1 {
 			t.Fatalf("%s: %d %v", route.path, a.status, a.body)
 		}
 	}

@@ -62,12 +62,6 @@ func DeclarationsOfShipment(ctx context.Context, exec bentopg.Executor, scope ke
 		WHERE tenant_id = $1 AND company_id = $2 AND shipment_id = $3 ORDER BY export_lot_id, attempt DESC`, scoped(scope, shipmentID)...)
 }
 
-// Declarations returns the scope's cases, newest first.
-func Declarations(ctx context.Context, exec bentopg.Executor, scope kernel.Scope) ([]*dcl.Case, error) {
-	return queryDeclarations(ctx, exec, `SELECT `+declarationColumns+` FROM brant_cnx.declaration_case WHERE tenant_id = $1 AND company_id = $2
-		ORDER BY opened_at DESC, declaration_id`, scoped(scope)...)
-}
-
 func queryDeclarations(ctx context.Context, exec bentopg.Executor, sql string, args ...any) ([]*dcl.Case, error) {
 	rows, err := exec.Query(ctx, sql, args...)
 	if err != nil {

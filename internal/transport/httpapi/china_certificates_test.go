@@ -25,8 +25,8 @@ func (f *fakeCertificates) RegisterCertificate(_ context.Context, cmd cnxapi.Reg
 	return cnxapi.CertificateReceipt{Receipt: cnxapi.Receipt{ActionID: "act-1", ObjectID: "crt-1", RowVersion: 1, Status: "registered"}}, nil
 }
 
-func (f *fakeCertificates) Certificates(context.Context) ([]cnxapi.CertificateSummary, error) {
-	return nil, nil
+func (f *fakeCertificates) ListCertificates(context.Context, cnxapi.CertificateListQuery) (cnxapi.CertificatePage, error) {
+	return cnxapi.CertificatePage{Certificates: []cnxapi.CertificateSummary{{CertificateID: "crt-1", Kind: "certificate_of_origin"}}}, nil
 }
 
 func (f *fakeCertificates) CertificateApplicability(_ context.Context, id string, target cnxapi.ExportTarget) (cnxapi.CertificateApplicabilityView, error) {
@@ -68,7 +68,8 @@ func TestCNXCertificateCommandDecodesItsMembers(t *testing.T) {
 		t.Fatalf("unknown member: %d %v", a.status, a.body)
 	}
 	a = call(t, h, http.MethodGet, "/api/brant/v1/cnx/certificates", "Bearer good", "")
-	if list, ok := a.body["certificates"].([]any); a.status != http.StatusOK || !ok || len(list) != 0 {
+	if list, ok := a.body["certificates"].([]any); a.status != http.StatusOK || !ok || len(list) != 1 ||
+		list[0].(map[string]any)["certificate_id"] != "crt-1" || a.body["next"] != nil {
 		t.Fatalf("list %d %v", a.status, a.body)
 	}
 	a = call(t, h, http.MethodGet, "/api/brant/v1/cnx/certificates/crt-1/applicability?target_kind=shipment&target_id=shipment.1", "Bearer good", "")

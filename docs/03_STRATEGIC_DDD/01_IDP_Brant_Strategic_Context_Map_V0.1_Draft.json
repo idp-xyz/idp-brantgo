@@ -1540,6 +1540,42 @@
           "route": "GET /api/brant/v1/stl/settlement_statements/{id}",
           "permission": "stl.read",
           "audited": true
+        },
+        {
+          "name": "stl.settlement_statement.list",
+          "route": "GET /api/brant/v1/stl/settlement_statements",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.receivable.list",
+          "route": "GET /api/brant/v1/stl/receivables",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.payable.list",
+          "route": "GET /api/brant/v1/stl/payables",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.fund_record.list",
+          "route": "GET /api/brant/v1/stl/fund_records",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.credit_note.list",
+          "route": "GET /api/brant/v1/stl/credit_notes",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.charge.list",
+          "route": "GET /api/brant/v1/stl/charges",
+          "permission": "stl.read",
+          "audited": true
         }
       ],
       "invariants": [
@@ -2190,7 +2226,7 @@
       "to": "PUR",
       "pattern": "Customer / Supplier",
       "fact": "已生效且订单审批未撤销的订单行与商业快照；订单的单据模板 document_profile（S7-03）",
-      "contract": "ActiveOrderRef v1、OrderProfile v1（brant_trd.order_profile_v1：答订单是否存在及其 document_profile；PUR 在回答 InspectionSubject v1 的读取里以自身 executor 调用；不加锁，不按调用者数据范围过滤；S7-03，trd/000016）；OrderSightLookups（进程内查找 ReadableOrders：一条语句答哪些订单调用者读得到，判定与 ActiveOrderRef v1 的 ResolveActiveOrders 相同——有效授权、订单所属报价的所有人在调用者数据范围之内——不加载订单；PUR 的列表读取用它，没有提供它时退回 ResolveOrders；没有 HTTP 路由；档案 V1.28，本机分支 ui/ui-reads-a）",
+      "contract": "ActiveOrderRef v1、OrderProfile v1（brant_trd.order_profile_v1：答订单是否存在及其 document_profile；PUR 在回答 InspectionSubject v1 的读取里以自身 executor 调用；不加锁，不按调用者数据范围过滤；S7-03，trd/000016）；OrderSightLookups（进程内查找 ReadableOrders：一条语句答哪些订单调用者读得到，判定与 ActiveOrderRef v1 的 ResolveActiveOrders 相同——有效授权、订单所属报价的所有人在调用者数据范围之内——不加载订单；PUR 的列表读取用它，没有提供它时退回 ResolveOrders；没有 HTTP 路由；档案 V1.28，随拉取请求 #37 在 main）",
       "authority": "TRD",
       "risk": "订单审批撤销后仍编制草稿",
       "contractStatus": "DESIGN",

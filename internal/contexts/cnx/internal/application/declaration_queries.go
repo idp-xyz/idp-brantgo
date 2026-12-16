@@ -131,22 +131,6 @@ func (s Service) GetDeclaration(ctx context.Context, id string) (api.Declaration
 	return v, err
 }
 
-// Declarations returns the company's declaration cases, newest first (declaration_case.list,
-// cnx.read).
-func (s Service) Declarations(ctx context.Context) ([]api.DeclarationSummary, error) {
-	out := []api.DeclarationSummary{}
-	err := s.Ledger.Read(ctx, api.CommandDeclarations, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
-		cs, err := postgres.Declarations(ctx, exec, scope(ctx))
-		for _, c := range cs {
-			out = append(out, api.DeclarationSummary{DeclarationID: c.ID, ExportLotID: c.ExportLotID, Attempt: c.Attempt, Status: c.Status,
-				RowVersion: c.RowVersion, CurrentVersion: c.Version, Mapping: c.Mapping, Number: c.Number, DeclarationNumber: c.DeclarationNumber,
-				ExportedAt: c.ExportedAt, OpenedAt: c.OpenedAt})
-		}
-		return err
-	})
-	return out, err
-}
-
 func requirementViews(rs []db.Requirement) []api.RequirementView {
 	out := []api.RequirementView{}
 	for _, r := range rs {
@@ -259,18 +243,4 @@ func (s Service) markReversedFunds(ctx context.Context, v *api.BundleView) error
 		}
 	}
 	return nil
-}
-
-// Bundles returns the company's document bundles, newest first (document_bundle.list, cnx.read).
-func (s Service) Bundles(ctx context.Context) ([]api.BundleSummary, error) {
-	out := []api.BundleSummary{}
-	err := s.Ledger.Read(ctx, api.CommandBundles, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
-		bs, err := postgres.Bundles(ctx, exec, scope(ctx))
-		for _, b := range bs {
-			out = append(out, api.BundleSummary{BundleID: b.ID, ExportLotID: b.ExportLotID, Status: b.Status, RowVersion: b.RowVersion, Checks: b.Checks,
-				Reconciliations: b.Reconciliations, OpenedAt: b.OpenedAt})
-		}
-		return err
-	})
-	return out, err
 }

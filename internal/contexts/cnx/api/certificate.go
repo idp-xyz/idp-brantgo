@@ -68,6 +68,11 @@ const (
 	ObjectShipment  = "shipment"
 
 	CertificateRegistered = "registered"
+
+	// What certificate.list found of a certificate it could not verify (CertificateSummary.NotIntactKind).
+	CertificateNoRevision       = "no_revision"
+	CertificateRevisionMismatch = "revision_mismatch"
+	CertificateUnreadable       = "unreadable"
 )
 
 // A certificate revision's state at an instant, from its validity: LicenseValid, LicenseExpired and
@@ -424,10 +429,26 @@ type CertificateView struct {
 	CheckedAt       time.Time
 }
 
-// CertificateSummary is one certificate of the company, its current revision as of CheckedAt.
+// CertificateSummary is one certificate of a list, its current revision as of CheckedAt: the issuer's number, the
+// issuer, the market, the object it names (no ObjectID for SKU specifications), its validity and the State that
+// validity gives at CheckedAt, as certificate.get states it. UpdatedAt is when its row last changed — its
+// registration, or its latest correction — and the order of the list.
+//
+// Intact is true for a certificate the list verified: its current revision is there, matches its stored hash and
+// reads as a revision. A certificate that is not intact (Intact false; one such certificate never fails a page)
+// states NotIntactKind — no_revision: it has no row of its current revision; revision_mismatch: that revision's
+// stored document does not match its hash (or is another certificate's or revision's); unreadable: the document
+// matches its hash and cannot be read, so it was not tampered with and is not relied on either — and, for the first
+// two, NotIntactReason, the reason of the rejection a read of the revision answers. It states only what its own row
+// holds — its ID, kind, issuer's number and issuer, revision numbers and times — and nothing a revision states: no
+// agreement code, market, object, validity or state. The list verifies the current revision only; a superseded
+// revision that is not intact is found by certificate.get, which verifies every revision.
 type CertificateSummary struct {
 	CertificateID   string
 	Kind            string
+	Intact          bool
+	NotIntactKind   string `enum:"no_revision,revision_mismatch,unreadable"`
+	NotIntactReason string
 	AgreementCode   string // a preferential certificate of origin's (S5R-D12)
 	Number          string
 	Issuer          string
@@ -439,6 +460,8 @@ type CertificateSummary struct {
 	State           string
 	CurrentRevision int64
 	RowVersion      int64
+	RegisteredAt    time.Time
+	UpdatedAt       time.Time
 	CheckedAt       time.Time
 }
 
@@ -455,8 +478,9 @@ type CertificateQueries interface {
 	// GetCertificate returns a certificate with every revision, audited as certificate.get: NOT_FOUND
 	// otherwise; a revision that does not match its hash is REFERENCE_INVALID.
 	GetCertificate(ctx context.Context, certificateID string) (CertificateView, error)
-	// Certificates returns the company's certificates, newest first, audited as certificate.list.
-	Certificates(ctx context.Context) ([]CertificateSummary, error)
+	// ListCertificates returns a page of the company's certificates, most recently changed first, audited as
+	// certificate.list (lists.go); a query that fails validation is SCHEMA_INVALID, and audited.
+	ListCertificates(ctx context.Context, q CertificateListQuery) (CertificatePage, error)
 	// CertificateApplicability returns what CertificateResultRef v1 answers now for the certificate's
 	// current revision on target, audited as certificate.applicability: NOT_FOUND for a certificate the
 	// company lacks.
