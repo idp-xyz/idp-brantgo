@@ -42,55 +42,65 @@ func (s Service) refuseList(ctx context.Context, command string, validation erro
 // where they live (subjectReadable for the subjects of a page), each once. The subjects of a kind
 // are asked together, so that an owner that does not answer (manufacturing switched off) leaves
 // only its own subjects unjudged; when the owner refuses a batch, its subjects are asked one by
-// one. A subject that could not be asked about is not readable.
-func (s Service) readableSubjects(ctx context.Context, refs []api.SubjectRef) map[api.SubjectRef]bool {
+// one. A subject that could not be asked about is not readable. silent remembers, for the length of
+// one list read, the kinds whose owner answered nothing — three subjects refused one after the
+// other — so that the rounds that follow do not ask it again; none says that every kind is silent.
+func (s Service) readableSubjects(ctx context.Context, refs []api.SubjectRef, silent map[string]bool) (readable map[api.SubjectRef]bool, none bool) {
 	byKind := map[string][]api.SubjectRef{}
 	for _, r := range refs {
-		if !slices.Contains(byKind[r.Kind], r) {
+		if !silent[r.Kind] && !slices.Contains(byKind[r.Kind], r) {
 			byKind[r.Kind] = append(byKind[r.Kind], r)
 		}
 	}
-	out := map[api.SubjectRef]bool{}
-	for _, asked := range byKind {
+	readable = map[api.SubjectRef]bool{}
+	for kind, asked := range byKind {
 		for chunk := range slices.Chunk(asked, api.MaxLookup) {
 			got, err := s.Upstream.Subjects.ResolveSubjects(ctx, chunk)
-			if err != nil && len(chunk) > 1 {
-				for _, ref := range chunk {
-					if one, err := s.Upstream.Subjects.ResolveSubjects(ctx, []api.SubjectRef{ref}); err == nil {
-						if _, ok := one[ref]; ok {
-							out[ref] = true
-						}
-					}
+			if err == nil {
+				for ref := range got {
+					readable[ref] = true
 				}
 				continue
 			}
-			if err != nil {
-				continue
+			answered := false
+			for n, ref := range chunk {
+				one, err := s.Upstream.Subjects.ResolveSubjects(ctx, []api.SubjectRef{ref})
+				if answered = answered || err == nil; err == nil {
+					if _, ok := one[ref]; ok {
+						readable[ref] = true
+					}
+				}
+				if n == 2 && !answered {
+					break
+				}
 			}
-			for ref := range got {
-				out[ref] = true
+			if !answered {
+				silent[kind] = true
+				break
 			}
 		}
 	}
-	return out
+	return readable, len(silent) == len(api.SubjectKinds)
 }
 
 // readableSources asks EVD which of the sources ids the caller reads, with their content hashes
 // (sources for the sources of a page), each once. A caller EVD refuses outright (no evd.read) reads
-// none, and neither does a question that fails: the inspections that cite them are not readable.
-func (s Service) readableSources(ctx context.Context, ids []string) map[string]string {
+// none, and neither does a question that fails: the inspections that cite them are not readable,
+// and unanswered says so — every inspection cites its standard, so EVD not answering decides for
+// all of them.
+func (s Service) readableSources(ctx context.Context, ids []string) (found map[string]string, unanswered bool) {
 	slices.Sort(ids)
-	out := map[string]string{}
+	found = map[string]string{}
 	for chunk := range slices.Chunk(slices.Compact(ids), api.MaxLookup) {
-		found, err := s.sources(ctx, chunk)
+		got, err := s.sources(ctx, chunk)
 		if err != nil {
-			continue
+			return map[string]string{}, true
 		}
-		for id, hash := range found {
-			out[id] = hash
+		for id, hash := range got {
+			found[id] = hash
 		}
 	}
-	return out
+	return found, false
 }
 
 func version(n int64) *int64 { return &n }
@@ -122,6 +132,7 @@ func (s Service) ListInspections(ctx context.Context, q api.InspectionListQuery)
 	f := postgres.InspectionFilter{Status: q.Status, Nonconforming: q.Nonconforming, SubjectKind: q.SubjectKind, SubjectID: q.SubjectID,
 		SubjectLineID: q.SubjectLineID, SupplierID: q.SupplierID, OrderID: q.OrderID, Number: q.Number, Search: q.Search}
 	f.From, f.Until = q.Period()
+	silent := map[string]bool{} // the kinds of subject whose owner does not answer during this read
 	rows, next, err := listquery.Run(ctx, s.Ledger, listquery.Read[inspectionRow]{Command: api.CommandListInspections,
 		Size: kernel.ListSize(q.Limit), After: pos, Filtered: q != (api.InspectionListQuery{After: q.After, Limit: q.Limit}),
 		List: func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight, ids []string) ([]inspectionRow, error) {
@@ -158,19 +169,23 @@ func (s Service) ListInspections(ctx context.Context, q api.InspectionListQuery)
 			}
 			return out, err
 		},
-		Judge: func(ctx context.Context, rows []inspectionRow) []bool {
+		Judge: func(ctx context.Context, rows []inspectionRow) ([]bool, bool) {
 			var refs []api.SubjectRef
 			var sourceIDs []string
 			for _, r := range rows {
 				refs, sourceIDs = append(refs, subjectOfRow(r.SubjectKind, r.SubjectID, r.SubjectLineID)), append(sourceIDs, r.cited...)
 			}
-			subjects, found := s.readableSubjects(ctx, refs), s.readableSources(ctx, sourceIDs)
 			full := make([]bool, len(rows))
+			found, unanswered := s.readableSources(ctx, sourceIDs)
+			if unanswered {
+				return full, true // nothing an inspection cites is readable: the subjects need not be asked
+			}
+			subjects, none := s.readableSubjects(ctx, refs, silent)
 			for i, r := range rows {
 				full[i] = r.loaded && subjects[subjectOfRow(r.SubjectKind, r.SubjectID, r.SubjectLineID)] &&
 					inspection.Readable(r.cited, found, "/id") == nil && found[r.standard] == r.sha256
 			}
-			return full
+			return full, none
 		},
 		Same: func(judged, now inspectionRow) bool { return judged.RowVersion == now.RowVersion },
 		Key:  func(r inspectionRow) kernel.ListCursor { return kernel.ListCursor{At: r.RecordedAt, ID: r.ID} },
@@ -208,6 +223,7 @@ func (s Service) ListReleases(ctx context.Context, q api.ReleaseListQuery) (api.
 	subject := func(r postgres.ReleaseListRow) api.SubjectRef {
 		return subjectOfRow(r.SubjectKind, r.SubjectID, r.SubjectLineID)
 	}
+	silent := map[string]bool{} // the kinds of subject whose owner does not answer during this read
 	rows, next, err := listquery.Run(ctx, s.Ledger, listquery.Read[postgres.ReleaseListRow]{Command: api.CommandListReleases,
 		Size: kernel.ListSize(q.Limit), After: pos, Filtered: q != (api.ReleaseListQuery{After: q.After, Limit: q.Limit}),
 		List: func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight, ids []string) ([]postgres.ReleaseListRow, error) {
@@ -215,16 +231,17 @@ func (s Service) ListReleases(ctx context.Context, q api.ReleaseListQuery) (api.
 			by.IDs = ids
 			return postgres.ListReleases(ctx, exec, scope(ctx), by, sight)
 		},
-		Judge: func(ctx context.Context, rows []postgres.ReleaseListRow) []bool {
+		Judge: func(ctx context.Context, rows []postgres.ReleaseListRow) ([]bool, bool) {
 			refs := make([]api.SubjectRef, len(rows))
 			for i, r := range rows {
 				refs[i] = subject(r)
 			}
-			subjects, full := s.readableSubjects(ctx, refs), make([]bool, len(rows))
+			subjects, none := s.readableSubjects(ctx, refs, silent)
+			full := make([]bool, len(rows))
 			for i, r := range rows {
 				full[i] = subjects[subject(r)]
 			}
-			return full
+			return full, none
 		},
 		Same: func(judged, now postgres.ReleaseListRow) bool { return subject(judged) == subject(now) },
 		Key:  func(r postgres.ReleaseListRow) kernel.ListCursor { return kernel.ListCursor{At: r.GrantedAt, ID: r.ID} },

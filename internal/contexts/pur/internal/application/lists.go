@@ -51,7 +51,8 @@ func rejected(err error) bool {
 // (orderReadable for the orders of a page): the sight alone when the port offers it (OrderSight),
 // otherwise the orders' facts. An order TRD could not be asked about is not readable: when TRD
 // refuses a batch, its orders are asked one by one, so that only the one it refuses is left out.
-func (s Service) readableOrders(ctx context.Context, ids []string) map[string]bool {
+// unanswered says that TRD answered nothing at all: no row that rests on an order can be judged.
+func (s Service) readableOrders(ctx context.Context, ids []string) (readable map[string]bool, unanswered bool) {
 	ask := func(ids []string) (map[string]bool, error) {
 		if sight, ok := s.Upstream.Orders.(OrderSight); ok {
 			return sight.ReadableOrders(ctx, ids)
@@ -64,25 +65,32 @@ func (s Service) readableOrders(ctx context.Context, ids []string) map[string]bo
 		return out, err
 	}
 	slices.Sort(ids)
-	out := map[string]bool{}
+	readable = map[string]bool{}
 	for chunk := range slices.Chunk(slices.Compact(ids), trdapi.MaxOrderRefs) {
 		got, err := ask(chunk)
 		if err != nil && rejected(err) && len(chunk) > 1 {
-			for _, id := range chunk {
-				if one, err := ask([]string{id}); err == nil && one[id] {
-					out[id] = true
+			answered := false
+			for n, id := range chunk {
+				one, err := ask([]string{id})
+				if answered = answered || err == nil; err == nil && one[id] {
+					readable[id] = true
+				}
+				if n == 2 && !answered {
+					break // three orders refused one after the other: TRD does not answer
 				}
 			}
+			unanswered = unanswered || !answered
 			continue
 		}
 		if err != nil {
+			unanswered = true
 			continue
 		}
 		for id, ok := range got {
-			out[id] = out[id] || ok
+			readable[id] = readable[id] || ok
 		}
 	}
-	return out
+	return readable, unanswered
 }
 
 func version(n int64) *int64 { return &n }
@@ -105,16 +113,17 @@ func (s Service) ListCommitments(ctx context.Context, q api.CommitmentListQuery)
 			by.IDs = ids
 			return postgres.ListCommitments(ctx, exec, scope(ctx), by, sight)
 		},
-		Judge: func(ctx context.Context, rows []postgres.CommitmentListRow) []bool {
+		Judge: func(ctx context.Context, rows []postgres.CommitmentListRow) ([]bool, bool) {
 			orderIDs := make([]string, len(rows))
 			for i, r := range rows {
 				orderIDs[i] = r.OrderID
 			}
-			readable, full := s.readableOrders(ctx, orderIDs), make([]bool, len(rows))
+			readable, unanswered := s.readableOrders(ctx, orderIDs)
+			full := make([]bool, len(rows))
 			for i, r := range rows {
 				full[i] = readable[r.OrderID]
 			}
-			return full
+			return full, unanswered // every row rests on an order: TRD not answering decides for all
 		},
 		Same: func(judged, now postgres.CommitmentListRow) bool { return judged.OrderID == now.OrderID },
 		Key: func(r postgres.CommitmentListRow) kernel.ListCursor {
@@ -156,16 +165,17 @@ func (s Service) ListDeliveries(ctx context.Context, q api.DeliveryListQuery) (a
 			by.IDs = ids
 			return postgres.ListDeliveries(ctx, exec, scope(ctx), by, sight)
 		},
-		Judge: func(ctx context.Context, rows []postgres.DeliveryListRow) []bool {
+		Judge: func(ctx context.Context, rows []postgres.DeliveryListRow) ([]bool, bool) {
 			orderIDs := make([]string, len(rows))
 			for i, r := range rows {
 				orderIDs[i] = r.OrderID
 			}
-			readable, full := s.readableOrders(ctx, orderIDs), make([]bool, len(rows))
+			readable, unanswered := s.readableOrders(ctx, orderIDs)
+			full := make([]bool, len(rows))
 			for i, r := range rows {
 				full[i] = readable[r.OrderID]
 			}
-			return full
+			return full, unanswered // every row rests on an order: TRD not answering decides for all
 		},
 		Same: func(judged, now postgres.DeliveryListRow) bool { return judged.OrderID == now.OrderID },
 		Key: func(r postgres.DeliveryListRow) kernel.ListCursor {
@@ -269,8 +279,9 @@ func (s Service) ListDrafts(ctx context.Context, q api.DraftListQuery) (api.Draf
 // readableDrafts says of each scanned draft whether purchase.draft.get would show it to the caller:
 // its record is intact (decided when it was loaded), its document decodes, and the caller reads its
 // order in TRD and every supply condition its document binds in SUP — each asked once for all the
-// drafts. A question that fails leaves the drafts that depend on it unjudged, which is not readable.
-func (s Service) readableDrafts(ctx context.Context, rows []draftRow) []bool {
+// drafts. A question that fails leaves the drafts that depend on it unjudged, which is not readable,
+// and none says that TRD or SUP did not answer at all.
+func (s Service) readableDrafts(ctx context.Context, rows []draftRow) (full []bool, none bool) {
 	bound := make([][]supapi.SupplyConditionRef, len(rows))
 	var orderIDs []string
 	var refs []supapi.SupplyConditionRef
@@ -296,12 +307,14 @@ func (s Service) readableDrafts(ctx context.Context, rows []draftRow) []bool {
 			}
 		}
 	}
-	orders := s.readableOrders(ctx, orderIDs)
+	// Every intact draft rests on an order and on supply conditions: TRD or SUP not answering
+	// decides for all of them.
+	orders, none := s.readableOrders(ctx, orderIDs)
 	supply, err := s.resolveSupply(ctx, refs, s.Clock.Now())
 	if err != nil {
-		supply = nil
+		supply, none = nil, true
 	}
-	full := make([]bool, len(rows))
+	full = make([]bool, len(rows))
 	for i, r := range rows {
 		full[i] = bound[i] != nil && orders[r.OrderID]
 		for _, ref := range bound[i] {
@@ -310,5 +323,5 @@ func (s Service) readableDrafts(ctx context.Context, rows []draftRow) []bool {
 			}
 		}
 	}
-	return full
+	return full, none
 }

@@ -196,10 +196,10 @@ func (s Service) listSnapshotsOfRfq(ctx context.Context, q api.SnapshotListQuery
 		Fetch: func(after *kernel.ListCursor, limit int) ([]postgres.SnapshotListRow, error) {
 			return list(ctx, func(d authorization.Decision) listquery.Sight { return sightOf(d, after, limit) })
 		},
-		Judge: func(rows []postgres.SnapshotListRow) ([]bool, error) {
+		Judge: func(rows []postgres.SnapshotListRow) ([]bool, bool, error) {
 			full := make([]bool, len(rows))
 			if len(rows) == 0 {
-				return full, nil
+				return full, false, nil
 			}
 			ids := make([]string, len(rows))
 			for i, r := range rows {
@@ -211,11 +211,11 @@ func (s Service) listSnapshotsOfRfq(ctx context.Context, q api.SnapshotListQuery
 				bound, err = postgres.SnapshotInputs(ctx, exec, scope(ctx), ids)
 				return err
 			}); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			asked, err := s.historiesOf(ctx, bound)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			for id, h := range asked {
 				histories[id] = h
@@ -229,7 +229,7 @@ func (s Service) listSnapshotsOfRfq(ctx context.Context, q api.SnapshotListQuery
 				}
 				return nil
 			})
-			return full, err
+			return full, false, err
 		}}
 	page, err := scan.Run()
 	var denied error

@@ -23,7 +23,8 @@ func SightOf(d authorization.Decision, after *kernel.ListCursor, limit int) Sigh
 
 // Read is one list read whose rows are judged outside its query (Scan): its audited command, the page asked for, and how its rows are
 // listed (ids nil: the rows that follow the sight's position; otherwise the rows with these IDs),
-// judged (whether the read by ID would show each: asked between transactions), told apart (same:
+// judged (whether the read by ID would show each, and none when one refusal decides for every row
+// the caller could be shown: asked between transactions), told apart (same:
 // the row the audited read finds is still the one that was judged) and placed (key).
 type Read[R any] struct {
 	Command  string
@@ -31,7 +32,7 @@ type Read[R any] struct {
 	After    *kernel.ListCursor
 	Filtered bool
 	List     func(ctx context.Context, exec bentopg.Executor, sight Sight, ids []string) ([]R, error)
-	Judge    func(ctx context.Context, rows []R) []bool
+	Judge    func(ctx context.Context, rows []R) (full []bool, none bool)
 	Same     func(judged, now R) bool
 	Key      func(R) kernel.ListCursor
 }
@@ -55,11 +56,12 @@ func Run[R any](ctx context.Context, ledger *action.Ledger, l Read[R]) ([]Listed
 			})
 			return rows, err
 		},
-		Judge: func(rows []R) ([]bool, error) {
+		Judge: func(rows []R) ([]bool, bool, error) {
 			if len(rows) == 0 {
-				return nil, nil
+				return nil, false, nil
 			}
-			return l.Judge(ctx, rows), ctx.Err()
+			full, none := l.Judge(ctx, rows)
+			return full, none, ctx.Err()
 		}}
 	page, err := scan.Run()
 	var denied error
