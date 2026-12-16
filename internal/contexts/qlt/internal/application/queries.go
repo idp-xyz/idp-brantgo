@@ -34,7 +34,9 @@ func (s Service) subjectReadable(ctx context.Context, ref inspection.SubjectRef)
 
 // GetInspection returns an inspection the caller sees, audited as inspection.get (qlt.read):
 // NOT_FOUND otherwise; REFERENCE_INVALID when the caller no longer reads its subject in PUR, or its
-// standard or a source of its evidence in EVD (R24, R72).
+// standard or a source of its evidence in EVD (R24, R72); EVD's PERMISSION_DENIED when the caller
+// may not read sources at all — for an inspection the caller sees, never for one outside its data
+// scope, which is NOT_FOUND like a missing one.
 func (s Service) GetInspection(ctx context.Context, id string) (api.InspectionView, error) {
 	if !kernel.ValidIdentifier(id) {
 		return api.InspectionView{}, invalidID(s, ctx, api.CommandGetInspection)
@@ -48,6 +50,7 @@ func (s Service) GetInspection(ctx context.Context, id string) (api.InspectionVi
 		return api.InspectionView{}, err
 	}
 	readable := false
+	var refused error // EVD refuses the caller outright (no evd.read)
 	if stored != nil {
 		ok, err := s.subjectReadable(ctx, stored.Subject.Ref)
 		if err != nil {
@@ -59,7 +62,11 @@ func (s Service) GetInspection(ctx context.Context, id string) (api.InspectionVi
 		}
 		cited = append(cited, stored.Apparel.Sources()...)
 		found, err := s.sources(ctx, cited)
-		if err != nil {
+		if rej, isRejection := kernel.AsRejection(err); isRejection && rej.Code == kernel.CodePermissionDenied {
+			// Answered inside the read, once the caller is known to see the inspection: answered
+			// here, it would tell an inspection outside the caller's data scope from a missing one.
+			refused = err
+		} else if err != nil {
 			return api.InspectionView{}, err
 		}
 		readable = ok && inspection.Readable(cited, found, "/id") == nil && found[stored.Standard.ID] == stored.Standard.SHA256
@@ -72,6 +79,9 @@ func (s Service) GetInspection(ctx context.Context, id string) (api.InspectionVi
 		}
 		if i == nil || !d.Sees(i.OwnerActor, i.OwnerTeam) {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
+		}
+		if refused != nil {
+			return refused
 		}
 		if !readable || stored == nil {
 			return kernel.Reject(kernel.CodeReferenceInvalid, "/id", "The caller no longer reads the subject or a source the inspection cites")
