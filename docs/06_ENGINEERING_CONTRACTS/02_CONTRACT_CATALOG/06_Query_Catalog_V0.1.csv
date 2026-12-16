@@ -138,6 +138,7 @@ STL,stl.payable.list,GET /api/brant/v1/stl/payables,stl.read,是
 STL,stl.fund_record.list,GET /api/brant/v1/stl/fund_records,stl.read,是
 STL,stl.credit_note.list,GET /api/brant/v1/stl/credit_notes,stl.read,是
 STL,stl.charge.list,GET /api/brant/v1/stl/charges,stl.read,是
+STL,stl.payable_adjustment.get,GET /api/brant/v1/stl/payable_adjustments/{id},stl.read,是
 CLM,clm.claim.list,GET /api/brant/v1/clm/claims,clm.read,是
 CLM,clm.claim.get,GET /api/brant/v1/clm/claims/{id},clm.read,是
 CNX,cnx.certificate.list,GET /api/brant/v1/cnx/certificates,cnx.read,是

@@ -1,0 +1,117 @@
+{
+  "recorded_at": "2026-12-16T12:28:09Z",
+  "recorded_by": "Archive unit stl-read-followups-docs. Documents only: it changed no Go file, test, migration, script, contract or AGENTS.md, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code unit's runs as its report and the ends of its logs give them, and the lead's checks as the lead gave them. The archive unit ran gh to read pull request #38 and its runs, compared the OpenAPI file of 39cdbdd with that of 30c52be, and ran the archive builder, make allowlist and make check on its own commit.",
+  "archive_version": "1.30",
+  "archive_date": "2026-12-16",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20
+  },
+  "git": {
+    "branch": "fix/stl-read-followups-docs",
+    "code_branch": "fix/stl-read-followups",
+    "code_commits": [
+      "887dbe8",
+      "393f0e6",
+      "2fcb130",
+      "e8f384b",
+      "836a4cc",
+      "11f1a18",
+      "9e4c7f6",
+      "f238049",
+      "39cdbdd"
+    ],
+    "code_tip": "39cdbdddd5a1c18dd7fa76c5a4b399f596f60889",
+    "tree_commit_when_recorded": "39cdbdddd5a1c18dd7fa76c5a4b399f596f60889",
+    "base": "30c52bebcc18922cf6783ad1037916d97d61c7c3",
+    "base_is": "main, the merge of pull request #38 (the reads of STL and CNX, archive V1.29)",
+    "on_main": false,
+    "pushed": false,
+    "repository": "idp-xyz/idp-brantgo",
+    "review": "one round by an independent read-only reviewer (not a person): no correctness bug; the paged opening list cost about 1 s a page at 857 items and about 16 s to read them all 50 at a time -> totals on the first page only; stage sums counting documents a person-opened account's reader cannot see (predated the unit) -> withheld; a test gap closed. The fix round (11f1a18, 9e4c7f6, f238049, 39cdbdd) was read by the lead, not reviewed again"
+  },
+  "decisions": {
+    "owner_2026_12_16": "继续全做 (after the lead listed the backend points the workbench pages unit recorded and asked whether to grant the demo actors their reads and seed the demo; the lead took it to cover these follow-ups)",
+    "lead": [
+      "the statement list's commitment_id keeps purchase statements only",
+      "GET /stl/orders/{id}/settlement is NOT_FOUND unless the caller reads the order account; a sum that counts documents the caller does not see is withheld (absent, never zero; sums_withheld true): stage settled_minor and unsettled_minor need sight of every standing sales statement, stage and position prepaid_minor of every stage application and its fund record or credit note; paid_minor stays",
+      "the opening list is paged and its totals come with the first page only"
+    ]
+  },
+  "reads": {
+    "new": "stl.payable_adjustment.get GET /stl/payable_adjustments/{id} (audit payable_adjustment.get, stl.read; sight as payable.get)",
+    "catalogue": "178 reads (177 before)",
+    "openapi": "against 30c52be: 620 paths (619 before), 1 added, 11 changed (the nine lists' parameters; the opening list's and the order settlement's parameters, responses and summary), nothing removed, components identical; SHA-256 93bcfdeb8eed4b90de028d95ec2015b207f36c9c0a1f91b766fe4850e2dd57a1 (compared as JSON by the archive unit)"
+  },
+  "main": {
+    "pull_request": 38,
+    "title": "List reads for settlement and customs; archive V1.29",
+    "pr_branch": "ui/ui-reads-b-docs",
+    "pr_head": "b5421ab2fd968c412b6c27cad20a0d9c4da82a49",
+    "pr_head_is": "2c1c11b (archive V1.29) and the lead's merge of main (#37) into it, no change of content",
+    "pr_checks": "32 of 32 SUCCESS",
+    "merged_at": "2026-12-16T09:32:34Z",
+    "merge_commit": "30c52bebcc18922cf6783ad1037916d97d61c7c3",
+    "branch_runs_on_b5421ab": {
+      "push": "49762491282, attempt 1, success, 16 of 16 (2026-12-16T09:19:11Z to 09:28:02Z)",
+      "pull_request": "49762504052, attempt 1, success, 16 of 16 (2026-12-16T09:19:15Z to 09:31:51Z)"
+    },
+    "push_run": "49764959905, attempt 1, completed, success, 16 of 16 (2026-12-16T09:32:37Z to 10:14:50Z)",
+    "what": "the reads of STL and CNX (ui/ui-reads-b) and archive V1.29"
+  },
+  "gates_by": "the code unit, PostgreSQL 16 container brant-pg16-srf (port 56877), recreated for the review round by scripts/dev-postgres.sh with max_connections 100 (the first round's report does not give it) and removed with its volume: on 836a4cc CI=true make check 0 and make integration SHARDS=4 1072 + 222 in 12m05s; on 39cdbdd the same, 1072 (275 + 265 + 256 + 276) + 222 in 12m25s; the lead ran CI=true make check on 836a4cc and on 39cdbdd, exit 0 both (as the lead gave it)",
+  "migrations": "none in this unit",
+  "open": [
+    "the opening list's first page still derives every selected item (about four round trips each); batching needs set loaders that do not exist",
+    "the withholding policy does not reach order_account.get, which shows applied per stage to the same reader",
+    "no index for the opening list",
+    "the order settlement is not checked against TRD's order sight (as the account read)"
+  ],
+  "not_executed": [
+    "GitHub Actions on the code branch or on this version (nothing was pushed)",
+    "any gate by the archive unit itself except the archive builder, make allowlist and make check on its own commit",
+    "make ai-eval (no AI package touched)",
+    "make race",
+    "make ai-eval-live",
+    "make eer-live",
+    "load",
+    "a review of the fix round after the lead read it"
+  ],
+  "source_manifest": {
+    "file": "02_go_source_manifest.txt",
+    "files": 1789,
+    "go_files": 1620,
+    "sql_files": 162,
+    "against_30_UI_MONEY_CUSTOMS_READS_EVIDENCE": {
+      "changed": [
+        "internal/bootstrap/settlement_customs_read_schema_integration_test.go",
+        "internal/bootstrap/stl_opening_integration_test.go",
+        "internal/contexts/cnx/api/certificate.go",
+        "internal/contexts/cnx/api/lists.go",
+        "internal/contexts/stl/api/lists.go",
+        "internal/contexts/stl/api/lists_test.go",
+        "internal/contexts/stl/api/opening.go",
+        "internal/contexts/stl/api/payables.go",
+        "internal/contexts/stl/api/settlement.go",
+        "internal/contexts/stl/internal/adapters/postgres/lists.go",
+        "internal/contexts/stl/internal/adapters/postgres/openings.go",
+        "internal/contexts/stl/internal/application/application.go",
+        "internal/contexts/stl/internal/application/opening.go",
+        "internal/contexts/stl/internal/application/payables.go",
+        "internal/contexts/stl/internal/application/settlement_queries.go",
+        "internal/contexts/stl/module.go",
+        "internal/transport/httpapi/lists.go",
+        "internal/transport/httpapi/lists_test.go",
+        "internal/transport/httpapi/openapi.go",
+        "internal/transport/httpapi/settlement.go"
+      ],
+      "added": [
+        "internal/bootstrap/stl_read_followups_integration_test.go"
+      ],
+      "removed": []
+    }
+  }
+}

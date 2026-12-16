@@ -1576,6 +1576,12 @@
           "route": "GET /api/brant/v1/stl/charges",
           "permission": "stl.read",
           "audited": true
+        },
+        {
+          "name": "stl.payable_adjustment.get",
+          "route": "GET /api/brant/v1/stl/payable_adjustments/{id}",
+          "permission": "stl.read",
+          "audited": true
         }
       ],
       "invariants": [

@@ -207,7 +207,7 @@ foot: Engineering Contracts V0.1 · 2026-11-06 · 主档案 V1.0
 
 ### 7.2 结算与报关的列表读取（2026-12-16，档案 V1.29；本机分支 `ui/ui-reads-b`，写入时不在 `main`）
 
-负责人 2026-12-15 的话的第二个后端单元（7.1 的计划）：STL 与 CNX，为工作台的对账结算、收款与核销、费用与应付、报关四个页面。代码在本机分支 `ui/ui-reads-b`，九个提交（`99bc2bd` 至 `1e69b7b`），基于 `main` `7ad13a6`；主导者把档案 V1.28 的分支合并进来（`ae77c46`，传输层的三张表三处冲突，两边都保留，契约重新生成没有差别），本节在那之上。写入时没有推送、不在 `main`、没有远程运行。没有改写路由、命令、权限、岗位模板或状态机；`internal/ai/capability/reasons.txt` 与 `main` 逐字节相同。
+负责人 2026-12-15 的话的第二个后端单元（7.1 的计划）：STL 与 CNX，为工作台的对账结算、收款与核销、费用与应付、报关四个页面。代码在本机分支 `ui/ui-reads-b`，九个提交（`99bc2bd` 至 `1e69b7b`），基于 `main` `7ad13a6`；主导者把档案 V1.28 的分支合并进来（`ae77c46`，传输层的三张表三处冲突，两边都保留，契约重新生成没有差别），本节在那之上。写入时没有推送、不在 `main`、没有远程运行；后来随拉取请求 #38 于 2026-12-16T09:32:34Z 进入 `main`（合并提交 `30c52be`）。没有改写路由、命令、权限、岗位模板或状态机；`internal/ai/capability/reasons.txt` 与 `main` 逐字节相同。
 
 **STL 的六条列表**（读取目录共 177 条；权限 `stl.read`，人、AI 与系统身份都可以读；审计名是 operationId 去掉 `stl.`）：
 
@@ -245,7 +245,7 @@ foot: Engineering Contracts V0.1 · 2026-11-06 · 主档案 V1.0
 9. 每页是单独的一次读取，不再是一个事务里的一张快照：两页之间改动的对象移到前面，这一遍可能错过它（下一遍会遇到）。
 10. 契约不再给这三条列表写 404 响应（列表答空页）。
 
-STL 没有已有的回答改变：按 ID 的读取只是多了 schema，`/stl/opening_balances` 仍不分页。
+STL 没有已有的回答改变：按 ID 的读取只是多了 schema，`/stl/opening_balances` 仍不分页（档案 V1.30 起分页，见 7.3）。
 
 **有了 200 响应 schema 的读取**：STL 13 条——`customers/{id}/credit`、`credit_reservations/{id}`（以前就有）、`settlement_statements/{id}`、`receivables/{id}`、`payables/{id}`、`fund_records/{id}`、`applications/{id}`、`credit_notes/{id}`、`charges/{id}`、`order_accounts/{id}`、`orders/{id}/settlement`、`opening_balances`、`opening_balances/{id}`——加六条列表；CNX：`trade_compliance_checks/{id}`、`orders/{id}/trade_compliance`（以前就有）、`declaration_cases/{id}`、`document_bundles/{id}`、`certificates/{id}`，加三条列表。档案单元对照 V1.28 的尖端 `b03ab10` 按 JSON 比较过 OpenAPI：多了六条 STL 路径，改了 17 条（三条 CNX 列表的参数、响应与摘要，十四条按 ID 读取的 200 响应），没有删掉的，组件不变。**还没有 schema 的**：STL 的 `credit_decisions/{id}`、`order_accounts/{id}/payment_plan_reviews`、`orders/{id}/result`；CNX 的 `regulations/{id}/trade_compliance`、`programme_lists/{id}/trade_compliance`、`export_licenses`（与 `/{id}`）、`shipments/{id}/export_license`、`purchase_invoices`（与 `/{id}`）、`tax_refund_cases`（与 `/{id}`）、`certificates/{id}/applicability`、`tax_openings`（与 `/{id}`）——其中的列表也仍不分页。
 
@@ -263,7 +263,7 @@ STL 没有已有的回答改变：按 ID 的读取只是多了 schema，`/stl/op
 
 - STL 列表里的余额：要决定存下或推出。
 - 名字而不是 ID：对方、订单、SKU 都只给 ID（名字在 PTY、TRD 的读取里，按它们自己的可见性）。
-- 没有核销、应付调整（也没有按 ID 读一份应付调整）、订单账户与付款计划复核的列表；`orders/{id}/result`、`credit_decisions/{id}`、付款计划复核没有类型；期初余额不分页。
+- 没有核销、应付调整（也没有按 ID 读一份应付调整）、订单账户与付款计划复核的列表；`orders/{id}/result`、`credit_decisions/{id}`、付款计划复核没有类型；期初余额不分页。（档案 V1.30 起应付调整有按 ID 的读取、期初余额分页，见 7.3；列表的缺口照旧。）
 - CNX 的其他列表（许可证、采购发票、退税案、退税开立、合规）仍不分页、没有类型；不能按海关报关单号精确过滤或按出口日期过滤（用 `q`）；单证包没有出运；证书不能按状态或有效期过滤。
 - `certificate.get` 对一份与哈希相符却读不成修订的存档答 503（传输层的 `UNAVAILABLE`），不是拒绝——早于这个单元。
 - 一致性测试按结构的成员名集合认结构：STL 31 个、CNX 45 个 schema 成员没有任何回答持有（多是只有真实的 FUL、TRD 或 CNX 采购发票才给的），它们的 schema 与检过的成员按同样的规则生成，没有对照真实的回答。
@@ -271,6 +271,36 @@ STL 没有已有的回答改变：按 ID 的读取只是多了 schema，`/stl/op
 - `3cc7425` 单独构建是红的（它的测试在 `7933c5d`），二分查找时要跳过。
 
 门禁与证据见 [30_UI_MONEY_CUSTOMS_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/30_UI_MONEY_CUSTOMS_READS_EVIDENCE/README.md)。
+
+### 7.3 STL 读取的后续（2026-12-16，档案 V1.30；本机分支 `fix/stl-read-followups`，写入时不在 `main`）
+
+工作台对账结算、收款与核销、费用与应付页面合并之后，主导者把页面单元记下而没有处理的后端问题列给负责人，并问要不要给演示操作者授读取、补演示数据；负责人 2026-12-16 答：“继续全做”。主导者认为这句话也包括这些后续。代码在本机分支 `fix/stl-read-followups`，九个提交（`887dbe8` 至 `39cdbdd`），基于 `main` `30c52be`；写入时没有推送、不在 `main`、没有远程运行。没有改写路由、命令、权限、岗位模板或迁移；`internal/ai/`、`deploy/`、`migrations/` 都没有变。
+
+**新读取 `stl.payable_adjustment.get`**（`GET /stl/payable_adjustments/{id}`，审计名 `payable_adjustment.get`，`stl.read`，人、AI 与系统身份都可以读；读取目录共 178 条）。看见的规则同 `payable.get`：先要看得见它的对账单（确认人在调用者的数据范围之内），再要看得见这份调整自己的申请人；不存在的、对账单看不见的、申请人看不见的都答同样的 `NOT_FOUND`（在 `/id`）。回答是应付读取里那份调整的样子（`PayableAdjustmentView`），加对账单的 ID、号码与状态、对方与 `checked_at`。已发号码的业务引用就是调整的 ID，所以发号记录里的应付调整号能打开它（看不见的答 404）。
+
+**主导者的决定**（记为主导者的）：
+
+- 对账单列表的 `commitment_id` 只留采购对账单——契约这样写，代码以前做得更多（销售对账单的行也记着货物来自的承诺，过滤会把它也找出来）。
+- `GET /stl/orders/{id}/settlement` 只答读得到这个订单账户的人（正好是 `order_account.get` 回答的时候），否则 `NOT_FOUND`，与没有账户的订单一样；**一个合计算进了调用者看不见的单据，就扣下**——不出现、绝不是零，并写 `sums_withheld: true`（每个回答都写这个成员）：阶段的 `settled_minor`、`unsettled_minor` 要看得见订单的每一张在效的销售对账单；阶段与位置的 `prepaid_minor` 要看得见每一笔阶段核销与它来自的资金记录或贷项。`paid_minor` 照给（账户的读取本来就给同一个读者看每个阶段的 `applied`）。
+- 期初余额列表分页，**合计只随第一页给出**。
+
+**对已有调用者的变化**（之前 → 之后）：
+
+- 对账单列表 `?commitment_id=X`：以前也给出行上记着 X 的销售对账单 → 现在只给采购对账单；`?kind=sales&commitment_id=X` → 空页。
+- 九条 STL、CNX 列表在契约里写明过滤的取值集合与格式：`kind`、`status`、`direction`、`source_kind`、`cost_component`、`object_kind` 带 `enum`，时间段（`from`／`until`、`due_from`／`due_until`）是 `date-time`，费用列表的 `from`／`until` 是 `date`；证书的 `market` 写明模式 `^[A-Z]{2}$`（`cnxapi.MarketPattern`）。取值本身没有变（上下文的查询校验用同一组集合）。
+- **`stl.opening_balance.list`**（`GET /stl/opening_balances`）：以前不带查询就给全部期初项、最早的截止日在前，`?limit=` 被忽略，未知参数被忽略 → 现在是列表读取：`cutoff_at`（`date-time`）、`after`、`limit`（默认 50、最多 200）与 `next`；按最后改动倒序（`updated_at`，再按 ID）；**`totals` 只在第一页（没有 `after` 的请求）**，是查询选中的全部在效期初项按截止日、种类、币种的合计，以后的页没有 `totals`；`limit` 为 0、201 或不是整数，以及未知、重复或空的参数，在传输层答 422、不记审计；格式错误的 `cutoff_at` 或 `after` 到上下文答 `SCHEMA_INVALID`（在它的成员）并记入审计。看见的规则（记录人在调用者的数据范围之内）在 SQL 里。**这里的一项仍带推出的数字**（自截止以来已核销、现在未结），与其他列表“一项不计算任何东西”不同。没有加索引。
+- **`stl.order_settlement.get`**（`GET /stl/orders/{id}/settlement`）：自 S5-04b 起，它只在调用者既看不见账户也看不见订单的任何对账单时才答 404，各部分按各自的所有人过滤；账户由系统的收件身份开立，所以团队与本人范围的读者从来看不见账户，他们以前得到 `order_revision 0`、没有币种、`stages []` 与只算自己应收的合计 → 现在答 404。没有账户而有采购对账单的订单以前对公司范围的读者答 200（采购行与应付）→ 现在对每个读者都答 404；它的采购对账单仍可从 `/stl/payables?order_id=` 与 `/stl/settlement_statements?order_id=` 找到。公司范围的读者与系统身份照旧，只是合计可能被扣下。
+
+**评审**：一个独立代理只读评审了一轮（不是人的评审），没有正确性缺陷。它量到分页的期初列表的代价——857 项时不论页大小每页约 1 秒，50 一页读完约 16 秒——于是合计只随第一页（之后：800 项时第一页 1.07—1.22 秒，以后一页 50 项 97—112 ms，一页 200 项 369—397 ms，50 一页读完 2.56—2.80 秒；没有做批量）；人开的账户的读者看得到算进他看不见的单据的阶段合计（早于这个单元）→ 扣下；一处测试缺口补上（加了一笔部分核销的期初预收，让评审的变异 M1——`openingOpen` 对预收给出它的全额——现在会失败）。**修改轮由主导者读过，没有再经评审。**
+
+**仍开着**：
+
+- 期初列表的第一页仍要推出所选的每一项（不在本页的每一项约四次往返）；批量要一套按集合读的加载器，现在没有（只有分期与费用受益方有）。
+- 扣下的规则没有到 `order_account.get`：它给同一个读者看每个阶段的 `applied`（也就是位置里照给的 `paid_minor`）；`credited_minor` 与 `net_sales_minor` 算进调用者看得见的对账单上每一张生效的贷项，包括别人的（`settlement_statement.get` 给同样的数字）。
+- 期初列表没有索引。
+- 订单结算位置没有对照 TRD 的订单可见性（`order_result.get` 用的那条），与账户读取一样。
+
+门禁与证据见 [31_STL_READ_FOLLOWUPS_EVIDENCE](../09_IMPLEMENTATION_PLAN/31_STL_READ_FOLLOWUPS_EVIDENCE/README.md)。
 
 {{ec_queries}}
 
