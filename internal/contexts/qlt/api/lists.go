@@ -17,8 +17,8 @@ import (
 // whether the caller still reads the subject where it lives (PUR, or MFG for a subcontract
 // operation) and, for an inspection, its standard and every source it cites in EVD, and refuses
 // when not. The list asks the same for the rows it scans, and what it does with a row the read by
-// ID would refuse — or that it cannot judge, because the subject's owner does not answer
-// (manufacturing switched off) — depends on the query:
+// ID would refuse — or whose subject's owner answers a refusal (manufacturing switched off) —
+// depends on the query:
 //
 //   - Without a filter the row is listed with Restricted true and nothing but what identifies it:
 //     its ID, its owner and the time the list is ordered by, as a cost snapshot is
@@ -31,6 +31,9 @@ import (
 //
 // The page is read again by ID in the audited read: a row that left the caller's sight or the
 // filter meanwhile is not in the answer, and an inspection that changed meanwhile is restricted.
+//
+// A question that could not be asked at all (the subject's owner or EVD failed or timed out) is
+// not a refusal: the list fails, filtered or not, and the caller asks again.
 //
 // Inspections are ordered by their record and releases by their grant, most recent first: neither
 // row stores a time of its last change, and both times never change, so an inspection that is

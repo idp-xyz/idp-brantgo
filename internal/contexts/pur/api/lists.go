@@ -16,8 +16,8 @@ import (
 // the caller's data scope, applied in the query. The read by ID then asks TRD whether the caller
 // still reads the object's order (and, for a draft, SUP whether the caller reads every supply
 // condition it binds) and answers REFERENCE_INVALID when not. The list asks the same for the rows
-// it scans, and what it does with a row the read by ID would refuse — or that it cannot judge,
-// because the question failed — depends on the query:
+// it scans, and what it does with a row the read by ID would refuse — or about which TRD or SUP
+// answered a refusal — depends on the query:
 //
 //   - Without a filter the row is listed with Restricted true and nothing but what identifies it:
 //     its ID, its owner and the time the list is ordered by, as a cost snapshot is
@@ -30,6 +30,9 @@ import (
 //
 // The page is read again by ID in the audited read: a row that left the caller's sight or the
 // filter meanwhile is not in the answer.
+//
+// A question that could not be asked at all (TRD or SUP failed or timed out) is not a refusal: the
+// list fails, filtered or not, and the caller asks again.
 //
 // Commitments and deliveries are ordered by their last change, most recent first; drafts by their
 // preparation (a draft row stores no time of a later change but its voiding). An entry states what
