@@ -475,9 +475,10 @@ func TestPurchaseListsFollowTheReadsByID(t *testing.T) {
 	// TRD does not answer (review, item 2): a list whose question to TRD fails lists the rows it
 	// cannot judge restricted, and leaves them out of a filtered page; it does not fail. A PUR whose
 	// port to TRD answers an error, on the same rows:
+	asked := 0
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
-	deaf, err := pur.New(db, pur.Upstream{Orders: unansweredOrders{pur.TRDOrders(w.c.TRD)}, Supply: w.c.SUP, Snapshots: w.c.CST, Parties: w.c.PTY,
+	deaf, err := pur.New(db, pur.Upstream{Orders: unansweredOrders{pur.TRDOrders(w.c.TRD), &asked}, Supply: w.c.SUP, Snapshots: w.c.CST, Parties: w.c.PTY,
 		Configs: w.c.POL, Numbers: w.c.POL, Skus: w.c.CAT, Sources: w.c.EVD})
 	w.must(err)
 	if p, err := deaf.ListCommitments(author, purapi.CommitmentListQuery{}); err != nil || len(p.Commitments) != 4 ||
@@ -492,6 +493,20 @@ func TestPurchaseListsFollowTheReadsByID(t *testing.T) {
 	}
 	if p, err := deaf.ListDrafts(author, purapi.DraftListQuery{}); err != nil || len(p.Drafts) != 4 || !p.Drafts[0].Restricted {
 		t.Errorf("drafts while TRD does not answer: %+v %v", p, err)
+	}
+
+	// A caller without pur.read is refused before any row is read or any question asked (item 5):
+	// the port to TRD, asked by every list above, is not asked for it.
+	if asked == 0 {
+		t.Error("the lists above did not ask TRD")
+	}
+	asked = 0
+	_, err = deaf.ListCommitments(w.none, purapi.CommitmentListQuery{})
+	w.want(err, kernel.CodePermissionDenied)
+	_, err = deaf.ListDrafts(w.none, purapi.DraftListQuery{Status: purapi.StatusPrepared})
+	w.want(err, kernel.CodePermissionDenied)
+	if asked != 0 {
+		t.Errorf("TRD was asked %d times for a caller without pur.read", asked)
 	}
 
 	// An own-scope caller with entries: the author keeps its permissions and has the own scope from
@@ -535,8 +550,12 @@ func TestPurchaseListsFollowTheReadsByID(t *testing.T) {
 // unansweredOrders is PUR's port to TRD when TRD does not answer which orders a caller reads: every
 // lookup fails; the guard is the real one. It does not offer the sight alone, so the lists ask
 // ResolveOrders.
-type unansweredOrders struct{ pur.Orders }
+type unansweredOrders struct {
+	pur.Orders
+	asked *int // how often it was asked
+}
 
-func (unansweredOrders) ResolveOrders(context.Context, []string) (map[string]pur.Order, error) {
+func (u unansweredOrders) ResolveOrders(context.Context, []string) (map[string]pur.Order, error) {
+	*u.asked++
 	return nil, errors.New("synthetic: TRD does not answer")
 }
