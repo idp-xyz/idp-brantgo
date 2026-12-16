@@ -19,8 +19,9 @@ import (
 // same, for the objects of the page, before its audited read: an object the read by ID would
 // refuse that way is listed with Restricted true and nothing but what identifies it — its ID, its
 // owner and the time the list is ordered by — as a cost snapshot is (cost_snapshot.list). An object
-// that entered the page between the question and the audited read was not asked about and is
-// listed restricted, never in full: the next read lists it as its read by ID decides.
+// that entered the page between the question and the audited read, and whose order (for a draft:
+// the draft itself) was therefore not asked about, is listed restricted, never in full: the next
+// read lists it as its read by ID decides.
 //
 // Commitments and deliveries are ordered by their last change, most recent first; drafts by their
 // preparation (a draft row stores no time of a later change but its voiding). An entry states what

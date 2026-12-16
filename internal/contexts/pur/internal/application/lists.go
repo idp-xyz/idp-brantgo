@@ -20,8 +20,8 @@ import (
 // ID's NOT_FOUND), and what the read by ID asks of TRD and SUP before its transaction — whether
 // the caller still reads the order, and for a draft every supply condition it binds — is asked for
 // the objects of the page before the audited read (the read by ID's REFERENCE_INVALID): an object
-// refused there, or one that was not asked about because it entered the page in between, is
-// listed restricted.
+// refused there, or one whose order (for a draft: the draft itself) was not asked about because it
+// entered the page in between, is listed restricted.
 
 // refuseList audits a list query that failed validation and returns the refusal.
 func (s Service) refuseList(ctx context.Context, command string, validation error) error {
