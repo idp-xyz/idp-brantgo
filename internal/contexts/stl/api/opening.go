@@ -276,9 +276,10 @@ func (q OpeningListQuery) Cutoff() *time.Time {
 }
 
 // OpeningsView is a page of opening_balance.list: the opening items the caller sees (of one cutoff when asked), most
-// recently changed first (an item changes when it is reversed), and on every page the totals of the standing ones
-// among all the items the query selects that the caller sees — not only those of the page — per cutoff, kind and
-// currency, oldest cutoff first, as of CheckedAt. Next is the After of the following page, empty on the last.
+// recently changed first (an item changes when it is reversed), as of CheckedAt. The first page (a query without
+// After) also holds Totals: the totals of the standing ones among all the items the query selects that the caller
+// sees — not only those of the page — per cutoff, kind and currency, oldest cutoff first; a later page holds none (it
+// derives only its own items). Next is the After of the following page, empty on the last.
 type OpeningsView struct {
 	Items     []OpeningView
 	Totals    []OpeningTotalView

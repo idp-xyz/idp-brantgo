@@ -376,10 +376,12 @@ func errMissingOf(o *settlement.Opening) error {
 }
 
 // Openings returns a page of the opening items the caller sees, of q's cutoff when it names one, most recently
-// changed first, and the totals of all the standing ones it selects per cutoff, kind and currency, whichever page
-// it is (opening_balance.list; CN-AT16 截止、来源余额及已办状态可核对). The items of the page are shown in full
-// (openingView); the others are counted by what stands open on each now (openingOpen), so a page still derives every
-// item the query selects: STL stores no balance (S5 plan D-3).
+// changed first, and with the first page (no After) the totals of all the standing ones it selects per cutoff, kind and
+// currency (opening_balance.list; CN-AT16 截止、来源余额及已办状态可核对). The items of the page are shown in full
+// (openingView). The first page counts the others by what stands open on each now (openingOpen), so it derives every
+// item the query selects — STL stores no balance (S5 plan D-3), and its loaders read one statement or fund record at a
+// time; a later page derives only its own items (review of stl-read-followups: a page cost time in proportion to the
+// whole list).
 func (s Service) Openings(ctx context.Context, q api.OpeningListQuery) (api.OpeningsView, error) {
 	if err := q.Validate(); err != nil {
 		if rej, ok := kernel.AsRejection(err); ok {
@@ -394,7 +396,10 @@ func (s Service) Openings(ctx context.Context, q api.OpeningListQuery) (api.Open
 	var out api.OpeningsView
 	err := s.Ledger.Read(ctx, api.CommandOpenings, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 		now := kernel.Instant(s.Clock.Now())
-		out = api.OpeningsView{Items: []api.OpeningView{}, Totals: []api.OpeningTotalView{}, CheckedAt: now}
+		out = api.OpeningsView{Items: []api.OpeningView{}, CheckedAt: now}
+		if pos == nil {
+			out.Totals = []api.OpeningTotalView{}
+		}
 		list, err := postgres.ListOpenings(ctx, exec, scope(ctx), q.Cutoff(), listquery.SightOf(d, nil, 0))
 		if err != nil {
 			return err
@@ -418,6 +423,7 @@ func (s Service) Openings(ctx context.Context, q api.OpeningListQuery) (api.Open
 		if last < len(list) {
 			out.Next = kernel.ListCursor{At: list[last-1].UpdatedAt, ID: list[last-1].ID}.String()
 		}
+		withTotals := pos == nil
 		type sums struct {
 			n                                     int
 			source, before, amount, applied, open kernel.Money
@@ -434,12 +440,12 @@ func (s Service) Openings(ctx context.Context, q api.OpeningListQuery) (api.Open
 				if open, err = kernel.ParseMinor(o.Amount.Currency(), v.OpenMinor); err != nil {
 					return err
 				}
-			} else if o.Status == settlement.OpeningRecorded {
+			} else if withTotals && o.Status == settlement.OpeningRecorded {
 				if open, err = openingOpen(ctx, exec, o); err != nil {
 					return err
 				}
 			}
-			if o.Status != settlement.OpeningRecorded {
+			if !withTotals || o.Status != settlement.OpeningRecorded {
 				continue
 			}
 			applied, err := o.Amount.Sub(open)

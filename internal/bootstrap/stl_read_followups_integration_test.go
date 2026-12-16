@@ -504,7 +504,8 @@ func srfOpenings(t *testing.T, w *stlListFixture) (cutoffA, cutoffB time.Time, r
 	return cutoffA, cutoffB, record
 }
 
-// srfOpeningPages reads every page of q as ctx, limit entries a page: the IDs in order and the totals of each page.
+// srfOpeningPages reads every page of q as ctx, limit entries a page: the IDs in order, the items, and the totals of
+// each page (nil when a page has none).
 func srfOpeningPages(t *testing.T, w *stlListFixture, ctx context.Context, q stlapi.OpeningListQuery) (ids []string, items []stlapi.OpeningView,
 	totals [][]stlapi.OpeningTotalView) {
 	t.Helper()
@@ -567,10 +568,11 @@ func srfTotalsOf(t *testing.T, views []stlapi.OpeningView) []stlapi.OpeningTotal
 
 // GET /stl/opening_balances (opening_balance.list) is a list read: nothing bounds how many opening items a cutoff
 // holds (one per source document and kind of the books it replaced), so the items come a page at a time, most
-// recently changed first, with the totals of all the standing items the query selects on every page. For each caller
-// the pages hold exactly the items opening_balance.get answers it, each as that read states it; every page's totals
-// are those of all the items, as their reads by ID state them, for the whole list and for one cutoff; a page reads on
-// past an item that changed (it moves to the front) and one recorded since. The query is checked as every list's: a
+// recently changed first, with the totals of all the standing items the query selects on the first page and on no
+// other. For each caller the pages hold exactly the items opening_balance.get answers it, each as that read states it;
+// the first page's totals, whatever its size, are those of all the items, as their reads by ID state them, for the
+// whole list and for one cutoff; a page reads on past an item that changed (it moves to the front) and one recorded
+// since. The query is checked as every list's: a
 // cutoff, after or limit the context refuses is SCHEMA_INVALID at its member and audited, an unknown, repeated or
 // empty parameter is 422 at the transport (until then ignored: ?limit=1 answered every item); a caller without
 // stl.read is refused. Over HTTP the pages satisfy their schema.
@@ -616,7 +618,7 @@ func TestTheOpeningListIsPagedWithTheTotalsOfAllItSelects(t *testing.T) {
 					t.Errorf("%s, cutoff %q, pages of %d: %v, the whole list %v", c.name, q.CutoffAt, limit, ids, listed)
 				}
 				for i, page := range totals {
-					if !reflect.DeepEqual(page, all.Totals) {
+					if i == 0 && !reflect.DeepEqual(page, all.Totals) || i > 0 && page != nil {
 						t.Errorf("%s, cutoff %q, page %d of %d: totals %+v, the whole list's %+v", c.name, q.CutoffAt, i, limit, page, all.Totals)
 					}
 				}
@@ -689,6 +691,9 @@ func TestTheOpeningListIsPagedWithTheTotalsOfAllItSelects(t *testing.T) {
 	}
 	if out := p.get(route, route+"?limit=1"); len(scList(out, "items")) != 1 || out["next"] == nil || len(scList(out, "totals")) != 3 {
 		t.Errorf("GET %s?limit=1: %v", route, out)
+	}
+	if out := p.get(route, route+"?limit=1&after="+url.QueryEscape(second.Next)); len(scList(out, "items")) != 1 || out["totals"] != nil {
+		t.Errorf("a later page over HTTP: %v", out)
 	}
 	for _, query := range []string{"foo=1", "cutoff_at=", "cutoff_at=a&cutoff_at=b", "after=", "limit=0", "limit=201", "kind=receivable"} {
 		if status, out := p.client.do("GET", route+"?"+query, nil); status != http.StatusUnprocessableEntity || out["code"] != kernel.CodeSchemaInvalid {
