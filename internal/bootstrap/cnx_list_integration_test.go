@@ -24,7 +24,8 @@ import (
 //	                   number SYN-DECL-lot.a and the export date)
 //	document bundles   the bundle of lot.b (one check, incomplete), of lot.a (two checks and a reconciliation, complete)
 //	certificates       de (certificate of origin SYN-CO-DE for DE, of SKU specifications), expired (SYN-CO-OLD for DE,
-//	                   expired), us (SYN-CO-US of export lot lot.a, registered for US and corrected to FR: revision 2)
+//	                   expired), pref (a preferential certificate of origin under RCEP for JP), us (SYN-CO-US of export
+//	                   lot lot.a, registered for US before the last two and corrected to FR after them: revision 2)
 //
 // Readers of company.A: own (own scope), ann (team scope), neither of whom wrote any of it; outside (company.B) and
 // none (no cnx.read).
@@ -60,9 +61,23 @@ func newCnxListFixture(t *testing.T) *cnxListFixture {
 	w.must(err)
 	w.decl["c"] = p.DeclarationID
 	w.dlot("lot.b", "b1", "20", "PCS")
-	w.decl["b"] = d.confirmed("lot.b", items("b1")).DeclarationID
+	pb, err := w.cnx.PrepareDeclaration(w.doc, cnxapi.PrepareDeclaration{IdempotencyKey: w.key(), ExportLotID: "lot.b", CodeTableVersion: codeTable,
+		Items: items("b1")})
+	w.must(err)
+	_, err = w.cnx.ConfirmDeclaration(w.doc, cnxapi.ConfirmDeclaration{IdempotencyKey: w.key(), DeclarationID: pb.DeclarationID,
+		ExpectedVersion: pb.RowVersion, Version: pb.Version, EvidenceIDs: []string{d.evidence}, Reason: "单证复核（合成）"})
+	w.must(err)
+	w.decl["b"] = pb.DeclarationID
 	w.dlot("lot.a", "a1", "120", "PCS")
-	released := d.released("lot.a", time.Now().Add(-time.Hour), "a1")
+	ca := d.confirmed("lot.a", items("a1"))
+	sa, err := w.cnx.RecordSubmission(w.doc, cnxapi.RecordSubmission{IdempotencyKey: w.key(), DeclarationID: ca.DeclarationID,
+		ExpectedVersion: ca.RowVersion, OperationReference: "op.lot.a.list", Submitter: cnxapi.Submitter{Kind: cnxapi.SubmitterOwnClerk, Name: "合成报关员（测试）"},
+		SubmittedAt: kernel.FormatTimestamp(time.Now().Add(-time.Minute)), EvidenceIDs: []string{d.evidence}, Note: "单一窗口人工申报（合成）"})
+	w.must(err)
+	release := d.receipt(sa, cnxapi.DeclarationReleased, 1)
+	release.ExportedAt, release.Reason = kernel.FormatTimestamp(time.Now().Add(-time.Hour)), "海关放行回执（合成）"
+	released, err := w.cnx.RecordReceipt(w.doc, release)
+	w.must(err)
 	w.decl["a"] = released.DeclarationID
 
 	// Document bundles: lot.b's incomplete; lot.a's checked twice, complete, and reconciled.
@@ -77,9 +92,11 @@ func newCnxListFixture(t *testing.T) *cnxListFixture {
 	w.must(err)
 	w.bundle["a"] = a.BundleID
 	verified := bundleRequirement("decl", cnxapi.RequirementCustomsDeclaration, cnxapi.RequirementVerified, d.evidence)
-	verified.DeclarationID = released.DeclarationID
+	verified.DeclarationID, verified.Note = released.DeclarationID, "报关单已放行（合成）"
+	fx := bundleRequirement("fx", cnxapi.RequirementFundRecord, cnxapi.RequirementVerified, w.source(w.doc, "bank.list", "合成银行回单（测试数据）"))
+	fx.FundRecordIDs = []string{w.fund("fr.list", "1000.00", w.cny, w.bankCNY)}
 	_, err = w.cnx.CheckBundle(w.doc, cnxapi.CheckBundle{IdempotencyKey: w.key(), ExportLotID: "lot.a", ExpectedVersion: 1,
-		Requirements: []cnxapi.Requirement{verified}, ExpectComplete: true})
+		Requirements: []cnxapi.Requirement{verified, fx}, ExpectComplete: true})
 	w.must(err)
 	_, err = w.cnx.ResolveReconciliation(w.tax, cnxapi.ResolveReconciliation{IdempotencyKey: w.key(), BundleID: a.BundleID, ExpectedVersion: 2,
 		ReconciliationID: "rec.list", Subject: cnxapi.ReconciliationSubject{Kind: cnxapi.SubjectDeclaration, ID: released.DeclarationID},
@@ -112,6 +129,10 @@ func newCnxListFixture(t *testing.T) *cnxListFixture {
 	us := register("us", certificate("SYN-CO-US", "US", cnxapi.CertificateObject{Kind: cnxapi.ObjectExportLot, ID: "lot.a"}, now.Add(-time.Hour),
 		now.Add(30*24*time.Hour)))
 	register("expired", certificate("SYN-CO-OLD", "DE", specs("sku.1", w.spec), now.Add(-60*24*time.Hour), now.Add(-30*24*time.Hour)))
+	pref := certificate("SYN-PCO-1", "JP", specs("sku.1", w.spec), now.Add(-time.Hour), now.Add(30*24*time.Hour))
+	pref.CertificateKind, pref.AgreementCode, pref.OriginForm, pref.IssuingBody = cnxapi.CertificatePreferentialOrigin, "RCEP",
+		cnxapi.OriginFormCertificate, cnxapi.IssuingBodyCustoms
+	register("pref", pref)
 	correction := certificate("SYN-CO-US", "FR", cnxapi.CertificateObject{Kind: cnxapi.ObjectExportLot, ID: "lot.a"}, now.Add(-time.Hour),
 		now.Add(30*24*time.Hour))
 	correction.CertificateID, correction.ExpectedVersion, correction.Reason = us.CertificateID, 1, "更正适用市场（合成）"
@@ -384,17 +405,17 @@ func TestDeclarationAndBundleListsFollowTheReadsByID(t *testing.T) {
 // and a caller without cnx.read is refused.
 func TestCertificateListFollowsTheReadByID(t *testing.T) {
 	w := newCnxListFixture(t)
-	de, us, expired := w.cert["de"], w.cert["us"], w.cert["expired"]
+	de, us, expired, pref := w.cert["de"], w.cert["us"], w.cert["expired"], w.cert["pref"]
 	list := func(ctx context.Context, q cnxapi.CertificateListQuery) []string {
 		t.Helper()
 		return listedIDs(t, ctx, w.cnx.ListCertificates, q, certificateIDs)
 	}
 	all := func(ctx context.Context) []string { return list(ctx, cnxapi.CertificateListQuery{}) }
-	sameSight(t, "certificate", w.callers(), []string{de, us, expired}, all, func(ctx context.Context, id string) error {
+	sameSight(t, "certificate", w.callers(), []string{de, us, expired, pref}, all, func(ctx context.Context, id string) error {
 		_, err := w.cnx.GetCertificate(ctx, id)
 		return err
 	})
-	whole := []string{us, expired, de}
+	whole := []string{us, pref, expired, de}
 	w.companyWide("certificates", all, whole)
 
 	// Every entry states what the read by ID shows of the certificate and of its current revision.
@@ -416,7 +437,10 @@ func TestCertificateListFollowsTheReadByID(t *testing.T) {
 		e.State != cnxapi.LicenseValid || !e.UpdatedAt.After(e.RegisteredAt) {
 		t.Errorf("the corrected certificate is listed %+v", e)
 	}
-	if e := page.Certificates[1]; e.CertificateID != expired || e.State != cnxapi.LicenseExpired || e.ObjectKind != cnxapi.ObjectSkuSpec ||
+	if e := page.Certificates[1]; e.CertificateID != pref || e.Kind != cnxapi.CertificatePreferentialOrigin || e.AgreementCode != "RCEP" || e.Market != "JP" {
+		t.Errorf("the preferential certificate is listed %+v", e)
+	}
+	if e := page.Certificates[2]; e.CertificateID != expired || e.State != cnxapi.LicenseExpired || e.ObjectKind != cnxapi.ObjectSkuSpec ||
 		e.ObjectID != "" || e.Market != "DE" || !e.UpdatedAt.Equal(e.RegisteredAt) {
 		t.Errorf("the expired certificate is listed %+v", e)
 	}
@@ -426,12 +450,13 @@ func TestCertificateListFollowsTheReadByID(t *testing.T) {
 		q    cnxapi.CertificateListQuery
 		want []string
 	}{
-		{cnxapi.CertificateListQuery{Kind: cnxapi.CertificateOfOrigin}, whole},
+		{cnxapi.CertificateListQuery{Kind: cnxapi.CertificateOfOrigin}, []string{us, expired, de}},
+		{cnxapi.CertificateListQuery{Kind: cnxapi.CertificatePreferentialOrigin}, []string{pref}},
 		{cnxapi.CertificateListQuery{Kind: cnxapi.CertificateInspection}, []string{}},
 		{cnxapi.CertificateListQuery{Market: "DE"}, []string{expired, de}},
 		{cnxapi.CertificateListQuery{Market: "FR"}, []string{us}},
 		{cnxapi.CertificateListQuery{Market: "US"}, []string{}},
-		{cnxapi.CertificateListQuery{ObjectKind: cnxapi.ObjectSkuSpec}, []string{expired, de}},
+		{cnxapi.CertificateListQuery{ObjectKind: cnxapi.ObjectSkuSpec}, []string{pref, expired, de}},
 		{cnxapi.CertificateListQuery{ObjectKind: cnxapi.ObjectExportLot, ObjectID: "lot.a"}, []string{us}},
 		{cnxapi.CertificateListQuery{ObjectID: "lot.b"}, []string{}},
 		{cnxapi.CertificateListQuery{Number: "SYN-CO-OLD"}, []string{expired}},

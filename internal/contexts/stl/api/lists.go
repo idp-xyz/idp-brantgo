@@ -234,9 +234,9 @@ func (q BalanceListQuery) DuePeriod() (from, until *time.Time) {
 	return from, until
 }
 
-// InstallmentSummary is an installment of a receivable or payable as stored: the payment stage it is due for (none
-// beyond the plan and for a payable), its amount and its due instant. What is applied and open on it is derived by
-// receivable.get and payable.get.
+// InstallmentSummary is an installment of a receivable as stored: the payment stage it is due for (none beyond the
+// payment plan and on an opening receivable) with the stage's trigger, days and release control, its amount and its
+// due instant. What is applied and open on it is derived by receivable.get.
 type InstallmentSummary struct {
 	Seq            int
 	StageID        string
@@ -247,13 +247,12 @@ type InstallmentSummary struct {
 	DueAt          time.Time
 }
 
-// BalanceSummary is one receivable or payable of a list: its statement's row as receivable.get and payable.get show
-// it, with its installments as stored, without the applications, adjustments and invoices and without what is applied
-// and open (derived, not stored). Kind is receivable or payable. Number is its statement's formal number. OrderID and
-// OrderRevision are a receivable's order; OrderIDs and CommitmentIDs the orders and purchase commitments of a
-// payable's lines. OpeningID is set on an opening item. UpdatedAt is when the statement's row last changed, and the
-// order of the list.
-type BalanceSummary struct {
+// ReceivableSummary is one receivable of a list: its sales statement's row as receivable.get shows it, with its
+// installments as stored, without the applications and without what is applied and open (derived, not stored). Kind
+// is receivable. Number is its statement's formal number. OrderID and OrderRevision are its order; an opening
+// receivable has none and OpeningID set. UpdatedAt is when the statement's row last changed, and the order of the
+// list.
+type ReceivableSummary struct {
 	StatementID    string
 	Number         string
 	Kind           string
@@ -261,8 +260,6 @@ type BalanceSummary struct {
 	CounterpartyID string
 	OrderID        string
 	OrderRevision  int64
-	OrderIDs       []string
-	CommitmentIDs  []string
 	Currency       string
 	MinorUnits     int
 	AmountMinor    string
@@ -274,13 +271,43 @@ type BalanceSummary struct {
 
 // ReceivablePage is a page of receivables. Next is the After of the following page, empty on the last.
 type ReceivablePage struct {
-	Receivables []BalanceSummary
+	Receivables []ReceivableSummary
 	Next        string
+}
+
+// PayableInstallmentSummary is an installment of a payable as stored: its amount and its due instant (a payable is
+// due for no payment stage). What is applied and open on it is derived by payable.get.
+type PayableInstallmentSummary struct {
+	Seq         int
+	AmountMinor string
+	DueAt       time.Time
+}
+
+// PayableSummary is one payable of a list: its purchase statement's row as payable.get shows it, with its
+// installments as stored, without the applications, adjustments and invoices and without what is applied, adjusted
+// and open (derived, not stored). Kind is payable. Number is its statement's formal number. OrderIDs and
+// CommitmentIDs are the orders and purchase commitments of its statement's lines; an opening payable has none and
+// OpeningID set. UpdatedAt is when the statement's row last changed, and the order of the list.
+type PayableSummary struct {
+	StatementID    string
+	Number         string
+	Kind           string
+	Status         string
+	CounterpartyID string
+	OrderIDs       []string
+	CommitmentIDs  []string
+	Currency       string
+	MinorUnits     int
+	AmountMinor    string
+	Installments   []PayableInstallmentSummary
+	OpeningID      string
+	ConfirmedAt    time.Time
+	UpdatedAt      time.Time
 }
 
 // PayablePage is a page of payables. Next is the After of the following page, empty on the last.
 type PayablePage struct {
-	Payables []BalanceSummary
+	Payables []PayableSummary
 	Next     string
 }
 

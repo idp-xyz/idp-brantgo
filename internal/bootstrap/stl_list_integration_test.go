@@ -188,9 +188,17 @@ func statementIDs(p stlapi.StatementPage) []string {
 	return out
 }
 
-func balanceIDs(list []stlapi.BalanceSummary) []string {
+func receivableIDs(p stlapi.ReceivablePage) []string {
 	out := []string{}
-	for _, e := range list {
+	for _, e := range p.Receivables {
+		out = append(out, e.StatementID)
+	}
+	return out
+}
+
+func payableIDs(p stlapi.PayablePage) []string {
+	out := []string{}
+	for _, e := range p.Payables {
 		out = append(out, e.StatementID)
 	}
 	return out
@@ -424,11 +432,11 @@ func TestReceivableAndPayableListsFollowTheReadsByID(t *testing.T) {
 	universe := []string{"st.lead", "st.eve", "st.solo", "st.p.lead", "st.p.eve", "st.rev"}
 	receivables := func(ctx context.Context, q stlapi.BalanceListQuery) []string {
 		t.Helper()
-		return listedIDs(t, ctx, w.stl.ListReceivables, q, func(p stlapi.ReceivablePage) []string { return balanceIDs(p.Receivables) })
+		return listedIDs(t, ctx, w.stl.ListReceivables, q, receivableIDs)
 	}
 	payables := func(ctx context.Context, q stlapi.BalanceListQuery) []string {
 		t.Helper()
-		return listedIDs(t, ctx, w.stl.ListPayables, q, func(p stlapi.PayablePage) []string { return balanceIDs(p.Payables) })
+		return listedIDs(t, ctx, w.stl.ListPayables, q, payableIDs)
 	}
 	allReceivables := func(ctx context.Context) []string { return receivables(ctx, stlapi.BalanceListQuery{}) }
 	allPayables := func(ctx context.Context) []string { return payables(ctx, stlapi.BalanceListQuery{}) }
@@ -456,11 +464,17 @@ func TestReceivableAndPayableListsFollowTheReadsByID(t *testing.T) {
 	})
 
 	// Every entry states what the read by ID shows of the stored rows: the statement and its installments.
-	check := func(e stlapi.BalanceSummary, v stlapi.BalanceView) {
-		t.Helper()
-		if e.Number == "" || e.Number != v.Number || e.Kind != v.Kind || e.Status != v.Status || e.CounterpartyID != v.CounterpartyID ||
-			e.OrderID != v.OrderID || e.OrderRevision != v.OrderRevision || e.Currency != v.Currency || e.AmountMinor != v.AmountMinor ||
-			!e.ConfirmedAt.Equal(v.ConfirmedAt) || len(e.Installments) != len(v.Installments) || len(e.Installments) == 0 || e.MinorUnits != 2 {
+	rp, err := w.stl.ListReceivables(w.lead, stlapi.BalanceListQuery{})
+	w.must(err)
+	due := map[string]time.Time{}
+	numbers := map[string]string{}
+	for _, e := range rp.Receivables {
+		v, err := w.stl.GetReceivable(w.lead, e.StatementID)
+		w.must(err)
+		if e.Number == "" || e.Number != v.Number || e.Kind != v.Kind || e.Kind != stlapi.TargetReceivable || e.Status != v.Status ||
+			e.CounterpartyID != v.CounterpartyID || e.OrderID != v.OrderID || e.OrderID == "" || e.OrderRevision != v.OrderRevision ||
+			e.Currency != v.Currency || e.AmountMinor != v.AmountMinor || e.OpeningID != "" || !e.ConfirmedAt.Equal(v.ConfirmedAt) ||
+			len(e.Installments) != len(v.Installments) || len(e.Installments) == 0 || e.MinorUnits != 2 || e.UpdatedAt.Before(e.ConfirmedAt) {
 			t.Fatalf("the entry %+v is not what the read by ID shows: %+v", e, v)
 		}
 		for i, x := range e.Installments {
@@ -470,18 +484,6 @@ func TestReceivableAndPayableListsFollowTheReadsByID(t *testing.T) {
 				t.Errorf("%s: the installment %+v is not what the read by ID shows: %+v", e.StatementID, x, y)
 			}
 		}
-	}
-	rp, err := w.stl.ListReceivables(w.lead, stlapi.BalanceListQuery{})
-	w.must(err)
-	due := map[string]time.Time{}
-	numbers := map[string]string{}
-	for _, e := range rp.Receivables {
-		v, err := w.stl.GetReceivable(w.lead, e.StatementID)
-		w.must(err)
-		check(e, v)
-		if e.Kind != stlapi.TargetReceivable || e.OrderID == "" || len(e.OrderIDs) != 0 || len(e.CommitmentIDs) != 0 {
-			t.Errorf("the receivable %+v", e)
-		}
 		due[e.StatementID], numbers[e.StatementID] = e.Installments[len(e.Installments)-1].DueAt, e.Number
 	}
 	pp, err := w.stl.ListPayables(w.lead, stlapi.BalanceListQuery{})
@@ -489,10 +491,17 @@ func TestReceivableAndPayableListsFollowTheReadsByID(t *testing.T) {
 	for _, e := range pp.Payables {
 		v, err := w.stl.GetPayable(w.lead, e.StatementID)
 		w.must(err)
-		check(e, v)
-		if e.Kind != stlapi.TargetPayable || e.OrderID != "" || len(e.OrderIDs) != 1 || len(e.CommitmentIDs) != 1 || len(e.Installments) != 1 ||
-			e.Installments[0].StageID != "" {
-			t.Errorf("the payable %+v", e)
+		st, err := w.stl.GetStatement(w.lead, e.StatementID)
+		w.must(err)
+		if e.Number == "" || e.Number != v.Number || e.Kind != v.Kind || e.Kind != stlapi.TargetPayable || e.Status != v.Status ||
+			e.CounterpartyID != v.CounterpartyID || e.Currency != v.Currency || e.AmountMinor != v.AmountMinor || e.OpeningID != "" ||
+			!e.ConfirmedAt.Equal(v.ConfirmedAt) || len(e.Installments) != 1 || len(v.Installments) != 1 || e.MinorUnits != 2 ||
+			!slices.Equal(e.OrderIDs, []string{st.Lines[0].OrderID}) || !slices.Equal(e.CommitmentIDs, []string{st.Lines[0].CommitmentID}) {
+			t.Fatalf("the entry %+v is not what the reads by ID show: %+v, %+v", e, v, st.Lines)
+		}
+		if x, y := e.Installments[0], v.Installments[0]; x.Seq != y.Seq || x.AmountMinor != y.AmountMinor || !x.DueAt.Equal(y.DueAt) || x.DueAt.IsZero() ||
+			y.StageID != "" {
+			t.Errorf("%s: the installment %+v is not what the read by ID shows: %+v", e.StatementID, x, y)
 		}
 		due[e.StatementID], numbers[e.StatementID] = e.Installments[0].DueAt, e.Number
 	}

@@ -84964,27 +84964,12 @@
                                   "minLength": 1,
                                   "type": "string"
                                 },
-                                "days": {
-                                  "type": "integer"
-                                },
                                 "due_at": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "release_control": {
                                   "minLength": 1,
                                   "type": "string"
                                 },
                                 "seq": {
                                   "type": "integer"
-                                },
-                                "stage_id": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "trigger": {
-                                  "minLength": 1,
-                                  "type": "string"
                                 }
                               },
                               "type": "object"
@@ -85006,19 +84991,12 @@
                             "minLength": 1,
                             "type": "string"
                           },
-                          "order_id": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
                           "order_ids": {
                             "items": {
                               "minLength": 1,
                               "type": "string"
                             },
                             "type": "array"
-                          },
-                          "order_revision": {
-                            "type": "integer"
                           },
                           "statement_id": {
                             "minLength": 1,
@@ -85700,13 +85678,6 @@
                             "minLength": 1,
                             "type": "string"
                           },
-                          "commitment_ids": {
-                            "items": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "type": "array"
-                          },
                           "confirmed_at": {
                             "minLength": 1,
                             "type": "string"
@@ -85772,13 +85743,6 @@
                           "order_id": {
                             "minLength": 1,
                             "type": "string"
-                          },
-                          "order_ids": {
-                            "items": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "type": "array"
                           },
                           "order_revision": {
                             "type": "integer"

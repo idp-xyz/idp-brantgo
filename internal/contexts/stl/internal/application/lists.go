@@ -99,16 +99,16 @@ func (s Service) ListStatements(ctx context.Context, q api.StatementListQuery) (
 }
 
 // balances returns a page of the receivables (kind sales) or payables (kind purchase) the caller sees, each with its
-// installments as stored.
-func (s Service) balances(ctx context.Context, command, kind string, q api.BalanceListQuery) ([]api.BalanceSummary, string, error) {
+// installments as stored: add takes each statement of the page with its installments.
+func (s Service) balances(ctx context.Context, command, kind string, q api.BalanceListQuery, start func(),
+	add func(postgres.StatementListRow, []postgres.InstallmentListRow)) (string, error) {
 	valid := q.Validate()
 	if valid == nil && kind == settlement.KindSales && q.CommitmentID != "" {
 		valid = kernel.Reject(kernel.CodeSchemaInvalid, "/commitment_id", "")
 	}
 	f := statementFilter(kind, q.Status, q.CounterpartyID, q.OrderID, q.CommitmentID, q.Number, q.Search)
 	f.DueFrom, f.DueUntil = q.DuePeriod()
-	var out []api.BalanceSummary
-	next, err := listed(ctx, s, command, valid, q.After, q.Limit,
+	return listed(ctx, s, command, valid, q.After, q.Limit,
 		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]postgres.StatementListRow, error) {
 			return postgres.ListStatements(ctx, exec, scope(ctx), f, sight)
 		}, statementCursor,
@@ -121,36 +121,54 @@ func (s Service) balances(ctx context.Context, command, kind string, q api.Balan
 			if err != nil {
 				return err
 			}
-			out = []api.BalanceSummary{}
+			start()
 			for _, r := range page {
-				b := api.BalanceSummary{StatementID: r.ID, Number: r.Number, Kind: fa.TargetOf(r.Kind), Status: r.Status,
-					CounterpartyID: r.CounterpartyID, OrderID: r.OrderID, OrderRevision: r.OrderRevision, OrderIDs: r.OrderIDs,
-					CommitmentIDs: r.CommitmentIDs, Currency: r.Currency, MinorUnits: r.MinorUnits, AmountMinor: r.Amount,
-					Installments: []api.InstallmentSummary{}, OpeningID: openingOf(r), ConfirmedAt: r.ConfirmedAt, UpdatedAt: r.UpdatedAt}
-				for _, i := range installments[r.ID] {
-					b.Installments = append(b.Installments, api.InstallmentSummary{Seq: i.Seq, StageID: i.StageID, Trigger: i.Trigger, Days: i.Days,
-						ReleaseControl: i.ReleaseControl, AmountMinor: i.Amount, DueAt: i.DueAt})
-				}
-				out = append(out, b)
+				add(r, installments[r.ID])
 			}
 			return nil
 		})
-	if err != nil {
-		return nil, "", err
-	}
-	return out, next, nil
 }
 
 // ListReceivables returns a page of the receivables the caller sees (receivable.list).
 func (s Service) ListReceivables(ctx context.Context, q api.BalanceListQuery) (api.ReceivablePage, error) {
-	list, next, err := s.balances(ctx, api.CommandListReceivables, settlement.KindSales, q)
-	return api.ReceivablePage{Receivables: list, Next: next}, err
+	out := api.ReceivablePage{}
+	next, err := s.balances(ctx, api.CommandListReceivables, settlement.KindSales, q, func() { out.Receivables = []api.ReceivableSummary{} },
+		func(r postgres.StatementListRow, installments []postgres.InstallmentListRow) {
+			b := api.ReceivableSummary{StatementID: r.ID, Number: r.Number, Kind: fa.TargetOf(r.Kind), Status: r.Status,
+				CounterpartyID: r.CounterpartyID, OrderID: r.OrderID, OrderRevision: r.OrderRevision, Currency: r.Currency, MinorUnits: r.MinorUnits,
+				AmountMinor: r.Amount, Installments: []api.InstallmentSummary{}, OpeningID: openingOf(r), ConfirmedAt: r.ConfirmedAt,
+				UpdatedAt: r.UpdatedAt}
+			for _, i := range installments {
+				b.Installments = append(b.Installments, api.InstallmentSummary{Seq: i.Seq, StageID: i.StageID, Trigger: i.Trigger, Days: i.Days,
+					ReleaseControl: i.ReleaseControl, AmountMinor: i.Amount, DueAt: i.DueAt})
+			}
+			out.Receivables = append(out.Receivables, b)
+		})
+	if err != nil {
+		return api.ReceivablePage{}, err
+	}
+	out.Next = next
+	return out, nil
 }
 
 // ListPayables returns a page of the payables the caller sees (payable.list).
 func (s Service) ListPayables(ctx context.Context, q api.BalanceListQuery) (api.PayablePage, error) {
-	list, next, err := s.balances(ctx, api.CommandListPayables, settlement.KindPurchase, q)
-	return api.PayablePage{Payables: list, Next: next}, err
+	out := api.PayablePage{}
+	next, err := s.balances(ctx, api.CommandListPayables, settlement.KindPurchase, q, func() { out.Payables = []api.PayableSummary{} },
+		func(r postgres.StatementListRow, installments []postgres.InstallmentListRow) {
+			b := api.PayableSummary{StatementID: r.ID, Number: r.Number, Kind: fa.TargetOf(r.Kind), Status: r.Status, CounterpartyID: r.CounterpartyID,
+				OrderIDs: r.OrderIDs, CommitmentIDs: r.CommitmentIDs, Currency: r.Currency, MinorUnits: r.MinorUnits, AmountMinor: r.Amount,
+				Installments: []api.PayableInstallmentSummary{}, OpeningID: openingOf(r), ConfirmedAt: r.ConfirmedAt, UpdatedAt: r.UpdatedAt}
+			for _, i := range installments {
+				b.Installments = append(b.Installments, api.PayableInstallmentSummary{Seq: i.Seq, AmountMinor: i.Amount, DueAt: i.DueAt})
+			}
+			out.Payables = append(out.Payables, b)
+		})
+	if err != nil {
+		return api.PayablePage{}, err
+	}
+	out.Next = next
+	return out, nil
 }
 
 // ListFundRecords returns a page of the fund records the caller sees (fund_record.list).
