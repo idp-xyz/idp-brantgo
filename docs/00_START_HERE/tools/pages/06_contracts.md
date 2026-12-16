@@ -150,7 +150,60 @@ foot: Engineering Contracts V0.1 · 2026-11-06 · 主档案 V1.0
 
 2026-12-10 登记 MFG、STK、CLM 的八条读取（`ADR-BR-NUM-007`；写入时在本机分支，随后随拉取请求 #34 进入 `main`），目录共 165 条：`mfg.subcontract_order.list`（`GET /mfg/subcontracts`）、`mfg.subcontract_order.get`（`GET /mfg/subcontracts/{id}`）、`mfg.collaboration_plan.get`（`GET /mfg/collaboration_plans/{id}`），权限 `mfg.read`；`stk.stock_movement.list`（`GET /stk/movements`，审计名与进程内的“一份结存的流水”相同）、`stk.stock_movement.get`（`GET /stk/movements/{id}`）、`stk.stock_balance.get`（`GET /stk/balances/{sku_id}/{location_id}/{batch_id}/{custody_kind}`），权限 `stk.read`；`clm.claim.list`（`GET /clm/claims`）、`clm.claim.get`（`GET /clm/claims/{id}`），权限 `clm.read`——CLM 在读取目录里第一次有条目。人、AI 与系统身份都可以读，都记入审计（传输层在问上下文之前就拒绝的查询参数答 422、不记审计，与已有的列表相同）。这八条读取都有 200 响应的 schema。可见性按各自单据的所有人；**库存流水按它自己的所有人可见，看得见结存不等于看得见上面的流水**（负责人 2026-12-10 的决定，`ADR-BR-NUM-008`）：出库流水的分配与合计照样可见，所取的成本层只给层 ID，开出这个层的入库流水 ID 只在调用者看得见那条入库流水时才给。看不见的对象与不存在的对象答得一样（`NOT_FOUND`）。各读取的成员见 05 阶段《单据编号设计 V0.1》6.8。
 
-2026-12-10（档案 V1.27；本机分支 `fix/model-call-reconcile`，写入时不在 `main`）：读取 `ai.model_call.list`（`GET /api/brant/v1/ai/tasks/{id}/model_calls`）的每次调用多六个可选成员——`unknown_cause`（`timeout`、`stop`、`incomplete_answer`、`interrupted`、`not_recorded`）、`assumed_charge`（`currency`、`minor_units`、`amount`）、`charge_basis`（`assumed_reservation`）、`charge_rule`（`ai.unknown_call_charge.v1`）、`assumed_at`——只有结果不明（`state` 为 `unknown`）的调用才有，这样的调用没有 `cost`；以及 `settle_by`，带期限的模型调用的结算期限。读取的名称、路由与权限不变，目录仍是 165 条；OpenAPI 已重新生成。规则与适配器的逐项情形见 S4 执行报告第 16 节。
+2026-12-10（档案 V1.27；写入时在本机分支，随后随拉取请求 #36 进入 `main`）：读取 `ai.model_call.list`（`GET /api/brant/v1/ai/tasks/{id}/model_calls`）的每次调用多六个可选成员——`unknown_cause`（`timeout`、`stop`、`incomplete_answer`、`interrupted`、`not_recorded`）、`assumed_charge`（`currency`、`minor_units`、`amount`）、`charge_basis`（`assumed_reservation`）、`charge_rule`（`ai.unknown_call_charge.v1`）、`assumed_at`——只有结果不明（`state` 为 `unknown`）的调用才有，这样的调用没有 `cost`；以及 `settle_by`，带期限的模型调用的结算期限。读取的名称、路由与权限不变，目录仍是 165 条；OpenAPI 已重新生成。规则与适配器的逐项情形见 S4 执行报告第 16 节。
+
+### 7.1 采购、质检、出运的列表读取（2026-12-16，档案 V1.28；本机分支 `ui/ui-reads-a`，写入时不在 `main`）
+
+负责人 2026-12-15 说：“先做结算、采购、发运、质检、报关的单据页面”。主导者的计划（告知了负责人）：先做只读的列表与详情页，与 MFG、STK、CLM 一样；这五个上下文只有按 ID 读取、没有响应 schema，几乎没有列表，所以先做两个后端单元——`ui-reads-a`（PUR、QLT、FUL，本节）与 `ui-reads-b`（STL、CNX，下一版）。代码在本机分支 `ui/ui-reads-a`，27 个提交，尖端 `b03ab10`，基于 `main` `7ad13a6`；写入时没有推送、不在 `main`、没有远程运行。
+
+**六条列表**（读取目录共 171 条）。都是记入审计的读取，权限是各上下文已有的 `pur.read`、`qlt.read`、`ful.read`（人、AI 与系统身份都可以读）；按不透明的游标翻页，`limit` 1—200（默认 50），最后一页没有 `next`；空的一页是 `{"ok":true}`，列表成员不出现。上下文拒绝的查询记入审计；传输层在问上下文之前就拒绝的查询（未知、重复或空的参数，不是 `true` 的标志，1—200 之外的 `limit`）答 422、不记审计。`status`、`route`、`subject_kind` 带 `enum`，`from`／`until` 带 `format: date-time`，只接受 `Z` 结尾的 UTC 时间；时间段含 `from`、不含 `until`。
+
+| 路由 | 读取（operationId） | 审计名 | 顺序 | 主要过滤 |
+|---|---|---|---|---|
+| `GET /pur/purchase_drafts` | `pur.purchase_draft.list` | `purchase.draft.list`（新） | 编制时间倒序 | 状态、供应商、订单、`q`（ID）、编制时间段 |
+| `GET /pur/purchase_commitments` | `pur.purchase_commitment.page` | `purchase.commitment.list`（已有的名字） | 最后改动倒序 | 状态、供应商、订单、草稿、采购订单号（精确）、`q`（ID 或号）、申请时间段 |
+| `GET /pur/supplier_deliveries` | `pur.supplier_delivery.page` | `supplier_delivery.list`（已有的名字） | 最后改动倒序 | 状态、`pending=true`（待核实，含已核实交付的更正）、承诺、供应商、订单、号码、`q`、最新版本的交接时间段 |
+| `GET /qlt/inspections` | `qlt.inspection.list` | `inspection.list`（新） | 记录时间倒序 | 状态、`nonconforming=true`、受检对象的种类／ID／行、供应商、订单、号码、`q`、检验时间段 |
+| `GET /qlt/quality_releases` | `qlt.quality_release.list` | `quality_release.list`（新） | 放行时间倒序 | 状态、受检对象、供应商、订单、依据的检验、`q`（ID）；放行没有编号，没有时间段 |
+| `GET /ful/shipments` | `ful.shipment.list` | `shipment.list`（新） | 编制时间倒序 | 状态、路线、订单、客户、引用的承诺／交付／质量放行、号码、`q`、编制时间段 |
+
+`purchase.commitment.list` 与 `supplier_delivery.list` 原来是按订单、按承诺的读取的审计名，现在也是全公司那一页的审计名（对象 ID 为空），做法同 STK 与 CST。读取目录没有审计名一栏，审计名记在这里。按创建时间排序的四个列表，一行改动之后不移到前面（这些行不存最后改动的时间）。列表的一项只给行自己的事实，不计算任何东西（不给 `expired` 之类按时钟推出的状态，不给合计）。
+
+**列表的规则**（`internal/foundation/listquery` 的 `Scan` 与 `Run`；本节说的这五个要问上游的列表都按它）：
+
+- **列表从不给出按 ID 读取会藏起来的东西。** 每个列表在 SQL 里用和按 ID 读取相同的所有人规则；按 ID 读取还要问上游的（PUR 的草稿、承诺、交付问 TRD 订单读不读得到、草稿还问 SUP 的供货条件；QLT 的检验问受检对象在 PUR 或 MFG 读不读得到、标准与证据来源在 EVD 读不读得到；放行问受检对象），列表对一页的行同样去问。FUL 的出运只按所有人判定，不问上游。
+- **受限的行**：数据范围覆盖、而按 ID 读取会拒绝的一行，列为 `restricted: true`，只有 ID、`owner_actor_id` 与排序用的时间。先例是 `main` 上的 `cost_snapshot.list`。
+- **受限的行不匹配任何过滤条件**（主导者在第一轮评审之后定：过滤条件曾经能用来探查受限的行）。查询里只要有 `after`、`limit` 之外的东西（`q` 与标志也算），按 ID 读取会拒绝的行就不出现；页由继续扫描补满，短页不透露被略去的行；扫描到大约 1,000 行（`listquery.ScanRows`，与 `limit` 无关）为止，到了界限就照样返回这一页和 `next`。一个明确的拒绝对所有行都成立时（例如没有 `evd.read` 的人看检验），有过滤的读取一轮就答空页。没有过滤条件时列表与以前一样。
+- **问不到不是拒绝**（主导者在第二轮评审之后定）：上游明确的回答（读不到、找不到、没有权限、模块关闭、没有接上）让它涉及的行受限；问不到（连接或事务失败、超时、取消）让整个读取失败，答传输层可重试的 `UNAVAILABLE`，有没有过滤都一样。没有一行被拒的行会变成完整的。
+- **先问列表自己的权限**：扫描的查找就问列表自己的命令，所以没有 `pur.read` 或 `qlt.read` 的人在读任何一行、问任何上游之前就被拒绝，审计的读取照样记下这次拒绝。
+- 页在审计之外的查找里扫描，问完上游之后在审计的读取里按 ID 再读一遍、再套一次过滤：中间离开了调用者视野或过滤条件的行不在答案里；不再是被判定的那一行的，列为受限。
+
+**一个人看到什么**：负责人知道并没有要求改的一点——数据范围是团队、而不在销售订单所有人团队里的采购，看自己团队的承诺、交付与草稿是受限的，因为订单读不到；按 ID 读取本来就这样回答。十五个人工岗位模板都持有 `pur.read`、`qlt.read`、`ful.read`、`trd.read`、`sup.read`、`evd.read`；`ai_q01_agent` 不持有前三项。
+
+**18 条按 ID 读取有了 200 响应 schema**（视图没有改；金额是带 `currency` 的最小单位整数文本，时间是 UTC）：PUR 的 `/pur/purchase_drafts/{id}`、`/pur/purchase_commitments/{id}` 与它的 `/changes`、`/deliveries`、`/pur/purchase_commitment_changes/{id}`、`/pur/supplier_deliveries/{id}`、`/pur/orders/{id}/commitments`、`/pur/orders/{id}/allocations`；QLT 的 `/qlt/inspections/{id}`、`/qlt/quality_releases/{id}`、`/qlt/subjects/{kind}/{id}/lines/{line_id}`；FUL 的 `/ful/shipments/{id}` 与它的 `/bookings`、`/commercial_releases`、`/ful/commercial_releases/{id}`、`/ful/milestone_plans/{id}`、`/ful/export_lots/{id}`、`/ful/orders/{id}/fulfilment`。档案单元对照 `7ad13a6` 按 JSON 比较过 OpenAPI：多了 6 条路径，这 18 条 GET 只是 200 响应多了 schema，没有删掉的，组件不变，operationId 唯一。还没有 schema 的：`/pur/allocation_reviews/{id}`、`/pur/orders/{id}/allocation_reviews`、`/ful/document_sets/{id}` 与它的单证、保险、`/ful/shipment_reviews/{id}`、`/ful/orders/{id}/shipment_reviews`；STL 与 CNX 的是下一版的事。
+
+**对已有调用者的变化**：
+
+- 本节的列表带过滤时不给受限的行；一页可以短于 `limit` 而仍有 `next`——客户端要跟着 `next` 翻，不能见短页就停。上游问不到时这些列表答 `UNAVAILABLE`（可重试），页面应显示为“加载失败，重试”，不是空列表。
+- `inspection.get` 与 `quality_release.get` 先判定看不看得见：调用者看不见的对象答 `NOT_FOUND`，不论受检对象的所有人或 EVD 怎样回答；上游给的拒绝在审计的读取里返回。所以没有 `evd.read` 的人以前能分清“数据范围外的检验”和“不存在的检验”，现在不能；被拒绝的 `inspection.get` 以 `PERMISSION_DENIED` 记入审计时有两种意思（没有 `qlt.read`，或没有 `evd.read`），`DEPENDENCY_NOT_SUPPORTED` 现在也是记入审计的拒绝。
+- 每个列表（共用的代码）：不能解析的查询串答 422（在 `/`）；游标里的时间不在 1—9999 年之间答 422 `SCHEMA_INVALID`（在 `/after`）。以前分别是不带过滤的列表与 500。
+- TRD 新的进程内查找 `OrderSightLookups.ReadableOrders`，在 R19（TRD→PUR）上与 `ActiveOrderRef v1` 并列；白名单不变。
+- `cost_snapshot.list` 与 `main` 相同。
+- 没有改已有的路由、命令、权限或岗位模板；Q01 的工具清单与执行包的钉住值不变。
+
+**迁移**：`pur/000009`（草稿、承诺、交付的列表索引与按供应商、按订单的索引）、`qlt/000006`（检验与放行的列表、按供应商、按订单的索引）、`ful/000016`（出运的列表与按客户的索引）。**运维须知：三个文件只建索引，用的是 `CREATE INDEX`（不是 `CONCURRENTLY`）；`brant-migrate` 在一个事务里执行一个文件，所以每张表从它的第一个建索引的语句起到文件提交都持 `SHARE` 锁，那段时间对这张表的写都等着（草稿、承诺、交付、检验、放行、出运），读不受影响；表越大越久。不改列，授权文件 `deploy/postgres/10_app_grants.sql` 没有变。**
+
+**评审**：一个独立代理只读评审了两轮（不是人的评审）。第一轮：没有给出被拒绝的行的完整一项、没有数据范围之外的行；但过滤条件能探查受限的行（高）、一行判定不了就让整个 QLT 列表失败、`inspection.get` 的第二个探查口、页检查的代价——都改了。第二轮：修改轮守得住（308 个界限以下的差分回答，与那些受限的行不存在时的回答相同）；两条残余比说的大、一项待定——由主导者写的第三遍处理（`57ee93e`：问不到不是拒绝；`4dff004`：撤回对 `cost_snapshot.list` 的改动），**第三遍主导者读过，没有经独立评审**。
+
+**仍开着**：
+
+- **界限的残余**：扫描在读了大约 1,001 行匹配的行而没有找到 `limit + 1` 行可列出的行时停下，这要大约 1,001 − `limit` 行被拒的匹配行（不必连续）；在那里把扫描的起点移过一行被拒的行，窗口的远端恰在那一行匹配时移动，于是能从页的最后一项推出成员关系。游标点名一行被略去的行，要一页里一行可列出的都没有（连续 1,000 行）。
+- **时间的残余**：匹配一行受限行的过滤要问它的上游，什么都不匹配的不问，两者都答同样的空页；评审者在进程内量到 7.9 ms 对 5.2 ms（承诺）、11.7 ms 对 5.2 ms（检验）。两条残余都只涉及调用者自己数据范围之内的行；要关掉，需要密封并绑定查询的游标，以及代价与行无关的判定。
+- 六条 PUR 的按 ID 读取（草稿、承诺、交付、承诺的交付列表、承诺变更与它的列表）先问 TRD（草稿还问 SUP）再判定看不看得见；今天这些查找只对格式错误的 ID 答拒绝，存下的行没有这种 ID，所以业务上的拒绝到不了调用者，只有 TRD 或 SUP 失败时才看得出差别。
+- PUR 的 `InspectionSubject v1` 每份采购承诺 4 条语句：检验与放行的列表在界限上要问约 1,000 份不同的承诺，约 4,000 条语句、1.2—1.3 秒（代码单元量到的是克隆数据上的 3,088 条、约 1 秒）。
+- 没有全公司的承诺变更列表（变更从承诺或 `/pol/issued_numbers` 找）；上面那几条读取还没有 schema；不走索引的过滤（`q`、`nonconforming=true&status=recorded`、`inspection_id`、少见的状态、`pending`、时间段）要走全公司的行（评审者在 15 万行上量到 8—124 ms，随行数线性增长）；一行受限的项给出 `owner_actor_id` 与排序时间（承诺与交付是 `updated_at`，是一个活动信号），而按 ID 读取只说对象存在——主导者接受了，只涉及调用者自己数据范围之内的行。
+
+门禁与证据见 [29_UI_GOODS_FLOW_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/29_UI_GOODS_FLOW_READS_EVIDENCE/README.md)。
 
 {{ec_queries}}
 

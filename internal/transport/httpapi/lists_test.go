@@ -67,3 +67,52 @@ func TestDocumentReadRoutesRefuseMalformedQueries(t *testing.T) {
 		}
 	}
 }
+
+// The lists of PUR, QLT and FUL (the pages 采购, 供应商交货, 检验与放行 and 出运; owner 2026-12-15): the
+// list of FUL is routed only when FUL is composed; every list needs a token and
+// refuses a malformed query at the transport, before the context is asked: a parameter the route
+// does not have (a filter of another of the six included), a repeated or an empty one, a flag that
+// is not "true", and a limit outside 1 to 200.
+func TestGoodsFlowListRoutesRefuseMalformedQueries(t *testing.T) {
+	without := newServer(t, &fakeINQ{})
+	if a := call(t, without, "GET", fulShipments, "Bearer good", ""); a.status != 404 || a.body["code"] != "NOT_FOUND" {
+		t.Errorf("%s without FUL composed: %d %v", fulShipments, a.status, a.body)
+	}
+	h, err := New(Config{EVD: struct{ EVD }{}, PTY: struct{ PTY }{}, CAT: struct{ CAT }{}, INQ: &fakeINQ{}, POL: struct{ POL }{}, REF: struct{ REF }{},
+		SUP: struct{ SUP }{}, CST: struct{ CST }{}, TRD: struct{ TRD }{}, PUR: struct{ PUR }{}, QLT: struct{ QLT }{}, FUL: struct{ FUL }{},
+		Verifier: tokens{"Bearer good": alice}, Clock: application.Clock(fixedClock{})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for route, foreign := range map[string][]string{
+		purDrafts:      {"number=PO-1", "draft_id=d.1"},
+		purCommitments: {"commitment_id=c.1", "pending=true"},
+		purDeliveries:  {"draft_id=d.1", "pending=yes", "pending=false"},
+		qltInspections: {"inspection_id=i.1", "nonconforming=1"},
+		qltReleases:    {"number=QC-1", "nonconforming=true", "from=2026-01-01T00:00:00Z"},
+		fulShipments:   {"supplier_id=s.1", "subject_id=c.1"},
+	} {
+		if a := call(t, h, "GET", route, "", ""); a.status != 401 || a.body["code"] != "UNAUTHENTICATED" {
+			t.Errorf("%s without a token: %d %v", route, a.status, a.body)
+		}
+		for _, query := range append(foreign, "owner=u1", "status=a&status=b", "q=", "after=a&after=b", "after=", "limit=0", "limit=201", "limit=x") {
+			if a := call(t, h, "GET", route+"?"+query, "Bearer good", ""); a.status != 422 || a.body["code"] != "SCHEMA_INVALID" {
+				t.Errorf("%s?%s: %d %v", route, query, a.status, a.body)
+			}
+		}
+	}
+}
+
+// A query string that does not parse is refused: net/url drops the pairs it cannot parse, so a
+// malformed filter would otherwise answer with the unfiltered list (review of the list reads,
+// 2026-12-16). The context is not asked.
+func TestListRoutesRefuseAQueryStringThatDoesNotParse(t *testing.T) {
+	h := newServer(t, &fakeINQ{})
+	for _, route := range []string{"/api/brant/v1/inq/rfqs", "/api/brant/v1/pty/parties", purCommitments, qltInspections} {
+		for _, query := range []string{"status=%zz", "status=draft&q=%", "status=a;q=b", "%zz=1"} {
+			if a := call(t, h, "GET", route+"?"+query, "Bearer good", ""); a.status != 422 || a.body["code"] != "SCHEMA_INVALID" {
+				t.Errorf("%s?%s: %d %v", route, query, a.status, a.body)
+			}
+		}
+	}
+}

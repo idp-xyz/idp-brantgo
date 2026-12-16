@@ -1,0 +1,155 @@
+package api
+
+import (
+	"context"
+	"regexp"
+	"slices"
+	"time"
+
+	"go.idp.xyz/idp-brant/internal/kernel"
+)
+
+// The list of shipments (the workbench's page 出运): a page of the shipments the caller sees,
+// audited as shipment.list under ful.read. A shipment is seen as shipment.get decides it — its
+// owner within the caller's data scope, and nothing else — and the data scope is applied in the
+// query. The page is ordered by the shipment's preparation, most recent first (kernel.ListCursor on
+// (prepared at, ID)): the shipment row stores no time of its last change, and its preparation never
+// changes, so a shipment that is packed, confirmed or cancelled keeps its place. An entry states
+// what the stored row holds and computes nothing.
+
+// CommandListShipments is the audited name of the page of shipments.
+const CommandListShipments = "shipment.list"
+
+// shipmentNumber is the form of a document number POL issues: 1 to 64 upper-case letters, digits
+// and hyphens, not starting with a hyphen.
+var shipmentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
+
+// ShipmentStatuses and ShipmentRoutes are the values a ShipmentListQuery may name.
+var (
+	ShipmentStatuses = []string{StatusPrepared, StatusConfirmed, StatusCancelled}
+	ShipmentRoutes   = []string{RouteSupplierDirect, RouteStock}
+)
+
+// ShipmentListQuery asks for a page of shipments. Status is prepared, confirmed or cancelled, Route
+// supplier_direct or stock. OrderID keeps the shipments of one sales order, CustomerID one
+// customer's; CommitmentID, DeliveryID and QualityReleaseID those with a line that draws on that
+// purchase commitment, supplier delivery or quality release; Number the one that has this formal
+// number. Search keeps those whose ID or number contains the text, whatever its case. From and
+// Until bound the preparation, From included and Until not (UTC timestamps). After is the Next of
+// the previous page, empty for the first. Limit is 0 (kernel.DefaultListPage) to kernel.MaxListPage.
+type ShipmentListQuery struct {
+	Status           string
+	Route            string
+	OrderID          string
+	CustomerID       string
+	CommitmentID     string
+	DeliveryID       string
+	QualityReleaseID string
+	Number           string
+	Search           string
+	From             string
+	Until            string
+	After            string
+	Limit            int
+}
+
+// Validate checks the closed contract.
+func (q ShipmentListQuery) Validate() error {
+	switch {
+	case q.Status != "" && !slices.Contains(ShipmentStatuses, q.Status):
+		return schema("/status")
+	case q.Route != "" && !slices.Contains(ShipmentRoutes, q.Route):
+		return schema("/route")
+	case q.OrderID != "" && !kernel.ValidIdentifier(q.OrderID):
+		return schema("/order_id")
+	case q.CustomerID != "" && !kernel.ValidIdentifier(q.CustomerID):
+		return schema("/customer_id")
+	case q.CommitmentID != "" && !kernel.ValidIdentifier(q.CommitmentID):
+		return schema("/commitment_id")
+	case q.DeliveryID != "" && !kernel.ValidIdentifier(q.DeliveryID):
+		return schema("/delivery_id")
+	case q.QualityReleaseID != "" && !kernel.ValidIdentifier(q.QualityReleaseID):
+		return schema("/quality_release_id")
+	case q.Number != "" && !shipmentNumber.MatchString(q.Number):
+		return schema("/number")
+	case q.Search != "" && !kernel.ValidSearchText(q.Search):
+		return schema("/q")
+	}
+	if _, _, field := listPeriod(q.From, q.Until); field != "" {
+		return schema("/" + field)
+	}
+	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
+		return schema("/" + field)
+	}
+	return nil
+}
+
+// Period returns From and Until as instants, nil when not set. Validate has accepted them.
+func (q ShipmentListQuery) Period() (from, until *time.Time) {
+	from, until, _ = listPeriod(q.From, q.Until)
+	return from, until
+}
+
+// listPeriod checks the bounds of a period, From included and Until not, and returns them as
+// instants, nil when not set. field is the offending member when the period is not valid: a bound
+// that is no timestamp, or an empty period (until).
+func listPeriod(from, until string) (f, u *time.Time, field string) {
+	bound := func(s string) (*time.Time, bool) {
+		if s == "" {
+			return nil, true
+		}
+		t, err := kernel.ParseTimestamp(s)
+		if err != nil {
+			return nil, false
+		}
+		at := kernel.Instant(t)
+		return &at, true
+	}
+	var ok bool
+	if f, ok = bound(from); !ok {
+		return nil, nil, "from"
+	}
+	if u, ok = bound(until); !ok {
+		return nil, nil, "until"
+	}
+	if f != nil && u != nil && !f.Before(*u) {
+		return nil, nil, "until"
+	}
+	return f, u, ""
+}
+
+// ShipmentSummary is one shipment of a list: the stored row as shipment.get shows it, without its
+// lines, parties, packing and the guards of its confirmation. Number is its formal number, empty
+// for a shipment prepared before shipments were numbered. OrderRevision is the order revision it
+// binds. ConfirmedAt and CancelledAt are empty unless it was confirmed or cancelled. PreparedAt is
+// the order of the list.
+type ShipmentSummary struct {
+	ShipmentID      string
+	Number          string
+	DocumentProfile string
+	Status          string
+	RowVersion      int64
+	Route           string
+	OrderID         string
+	OrderRevision   int64
+	CustomerID      string
+	LineCount       int64
+	OwnerActorID    string
+	PreparedBy      kernel.ActorRef
+	PreparedAt      time.Time
+	ConfirmedAt     time.Time
+	CancelledAt     time.Time
+}
+
+// ShipmentPage is a page of a ShipmentListQuery. Next is the After of the following page, empty on
+// the last.
+type ShipmentPage struct {
+	Shipments []ShipmentSummary
+	Next      string
+}
+
+// ListQueries are FUL's audited list reads (ful.read).
+type ListQueries interface {
+	// ListShipments is audited as shipment.list.
+	ListShipments(ctx context.Context, q ShipmentListQuery) (ShipmentPage, error)
+}

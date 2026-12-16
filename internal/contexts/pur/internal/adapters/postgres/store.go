@@ -55,24 +55,18 @@ const draftColumns = `draft_id, status, row_version, commitment_state, order_id,
 	line_count, request, request_hash, document, draft_hash, supply_valid_until, owner_actor_id, coalesce(owner_team_id, ''),
 	prepared_by_kind, prepared_by_id, prepare_epoch, prepared_at, voided_by_kind, voided_by_id, void_epoch, voided_at, void_reason`
 
-// LoadDraft returns draft id with its lines, or nil; lock locks the draft row.
-func LoadDraft(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string, lock Lock) (*draft.Draft, error) {
+// scanDraft reads a draft row (draftColumns) without its lines, and the number of lines it claims.
+func scanDraft(r row) (*draft.Draft, int, error) {
 	var d draft.Draft
 	var request, document, preparedKind string
 	var lineCount int
 	var vKind, vID, vReason *string
 	var vEpoch *int64
 	var vAt *time.Time
-	err := exec.QueryRow(ctx, `SELECT `+draftColumns+` FROM brant_pur.purchase_draft WHERE tenant_id = $1 AND company_id = $2
-		AND draft_id = $3`+string(lock), string(scope.Tenant), string(scope.Company), id).
-		Scan(&d.ID, &d.Status, &d.RowVersion, &d.CommitmentState, &d.OrderID, &d.OrderRevision, &d.OrderHash, &d.SupplierID, &d.Currency,
-			&lineCount, &request, &d.RequestHash, &document, &d.Hash, &d.SupplyValidUntil, &d.OwnerActor, &d.OwnerTeam,
-			&preparedKind, &d.Prepared.By.ID, &d.Prepared.Epoch, &d.Prepared.At, &vKind, &vID, &vEpoch, &vAt, &vReason)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
+	if err := r.Scan(&d.ID, &d.Status, &d.RowVersion, &d.CommitmentState, &d.OrderID, &d.OrderRevision, &d.OrderHash, &d.SupplierID, &d.Currency,
+		&lineCount, &request, &d.RequestHash, &document, &d.Hash, &d.SupplyValidUntil, &d.OwnerActor, &d.OwnerTeam,
+		&preparedKind, &d.Prepared.By.ID, &d.Prepared.Epoch, &d.Prepared.At, &vKind, &vID, &vEpoch, &vAt, &vReason); err != nil {
+		return nil, 0, err
 	}
 	d.Request, d.Document = []byte(request), []byte(document)
 	d.Prepared.By.Kind = kernel.ActorKind(preparedKind)
@@ -80,25 +74,41 @@ func LoadDraft(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, i
 	if vAt != nil && vKind != nil && vID != nil && vEpoch != nil && vReason != nil {
 		d.Void = &draft.Act{By: kernel.ActorRef{Kind: kernel.ActorKind(*vKind), ID: *vID}, Epoch: *vEpoch, At: kernel.Instant(*vAt), Reason: *vReason}
 	}
+	return &d, lineCount, nil
+}
+
+// scanDraftLine reads a draft line; lead are the columns selected before the line's own.
+func scanDraftLine(r row, lead ...any) (draft.Line, error) {
+	var l draft.Line
+	var q, o string
+	if err := r.Scan(append(lead, &l.OrderLineID, &q, &o, &l.Source.Kind, &l.Source.ID, &l.Source.Revision, &l.Source.ConditionLineID)...); err != nil {
+		return l, err
+	}
+	var err error
+	if l.Quantity, err = quantity(q); err != nil {
+		return l, err
+	}
+	l.Overbuy, err = quantity(o)
+	return l, err
+}
+
+// LoadDraft returns draft id with its lines, or nil; lock locks the draft row.
+func LoadDraft(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string, lock Lock) (*draft.Draft, error) {
+	d, lineCount, err := scanDraft(exec.QueryRow(ctx, `SELECT `+draftColumns+` FROM brant_pur.purchase_draft WHERE tenant_id = $1 AND company_id = $2
+		AND draft_id = $3`+string(lock), string(scope.Tenant), string(scope.Company), id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	rows, err := exec.Query(ctx, `SELECT order_line_id, quantity::text, overbuy::text, source_kind, source_id, source_revision, condition_line_id
 		FROM brant_pur.purchase_draft_line WHERE tenant_id = $1 AND company_id = $2 AND draft_id = $3 ORDER BY line_no`,
 		string(scope.Tenant), string(scope.Company), id)
 	if err != nil {
 		return nil, err
 	}
-	d.Lines, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (draft.Line, error) {
-		var l draft.Line
-		var q, o string
-		if err := row.Scan(&l.OrderLineID, &q, &o, &l.Source.Kind, &l.Source.ID, &l.Source.Revision, &l.Source.ConditionLineID); err != nil {
-			return l, err
-		}
-		var err error
-		if l.Quantity, err = quantity(q); err != nil {
-			return l, err
-		}
-		l.Overbuy, err = quantity(o)
-		return l, err
-	})
+	d.Lines, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (draft.Line, error) { return scanDraftLine(row) })
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +116,7 @@ func LoadDraft(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, i
 		// A record whose claims are not all there is not intact; Verify refuses it.
 		d.Lines = append(d.Lines, draft.Line{})
 	}
-	return &d, nil
+	return d, nil
 }
 
 // InsertDraft stores a new draft and its lines.

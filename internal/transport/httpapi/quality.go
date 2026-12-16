@@ -10,6 +10,7 @@ import (
 type QLT interface {
 	qltapi.Commands
 	qltapi.Queries
+	qltapi.ListQueries
 	qltapi.Reconciler
 	qltapi.Auditor
 }
@@ -37,4 +38,44 @@ func (s *server) qualitySubject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, okView(v))
+}
+
+// The lists of the page 检验与放行 (owner 2026-12-15): inspections and quality releases, a page at a
+// time.
+const (
+	qltInspections = "/api/brant/v1/qlt/inspections"
+	qltReleases    = "/api/brant/v1/qlt/quality_releases"
+)
+
+func (s *server) listInspections(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[qltInspections].params(r)
+	var nonconforming bool
+	if err == nil {
+		nonconforming, err = flag(p, "nonconforming")
+	}
+	if err == nil {
+		var page qltapi.InspectionPage
+		if page, err = s.cfg.QLT.ListInspections(r.Context(), qltapi.InspectionListQuery{Status: p["status"], Nonconforming: nonconforming,
+			SubjectKind: p["subject_kind"], SubjectID: p["subject_id"], SubjectLineID: p["subject_line_id"], SupplierID: p["supplier_id"],
+			OrderID: p["order_id"], Number: p["number"], Search: p["q"], From: p["from"], Until: p["until"], After: p["after"],
+			Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listQualityReleases(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[qltReleases].params(r)
+	if err == nil {
+		var page qltapi.ReleasePage
+		if page, err = s.cfg.QLT.ListReleases(r.Context(), qltapi.ReleaseListQuery{Status: p["status"], SubjectKind: p["subject_kind"],
+			SubjectID: p["subject_id"], SubjectLineID: p["subject_line_id"], SupplierID: p["supplier_id"], OrderID: p["order_id"],
+			InspectionID: p["inspection_id"], Search: p["q"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
 }

@@ -51,6 +51,7 @@ var (
 	_ api.Lookups               = (*Module)(nil)
 	_ api.AcceptanceLookups     = (*Module)(nil)
 	_ api.ActiveOrderLookups    = (*Module)(nil)
+	_ api.OrderSightLookups     = (*Module)(nil)
 	_ api.OrderSnapshotLookups  = (*Module)(nil)
 	_ api.OrderRevisionLookups  = (*Module)(nil)
 	_ api.ActiveOrderCommands   = (*Module)(nil)

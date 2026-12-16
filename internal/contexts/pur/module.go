@@ -28,10 +28,11 @@ type Module struct {
 }
 
 var (
-	_ api.Commands   = (*Module)(nil)
-	_ api.Queries    = (*Module)(nil)
-	_ api.Auditor    = (*Module)(nil)
-	_ api.Reconciler = (*Module)(nil)
+	_ api.Commands    = (*Module)(nil)
+	_ api.Queries     = (*Module)(nil)
+	_ api.ListQueries = (*Module)(nil)
+	_ api.Auditor     = (*Module)(nil)
+	_ api.Reconciler  = (*Module)(nil)
 
 	_ api.InspectionSubjects = (*Module)(nil)
 	_ api.DeliveryLookups    = (*Module)(nil)
