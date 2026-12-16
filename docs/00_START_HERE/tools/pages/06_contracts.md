@@ -142,11 +142,11 @@ foot: Engineering Contracts V0.1 · 2026-11-06 · 主档案 V1.0
 
 同日登记 POL 的进程内读取 `pol.number.check`（`S7-12` 第 1 批；写入时在本机分支，随后随拉取请求 #30 进入 `main`），目录共 157 条：它是 `NumberIssue v1` 的检查 `CheckNumberIssue`，权限 `pol.read`，记入审计（命令名 `number.check`），不是 HTTP 路由；用 `number.issue` 判定所用的函数回答按单据类型取号会得到什么号或什么拒绝，不发号。TRD 的 `trd.order.check` 用它说明订单生效会不会因取号被拒，`OrderCheck` 增加 `reason`。同一批给已有读取加的：`GET /inq/rfqs/{id}` 与 `GET /inq/rfqs` 的 `number` 与过滤 `?number=`；`GET /trd/orders/{id}` 与 `GET /trd/orders` 的 `order_number`、`quote_number` 与过滤 `?order_number=`，订单读取的 `amendments[].number`；`pol.document_type.list` 的 `sequences[].draft`，`pol.number_sequence.preview` 的 `rule_of_type` 与 `numbers_at_local`。
 
-2026-12-09，`S7-12` 第 2 批（写入时在本机分支，随后随拉取请求 #31 进入 `main`）没有新增读取，给已有读取加的：`GET /sup/supplier_rfqs/{id}` 与 `GET /sup/supplier_rfqs` 的 `number` 与过滤 `?number=`；`GET /pur/purchase_commitment_changes/{id}` 的 `number`，`GET /pur/purchase_commitments/{id}` 的 `revisions[].change_number`，承诺的变更列表的 `[].number`；`GET /pur/supplier_deliveries/{id}` 与承诺的交付列表的 `number`。委外加工单的号只在进程内读取 `SubcontractView` 与事件里，MFG 没有 HTTP 读取（2026-12-10 起有了，见下文）。PUR 没有变更与交付的分页列表，所以没有按号过滤；按号找这些单据用 `pol.issued_number.list`（`?number=`），它给出的业务引用就是单据的标识。
+2026-12-09，`S7-12` 第 2 批（写入时在本机分支，随后随拉取请求 #31 进入 `main`）没有新增读取，给已有读取加的：`GET /sup/supplier_rfqs/{id}` 与 `GET /sup/supplier_rfqs` 的 `number` 与过滤 `?number=`；`GET /pur/purchase_commitment_changes/{id}` 的 `number`，`GET /pur/purchase_commitments/{id}` 的 `revisions[].change_number`，承诺的变更列表的 `[].number`；`GET /pur/supplier_deliveries/{id}` 与承诺的交付列表的 `number`。委外加工单的号只在进程内读取 `SubcontractView` 与事件里，MFG 没有 HTTP 读取（2026-12-10 起有了，见下文）。PUR 没有变更与交付的分页列表，所以没有按号过滤；按号找这些单据用 `pol.issued_number.list`（`?number=`），它给出的业务引用就是单据的标识。（档案 V1.28 起承诺与交付有全公司的列表，可按号过滤，见 7.1；变更仍没有。）
 
-同日，`S7-12` 第 3 批（写入时在本机分支，随后随拉取请求 #32 进入 `main`）也没有新增读取，读取目录仍是 157 条，OpenAPI 文件没有变（这些读取没有 200 响应的 schema）。给已有读取加的：`GET /qlt/inspections/{id}` 的 `number` 与受检对象读取 `GET /qlt/subjects/{kind}/{id}/lines/{line_id}` 的 `inspections[].number`（只对读者看得见的检验）；`GET /ful/shipments/{id}` 的 `number` 与订单履约读取 `GET /ful/orders/{id}/fulfilment` 的 `shipments[].number`；`GET /cnx/declaration_cases/{id}` 与 `GET /cnx/declaration_cases` 的 `number`（我方报关资料编号，与海关的 `declaration_number` 并列）。入库单、出库单、库存调整单与索赔的号只在 STK、CLM 的进程内读取与事件里：这两个上下文与 MFG 一样没有 HTTP 读取，负责人 2026-12-09 决定三者的读取在 `S7-12` 之后一起做（2026-12-10 建成于本机分支，见下文）。这五个上下文都没有这些单据的分页列表，所以没有按号过滤。
+同日，`S7-12` 第 3 批（写入时在本机分支，随后随拉取请求 #32 进入 `main`）也没有新增读取，读取目录仍是 157 条，OpenAPI 文件没有变（这些读取没有 200 响应的 schema）。给已有读取加的：`GET /qlt/inspections/{id}` 的 `number` 与受检对象读取 `GET /qlt/subjects/{kind}/{id}/lines/{line_id}` 的 `inspections[].number`（只对读者看得见的检验）；`GET /ful/shipments/{id}` 的 `number` 与订单履约读取 `GET /ful/orders/{id}/fulfilment` 的 `shipments[].number`；`GET /cnx/declaration_cases/{id}` 与 `GET /cnx/declaration_cases` 的 `number`（我方报关资料编号，与海关的 `declaration_number` 并列）。入库单、出库单、库存调整单与索赔的号只在 STK、CLM 的进程内读取与事件里：这两个上下文与 MFG 一样没有 HTTP 读取，负责人 2026-12-09 决定三者的读取在 `S7-12` 之后一起做（2026-12-10 建成于本机分支，见下文）。这五个上下文都没有这些单据的分页列表，所以没有按号过滤。（此后：MFG、STK、CLM 的列表随 #34，QLT 与 FUL 的随 #37，见 7.1；CNX 的报关案列表自档案 V1.29 起分页、可按号过滤，见 7.2。）
 
-同日，`S7-12` 第 4 批（写入时在本机分支，随后随拉取请求 #33 进入 `main`）也没有新增读取，读取目录仍是 157 条，OpenAPI 文件没有变（STL 的读取没有 200 响应的 schema）。给已有读取加的：`GET /stl/settlement_statements/{id}` 的 `number` 与它的 `credit_notes[].number`、`adjustments[].number`；`GET /stl/receivables/{id}` 与 `GET /stl/payables/{id}` 的 `number`（对账单的）与 `adjustments[].number`；`GET /stl/orders/{id}/settlement` 的 `receivables[].number`、`payables[].number`；`GET /stl/fund_records/{id}`、`GET /stl/credit_notes/{id}`、`GET /stl/charges/{id}` 的 `number`。进程内的 CreditNoteRef v1 与 FundRecordRef v1（CNX 读）也带 `Number`。STL 没有这些单据的分页列表，所以没有按号过滤。
+同日，`S7-12` 第 4 批（写入时在本机分支，随后随拉取请求 #33 进入 `main`）也没有新增读取，读取目录仍是 157 条，OpenAPI 文件没有变（STL 的读取没有 200 响应的 schema）。给已有读取加的：`GET /stl/settlement_statements/{id}` 的 `number` 与它的 `credit_notes[].number`、`adjustments[].number`；`GET /stl/receivables/{id}` 与 `GET /stl/payables/{id}` 的 `number`（对账单的）与 `adjustments[].number`；`GET /stl/orders/{id}/settlement` 的 `receivables[].number`、`payables[].number`；`GET /stl/fund_records/{id}`、`GET /stl/credit_notes/{id}`、`GET /stl/charges/{id}` 的 `number`。进程内的 CreditNoteRef v1 与 FundRecordRef v1（CNX 读）也带 `Number`。STL 没有这些单据的分页列表，所以没有按号过滤。（档案 V1.29 起有了，见 7.2。）
 
 2026-12-10 登记 MFG、STK、CLM 的八条读取（`ADR-BR-NUM-007`；写入时在本机分支，随后随拉取请求 #34 进入 `main`），目录共 165 条：`mfg.subcontract_order.list`（`GET /mfg/subcontracts`）、`mfg.subcontract_order.get`（`GET /mfg/subcontracts/{id}`）、`mfg.collaboration_plan.get`（`GET /mfg/collaboration_plans/{id}`），权限 `mfg.read`；`stk.stock_movement.list`（`GET /stk/movements`，审计名与进程内的“一份结存的流水”相同）、`stk.stock_movement.get`（`GET /stk/movements/{id}`）、`stk.stock_balance.get`（`GET /stk/balances/{sku_id}/{location_id}/{batch_id}/{custody_kind}`），权限 `stk.read`；`clm.claim.list`（`GET /clm/claims`）、`clm.claim.get`（`GET /clm/claims/{id}`），权限 `clm.read`——CLM 在读取目录里第一次有条目。人、AI 与系统身份都可以读，都记入审计（传输层在问上下文之前就拒绝的查询参数答 422、不记审计，与已有的列表相同）。这八条读取都有 200 响应的 schema。可见性按各自单据的所有人；**库存流水按它自己的所有人可见，看得见结存不等于看得见上面的流水**（负责人 2026-12-10 的决定，`ADR-BR-NUM-008`）：出库流水的分配与合计照样可见，所取的成本层只给层 ID，开出这个层的入库流水 ID 只在调用者看得见那条入库流水时才给。看不见的对象与不存在的对象答得一样（`NOT_FOUND`）。各读取的成员见 05 阶段《单据编号设计 V0.1》6.8。
 
@@ -154,7 +154,7 @@ foot: Engineering Contracts V0.1 · 2026-11-06 · 主档案 V1.0
 
 ### 7.1 采购、质检、出运的列表读取（2026-12-16，档案 V1.28；本机分支 `ui/ui-reads-a`，写入时不在 `main`）
 
-负责人 2026-12-15 说：“先做结算、采购、发运、质检、报关的单据页面”。主导者的计划（告知了负责人）：先做只读的列表与详情页，与 MFG、STK、CLM 一样；这五个上下文只有按 ID 读取、没有响应 schema，几乎没有列表，所以先做两个后端单元——`ui-reads-a`（PUR、QLT、FUL，本节）与 `ui-reads-b`（STL、CNX，下一版）。代码在本机分支 `ui/ui-reads-a`，27 个提交，尖端 `b03ab10`，基于 `main` `7ad13a6`；写入时没有推送、不在 `main`、没有远程运行。
+负责人 2026-12-15 说：“先做结算、采购、发运、质检、报关的单据页面”。主导者的计划（告知了负责人）：先做只读的列表与详情页，与 MFG、STK、CLM 一样；这五个上下文只有按 ID 读取、没有响应 schema，几乎没有列表，所以先做两个后端单元——`ui-reads-a`（PUR、QLT、FUL，本节）与 `ui-reads-b`（STL、CNX，下一版）。代码在本机分支 `ui/ui-reads-a`，27 个提交，尖端 `b03ab10`，基于 `main` `7ad13a6`；写入时没有推送、不在 `main`、没有远程运行；后来连同档案 V1.28 随拉取请求 #37 于 2026-12-16T08:43:13Z 进入 `main`（合并提交 `2723c8a`）。
 
 **六条列表**（读取目录共 171 条）。都是记入审计的读取，权限是各上下文已有的 `pur.read`、`qlt.read`、`ful.read`（人、AI 与系统身份都可以读）；按不透明的游标翻页，`limit` 1—200（默认 50），最后一页没有 `next`；空的一页是 `{"ok":true}`，列表成员不出现。上下文拒绝的查询记入审计；传输层在问上下文之前就拒绝的查询（未知、重复或空的参数，不是 `true` 的标志，1—200 之外的 `limit`）答 422、不记审计。`status`、`route`、`subject_kind` 带 `enum`，`from`／`until` 带 `format: date-time`，只接受 `Z` 结尾的 UTC 时间；时间段含 `from`、不含 `until`。
 
@@ -204,6 +204,73 @@ foot: Engineering Contracts V0.1 · 2026-11-06 · 主档案 V1.0
 - 没有全公司的承诺变更列表（变更从承诺或 `/pol/issued_numbers` 找）；上面那几条读取还没有 schema；不走索引的过滤（`q`、`nonconforming=true&status=recorded`、`inspection_id`、少见的状态、`pending`、时间段）要走全公司的行（评审者在 15 万行上量到 8—124 ms，随行数线性增长）；一行受限的项给出 `owner_actor_id` 与排序时间（承诺与交付是 `updated_at`，是一个活动信号），而按 ID 读取只说对象存在——主导者接受了，只涉及调用者自己数据范围之内的行。
 
 门禁与证据见 [29_UI_GOODS_FLOW_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/29_UI_GOODS_FLOW_READS_EVIDENCE/README.md)。
+
+### 7.2 结算与报关的列表读取（2026-12-16，档案 V1.29；本机分支 `ui/ui-reads-b`，写入时不在 `main`）
+
+负责人 2026-12-15 的话的第二个后端单元（7.1 的计划）：STL 与 CNX，为工作台的对账结算、收款与核销、费用与应付、报关四个页面。代码在本机分支 `ui/ui-reads-b`，九个提交（`99bc2bd` 至 `1e69b7b`），基于 `main` `7ad13a6`；主导者把档案 V1.28 的分支合并进来（`ae77c46`，传输层的三张表三处冲突，两边都保留，契约重新生成没有差别），本节在那之上。写入时没有推送、不在 `main`、没有远程运行。没有改写路由、命令、权限、岗位模板或状态机；`internal/ai/capability/reasons.txt` 与 `main` 逐字节相同。
+
+**STL 的六条列表**（读取目录共 177 条；权限 `stl.read`，人、AI 与系统身份都可以读；审计名是 operationId 去掉 `stl.`）：
+
+| 路由 | 读取（operationId） | 主要过滤 |
+|---|---|---|
+| `GET /stl/settlement_statements` | `stl.settlement_statement.list` | 种类（销售、采购）、状态（已确认、已冲销）、对方、订单（销售对账单的订单；带这个订单行的采购对账单）、采购承诺、号码（精确）、确认时间段、`q`（ID 或号码） |
+| `GET /stl/receivables` | `stl.receivable.list` | 状态、对方、订单、号码、到期时间段（期内有一期到期，付没付都算）、`q` |
+| `GET /stl/payables` | `stl.payable.list` | 同应收，加采购承诺 |
+| `GET /stl/fund_records` | `stl.fund_record.list` | 方向（进、出）、种类、状态、对方、号码、起息日时间段、`q`（ID、号码或银行流水号） |
+| `GET /stl/credit_notes` | `stl.credit_note.list` | 种类、状态、对账单、订单、对方（对账单的）、号码、申请时间段、`q` |
+| `GET /stl/charges` | `stl.charge.list` | 状态、来源种类、来源方、订单（受益方）、成本分项、号码、**发生日的日期段**（`YYYY-MM-DD`，含起、不含止）、`q`（ID、号码或开票方的单号） |
+
+**CNX 的三条列表名字不变，变成分页列表**：`cnx.declaration_case.list`（`GET /cnx/declaration_cases`：状态、出运、出口批次、订单、我方号码、开立时间段、`q` 含海关报关单号）、`cnx.document_bundle.list`（`GET /cnx/document_bundles`：状态、出口批次、订单、开立时间段、`q`）、`cnx.certificate.list`（`GET /cnx/certificates`：按**当前**修订的种类、市场、对象种类与对象、发证方的号码、`q`；没有时间段）。九条列表都按最后改动倒序（`updated_at`，再按 ID 倒序；九张表本来就存 `updated_at`），默认 50、最多 200，最后一页没有 `next`，空页是 `{"ok":true}`；上下文拒绝的查询记入审计，传输层先拒绝的答 422、不记审计。时间是 UTC、带六位小数的时间戳（费用除外，用日期）。
+
+**看见的规则（从按 ID 读取读出来的，不是新定的）**：
+
+- STL 的单据按它**自己的所有人**的数据范围判定，列表在 SQL 里用同一条：对账单（应收、应付是它的两种）是确认它的人（表强制 `owner_actor_id = confirmed_by_id`），资金记录与费用是登记的人，**贷项是申请它的人，不论它的对账单是谁的**——一个人可能看得见一张贷项而打不开它的对账单（对账单的链接对他答 404），列表与详情照样给出对账单的 ID 与客户。
+- CNX 的报关案、单证包与证书对公司里持有 `cnx.read` 的每个人都是全公司的，按 ID 读取就是这样（数据范围只到租户与公司），所以本人或团队范围的人也列出公司的全部。
+- 测试：对 11 个调用者（三个所有人、两个团队读者、另一家公司、岗位模板的资金与信用经理、一个团队的 AI 身份、系统身份、另一个租户里同一个公司 ID 的人），每条列表恰好列出按 ID 读取会回答的那些。十五个人工岗位模板都持有 `stl.read` 与 `cnx.read`；`ai_q01_agent` 都不持有。
+
+**STL 的列表不给余额。** STL 不存余额（S5 计划 D-3）：已核销、未结、可用、已付、逾期、费用的付款状态、贷项的余额都由按 ID 的读取从核销记录推出。列表的一项不给，也没有按它们过滤——没有“只看未结”的过滤、没有未结金额一栏，要做就得先决定把余额存下或用 SQL 推出；负责人 2026-12-16 知道，没有要求。金额是 `*_minor` 里的最小单位整数文本，带 `currency` 与 `minor_units`（列表的一项每行都有，页面不用再读一次就能排版）；没有浮点。**一张已冲销的对账单以它的全额与 `status: reversed` 列出**（在对账单、应收、应付列表里都是），它上面没有应收应付：页面不能把它加进应付应收的合计。应收、应付的一项带它的分期（存下的行，受付款计划约束），不是一个算出来的“到期日”。
+
+**未通过核验的证书**（主导者在第一轮评审之后定：一行坏的永远不让列表不能用）：证书列表只读当前修订并核验它。缺当前修订、当前修订与它存下的哈希不符、或相符却读不成一份修订的证书，列为 `intact: false`，`not_intact_kind` 是 `no_revision`、`revision_mismatch` 或 `unreadable`，前两种带 `not_intact_reason`（“A certificate stands on no revision”、“A certificate revision is not intact”）；只给不需要修订的成员（证书行自己的种类、号码、发证方、当前修订号、行版本与时间），不给协定代码、市场、对象、有效期与状态。按证书行自己的过滤（种类、号码、`q`）保留它，按修订的过滤（市场、对象种类、对象）永远不匹配它；为了不让这样被略去的行把一页变短或变空，适配器先读一页需要的行数，再每批 200 行、一页最多读 1,000 行地继续读满，到了界限就带着已有的项与 `next` 返回（这时 `next` 指的是被过滤略去的证书，不带过滤的列表本来就给同一个调用者看它）。**失去的信号**：列表只核验每张证书的当前修订，一份被改过的旧修订只有 `certificate.get` 发现（它核验所有修订，然后拒绝整个读取）；旧的不分页列表遇到这种情况整个失败。“A certificate stands on no revision” 现在不是任何拒绝的理由（`certificate.get` 对没有修订的证书答 200、不带修订），它被带进列表的一项；`reasons.txt` 逐字节不变。
+
+**对已有调用者的变化**（只在 CNX 的三条列表；找到的调用者只有传输层与测试，工作台一条都没调用）：
+
+1. 不带查询时给前 **50** 个与 `next`，不是全部。
+2. 顺序是最后**改动**倒序（`updated_at`，再按 ID 倒序），不是开立或登记倒序（再按 ID 正序）。
+3. 空列表是 `{"ok": true}`，没有列表成员；以前是 `"declaration_cases": []` 等。有项时成员名不变。
+4. 查询参数受检：未知、重复或空的参数答 422 `SCHEMA_INVALID`（以前什么查询都被忽略），所以一个以前无害的多余参数现在答 422。
+5. 项多了成员（报关案的出运、订单、开立人、`updated_at`；单证包的订单、开立人、`updated_at`；证书的登记时间、`updated_at`，以及上面的 `intact` 等），没有删掉或改名的。
+6. 审计名不变；上下文拒绝的查询现在也记入审计。
+7. 证书列表只读并核验每张证书的当前修订（以前是全部修订：一份旧修订对不上哈希就让整个列表答 `REFERENCE_INVALID`）；未通过核验的证书列为上面那样的一项。
+8. 进程内：`Declarations`、`Bundles`、`Certificates` 换成返回一页的 `ListDeclarations`、`ListBundles`、`ListCertificates`。
+9. 每页是单独的一次读取，不再是一个事务里的一张快照：两页之间改动的对象移到前面，这一遍可能错过它（下一遍会遇到）。
+10. 契约不再给这三条列表写 404 响应（列表答空页）。
+
+STL 没有已有的回答改变：按 ID 的读取只是多了 schema，`/stl/opening_balances` 仍不分页。
+
+**有了 200 响应 schema 的读取**：STL 13 条——`customers/{id}/credit`、`credit_reservations/{id}`（以前就有）、`settlement_statements/{id}`、`receivables/{id}`、`payables/{id}`、`fund_records/{id}`、`applications/{id}`、`credit_notes/{id}`、`charges/{id}`、`order_accounts/{id}`、`orders/{id}/settlement`、`opening_balances`、`opening_balances/{id}`——加六条列表；CNX：`trade_compliance_checks/{id}`、`orders/{id}/trade_compliance`（以前就有）、`declaration_cases/{id}`、`document_bundles/{id}`、`certificates/{id}`，加三条列表。档案单元对照 V1.28 的尖端 `b03ab10` 按 JSON 比较过 OpenAPI：多了六条 STL 路径，改了 17 条（三条 CNX 列表的参数、响应与摘要，十四条按 ID 读取的 200 响应），没有删掉的，组件不变。**还没有 schema 的**：STL 的 `credit_decisions/{id}`、`order_accounts/{id}/payment_plan_reviews`、`orders/{id}/result`；CNX 的 `regulations/{id}/trade_compliance`、`programme_lists/{id}/trade_compliance`、`export_licenses`（与 `/{id}`）、`shipments/{id}/export_license`、`purchase_invoices`（与 `/{id}`）、`tax_refund_cases`（与 `/{id}`）、`certificates/{id}/applicability`、`tax_openings`（与 `/{id}`）——其中的列表也仍不分页。
+
+**响应 schema 的生成规则**（`internal/transport/httpapi/openapi.go`；档案此前没有写下来）：一条读取的 200 schema 从它的 api 结构生成，按读取写出的样子——没有值的成员不出现，只有按值的结构成员即使是空的也写出（所以 schema 不要求它的任何成员），列表的元素与指针后面的成员为空时不出现、保留必需的 `id`；schema 是封闭的（不允许未命名的成员），文本至少一个字符，时间是 `date-time`。本单元加的三条：
+
+- **嵌入的结构就地描述**，像 `encoding/json` 写的那样（资金记录与贷项的视图嵌入已发布的引用结构）；只接受按值嵌入的结构，嵌入的指针、具名标量或时间由形状测试拒绝，嵌入结构的成员不能与兄弟成员同名。
+- **`neverWritten`**：对一个视图被几条读取共用的读取，列出这个结构自己的规则使它在这里不可能写出的成员，这条读取的 schema 去掉它们，写出的 JSON 不变；封闭的 schema 让一致性测试拒绝写出了它们的回答。现在用在应收、应付、贷项、对账单、订单结算位置与期初余额上（例如应收没有应付调整与采购发票，应付没有自己的订单与付款阶段，贷项的来源从不是交付，期初余额没有号码与订单）。仍写出而在那里恒定的几个成员（例如应收的 `adjusted_minor` 恒为 `"0"`）没有去掉，页面不要依赖它们。
+- **`enum:"…"` 标签**：api 结构上一个文本成员带这个标签时，schema 写出它的取值集合（现在用在证书的 `not_intact_kind`）。
+
+**迁移**：`stl/000013`（对账单、对账单行、分期、资金记录、贷项、费用上的八个索引，含按到期日的 `settlement_installment_due`）与 `cnx/000012`（报关案、单证包、证书结果三张表上的五个索引）。**运维须知：两个文件只建索引，用的是 `CREATE INDEX`（不是 `CONCURRENTLY`）；一个文件在一个事务里执行，所以 `stl/000013` 涉及的六张表要到八个索引全部建完、文件提交才能写，`cnx/000012` 的三张表同样；那段时间这些表的写都等着，读不受影响。不改列，授权文件没有变。从同一个 `main` 发布时，V1.28 的 `pur/000009`、`qlt/000006`、`ful/000016`（7.1）也是这样。** `stl/000013` 在评审轮里原地改过（加了 `settlement_installment_due`）；它只在代码单元与评审者的容器里应用过，演示库没有迁移到这条分支。
+
+**评审**：一个独立代理只读评审了两轮（不是人的评审）。第一轮：没有看见的规则或金额上的缺陷；`order_id`／`commitment_id` 过滤后面是逐行的子查询（在 20 万张对账单上 693—982 ms，改后 0.2—1.1 ms）、一个测试辅助函数的名字两个单元都声明了、一个测试分不清贷项的所有人与它的对账单的所有人、证书列表遇到坏的一行的行为——都改了（`2ac66cf`、`3cc7425`、`7933c5d`）。第二轮：修改轮是对的（261 种过滤组合与旧的谓词结果相同）；证书列表的四个低级问题在 `1e69b7b` 里改了，**`1e69b7b` 没有再经评审**。
+
+**仍开着**：
+
+- STL 列表里的余额：要决定存下或推出。
+- 名字而不是 ID：对方、订单、SKU 都只给 ID（名字在 PTY、TRD 的读取里，按它们自己的可见性）。
+- 没有核销、应付调整（也没有按 ID 读一份应付调整）、订单账户与付款计划复核的列表；`orders/{id}/result`、`credit_decisions/{id}`、付款计划复核没有类型；期初余额不分页。
+- CNX 的其他列表（许可证、采购发票、退税案、退税开立、合规）仍不分页、没有类型；不能按海关报关单号精确过滤或按出口日期过滤（用 `q`）；单证包没有出运；证书不能按状态或有效期过滤。
+- `certificate.get` 对一份与哈希相符却读不成修订的存档答 503（传输层的 `UNAVAILABLE`），不是拒绝——早于这个单元。
+- 一致性测试按结构的成员名集合认结构：STL 31 个、CNX 45 个 schema 成员没有任何回答持有（多是只有真实的 FUL、TRD 或 CNX 采购发票才给的），它们的 schema 与检过的成员按同样的规则生成，没有对照真实的回答。
+- 什么都不匹配的 `q` 要走公司的整个列表索引（代码单元在 20 万行上量到 37 ms，评审者 137 ms）：包含搜索没有自己的索引。
+- `3cc7425` 单独构建是红的（它的测试在 `7933c5d`），二分查找时要跳过。
+
+门禁与证据见 [30_UI_MONEY_CUSTOMS_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/30_UI_MONEY_CUSTOMS_READS_EVIDENCE/README.md)。
 
 {{ec_queries}}
 
