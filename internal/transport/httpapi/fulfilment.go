@@ -12,6 +12,7 @@ import (
 type FUL interface {
 	fulapi.Commands
 	fulapi.Queries
+	fulapi.ListQueries
 	fulapi.ReleaseCommands
 	fulapi.ReleaseQueries
 	fulapi.Reconciler
@@ -62,8 +63,13 @@ func fulCommands(c FUL) *commandSet {
 		}}
 }
 
+// fulShipments is the list of the page 出运 (owner 2026-12-15): shipments, a page at a time.
+const fulShipments = "/api/brant/v1/ful/shipments"
+
 // fulReads are FUL's read routes in the OpenAPI document.
 var fulReads = []readRoute{
+	{fulShipments, "ful.shipment.list", "ful",
+		"A page of the shipments the caller sees, most recently prepared first (a shipment that is packed, confirmed or cancelled keeps its place), each with its formal number (absent for one prepared before shipments were numbered), document profile, status, route, the sales order and revision it binds, its customer, the number of its lines, who prepared it and when, and when it was confirmed or cancelled; order_id and customer_id keep the shipments of one sales order or customer, commitment_id, delivery_id and quality_release_id those with a line that draws on that purchase commitment, supplier delivery or quality release, number the one that has this number, q those whose ID or number contains the text; from (included) and until (not included) are UTC timestamps that bound the preparation (?status=, ?route=, ?order_id=, ?customer_id=, ?commitment_id=, ?delivery_id=, ?quality_release_id=, ?number=, ?q=, ?from=, ?until=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/ful/shipments/{id}", "ful.shipment.get", "ful",
 		"A shipment: the order revision it binds, its lines with their supplier delivery lines and quality releases, the parties its confirmation screens, its current packing plan and actual packing, and its confirmation with every guard's answer or its cancellation", []string{"id"}, false},
 	{"/api/brant/v1/ful/orders/{id}/fulfilment", "ful.order_fulfilment.get", "ful",
@@ -92,6 +98,7 @@ var fulReads = []readRoute{
 
 // fulRoutes registers FUL's reads.
 func (s *server) fulRoutes(mux routeMux) {
+	mux.Handle("GET "+fulShipments, s.authenticated(s.listShipments))
 	mux.Handle("GET /api/brant/v1/ful/shipments/{id}", s.authenticated(read(s, s.cfg.FUL.GetShipment, okView[fulapi.ShipmentView])))
 	mux.Handle("GET /api/brant/v1/ful/orders/{id}/fulfilment", s.authenticated(read(s, s.cfg.FUL.GetFulfilment, okView[fulapi.FulfilmentView])))
 	mux.Handle("GET /api/brant/v1/ful/milestone_plans/{id}", s.authenticated(read(s, s.cfg.FUL.GetMilestonePlan, okView[fulapi.MilestonePlanView])))
@@ -122,4 +129,19 @@ func (s *server) shipmentDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, okView(v))
+}
+
+func (s *server) listShipments(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[fulShipments].params(r)
+	if err == nil {
+		var page fulapi.ShipmentPage
+		if page, err = s.cfg.FUL.ListShipments(r.Context(), fulapi.ShipmentListQuery{Status: p["status"], Route: p["route"], OrderID: p["order_id"],
+			CustomerID: p["customer_id"], CommitmentID: p["commitment_id"], DeliveryID: p["delivery_id"],
+			QualityReleaseID: p["quality_release_id"], Number: p["number"], Search: p["q"], From: p["from"], Until: p["until"],
+			After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
 }

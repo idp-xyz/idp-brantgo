@@ -1,5 +1,49 @@
 # IDP Brant 主档案变更记录
 
+## V1.28 · 2026-12-16 · 采购、质检、出运的六条列表读取与 18 条响应 schema（本机分支，不在 main）；结果不明的模型调用的规则在 main
+
+基于 `main` `7ad13a6`（拉取请求 #36 的合并）上的本机分支 `ui/ui-reads-a`，尖端 `b03ab10`：27 个代码提交（第一轮 8 个，`52d628b` 至 `abe6b7d`；评审轮 13 个，至 `8c283a9`；第二遍 `9f847bf`、`15fef3c`；主导者的第三遍 `4dff004`、`57ee93e`、`7501799`、`b03ab10`）。档案单元只改文档；代码是另一个单元的，**没有推送、不在 `main`、没有远程运行**。
+
+### 运维须知（随这部分代码发布时生效）
+1. 迁移 `pur/000009`、`qlt/000006`、`ful/000016` **只建索引**，用的是 `CREATE INDEX`（不是 `CONCURRENTLY`）：每个文件在一个事务里执行，表从它的第一个建索引的语句起到文件提交都持 `SHARE` 锁，那段时间对采购草稿、采购承诺、供应商交货、检验、质量放行、出运的写都等着，读不受影响。
+2. 不改列，授权文件没有变；没有新的命令、权限或岗位。
+3. 新的列表在上游（TRD、SUP、EVD、PUR、MFG）问不到时答 `UNAVAILABLE`（可重试）；工作台应显示为加载失败并可重试，不是空列表。
+
+### 一、决定
+- 负责人 2026-12-15：“先做结算、采购、发运、质检、报关的单据页面”。主导者的计划（告知了负责人）：先做只读的列表与详情页；后端先做两个单元，`ui-reads-a`（PUR、QLT、FUL，本版）与 `ui-reads-b`（STL、CNX，下一版，等本版合并之后）。
+- 主导者在第一轮评审之后定：**受限的行不匹配任何过滤条件**（过滤条件曾经能探查受限的行）。在第二轮评审之后定：**问不到不是拒绝**——上游明确的回答让行受限，问不到的上游让读取失败。在第三遍撤回把这条过滤规则推到 `cost_snapshot.list` 的改动：CST 自己的规则把快照的询价告诉看得见核价上下文的人，工作台的链路也靠它；`cost_snapshot.list` 与 `main` 相同。
+- 负责人知道并没有要求改的：数据范围是团队、不在销售订单所有人团队里的采购，看自己团队的承诺是受限的（按 ID 读取本来就这样回答）。
+
+### 二、已建成（代码单元与主导者的第三遍，本机分支 `b03ab10`）
+- 六条列表读取（全文与过滤条件见工程契约 7.1）：`pur.purchase_draft.list`（`GET /pur/purchase_drafts`，审计名 `purchase.draft.list`）、`pur.purchase_commitment.page`（`GET /pur/purchase_commitments`，审计名沿用 `purchase.commitment.list`）、`pur.supplier_delivery.page`（`GET /pur/supplier_deliveries`，审计名沿用 `supplier_delivery.list`）、`qlt.inspection.list`、`qlt.quality_release.list`、`ful.shipment.list`。读取目录由 165 条变为 171 条。
+- 18 条已有的按 ID 读取有了 200 响应 schema；档案单元对照 `7ad13a6` 按 JSON 比较过 OpenAPI：多 6 条路径，这 18 条只是 200 响应多了 schema，没有删掉的，组件不变。
+- 列表的规则（`listquery.Scan`、`Run`）：列表从不给出按 ID 读取会藏起来的东西；受限的行只有 ID、`owner_actor_id` 与排序时间，不匹配任何过滤条件，有过滤时页由继续扫描补满，最多约 1,000 行（`listquery.ScanRows`）；一个明确的拒绝对所有行都成立时一轮就答空页；问不到让读取答 `UNAVAILABLE`；先问列表自己的权限。
+- 对已有调用者：`inspection.get` 与 `quality_release.get` 先判定看不看得见（两个探查口关上；`PERMISSION_DENIED` 与 `DEPENDENCY_NOT_SUPPORTED` 现在在审计的读取里返回）；每个列表对不能解析的查询串（422，在 `/`）与年份不在 1—9999 之间的游标（422 `SCHEMA_INVALID`，在 `/after`）；TRD 新的进程内查找 `OrderSightLookups.ReadableOrders`（R19，与 ActiveOrderRef v1 并列；白名单不变）。没有改已有的路由、命令、权限或岗位模板；Q01 的钉住值不变。
+- **评审**：一个独立代理只读评审了两轮（不是人的评审）。第一轮：没有给出被拒绝的行的完整一项、没有数据范围之外的行；过滤条件能探查受限的行（高）、一行判定不了就让整个 QLT 列表失败、`inspection.get` 的第二个探查口、页检查的代价——都改了。第二轮：修改轮守得住（308 个界限以下的差分回答，与那些受限的行不存在时的回答相同）；两条残余比说的大、一项待定，由主导者的第三遍处理（`57ee93e` 问不到不是拒绝；`4dff004` 撤回 CST 的改动），**第三遍主导者读过，没有经独立评审**。
+- 门禁（**代码单元**在 `b03ab10` 上执行，容器 `brant-pg16-rda`，100 个连接；档案单元没有重跑）：`CI=true make check` 0（**主导者**另跑一次，0）；`CI=true make integration PG_PORT=56870 SHARDS=4` 0（1058 个 bootstrap 测试，272＋261＋251＋274，与 222 个包，墙钟 11 分 14 秒）。没有执行：`make ai-eval`（没有改 AI 的包）、`make race`、真实模型与 EER 的套件、负载、GitHub Actions。
+
+### 三、V1.27 在 main
+- 档案 V1.27 与结果不明的模型调用的规则已随拉取请求 [#36](https://github.com/idp-xyz/idp-brantgo/pull/36)（头提交 `970005d`，32 项检查全部成功）于 2026-12-11T01:20:39Z 进入 `main`，合并提交 `7ad13a6`，`main` 上的推送运行 [48689354551](https://github.com/idp-xyz/idp-brantgo/actions/runs/48689354551) 结论成功，16 项作业全部成功。
+
+### 四、还开着的（记为未决，不是决定）
+- 界限的残余：大约 1,001 − `limit` 行被拒的匹配行之后，把扫描起点移过一行被拒的行，可以从页的最后一项推出它是否匹配。时间的残余：匹配一行受限行的过滤要问上游，评审者在进程内量到 7.9 ms 对 5.2 ms（承诺）、11.7 ms 对 5.2 ms（检验）。两者都只涉及调用者自己数据范围之内的行；关掉要密封并绑定查询的游标与代价与行无关的判定。
+- 六条 PUR 按 ID 读取先问 TRD 与 SUP 再判定看不看得见（今天到不了业务上的拒绝）。
+- PUR 的 `InspectionSubject v1` 每份承诺 4 条语句：检验与放行列表在界限上约 4,000 条语句、1.2—1.3 秒。
+- 没有全公司的承诺变更列表；分配复核、出运复核、单证套与保险还没有 schema（STL 与 CNX 是下一版）；不走索引的过滤要走全公司的行；受限的一项给出所有人与排序时间（主导者接受）。
+
+### 五、文档改了哪里
+- Context Map：PUR、QLT、FUL 的 `queries` 加六条；R19 的契约加 `OrderSightLookups`；`make allowlist` 只改了表头的哈希。
+- 工程契约页：新的 7.1（六条列表、列表的规则、18 条 schema、对已有调用者的变化、迁移与运维须知、评审、仍开着）；V1.27 那一段改为在 `main`。
+- 错误码目录：`SCHEMA_INVALID`（列表的查询串与游标）、`NOT_FOUND`（检验与放行先判定看不看得见）。
+- 战术模型：`PUR-AGG-PurchaseDraft`、`PUR-AGG-PurchaseCommitment`、`PUR-AGG-SupplierDelivery`、`QLT-AGG-Inspection`、`QLT-AGG-QualityRelease`、`FUL-AGG-Shipment`、`TRD-AGG-SalesOrder` 的备注。
+- 实施总计划（S7 的状态与 `S7-06` 的表）、WBS（`S7-06` 的说明，仍为 `PARTIAL`；状态说明）、两份 README、本变更记录。
+- 三个迁移没有记进 `ADR-BR-IMP-003`：那一条只登记 `brant_ai` 的迁移；V1.25 的索引迁移也没有登记在任何 ADR 里。
+
+### 六、构建器与证据
+- 构建器：版本 1.28，日期 2026-12-16；新增证据目录 29 的文件检查，源码快照先对照 29 号目录。没有改动或放宽其他检查。
+- 证据目录 `09_IMPLEMENTATION_PLAN/29_UI_GOODS_FLOW_READS_EVIDENCE`：#36 与它在分支和 `main` 上的运行、本版的源码快照（`b03ab10` 的源码）、代码单元与主导者的本机门禁、运维须知；没有脚本化评测。28 号目录仍是 V1.27 当天的记录。
+- 本版自己的提交没有推送。G0–G5 仍为 NO-GO。
+
 ## V1.27 · 2026-12-10 · 结果不明的模型调用由任务立即且永久承担，按假定计费（本机分支，不在 main）；AI 运行器的停止在 main
 
 基于 `main` `6084795`（拉取请求 #35 的合并）上的本机分支 `fix/model-call-reconcile`，尖端 `4da770e`：十个代码提交（`386f6bf`、`77bf436`，第一轮评审后的 `93e6b9b`、`6f40e3f`、`0517aa8`、`a9b8d24`，第二轮评审后的 `e867ede`、`492883d`、`725fe92`，第三轮评审后的 `4da770e`）；主导者把它合并进档案分支（第二轮 `1c800c6`，第三轮 `da03fb6`），本版在那之上刷新；`AGENTS.md` 的一行是主导者的提交 `6bcd7d2`。档案单元只改文档；代码是另一个单元的，**没有推送、不在 `main`、没有远程运行**。

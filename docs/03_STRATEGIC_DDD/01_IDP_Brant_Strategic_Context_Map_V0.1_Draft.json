@@ -1025,6 +1025,24 @@
           "route": "GET /api/brant/v1/pur/supplier_deliveries/{id}",
           "permission": "pur.read",
           "audited": true
+        },
+        {
+          "name": "pur.purchase_draft.list",
+          "route": "GET /api/brant/v1/pur/purchase_drafts",
+          "permission": "pur.read",
+          "audited": true
+        },
+        {
+          "name": "pur.purchase_commitment.page",
+          "route": "GET /api/brant/v1/pur/purchase_commitments",
+          "permission": "pur.read",
+          "audited": true
+        },
+        {
+          "name": "pur.supplier_delivery.page",
+          "route": "GET /api/brant/v1/pur/supplier_deliveries",
+          "permission": "pur.read",
+          "audited": true
         }
       ],
       "invariants": [
@@ -1129,6 +1147,18 @@
         {
           "name": "qlt.inspection_subject.get",
           "route": "GET /api/brant/v1/qlt/subjects/{kind}/{id}/lines/{line_id}",
+          "permission": "qlt.read",
+          "audited": true
+        },
+        {
+          "name": "qlt.inspection.list",
+          "route": "GET /api/brant/v1/qlt/inspections",
+          "permission": "qlt.read",
+          "audited": true
+        },
+        {
+          "name": "qlt.quality_release.list",
+          "route": "GET /api/brant/v1/qlt/quality_releases",
           "permission": "qlt.read",
           "audited": true
         }
@@ -1323,6 +1353,12 @@
         {
           "name": "ful.commercial_release.list",
           "route": "GET /api/brant/v1/ful/shipments/{id}/commercial_releases",
+          "permission": "ful.read",
+          "audited": true
+        },
+        {
+          "name": "ful.shipment.list",
+          "route": "GET /api/brant/v1/ful/shipments",
           "permission": "ful.read",
           "audited": true
         }
@@ -2154,7 +2190,7 @@
       "to": "PUR",
       "pattern": "Customer / Supplier",
       "fact": "已生效且订单审批未撤销的订单行与商业快照；订单的单据模板 document_profile（S7-03）",
-      "contract": "ActiveOrderRef v1、OrderProfile v1（brant_trd.order_profile_v1：答订单是否存在及其 document_profile；PUR 在回答 InspectionSubject v1 的读取里以自身 executor 调用；不加锁，不按调用者数据范围过滤；S7-03，trd/000016）",
+      "contract": "ActiveOrderRef v1、OrderProfile v1（brant_trd.order_profile_v1：答订单是否存在及其 document_profile；PUR 在回答 InspectionSubject v1 的读取里以自身 executor 调用；不加锁，不按调用者数据范围过滤；S7-03，trd/000016）；OrderSightLookups（进程内查找 ReadableOrders：一条语句答哪些订单调用者读得到，判定与 ActiveOrderRef v1 的 ResolveActiveOrders 相同——有效授权、订单所属报价的所有人在调用者数据范围之内——不加载订单；PUR 的列表读取用它，没有提供它时退回 ResolveOrders；没有 HTTP 路由；档案 V1.28，本机分支 ui/ui-reads-a）",
       "authority": "TRD",
       "risk": "订单审批撤销后仍编制草稿",
       "contractStatus": "DESIGN",

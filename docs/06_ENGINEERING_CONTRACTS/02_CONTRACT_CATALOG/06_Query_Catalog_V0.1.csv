@@ -87,12 +87,17 @@ PUR,pur.purchase_commitment_change.list,GET /api/brant/v1/pur/purchase_commitmen
 PUR,pur.supplier_delivery.list,GET /api/brant/v1/pur/purchase_commitments/{id}/deliveries,pur.read,是
 PUR,pur.purchase_draft.get,GET /api/brant/v1/pur/purchase_drafts/{id},pur.read,是
 PUR,pur.supplier_delivery.get,GET /api/brant/v1/pur/supplier_deliveries/{id},pur.read,是
+PUR,pur.purchase_draft.list,GET /api/brant/v1/pur/purchase_drafts,pur.read,是
+PUR,pur.purchase_commitment.page,GET /api/brant/v1/pur/purchase_commitments,pur.read,是
+PUR,pur.supplier_delivery.page,GET /api/brant/v1/pur/supplier_deliveries,pur.read,是
 MFG,mfg.subcontract_order.list,GET /api/brant/v1/mfg/subcontracts,mfg.read,是
 MFG,mfg.subcontract_order.get,GET /api/brant/v1/mfg/subcontracts/{id},mfg.read,是
 MFG,mfg.collaboration_plan.get,GET /api/brant/v1/mfg/collaboration_plans/{id},mfg.read,是
 QLT,qlt.inspection.get,GET /api/brant/v1/qlt/inspections/{id},qlt.read,是
 QLT,qlt.quality_release.get,GET /api/brant/v1/qlt/quality_releases/{id},qlt.read,是
 QLT,qlt.inspection_subject.get,GET /api/brant/v1/qlt/subjects/{kind}/{id}/lines/{line_id},qlt.read,是
+QLT,qlt.inspection.list,GET /api/brant/v1/qlt/inspections,qlt.read,是
+QLT,qlt.quality_release.list,GET /api/brant/v1/qlt/quality_releases,qlt.read,是
 STK,stk.stock_availability.v1,—（进程内查询，STK api，StockAvailability v1）,—,否
 STK,stk.cost_layer.ref,—（进程内查询，STK api，CostLayerRef v1）,—,否
 STK,stk.stock_movement.list,GET /api/brant/v1/stk/movements,stk.read,是
@@ -110,6 +115,7 @@ FUL,ful.shipment_review.get,GET /api/brant/v1/ful/shipment_reviews/{id},ful.read
 FUL,ful.shipment.get,GET /api/brant/v1/ful/shipments/{id},ful.read,是
 FUL,ful.booking.get,GET /api/brant/v1/ful/shipments/{id}/bookings,ful.read,是
 FUL,ful.commercial_release.list,GET /api/brant/v1/ful/shipments/{id}/commercial_releases,ful.read,是
+FUL,ful.shipment.list,GET /api/brant/v1/ful/shipments,ful.read,是
 STL,stl.application.get,GET /api/brant/v1/stl/applications/{id},stl.read,是
 STL,stl.charge.get,GET /api/brant/v1/stl/charges/{id},stl.read,是
 STL,stl.credit_decision.get,GET /api/brant/v1/stl/credit_decisions/{id},stl.read,是

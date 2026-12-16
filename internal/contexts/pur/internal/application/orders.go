@@ -27,6 +27,13 @@ type Orders interface {
 	GuardOrder(ctx context.Context, exec bentopg.Executor, b OrderBinding) (OrderVerdict, error)
 }
 
+// OrderSight is the optional part of the port a list read uses: which of the orders the caller
+// reads, as ResolveOrders decides it, without their facts (TRD OrderSightLookups, one statement for
+// the orders of a page). A port that does not implement it is asked ResolveOrders instead.
+type OrderSight interface {
+	ReadableOrders(ctx context.Context, orderIDs []string) (map[string]bool, error)
+}
+
 // Codes TRD answers about an order, which PUR passes on (error catalog: ORDER_NOT_ACTIVE,
 // ORDER_APPROVAL_REQUIRED and ORDER_APPROVAL_REVOKED list PUR; REFERENCE_STALE for an order at
 // another revision or hash than bound).

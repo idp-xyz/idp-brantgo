@@ -245,3 +245,29 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	}
 	return out, rows.Err()
 }
+
+// QuoteOwner is the owner of a quote: the actor and the team it had when it took ownership.
+type QuoteOwner struct{ Actor, Team string }
+
+// OrderQuoteOwners returns, for each of the orders ids that exists in the scope, the owner of the
+// quote it converts: what decides who reads the order (the sight of ResolveActiveOrders).
+func OrderQuoteOwners(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, ids []string) (map[string]QuoteOwner, error) {
+	rows, err := exec.Query(ctx, `SELECT o.order_id, q.owner_actor_id, coalesce(q.owner_team_id, '')
+		FROM brant_trd.sales_order o
+		JOIN brant_trd.quote_root q ON q.tenant_id = o.tenant_id AND q.company_id = o.company_id AND q.quote_id = o.quote_id
+		WHERE o.tenant_id = $1 AND o.company_id = $2 AND o.order_id = ANY($3)`, string(scope.Tenant), string(scope.Company), ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]QuoteOwner{}
+	for rows.Next() {
+		var id string
+		var o QuoteOwner
+		if err = rows.Scan(&id, &o.Actor, &o.Team); err != nil {
+			return nil, err
+		}
+		out[id] = o
+	}
+	return out, rows.Err()
+}

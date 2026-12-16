@@ -45,6 +45,11 @@ func ParseListCursor(s string) (ListCursor, error) {
 		return ListCursor{}, ErrInvalidCursor
 	}
 	c := ListCursor{At: time.UnixMicro(at).UTC(), ID: id}
+	// A time no stored row can have is not a position: the years 1 to 9999 are what a contract's
+	// timestamp can say, and what the database compares without an error.
+	if y := c.At.Year(); y < 1 || y > 9999 {
+		return ListCursor{}, ErrInvalidCursor
+	}
 	if c.String() != s {
 		return ListCursor{}, ErrInvalidCursor
 	}

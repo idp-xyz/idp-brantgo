@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strconv"
@@ -10,10 +11,13 @@ import (
 	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
+	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
+	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
+	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	stkapi "go.idp.xyz/idp-brant/internal/contexts/stk/api"
 	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
@@ -30,7 +34,12 @@ import (
 // listParams reads the query of a list read: the named text filters (absent ones are empty), after
 // and limit.
 func listParams(r *http.Request, filters ...string) (map[string]string, int, error) {
-	q := r.URL.Query()
+	// r.URL.Query() drops the pairs it cannot parse, and a filter that was dropped would answer
+	// with the unfiltered list: a query string that does not parse is refused.
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, 0, kernel.Reject(kernel.CodeSchemaInvalid, "/", "query string does not parse")
+	}
 	for k, v := range q {
 		if !slices.Contains(filters, k) && k != "after" && k != "limit" {
 			return nil, 0, kernel.Reject(kernel.CodeSchemaInvalid, "/"+k, "unknown query parameter")
@@ -75,6 +84,11 @@ type listRoute struct {
 	page     reflect.Type
 	repeated string
 	max      int
+	// enums names the values of the filters that take one of a closed set, and times the filters
+	// that are UTC timestamps: the document states them for a client's generated types. A route
+	// that names neither is described as before.
+	enums map[string][]string
+	times []string
 }
 
 var listRoutes = map[string]listRoute{
@@ -132,7 +146,27 @@ var listRoutes = map[string]listRoute{
 	cnxBundles: {filters: []string{"status", "export_lot_id", "order_id", "from", "until", "q"}, page: reflect.TypeFor[cnxapi.BundlePage]()},
 	cnxCertificates: {filters: []string{"kind", "market", "object_kind", "object_id", "number", "q"},
 		page: reflect.TypeFor[cnxapi.CertificatePage]()},
+	// The documents of purchasing, quality and shipping (the pages 采购, 供应商交货, 检验与放行 and 出运; owner 2026-12-15).
+	purDrafts: {filters: []string{"status", "supplier_id", "order_id", "q", "from", "until"}, page: reflect.TypeFor[purapi.DraftPage](),
+		enums: map[string][]string{"status": purapi.DraftStatuses}, times: period},
+	purCommitments: {filters: []string{"status", "supplier_id", "order_id", "draft_id", "number", "q", "from", "until"},
+		page: reflect.TypeFor[purapi.CommitmentPage](), enums: map[string][]string{"status": purapi.CommitmentStatuses}, times: period},
+	purDeliveries: {filters: []string{"status", "commitment_id", "supplier_id", "order_id", "number", "q", "from", "until"},
+		flags: []string{"pending"}, page: reflect.TypeFor[purapi.DeliveryPage](), enums: map[string][]string{"status": purapi.DeliveryStatuses},
+		times: period},
+	qltInspections: {filters: []string{"status", "subject_kind", "subject_id", "subject_line_id", "supplier_id", "order_id", "number", "q",
+		"from", "until"}, flags: []string{"nonconforming"}, page: reflect.TypeFor[qltapi.InspectionPage](),
+		enums: map[string][]string{"status": qltapi.InspectionStatuses, "subject_kind": qltapi.SubjectKinds}, times: period},
+	qltReleases: {filters: []string{"status", "subject_kind", "subject_id", "subject_line_id", "supplier_id", "order_id", "inspection_id", "q"},
+		page:  reflect.TypeFor[qltapi.ReleasePage](),
+		enums: map[string][]string{"status": qltapi.ReleaseStatuses, "subject_kind": qltapi.SubjectKinds}},
+	fulShipments: {filters: []string{"status", "route", "order_id", "customer_id", "commitment_id", "delivery_id", "quality_release_id",
+		"number", "q", "from", "until"}, page: reflect.TypeFor[fulapi.ShipmentPage](),
+		enums: map[string][]string{"status": fulapi.ShipmentStatuses, "route": fulapi.ShipmentRoutes}, times: period},
 }
+
+// period are the filters that bound a period: UTC timestamps.
+var period = []string{"from", "until"}
 
 // params is listParams for the route at path, flags included.
 func (l listRoute) params(r *http.Request) (map[string]string, int, error) {
