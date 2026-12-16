@@ -9,10 +9,13 @@ import (
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
+	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
+	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
+	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	stkapi "go.idp.xyz/idp-brant/internal/contexts/stk/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
@@ -109,6 +112,19 @@ var listRoutes = map[string]listRoute{
 	stkMovements: {filters: []string{"kind", "document_type", "number", "sku_id", "location_id", "batch_id", "custody_kind", "source_kind",
 		"source_id", "from", "until", "q"}, page: reflect.TypeFor[stkapi.MovementPage]()},
 	clmClaims: {filters: []string{"status", "order_id", "customer_id", "shipment_id", "number", "q"}, page: reflect.TypeFor[clmapi.ClaimPage]()},
+
+	// The documents of purchasing, quality and shipping (the pages 采购, 供应商交货, 检验与放行 and 出运; owner 2026-12-15).
+	purDrafts: {filters: []string{"status", "supplier_id", "order_id", "q", "from", "until"}, page: reflect.TypeFor[purapi.DraftPage]()},
+	purCommitments: {filters: []string{"status", "supplier_id", "order_id", "draft_id", "number", "q", "from", "until"},
+		page: reflect.TypeFor[purapi.CommitmentPage]()},
+	purDeliveries: {filters: []string{"status", "commitment_id", "supplier_id", "order_id", "number", "q", "from", "until"},
+		flags: []string{"pending"}, page: reflect.TypeFor[purapi.DeliveryPage]()},
+	qltInspections: {filters: []string{"status", "subject_kind", "subject_id", "subject_line_id", "supplier_id", "order_id", "number", "q",
+		"from", "until"}, flags: []string{"nonconforming"}, page: reflect.TypeFor[qltapi.InspectionPage]()},
+	qltReleases: {filters: []string{"status", "subject_kind", "subject_id", "subject_line_id", "supplier_id", "order_id", "inspection_id", "q"},
+		page: reflect.TypeFor[qltapi.ReleasePage]()},
+	fulShipments: {filters: []string{"status", "route", "order_id", "customer_id", "commitment_id", "delivery_id", "quality_release_id",
+		"number", "q", "from", "until"}, page: reflect.TypeFor[fulapi.ShipmentPage]()},
 }
 
 // params is listParams for the route at path, flags included.

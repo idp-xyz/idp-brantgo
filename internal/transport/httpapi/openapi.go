@@ -13,8 +13,11 @@ import (
 	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
+	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
+	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
+	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	stkapi "go.idp.xyz/idp-brant/internal/contexts/stk/api"
 	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
@@ -321,6 +324,12 @@ var reads = []readRoute{
 		"The price proposal of a ready RFQ's lines (?currency=, the quote currency's code; pricing_policy_id and pricing_policy_revision, the pricing policy the quote binds; cost_snapshot_id with cost_snapshot_result_hash, the cost snapshot it adopts, optional; customer_id optional, the RFQ's customer): per line the sales price in force for its SKU (the customer's own before the general one), otherwise the snapshot's unit cost ÷ (1 − the policy's target margin) rounded HALF_UP to the currency's minor units, otherwise none with the reason; with the margin the price gives on the snapshot's cost and whether it is under the policy's minimum margin; and quote_valid_days with expires_at_latest, the latest expires_at the policy lets a quote drafted now have. It is a proposal: quote.save_draft takes the price and the expiry its author sends", []string{"id"}, false},
 	{"/api/brant/v1/trd/customer_responses/{id}", "trd.customer_response.get", "trd", "A customer response and its acceptances", []string{"id"}, false},
 	{"/api/brant/v1/trd/acceptances/{id}", "trd.acceptance.get", "trd", "An acceptance and its effectivity history", []string{"id"}, false},
+	{purDrafts, "pur.purchase_draft.list", "pur",
+		"A page of the purchase drafts the caller sees, most recently prepared first (a draft that is voided keeps its place), each with its status (prepared or voided; whether its supply's validity has ended is for the reader to see from supply_valid_until), the sales order and revision it binds, its supplier, currency, number of lines, who owns it and when it was prepared and voided; a draft the caller sees whose read by ID would answer REFERENCE_INVALID (its record is not intact, or the caller no longer reads its order or a supply condition it binds) is listed with restricted true and only its ID, owner and preparation time; supplier_id and order_id keep the drafts of one supplier or sales order, q those whose ID contains the text; from (included) and until (not included) are UTC timestamps that bound the preparation (?status=, ?supplier_id=, ?order_id=, ?q=, ?from=, ?until=, ?after=, ?limit=)", nil, false},
+	{purCommitments, "pur.purchase_commitment.page", "pur",
+		"A page of the purchase commitments the caller sees, most recently changed first, each with its purchase order number once issued, its stored status (requested, approved, rejected, revoked, issued, confirmed or cancelled; whether an approval has run out is for the reader to see from valid_until), its revision in force, its draft, the sales order it serves, its supplier and currency, who owns it and when it was requested, decided, issued, sent and cancelled; a commitment the caller sees whose read by ID would answer REFERENCE_INVALID (the caller no longer reads its order) is listed with restricted true and only its ID, owner and time of last change; supplier_id, order_id and draft_id keep the commitments of one supplier, sales order or draft, number the one issued under this purchase order number, q those whose ID or purchase order number contains the text; from (included) and until (not included) are UTC timestamps that bound the request (?status=, ?supplier_id=, ?order_id=, ?draft_id=, ?number=, ?q=, ?from=, ?until=, ?after=, ?limit=)", nil, false},
+	{purDeliveries, "pur.supplier_delivery.page", "pur",
+		"A page of the supplier deliveries the caller sees, most recently changed first, each with its formal number once a version of it is verified, its status as the read by ID states it (verified while a version is the verified one, otherwise recorded or rejected as its latest claim), its commitment with the purchase order number, sales order and supplier, its latest, verified and pending versions, and the hand-over place, time and supplier's reference its latest version states; quantities are in the read by ID; a delivery the caller sees whose read by ID would answer REFERENCE_INVALID (the caller no longer reads its order) is listed with restricted true and only its ID, owner and time of last change; pending keeps the deliveries with a claim that awaits its verification, commitment_id, supplier_id and order_id those of one commitment, supplier or sales order, number the one that has this number, q those whose ID or number contains the text; from (included) and until (not included) are UTC timestamps that bound the hand-over the latest version states (?status=, ?pending=true, ?commitment_id=, ?supplier_id=, ?order_id=, ?number=, ?q=, ?from=, ?until=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/pur/purchase_drafts/{id}", "pur.purchase_draft.get", "pur",
 		"A purchase draft: its state now (prepared, supply_expired or voided), the exact document its hash covers, lines, totals and void; the caller's access to the order and every supply condition is re-checked", []string{"id"}, false},
 	{"/api/brant/v1/pur/orders/{id}/allocations", "pur.demand_allocation.get", "pur",
@@ -341,6 +350,10 @@ var reads = []readRoute{
 		"An allocation review after an order change: the order revision, change and TRD event it follows, its state (open, settled or superseded) and responsible role, every item — an order line allocated above what the order now needs, a prepared draft holding it, an issued or confirmed commitment buying on it — with what PUR knew of it then, and each item's disposition with the voided draft, applied change or cancelled commitment it names; the caller's access to the order is re-checked", []string{"id"}, false},
 	{"/api/brant/v1/pur/orders/{id}/allocation_reviews", "pur.allocation_review.list", "pur",
 		"The allocation reviews of a sales order, by order version", []string{"id"}, false},
+	{qltInspections, "qlt.inspection.list", "qlt",
+		"A page of the inspections the caller sees, most recently recorded first (an inspection that is disposed of or superseded keeps its place), each with its formal number (absent for one recorded before inspections were numbered), status (recorded, disposed or superseded), its subject (kind, ID and line) with the supplier, sales order line, SKU and unit bound, the inspected, conforming and nonconforming quantities, the sampling method, the inspector (our inspector or the external agency), when it was inspected, recorded, disposed of and superseded, and the inspections it supersedes and is superseded by; an inspection the caller sees whose read by ID would refuse (REFERENCE_INVALID: the caller no longer reads its subject, its standard or a source it cites; PERMISSION_DENIED: the caller may not read sources at all) is listed with restricted true and only its ID, owner and record time; nonconforming keeps the inspections that found a nonconforming quantity, subject_kind, subject_id and subject_line_id (which needs subject_id) those of a subject, supplier_id and order_id those of one supplier or sales order, number the one that has this number, q those whose ID or number contains the text; from (included) and until (not included) are UTC timestamps that bound the time of the inspection (?status=, ?nonconforming=true, ?subject_kind=, ?subject_id=, ?subject_line_id=, ?supplier_id=, ?order_id=, ?number=, ?q=, ?from=, ?until=, ?after=, ?limit=)", nil, false},
+	{qltReleases, "qlt.quality_release.list", "qlt",
+		"A page of the quality releases the caller sees, most recently granted first (a release that is revoked keeps its place), each with its stored status (granted or revoked; whether a granted release is valid now is for the reader to see from valid_from and valid_until), its subject (kind, ID and line) with the supplier, sales order line, SKU and unit bound, the quantity released and what of it by an approved concession, its validity, the inspections it was judged on, who owns it and when it was granted and revoked; a release the caller sees whose read by ID would answer REFERENCE_INVALID (the caller no longer reads its subject) is listed with restricted true and only its ID, owner and grant time; subject_kind, subject_id and subject_line_id (which needs subject_id) keep the releases of a subject, supplier_id and order_id those of one supplier or sales order, inspection_id those judged on that inspection, q those whose ID contains the text (?status=, ?subject_kind=, ?subject_id=, ?subject_line_id=, ?supplier_id=, ?order_id=, ?inspection_id=, ?q=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/qlt/inspections/{id}", "qlt.inspection.get", "qlt",
 		"An inspection: its subject as PUR bound it, result, sampling, standard and report bindings, inspector, disposition and supersession; the caller's access to the subject and the cited sources is re-checked", []string{"id"}, false},
 	{"/api/brant/v1/qlt/quality_releases/{id}", "qlt.quality_release.get", "qlt",
@@ -473,6 +486,23 @@ var apiViews = map[string]reflect.Type{
 	stkMovements + "/{id}":                       reflect.TypeFor[stkapi.MovementDetail](),
 	stkBalance:                                   reflect.TypeFor[stkapi.BalanceView](),
 	clmClaims + "/{id}":                          reflect.TypeFor[clmapi.ClaimView](),
+	// The reads by ID of purchasing, quality and shipping the pages 采购, 供应商交货, 检验与放行 and 出运
+	// are built on (owner 2026-12-15).
+	purDrafts + "/{id}":                                      reflect.TypeFor[purapi.DraftView](),
+	purCommitments + "/{id}":                                 reflect.TypeFor[purapi.CommitmentView](),
+	purCommitments + "/{id}/deliveries":                      reflect.TypeFor[purapi.CommitmentDeliveriesView](),
+	"/api/brant/v1/pur/purchase_commitment_changes/{id}":     reflect.TypeFor[purapi.ChangeView](),
+	purDeliveries + "/{id}":                                  reflect.TypeFor[purapi.DeliveryView](),
+	qltInspections + "/{id}":                                 reflect.TypeFor[qltapi.InspectionView](),
+	qltReleases + "/{id}":                                    reflect.TypeFor[qltapi.ReleaseView](),
+	"/api/brant/v1/qlt/subjects/{kind}/{id}/lines/{line_id}": reflect.TypeFor[qltapi.SubjectView](),
+	fulShipments + "/{id}":                                   reflect.TypeFor[fulapi.ShipmentView](),
+	fulShipments + "/{id}/bookings":                          reflect.TypeFor[fulapi.ShipmentBookingsView](),
+	fulShipments + "/{id}/commercial_releases":               reflect.TypeFor[fulapi.ShipmentReleases](),
+	"/api/brant/v1/ful/commercial_releases/{id}":             reflect.TypeFor[fulapi.ReleaseView](),
+	"/api/brant/v1/ful/milestone_plans/{id}":                 reflect.TypeFor[fulapi.MilestonePlanView](),
+	"/api/brant/v1/ful/export_lots/{id}":                     reflect.TypeFor[fulapi.ExportLotView](),
+	"/api/brant/v1/ful/orders/{id}/fulfilment":               reflect.TypeFor[fulapi.FulfilmentView](),
 }
 
 // memberViews are the reads that answer {"ok", "<owner>": "<id>", "<member>": [...]}: the list of
@@ -488,6 +518,10 @@ var memberViews = map[string]struct {
 	"/api/brant/v1/tsk/tasks/{id}/verifications":     {"task_id", "verifications", reflect.TypeFor[tskapi.GoalVerification](), true},
 	"/api/brant/v1/ai/tasks/{id}/model_calls":        {"task_id", "calls", reflect.TypeFor[callView](), false},
 	"/api/brant/v1/cnx/orders/{id}/trade_compliance": {"order_id", "checks", reflect.TypeFor[cnxapi.CheckSummary](), true},
+	// The commitments and the demand allocation of a sales order, and the changes of a commitment.
+	"/api/brant/v1/pur/orders/{id}/commitments": {"order_id", "commitments", reflect.TypeFor[purapi.CommitmentView](), true},
+	"/api/brant/v1/pur/orders/{id}/allocations": {"order_id", "allocations", reflect.TypeFor[purapi.AllocationView](), true},
+	purCommitments + "/{id}/changes":            {"commitment_id", "changes", reflect.TypeFor[purapi.ChangeView](), true},
 }
 
 func memberViewResponses(owner, member string, elem reflect.Type, tagged bool) map[string]any {

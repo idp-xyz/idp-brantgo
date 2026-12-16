@@ -10,6 +10,7 @@ import (
 type PUR interface {
 	purapi.Commands
 	purapi.Queries
+	purapi.ListQueries
 	purapi.Reconciler
 	purapi.Auditor
 }
@@ -98,4 +99,57 @@ func (s *server) allocations(w http.ResponseWriter, r *http.Request) {
 		v = []purapi.AllocationView{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "order_id": r.PathValue("id"), "allocations": wire(v)})
+}
+
+// The lists of the pages 采购 and 供应商交货 (owner 2026-12-15): purchase drafts, purchase commitments
+// and supplier deliveries, a page at a time.
+const (
+	purDrafts      = "/api/brant/v1/pur/purchase_drafts"
+	purCommitments = "/api/brant/v1/pur/purchase_commitments"
+	purDeliveries  = "/api/brant/v1/pur/supplier_deliveries"
+)
+
+func (s *server) listPurchaseDrafts(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[purDrafts].params(r)
+	if err == nil {
+		var page purapi.DraftPage
+		if page, err = s.cfg.PUR.ListDrafts(r.Context(), purapi.DraftListQuery{Status: p["status"], SupplierID: p["supplier_id"],
+			OrderID: p["order_id"], Search: p["q"], From: p["from"], Until: p["until"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listPurchaseCommitments(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[purCommitments].params(r)
+	if err == nil {
+		var page purapi.CommitmentPage
+		if page, err = s.cfg.PUR.ListCommitments(r.Context(), purapi.CommitmentListQuery{Status: p["status"], SupplierID: p["supplier_id"],
+			OrderID: p["order_id"], DraftID: p["draft_id"], Number: p["number"], Search: p["q"], From: p["from"], Until: p["until"],
+			After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listSupplierDeliveries(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[purDeliveries].params(r)
+	var pending bool
+	if err == nil {
+		pending, err = flag(p, "pending")
+	}
+	if err == nil {
+		var page purapi.DeliveryPage
+		if page, err = s.cfg.PUR.ListDeliveries(r.Context(), purapi.DeliveryListQuery{Status: p["status"], Pending: pending,
+			CommitmentID: p["commitment_id"], SupplierID: p["supplier_id"], OrderID: p["order_id"], Number: p["number"], Search: p["q"],
+			From: p["from"], Until: p["until"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
 }
