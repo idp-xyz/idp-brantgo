@@ -33,10 +33,13 @@ func (s Service) subjectReadable(ctx context.Context, ref inspection.SubjectRef)
 }
 
 // GetInspection returns an inspection the caller sees, audited as inspection.get (qlt.read):
-// NOT_FOUND otherwise; REFERENCE_INVALID when the caller no longer reads its subject in PUR, or its
-// standard or a source of its evidence in EVD (R24, R72); EVD's PERMISSION_DENIED when the caller
-// may not read sources at all — for an inspection the caller sees, never for one outside its data
-// scope, which is NOT_FOUND like a missing one.
+// NOT_FOUND otherwise, whatever its subject or its sources answer; REFERENCE_INVALID when the
+// caller no longer reads its subject where it lives, or its standard or a source of its evidence
+// in EVD (R24, R72). What the owner of the subject or EVD answers instead of a fact — EVD's
+// PERMISSION_DENIED for a caller without evd.read, DEPENDENCY_NOT_SUPPORTED for a subject whose
+// owner does not answer (manufacturing switched off) — is passed on for an inspection the caller
+// sees and never for one outside its data scope: sight is decided first, inside the audited read,
+// so that a refusal does not tell such an inspection from a missing one.
 func (s Service) GetInspection(ctx context.Context, id string) (api.InspectionView, error) {
 	if !kernel.ValidIdentifier(id) {
 		return api.InspectionView{}, invalidID(s, ctx, api.CommandGetInspection)
@@ -50,26 +53,20 @@ func (s Service) GetInspection(ctx context.Context, id string) (api.InspectionVi
 		return api.InspectionView{}, err
 	}
 	readable := false
-	var refused error // EVD refuses the caller outright (no evd.read)
+	var unanswered error // what the subject's owner or EVD answered instead of a fact
 	if stored != nil {
-		ok, err := s.subjectReadable(ctx, stored.Subject.Ref)
-		if err != nil {
-			return api.InspectionView{}, err
-		}
 		cited := append([]string{stored.Standard.ID}, stored.Evidence...)
 		if stored.Disposition != nil {
 			cited = append(cited, stored.Disposition.Evidence...)
 		}
 		cited = append(cited, stored.Apparel.Sources()...)
-		found, err := s.sources(ctx, cited)
-		if rej, isRejection := kernel.AsRejection(err); isRejection && rej.Code == kernel.CodePermissionDenied {
-			// Answered inside the read, once the caller is known to see the inspection: answered
-			// here, it would tell an inspection outside the caller's data scope from a missing one.
-			refused = err
-		} else if err != nil {
-			return api.InspectionView{}, err
+		ok, err := s.subjectReadable(ctx, stored.Subject.Ref)
+		var found map[string]string
+		if err == nil {
+			found, err = s.sources(ctx, cited)
 		}
-		readable = ok && inspection.Readable(cited, found, "/id") == nil && found[stored.Standard.ID] == stored.Standard.SHA256
+		unanswered = err
+		readable = err == nil && ok && inspection.Readable(cited, found, "/id") == nil && found[stored.Standard.ID] == stored.Standard.SHA256
 	}
 	var v api.InspectionView
 	err := s.Ledger.Read(ctx, api.CommandGetInspection, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
@@ -80,8 +77,8 @@ func (s Service) GetInspection(ctx context.Context, id string) (api.InspectionVi
 		if i == nil || !d.Sees(i.OwnerActor, i.OwnerTeam) {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
-		if refused != nil {
-			return refused
+		if unanswered != nil {
+			return unanswered
 		}
 		if !readable || stored == nil {
 			return kernel.Reject(kernel.CodeReferenceInvalid, "/id", "The caller no longer reads the subject or a source the inspection cites")
@@ -127,8 +124,10 @@ func inspectionView(i *inspection.Inspection) api.InspectionView {
 }
 
 // GetRelease returns a release the caller sees, audited as quality_release.get (qlt.read):
-// NOT_FOUND otherwise; REFERENCE_INVALID when the caller no longer reads its subject in PUR. Its
-// state is decided now.
+// NOT_FOUND otherwise, whatever its subject answers; REFERENCE_INVALID when the caller no longer
+// reads its subject where it lives; what the subject's owner answers instead of a fact is passed
+// on for a release the caller sees only (sight is decided first, as in GetInspection). Its state
+// is decided now.
 func (s Service) GetRelease(ctx context.Context, id string) (api.ReleaseView, error) {
 	if !kernel.ValidIdentifier(id) {
 		return api.ReleaseView{}, invalidID(s, ctx, api.CommandGetRelease)
@@ -142,11 +141,9 @@ func (s Service) GetRelease(ctx context.Context, id string) (api.ReleaseView, er
 		return api.ReleaseView{}, err
 	}
 	readable := false
+	var unanswered error // what the subject's owner answered instead of a fact
 	if stored != nil {
-		var err error
-		if readable, err = s.subjectReadable(ctx, stored.Subject.Ref); err != nil {
-			return api.ReleaseView{}, err
-		}
+		readable, unanswered = s.subjectReadable(ctx, stored.Subject.Ref)
 	}
 	var v api.ReleaseView
 	err := s.Ledger.Read(ctx, api.CommandGetRelease, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
@@ -156,6 +153,9 @@ func (s Service) GetRelease(ctx context.Context, id string) (api.ReleaseView, er
 		}
 		if r == nil || !d.Sees(r.OwnerActor, r.OwnerTeam) {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
+		}
+		if unanswered != nil {
+			return unanswered
 		}
 		if !readable || stored == nil {
 			return kernel.Reject(kernel.CodeReferenceInvalid, "/id", "The caller no longer reads the subject of the release")
