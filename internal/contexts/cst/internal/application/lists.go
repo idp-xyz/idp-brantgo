@@ -120,6 +120,9 @@ func (s Service) ListScenarios(ctx context.Context, q api.ScenarioListQuery) (ap
 // listed restricted, never full: the next read lists it as get decides.
 func (s Service) ListSnapshots(ctx context.Context, q api.SnapshotListQuery) (api.SnapshotPage, error) {
 	validation := q.Validate()
+	if validation == nil && q.RfqID != "" {
+		return s.listSnapshotsOfRfq(ctx, q)
+	}
 	var histories map[string]history
 	if validation == nil {
 		var err error
@@ -152,15 +155,121 @@ func (s Service) ListSnapshots(ctx context.Context, q api.SnapshotListQuery) (ap
 		out.Next = kernel.ListCursor{At: rows[size-1].FrozenAt, ID: rows[size-1].ID}.String()
 	}
 	for i, r := range rows {
-		// What identifies the snapshot: all a restricted entry states.
-		e := api.SnapshotSummary{SnapshotID: r.ID, ScenarioID: r.ScenarioID, Restricted: !full[i], SupersedesSnapshotID: r.Supersedes,
-			SupersededBySnapshotID: r.SupersededBy, OwnerActorID: r.OwnerActor, FrozenAt: r.FrozenAt}
-		if full[i] {
-			e.EvaluationID, e.ContextID, e.ContextRevision = r.EvaluationID, r.ContextID, &r.ContextRevision
-			e.RfqID, e.RfqRowVersion, e.ResultHash, e.Currency, e.TotalMinor = r.RfqID, &r.RfqRowVersion, r.ResultHash, r.Currency, r.TotalMinor
-			e.SourcingMode, e.CostBomID, e.CostBomRevision, e.FrozenByID = r.SourcingMode, r.BomID, &r.BomRevision, r.FrozenBy
+		out.Snapshots = append(out.Snapshots, snapshotSummary(r, full[i]))
+	}
+	return out, nil
+}
+
+// snapshotSummary is a snapshot of a list: in full, or restricted to what identifies it.
+func snapshotSummary(r postgres.SnapshotListRow, full bool) api.SnapshotSummary {
+	// What identifies the snapshot: all a restricted entry states.
+	e := api.SnapshotSummary{SnapshotID: r.ID, ScenarioID: r.ScenarioID, Restricted: !full, SupersedesSnapshotID: r.Supersedes,
+		SupersededBySnapshotID: r.SupersededBy, OwnerActorID: r.OwnerActor, FrozenAt: r.FrozenAt}
+	if full {
+		e.EvaluationID, e.ContextID, e.ContextRevision = r.EvaluationID, r.ContextID, &r.ContextRevision
+		e.RfqID, e.RfqRowVersion, e.ResultHash, e.Currency, e.TotalMinor = r.RfqID, &r.RfqRowVersion, r.ResultHash, r.Currency, r.TotalMinor
+		e.SourcingMode, e.CostBomID, e.CostBomRevision, e.FrozenByID = r.SourcingMode, r.BomID, &r.BomRevision, r.FrozenBy
+	}
+	return e
+}
+
+// listSnapshotsOfRfq is ListSnapshots narrowed to an RFQ (the query is valid). A restricted entry
+// does not state the snapshot's RFQ, so listing one for rfq_id would tell the caller the RFQ of a
+// cost it may not read: a snapshot the read by ID would refuse matches no rfq_id and is left out,
+// and the page is filled from the snapshots that follow (listquery.Scan; review of the list reads,
+// 2026-12-16). scenario_id alone does not take this path: a restricted entry states its scenario.
+// The snapshots are judged as in the unfiltered list — the upstream contexts asked between CST's
+// transactions, CST's own inputs inside one — and judged again in the audited read, where the
+// page is read again by ID, under the decision that is audited.
+func (s Service) listSnapshotsOfRfq(ctx context.Context, q api.SnapshotListQuery) (api.SnapshotPage, error) {
+	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
+	histories := map[string]history{}
+	list := func(ctx context.Context, sight func(authorization.Decision) listquery.Sight, ids ...string) (rows []postgres.SnapshotListRow, err error) {
+		err = s.Ledger.Lookup(ctx, CommandListSnapshots, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+			rows, err = postgres.ListSnapshots(ctx, exec, scope(ctx), q.RfqID, q.ScenarioID, sight(d), ids...)
+			return err
+		})
+		return rows, err
+	}
+	scan := listquery.Scan[postgres.SnapshotListRow]{Size: kernel.ListSize(q.Limit), After: pos, Filtered: true,
+		Key: func(r postgres.SnapshotListRow) kernel.ListCursor { return kernel.ListCursor{At: r.FrozenAt, ID: r.ID} },
+		Fetch: func(after *kernel.ListCursor, limit int) ([]postgres.SnapshotListRow, error) {
+			return list(ctx, func(d authorization.Decision) listquery.Sight { return sightOf(d, after, limit) })
+		},
+		Judge: func(rows []postgres.SnapshotListRow) ([]bool, error) {
+			full := make([]bool, len(rows))
+			if len(rows) == 0 {
+				return full, nil
+			}
+			ids := make([]string, len(rows))
+			for i, r := range rows {
+				ids[i] = r.ID
+			}
+			var bound map[string][]scenario.BoundInput
+			if err := s.Ledger.Lookup(ctx, CommandListSnapshots, func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
+				var err error
+				bound, err = postgres.SnapshotInputs(ctx, exec, scope(ctx), ids)
+				return err
+			}); err != nil {
+				return nil, err
+			}
+			asked, err := s.historiesOf(ctx, bound)
+			if err != nil {
+				return nil, err
+			}
+			for id, h := range asked {
+				histories[id] = h
+			}
+			err = s.Ledger.Lookup(ctx, CommandListSnapshots, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+				for i, id := range ids {
+					var err error
+					if full[i], err = reads(ctx, exec, d, histories, id); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			return full, err
+		}}
+	page, err := scan.Run()
+	var denied error
+	if rej, ok := kernel.AsRejection(err); ok && rej.Code == kernel.CodePermissionDenied {
+		// The audited read refuses the caller too, and records it.
+		page, denied, err = listquery.Scanned[postgres.SnapshotListRow]{}, err, nil
+	}
+	if err != nil {
+		return api.SnapshotPage{}, err
+	}
+	out := api.SnapshotPage{Snapshots: []api.SnapshotSummary{}, Next: page.Next}
+	err = s.Ledger.Read(ctx, CommandListSnapshots, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		out.Snapshots = []api.SnapshotSummary{}
+		if len(page.Rows) == 0 {
+			return nil
 		}
-		out.Snapshots = append(out.Snapshots, e)
+		ids := make([]string, len(page.Rows))
+		for i, r := range page.Rows {
+			ids[i] = r.ID
+		}
+		rows, err := postgres.ListSnapshots(ctx, exec, scope(ctx), q.RfqID, q.ScenarioID, sightOf(d, nil, len(ids)), ids...)
+		if err != nil {
+			return err
+		}
+		for _, r := range rows { // in the list's order, as the scan read them
+			full, err := reads(ctx, exec, d, histories, r.ID)
+			if err != nil {
+				return err
+			}
+			if full {
+				out.Snapshots = append(out.Snapshots, snapshotSummary(r, true))
+			}
+		}
+		return nil
+	})
+	if err == nil && denied != nil {
+		err = denied
+	}
+	if err != nil {
+		return api.SnapshotPage{}, err
 	}
 	return out, nil
 }

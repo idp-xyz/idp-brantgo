@@ -130,7 +130,7 @@ type SnapshotListRow struct {
 // costing context, as in ListScenarios: otherwise the snapshot has no RFQ here, in the row and for
 // the rfq filter alike. rfq and scenario narrow when not empty. What of a row its caller may read
 // is the application's to decide (cost_snapshot.get re-checks every input of the evaluation).
-func ListSnapshots(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, rfq, scenario string, s listquery.Sight) ([]SnapshotListRow, error) {
+func ListSnapshots(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, rfq, scenario string, s listquery.Sight, ids ...string) ([]SnapshotListRow, error) {
 	var w listquery.Where
 	w.Scope("p", scope)
 	seen := ""
@@ -142,6 +142,10 @@ func ListSnapshots(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 	}
 	if scenario != "" {
 		w.Add("p.scenario_id = " + w.Arg(scenario))
+	}
+	if len(ids) > 0 {
+		// The audited read of a page that was scanned: these snapshots, as the caller sees them now.
+		w.Add("p.snapshot_id = ANY (" + w.Arg(ids) + ")")
 	}
 	w.Sees(s, "p.owner_actor_id", "p.owner_team_id")
 	w.After(s, "p.frozen_at", "p.snapshot_id")
