@@ -34,3 +34,23 @@ func TestListSize(t *testing.T) {
 		t.Fatal("list size")
 	}
 }
+
+// A cursor whose time is outside the years 1 to 9999 was not issued for a stored row: it is refused
+// here, where the query would otherwise fail in the database (review of the list reads, 2026-12-16).
+func TestParseListCursorRefusesATimeNoRowHas(t *testing.T) {
+	for _, at := range []time.Time{time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(294277, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(0, 12, 31, 23, 59, 59, 0, time.UTC), time.Date(-4800, 1, 1, 0, 0, 0, 0, time.UTC), time.UnixMicro(1<<62 + 1)} {
+		forged := ListCursor{At: at, ID: "a"}.String()
+		if _, err := ParseListCursor(forged); !errors.Is(err, ErrInvalidCursor) {
+			t.Errorf("%s (%v): %v", forged, at, err)
+		}
+		if pos, field := ListPosition(forged, 0); pos != nil || field != "after" {
+			t.Errorf("ListPosition(%v) = %v, %q", at, pos, field)
+		}
+	}
+	for _, at := range []time.Time{time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(9999, 12, 31, 23, 59, 59, 999999000, time.UTC)} {
+		if c, err := ParseListCursor(ListCursor{At: at, ID: "a"}.String()); err != nil || !c.At.Equal(at) {
+			t.Errorf("%v: %v %v", at, c, err)
+		}
+	}
+}
