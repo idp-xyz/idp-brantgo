@@ -390,7 +390,6 @@ func TestPurchaseListsFollowTheReadsByID(t *testing.T) {
 	if got := deliveries(author, purapi.DeliveryListQuery{CommitmentID: "c.b", Limit: 3}); len(got) != 3 || got[0].DeliveryID != "dl.b7" || got[0].Restricted {
 		t.Errorf("the author's page of the deliveries of c.b: %+v", got)
 	}
-	dls = deliveries(author, purapi.DeliveryListQuery{CommitmentID: "c.a"})
 
 	// Paging, one at a time, while a row changes. The list is ordered by the last change, and a
 	// cursor is a position in that order: after the first page the supplier confirms c.b, which was
