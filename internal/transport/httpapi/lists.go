@@ -14,6 +14,7 @@ import (
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
 	stkapi "go.idp.xyz/idp-brant/internal/contexts/stk/api"
+	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
@@ -109,6 +110,20 @@ var listRoutes = map[string]listRoute{
 	stkMovements: {filters: []string{"kind", "document_type", "number", "sku_id", "location_id", "batch_id", "custody_kind", "source_kind",
 		"source_id", "from", "until", "q"}, page: reflect.TypeFor[stkapi.MovementPage]()},
 	clmClaims: {filters: []string{"status", "order_id", "customer_id", "shipment_id", "number", "q"}, page: reflect.TypeFor[clmapi.ClaimPage]()},
+
+	// The documents of STL (the workbench's pages 对账结算, 收款与核销 and 费用与应付).
+	stlStatements: {filters: []string{"kind", "status", "counterparty_id", "order_id", "commitment_id", "number", "from", "until", "q"},
+		page: reflect.TypeFor[stlapi.StatementPage]()},
+	stlReceivables: {filters: []string{"status", "counterparty_id", "order_id", "number", "due_from", "due_until", "q"},
+		page: reflect.TypeFor[stlapi.ReceivablePage]()},
+	stlPayables: {filters: []string{"status", "counterparty_id", "order_id", "commitment_id", "number", "due_from", "due_until", "q"},
+		page: reflect.TypeFor[stlapi.PayablePage]()},
+	stlFundRecords: {filters: []string{"direction", "kind", "status", "counterparty_id", "number", "from", "until", "q"},
+		page: reflect.TypeFor[stlapi.FundRecordPage]()},
+	stlCreditNotes: {filters: []string{"kind", "status", "statement_id", "order_id", "counterparty_id", "number", "from", "until", "q"},
+		page: reflect.TypeFor[stlapi.CreditNotePage]()},
+	stlCharges: {filters: []string{"status", "source_kind", "source_party_id", "order_id", "cost_component", "number", "from", "until", "q"},
+		page: reflect.TypeFor[stlapi.ChargePage]()},
 }
 
 // params is listParams for the route at path, flags included.

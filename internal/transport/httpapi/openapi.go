@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -473,6 +474,18 @@ var apiViews = map[string]reflect.Type{
 	stkMovements + "/{id}":                       reflect.TypeFor[stkapi.MovementDetail](),
 	stkBalance:                                   reflect.TypeFor[stkapi.BalanceView](),
 	clmClaims + "/{id}":                          reflect.TypeFor[clmapi.ClaimView](),
+	// The reads by ID of STL's documents (the workbench's pages 对账结算, 收款与核销 and 费用与应付).
+	stlStatements + "/{id}":                    reflect.TypeFor[stlapi.StatementView](),
+	stlReceivables + "/{id}":                   reflect.TypeFor[stlapi.BalanceView](),
+	stlPayables + "/{id}":                      reflect.TypeFor[stlapi.BalanceView](),
+	stlFundRecords + "/{id}":                   reflect.TypeFor[stlapi.FundRecordView](),
+	stlCreditNotes + "/{id}":                   reflect.TypeFor[stlapi.CreditNoteView](),
+	stlCharges + "/{id}":                       reflect.TypeFor[stlapi.ChargeView](),
+	"/api/brant/v1/stl/applications/{id}":      reflect.TypeFor[stlapi.ApplicationView](),
+	"/api/brant/v1/stl/order_accounts/{id}":    reflect.TypeFor[stlapi.OrderAccountView](),
+	"/api/brant/v1/stl/orders/{id}/settlement": reflect.TypeFor[stlapi.OrderSettlementView](),
+	"/api/brant/v1/stl/opening_balances":       reflect.TypeFor[stlapi.OpeningsView](),
+	"/api/brant/v1/stl/opening_balances/{id}":  reflect.TypeFor[stlapi.OpeningView](),
 }
 
 // memberViews are the reads that answer {"ok", "<owner>": "<id>", "<member>": [...]}: the list of
@@ -588,6 +601,17 @@ func schemaFor(t reflect.Type, written bool) map[string]any {
 		var required []string
 		for f := range t.Fields() {
 			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if embedded := embeddedStruct(f); embedded != nil && name == "" {
+				// An embedded structure's members are written inline, as encoding/json writes them (a fund
+				// record's FundRecordRef in its view). No member of it has the name of another member of t
+				// (TestResponseSchemasDescribeWhatIsWritten).
+				inner := schemaFor(embedded, written)
+				maps.Copy(props, inner["properties"].(map[string]any))
+				if r, ok := inner["required"].([]string); ok {
+					required = append(required, r...)
+				}
+				continue
+			}
 			if name == "" || name == "-" || !f.IsExported() {
 				continue
 			}
@@ -606,6 +630,18 @@ func schemaFor(t reflect.Type, written bool) map[string]any {
 		return out
 	}
 	return map[string]any{}
+}
+
+// embeddedStruct is the structure f embeds, nil when f is not an embedded structure.
+func embeddedStruct(f reflect.StructField) reflect.Type {
+	t := f.Type
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if !f.Anonymous || t.Kind() != reflect.Struct {
+		return nil
+	}
+	return t
 }
 
 func bytesText(n int) string {

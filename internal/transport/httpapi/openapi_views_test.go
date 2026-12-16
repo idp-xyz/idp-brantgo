@@ -3,20 +3,25 @@ package httpapi
 import (
 	"encoding"
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
+	"time"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
 // A read's 200 schema is generated from the structure the handler writes through wire, so the
 // names agree by construction. What can still differ is a shape the generator does not describe
-// as encoding/json writes it: an embedded structure (written inline, described not at all), bytes
-// (written as Base64, described as a list), a type that encodes itself, a kind the generator has
-// no schema for. No structure with a response schema may hold one. A map of strings is described
-// as any value, which is loose and not wrong.
+// as encoding/json writes it: bytes (written as Base64, described as a list), a type that encodes
+// itself, a kind the generator has no schema for, an embedded structure one of whose members has
+// the name of another member beside it (encoding/json then writes the shallower one or neither;
+// the generator describes an embedded structure's members inline and settles no such contest). No
+// structure with a response schema may hold one. A map of strings is described as any value, which
+// is loose and not wrong.
 func TestResponseSchemasDescribeWhatIsWritten(t *testing.T) {
 	types := map[string]reflect.Type{}
 	for path, view := range apiViews {
@@ -64,9 +69,16 @@ func unwrittenShapes(t reflect.Type, at string) []string {
 		}
 	case reflect.Struct:
 		var out []string
+		seen := map[string]bool{}
+		for _, name := range writtenMembers(t) {
+			if seen[name] {
+				out = append(out, at+": two members are written as "+name+", one of them of an embedded structure")
+			}
+			seen[name] = true
+		}
 		for f := range t.Fields() {
-			if f.Anonymous {
-				out = append(out, at+"."+f.Name+": an embedded structure is written inline")
+			if embedded := embeddedStruct(f); embedded != nil {
+				out = append(out, unwrittenShapes(embedded, at)...)
 				continue
 			}
 			out = append(out, unwrittenShapes(f.Type, at+"."+f.Name)...)
@@ -74,6 +86,56 @@ func unwrittenShapes(t reflect.Type, at string) []string {
 		return out
 	}
 	return []string{at + ": no schema for " + t.String()}
+}
+
+// writtenMembers are the JSON names of t's members, those of the structures it embeds included.
+func writtenMembers(t reflect.Type) []string {
+	var out []string
+	for f := range t.Fields() {
+		if embedded := embeddedStruct(f); embedded != nil {
+			out = append(out, writtenMembers(embedded)...)
+			continue
+		}
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		out = append(out, name)
+	}
+	return out
+}
+
+// An embedded structure's members are described inline, as they are written: a fund record's view
+// embeds FundRecordRef v1, a credit note's CreditNoteRef v1. A member of the embedded structure
+// keeps its required "id" when the structure is a list element; a contest of names is refused by
+// TestResponseSchemasDescribeWhatIsWritten.
+func TestWireSchemaDescribesAnEmbeddedStructureInline(t *testing.T) {
+	type Ref struct {
+		RefID  string
+		Amount string
+		By     kernel.ActorRef
+	}
+	type view struct {
+		Ref
+		CheckedAt time.Time
+	}
+	b, err := json.Marshal(wire(view{Ref: Ref{RefID: "r"}, CheckedAt: time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)}))
+	if err != nil || string(b) != `{"ref_id":"r","by":{},"checked_at":"2026-12-15T00:00:00.000000Z"}` {
+		t.Fatalf("a view that embeds is written as %s (%v)", b, err)
+	}
+	schema := wireSchemaOf(reflect.TypeFor[view]())
+	props := schema["properties"].(map[string]any)
+	names := slices.Sorted(maps.Keys(props))
+	if !slices.Equal(names, []string{"amount", "by", "checked_at", "ref_id"}) || schema["required"] != nil {
+		t.Errorf("the schema names %v and requires %v", names, schema["required"])
+	}
+	if problems := unwrittenShapes(taggedType(reflect.TypeFor[view]()), ""); problems != nil {
+		t.Errorf("a view that embeds: %v", problems)
+	}
+	type contest struct {
+		Ref
+		Amount string
+	}
+	if problems := unwrittenShapes(taggedType(reflect.TypeFor[contest]()), ""); len(problems) != 1 {
+		t.Errorf("a member named as one of the embedded structure's: %v", problems)
+	}
 }
 
 // A structure that is a member by value is written even when it holds nothing, so its schema

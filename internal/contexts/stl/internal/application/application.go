@@ -108,6 +108,13 @@ func Rules() []authorization.Rule {
 		authorization.HumanOnly(api.CommandRequestPayableAdjustment, api.CommandRequestPayableAdjustment),
 		authorization.HumanOnly(api.CommandConfirmPayableAdjustment, api.CommandConfirmPayableAdjustment),
 		authorization.HumanOnly(api.CommandReverseFund, api.CommandReverseFund),
+		// The lists of statements, receivables, payables, fund records, credit notes and charges (lists.go): reads.
+		{Command: api.CommandListStatements, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListReceivables, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListPayables, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListFundRecords, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListCreditNotes, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListCharges, Permission: api.PermissionRead, ActorKinds: anyActor},
 	}
 }
 
