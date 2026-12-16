@@ -17,7 +17,10 @@ type TRD struct {
 	Lookups trdapi.ActiveOrderLookups
 }
 
-var _ application.Orders = TRD{}
+var (
+	_ application.Orders     = TRD{}
+	_ application.OrderSight = TRD{}
+)
 
 // ResolveOrders asks TRD's ActiveOrderLookups (an active grant, TRD's data scope) before PUR's
 // transaction and returns what TRD says of each visible order.
@@ -34,6 +37,21 @@ func (t TRD) ResolveOrders(ctx context.Context, ids []string) (map[string]applic
 		out[id] = orderOf(f)
 	}
 	return out, nil
+}
+
+// ReadableOrders asks TRD's OrderSightLookups, when the lookups it was given publish them, which of
+// the orders ids the caller reads; otherwise it asks ResolveOrders, which decides the same with the
+// orders' facts.
+func (t TRD) ReadableOrders(ctx context.Context, ids []string) (map[string]bool, error) {
+	if sight, ok := t.Lookups.(trdapi.OrderSightLookups); ok {
+		return sight.ReadableOrders(ctx, ids)
+	}
+	orders, err := t.ResolveOrders(ctx, ids)
+	out := map[string]bool{}
+	for id := range orders {
+		out[id] = true
+	}
+	return out, err
 }
 
 // GuardOrder runs TRD's OrderGuard v1 (brant_trd.guard_order_active_v1) with PUR's executor, inside

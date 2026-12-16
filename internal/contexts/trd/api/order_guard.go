@@ -213,6 +213,18 @@ type ActiveOrderLookups interface {
 	ResolveActiveOrders(ctx context.Context, orderIDs []string) (map[string]ActiveOrderFact, error)
 }
 
+// OrderSightLookups answer the sight half of ActiveOrderRef v1 alone: which of the orders named the
+// caller reads, decided exactly as ActiveOrderLookups decides which orders it answers — an active
+// grant, and the order's quote within the caller's data scope — without any fact of the order. It
+// is for a downstream list read that must know, for the orders of a page, whether its reader reads
+// each of them (the read by ID of a purchase commitment asks ResolveActiveOrders for that alone):
+// one statement for the page where the facts cost a dozen per order. An order the caller does not
+// read, and one that does not exist, are absent from the answer.
+type OrderSightLookups interface {
+	// ReadableOrders answers at most MaxOrderRefs order IDs.
+	ReadableOrders(ctx context.Context, orderIDs []string) (map[string]bool, error)
+}
+
 // ValidateOrderIDs checks a lookup's order IDs.
 func ValidateOrderIDs(ids []string) error {
 	if len(ids) > MaxOrderRefs {

@@ -585,6 +585,26 @@ func (s Service) GetOrder(ctx context.Context, id string) (api.OrderView, error)
 	return v, err
 }
 
+// ReadableOrders answers api.OrderSightLookups: the orders among ids the caller reads, as
+// ResolveActiveOrders decides it (an active grant; the owner of the order's quote within the
+// caller's data scope), in one statement and without loading an order.
+func (s Service) ReadableOrders(ctx context.Context, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if err := api.ValidateOrderIDs(ids); err != nil || len(ids) == 0 {
+		return out, err
+	}
+	err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		owners, err := postgres.OrderQuoteOwners(ctx, exec, scope(ctx), ids)
+		for id, o := range owners {
+			if d.Sees(o.Actor, o.Team) {
+				out[id] = true
+			}
+		}
+		return err
+	})
+	return out, err
+}
+
 // ResolveActiveOrders answers ActiveOrderRef v1 lookups (api.ActiveOrderLookups): only an active
 // grant is needed; orders of quotes outside the caller's data scope are absent.
 func (s Service) ResolveActiveOrders(ctx context.Context, ids []string) (map[string]api.ActiveOrderFact, error) {
