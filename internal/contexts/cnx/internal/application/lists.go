@@ -103,7 +103,9 @@ func (s Service) ListBundles(ctx context.Context, q api.BundleListQuery) (api.Bu
 }
 
 // ListCertificates returns a page of the company's certificates, most recently changed first, each as its current
-// revision states it with its state now (certificate.list, cnx.read).
+// revision states it with its state now (certificate.list, cnx.read). A certificate whose current revision is missing
+// or not intact is an entry that says so, with what its own row holds and nothing of a revision: it never fails the
+// page.
 func (s Service) ListCertificates(ctx context.Context, q api.CertificateListQuery) (api.CertificatePage, error) {
 	out := api.CertificatePage{}
 	f := postgres.CertificateFilter{Kind: q.Kind, Market: q.Market, ObjectKind: q.ObjectKind, ObjectID: q.ObjectID, Number: q.Number,
@@ -118,11 +120,18 @@ func (s Service) ListCertificates(ctx context.Context, q api.CertificateListQuer
 			now := kernel.Instant(s.Clock.Now())
 			out.Certificates = []api.CertificateSummary{}
 			for _, c := range page {
-				r := c.Current
-				out.Certificates = append(out.Certificates, api.CertificateSummary{CertificateID: c.ID, Kind: c.Kind, AgreementCode: r.AgreementCode,
-					Number: r.Number, Issuer: r.Issuer, Market: r.Market, ObjectKind: r.Object.Kind, ObjectID: r.Object.ID,
-					ValidFrom: r.Validity.From, ValidUntil: r.Validity.Until, State: r.State(now), CurrentRevision: int64(c.CurrentRevision),
-					RowVersion: c.RowVersion, RegisteredAt: c.RegisteredAt, UpdatedAt: c.UpdatedAt, CheckedAt: now})
+				e := api.CertificateSummary{CertificateID: c.ID, Kind: c.Kind, Number: c.Number, Issuer: c.Issuer,
+					CurrentRevision: int64(c.CurrentRevision), RowVersion: c.RowVersion, RegisteredAt: c.RegisteredAt, UpdatedAt: c.UpdatedAt,
+					CheckedAt: now}
+				if r := c.Current; r != nil {
+					e.Intact = true
+					e.AgreementCode, e.Number, e.Issuer, e.Market, e.ObjectKind, e.ObjectID = r.AgreementCode, r.Number, r.Issuer, r.Market,
+						r.Object.Kind, r.Object.ID
+					e.ValidFrom, e.ValidUntil, e.State = r.Validity.From, r.Validity.Until, r.State(now)
+				} else if len(c.NotIntact.Fields) > 0 {
+					e.NotIntactReason = c.NotIntact.Fields[0].Reason
+				}
+				out.Certificates = append(out.Certificates, e)
 			}
 		})
 	if err != nil {

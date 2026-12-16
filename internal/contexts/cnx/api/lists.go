@@ -17,7 +17,9 @@ import (
 // object's row last changed, most recent first (kernel.ListCursor on (updated at, ID)): a declaration case changes
 // with every version, confirmation, submission and receipt, a bundle with every check and reconciliation, a
 // certificate with every revision. An entry states what the stored rows hold; a certificate's State is what its
-// current revision's validity says at CheckedAt, as certificate.get states it.
+// current revision's validity says at CheckedAt, as certificate.get states it. No list verifies anything of a case or
+// a bundle; the certificate list verifies each certificate's current revision, and lists one it cannot verify as not
+// intact instead of failing.
 
 // documentNumber is the form of a document number POL issues: 1 to 64 upper-case letters, digits and hyphens, not
 // starting with a hyphen.
@@ -160,7 +162,9 @@ type BundlePage struct {
 // of its current revision; ObjectKind (sku_spec, export_lot, shipment) and ObjectID the object its current revision
 // names (a certificate of SKU specifications names no ID); Number the issuer's number of its current revision, exact
 // (a certificate takes no number of ours). Search keeps those whose ID, issuer's number or issuer contains the text.
-// After and Limit page as on every list.
+// A certificate that is not intact (CertificateSummary) is kept by Kind, Number and Search, which its own row
+// answers, and by neither Market nor ObjectKind nor ObjectID, which only a revision states. After and Limit page as
+// on every list.
 type CertificateListQuery struct {
 	Kind       string
 	Market     string

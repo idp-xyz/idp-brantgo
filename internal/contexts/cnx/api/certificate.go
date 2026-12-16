@@ -428,9 +428,17 @@ type CertificateView struct {
 // issuer, the market, the object it names (no ObjectID for SKU specifications), its validity and the State that
 // validity gives at CheckedAt, as certificate.get states it. UpdatedAt is when its row last changed — its
 // registration, or its latest correction — and the order of the list.
+//
+// Intact is true for a certificate the list verified: its current revision is there and matches its stored hash. A
+// certificate that is not intact (Intact false; one such certificate never fails a page) states NotIntactReason and
+// only what its own row holds — its ID, kind, issuer's number and issuer, revision numbers and times — and nothing a
+// revision states: no agreement code, market, object, validity or state. The list verifies the current revision
+// only; a superseded revision that is not intact is found by certificate.get, which verifies every revision.
 type CertificateSummary struct {
 	CertificateID   string
 	Kind            string
+	Intact          bool
+	NotIntactReason string
 	AgreementCode   string // a preferential certificate of origin's (S5R-D12)
 	Number          string
 	Issuer          string

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
@@ -150,7 +151,14 @@ func OpenAPI() ([]byte, error) {
 			get["responses"] = responses
 		}
 		if view, ok := apiViews[r.path]; ok {
-			get["responses"] = apiViewResponses(view)
+			responses := apiViewResponses(view)
+			schema := responses["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+			for _, member := range neverWritten[r.path] {
+				if !leaveOut(schema, member) {
+					return nil, errors.New("httpapi: " + r.path + " never writes " + member + ", which its view does not name")
+				}
+			}
+			get["responses"] = responses
 		}
 		if m, ok := memberViews[r.path]; ok {
 			get["responses"] = memberViewResponses(m.owner, m.member, m.elem, m.tagged)
@@ -636,16 +644,58 @@ func schemaFor(t reflect.Type, written bool) map[string]any {
 	return map[string]any{}
 }
 
-// embeddedStruct is the structure f embeds, nil when f is not an embedded structure.
+// embeddedStruct is the structure f embeds by value, nil when f is not one. Only that embedding is described: an
+// embedded pointer writes nothing when it is nil, an embedded named scalar is written under its type's name, and an
+// embedded time encodes itself; no view may hold one of those (TestResponseSchemasDescribeWhatIsWritten).
 func embeddedStruct(f reflect.StructField) reflect.Type {
-	t := f.Type
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	if !f.Anonymous || t.Kind() != reflect.Struct {
+	if !f.Anonymous || f.Type.Kind() != reflect.Struct || f.Type == reflect.TypeFor[time.Time]() {
 		return nil
 	}
-	return t
+	return f.Type
+}
+
+// neverWritten names, for a read whose view is a structure other reads share, the members of that structure this
+// read never writes: a receivable has no payable adjustment and no purchase invoice, a payable no order of its own
+// and no payment stage on its installment, a credit note's sources are shipment lines and never a delivery. The
+// read's 200 schema is its view's without them, so a client is not told of a member it will never be sent; the
+// written JSON is the view's, unchanged. A member is listed here only when the structure's own rules make it
+// impossible in this place — the conformance tests would refuse it if it were written (the schemas are closed).
+// A path names a member of the view; "[]" follows a list.
+var neverWritten = map[string][]string{
+	stlReceivables + "/{id}": {"adjustments", "invoices"},
+	stlPayables + "/{id}":    {"order_id", "installments[].stage_id", "installments[].trigger", "installments[].release_control"},
+	stlCreditNotes + "/{id}": {"sources[].delivery_id"},
+	stlStatements + "/{id}":  {"credit_notes[].sources[].delivery_id"},
+	"/api/brant/v1/stl/orders/{id}/settlement": {"receivables[].adjustments", "receivables[].invoices", "payables[].order_id",
+		"payables[].installments[].stage_id", "payables[].installments[].trigger", "payables[].installments[].release_control"},
+	// An opening statement binds no order and takes no formal number.
+	"/api/brant/v1/stl/opening_balances":      {"items[].balance.number", "items[].balance.order_id"},
+	"/api/brant/v1/stl/opening_balances/{id}": {"balance.number", "balance.order_id"},
+}
+
+// leaveOut takes the member path names out of schema, and reports whether the schema named it.
+func leaveOut(schema map[string]any, path string) bool {
+	name, rest, nested := strings.Cut(path, ".")
+	list := strings.HasSuffix(name, "[]")
+	name = strings.TrimSuffix(name, "[]")
+	props, _ := schema["properties"].(map[string]any)
+	member, ok := props[name].(map[string]any)
+	if !ok {
+		return false
+	}
+	if list {
+		if member, ok = member["items"].(map[string]any); !ok {
+			return false
+		}
+	}
+	if nested {
+		return leaveOut(member, rest)
+	}
+	if list {
+		return false // a path ends at a member, not at a list's elements
+	}
+	delete(props, name)
+	return true
 }
 
 func bytesText(n int) string {

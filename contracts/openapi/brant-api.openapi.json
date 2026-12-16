@@ -8001,6 +8001,9 @@
                           "current_revision": {
                             "type": "integer"
                           },
+                          "intact": {
+                            "type": "boolean"
+                          },
                           "issuer": {
                             "minLength": 1,
                             "type": "string"
@@ -8010,6 +8013,10 @@
                             "type": "string"
                           },
                           "market": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "not_intact_reason": {
                             "minLength": 1,
                             "type": "string"
                           },
@@ -8111,7 +8118,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the company's official certificate results, most recently changed first (a certificate changes with every correction); a certificate belongs to the company, so the data scope does not narrow the page. Each as its current revision states it (kind, the issuer's number, issuer, market, object, validity) with its state now (valid, expired, not_yet_valid); kind and market keep those certificates, object_kind and object_id those whose current revision names the object, number the one with this issuer's number, q those whose ID, issuer's number or issuer contains the text (?kind=, ?market=, ?object_kind=, ?object_id=, ?number=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the company's official certificate results, most recently changed first (a certificate changes with every correction); a certificate belongs to the company, so the data scope does not narrow the page. Each as its current revision states it (kind, the issuer's number, issuer, market, object, validity) with its state now (valid, expired, not_yet_valid) and intact true; a certificate whose current revision is missing or does not match its hash is listed with intact false, not_intact_reason and only its own row's kind, number, issuer, revision numbers and times, and never fails the page (a superseded revision is verified by the read by ID only). kind keeps those certificates, number the one with this issuer's number, q those whose ID, issuer's number or issuer contains the text; market, object_kind and object_id keep the intact certificates whose current revision states them (?kind=, ?market=, ?object_kind=, ?object_id=, ?number=, ?q=, ?after=, ?limit=)",
         "tags": [
           "cnx"
         ]
@@ -79020,10 +79027,6 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
-                          "delivery_id": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
                           "line_id": {
                             "minLength": 1,
                             "type": "string"
@@ -81403,15 +81406,7 @@
                                 "minLength": 1,
                                 "type": "string"
                               },
-                              "number": {
-                                "minLength": 1,
-                                "type": "string"
-                              },
                               "open_minor": {
-                                "minLength": 1,
-                                "type": "string"
-                              },
-                              "order_id": {
                                 "minLength": 1,
                                 "type": "string"
                               },
@@ -82515,15 +82510,7 @@
                           "minLength": 1,
                           "type": "string"
                         },
-                        "number": {
-                          "minLength": 1,
-                          "type": "string"
-                        },
                         "open_minor": {
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "order_id": {
                           "minLength": 1,
                           "type": "string"
                         },
@@ -84142,20 +84129,8 @@
                                 "overdue_days": {
                                   "type": "integer"
                                 },
-                                "release_control": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
                                 "seq": {
                                   "type": "integer"
-                                },
-                                "stage_id": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "trigger": {
-                                  "minLength": 1,
-                                  "type": "string"
                                 }
                               },
                               "type": "object"
@@ -84217,10 +84192,6 @@
                             "type": "string"
                           },
                           "open_minor": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "order_id": {
                             "minLength": 1,
                             "type": "string"
                           },
@@ -84295,108 +84266,6 @@
                           "adjusted_minor": {
                             "minLength": 1,
                             "type": "string"
-                          },
-                          "adjustments": {
-                            "items": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "adjustment_id": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "amount_minor": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "basis": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "currency": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "decided_at": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "decided_by": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "id": {
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "kind": {
-                                      "minLength": 1,
-                                      "type": "string"
-                                    }
-                                  },
-                                  "type": "object"
-                                },
-                                "decision_reason": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "effective": {
-                                  "type": "boolean"
-                                },
-                                "evidence_ids": {
-                                  "items": {
-                                    "minLength": 1,
-                                    "type": "string"
-                                  },
-                                  "type": "array"
-                                },
-                                "kind": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "net_minor": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "number": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "purchase_invoice_id": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "requested_at": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "requested_by": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "id": {
-                                      "minLength": 1,
-                                      "type": "string"
-                                    },
-                                    "kind": {
-                                      "minLength": 1,
-                                      "type": "string"
-                                    }
-                                  },
-                                  "type": "object"
-                                },
-                                "status": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "tax_minor": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "version": {
-                                  "type": "integer"
-                                }
-                              },
-                              "type": "object"
-                            },
-                            "type": "array"
                           },
                           "amount_minor": {
                             "minLength": 1,
@@ -84626,46 +84495,6 @@
                           },
                           "invoice_reversed": {
                             "type": "boolean"
-                          },
-                          "invoices": {
-                            "items": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "colour": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "number": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "purchase_invoice_id": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "red_of": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "reversal": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "reversed_by": {
-                                  "items": {
-                                    "minLength": 1,
-                                    "type": "string"
-                                  },
-                                  "type": "array"
-                                },
-                                "status": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                }
-                              },
-                              "type": "object"
-                            },
-                            "type": "array"
                           },
                           "invoices_shown": {
                             "type": "boolean"
@@ -85404,20 +85233,8 @@
                           "overdue_days": {
                             "type": "integer"
                           },
-                          "release_control": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
                           "seq": {
                             "type": "integer"
-                          },
-                          "stage_id": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "trigger": {
-                            "minLength": 1,
-                            "type": "string"
                           }
                         },
                         "type": "object"
@@ -85482,10 +85299,6 @@
                       "type": "boolean"
                     },
                     "open_minor": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "order_id": {
                       "minLength": 1,
                       "type": "string"
                     },
@@ -85845,108 +85658,6 @@
                       "minLength": 1,
                       "type": "string"
                     },
-                    "adjustments": {
-                      "items": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "adjustment_id": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "amount_minor": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "basis": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "currency": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "decided_at": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "decided_by": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "id": {
-                                "minLength": 1,
-                                "type": "string"
-                              },
-                              "kind": {
-                                "minLength": 1,
-                                "type": "string"
-                              }
-                            },
-                            "type": "object"
-                          },
-                          "decision_reason": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "effective": {
-                            "type": "boolean"
-                          },
-                          "evidence_ids": {
-                            "items": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "type": "array"
-                          },
-                          "kind": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "net_minor": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "number": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "purchase_invoice_id": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "requested_at": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "requested_by": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "id": {
-                                "minLength": 1,
-                                "type": "string"
-                              },
-                              "kind": {
-                                "minLength": 1,
-                                "type": "string"
-                              }
-                            },
-                            "type": "object"
-                          },
-                          "status": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "tax_minor": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "version": {
-                            "type": "integer"
-                          }
-                        },
-                        "type": "object"
-                      },
-                      "type": "array"
-                    },
                     "amount_minor": {
                       "minLength": 1,
                       "type": "string"
@@ -86175,46 +85886,6 @@
                     },
                     "invoice_reversed": {
                       "type": "boolean"
-                    },
-                    "invoices": {
-                      "items": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "colour": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "number": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "purchase_invoice_id": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "red_of": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "reversal": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "reversed_by": {
-                            "items": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "type": "array"
-                          },
-                          "status": {
-                            "minLength": 1,
-                            "type": "string"
-                          }
-                        },
-                        "type": "object"
-                      },
-                      "type": "array"
                     },
                     "invoices_shown": {
                       "type": "boolean"
@@ -87162,10 +86833,6 @@
                             "items": {
                               "additionalProperties": false,
                               "properties": {
-                                "delivery_id": {
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
                                 "line_id": {
                                   "minLength": 1,
                                   "type": "string"

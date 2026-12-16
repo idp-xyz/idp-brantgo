@@ -118,25 +118,77 @@ func ListBundles(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	})
 }
 
-// CertificateFilter narrows a list of certificates by what their current revisions state; an empty member does not
-// narrow.
+// CertificateFilter narrows a list of certificates; an empty member does not narrow. Kind, Number and Search are of
+// the certificate's own row; Market, ObjectKind and ObjectID of what its current revision states.
 type CertificateFilter struct {
 	Kind, Market, ObjectKind, ObjectID, Number, Search string
 }
 
-// CertificateListRow is one certificate of a list: its row and its current revision, intact.
+// byRevision reports whether f narrows by what a revision states.
+func (f CertificateFilter) byRevision() bool {
+	return f.Market != "" || f.ObjectKind != "" || f.ObjectID != ""
+}
+
+// CertificateListRow is one certificate of a list: its row and its current revision when that revision is there and
+// intact. NotIntact is why it is not — the rejection a read that needs the revision would answer — and nil when
+// Current is set.
 type CertificateListRow struct {
 	*cert.Certificate
-	Current *cert.Revision
+	Current   *cert.Revision
+	NotIntact *kernel.Rejection
+}
+
+// currentRevision reads the current revision of c from its stored document and hash (nil: the certificate has no
+// row of that revision), or says why it cannot be relied on. No other content of such a revision is returned.
+func currentRevision(c *cert.Certificate, doc, hash *string) (*cert.Revision, *kernel.Rejection) {
+	if doc == nil || hash == nil {
+		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/certificates", "A certificate stands on no revision")
+	}
+	r, ok, err := cert.Unseal([]byte(*doc), *hash)
+	if err != nil || !ok || r.CertificateID != c.ID || r.Revision != c.CurrentRevision {
+		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/certificates", "A certificate revision is not intact")
+	}
+	return r, nil
 }
 
 // ListCertificates returns the certificates of the scope in (updated_at, certificate_id) descending order (index
 // certificate_result_listing), each with its current revision, whose columns the market and the object narrow by
 // (the object through certificate_revision_object, 000005) and whose issuer's number is the certificate row's (its
-// unique key of kind, issuer and number). A current revision that does not match its stored hash is
-// REFERENCE_INVALID, as certificate.get answers it, and so is a certificate that stands on no revision (the list
-// answered so before it was paged; a certificate is written with its revision, so none does).
+// unique key of kind, issuer and number).
+//
+// One certificate that cannot be verified never makes the list unusable: a certificate without its current revision,
+// or whose current revision does not match its stored hash, is returned with NotIntact and without a revision, and
+// never fails the query — whichever row of the page it is. A certificate that is not intact is kept by the filters on
+// its own row (kind, number, search) and by none on what a revision states (market, object kind, object ID): its
+// revision's columns are not relied on either. So that such a row left out does not shorten a page that has more
+// to give, the rows after it are read until the page is full or the list ends.
 func ListCertificates(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f CertificateFilter, s listquery.Sight) ([]CertificateListRow, error) {
+	var out []CertificateListRow
+	for {
+		page, err := certificateRows(ctx, exec, scope, f, s)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range page {
+			if r.NotIntact == nil || !f.byRevision() {
+				out = append(out, r)
+			}
+		}
+		if len(out) >= s.Limit || len(page) < s.Limit {
+			break
+		}
+		last := page[len(page)-1]
+		s.After = &kernel.ListCursor{At: last.UpdatedAt, ID: last.ID}
+	}
+	if len(out) > s.Limit {
+		out = out[:s.Limit]
+	}
+	return out, nil
+}
+
+// certificateRows is one read of ListCertificates: up to s.Limit certificates after s.After that the filter's columns
+// keep, each judged by currentRevision.
+func certificateRows(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f CertificateFilter, s listquery.Sight) ([]CertificateListRow, error) {
 	var w listquery.Where
 	w.Scope("c", scope)
 	equals(&w, [2]string{"c.kind", f.Kind}, [2]string{"r.market", f.Market}, [2]string{"r.object_kind", f.ObjectKind},
@@ -160,16 +212,7 @@ func ListCertificates(ctx context.Context, exec bentopg.Executor, scope kernel.S
 		if err != nil {
 			return CertificateListRow{}, err
 		}
-		if doc == nil || hash == nil {
-			return CertificateListRow{}, kernel.Reject(kernel.CodeReferenceInvalid, "/certificates", "A certificate stands on no revision")
-		}
-		r, ok, err := cert.Unseal([]byte(*doc), *hash)
-		if err != nil {
-			return CertificateListRow{}, err
-		}
-		if !ok || r.CertificateID != c.ID || r.Revision != c.CurrentRevision {
-			return CertificateListRow{}, kernel.Reject(kernel.CodeReferenceInvalid, "/certificates", "A certificate revision is not intact")
-		}
-		return CertificateListRow{Certificate: c, Current: r}, nil
+		r, not := currentRevision(c, doc, hash)
+		return CertificateListRow{Certificate: c, Current: r, NotIntact: not}, nil
 	})
 }

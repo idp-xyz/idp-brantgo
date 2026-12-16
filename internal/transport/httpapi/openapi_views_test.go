@@ -19,9 +19,11 @@ import (
 // as encoding/json writes it: bytes (written as Base64, described as a list), a type that encodes
 // itself, a kind the generator has no schema for, an embedded structure one of whose members has
 // the name of another member beside it (encoding/json then writes the shallower one or neither;
-// the generator describes an embedded structure's members inline and settles no such contest). No
-// structure with a response schema may hold one. A map of strings is described as any value, which
-// is loose and not wrong.
+// the generator describes an embedded structure's members inline and settles no such contest), and
+// an embedding that is not a structure by value: an embedded pointer to a structure writes nothing
+// when it is nil, an embedded named scalar is written as a member named after its type, which no
+// schema names. No structure with a response schema may hold one. A map of strings is described as
+// any value, which is loose and not wrong.
 func TestResponseSchemasDescribeWhatIsWritten(t *testing.T) {
 	types := map[string]reflect.Type{}
 	for path, view := range apiViews {
@@ -41,10 +43,39 @@ func TestResponseSchemasDescribeWhatIsWritten(t *testing.T) {
 	}
 	sort.Strings(paths)
 	for _, path := range paths {
-		for _, problem := range unwrittenShapes(taggedType(types[path]), "") {
+		// The embeddings are judged on the structure as the api package declares it: the tagged copy cannot hold some
+		// of the shapes refused here.
+		problems := unembeddable(types[path], "", map[reflect.Type]bool{})
+		if problems == nil {
+			problems = unwrittenShapes(taggedType(types[path]), "")
+		}
+		for _, problem := range problems {
 			t.Errorf("%s: %s", path, problem)
 		}
 	}
+}
+
+// unembeddable returns the embedded members of t, at any depth, that are not structures by value.
+func unembeddable(t reflect.Type, at string, seen map[reflect.Type]bool) []string {
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Slice:
+		return unembeddable(t.Elem(), at, seen)
+	case reflect.Struct:
+		if seen[t] || t == reflect.TypeFor[time.Time]() {
+			return nil
+		}
+		seen[t] = true
+		var out []string
+		for f := range t.Fields() {
+			if f.Anonymous && embeddedStruct(f) == nil {
+				out = append(out, at+"."+f.Name+": an embedded "+f.Type.String()+" is not a structure by value")
+				continue
+			}
+			out = append(out, unembeddable(f.Type, at+"."+f.Name, seen)...)
+		}
+		return out
+	}
+	return nil
 }
 
 func unwrittenShapes(t reflect.Type, at string) []string {
@@ -135,6 +166,66 @@ func TestWireSchemaDescribesAnEmbeddedStructureInline(t *testing.T) {
 	}
 	if problems := unwrittenShapes(taggedType(reflect.TypeFor[contest]()), ""); len(problems) != 1 {
 		t.Errorf("a member named as one of the embedded structure's: %v", problems)
+	}
+	// Embeddings the generator does not describe are refused where they are declared, however deep.
+	type Code string
+	type byPointer struct {
+		*Ref
+		CheckedAt time.Time
+	}
+	type scalar struct {
+		Code
+		Amount string
+	}
+	type deep struct {
+		Items []struct{ Inner *scalar }
+	}
+	type clock struct {
+		time.Time
+		Amount string
+	}
+	for name, typ := range map[string]reflect.Type{"a pointer": reflect.TypeFor[byPointer](), "a named scalar": reflect.TypeFor[scalar](),
+		"a named scalar in a list's element": reflect.TypeFor[deep](), "a time": reflect.TypeFor[clock]()} {
+		if problems := unembeddable(typ, "", map[reflect.Type]bool{}); len(problems) != 1 {
+			t.Errorf("a view that embeds %s: %v", name, problems)
+		}
+	}
+	if problems := unembeddable(reflect.TypeFor[view](), "", map[reflect.Type]bool{}); problems != nil {
+		t.Errorf("a view that embeds a structure by value: %v", problems)
+	}
+}
+
+// A read that never writes some members of the structure it shares with other reads leaves them out of its schema
+// (neverWritten): every path names a member of the read's view, and the schema no longer names it.
+func TestNeverWrittenMembersAreLeftOutOfTheirReadsSchemas(t *testing.T) {
+	for path, members := range neverWritten {
+		view, ok := apiViews[path]
+		if !ok {
+			t.Errorf("%s has no view", path)
+			continue
+		}
+		for _, member := range members {
+			schema := wireSchemaOf(view)
+			if !leaveOut(schema, member) {
+				t.Errorf("%s: its view does not name %s", path, member)
+			}
+			if leaveOut(schema, member) {
+				t.Errorf("%s: %s is still named after it was left out", path, member)
+			}
+		}
+	}
+	schema := wireSchemaOf(reflect.TypeFor[struct {
+		Lines []struct {
+			Source struct{ DeliveryID, LineID string }
+		}
+		Note string
+	}]())
+	if !leaveOut(schema, "lines[].source.delivery_id") || leaveOut(schema, "lines[]") || leaveOut(schema, "lines.source") || leaveOut(schema, "notes") {
+		t.Fatal("a path names a member, through a list's elements with []")
+	}
+	source := schema["properties"].(map[string]any)["lines"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)["source"].(map[string]any)
+	if names := slices.Sorted(maps.Keys(source["properties"].(map[string]any))); !slices.Equal(names, []string{"line_id"}) {
+		t.Errorf("after leaving out the delivery the source names %v", names)
 	}
 }
 
