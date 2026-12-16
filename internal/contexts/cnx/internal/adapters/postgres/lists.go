@@ -134,7 +134,8 @@ type CertificateListRow struct {
 // certificate_result_listing), each with its current revision, whose columns the market and the object narrow by
 // (the object through certificate_revision_object, 000005) and whose issuer's number is the certificate row's (its
 // unique key of kind, issuer and number). A current revision that does not match its stored hash is
-// REFERENCE_INVALID, as certificate.get answers it; a certificate always has its current revision.
+// REFERENCE_INVALID, as certificate.get answers it, and so is a certificate that stands on no revision (the list
+// answered so before it was paged; a certificate is written with its revision, so none does).
 func ListCertificates(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f CertificateFilter, s listquery.Sight) ([]CertificateListRow, error) {
 	var w listquery.Where
 	w.Scope("c", scope)
@@ -147,19 +148,22 @@ func ListCertificates(ctx context.Context, exec bentopg.Executor, scope kernel.S
 	rows, err := exec.Query(ctx, `SELECT c.certificate_id, c.kind, c.issuer, c.number, c.current_revision, c.row_version, c.registered_by_kind,
 		c.registered_by_id, c.authority_epoch, c.registered_at, c.updated_at, r.document, r.document_sha256
 		FROM brant_cnx.certificate_result c
-		JOIN brant_cnx.certificate_revision r ON r.tenant_id = c.tenant_id AND r.company_id = c.company_id
+		LEFT JOIN brant_cnx.certificate_revision r ON r.tenant_id = c.tenant_id AND r.company_id = c.company_id
 			AND r.certificate_id = c.certificate_id AND r.revision = c.current_revision
 		WHERE `+w.SQL()+` ORDER BY c.updated_at DESC, c.certificate_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (CertificateListRow, error) {
-		var doc, hash string
+		var doc, hash *string
 		c, err := scanCertificate(appended{row, []any{&doc, &hash}})
 		if err != nil {
 			return CertificateListRow{}, err
 		}
-		r, ok, err := cert.Unseal([]byte(doc), hash)
+		if doc == nil || hash == nil {
+			return CertificateListRow{}, kernel.Reject(kernel.CodeReferenceInvalid, "/certificates", "A certificate stands on no revision")
+		}
+		r, ok, err := cert.Unseal([]byte(*doc), *hash)
 		if err != nil {
 			return CertificateListRow{}, err
 		}

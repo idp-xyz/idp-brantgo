@@ -426,7 +426,7 @@ func TestCertificateListFollowsTheReadByID(t *testing.T) {
 		w.must(err)
 		r := v.Revisions[len(v.Revisions)-1]
 		if e.Kind != v.Kind || e.CurrentRevision != v.CurrentRevision || e.RowVersion != v.RowVersion || e.State != v.State ||
-			!e.RegisteredAt.Equal(v.RegisteredAt) || !e.UpdatedAt.Equal(v.UpdatedAt) || e.CheckedAt.IsZero() || int64(r.Revision) != v.CurrentRevision ||
+			!e.RegisteredAt.Equal(v.RegisteredAt) || !e.UpdatedAt.Equal(v.UpdatedAt) || e.CheckedAt.IsZero() || r.Revision != v.CurrentRevision ||
 			e.Number != r.Number || e.Issuer != r.Issuer || e.Market != r.Market || e.ObjectKind != r.Object.Kind || e.ObjectID != r.Object.ID ||
 			!e.ValidFrom.Equal(r.ValidFrom) || !e.ValidUntil.Equal(r.ValidUntil) || e.AgreementCode != r.AgreementCode {
 			t.Errorf("the entry %+v is not what the read by ID shows: %+v", e, v)
