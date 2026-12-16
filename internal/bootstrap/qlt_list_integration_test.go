@@ -19,7 +19,8 @@ import (
 // for the company, the team, the owner, another company and another tenant alike — in full when the
 // read by ID shows the object, and restricted, with nothing but its ID, owner and time, when the read
 // by ID refuses: REFERENCE_INVALID because the caller does not read the subject in PUR (east's team,
-// whose inspection is of the author's commitment), PERMISSION_DENIED because the caller may not read
+// whose inspection is of the author's commitment) or a source the inspection cites (the buyer's
+// team, of an inspection that cites another team's evidence), PERMISSION_DENIED because the caller may not read
 // the sources an inspection cites (a reader without evd.read, whose releases are still listed in
 // full: a release cites no source). A full entry states what the read by ID shows. Each filter
 // narrows, the cursor pages to the end while rows change, a refused query is audited, and a caller
@@ -78,7 +79,7 @@ func TestQualityListsFollowTheReadsByID(t *testing.T) {
 		name                  string
 		inspections, releases []string
 	}{{"the inspector", everything, []string{"rel.e", "rel.b", "rel.a"}}, {"a company reader", everything, []string{"rel.e", "rel.b", "rel.a"}},
-		{"the buyer's team", []string{"insp.b", "insp.b0"}, []string{"rel.b"}},
+		{"the buyer's team", []string{"insp.b", "insp.b0 restricted"}, []string{"rel.b"}}, // insp.b0 cites a source of another team
 		{"east's team", []string{"insp.e restricted"}, []string{"rel.e restricted"}}, {"the author's team", nil, nil},
 		{"the buyer's team without evd.read", []string{"insp.b restricted", "insp.b0 restricted"}, []string{"rel.b"}},
 		{"an own-scope actor", nil, nil}, {"another company", nil, nil},

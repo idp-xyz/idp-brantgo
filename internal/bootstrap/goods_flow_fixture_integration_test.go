@@ -121,15 +121,17 @@ func newGoodsFlow(t *testing.T) *goodsFlow {
 }
 
 // inspected has ctx record inspection id of quantity of line L1 of commitment, conforming of them
-// conforming, against standard and report (sources and files ctx reads), superseding supersedes.
-func (w *goodsFlow) inspected(ctx context.Context, id, commitment, quantity, conforming, nonconforming, standard, report, supersedes string) {
+// conforming, against standard and report (sources and files ctx reads), superseding supersedes
+// and citing evidence.
+func (w *goodsFlow) inspected(ctx context.Context, id, commitment, quantity, conforming, nonconforming, standard, report, supersedes string,
+	evidence ...string) {
 	w.t.Helper()
 	cmd := qltapi.RecordInspection{IdempotencyKey: w.key(), InspectionID: id,
 		Subject:           qltapi.SubjectRef{Kind: qltapi.SubjectCommitmentLine, ID: commitment, LineID: "L1"},
 		InspectedQuantity: quantity, ConformingQuantity: conforming, NonconformingQuantity: nonconforming,
 		Sampling: qltapi.Sampling{Method: qltapi.SamplingFull}, Standard: qltapi.StandardRef{SourceID: standard},
 		Inspector: qltapi.Inspector{Kind: qltapi.InspectorInternal}, ReportFileID: report,
-		InspectedAt: kernel.FormatTimestamp(time.Now().Add(-time.Hour))}
+		InspectedAt: kernel.FormatTimestamp(time.Now().Add(-time.Hour)), EvidenceIDs: evidence}
 	if supersedes != "" {
 		cmd.SupersedesInspectionID, cmd.Reason = supersedes, "合成：复验，更正数量"
 	}
@@ -156,7 +158,8 @@ func (w *goodsFlow) withQuality() *goodsFlow {
 	_, err = w.c.QLT.GrantRelease(w.qc, qltapi.GrantRelease{IdempotencyKey: w.key(), ReleaseID: "rel.a", Subject: subject("c.a"), Quantity: "30",
 		ValidUntil: until})
 	w.must(err)
-	w.inspected(w.buyer, "insp.b0", "c.b", "40", "40", "0", "standard.b", "report.b", "")
+	// insp.b0 cites, besides the buyer's standard, the world's evidence, which the buyer's team does not read.
+	w.inspected(w.buyer, "insp.b0", "c.b", "40", "40", "0", "standard.b", "report.b", "", "evidence")
 	w.inspected(w.buyer, "insp.b", "c.b", "40", "38", "2", "standard.b", "report.b", "insp.b0")
 	_, err = w.c.QLT.DecideDisposition(w.buyer, qltapi.DecideDisposition{IdempotencyKey: w.key(), InspectionID: "insp.b", ExpectedVersion: 1,
 		Items: []qltapi.DispositionItem{{Action: qltapi.DispositionRework, Quantity: "2"}}, Reason: "合成：返工后复验", EvidenceIDs: []string{"evidence.b"}})
