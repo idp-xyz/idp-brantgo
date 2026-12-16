@@ -8,20 +8,28 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/adapters/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/domain/draft"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
-	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
-// The list reads (api/lists.go), audited under pur.read. Each follows its read by ID in two steps:
-// the owner within the caller's data scope decides in the query what is listed at all (the read by
-// ID's NOT_FOUND), and what the read by ID asks of TRD and SUP before its transaction — whether
-// the caller still reads the order, and for a draft every supply condition it binds — is asked for
-// the objects of the page before the audited read (the read by ID's REFERENCE_INVALID): an object
-// refused there, or one whose order (for a draft: the draft itself) was not asked about because it
-// entered the page in between, is listed restricted.
+// The list reads (api/lists.go), audited under pur.read. Each follows its read by ID:
+//
+//   - The owner within the caller's data scope decides in the query what the caller sees at all
+//     (the read by ID's NOT_FOUND).
+//   - What the read by ID asks of TRD and SUP before its transaction — whether the caller reads
+//     the order, and for a draft every supply condition it binds — is asked for the rows the list
+//     scans, between its own transactions (the read by ID's REFERENCE_INVALID). A row the read by
+//     ID would refuse, and a row that cannot be judged because the question failed, is restricted:
+//     listed with nothing but what identifies it when the query has no filter, and not listed at
+//     all when it has one (listquery.Scan: a row the caller may not read matches no filter).
+//   - The rows are scanned under the list's own permission (the first transaction already asks
+//     for it, so a caller without pur.read costs no query and no question), and the page is read
+//     again by ID in the audited read, under the decision that is audited: a row that left the
+//     caller's sight or the filter in between is not in the answer, and one that is no longer the
+//     row that was judged is restricted.
 
 // refuseList audits a list query that failed validation and returns the refusal.
 func (s Service) refuseList(ctx context.Context, command string, validation error) error {
@@ -33,26 +41,48 @@ func (s Service) refuseList(ctx context.Context, command string, validation erro
 	return validation
 }
 
-// sightOf is d as a list query applies it.
-func sightOf(d authorization.Decision, after *kernel.ListCursor, limit int) listquery.Sight {
-	return listquery.Sight{DataScope: string(d.DataScope), ActorID: d.Actor.ID, Team: d.Team, After: after, Limit: limit}
+// rejected reports whether err is a context's refusal rather than a failure to ask.
+func rejected(err error) bool {
+	_, ok := kernel.AsRejection(err)
+	return ok
 }
 
-// readableOrders asks TRD, before PUR's read transaction, which of the orders ids the caller reads
-// (orderReadable for the orders of a page).
-func (s Service) readableOrders(ctx context.Context, ids []string) (map[string]bool, error) {
-	slices.Sort(ids)
-	out := map[string]bool{}
-	for chunk := range slices.Chunk(slices.Compact(ids), trdapi.MaxOrderRefs) {
-		orders, err := s.Upstream.Orders.ResolveOrders(ctx, chunk)
-		if err != nil {
-			return nil, err
+// readableOrders asks TRD, between PUR's transactions, which of the orders ids the caller reads
+// (orderReadable for the orders of a page): the sight alone when the port offers it (OrderSight),
+// otherwise the orders' facts. An order TRD could not be asked about is not readable: when TRD
+// refuses a batch, its orders are asked one by one, so that only the one it refuses is left out.
+func (s Service) readableOrders(ctx context.Context, ids []string) map[string]bool {
+	ask := func(ids []string) (map[string]bool, error) {
+		if sight, ok := s.Upstream.Orders.(OrderSight); ok {
+			return sight.ReadableOrders(ctx, ids)
 		}
+		orders, err := s.Upstream.Orders.ResolveOrders(ctx, ids)
+		out := map[string]bool{}
 		for id := range orders {
 			out[id] = true
 		}
+		return out, err
 	}
-	return out, nil
+	slices.Sort(ids)
+	out := map[string]bool{}
+	for chunk := range slices.Chunk(slices.Compact(ids), trdapi.MaxOrderRefs) {
+		got, err := ask(chunk)
+		if err != nil && rejected(err) && len(chunk) > 1 {
+			for _, id := range chunk {
+				if one, err := ask([]string{id}); err == nil && one[id] {
+					out[id] = true
+				}
+			}
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		for id, ok := range got {
+			out[id] = out[id] || ok
+		}
+	}
+	return out
 }
 
 func version(n int64) *int64 { return &n }
@@ -65,48 +95,45 @@ func (s Service) ListCommitments(ctx context.Context, q api.CommitmentListQuery)
 		return api.CommitmentPage{}, s.refuseList(ctx, api.CommandGetOrderCommitments, err)
 	}
 	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
-	size := kernel.ListSize(q.Limit)
 	f := postgres.CommitmentFilter{Status: q.Status, SupplierID: q.SupplierID, OrderID: q.OrderID, DraftID: q.DraftID, Number: q.Number,
 		Search: q.Search}
 	f.From, f.Until = q.Period()
-	var orderIDs []string
-	if err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		rows, err := postgres.ListCommitments(ctx, exec, scope(ctx), f, sightOf(d, pos, size))
-		for _, r := range rows {
-			orderIDs = append(orderIDs, r.OrderID)
-		}
-		return err
-	}); err != nil {
-		return api.CommitmentPage{}, err
-	}
-	readable, err := s.readableOrders(ctx, orderIDs)
-	if err != nil {
-		return api.CommitmentPage{}, err
-	}
-	var out api.CommitmentPage
-	err = s.Ledger.Read(ctx, api.CommandGetOrderCommitments, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		rows, err := postgres.ListCommitments(ctx, exec, scope(ctx), f, sightOf(d, pos, size+1))
-		if err != nil {
-			return err
-		}
-		out = api.CommitmentPage{Commitments: []api.CommitmentSummary{}}
-		if len(rows) > size {
-			rows = rows[:size]
-			out.Next = kernel.ListCursor{At: rows[size-1].UpdatedAt, ID: rows[size-1].ID}.String()
-		}
-		for _, r := range rows {
-			e := api.CommitmentSummary{CommitmentID: r.ID, Restricted: !readable[r.OrderID], OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt}
-			if !e.Restricted {
-				e.PONumber, e.Status, e.RowVersion, e.Revision, e.DraftID, e.OrderID = r.PONumber, r.Status, version(r.RowVersion), version(r.Revision), r.DraftID, r.OrderID
-				e.SupplierID, e.Currency, e.SupplyValidUntil, e.ValidUntil, e.RequestedAt = r.SupplierID, r.Currency, r.SupplyValidUntil, r.ValidUntil, r.RequestedAt
-				e.DecidedAt, e.IssuedAt, e.SentAt, e.CancelledAt = r.DecidedAt, r.IssuedAt, r.SentAt, r.Cancelled
+	rows, next, err := listquery.Run(ctx, s.Ledger, listquery.Read[postgres.CommitmentListRow]{Command: api.CommandGetOrderCommitments,
+		Size: kernel.ListSize(q.Limit), After: pos, Filtered: q != (api.CommitmentListQuery{After: q.After, Limit: q.Limit}),
+		List: func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight, ids []string) ([]postgres.CommitmentListRow, error) {
+			by := f
+			by.IDs = ids
+			return postgres.ListCommitments(ctx, exec, scope(ctx), by, sight)
+		},
+		Judge: func(ctx context.Context, rows []postgres.CommitmentListRow) []bool {
+			orderIDs := make([]string, len(rows))
+			for i, r := range rows {
+				orderIDs[i] = r.OrderID
 			}
-			out.Commitments = append(out.Commitments, e)
-		}
-		return nil
+			readable, full := s.readableOrders(ctx, orderIDs), make([]bool, len(rows))
+			for i, r := range rows {
+				full[i] = readable[r.OrderID]
+			}
+			return full
+		},
+		Same: func(judged, now postgres.CommitmentListRow) bool { return judged.OrderID == now.OrderID },
+		Key: func(r postgres.CommitmentListRow) kernel.ListCursor {
+			return kernel.ListCursor{At: r.UpdatedAt, ID: r.ID}
+		},
 	})
 	if err != nil {
 		return api.CommitmentPage{}, err
+	}
+	out := api.CommitmentPage{Commitments: []api.CommitmentSummary{}, Next: next}
+	for _, l := range rows {
+		r := l.Row
+		e := api.CommitmentSummary{CommitmentID: r.ID, Restricted: !l.Full, OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt}
+		if l.Full {
+			e.PONumber, e.Status, e.RowVersion, e.Revision, e.DraftID, e.OrderID = r.PONumber, r.Status, version(r.RowVersion), version(r.Revision), r.DraftID, r.OrderID
+			e.SupplierID, e.Currency, e.SupplyValidUntil, e.ValidUntil, e.RequestedAt = r.SupplierID, r.Currency, r.SupplyValidUntil, r.ValidUntil, r.RequestedAt
+			e.DecidedAt, e.IssuedAt, e.SentAt, e.CancelledAt = r.DecidedAt, r.IssuedAt, r.SentAt, r.Cancelled
+		}
+		out.Commitments = append(out.Commitments, e)
 	}
 	return out, nil
 }
@@ -119,159 +146,169 @@ func (s Service) ListDeliveries(ctx context.Context, q api.DeliveryListQuery) (a
 		return api.DeliveryPage{}, s.refuseList(ctx, api.CommandGetCommitmentDeliveries, err)
 	}
 	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
-	size := kernel.ListSize(q.Limit)
 	f := postgres.DeliveryFilter{Status: q.Status, Pending: q.Pending, CommitmentID: q.CommitmentID, SupplierID: q.SupplierID,
 		OrderID: q.OrderID, Number: q.Number, Search: q.Search}
 	f.From, f.Until = q.Period()
-	var orderIDs []string
-	if err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		rows, err := postgres.ListDeliveries(ctx, exec, scope(ctx), f, sightOf(d, pos, size))
-		for _, r := range rows {
-			orderIDs = append(orderIDs, r.OrderID)
-		}
-		return err
-	}); err != nil {
-		return api.DeliveryPage{}, err
-	}
-	readable, err := s.readableOrders(ctx, orderIDs)
-	if err != nil {
-		return api.DeliveryPage{}, err
-	}
-	var out api.DeliveryPage
-	err = s.Ledger.Read(ctx, api.CommandGetCommitmentDeliveries, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		rows, err := postgres.ListDeliveries(ctx, exec, scope(ctx), f, sightOf(d, pos, size+1))
-		if err != nil {
-			return err
-		}
-		out = api.DeliveryPage{Deliveries: []api.DeliverySummary{}}
-		if len(rows) > size {
-			rows = rows[:size]
-			out.Next = kernel.ListCursor{At: rows[size-1].UpdatedAt, ID: rows[size-1].ID}.String()
-		}
-		for _, r := range rows {
-			e := api.DeliverySummary{DeliveryID: r.ID, Restricted: !readable[r.OrderID], OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt}
-			if !e.Restricted {
-				e.Number, e.Status, e.RowVersion, e.CommitmentID, e.PONumber, e.OrderID = r.Number, r.LatestStatus, version(r.RowVersion), r.CommitmentID, r.PONumber, r.OrderID
-				e.SupplierID, e.LatestVersion, e.HandoverPlace, e.HandedOverAt = r.SupplierID, version(r.LatestVersion), r.HandoverPlace, r.HandedOverAt
-				e.SupplierReference, e.CreatedAt = r.SupplierReference, r.CreatedAt
-				if r.VerifiedVersion > 0 {
-					e.Status, e.VerifiedVersion = api.DeliveryVerified, version(r.VerifiedVersion)
-				}
-				if r.LatestStatus == api.DeliveryRecorded {
-					e.PendingVersion = version(r.LatestVersion)
-				}
+	rows, next, err := listquery.Run(ctx, s.Ledger, listquery.Read[postgres.DeliveryListRow]{Command: api.CommandGetCommitmentDeliveries,
+		Size: kernel.ListSize(q.Limit), After: pos, Filtered: q != (api.DeliveryListQuery{After: q.After, Limit: q.Limit}),
+		List: func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight, ids []string) ([]postgres.DeliveryListRow, error) {
+			by := f
+			by.IDs = ids
+			return postgres.ListDeliveries(ctx, exec, scope(ctx), by, sight)
+		},
+		Judge: func(ctx context.Context, rows []postgres.DeliveryListRow) []bool {
+			orderIDs := make([]string, len(rows))
+			for i, r := range rows {
+				orderIDs[i] = r.OrderID
 			}
-			out.Deliveries = append(out.Deliveries, e)
-		}
-		return nil
+			readable, full := s.readableOrders(ctx, orderIDs), make([]bool, len(rows))
+			for i, r := range rows {
+				full[i] = readable[r.OrderID]
+			}
+			return full
+		},
+		Same: func(judged, now postgres.DeliveryListRow) bool { return judged.OrderID == now.OrderID },
+		Key: func(r postgres.DeliveryListRow) kernel.ListCursor {
+			return kernel.ListCursor{At: r.UpdatedAt, ID: r.ID}
+		},
 	})
 	if err != nil {
 		return api.DeliveryPage{}, err
 	}
+	out := api.DeliveryPage{Deliveries: []api.DeliverySummary{}, Next: next}
+	for _, l := range rows {
+		r := l.Row
+		e := api.DeliverySummary{DeliveryID: r.ID, Restricted: !l.Full, OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt}
+		if l.Full {
+			e.Number, e.Status, e.RowVersion, e.CommitmentID, e.PONumber, e.OrderID = r.Number, r.LatestStatus, version(r.RowVersion), r.CommitmentID, r.PONumber, r.OrderID
+			e.SupplierID, e.LatestVersion, e.HandoverPlace, e.HandedOverAt = r.SupplierID, version(r.LatestVersion), r.HandoverPlace, r.HandedOverAt
+			e.SupplierReference, e.CreatedAt = r.SupplierReference, r.CreatedAt
+			if r.VerifiedVersion > 0 {
+				e.Status, e.VerifiedVersion = api.DeliveryVerified, version(r.VerifiedVersion)
+			}
+			if r.LatestStatus == api.DeliveryRecorded {
+				e.PendingVersion = version(r.LatestVersion)
+			}
+		}
+		out.Deliveries = append(out.Deliveries, e)
+	}
 	return out, nil
+}
+
+// draftRow is a draft of a list with, while it is scanned, the stored draft it is judged on.
+type draftRow struct {
+	postgres.DraftListRow
+	stored *draft.Draft
 }
 
 // ListDrafts returns a page of the drafts the caller sees, most recently prepared first, audited
 // as purchase.draft.list (api/lists.go). A query that fails validation is refused and audited.
 //
-// What purchase.draft.get re-checks of one draft is checked for the drafts of the page before the
-// audited read: that the record is intact, and that the caller reads its order and every supply
-// condition its document binds. A draft passes under the hash its document had then; a draft row
-// never changes but for its voiding, so the hash the audited read finds is the one that was judged.
+// What purchase.draft.get re-checks of one draft is checked for the drafts the list scans: that
+// the record is intact, and that the caller reads its order and every supply condition its
+// document binds. A draft passes under the hash its document had then; a draft row never changes
+// but for its voiding, so the hash the audited read finds is the one that was judged. The drafts
+// of a round are loaded in two statements, and TRD and SUP are asked once each for all of them.
 func (s Service) ListDrafts(ctx context.Context, q api.DraftListQuery) (api.DraftPage, error) {
 	if err := q.Validate(); err != nil {
 		return api.DraftPage{}, s.refuseList(ctx, api.CommandListDrafts, err)
 	}
 	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
-	size := kernel.ListSize(q.Limit)
 	f := postgres.DraftFilter{Status: q.Status, SupplierID: q.SupplierID, OrderID: q.OrderID, Search: q.Search}
 	f.From, f.Until = q.Period()
-	type bound struct {
-		hash, orderID string
-		supply        []supapi.SupplyConditionRef
-	}
-	intact := map[string]bound{}
-	var orderIDs []string
-	var refs []supapi.SupplyConditionRef
-	if err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		sc := scope(ctx)
-		rows, err := postgres.ListDrafts(ctx, exec, sc, f, sightOf(d, pos, size))
-		if err != nil {
-			return err
-		}
-		for _, r := range rows {
-			dr, err := postgres.LoadDraft(ctx, exec, sc, r.ID, postgres.NoLock)
+	rows, next, err := listquery.Run(ctx, s.Ledger, listquery.Read[draftRow]{Command: api.CommandListDrafts,
+		Size: kernel.ListSize(q.Limit), After: pos, Filtered: q != (api.DraftListQuery{After: q.After, Limit: q.Limit}),
+		List: func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight, ids []string) ([]draftRow, error) {
+			by := f
+			by.IDs = ids
+			sc := scope(ctx)
+			rows, err := postgres.ListDrafts(ctx, exec, sc, by, sight)
 			if err != nil {
-				return err
+				return nil, err
 			}
-			if dr == nil || dr.Verify(sc, "/id") != nil {
-				continue
+			out := make([]draftRow, len(rows))
+			for i, r := range rows {
+				out[i].DraftListRow = r
 			}
-			doc, err := dr.Decode()
-			if err != nil {
-				continue
+			if ids != nil {
+				return out, nil // the audited read compares hashes and judges nothing
 			}
-			b := bound{hash: dr.Hash, orderID: dr.OrderID}
-			for _, src := range doc.Sources {
-				b.supply = append(b.supply, supapi.SupplyConditionRef{Kind: src.Kind, ID: src.ID, Revision: src.Revision})
-				if o := src.Origin; o != nil {
-					b.supply = append(b.supply, supapi.SupplyConditionRef{Kind: o.Kind, ID: o.ID, Revision: o.Revision})
+			load := make([]string, len(rows))
+			for i, r := range rows {
+				load[i] = r.ID
+			}
+			stored, err := postgres.LoadDrafts(ctx, exec, sc, load)
+			for i := range out {
+				// A record that is not intact is judged like one that is not there.
+				if dr := stored[out[i].ID]; dr != nil && dr.Verify(sc, "/id") == nil {
+					out[i].stored = dr
 				}
 			}
-			intact[r.ID], orderIDs = b, append(orderIDs, dr.OrderID)
-			for _, ref := range b.supply {
-				if !slices.Contains(refs, ref) {
-					refs = append(refs, ref)
-				}
-			}
-		}
-		return nil
-	}); err != nil {
-		return api.DraftPage{}, err
-	}
-	orders, err := s.readableOrders(ctx, orderIDs)
-	if err != nil {
-		return api.DraftPage{}, err
-	}
-	supply, err := s.resolveSupply(ctx, refs, s.Clock.Now())
-	if err != nil {
-		return api.DraftPage{}, err
-	}
-	reads := func(id, hash string) bool {
-		b, asked := intact[id]
-		if !asked || b.hash != hash || !orders[b.orderID] {
-			return false
-		}
-		for _, ref := range b.supply {
-			if _, ok := supply[ref]; !ok {
-				return false
-			}
-		}
-		return true
-	}
-	var out api.DraftPage
-	err = s.Ledger.Read(ctx, api.CommandListDrafts, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		rows, err := postgres.ListDrafts(ctx, exec, scope(ctx), f, sightOf(d, pos, size+1))
-		if err != nil {
-			return err
-		}
-		out = api.DraftPage{Drafts: []api.DraftSummary{}}
-		if len(rows) > size {
-			rows = rows[:size]
-			out.Next = kernel.ListCursor{At: rows[size-1].PreparedAt, ID: rows[size-1].ID}.String()
-		}
-		for _, r := range rows {
-			e := api.DraftSummary{DraftID: r.ID, Restricted: !reads(r.ID, r.Hash), OwnerActorID: r.OwnerActor, PreparedAt: r.PreparedAt}
-			if !e.Restricted {
-				e.Status, e.RowVersion, e.OrderID, e.OrderRevision, e.SupplierID = r.Status, version(r.RowVersion), r.OrderID, version(r.OrderRevision), r.SupplierID
-				e.Currency, e.LineCount, e.SupplyValidUntil, e.VoidedAt = r.Currency, version(r.LineCount), r.SupplyValidUntil, r.VoidedAt
-			}
-			out.Drafts = append(out.Drafts, e)
-		}
-		return nil
+			return out, err
+		},
+		Judge: s.readableDrafts,
+		Same:  func(judged, now draftRow) bool { return judged.Hash == now.Hash },
+		Key:   func(r draftRow) kernel.ListCursor { return kernel.ListCursor{At: r.PreparedAt, ID: r.ID} },
 	})
 	if err != nil {
 		return api.DraftPage{}, err
 	}
+	out := api.DraftPage{Drafts: []api.DraftSummary{}, Next: next}
+	for _, l := range rows {
+		r := l.Row
+		e := api.DraftSummary{DraftID: r.ID, Restricted: !l.Full, OwnerActorID: r.OwnerActor, PreparedAt: r.PreparedAt}
+		if l.Full {
+			e.Status, e.RowVersion, e.OrderID, e.OrderRevision, e.SupplierID = r.Status, version(r.RowVersion), r.OrderID, version(r.OrderRevision), r.SupplierID
+			e.Currency, e.LineCount, e.SupplyValidUntil, e.VoidedAt = r.Currency, version(r.LineCount), r.SupplyValidUntil, r.VoidedAt
+		}
+		out.Drafts = append(out.Drafts, e)
+	}
 	return out, nil
+}
+
+// readableDrafts says of each scanned draft whether purchase.draft.get would show it to the caller:
+// its record is intact (decided when it was loaded), its document decodes, and the caller reads its
+// order in TRD and every supply condition its document binds in SUP — each asked once for all the
+// drafts. A question that fails leaves the drafts that depend on it unjudged, which is not readable.
+func (s Service) readableDrafts(ctx context.Context, rows []draftRow) []bool {
+	bound := make([][]supapi.SupplyConditionRef, len(rows))
+	var orderIDs []string
+	var refs []supapi.SupplyConditionRef
+	for i, r := range rows {
+		if r.stored == nil {
+			continue
+		}
+		doc, err := r.stored.Decode()
+		if err != nil {
+			continue
+		}
+		bound[i] = []supapi.SupplyConditionRef{}
+		for _, src := range doc.Sources {
+			bound[i] = append(bound[i], supapi.SupplyConditionRef{Kind: src.Kind, ID: src.ID, Revision: src.Revision})
+			if o := src.Origin; o != nil {
+				bound[i] = append(bound[i], supapi.SupplyConditionRef{Kind: o.Kind, ID: o.ID, Revision: o.Revision})
+			}
+		}
+		orderIDs = append(orderIDs, r.OrderID)
+		for _, ref := range bound[i] {
+			if !slices.Contains(refs, ref) {
+				refs = append(refs, ref)
+			}
+		}
+	}
+	orders := s.readableOrders(ctx, orderIDs)
+	supply, err := s.resolveSupply(ctx, refs, s.Clock.Now())
+	if err != nil {
+		supply = nil
+	}
+	full := make([]bool, len(rows))
+	for i, r := range rows {
+		full[i] = bound[i] != nil && orders[r.OrderID]
+		for _, ref := range bound[i] {
+			if _, ok := supply[ref]; !ok {
+				full[i] = false
+			}
+		}
+	}
+	return full
 }

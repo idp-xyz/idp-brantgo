@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/domain/draft"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -40,10 +41,70 @@ func within(w *listquery.Where, column string, from, until *time.Time) {
 	}
 }
 
+// among keeps the rows whose column is one of ids, when ids is not nil.
+func among(w *listquery.Where, column string, ids []string) {
+	if ids != nil {
+		w.Add(column + " = ANY (" + w.Arg(ids) + ")")
+	}
+}
+
+// LoadDrafts returns the drafts ids that exist, each with its lines, in two statements: what
+// LoadDraft returns of each, for the drafts of a page.
+func LoadDrafts(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, ids []string) (map[string]*draft.Draft, error) {
+	out := map[string]*draft.Draft{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := exec.Query(ctx, `SELECT `+draftColumns+` FROM brant_pur.purchase_draft WHERE tenant_id = $1 AND company_id = $2
+		AND draft_id = ANY ($3)`, string(scope.Tenant), string(scope.Company), ids)
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]int{}
+	for rows.Next() {
+		d, n, err := scanDraft(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out[d.ID], counts[d.ID] = d, n
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = exec.Query(ctx, `SELECT draft_id, order_line_id, quantity::text, overbuy::text, source_kind, source_id, source_revision,
+		condition_line_id FROM brant_pur.purchase_draft_line WHERE tenant_id = $1 AND company_id = $2 AND draft_id = ANY ($3)
+		ORDER BY draft_id, line_no`, string(scope.Tenant), string(scope.Company), ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		l, err := scanDraftLine(rows, &id)
+		if err != nil {
+			return nil, err
+		}
+		if d := out[id]; d != nil {
+			d.Lines = append(d.Lines, l)
+		}
+	}
+	for id, d := range out {
+		if len(d.Lines) != counts[id] {
+			// As LoadDraft: a record whose claims are not all there is not intact; Verify refuses it.
+			d.Lines = append(d.Lines, draft.Line{})
+		}
+	}
+	return out, rows.Err()
+}
+
 // DraftFilter narrows a list of drafts; an empty member does not narrow.
 type DraftFilter struct {
 	Status, SupplierID, OrderID, Search string
 	From, Until                         *time.Time
+	// IDs, when not nil, keeps the rows with these IDs: the audited read of a page that was scanned.
+	IDs []string
 }
 
 // DraftListRow is one draft of a list: the stored row without its request and document.
@@ -64,6 +125,7 @@ func ListDrafts(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 		w.Contains(f.Search, "draft_id")
 	}
 	within(&w, "prepared_at", f.From, f.Until)
+	among(&w, "draft_id", f.IDs)
 	w.Sees(s, "owner_actor_id", "owner_team_id")
 	w.After(s, "prepared_at", "draft_id")
 	rows, err := exec.Query(ctx, `SELECT draft_id, status, row_version, order_id, order_revision, supplier_id, currency, line_count,
@@ -86,6 +148,8 @@ func ListDrafts(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 type CommitmentFilter struct {
 	Status, SupplierID, OrderID, DraftID, Number, Search string
 	From, Until                                          *time.Time
+	// IDs, when not nil, keeps the rows with these IDs: the audited read of a page that was scanned.
+	IDs []string
 }
 
 // CommitmentListRow is one commitment of a list: the stored row without its decision's reason,
@@ -111,6 +175,7 @@ func ListCommitments(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 		w.Contains(f.Search, "commitment_id", "po_number")
 	}
 	within(&w, "requested_at", f.From, f.Until)
+	among(&w, "commitment_id", f.IDs)
 	w.Sees(s, "owner_actor_id", "owner_team_id")
 	w.After(s, "updated_at", "commitment_id")
 	rows, err := exec.Query(ctx, `SELECT commitment_id, coalesce(po_number, ''), status, row_version, revision, draft_id, order_id, supplier_id,
@@ -136,6 +201,8 @@ type DeliveryFilter struct {
 	Status, CommitmentID, SupplierID, OrderID, Number, Search string
 	Pending                                                   bool
 	From, Until                                               *time.Time
+	// IDs, when not nil, keeps the rows with these IDs: the audited read of a page that was scanned.
+	IDs []string
 }
 
 // DeliveryListRow is one delivery of a list: the root row, its commitment's purchase order number
@@ -172,6 +239,7 @@ func ListDeliveries(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 		w.Contains(f.Search, "d.delivery_id", "d.number")
 	}
 	within(&w, "v.handed_over_at", f.From, f.Until)
+	among(&w, "d.delivery_id", f.IDs)
 	w.Sees(s, "d.owner_actor_id", "d.owner_team_id")
 	w.After(s, "d.updated_at", "d.delivery_id")
 	rows, err := exec.Query(ctx, `SELECT d.delivery_id, coalesce(d.number, ''), v.status, d.row_version, d.commitment_id, coalesce(c.po_number, ''),
