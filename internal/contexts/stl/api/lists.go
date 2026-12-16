@@ -123,7 +123,9 @@ func period(from, until, fromPath, untilPath string, bound func(string, string) 
 // StatementListQuery asks for a page of settlement statements. Kind is sales (客户对账单) or purchase (供应商对账单),
 // Status confirmed or reversed. CounterpartyID narrows to the statements of one customer or supplier; OrderID to the
 // sales statements of one order and the purchase statements with a line of it; CommitmentID to the purchase
-// statements with a line of one purchase commitment; Number to the statement that has this formal number. From
+// statements with a line of one purchase commitment — never a sales statement, though a sales line records the
+// commitment its goods came from (with Kind sales the page is empty); Number to the statement that has this formal
+// number. From
 // (included) and Until (excluded) bound when the statement was confirmed (UTC timestamps). Search keeps those whose ID
 // or number contains the text, whatever its case. After is the Next of the previous page, empty for the first. Limit
 // is 0 (kernel.DefaultListPage) to kernel.MaxListPage.
