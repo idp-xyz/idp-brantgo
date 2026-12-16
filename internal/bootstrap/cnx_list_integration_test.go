@@ -140,6 +140,24 @@ func newCnxListFixture(t *testing.T) *cnxListFixture {
 	return w
 }
 
+// tamperCertificates runs statements on the certificate revisions as the migrator, in the world's company and with
+// the table's guards lifted for those statements only: what no command does — a revision that no longer matches its
+// hash, a certificate left without its revision.
+func (w *cnxListFixture) tamperCertificates(statements ...string) {
+	w.t.Helper()
+	ctx := context.Background()
+	tx, err := migratorOf(w.t).Begin(ctx)
+	w.must(err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	all := append([]string{"SELECT set_config('app.tenant_id', '" + w.tenant + "', true), set_config('app.company_id', 'company.A', true)",
+		"ALTER TABLE brant_cnx.certificate_revision DISABLE TRIGGER USER"}, statements...)
+	for _, sql := range append(all, "ALTER TABLE brant_cnx.certificate_revision ENABLE TRIGGER USER") {
+		_, err = tx.Exec(ctx, sql)
+		w.must(err)
+	}
+	w.must(tx.Commit(ctx))
+}
+
 // callers are the callers the customs lists are checked for: the clerk and the tax specialist who wrote, two readers
 // of company.A who wrote nothing and whose data scope is their own or their team's, another company, and the AI,
 // system and other-tenant callers.
@@ -183,7 +201,7 @@ func (w *cnxListFixture) refusedAndAudited(command string, n int) {
 	}
 }
 
-func declarationIDs(p cnxapi.DeclarationPage) []string {
+func cnxDeclarationIDs(p cnxapi.DeclarationPage) []string {
 	out := []string{}
 	for _, e := range p.DeclarationCases {
 		out = append(out, e.DeclarationID)
@@ -191,7 +209,7 @@ func declarationIDs(p cnxapi.DeclarationPage) []string {
 	return out
 }
 
-func bundleIDs(p cnxapi.BundlePage) []string {
+func cnxBundleIDs(p cnxapi.BundlePage) []string {
 	out := []string{}
 	for _, e := range p.DocumentBundles {
 		out = append(out, e.BundleID)
@@ -199,7 +217,7 @@ func bundleIDs(p cnxapi.BundlePage) []string {
 	return out
 }
 
-func certificateIDs(p cnxapi.CertificatePage) []string {
+func cnxCertificateIDs(p cnxapi.CertificatePage) []string {
 	out := []string{}
 	for _, e := range p.Certificates {
 		out = append(out, e.CertificateID)
@@ -218,11 +236,11 @@ func TestDeclarationAndBundleListsFollowTheReadsByID(t *testing.T) {
 	a, b, c := w.decl["a"], w.decl["b"], w.decl["c"]
 	declarations := func(ctx context.Context, q cnxapi.DeclarationListQuery) []string {
 		t.Helper()
-		return listedIDs(t, ctx, w.cnx.ListDeclarations, q, declarationIDs)
+		return scListedIDs(t, ctx, w.cnx.ListDeclarations, q, cnxDeclarationIDs)
 	}
 	bundles := func(ctx context.Context, q cnxapi.BundleListQuery) []string {
 		t.Helper()
-		return listedIDs(t, ctx, w.cnx.ListBundles, q, bundleIDs)
+		return scListedIDs(t, ctx, w.cnx.ListBundles, q, cnxBundleIDs)
 	}
 	allDeclarations := func(ctx context.Context) []string { return declarations(ctx, cnxapi.DeclarationListQuery{}) }
 	allBundles := func(ctx context.Context) []string { return bundles(ctx, cnxapi.BundleListQuery{}) }
@@ -341,7 +359,7 @@ func TestDeclarationAndBundleListsFollowTheReadsByID(t *testing.T) {
 	// this pass) and a new one is opened: no case twice, none of the others missed.
 	first, err := w.cnx.ListDeclarations(w.doc, cnxapi.DeclarationListQuery{Limit: 1})
 	w.must(err)
-	if got := declarationIDs(first); !slices.Equal(got, []string{a}) || first.Next == "" {
+	if got := cnxDeclarationIDs(first); !slices.Equal(got, []string{a}) || first.Next == "" {
 		t.Fatalf("the first page %v, next %q", got, first.Next)
 	}
 	_, err = w.cnx.ConfirmDeclaration(w.doc, cnxapi.ConfirmDeclaration{IdempotencyKey: w.key(), DeclarationID: c, ExpectedVersion: 1, Version: 1})
@@ -350,14 +368,14 @@ func TestDeclarationAndBundleListsFollowTheReadsByID(t *testing.T) {
 	fresh, err := w.cnx.PrepareDeclaration(w.doc, cnxapi.PrepareDeclaration{IdempotencyKey: w.key(), ExportLotID: "lot.d", CodeTableVersion: codeTable,
 		Items: items("d1")})
 	w.must(err)
-	met, next := declarationIDs(first), first.Next
+	met, next := cnxDeclarationIDs(first), first.Next
 	for next != "" {
 		p, err := w.cnx.ListDeclarations(w.doc, cnxapi.DeclarationListQuery{Limit: 1, After: next})
 		w.must(err)
 		if len(p.DeclarationCases) != 1 {
 			t.Fatalf("a page of %d after %q", len(p.DeclarationCases), next)
 		}
-		met, next = append(met, declarationIDs(p)...), p.Next
+		met, next = append(met, cnxDeclarationIDs(p)...), p.Next
 	}
 	if !slices.Equal(met, []string{a, b}) {
 		t.Errorf("paging met %v, want %v (lot.c's case changed, lot.d's is new: both are before the first page now)", met, []string{a, b})
@@ -408,7 +426,7 @@ func TestCertificateListFollowsTheReadByID(t *testing.T) {
 	de, us, expired, pref := w.cert["de"], w.cert["us"], w.cert["expired"], w.cert["pref"]
 	list := func(ctx context.Context, q cnxapi.CertificateListQuery) []string {
 		t.Helper()
-		return listedIDs(t, ctx, w.cnx.ListCertificates, q, certificateIDs)
+		return scListedIDs(t, ctx, w.cnx.ListCertificates, q, cnxCertificateIDs)
 	}
 	all := func(ctx context.Context) []string { return list(ctx, cnxapi.CertificateListQuery{}) }
 	sameSight(t, "certificate", w.callers(), []string{de, us, expired, pref}, all, func(ctx context.Context, id string) error {
@@ -428,7 +446,8 @@ func TestCertificateListFollowsTheReadByID(t *testing.T) {
 		if e.Kind != v.Kind || e.CurrentRevision != v.CurrentRevision || e.RowVersion != v.RowVersion || e.State != v.State ||
 			!e.RegisteredAt.Equal(v.RegisteredAt) || !e.UpdatedAt.Equal(v.UpdatedAt) || e.CheckedAt.IsZero() || r.Revision != v.CurrentRevision ||
 			e.Number != r.Number || e.Issuer != r.Issuer || e.Market != r.Market || e.ObjectKind != r.Object.Kind || e.ObjectID != r.Object.ID ||
-			!e.ValidFrom.Equal(r.ValidFrom) || !e.ValidUntil.Equal(r.ValidUntil) || e.AgreementCode != r.AgreementCode {
+			!e.ValidFrom.Equal(r.ValidFrom) || !e.ValidUntil.Equal(r.ValidUntil) || e.AgreementCode != r.AgreementCode || !e.Intact ||
+			e.NotIntactReason != "" {
 			t.Errorf("the entry %+v is not what the read by ID shows: %+v", e, v)
 		}
 	}
@@ -478,7 +497,7 @@ func TestCertificateListFollowsTheReadByID(t *testing.T) {
 	w.must(err)
 	second, err := w.cnx.ListCertificates(w.doc, cnxapi.CertificateListQuery{Limit: 2, After: first.Next})
 	w.must(err)
-	if !slices.Equal(certificateIDs(first), whole[:2]) || first.Next == "" || !slices.Equal(certificateIDs(second), whole[2:]) || second.Next != "" {
+	if !slices.Equal(cnxCertificateIDs(first), whole[:2]) || first.Next == "" || !slices.Equal(cnxCertificateIDs(second), whole[2:]) || second.Next != "" {
 		t.Errorf("pages %+v then %+v", first, second)
 	}
 
@@ -493,4 +512,101 @@ func TestCertificateListFollowsTheReadByID(t *testing.T) {
 	_, err = w.cnx.ListCertificates(w.none, cnxapi.CertificateListQuery{})
 	w.want(err, kernel.CodePermissionDenied)
 	w.refusedAndAudited(cnxapi.CommandCertificates, len(bad))
+}
+
+// One certificate that cannot be verified never makes the certificate list unusable (the lead's decision in the
+// review round). A certificate whose current revision no longer matches its hash, and one left without its revision,
+// are listed as entries that say they are not intact, with what their own rows hold and nothing a revision states;
+// the page they are on, and the page whose lookahead row they are, are answered; the filters on the certificate's own
+// row keep them and the filters on what a revision states do not, and a page such a certificate is left out of is
+// filled from the rows after it. The read by ID refuses the one whose revision is not intact and answers the one
+// without a revision with no revision and no state.
+func TestACertificateThatIsNotIntactIsListedAsSuch(t *testing.T) {
+	w := newCnxListFixture(t)
+	de, us, expired, pref := w.cert["de"], w.cert["us"], w.cert["expired"], w.cert["pref"]
+	w.tamperCertificates("UPDATE brant_cnx.certificate_revision SET document_sha256 = repeat('0', 64) WHERE certificate_id = '"+expired+"'",
+		"DELETE FROM brant_cnx.certificate_revision WHERE certificate_id = '"+de+"'")
+	whole := []string{us, pref, expired, de}
+	page, err := w.cnx.ListCertificates(w.doc, cnxapi.CertificateListQuery{})
+	w.must(err)
+	if got := cnxCertificateIDs(page); !slices.Equal(got, whole) {
+		t.Fatalf("the list is %v, want %v", got, whole)
+	}
+	for i, want := range []struct {
+		intact bool
+		reason string
+		number string
+	}{{true, "", "SYN-CO-US"}, {true, "", "SYN-PCO-1"}, {false, "A certificate revision is not intact", "SYN-CO-OLD"},
+		{false, "A certificate stands on no revision", "SYN-CO-DE"}} {
+		e := page.Certificates[i]
+		if e.Intact != want.intact || e.NotIntactReason != want.reason || e.Number != want.number || e.Issuer == "" || e.Kind == "" ||
+			e.CurrentRevision < 1 || e.RowVersion < 1 || e.RegisteredAt.IsZero() || e.UpdatedAt.IsZero() || e.CheckedAt.IsZero() {
+			t.Errorf("entry %d is %+v, want intact %v (%s)", i, e, want.intact, want.reason)
+		}
+		ofRevision := e.Market != "" || e.ObjectKind != "" || e.ObjectID != "" || !e.ValidFrom.IsZero() || !e.ValidUntil.IsZero() || e.State != "" ||
+			e.AgreementCode != ""
+		if !want.intact && ofRevision {
+			t.Errorf("an entry that is not intact states what a revision states: %+v", e)
+		}
+		if want.intact && (e.Market == "" || e.ObjectKind == "" || e.ValidFrom.IsZero() || e.ValidUntil.IsZero() || e.State == "") {
+			t.Errorf("an intact entry does not state its revision: %+v", e)
+		}
+	}
+	// Every page is answered, whichever row of it — the lookahead row included — is not intact.
+	for _, size := range []int{1, 2, 3} {
+		met, next := []string{}, ""
+		for {
+			p, err := w.cnx.ListCertificates(w.doc, cnxapi.CertificateListQuery{Limit: size, After: next})
+			if err != nil {
+				t.Fatalf("pages of %d after %q: %v", size, next, err)
+			}
+			met, next = append(met, cnxCertificateIDs(p)...), p.Next
+			if next == "" {
+				break
+			}
+		}
+		if !slices.Equal(met, whole) {
+			t.Errorf("pages of %d met %v, want %v", size, met, whole)
+		}
+	}
+	// The certificate's own row answers kind, number and q; only a revision answers market and object.
+	for _, x := range []struct {
+		q    cnxapi.CertificateListQuery
+		want []string
+	}{
+		{cnxapi.CertificateListQuery{Kind: cnxapi.CertificateOfOrigin}, []string{us, expired, de}},
+		{cnxapi.CertificateListQuery{Number: "SYN-CO-OLD"}, []string{expired}},
+		{cnxapi.CertificateListQuery{Number: "SYN-CO-DE"}, []string{de}},
+		{cnxapi.CertificateListQuery{Search: "co-d"}, []string{de}},
+		{cnxapi.CertificateListQuery{Search: "syn"}, whole},
+		{cnxapi.CertificateListQuery{Market: "DE"}, []string{}},
+		{cnxapi.CertificateListQuery{Market: "JP"}, []string{pref}},
+		{cnxapi.CertificateListQuery{ObjectKind: cnxapi.ObjectSkuSpec}, []string{pref}},
+		{cnxapi.CertificateListQuery{ObjectKind: cnxapi.ObjectExportLot, ObjectID: "lot.a"}, []string{us}},
+		{cnxapi.CertificateListQuery{Kind: cnxapi.CertificateOfOrigin, Market: "DE"}, []string{}},
+		{cnxapi.CertificateListQuery{Number: "SYN-CO-OLD", ObjectKind: cnxapi.ObjectSkuSpec}, []string{}},
+	} {
+		p, err := w.cnx.ListCertificates(w.doc, x.q)
+		if err != nil || !slices.Equal(cnxCertificateIDs(p), x.want) || p.Next != "" {
+			t.Errorf("%+v lists %v next %q (%v), want %v", x.q, cnxCertificateIDs(p), p.Next, err, x.want)
+		}
+	}
+	// A page of one that the certificates left out would have emptied is filled from the rows after them, and ends.
+	for _, q := range []cnxapi.CertificateListQuery{{ObjectKind: cnxapi.ObjectSkuSpec, Limit: 1}, {Market: "DE", Limit: 1}} {
+		p, err := w.cnx.ListCertificates(w.doc, q)
+		want := []string{pref}
+		if q.Market != "" {
+			want = []string{}
+		}
+		if err != nil || !slices.Equal(cnxCertificateIDs(p), want) || p.Next != "" {
+			t.Errorf("%+v lists %v next %q (%v), want %v and no next", q, cnxCertificateIDs(p), p.Next, err, want)
+		}
+	}
+	// The reads by ID: every revision is verified there.
+	_, err = w.cnx.GetCertificate(w.doc, expired)
+	wantRefused(t, "the read by ID of a certificate whose revision is not intact", err, kernel.CodeReferenceInvalid, "/id")
+	bare, err := w.cnx.GetCertificate(w.doc, de)
+	if err != nil || len(bare.Revisions) != 0 || bare.State != "" || bare.CurrentRevision != 1 {
+		t.Errorf("the read by ID of a certificate without its revision: %+v %v", bare, err)
+	}
 }

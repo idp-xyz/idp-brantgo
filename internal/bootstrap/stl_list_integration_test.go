@@ -29,7 +29,9 @@ import (
 //	fund records  fund.eve (eve, receipt of customer.2), fund.solo (solo, receipt of customer.solo), fund.pay (lead,
 //	              payment to supplier.sa in CNY), fund.fx (eve, conversion of fund.eve), fund.lead (lead, receipt of
 //	              customer.1 with a difference, resolved), fund.rev (solo, receipt, reversed)
-//	credit notes  cn.solo (solo, requested), cn.lead (lead, return, confirmed), cn.eve (eve, price allowance, rejected)
+//	credit notes  cn.solo (solo, requested), cn.cross (requested by eve, of team east, on the lead's statement st.lead:
+//	              the note's owner is not its statement's), cn.lead (lead, return, confirmed), cn.eve (eve, price
+//	              allowance, rejected)
 //	charges       ch.solo (solo, an internal estimate, order.sa), ch.lead (lead, billed and confirmed, order.sa),
 //	              ch.eve (eve, billed, shipment.sb of order.sb)
 //
@@ -78,6 +80,7 @@ func newStlListFixture(t *testing.T) *stlListFixture {
 	w.orders.put(sb)
 	w.ful.shipped(sb, "shipment.sb", "30", "30000", time.Now().Add(-36*time.Hour))
 	w.ful.shipped(sb, "shipment.rev", "20", "20000", time.Now().Add(-30*time.Hour))
+	w.ful.shipped(sb, "shipment.new", "1", "1000", time.Now().Add(-6*time.Hour)) // settled by no statement of the fixture
 	w.pur.bought(sb, "commitment.sb", "supplier.sb", "delivery.sb", "50", "150000")
 
 	confirm := func(ctx context.Context, cmd stlapi.ConfirmSettlement) {
@@ -121,6 +124,7 @@ func newStlListFixture(t *testing.T) *stlListFixture {
 	credit(w.lead, "cn.lead", "st.lead", "order.sa", stlapi.CreditReturn, "10.00")
 	credit(w.eve, "cn.eve", "st.eve", "order.sb", stlapi.CreditPriceAllowance, "5.00")
 	w.soloCredit("cn.solo")
+	credit(w.eve, "cn.cross", "st.lead", "order.sa", stlapi.CreditPriceAllowance, "2.00")
 
 	charge := func(ctx context.Context, cmd stlapi.RecordCharge) {
 		t.Helper()
@@ -170,8 +174,25 @@ func (w *stlListFixture) soloCredit(id string) {
 	w.must(err)
 }
 
-// listedIDs asks list for the whole page of q as ctx and returns its IDs in order.
-func listedIDs[Q, P any](t *testing.T, ctx context.Context, list func(context.Context, Q) (P, error), q Q, ids func(P) []string) []string {
+// stlTampered runs statements on table as the migrator, in the world's company and with the table's guards lifted
+// for those statements only: a state of stored rows no command reaches on purpose (two rows changed at one instant).
+func stlTampered(w *world, table string, statements ...string) {
+	w.t.Helper()
+	ctx := context.Background()
+	tx, err := migratorOf(w.t).Begin(ctx)
+	w.must(err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	all := append([]string{"SELECT set_config('app.tenant_id', '" + w.tenant + "', true), set_config('app.company_id', 'company.A', true)",
+		"ALTER TABLE " + table + " DISABLE TRIGGER USER"}, statements...)
+	for _, sql := range append(all, "ALTER TABLE "+table+" ENABLE TRIGGER USER") {
+		_, err = tx.Exec(ctx, sql)
+		w.must(err)
+	}
+	w.must(tx.Commit(ctx))
+}
+
+// scListedIDs asks list for the whole page of q as ctx and returns its IDs in order.
+func scListedIDs[Q, P any](t *testing.T, ctx context.Context, list func(context.Context, Q) (P, error), q Q, ids func(P) []string) []string {
 	t.Helper()
 	p, err := list(ctx, q)
 	if err != nil {
@@ -180,7 +201,7 @@ func listedIDs[Q, P any](t *testing.T, ctx context.Context, list func(context.Co
 	return ids(p)
 }
 
-func statementIDs(p stlapi.StatementPage) []string {
+func stlStatementIDs(p stlapi.StatementPage) []string {
 	out := []string{}
 	for _, e := range p.Statements {
 		out = append(out, e.StatementID)
@@ -188,7 +209,7 @@ func statementIDs(p stlapi.StatementPage) []string {
 	return out
 }
 
-func receivableIDs(p stlapi.ReceivablePage) []string {
+func stlReceivableIDs(p stlapi.ReceivablePage) []string {
 	out := []string{}
 	for _, e := range p.Receivables {
 		out = append(out, e.StatementID)
@@ -196,7 +217,7 @@ func receivableIDs(p stlapi.ReceivablePage) []string {
 	return out
 }
 
-func payableIDs(p stlapi.PayablePage) []string {
+func stlPayableIDs(p stlapi.PayablePage) []string {
 	out := []string{}
 	for _, e := range p.Payables {
 		out = append(out, e.StatementID)
@@ -204,7 +225,7 @@ func payableIDs(p stlapi.PayablePage) []string {
 	return out
 }
 
-func fundIDs(p stlapi.FundRecordPage) []string {
+func stlFundIDs(p stlapi.FundRecordPage) []string {
 	out := []string{}
 	for _, e := range p.FundRecords {
 		out = append(out, e.FundRecordID)
@@ -212,7 +233,7 @@ func fundIDs(p stlapi.FundRecordPage) []string {
 	return out
 }
 
-func creditNoteIDs(p stlapi.CreditNotePage) []string {
+func stlCreditNoteIDs(p stlapi.CreditNotePage) []string {
 	out := []string{}
 	for _, e := range p.CreditNotes {
 		out = append(out, e.CreditNoteID)
@@ -220,7 +241,7 @@ func creditNoteIDs(p stlapi.CreditNotePage) []string {
 	return out
 }
 
-func chargeIDs(p stlapi.ChargePage) []string {
+func stlChargeIDs(p stlapi.ChargePage) []string {
 	out := []string{}
 	for _, e := range p.Charges {
 		out = append(out, e.ChargeID)
@@ -236,8 +257,8 @@ func (w *stlListFixture) callers() []listCaller {
 		otherCallers(w.world, "stl", stlReaders)...)
 }
 
-// expectLists fails unless list answers each named caller the IDs it is to see, in order.
-func expectLists(t *testing.T, what string, callers []listCaller, list func(context.Context) []string, want map[string][]string) {
+// scExpectLists fails unless list answers each named caller the IDs it is to see, in order.
+func scExpectLists(t *testing.T, what string, callers []listCaller, list func(context.Context) []string, want map[string][]string) {
 	t.Helper()
 	for _, c := range callers {
 		w, ok := want[c.name]
@@ -281,7 +302,7 @@ func TestStatementListFollowsTheReadByID(t *testing.T) {
 	universe := []string{"st.lead", "st.eve", "st.solo", "st.p.lead", "st.p.eve", "st.rev"}
 	list := func(ctx context.Context, q stlapi.StatementListQuery) []string {
 		t.Helper()
-		return listedIDs(t, ctx, w.stl.ListStatements, q, statementIDs)
+		return scListedIDs(t, ctx, w.stl.ListStatements, q, stlStatementIDs)
 	}
 	all := func(ctx context.Context) []string { return list(ctx, stlapi.StatementListQuery{}) }
 	sameSight(t, "statement", callers, universe, all, func(ctx context.Context, id string) error {
@@ -289,7 +310,7 @@ func TestStatementListFollowsTheReadByID(t *testing.T) {
 		return err
 	})
 	whole := []string{"st.eve", "st.lead", "st.rev", "st.solo", "st.p.eve", "st.p.lead"}
-	expectLists(t, "statements", callers, all, map[string][]string{
+	scExpectLists(t, "statements", callers, all, map[string][]string{
 		"the lead": whole, "the east owner": whole, "treasury": whole, "a system actor": whole,
 		"an own-scope owner":           {"st.solo"},
 		"the east team":                {"st.eve", "st.p.eve"},
@@ -326,7 +347,7 @@ func TestStatementListFollowsTheReadByID(t *testing.T) {
 	for _, e := range page.Statements {
 		byID[e.StatementID] = e
 	}
-	if e := byID["st.lead"]; e.Kind != stlapi.StatementSales || e.Status != stlapi.StatementConfirmed || e.Version != 3 || e.CounterpartyID != "customer.1" ||
+	if e := byID["st.lead"]; e.Kind != stlapi.StatementSales || e.Status != stlapi.StatementConfirmed || e.Version != 4 || e.CounterpartyID != "customer.1" ||
 		e.OrderID != "order.sa" || e.Currency != "USD" || e.MinorUnits != 2 || e.AmountMinor != "60000" || e.NetMinor != "60000" || e.TaxMinor != "0" ||
 		e.ShippedAt.IsZero() || e.ConfirmedBy.ID != "stl.lead" || !e.UpdatedAt.After(e.ConfirmedAt) || len(e.OrderIDs) != 0 || len(e.CommitmentIDs) != 0 {
 		t.Errorf("st.lead is listed %+v", e)
@@ -382,27 +403,30 @@ func TestStatementListFollowsTheReadByID(t *testing.T) {
 		t.Errorf("an own-scope actor lists the lead's statement by its number: %v", got)
 	}
 
-	// Paging: two at a time to the end, while a statement not yet met changes (it moves to the front and is not
-	// met in this pass) and a new one is confirmed: no statement twice, none of the others missed.
+	// Paging: two at a time to the end, while a statement not yet met changes (a credit note is requested on st.solo:
+	// it moves to the front and is not met in this pass) and a new one is confirmed (st.new, of shipment.new): no
+	// statement twice, none of the others missed.
 	first, err := w.stl.ListStatements(w.lead, stlapi.StatementListQuery{Limit: 2})
 	w.must(err)
-	if got := statementIDs(first); !slices.Equal(got, whole[:2]) || first.Next == "" {
+	if got := stlStatementIDs(first); !slices.Equal(got, whole[:2]) || first.Next == "" {
 		t.Fatalf("the first page %v, next %q", got, first.Next)
 	}
 	w.soloCredit("cn.solo.2")
-	met, next := statementIDs(first), first.Next
+	_, err = w.stl.ConfirmSettlement(w.eve, salesCmd(w.key(), "st.new", "shipment.new"))
+	w.must(err)
+	met, next := stlStatementIDs(first), first.Next
 	for next != "" {
 		p, err := w.stl.ListStatements(w.lead, stlapi.StatementListQuery{Limit: 2, After: next})
 		w.must(err)
 		if len(p.Statements) == 0 || len(p.Statements) > 2 {
 			t.Fatalf("a page of %d after %q", len(p.Statements), next)
 		}
-		met, next = append(met, statementIDs(p)...), p.Next
+		met, next = append(met, stlStatementIDs(p)...), p.Next
 	}
 	if want := []string{"st.eve", "st.lead", "st.rev", "st.p.eve", "st.p.lead"}; !slices.Equal(met, want) {
-		t.Errorf("paging met %v, want %v (st.solo changed and moved to the front)", met, want)
+		t.Errorf("paging met %v, want %v (st.solo changed, st.new is new: both are before the first page now)", met, want)
 	}
-	if got := all(w.lead); !slices.Equal(got, []string{"st.solo", "st.eve", "st.lead", "st.rev", "st.p.eve", "st.p.lead"}) {
+	if got := all(w.lead); !slices.Equal(got, []string{"st.new", "st.solo", "st.eve", "st.lead", "st.rev", "st.p.eve", "st.p.lead"}) {
 		t.Errorf("after the change the list is %v", got)
 	}
 
@@ -432,11 +456,11 @@ func TestReceivableAndPayableListsFollowTheReadsByID(t *testing.T) {
 	universe := []string{"st.lead", "st.eve", "st.solo", "st.p.lead", "st.p.eve", "st.rev"}
 	receivables := func(ctx context.Context, q stlapi.BalanceListQuery) []string {
 		t.Helper()
-		return listedIDs(t, ctx, w.stl.ListReceivables, q, receivableIDs)
+		return scListedIDs(t, ctx, w.stl.ListReceivables, q, stlReceivableIDs)
 	}
 	payables := func(ctx context.Context, q stlapi.BalanceListQuery) []string {
 		t.Helper()
-		return listedIDs(t, ctx, w.stl.ListPayables, q, payableIDs)
+		return scListedIDs(t, ctx, w.stl.ListPayables, q, stlPayableIDs)
 	}
 	allReceivables := func(ctx context.Context) []string { return receivables(ctx, stlapi.BalanceListQuery{}) }
 	allPayables := func(ctx context.Context) []string { return payables(ctx, stlapi.BalanceListQuery{}) }
@@ -451,13 +475,13 @@ func TestReceivableAndPayableListsFollowTheReadsByID(t *testing.T) {
 		return err
 	})
 	sales := []string{"st.eve", "st.lead", "st.rev", "st.solo"}
-	expectLists(t, "receivables", callers, allReceivables, map[string][]string{
+	scExpectLists(t, "receivables", callers, allReceivables, map[string][]string{
 		"the lead": sales, "the east owner": sales, "a system actor": sales,
 		"an own-scope owner": {"st.solo"}, "the east team": {"st.eve"}, "the lead's team": {"st.lead", "st.rev"},
 		"an AI actor of the east team": {"st.eve"}, "another company": {}, "another tenant": {},
 	})
 	purchases := []string{"st.p.eve", "st.p.lead"}
-	expectLists(t, "payables", callers, allPayables, map[string][]string{
+	scExpectLists(t, "payables", callers, allPayables, map[string][]string{
 		"the lead": purchases, "the east owner": purchases, "a system actor": purchases,
 		"an own-scope owner": {}, "the east team": {"st.p.eve"}, "the lead's team": {"st.p.lead"},
 		"an AI actor of the east team": {"st.p.eve"}, "another company": {}, "another tenant": {},
@@ -627,7 +651,7 @@ func TestFundRecordListFollowsTheReadByID(t *testing.T) {
 	universe := []string{"fund.lead", "fund.eve", "fund.solo", "fund.pay", "fund.fx", "fund.rev"}
 	list := func(ctx context.Context, q stlapi.FundRecordListQuery) []string {
 		t.Helper()
-		return listedIDs(t, ctx, w.stl.ListFundRecords, q, fundIDs)
+		return scListedIDs(t, ctx, w.stl.ListFundRecords, q, stlFundIDs)
 	}
 	all := func(ctx context.Context) []string { return list(ctx, stlapi.FundRecordListQuery{}) }
 	sameSight(t, "fund record", callers, universe, all, func(ctx context.Context, id string) error {
@@ -635,7 +659,7 @@ func TestFundRecordListFollowsTheReadByID(t *testing.T) {
 		return err
 	})
 	whole := []string{"fund.rev", "fund.lead", "fund.fx", "fund.pay", "fund.solo", "fund.eve"}
-	expectLists(t, "fund records", callers, all, map[string][]string{
+	scExpectLists(t, "fund records", callers, all, map[string][]string{
 		"the lead": whole, "the east owner": whole, "the credit manager": whole, "a system actor": whole,
 		"an own-scope owner":           {"fund.rev", "fund.solo"},
 		"the east team":                {"fund.fx", "fund.eve"},
@@ -725,14 +749,14 @@ func TestFundRecordListFollowsTheReadByID(t *testing.T) {
 	_, err = w.stl.ReverseFund(w.treasury2, stlapi.ReverseFund{IdempotencyKey: w.key(), FundRecordID: "fund.solo", ExpectedVersion: 1,
 		Reason: "银行退回（合成）", EvidenceIDs: []string{w.advice}})
 	w.must(err)
-	met, next := fundIDs(first), first.Next
+	met, next := stlFundIDs(first), first.Next
 	for next != "" {
 		p, err := w.stl.ListFundRecords(w.lead, stlapi.FundRecordListQuery{Limit: 2, After: next})
 		w.must(err)
 		if len(p.FundRecords) == 0 {
 			t.Fatalf("an empty page after %q", next)
 		}
-		met, next = append(met, fundIDs(p)...), p.Next
+		met, next = append(met, stlFundIDs(p)...), p.Next
 	}
 	if want := []string{"fund.rev", "fund.lead", "fund.fx", "fund.pay", "fund.eve"}; !slices.Equal(met, want) {
 		t.Errorf("paging met %v, want %v (fund.solo changed, fund.new is new: both are before the first page now)", met, want)
@@ -764,15 +788,17 @@ func TestCreditNoteAndChargeListsFollowTheReadsByID(t *testing.T) {
 	callers := w.callers()
 	notes := func(ctx context.Context, q stlapi.CreditNoteListQuery) []string {
 		t.Helper()
-		return listedIDs(t, ctx, w.stl.ListCreditNotes, q, creditNoteIDs)
+		return scListedIDs(t, ctx, w.stl.ListCreditNotes, q, stlCreditNoteIDs)
 	}
 	charges := func(ctx context.Context, q stlapi.ChargeListQuery) []string {
 		t.Helper()
-		return listedIDs(t, ctx, w.stl.ListCharges, q, chargeIDs)
+		return scListedIDs(t, ctx, w.stl.ListCharges, q, stlChargeIDs)
 	}
 	allNotes := func(ctx context.Context) []string { return notes(ctx, stlapi.CreditNoteListQuery{}) }
 	allCharges := func(ctx context.Context) []string { return charges(ctx, stlapi.ChargeListQuery{}) }
-	sameSight(t, "credit note", callers, []string{"cn.lead", "cn.eve", "cn.solo"}, allNotes, func(ctx context.Context, id string) error {
+	// cn.cross is eve's note on the lead's statement: whoever sees eve sees the note, whether or not they see the
+	// statement, and whoever sees only the lead does not.
+	sameSight(t, "credit note", callers, []string{"cn.lead", "cn.eve", "cn.solo", "cn.cross"}, allNotes, func(ctx context.Context, id string) error {
 		_, err := w.stl.GetCreditNote(ctx, id)
 		return err
 	})
@@ -780,14 +806,26 @@ func TestCreditNoteAndChargeListsFollowTheReadsByID(t *testing.T) {
 		_, err := w.stl.GetCharge(ctx, id)
 		return err
 	})
-	wholeNotes := []string{"cn.eve", "cn.lead", "cn.solo"}
-	expectLists(t, "credit notes", callers, allNotes, map[string][]string{
+	wholeNotes := []string{"cn.eve", "cn.lead", "cn.cross", "cn.solo"}
+	scExpectLists(t, "credit notes", callers, allNotes, map[string][]string{
 		"the lead": wholeNotes, "the east owner": wholeNotes, "the credit manager": wholeNotes, "a system actor": wholeNotes,
-		"an own-scope owner": {"cn.solo"}, "the east team": {"cn.eve"}, "the lead's team": {"cn.lead"},
-		"an AI actor of the east team": {"cn.eve"}, "another company": {}, "another tenant": {},
+		"an own-scope owner": {"cn.solo"}, "the east team": {"cn.eve", "cn.cross"}, "the lead's team": {"cn.lead"},
+		"an AI actor of the east team": {"cn.eve", "cn.cross"}, "another company": {}, "another tenant": {},
 	})
+	for _, c := range []struct {
+		name      string
+		ctx       context.Context
+		statement bool
+		note      bool
+	}{{"the east team", w.ann, false, true}, {"the lead's team", w.mate, true, false}} {
+		_, errStatement := w.stl.GetStatement(c.ctx, "st.lead")
+		_, errNote := w.stl.GetCreditNote(c.ctx, "cn.cross")
+		if (errStatement == nil) != c.statement || (errNote == nil) != c.note {
+			t.Errorf("%s reads st.lead: %v, and eve's credit note on it: %v", c.name, errStatement, errNote)
+		}
+	}
 	wholeCharges := []string{"ch.eve", "ch.lead", "ch.solo"}
-	expectLists(t, "charges", callers, allCharges, map[string][]string{
+	scExpectLists(t, "charges", callers, allCharges, map[string][]string{
 		"the lead": wholeCharges, "the east owner": wholeCharges, "treasury": wholeCharges, "a system actor": wholeCharges,
 		"an own-scope owner": {"ch.solo"}, "the east team": {"ch.eve"}, "the lead's team": {"ch.lead"},
 		"an AI actor of the east team": {"ch.eve"}, "another company": {}, "another tenant": {},
@@ -817,9 +855,13 @@ func TestCreditNoteAndChargeListsFollowTheReadsByID(t *testing.T) {
 	if e := np.CreditNotes[0]; e.Status != stlapi.CreditRejected || e.Number != "" || e.CounterpartyID != "customer.2" || e.DecidedAt.IsZero() {
 		t.Errorf("cn.eve is listed %+v", e)
 	}
-	if e := np.CreditNotes[2]; e.Status != stlapi.CreditRequested || e.Number != "" || e.DecidedBy != (kernel.ActorRef{}) || !e.DecidedAt.IsZero() ||
-		!e.UpdatedAt.Equal(e.RequestedAt) {
+	if e := np.CreditNotes[3]; e.CreditNoteID != "cn.solo" || e.Status != stlapi.CreditRequested || e.Number != "" ||
+		e.DecidedBy != (kernel.ActorRef{}) || !e.DecidedAt.IsZero() || !e.UpdatedAt.Equal(e.RequestedAt) {
 		t.Errorf("cn.solo is listed %+v", e)
+	}
+	if e := np.CreditNotes[2]; e.CreditNoteID != "cn.cross" || e.Status != stlapi.CreditRequested || e.StatementID != "st.lead" ||
+		e.OrderID != "order.sa" || e.CounterpartyID != "customer.1" || e.RequestedBy.ID != "stl.eve" || e.AmountMinor != "200" {
+		t.Errorf("cn.cross is listed %+v", e)
 	}
 	cp, err := w.stl.ListCharges(w.lead, stlapi.ChargeListQuery{})
 	w.must(err)
@@ -866,18 +908,20 @@ func TestCreditNoteAndChargeListsFollowTheReadsByID(t *testing.T) {
 		want []string
 	}{
 		{stlapi.CreditNoteListQuery{Kind: stlapi.CreditReturn}, []string{"cn.lead"}},
-		{stlapi.CreditNoteListQuery{Kind: stlapi.CreditPriceAllowance}, []string{"cn.eve", "cn.solo"}},
+		{stlapi.CreditNoteListQuery{Kind: stlapi.CreditPriceAllowance}, []string{"cn.eve", "cn.cross", "cn.solo"}},
 		{stlapi.CreditNoteListQuery{Kind: stlapi.CreditClaim}, []string{}},
-		{stlapi.CreditNoteListQuery{Status: stlapi.CreditRequested}, []string{"cn.solo"}},
+		{stlapi.CreditNoteListQuery{Status: stlapi.CreditRequested}, []string{"cn.cross", "cn.solo"}},
 		{stlapi.CreditNoteListQuery{Status: stlapi.CreditRejected}, []string{"cn.eve"}},
 		{stlapi.CreditNoteListQuery{StatementID: "st.solo"}, []string{"cn.solo"}},
+		{stlapi.CreditNoteListQuery{StatementID: "st.lead"}, []string{"cn.lead", "cn.cross"}},
 		{stlapi.CreditNoteListQuery{StatementID: "st.none"}, []string{}},
-		{stlapi.CreditNoteListQuery{OrderID: "order.sa"}, []string{"cn.lead", "cn.solo"}},
+		{stlapi.CreditNoteListQuery{OrderID: "order.sa"}, []string{"cn.lead", "cn.cross", "cn.solo"}},
 		{stlapi.CreditNoteListQuery{CounterpartyID: "customer.2"}, []string{"cn.eve"}},
+		{stlapi.CreditNoteListQuery{CounterpartyID: "customer.1"}, []string{"cn.lead", "cn.cross", "cn.solo"}},
 		{stlapi.CreditNoteListQuery{CounterpartyID: "supplier.sa"}, []string{}},
 		{stlapi.CreditNoteListQuery{Number: noteNumber["cn.lead"]}, []string{"cn.lead"}},
 		{stlapi.CreditNoteListQuery{Number: "CN-199901-99999"}, []string{}},
-		{stlapi.CreditNoteListQuery{From: requested}, []string{"cn.eve", "cn.solo"}},
+		{stlapi.CreditNoteListQuery{From: requested}, []string{"cn.eve", "cn.cross", "cn.solo"}},
 		{stlapi.CreditNoteListQuery{Until: requested}, []string{"cn.lead"}},
 		{stlapi.CreditNoteListQuery{Search: "N.SO"}, []string{"cn.solo"}},
 		{stlapi.CreditNoteListQuery{Search: strings.ToLower(noteNumber["cn.lead"])}, []string{"cn.lead"}},
@@ -921,8 +965,16 @@ func TestCreditNoteAndChargeListsFollowTheReadsByID(t *testing.T) {
 			t.Errorf("charges %+v lists %v, want %v", c.q, got, c.want)
 		}
 	}
-	if got := notes(w.ann, stlapi.CreditNoteListQuery{OrderID: "order.sa"}); len(got) != 0 {
-		t.Errorf("the east team lists the credit notes of order.sa: %v", got)
+	// The filters that name the statement, its customer and its order narrow by the note's own sight, not by the
+	// statement's: the east team finds eve's note on the lead's statement and not the lead's own; the lead's team the
+	// reverse.
+	for _, q := range []stlapi.CreditNoteListQuery{{StatementID: "st.lead"}, {CounterpartyID: "customer.1"}, {OrderID: "order.sa"}} {
+		if got := notes(w.ann, q); !slices.Equal(got, []string{"cn.cross"}) {
+			t.Errorf("the east team lists %v by %+v, want eve's cn.cross only", got, q)
+		}
+		if got := notes(w.mate, q); !slices.Equal(got, []string{"cn.lead"}) {
+			t.Errorf("the lead's team lists %v by %+v, want the lead's cn.lead only", got, q)
+		}
 	}
 	if got := charges(w.mate, stlapi.ChargeListQuery{OrderID: "order.sb"}); len(got) != 0 {
 		t.Errorf("the lead's team lists eve's charge by its order: %v", got)
@@ -933,7 +985,7 @@ func TestCreditNoteAndChargeListsFollowTheReadsByID(t *testing.T) {
 	for {
 		p, err := w.stl.ListCreditNotes(w.lead, stlapi.CreditNoteListQuery{Limit: 1, After: next})
 		w.must(err)
-		met, next = append(met, creditNoteIDs(p)...), p.Next
+		met, next = append(met, stlCreditNoteIDs(p)...), p.Next
 		if next == "" {
 			break
 		}
@@ -950,7 +1002,7 @@ func TestCreditNoteAndChargeListsFollowTheReadsByID(t *testing.T) {
 				t.Errorf("a paged charge without its beneficiary: %+v", e)
 			}
 		}
-		met, next = append(met, chargeIDs(p)...), p.Next
+		met, next = append(met, stlChargeIDs(p)...), p.Next
 		if next == "" {
 			break
 		}
@@ -984,4 +1036,33 @@ func TestCreditNoteAndChargeListsFollowTheReadsByID(t *testing.T) {
 	w.want(err, kernel.CodePermissionDenied)
 	w.refusedAndAudited(stlapi.CommandListCreditNotes, len(badNotes))
 	w.refusedAndAudited(stlapi.CommandListCharges, len(badCharges)+1)
+}
+
+// Two rows changed at one instant are paged in the order of their IDs, descending, and neither is met twice or
+// missed, wherever the page ends: the page boundary is the pair (updated at, ID). fund.solo is given fund.pay's
+// instant of change, which no command does on purpose, so that the ID decides against the order they were written in.
+func TestListPagesBreakATieOfInstantsByID(t *testing.T) {
+	w := newStlListFixture(t)
+	stlTampered(w.world, "brant_stl.fund_record", `UPDATE brant_stl.fund_record SET updated_at = (SELECT p.updated_at FROM brant_stl.fund_record p
+		WHERE p.fund_record_id = 'fund.pay') WHERE fund_record_id = 'fund.solo'`)
+	whole := []string{"fund.rev", "fund.lead", "fund.fx", "fund.solo", "fund.pay", "fund.eve"}
+	page, err := w.stl.ListFundRecords(w.lead, stlapi.FundRecordListQuery{})
+	w.must(err)
+	if got := stlFundIDs(page); !slices.Equal(got, whole) || !page.FundRecords[3].UpdatedAt.Equal(page.FundRecords[4].UpdatedAt) {
+		t.Fatalf("the list is %v, want %v with fund.solo and fund.pay changed at one instant", got, whole)
+	}
+	for _, size := range []int{1, 2, 3, 4, 5} {
+		met, next := []string{}, ""
+		for {
+			p, err := w.stl.ListFundRecords(w.lead, stlapi.FundRecordListQuery{Limit: size, After: next})
+			w.must(err)
+			met, next = append(met, stlFundIDs(p)...), p.Next
+			if next == "" {
+				break
+			}
+		}
+		if !slices.Equal(met, whole) {
+			t.Errorf("pages of %d met %v, want %v", size, met, whole)
+		}
+	}
 }

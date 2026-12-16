@@ -20,30 +20,30 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
-// structures tells, for the reads by ID of one context, which members of which structures some answer held. The
+// scStructures tells, for the reads by ID of one context, which members of which structures some answer held. The
 // reads share structures: an application is written under a statement, a receivable, a fund record, a credit note, a
 // charge and an order account, a receivable under an order's settlement position and an opening item. A structure is
 // known by the names of its members, wherever it is written, so a member is met when any answer held it in any place
 // of that structure — the generator describes a structure the same way in every place. A read's own "ok" and the
 // "checked_at" a view adds to the reference it embeds (a fund record's view to FundRecordRef v1) do not make another
 // structure. named keeps, for each member of each structure, the first place (by route, then path) a schema names it.
-type structures struct {
+type scStructures struct {
 	named map[string]string
 	met   map[string]bool
 }
 
-func structureOf(props map[string]any) string {
+func scStructureOf(props map[string]any) string {
 	names := slices.DeleteFunc(slices.Sorted(maps.Keys(props)), func(k string) bool { return k == "ok" || k == "checked_at" })
 	return strings.Join(names, ",")
 }
 
 // name records the members schema names, at the place at.
-func (s *structures) name(schema map[string]any, at string) {
+func (s *scStructures) name(schema map[string]any, at string) {
 	switch schema["type"] {
 	case "object":
 		props, _ := schema["properties"].(map[string]any)
 		for k, v := range props {
-			key := structureOf(props) + " " + k
+			key := scStructureOf(props) + " " + k
 			if old, ok := s.named[key]; !ok || at+k < old {
 				s.named[key] = at + k
 			}
@@ -57,14 +57,14 @@ func (s *structures) name(schema map[string]any, at string) {
 }
 
 // meet records the members v holds of the structures schema describes.
-func (s *structures) meet(schema map[string]any, v any) {
+func (s *scStructures) meet(schema map[string]any, v any) {
 	switch schema["type"] {
 	case "object":
 		props, _ := schema["properties"].(map[string]any)
 		m, _ := v.(map[string]any)
 		for k, mv := range m {
 			if ps, ok := props[k].(map[string]any); ok {
-				s.met[structureOf(props)+" "+k] = true
+				s.met[scStructureOf(props)+" "+k] = true
 				s.meet(ps, mv)
 			}
 		}
@@ -78,7 +78,7 @@ func (s *structures) meet(schema map[string]any, v any) {
 }
 
 // unmet returns the places of the members no answer held, in order.
-func (s *structures) unmet() []string {
+func (s *scStructures) unmet() []string {
 	out := []string{}
 	for key, at := range s.named {
 		if !s.met[key] {
@@ -89,8 +89,8 @@ func (s *structures) unmet() []string {
 	return out
 }
 
-// under is each member of names at the place prefix.
-func under(prefix string, names ...string) []string {
+// scUnder is each member of names at the place prefix.
+func scUnder(prefix string, names ...string) []string {
 	out := make([]string, 0, len(names))
 	for _, n := range names {
 		out = append(out, prefix+n)
@@ -98,12 +98,12 @@ func under(prefix string, names ...string) []string {
 	return out
 }
 
-// readsAnswerBut reads each path of each read by ID of reads — every answer must satisfy its route's schema — and
+// scReadsAnswerBut reads each path of each read by ID of reads — every answer must satisfy its route's schema — and
 // fails unless the members of the structures those schemas describe that no answer held are exactly unreached, each
 // named by its first place: one more is a member a handler may never write, one fewer a member to take off the list.
-func readsAnswerBut(t *testing.T, p *schemaProbe, reads map[string][]string, unreached []string) {
+func scReadsAnswerBut(t *testing.T, p *schemaProbe, reads map[string][]string, unreached []string) {
 	t.Helper()
-	s := &structures{named: map[string]string{}, met: map[string]bool{}}
+	s := &scStructures{named: map[string]string{}, met: map[string]bool{}}
 	for _, route := range slices.Sorted(maps.Keys(reads)) {
 		s.name(p.schema(route), strings.TrimPrefix(route, "/api/brant/v1/")+" ")
 		for _, path := range reads[route] {
@@ -202,6 +202,10 @@ func newStlSchemaFixture(t *testing.T) *stlListFixture {
 		CounterpartyID: "customer.1", Currency: stlRef(w.usd), Amount: "2000.00", BankAccount: &bank, BankReference: "BOC-0311-B",
 		ValueDate: kernel.FormatTimestamp(cutoff.AddDate(0, 0, -20)), EvidenceIDs: []string{w.advice}})
 	w.must(err)
+	apply("app.ob", "fund.lead", "ob.ar", "10.00") // an application on an opening receivable
+	_, err = w.stl.Apply(w.treasury, stlapi.Apply{IdempotencyKey: w.key(), ApplicationID: "app.pay", FundRecordID: "fund.pay",
+		Target: toStatement(stlapi.TargetPayable, "st.p.lead", ""), Amount: "4000.00"}) // and a payment on a payable
+	w.must(err)
 	_, err = w.c.PTY.SaveParty(w.editor, ptyapi.SaveParty{IdempotencyKey: w.key(), PartyID: "supplier.ob", Name: "supplier.ob",
 		Roles: []string{ptyapi.RoleSupplier}})
 	w.must(err)
@@ -280,15 +284,15 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			}
 			return out
 		}
-		readsAnswerBut(t, p, map[string][]string{
+		scReadsAnswerBut(t, p, map[string][]string{
 			api + "/stl/settlement_statements/{id}": paths("/stl/settlement_statements/", "st.lead", "st.eve", "st.solo", "st.p.lead", "st.p.eve", "st.rev",
 				"st.sc", "st.sc.rev", "ob.ar", "ob.ap"),
 			api + "/stl/receivables/{id}": paths("/stl/receivables/", "st.lead", "st.eve", "st.solo", "st.rev", "st.sc", "ob.ar"),
 			api + "/stl/payables/{id}":    paths("/stl/payables/", "st.p.lead", "st.p.eve", "ob.ap"),
 			api + "/stl/fund_records/{id}": paths("/stl/fund_records/", "fund.lead", "fund.eve", "fund.solo", "fund.pay", "fund.fx", "fund.rev", "fund.cny",
 				"fund.fwd", "fund.agent", "fund.refund", "fund.pre", "ob.pre"),
-			api + "/stl/applications/{id}":      paths("/stl/applications/", "app.r", "app.u", "app.fx", "app.cn", "app.ch", "app.agent", "app.pre", moved),
-			api + "/stl/credit_notes/{id}":      paths("/stl/credit_notes/", "cn.lead", "cn.eve", "cn.solo"),
+			api + "/stl/applications/{id}":      paths("/stl/applications/", "app.r", "app.u", "app.fx", "app.cn", "app.ch", "app.agent", "app.pre", "app.ob", "app.pay", moved),
+			api + "/stl/credit_notes/{id}":      paths("/stl/credit_notes/", "cn.lead", "cn.eve", "cn.solo", "cn.cross"),
 			api + "/stl/charges/{id}":           paths("/stl/charges/", "ch.lead", "ch.eve", "ch.solo", "ch.usd"),
 			api + "/stl/order_accounts/{id}":    paths("/stl/order_accounts/", "order.sa", "order.sb", "order.sc"),
 			api + "/stl/orders/{id}/settlement": {api + "/stl/orders/order.sa/settlement", api + "/stl/orders/order.sb/settlement", api + "/stl/orders/order.sc/settlement"},
@@ -300,14 +304,12 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			// commitment line the statement settles. The composed STL of this test reads CNX's real invoices, of which
 			// the stand-in world has none; TestS5RD20PayableAdjustmentAndInvoiceReversed reads both in process.
 			[]string{"stl/settlement_statements/{id} adjustments", "stl/settlement_statements/{id} invoices",
+				"stl/orders/{id}/settlement payables[].adjustments", "stl/orders/{id}/settlement payables[].invoices",
 				"stl/opening_balances items[].balance.adjustments", "stl/opening_balances items[].balance.invoices"},
-			under("stl/opening_balances items[].balance.adjustments[].", "adjustment_id", "amount_minor", "basis", "currency", "decided_at", "decided_by",
+			scUnder("stl/opening_balances items[].balance.adjustments[].", "adjustment_id", "amount_minor", "basis", "currency", "decided_at", "decided_by",
 				"decision_reason", "effective", "evidence_ids", "kind", "net_minor", "number", "purchase_invoice_id", "requested_at", "requested_by",
 				"status", "tax_minor", "version"),
-			under("stl/opening_balances items[].balance.invoices[].", "colour", "number", "purchase_invoice_id", "red_of", "reversal", "reversed_by", "status"),
-			// A credit note's sources are the shipment lines its sales statement settles (shipment_id, line_id); the
-			// structure they are written in, SettlementSourceRef, also names a purchase statement's delivery.
-			[]string{"stl/credit_notes/{id} sources[].delivery_id"}))
+			scUnder("stl/opening_balances items[].balance.invoices[].", "colour", "number", "purchase_invoice_id", "red_of", "reversal", "reversed_by", "status")))
 
 		// A purchase statement is written with its flags whether or not CNX shows invoices; a reversed fund record and
 		// a moved prepayment are read as such.
@@ -352,6 +354,23 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			t.Errorf("the east team lists %v", out)
 		}
 		ann.get(api+"/stl/fund_records/{id}", api+"/stl/fund_records/fund.eve")
+		// A credit note is seen by its own owner's sight, not its statement's: eve's note on the lead's statement is
+		// read and listed by the east team, which is refused the statement; the lead's team, which reads the statement,
+		// is answered as if the note did not exist.
+		if v := ann.get(api+"/stl/credit_notes/{id}", api+"/stl/credit_notes/cn.cross"); v["statement_id"] != "st.lead" || v["counterparty_id"] != "customer.1" {
+			t.Errorf("the east team reads eve's note on the lead's statement as %v", v)
+		}
+		if out := ann.get(api+"/stl/credit_notes", api+"/stl/credit_notes?statement_id=st.lead"); len(out["credit_notes"].([]any)) != 1 ||
+			brcDig(out, "credit_notes", 0, "credit_note_id") != "cn.cross" {
+			t.Errorf("the east team lists the notes of st.lead as %v", out)
+		}
+		mate := documentProbe(t, w.platform, w.tenant, "stl.mate")
+		mate.get(api+"/stl/settlement_statements/{id}", api+"/stl/settlement_statements/st.lead")
+		unseenAsMissing(t, mate.client, [][2]string{
+			{api + "/stl/credit_notes/cn.cross", api + "/stl/credit_notes/cn.none"},
+			{api + "/stl/credit_notes?statement_id=st.lead&status=requested", api + "/stl/credit_notes?statement_id=st.none&status=requested"},
+			{api + "/stl/credit_notes?q=cn.cross", api + "/stl/credit_notes?q=cn.none"},
+		})
 		unseenAsMissing(t, ann.client, [][2]string{
 			{api + "/stl/settlement_statements/st.lead", api + "/stl/settlement_statements/st.none"},
 			{api + "/stl/receivables/st.lead", api + "/stl/receivables/st.none"},
@@ -373,7 +392,7 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			{api + "/stl/payables?number=" + purchase.Number, api + "/stl/payables?number=APS-199901-99999"},
 			{api + "/stl/fund_records?number=" + fund.Number, api + "/stl/fund_records?number=RV-199901-99999"},
 			{api + "/stl/fund_records?q=mt103-lead", api + "/stl/fund_records?q=mt103-none"},
-			{api + "/stl/credit_notes?statement_id=st.lead", api + "/stl/credit_notes?statement_id=st.none"},
+			{api + "/stl/credit_notes?q=cn.lead", api + "/stl/credit_notes?q=cn.none"},
 			{api + "/stl/credit_notes?number=" + note.Number, api + "/stl/credit_notes?number=CN-199901-99999"},
 			{api + "/stl/charges?order_id=order.sa", api + "/stl/charges?order_id=order.none"},
 			{api + "/stl/charges?number=" + charge.Number, api + "/stl/charges?number=CHG-199901-99999"},
@@ -393,10 +412,8 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 				"&from=" + at(b.OpenedAt) + "&until=" + at(b.OpenedAt.Add(time.Second)) + "&q=" + w.decl["b"], "?status=released", "?q=nothing", "?limit=1"},
 			api + "/cnx/document_bundles": {"", "?status=complete&export_lot_id=lot.a&order_id=order.1&from=" + at(bundle.OpenedAt) + "&until=" +
 				at(bundle.OpenedAt.Add(time.Second)) + "&q=lot.a", "?status=incomplete", "?q=nothing", "?limit=1"},
-			api + "/cnx/certificates": {"", "?kind=certificate_of_origin&market=FR&object_kind=export_lot&object_id=lot.a&number=SYN-CO-US&q=syn",
-				"?market=DE", "?q=nothing", "?limit=1"},
 		})
-		readsAnswerBut(t, p, map[string][]string{
+		scReadsAnswerBut(t, p, map[string][]string{
 			api + "/cnx/declaration_cases/{id}": {api + "/cnx/declaration_cases/" + w.decl["a"], api + "/cnx/declaration_cases/" + w.decl["b"],
 				api + "/cnx/declaration_cases/" + w.decl["c"]},
 			api + "/cnx/document_bundles/{id}": {api + "/cnx/document_bundles/" + w.bundle["a"], api + "/cnx/document_bundles/" + w.bundle["b"]},
@@ -410,19 +427,36 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			// copy names an export licence. The tests of those rules read these members in process: TestCNAT02…,
 			// TestCNAT03…, TestCNAT06… (cnx_declaration_integration_test.go), TestCNAT14CertificateResults…
 			// (cnx_certificate_integration_test.go), cnx_credit_note_integration_test.go, s5r_cnx_integration_test.go.
-			under("cnx/declaration_cases/{id} versions[].", "lot_currency", "sales_documents", "sales_documents[].current",
+			scUnder("cnx/declaration_cases/{id} versions[].", "lot_currency", "sales_documents", "sales_documents[].current",
 				"sales_documents[].document_sha256", "sales_documents[].kind", "sales_documents[].number", "sales_documents[].order_revision",
 				"sales_documents[].signatures", "items[].lines[].conversion.content_hash", "items[].lines[].conversion.id", "items[].lines[].reason",
 				"amendments", "amendments[].after", "amendments[].before", "amendments[].item_no", "receipt_id", "customs_office"),
-			under("cnx/declaration_cases/{id} submissions[].", "service_role_kind", "submitter.party_id", "submitter.service_role",
+			scUnder("cnx/declaration_cases/{id} submissions[].", "service_role_kind", "submitter.party_id", "submitter.service_role",
 				"submitter.service_role.id", "submitter.service_role.revision"),
 			[]string{"cnx/document_bundles/{id} checks[].requirements[].certificates"},
-			under("cnx/document_bundles/{id} checks[].requirements[].certificates[].", "certificate_id", "covered", "document_sha256", "issuer", "kind",
+			scUnder("cnx/document_bundles/{id} checks[].requirements[].certificates[].", "certificate_id", "covered", "document_sha256", "issuer", "kind",
 				"market", "number", "revision", "state", "valid_from", "valid_until"),
 			[]string{"cnx/document_bundles/{id} reconciliations[].credit_note", "cnx/document_bundles/{id} reconciliations[].responsibility.party_id"},
-			under("cnx/document_bundles/{id} reconciliations[].credit_note.", "amount_minor", "credit_note_id", "currency", "kind", "lot_line_ids",
+			scUnder("cnx/document_bundles/{id} reconciliations[].credit_note.", "amount_minor", "credit_note_id", "currency", "kind", "lot_line_ids",
 				"order_id", "statement_id", "version"),
 			[]string{"cnx/certificates/{id} revisions[].license_id"}))
+		// The certificate list, with a certificate it cannot verify: the expired one's current revision no longer
+		// matches its hash. It is an entry that says so and holds nothing of a revision; the read by ID refuses it.
+		w.tamperCertificates("UPDATE brant_cnx.certificate_revision SET document_sha256 = repeat('0', 64) WHERE certificate_id = '" + w.cert["expired"] + "'")
+		listsAnswer(t, p, map[string][]string{
+			api + "/cnx/certificates": {"", "?kind=certificate_of_origin&market=FR&object_kind=export_lot&object_id=lot.a&number=SYN-CO-US&q=syn",
+				"?market=DE", "?number=SYN-CO-OLD", "?q=nothing", "?limit=1"},
+		})
+		broken := p.get(api+"/cnx/certificates", api+"/cnx/certificates?number=SYN-CO-OLD")["certificates"].([]any)[0].(map[string]any)
+		if got, want := slices.Sorted(maps.Keys(broken)), []string{"certificate_id", "checked_at", "current_revision", "intact", "issuer", "kind",
+			"not_intact_reason", "number", "registered_at", "row_version", "updated_at"}; !slices.Equal(got, want) || broken["intact"] != false ||
+			broken["not_intact_reason"] != "A certificate revision is not intact" {
+			t.Errorf("a certificate that is not intact is listed %v", broken)
+		}
+		if status, out := p.client.do("GET", api+"/cnx/certificates/"+w.cert["expired"], nil); status != http.StatusUnprocessableEntity ||
+			out["code"] != kernel.CodeReferenceInvalid {
+			t.Errorf("the read by ID of a certificate that is not intact: %d %v", status, out)
+		}
 		released := p.get(api+"/cnx/declaration_cases/{id}", api+"/cnx/declaration_cases/"+w.decl["a"])
 		if released["customs_released"] != true || released["declaration_number"] != "SYN-DECL-lot.a" || released["number"] == nil ||
 			len(released["receipts"].([]any)) != 1 || released["exported_at"] == nil {
