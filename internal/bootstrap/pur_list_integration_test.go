@@ -4,13 +4,17 @@ package bootstrap_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/pur"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
+	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -323,9 +327,77 @@ func TestPurchaseListsFollowTheReadsByID(t *testing.T) {
 		t.Errorf("east's team lists the author's deliveries by their commitment: %+v", got)
 	}
 
-	// Paging, one at a time, while rows change: after the first page the supplier confirms c.b (it
-	// moves to the front, behind the cursor) — the pages that follow hold every commitment not yet
-	// returned, once, and the last has no cursor.
+	// A restricted row matches no filter (review of the list reads, 2026-12-16): the buyer's team is
+	// listed c.b, dl.b1 and draft.b restricted without a filter, and is answered an empty page without
+	// a cursor for every filter, whether its value is the row's or not — so no filter tells the
+	// order, status, supplier, draft, number or dates of a row whose read by ID refuses.
+	cb := all[1]
+	if cb.CommitmentID != "c.b" || cb.PONumber == "" {
+		t.Fatalf("c.b as the author is listed it: %+v", cb)
+	}
+	for _, q := range []purapi.CommitmentListQuery{{OrderID: w.order.ObjectID}, {OrderID: "order.none"}, {Status: purapi.CommitmentIssued},
+		{Status: purapi.CommitmentRequested}, {SupplierID: cb.SupplierID}, {SupplierID: "supplier.none"}, {DraftID: "draft.b"}, {DraftID: "draft.a"},
+		{Number: cb.PONumber}, {Number: "PO-NONE"}, {Search: "c.b"}, {Search: cb.PONumber[:3]}, {Search: "zzz"}, {From: stamp(-time.Hour)},
+		{From: stamp(time.Hour)}, {Until: stamp(time.Hour)}, {Until: stamp(-time.Hour)}, {Status: purapi.CommitmentIssued, Limit: 1}} {
+		if p, err := m.ListCommitments(w.buyMate, q); err != nil || len(p.Commitments) != 0 || p.Next != "" {
+			t.Errorf("the buyer's team, %+v: %+v %v", q, p, err)
+		}
+	}
+	for _, q := range []purapi.DeliveryListQuery{{OrderID: w.order.ObjectID}, {OrderID: "order.none"}, {Status: purapi.DeliveryRecorded},
+		{Status: purapi.DeliveryVerified}, {Pending: true}, {CommitmentID: "c.b"}, {CommitmentID: "c.a"}, {SupplierID: cb.SupplierID},
+		{Number: "SDN-1999-000001"}, {Search: "dl.b"}, {Search: "zzz"}, {From: stamp(-time.Hour)}, {Until: stamp(-time.Hour)}} {
+		if p, err := m.ListDeliveries(w.buyMate, q); err != nil || len(p.Deliveries) != 0 || p.Next != "" {
+			t.Errorf("the buyer's team, %+v: %+v %v", q, p, err)
+		}
+	}
+	for _, q := range []purapi.DraftListQuery{{OrderID: w.order.ObjectID}, {OrderID: "order.none"}, {Status: purapi.StatusPrepared},
+		{Status: purapi.StatusVoided}, {SupplierID: supplier}, {Search: "draft.b"}, {Search: "zzz"}, {From: stamp(-time.Hour)}, {Until: stamp(-time.Hour)}} {
+		if p, err := m.ListDrafts(w.buyMate, q); err != nil || len(p.Drafts) != 0 || p.Next != "" {
+			t.Errorf("the buyer's team, %+v: %+v %v", q, p, err)
+		}
+	}
+	if got := ids(commitments(w.buyMate, purapi.CommitmentListQuery{})); !slices.Equal(got, []string{"c.b restricted"}) {
+		t.Errorf("without a filter the buyer's team is listed %v", got)
+	}
+
+	// The bound of a filtered scan: the buyer has seven deliveries on c.b now, all restricted to its
+	// team. Asked for one of them at a time, a read scans listquery.ScanRounds rows, finds none it
+	// may list and answers an empty page with a cursor; the next read scans the two left and ends.
+	// Without a filter the same rows are listed, restricted, a page at a time.
+	for _, id := range []string{"dl.b2", "dl.b3", "dl.b4", "dl.b5", "dl.b6", "dl.b7"} {
+		_, err := w.px.record(w.merch, id, "c.b", "1")
+		w.must(err)
+	}
+	bounded, err := m.ListDeliveries(w.buyMate, purapi.DeliveryListQuery{CommitmentID: "c.b", Limit: 1})
+	w.must(err)
+	if len(bounded.Deliveries) != 0 || bounded.Next == "" {
+		t.Fatalf("a scan that reached its bound: %+v", bounded)
+	}
+	if at, perr := kernel.ParseListCursor(bounded.Next); perr != nil || at.ID != "dl.b3" { // the fifth of dl.b7 … dl.b1
+		t.Errorf("the cursor of a scan that found nothing names %+v (%v), want the last row scanned", at, perr)
+	}
+	rest, err := m.ListDeliveries(w.buyMate, purapi.DeliveryListQuery{CommitmentID: "c.b", Limit: 1, After: bounded.Next})
+	w.must(err)
+	if len(rest.Deliveries) != 0 || rest.Next != "" {
+		t.Errorf("the read after the bound: %+v", rest)
+	}
+	if p, err := m.ListDeliveries(w.buyMate, purapi.DeliveryListQuery{CommitmentID: "c.b"}); err != nil || len(p.Deliveries) != 0 || p.Next != "" {
+		t.Errorf("seven rows left out within the bound of the default page: %+v %v", p, err)
+	}
+	if p, err := m.ListDeliveries(w.buyMate, purapi.DeliveryListQuery{Limit: 3}); err != nil || len(p.Deliveries) != 3 || !p.Deliveries[0].Restricted || p.Next == "" {
+		t.Errorf("without a filter, three of the seven restricted deliveries: %+v %v", p, err)
+	}
+	if got := deliveries(author, purapi.DeliveryListQuery{CommitmentID: "c.b", Limit: 3}); len(got) != 3 || got[0].DeliveryID != "dl.b7" || got[0].Restricted {
+		t.Errorf("the author's page of the deliveries of c.b: %+v", got)
+	}
+	dls = deliveries(author, purapi.DeliveryListQuery{CommitmentID: "c.a"})
+
+	// Paging, one at a time, while a row changes. The list is ordered by the last change, and a
+	// cursor is a position in that order: after the first page the supplier confirms c.b, which was
+	// not returned yet. It moves to the front, behind the cursor, so this walk does not meet it (the
+	// kernel's rule: a list is a worklist, not a snapshot — a row that changes between two pages may
+	// be met twice or missed); the rows that did not change are each returned once, the last page
+	// has no cursor, and the next first page has c.b in front.
 	p, err := m.ListCommitments(author, purapi.CommitmentListQuery{Limit: 1})
 	w.must(err)
 	if len(p.Commitments) != 1 || p.Commitments[0].CommitmentID != "c.c" || p.Next == "" {
@@ -342,8 +414,8 @@ func TestPurchaseListsFollowTheReadsByID(t *testing.T) {
 			break
 		}
 	}
-	if !slices.Equal(paged, []string{"c.c", "c.a", "c.a0"}) || after != "" {
-		t.Errorf("paged %v, last cursor %q", paged, after)
+	if !slices.Equal(paged, []string{"c.c", "c.a", "c.a0"}) || after != "" || slices.Contains(paged, "c.b") {
+		t.Errorf("paged %v, last cursor %q: want the unchanged rows once each and not c.b, which moved behind the cursor", paged, after)
 	}
 	if got := ids(commitments(author, purapi.CommitmentListQuery{})); !slices.Equal(got, []string{"c.b", "c.c", "c.a", "c.a0"}) {
 		t.Errorf("after the confirmation the list is %v", got)
@@ -372,7 +444,7 @@ func TestPurchaseListsFollowTheReadsByID(t *testing.T) {
 			break
 		}
 	}
-	if !slices.Equal(pagedDeliveries, []string{"dl.b1", "dl.a2", "dl.a1"}) || !slices.Equal(pagedDrafts, []string{"draft.v", "draft.c", "draft.b", "draft.a"}) {
+	if !slices.Equal(pagedDeliveries, []string{"dl.b7", "dl.b6", "dl.b5", "dl.b4", "dl.b3", "dl.b2", "dl.b1", "dl.a2", "dl.a1"}) || !slices.Equal(pagedDrafts, []string{"draft.v", "draft.c", "draft.b", "draft.a"}) {
 		t.Errorf("paged deliveries %v, drafts %v", pagedDeliveries, pagedDrafts)
 	}
 
@@ -400,6 +472,50 @@ func TestPurchaseListsFollowTheReadsByID(t *testing.T) {
 			t.Errorf("%+v: %s", q, code(err))
 		}
 	}
+	// TRD does not answer (review, item 2): a list whose question to TRD fails lists the rows it
+	// cannot judge restricted, and leaves them out of a filtered page; it does not fail. A PUR whose
+	// port to TRD answers an error, on the same rows:
+	db, err := bentopg.NewDB(pgtest.AppPool(t))
+	w.must(err)
+	deaf, err := pur.New(db, pur.Upstream{Orders: unansweredOrders{pur.TRDOrders(w.c.TRD)}, Supply: w.c.SUP, Snapshots: w.c.CST, Parties: w.c.PTY,
+		Configs: w.c.POL, Numbers: w.c.POL, Skus: w.c.CAT, Sources: w.c.EVD})
+	w.must(err)
+	if p, err := deaf.ListCommitments(author, purapi.CommitmentListQuery{}); err != nil || len(p.Commitments) != 4 ||
+		slices.ContainsFunc(p.Commitments, func(e purapi.CommitmentSummary) bool { return !e.Restricted || e.Status != "" }) {
+		t.Errorf("commitments while TRD does not answer: %+v %v", p, err)
+	}
+	if p, err := deaf.ListCommitments(author, purapi.CommitmentListQuery{Status: purapi.CommitmentConfirmed}); err != nil || len(p.Commitments) != 0 || p.Next != "" {
+		t.Errorf("filtered commitments while TRD does not answer: %+v %v", p, err)
+	}
+	if p, err := deaf.ListDeliveries(author, purapi.DeliveryListQuery{Limit: 2}); err != nil || len(p.Deliveries) != 2 || !p.Deliveries[0].Restricted || p.Next == "" {
+		t.Errorf("deliveries while TRD does not answer: %+v %v", p, err)
+	}
+	if p, err := deaf.ListDrafts(author, purapi.DraftListQuery{}); err != nil || len(p.Drafts) != 4 || !p.Drafts[0].Restricted {
+		t.Errorf("drafts while TRD does not answer: %+v %v", p, err)
+	}
+
+	// An own-scope caller with entries: the author keeps its permissions and has the own scope from
+	// here on. It reads its own quote's order, so its own commitments, deliveries and drafts are
+	// listed in full, and nothing of the buyer's or east's is listed.
+	own := w.provision(goodsGrant(w.world, "editor", "own", "trade", allPermissions))
+	if got := ids(commitments(own, purapi.CommitmentListQuery{})); !slices.Equal(got, []string{"c.a", "c.a0"}) {
+		t.Errorf("the author with the own scope lists %v", got)
+	}
+	if got := deliveries(own, purapi.DeliveryListQuery{}); len(got) != 2 || got[0].Restricted || got[0].DeliveryID != "dl.a2" || got[1].DeliveryID != "dl.a1" {
+		t.Errorf("the author with the own scope lists the deliveries %+v", got)
+	}
+	if got := drafts(own, purapi.DraftListQuery{Status: purapi.StatusPrepared}); len(got) != 1 || got[0].DraftID != "draft.a" || got[0].Restricted {
+		t.Errorf("the author with the own scope lists the drafts %+v", got)
+	}
+	followsRead(t, "commitment", []listCaller{{"the author with the own scope", own}}, []string{"c.a0", "c.a", "c.b", "c.c"}, func(ctx context.Context) map[string]bool {
+		out := map[string]bool{}
+		for _, e := range commitments(ctx, purapi.CommitmentListQuery{}) {
+			out[e.CommitmentID] = e.Restricted
+		}
+		return out
+	}, func(ctx context.Context, id string) error { _, err := m.GetCommitment(ctx, id); return err })
+	author = w.provision(goodsGrant(w.world, "editor", "company", "trade", allPermissions))
+
 	_, err = m.ListCommitments(w.none, purapi.CommitmentListQuery{})
 	w.want(err, kernel.CodePermissionDenied)
 	_, err = m.ListDeliveries(w.none, purapi.DeliveryListQuery{})
@@ -414,4 +530,13 @@ func TestPurchaseListsFollowTheReadsByID(t *testing.T) {
 			t.Errorf("%s: %d refused (want %d) and %d answered entries in the audit trail", command, refused, bad, read)
 		}
 	}
+}
+
+// unansweredOrders is PUR's port to TRD when TRD does not answer which orders a caller reads: every
+// lookup fails; the guard is the real one. It does not offer the sight alone, so the lists ask
+// ResolveOrders.
+type unansweredOrders struct{ pur.Orders }
+
+func (unansweredOrders) ResolveOrders(context.Context, []string) (map[string]pur.Order, error) {
+	return nil, errors.New("synthetic: TRD does not answer")
 }

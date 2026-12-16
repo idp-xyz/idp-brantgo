@@ -20,28 +20,34 @@ import (
 // route's schema names and no answer held are exactly those of but: what the fixtures of this test
 // do not reach is written down, and the test fails when the list is no longer true either way — a
 // member not listed that no answer held, or a listed one that an answer held. A name that ends in *
-// stands for every member that begins with it.
+// stands for every member the schema names that begins with it, and claims that no answer held any
+// of them: it fails as soon as one of them is held, and when the schema names none.
 func readsAnswerBut(t *testing.T, p *schemaProbe, reads map[string][]string, but map[string][]string) {
 	t.Helper()
 	for route, paths := range reads {
 		for _, path := range paths {
 			p.get(route, path)
 		}
-		unmet, used := p.unmet(route), map[string]bool{}
-		for _, name := range unmet {
-			covered := false
-			for _, pin := range but[route] {
-				if name == pin || (strings.HasSuffix(pin, "*") && strings.HasPrefix(name, strings.TrimSuffix(pin, "*"))) {
-					covered, used[pin] = true, true
+		expected := map[string]bool{}
+		for _, pin := range but[route] {
+			prefix, wild := strings.CutSuffix(pin, "*")
+			covered := 0
+			for name := range p.named[route] {
+				if name == pin || (wild && strings.HasPrefix(name, prefix)) {
+					covered++
+					expected[name] = true
+					if p.met[route][name] {
+						t.Errorf("GET %s: the test expects no answer to hold %s (%s), and one did", route, name, pin)
+					}
 				}
 			}
-			if !covered {
-				t.Errorf("GET %s: its schema names %s, which no answer held and the test does not expect", route, name)
+			if covered == 0 {
+				t.Errorf("GET %s: the test expects no answer to hold %s, which the schema does not name", route, pin)
 			}
 		}
-		for _, pin := range but[route] {
-			if !used[pin] {
-				t.Errorf("GET %s: the test expects no answer to hold %s, and one did (or the schema no longer names it)", route, pin)
+		for _, name := range p.unmet(route) {
+			if !expected[name] {
+				t.Errorf("GET %s: its schema names %s, which no answer held and the test does not expect", route, name)
 			}
 		}
 	}
@@ -185,7 +191,7 @@ func TestGoodsFlowReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 	period := "&from=2026-01-01T00:00:00Z&until=2999-01-01T00:00:00.000000Z"
 	listsAnswer(t, p, map[string][]string{
 		api + "/pur/purchase_drafts": {"", "?status=voided&supplier_id=" + supplier + "&order_id=" + order + "&q=draft" + period, "?q=nothing", "?limit=1"},
-		api + "/pur/purchase_commitments": {"", "?status=confirmed&supplier_id=" + supplier + "&order_id=" + order + "&draft_id=draft.a&number=" +
+		api + "/pur/purchase_commitments": {"", "?status=" + ca["status"].(string) + "&supplier_id=" + supplier + "&order_id=" + order + "&draft_id=draft.a&number=" +
 			ca["po_number"].(string) + "&q=c.a" + period, "?status=requested", "?limit=1"}, // no commitment is requested any more: an empty page
 		api + "/pur/supplier_deliveries": {"", "?status=verified&pending=true&commitment_id=c.a&supplier_id=" + supplier + "&order_id=" + order +
 			"&number=" + dl["number"].(string) + "&q=dl" + period, "?q=nothing", "?limit=1"},
@@ -196,6 +202,24 @@ func TestGoodsFlowReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		api + "/ful/shipments": {"", "?status=confirmed&route=supplier_direct&order_id=" + order + "&customer_id=" + customer +
 			"&commitment_id=c.a&delivery_id=dl.a1&quality_release_id=rel.a&number=" + sh["number"].(string) + "&q=sh" + period, "?q=nothing", "?limit=1"},
 	})
+	// A page narrowed by every filter at once holds the object the filters were taken from, and a
+	// query that finds nothing is an empty page: neither is the unfiltered list.
+	for route, c := range map[string]struct{ query, member, key, id string }{
+		api + "/pur/purchase_drafts":      {"?status=voided&supplier_id=" + supplier + "&order_id=" + order + "&q=draft" + period, "drafts", "draft_id", "draft.v"},
+		api + "/pur/purchase_commitments": {"?status=" + ca["status"].(string) + "&draft_id=draft.a&number=" + ca["po_number"].(string) + "&q=c.a" + period, "commitments", "commitment_id", "c.a"},
+		api + "/qlt/inspections": {"?status=superseded&nonconforming=true&subject_id=c.b&subject_line_id=L1&number=" + insp["number"].(string) + period, "inspections",
+			"inspection_id", "insp.b"},
+		api + "/qlt/quality_releases": {"?status=revoked&subject_id=c.b&inspection_id=insp.b&q=rel", "releases", "release_id", "rel.b"},
+		api + "/ful/shipments":        {"?status=confirmed&delivery_id=dl.a1&quality_release_id=rel.a&number=" + sh["number"].(string) + period, "shipments", "shipment_id", "sh.a"},
+	} {
+		out := p.get(route, route+c.query)
+		if es, _ := out[c.member].([]any); len(es) != 1 || es[0].(map[string]any)[c.key] != c.id {
+			t.Errorf("GET %s%s: %v", route, c.query, out)
+		}
+		if out := p.get(route, route+"?q=nothing"); out[c.member] != nil || out["next"] != nil {
+			t.Errorf("GET %s?q=nothing: %v", route, out)
+		}
+	}
 	// The narrowed lists hold the one object asked for.
 	if out := p.get(api+"/pur/supplier_deliveries", api+"/pur/supplier_deliveries?status=verified&pending=true&number="+dl["number"].(string)); out["next"] != nil ||
 		entry(out, "deliveries", "delivery_id", "dl.a1")["pending_version"] != float64(3) {
@@ -274,15 +298,30 @@ func TestGoodsFlowReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 	}
 	readsAnswerBut(t, p, map[string][]string{api + "/ful/commercial_releases/{id}": releases}, unreached)
 
-	// An object the caller does not see is answered as one that does not exist.
+	// An object the caller does not see is answered as one that does not exist: every read by ID
+	// with a sight rule — of the object, of its commitment, shipment or order — and every list
+	// narrowed to the object.
 	solo := documentProbe(t, w.platform, w.tenant, "gf.solo")
+	release := strings.TrimPrefix(releases[0], api+"/ful/commercial_releases/")
 	unseenAsMissing(t, solo.client, [][2]string{
 		{api + "/pur/purchase_drafts/draft.a", api + "/pur/purchase_drafts/draft.none"},
 		{api + "/pur/purchase_commitments/c.a", api + "/pur/purchase_commitments/c.none"},
+		{api + "/pur/purchase_commitments/c.a/changes", api + "/pur/purchase_commitments/c.none/changes"},
+		{api + "/pur/purchase_commitments/c.a/deliveries", api + "/pur/purchase_commitments/c.none/deliveries"},
+		{api + "/pur/purchase_commitment_changes/chg.a", api + "/pur/purchase_commitment_changes/chg.none"},
 		{api + "/pur/supplier_deliveries/dl.a1", api + "/pur/supplier_deliveries/dl.none"},
+		{api + "/pur/orders/" + order + "/commitments", api + "/pur/orders/order.none/commitments"},
+		{api + "/pur/orders/" + order + "/allocations", api + "/pur/orders/order.none/allocations"},
 		{api + "/qlt/inspections/insp.a", api + "/qlt/inspections/insp.none"},
 		{api + "/qlt/quality_releases/rel.a", api + "/qlt/quality_releases/rel.none"},
+		{api + "/qlt/subjects/purchase_commitment_line/c.a/lines/L1", api + "/qlt/subjects/purchase_commitment_line/c.none/lines/L1"},
 		{api + "/ful/shipments/sh.a", api + "/ful/shipments/sh.none"},
+		{api + "/ful/shipments/sh.b/bookings", api + "/ful/shipments/sh.none/bookings"},
+		{api + "/ful/shipments/sh.a/commercial_releases", api + "/ful/shipments/sh.none/commercial_releases"},
+		{api + "/ful/commercial_releases/" + release, api + "/ful/commercial_releases/release.none"},
+		{api + "/ful/orders/" + order + "/fulfilment", api + "/ful/orders/order.none/fulfilment"},
+		{api + "/ful/milestone_plans/plan.1", api + "/ful/milestone_plans/plan.none"},
+		{api + "/ful/export_lots/lot.a", api + "/ful/export_lots/lot.none"},
 		{api + "/pur/purchase_drafts?q=draft.a", api + "/pur/purchase_drafts?q=draft.none"},
 		{api + "/pur/purchase_commitments?draft_id=draft.a", api + "/pur/purchase_commitments?draft_id=draft.none"},
 		{api + "/pur/supplier_deliveries?commitment_id=c.a", api + "/pur/supplier_deliveries?commitment_id=c.none"},

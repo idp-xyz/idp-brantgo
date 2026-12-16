@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -235,15 +236,59 @@ func TestQualityListsFollowTheReadsByID(t *testing.T) {
 		t.Errorf("the buyer's team lists the releases of c.a: %+v", got)
 	}
 
+	// A restricted row matches no filter (review of the list reads, 2026-12-16): east's team is
+	// listed insp.e and rel.e restricted without a filter, and the buyer's team without evd.read
+	// every inspection it sees; each is answered an empty page without a cursor for every filter,
+	// whether its value is the row's or not — no filter tells the subject, order, number, status or
+	// findings of an inspection or a release whose read by ID refuses.
+	for _, c := range []struct {
+		ctx       context.Context
+		subject   string
+		number    string
+		recorded  string
+		inspected time.Duration
+	}{{w.eastMate, "c.a", numbers["insp.e"], qltapi.StatusRecorded, -2 * time.Hour}, {noEvd, "c.b", numbers["insp.b"], qltapi.StatusDisposed, -2 * time.Hour}} {
+		for _, q := range []qltapi.InspectionListQuery{{SubjectID: c.subject}, {SubjectID: "c.none"}, {SubjectKind: line}, {SubjectID: c.subject, SubjectLineID: "L1"},
+			{OrderID: w.order.ObjectID}, {OrderID: "order.none"}, {SupplierID: supplier}, {Number: c.number}, {Number: "QC-1999-000001"},
+			{Status: c.recorded}, {Status: qltapi.StatusSuperseded}, {Nonconforming: true}, {Search: "insp"}, {Search: c.number[:4]}, {Search: "zzz"},
+			{From: stamp(c.inspected)}, {Until: stamp(time.Minute)}, {Status: c.recorded, Limit: 1}} {
+			if p, err := m.ListInspections(c.ctx, q); err != nil || len(p.Inspections) != 0 || p.Next != "" {
+				t.Errorf("%+v: %+v %v", q, p, err)
+			}
+		}
+	}
+	for _, q := range []qltapi.ReleaseListQuery{{SubjectID: "c.a"}, {SubjectID: "c.none"}, {SubjectKind: line}, {OrderID: w.order.ObjectID},
+		{SupplierID: supplier}, {Status: qltapi.StatusGranted}, {Status: qltapi.StatusRevoked}, {InspectionID: "insp.e"}, {InspectionID: "insp.a"},
+		{Search: "rel.e"}, {Search: "zzz"}} {
+		if p, err := m.ListReleases(w.eastMate, q); err != nil || len(p.Releases) != 0 || p.Next != "" {
+			t.Errorf("east's team, %+v: %+v %v", q, p, err)
+		}
+	}
+	// A filtered page is filled past the rows it leaves out: of the buyer's inspections of c.b its
+	// team reads insp.b and not insp.b0; a third, insp.b1, supersedes insp.b and cites the world's
+	// evidence, which the team does not read. Most recent first they are insp.b1 (left out), insp.b,
+	// insp.b0 (left out): a page of one holds insp.b and has no cursor, nothing listable follows.
+	w.inspected(w.buyer, "insp.b1", "c.b", "40", "40", "0", "standard.b", "report.b", "insp.b", "evidence")
+	everything = append([]string{"insp.b1"}, everything...)
+	if got := inspectionIDs(inspections(w.buyMate, qltapi.InspectionListQuery{})); !slices.Equal(got, []string{"insp.b1 restricted", "insp.b", "insp.b0 restricted"}) {
+		t.Errorf("without a filter the buyer's team is listed %v", got)
+	}
+	for _, limit := range []int{0, 1, 2} {
+		if p, err := m.ListInspections(w.buyMate, qltapi.InspectionListQuery{SubjectID: "c.b", Limit: limit}); err != nil ||
+			!slices.Equal(inspectionIDs(p.Inspections), []string{"insp.b"}) || p.Next != "" {
+			t.Errorf("the buyer's team, the inspections of c.b, limit %d: %+v %v", limit, p, err)
+		}
+	}
+
 	// Paging, one at a time, while rows change: after the first page the buyer records a new
-	// inspection of c.b that supersedes insp.b (the new one is in front of the cursor, insp.b keeps
+	// inspection of c.b that supersedes insp.b1 (the new one is in front of the cursor, insp.b1 keeps
 	// its place) and a new release is granted — the pages that follow hold every object not yet
 	// returned, once, and the last has no cursor.
 	p, err := m.ListInspections(qc, qltapi.InspectionListQuery{Limit: 1})
 	w.must(err)
 	r, err := m.ListReleases(qc, qltapi.ReleaseListQuery{Limit: 1})
 	w.must(err)
-	w.inspected(w.buyer, "insp.b2", "c.b", "40", "40", "0", "standard.b", "report.b", "insp.b")
+	w.inspected(w.buyer, "insp.b2", "c.b", "40", "40", "0", "standard.b", "report.b", "insp.b1")
 	_, err = m.GrantRelease(w.buyer, qltapi.GrantRelease{IdempotencyKey: w.key(), ReleaseID: "rel.b2",
 		Subject: qltapi.SubjectRef{Kind: line, ID: "c.b", LineID: "L1"}, Quantity: "40", ValidUntil: stamp(24 * time.Hour)})
 	w.must(err)
@@ -268,11 +313,11 @@ func TestQualityListsFollowTheReadsByID(t *testing.T) {
 	if !slices.Equal(pagedInspections, everything) || after != "" || !slices.Equal(pagedReleases, []string{"rel.e", "rel.b", "rel.a"}) || next != "" {
 		t.Errorf("paged inspections %v (cursor %q), releases %v (cursor %q)", pagedInspections, after, pagedReleases, next)
 	}
-	if got := inspections(qc, qltapi.InspectionListQuery{}); len(got) != 5 || got[0].InspectionID != "insp.b2" || got[2].Status != qltapi.StatusSuperseded ||
-		got[2].SupersededByInspectionID != "insp.b2" {
+	if got := inspections(qc, qltapi.InspectionListQuery{}); len(got) != 6 || got[0].InspectionID != "insp.b2" || got[1].Status != qltapi.StatusSuperseded ||
+		got[1].SupersededByInspectionID != "insp.b2" {
 		t.Errorf("after the re-inspection the list is %+v", got)
 	}
-	if p, err := m.ListInspections(qc, qltapi.InspectionListQuery{Limit: 5}); err != nil || len(p.Inspections) != 5 || p.Next != "" {
+	if p, err := m.ListInspections(qc, qltapi.InspectionListQuery{Limit: 6}); err != nil || len(p.Inspections) != 6 || p.Next != "" {
 		t.Errorf("a page that holds them all: %+v %v", p, err)
 	}
 
@@ -294,6 +339,93 @@ func TestQualityListsFollowTheReadsByID(t *testing.T) {
 			t.Errorf("%+v: %s", q, code(err))
 		}
 	}
+	// A subject the list cannot judge (review, item 2): a subcontract operation is inspected and
+	// released, and manufacturing is then switched off, so that MFG answers DEPENDENCY_NOT_SUPPORTED
+	// for the subject. The lists do not fail: the two rows they cannot judge are listed restricted
+	// and left out of a filtered page, every other row as before. The reads by ID pass MFG's answer
+	// on to a caller who sees the object, and answer NOT_FOUND, as for a missing one, to a caller who
+	// does not (item 3: sight is decided before the subject is asked about).
+	maker := w.provision(goodsGrant(w.world, "gf.maker", "company", "make", append(slices.Clone(goodsOwners), mfgReaders...)))
+	mfg, sku, unit := w.c.MFG, w.line.Sku, w.line.UnitRef
+	_, err = mfg.ConfigureModule(maker, mfgapi.ConfigureModule{IdempotencyKey: w.key(), Enabled: true})
+	w.must(err)
+	_, err = mfg.PublishPlan(maker, mfgapi.PublishPlan{IdempotencyKey: w.key(), PlanID: "plan.m", Target: mfgapi.StatusPublished, FactoryPartyID: "factory.1",
+		Operations: []mfgapi.OperationInput{{OperationID: "op.1", Name: "sew", Sequence: 1, SkuID: sku.SkuID, SpecRevision: sku.SpecRevision, Quantity: "10",
+			UnitID: unit.ID, UnitRevision: unit.Revision}},
+		Materials: []mfgapi.MaterialInput{{MaterialID: "mat.1", Kind: mfgapi.MaterialOurSupply, SkuID: "sku.cloth", Quantity: "10", UnitID: unit.ID,
+			UnitRevision: unit.Revision}}})
+	w.must(err)
+	_, err = mfg.IssueSubcontract(maker, mfgapi.IssueSubcontract{IdempotencyKey: w.key(), SubcontractID: "sc.m", PlanID: "plan.m", OperationID: "op.1",
+		Quantity: "4", UnitID: unit.ID, UnitRevision: unit.Revision, Currency: "USD", MinorUnits: 2, ProcessingFeeMinor: "0", OrderID: w.order.ObjectID,
+		OrderLineID: "L1"})
+	w.must(err)
+	operation := qltapi.SubjectRef{Kind: qltapi.SubjectSubcontractOperation, ID: "sc.m", LineID: "op.1"}
+	_, err = m.RecordInspection(maker, qltapi.RecordInspection{IdempotencyKey: w.key(), InspectionID: "insp.m", Subject: operation, InspectedQuantity: "4",
+		ConformingQuantity: "4", NonconformingQuantity: "0", Sampling: qltapi.Sampling{Method: qltapi.SamplingFull},
+		Standard: qltapi.StandardRef{SourceID: "standard"}, Inspector: qltapi.Inspector{Kind: qltapi.InspectorInternal}, ReportFileID: "report",
+		InspectedAt: kernel.FormatTimestamp(time.Now().Add(-time.Hour))})
+	w.must(err)
+	_, err = m.GrantRelease(maker, qltapi.GrantRelease{IdempotencyKey: w.key(), ReleaseID: "rel.m", Subject: operation, Quantity: "4",
+		ValidUntil: stamp(24 * time.Hour)})
+	w.must(err)
+	operations := qltapi.InspectionListQuery{SubjectKind: qltapi.SubjectSubcontractOperation}
+	if got := inspectionIDs(inspections(maker, operations)); !slices.Equal(got, []string{"insp.m"}) {
+		t.Errorf("with manufacturing on, the inspections of subcontract operations: %v", got)
+	}
+	if got := releaseIDs(releases(maker, qltapi.ReleaseListQuery{SubjectID: "sc.m"})); !slices.Equal(got, []string{"rel.m"}) {
+		t.Errorf("with manufacturing on, the releases of sc.m: %v", got)
+	}
+	_, err = mfg.ConfigureModule(maker, mfgapi.ConfigureModule{IdempotencyKey: w.key(), Enabled: false, ExpectedVersion: 1})
+	w.must(err)
+	_, err = m.GetInspection(maker, "insp.m")
+	w.want(err, qltapi.CodeDependencyNotSupported)
+	_, err = m.GetRelease(maker, "rel.m")
+	w.want(err, qltapi.CodeDependencyNotSupported)
+	for _, get := range []func(string) error{
+		func(id string) error { _, err := m.GetInspection(w.buyMate, "insp."+id); return err },
+		func(id string) error { _, err := m.GetRelease(w.buyMate, "rel."+id); return err }} {
+		if unseen, missing := get("m"), get("none"); code(unseen) != kernel.CodeNotFound || code(missing) != kernel.CodeNotFound || path(unseen) != path(missing) {
+			t.Errorf("an object of a subject that does not answer, outside the data scope: %v; a missing one: %v", unseen, missing)
+		}
+	}
+	off, err := m.ListInspections(maker, qltapi.InspectionListQuery{})
+	w.must(err)
+	if got := inspectionIDs(off.Inspections); !slices.Equal(got, []string{"insp.m restricted", "insp.b2", "insp.b1", "insp.e", "insp.b", "insp.b0", "insp.a"}) {
+		t.Errorf("with manufacturing off the inspections are listed %v", got)
+	}
+	if got := releaseIDs(releases(maker, qltapi.ReleaseListQuery{})); !slices.Equal(got, []string{"rel.m restricted", "rel.b2", "rel.e", "rel.b", "rel.a"}) {
+		t.Errorf("with manufacturing off the releases are listed %v", got)
+	}
+	if p, err := m.ListInspections(maker, operations); err != nil || len(p.Inspections) != 0 || p.Next != "" {
+		t.Errorf("with manufacturing off, the inspections of subcontract operations: %+v %v", p, err)
+	}
+	if p, err := m.ListReleases(maker, qltapi.ReleaseListQuery{SubjectID: "sc.m"}); err != nil || len(p.Releases) != 0 || p.Next != "" {
+		t.Errorf("with manufacturing off, the releases of sc.m: %+v %v", p, err)
+	}
+	if got := inspectionIDs(inspections(maker, qltapi.InspectionListQuery{SubjectID: "c.a"})); !slices.Equal(got, []string{"insp.e", "insp.a"}) {
+		t.Errorf("with manufacturing off, the inspections of c.a: %v", got)
+	}
+
+	// An own-scope caller with entries: the buyer keeps its permissions and has the own scope from
+	// here on. It reads its own commitment and its own standard: its inspections that cite nothing
+	// else are listed in full, the two that cite the world's evidence restricted, and nothing of the
+	// inspector's or east's is listed.
+	ownBuyer := w.provision(goodsGrant(w.world, "gf.buyer", "own", "buy", goodsOwners))
+	if got := inspectionIDs(inspections(ownBuyer, qltapi.InspectionListQuery{})); !slices.Equal(got, []string{"insp.b2", "insp.b1 restricted", "insp.b", "insp.b0 restricted"}) {
+		t.Errorf("the buyer with the own scope lists %v", got)
+	}
+	if got := releaseIDs(releases(ownBuyer, qltapi.ReleaseListQuery{})); !slices.Equal(got, []string{"rel.b2", "rel.b"}) {
+		t.Errorf("the buyer with the own scope lists the releases %v", got)
+	}
+	followsRead(t, "inspection", []listCaller{{"the buyer with the own scope", ownBuyer}}, []string{"insp.a", "insp.b0", "insp.b", "insp.b1", "insp.b2", "insp.e", "insp.m"},
+		func(ctx context.Context) map[string]bool {
+			out := map[string]bool{}
+			for _, e := range inspections(ctx, qltapi.InspectionListQuery{}) {
+				out[e.InspectionID] = e.Restricted
+			}
+			return out
+		}, func(ctx context.Context, id string) error { _, err := m.GetInspection(ctx, id); return err })
+
 	_, err = m.ListInspections(w.none, qltapi.InspectionListQuery{})
 	w.want(err, kernel.CodePermissionDenied)
 	_, err = m.ListReleases(w.none, qltapi.ReleaseListQuery{})
