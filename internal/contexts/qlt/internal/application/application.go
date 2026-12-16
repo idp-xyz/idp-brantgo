@@ -60,6 +60,8 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandGetInspection, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetRelease, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetSubject, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListInspections, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListReleases, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandAudit, Permission: api.PermissionAudit, ActorKinds: anyActor},
 	}
 }
