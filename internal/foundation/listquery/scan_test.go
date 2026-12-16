@@ -1,6 +1,7 @@
 package listquery
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"testing"
@@ -167,5 +168,35 @@ func TestScanStopsWhenNoRowCanBeShown(t *testing.T) {
 	p, err = refusedForAll(false).Run()
 	if err != nil || !slices.Equal(p.Rows, []int{5000}) || p.Full[0] || position(t, p.Next).ID != "r5000" || len(log.fetches) != 1 {
 		t.Fatalf("unfiltered: %+v %v after %+v", p, err, log)
+	}
+}
+
+// A refusal for every row that arrives with rows already judged readable keeps them: the page as
+// it is, its Next naming its last entry.
+func TestScanKeepsWhatItJudgedReadableWhenTheRestIsRefused(t *testing.T) {
+	var log scanned
+	s := scanOf(100, 3, true, func(r int) bool { return r != 99 }, nil, &log)
+	judge := s.Judge
+	s.Judge = func(rows []int) ([]bool, bool, error) {
+		full, _, err := judge(rows)
+		return full, true, err
+	}
+	p, err := s.Run()
+	if err != nil || !slices.Equal(p.Rows, []int{99}) || position(t, p.Next).ID != "r99" || len(log.fetches) != 1 {
+		t.Fatalf("%+v %v after %+v", p, err, log)
+	}
+}
+
+// A question that could not be asked fails the scan, filtered or not: it is not a page, empty or
+// restricted (a failure to ask is not a refusal).
+func TestScanFailsWhenARowCouldNotBeJudged(t *testing.T) {
+	down := errors.New("synthetic: the other context is down")
+	for _, filtered := range []bool{true, false} {
+		var log scanned
+		s := scanOf(10, 3, filtered, func(int) bool { return false }, nil, &log)
+		s.Judge = func(rows []int) ([]bool, bool, error) { return nil, false, down }
+		if p, err := s.Run(); !errors.Is(err, down) || len(p.Rows) != 0 || p.Next != "" {
+			t.Fatalf("filtered %v: %+v %v", filtered, p, err)
+		}
 	}
 }

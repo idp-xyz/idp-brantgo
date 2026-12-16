@@ -20,11 +20,12 @@ import (
 //   - What the read by ID asks before its transaction — whether the caller reads the subject where
 //     it lives and, for an inspection, its standard and every source it cites in EVD — is asked for
 //     the rows the list scans, between its own transactions. A row the read by ID would refuse, and
-//     a row that cannot be judged because the question failed (a subject whose owner does not
-//     answer: manufacturing switched off, a lookup that is not wired), is restricted: listed with
-//     nothing but what identifies it when the query has no filter, and not listed at all when it
-//     has one (listquery.Scan). A question that fails never fails the list: only the list's own
-//     query does.
+//     a row whose question was answered with a refusal (a subject whose owner is switched off or
+//     not wired, a caller EVD refuses), is restricted: listed with nothing but what identifies it
+//     when the query has no filter, and not listed at all when it has one (listquery.Scan). A
+//     question that could not be asked at all — the other context failed or timed out — fails the
+//     list, filtered or not: a failure to ask is not a refusal, and a worklist must not look
+//     finished because another context was down.
 //   - The rows are scanned under the list's own permission and the page is read again by ID in
 //     the audited read (listquery.Run).
 
@@ -38,14 +39,22 @@ func (s Service) refuseList(ctx context.Context, command string, validation erro
 	return validation
 }
 
+// decided reports whether err is an answer of the context that was asked — a refusal, or the
+// subjects' owner not being wired into the process — rather than a failure to ask it.
+func decided(err error) bool {
+	_, rejection := kernel.AsRejection(err)
+	return rejection || errors.Is(err, ErrSubjectsNotWired)
+}
+
 // readableSubjects asks, between QLT's transactions, which of the subjects refs the caller reads
 // where they live (subjectReadable for the subjects of a page), each once. The subjects of a kind
-// are asked together, so that an owner that does not answer (manufacturing switched off) leaves
-// only its own subjects unjudged; when the owner refuses a batch, its subjects are asked one by
-// one. A subject that could not be asked about is not readable. silent remembers, for the length of
-// one list read, the kinds whose owner answered nothing — three subjects refused one after the
-// other — so that the rounds that follow do not ask it again; none says that every kind is silent.
-func (s Service) readableSubjects(ctx context.Context, refs []api.SubjectRef, silent map[string]bool) (readable map[api.SubjectRef]bool, none bool) {
+// are asked together, so that an owner that refuses (manufacturing switched off) leaves only its
+// own subjects not readable; when the owner refuses a batch, its subjects are asked one by one.
+// silent remembers, for the length of one list read, the kinds whose owner refused everything —
+// three subjects one after the other — so that the rounds that follow do not ask it again; none
+// says that every kind is silent. A question that could not be asked — the owner failed, timed
+// out — is an error: a failure to ask is not a refusal, and the list fails.
+func (s Service) readableSubjects(ctx context.Context, refs []api.SubjectRef, silent map[string]bool) (readable map[api.SubjectRef]bool, none bool, err error) {
 	byKind := map[string][]api.SubjectRef{}
 	for _, r := range refs {
 		if !silent[r.Kind] && !slices.Contains(byKind[r.Kind], r) {
@@ -62,9 +71,15 @@ func (s Service) readableSubjects(ctx context.Context, refs []api.SubjectRef, si
 				}
 				continue
 			}
+			if !decided(err) {
+				return nil, false, err
+			}
 			answered := false
 			for n, ref := range chunk {
 				one, err := s.Upstream.Subjects.ResolveSubjects(ctx, []api.SubjectRef{ref})
+				if err != nil && !decided(err) {
+					return nil, false, err
+				}
 				if answered = answered || err == nil; err == nil {
 					if _, ok := one[ref]; ok {
 						readable[ref] = true
@@ -80,27 +95,29 @@ func (s Service) readableSubjects(ctx context.Context, refs []api.SubjectRef, si
 			}
 		}
 	}
-	return readable, len(silent) == len(api.SubjectKinds)
+	return readable, len(silent) == len(api.SubjectKinds), nil
 }
 
 // readableSources asks EVD which of the sources ids the caller reads, with their content hashes
-// (sources for the sources of a page), each once. A caller EVD refuses outright (no evd.read) reads
-// none, and neither does a question that fails: the inspections that cite them are not readable,
-// and unanswered says so — every inspection cites its standard, so EVD not answering decides for
-// all of them.
-func (s Service) readableSources(ctx context.Context, ids []string) (found map[string]string, unanswered bool) {
+// (sources for the sources of a page), each once. A caller EVD refuses (no evd.read) reads none:
+// refused says so — every inspection cites its standard, so that refusal decides for all of them.
+// A question that could not be asked is an error.
+func (s Service) readableSources(ctx context.Context, ids []string) (found map[string]string, refused bool, err error) {
 	slices.Sort(ids)
 	found = map[string]string{}
 	for chunk := range slices.Chunk(slices.Compact(ids), api.MaxLookup) {
 		got, err := s.sources(ctx, chunk)
+		if err != nil && !decided(err) {
+			return nil, false, err
+		}
 		if err != nil {
-			return map[string]string{}, true
+			return map[string]string{}, true, nil
 		}
 		for id, hash := range got {
 			found[id] = hash
 		}
 	}
-	return found, false
+	return found, false, nil
 }
 
 func version(n int64) *int64 { return &n }
@@ -169,23 +186,26 @@ func (s Service) ListInspections(ctx context.Context, q api.InspectionListQuery)
 			}
 			return out, err
 		},
-		Judge: func(ctx context.Context, rows []inspectionRow) ([]bool, bool) {
+		Judge: func(ctx context.Context, rows []inspectionRow) ([]bool, bool, error) {
 			var refs []api.SubjectRef
 			var sourceIDs []string
 			for _, r := range rows {
 				refs, sourceIDs = append(refs, subjectOfRow(r.SubjectKind, r.SubjectID, r.SubjectLineID)), append(sourceIDs, r.cited...)
 			}
 			full := make([]bool, len(rows))
-			found, unanswered := s.readableSources(ctx, sourceIDs)
-			if unanswered {
-				return full, true // nothing an inspection cites is readable: the subjects need not be asked
+			found, refused, err := s.readableSources(ctx, sourceIDs)
+			if err != nil || refused {
+				return full, refused, err // EVD refuses the caller: nothing an inspection cites is readable, the subjects need not be asked
 			}
-			subjects, none := s.readableSubjects(ctx, refs, silent)
+			subjects, none, err := s.readableSubjects(ctx, refs, silent)
+			if err != nil {
+				return nil, false, err
+			}
 			for i, r := range rows {
 				full[i] = r.loaded && subjects[subjectOfRow(r.SubjectKind, r.SubjectID, r.SubjectLineID)] &&
 					inspection.Readable(r.cited, found, "/id") == nil && found[r.standard] == r.sha256
 			}
-			return full, none
+			return full, none, nil
 		},
 		Same: func(judged, now inspectionRow) bool { return judged.RowVersion == now.RowVersion },
 		Key:  func(r inspectionRow) kernel.ListCursor { return kernel.ListCursor{At: r.RecordedAt, ID: r.ID} },
@@ -231,17 +251,17 @@ func (s Service) ListReleases(ctx context.Context, q api.ReleaseListQuery) (api.
 			by.IDs = ids
 			return postgres.ListReleases(ctx, exec, scope(ctx), by, sight)
 		},
-		Judge: func(ctx context.Context, rows []postgres.ReleaseListRow) ([]bool, bool) {
+		Judge: func(ctx context.Context, rows []postgres.ReleaseListRow) ([]bool, bool, error) {
 			refs := make([]api.SubjectRef, len(rows))
 			for i, r := range rows {
 				refs[i] = subject(r)
 			}
-			subjects, none := s.readableSubjects(ctx, refs, silent)
+			subjects, none, err := s.readableSubjects(ctx, refs, silent)
 			full := make([]bool, len(rows))
 			for i, r := range rows {
 				full[i] = subjects[subject(r)]
 			}
-			return full, none
+			return full, none, err
 		},
 		Same: func(judged, now postgres.ReleaseListRow) bool { return subject(judged) == subject(now) },
 		Key:  func(r postgres.ReleaseListRow) kernel.ListCursor { return kernel.ListCursor{At: r.GrantedAt, ID: r.ID} },

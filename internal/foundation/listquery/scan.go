@@ -2,12 +2,11 @@ package listquery
 
 import "go.idp.xyz/idp-brant/internal/kernel"
 
-// ScanRows is how many rows of the caller's sight a filtered list read scans before it gives up
-// filling its page, whatever the page size asked for. It is an absolute number so that the one
-// thing a filtered answer can still say of the rows it leaves out (Scan) needs that many
-// consecutive rows that match the filter and that the caller may not read — not a handful: a bound
-// that followed the page size would be five rows at limit=1. It is five rounds of
-// kernel.MaxListPage rows, which bounds the work of one read.
+// ScanRows is about how many matching rows of the caller's sight a filtered list read scans before
+// it gives up filling its page, whatever the page size asked for. It is an absolute number so that
+// what a filtered answer can still say of the rows it leaves out (Scan) needs hundreds of refused
+// rows that match the filter — a bound that followed the page size would be five rows at limit=1.
+// It is five rounds of kernel.MaxListPage rows, which bounds the work of one read.
 const ScanRows = 1000
 
 // Scan reads a page of a list whose rows are listed in full only when their read by ID would show
@@ -21,19 +20,36 @@ const ScanRows = 1000
 // reading further, so that it is as long as the rows the caller reads allow, and Next names its
 // last entry (a row is read beyond the page to learn whether one follows).
 //
-// The reading is bounded: after ScanRows rows the page is returned as it is, with a Next. That is
-// what a filtered answer can still say of the rows it leaves out, and it takes ScanRows consecutive
-// rows of the caller's sight that match the filter and are all refused: a page shorter than its
-// limit that has a Next then says that there are that many; and when the whole scan found no row
-// to list, Next names the last row scanned, which was left out. The cursor is not secret and a
-// read may start at any well-formed cursor, so a caller in that position can decode it, learn the
-// ID and ordering time of that row (what the unfiltered list shows of it) and that it matched the
-// filter, and by moving the start of the scan row by row learn which rows of such a run match.
-// Closing that altogether takes cursors that are sealed and bound to their query.
+// The reading is bounded: the scan stops when it has read about ScanRows matching rows (the page
+// and one row, then rounds of kernel.MaxListPage) without finding Size+1 rows to list, and returns
+// the page as it is, with a Next. What a filtered answer can still say of the rows it leaves out
+// follows from that bound and from the work a row costs, and is not closed here (open items: it
+// takes cursors that are sealed and bound to their query, and judging that costs the same whatever
+// it finds):
 //
-// When one refusal decides for every row the caller could be shown — the caller may not read what
-// every row rests on, or the context that must be asked does not answer — Judge says so (none),
-// and a filtered read answers at once with what it has: nothing is scanned to be left out.
+//   - The threshold. Reaching the bound takes about ScanRows+1-Size matching rows of the caller's
+//     sight that are refused — not necessarily consecutive, and so about 800 at the largest page.
+//     A page shorter than its limit that has a Next then says that there are that many. At that
+//     threshold a read may also start at any well-formed cursor: moving the start past one refused
+//     row moves the far end of the window exactly when that row matches the filter, so whether it
+//     matches can be inferred from the page's last entry.
+//   - The cursor. When the whole scan found no row to list, Next names the last row scanned, which
+//     was left out; the cursor is not secret, so a caller that decodes it learns the ID and ordering
+//     time of that row (what the unfiltered list shows of it) and that it matched the filter.
+//   - Timing. A filter that matches a refused row costs the questions about that row, and one that
+//     matches nothing costs none, while both answer the same empty page: with the row's ID as the
+//     search text and one more filter, the difference was measured in process at about 8 ms against
+//     5 ms for a commitment and 12 ms against 5 ms for an inspection.
+//
+// All of it concerns rows inside the caller's own data scope, which the unfiltered list already
+// names.
+//
+// A refusal and a failure are told apart. When one decided refusal holds for every row the caller
+// could be shown — the caller may not read what every row rests on — Judge says so (none), and a
+// filtered read answers at once with what it has: nothing is scanned to be left out. When a
+// question could not be asked at all (the other context failed or timed out), Judge returns the
+// error and the read fails, filtered or not: an empty page would say that there is nothing, which
+// nobody decided.
 type Scan[R any] struct {
 	Size     int                // entries of a page
 	After    *kernel.ListCursor // the position the page follows, nil for the first
@@ -43,8 +59,9 @@ type Scan[R any] struct {
 	Rows, Batch int
 	// Fetch returns up to limit rows of the caller's sight that follow after, in the list's order.
 	Fetch func(after *kernel.ListCursor, limit int) ([]R, error)
-	// Judge says of each row whether its read by ID would show it. A row it cannot judge is false.
-	// none says that no row can be shown to this caller, whatever the row.
+	// Judge says of each row whether its read by ID would show it: false for a row the other context
+	// decided not to show, or answered a refusal about. none says that one such refusal holds for
+	// every row, whatever the row. An error is a question that could not be asked: the read fails.
 	Judge func(rows []R) (full []bool, none bool, err error)
 	// Key is a row's position in the list.
 	Key func(R) kernel.ListCursor
@@ -71,8 +88,11 @@ func (s Scan[R]) Run() (Scanned[R], error) {
 			out.Next = s.Key(rows[s.Size-1]).String()
 		}
 		full, _, err := s.Judge(rows)
+		if err != nil {
+			return Scanned[R]{}, err
+		}
 		out.Rows, out.Full = rows, full
-		return out, err
+		return out, nil
 	}
 	bound, batch := s.Rows, s.Batch
 	if bound == 0 {
@@ -98,10 +118,6 @@ func (s Scan[R]) Run() (Scanned[R], error) {
 		if err != nil {
 			return Scanned[R]{}, err
 		}
-		if none {
-			refused = true // nothing further can be listed: the page as it is
-			continue
-		}
 		for i, r := range rows {
 			if !full[i] {
 				continue
@@ -115,6 +131,10 @@ func (s Scan[R]) Run() (Scanned[R], error) {
 		}
 		if !more {
 			return out, nil // the end of the caller's sight
+		}
+		if none {
+			refused = true // nothing further can be listed: the page as it is
+			continue
 		}
 		last := s.Key(rows[len(rows)-1])
 		after = &last
