@@ -121,7 +121,7 @@ func (ow *openingWorld) opening(id string) stlapi.OpeningView {
 
 func (ow *openingWorld) totals(cutoff time.Time) map[string]stlapi.OpeningTotalView {
 	ow.t.Helper()
-	v, err := ow.stl.Openings(ow.treasury, kernel.FormatTimestamp(cutoff))
+	v, err := ow.stl.Openings(ow.treasury, stlapi.OpeningListQuery{CutoffAt: kernel.FormatTimestamp(cutoff)})
 	ow.must(err)
 	out := map[string]stlapi.OpeningTotalView{}
 	for _, x := range v.Totals {
@@ -384,7 +384,7 @@ func TestOpeningBalancesAreHumanOnlyAndRecordedOnce(t *testing.T) {
 			t.Fatalf("round %d: %v", round, codes)
 		}
 	}
-	if v, err := ow.stl.Openings(ow.treasury, ""); err != nil || len(v.Items) != 3 {
+	if v, err := ow.stl.Openings(ow.treasury, stlapi.OpeningListQuery{}); err != nil || len(v.Items) != 3 {
 		t.Fatalf("three items stand: %+v %v", v, err)
 	}
 	ow.record(ow.statementItem("ob.db", stlapi.OpeningReceivable, "AR-DB-1", "10.00", "10.00", "10.00", 5))

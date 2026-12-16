@@ -47,6 +47,9 @@ const (
 	CommandConfirmPayableAdjustment = "payable_adjustment.confirm"
 	CommandReverseFund              = "fund.reverse"
 
+	// CommandGetPayableAdjustment reads a payable adjustment by its ID (stl.read; stl-read-followups).
+	CommandGetPayableAdjustment = "payable_adjustment.get"
+
 	EventPayableAdjustmentConfirmed = "idp-brant.stl.payable_adjustment_confirmed.v1"
 	EventFundRecordReversed         = "idp-brant.stl.fund_record_reversed.v1"
 
@@ -193,6 +196,21 @@ type PayableAdjustmentView struct {
 	DecisionReason    string
 }
 
+// PayableAdjustmentDetail is a payable adjustment by its ID (payable_adjustment.get), as of CheckedAt: the adjustment
+// as the reads of its purchase statement show it, and the statement it adjusts — its ID, formal number (absent for an
+// opening statement and one confirmed before statements were numbered), status (confirmed, or reversed: an adjustment
+// of a reversed statement does not count) and supplier. A caller reads it exactly when payable.get of its statement
+// shows it: the statement's owner (who confirmed it) and the adjustment's own owner (who requested it) both within the
+// caller's data scope; otherwise it is NOT_FOUND, as one that does not exist.
+type PayableAdjustmentDetail struct {
+	PayableAdjustmentView
+	StatementID     string
+	StatementNumber string
+	StatementStatus string
+	CounterpartyID  string
+	CheckedAt       time.Time
+}
+
 // PurchaseInvoiceView is a CNX purchase invoice of a payable's commitments as PurchaseInvoiceRef v1 states it: its
 // colour, state and number, the blue invoice a red one reverses and the red ones reversing a blue one, and Reversal
 // ("", partial or full).
@@ -228,4 +246,10 @@ type PayableCommands interface {
 	RequestPayableAdjustment(ctx context.Context, cmd RequestPayableAdjustment) (PayableAdjustmentReceipt, error)
 	ConfirmPayableAdjustment(ctx context.Context, cmd ConfirmPayableAdjustment) (PayableAdjustmentReceipt, error)
 	ReverseFund(ctx context.Context, cmd ReverseFund) (FundRecordReceipt, error)
+}
+
+// PayableQueries is the audited read of a payable adjustment by its ID (stl.read): one the caller would not see in
+// its payable's read is NOT_FOUND.
+type PayableQueries interface {
+	GetPayableAdjustment(ctx context.Context, id string) (PayableAdjustmentDetail, error)
 }

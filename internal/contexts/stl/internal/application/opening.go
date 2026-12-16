@@ -1,9 +1,13 @@
 package application
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -15,6 +19,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/settlement"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
+	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -331,71 +336,143 @@ type totalKey struct {
 	currency string
 }
 
-// Openings returns the opening items the caller sees, of cutoffAt when it is not "", and the totals of the standing
-// ones per cutoff, kind and currency (opening_balance.list; CN-AT16 截止、来源余额及已办状态可核对).
-func (s Service) Openings(ctx context.Context, cutoffAt string) (api.OpeningsView, error) {
-	var cutoff time.Time
-	if cutoffAt != "" {
-		t, err := kernel.ParseTimestamp(cutoffAt)
+// openingOpen is what stands open on opening item o now, as openingView states it (OpenMinor): its opening
+// statement's receivable or payable open amount, or what its opening fund record has available — without the views
+// of the applications, for the totals of the items opening_balance.list does not show on the page.
+func openingOpen(ctx context.Context, exec bentopg.Executor, o *settlement.Opening) (kernel.Money, error) {
+	sc := scope(ctx)
+	if o.StatementID != "" {
+		st, err := postgres.LoadStatement(ctx, exec, sc, o.StatementID, false)
 		if err != nil {
-			err = kernel.Reject(kernel.CodeSchemaInvalid, "/cutoff_at", "")
-			if auditErr := s.Ledger.AuditRejected(ctx, api.CommandOpenings, "", kernel.CodeSchemaInvalid); auditErr != nil {
-				return api.OpeningsView{}, auditErr
-			}
-			return api.OpeningsView{}, err
+			return kernel.Money{}, err
 		}
-		cutoff = t
+		if st == nil {
+			return kernel.Money{}, errMissingOf(o)
+		}
+		applied, err := postgres.InstallmentApplied(ctx, exec, sc, st)
+		if err != nil {
+			return kernel.Money{}, err
+		}
+		return balanceOpen(st, applied), nil
 	}
-	out := api.OpeningsView{Items: []api.OpeningView{}, Totals: []api.OpeningTotalView{}}
+	f, err := postgres.LoadFund(ctx, exec, sc, o.FundRecordID, false)
+	if err != nil {
+		return kernel.Money{}, err
+	}
+	if f == nil {
+		return kernel.Money{}, errMissingOf(o)
+	}
+	e, err := postgres.FundEntries(ctx, exec, sc, f)
+	if err != nil {
+		return kernel.Money{}, err
+	}
+	return f.Available(e), nil
+}
+
+// errMissingOf is the error of an opening item whose statement or fund record is not stored: the table's foreign
+// keys forbid it.
+func errMissingOf(o *settlement.Opening) error {
+	return errors.New("stl: opening item " + o.ID + " has no statement or fund record")
+}
+
+// Openings returns a page of the opening items the caller sees, of q's cutoff when it names one, most recently
+// changed first, and with the first page (no After) the totals of all the standing ones it selects per cutoff, kind and
+// currency (opening_balance.list; CN-AT16 截止、来源余额及已办状态可核对). The items of the page are shown in full
+// (openingView). The first page counts the others by what stands open on each now (openingOpen), so it derives every
+// item the query selects — STL stores no balance (S5 plan D-3), and its loaders read one statement or fund record at a
+// time; a later page derives only its own items (review of stl-read-followups: a page cost time in proportion to the
+// whole list).
+func (s Service) Openings(ctx context.Context, q api.OpeningListQuery) (api.OpeningsView, error) {
+	if err := q.Validate(); err != nil {
+		if rej, ok := kernel.AsRejection(err); ok {
+			if auditErr := s.Ledger.AuditRejected(ctx, api.CommandOpenings, "", rej.Code); auditErr != nil {
+				return api.OpeningsView{}, errors.Join(err, auditErr)
+			}
+		}
+		return api.OpeningsView{}, err
+	}
+	pos, _ := kernel.ListPosition(q.After, q.Limit) // the validation accepted it
+	size := kernel.ListSize(q.Limit)
+	var out api.OpeningsView
 	err := s.Ledger.Read(ctx, api.CommandOpenings, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 		now := kernel.Instant(s.Clock.Now())
-		out.CheckedAt = now
-		list, err := postgres.Openings(ctx, exec, scope(ctx), cutoff)
+		out = api.OpeningsView{Items: []api.OpeningView{}, CheckedAt: now}
+		if pos == nil {
+			out.Totals = []api.OpeningTotalView{}
+		}
+		list, err := postgres.ListOpenings(ctx, exec, scope(ctx), q.Cutoff(), listquery.SightOf(d, nil, 0))
 		if err != nil {
 			return err
 		}
+		// The page: the items after pos in (updated_at, ID) descending order, IDs compared byte by byte, as the cursor
+		// compares them.
+		slices.SortFunc(list, func(a, b *settlement.Opening) int {
+			return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), strings.Compare(b.ID, a.ID))
+		})
+		first := 0
+		if pos != nil {
+			first = len(list)
+			for i, o := range list {
+				if o.UpdatedAt.Before(pos.At) || o.UpdatedAt.Equal(pos.At) && o.ID < pos.ID {
+					first = i
+					break
+				}
+			}
+		}
+		last := min(first+size, len(list))
+		if last < len(list) {
+			out.Next = kernel.ListCursor{At: list[last-1].UpdatedAt, ID: list[last-1].ID}.String()
+		}
+		withTotals := pos == nil
 		type sums struct {
 			n                                     int
 			source, before, amount, applied, open kernel.Money
 		}
 		totals := map[totalKey]*sums{}
-		var order []totalKey
-		for _, o := range list {
-			if !d.Sees(o.OwnerActor, o.OwnerTeam) {
+		for i, o := range list {
+			var open kernel.Money
+			if i >= first && i < last {
+				v, err := openingView(ctx, exec, o, d, now)
+				if err != nil {
+					return err
+				}
+				out.Items = append(out.Items, v)
+				if open, err = kernel.ParseMinor(o.Amount.Currency(), v.OpenMinor); err != nil {
+					return err
+				}
+			} else if withTotals && o.Status == settlement.OpeningRecorded {
+				if open, err = openingOpen(ctx, exec, o); err != nil {
+					return err
+				}
+			}
+			if !withTotals || o.Status != settlement.OpeningRecorded {
 				continue
 			}
-			v, err := openingView(ctx, exec, o, d, now)
+			applied, err := o.Amount.Sub(open)
 			if err != nil {
 				return err
 			}
-			out.Items = append(out.Items, v)
-			if o.Status != settlement.OpeningRecorded {
-				continue
-			}
-			k := totalKey{cutoff: o.CutoffAt, kind: o.Kind, currency: v.Currency}
+			k := totalKey{cutoff: o.CutoffAt, kind: o.Kind, currency: o.Amount.Currency().Code()}
 			t, ok := totals[k]
 			if !ok {
 				z := zeroIn(o.Amount.Currency())
 				t = &sums{source: z, before: z, amount: z, applied: z, open: z}
 				totals[k] = t
-				order = append(order, k)
 			}
 			t.n++
 			for _, x := range []struct {
 				into *kernel.Money
-				s    string
-			}{{&t.source, v.SourceAmountMinor}, {&t.before, v.SettledBeforeMinor}, {&t.amount, v.AmountMinor}, {&t.applied, v.AppliedSinceMinor},
-				{&t.open, v.OpenMinor}} {
-				m, err := kernel.ParseMinor(o.Amount.Currency(), x.s)
-				if err != nil {
-					return err
-				}
-				if *x.into, err = x.into.Add(m); err != nil {
+				m    kernel.Money
+			}{{&t.source, o.SourceAmount}, {&t.before, o.SettledBefore()}, {&t.amount, o.Amount}, {&t.applied, applied}, {&t.open, open}} {
+				if *x.into, err = x.into.Add(x.m); err != nil {
 					return err
 				}
 			}
 		}
-		for _, k := range order {
+		keys := slices.SortedFunc(maps.Keys(totals), func(a, b totalKey) int {
+			return cmp.Or(a.cutoff.Compare(b.cutoff), cmp.Compare(a.kind, b.kind), cmp.Compare(a.currency, b.currency))
+		})
+		for _, k := range keys {
 			t := totals[k]
 			out.Totals = append(out.Totals, api.OpeningTotalView{CutoffAt: k.cutoff, OpeningKind: k.kind, Currency: k.currency, Items: t.n,
 				SourceAmountMinor: t.source.MinorString(), SettledBeforeMinor: t.before.MinorString(), AmountMinor: t.amount.MinorString(),
@@ -403,5 +480,8 @@ func (s Service) Openings(ctx context.Context, cutoffAt string) (api.OpeningsVie
 		}
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return api.OpeningsView{}, err
+	}
+	return out, nil
 }

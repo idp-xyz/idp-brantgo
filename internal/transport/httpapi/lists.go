@@ -84,11 +84,14 @@ type listRoute struct {
 	page     reflect.Type
 	repeated string
 	max      int
-	// enums names the values of the filters that take one of a closed set, and times the filters
-	// that are UTC timestamps: the document states them for a client's generated types. A route
-	// that names neither is described as before.
+	// enums names the values of the filters that take one of a closed set, times the filters that
+	// are UTC timestamps and days those that are dates (YYYY-MM-DD): the document states them for a
+	// client's generated types. A route that names none is described as before.
 	enums map[string][]string
 	times []string
+	days  []string
+	// patterns names the form of the filters that are neither a closed set nor a period (a certificate's market).
+	patterns map[string]string
 }
 
 var listRoutes = map[string]listRoute{
@@ -128,24 +131,33 @@ var listRoutes = map[string]listRoute{
 
 	// The documents of STL (the workbench's pages 对账结算, 收款与核销 and 费用与应付).
 	stlStatements: {filters: []string{"kind", "status", "counterparty_id", "order_id", "commitment_id", "number", "from", "until", "q"},
-		page: reflect.TypeFor[stlapi.StatementPage]()},
+		page:  reflect.TypeFor[stlapi.StatementPage](),
+		enums: map[string][]string{"kind": stlapi.StatementKinds, "status": stlapi.StatementStatuses}, times: period},
 	stlReceivables: {filters: []string{"status", "counterparty_id", "order_id", "number", "due_from", "due_until", "q"},
-		page: reflect.TypeFor[stlapi.ReceivablePage]()},
+		page: reflect.TypeFor[stlapi.ReceivablePage](), enums: map[string][]string{"status": stlapi.StatementStatuses}, times: duePeriod},
 	stlPayables: {filters: []string{"status", "counterparty_id", "order_id", "commitment_id", "number", "due_from", "due_until", "q"},
-		page: reflect.TypeFor[stlapi.PayablePage]()},
+		page: reflect.TypeFor[stlapi.PayablePage](), enums: map[string][]string{"status": stlapi.StatementStatuses}, times: duePeriod},
 	stlFundRecords: {filters: []string{"direction", "kind", "status", "counterparty_id", "number", "from", "until", "q"},
-		page: reflect.TypeFor[stlapi.FundRecordPage]()},
+		page: reflect.TypeFor[stlapi.FundRecordPage](), enums: map[string][]string{"direction": stlapi.FundDirections, "kind": stlapi.FundKinds,
+			"status": stlapi.FundStatuses}, times: period},
 	stlCreditNotes: {filters: []string{"kind", "status", "statement_id", "order_id", "counterparty_id", "number", "from", "until", "q"},
-		page: reflect.TypeFor[stlapi.CreditNotePage]()},
+		page:  reflect.TypeFor[stlapi.CreditNotePage](),
+		enums: map[string][]string{"kind": stlapi.CreditNoteKinds, "status": stlapi.CreditNoteStatuses}, times: period},
 	stlCharges: {filters: []string{"status", "source_kind", "source_party_id", "order_id", "cost_component", "number", "from", "until", "q"},
-		page: reflect.TypeFor[stlapi.ChargePage]()},
+		page: reflect.TypeFor[stlapi.ChargePage](), enums: map[string][]string{"status": stlapi.ChargeStatuses, "source_kind": stlapi.ChargeSourceKinds,
+			"cost_component": stlapi.CostComponents}, days: period},
+	// The opening items, paged since stl-read-followups (until then every item at once, and any other parameter ignored).
+	stlOpenings: {filters: []string{"cutoff_at"}, page: reflect.TypeFor[stlapi.OpeningsView](), times: []string{"cutoff_at"}},
 
 	// The documents of CNX's page 报关: until then each of the three answered every object of the company at once.
 	cnxDeclarations: {filters: []string{"status", "shipment_id", "export_lot_id", "order_id", "number", "from", "until", "q"},
-		page: reflect.TypeFor[cnxapi.DeclarationPage]()},
-	cnxBundles: {filters: []string{"status", "export_lot_id", "order_id", "from", "until", "q"}, page: reflect.TypeFor[cnxapi.BundlePage]()},
+		page: reflect.TypeFor[cnxapi.DeclarationPage](), enums: map[string][]string{"status": cnxapi.DeclarationStatuses}, times: period},
+	cnxBundles: {filters: []string{"status", "export_lot_id", "order_id", "from", "until", "q"}, page: reflect.TypeFor[cnxapi.BundlePage](),
+		enums: map[string][]string{"status": cnxapi.BundleStatuses}, times: period},
 	cnxCertificates: {filters: []string{"kind", "market", "object_kind", "object_id", "number", "q"},
-		page: reflect.TypeFor[cnxapi.CertificatePage]()},
+		page:     reflect.TypeFor[cnxapi.CertificatePage](),
+		enums:    map[string][]string{"kind": cnxapi.CertificateKinds, "object_kind": cnxapi.CertificateObjectKinds},
+		patterns: map[string]string{"market": cnxapi.MarketPattern}},
 	// The documents of purchasing, quality and shipping (the pages 采购, 供应商交货, 检验与放行 and 出运; owner 2026-12-15).
 	purDrafts: {filters: []string{"status", "supplier_id", "order_id", "q", "from", "until"}, page: reflect.TypeFor[purapi.DraftPage](),
 		enums: map[string][]string{"status": purapi.DraftStatuses}, times: period},
@@ -165,8 +177,11 @@ var listRoutes = map[string]listRoute{
 		enums: map[string][]string{"status": fulapi.ShipmentStatuses, "route": fulapi.ShipmentRoutes}, times: period},
 }
 
-// period are the filters that bound a period: UTC timestamps.
-var period = []string{"from", "until"}
+// period are the filters that bound a period, and duePeriod those that bound the due instant of an installment.
+var (
+	period    = []string{"from", "until"}
+	duePeriod = []string{"due_from", "due_until"}
+)
 
 // params is listParams for the route at path, flags included.
 func (l listRoute) params(r *http.Request) (map[string]string, int, error) {

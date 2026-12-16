@@ -101,8 +101,9 @@ const (
 	MaxCertificates       = 20 // certificates one bundle requirement names
 )
 
+// CertificateKinds are the kinds of a certificate result: what certificate.register takes and the certificate list's kind filter.
 var (
-	certificateKinds = []string{CertificateOfOrigin, CertificateLicenseCopy, CertificateInspection, CertificatePreferentialOrigin}
+	CertificateKinds = []string{CertificateOfOrigin, CertificateLicenseCopy, CertificateInspection, CertificatePreferentialOrigin}
 	agreementCode    = regexp.MustCompile(`^[A-Z][A-Z0-9-]{1,31}$`)
 )
 
@@ -149,7 +150,7 @@ func (c RegisterCertificate) Validate() error {
 		return schema("/args/certificate_id")
 	case !correction && c.ExpectedVersion != 0, correction && (c.ExpectedVersion < 1 || c.ExpectedVersion > maxVersion):
 		return schema("/args/expected_version")
-	case !contains(certificateKinds, c.CertificateKind):
+	case !contains(CertificateKinds, c.CertificateKind):
 		return schema("/args/certificate_kind")
 	case (c.CertificateKind == CertificatePreferentialOrigin) != (c.AgreementCode != ""), c.AgreementCode != "" && !agreementCode.MatchString(c.AgreementCode):
 		return schema("/args/agreement_code")
@@ -296,7 +297,7 @@ func (u CertificateUse) Validate(path string) error {
 		return schema(path + "/ref/certificate_id")
 	case u.Ref.Version < 0 || u.Ref.Version > maxVersion:
 		return schema(path + "/ref/version")
-	case !contains(certificateKinds, u.Kind):
+	case !contains(CertificateKinds, u.Kind):
 		return schema(path + "/kind")
 	case u.Target.Kind != TargetShipment && u.Target.Kind != TargetExportLot:
 		return schema(path + "/target/kind")

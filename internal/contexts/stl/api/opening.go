@@ -242,12 +242,49 @@ type OpeningTotalView struct {
 	OpenMinor          string
 }
 
-// OpeningsView is opening_balance.list: the opening items the caller sees (of one cutoff when asked), oldest cutoff
-// first, and the totals of the standing ones.
+// OpeningListQuery asks for a page of opening_balance.list. CutoffAt narrows to the items of one cutoff (a UTC
+// timestamp: that instant exactly). After is the Next of the previous page, empty for the first; Limit is 0
+// (kernel.DefaultListPage) to kernel.MaxListPage.
+//
+// The list is paged (stl-read-followups): the items of a cutoff are the open items of the books it replaced, one per
+// source document and kind, and nothing bounds how many a cutoff, or every cutoff together, holds.
+type OpeningListQuery struct {
+	CutoffAt string
+	After    string
+	Limit    int
+}
+
+// Validate checks the closed contract.
+func (q OpeningListQuery) Validate() error {
+	if q.CutoffAt != "" && !timestampOK(q.CutoffAt) {
+		return schema("/cutoff_at")
+	}
+	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
+		return schema("/" + field)
+	}
+	return nil
+}
+
+// Cutoff returns CutoffAt as an instant, nil when not set. Validate has accepted it.
+func (q OpeningListQuery) Cutoff() *time.Time {
+	if q.CutoffAt == "" {
+		return nil
+	}
+	t, _ := kernel.ParseTimestamp(q.CutoffAt)
+	at := kernel.Instant(t)
+	return &at
+}
+
+// OpeningsView is a page of opening_balance.list: the opening items the caller sees (of one cutoff when asked), most
+// recently changed first (an item changes when it is reversed), as of CheckedAt. The first page (a query without
+// After) also holds Totals: the totals of the standing ones among all the items the query selects that the caller
+// sees — not only those of the page — per cutoff, kind and currency, oldest cutoff first; a later page holds none (it
+// derives only its own items). Next is the After of the following page, empty on the last.
 type OpeningsView struct {
 	Items     []OpeningView
 	Totals    []OpeningTotalView
 	CheckedAt time.Time
+	Next      string
 }
 
 // OpeningCommands is STL's command entry point for opening balances; errors as for Commands.
@@ -259,7 +296,7 @@ type OpeningCommands interface {
 // is NOT_FOUND (and left out of the list).
 type OpeningQueries interface {
 	GetOpening(ctx context.Context, id string) (OpeningView, error)
-	// Openings lists the opening items; cutoffAt "" lists every cutoff, else one (a contract timestamp:
-	// SCHEMA_INVALID otherwise).
-	Openings(ctx context.Context, cutoffAt string) (OpeningsView, error)
+	// Openings returns a page of the opening items with the totals of all those q selects; a query that fails
+	// validation is SCHEMA_INVALID at the member it names, and audited.
+	Openings(ctx context.Context, q OpeningListQuery) (OpeningsView, error)
 }

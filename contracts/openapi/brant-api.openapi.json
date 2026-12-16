@@ -7904,6 +7904,12 @@
             "name": "kind",
             "required": false,
             "schema": {
+              "enum": [
+                "certificate_of_origin",
+                "license_copy",
+                "inspection_certificate",
+                "preferential_certificate_of_origin"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -7914,6 +7920,7 @@
             "required": false,
             "schema": {
               "minLength": 1,
+              "pattern": "^[A-Z]{2}$",
               "type": "string"
             }
           },
@@ -7922,6 +7929,11 @@
             "name": "object_kind",
             "required": false,
             "schema": {
+              "enum": [
+                "sku_spec",
+                "export_lot",
+                "shipment"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -18449,6 +18461,19 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "draft",
+                "confirmed",
+                "submitted",
+                "unknown",
+                "received",
+                "accepted",
+                "released",
+                "rejected",
+                "amended",
+                "withdrawn",
+                "not_received"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -18494,6 +18519,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -18503,6 +18529,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -19452,6 +19479,10 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "incomplete",
+                "complete"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -19479,6 +19510,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -19488,6 +19520,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -75729,6 +75762,11 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "estimated",
+                "pending",
+                "confirmed"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -75738,6 +75776,11 @@
             "name": "source_kind",
             "required": false,
             "schema": {
+              "enum": [
+                "supplier_bill",
+                "logistics_offer",
+                "internal"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -75765,6 +75808,13 @@
             "name": "cost_component",
             "required": false,
             "schema": {
+              "enum": [
+                "pre_carriage",
+                "export_clearance",
+                "main_carriage",
+                "insurance",
+                "other"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -75783,6 +75833,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date",
               "minLength": 1,
               "type": "string"
             }
@@ -75792,6 +75843,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date",
               "minLength": 1,
               "type": "string"
             }
@@ -86496,6 +86548,11 @@
             "name": "kind",
             "required": false,
             "schema": {
+              "enum": [
+                "price_allowance",
+                "return",
+                "claim"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -86505,6 +86562,11 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "requested",
+                "confirmed",
+                "rejected"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -86550,6 +86612,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -86559,6 +86622,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -88185,6 +88249,10 @@
             "name": "direction",
             "required": false,
             "schema": {
+              "enum": [
+                "in",
+                "out"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -88194,6 +88262,14 @@
             "name": "kind",
             "required": false,
             "schema": {
+              "enum": [
+                "receipt",
+                "non_goods",
+                "payment",
+                "refund",
+                "returned_remittance",
+                "fx_conversion"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -88203,6 +88279,11 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "recorded",
+                "difference_resolved",
+                "reversed"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -88230,6 +88311,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -88239,6 +88321,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -89008,6 +89091,39 @@
     "/api/brant/v1/stl/opening_balances": {
       "get": {
         "operationId": "stl.opening_balance.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cutoff_at",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -89993,6 +90109,10 @@
                       },
                       "type": "array"
                     },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "ok": {
                       "type": "boolean"
                     },
@@ -90048,7 +90168,7 @@
                 }
               }
             },
-            "description": "The object as the caller may see it."
+            "description": "A page of the objects the caller sees; next is absent on the last page."
           },
           "401": {
             "content": {
@@ -90069,16 +90189,6 @@
               }
             },
             "description": "PERMISSION_DENIED"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rejection"
-                }
-              }
-            },
-            "description": "NOT_FOUND: missing or outside the caller's data scope"
           },
           "422": {
             "content": {
@@ -90101,7 +90211,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "The opening items the caller sees (receivables, payables, customer and supplier prepayments recorded at a cutoff), of one cutoff with ?cutoff_at=\u003ctimestamp\u003e, each with its source document, what was settled before the cutoff, what was open at it, what was applied since and what is open now; and the totals of the standing ones per cutoff, kind and currency (CN-AT16)",
+        "summary": "A page of the opening items the caller sees — those whose owner (who recorded it) is within the caller's data scope — (receivables, payables, customer and supplier prepayments recorded at a cutoff), most recently changed first (an item changes when it is reversed), each with its source document, what was settled before the cutoff, what was open at it, what was applied since and what is open now. The first page (a request without after) also holds totals: those of the standing ones among all the items the query selects, not only the page's, per cutoff, kind and currency, oldest cutoff first (CN-AT16); a later page holds no totals. cutoff_at keeps the items of that cutoff (the instant exactly). The list is paged because nothing bounds how many items a cutoff holds — one per source document of the books it replaced; the first page derives every item it adds up, since STL stores no balance, so it takes longer the more items the query selects, and a later page derives only its own (?cutoff_at=, ?after=, ?limit=)",
         "tags": [
           "stl"
         ]
@@ -92588,6 +92698,9 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "sums_withheld": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -92650,7 +92763,210 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "An order's settlement position: each payment stage of the order account's revision with what stands prepaid, settled and paid on it, the order's receivables (settled, applied, open, overdue; a reversed statement counts nothing), net sales less effective credit notes, the purchase statement lines of the order with their payables, and its cross-currency applications with their business settlement FX differences",
+        "summary": "An order's settlement position: each payment stage of the order account's revision with what stands prepaid, settled and paid on it, the order's receivables (settled, applied, open, overdue; a reversed statement counts nothing), net sales less effective credit notes, the purchase statement lines of the order with their payables, and its cross-currency applications with their business settlement FX differences. It is the order account's position and is read by a caller who reads the account (GET /stl/order_accounts/{id}); to any other it is NOT_FOUND, as an order without an account. order_revision, currency and the stages with their amount and paid_minor are the account's, as its read shows them. A stage's settled_minor and unsettled_minor count every standing sales statement of the order, its prepaid_minor and the position's prepaid_minor every standing stage application and the fund record or credit note it comes from: a sum that counts a document the caller does not see is withheld — absent, never zero — and sums_withheld is true. receivables, purchase_lines, payables and fx_differences are those the caller sees, each as its own read shows it; settled_minor, applied_minor, open_minor, overdue_minor, credited_minor and net_sales_minor add up the receivables listed",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/payable_adjustments/{id}": {
+      "get": {
+        "operationId": "stl.payable_adjustment.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "adjustment_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "amount_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "basis": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "checked_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "counterparty_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "currency": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "decided_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "decided_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "decision_reason": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "effective": {
+                      "type": "boolean"
+                    },
+                    "evidence_ids": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "net_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "number": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "purchase_invoice_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "requested_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "requested_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "statement_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "statement_number": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "statement_status": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "status": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "tax_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A payable adjustment (price_allowance, under_invoiced) of a purchase statement's payable: its formal number (absent while requested, when rejected and for one confirmed before adjustments were numbered), state (requested, confirmed, rejected), amount with its net and tax parts, the CNX purchase invoice that evidences it, basis, evidence, who requested and decided it and why, whether it counts (confirmed on a standing statement), and the statement it adjusts — ID, formal number, status, supplier. The caller reads it exactly when the payable's read shows it: the statement's owner and the adjustment's requester within the caller's data scope; otherwise NOT_FOUND, as one that does not exist",
         "tags": [
           "stl"
         ]
@@ -92665,6 +92981,10 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "confirmed",
+                "reversed"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -92710,6 +93030,7 @@
             "name": "due_from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -92719,6 +93040,7 @@
             "name": "due_until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -93399,6 +93721,10 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "confirmed",
+                "reversed"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -93435,6 +93761,7 @@
             "name": "due_from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -93444,6 +93771,7 @@
             "name": "due_until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -94006,6 +94334,10 @@
             "name": "kind",
             "required": false,
             "schema": {
+              "enum": [
+                "sales",
+                "purchase"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -94015,6 +94347,10 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "confirmed",
+                "reversed"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -94060,6 +94396,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -94069,6 +94406,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -94271,7 +94609,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the settlement statements the caller sees — those whose owner (who confirmed it) is within the caller's data scope — most recently changed first (a statement changes when a credit note or payable adjustment of it is requested or decided and when it is reversed), each with its formal number (absent for an opening statement and one confirmed before statements were numbered), kind (sales, purchase), status, counterparty, a sales statement's order, a purchase statement's orders and purchase commitments, currency, net, tax and amount in minor units, who confirmed it and when; not what is applied and open on it, which the read by ID derives. kind, status and counterparty_id keep those statements, order_id the sales statements of the order and the purchase statements with a line of it, commitment_id the purchase statements with a line of the commitment, number the statement with this number, from (included) and until (excluded) bound the confirmation, q keeps those whose ID or number contains the text (?kind=, ?status=, ?counterparty_id=, ?order_id=, ?commitment_id=, ?number=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the settlement statements the caller sees — those whose owner (who confirmed it) is within the caller's data scope — most recently changed first (a statement changes when a credit note or payable adjustment of it is requested or decided and when it is reversed), each with its formal number (absent for an opening statement and one confirmed before statements were numbered), kind (sales, purchase), status, counterparty, a sales statement's order, a purchase statement's orders and purchase commitments, currency, net, tax and amount in minor units, who confirmed it and when; not what is applied and open on it, which the read by ID derives. kind, status and counterparty_id keep those statements, order_id the sales statements of the order and the purchase statements with a line of it, commitment_id the purchase statements with a line of the commitment (never a sales statement, though a sales line records the commitment its goods came from), number the statement with this number, from (included) and until (excluded) bound the confirmation, q keeps those whose ID or number contains the text (?kind=, ?status=, ?counterparty_id=, ?order_id=, ?commitment_id=, ?number=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
         "tags": [
           "stl"
         ]

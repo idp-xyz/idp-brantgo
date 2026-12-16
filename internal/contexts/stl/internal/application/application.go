@@ -108,6 +108,8 @@ func Rules() []authorization.Rule {
 		authorization.HumanOnly(api.CommandRequestPayableAdjustment, api.CommandRequestPayableAdjustment),
 		authorization.HumanOnly(api.CommandConfirmPayableAdjustment, api.CommandConfirmPayableAdjustment),
 		authorization.HumanOnly(api.CommandReverseFund, api.CommandReverseFund),
+		// A payable adjustment by its ID (stl-read-followups): a read.
+		{Command: api.CommandGetPayableAdjustment, Permission: api.PermissionRead, ActorKinds: anyActor},
 		// The lists of statements, receivables, payables, fund records, credit notes and charges (lists.go): reads.
 		{Command: api.CommandListStatements, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListReceivables, Permission: api.PermissionRead, ActorKinds: anyActor},

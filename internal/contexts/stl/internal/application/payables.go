@@ -274,6 +274,35 @@ func adjustmentViews(list []settlement.PayableAdjustment, st *settlement.Stateme
 	return out
 }
 
+// GetPayableAdjustment returns a payable adjustment by its ID (payable_adjustment.get), with the sight of the read
+// that shows it, payable.get: its purchase statement seen by the caller (visibleStatement), then the adjustment
+// itself (adjustmentViews). Missing, of a statement the caller does not see, or requested by someone the caller does
+// not see: NOT_FOUND at /id, alike.
+func (s Service) GetPayableAdjustment(ctx context.Context, id string) (api.PayableAdjustmentDetail, error) {
+	var v api.PayableAdjustmentDetail
+	err := s.read(ctx, api.CommandGetPayableAdjustment, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		a, err := postgres.LoadAdjustment(ctx, exec, scope(ctx), id)
+		if err != nil {
+			return err
+		}
+		if a == nil {
+			return kernel.Reject(kernel.CodeNotFound, "/id", "")
+		}
+		st, err := visibleStatement(ctx, exec, a.StatementID, d)
+		if err != nil {
+			return err
+		}
+		seen := adjustmentViews([]settlement.PayableAdjustment{*a}, st, d)
+		if st.Kind != settlement.KindPurchase || len(seen) != 1 {
+			return kernel.Reject(kernel.CodeNotFound, "/id", "")
+		}
+		v = api.PayableAdjustmentDetail{PayableAdjustmentView: seen[0], StatementID: st.ID, StatementNumber: st.Number, StatementStatus: st.Status,
+			CounterpartyID: st.CounterpartyID, CheckedAt: kernel.Instant(s.Clock.Now())}
+		return nil
+	})
+	return v, err
+}
+
 // reverseFund runs fund.reverse (S5R-D22, STL-INV-014; human only, credit manager, independent of the recorder).
 type reverseFund struct {
 	s        Service

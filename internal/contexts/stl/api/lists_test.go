@@ -31,6 +31,14 @@ func TestListQueriesRefuseWhatTheyDoNotAccept(t *testing.T) {
 		"every filter: charges": {ChargeListQuery{Status: ChargePending, SourceKind: ChargeSourceInternal, SourcePartyID: "forwarder.1", OrderID: "order.1",
 			CostComponent: ComponentInsurance, Number: "CHG-202612-00001", From: "2026-12-01", Until: "2026-12-02", Search: "BILL 1"}, ""},
 
+		// The opening items (opening.go), a list since stl-read-followups.
+		"no filter: openings":       {OpeningListQuery{}, ""},
+		"every filter: openings":    {OpeningListQuery{CutoffAt: at, Limit: kernel.MaxListPage}, ""},
+		"opening cutoff, a date":    {OpeningListQuery{CutoffAt: "2026-12-01"}, "/cutoff_at"},
+		"opening cutoff, an offset": {OpeningListQuery{CutoffAt: "2026-12-01T00:00:00+08:00"}, "/cutoff_at"},
+		"opening after":             {OpeningListQuery{After: "x"}, "/after"},
+		"opening limit":             {OpeningListQuery{Limit: kernel.MaxListPage + 1}, "/limit"},
+
 		"statement kind":         {StatementListQuery{Kind: "opening"}, "/kind"},
 		"statement status":       {StatementListQuery{Status: "open"}, "/status"},
 		"statement counterparty": {StatementListQuery{CounterpartyID: "a b"}, "/counterparty_id"},

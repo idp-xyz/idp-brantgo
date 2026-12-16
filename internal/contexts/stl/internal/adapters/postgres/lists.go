@@ -104,6 +104,9 @@ func ListStatements(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 		ofOrder(&w, scope, f.Kind, f.OrderID)
 	}
 	if f.CommitmentID != "" {
+		// A commitment's statements are the purchase statements with a line of it. A sales statement's line records the
+		// commitment its goods came from as well (a direct shipment); the list does not find a sales statement by it.
+		w.Add(`s.kind = 'purchase'`)
 		w.Add(`s.statement_id IN (` + linesOf(&w, scope, "commitment_id", w.Arg(f.CommitmentID)) + `)`)
 	}
 	within(&w, "s.confirmed_at", f.ConfirmedFrom, f.ConfirmedUntil)

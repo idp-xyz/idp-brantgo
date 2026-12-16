@@ -25,6 +25,7 @@ type STL interface {
 	stlapi.OpeningQueries
 	stlapi.PayerCommands
 	stlapi.PayableCommands
+	stlapi.PayableQueries
 	stlapi.ListQueries
 	stlapi.Reconciler
 	stlapi.Auditor
@@ -75,6 +76,7 @@ const (
 	stlFundRecords = "/api/brant/v1/stl/fund_records"
 	stlCreditNotes = "/api/brant/v1/stl/credit_notes"
 	stlCharges     = "/api/brant/v1/stl/charges"
+	stlOpenings    = "/api/brant/v1/stl/opening_balances"
 )
 
 // stlRoutes registers STL's audited reads.
@@ -96,23 +98,29 @@ func (s *server) stlRoutes(mux routeMux) {
 	mux.Handle("GET /api/brant/v1/stl/settlement_statements/{id}", s.authenticated(read(s, s.cfg.STL.GetStatement, okView[stlapi.StatementView])))
 	mux.Handle("GET /api/brant/v1/stl/receivables/{id}", s.authenticated(read(s, s.cfg.STL.GetReceivable, okView[stlapi.BalanceView])))
 	mux.Handle("GET /api/brant/v1/stl/payables/{id}", s.authenticated(read(s, s.cfg.STL.GetPayable, okView[stlapi.BalanceView])))
+	mux.Handle("GET /api/brant/v1/stl/payable_adjustments/{id}", s.authenticated(read(s, s.cfg.STL.GetPayableAdjustment,
+		okView[stlapi.PayableAdjustmentDetail])))
 	mux.Handle("GET /api/brant/v1/stl/orders/{id}/settlement", s.authenticated(read(s, s.cfg.STL.GetOrderSettlement,
 		okView[stlapi.OrderSettlementView])))
 	mux.Handle("GET /api/brant/v1/stl/credit_notes/{id}", s.authenticated(read(s, s.cfg.STL.GetCreditNote, okView[stlapi.CreditNoteView])))
 	mux.Handle("GET /api/brant/v1/stl/charges/{id}", s.authenticated(read(s, s.cfg.STL.GetCharge, okView[stlapi.ChargeView])))
 	mux.Handle("GET /api/brant/v1/stl/orders/{id}/result", s.authenticated(read(s, s.cfg.STL.GetOrderResult, okView[stlapi.OrderResultView])))
-	mux.Handle("GET /api/brant/v1/stl/opening_balances", s.authenticated(s.openingBalances))
+	mux.Handle("GET "+stlOpenings, s.authenticated(s.openingBalances))
 	mux.Handle("GET /api/brant/v1/stl/opening_balances/{id}", s.authenticated(read(s, s.cfg.STL.GetOpening, okView[stlapi.OpeningView])))
 }
 
-// openingBalances answers GET /api/brant/v1/stl/opening_balances[?cutoff_at=<timestamp>] (C10).
+// openingBalances answers GET /api/brant/v1/stl/opening_balances[?cutoff_at=<timestamp>][&after=][&limit=] (C10): a
+// list read, paged since stl-read-followups, whose query is checked as every list's.
 func (s *server) openingBalances(w http.ResponseWriter, r *http.Request) {
-	v, err := s.cfg.STL.Openings(r.Context(), r.URL.Query().Get("cutoff_at"))
-	if err != nil {
-		s.fail(w, r, err)
-		return
+	p, limit, err := listRoutes[stlOpenings].params(r)
+	if err == nil {
+		var v stlapi.OpeningsView
+		if v, err = s.cfg.STL.Openings(r.Context(), stlapi.OpeningListQuery{CutoffAt: p["cutoff_at"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(v))
+			return
+		}
 	}
-	writeJSON(w, http.StatusOK, okView(v))
+	s.fail(w, r, err)
 }
 
 func (s *server) listStatements(w http.ResponseWriter, r *http.Request) {
@@ -206,7 +214,7 @@ func (s *server) listCharges(w http.ResponseWriter, r *http.Request) {
 // stlReads are STL's reads in the OpenAPI document.
 var stlReads = []readRoute{
 	{stlStatements, "stl.settlement_statement.list", "stl",
-		"A page of the settlement statements the caller sees — those whose owner (who confirmed it) is within the caller's data scope — most recently changed first (a statement changes when a credit note or payable adjustment of it is requested or decided and when it is reversed), each with its formal number (absent for an opening statement and one confirmed before statements were numbered), kind (sales, purchase), status, counterparty, a sales statement's order, a purchase statement's orders and purchase commitments, currency, net, tax and amount in minor units, who confirmed it and when; not what is applied and open on it, which the read by ID derives. kind, status and counterparty_id keep those statements, order_id the sales statements of the order and the purchase statements with a line of it, commitment_id the purchase statements with a line of the commitment, number the statement with this number, from (included) and until (excluded) bound the confirmation, q keeps those whose ID or number contains the text (?kind=, ?status=, ?counterparty_id=, ?order_id=, ?commitment_id=, ?number=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
+		"A page of the settlement statements the caller sees — those whose owner (who confirmed it) is within the caller's data scope — most recently changed first (a statement changes when a credit note or payable adjustment of it is requested or decided and when it is reversed), each with its formal number (absent for an opening statement and one confirmed before statements were numbered), kind (sales, purchase), status, counterparty, a sales statement's order, a purchase statement's orders and purchase commitments, currency, net, tax and amount in minor units, who confirmed it and when; not what is applied and open on it, which the read by ID derives. kind, status and counterparty_id keep those statements, order_id the sales statements of the order and the purchase statements with a line of it, commitment_id the purchase statements with a line of the commitment (never a sales statement, though a sales line records the commitment its goods came from), number the statement with this number, from (included) and until (excluded) bound the confirmation, q keeps those whose ID or number contains the text (?kind=, ?status=, ?counterparty_id=, ?order_id=, ?commitment_id=, ?number=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
 	{stlReceivables, "stl.receivable.list", "stl",
 		"A page of the receivables — the sales statements — the caller sees, most recently changed first, each with its statement's formal number, status (confirmed, or reversed: nothing is due), customer, order, currency, amount and its installments as stored (payment stage, amount, due instant); not what is applied and open, which the read by ID derives. status, counterparty_id, order_id and number narrow, due_from (included) and due_until (excluded) keep those with an installment due in the period, paid or not, q keeps those whose ID or number contains the text (?status=, ?counterparty_id=, ?order_id=, ?number=, ?due_from=, ?due_until=, ?q=, ?after=, ?limit=)", nil, false},
 	{stlPayables, "stl.payable.list", "stl",
@@ -237,16 +245,18 @@ var stlReads = []readRoute{
 		"The business receivable of a sales statement: amount, applied and open, the installments by payment stage with their due instants and overdue days, and the applications on it (moved prepayments name the stage application they replace)", []string{"id"}, false},
 	{"/api/brant/v1/stl/payables/{id}", "stl.payable.get", "stl",
 		"The business payable of a purchase statement: amount, applied and open, its installment and the payments applied to it", []string{"id"}, false},
+	{"/api/brant/v1/stl/payable_adjustments/{id}", "stl.payable_adjustment.get", "stl",
+		"A payable adjustment (price_allowance, under_invoiced) of a purchase statement's payable: its formal number (absent while requested, when rejected and for one confirmed before adjustments were numbered), state (requested, confirmed, rejected), amount with its net and tax parts, the CNX purchase invoice that evidences it, basis, evidence, who requested and decided it and why, whether it counts (confirmed on a standing statement), and the statement it adjusts — ID, formal number, status, supplier. The caller reads it exactly when the payable's read shows it: the statement's owner and the adjustment's requester within the caller's data scope; otherwise NOT_FOUND, as one that does not exist", []string{"id"}, false},
 	{"/api/brant/v1/stl/orders/{id}/settlement", "stl.order_settlement.get", "stl",
-		"An order's settlement position: each payment stage of the order account's revision with what stands prepaid, settled and paid on it, the order's receivables (settled, applied, open, overdue; a reversed statement counts nothing), net sales less effective credit notes, the purchase statement lines of the order with their payables, and its cross-currency applications with their business settlement FX differences", []string{"id"}, false},
+		"An order's settlement position: each payment stage of the order account's revision with what stands prepaid, settled and paid on it, the order's receivables (settled, applied, open, overdue; a reversed statement counts nothing), net sales less effective credit notes, the purchase statement lines of the order with their payables, and its cross-currency applications with their business settlement FX differences. It is the order account's position and is read by a caller who reads the account (GET /stl/order_accounts/{id}); to any other it is NOT_FOUND, as an order without an account. order_revision, currency and the stages with their amount and paid_minor are the account's, as its read shows them. A stage's settled_minor and unsettled_minor count every standing sales statement of the order, its prepaid_minor and the position's prepaid_minor every standing stage application and the fund record or credit note it comes from: a sum that counts a document the caller does not see is withheld — absent, never zero — and sums_withheld is true. receivables, purchase_lines, payables and fx_differences are those the caller sees, each as its own read shows it; settled_minor, applied_minor, open_minor, overdue_minor, credited_minor and net_sales_minor add up the receivables listed", []string{"id"}, false},
 	{"/api/brant/v1/stl/credit_notes/{id}", "stl.credit_note.get", "stl",
 		"A credit note (CreditNoteRef v1) of a sales statement's receivable: kind (price allowance, return, claim), state (requested, confirmed, rejected), amount, what stands applied from it and its rest, whether it counts against the statement's sales, basis, evidence, requester and decider; it changes no shipped quantity, refunds nothing and adjusts no tax-refund material", []string{"id"}, false},
 	{"/api/brant/v1/stl/charges/{id}", "stl.charge.get", "stl",
 		"A charge: its source, the orders or shipments it benefits, POL fee category, currency and conversion basis, its estimate and amount, its state (estimated, pending, confirmed) with who recorded, billed and confirmed it, and every allocation (basis, data basis, weights and shares by the largest remainder) with the one that counts", []string{"id"}, false},
 	{"/api/brant/v1/stl/orders/{id}/result", "stl.order_result.get", "stl",
 		"An order's operating result in its analysis currency, derived now from its sources: forecast, executing and confirmed result (by shipment batch) with their sources and gaps, the business settlement FX difference and the net cash; the close conditions (fulfilment, receivables, payables, purchase costs, direct charges; claims not_enabled); the result's state, every immutable closing snapshot, review and reopening. Not legal profit or FX accounting", []string{"id"}, false},
-	{"/api/brant/v1/stl/opening_balances", "stl.opening_balance.list", "stl",
-		"The opening items the caller sees (receivables, payables, customer and supplier prepayments recorded at a cutoff), of one cutoff with ?cutoff_at=<timestamp>, each with its source document, what was settled before the cutoff, what was open at it, what was applied since and what is open now; and the totals of the standing ones per cutoff, kind and currency (CN-AT16)", nil, false},
+	{stlOpenings, "stl.opening_balance.list", "stl",
+		"A page of the opening items the caller sees — those whose owner (who recorded it) is within the caller's data scope — (receivables, payables, customer and supplier prepayments recorded at a cutoff), most recently changed first (an item changes when it is reversed), each with its source document, what was settled before the cutoff, what was open at it, what was applied since and what is open now. The first page (a request without after) also holds totals: those of the standing ones among all the items the query selects, not only the page's, per cutoff, kind and currency, oldest cutoff first (CN-AT16); a later page holds no totals. cutoff_at keeps the items of that cutoff (the instant exactly). The list is paged because nothing bounds how many items a cutoff holds — one per source document of the books it replaced; the first page derives every item it adds up, since STL stores no balance, so it takes longer the more items the query selects, and a later page derives only its own (?cutoff_at=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/stl/opening_balances/{id}", "stl.opening_balance.get", "stl",
 		"An opening item: its kind, cutoff, source document (amount, issued), party and order reference, what was settled before the cutoff and open at it, what was applied since and is open now, with its opening statement's receivable or payable or its opening fund record", []string{"id"}, false},
 }
