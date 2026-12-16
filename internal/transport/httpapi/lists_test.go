@@ -102,3 +102,17 @@ func TestGoodsFlowListRoutesRefuseMalformedQueries(t *testing.T) {
 		}
 	}
 }
+
+// A query string that does not parse is refused: net/url drops the pairs it cannot parse, so a
+// malformed filter would otherwise answer with the unfiltered list (review of the list reads,
+// 2026-12-16). The context is not asked.
+func TestListRoutesRefuseAQueryStringThatDoesNotParse(t *testing.T) {
+	h := newServer(t, &fakeINQ{})
+	for _, route := range []string{"/api/brant/v1/inq/rfqs", "/api/brant/v1/pty/parties", purCommitments, qltInspections} {
+		for _, query := range []string{"status=%zz", "status=draft&q=%", "status=a;q=b", "%zz=1"} {
+			if a := call(t, h, "GET", route+"?"+query, "Bearer good", ""); a.status != 422 || a.body["code"] != "SCHEMA_INVALID" {
+				t.Errorf("%s?%s: %d %v", route, query, a.status, a.body)
+			}
+		}
+	}
+}

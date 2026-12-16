@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strconv"
@@ -31,7 +32,12 @@ import (
 // listParams reads the query of a list read: the named text filters (absent ones are empty), after
 // and limit.
 func listParams(r *http.Request, filters ...string) (map[string]string, int, error) {
-	q := r.URL.Query()
+	// r.URL.Query() drops the pairs it cannot parse, and a filter that was dropped would answer
+	// with the unfiltered list: a query string that does not parse is refused.
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, 0, kernel.Reject(kernel.CodeSchemaInvalid, "/", "query string does not parse")
+	}
 	for k, v := range q {
 		if !slices.Contains(filters, k) && k != "after" && k != "limit" {
 			return nil, 0, kernel.Reject(kernel.CodeSchemaInvalid, "/"+k, "unknown query parameter")
