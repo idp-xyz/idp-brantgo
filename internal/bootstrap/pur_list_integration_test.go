@@ -474,35 +474,66 @@ func TestPurchaseListsFollowTheReadsByID(t *testing.T) {
 			t.Errorf("%+v: %s", q, code(err))
 		}
 	}
-	// TRD does not answer (review, item 2): a list whose question to TRD fails lists the rows it
-	// cannot judge restricted, and leaves them out of a filtered page; it does not fail. A PUR whose
-	// port to TRD answers an error, on the same rows:
+	// A refusal and a failure to ask (third review round, 2026-12-16), on a PUR whose port to TRD
+	// answers what the test tells it, over the same rows.
 	asked := 0
+	port := &steeredOrders{Orders: pur.TRDOrders(w.c.TRD), asked: &asked}
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
-	deaf, err := pur.New(db, pur.Upstream{Orders: unansweredOrders{pur.TRDOrders(w.c.TRD), &asked}, Supply: w.c.SUP, Snapshots: w.c.CST, Parties: w.c.PTY,
-		Configs: w.c.POL, Numbers: w.c.POL, Skus: w.c.CAT, Sources: w.c.EVD})
+	deaf, err := pur.New(db, pur.Upstream{Orders: port, Supply: w.c.SUP, Snapshots: w.c.CST, Parties: w.c.PTY, Configs: w.c.POL, Numbers: w.c.POL,
+		Skus: w.c.CAT, Sources: w.c.EVD})
 	w.must(err)
+	// TRD decides to refuse the caller (a kernel rejection): the rows are restricted, and left out of
+	// a filtered page; the list does not fail. One refusal for every row is not scanned for: a
+	// filtered read answers the empty last page after one question.
+	port.answer = kernel.Reject(kernel.CodePermissionDenied, "/", "synthetic: TRD refuses the caller")
 	if p, err := deaf.ListCommitments(author, purapi.CommitmentListQuery{}); err != nil || len(p.Commitments) != 4 ||
 		slices.ContainsFunc(p.Commitments, func(e purapi.CommitmentSummary) bool { return !e.Restricted || e.Status != "" }) {
-		t.Errorf("commitments while TRD does not answer: %+v %v", p, err)
+		t.Errorf("commitments while TRD refuses the caller: %+v %v", p, err)
 	}
 	if p, err := deaf.ListCommitments(author, purapi.CommitmentListQuery{Status: purapi.CommitmentConfirmed}); err != nil || len(p.Commitments) != 0 || p.Next != "" {
-		t.Errorf("filtered commitments while TRD does not answer: %+v %v", p, err)
+		t.Errorf("filtered commitments while TRD refuses the caller: %+v %v", p, err)
 	}
 	if p, err := deaf.ListDeliveries(author, purapi.DeliveryListQuery{Limit: 2}); err != nil || len(p.Deliveries) != 2 || !p.Deliveries[0].Restricted || p.Next == "" {
-		t.Errorf("deliveries while TRD does not answer: %+v %v", p, err)
+		t.Errorf("deliveries while TRD refuses the caller: %+v %v", p, err)
 	}
 	if p, err := deaf.ListDrafts(author, purapi.DraftListQuery{}); err != nil || len(p.Drafts) != 4 || !p.Drafts[0].Restricted {
-		t.Errorf("drafts while TRD does not answer: %+v %v", p, err)
+		t.Errorf("drafts while TRD refuses the caller: %+v %v", p, err)
 	}
-	// One refusal that decides for every row is not scanned for (second review): TRD not answering
-	// leaves no row listable, so a filtered read answers the empty last page after one question —
-	// it does not read on through the nine deliveries to leave them all out.
 	asked = 0
 	if p, err := deaf.ListDeliveries(author, purapi.DeliveryListQuery{OrderID: w.order.ObjectID, Limit: 1}); err != nil || len(p.Deliveries) != 0 ||
 		p.Next != "" || asked != 1 {
-		t.Errorf("filtered deliveries while TRD does not answer: %+v %v, TRD asked %d times", p, err, asked)
+		t.Errorf("filtered deliveries while TRD refuses the caller: %+v %v, TRD asked %d times", p, err, asked)
+	}
+	// TRD cannot be asked (an error that is not an answer): the list fails, filtered or not — it is
+	// not an empty page, which would say that a worklist is finished, and not a page of restricted
+	// rows, which would say that somebody decided the caller may not read them.
+	port.answer = errors.New("synthetic: TRD is down")
+	for name, list := range map[string]func() (int, string, error){
+		"commitments": func() (int, string, error) {
+			p, err := deaf.ListCommitments(author, purapi.CommitmentListQuery{})
+			return len(p.Commitments), p.Next, err
+		},
+		"commitments, filtered": func() (int, string, error) {
+			p, err := deaf.ListCommitments(author, purapi.CommitmentListQuery{Status: purapi.CommitmentConfirmed})
+			return len(p.Commitments), p.Next, err
+		},
+		"deliveries awaiting verification": func() (int, string, error) {
+			p, err := deaf.ListDeliveries(author, purapi.DeliveryListQuery{Pending: true})
+			return len(p.Deliveries), p.Next, err
+		},
+		"drafts": func() (int, string, error) {
+			p, err := deaf.ListDrafts(author, purapi.DraftListQuery{})
+			return len(p.Drafts), p.Next, err
+		},
+		"drafts, filtered": func() (int, string, error) {
+			p, err := deaf.ListDrafts(author, purapi.DraftListQuery{Status: purapi.StatusPrepared})
+			return len(p.Drafts), p.Next, err
+		},
+	} {
+		if n, next, err := list(); !errors.Is(err, port.answer) || rejectedBy(err) || n != 0 || next != "" {
+			t.Errorf("%s while TRD is down: %d entries, next %q, %v", name, n, next, err)
+		}
 	}
 
 	// A caller without pur.read is refused before any row is read or any question asked (item 5):
@@ -557,15 +588,23 @@ func TestPurchaseListsFollowTheReadsByID(t *testing.T) {
 	}
 }
 
-// unansweredOrders is PUR's port to TRD when TRD does not answer which orders a caller reads: every
-// lookup fails; the guard is the real one. It does not offer the sight alone, so the lists ask
-// ResolveOrders.
-type unansweredOrders struct {
+// steeredOrders is PUR's port to TRD with the answer of every lookup decided by the test: answer is
+// what the lookup returns — a kernel rejection for a TRD that refuses the caller, any other error
+// for a TRD that cannot be asked. The guard is the real one. It does not offer the sight alone, so
+// the lists ask ResolveOrders.
+type steeredOrders struct {
 	pur.Orders
-	asked *int // how often it was asked
+	answer error
+	asked  *int // how often it was asked
 }
 
-func (u unansweredOrders) ResolveOrders(context.Context, []string) (map[string]pur.Order, error) {
-	*u.asked++
-	return nil, errors.New("synthetic: TRD does not answer")
+func (s *steeredOrders) ResolveOrders(context.Context, []string) (map[string]pur.Order, error) {
+	*s.asked++
+	return nil, s.answer
+}
+
+// rejectedBy reports whether err is a context's decided refusal.
+func rejectedBy(err error) bool {
+	_, ok := kernel.AsRejection(err)
+	return ok
 }

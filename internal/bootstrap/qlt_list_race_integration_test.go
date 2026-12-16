@@ -4,6 +4,7 @@ package bootstrap_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -20,11 +21,15 @@ import (
 type betweenSteps struct {
 	qlt.Subjects
 	then  func()
-	asked int // how often it was asked
+	asked int   // how often it was asked
+	down  error // when set, what every lookup answers: the owner cannot be asked
 }
 
 func (b *betweenSteps) ResolveSubjects(ctx context.Context, refs []qltapi.SubjectRef) (map[qltapi.SubjectRef]qlt.Subject, error) {
 	b.asked++
+	if b.down != nil {
+		return nil, b.down
+	}
 	if then := b.then; then != nil {
 		b.then = nil
 		then()
@@ -105,5 +110,22 @@ func TestAnInspectionThatChangesWhileItIsListedIsNotListedInFull(t *testing.T) {
 	if p, err = m.ListInspections(w.qc, qltapi.InspectionListQuery{Status: qltapi.StatusDisposed, Limit: 1}); err != nil || len(p.Inspections) != 1 ||
 		p.Next == "" || port.asked == 0 {
 		t.Fatalf("the inspector, filtered: %+v %v, the subjects' owner asked %d times", p, err, port.asked)
+	}
+
+	// A failure to ask is not a refusal (third review round, 2026-12-16): while the subjects' owner
+	// cannot be asked — an error that is not its answer — the lists fail, filtered or not: the
+	// disposition worklist is not shown as finished, and the rows are not shown as restricted.
+	port.down = errors.New("synthetic: the subjects' owner is down")
+	for _, q := range []qltapi.InspectionListQuery{{}, {Status: qltapi.StatusDisposed}, {Nonconforming: true}} {
+		if p, err = m.ListInspections(w.qc, q); !errors.Is(err, port.down) || len(p.Inspections) != 0 || p.Next != "" {
+			t.Fatalf("%+v while the subjects' owner is down: %+v %v", q, p, err)
+		}
+	}
+	if _, rejection := kernel.AsRejection(err); rejection {
+		t.Fatalf("the failure is answered as a refusal: %v", err)
+	}
+	port.down = nil
+	if p, err = m.ListInspections(w.qc, qltapi.InspectionListQuery{Status: qltapi.StatusDisposed}); err != nil || len(p.Inspections) != 2 {
+		t.Fatalf("once the owner answers again: %+v %v", p, err)
 	}
 }
