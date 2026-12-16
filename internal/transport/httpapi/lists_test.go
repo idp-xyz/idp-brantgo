@@ -2,12 +2,17 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
+	"net/url"
 	"reflect"
+	"slices"
 	"testing"
 
 	"go.idp.xyz/idp-bento-go/application"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
+	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
 // The list reads of the costing, cost BOM and style pages (S7-06 unit F) refuse a malformed query
@@ -260,6 +265,135 @@ func TestListRoutesRefuseAQueryStringThatDoesNotParse(t *testing.T) {
 		for _, query := range []string{"status=%zz", "status=draft&q=%", "status=a;q=b", "%zz=1"} {
 			if a := call(t, h, "GET", route+"?"+query, "Bearer good", ""); a.status != 422 || a.body["code"] != "SCHEMA_INVALID" {
 				t.Errorf("%s?%s: %d %v", route, query, a.status, a.body)
+			}
+		}
+	}
+}
+
+// validated is a list query of a context: its closed contract.
+type validated interface{ Validate() error }
+
+// The closed filters of the lists of settlement and customs carry their values in the contract, and their periods the
+// form they take (stl-read-followups): each value the document names is one the context's query accepts when the
+// transport hands it on, a value it does not name is refused at its member, a period of timestamps takes a UTC
+// timestamp and refuses a day, a period of days (charges) the reverse. Every enum, timestamp and day of every list
+// route names a filter of the route.
+func TestSettlementAndCustomsListsStateTheirClosedFilters(t *testing.T) {
+	for path, l := range listRoutes {
+		for f, values := range l.enums {
+			if !slices.Contains(l.filters, f) || len(values) == 0 || len(slices.Compact(slices.Sorted(slices.Values(values)))) != len(values) {
+				t.Errorf("%s: the enum of %s is %v", path, f, values)
+			}
+		}
+		for _, f := range slices.Concat(l.times, l.days) {
+			if !slices.Contains(l.filters, f) || slices.Contains(l.times, f) && slices.Contains(l.days, f) {
+				t.Errorf("%s: %s is a period's bound it does not take", path, f)
+			}
+		}
+	}
+	const api = "/api/brant/v1"
+	// The values are the contexts' own sets, the ones their queries' Validate accepts.
+	routes := map[string]struct {
+		enums       map[string][]string
+		times, days []string
+	}{
+		api + "/stl/settlement_statements": {map[string][]string{"kind": stlapi.StatementKinds, "status": stlapi.StatementStatuses}, period, nil},
+		api + "/stl/receivables":           {map[string][]string{"status": stlapi.StatementStatuses}, duePeriod, nil},
+		api + "/stl/payables":              {map[string][]string{"status": stlapi.StatementStatuses}, duePeriod, nil},
+		api + "/stl/fund_records": {map[string][]string{"direction": stlapi.FundDirections, "kind": stlapi.FundKinds, "status": stlapi.FundStatuses},
+			period, nil},
+		api + "/stl/credit_notes": {map[string][]string{"kind": stlapi.CreditNoteKinds, "status": stlapi.CreditNoteStatuses}, period, nil},
+		api + "/stl/charges": {map[string][]string{"status": stlapi.ChargeStatuses, "source_kind": stlapi.ChargeSourceKinds,
+			"cost_component": stlapi.CostComponents}, nil, period},
+		api + "/cnx/declaration_cases": {map[string][]string{"status": cnxapi.DeclarationStatuses}, period, nil},
+		api + "/cnx/document_bundles":  {map[string][]string{"status": cnxapi.BundleStatuses}, period, nil},
+		api + "/cnx/certificates":      {map[string][]string{"kind": cnxapi.CertificateKinds, "object_kind": cnxapi.CertificateObjectKinds}, nil, nil},
+	}
+	stl, cnx := &listedSTL{}, &listedCNX{}
+	h, err := New(Config{EVD: struct{ EVD }{}, PTY: struct{ PTY }{}, CAT: struct{ CAT }{}, INQ: &fakeINQ{}, POL: struct{ POL }{}, REF: struct{ REF }{},
+		SUP: struct{ SUP }{}, CST: struct{ CST }{}, TRD: struct{ TRD }{}, PUR: struct{ PUR }{}, STL: stl, CNX: cnx, Verifier: tokens{"Bearer good": alice},
+		Clock: application.Clock(fixedClock{})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// asked hands the query to the route and returns the context's judgement of the query it was asked.
+	asked := func(path, query string) error {
+		t.Helper()
+		stl.asked, cnx.asked = nil, nil
+		if a := call(t, h, "GET", path+"?"+query, "Bearer good", ""); a.status != 200 {
+			t.Fatalf("%s?%s: %d %v", path, query, a.status, a.body)
+		}
+		all := append(append([]any{}, stl.asked...), cnx.asked...)
+		if len(all) != 1 {
+			t.Fatalf("%s?%s asked %v", path, query, all)
+		}
+		return all[0].(validated).Validate()
+	}
+	refusedAt := func(err error, path string) bool {
+		rej, ok := kernel.AsRejection(err)
+		return ok && rej.Code == kernel.CodeSchemaInvalid && len(rej.Fields) == 1 && rej.Fields[0].Path == path
+	}
+	doc, err := OpenAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contract map[string]any
+	if err := json.Unmarshal(doc, &contract); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range routes {
+		l := listRoutes[path]
+		if !maps.EqualFunc(l.enums, want.enums, slices.Equal) || !slices.Equal(l.times, want.times) || !slices.Equal(l.days, want.days) {
+			t.Errorf("%s states enums %v, timestamps %v, days %v", path, l.enums, l.times, l.days)
+		}
+		params := map[string]map[string]any{}
+		ps, _ := contract["paths"].(map[string]any)[path].(map[string]any)["get"].(map[string]any)["parameters"].([]any)
+		for _, p := range ps {
+			m := p.(map[string]any)
+			params[m["name"].(string)] = m["schema"].(map[string]any)
+		}
+		for _, f := range slices.Sorted(maps.Keys(want.enums)) {
+			named, _ := params[f]["enum"].([]any)
+			if len(named) != len(want.enums[f]) {
+				t.Errorf("%s: the contract names %v for %s", path, named, f)
+			}
+			for _, v := range named {
+				if err := asked(path, f+"="+url.QueryEscape(v.(string))); err != nil {
+					t.Errorf("%s?%s=%v is refused by the context: %v", path, f, v, err)
+				}
+			}
+			if err := asked(path, f+"=not_"+f); !refusedAt(err, "/"+f) {
+				t.Errorf("%s?%s=not_%s is not refused at /%s: %v", path, f, f, f, err)
+			}
+		}
+		for _, f := range want.times {
+			if params[f]["format"] != "date-time" {
+				t.Errorf("%s: the contract says %s is %v", path, f, params[f])
+			}
+			if err := asked(path, f+"=2026-12-01T00:00:00.000000Z"); err != nil {
+				t.Errorf("%s?%s=<timestamp> is refused: %v", path, f, err)
+			}
+			if err := asked(path, f+"=2026-12-01"); !refusedAt(err, "/"+f) {
+				t.Errorf("%s?%s=<day> is not refused: %v", path, f, err)
+			}
+		}
+		for _, f := range want.days {
+			if params[f]["format"] != "date" {
+				t.Errorf("%s: the contract says %s is %v", path, f, params[f])
+			}
+			if err := asked(path, f+"=2026-12-01"); err != nil {
+				t.Errorf("%s?%s=<day> is refused: %v", path, f, err)
+			}
+			if err := asked(path, f+"=2026-12-01T00:00:00.000000Z"); !refusedAt(err, "/"+f) {
+				t.Errorf("%s?%s=<timestamp> is not refused: %v", path, f, err)
+			}
+		}
+		for f, schema := range params {
+			if _, ok := schema["enum"]; ok && want.enums[f] == nil {
+				t.Errorf("%s: %s has an enum %v", path, f, schema["enum"])
+			}
+			if format, ok := schema["format"]; ok && !slices.Contains(slices.Concat(want.times, want.days), f) {
+				t.Errorf("%s: %s has the format %v", path, f, format)
 			}
 		}
 	}

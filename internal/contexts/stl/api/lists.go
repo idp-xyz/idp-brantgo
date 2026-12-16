@@ -45,16 +45,19 @@ const (
 // starting with a hyphen.
 var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
 
+// The values a closed filter of a list query may name, each the set its Validate accepts; the transport states them as
+// the enums of the contract (stl-read-followups). FundDirections are a fund record's directions.
 var (
-	statementKinds    = []string{StatementSales, StatementPurchase}
-	statementStates   = []string{StatementConfirmed, StatementReversed}
-	fundKinds         = []string{FundReceipt, FundNonGoods, FundPayment, FundRefund, FundReturnedRemittance, FundFXConversion}
-	fundStates        = []string{FundRecorded, FundDifferenceResolved, FundReversed}
-	creditKinds       = []string{CreditPriceAllowance, CreditReturn, CreditClaim}
-	creditStates      = []string{CreditRequested, CreditConfirmed, CreditRejected}
-	chargeStates      = []string{ChargeEstimated, ChargePending, ChargeConfirmed}
-	chargeSourceKinds = []string{ChargeSourceSupplierBill, ChargeSourceLogistics, ChargeSourceInternal}
-	costComponents    = []string{ComponentPreCarriage, ComponentExportClearance, ComponentMainCarriage, ComponentInsurance, ComponentOther}
+	StatementKinds     = []string{StatementSales, StatementPurchase}
+	StatementStatuses  = []string{StatementConfirmed, StatementReversed}
+	FundDirections     = []string{DirectionIn, DirectionOut}
+	FundKinds          = []string{FundReceipt, FundNonGoods, FundPayment, FundRefund, FundReturnedRemittance, FundFXConversion}
+	FundStatuses       = []string{FundRecorded, FundDifferenceResolved, FundReversed}
+	CreditNoteKinds    = []string{CreditPriceAllowance, CreditReturn, CreditClaim}
+	CreditNoteStatuses = []string{CreditRequested, CreditConfirmed, CreditRejected}
+	ChargeStatuses     = []string{ChargeEstimated, ChargePending, ChargeConfirmed}
+	ChargeSourceKinds  = []string{ChargeSourceSupplierBill, ChargeSourceLogistics, ChargeSourceInternal}
+	CostComponents     = []string{ComponentPreCarriage, ComponentExportClearance, ComponentMainCarriage, ComponentInsurance, ComponentOther}
 )
 
 // listFilter is one filter of a list query: its value, the member it is refused at, and what a value must be.
@@ -145,8 +148,8 @@ type StatementListQuery struct {
 
 // Validate checks the closed contract.
 func (q StatementListQuery) Validate() error {
-	if err := checkList(q.After, q.Limit, listFilter{q.Kind, "/kind", oneOf(statementKinds)},
-		listFilter{q.Status, "/status", oneOf(statementStates)}, listFilter{q.CounterpartyID, "/counterparty_id", kernel.ValidIdentifier},
+	if err := checkList(q.After, q.Limit, listFilter{q.Kind, "/kind", oneOf(StatementKinds)},
+		listFilter{q.Status, "/status", oneOf(StatementStatuses)}, listFilter{q.CounterpartyID, "/counterparty_id", kernel.ValidIdentifier},
 		listFilter{q.OrderID, "/order_id", kernel.ValidIdentifier}, listFilter{q.CommitmentID, "/commitment_id", kernel.ValidIdentifier},
 		listFilter{q.Number, "/number", documentNumber.MatchString}, listFilter{q.Search, "/q", kernel.ValidSearchText}); err != nil {
 		return err
@@ -220,7 +223,7 @@ type BalanceListQuery struct {
 
 // Validate checks the closed contract.
 func (q BalanceListQuery) Validate() error {
-	if err := checkList(q.After, q.Limit, listFilter{q.Status, "/status", oneOf(statementStates)},
+	if err := checkList(q.After, q.Limit, listFilter{q.Status, "/status", oneOf(StatementStatuses)},
 		listFilter{q.CounterpartyID, "/counterparty_id", kernel.ValidIdentifier}, listFilter{q.OrderID, "/order_id", kernel.ValidIdentifier},
 		listFilter{q.CommitmentID, "/commitment_id", kernel.ValidIdentifier}, listFilter{q.Number, "/number", documentNumber.MatchString},
 		listFilter{q.Search, "/q", kernel.ValidSearchText}); err != nil {
@@ -333,8 +336,8 @@ type FundRecordListQuery struct {
 
 // Validate checks the closed contract.
 func (q FundRecordListQuery) Validate() error {
-	if err := checkList(q.After, q.Limit, listFilter{q.Direction, "/direction", oneOf([]string{DirectionIn, DirectionOut})},
-		listFilter{q.Kind, "/kind", oneOf(fundKinds)}, listFilter{q.Status, "/status", oneOf(fundStates)},
+	if err := checkList(q.After, q.Limit, listFilter{q.Direction, "/direction", oneOf(FundDirections)},
+		listFilter{q.Kind, "/kind", oneOf(FundKinds)}, listFilter{q.Status, "/status", oneOf(FundStatuses)},
 		listFilter{q.CounterpartyID, "/counterparty_id", kernel.ValidIdentifier}, listFilter{q.Number, "/number", documentNumber.MatchString},
 		listFilter{q.Search, "/q", kernel.ValidSearchText}); err != nil {
 		return err
@@ -405,7 +408,7 @@ type CreditNoteListQuery struct {
 
 // Validate checks the closed contract.
 func (q CreditNoteListQuery) Validate() error {
-	if err := checkList(q.After, q.Limit, listFilter{q.Kind, "/kind", oneOf(creditKinds)}, listFilter{q.Status, "/status", oneOf(creditStates)},
+	if err := checkList(q.After, q.Limit, listFilter{q.Kind, "/kind", oneOf(CreditNoteKinds)}, listFilter{q.Status, "/status", oneOf(CreditNoteStatuses)},
 		listFilter{q.StatementID, "/statement_id", kernel.ValidIdentifier}, listFilter{q.OrderID, "/order_id", kernel.ValidIdentifier},
 		listFilter{q.CounterpartyID, "/counterparty_id", kernel.ValidIdentifier}, listFilter{q.Number, "/number", documentNumber.MatchString},
 		listFilter{q.Search, "/q", kernel.ValidSearchText}); err != nil {
@@ -474,9 +477,9 @@ type ChargeListQuery struct {
 
 // Validate checks the closed contract.
 func (q ChargeListQuery) Validate() error {
-	if err := checkList(q.After, q.Limit, listFilter{q.Status, "/status", oneOf(chargeStates)},
-		listFilter{q.SourceKind, "/source_kind", oneOf(chargeSourceKinds)}, listFilter{q.SourcePartyID, "/source_party_id", kernel.ValidIdentifier},
-		listFilter{q.OrderID, "/order_id", kernel.ValidIdentifier}, listFilter{q.CostComponent, "/cost_component", oneOf(costComponents)},
+	if err := checkList(q.After, q.Limit, listFilter{q.Status, "/status", oneOf(ChargeStatuses)},
+		listFilter{q.SourceKind, "/source_kind", oneOf(ChargeSourceKinds)}, listFilter{q.SourcePartyID, "/source_party_id", kernel.ValidIdentifier},
+		listFilter{q.OrderID, "/order_id", kernel.ValidIdentifier}, listFilter{q.CostComponent, "/cost_component", oneOf(CostComponents)},
 		listFilter{q.Number, "/number", documentNumber.MatchString}, listFilter{q.Search, "/q", kernel.ValidSearchText}); err != nil {
 		return err
 	}

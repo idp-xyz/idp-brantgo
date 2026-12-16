@@ -27,11 +27,13 @@ var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
 
 var marketCode = regexp.MustCompile(`^[A-Z]{2}$`)
 
+// The values a closed filter of a list query may name, each the set its Validate accepts; the transport states them as
+// the enums of the contract (stl-read-followups). A certificate's kinds are CertificateKinds.
 var (
-	declarationStates = []string{DeclarationDraft, DeclarationConfirmed, DeclarationSubmitted, DeclarationUnknown, DeclarationReceived,
+	DeclarationStatuses = []string{DeclarationDraft, DeclarationConfirmed, DeclarationSubmitted, DeclarationUnknown, DeclarationReceived,
 		DeclarationAccepted, DeclarationReleased, DeclarationRejected, DeclarationAmended, DeclarationWithdrawn, DeclarationNotReceived}
-	bundleStates       = []string{BundleIncomplete, BundleComplete}
-	certificateObjects = []string{ObjectSkuSpec, ObjectExportLot, ObjectShipment}
+	BundleStatuses         = []string{BundleIncomplete, BundleComplete}
+	CertificateObjectKinds = []string{ObjectSkuSpec, ObjectExportLot, ObjectShipment}
 )
 
 // listFilter is one filter of a list query: its value, the member it is refused at, and what a value must be.
@@ -106,7 +108,7 @@ type DeclarationListQuery struct {
 
 // Validate checks the closed contract.
 func (q DeclarationListQuery) Validate() error {
-	return checkList(q.After, q.Limit, q.From, q.Until, listFilter{q.Status, "/status", oneOf(declarationStates)},
+	return checkList(q.After, q.Limit, q.From, q.Until, listFilter{q.Status, "/status", oneOf(DeclarationStatuses)},
 		listFilter{q.ShipmentID, "/shipment_id", kernel.ValidIdentifier}, listFilter{q.ExportLotID, "/export_lot_id", kernel.ValidIdentifier},
 		listFilter{q.OrderID, "/order_id", kernel.ValidIdentifier}, listFilter{q.Number, "/number", documentNumber.MatchString},
 		listFilter{q.Search, "/q", kernel.ValidSearchText})
@@ -141,7 +143,7 @@ type BundleListQuery struct {
 
 // Validate checks the closed contract.
 func (q BundleListQuery) Validate() error {
-	return checkList(q.After, q.Limit, q.From, q.Until, listFilter{q.Status, "/status", oneOf(bundleStates)},
+	return checkList(q.After, q.Limit, q.From, q.Until, listFilter{q.Status, "/status", oneOf(BundleStatuses)},
 		listFilter{q.ExportLotID, "/export_lot_id", kernel.ValidIdentifier}, listFilter{q.OrderID, "/order_id", kernel.ValidIdentifier},
 		listFilter{q.Search, "/q", kernel.ValidSearchText})
 }
@@ -179,8 +181,8 @@ type CertificateListQuery struct {
 
 // Validate checks the closed contract.
 func (q CertificateListQuery) Validate() error {
-	return checkList(q.After, q.Limit, "", "", listFilter{q.Kind, "/kind", oneOf(certificateKinds)},
-		listFilter{q.Market, "/market", marketCode.MatchString}, listFilter{q.ObjectKind, "/object_kind", oneOf(certificateObjects)},
+	return checkList(q.After, q.Limit, "", "", listFilter{q.Kind, "/kind", oneOf(CertificateKinds)},
+		listFilter{q.Market, "/market", marketCode.MatchString}, listFilter{q.ObjectKind, "/object_kind", oneOf(CertificateObjectKinds)},
 		listFilter{q.ObjectID, "/object_id", kernel.ValidIdentifier}, listFilter{q.Number, "/number", kernel.ValidSearchText},
 		listFilter{q.Search, "/q", kernel.ValidSearchText})
 }

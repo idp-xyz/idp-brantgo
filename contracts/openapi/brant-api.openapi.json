@@ -7904,6 +7904,12 @@
             "name": "kind",
             "required": false,
             "schema": {
+              "enum": [
+                "certificate_of_origin",
+                "license_copy",
+                "inspection_certificate",
+                "preferential_certificate_of_origin"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -7922,6 +7928,11 @@
             "name": "object_kind",
             "required": false,
             "schema": {
+              "enum": [
+                "sku_spec",
+                "export_lot",
+                "shipment"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -18449,6 +18460,19 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "draft",
+                "confirmed",
+                "submitted",
+                "unknown",
+                "received",
+                "accepted",
+                "released",
+                "rejected",
+                "amended",
+                "withdrawn",
+                "not_received"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -18494,6 +18518,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -18503,6 +18528,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -19452,6 +19478,10 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "incomplete",
+                "complete"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -19479,6 +19509,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -19488,6 +19519,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -75729,6 +75761,11 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "estimated",
+                "pending",
+                "confirmed"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -75738,6 +75775,11 @@
             "name": "source_kind",
             "required": false,
             "schema": {
+              "enum": [
+                "supplier_bill",
+                "logistics_offer",
+                "internal"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -75765,6 +75807,13 @@
             "name": "cost_component",
             "required": false,
             "schema": {
+              "enum": [
+                "pre_carriage",
+                "export_clearance",
+                "main_carriage",
+                "insurance",
+                "other"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -75783,6 +75832,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date",
               "minLength": 1,
               "type": "string"
             }
@@ -75792,6 +75842,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date",
               "minLength": 1,
               "type": "string"
             }
@@ -86496,6 +86547,11 @@
             "name": "kind",
             "required": false,
             "schema": {
+              "enum": [
+                "price_allowance",
+                "return",
+                "claim"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -86505,6 +86561,11 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "requested",
+                "confirmed",
+                "rejected"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -86550,6 +86611,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -86559,6 +86621,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -88185,6 +88248,10 @@
             "name": "direction",
             "required": false,
             "schema": {
+              "enum": [
+                "in",
+                "out"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -88194,6 +88261,14 @@
             "name": "kind",
             "required": false,
             "schema": {
+              "enum": [
+                "receipt",
+                "non_goods",
+                "payment",
+                "refund",
+                "returned_remittance",
+                "fx_conversion"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -88203,6 +88278,11 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "recorded",
+                "difference_resolved",
+                "reversed"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -88230,6 +88310,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -88239,6 +88320,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -92665,6 +92747,10 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "confirmed",
+                "reversed"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -92710,6 +92796,7 @@
             "name": "due_from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -92719,6 +92806,7 @@
             "name": "due_until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -93399,6 +93487,10 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "confirmed",
+                "reversed"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -93435,6 +93527,7 @@
             "name": "due_from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -93444,6 +93537,7 @@
             "name": "due_until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -94006,6 +94100,10 @@
             "name": "kind",
             "required": false,
             "schema": {
+              "enum": [
+                "sales",
+                "purchase"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -94015,6 +94113,10 @@
             "name": "status",
             "required": false,
             "schema": {
+              "enum": [
+                "confirmed",
+                "reversed"
+              ],
               "minLength": 1,
               "type": "string"
             }
@@ -94060,6 +94162,7 @@
             "name": "from",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }
@@ -94069,6 +94172,7 @@
             "name": "until",
             "required": false,
             "schema": {
+              "format": "date-time",
               "minLength": 1,
               "type": "string"
             }

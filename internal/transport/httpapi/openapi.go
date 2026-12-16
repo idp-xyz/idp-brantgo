@@ -134,6 +134,9 @@ func OpenAPI() ([]byte, error) {
 				if slices.Contains(l.times, f) {
 					schema["format"] = "date-time"
 				}
+				if slices.Contains(l.days, f) {
+					schema["format"] = "date"
+				}
 				params = append(params, map[string]any{"name": f, "in": "query", "required": false, "schema": schema})
 			}
 			for _, f := range l.flags {
