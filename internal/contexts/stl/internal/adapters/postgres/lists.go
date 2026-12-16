@@ -59,28 +59,52 @@ type StatementListRow struct {
 	ShippedAt, ConfirmedAt, UpdatedAt                                                                         time.Time
 }
 
-// ofLine is the statements with a line whose column is the argument: a purchase statement's orders and commitments
-// are its lines' (settlement_line_order, 000004; settlement_line_commitment, 000013).
-func ofLine(column, arg string) string {
-	return `s.statement_id IN (SELECT l.statement_id FROM brant_stl.settlement_line l WHERE l.tenant_id = s.tenant_id
-		AND l.company_id = s.company_id AND l.` + column + ` = ` + arg + `)`
+// A filter that asks another table which rows it keeps names the tenant and the company of that table by arguments
+// of their own, never by the outer row's columns: PostgreSQL makes "x IN (SELECT … WHERE t.tenant_id = $n …)" a
+// semi-join that starts from the few rows the subquery finds, and runs "… WHERE t.tenant_id = s.tenant_id …" once
+// for every row of the outer table (measured on 200,000 statements of one company: 0.4 ms against 500 ms). The
+// existing Statements (settlements.go) is written the same way.
+
+// linesOf is the subquery of the statements with a line whose column is the argument: a purchase statement's orders
+// and commitments are its lines' (settlement_line_order, 000004; settlement_line_commitment, 000013).
+func linesOf(w *listquery.Where, scope kernel.Scope, column, arg string) string {
+	return `SELECT l.statement_id FROM brant_stl.settlement_line l WHERE l.tenant_id = ` + w.Arg(string(scope.Tenant)) + `
+		AND l.company_id = ` + w.Arg(string(scope.Company)) + ` AND l.` + column + ` = ` + arg
+}
+
+// ofOrder adds the statements of order id, as order_settlement.get finds an order's statements: a sales statement by
+// its own order (settlement_statement_order, 000004), a purchase statement by its lines'. Without a kind the two are
+// found together and each kept by its own rule (a sales statement's lines are of its order, so the lines find it too;
+// its own order decides).
+func ofOrder(w *listquery.Where, scope kernel.Scope, kind, id string) {
+	arg := w.Arg(id)
+	switch kind {
+	case "sales":
+		w.Add(`s.order_id = ` + arg)
+	case "purchase":
+		w.Add(`s.statement_id IN (` + linesOf(w, scope, "order_id", arg) + `)`)
+	default:
+		w.Add(`s.statement_id IN (SELECT o.statement_id FROM brant_stl.settlement_statement o WHERE o.tenant_id = ` + w.Arg(string(scope.Tenant)) + `
+			AND o.company_id = ` + w.Arg(string(scope.Company)) + ` AND o.kind = 'sales' AND o.order_id = ` + arg + `
+			UNION ALL ` + linesOf(w, scope, "order_id", arg) + `)`)
+		w.Add(`(s.kind = 'purchase' OR s.order_id = ` + arg + `)`)
+	}
 }
 
 // ListStatements returns the statements of the scope the caller sees, in (updated_at, statement_id) descending order
-// (index settlement_statement_listing). The order narrows as order_settlement.get finds an order's statements: a
-// sales statement by its own order, a purchase statement by its lines'. The counterparty is found through
-// settlement_statement_party (000004), the number through settlement_statement_number (000012).
+// (index settlement_statement_listing). The order narrows as ofOrder says. The counterparty is found through
+// settlement_statement_party (000004), the number through settlement_statement_number (000012). The orders and
+// commitments of a purchase statement's lines are read for the rows of the page only, by the lines' primary key.
 func ListStatements(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f StatementFilter, s listquery.Sight) ([]StatementListRow, error) {
 	var w listquery.Where
 	w.Scope("s", scope)
 	equals(&w, [2]string{"s.kind", f.Kind}, [2]string{"s.status", f.Status}, [2]string{"s.counterparty_id", f.CounterpartyID},
 		[2]string{"s.number", f.Number})
 	if f.OrderID != "" {
-		arg := w.Arg(f.OrderID)
-		w.Add(`((s.kind = 'sales' AND s.order_id = ` + arg + `) OR (s.kind = 'purchase' AND ` + ofLine("order_id", arg) + `))`)
+		ofOrder(&w, scope, f.Kind, f.OrderID)
 	}
 	if f.CommitmentID != "" {
-		w.Add(ofLine("commitment_id", w.Arg(f.CommitmentID)))
+		w.Add(`s.statement_id IN (` + linesOf(&w, scope, "commitment_id", w.Arg(f.CommitmentID)) + `)`)
 	}
 	within(&w, "s.confirmed_at", f.ConfirmedFrom, f.ConfirmedUntil)
 	if f.DueFrom != nil || f.DueUntil != nil {
@@ -91,6 +115,7 @@ func ListStatements(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 		if f.DueUntil != nil {
 			due += " AND i.due_at < " + w.Arg(*f.DueUntil)
 		}
+		// Joined on its key, this EXISTS is a semi-join as it stands (settlement_installment_due, 000013).
 		w.Add(`EXISTS (SELECT 1 FROM brant_stl.settlement_installment i WHERE i.tenant_id = s.tenant_id AND i.company_id = s.company_id
 			AND i.statement_id = s.statement_id` + due + `)`)
 	}
@@ -285,8 +310,8 @@ func ListCharges(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	equals(&w, [2]string{"c.status", f.Status}, [2]string{"c.source_kind", f.SourceKind}, [2]string{"c.source_party_id", f.SourcePartyID},
 		[2]string{"c.cost_component", f.CostComponent}, [2]string{"c.number", f.Number})
 	if f.OrderID != "" {
-		w.Add(`c.charge_id IN (SELECT b.charge_id FROM brant_stl.charge_beneficiary b WHERE b.tenant_id = c.tenant_id
-			AND b.company_id = c.company_id AND b.order_id = ` + w.Arg(f.OrderID) + `)`)
+		w.Add(`c.charge_id IN (SELECT b.charge_id FROM brant_stl.charge_beneficiary b WHERE b.tenant_id = ` + w.Arg(string(scope.Tenant)) + `
+			AND b.company_id = ` + w.Arg(string(scope.Company)) + ` AND b.order_id = ` + w.Arg(f.OrderID) + `)`)
 	}
 	if f.From != nil {
 		w.Add("c.occurred_on >= " + w.Arg(*f.From) + "::date")

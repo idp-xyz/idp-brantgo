@@ -7,8 +7,8 @@
 -- Found through earlier indexes: a statement's counterparty (settlement_statement_party, 000004), a sales
 -- statement's order (settlement_statement_order) and a purchase statement's orders through its lines
 -- (settlement_line_order), a credit note's statement and order (credit_note_statement, credit_note_order, 000005),
--- the orders a charge benefits (charge_beneficiary_order, 000006), and every formal number (000012). A statement's
--- installments are read by its primary key.
+-- the orders a charge benefits (charge_beneficiary_order, 000006), and every formal number (000012). The
+-- installments of a page's statements are read by their primary key.
 
 CREATE INDEX settlement_statement_listing
     ON brant_stl.settlement_statement (tenant_id, company_id, updated_at DESC, statement_id DESC);
@@ -16,6 +16,10 @@ CREATE INDEX settlement_statement_listing
 -- The purchase statements with a line of one purchase commitment.
 CREATE INDEX settlement_line_commitment
     ON brant_stl.settlement_line (tenant_id, company_id, commitment_id) WHERE commitment_id IS NOT NULL;
+
+-- The receivables and payables with an installment due in a period.
+CREATE INDEX settlement_installment_due
+    ON brant_stl.settlement_installment (tenant_id, company_id, due_at);
 
 CREATE INDEX fund_record_listing
     ON brant_stl.fund_record (tenant_id, company_id, updated_at DESC, fund_record_id DESC);
