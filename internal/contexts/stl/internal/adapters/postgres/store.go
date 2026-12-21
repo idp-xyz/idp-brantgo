@@ -316,32 +316,36 @@ func UpdateRequest(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, 
 	return insertApprovals(ctx, exec, sc, SubjectLimitRequest, r.ID, r.Approvals, prior)
 }
 
+const versionColumns = `party_id, version, request_id, currency, minor_units, amount_minor::text, source, valid_from, valid_until,
+	policy_id, policy_revision, policy_hash, published_by_id, publish_epoch, published_at`
+
+func scanVersion(row pgx.CollectableRow) (cc.LimitVersion, error) {
+	var v cc.LimitVersion
+	var code, amount string
+	var units int16
+	if err := row.Scan(&v.PartyID, &v.Version, &v.RequestID, &code, &units, &amount, &v.Source, &v.ValidFrom, &v.ValidUntil, &v.Policy.ID,
+		&v.Policy.Revision, &v.Policy.Hash, &v.Published.By.ID, &v.Published.Epoch, &v.Published.At); err != nil {
+		return v, err
+	}
+	v.Published.By.Kind = kernel.ActorHuman
+	v.ValidFrom, v.ValidUntil, v.Published.At = kernel.Instant(v.ValidFrom), kernel.Instant(v.ValidUntil), kernel.Instant(v.Published.At)
+	var err error
+	if v.Currency, err = currency(code, units); err != nil {
+		return v, err
+	}
+	v.Amount, err = money(v.Currency, amount)
+	return v, err
+}
+
 // LoadVersions returns the customer's limit versions, oldest first.
 func LoadVersions(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, partyID string) ([]cc.LimitVersion, error) {
 	t, c := ts(sc)
-	rows, err := exec.Query(ctx, `SELECT party_id, version, request_id, currency, minor_units, amount_minor::text, source, valid_from,
-		valid_until, policy_id, policy_revision, policy_hash, published_by_id, publish_epoch, published_at FROM brant_stl.credit_limit_version
+	rows, err := exec.Query(ctx, `SELECT `+versionColumns+` FROM brant_stl.credit_limit_version
 		WHERE tenant_id = $1 AND company_id = $2 AND party_id = $3 ORDER BY version`, t, c, partyID)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (cc.LimitVersion, error) {
-		var v cc.LimitVersion
-		var code, amount string
-		var units int16
-		if err := row.Scan(&v.PartyID, &v.Version, &v.RequestID, &code, &units, &amount, &v.Source, &v.ValidFrom, &v.ValidUntil, &v.Policy.ID,
-			&v.Policy.Revision, &v.Policy.Hash, &v.Published.By.ID, &v.Published.Epoch, &v.Published.At); err != nil {
-			return v, err
-		}
-		v.Published.By.Kind = kernel.ActorHuman
-		v.ValidFrom, v.ValidUntil, v.Published.At = kernel.Instant(v.ValidFrom), kernel.Instant(v.ValidUntil), kernel.Instant(v.Published.At)
-		var err error
-		if v.Currency, err = currency(code, units); err != nil {
-			return v, err
-		}
-		v.Amount, err = money(v.Currency, amount)
-		return v, err
-	})
+	return pgx.CollectRows(rows, scanVersion)
 }
 
 // InsertVersion stores a published limit version.

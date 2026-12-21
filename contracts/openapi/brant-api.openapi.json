@@ -90254,6 +90254,355 @@
         ]
       }
     },
+    "/api/brant/v1/stl/credit_decisions": {
+      "get": {
+        "operationId": "stl.credit_decision.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "party_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "released",
+                "rejected"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "decisions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "approvals": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "approved_at": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "approver": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "epoch": {
+                                  "type": "integer"
+                                },
+                                "level": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "max_minor": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "checked_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "converted_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "cover_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "credit_policy": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decided_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decided_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "decision_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decision_reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "excess_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "expires_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "exposure_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "limit_currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "limit_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "limit_version": {
+                            "type": "integer"
+                          },
+                          "opened_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "opened_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "order_hash": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_revision": {
+                            "type": "integer"
+                          },
+                          "overdue_days": {
+                            "type": "integer"
+                          },
+                          "party_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "portion_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reasons": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "reservation_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "state": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the credit decisions — the credit exceptions — the caller sees, those whose owner (who reserved the credit that opened it) is within the caller's data scope, most recently decided or opened first (an approval that does not yet decide it, the first of two above the top tier, moves its version and approvals but not its place), each as GET /stl/credit_decisions/{id} answers it with its approvals and the reservation it allowed, its state judged at its checked_at (an open or released decision no reservation used is expired at or after its expiry). party_id, order_id (every revision of the order) and status (the stored one: open, released, rejected) narrow, from (included) and until (excluded) bound when it was opened, q keeps those whose ID contains the text (?party_id=, ?order_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
     "/api/brant/v1/stl/credit_decisions/{id}": {
       "get": {
         "operationId": "stl.credit_decision.get",
@@ -90269,6 +90618,204 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "approvals": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "approved_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "approver": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "epoch": {
+                            "type": "integer"
+                          },
+                          "level": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "max_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "checked_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "converted_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "cover_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "credit_policy": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "currency": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "decided_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "decided_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "decision_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "decision_reason": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "excess_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "exposure_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "limit_currency": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "limit_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "limit_version": {
+                      "type": "integer"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "opened_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "opened_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "order_hash": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "order_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "order_revision": {
+                      "type": "integer"
+                    },
+                    "overdue_days": {
+                      "type": "integer"
+                    },
+                    "party_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "portion_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "reasons": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "reservation_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "state": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "status": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "The object as the caller may see it."
           },
           "401": {
@@ -90323,6 +90870,576 @@
           }
         },
         "summary": "A credit decision: its state now (open, released, rejected or expired), reasons, amounts, approvals and the reservation it allowed",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/credit_limit_requests": {
+      "get": {
+        "operationId": "stl.credit_limit_request.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "party_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "requested",
+                "published",
+                "rejected"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "limit_requests": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "approvals": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "approved_at": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "approver": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "epoch": {
+                                  "type": "integer"
+                                },
+                                "level": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "max_minor": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "credit_policy": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decided_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decided_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "decision_reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "limit_version": {
+                            "type": "integer"
+                          },
+                          "party_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "policy_hash": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "request_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "requested_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "requested_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "sources": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amount_minor": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "evidence_ids": {
+                                  "items": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "source": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "valid_from": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "valid_until": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the credit limit requests the caller sees — those whose owner (who requested it) is within the caller's data scope, as the customer's credit lists them — most recently decided or requested first (an approval that does not yet decide it, the first of two above the top tier, moves its version and approvals but not its place), each as GET /stl/credit_limit_requests/{id} answers it: customer, state (requested, published, rejected), version, currency and amount with its sources, validity, credit policy, reason, who requested it and when, the approvals, who decided it, when and why, and the limit version it published. party_id and status narrow, from (included) and until (excluded) bound the request, q keeps those whose ID contains the text (?party_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/credit_limit_requests/{id}": {
+      "get": {
+        "operationId": "stl.credit_limit_request.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "amount_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "approvals": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "approved_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "approver": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "epoch": {
+                            "type": "integer"
+                          },
+                          "level": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "max_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "credit_policy": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "currency": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "decided_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "decided_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "decision_reason": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "limit_version": {
+                      "type": "integer"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "party_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "policy_hash": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "reason": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "requested_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "requested_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "sources": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "evidence_ids": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "source": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "status": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "valid_from": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "valid_until": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A credit limit request as the customer's credit lists it, with its customer: state, version, currency and amount with its sources and their evidence, validity, credit policy, reason, who requested it and when, the approvals, who decided it, when and why, and the limit version it published. NOT_FOUND, as one that does not exist, when its owner (who requested it) is outside the caller's data scope",
         "tags": [
           "stl"
         ]
@@ -90992,6 +92109,350 @@
         ]
       }
     },
+    "/api/brant/v1/stl/credit_reservations": {
+      "get": {
+        "operationId": "stl.credit_reservation.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "party_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "reserved",
+                "consumed",
+                "released"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "reservations": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "activated_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "basis": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "carried_from": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "checked_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "consumed_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "consumed_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "credit_policy": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decision_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "expires_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "exposure_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "fx_rate": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "limit_currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_hash": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_revision": {
+                            "type": "integer"
+                          },
+                          "over_shipment_allowance_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "party_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "portion_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "release_cause": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "release_reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "released_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "released_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "reservation_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reserved_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reserved_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "secured_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "state": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the credit reservations the caller sees — those whose owner (who reserved it; for one carried over, the owner of the reservation it carries) is within the caller's data scope — most recently released, consumed or reserved first, each as GET /stl/credit_reservations/{id} answers it, its state judged at its checked_at (reserved at or after its expiry is expired). party_id, order_id (every revision of the order) and status (the stored one: reserved, consumed, released) narrow, from (included) and until (excluded) bound when it was reserved, q keeps those whose ID contains the text (?party_id=, ?order_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
     "/api/brant/v1/stl/credit_reservations/{id}": {
       "get": {
         "operationId": "stl.credit_reservation.get",
@@ -91254,6 +92715,229 @@
           }
         },
         "summary": "A credit reservation of an order revision: its state now (reserved, expired, consumed or released), amounts, basis and history",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/customer_credits": {
+      "get": {
+        "operationId": "stl.customer_credit.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "party_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit_status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "in_force",
+                "none"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_pending",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "checked_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "customer_credits": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "latest_published_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "limit_in_force": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount_minor": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "currency": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "in_force": {
+                                "type": "boolean"
+                              },
+                              "published_at": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "published_by": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "request_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "source": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "valid_from": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "valid_until": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "limit_request_pending": {
+                            "type": "boolean"
+                          },
+                          "limit_versions": {
+                            "type": "integer"
+                          },
+                          "party_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the customers' credit — every customer whose credit a command made, to every holder of stl.read, as GET /stl/customers/{id}/credit answers it — the customer whose latest limit version was published most recently first, then the customers without a limit version, each by customer ID descending (limit versions are shown to every reader; not ordered by the last change of the customer's credit, which moves with commands on reservations and decisions the reader may not see), each with its row version, how many limit versions were published and when the latest was, the limit version in force at the page's checked_at (absent when none is: the credit policy's default limit applies) and whether a limit request the caller sees awaits its decision; not the exposure, which the read by ID derives from every live reservation and open receivable and STL never stores. party_id narrows to one customer, limit_status keeps those with a limit in force now (in_force) or none (none), request_pending=true those with a limit request the caller sees awaiting its decision, q those whose customer ID contains the text (?party_id=, ?limit_status=, ?request_pending=, ?q=, ?after=, ?limit=)",
         "tags": [
           "stl"
         ]
@@ -95508,6 +97192,288 @@
         ]
       }
     },
+    "/api/brant/v1/stl/order_results": {
+      "get": {
+        "operationId": "stl.order_result.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "reviewed",
+                "settled"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "order_results": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "last_closing": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cancelled": {
+                                "type": "boolean"
+                              },
+                              "closed_at": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "closed_by": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "credits_minor": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "currency": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "direct_charges_minor": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "margin": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "minor_units": {
+                                "type": "integer"
+                              },
+                              "net_sales_minor": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "order_revision": {
+                                "type": "integer"
+                              },
+                              "purchase_cost_minor": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "reason": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "reopened": {
+                                "type": "boolean"
+                              },
+                              "result_minor": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "seq": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "last_review": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "note": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "order_revision": {
+                                "type": "integer"
+                              },
+                              "reviewed_at": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "reviewed_by": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "seq": {
+                                "type": "integer"
+                              },
+                              "summary_sha256": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the order results whose orders TRD shows the caller — exactly the results GET /stl/orders/{id}/result answers it: TRD's sight of the order (its quote's owner within the caller's data scope), not STL's data scope. The orders the caller reads are asked of TRD first and only their results are read: no other result is read, counted or named in a cursor. Most recently reviewed, closed or reopened first, then the results never reviewed (made open, at version 0, by a charge of their order), each by order ID descending. Each entry holds its state (open, reviewed, settled; a reopened result is open with a last closing that is reopened), version, when it was last reviewed, closed or reopened (absent for a result never reviewed), last review, and last closing with the confirmed figures its snapshot stores in the result currency (net sales, credits, purchase cost, direct charges, result, margin), whether it closed a cancelled order's result, who closed it, when and why; not the live figures and close conditions, which the read by ID derives from TRD, FUL, PUR and STL, and not the order's customer. order_id and status narrow, from (included) and until (excluded) bound the last closing (a result never closed is then left out), q keeps those whose order ID contains the text (?order_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
     "/api/brant/v1/stl/orders/{id}/result": {
       "get": {
         "operationId": "stl.order_result.get",
@@ -95523,6 +97489,1294 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "cancelled": {
+                      "type": "boolean"
+                    },
+                    "checked_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "conditions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "dimension": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "items": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "live": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "analysis_rate": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "as_of": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "cancelled": {
+                          "type": "boolean"
+                        },
+                        "confirmed": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "batches": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cost_of_sales_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "credits_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "direct_charges_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "net_sales_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "result_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "shipment_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "statement_ids": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "charges_confirmed_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "charges_estimated_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "credits_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "direct_charges_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "gaps": {
+                              "items": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "margin": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "net_sales_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "order_level_charges_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "purchase_confirmed_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "purchase_cost_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "purchase_estimated_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "result_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sources": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "detail": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "version": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "unsold_purchase_cost_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "write_off_cost_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "currency": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "executing": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "charges_confirmed_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "charges_estimated_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "credits_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "direct_charges_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "gaps": {
+                              "items": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "margin": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "net_sales_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "purchase_confirmed_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "purchase_cost_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "purchase_estimated_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "result_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sources": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "detail": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "version": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "forecast": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "charges_confirmed_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "charges_estimated_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "credits_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "direct_charges_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "gaps": {
+                              "items": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "margin": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "net_sales_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "purchase_confirmed_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "purchase_cost_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "purchase_estimated_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "result_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sources": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "detail": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "version": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "fx_difference": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "difference_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "gaps": {
+                              "items": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "items": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "application_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "basis": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "conversion_ids": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "difference_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "fund_record_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "rate": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "source_amount_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "source_currency": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "stage_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "statement_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "target_amount_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "target_currency": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "target_kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "unrealized": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "realized_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "unrealized_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "minor_units": {
+                          "type": "integer"
+                        },
+                        "net_cash": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "charge_payments_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "gaps": {
+                              "items": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "net_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "payments_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "receipts_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sources": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "detail": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "version": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "unpaid": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "detail": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "version": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "unpaid_charges_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "order_currency": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "recharged": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "detail": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "sunk_cost": {
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "order_ended": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "order_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "order_revision": {
+                      "type": "integer"
+                    },
+                    "order_status": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "reopenings": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "evidence_ids": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reopened_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reopened_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "seq": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "reviews": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "note": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_revision": {
+                            "type": "integer"
+                          },
+                          "reviewed_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reviewed_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "seq": {
+                            "type": "integer"
+                          },
+                          "summary_sha256": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "settleable": {
+                      "type": "boolean"
+                    },
+                    "snapshots": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "closed_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "closed_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "conditions": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "dimension": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "items": {
+                                  "items": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "status": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "content_sha256": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "figures": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "analysis_rate": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "as_of": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "cancelled": {
+                                "type": "boolean"
+                              },
+                              "confirmed": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "batches": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "cost_of_sales_minor": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "credits_minor": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "direct_charges_minor": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "net_sales_minor": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "result_minor": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "shipment_id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "statement_ids": {
+                                          "items": {
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "type": "array"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "charges_confirmed_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "charges_estimated_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "credits_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "direct_charges_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "gaps": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "margin": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "net_sales_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "order_level_charges_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "purchase_confirmed_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "purchase_cost_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "purchase_estimated_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "result_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sources": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "detail": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "version": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "unsold_purchase_cost_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "write_off_cost_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "currency": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "executing": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "charges_confirmed_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "charges_estimated_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "credits_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "direct_charges_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "gaps": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "margin": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "net_sales_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "purchase_confirmed_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "purchase_cost_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "purchase_estimated_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "result_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sources": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "detail": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "version": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "forecast": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "charges_confirmed_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "charges_estimated_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "credits_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "direct_charges_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "gaps": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "margin": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "net_sales_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "purchase_confirmed_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "purchase_cost_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "purchase_estimated_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "result_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sources": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "detail": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "version": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "fx_difference": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "difference_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "gaps": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "items": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "application_id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "basis": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "conversion_ids": {
+                                          "items": {
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "type": "array"
+                                        },
+                                        "difference_minor": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "fund_record_id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "rate": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "source_amount_minor": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "source_currency": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "stage_id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "statement_id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "target_amount_minor": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "target_currency": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "target_kind": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "unrealized": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "realized_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "unrealized_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "minor_units": {
+                                "type": "integer"
+                              },
+                              "net_cash": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "charge_payments_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "gaps": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "net_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "payments_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "receipts_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sources": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "detail": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "version": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "unpaid": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "detail": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "version": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "unpaid_charges_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "order_currency": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "recharged": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "detail": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "version": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "sunk_cost": {
+                                "type": "boolean"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "order_hash": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_revision": {
+                            "type": "integer"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reopened": {
+                            "type": "boolean"
+                          },
+                          "seq": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "status": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "The object as the caller may see it."
           },
           "401": {

@@ -38,6 +38,21 @@ type OrderRevisions interface {
 	ResolveOrderIncoterms(ctx context.Context, bindings []OrderBinding) (map[OrderBinding]string, error)
 }
 
+// OrderSet is every order a caller reads: All, or the orders OrderIDs.
+type OrderSet struct {
+	All      bool
+	OrderIDs []string
+}
+
+// OrderSightSet is the half of STL's port to TRD order_result.list uses (ui-reads-d): every order the caller of ctx
+// reads, decided as the lookups behind ResolveOrders decide which orders they answer (an active grant; the order's
+// quote within the caller's data scope) — TRD's OrderSightSetLookups, one statement of TRD's, asked before STL's
+// transaction, so that the list's own query holds only the results of orders the caller reads. adapters/orders
+// implements it; without it the list does not answer (it fails closed: it never reads rows to judge them after).
+type OrderSightSet interface {
+	ReadableOrderSet(ctx context.Context) (OrderSet, error)
+}
+
 // Order states TRD reports (SM-TRD-ORDER).
 const (
 	OrderDraft  = "draft"
