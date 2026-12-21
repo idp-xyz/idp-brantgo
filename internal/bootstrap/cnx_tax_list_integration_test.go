@@ -355,7 +355,7 @@ func TestTheTaxCaseListFollowsTheReadByID(t *testing.T) {
 		if e.ExportLotID != v.ExportLotID || e.Attempt != v.Attempt || e.OrderID != v.OrderID || !e.ExportedAt.Equal(v.ExportedAt) ||
 			e.Opening != (v.Opening != nil) || e.PolicyID != v.Policy.PolicyID || e.PolicyRevision != v.Policy.Revision ||
 			e.RefundMethod != v.Policy.RefundMethod || e.Status != v.Status || e.RowVersion != v.RowVersion || e.TaxPeriod != period ||
-			e.Amounts != (cnxapi.TaxCaseStageAmounts{CurrencyCode: a.CurrencyCode, MinorUnits: a.MinorUnits, ExpectedMinor: a.ExpectedMinor, PlannedMinor: a.PlannedMinor,
+			!reflect.DeepEqual(e.Amounts, cnxapi.TaxCaseStageAmounts{CurrencyCode: a.CurrencyCode, MinorUnits: a.MinorUnits, ExpectedMinor: a.ExpectedMinor, PlannedMinor: a.PlannedMinor,
 				ApprovedMinor: a.ApprovedMinor, OffsetMinor: a.OffsetMinor, ReceivedMinor: a.ReceivedMinor}) || e.Allocations != len(v.Allocations) ||
 			e.OpenedBy != v.OpenedBy || !e.OpenedAt.Equal(v.OpenedAt) || e.UpdatedAt.Before(e.OpenedAt) {
 			t.Errorf("the entry %+v is not what the read by ID shows: %+v", e, v)
@@ -365,17 +365,18 @@ func TestTheTaxCaseListFollowsTheReadByID(t *testing.T) {
 	for _, e := range page.TaxRefundCases {
 		entry[e.CaseID] = e
 	}
-	if e := entry[w.cases["a"]]; e.Status != cnxapi.TaxApproved || e.TaxPeriod != "2026-11" || e.Amounts != (cnxapi.TaxCaseStageAmounts{
-		CurrencyCode: "CNY", MinorUnits: 2, ExpectedMinor: "50000", PlannedMinor: "48000", ApprovedMinor: "45000", OffsetMinor: "2000"}) || e.Allocations != 1 ||
+	two := 2
+	if e := entry[w.cases["a"]]; e.Status != cnxapi.TaxApproved || e.TaxPeriod != "2026-11" || !reflect.DeepEqual(e.Amounts, cnxapi.TaxCaseStageAmounts{
+		CurrencyCode: "CNY", MinorUnits: &two, ExpectedMinor: "50000", PlannedMinor: "48000", ApprovedMinor: "45000", OffsetMinor: "2000"}) || e.Allocations != 1 ||
 		e.Opening || e.ExportLotID != "lot.ta" || e.OrderID != "order.1" || e.RowVersion != 5 || !e.ExportedAt.Equal(w.exported["a"]) {
 		t.Errorf("a, approved: %+v", e)
 	}
-	if e := entry[w.cases["b"]]; e.Status != cnxapi.TaxExpected || e.TaxPeriod != "" || e.Amounts != (cnxapi.TaxCaseStageAmounts{}) ||
+	if e := entry[w.cases["b"]]; e.Status != cnxapi.TaxExpected || e.TaxPeriod != "" || !reflect.DeepEqual(e.Amounts, cnxapi.TaxCaseStageAmounts{}) ||
 		e.OpenedBy.Kind != kernel.ActorAI || !e.UpdatedAt.Equal(e.OpenedAt) {
 		t.Errorf("b, expected: %+v", e)
 	}
 	if e := entry[w.cases["c"]]; e.Status != cnxapi.TaxPlanned || !e.Opening || e.TaxPeriod != "2026-10" || e.Amounts.PlannedMinor != "39000" ||
-		e.Amounts.MinorUnits != 2 ||
+		e.Amounts.MinorUnits == nil || *e.Amounts.MinorUnits != 2 ||
 		e.PolicyID != "export.tax.hist" || e.ExportLotID != "223320260001230001" || e.OrderID != "" {
 		t.Errorf("c, the opening case: %+v", e)
 	}

@@ -183,7 +183,7 @@ func (s Service) ListTaxCases(ctx context.Context, q api.TaxCaseListQuery) (api.
 				a := tr.AmountsOf(results[c.ID])
 				e := api.TaxCaseEntry{CaseID: c.ID, ExportLotID: c.ExportLotID, Attempt: c.Attempt, OrderID: c.OrderID, ExportedAt: c.ExportedAt,
 					Opening: c.Opening, PolicyID: c.Policy.PolicyID, PolicyRevision: c.Policy.Revision, RefundMethod: c.Policy.RefundMethod,
-					Status: c.Status, RowVersion: c.RowVersion, Amounts: api.TaxCaseStageAmounts{CurrencyCode: a.Currency, MinorUnits: a.MinorUnits,
+					Status: c.Status, RowVersion: c.RowVersion, Amounts: api.TaxCaseStageAmounts{CurrencyCode: a.Currency, MinorUnits: minorUnits(a.Currency, a.MinorUnits),
 						ExpectedMinor: minorText(a.Expected), PlannedMinor: minorText(a.Planned), ApprovedMinor: minorText(a.Approved),
 						OffsetMinor: minorText(a.Offset), ReceivedMinor: minorText(a.Received)},
 					Allocations: r.Allocations, OpenedBy: c.OpenedBy, OpenedAt: c.OpenedAt, UpdatedAt: r.UpdatedAt}

@@ -401,7 +401,7 @@ type TaxResultView struct {
 	Stage             string
 	From              string
 	CurrencyCode      string
-	MinorUnits        int // of CurrencyCode: the digits of its *_minor amounts (review of ui-reads-c)
+	MinorUnits        *int // of CurrencyCode, the digits of the minor units the result states; absent with it (review of ui-reads-c)
 	AmountMinor       string
 	OffsetMinor       string
 	TaxPeriod         string
@@ -422,12 +422,12 @@ type TaxResultView struct {
 }
 
 // TaxAmountsView shows the amounts of a case side by side (CN-R08, CN-AT10), in minor units of
-// CurrencyCode, which has MinorUnits digits: the latest estimate, the planned, the approved refund and offset and the received
+// CurrencyCode, which has MinorUnits digits (both absent while no stage stated an amount): the latest estimate, the planned, the approved refund and offset and the received
 // amount ("" where no stage stated one), and the differences approved − expected and received −
 // approved ("" unless both are stated in one currency). Brant derives nothing else.
 type TaxAmountsView struct {
 	CurrencyCode              string
-	MinorUnits                int
+	MinorUnits                *int
 	ExpectedMinor             string
 	PlannedMinor              string
 	ApprovedMinor             string

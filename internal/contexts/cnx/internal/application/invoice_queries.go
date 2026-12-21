@@ -136,6 +136,15 @@ func (s Service) GetInvoice(ctx context.Context, invoiceID string) (api.InvoiceV
 	return v, err
 }
 
+// minorUnits are the minor units of the currency code names, nil when it names none: a view states them beside the
+// code only.
+func minorUnits(code string, units int) *int {
+	if code == "" {
+		return nil
+	}
+	return &units
+}
+
 func minorText(m *kernel.Money) string {
 	if m == nil {
 		return ""
@@ -201,7 +210,7 @@ func (s Service) GetTaxCase(ctx context.Context, caseID string) (api.TaxCaseView
 				Reason: r.Reason, RecordedBy: r.By,
 				RecordedAt: r.At, AuthorityEpoch: r.Epoch}
 			if r.Currency != nil {
-				rv.CurrencyCode, rv.MinorUnits = r.Currency.Code, r.Currency.MinorUnits
+				rv.CurrencyCode, rv.MinorUnits = r.Currency.Code, minorUnits(r.Currency.Code, r.Currency.MinorUnits)
 			}
 			v.Results = append(v.Results, rv)
 		}
@@ -209,7 +218,7 @@ func (s Service) GetTaxCase(ctx context.Context, caseID string) (api.TaxCaseView
 			return err
 		}
 		a := tr.AmountsOf(results)
-		v.Amounts = api.TaxAmountsView{CurrencyCode: a.Currency, MinorUnits: a.MinorUnits, ExpectedMinor: minorText(a.Expected), PlannedMinor: minorText(a.Planned),
+		v.Amounts = api.TaxAmountsView{CurrencyCode: a.Currency, MinorUnits: minorUnits(a.Currency, a.MinorUnits), ExpectedMinor: minorText(a.Expected), PlannedMinor: minorText(a.Planned),
 			ApprovedMinor: minorText(a.Approved), OffsetMinor: minorText(a.Offset), ReceivedMinor: minorText(a.Received),
 			ApprovedLessExpectedMinor: minorText(a.ApprovedLessExpected), ReceivedLessApprovedMinor: minorText(a.ReceivedLessApproved)}
 		return nil

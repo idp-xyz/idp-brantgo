@@ -339,11 +339,12 @@ func (q TaxCaseListQuery) Period() (from, until *time.Time) {
 }
 
 // TaxCaseStageAmounts are the amounts a case's results state, each the latest result of its stage, in minor units
-// of CurrencyCode, which has MinorUnits digits ("" where no stage stated one): the expected (估算), planned (申报),
+// of CurrencyCode, which has MinorUnits digits (both absent while no stage stated an amount; "" where no stage stated
+// one): the expected (估算), planned (申报),
 // approved with its offset, and received amounts. Nothing is computed: the differences are the read by ID's.
 type TaxCaseStageAmounts struct {
 	CurrencyCode  string
-	MinorUnits    int
+	MinorUnits    *int
 	ExpectedMinor string
 	PlannedMinor  string
 	ApprovedMinor string
