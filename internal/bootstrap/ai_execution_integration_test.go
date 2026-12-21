@@ -847,6 +847,45 @@ func TestASendReconciledInFlightByAnotherRunnerIsVerified(t *testing.T) {
 	}
 }
 
+// The same race in the other order: the send commits, then another runner resuming the task
+// reconciles the action and finds it committed, and only then does the sender reconcile its own
+// send. TSK refuses to reconcile a committed action (INVALID_STATE); the sender answers with what
+// TSK holds rather than leave its step COMMITTED: VERIFIED, and TSK records one reconciliation.
+func TestASendSettledByAnotherRunnerBeforeItsOwnReconciliationIsVerified(t *testing.T) {
+	w := newAgentWorld(t, false)
+	r := w.runner(model.NewScripted("scripted-q01-v1"))
+	w.aiTask("task.settled", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, nil, bundleRef(r), evdapi.CommandRegisterSource)
+	src := evdapi.RegisterSource{SourceID: "src.settled", SourceKind: evdapi.KindManualText, ContentText: "合成询价：另一工人先结清"}
+	var meanwhile []tskapi.ActionView
+	rc, err := w.c.AI.RunStep(w.agent, execution.Step{TaskID: "task.settled", BusinessIntentID: "intent.settled", Context: tskapi.TargetEVD,
+		Command: src, Send: func(ctx context.Context, cmd any) (capability.Result, error) {
+			r, err := w.c.EVD.RegisterSource(ctx, cmd.(evdapi.RegisterSource))
+			if err != nil {
+				return capability.Result{}, err
+			}
+			if meanwhile, err = w.c.AI.Execution.Recover(w.agent, "task.settled"); err != nil {
+				return capability.Result{}, err
+			}
+			return capability.Result{Receipt: capability.Receipt(r), Detail: r}, nil
+		}})
+	w.must(err)
+	if len(meanwhile) != 1 || meanwhile[0].State != tskapi.ActionCommitted {
+		t.Fatalf("the other runner's reconciliation after the commit: %+v", meanwhile)
+	}
+	if rc.Stage != execution.Verified || rc.Result == nil || rc.Stored == nil || rc.Stored.ActionID != rc.Result.ActionID {
+		t.Fatalf("step %+v", rc)
+	}
+	a, err := w.c.TSK.GetAction(w.clerk, rc.ActionID)
+	w.must(err)
+	var states []string
+	for _, l := range a.Log {
+		states = append(states, l.Command+" "+l.State)
+	}
+	if a.State != tskapi.ActionCommitted || fmt.Sprint(states) != "[action.record_attempt submitted action.reconcile committed]" {
+		t.Fatalf("action %s, log %v", a.State, states)
+	}
+}
+
 // AI-INV-003 "并发步骤的额度保留不超出预算": eight concurrent reservations against a budget of three
 // model calls — three are granted, five BUDGET_EXHAUSTED; a priced profile's reservations count
 // against the cost cap until settled with the actual cost (HALF_UP once, to the cap's minor units),

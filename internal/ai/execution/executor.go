@@ -313,11 +313,13 @@ func (e Executor) lost(ctx context.Context, s Step, r Receipt, cause error) (Rec
 // verify has TSK reconcile a committed send with the target's ledger, under a key of the send's own
 // attempt, so the answer is learnt after the send answered. The key of the version the executor
 // recorded is not the send's: another runner resuming the task while the send was in flight
-// reconciles that same version (Recover) and finds nothing yet, and TSK would replay its
-// not_committed for the commit (AN06; CI run 49801673983). A reconciliation that fails leaves the
-// step COMMITTED and the action as TSK has it: open until the next reconciliation, or not_committed
-// after such a runner's, which the intent's next attempt settles (TSK asks the target before it opens
-// one).
+// reconciles that same version (Recover, or Settled before it sends an approved proposal) and finds
+// nothing yet, and TSK would replay its not_committed for the commit (AN06; CI run 49801673983). A
+// reconciliation that fails leaves the step COMMITTED and the action as TSK has it: open until the
+// next reconciliation, or not_committed after such a runner's. Nothing reconciles a not_committed
+// action by itself: the intent's next attempt settles it (TSK asks the target before it opens one),
+// and an approved proposal that was sent has no next attempt, so a person reconciles it
+// (action.reconcile).
 func (e Executor) verify(ctx context.Context, s Step, r Receipt) Receipt {
 	done, err := e.ask(ctx, s.TaskID, r.ActionID, recordKey(r.ActionID, r.Attempt, "verify"))
 	if err == nil && done.State == tskapi.ActionCommitted && done.Result != nil && r.Result != nil &&
