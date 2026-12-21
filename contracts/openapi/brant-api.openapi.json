@@ -22011,10 +22011,6 @@
                               "minLength": 1,
                               "type": "string"
                             },
-                            "party_id": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
                             "tax_id": {
                               "minLength": 1,
                               "type": "string"
@@ -22236,10 +22232,6 @@
                                 "minLength": 1,
                                 "type": "string"
                               },
-                              "file_id": {
-                                "minLength": 1,
-                                "type": "string"
-                              },
                               "step": {
                                 "minLength": 1,
                                 "type": "string"
@@ -22384,10 +22376,6 @@
                           "additionalProperties": false,
                           "properties": {
                             "name": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "party_id": {
                               "minLength": 1,
                               "type": "string"
                             },

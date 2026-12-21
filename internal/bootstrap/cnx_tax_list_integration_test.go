@@ -25,7 +25,7 @@ import (
 //	invoices  imp (SYNL0001, a candidate of supplier.x issued 2026-11-01: imported), rej (SYNL0002 of 2026-11-05,
 //	          rejected), blue (SYNL0003 of 2026-11-10, matched to commitment.1) and red (SYNL0004, the red invoice
 //	          that reverses all of it: blue is reversed), plain (SYNL0005, a digital special invoice of 2026-11-20,
-//	          1,000 PCS), open1 and open2 (SYNL0006, SYNL0007, the opening material's)
+//	          1,000 PCS, whose candidate misread the date as 2026-11-19), open1 and open2 (SYNL0006, SYNL0007, the opening material's)
 //	cases     a (export lot lot.ta, exported 40 minutes ago, 100 PCS of plain: expected 500.00, planned 480.00 for
 //	          2026-11, submitted, approved 450.00 with 20.00 offset), b (lot.tb, 20 minutes ago, 50 PCS of plain:
 //	          expected, no result), c (the opening case of export 223320260001230001, planned 390.00 for 2026-10)
@@ -77,7 +77,11 @@ func newTaxListFixture(t *testing.T) *taxListFixture {
 	w.invoices["red"] = red.PurchaseInvoiceID
 	plain := w.facts("SYNL0005", "1000")
 	plain.Kind, plain.IssuedOn = cnxapi.InvoiceDigitalSpecial, "2026-11-20"
-	w.invoices["plain"] = w.invoice(plain).PurchaseInvoiceID
+	misread := plain
+	misread.IssuedOn = "2026-11-19" // the candidate misread the issue date; the tax specialist verifies what is printed
+	verified, err := w.cnx.VerifyInvoice(w.tax, w.verifyCmd(w.imported(w.purchaser, misread), plain))
+	w.must(err)
+	w.invoices["plain"] = verified.PurchaseInvoiceID
 	w.invoices["open1"] = w.invoice(w.facts("SYNL0006", "1000")).PurchaseInvoiceID
 	w.invoices["open2"] = w.invoice(w.facts("SYNL0007", "1000")).PurchaseInvoiceID
 
@@ -260,6 +264,8 @@ func TestTheInvoiceListFollowsTheReadByID(t *testing.T) {
 		{cnxapi.InvoiceListQuery{From: "2026-11-10"}, w.ids(w.invoices, "open2", "open1", "plain", "red", "blue")},
 		{cnxapi.InvoiceListQuery{Until: "2026-11-10"}, w.ids(w.invoices, "rej", "imp")},
 		{cnxapi.InvoiceListQuery{From: "2026-11-20", Until: "2026-11-21"}, w.ids(w.invoices, "plain")},
+		// The verified facts, not the candidate's misread date.
+		{cnxapi.InvoiceListQuery{From: "2026-11-19", Until: "2026-11-20"}, []string{}},
 		{cnxapi.InvoiceListQuery{From: "2026-11-02", Until: "2026-11-05"}, []string{}},
 		{cnxapi.InvoiceListQuery{Search: "synl0004"}, w.ids(w.invoices, "red")},
 		{cnxapi.InvoiceListQuery{Search: "另一供应商"}, w.ids(w.invoices, "imp")},

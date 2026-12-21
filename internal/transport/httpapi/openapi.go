@@ -758,6 +758,9 @@ var neverWritten = map[string][]string{
 	// An opening statement binds no order and takes no formal number.
 	stlOpenings: {"items[].balance.number", "items[].balance.order_id"},
 	"/api/brant/v1/stl/opening_balances/{id}": {"balance.number", "balance.order_id"},
+	// The buyer of a purchase invoice is the company's entity, named and taxed as printed, never a PTY party; a verified
+	// value comes from the verification, which reads no file (the import does).
+	cnxInvoices + "/{id}": {"candidate.buyer.party_id", "verified.buyer.party_id", "differences[].verified_source.file_id"},
 }
 
 // leaveOut takes the member path names out of schema, and reports whether the schema named it.
