@@ -65,7 +65,7 @@ const (
 	// CommandRebindPolicy (S5R-D23; R0's name): an expected case rebinds the revision ConfigAt v1 answers now.
 	CommandRebindPolicy = "tax_refund_case.rebind_policy"
 
-	// Reads: a case with its policy binding, allocations, results and amounts; the company's cases.
+	// Reads: a case with its policy binding, allocations, results and amounts; a page of the company's cases.
 	CommandGetTaxCase          = "tax_refund_case.get"
 	CommandTaxCases            = "tax_refund_case.list"
 	EventTaxEvidenceAllocated  = "idp-brant.cnx.tax_evidence_allocated.v1"
@@ -401,6 +401,7 @@ type TaxResultView struct {
 	Stage             string
 	From              string
 	CurrencyCode      string
+	MinorUnits        *int // of CurrencyCode, the digits of the minor units the result states; absent with it (review of ui-reads-c)
 	AmountMinor       string
 	OffsetMinor       string
 	TaxPeriod         string
@@ -421,11 +422,12 @@ type TaxResultView struct {
 }
 
 // TaxAmountsView shows the amounts of a case side by side (CN-R08, CN-AT10), in minor units of
-// CurrencyCode: the latest estimate, the planned, the approved refund and offset and the received
+// CurrencyCode, which has MinorUnits digits (both absent while no stage stated an amount): the latest estimate, the planned, the approved refund and offset and the received
 // amount ("" where no stage stated one), and the differences approved − expected and received −
 // approved ("" unless both are stated in one currency). Brant derives nothing else.
 type TaxAmountsView struct {
 	CurrencyCode              string
+	MinorUnits                *int
 	ExpectedMinor             string
 	PlannedMinor              string
 	ApprovedMinor             string
@@ -486,7 +488,7 @@ type TaxCaseView struct {
 	Opening          *TaxOpeningRef // S5 C10: an opening case's opening item (its export is no FUL lot)
 }
 
-// TaxCaseSummary is one case of the company.
+// TaxCaseSummary is a case as an opening item shows it (TaxOpeningView.Case).
 type TaxCaseSummary struct {
 	CaseID         string
 	ExportLotID    string
@@ -503,6 +505,7 @@ type TaxCaseSummary struct {
 type TaxCaseQueries interface {
 	// GetTaxCase returns a case of the company, audited as tax_refund_case.get; NOT_FOUND otherwise.
 	GetTaxCase(ctx context.Context, caseID string) (TaxCaseView, error)
-	// TaxCases returns the company's cases, newest first, audited as tax_refund_case.list.
-	TaxCases(ctx context.Context) ([]TaxCaseSummary, error)
+	// ListTaxCases returns a page of the company's cases, most recently changed first, audited as
+	// tax_refund_case.list (lists_compliance_tax.go); a query that fails validation is SCHEMA_INVALID, and audited.
+	ListTaxCases(ctx context.Context, q TaxCaseListQuery) (TaxCasePage, error)
 }

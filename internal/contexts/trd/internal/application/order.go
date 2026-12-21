@@ -585,6 +585,24 @@ func (s Service) GetOrder(ctx context.Context, id string) (api.OrderView, error)
 	return v, err
 }
 
+// ReadableOrderSet answers api.OrderSightSetLookups: every order the caller reads — all of the company's
+// for a company-scope caller, otherwise those whose quote's owner is within the caller's data scope, the
+// rule ReadableOrders applies with Decision.Sees, here in TRD's query (postgres.OrdersOfQuoteOwners).
+func (s Service) ReadableOrderSet(ctx context.Context) (api.ReadableOrderSet, error) {
+	var out api.ReadableOrderSet
+	err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		if d.DataScope == authorization.DataScopeCompany {
+			out = api.ReadableOrderSet{All: true}
+			return nil
+		}
+		ids, err := postgres.OrdersOfQuoteOwners(ctx, exec, scope(ctx), postgres.Sight{DataScope: string(d.DataScope), ActorID: d.Actor.ID,
+			Team: d.Team})
+		out = api.ReadableOrderSet{OrderIDs: ids}
+		return err
+	})
+	return out, err
+}
+
 // ReadableOrders answers api.OrderSightLookups: the orders among ids the caller reads, as
 // ResolveActiveOrders decides it (an active grant; the owner of the order's quote within the
 // caller's data scope), in one statement and without loading an order.

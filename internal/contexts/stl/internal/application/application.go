@@ -117,6 +117,13 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandListFundRecords, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListCreditNotes, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListCharges, Permission: api.PermissionRead, ActorKinds: anyActor},
+		// The reads of the pages 客户信用 and 订单损益 (credit_lists.go, ui-reads-d): reads.
+		{Command: api.CommandListCustomerCredits, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListLimitRequests, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandGetLimitRequest, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListReservations, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListDecisions, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListOrderResults, Permission: api.PermissionRead, ActorKinds: anyActor},
 	}
 }
 

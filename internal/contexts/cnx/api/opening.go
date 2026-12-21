@@ -59,7 +59,7 @@ import (
 const (
 	CommandRecordTaxOpening = "tax_refund_case.record_opening"
 
-	// Reads: an opening item now, and the company's opening items.
+	// Reads: an opening item now, and a page of the company's opening items.
 	CommandGetTaxOpening = "tax_opening.get"
 	CommandTaxOpenings   = "tax_opening.list"
 
@@ -358,6 +358,7 @@ type TaxOpeningCommands interface {
 type TaxOpeningQueries interface {
 	// GetTaxOpening returns an opening item, audited as tax_opening.get; NOT_FOUND otherwise.
 	GetTaxOpening(ctx context.Context, openingID string) (TaxOpeningView, error)
-	// TaxOpenings returns the company's opening items, by cutoff and ID, audited as tax_opening.list.
-	TaxOpenings(ctx context.Context) ([]TaxOpeningView, error)
+	// ListTaxOpenings returns a page of the company's opening items, most recently recorded first, audited as
+	// tax_opening.list (lists_compliance_tax.go); a query that fails validation is SCHEMA_INVALID, and audited.
+	ListTaxOpenings(ctx context.Context, q TaxOpeningListQuery) (TaxOpeningPage, error)
 }

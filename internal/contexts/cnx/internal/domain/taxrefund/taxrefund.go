@@ -470,9 +470,11 @@ func Record(c *Case, results []*Result, allocations []*Allocation, r *Result) (s
 	return r.Stage, nil
 }
 
-// Amounts are the latest amount of each stage of a case, nil where none was stated.
+// Amounts are the latest amount of each stage of a case, nil where none was stated, in Currency (its code) of
+// MinorUnits.
 type Amounts struct {
 	Currency                                   string
+	MinorUnits                                 int
 	Expected, Planned, Approved, Offset        *kernel.Money
 	Received                                   *kernel.Money
 	ApprovedLessExpected, ReceivedLessApproved *kernel.Money
@@ -485,7 +487,7 @@ func AmountsOf(results []*Result) Amounts {
 	var a Amounts
 	for _, r := range results {
 		if r.Currency != nil {
-			a.Currency = r.Currency.Code
+			a.Currency, a.MinorUnits = r.Currency.Code, r.Currency.MinorUnits
 		}
 		switch r.Stage {
 		case Expected:

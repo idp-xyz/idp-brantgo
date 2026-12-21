@@ -17,12 +17,13 @@ import (
 // whatever the caller's data scope. A query that fails validation is refused and audited with its code.
 
 // listed runs the audited list read command: valid is the query's validation, rows asks for the page from the
-// position after — one row more than the page holds, to tell whether another follows — and add takes the rows of
-// the page. rows may also say where the following page starts although it returned no row more (resume: a read that
-// stopped at its bound, ListCertificates). It returns the Next of the page.
+// position after — one row more than the page holds, to tell whether another follows — with the caller's data scope
+// (a list of company-wide objects does not use it), and add takes the rows of the page, in the read's transaction.
+// rows may also say where the following page starts although it returned no row more (resume: a read that stopped at
+// its bound, ListCertificates). It returns the Next of the page.
 func listed[R any](ctx context.Context, s Service, command string, valid error, after string, limit int,
 	rows func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) (page []R, resume *kernel.ListCursor, err error),
-	cursor func(R) kernel.ListCursor, add func(page []R)) (string, error) {
+	cursor func(R) kernel.ListCursor, add func(ctx context.Context, exec bentopg.Executor, page []R) error) (string, error) {
 	if valid != nil {
 		if rej, ok := kernel.AsRejection(valid); ok {
 			if aerr := s.Ledger.AuditRejected(ctx, command, "", rej.Code); aerr != nil {
@@ -34,8 +35,8 @@ func listed[R any](ctx context.Context, s Service, command string, valid error, 
 	pos, _ := kernel.ListPosition(after, limit) // the validation accepted it
 	size := kernel.ListSize(limit)
 	next := ""
-	err := s.Ledger.Read(ctx, command, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
-		page, resume, err := rows(ctx, exec, listquery.Sight{After: pos, Limit: size + 1})
+	err := s.Ledger.Read(ctx, command, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		page, resume, err := rows(ctx, exec, listquery.SightOf(d, pos, size+1))
 		if err != nil {
 			return err
 		}
@@ -47,8 +48,7 @@ func listed[R any](ctx context.Context, s Service, command string, valid error, 
 		case resume != nil:
 			next = resume.String()
 		}
-		add(page)
-		return nil
+		return add(ctx, exec, page)
 	})
 	return next, err
 }
@@ -67,7 +67,7 @@ func (s Service) ListDeclarations(ctx context.Context, q api.DeclarationListQuer
 		}, func(r postgres.DeclarationListRow) kernel.ListCursor {
 			return kernel.ListCursor{At: r.UpdatedAt, ID: r.ID}
 		},
-		func(page []postgres.DeclarationListRow) {
+		func(_ context.Context, _ bentopg.Executor, page []postgres.DeclarationListRow) error {
 			out.DeclarationCases = []api.DeclarationSummary{}
 			for _, c := range page {
 				out.DeclarationCases = append(out.DeclarationCases, api.DeclarationSummary{DeclarationID: c.ID, Number: c.Number,
@@ -75,6 +75,7 @@ func (s Service) ListDeclarations(ctx context.Context, q api.DeclarationListQuer
 					RowVersion: c.RowVersion, CurrentVersion: c.Version, Mapping: c.Mapping, DeclarationNumber: c.DeclarationNumber,
 					ExportedAt: c.ExportedAt, OpenedBy: c.OpenedBy, OpenedAt: c.OpenedAt, UpdatedAt: c.UpdatedAt})
 			}
+			return nil
 		})
 	if err != nil {
 		return api.DeclarationPage{}, err
@@ -94,13 +95,14 @@ func (s Service) ListBundles(ctx context.Context, q api.BundleListQuery) (api.Bu
 			page, err := postgres.ListBundles(ctx, exec, scope(ctx), f, sight)
 			return page, nil, err
 		}, func(r postgres.BundleListRow) kernel.ListCursor { return kernel.ListCursor{At: r.UpdatedAt, ID: r.ID} },
-		func(page []postgres.BundleListRow) {
+		func(_ context.Context, _ bentopg.Executor, page []postgres.BundleListRow) error {
 			out.DocumentBundles = []api.BundleSummary{}
 			for _, b := range page {
 				out.DocumentBundles = append(out.DocumentBundles, api.BundleSummary{BundleID: b.ID, ExportLotID: b.ExportLotID, OrderID: b.OrderID,
 					Status: b.Status, RowVersion: b.RowVersion, Checks: b.Checks, Reconciliations: b.Reconciliations, OpenedBy: b.OpenedBy,
 					OpenedAt: b.OpenedAt, UpdatedAt: b.UpdatedAt})
 			}
+			return nil
 		})
 	if err != nil {
 		return api.BundlePage{}, err
@@ -131,7 +133,7 @@ func (s Service) ListCertificates(ctx context.Context, q api.CertificateListQuer
 		}, func(r postgres.CertificateListRow) kernel.ListCursor {
 			return kernel.ListCursor{At: r.UpdatedAt, ID: r.ID}
 		},
-		func(page []postgres.CertificateListRow) {
+		func(_ context.Context, _ bentopg.Executor, page []postgres.CertificateListRow) error {
 			now := kernel.Instant(s.Clock.Now())
 			out.Certificates = []api.CertificateSummary{}
 			for _, c := range page {
@@ -148,6 +150,7 @@ func (s Service) ListCertificates(ctx context.Context, q api.CertificateListQuer
 				}
 				out.Certificates = append(out.Certificates, e)
 			}
+			return nil
 		})
 	if err != nil {
 		return api.CertificatePage{}, err

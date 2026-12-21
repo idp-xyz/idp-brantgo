@@ -67,6 +67,9 @@ var (
 	_ api.PayableQueries  = (*Module)(nil) // a payable adjustment by its ID (stl-read-followups)
 
 	_ api.ListQueries = (*Module)(nil) // the lists of the workbench's settlement pages
+
+	_ api.CreditListQueries = (*Module)(nil) // the reads of the page 客户信用 (ui-reads-d)
+	_ api.ResultListQueries = (*Module)(nil) // the list of the page 订单损益 (ui-reads-d)
 )
 
 // Upstream are the lookups of STL's upstream contexts: TRD's orders through STL's port Orders (R32),
@@ -89,6 +92,10 @@ type (
 	CurrencyRef  = application.CurrencyRef
 	// OrderAnalysis is the order's analysis rate (TRD AnalysisFX) a cross-currency application compares with (C8).
 	OrderAnalysis = application.OrderAnalysis
+	// OrderSightSet and OrderSet are the half of the port order_result.list uses: every order the caller reads (TRD
+	// OrderSightSetLookups, ui-reads-d).
+	OrderSightSet = application.OrderSightSet
+	OrderSet      = application.OrderSet
 )
 
 // Order states TRD reports.

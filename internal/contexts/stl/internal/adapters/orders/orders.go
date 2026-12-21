@@ -6,6 +6,7 @@ package orders
 
 import (
 	"context"
+	"errors"
 
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/application"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
@@ -19,7 +20,22 @@ type TRD struct {
 var (
 	_ application.Orders         = TRD{}
 	_ application.OrderRevisions = TRD{}
+	_ application.OrderSightSet  = TRD{}
 )
+
+// ErrNoOrderSightSet is ReadableOrderSet's answer when the lookups it was given publish no
+// OrderSightSetLookups: nobody decided which orders the caller reads.
+var ErrNoOrderSightSet = errors.New("stl: TRD's lookups publish no readable order set (OrderSightSetLookups)")
+
+// ReadableOrderSet asks TRD's OrderSightSetLookups for every order the caller reads (ui-reads-d).
+func (t TRD) ReadableOrderSet(ctx context.Context) (application.OrderSet, error) {
+	sets, ok := t.Lookups.(trdapi.OrderSightSetLookups)
+	if !ok {
+		return application.OrderSet{}, ErrNoOrderSightSet
+	}
+	set, err := sets.ReadableOrderSet(ctx)
+	return application.OrderSet{All: set.All, OrderIDs: set.OrderIDs}, err
+}
 
 // ResolveOrderIncoterms asks TRD's OrderRevisionLookups (OrderRevisionRef v1, an active grant, no lock) for the
 // revisions bindings name and returns the Incoterm of each intact one whose hash is the binding's (S5R-D24); nothing

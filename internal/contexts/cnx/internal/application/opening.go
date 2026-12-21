@@ -424,44 +424,67 @@ func (s Service) RecordTaxOpening(ctx context.Context, cmd api.RecordTaxOpening)
 	return out, err
 }
 
-// taxOpeningView is opening item o now: an invoice balance's lines with what is allocated and available now, an
-// opening case's case now.
-func taxOpeningView(ctx context.Context, exec bentopg.Executor, o *tr.Opening, now time.Time) (api.TaxOpeningView, error) {
+// openingFacts are what the views of opening items read besides the items themselves: the opening cases, and the
+// invoices' opening consumption, what counting allocations take of their lines, and the lines.
+type openingFacts struct {
+	cases    map[string]*tr.Case
+	consumed map[string][]tr.Consumption
+	usage    map[string][]postgres.Balance
+	lines    map[tr.InvoiceLineRef]tr.InvoiceLine
+}
+
+// readOpeningFacts reads, for items, what their views show besides the items: a fixed number of statements whatever
+// the number of items (ui-reads-c review: a page of the opening list reads them for the page at once).
+func readOpeningFacts(ctx context.Context, exec bentopg.Executor, items []*tr.Opening) (openingFacts, error) {
 	sc := scope(ctx)
+	var caseIDs, invoiceIDs []string
+	for _, o := range items {
+		if o.CaseID != "" {
+			caseIDs = append(caseIDs, o.CaseID)
+		} else {
+			invoiceIDs = append(invoiceIDs, o.InvoiceID)
+		}
+	}
+	var f openingFacts
+	var err error
+	if f.cases, err = postgres.CasesOf(ctx, exec, sc, caseIDs); err != nil {
+		return f, err
+	}
+	if f.consumed, err = postgres.ConsumptionsOf(ctx, exec, sc, invoiceIDs); err != nil {
+		return f, err
+	}
+	if f.usage, err = postgres.InvoiceUsageOf(ctx, exec, sc, invoiceIDs); err != nil {
+		return f, err
+	}
+	var refs []tr.InvoiceLineRef
+	for _, id := range invoiceIDs {
+		for _, x := range f.consumed[id] {
+			refs = append(refs, tr.InvoiceLineRef{InvoiceID: id, LineNo: x.LineNo})
+		}
+	}
+	f.lines, err = postgres.InvoiceLinesOf(ctx, exec, sc, refs)
+	return f, err
+}
+
+// taxOpeningView is opening item o as tax_opening.get shows it at now, from the facts readOpeningFacts read.
+func taxOpeningView(o *tr.Opening, f openingFacts, now time.Time) api.TaxOpeningView {
 	v := api.TaxOpeningView{OpeningID: o.ID, OpeningKind: o.Kind, CutoffAt: o.CutoffAt, SourceDocument: o.SourceDocument,
 		Evidence: taxEvidenceViews(o.Evidence), PurchaseInvoiceID: o.InvoiceID, Lines: []api.TaxOpeningLineView{}, CaseID: o.CaseID,
 		ExportReference: o.ExportReference, ExportedAt: o.ExportedAt, OrderReference: o.OrderReference, Position: o.Position, RecordedBy: o.By,
 		RecordedAt: o.At, AuthorityEpoch: o.Epoch, CheckedAt: now}
 	if o.CaseID != "" {
-		c, err := postgres.LoadCase(ctx, exec, sc, o.CaseID, postgres.NoLock)
-		if err != nil || c == nil {
-			return v, err
+		if c := f.cases[o.CaseID]; c != nil {
+			v.Case = &api.TaxCaseSummary{CaseID: c.ID, ExportLotID: c.ExportLotID, Attempt: c.Attempt, Status: c.Status, PolicyID: c.Policy.PolicyID,
+				PolicyRevision: c.Policy.Revision, RefundMethod: c.Policy.RefundMethod, RowVersion: c.RowVersion, OpenedAt: c.OpenedAt}
 		}
-		v.Case = &api.TaxCaseSummary{CaseID: c.ID, ExportLotID: c.ExportLotID, Attempt: c.Attempt, Status: c.Status, PolicyID: c.Policy.PolicyID,
-			PolicyRevision: c.Policy.Revision, RefundMethod: c.Policy.RefundMethod, RowVersion: c.RowVersion, OpenedAt: c.OpenedAt}
-		return v, nil
+		return v
 	}
-	consumed, err := postgres.Consumptions(ctx, exec, sc, o.InvoiceID)
-	if err != nil {
-		return v, err
-	}
-	usage, err := postgres.InvoiceUsage(ctx, exec, sc, o.InvoiceID)
-	if err != nil {
-		return v, err
-	}
-	refs := make([]tr.InvoiceLineRef, 0, len(consumed))
-	for _, x := range consumed {
-		refs = append(refs, tr.InvoiceLineRef{InvoiceID: o.InvoiceID, LineNo: x.LineNo})
-	}
-	lines, err := postgres.InvoiceLines(ctx, exec, sc, refs)
-	if err != nil {
-		return v, err
-	}
-	for _, x := range consumed {
+	usage := f.usage[o.InvoiceID]
+	for _, x := range f.consumed[o.InvoiceID] {
 		if x.OpeningID != o.ID {
 			continue
 		}
-		l := lines[tr.InvoiceLineRef{InvoiceID: o.InvoiceID, LineNo: x.LineNo}]
+		l := f.lines[tr.InvoiceLineRef{InvoiceID: o.InvoiceID, LineNo: x.LineNo}]
 		var allocated kernel.Decimal
 		for _, u := range usage {
 			if u.LineNo == x.LineNo && u.Purpose == x.Purpose {
@@ -473,7 +496,7 @@ func taxOpeningView(ctx context.Context, exec bentopg.Executor, o *tr.Opening, n
 			Consumed: x.Consumed.String(), RemainingAtCut: remaining.String(), AllocatedNow: allocated.String(),
 			AvailableNow: remaining.Sub(allocated).String()})
 	}
-	return v, nil
+	return v
 }
 
 // GetTaxOpening returns an opening item (tax_opening.get).
@@ -490,31 +513,11 @@ func (s Service) GetTaxOpening(ctx context.Context, openingID string) (api.TaxOp
 		if o == nil {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
-		v, err = taxOpeningView(ctx, exec, o, kernel.Instant(s.Clock.Now()))
+		f, err := readOpeningFacts(ctx, exec, []*tr.Opening{o})
+		v = taxOpeningView(o, f, kernel.Instant(s.Clock.Now()))
 		return err
 	})
 	return v, err
-}
-
-// TaxOpenings returns the company's opening items (tax_opening.list).
-func (s Service) TaxOpenings(ctx context.Context) ([]api.TaxOpeningView, error) {
-	out := []api.TaxOpeningView{}
-	err := s.Ledger.Read(ctx, api.CommandTaxOpenings, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
-		list, err := postgres.TaxOpenings(ctx, exec, scope(ctx))
-		if err != nil {
-			return err
-		}
-		now := kernel.Instant(s.Clock.Now())
-		for _, o := range list {
-			v, err := taxOpeningView(ctx, exec, o, now)
-			if err != nil {
-				return err
-			}
-			out = append(out, v)
-		}
-		return nil
-	})
-	return out, err
 }
 
 // openingRef is the opening an opening case was recorded from, for its TaxCaseView.

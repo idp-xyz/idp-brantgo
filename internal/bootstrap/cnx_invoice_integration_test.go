@@ -332,8 +332,8 @@ func TestCNAT18CandidatesAreVerifiedByAHuman(t *testing.T) {
 	if again.PurchaseInvoiceID == second.PurchaseInvoiceID {
 		t.Fatal("a new import is a new invoice")
 	}
-	list, err := w.cnx.Invoices(w.tax)
-	if err != nil || len(list) != 3 {
+	list, err := w.cnx.ListInvoices(w.tax, cnxapi.InvoiceListQuery{})
+	if err != nil || len(list.PurchaseInvoices) != 3 {
 		t.Fatalf("list %+v %v", list, err)
 	}
 	if _, err := w.cnx.GetInvoice(w.tax, "pin-none"); code(err) != kernel.CodeNotFound {
@@ -479,7 +479,7 @@ func TestCNAT04PurposeBalancesAcrossBatches(t *testing.T) {
 	_, err = w.cnx.AllocateTaxEvidence(w.tax, cnxapi.AllocateTaxEvidence{IdempotencyKey: w.key(), ExportLotID: "lot.1", PolicyID: "export.other",
 		Allocations: []cnxapi.EvidenceAllocation{alloc("t9", "x1", inv.PurchaseInvoiceID, cnxapi.PurposeExportExemption, "1")}})
 	w.want(err, cnxapi.CodeReferenceStale)
-	if cases, err := w.cnx.TaxCases(w.tax); err != nil || len(cases) != 2 {
+	if cases, err := w.cnx.ListTaxCases(w.tax, cnxapi.TaxCaseListQuery{}); err != nil || len(cases.TaxRefundCases) != 2 {
 		t.Fatalf("cases %+v %v", cases, err)
 	}
 }
@@ -1031,7 +1031,8 @@ func TestPurchaseInvoicesOverHTTP(t *testing.T) {
 	if status, list := tax.do("GET", "/api/brant/v1/cnx/purchase_invoices", nil); status != 200 || len(list["purchase_invoices"].([]any)) != 1 {
 		t.Fatalf("list %d %v", status, list)
 	}
-	if status, list := tax.do("GET", "/api/brant/v1/cnx/tax_refund_cases", nil); status != 200 || len(list["tax_refund_cases"].([]any)) != 0 {
+	// No case: an empty page is {"ok": true} (ui-reads-c; until then "tax_refund_cases": []).
+	if status, list := tax.do("GET", "/api/brant/v1/cnx/tax_refund_cases", nil); status != 200 || len(list) != 1 || list["ok"] != true {
 		t.Fatalf("cases %d %v", status, list)
 	}
 	status, out = tax.try("cnx", cnxapi.Contract, cnxapi.CommandAllocateTaxEvidence, map[string]any{"export_lot_id": "lot.1", "policy_id": "export.tax",

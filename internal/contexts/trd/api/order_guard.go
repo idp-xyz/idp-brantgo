@@ -225,6 +225,26 @@ type OrderSightLookups interface {
 	ReadableOrders(ctx context.Context, orderIDs []string) (map[string]bool, error)
 }
 
+// ReadableOrderSet is every order of the caller's company the caller reads: All when the caller's data
+// scope reaches every quote owner (company scope), otherwise OrderIDs, the orders whose quote's owner
+// is within that scope (its own, or its team's), in ID order.
+type ReadableOrderSet struct {
+	All      bool
+	OrderIDs []string
+}
+
+// OrderSightSetLookups answer the sight OrderSightLookups answers order by order as one set, for the
+// caller of ctx: decided exactly as ActiveOrderLookups decides which orders it answers (an active
+// grant, the order's quote within the caller's data scope), in one statement of TRD's with TRD's
+// executor, no lock. It is for a downstream list read whose rows rest on an order and whose read by ID
+// answers NOT_FOUND for an order TRD does not show (STL's order_result.list, ui-reads-d): the reader's
+// orders go into the list's own query, so that no row of an order it does not read is ever read,
+// counted or named in a cursor. Ask it before your own transaction. A draft order is in the set (the
+// sight says nothing of state).
+type OrderSightSetLookups interface {
+	ReadableOrderSet(ctx context.Context) (ReadableOrderSet, error)
+}
+
 // ValidateOrderIDs checks a lookup's order IDs.
 func ValidateOrderIDs(ids []string) error {
 	if len(ids) > MaxOrderRefs {

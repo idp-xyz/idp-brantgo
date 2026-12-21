@@ -139,6 +139,12 @@ STL,stl.fund_record.list,GET /api/brant/v1/stl/fund_records,stl.read,是
 STL,stl.credit_note.list,GET /api/brant/v1/stl/credit_notes,stl.read,是
 STL,stl.charge.list,GET /api/brant/v1/stl/charges,stl.read,是
 STL,stl.payable_adjustment.get,GET /api/brant/v1/stl/payable_adjustments/{id},stl.read,是
+STL,stl.customer_credit.list,GET /api/brant/v1/stl/customer_credits,stl.read,是
+STL,stl.credit_limit_request.list,GET /api/brant/v1/stl/credit_limit_requests,stl.read,是
+STL,stl.credit_limit_request.get,GET /api/brant/v1/stl/credit_limit_requests/{id},stl.read,是
+STL,stl.credit_reservation.list,GET /api/brant/v1/stl/credit_reservations,stl.read,是
+STL,stl.credit_decision.list,GET /api/brant/v1/stl/credit_decisions,stl.read,是
+STL,stl.order_result.list,GET /api/brant/v1/stl/order_results,stl.read,是
 CLM,clm.claim.list,GET /api/brant/v1/clm/claims,clm.read,是
 CLM,clm.claim.get,GET /api/brant/v1/clm/claims/{id},clm.read,是
 CNX,cnx.certificate.list,GET /api/brant/v1/cnx/certificates,cnx.read,是
@@ -160,6 +166,7 @@ CNX,cnx.tax_opening.list,GET /api/brant/v1/cnx/tax_openings,cnx.read,是
 CNX,cnx.tax_opening.get,GET /api/brant/v1/cnx/tax_openings/{id},cnx.read,是
 CNX,cnx.tax_refund_case.list,GET /api/brant/v1/cnx/tax_refund_cases,cnx.read,是
 CNX,cnx.tax_refund_case.get,GET /api/brant/v1/cnx/tax_refund_cases/{id},cnx.read,是
+CNX,cnx.trade_compliance.list,GET /api/brant/v1/cnx/trade_compliance_checks,cnx.read,是
 CNX,cnx.trade_compliance.get,GET /api/brant/v1/cnx/trade_compliance_checks/{id},cnx.read,是
 TSK,tsk.task.get,GET /api/brant/v1/tsk/tasks/{id},tsk.read,是
 TSK,tsk.task.verification.list,GET /api/brant/v1/tsk/tasks/{id}/verifications,tsk.read,是

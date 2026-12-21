@@ -56,7 +56,7 @@ const (
 	CommandVerifyInvoice = "purchase_invoice.verify"
 
 	// Reads: an invoice with its candidate, verified facts, differences, matches and evidence
-	// balances; the company's invoices.
+	// balances; a page of the company's invoices.
 	CommandGetInvoice    = "purchase_invoice.get"
 	CommandInvoices      = "purchase_invoice.list"
 	EventInvoiceVerified = "idp-brant.cnx.purchase_invoice_verified.v1"
@@ -451,27 +451,12 @@ type InvoiceView struct {
 	CheckedAt         time.Time
 }
 
-// InvoiceSummary is one invoice of the company.
-type InvoiceSummary struct {
-	PurchaseInvoiceID string
-	Status            string
-	Kind              string
-	Colour            string
-	Number            string
-	IssuedOn          string
-	SupplierName      string
-	GrossTotal        string
-	CurrencyCode      string
-	RowVersion        int64
-	ImportedBy        kernel.ActorRef
-	ImportedAt        time.Time
-}
-
 // InvoiceQueries is the purchase invoice part of CNX's audited read side (cnx.read).
 type InvoiceQueries interface {
 	// GetInvoice returns an invoice of the company, audited as purchase_invoice.get; NOT_FOUND
 	// otherwise.
 	GetInvoice(ctx context.Context, invoiceID string) (InvoiceView, error)
-	// Invoices returns the company's invoices, newest first, audited as purchase_invoice.list.
-	Invoices(ctx context.Context) ([]InvoiceSummary, error)
+	// ListInvoices returns a page of the company's invoices, most recently changed first, audited as
+	// purchase_invoice.list (lists_compliance_tax.go); a query that fails validation is SCHEMA_INVALID, and audited.
+	ListInvoices(ctx context.Context, q InvoiceListQuery) (InvoicePage, error)
 }

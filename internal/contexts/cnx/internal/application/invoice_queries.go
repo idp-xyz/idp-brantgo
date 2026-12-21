@@ -136,23 +136,13 @@ func (s Service) GetInvoice(ctx context.Context, invoiceID string) (api.InvoiceV
 	return v, err
 }
 
-// Invoices returns the company's purchase invoices, newest first (purchase_invoice.list, cnx.read).
-func (s Service) Invoices(ctx context.Context) ([]api.InvoiceSummary, error) {
-	out := []api.InvoiceSummary{}
-	err := s.Ledger.Read(ctx, api.CommandInvoices, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
-		invs, err := postgres.Invoices(ctx, exec, scope(ctx))
-		if err != nil {
-			return err
-		}
-		for _, i := range invs {
-			f := i.Facts()
-			out = append(out, api.InvoiceSummary{PurchaseInvoiceID: i.ID, Status: i.Status, Kind: f.Kind, Colour: f.Colour, Number: f.Number,
-				IssuedOn: f.IssuedOn, SupplierName: f.Supplier.Name, GrossTotal: f.GrossTotal, CurrencyCode: f.Currency.Code, RowVersion: i.RowVersion,
-				ImportedBy: i.ImportedBy, ImportedAt: i.ImportedAt})
-		}
+// minorUnits are the minor units of the currency code names, nil when it names none: a view states them beside the
+// code only.
+func minorUnits(code string, units int) *int {
+	if code == "" {
 		return nil
-	})
-	return out, err
+	}
+	return &units
 }
 
 func minorText(m *kernel.Money) string {
@@ -220,7 +210,7 @@ func (s Service) GetTaxCase(ctx context.Context, caseID string) (api.TaxCaseView
 				Reason: r.Reason, RecordedBy: r.By,
 				RecordedAt: r.At, AuthorityEpoch: r.Epoch}
 			if r.Currency != nil {
-				rv.CurrencyCode = r.Currency.Code
+				rv.CurrencyCode, rv.MinorUnits = r.Currency.Code, minorUnits(r.Currency.Code, r.Currency.MinorUnits)
 			}
 			v.Results = append(v.Results, rv)
 		}
@@ -228,7 +218,7 @@ func (s Service) GetTaxCase(ctx context.Context, caseID string) (api.TaxCaseView
 			return err
 		}
 		a := tr.AmountsOf(results)
-		v.Amounts = api.TaxAmountsView{CurrencyCode: a.Currency, ExpectedMinor: minorText(a.Expected), PlannedMinor: minorText(a.Planned),
+		v.Amounts = api.TaxAmountsView{CurrencyCode: a.Currency, MinorUnits: minorUnits(a.Currency, a.MinorUnits), ExpectedMinor: minorText(a.Expected), PlannedMinor: minorText(a.Planned),
 			ApprovedMinor: minorText(a.Approved), OffsetMinor: minorText(a.Offset), ReceivedMinor: minorText(a.Received),
 			ApprovedLessExpectedMinor: minorText(a.ApprovedLessExpected), ReceivedLessApprovedMinor: minorText(a.ReceivedLessApproved)}
 		return nil
@@ -247,22 +237,4 @@ func (s Service) GetTaxCase(ctx context.Context, caseID string) (api.TaxCaseView
 		v.Results[i].FundRecordReversed = reversed[v.Results[i].FundRecordID]
 	}
 	return v, err
-}
-
-// TaxCases returns the company's tax refund cases, newest first (tax_refund_case.list, cnx.read).
-func (s Service) TaxCases(ctx context.Context) ([]api.TaxCaseSummary, error) {
-	out := []api.TaxCaseSummary{}
-	err := s.Ledger.Read(ctx, api.CommandTaxCases, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
-		cs, err := postgres.Cases(ctx, exec, scope(ctx))
-		if err != nil {
-			return err
-		}
-		for _, c := range cs {
-			out = append(out, api.TaxCaseSummary{CaseID: c.ID, ExportLotID: c.ExportLotID, Attempt: c.Attempt, Status: c.Status,
-				PolicyID: c.Policy.PolicyID, PolicyRevision: c.Policy.Revision, RefundMethod: c.Policy.RefundMethod, RowVersion: c.RowVersion,
-				OpenedAt: c.OpenedAt})
-		}
-		return nil
-	})
-	return out, err
 }

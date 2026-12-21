@@ -56,6 +56,7 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandReopen, Permission: api.CommandReopen, ActorKinds: []kernel.ActorKind{kernel.ActorHuman, kernel.ActorSystem}},
 		{Command: api.CommandGetCheck, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandOrderChecks, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandChecks, Permission: api.PermissionRead, ActorKinds: anyActor}, // the page 贸易合规 (ui-reads-c)
 		{Command: api.CommandChecksByRegulation, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandChecksByList, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandAudit, Permission: api.PermissionAudit, ActorKinds: anyActor},
