@@ -804,6 +804,49 @@ func TestExecutorSettlesWhatWasInFlight(t *testing.T) {
 	}
 }
 
+// AN06's race made deterministic: while one runner's send is in flight, another runner resuming the
+// same task reconciles the task's open actions first (Executor.Recover) and finds nothing under the
+// key yet, so TSK records the action not_committed. Then the send commits. The sender's own
+// reconciliation asks EVD after its send answered and is never the other runner's earlier answer
+// replayed: VERIFIED, the action committed in its first attempt, one source. Before the fix both
+// reconciliations had the same TSK key (the action at version 1): the sender's replayed the other's
+// not_committed and the action stayed so, with the source registered (CI run 49801673983, attempt 1,
+// TestTwoRunnersResumingAtOnceSendOnce).
+func TestASendReconciledInFlightByAnotherRunnerIsVerified(t *testing.T) {
+	w := newAgentWorld(t, false)
+	r := w.runner(model.NewScripted("scripted-q01-v1"))
+	w.aiTask("task.inflight", tskapi.GoalQuoteReady, tskapi.Target{CustomerID: "customer.1"}, nil, bundleRef(r), evdapi.CommandRegisterSource)
+	src := evdapi.RegisterSource{SourceID: "src.inflight", SourceKind: evdapi.KindManualText, ContentText: "合成询价：另一工人在发送途中对账"}
+	var inFlight []tskapi.ActionView
+	rc, err := w.c.AI.RunStep(w.agent, execution.Step{TaskID: "task.inflight", BusinessIntentID: "intent.inflight", Context: tskapi.TargetEVD,
+		Command: src, Send: func(ctx context.Context, cmd any) (capability.Result, error) {
+			var err error
+			if inFlight, err = w.c.AI.Execution.Recover(w.agent, "task.inflight"); err != nil {
+				return capability.Result{}, err
+			}
+			r, err := w.c.EVD.RegisterSource(ctx, cmd.(evdapi.RegisterSource))
+			return capability.Result{Receipt: capability.Receipt(r), Detail: r}, err
+		}})
+	w.must(err)
+	if len(inFlight) != 1 || inFlight[0].State != tskapi.ActionNotCommitted {
+		t.Fatalf("the other runner's reconciliation in flight: %+v", inFlight)
+	}
+	if rc.Stage != execution.Verified || rc.Attempt != 1 || rc.Result == nil || rc.Stored == nil || rc.Stored.ObjectID != "src.inflight" ||
+		rc.Stored.ActionID != rc.Result.ActionID {
+		t.Fatalf("step %+v", rc)
+	}
+	a, err := w.c.TSK.GetAction(w.clerk, rc.ActionID)
+	w.must(err)
+	var states []string
+	for _, l := range a.Log {
+		states = append(states, l.Command+" "+l.State)
+	}
+	if a.State != tskapi.ActionCommitted || a.Attempts != 1 ||
+		fmt.Sprint(states) != "[action.record_attempt submitted action.reconcile not_committed action.reconcile committed]" {
+		t.Fatalf("action %s, %d attempts, log %v", a.State, a.Attempts, states)
+	}
+}
+
 // AI-INV-003 "并发步骤的额度保留不超出预算": eight concurrent reservations against a budget of three
 // model calls — three are granted, five BUDGET_EXHAUSTED; a priced profile's reservations count
 // against the cost cap until settled with the actual cost (HALF_UP once, to the cap's minor units),

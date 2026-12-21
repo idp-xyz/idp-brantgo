@@ -27,11 +27,17 @@ type fakeTSK struct {
 	committed map[string]bool
 	keys      []string // TSK idempotency keys of the records, in order
 	log       []string // "outcome@attempt"
+	// reconciled holds the keys of the reconciliations TSK recorded: a key used again replays — the
+	// action as it is now, the target not asked —, as TSK's command ledger does.
+	reconciled map[string]bool
+	// onReconcile, when set, runs once as the next reconciliation arrives, before TSK handles it:
+	// another executor's reconciliation that comes first.
+	onReconcile func()
 }
 
 func newFake(quote string, epoch int64) *fakeTSK {
 	return &fakeTSK{claim: tskapi.Claim{TaskID: "task.1", QuoteID: quote, ControlEpoch: epoch, Lifecycle: tskapi.StateRunning},
-		actions: map[string]*tskapi.ActionView{}, committed: map[string]bool{}}
+		actions: map[string]*tskapi.ActionView{}, committed: map[string]bool{}, reconciled: map[string]bool{}}
 }
 
 func (f *fakeTSK) GetTask(context.Context, string) (tskapi.TaskView, error) {
@@ -101,8 +107,20 @@ func (f *fakeTSK) RecordAttempt(_ context.Context, c tskapi.RecordAttempt) (tska
 }
 
 func (f *fakeTSK) ReconcileAction(_ context.Context, c tskapi.ReconcileAction) (tskapi.ActionReceipt, error) {
+	if hook := f.onReconcile; hook != nil {
+		f.onReconcile = nil
+		hook()
+	}
 	f.keys = append(f.keys, c.IdempotencyKey)
 	a := f.actions[c.ActionID]
+	if f.reconciled[c.IdempotencyKey] {
+		f.log = append(f.log, "replay")
+		return f.receipt(a), nil
+	}
+	if a.State == tskapi.ActionCommitted || a.State == tskapi.ActionConflict {
+		return tskapi.ActionReceipt{}, kernel.Reject(kernel.CodeInvalidState, "/args/action_id", "The action is "+a.State)
+	}
+	f.reconciled[c.IdempotencyKey] = true
 	f.log = append(f.log, "reconcile")
 	if !f.settle(a) {
 		a.State = tskapi.ActionNotCommitted
@@ -276,6 +294,75 @@ func TestLostAnswersAreReconciled(t *testing.T) {
 		fmt.Sprint(f.log) != "[submitted@0 unknown@1 reconcile]" {
 		t.Fatalf("%+v %v %v", r, err, f.log)
 	}
+}
+
+// AN06: another runner resumes the task while this one's send is in flight and reconciles the open
+// action first (Recover), at the version this run recorded; the target holds nothing yet, so the
+// action is not committed. The send then commits. Its own reconciliation asks the target anew, under
+// a key of its attempt, rather than replay the other's answer: VERIFIED, the action committed, one
+// attempt (CI run 49801673983).
+func TestASendIsVerifiedByItsOwnReconciliation(t *testing.T) {
+	f := newFake("", 0)
+	id := tskapi.ActionIDOf("intent.1")
+	r, err := executor(f).Run(context.Background(), step(func(ctx context.Context, cmd any) (capability.Result, error) {
+		actions, err := executor(f).Recover(ctx, "task.1")
+		if err != nil || len(actions) != 1 || actions[0].State != tskapi.ActionNotCommitted {
+			return capability.Result{}, fmt.Errorf("the other runner's reconciliation: %+v %w", actions, err)
+		}
+		f.committed[id] = true
+		return ok(capability.Receipt{ActionID: "evd.act." + id, ObjectID: "src.1", RowVersion: 1})
+	}))
+	if err != nil || r.Stage != Verified || r.Stored == nil || f.actions[id].State != tskapi.ActionCommitted || f.actions[id].Attempts != 1 ||
+		fmt.Sprint(f.log) != "[submitted@0 reconcile reconcile]" || f.keys[1] == f.keys[2] {
+		t.Fatalf("%+v %v, action %+v, log %v", r, err, f.actions[id], f.log)
+	}
+	if f.keys[2] != recordKey(id, 1, "verify") || f.keys[1] != recordKey(id, 1, "reconcile") {
+		t.Fatalf("keys %v", f.keys)
+	}
+}
+
+// A reconciliation that finds the action settled by another executor since this one read it (TSK
+// refuses to reconcile a committed action, INVALID_STATE) is no failure: it answers with what TSK
+// holds, so a runner's recovery goes on and a send whose action another runner verified first is
+// VERIFIED. A refusal of an action that is still open stays a refusal.
+func TestAnActionSettledMeanwhileAnswersItsReconciliation(t *testing.T) {
+	f := newFake("", 0)
+	id := tskapi.ActionIDOf("intent.1")
+	f.actions[id] = &tskapi.ActionView{ActionID: id, TaskID: "task.1", BusinessIntentID: "intent.1", IdempotencyKey: id, State: tskapi.ActionSubmitted,
+		Attempts: 1, Version: 1, Target: tskapi.TargetCommand{Context: tskapi.TargetEVD, Command: evdapi.CommandRegisterSource, RequestHash: hash}}
+	f.committed[id] = true
+	f.onReconcile = func() { f.settle(f.actions[id]) }
+	actions, err := executor(f).Recover(context.Background(), "task.1")
+	if err != nil || len(actions) != 1 || actions[0].State != tskapi.ActionCommitted {
+		t.Fatalf("recover %+v %v", actions, err)
+	}
+
+	f = newFake("", 0)
+	r, err := executor(f).Run(context.Background(), step(func(ctx context.Context, cmd any) (capability.Result, error) {
+		f.committed[id] = true
+		f.onReconcile = func() { f.settle(f.actions[id]) }
+		return ok(capability.Receipt{ActionID: "evd.act." + id, ObjectID: "src.1", RowVersion: 1})
+	}))
+	if err != nil || r.Stage != Verified || r.Stored == nil || f.actions[id].State != tskapi.ActionCommitted {
+		t.Fatalf("%+v %v, action %+v", r, err, f.actions[id])
+	}
+
+	refused := kernel.Reject(kernel.CodeInvalidState, "/args/task_id", "")
+	f = newFake("", 0)
+	f.actions[id] = &tskapi.ActionView{ActionID: id, TaskID: "task.1", State: tskapi.ActionSubmitted, Version: 1}
+	if _, err = (Executor{Tasks: refusingTSK{f, refused}}).Recover(context.Background(), "task.1"); !errors.Is(err, refused) {
+		t.Fatalf("an open action's refusal: %v", err)
+	}
+}
+
+// refusingTSK refuses every reconciliation with err.
+type refusingTSK struct {
+	*fakeTSK
+	err error
+}
+
+func (f refusingTSK) ReconcileAction(context.Context, tskapi.ReconcileAction) (tskapi.ActionReceipt, error) {
+	return tskapi.ActionReceipt{}, f.err
 }
 
 // The step's refusals before anything is recorded: the claim's, the request's at its context, a
