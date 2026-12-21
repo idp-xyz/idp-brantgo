@@ -101,7 +101,9 @@ func TestCreditListStatusesAreTheStoredOnes(t *testing.T) {
 		!until.Equal(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("a closing period bounds %v, %v", from, until)
 	}
-	for _, q := range []interface{ Period() (*time.Time, *time.Time) }{LimitRequestListQuery{}, ReservationListQuery{}, DecisionListQuery{},
+	for _, q := range []interface {
+		Period() (*time.Time, *time.Time)
+	}{LimitRequestListQuery{}, ReservationListQuery{}, DecisionListQuery{},
 		OrderResultListQuery{}} {
 		if from, until := q.Period(); from != nil || until != nil {
 			t.Errorf("%T without a period bounds %v, %v", q, from, until)
