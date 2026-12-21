@@ -260,3 +260,80 @@ func TestTheLicenceListFollowsTheReadByID(t *testing.T) {
 	w.want(err, kernel.CodePermissionDenied)
 	cnxRefusedAndAudited(t, w.cnx, w.auditor, cnxapi.CommandLicenses, len(bad)+1)
 }
+
+// ctAt is a clock that always reads one instant.
+type ctAt time.Time
+
+func (c ctAt) Now() time.Time { return time.Time(c) }
+
+// The licence list's state and period at their bounds (review of ui-reads-c): a licence is valid from valid_from
+// included to valid_until excluded, as the domain's ValidityInterval contains an instant; read with the clock at
+// exactly valid_from it is valid and not yet valid one microsecond before, at exactly valid_until it is expired and
+// valid one microsecond before — the state the filter keeps and the state the entry states alike. A period keeps a
+// licence when its validity overlaps it: one that begins at valid_until or ends at valid_from does not.
+func TestTheLicenceListStateAndPeriodAtTheirBounds(t *testing.T) {
+	w := newLicenseWorld(t)
+	from := kernel.Instant(time.Now().UTC().Add(-time.Hour).Truncate(time.Second))
+	until := from.Add(2 * time.Hour)
+	cmd := w.registerCmd("SYN-EL-BOUND")
+	cmd.ValidFrom, cmd.ValidUntil = kernel.FormatTimestamp(from), kernel.FormatTimestamp(until)
+	x, err := w.cnx.RegisterLicense(w.doc1, cmd)
+	w.must(err)
+	at := func(clock time.Time, q cnxapi.LicenseListQuery) cnxapi.LicensePage {
+		t.Helper()
+		m := *w.cnx
+		m.Clock = ctAt(clock)
+		q.Number = "SYN-EL-BOUND"
+		p, err := m.ListLicenses(w.doc2, q)
+		w.must(err)
+		return p
+	}
+	us := time.Microsecond
+	for _, c := range []struct {
+		clock time.Time
+		state string
+	}{{from.Add(-us), cnxapi.LicenseNotYetValid}, {from, cnxapi.LicenseValid}, {until.Add(-us), cnxapi.LicenseValid}, {until, cnxapi.LicenseExpired}} {
+		for _, state := range cnxapi.LicenseStates {
+			p := at(c.clock, cnxapi.LicenseListQuery{State: state})
+			want := []string{}
+			if state == c.state {
+				want = []string{x.LicenseID}
+			}
+			if got := cnxLicenseIDs(p); !slices.Equal(got, want) {
+				t.Errorf("at %s, state %s lists %v, want %v", kernel.FormatTimestamp(c.clock), state, got, want)
+			}
+		}
+		if p := at(c.clock, cnxapi.LicenseListQuery{}); len(p.Licenses) != 1 || p.Licenses[0].State != c.state || !p.Licenses[0].CheckedAt.Equal(c.clock) {
+			t.Errorf("at %s the entry is %+v, want state %s", kernel.FormatTimestamp(c.clock), p.Licenses, c.state)
+		}
+	}
+	stamp := kernel.FormatTimestamp
+	for _, c := range []struct {
+		from, until time.Time
+		in          bool
+	}{
+		{until, time.Time{}, false},          // begins where the validity ends
+		{until.Add(-us), time.Time{}, true},  // the validity's last microsecond
+		{time.Time{}, from, false},           // ends where the validity begins
+		{time.Time{}, from.Add(us), true},    // the validity's first microsecond
+		{from, until, true},                  // the validity itself
+		{until, until.Add(time.Hour), false}, // the hour after
+		{from.Add(-time.Hour), from, false},  // the hour before
+		{from.Add(-time.Hour), from.Add(us), true},
+	} {
+		q := cnxapi.LicenseListQuery{}
+		if !c.from.IsZero() {
+			q.From = stamp(c.from)
+		}
+		if !c.until.IsZero() {
+			q.Until = stamp(c.until)
+		}
+		want := []string{}
+		if c.in {
+			want = []string{x.LicenseID}
+		}
+		if got := cnxLicenseIDs(at(time.Now(), q)); !slices.Equal(got, want) {
+			t.Errorf("from %q until %q lists %v, want %v", q.From, q.Until, got, want)
+		}
+	}
+}
