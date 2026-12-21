@@ -272,9 +272,9 @@ STL 没有已有的回答改变：按 ID 的读取只是多了 schema，`/stl/op
 
 门禁与证据见 [30_UI_MONEY_CUSTOMS_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/30_UI_MONEY_CUSTOMS_READS_EVIDENCE/README.md)。
 
-### 7.3 STL 读取的后续（2026-12-16，档案 V1.30；本机分支 `fix/stl-read-followups`，写入时不在 `main`）
+### 7.3 STL 读取的后续（2026-12-16，档案 V1.30；本机分支 `fix/stl-read-followups`，写入时不在 `main`，随拉取请求 #39 进入 `main`）
 
-工作台对账结算、收款与核销、费用与应付页面合并之后，主导者把页面单元记下而没有处理的后端问题列给负责人，并问要不要给演示操作者授读取、补演示数据；负责人 2026-12-16 答：“继续全做”。主导者认为这句话也包括这些后续。代码在本机分支 `fix/stl-read-followups`，九个提交（`887dbe8` 至 `39cdbdd`），基于 `main` `30c52be`；写入时没有推送、不在 `main`、没有远程运行。没有改写路由、命令、权限、岗位模板或迁移；`internal/ai/`、`deploy/`、`migrations/` 都没有变。
+工作台对账结算、收款与核销、费用与应付页面合并之后，主导者把页面单元记下而没有处理的后端问题列给负责人，并问要不要给演示操作者授读取、补演示数据；负责人 2026-12-16 答：“继续全做”。主导者认为这句话也包括这些后续。代码在本机分支 `fix/stl-read-followups`，九个提交（`887dbe8` 至 `39cdbdd`），基于 `main` `30c52be`；写入时没有推送、不在 `main`、没有远程运行；后来随拉取请求 #39 于 2026-12-16T13:17:26Z 进入 `main`（合并提交 `5530564`，推送运行 49805745894 成功）。没有改写路由、命令、权限、岗位模板或迁移；`internal/ai/`、`deploy/`、`migrations/` 都没有变。
 
 **新读取 `stl.payable_adjustment.get`**（`GET /stl/payable_adjustments/{id}`，审计名 `payable_adjustment.get`，`stl.read`，人、AI 与系统身份都可以读；读取目录共 178 条）。看见的规则同 `payable.get`：先要看得见它的对账单（确认人在调用者的数据范围之内），再要看得见这份调整自己的申请人；不存在的、对账单看不见的、申请人看不见的都答同样的 `NOT_FOUND`（在 `/id`）。回答是应付读取里那份调整的样子（`PayableAdjustmentView`），加对账单的 ID、号码与状态、对方与 `checked_at`。已发号码的业务引用就是调整的 ID，所以发号记录里的应付调整号能打开它（看不见的答 404）。
 

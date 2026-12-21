@@ -1,0 +1,125 @@
+{
+  "recorded_at": "2026-12-21T08:30:16Z",
+  "recorded_by": "The lead. In this version there is no code unit and no archive unit: the lead wrote the fix, ran every gate recorded in 04_local_gates.md and wrote the archive; an independent agent reviewed the fix read-only and its own runs are marked as its own.",
+  "archive_version": "1.31",
+  "archive_date": "2026-12-21",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20,
+    "go": "go version go1.26.8 linux/amd64"
+  },
+  "git": {
+    "branch": "fix/ai-verify-after-send",
+    "code_commits": [
+      "c7d7304",
+      "3738a8c"
+    ],
+    "code_tip": "3738a8cdc9654f19ef164b3475d40dee66f1a9d0",
+    "tree_commit_when_recorded": "3738a8cdc9654f19ef164b3475d40dee66f1a9d0",
+    "base": "5530564d250aa4bc6009ed17be6e2e969271a29d",
+    "base_is": "main, the merge of pull request #39 (the follow-ups of the STL reads, archive V1.30)",
+    "on_main": false,
+    "pushed": false,
+    "repository": "idp-xyz/idp-brantgo"
+  },
+  "how_it_started": {
+    "lead_2026_12_16": "the handoff at the end of V1.30 recommended looking first into the AI concurrency failure CI had shown: two AI workers taking the same task at once could leave a command that was sent recorded as not committed",
+    "owner_2026_12_21": "passed the handoff back with nothing added; the lead took it as the go-ahead for its recommendation. After the cause and the fix: 好，提交、做档案 V1.31，开 PR"
+  },
+  "failure": {
+    "test": "TestTwoRunnersResumingAtOnceSendOnce (internal/bootstrap/ai_proposal_integration_test.go; AN06)",
+    "run": "49801673983 attempt 1, job bootstrap race 6/6, 2026-12-16; attempt 2 success",
+    "seen": "one runner skipped (another runner is sending the approved request); the other's receipt COMMITTED with a result for order.prepare; the order existed and the grant was used; TSK's action not_committed at version 2, log v1 action.record_attempt submitted and v2 action.reconcile not_committed, both ai:agent.q01, 23 ms apart",
+    "frequency": "the only failure of this test in the last 100 runs (gh run list --limit 100, 2026-12-21)"
+  },
+  "cause": "While runner A's order.prepare was in flight, runner B resuming the task reconciled the task's open actions first (Executor.Recover, or Settled before it sends an approved proposal) under the TSK idempotency key of the action at the version it read, 1; TRD held nothing under the key yet, so TSK recorded not_committed. The command then committed, and A's reconciliation of its own send used the same key (the action at the version A recorded, 1): TSK's command ledger replayed it without asking TRD, answering with the action as it is now. Later turns reconcile only submitted and unknown actions.",
+  "fix": [
+    "the reconciliation after a send has a key of the send's own attempt (action, attempt, verify), so it asks the target after the send answered; the other reconciliations keep the key of the action at the version read",
+    "a reconciliation that finds the action settled by another executor since it read it (committed or conflict; TSK refuses with INVALID_STATE) answers with what TSK holds; a refusal of an open action stays a refusal",
+    "only internal/ai/execution/executor.go; no migration, command, permission, contract, bundle, prompt or tool changed"
+  ],
+  "tests": {
+    "TestASendReconciledInFlightByAnotherRunnerIsVerified": "PostgreSQL 16; fails before the fix (COMMITTED, as on CI)",
+    "TestASendSettledByAnotherRunnerBeforeItsOwnReconciliationIsVerified": "PostgreSQL 16, added in 3738a8c; passes on the code before the fix, fails with the answer for a settled action disabled",
+    "TestASendIsVerifiedByItsOwnReconciliation": "unit; fails before the fix",
+    "TestAnActionSettledMeanwhileAnswersItsReconciliation": "unit; its first two parts fail before the fix, the third is a guard",
+    "fake_tsk": "replays a reconciliation key and refuses a final action, as TSK does"
+  },
+  "review": "one round by an independent read-only agent (not a person) on c7d7304: the cause and the fix correct, no regression; its three points handled in 3738a8c: the comment names Settled as the other early reconciliation; it says a sent approved request left not_committed needs a person's action.reconcile; a PostgreSQL test of TSK's real INVALID_STATE",
+  "main": {
+    "pull_request": 39,
+    "title": "Follow-ups on the settlement reads; archive V1.30",
+    "pr_branch": "fix/stl-read-followups-docs",
+    "pr_head": "2ae5cc3573190ad293a2f9e1da2791f273a307f4",
+    "pr_checks": "32 of 32 SUCCESS after the retry",
+    "merged_at": "2026-12-16T13:17:26Z",
+    "merge_commit": "5530564d250aa4bc6009ed17be6e2e969271a29d",
+    "branch_runs_on_2ae5cc3": {
+      "push": "49801663057, attempt 1, success, 16 of 16 (2026-12-16T12:55:53Z to 13:05:22Z)",
+      "pull_request": "49801673983: attempt 1 failure (bootstrap race 6/6 and brant-ci; 12:55:57Z to 13:09:02Z), attempt 2 success, 16 of 16 (13:10:03Z to 13:16:42Z)"
+    },
+    "push_run": "49805745894, attempt 1, completed, success, 16 of 16 (2026-12-16T13:17:28Z to 13:26:32Z)",
+    "what": "the follow-ups of the STL reads (fix/stl-read-followups at 39cdbdd) and archive V1.30"
+  },
+  "gates": {
+    "where": "container brant-pg16-vas (port 56881), created for this version by scripts/dev-postgres.sh with max_connections 100 (CI's value, owner 2026-12-09), migrations applied from scratch",
+    "on_3738a8c": {
+      "make_check": "CI=true make check: exit 0 (08:11:40 to 08:11:54), lint 0 issues, 155 packages ok, dependency-check no violations",
+      "integration": {
+        "command": "CI=true make integration PG_PORT=56881 SHARDS=4",
+        "exit": 0,
+        "started": "2026-12-21T08:11:58Z",
+        "ended": "2026-12-21T08:22:56Z",
+        "bootstrap_tests": 1074,
+        "shards": "275 + 265 + 257 + 277",
+        "other_packages": 222,
+        "other_packages_exit": 0,
+        "wall": "10m58s"
+      },
+      "scripted_evaluation": {
+        "command": "CI=true make ai-eval PG_PORT=56881",
+        "run": "scripted_eval-20261221T082323Z",
+        "files": [
+          "05_scripted_eval-20261221T082323Z/summary.md",
+          "05_scripted_eval-20261221T082323Z/report.json"
+        ]
+      }
+    },
+    "on_c7d7304_container_brant_pg16_300_connections": [
+      "CI=true make integration SHARDS=4: exit 0, 1073 bootstrap tests (275 + 265 + 256 + 277) each exactly once and 222 packages, wall 10m47s; brant-pg16 predates the 100-connection default, so this run does not meet the rule and was repeated on brant-pg16-vas at 3738a8c",
+      "go test -tags integration -race -count=40 -run 'TestTwoRunnersResumingAtOnceSendOnce$': 40 of 40 passed, all in the same order (one runner sends, the other skips); proves nothing about the race"
+    ],
+    "reviewer": "on its own copy: make check 0; the new tests on the pre-fix executor.go fail as stated; TestTwoRunnersResumingAtOnceSendOnce -race 6 of 6"
+  },
+  "open": [
+    "when the sender's own reconciliation fails after another runner's in-flight not_committed, the action stays not_committed: the intent's next attempt settles it; a sent approved request has none, so a person runs action.reconcile; until then a quote root it created is not bound",
+    "older and not made worse: a reconciliation of a send in flight still records not_committed early, and for that window the TSK-INV-003 barriers count the action as settled"
+  ],
+  "not_executed": [
+    "GitHub Actions on this branch or version (nothing was pushed)",
+    "make race (full)",
+    "make load",
+    "make ai-eval-live",
+    "make eer-live",
+    "any call to a model service"
+  ],
+  "source_manifest": {
+    "file": "02_go_source_manifest.txt",
+    "files": 1789,
+    "go_files": 1620,
+    "sql_files": 162,
+    "against_31_STL_READ_FOLLOWUPS_EVIDENCE": {
+      "changed": [
+        "internal/ai/execution/executor.go",
+        "internal/ai/execution/executor_test.go",
+        "internal/bootstrap/ai_execution_integration_test.go",
+        "internal/bootstrap/ai_proposal_integration_test.go"
+      ],
+      "added": [],
+      "removed": []
+    }
+  }
+}

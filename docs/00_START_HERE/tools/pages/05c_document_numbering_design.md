@@ -382,7 +382,7 @@ foot: Document Numbering Design V0.1 · all 26 document types numbered and the H
 | 收款单 | `fund_receipt` | `fund.record` 登记钱进来的资金记录 | `brant_stl.fund_record.number` | `GET /stl/fund_records/{id}` 的 `number`；FundRecordRef v1 的 `Number`；`fund_recorded.v1` 的 `number` |
 | 付款单 | `fund_payment` | `fund.record` 登记钱出去的资金记录 | 同一列 | 同上 |
 | 费用单 | `charge` | `charge.confirm` | `brant_stl.charge.number` | `GET /stl/charges/{id}` 的 `number`；`charge_allocated.v1` 在费用有号时带 `number`（`charge.confirm` 不发事件） |
-| 应付调整 | `payable_adjustment` | `payable_adjustment.confirm` 确认（驳回不取号） | `brant_stl.payable_adjustment.number` | 写入时没有按 ID 的读取（档案 V1.30 起有 `GET /stl/payable_adjustments/{id}`，本机分支）；应付与对账单的 `adjustments[].number`；`payable_adjustment_confirmed.v1` 的 `adjustment_number` |
+| 应付调整 | `payable_adjustment` | `payable_adjustment.confirm` 确认（驳回不取号） | `brant_stl.payable_adjustment.number` | 写入时没有按 ID 的读取（档案 V1.30 起有 `GET /stl/payable_adjustments/{id}`，随 #39 在 `main`）；应付与对账单的 `adjustments[].number`；`payable_adjustment_confirmed.v1` 的 `adjustment_number` |
 
 号码由 POL 在处理器的准备阶段、STL 的事务之前发出，以执行人的身份，不指定序列，幂等键由命令名与命令的键导出，业务引用就是单据自己的标识。存一次，公司内唯一（每张表一个部分唯一索引），不可改（触发器）；单据没有号时读取里没有这个成员。命令没有新成员，请求哈希不变，回执里没有号码，OpenAPI 文件没有变（STL 的读取没有 200 响应的 schema）。STL 没有这些单据的分页列表，所以没有按号过滤；按号找用 `GET /pol/issued_numbers?number=`。（档案 V1.29 起有了，按调用者的数据范围，见工程契约 7.2。）贷项与调整的事件用 `credit_note_number`、`adjustment_number`，因为这两个事件的聚合是对账单，单写 `number` 会读成对账单的号；订单经营结果的来源与冲销事件仍只用 ID 指单据（封存快照的内容有哈希，加成员会改变新快照的哈希）。Context Map 的 R33 POL → STL 加了 `NumberIssue v1`；关系仍是 93 条。五条命令都是人工专属，AI 碰不到；STL 的系统消费方不执行这五条命令。
 
