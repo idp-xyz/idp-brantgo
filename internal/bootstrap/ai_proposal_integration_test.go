@@ -443,6 +443,9 @@ func TestProposalWithAnExpiredGrantIsNotSent(t *testing.T) {
 // claim is a row lock and a state check, so one of them sends: one order, one committed action, one
 // grant used, one send recorded on the proposal and one succeeded tool call. The other finds the
 // proposal claimed or the intent committed and sends nothing, or loses the task's resume to the first.
+// When it reconciles the action while the send is in flight it finds nothing yet; the sender's own
+// reconciliation still records the commit (TestASendReconciledInFlightByAnotherRunnerIsVerified
+// makes that interleaving deterministic).
 func TestTwoRunnersResumingAtOnceSendOnce(t *testing.T) {
 	p := newProposed(t, "task.twice", "order.ai.1")
 	p.grant("grant.twice", time.Now().Add(time.Hour))

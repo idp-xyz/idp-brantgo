@@ -610,7 +610,7 @@
     "credit_manager"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（随拉取请求 #33 在 main）：payable_adjustment.confirm 的结论是确认时取号；驳回不取号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stl.payable_adjustment.number，列授权 UPDATE (number)）；按 ID 的读取 GET /stl/payable_adjustments/{id}（档案 V1.30，本机分支 fix/stl-read-followups；在那之前没有）、应付与对账单的 adjustments[].number、事件 payable_adjustment_confirmed.v1 的 adjustment_number 带它",
+   "today": "已取号（随拉取请求 #33 在 main）：payable_adjustment.confirm 的结论是确认时取号；驳回不取号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stl.payable_adjustment.number，列授权 UPDATE (number)）；按 ID 的读取 GET /stl/payable_adjustments/{id}（档案 V1.30，随拉取请求 #39 在 main；在那之前没有）、应付与对账单的 adjustments[].number、事件 payable_adjustment_confirmed.v1 的 adjustment_number 带它",
    "toBuild": "无（第 4 批）",
    "note": "改动之前确认的调整没有号；改动之前申请、之后确认的在确认时取号",
    "template": "APA-{yyyy}{mm}-{seq:5}",

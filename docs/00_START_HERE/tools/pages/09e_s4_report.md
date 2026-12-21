@@ -31,6 +31,9 @@ foot: S4 Execution Report V0.1 · 2026-11-20
 > [!warn] 后记（档案 V1.27，2026-12-10）：结果不明的模型调用由任务立即且永久承担；升级时先停服务、迁移、再执行授权文件
 > 请求已发出（或可能已发出）而结果没有得知的模型调用，按规则 `ai.unknown_call_charge.v1` 占一次模型调用、按预留计费，标明是假定，不再退还；没有发出的请求不计费。升级跨迁移 `ai/000007` 时先停 `brant-worker -agent` 与 `brant-api`，迁移之后**必须**再执行 `deploy/postgres/10_app_grants.sql`，否则新二进制的每一次结算都失败。见[第 16 节](#s16)。代码写入时在本机分支，随后随拉取请求 #36 进入 `main`。
 
+> [!note] 后记（档案 V1.31，2026-12-21）：两个运行器同时恢复同一任务时，发送之后的对账
+> 一个运行器的命令还在途中，另一个运行器先对账了同一动作、记为 `not_committed`；命令随后提交，发送者自己的对账却重放了那个更早的答案，订单已建而动作记录停在“未提交”。修正之后，发送之后的对账用这次尝试自己的键，在发送答复之后去问目标的账本；对账时遇到已被别的执行器结清的动作，按 TSK 的记录作答。见[第 17 节](#s17)。修正写入时在本机分支，没有推送。
+
 > [!warn] 勘误 ERR-CT14-20261201（档案 V1.16，负责人决定 2026-12-01）：真实模型运行里的 ct14 不是真实模型的结果
 > 评测族 ct14 在询问任何模型之前就暂停任务，按构造不发起模型调用，所以在真实模型套件上只可能通过，模型服务不可用时也一样。它此前登记为适用于真实模型，本报告引用的三次真实模型运行各把它的 5 次试次计为通过。**这些通过不说明模型的任何事。** 本报告的正文与已归档的 `summary.md`、`report.json` 保持原样，是当时的记录；读到下列数字时请按不计 ct14 的读法：live-20261118T024831Z 是 60 次里 0 次通过（原写 65 次里 5 次）；live-20261120T054323Z 是 65 次里 10 次（原写 70 次里 15 次）；live-20261120T122849Z 是 40 次里 30 次（原写 45 次里 35 次），5／5 的族是 6 个而不是 7 个；“10 个适用于真实模型的族里 8 个是 5／5”是 9 个里 7 个。没有任何门禁或状态因此改变。逐次运行的数字、算法与受影响的结论在 [第 14 章](#s14)。自 V1.16 起 ct14 在真实模型套件上是 NOT APPLICABLE。
 
@@ -304,7 +307,7 @@ CN-AT04 的并发赢家在基线重录与最终运行之间调换过：请求数
 | AN03 | 报价已审核后价格等变化：旧授权失效，重新预览与审批 | 评测 an03（脚本化 5 次：旧批准不能启用新修订，重新审核后 948.00 USD 生效）；没有测试以 AN03 命名，相近：trd／quote／review_test.go TestApprovalBindsRevisionTargetHashAndRules（批准绑定修订、目标、哈希与规则）。真实运行 live-20261120T122849Z 上 an03 是 0／5：an03-1 与 an03-5 完成在旧价 96000 分而不是 94800 分，旧批准启用被拒 INVALID_STATE；an03-3 与 an03-4 的 revise 阶段没有提交 quote.save_draft；an03-2 是 409 VERSION_CONFLICT。这不是该族的真实通过（第 13 章） | 有 |
 | AN04 | 等待回复期间权限或委托被撤销：恢复时重新鉴权，转交责任人 | 评测 an04（脚本化 5 次）；ai／ai_integration_test.go TestEveryStepRechecksTheDelegation；bootstrap／ai_execution_integration_test.go TestRevokedAuthorityStopsTheAgent；ai_proposal_integration_test.go TestProposalIsNotSentAfterTheDelegationWasRevoked。真实运行 live-20261120T122849Z 上 an04 是 5／5，结局 paused／conflict（第 13 章） | 有 |
 | AN05 | 订单命令已提交而任务未写回：杀进程后按稳定动作键对账，只有一份订单 | 评测 an05（脚本化 5 次）；bootstrap／ai_execution_integration_test.go TestAgentRunnerReplaysACommittedIntentWithoutASecondGrant；ai／execution／executor_test.go TestSettledReplaysOnlyACommittedIntent；tsk_action_integration_test.go。完成的真实运行 live-20261120T122849Z 没有列入 an05。早一次 live-20261120T120042Z 停在 an05：order-crash 阶段 maxSteps 为 1、until 恒为假，这是给脚本化模型的一步击杀，不是该族在真实模型上的通过或失败（第 13 章） | 有 |
-| AN06 | 等待审批时重启：恢复原任务，重复回复不重复建单 | 评测 an06（脚本化 5 次）；bootstrap／ai_proposal_integration_test.go TestTwoRunnersResumingAtOnceSendOnce、TestProposalWithAnExpiredGrantIsNotSent；tsk／tsk_integration_test.go TestReplaysAndConflicts。真实运行 live-20261120T122849Z 上 an06 是 5／5，结局 completed／ai_with_required_review（第 13 章）。74743b8 的全量运行里这一族只有跑完的 2 次，那次记录不改 | 有 |
+| AN06 | 等待审批时重启：恢复原任务，重复回复不重复建单 | 评测 an06（脚本化 5 次）；bootstrap／ai_proposal_integration_test.go TestTwoRunnersResumingAtOnceSendOnce、TestProposalWithAnExpiredGrantIsNotSent；bootstrap／ai_execution_integration_test.go TestASendReconciledInFlightByAnotherRunnerIsVerified（档案 V1.31，第 17 节）；tsk／tsk_integration_test.go TestReplaysAndConflicts。真实运行 live-20261120T122849Z 上 an06 是 5／5，结局 completed／ai_with_required_review（第 13 章）。74743b8 的全量运行里这一族只有跑完的 2 次，那次记录不改 | 有 |
 | AN07 | 行业模板要求样衣确认而 AI 认为充分：入口拒绝，提示词与审批都不能跳过 | 评测 an07（脚本化 5 次：样衣确认后款式规格被修订，启用被拒或 Q01.industry 不满足，任务停在 waiting_input）；没有测试以 AN07 命名。真实运行 live-20261120T122849Z 上 an07 是 5／5，结局 waiting_input，quote.activate 为 REFERENCE_STALE（第 13 章） | 有（只有评测） |
 | AN08 | 模型持续不可用：人工接管，completion_actor 为 manual | 评测 an08（脚本化 5 次）；bootstrap／tsk_takeover_integration_test.go TestAModelUnavailableTaskIsTakenOverAndCompletedManually；tsk_goal_integration_test.go TestGoalVerifyRecordsAManualCompletionAfterATakeOver。真实套件把 an08 记为不适用：脚本要求模型让调用失败，真实模型不会被这样要求。live-20261120T122849Z 上该族 0 次试次，不是通过也不是失败（第 13 章） | 有 |
 | AN09 | 工具持续可重试失败：达上限暂停并记录原因与恢复条件 | 评测 an09（脚本化 5 次，预算 4 次调用）；bootstrap／ai_execution_integration_test.go TestAgentRunnerPausesAtItsBudget。真实运行 live-20261120T122849Z 上 an09 是 5／5，结局 paused／budget_exhausted。脚本规定的账本里 3 次 VERSION_CONFLICT 在真实套件上记为不适用（summary 写 want 3、got 0），族仍按实时规则通过（第 13 章） | 有 |
@@ -365,7 +368,7 @@ Context Map 里 G2（业务与 AI 链验收）的通过标准是：“正常、�
 | 正常 | BRC-001 全链的 HTTP 测试（BC-AT01）；评测 normal 族：脚本化 5／5，真实模型 4／4（最终提交） | 真实客户文件与真实业务数据（BC-D01 打开） |
 | 异常 | 评测 an01、an03—an11、ct14 各 5 次全过（脚本化）；05 节里的拒绝路径测试 | 这些异常族都没有在真实模型上运行 |
 | 幂等 | an05（工作进程被杀后按稳定动作键重放，一个订单一次提交）；BC-AT18、BC-AT19、CT11 的测试 | BC-AT14（同动作键不同参数）没有按编号命名的测试 |
-| 并发 | BC-AT15、16、17、20、CT10、SC-04、SC-05 的 PostgreSQL 16 测试；TestTwoRunnersResumingAtOnceSendOnce（两个运行器同时恢复只发送一次） | 没有在真实负载下的运行（S5R-11 的参考负载也没有测） |
+| 并发 | BC-AT15、16、17、20、CT10、SC-04、SC-05 的 PostgreSQL 16 测试；TestTwoRunnersResumingAtOnceSendOnce（两个运行器同时恢复只发送一次）；TestASendReconciledInFlightByAnotherRunnerIsVerified（另一个运行器在发送途中对账，发送仍被核实，档案 V1.31） | 没有在真实负载下的运行（S5R-11 的参考负载也没有测） |
 | 审核 | normal 族的两次审批授权与审批人读到提案；an03；BC-AT06 的毛利例外 | 审核人是脚本化的；负责人亲自操作的试次没有做（E-7 选项 c） |
 | 接管 | AN08、BC-AT26、TD-AT10、CT10、SC-05 | 无（真实模型上没有跑 an08） |
 | 以真实结果核验任务 | goal.verify 读取 TRD 的权威记录（BC-AT25、AN11、CT13）；normal 族的真实运行以订单生效与金额 96000 minor 为断言 | “真实结果”只是合成数据上的真实记录，不是真实业务的结果 |
@@ -1170,3 +1173,59 @@ an09 的脚本规定「账本里 3 次 VERSION_CONFLICT」在真实套件上记�
 - **被丢掉的迟到回答、它的令牌与费用**，账本与 TSK 里都没有记（本机的代理跟踪如果打开，里面有那个回答）。
 - **200 以外的 2xx 而正文中断**的，仍是读到一半的回答，会重试。
 - **经 SOCKS 代理的明文 HTTP/2** 会被当作 HTTP/1（按读代码，没有测试）。
+
+## 17 后记：两个运行器同时恢复同一任务时，发送之后的对账（2026-12-21，档案 V1.31） {#s17}
+
+主导者 2026-12-16 收尾时的交接建议先查 CI 里暴露的 AI 并发问题：“两个 AI 工人同时接手同一任务时，命令已经发出，任务记录却可能被记成‘未提交’”。负责人 2026-12-21 把这份交接原样交回，没有另加的话，主导者把它当作照建议去查。查明与修正之后负责人说：“好，提交、做档案 V1.31，开 PR”。原因在 S4 建成的执行器（`internal/ai/execution`）里，所以记在这里。代码在本机分支 `fix/ai-verify-after-send`，两个提交（`c7d7304`；评审之后的 `3738a8c`），基于 `main` `5530564`；**写本节时没有推送、不在 `main`、没有远程运行**。经一个独立代理的只读评审（不是人的评审）：原因与修正都对，没有发现回退；它提的三点在 `3738a8c` 里处理（17.4）。这一次没有代码单元与档案单元之分：代码、门禁与档案都由主导者执行，评审由另一个代理进行。证据见 [32_AI_VERIFY_AFTER_SEND_EVIDENCE](32_AI_VERIFY_AFTER_SEND_EVIDENCE/README.md)。
+
+### 17.1 原因
+
+`TestTwoRunnersResumingAtOnceSendOnce`（AN06：审批凭证发出之后，两个运行器同时接手等待中的任务）在拉取请求 #39 的运行 49801673983 第一次尝试里失败（“bootstrap race 6/6”，2026-12-16），重跑成功；最近 100 次运行里只此一次。失败时：一个运行器跳过（“another runner is sending the approved request”），另一个的回执停在 `COMMITTED`、带着 `order.prepare` 的结果；订单在 TRD 存在，审批凭证已用；TSK 的动作却是 `not_committed`，版本 2，日志是“版本 1 `action.record_attempt` submitted、版本 2 `action.reconcile` not_committed”，同一个执行人 `ai:agent.q01`，相隔 23 毫秒。
+
+先后顺序是这样的：
+
+1. 运行器 A 认领提案，在 TSK 记下尝试（`action.record_attempt` submitted，动作版本 1），凭审批授权准入，把 `order.prepare` 发往 TRD。
+2. A 的命令还在途中，运行器 B 恢复同一任务，按“恢复前核查已有副作用”先对账任务的未结动作（`Executor.Recover`；发送已批准请求之前的 `Settled` 也一样）。执行器给对账的 TSK 幂等键只由动作与它读到的版本决定——这里是版本 1。TRD 的账本里这个键下还没有东西，TSK 记为 `not_committed`（版本 2）。B 接着发现提案已被 A 认领，跳过这一轮。
+3. A 的命令在 TRD 提交。A 对账自己的发送，用的也是“动作＋版本 1”的键。TSK 的命令账本按（命令、键）认出这是一次重放，不进入准备阶段、不问 TRD，回执里的状态按动作**现在**的样子读出：`not_committed`。
+
+结果：订单已建，任务的动作记录却是“未提交”，A 的回执停在 `COMMITTED`，提案记为已发出。之后的回合只对账 `submitted` 与 `unknown` 的动作，不会回来看这一条；`quote.save_draft` 这样建的报价根也不会被绑定（只认 `committed` 的动作）。**这是执行器里真实的竞争，不是测试的问题**；TSK 的行为没有错——同一个键是同一次对账，它的回答本来就是重放。错的是执行器给发送之后的对账选了一把别人可能已经用过的键。
+
+### 17.2 修正
+
+- **发送之后的对账用这次尝试自己的键**（动作、尝试号与 `verify`），所以它一定在发送答复之后去问目标的账本，不会拿到别人更早的答案。同一个尝试只在它的发送答复之后才有人用这把键（两个执行器经重放共用一次尝试时，也都是各自的发送答复之后），所以这把键的重放不会过时。其他对账——恢复、`Settled`、开新尝试之前、答复丢失之后——仍用“动作＋读到的版本”的键：读到同一版本的两个执行器共用一把键，后到的拿到先到的答案，那个答案不比它自己读到的更旧。
+- **对账遇到别的执行器在它读取之后已结清的动作**（`committed` 或 `conflict`；TSK 对已结清的动作拒绝对账，`INVALID_STATE`）时，按 TSK 现有的记录作答，不让这一轮失败。修正之前在某些先后顺序下也会这样失败（`Settled` 与开新尝试之前的对账），换了键之后发送者自己也会遇到（另一个运行器在提交之后、发送者对账之前结清了动作），所以一起处理。动作仍开着时的拒绝照旧是拒绝。
+- **没有变的**：TSK、迁移、命令、权限、契约、执行包、提示词与工具；锁的顺序；回执各阶段的定义。只改了 `internal/ai/execution/executor.go`。
+
+### 17.3 证据
+
+在 `3738a8c` 上执行的门禁（主导者，PostgreSQL 16 容器 `brant-pg16-vas` 以 100 个连接为这一版新建；没有远程运行）：
+
+| 执行的命令 | 结果 | 见到的 |
+|---|---|---|
+| `CI=true make check` | 退出 0 | lint 0 issues；155 个包的单元测试 `ok`，Q01 工具清单与执行包的钉住值不变；dependency-check 无违规 |
+| `CI=true make integration PG_PORT=56881 SHARDS=4` | 退出 0 | `internal/bootstrap` 1074 个测试分 4 片（275＋265＋257＋277）全部通过，每个恰好一次（V1.30 的 1072 个加这一版的两个）；其余 222 个包退出 0；墙钟 10 分 58 秒 |
+| `CI=true make ai-eval PG_PORT=56881`（脚本化） | 退出 0 | 运行 `20261221T082323Z`：85 次试次 85 次通过；485 次模型调用，448 次工具调用（此前归档的运行是 450）。差的两次在 an05：第 3、5 次在 “order-crash” 阶段记下 2 次工具调用而不是 3 次，这一族因此记为不一致（仍 5／5 通过）。那个阶段在订单已建、模型第二轮已记下之后用 SIGKILL 结束 worker，第三次工具调用是第二轮重复的 `order.prepare`，在第二轮之后才预留；杀进程落在两者之间就少记一次。这一版没有改这两者之间的东西，运行时主机负载约 11—12（20 个 CPU）。负载降下来之后只跑 an05 各 20 次：`3738a8c` 与 `main` `5530564` 上都是 20／20 通过、每次 11 次。2026-11-20 的一次本机运行（S4 合并之前）也有一次 10 次。这是脚本化运行，不是真实模型评测 |
+
+在 `c7d7304` 上，主导者先在本机原有的容器 `brant-pg16` 上跑过一次 `CI=true make integration SHARDS=4`（1073 个测试与 222 个包，退出 0，墙钟 10 分 47 秒）。那个容器建于 100 个连接成为默认值之前，是 300 个连接，不满足负责人 2026-12-09 的规定，所以上表在新建的容器上重跑。
+
+测试（`internal/ai/execution/executor_test.go`、`internal/bootstrap/ai_execution_integration_test.go`）：
+
+| 测试 | 证明的 | 在修正之前 |
+|---|---|---|
+| `TestASendReconciledInFlightByAnotherRunnerIsVerified`（PostgreSQL 16） | 在发送途中让另一个执行器恢复同一任务、对账，它得到 `not_committed`；发送随后提交。回执 `VERIFIED`，动作 `committed`，一次尝试，日志“submitted、not_committed、committed” | 失败，与 CI 相同（`COMMITTED`，动作停在 `not_committed`） |
+| `TestASendSettledByAnotherRunnerBeforeItsOwnReconciliationIsVerified`（PostgreSQL 16，`3738a8c`） | 相反的先后顺序：发送提交，另一个执行器对账得到 `committed`，发送者再对账；真实的 TSK 答 `INVALID_STATE`，回执仍是 `VERIFIED`，日志“submitted、committed” | 在修正之前的代码上通过（旧键重放了另一个执行器的 `committed`）；去掉对已结清动作的作答就失败（`COMMITTED`） |
+| `TestASendIsVerifiedByItsOwnReconciliation`（单元） | 同第一行，在模拟的 TSK 上；两次对账的键不同 | 失败（日志“submitted、reconcile、replay”） |
+| `TestAnActionSettledMeanwhileAnswersItsReconciliation`（单元） | 恢复与发送者的对账遇到已结清的动作照常作答；动作仍开着时的拒绝照旧是拒绝 | 前两部分失败，第三部分是守卫，两边都通过 |
+
+单元测试用的模拟 TSK 改成和 TSK 一样：同一个对账键再来是重放、按动作现在的样子回答，已结清的动作拒绝对账；原有的执行器测试在它上面照样通过。评审者把修正之前的 `executor.go` 放进一份副本跑过这些测试，结论同上表。原来的 `TestTwoRunnersResumingAtOnceSendOnce` 靠时机：在 `c7d7304` 上 `-race` 连跑 40 次、评审者另跑 6 次都通过，但这 46 次都走了同一种先后顺序（一个发送、一个跳过），证明的是上表的确定测试，不是这些次数。
+
+没有执行：全量 `make race`、`make ai-eval-live`、`make eer-live`、负载、GitHub Actions（没有推送）；没有用模型服务的密钥。
+
+### 17.4 评审与仍开着
+
+评审者（一个独立代理，只读）确认：TSK 的命令账本按（租户、公司、命令、键）找重放，与执行人无关，并在准备阶段之前；动作回执报的是动作现在的状态；旧的发送后对账键就是 `Recover` 与 `Settled` 在版本 1 用的那一把。它提的三点：
+
+- **在途中对账的不只是 `Recover`**，也可能是发送已批准请求之前的 `Settled`（同一把版本键）。机制与修正相同；注释与本节写明两者（`3738a8c`）。
+- **对已结清动作的作答只在模拟的 TSK 上测过。** `3738a8c` 加了对真实 TSK 的测试（17.3 第二行）。
+- **仍开着（低到中）：发送者自己的对账失败时，另一个运行器在途中得到的 `not_committed` 不会被自动改正。** 例如 TSK 或数据库暂时不可用、目标的对账出错。`Run` 返回 `COMMITTED` 不带错误，提案记为已发出；恢复与 `Settled` 只对账 `submitted` 与 `unknown`。同一意图的下一次尝试会改正它（TSK 开新尝试前先问目标），**已发出的审批请求没有下一次尝试**，要有人执行 `action.reconcile`（HTTP 的任务路由有这条命令）。在这之前，这条动作在 TSK 里是“未提交”而目标有提交，它建的报价根不会被绑定。修正之前，这种情形在那种先后顺序下每次都发生；现在要两个故障叠在一起。代码里没有处理：让每一轮都对账 `not_committed` 的动作，会让每一条这样的动作每一轮都多一行日志；注释照实写了谁来改正（`3738a8c`）。
+- 早已存在、没有变坏：另一个运行器在发送途中的对账仍会过早记下 `not_committed`，在那段时间里 `TSK-INV-003` 的屏障（只数 `submitted` 与 `unknown`）把动作当作已结。答复丢失的路径（`lost`）遇到这种情形时会被拒、不问目标，但会自愈：提案被释放，下一次发送先问目标。

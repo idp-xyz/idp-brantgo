@@ -210,7 +210,7 @@ func (e Executor) Run(ctx context.Context, s Step) (Receipt, error) {
 		return r, kernel.Reject(kernel.CodeIdempotencyPayloadConflict, "/business_intent_id", "the action's key holds another request")
 	}
 	r.Stage = Accepted
-	key, version := rec.IdempotencyKey, rec.RowVersion
+	key := rec.IdempotencyKey
 	if s.Admit != nil {
 		if err = s.Admit(ctx, key); err != nil {
 			return e.refused(ctx, s, r, err)
@@ -234,7 +234,7 @@ func (e Executor) Run(ctx context.Context, s Step) (Receipt, error) {
 		return e.lost(ctx, s, r, err)
 	}
 	r.Stage, r.Result = Committed, &res
-	return e.verify(ctx, s, r, version), nil
+	return e.verify(ctx, s, r), nil
 }
 
 func (s Step) check() error {
@@ -310,10 +310,18 @@ func (e Executor) lost(ctx context.Context, s Step, r Receipt, cause error) (Rec
 	return r, errors.Join(model.ErrUnavailable, cause, err)
 }
 
-// verify has TSK reconcile a committed send with the target's ledger. A reconciliation that fails
-// leaves the step COMMITTED; the action stays open in TSK until the next reconciliation.
-func (e Executor) verify(ctx context.Context, s Step, r Receipt, version int64) Receipt {
-	done, err := e.reconcile(ctx, s.TaskID, r.ActionID, version)
+// verify has TSK reconcile a committed send with the target's ledger, under a key of the send's own
+// attempt, so the answer is learnt after the send answered. The key of the version the executor
+// recorded is not the send's: another runner resuming the task while the send was in flight
+// reconciles that same version (Recover, or Settled before it sends an approved proposal) and finds
+// nothing yet, and TSK would replay its not_committed for the commit (AN06; CI run 49801673983). A
+// reconciliation that fails leaves the step COMMITTED and the action as TSK has it: open until the
+// next reconciliation, or not_committed after such a runner's. Nothing reconciles a not_committed
+// action by itself: the intent's next attempt settles it (TSK asks the target before it opens one),
+// and an approved proposal that was sent has no next attempt, so a person reconciles it
+// (action.reconcile).
+func (e Executor) verify(ctx context.Context, s Step, r Receipt) Receipt {
+	done, err := e.ask(ctx, s.TaskID, r.ActionID, recordKey(r.ActionID, r.Attempt, "verify"))
 	if err == nil && done.State == tskapi.ActionCommitted && done.Result != nil && r.Result != nil &&
 		done.Result.ActionID == r.Result.ActionID && done.Result.ObjectID == r.Result.ObjectID {
 		r.Stage, r.Stored = Verified, done.Result
@@ -323,10 +331,26 @@ func (e Executor) verify(ctx context.Context, s Step, r Receipt, version int64) 
 
 // reconcile has TSK reconcile an action at version (its version as the executor last saw it): the
 // key is stable for that version, so a reconciliation whose answer was lost replays, and a later one
-// asks the target anew.
+// asks the target anew. Executors that saw the same version share the key: the later one gets the
+// earlier one's answer, which is no older than its own view of the action.
 func (e Executor) reconcile(ctx context.Context, task, actionID string, version int64) (tskapi.ActionReceipt, error) {
-	return e.Tasks.ReconcileAction(ctx, tskapi.ReconcileAction{IdempotencyKey: recordKey(actionID, int(version), "reconcile"),
-		TaskID: task, ActionID: actionID})
+	return e.ask(ctx, task, actionID, recordKey(actionID, int(version), "reconcile"))
+}
+
+// ask has TSK reconcile an action with key. An action another executor settled since this one read
+// it (committed or conflict: TSK refuses to reconcile a final action, INVALID_STATE) answers with
+// what TSK holds.
+func (e Executor) ask(ctx context.Context, task, actionID, key string) (tskapi.ActionReceipt, error) {
+	rec, err := e.Tasks.ReconcileAction(ctx, tskapi.ReconcileAction{IdempotencyKey: key, TaskID: task, ActionID: actionID})
+	if rej, ok := kernel.AsRejection(err); !ok || rej.Code != kernel.CodeInvalidState {
+		return rec, err
+	}
+	a, gerr := e.Tasks.GetAction(ctx, actionID)
+	if gerr != nil || (a.State != tskapi.ActionCommitted && a.State != tskapi.ActionConflict) {
+		return rec, err
+	}
+	return tskapi.ActionReceipt{Receipt: tskapi.Receipt{ObjectID: a.ActionID, RowVersion: a.Version, Status: a.State},
+		IdempotencyKey: a.IdempotencyKey, Attempt: a.Attempts, State: a.State, Result: a.Result}, nil
 }
 
 // Settled asks what became of the business intent of a task-bound command, and reconciles an open
