@@ -174,9 +174,15 @@ func TestCNAT16OpeningRefundMaterialReconciles(t *testing.T) {
 		got.Lines[refund].AllocatedNow != "400" || got.Lines[refund].AvailableNow != "0" || got.SourceDocument != "TR-REG/0042" || len(got.Evidence) != 1 {
 		t.Fatalf("tax_opening.get %+v", got)
 	}
-	list, err := w.cnx.TaxOpenings(w.tax)
+	list, err := w.cnx.ListTaxOpenings(w.tax, cnxapi.TaxOpeningListQuery{})
 	w.must(err)
-	if len(list) != 3 || list[1].Case == nil || list[2].Case == nil {
+	cases := 0
+	for _, o := range list.TaxOpenings {
+		if o.Case != nil {
+			cases++
+		}
+	}
+	if len(list.TaxOpenings) != 3 || cases != 2 || list.Next != "" {
 		t.Fatalf("tax_opening.list %+v", list)
 	}
 	if n := len(w.cnxEvents(cnxapi.EventTaxOpeningRecorded)); n != 3 {

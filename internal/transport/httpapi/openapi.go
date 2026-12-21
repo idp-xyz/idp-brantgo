@@ -18,6 +18,7 @@ import (
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
+	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	stkapi "go.idp.xyz/idp-brant/internal/contexts/stk/api"
@@ -184,6 +185,10 @@ func OpenAPI() ([]byte, error) {
 		}
 		if m, ok := memberViews[r.path]; ok {
 			get["responses"] = memberViewResponses(m.owner, m.member, m.elem, m.tagged)
+			if format, ok := memberOwnerFormats[r.path]; ok {
+				schema := get["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+				schema["properties"].(map[string]any)[m.owner] = map[string]any{"type": "string", "format": format}
+			}
 		}
 		if params != nil {
 			get["parameters"] = params
@@ -407,6 +412,10 @@ var readTextQuery = map[string][]struct {
 	"/api/brant/v1/trd/quotes/{id}/goal_readiness": {{"goal", true}, {"customer_id", false}, {"rfq_id", false}},
 	"/api/brant/v1/trd/rfqs/{id}/price_proposal": {{"currency", true}, {"pricing_policy_id", true}, {"cost_snapshot_id", false},
 		{"cost_snapshot_result_hash", false}, {"customer_id", false}},
+	// The version of a country programme list, and the instant the parties whose screening is due are judged at (a UTC
+	// timestamp; now by default).
+	"/api/brant/v1/cnx/programme_lists/{id}/trade_compliance": {{"version", false}},
+	"/api/brant/v1/pty/screenings/due":                        {{"at", false}},
 }
 
 // readRequiredQuery names the required positive integer query parameters of a read.
@@ -423,6 +432,8 @@ var readQuery = map[string][]string{
 	"/api/brant/v1/trd/quotes/{id}/documents":      {"after", "limit"},
 	"/api/brant/v1/trd/quotes/{id}/commits":        {"after", "limit"},
 	"/api/brant/v1/trd/quotes/{id}/outbox":         {"after", "limit"},
+	// A revision of the screening_regulation (0 or absent: every revision).
+	"/api/brant/v1/cnx/regulations/{id}/trade_compliance": {"revision"},
 }
 
 func commandResponses() map[string]any {
@@ -532,6 +543,14 @@ var apiViews = map[string]reflect.Type{
 	cnxDeclarations + "/{id}": reflect.TypeFor[cnxapi.DeclarationView](),
 	cnxBundles + "/{id}":      reflect.TypeFor[cnxapi.BundleView](),
 	cnxCertificates + "/{id}": reflect.TypeFor[cnxapi.CertificateView](),
+	// The reads by ID of CNX's pages 出口许可 and 退税与进项发票 and the screening reads of PTY the page 贸易合规 shows
+	// (owner 2026-12-21).
+	cnxLicenses + "/{id}":                             reflect.TypeFor[cnxapi.LicenseView](),
+	"/api/brant/v1/cnx/shipments/{id}/export_license": reflect.TypeFor[cnxapi.ShipmentLicenseView](),
+	cnxInvoices + "/{id}":                             reflect.TypeFor[cnxapi.InvoiceView](),
+	cnxTaxCases + "/{id}":                             reflect.TypeFor[cnxapi.TaxCaseView](),
+	cnxTaxOpenings + "/{id}":                          reflect.TypeFor[cnxapi.TaxOpeningView](),
+	"/api/brant/v1/pty/parties/{id}/screening":        reflect.TypeFor[ptyapi.ScreeningView](),
 	// The reads by ID of purchasing, quality and shipping the pages 采购, 供应商交货, 检验与放行 and 出运
 	// are built on (owner 2026-12-15).
 	purDrafts + "/{id}":                                      reflect.TypeFor[purapi.DraftView](),
@@ -568,7 +587,16 @@ var memberViews = map[string]struct {
 	"/api/brant/v1/pur/orders/{id}/commitments": {"order_id", "commitments", reflect.TypeFor[purapi.CommitmentView](), true},
 	"/api/brant/v1/pur/orders/{id}/allocations": {"order_id", "allocations", reflect.TypeFor[purapi.AllocationView](), true},
 	purCommitments + "/{id}/changes":            {"commitment_id", "changes", reflect.TypeFor[purapi.ChangeView](), true},
+	// The clear conclusions a regulation or a programme list carries, and the parties whose screening is due at an
+	// instant (the page 贸易合规, owner 2026-12-21).
+	"/api/brant/v1/cnx/regulations/{id}/trade_compliance":     {"regulation_id", "checks", reflect.TypeFor[cnxapi.ClearCheck](), true},
+	"/api/brant/v1/cnx/programme_lists/{id}/trade_compliance": {"list_code", "checks", reflect.TypeFor[cnxapi.ClearCheck](), true},
+	"/api/brant/v1/pty/screenings/due":                        {"at", "due", reflect.TypeFor[ptyapi.ScreeningDue](), true},
 }
+
+// memberOwnerFormats names the format of the owner member of a memberViews read whose owner is not an ID: the instant
+// the parties whose screening is due are judged at.
+var memberOwnerFormats = map[string]string{"/api/brant/v1/pty/screenings/due": "date-time"}
 
 func memberViewResponses(owner, member string, elem reflect.Type, tagged bool) map[string]any {
 	items := schemaOf(elem)

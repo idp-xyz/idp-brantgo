@@ -49,25 +49,6 @@ func CaseOfLot(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, l
 		WHERE tenant_id = $1 AND company_id = $2 AND export_lot_id = $3 ORDER BY attempt DESC LIMIT 1`+string(lock), scoped(scope, lotID)...))
 }
 
-// Cases returns the scope's cases, newest first.
-func Cases(ctx context.Context, exec bentopg.Executor, scope kernel.Scope) ([]*tr.Case, error) {
-	rows, err := exec.Query(ctx, `SELECT `+caseColumns+` FROM brant_cnx.tax_refund_case WHERE tenant_id = $1 AND company_id = $2
-		ORDER BY opened_at DESC, case_id`, scoped(scope)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []*tr.Case
-	for rows.Next() {
-		c, err := scanCase(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
-}
-
 // InsertCase opens a case at row version 1: expected, or an opening case (C10) in its position.
 func InsertCase(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, c *tr.Case) error {
 	var until *time.Time
@@ -363,54 +344,67 @@ func nonNil(e []tr.Evidence) []tr.Evidence {
 
 // TaxResults returns the results of case id, oldest first.
 func TaxResults(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string) ([]*tr.Result, error) {
-	rows, err := exec.Query(ctx, `SELECT result_id, stage, from_status, coalesce(currency_id, ''), coalesce(currency_revision, 0),
-		coalesce(currency_code, ''), coalesce(minor_units, 0), coalesce(amount_minor::text, ''), coalesce(offset_minor::text, ''),
-		coalesce(tax_period, ''), coalesce(reviewer, ''), review_evidence, coalesce(external_reference, ''), coalesce(result_text, ''),
-		coalesce(fund_record_id, ''), evidence, coalesce(reason, ''), recorded_by_kind, recorded_by_id, authority_epoch, recorded_at,
-		coalesce(purchase_invoice_id, '')
-		FROM brant_cnx.tax_refund_result WHERE tenant_id = $1 AND company_id = $2 AND case_id = $3 ORDER BY recorded_at, result_id`, scoped(scope, id)...)
+	rows, err := exec.Query(ctx, `SELECT `+taxResultColumns+` FROM brant_cnx.tax_refund_result WHERE tenant_id = $1 AND company_id = $2 AND case_id = $3
+		ORDER BY recorded_at, result_id`, scoped(scope, id)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []*tr.Result
 	for rows.Next() {
-		r := tr.Result{CaseID: id}
-		var c tr.Currency
-		var amount, offset, review, evidence, kind string
-		if err := rows.Scan(&r.ID, &r.Stage, &r.From, &c.ConfigID, &c.Revision, &c.Code, &c.MinorUnits, &amount, &offset, &r.TaxPeriod, &r.Reviewer,
-			&review, &r.ExternalReference, &r.ResultText, &r.FundRecordID, &evidence, &r.Reason, &kind, &r.By.ID, &r.Epoch, &r.At,
-			&r.PurchaseInvoiceID); err != nil {
+		r, err := scanTaxResult(rows)
+		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(review), &r.ReviewEvidence); err != nil {
+		r.CaseID = id
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// taxResultColumns are the columns scanTaxResult reads.
+const taxResultColumns = `result_id, stage, from_status, coalesce(currency_id, ''), coalesce(currency_revision, 0),
+	coalesce(currency_code, ''), coalesce(minor_units, 0), coalesce(amount_minor::text, ''), coalesce(offset_minor::text, ''),
+	coalesce(tax_period, ''), coalesce(reviewer, ''), review_evidence, coalesce(external_reference, ''), coalesce(result_text, ''),
+	coalesce(fund_record_id, ''), evidence, coalesce(reason, ''), recorded_by_kind, recorded_by_id, authority_epoch, recorded_at,
+	coalesce(purchase_invoice_id, '')`
+
+// scanTaxResult reads a result of taxResultColumns, then the columns more names.
+func scanTaxResult(row pgx.Row, more ...any) (*tr.Result, error) {
+	var r tr.Result
+	var c tr.Currency
+	var amount, offset, review, evidence, kind string
+	if err := row.Scan(append([]any{&r.ID, &r.Stage, &r.From, &c.ConfigID, &c.Revision, &c.Code, &c.MinorUnits, &amount, &offset, &r.TaxPeriod,
+		&r.Reviewer, &review, &r.ExternalReference, &r.ResultText, &r.FundRecordID, &evidence, &r.Reason, &kind, &r.By.ID, &r.Epoch, &r.At,
+		&r.PurchaseInvoiceID}, more...)...); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(review), &r.ReviewEvidence); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(evidence), &r.Evidence); err != nil {
+		return nil, err
+	}
+	if c.Code != "" {
+		r.Currency = &c
+		kc, err := kernel.NewCurrency(c.Code, c.MinorUnits)
+		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(evidence), &r.Evidence); err != nil {
-			return nil, err
-		}
-		if c.Code != "" {
-			r.Currency = &c
-			kc, err := kernel.NewCurrency(c.Code, c.MinorUnits)
+		for _, x := range []struct {
+			s  string
+			to **kernel.Money
+		}{{amount, &r.Amount}, {offset, &r.Offset}} {
+			if x.s == "" {
+				continue
+			}
+			m, err := minor(kc, x.s)
 			if err != nil {
 				return nil, err
 			}
-			for _, x := range []struct {
-				s  string
-				to **kernel.Money
-			}{{amount, &r.Amount}, {offset, &r.Offset}} {
-				if x.s == "" {
-					continue
-				}
-				m, err := minor(kc, x.s)
-				if err != nil {
-					return nil, err
-				}
-				*x.to = &m
-			}
+			*x.to = &m
 		}
-		r.By.Kind, r.At = kernel.ActorKind(kind), kernel.Instant(r.At)
-		out = append(out, &r)
 	}
-	return out, rows.Err()
+	r.By.Kind, r.At = kernel.ActorKind(kind), kernel.Instant(r.At)
+	return &r, nil
 }

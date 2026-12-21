@@ -82,16 +82,6 @@ func TaxOpeningOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 		ORDER BY recorded_at, opening_id LIMIT 1`, scoped(scope, kind, document, invoiceID, caseID)...))
 }
 
-// TaxOpenings returns the scope's opening items, by cutoff and ID.
-func TaxOpenings(ctx context.Context, exec bentopg.Executor, scope kernel.Scope) ([]*tr.Opening, error) {
-	rows, err := exec.Query(ctx, `SELECT `+taxOpeningColumns+` FROM brant_cnx.tax_opening WHERE tenant_id = $1 AND company_id = $2
-		ORDER BY cutoff_at, opening_id`, scoped(scope)...)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*tr.Opening, error) { return scanTaxOpening(row) })
-}
-
 // Consumptions returns the opening consumption of invoice invoiceID, per line and purpose, as opening item
 // openingID states it ("" every item's: an invoice has at most one).
 func Consumptions(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, invoiceID string) ([]tr.Consumption, error) {

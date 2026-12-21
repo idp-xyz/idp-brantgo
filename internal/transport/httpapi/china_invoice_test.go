@@ -38,8 +38,13 @@ func (f *fakeInvoices) RecordTaxResult(_ context.Context, cmd cnxapi.RecordTaxRe
 	return cnxapi.TaxCaseReceipt{Receipt: cnxapi.Receipt{ActionID: "act-2", ObjectID: "trc-1", RowVersion: 3, Status: "approved"}}, nil
 }
 
-func (f *fakeInvoices) Invoices(context.Context) ([]cnxapi.InvoiceSummary, error) { return nil, nil }
-func (f *fakeInvoices) TaxCases(context.Context) ([]cnxapi.TaxCaseSummary, error) { return nil, nil }
+func (f *fakeInvoices) ListInvoices(context.Context, cnxapi.InvoiceListQuery) (cnxapi.InvoicePage, error) {
+	return cnxapi.InvoicePage{}, nil
+}
+
+func (f *fakeInvoices) ListTaxCases(context.Context, cnxapi.TaxCaseListQuery) (cnxapi.TaxCasePage, error) {
+	return cnxapi.TaxCasePage{TaxRefundCases: []cnxapi.TaxCaseEntry{}}, nil
+}
 
 // The invoice and tax refund commands decode by the reflective mapping: nested facts with parties,
 // currency, lines and red_of, matches, allocations, review; the refusals keep their codes and
@@ -93,8 +98,10 @@ func TestCNXInvoiceAndTaxCommandsDecodeTheirMembers(t *testing.T) {
 	}
 	for _, route := range []struct{ path, member string }{{"/api/brant/v1/cnx/purchase_invoices", "purchase_invoices"},
 		{"/api/brant/v1/cnx/tax_refund_cases", "tax_refund_cases"}} {
+		// A page without an entry is {"ok": true}: the member is absent, as on every list read (until the page
+		// 退税与进项发票 the lists answered every object with an empty list when there was none).
 		a = call(t, h, http.MethodGet, route.path, "Bearer good", "")
-		if list, ok := a.body[route.member].([]any); a.status != http.StatusOK || !ok || len(list) != 0 {
+		if _, has := a.body[route.member]; a.status != http.StatusOK || a.body["ok"] != true || has || len(a.body) != 1 {
 			t.Fatalf("%s: %d %v", route.path, a.status, a.body)
 		}
 	}

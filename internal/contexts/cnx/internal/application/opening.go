@@ -496,27 +496,6 @@ func (s Service) GetTaxOpening(ctx context.Context, openingID string) (api.TaxOp
 	return v, err
 }
 
-// TaxOpenings returns the company's opening items (tax_opening.list).
-func (s Service) TaxOpenings(ctx context.Context) ([]api.TaxOpeningView, error) {
-	out := []api.TaxOpeningView{}
-	err := s.Ledger.Read(ctx, api.CommandTaxOpenings, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
-		list, err := postgres.TaxOpenings(ctx, exec, scope(ctx))
-		if err != nil {
-			return err
-		}
-		now := kernel.Instant(s.Clock.Now())
-		for _, o := range list {
-			v, err := taxOpeningView(ctx, exec, o, now)
-			if err != nil {
-				return err
-			}
-			out = append(out, v)
-		}
-		return nil
-	})
-	return out, err
-}
-
 // openingRef is the opening an opening case was recorded from, for its TaxCaseView.
 func openingRef(ctx context.Context, exec bentopg.Executor, c *tr.Case) (*api.TaxOpeningRef, error) {
 	if !c.Opening {

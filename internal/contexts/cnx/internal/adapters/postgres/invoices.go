@@ -65,25 +65,6 @@ func InvoiceByKey(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	return id, err
 }
 
-// Invoices returns the scope's invoices, newest first.
-func Invoices(ctx context.Context, exec bentopg.Executor, scope kernel.Scope) ([]*pin.Invoice, error) {
-	rows, err := exec.Query(ctx, `SELECT `+invoiceColumns+` FROM brant_cnx.purchase_invoice WHERE tenant_id = $1 AND company_id = $2
-		ORDER BY imported_at DESC, purchase_invoice_id`, scoped(scope)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []*pin.Invoice
-	for rows.Next() {
-		i, err := scanInvoice(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, i)
-	}
-	return out, rows.Err()
-}
-
 // InsertInvoice inserts an imported invoice at row version 1.
 func InsertInvoice(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, i *pin.Invoice) error {
 	candidate, err := json.Marshal(i.Candidate)

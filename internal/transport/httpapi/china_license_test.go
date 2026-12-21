@@ -32,7 +32,9 @@ func (f *fakeLicenses) ReleaseLicense(_ context.Context, cmd cnxapi.ReleaseLicen
 	return cnxapi.LicenseReceipt{Receipt: cnxapi.Receipt{ActionID: "act-2", ObjectID: "elc-1", RowVersion: 3, Status: "registered"}}, nil
 }
 
-func (f *fakeLicenses) Licenses(context.Context) ([]cnxapi.LicenseSummary, error) { return nil, nil }
+func (f *fakeLicenses) ListLicenses(context.Context, cnxapi.LicenseListQuery) (cnxapi.LicensePage, error) {
+	return cnxapi.LicensePage{}, nil
+}
 
 // The licence commands decode by the reflective mapping: nested goods, currency, end user, target
 // and external result; allocate has no expected_version; a release without an external result
@@ -95,8 +97,9 @@ func TestCNXLicenseCommandsDecodeTheirMembers(t *testing.T) {
 		t.Fatalf("%d %v %+v", a.status, a.body, cnx.registered)
 	}
 
+	// A page without an entry is {"ok": true} (until the page 出口许可: "licenses": []).
 	a = call(t, h, http.MethodGet, "/api/brant/v1/cnx/export_licenses", "Bearer good", "")
-	if list, ok := a.body["licenses"].([]any); a.status != http.StatusOK || !ok || len(list) != 0 {
+	if _, has := a.body["licenses"]; a.status != http.StatusOK || a.body["ok"] != true || has || len(a.body) != 1 {
 		t.Fatalf("%d %v", a.status, a.body)
 	}
 }

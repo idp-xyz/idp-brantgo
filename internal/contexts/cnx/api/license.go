@@ -67,7 +67,7 @@ const (
 	CommandAllocateLicense = "export_license.allocate"
 	CommandReleaseLicense  = "export_license.release"
 
-	// Reads: a licence with its usage ledger, the company's licences, a shipment's allocation.
+	// Reads: a licence with its usage ledger, a page of the company's licences, a shipment's allocation.
 	CommandGetLicense       = "export_license.get"
 	CommandLicenses         = "export_license.list"
 	CommandShipmentLicense  = "export_license.shipment"
@@ -592,23 +592,6 @@ type LicenseView struct {
 	CheckedAt        time.Time
 }
 
-// LicenseSummary is one licence of the company as of CheckedAt.
-type LicenseSummary struct {
-	LicenseID     string
-	LicenseNumber string
-	Issuer        string
-	Destination   string
-	EndUserID     string
-	ValidFrom     time.Time
-	ValidUntil    time.Time
-	UsageMode     string
-	CustomsOffice string
-	State         string
-	RowVersion    int64
-	Usage         Usage
-	CheckedAt     time.Time
-}
-
 // ShipmentLicenseView is what ExportLicenseGuard v1 decides now for a shipment, read without locks.
 type ShipmentLicenseView struct {
 	ExportLicenseVerdict
@@ -619,8 +602,9 @@ type ShipmentLicenseView struct {
 type LicenseQueries interface {
 	// GetLicense returns a licence of the company, audited as export_license.get; NOT_FOUND otherwise.
 	GetLicense(ctx context.Context, licenseID string) (LicenseView, error)
-	// Licenses returns the company's licences, newest first, audited as export_license.list.
-	Licenses(ctx context.Context) ([]LicenseSummary, error)
+	// ListLicenses returns a page of the company's licences, most recently changed first, audited as
+	// export_license.list (lists_compliance_tax.go); a query that fails validation is SCHEMA_INVALID, and audited.
+	ListLicenses(ctx context.Context, q LicenseListQuery) (LicensePage, error)
 	// ShipmentLicense returns ExportLicenseGuard v1's verdict for a shipment now without locks,
 	// audited as export_license.shipment.
 	ShipmentLicense(ctx context.Context, shipmentID string) (ShipmentLicenseView, error)

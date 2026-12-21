@@ -110,35 +110,6 @@ func allocationView(a *el.Allocation, releases []*el.Release) api.AllocationView
 	return v
 }
 
-// Licenses returns the company's licences, newest first, with their usage (export_license.list,
-// cnx.read).
-func (s Service) Licenses(ctx context.Context) ([]api.LicenseSummary, error) {
-	out := []api.LicenseSummary{}
-	err := s.Ledger.Read(ctx, api.CommandLicenses, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
-		sc := scope(ctx)
-		ls, err := postgres.Licenses(ctx, exec, sc)
-		if err != nil {
-			return err
-		}
-		now := kernel.Instant(s.Clock.Now())
-		for _, l := range ls {
-			allocations, err := postgres.Allocations(ctx, exec, sc, l, "")
-			if err != nil {
-				return err
-			}
-			usage, err := usageView(l, allocations)
-			if err != nil {
-				return err
-			}
-			out = append(out, api.LicenseSummary{LicenseID: l.ID, LicenseNumber: l.Number, Issuer: l.Issuer, Destination: l.Destination,
-				EndUserID: l.EndUserPartyID, ValidFrom: l.Validity.From, ValidUntil: l.Validity.Until, UsageMode: l.UsageMode,
-				CustomsOffice: l.CustomsOffice, State: l.State(now), RowVersion: l.RowVersion, Usage: usage, CheckedAt: now})
-		}
-		return nil
-	})
-	return out, err
-}
-
 // ShipmentLicense returns ExportLicenseGuard v1's verdict for a shipment now, without locks
 // (export_license.shipment, cnx.read).
 func (s Service) ShipmentLicense(ctx context.Context, shipmentID string) (api.ShipmentLicenseView, error) {

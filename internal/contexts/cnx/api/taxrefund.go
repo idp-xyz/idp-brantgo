@@ -65,7 +65,7 @@ const (
 	// CommandRebindPolicy (S5R-D23; R0's name): an expected case rebinds the revision ConfigAt v1 answers now.
 	CommandRebindPolicy = "tax_refund_case.rebind_policy"
 
-	// Reads: a case with its policy binding, allocations, results and amounts; the company's cases.
+	// Reads: a case with its policy binding, allocations, results and amounts; a page of the company's cases.
 	CommandGetTaxCase          = "tax_refund_case.get"
 	CommandTaxCases            = "tax_refund_case.list"
 	EventTaxEvidenceAllocated  = "idp-brant.cnx.tax_evidence_allocated.v1"
@@ -486,7 +486,7 @@ type TaxCaseView struct {
 	Opening          *TaxOpeningRef // S5 C10: an opening case's opening item (its export is no FUL lot)
 }
 
-// TaxCaseSummary is one case of the company.
+// TaxCaseSummary is a case as an opening item shows it (TaxOpeningView.Case).
 type TaxCaseSummary struct {
 	CaseID         string
 	ExportLotID    string
@@ -503,6 +503,7 @@ type TaxCaseSummary struct {
 type TaxCaseQueries interface {
 	// GetTaxCase returns a case of the company, audited as tax_refund_case.get; NOT_FOUND otherwise.
 	GetTaxCase(ctx context.Context, caseID string) (TaxCaseView, error)
-	// TaxCases returns the company's cases, newest first, audited as tax_refund_case.list.
-	TaxCases(ctx context.Context) ([]TaxCaseSummary, error)
+	// ListTaxCases returns a page of the company's cases, most recently changed first, audited as
+	// tax_refund_case.list (lists_compliance_tax.go); a query that fails validation is SCHEMA_INVALID, and audited.
+	ListTaxCases(ctx context.Context, q TaxCaseListQuery) (TaxCasePage, error)
 }

@@ -703,6 +703,9 @@ type Queries interface {
 	// OrderChecks returns the checks of an order's revisions the caller sees, newest revision first,
 	// audited as trade_compliance.order_checks (cnx.read); an order without any is an empty list.
 	OrderChecks(ctx context.Context, orderID string) ([]CheckSummary, error)
+	// ListChecks returns a page of the checks the caller sees across orders, most recently changed first, audited as
+	// trade_compliance.list (lists_compliance_tax.go); a query that fails validation is SCHEMA_INVALID, and audited.
+	ListChecks(ctx context.Context, q CheckListQuery) (CheckPage, error)
 	// Audit returns CNX's audit trail (cnx.audit).
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
 }

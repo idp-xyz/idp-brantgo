@@ -314,8 +314,8 @@ func TestTDAT13ExportLicenseRegisterAllocateAndGuard(t *testing.T) {
 		a.AllocatedBy.Kind != kernel.ActorAI || a.Attempt != 1 || a.LinesHash != v.LinesHash || a.Lines[0].Quantity != "600" {
 		t.Fatalf("allocation %+v", a)
 	}
-	list, err := w.cnx.Licenses(w.doc2)
-	if err != nil || len(list) != 1 || list[0].Usage.AvailableQuantity != "0" {
+	list, err := w.cnx.ListLicenses(w.doc2, cnxapi.LicenseListQuery{})
+	if err != nil || len(list.Licenses) != 1 || list.Licenses[0].Usage.AvailableQuantity != "0" {
 		t.Fatalf("list %+v %v", list, err)
 	}
 	read, err := w.cnx.ShipmentLicense(w.doc2, "ship.2")

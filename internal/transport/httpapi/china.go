@@ -71,6 +71,8 @@ func cnxCommands(c CNX) *commandSet {
 
 // cnxReads are CNX's read routes in the OpenAPI document.
 var cnxReads = []readRoute{
+	{cnxChecks, "cnx.trade_compliance.list", "cnx",
+		"A page of the trade compliance checks the caller sees across orders, most recently changed first (a check changes with every evaluation, decision and reopening); a check is its opener's, so the caller's data scope narrows the page as it narrows the read by ID. Each with the order revision it binds, its stored status (pending, clear, blocked) and, as of checked_at, its state and reason as TradeComplianceGuard v1 decides them, its current evaluation and decision IDs (absent while it has none, as after a reopening), its latest evaluation (outcome, the screening_regulation revision it applied, the country programme list versions it used, who evaluated it and when, until when it may be relied on) and its latest decision (the evaluation it concluded, conclusion, whether an export licence is required, until when a clear conclusion holds, who decided and when), how many times it was reopened and the latest reopening (cause, who, when), the check of the order's previous revision, who opened it and when; status keeps those checks, outcome, regulation_id and list_code those whose latest evaluation had that outcome, applied that regulation or used that programme list, order_id the checks of one sales order's revisions, from (included) and until (excluded) bound the opening, q keeps those whose ID or order ID contains the text (?status=, ?outcome=, ?order_id=, ?regulation_id=, ?list_code=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/cnx/trade_compliance_checks/{id}", "cnx.trade_compliance.get", "cnx",
 		"A trade compliance check of an order revision: its state now as TradeComplianceGuard v1 decides it, every evaluation with its facts, findings and gaps, every decision and reopening", []string{"id"}, false},
 	{"/api/brant/v1/cnx/orders/{id}/trade_compliance", "cnx.trade_compliance.order_checks", "cnx",
@@ -79,18 +81,18 @@ var cnxReads = []readRoute{
 		"The clear trade compliance conclusions that follow a screening_regulation, at ?revision= only (a positive integer) when given, each with the programme list versions it used and its state now", []string{"id"}, false},
 	{"/api/brant/v1/cnx/programme_lists/{id}/trade_compliance", "cnx.trade_compliance.by_list", "cnx",
 		"The clear trade compliance conclusions whose evaluation used a country programme list, at ?version= only when given, each with its state now (pending, list_updated when the list has a newer version)", []string{"id"}, false},
-	{"/api/brant/v1/cnx/export_licenses", "cnx.export_license.list", "cnx",
-		"The company's export licences, newest first, each with its state now and its usage (licensed, allocated, available quantity and value)", nil, false},
+	{cnxLicenses, "cnx.export_license.list", "cnx",
+		"A page of the company's export licences, most recently changed first (a licence changes with every allocation and release); a licence belongs to the company, so the data scope does not narrow the page. Each with its licence number, issuer, holder, the goods it covers, destination, end user, validity, usage mode and customs office, its status (registered) and, as of checked_at, its state (valid, expired, not_yet_valid) and its usage (licensed, outstanding allocated and available quantity and value, from its allocations and releases as the read by ID derives them), how many allocations it has, who registered it and when; state keeps the licences in that state now, number the one with this licence number, destination those for that country, shipment_id those with an allocation to that shipment or to an export lot of it, from (included) and until (excluded) keep those whose validity overlaps the period, q those whose ID, licence number, issuer or holder contains the text (?state=, ?number=, ?destination=, ?shipment_id=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/cnx/export_licenses/{id}", "cnx.export_license.get", "cnx",
 		"An export licence: its terms, its state now, its usage derived from its allocations and every allocation with its releases and the external results they rest on", []string{"id"}, false},
 	{"/api/brant/v1/cnx/shipments/{id}/export_license", "cnx.export_license.shipment", "cnx",
 		"What ExportLicenseGuard v1 decides now for a shipment, read without locks: covered, status, reason, the allocation and what remains outstanding", []string{"id"}, false},
-	{"/api/brant/v1/cnx/purchase_invoices", "cnx.purchase_invoice.list", "cnx",
-		"The company's purchase invoices, newest first, each with its state, kind, colour, number and totals", nil, false},
+	{cnxInvoices, "cnx.purchase_invoice.list", "cnx",
+		"A page of the company's purchase invoices, most recently changed first (an invoice changes when it is decided and when a red invoice reverses it); an invoice belongs to the company, so the data scope does not narrow the page. Each with its status, whether its facts are verified, and what they state — the verified facts once verified, the candidate before: kind, colour, number, issue date, supplier, the currency's code and minor units and the net, tax and gross totals as the invoice states them (decimal text in that currency), how many lines — the purchase commitments its matches name, for a red invoice the blue one it reverses, for a reversed blue one the red invoice that reversed what remained, who imported it and when, the decision with who made it and when; status, kind, colour and supplier_id keep those invoices, number the one with this invoice number, commitment_id those with a match to a line of that purchase commitment, from (included) and until (excluded) are dates (YYYY-MM-DD) that bound the issue date, q keeps those whose ID, invoice number or supplier name contains the text (?status=, ?kind=, ?colour=, ?supplier_id=, ?number=, ?commitment_id=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/cnx/purchase_invoices/{id}", "cnx.purchase_invoice.get", "cnx",
 		"A purchase invoice: its original, the candidate and who produced it, the verified facts and who verified them, their differences with both sources, its matches to purchase commitment lines with their state, and per line and purpose the tax evidence allocated and available", []string{"id"}, false},
-	{"/api/brant/v1/cnx/tax_refund_cases", "cnx.tax_refund_case.list", "cnx",
-		"The company's tax refund cases, newest first, each with its export lot, state and the export tax policy revision it binds", nil, false},
+	{cnxTaxCases, "cnx.tax_refund_case.list", "cnx",
+		"A page of the company's tax refund cases, most recently changed first (a case changes with every allocation, result and rebinding); a case belongs to the company, so the data scope does not narrow the page. Each with its export lot (an opening case's export reference) and attempt, sales order, export date, whether it was opened from opening material, the export tax policy revision it binds with the refund method, its state, the tax period of its latest planned stage, the amounts its results state — the latest expected, planned, approved with its offset, and received amount, in minor units of currency_code; no difference is computed — how many evidence allocations it has, who opened it and when; status keeps those cases, export_lot_id and order_id those of one export lot or sales order, tax_period (YYYY-MM) those whose latest planned stage has that tax period, from (included) and until (excluded) bound the export date, q keeps those whose ID, export lot or order ID contains the text (?status=, ?export_lot_id=, ?order_id=, ?tax_period=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/cnx/tax_refund_cases/{id}", "cnx.tax_refund_case.get", "cnx",
 		"A tax refund case: the export lot, the export tax policy revision in force at its export date, every evidence allocation with its state, every recorded stage and the expected, planned, approved and received amounts side by side", []string{"id"}, false},
 	{cnxDeclarations, "cnx.declaration_case.list", "cnx",
@@ -109,14 +111,15 @@ var cnxReads = []readRoute{
 	{cnxCertificates + "/{id}/applicability", "cnx.certificate.applicability", "cnx",
 		"What CertificateResultRef v1 answers now for the certificate's current revision on the shipment or export lot ?target_kind=shipment|export_lot&target_id=: applicable or the code and reason (kind, market_unknown, market, not_yet_valid, expired, goods), the destination and the lines it covers", []string{"id"}, false},
 	// Opening refund material (S5 C10).
-	{"/api/brant/v1/cnx/tax_openings", "cnx.tax_opening.list", "cnx",
-		"The company's opening refund material, by cutoff: invoice balances (per line and purpose what declarations finished before the cutoff consumed, the remaining balance at the cutoff, allocated and available now) and opening refund cases (the export declared before the cutoff, the position it opened in, the case now)", nil, false},
+	{cnxTaxOpenings, "cnx.tax_opening.list", "cnx",
+		"A page of the company's opening refund material, most recently recorded first (an item never changes); an item belongs to the company, so the data scope does not narrow the page. Each item as the read by ID shows it now: invoice balances (per line and purpose what declarations finished before the cutoff consumed, the remaining balance at the cutoff, allocated and available now) and opening refund cases (the export declared before the cutoff, the position it opened in, the case now); kind, purchase_invoice_id and case_id keep those items, cutoff_at (a UTC timestamp) those of that cutoff, source_document the item of that source document, q those whose ID, source document or export reference contains the text (?kind=, ?cutoff_at=, ?purchase_invoice_id=, ?case_id=, ?source_document=, ?q=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/cnx/tax_openings/{id}", "cnx.tax_opening.get", "cnx",
 		"An opening item of refund material: its cutoff, source document and evidence; an invoice balance's lines with what was consumed before the cutoff, remained at it, is allocated and available now; an opening case's export reference and date, order reference, position at the cutoff and the case now", []string{"id"}, false},
 }
 
 // cnxRoutes registers CNX's reads.
 func (s *server) cnxRoutes(mux routeMux) {
+	mux.Handle("GET "+cnxChecks, s.authenticated(s.complianceChecks))
 	mux.Handle("GET /api/brant/v1/cnx/trade_compliance_checks/{id}", s.authenticated(read(s, s.cfg.CNX.GetCheck, okView[cnxapi.CheckView])))
 	mux.Handle("GET /api/brant/v1/cnx/orders/{id}/trade_compliance", s.authenticated(s.orderComplianceChecks))
 	mux.Handle("GET /api/brant/v1/cnx/regulations/{id}/trade_compliance", s.authenticated(s.regulationComplianceChecks))
@@ -133,45 +136,6 @@ func (s *server) cnxRoutes(mux routeMux) {
 	s.cnxCertificateRoutes(mux)
 	mux.Handle("GET /api/brant/v1/cnx/tax_openings", s.authenticated(s.taxOpenings))
 	mux.Handle("GET /api/brant/v1/cnx/tax_openings/{id}", s.authenticated(read(s, s.cfg.CNX.GetTaxOpening, okView[cnxapi.TaxOpeningView])))
-}
-
-// taxOpenings answers GET /api/brant/v1/cnx/tax_openings (S5 C10).
-func (s *server) taxOpenings(w http.ResponseWriter, r *http.Request) {
-	v, err := s.cfg.CNX.TaxOpenings(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if v == nil {
-		v = []cnxapi.TaxOpeningView{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "tax_openings": wire(v)})
-}
-
-// purchaseInvoices answers GET /api/brant/v1/cnx/purchase_invoices.
-func (s *server) purchaseInvoices(w http.ResponseWriter, r *http.Request) {
-	v, err := s.cfg.CNX.Invoices(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if v == nil {
-		v = []cnxapi.InvoiceSummary{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "purchase_invoices": wire(v)})
-}
-
-// taxRefundCases answers GET /api/brant/v1/cnx/tax_refund_cases.
-func (s *server) taxRefundCases(w http.ResponseWriter, r *http.Request) {
-	v, err := s.cfg.CNX.TaxCases(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if v == nil {
-		v = []cnxapi.TaxCaseSummary{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "tax_refund_cases": wire(v)})
 }
 
 // orderComplianceChecks answers GET /api/brant/v1/cnx/orders/<id>/trade_compliance.
@@ -226,17 +190,4 @@ func clearChecks(v []cnxapi.ClearCheck) []cnxapi.ClearCheck {
 		return []cnxapi.ClearCheck{}
 	}
 	return v
-}
-
-// exportLicenses answers GET /api/brant/v1/cnx/export_licenses.
-func (s *server) exportLicenses(w http.ResponseWriter, r *http.Request) {
-	v, err := s.cfg.CNX.Licenses(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if v == nil {
-		v = []cnxapi.LicenseSummary{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "licenses": wire(v)})
 }

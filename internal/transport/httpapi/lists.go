@@ -158,6 +158,21 @@ var listRoutes = map[string]listRoute{
 		page:     reflect.TypeFor[cnxapi.CertificatePage](),
 		enums:    map[string][]string{"kind": cnxapi.CertificateKinds, "object_kind": cnxapi.CertificateObjectKinds},
 		patterns: map[string]string{"market": cnxapi.MarketPattern}},
+	// The documents of CNX's pages 贸易合规, 出口许可 and 退税与进项发票 (owner 2026-12-21): checks across orders, new; until
+	// then the other four answered every object of the company at once.
+	cnxChecks: {filters: []string{"status", "outcome", "order_id", "regulation_id", "list_code", "from", "until", "q"},
+		page: reflect.TypeFor[cnxapi.CheckPage](), enums: map[string][]string{"status": cnxapi.CheckStatuses, "outcome": cnxapi.CheckOutcomes},
+		times: period},
+	cnxLicenses: {filters: []string{"state", "number", "destination", "shipment_id", "from", "until", "q"}, page: reflect.TypeFor[cnxapi.LicensePage](),
+		enums: map[string][]string{"state": cnxapi.LicenseStates}, times: period, patterns: map[string]string{"destination": cnxapi.CountryPattern}},
+	cnxInvoices: {filters: []string{"status", "kind", "colour", "supplier_id", "number", "commitment_id", "from", "until", "q"},
+		page: reflect.TypeFor[cnxapi.InvoicePage](), enums: map[string][]string{"status": cnxapi.InvoiceStatuses, "kind": cnxapi.InvoiceKinds,
+			"colour": cnxapi.InvoiceColours}, days: period},
+	cnxTaxCases: {filters: []string{"status", "export_lot_id", "order_id", "tax_period", "from", "until", "q"},
+		page: reflect.TypeFor[cnxapi.TaxCasePage](), enums: map[string][]string{"status": cnxapi.TaxCaseStatuses}, times: period,
+		patterns: map[string]string{"tax_period": cnxapi.TaxPeriodPattern}},
+	cnxTaxOpenings: {filters: []string{"kind", "cutoff_at", "purchase_invoice_id", "case_id", "source_document", "q"},
+		page: reflect.TypeFor[cnxapi.TaxOpeningPage](), enums: map[string][]string{"kind": cnxapi.OpeningKinds}, times: []string{"cutoff_at"}},
 	// The documents of purchasing, quality and shipping (the pages 采购, 供应商交货, 检验与放行 and 出运; owner 2026-12-15).
 	purDrafts: {filters: []string{"status", "supplier_id", "order_id", "q", "from", "until"}, page: reflect.TypeFor[purapi.DraftPage](),
 		enums: map[string][]string{"status": purapi.DraftStatuses}, times: period},

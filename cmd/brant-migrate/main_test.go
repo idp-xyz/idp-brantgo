@@ -123,6 +123,7 @@ func TestRepositoryManifestLoads(t *testing.T) {
 		"brant:000004_cnx_declarations_bundles", "brant:000005_cnx_certificates", "brant:000006_cnx_opening_refund_material",
 		"brant:000007_cnx_refund_methods", "brant:000008_cnx_s5r_compliance_licences", "brant:000009_cnx_s5r_customs_tax",
 		"brant:000010_cnx_interop_receipts", "brant:000011_cnx_declaration_number", "brant:000012_cnx_document_listing",
+		"brant:000013_cnx_compliance_tax_listing",
 		"brant:000001_stk_inventory", "brant:000002_stk_movement_number", "brant:000003_stk_movement_listing",
 		"brant:000001_mfg_core", "brant:000002_mfg_subcontract_number", "brant:000003_mfg_subcontract_listing",
 		"brant:000001_ful_shipments", "brant:000002_ful_milestones_export_lots", "brant:000003_ful_commercial_release",

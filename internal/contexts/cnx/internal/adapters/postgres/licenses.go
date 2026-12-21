@@ -89,25 +89,6 @@ func LicenseByNumber(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	return id, err
 }
 
-// Licenses returns the scope's licences, newest first.
-func Licenses(ctx context.Context, exec bentopg.Executor, scope kernel.Scope) ([]*el.License, error) {
-	rows, err := exec.Query(ctx, `SELECT `+licenseColumns+` FROM brant_cnx.export_license WHERE tenant_id = $1 AND company_id = $2
-		ORDER BY registered_at DESC, license_id`, scoped(scope)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []*el.License
-	for rows.Next() {
-		l, err := scanLicense(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
-}
-
 // InsertLicense inserts a new licence at row version 1.
 func InsertLicense(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, l *el.License) error {
 	goods, err := json.Marshal(l.Goods)
