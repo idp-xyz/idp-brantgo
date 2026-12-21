@@ -38,6 +38,14 @@ type OrderRevisions interface {
 	ResolveOrderIncoterms(ctx context.Context, bindings []OrderBinding) (map[OrderBinding]string, error)
 }
 
+// OrderSight is the optional half of STL's port to TRD a list read uses (order_result.list, ui-reads-d): which of the
+// orders named the caller reads, without their facts — TRD's OrderSightLookups, decided as the lookups behind
+// ResolveOrders decide which orders they answer (an active grant; the order's quote within the caller's data scope),
+// in one statement for a page. adapters/orders implements it; a port that does not is asked ResolveOrders instead.
+type OrderSight interface {
+	ReadableOrders(ctx context.Context, orderIDs []string) (map[string]bool, error)
+}
+
 // Order states TRD reports (SM-TRD-ORDER).
 const (
 	OrderDraft  = "draft"

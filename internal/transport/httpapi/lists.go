@@ -175,6 +175,17 @@ var listRoutes = map[string]listRoute{
 	fulShipments: {filters: []string{"status", "route", "order_id", "customer_id", "commitment_id", "delivery_id", "quality_release_id",
 		"number", "q", "from", "until"}, page: reflect.TypeFor[fulapi.ShipmentPage](),
 		enums: map[string][]string{"status": fulapi.ShipmentStatuses, "route": fulapi.ShipmentRoutes}, times: period},
+	// The credit and order result reads of the pages 客户信用 and 订单损益 (owner 2026-12-21, ui-reads-d).
+	stlCustomerCredits: {filters: []string{"party_id", "limit_status", "q"}, flags: []string{"request_pending"},
+		page: reflect.TypeFor[stlapi.CustomerCreditPage](), enums: map[string][]string{"limit_status": stlapi.LimitStatuses}},
+	stlLimitRequests: {filters: []string{"party_id", "status", "from", "until", "q"}, page: reflect.TypeFor[stlapi.LimitRequestPage](),
+		enums: map[string][]string{"status": stlapi.LimitRequestStatuses}, times: period},
+	stlReservations: {filters: []string{"party_id", "order_id", "status", "from", "until", "q"}, page: reflect.TypeFor[stlapi.ReservationPage](),
+		enums: map[string][]string{"status": stlapi.ReservationStatuses}, times: period},
+	stlDecisions: {filters: []string{"party_id", "order_id", "status", "from", "until", "q"}, page: reflect.TypeFor[stlapi.DecisionPage](),
+		enums: map[string][]string{"status": stlapi.DecisionStatuses}, times: period},
+	stlOrderResults: {filters: []string{"order_id", "status", "from", "until", "q"}, page: reflect.TypeFor[stlapi.OrderResultPage](),
+		enums: map[string][]string{"status": stlapi.OrderResultStatuses}, times: period},
 }
 
 // period are the filters that bound a period, and duePeriod those that bound the due instant of an installment.

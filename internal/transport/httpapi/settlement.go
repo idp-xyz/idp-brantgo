@@ -27,6 +27,8 @@ type STL interface {
 	stlapi.PayableCommands
 	stlapi.PayableQueries
 	stlapi.ListQueries
+	stlapi.CreditListQueries
+	stlapi.ResultListQueries
 	stlapi.Reconciler
 	stlapi.Auditor
 }
@@ -79,6 +81,15 @@ const (
 	stlOpenings    = "/api/brant/v1/stl/opening_balances"
 )
 
+// The lists of the pages 客户信用 and 订单损益 (ui-reads-d).
+const (
+	stlCustomerCredits = "/api/brant/v1/stl/customer_credits"
+	stlLimitRequests   = "/api/brant/v1/stl/credit_limit_requests"
+	stlReservations    = "/api/brant/v1/stl/credit_reservations"
+	stlDecisions       = "/api/brant/v1/stl/credit_decisions"
+	stlOrderResults    = "/api/brant/v1/stl/order_results"
+)
+
 // stlRoutes registers STL's audited reads.
 func (s *server) stlRoutes(mux routeMux) {
 	mux.Handle("GET "+stlStatements, s.authenticated(s.listStatements))
@@ -107,6 +118,82 @@ func (s *server) stlRoutes(mux routeMux) {
 	mux.Handle("GET /api/brant/v1/stl/orders/{id}/result", s.authenticated(read(s, s.cfg.STL.GetOrderResult, okView[stlapi.OrderResultView])))
 	mux.Handle("GET "+stlOpenings, s.authenticated(s.openingBalances))
 	mux.Handle("GET /api/brant/v1/stl/opening_balances/{id}", s.authenticated(read(s, s.cfg.STL.GetOpening, okView[stlapi.OpeningView])))
+	// The pages 客户信用 and 订单损益 (ui-reads-d).
+	mux.Handle("GET "+stlCustomerCredits, s.authenticated(s.listCustomerCredits))
+	mux.Handle("GET "+stlLimitRequests, s.authenticated(s.listLimitRequests))
+	mux.Handle("GET "+stlLimitRequests+"/{id}", s.authenticated(read(s, s.cfg.STL.GetLimitRequest, okView[stlapi.LimitRequestDetail])))
+	mux.Handle("GET "+stlReservations, s.authenticated(s.listReservations))
+	mux.Handle("GET "+stlDecisions, s.authenticated(s.listDecisions))
+	mux.Handle("GET "+stlOrderResults, s.authenticated(s.listOrderResults))
+}
+
+func (s *server) listCustomerCredits(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[stlCustomerCredits].params(r)
+	var pending bool
+	if err == nil {
+		pending, err = flag(p, "request_pending")
+	}
+	if err == nil {
+		var page stlapi.CustomerCreditPage
+		if page, err = s.cfg.STL.ListCustomerCredits(r.Context(), stlapi.CustomerCreditListQuery{PartyID: p["party_id"], LimitStatus: p["limit_status"],
+			RequestPending: pending, Search: p["q"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listLimitRequests(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[stlLimitRequests].params(r)
+	if err == nil {
+		var page stlapi.LimitRequestPage
+		if page, err = s.cfg.STL.ListLimitRequests(r.Context(), stlapi.LimitRequestListQuery{PartyID: p["party_id"], Status: p["status"],
+			From: p["from"], Until: p["until"], Search: p["q"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listReservations(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[stlReservations].params(r)
+	if err == nil {
+		var page stlapi.ReservationPage
+		if page, err = s.cfg.STL.ListReservations(r.Context(), stlapi.ReservationListQuery{PartyID: p["party_id"], OrderID: p["order_id"],
+			Status: p["status"], From: p["from"], Until: p["until"], Search: p["q"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listDecisions(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[stlDecisions].params(r)
+	if err == nil {
+		var page stlapi.DecisionPage
+		if page, err = s.cfg.STL.ListDecisions(r.Context(), stlapi.DecisionListQuery{PartyID: p["party_id"], OrderID: p["order_id"],
+			Status: p["status"], From: p["from"], Until: p["until"], Search: p["q"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listOrderResults(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[stlOrderResults].params(r)
+	if err == nil {
+		var page stlapi.OrderResultPage
+		if page, err = s.cfg.STL.ListOrderResults(r.Context(), stlapi.OrderResultListQuery{OrderID: p["order_id"], Status: p["status"],
+			From: p["from"], Until: p["until"], Search: p["q"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
 }
 
 // openingBalances answers GET /api/brant/v1/stl/opening_balances[?cutoff_at=<timestamp>][&after=][&limit=] (C10): a
@@ -259,4 +346,17 @@ var stlReads = []readRoute{
 		"A page of the opening items the caller sees — those whose owner (who recorded it) is within the caller's data scope — (receivables, payables, customer and supplier prepayments recorded at a cutoff), most recently changed first (an item changes when it is reversed), each with its source document, what was settled before the cutoff, what was open at it, what was applied since and what is open now. The first page (a request without after) also holds totals: those of the standing ones among all the items the query selects, not only the page's, per cutoff, kind and currency, oldest cutoff first (CN-AT16); a later page holds no totals. cutoff_at keeps the items of that cutoff (the instant exactly). The list is paged because nothing bounds how many items a cutoff holds — one per source document of the books it replaced; the first page derives every item it adds up, since STL stores no balance, so it takes longer the more items the query selects, and a later page derives only its own (?cutoff_at=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/stl/opening_balances/{id}", "stl.opening_balance.get", "stl",
 		"An opening item: its kind, cutoff, source document (amount, issued), party and order reference, what was settled before the cutoff and open at it, what was applied since and is open now, with its opening statement's receivable or payable or its opening fund record", []string{"id"}, false},
+	// The pages 客户信用 and 订单损益 (owner 2026-12-21, ui-reads-d).
+	{stlCustomerCredits, "stl.customer_credit.list", "stl",
+		"A page of the customers' credit — every customer whose credit a command made, to every holder of stl.read, as GET /stl/customers/{id}/credit answers it — most recently changed first (a customer's credit changes with every command on its limit requests, limit versions, reservations and decisions, whoever owns them), each with its row version, how many limit versions were published, the limit version in force at the page's checked_at (absent when none is: the credit policy's default limit applies), whether a limit request the caller sees awaits its decision, and when it was made and last changed; not the exposure, which the read by ID derives from every live reservation and open receivable and STL never stores. party_id narrows to one customer, limit_status keeps those with a limit in force now (in_force) or none (none), request_pending=true those with a limit request the caller sees awaiting its decision, q those whose customer ID contains the text (?party_id=, ?limit_status=, ?request_pending=, ?q=, ?after=, ?limit=)", nil, false},
+	{stlLimitRequests, "stl.credit_limit_request.list", "stl",
+		"A page of the credit limit requests the caller sees — those whose owner (who requested it) is within the caller's data scope, as the customer's credit lists them — most recently decided or requested first (an approval that does not yet decide it, the first of two above the top tier, moves its version and approvals but not its place), each as GET /stl/credit_limit_requests/{id} answers it: customer, state (requested, published, rejected), version, currency and amount with its sources, validity, credit policy, reason, who requested it and when, the approvals, who decided it, when and why, and the limit version it published. party_id and status narrow, from (included) and until (excluded) bound the request, q keeps those whose ID contains the text (?party_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
+	{stlLimitRequests + "/{id}", "stl.credit_limit_request.get", "stl",
+		"A credit limit request as the customer's credit lists it, with its customer: state, version, currency and amount with its sources and their evidence, validity, credit policy, reason, who requested it and when, the approvals, who decided it, when and why, and the limit version it published. NOT_FOUND, as one that does not exist, when its owner (who requested it) is outside the caller's data scope", []string{"id"}, false},
+	{stlReservations, "stl.credit_reservation.list", "stl",
+		"A page of the credit reservations the caller sees — those whose owner (who reserved it; for one carried over, the owner of the reservation it carries) is within the caller's data scope — most recently released, consumed or reserved first, each as GET /stl/credit_reservations/{id} answers it, its state judged at its checked_at (reserved at or after its expiry is expired). party_id, order_id (every revision of the order) and status (the stored one: reserved, consumed, released) narrow, from (included) and until (excluded) bound when it was reserved, q keeps those whose ID contains the text (?party_id=, ?order_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
+	{stlDecisions, "stl.credit_decision.list", "stl",
+		"A page of the credit decisions — the credit exceptions — the caller sees, those whose owner (who reserved the credit that opened it) is within the caller's data scope, most recently decided or opened first (an approval that does not yet decide it, the first of two above the top tier, moves its version and approvals but not its place), each as GET /stl/credit_decisions/{id} answers it with its approvals and the reservation it allowed, its state judged at its checked_at (an open or released decision no reservation used is expired at or after its expiry). party_id, order_id (every revision of the order) and status (the stored one: open, released, rejected) narrow, from (included) and until (excluded) bound when it was opened, q keeps those whose ID contains the text (?party_id=, ?order_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
+	{stlOrderResults, "stl.order_result.list", "stl",
+		"A page of the order results whose orders TRD shows the caller — exactly the results GET /stl/orders/{id}/result answers it: TRD's sight of the order (its quote's owner within the caller's data scope), not STL's data scope; a result of an order the caller does not read is never listed — most recently changed first (a result changes when it is reviewed, closed and reopened; it is made open, at version 0, by the first charge of its order or its first review). Each entry holds its state (open, reviewed, settled; a reopened result is open with a last closing that is reopened), version, last review, and last closing with the confirmed figures its snapshot stores in the result currency (net sales, credits, purchase cost, direct charges, result, margin), whether it closed a cancelled order's result, who closed it, when and why; not the live figures and close conditions, which the read by ID derives from TRD, FUL, PUR and STL, and not the order's customer. order_id and status narrow, from (included) and until (excluded) bound the last closing (a result never closed is then left out), q keeps those whose order ID contains the text. A page may hold fewer entries than asked for, or none, and still have next: results of orders the caller does not read are left out after the rows are read, and the reading on is bounded; keep paging while next is present (?order_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
 }

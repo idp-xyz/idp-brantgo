@@ -528,6 +528,10 @@ var apiViews = map[string]reflect.Type{
 	"/api/brant/v1/stl/opening_balances/{id}":  reflect.TypeFor[stlapi.OpeningView](),
 	// A payable adjustment by its ID (stl-read-followups).
 	"/api/brant/v1/stl/payable_adjustments/{id}": reflect.TypeFor[stlapi.PayableAdjustmentDetail](),
+	// The reads by ID of the pages 客户信用 and 订单损益 (ui-reads-d).
+	stlDecisions + "/{id}":                 reflect.TypeFor[stlapi.DecisionView](),
+	stlLimitRequests + "/{id}":             reflect.TypeFor[stlapi.LimitRequestDetail](),
+	"/api/brant/v1/stl/orders/{id}/result": reflect.TypeFor[stlapi.OrderResultView](),
 	// The reads by ID of CNX's page 报关.
 	cnxDeclarations + "/{id}": reflect.TypeFor[cnxapi.DeclarationView](),
 	cnxBundles + "/{id}":      reflect.TypeFor[cnxapi.BundleView](),

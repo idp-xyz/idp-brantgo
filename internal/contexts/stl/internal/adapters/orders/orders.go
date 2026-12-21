@@ -6,6 +6,7 @@ package orders
 
 import (
 	"context"
+	"slices"
 
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/application"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
@@ -19,7 +20,35 @@ type TRD struct {
 var (
 	_ application.Orders         = TRD{}
 	_ application.OrderRevisions = TRD{}
+	_ application.OrderSight     = TRD{}
 )
+
+// ReadableOrders asks TRD's OrderSightLookups, when the lookups it was given publish them, which of the orders ids the
+// caller reads, MaxOrderRefs at a time; otherwise it asks ResolveOrders, which decides the same with the orders' facts
+// (a draft is not readable then: no read STL answers by an order shows a draft's).
+func (t TRD) ReadableOrders(ctx context.Context, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for chunk := range slices.Chunk(ids, trdapi.MaxOrderRefs) {
+		if sight, ok := t.Lookups.(trdapi.OrderSightLookups); ok {
+			got, err := sight.ReadableOrders(ctx, chunk)
+			if err != nil {
+				return nil, err
+			}
+			for id, ok := range got {
+				out[id] = out[id] || ok
+			}
+			continue
+		}
+		orders, err := t.ResolveOrders(ctx, chunk)
+		if err != nil {
+			return nil, err
+		}
+		for id, o := range orders {
+			out[id] = out[id] || o.Status != application.OrderDraft
+		}
+	}
+	return out, nil
+}
 
 // ResolveOrderIncoterms asks TRD's OrderRevisionLookups (OrderRevisionRef v1, an active grant, no lock) for the
 // revisions bindings name and returns the Incoterm of each intact one whose hash is the binding's (S5R-D24); nothing
