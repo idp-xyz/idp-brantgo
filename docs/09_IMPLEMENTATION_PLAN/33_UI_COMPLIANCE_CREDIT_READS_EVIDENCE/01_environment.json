@@ -1,0 +1,218 @@
+{
+  "recorded_at": "2026-12-21T11:33:18Z",
+  "recorded_by": "Archive unit ui-reads-cd-docs. Documents only: it changed no Go file, test, migration, script, contract or AGENTS.md, opened no database and ran none of the gates recorded in 04_local_gates.md; those are the code units' runs as their reports and the ends of their logs give them, and the lead's on the merged tree as the lead gave them and the ends of the two logs the lead left in its scratchpad (cd-check.log, cd-integration.log) show. The archive unit ran gh to read pull request #40 and its runs, compared the OpenAPI file of 9d06d01 with that of d29b41a as JSON, wrote 02 with the lead's manifest script (which reproduces folders 31 and 32 byte for byte), and ran the archive builder, make allowlist and make check on its own commit.",
+  "archive_version": "1.32",
+  "archive_date": "2026-12-21",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20,
+    "go": "go version go1.26.8 linux/amd64"
+  },
+  "git": {
+    "branch": "ui/ui-reads-cd-docs",
+    "code_branches": {
+      "ui/ui-reads-c": {
+        "what": "CNX: the check list across orders, the four lists paged, 200 schemas of the reads the three pages open; PTY's two screening reads typed",
+        "commits": [
+          "d58617f",
+          "67b47b5",
+          "42a23dd",
+          "49e99bf",
+          "2c2d932",
+          "b2afeab",
+          "d679c2f",
+          "c590cf8",
+          "29e081a",
+          "550649c"
+        ],
+        "tip": "550649c1f1e65e6aa1c66eda1f122398e1a01bfe"
+      },
+      "ui/ui-reads-d": {
+        "what": "STL: five list reads and the limit request's read by ID, 200 schemas of two reads by ID; TRD's OrderSightSetLookups",
+        "commits": [
+          "f0f1069",
+          "8acaad9",
+          "0a8fece",
+          "9d9611b",
+          "b4fb9e4",
+          "817fdbc",
+          "5148875",
+          "0efdae5",
+          "01c5797",
+          "627c261",
+          "174507e"
+        ],
+        "tip": "174507e6e5f9e06baf639ede814df9b2acab5856"
+      }
+    },
+    "tree_commit_when_recorded": "9d06d01944acb4e615ffeb403bf5290e4b42b64a",
+    "tree_is": "9d06d01: the lead's merge of ui/ui-reads-d (174507e) into ui/ui-reads-c (550649c); no textual conflict; the contract regenerated with go run ./tools/openapigen is identical to the merged one (as the lead gave it)",
+    "base": "d29b41a655a01e341d7297ebd5000fbc633402cd",
+    "base_is": "main, the merge of pull request #40 (the AI executor fix, archive V1.31); both branches start from it",
+    "on_main": false,
+    "pushed": false,
+    "repository": "idp-xyz/idp-brantgo"
+  },
+  "decisions": {
+    "owner_2026_12_21": "做缺读取接口的那几个页面 (the pages 客户信用, 订单损益, 出口许可, 退税 and 贸易合规, which the lead's handoff of 2026-12-16, the one that recommended the AI concurrency failure first, listed among the other open items as lacking reads)",
+    "lead_on_the_units_open_points": [
+      "the purchase invoice entry's supplier_name becomes supplier.name (no caller found)",
+      "derived members are kept where the old lists had them (a licence's usage and state, an opening item's view)",
+      "a check entry shows the latest evaluation and decision, with current_evaluation_id and current_decision_id saying whether they are current",
+      "invoice money stays the decimal text the invoice states, with currency_code and minor_units"
+    ],
+    "lead_after_the_review_of_ui_reads_d": [
+      "TRD publishes OrderSightSetLookups.ReadableOrderSet (every order the caller reads: All, or these order IDs) and STL's order_result.list filters by it in SQL, failing closed without it",
+      "the customer credit list drops the instants of credit commands and is ordered by the latest limit version's publication; an order result's updated_at is given only once it was reviewed"
+    ]
+  },
+  "reads": {
+    "new": [
+      "cnx.trade_compliance.list GET /cnx/trade_compliance_checks (audit trade_compliance.list, cnx.read; sight as trade_compliance.get: the opener within the caller's data scope)",
+      "stl.customer_credit.list GET /stl/customer_credits (every root with row version > 0 to every holder of stl.read)",
+      "stl.credit_limit_request.list GET /stl/credit_limit_requests (the requester's data scope)",
+      "stl.credit_limit_request.get GET /stl/credit_limit_requests/{id} (the same; unseen and missing are the same NOT_FOUND at /id)",
+      "stl.credit_reservation.list GET /stl/credit_reservations (the reserver's data scope)",
+      "stl.credit_decision.list GET /stl/credit_decisions (the data scope of whoever ran the credit.reserve that opened it)",
+      "stl.order_result.list GET /stl/order_results (TRD's sight of the order, as order_result.get)"
+    ],
+    "cnx_lists_changed_same_ids": [
+      "cnx.export_license.list",
+      "cnx.purchase_invoice.list",
+      "cnx.tax_refund_case.list",
+      "cnx.tax_opening.list"
+    ],
+    "catalogue": "185 reads (178 before)",
+    "context_map": "the seven reads registered; R32 TRD->STL names OrderSightSetLookups beside OrderCommercialSnapshot v1; make allowlist changed only the header's hash. The Context Map's read entries carry no description, so the four CNX lists that are now paged keep their entries unchanged",
+    "openapi": "against d29b41a: 627 paths (620 before), 7 added, 15 changed (13 CNX and PTY: the four lists' parameters, responses and summaries, nine reads' 200 responses and, for three, their query parameter; 2 STL reads by ID: their 200 response), nothing removed, components identical; SHA-256 b302bf82b732ca7da51281644a119ffbb838b174143c66af10c81d9fb302daa6 (compared as JSON by the archive unit)",
+    "without_a_schema_now": [
+      "GET /stl/order_accounts/{id}/payment_plan_reviews",
+      "GET /cnx/certificates/{id}/applicability",
+      "GET /pty/parties/{id}/trading_profile"
+    ]
+  },
+  "main": {
+    "pull_request": 40,
+    "title": "AI executor: a send is verified by its own reconciliation; archive V1.31",
+    "pr_branch": "fix/ai-verify-after-send",
+    "pr_head": "d7fb42ee8836078ba07601b89056a7a417b4e705",
+    "pr_head_is": "archive V1.31 on the code tip 3738a8c",
+    "pr_checks": "32 of 32 SUCCESS",
+    "merged_at": "2026-12-21T08:49:03Z",
+    "merge_commit": "d29b41a655a01e341d7297ebd5000fbc633402cd",
+    "branch_runs_on_d7fb42e": {
+      "push": "50760796855, attempt 1, success, 16 of 16 (2026-12-21T08:31:16Z to 08:41:12Z)",
+      "pull_request": "50760808211, attempt 1, success, 16 of 16 (2026-12-21T08:31:20Z to 08:46:17Z)"
+    },
+    "push_run": "50763594679, attempt 1, completed, success, 16 of 16 (2026-12-21T08:49:06Z to 08:59:01Z)",
+    "what": "the AI executor fix (fix/ai-verify-after-send at 3738a8c) and archive V1.31",
+    "demo": "the lead upgraded the demo to d29b41a afterwards (no migration); the archive unit did not look at the demo"
+  },
+  "gates_by": {
+    "lead_on_9d06d01": "2026-12-21, container brant-pg16-cd (PostgreSQL 16.12, port 58897, max_connections 100, created by scripts/dev-postgres.sh, removed afterwards): CI=true make check exit 0, golangci-lint 0 issues, dependency-check no violations (89 allowlisted context relationships); CI=true make integration PG_PORT=58897 SHARDS=4 exit 0, 11:06:40Z to 11:18:10Z, internal/bootstrap all 1087 tests passed each exactly once (280 + 267 + 262 + 278), 222 other packages exit 0, wall 11m30s",
+    "ui_reads_c": "container brant-pg16-rdc (port 56891, 100 connections): on b2afeab check 0, integration 1080 (276 + 267 + 259 + 278) + 222, 20m15s; on 29e081a integration failed in 3 existing tests (minor_units 0 on a case without amounts), fixed in 550649c; on 550649c check 0, integration 1081 (277 + 267 + 259 + 278) + 222, 10m55s",
+    "ui_reads_d": "container brant-pg16-rdd (port 56892, later 56894, 100 connections): on 0efdae5 check 0, integration 1077 (277 + 265 + 258 + 277) + 222, 19m33s; on 627c261 check 0, integration 1079 (278 + 265 + 259 + 277) + 222, 12m38s; on 174507e check 0 and the six TestRd* integration tests pass (no full run, as the lead asked)"
+  },
+  "reviews": {
+    "ui_reads_c_on_b2afeab": "one round by an independent read-only agent (not a person): no correctness or visibility bug; low: per-entry queries in the licence, check and opening lists, licence validity bounds untested, minor units missing beside *_minor amounts, the licence number filter's wording; all four handled in d679c2f, c590cf8, 29e081a, 550649c (first page of 200 at about 3,000 rows, median of 7: checks 96 -> 26 ms, licences 90 -> 9 ms, openings 79 -> 6 ms). No re-review of that fix round is recorded in the handover",
+    "ui_reads_d_on_0efdae5": "one round by an independent read-only agent (not a person): medium, order_result.list judged TRD's sight after its SQL and a filtered scan that reached listquery.ScanRows returned a cursor naming a result of an order the caller cannot read (shown with a probe); low, the customer credit entry and the list's order exposed the instant of a colleague's credit command; fixed as the lead decided in 01c5797 and 627c261",
+    "ui_reads_d_rereview_of_627c261": "the fix correct, nothing leaking; one test gap (with the sort key set back to updated_at both order result tests still passed), closed in 174507e (test file only)"
+  },
+  "operator_note": "cnx/000013 (six indexes on trade_compliance_check, export_license, purchase_invoice, tax_refund_case (two) and tax_opening) and stl/000014 (six indexes on credit_limit_request, credit_reservation (two), credit_decision, order_result and order_result_snapshot) create indexes only, plain CREATE INDEX: a file runs in one transaction, so its tables stay closed to writes until all its indexes are built and the file commits; reads go on; no column and no grant change. stl/000014 was edited in place twice in its unit; only the code unit's container applied the earlier versions; the demo database (at d29b41a) was not migrated to these branches.",
+  "migrations_sha256": {
+    "migrations/cnx/000013_cnx_compliance_tax_listing.sql": "cec9e496eb48b042e43ee4c02f5ba4101b8dc86b88b31eafdce0da81eee7a8ba",
+    "migrations/stl/000014_stl_credit_result_listing.sql": "ccf3497aac636694edd4fe085c321ac1ca8c62f83c4999d46806361022abda54"
+  },
+  "open": [
+    "TRD's readable order set is recomputed on every page with sequential scans: 26-27 ms at 100,000 orders; no index on the quote's owner (a later TRD migration, or caching the set across the pages of one reading)",
+    "the customer credit list sorts the company's roots on every page: about 10 ms at 20,000; no index can serve an order that spans two tables",
+    "CNX filters on values that are not columns (an invoice's supplier and issue date, a check's latest evaluation, a case's tax period, a licence's state and validity) and every q walk the company's listing index; no expression or partial index; not measured on large data",
+    "reads still without a schema: STL payment plan reviews, CNX certificate applicability, PTY trading profile; the three per-object compliance and screening lists are not paged",
+    "what the pages cannot show yet: names (IDs only); a screening list across parties; an invoice's per-match state and per-line evidence balance and a case's differences in the lists; opening items by period beyond the exact cutoff; checks by state now or licence required, licences by holder or end user; a customer's exposure, used and available in the list; live order result figures and close conditions in the list, results of orders without a result row, the order's customer; credit objects and order results take no document numbers; the sort cannot be chosen"
+  ],
+  "not_executed": [
+    "GitHub Actions on the code branches, the merged tree or this version (nothing was pushed)",
+    "any gate by the archive unit itself except the archive builder, make allowlist and make check on its own commit",
+    "make ai-eval (no AI package touched: git diff --stat d29b41a 9d06d01 -- internal/ai is empty)",
+    "make race",
+    "make ai-eval-live",
+    "make eer-live",
+    "load",
+    "a re-review of ui-reads-c's fix round (none recorded)",
+    "a full integration run on 174507e by its unit (the lead's run on 9d06d01 covers it)"
+  ],
+  "source_manifest": {
+    "file": "02_go_source_manifest.txt",
+    "files": 1812,
+    "go_files": 1641,
+    "sql_files": 164,
+    "against_32_AI_VERIFY_AFTER_SEND_EVIDENCE": {
+      "changed": [
+        "cmd/brant-migrate/main_test.go",
+        "internal/bootstrap/cnx_invoice_integration_test.go",
+        "internal/bootstrap/cnx_license_integration_test.go",
+        "internal/bootstrap/cnx_opening_integration_test.go",
+        "internal/contexts/cnx/api/api.go",
+        "internal/contexts/cnx/api/invoice.go",
+        "internal/contexts/cnx/api/license.go",
+        "internal/contexts/cnx/api/opening.go",
+        "internal/contexts/cnx/api/taxrefund.go",
+        "internal/contexts/cnx/internal/adapters/postgres/invoices.go",
+        "internal/contexts/cnx/internal/adapters/postgres/licenses.go",
+        "internal/contexts/cnx/internal/adapters/postgres/openings.go",
+        "internal/contexts/cnx/internal/adapters/postgres/store.go",
+        "internal/contexts/cnx/internal/adapters/postgres/taxcases.go",
+        "internal/contexts/cnx/internal/application/application.go",
+        "internal/contexts/cnx/internal/application/invoice_queries.go",
+        "internal/contexts/cnx/internal/application/license_queries.go",
+        "internal/contexts/cnx/internal/application/lists.go",
+        "internal/contexts/cnx/internal/application/opening.go",
+        "internal/contexts/cnx/internal/domain/taxrefund/taxrefund.go",
+        "internal/contexts/stl/internal/adapters/orders/orders.go",
+        "internal/contexts/stl/internal/adapters/postgres/store.go",
+        "internal/contexts/stl/internal/application/application.go",
+        "internal/contexts/stl/internal/application/ports.go",
+        "internal/contexts/stl/module.go",
+        "internal/contexts/trd/api/order_guard.go",
+        "internal/contexts/trd/internal/adapters/postgres/lists.go",
+        "internal/contexts/trd/internal/application/order.go",
+        "internal/contexts/trd/module.go",
+        "internal/transport/httpapi/china.go",
+        "internal/transport/httpapi/china_invoice_test.go",
+        "internal/transport/httpapi/china_license_test.go",
+        "internal/transport/httpapi/lists.go",
+        "internal/transport/httpapi/openapi.go",
+        "internal/transport/httpapi/settlement.go"
+      ],
+      "added": [
+        "internal/bootstrap/cnx_check_list_integration_test.go",
+        "internal/bootstrap/cnx_license_list_integration_test.go",
+        "internal/bootstrap/cnx_tax_list_integration_test.go",
+        "internal/bootstrap/compliance_tax_read_schema_integration_test.go",
+        "internal/bootstrap/stl_credit_list_integration_test.go",
+        "internal/bootstrap/stl_credit_result_read_schema_integration_test.go",
+        "internal/bootstrap/stl_result_list_integration_test.go",
+        "internal/bootstrap/trd_order_sight_set_integration_test.go",
+        "internal/contexts/cnx/api/lists_compliance_tax.go",
+        "internal/contexts/cnx/api/lists_compliance_tax_test.go",
+        "internal/contexts/cnx/internal/adapters/postgres/lists_compliance_tax.go",
+        "internal/contexts/cnx/internal/application/lists_compliance_tax.go",
+        "internal/contexts/stl/api/credit_lists.go",
+        "internal/contexts/stl/api/credit_lists_test.go",
+        "internal/contexts/stl/internal/adapters/orders/orders_test.go",
+        "internal/contexts/stl/internal/adapters/postgres/credit_lists.go",
+        "internal/contexts/stl/internal/adapters/postgres/result_lists.go",
+        "internal/contexts/stl/internal/application/credit_lists.go",
+        "internal/transport/httpapi/china_compliance_tax.go",
+        "internal/transport/httpapi/china_compliance_tax_test.go",
+        "internal/transport/httpapi/credit_lists_test.go",
+        "migrations/cnx/000013_cnx_compliance_tax_listing.sql",
+        "migrations/stl/000014_stl_credit_result_listing.sql"
+      ],
+      "removed": []
+    }
+  }
+}

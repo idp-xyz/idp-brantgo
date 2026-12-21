@@ -1582,6 +1582,42 @@
           "route": "GET /api/brant/v1/stl/payable_adjustments/{id}",
           "permission": "stl.read",
           "audited": true
+        },
+        {
+          "name": "stl.customer_credit.list",
+          "route": "GET /api/brant/v1/stl/customer_credits",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.credit_limit_request.list",
+          "route": "GET /api/brant/v1/stl/credit_limit_requests",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.credit_limit_request.get",
+          "route": "GET /api/brant/v1/stl/credit_limit_requests/{id}",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.credit_reservation.list",
+          "route": "GET /api/brant/v1/stl/credit_reservations",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.credit_decision.list",
+          "route": "GET /api/brant/v1/stl/credit_decisions",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.order_result.list",
+          "route": "GET /api/brant/v1/stl/order_results",
+          "permission": "stl.read",
+          "audited": true
         }
       ],
       "invariants": [
@@ -1804,6 +1840,12 @@
         {
           "name": "cnx.tax_refund_case.get",
           "route": "GET /api/brant/v1/cnx/tax_refund_cases/{id}",
+          "permission": "cnx.read",
+          "audited": true
+        },
+        {
+          "name": "cnx.trade_compliance.list",
+          "route": "GET /api/brant/v1/cnx/trade_compliance_checks",
           "permission": "cnx.read",
           "audited": true
         },
@@ -2388,7 +2430,7 @@
       "to": "STL",
       "pattern": "OHS",
       "fact": "订单商业快照与付款计划（不生成应收）",
-      "contract": "OrderCommercialSnapshot v1（草稿与生效订单；付款阶段、金额与信用部分）；订单行的封存核价成本 CostMinor（未承诺行的预计成本，S5R-D33）与订单修订的 Incoterm（费用承担核对，S5R-D24，经 OrderRevisionRef v1）；订单条款自 S7-03 起含 DeliveryTolerance 与 OverShipmentAllowanceMinor（溢装增量的最坏情形金额，仅在大于 0 时给出；credit.reserve 与结转按信用部分加该金额占用）",
+      "contract": "OrderCommercialSnapshot v1（草稿与生效订单；付款阶段、金额与信用部分）；订单行的封存核价成本 CostMinor（未承诺行的预计成本，S5R-D33）与订单修订的 Incoterm（费用承担核对，S5R-D24，经 OrderRevisionRef v1）；订单条款自 S7-03 起含 DeliveryTolerance 与 OverShipmentAllowanceMinor（溢装增量的最坏情形金额，仅在大于 0 时给出；credit.reserve 与结转按信用部分加该金额占用）；OrderSightSetLookups（进程内查找 ReadableOrderSet：调用者读得到的订单作为一个集合——数据范围是公司时答“全部”，否则答所属报价的所有人在调用者数据范围之内（本人或本团队）的订单 ID；判定与 OrderSightLookups 逐单回答的、OrderCommercialSnapshot v1 的查找回答哪些订单的相同——有效授权、订单所属报价在调用者数据范围之内——在 TRD 的一条语句里以 TRD 的 executor 计算，不加锁，在 STL 的事务之前问；STL 的 order_result.list 把这个集合放进自己的查询，STL 的端口不给它时读取失败（不退回逐行判定）；草稿订单也在集合里，草稿没有经营结果行；没有 HTTP 路由；档案 V1.32，本机分支 ui/ui-reads-d，写入时不在 main）",
       "authority": "TRD",
       "risk": "付款计划被当作应收或到账",
       "contractStatus": "DESIGN",

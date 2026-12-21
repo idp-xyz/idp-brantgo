@@ -247,7 +247,7 @@ foot: Engineering Contracts V0.1 · 2026-11-06 · 主档案 V1.0
 
 STL 没有已有的回答改变：按 ID 的读取只是多了 schema，`/stl/opening_balances` 仍不分页（档案 V1.30 起分页，见 7.3）。
 
-**有了 200 响应 schema 的读取**：STL 13 条——`customers/{id}/credit`、`credit_reservations/{id}`（以前就有）、`settlement_statements/{id}`、`receivables/{id}`、`payables/{id}`、`fund_records/{id}`、`applications/{id}`、`credit_notes/{id}`、`charges/{id}`、`order_accounts/{id}`、`orders/{id}/settlement`、`opening_balances`、`opening_balances/{id}`——加六条列表；CNX：`trade_compliance_checks/{id}`、`orders/{id}/trade_compliance`（以前就有）、`declaration_cases/{id}`、`document_bundles/{id}`、`certificates/{id}`，加三条列表。档案单元对照 V1.28 的尖端 `b03ab10` 按 JSON 比较过 OpenAPI：多了六条 STL 路径，改了 17 条（三条 CNX 列表的参数、响应与摘要，十四条按 ID 读取的 200 响应），没有删掉的，组件不变。**还没有 schema 的**：STL 的 `credit_decisions/{id}`、`order_accounts/{id}/payment_plan_reviews`、`orders/{id}/result`；CNX 的 `regulations/{id}/trade_compliance`、`programme_lists/{id}/trade_compliance`、`export_licenses`（与 `/{id}`）、`shipments/{id}/export_license`、`purchase_invoices`（与 `/{id}`）、`tax_refund_cases`（与 `/{id}`）、`certificates/{id}/applicability`、`tax_openings`（与 `/{id}`）——其中的列表也仍不分页。
+**有了 200 响应 schema 的读取**：STL 13 条——`customers/{id}/credit`、`credit_reservations/{id}`（以前就有）、`settlement_statements/{id}`、`receivables/{id}`、`payables/{id}`、`fund_records/{id}`、`applications/{id}`、`credit_notes/{id}`、`charges/{id}`、`order_accounts/{id}`、`orders/{id}/settlement`、`opening_balances`、`opening_balances/{id}`——加六条列表；CNX：`trade_compliance_checks/{id}`、`orders/{id}/trade_compliance`（以前就有）、`declaration_cases/{id}`、`document_bundles/{id}`、`certificates/{id}`，加三条列表。档案单元对照 V1.28 的尖端 `b03ab10` 按 JSON 比较过 OpenAPI：多了六条 STL 路径，改了 17 条（三条 CNX 列表的参数、响应与摘要，十四条按 ID 读取的 200 响应），没有删掉的，组件不变。**还没有 schema 的**：STL 的 `credit_decisions/{id}`、`order_accounts/{id}/payment_plan_reviews`、`orders/{id}/result`；CNX 的 `regulations/{id}/trade_compliance`、`programme_lists/{id}/trade_compliance`、`export_licenses`（与 `/{id}`）、`shipments/{id}/export_license`、`purchase_invoices`（与 `/{id}`）、`tax_refund_cases`（与 `/{id}`）、`certificates/{id}/applicability`、`tax_openings`（与 `/{id}`）——其中的列表也仍不分页。（档案 V1.32 起除 STL 的付款计划复核与 CNX 的 `certificates/{id}/applicability` 之外都有了 schema，这些列表也分页，见 7.4。）
 
 **响应 schema 的生成规则**（`internal/transport/httpapi/openapi.go`；档案此前没有写下来）：一条读取的 200 schema 从它的 api 结构生成，按读取写出的样子——没有值的成员不出现，只有按值的结构成员即使是空的也写出（所以 schema 不要求它的任何成员），列表的元素与指针后面的成员为空时不出现、保留必需的 `id`；schema 是封闭的（不允许未命名的成员），文本至少一个字符，时间是 `date-time`。本单元加的三条：
 
@@ -263,8 +263,8 @@ STL 没有已有的回答改变：按 ID 的读取只是多了 schema，`/stl/op
 
 - STL 列表里的余额：要决定存下或推出。
 - 名字而不是 ID：对方、订单、SKU 都只给 ID（名字在 PTY、TRD 的读取里，按它们自己的可见性）。
-- 没有核销、应付调整（也没有按 ID 读一份应付调整）、订单账户与付款计划复核的列表；`orders/{id}/result`、`credit_decisions/{id}`、付款计划复核没有类型；期初余额不分页。（档案 V1.30 起应付调整有按 ID 的读取、期初余额分页，见 7.3；列表的缺口照旧。）
-- CNX 的其他列表（许可证、采购发票、退税案、退税开立、合规）仍不分页、没有类型；不能按海关报关单号精确过滤或按出口日期过滤（用 `q`）；单证包没有出运；证书不能按状态或有效期过滤。
+- 没有核销、应付调整（也没有按 ID 读一份应付调整）、订单账户与付款计划复核的列表；`orders/{id}/result`、`credit_decisions/{id}`、付款计划复核没有类型；期初余额不分页。（档案 V1.30 起应付调整有按 ID 的读取、期初余额分页，见 7.3；档案 V1.32 起 `orders/{id}/result` 与 `credit_decisions/{id}` 有了类型，信用决定与经营结果有了列表，见 7.4；其余列表的缺口照旧。）
+- CNX 的其他列表（许可证、采购发票、退税案、退税开立、合规）仍不分页、没有类型（档案 V1.32 起分页、有类型，合规检查有了跨订单的列表，见 7.4）；不能按海关报关单号精确过滤或按出口日期过滤（用 `q`）；单证包没有出运；证书不能按状态或有效期过滤。
 - `certificate.get` 对一份与哈希相符却读不成修订的存档答 503（传输层的 `UNAVAILABLE`），不是拒绝——早于这个单元。
 - 一致性测试按结构的成员名集合认结构：STL 31 个、CNX 45 个 schema 成员没有任何回答持有（多是只有真实的 FUL、TRD 或 CNX 采购发票才给的），它们的 schema 与检过的成员按同样的规则生成，没有对照真实的回答。
 - 什么都不匹配的 `q` 要走公司的整个列表索引（代码单元在 20 万行上量到 37 ms，评审者 137 ms）：包含搜索没有自己的索引。
@@ -301,6 +301,70 @@ STL 没有已有的回答改变：按 ID 的读取只是多了 schema，`/stl/op
 - 订单结算位置没有对照 TRD 的订单可见性（`order_result.get` 用的那条），与账户读取一样。
 
 门禁与证据见 [31_STL_READ_FOLLOWUPS_EVIDENCE](../09_IMPLEMENTATION_PLAN/31_STL_READ_FOLLOWUPS_EVIDENCE/README.md)。
+
+### 7.4 贸易合规、出口许可、退税与进项发票、客户信用、订单损益的读取（2026-12-21，档案 V1.32；本机分支 `ui/ui-reads-c` 与 `ui/ui-reads-d`，主导者合并为 `9d06d01`，写入时不在 `main`）
+
+主导者 2026-12-16 收尾时（档案 V1.30 之后；建议先查 AI 并发问题的同一份交接）列的其他待办里有“客户信用、订单损益、出口许可、退税、贸易合规这几个页面（缺读取接口）”；负责人 2026-12-21 说：“做缺读取接口的那几个页面”。两个后端单元同时在 `main` `d29b41a` 上做，各用自己的工作树与 100 个连接的 PostgreSQL 16 容器：`ui-reads-c`（CNX 与 PTY 筛查读取的 schema；十个提交，`d58617f` 至 `550649c`）与 `ui-reads-d`（STL，加 TRD 的一个进程内查找；十一个提交，`f0f1069` 至 `174507e`）。主导者把两条分支合并为 `9d06d01`（没有文本冲突，契约重新生成与合并的相同），本节在那之上。写入时没有推送、不在 `main`、没有远程运行。没有改写路由、命令、权限、岗位模板或状态机；`internal/ai/` 与 `main` 逐字节相同。
+
+**七条新读取**（读取目录共 185 条）。都是记入审计的读取（审计名是 operationId 去掉上下文前缀），权限是已有的 `cnx.read` 与 `stl.read`，人、AI 与系统身份都可以读；十五个人工岗位模板都持有这两项与 `pty.read`，`ai_q01_agent` 只持有 `pty.read`。列表的共同约定同 7.2：`after`、`limit`（默认 50、最多 200），最后一页没有 `next`，空页是 `{"ok":true}`；时间段含 `from`、不含 `until`，是 `date-time`（采购发票的是日期）；上下文拒绝的查询记入审计，传输层先拒绝的答 422、不记审计；闭集合的过滤在契约里带 `enum`，取值来自上下文自己的集合。
+
+| 路由 | 读取（operationId） | 看见的规则（从按 ID 读取读出来的） | 顺序 | 主要过滤 |
+|---|---|---|---|---|
+| `GET /cnx/trade_compliance_checks` | `cnx.trade_compliance.list` | 开立人（表强制所有人就是开立人）在调用者的数据范围之内，同 `trade_compliance.get` | 最后改动倒序（每次评估、决定、重开都改动） | 存下的状态（pending、clear、blocked）、最新评估的结论（no_match、match、incomplete）、订单、法规、国别项目名单（`list_code`）、开立时间段、`q`（检查或订单 ID） |
+| `GET /stl/customer_credits` | `stl.customer_credit.list` | 公司里每个持有 `stl.read` 的人看见每个由命令建出的客户信用根（行版本 > 0），同 `customer_credit.get` | 最新额度版本的发布时间倒序，没有版本的在后，各组按客户 ID 倒序 | 客户、`limit_status`（`in_force`、`none`）、`request_pending=true`（调用者看得见的待决申请）、`q` |
+| `GET /stl/credit_limit_requests` | `stl.credit_limit_request.list` | 申请人在调用者的数据范围之内 | 决定时间，否则申请时间，倒序 | 客户、状态（requested、published、rejected）、申请时间段、`q` |
+| `GET /stl/credit_limit_requests/{id}` | `stl.credit_limit_request.get`（一份额度申请第一次有自己的读取） | 同上；看不见的与不存在的答同样的 `NOT_FOUND`（在 `/id`） | — | — |
+| `GET /stl/credit_reservations` | `stl.credit_reservation.list` | 占用人在调用者的数据范围之内（承接来的占用沿用原占用的所有人） | 释放，否则消耗，否则占用时间，倒序 | 客户、订单（每个修订）、存下的状态（reserved、consumed、released）、占用时间段、`q` |
+| `GET /stl/credit_decisions` | `stl.credit_decision.list`（信用例外） | 开立它的那次 `credit.reserve` 的执行人在调用者的数据范围之内 | 决定时间，否则开立时间，倒序 | 客户、订单、存下的状态（open、released、rejected）、开立时间段、`q` |
+| `GET /stl/order_results` | `stl.order_result.list` | **TRD 对订单的可见性**（订单所属报价的所有人在调用者的数据范围之内），不是 STL 的数据范围，同 `order_result.get` | 最后一次复核、关闭或重开的时间倒序；从未复核的（版本 0）排在后面；再按订单 ID 倒序 | 订单、状态（open、reviewed、settled，存下的）、**最后一次关闭**的时间段（从未关闭的不在任何时间段里）、`q` |
+
+**四条 CNX 列表名字不变，变成分页列表**：`cnx.export_license.list`（`GET /cnx/export_licenses`：许可证**现在**的状态 `state`——valid、expired、not_yet_valid，在读这一页的时刻按有效期判定，起含止不含——号码（精确；号码只在签发机关之内唯一，所以可能找到几个签发机关的）、目的国（模式 `^[A-Z]{2}$`）、出运（分配给这次出运或它的出口批次）、有效期与时间段**有重叠**、`q`）；`cnx.purchase_invoice.list`（`GET /cnx/purchase_invoices`：状态、种类、红蓝、供应商、号码、采购承诺（匹配到它的一行）、开票日的日期段、`q`）；`cnx.tax_refund_case.list`（`GET /cnx/tax_refund_cases`：SM-CNX-TAXCASE 的九个状态、出口批次、订单、税期 `YYYY-MM`（最新一次拟申报的期间）、出口日期的时间段、`q`）；`cnx.tax_opening.list`（`GET /cnx/tax_openings`：种类、截止时刻（精确）、采购发票、退税案、来源单据、`q`）。许可证、采购发票、退税案与期初退税材料对公司里每个持有 `cnx.read` 的人都是全公司的（按 ID 读取就是这样），所以本人或团队范围的人也列出公司的全部；只有合规检查因人而异。
+
+**测试**：每条列表都按性质测过——对 8 到 12 个调用者（写的人、本人与团队范围的读者、另一家公司、一个团队的 AI 身份、系统身份、另一个租户），列表恰好列出按 ID 读取会回答的那些；一项与按 ID 读取逐成员相同（或是它的视图）；过滤单独与合起来；过滤不放宽可见性；翻页时有对象改动或新建；拒绝的查询记入审计；没有读取权限答 `PERMISSION_DENIED`。变异（去掉合规检查的 `Sees`、去掉信用列表与待决申请的所有人条件、让订单损益列出看不见的结果）都让测试失败。经 HTTP 的一致性测试让每个回答满足它的 200 schema（封闭的：不多、不缺、类型都对）。
+
+**一项里有什么**（成员全文见契约；与按 ID 读取的关系）：
+
+- 合规检查：订单与它绑定的修订和哈希、存下的状态，以及在 `checked_at` 由 TradeComplianceGuard v1 判定的 `state` 与 `reason`（`order_checks` 给的那种推出，一页一条语句）；**最新的**评估（结论、法规与修订、所用名单的版本与内容哈希、评估人与时间、有效期）与最新的决定，不只是当前的——重开之后检查没有当前的评估与决定，页面仍要看到上次的结论，`current_evaluation_id`／`current_decision_id` 说明它们是不是当前的（主导者定）；重开的次数与最近一次重开。列表读评估行的列，不解封评估文件；按 ID 读取解封它，对不完整的答 `REFERENCE_INVALID`，表的约束让两者只在数据库被应用之外改动时才不同。
+- 许可证：条款、货物（SKU 规格或管制分类）、最终用户、登记人与时间、`state`，以及与按 ID 读取同一函数推出的用量（许可与已分配、可用的数量与金额）与分配数；`currency` 带 `minor_units`。
+- 采购发票：已核实就是核实后的事实，否则是候选事实（`verified` 说明是哪一种）；**供应商是 `supplier {party_id, name, tax_id}`，原来的 `supplier_name` 改为 `supplier.name`**（主导者定：没有找到调用者）；金额是发票上写的十进制文本，带 `currency_code` 与 `minor_units`（主导者定：CNX 不为发票存最小单位，换算就是计算）；行数、匹配到的采购承诺、红蓝关系、决定。逐个匹配的状态与逐行的凭证余额只在按 ID 读取里。
+- 退税案：出口批次与第几次、订单、出口日期、是否期初、政策与退税方式、税期，`amounts` 是每个阶段最新的金额（预计、拟申报、核准、抵减、到账，`*_minor` 加币种与 `minor_units`）；两个差额只在按 ID 读取里。退税案没有对方，也没有我方编号（CNX 只给报关资料编号）。
+- 期初退税材料：每项就是按 ID 读取的视图，和以前一样；它从不改动，所以按记录时间排序。
+- 客户信用：额度版本数、**现在生效的额度**（按 ID 读取的 `LimitVersionView`）、有没有调用者看得见的待决申请、最新额度版本的发布时间 `latest_published_at`。**没有敞口**：STL 不存它（S5 计划 D-3），`customer_credit.get` 从每一份在效占用（不论是谁的）与每一笔未结应收推出并折成额度币种；在列表里求和要么越过调用者的视野，要么与按 ID 读取的数字不同。
+- 额度申请、占用、信用决定：一项就是按 ID 读取的视图（申请多一个客户），`state` 与 `checked_at` 在读这一页时判定（到期而未用的占用或决定是 `expired`）；页面看 `state`，不看 `status`。
+- 订单损益：状态、版本、最后一次复核（谁、何时）、最后一次关闭（谁、何时、原因、是否已重开）与那次关闭封存的已确认数字（净销售、贷项、销售成本、直接费用、结果与毛利率，结果币种与 `minor_units`）。**实时**的数字与关闭条件只在 `GET /stl/orders/{id}/result`（要跨 TRD、FUL、PUR、POL 与 STL 推出）。没有经营结果行的订单（还没有费用、也没有复核）不在列表里，`order_result.get` 照样回答它。
+
+**订单损益怎样看见**（评审之后，主导者定）：TRD 在 `trd/api` 发布进程内查找 `OrderSightSetLookups.ReadableOrderSet`——调用者读得到的订单作为一个集合：公司范围的调用者答“全部”，否则答所属报价的所有人在调用者数据范围之内（本人或本团队）的订单 ID，判定与 `OrderCommercialSnapshot v1` 的查找相同（有效授权、报价在数据范围之内），在 TRD 的一条语句里以 TRD 的 executor 计算、不加锁。STL 先不记审计地查一次 `stl.read`（没有它就不去问 TRD），然后在审计的读取之前问 TRD 要这个集合，把它放进自己的查询（“全部”时没有订单条件，否则 `order_id = ANY`），是普通的按键翻页。**调用者读不到的订单的结果从不被读、被数或写进游标。** TRD 明确拒绝调用者时答空页；STL 的端口不给这个集合、或问不到 TRD 时读取失败，不退回逐行判定。Context Map 的 R32（TRD→STL）在 `OrderCommercialSnapshot v1` 旁登记了这个查找；STL 不再用 `OrderSightLookups`（R19 上给 PUR 的那个）。白名单只改了表头的哈希。
+
+**有了 200 响应 schema 的已有读取**（回答没有变，个别多了成员，见下）：CNX 的 `export_licenses/{id}`、`shipments/{id}/export_license`、`purchase_invoices/{id}`、`tax_refund_cases/{id}`、`tax_openings/{id}`、`regulations/{id}/trade_compliance`、`programme_lists/{id}/trade_compliance`（后两条还写明了它们本来就接受的 `revision`、`version`）；PTY 的 `parties/{id}/screening` 与 `screenings/due`（写明 `at`）；STL 的 `credit_decisions/{id}` 与 `orders/{id}/result`。现在 STL、CNX、PTY 各只剩一条读取没有 schema：`order_accounts/{id}/payment_plan_reviews`、`certificates/{id}/applicability`、`parties/{id}/trading_profile`。档案单元对照 `main` `d29b41a` 按 JSON 比较过 OpenAPI：620 条路径变为 627 条，多了 7 条，改了 15 条（CNX 与 PTY 13 条，STL 2 条），没有删掉的，组件不变。响应 schema 的生成规则（7.2）多一条：按对象的列表读取，所有者成员不是 ID 时写明它的格式（`memberOwnerFormats`；现在只有 `screenings/due` 的 `at`，`date-time`）。
+
+**对已有调用者的变化**（只在 CNX；找到的调用者只有传输层与测试，工作台只调用采购发票的按 ID 读取）：
+
+1. 四条列表不带查询时给前 **50** 个与 `next`，不是全部。
+2. 顺序是最后**改动**倒序（`updated_at`，再按 ID 倒序），期初退税材料是记录时间倒序；以前是许可证按登记、采购发票按导入、退税案按开立倒序（再按 ID 正序），期初材料按截止时刻**正序**。
+3. 空列表是 `{"ok": true}`，没有列表成员；以前是 `"licenses": []` 等。有项时成员名不变。
+4. 查询参数受检：未知、重复或空的参数、1—200 之外的 `limit`、不能解析的查询串在传输层答 422 `SCHEMA_INVALID`、不记审计；CNX 拒绝的过滤值、`after` 或 `limit` 在它的成员上答 `SCHEMA_INVALID` 并记入审计（以前什么查询都被忽略）。
+5. 项多了成员，没有删掉的；**唯一改名的是采购发票的 `supplier_name`，现在是 `supplier.name`**。许可证一项多了 `currency`（带 `minor_units`），退税案一项的 `amounts` 多了 `minor_units`；`GET /cnx/tax_refund_cases/{id}` 的 `amounts.minor_units` 与 `results[].minor_units` 也是新加的（只在写明币种时给出，没有金额的案子回答照旧）。
+6. 每页是单独的一次读取，不再是一张快照：两页之间改动的对象移到前面，这一遍可能错过它。
+7. 契约不再给这四条列表写 404。
+8. 进程内：`Licenses`、`Invoices`、`TaxCases`、`TaxOpenings` 换成返回一页的 `ListLicenses`、`ListInvoices`、`ListTaxCases`、`ListTaxOpenings`；`LicenseSummary` 与 `InvoiceSummary` 删去。
+
+STL 没有已有的回答改变：两条按 ID 读取只是多了 schema。
+
+**迁移**：`cnx/000013`（合规检查、许可证、采购发票、退税案、期初退税材料五张表上的六个索引，退税案多一个按订单的）与 `stl/000014`（额度申请、占用、信用决定、经营结果、经营结果快照五张表上的六个索引，占用多一个按订单的，快照一个按关闭时间的）。**运维须知：两个文件只建索引，用的是 `CREATE INDEX`（不是 `CONCURRENTLY`）；一个文件在一个事务里执行，所以它涉及的表要到它的索引全部建完、文件提交才能写，那段时间这些表的写都等着，读不受影响。不改列，授权文件没有变。** `stl/000014` 在单元里原地改过两次（加了按关闭时间的索引；评审之后去掉客户信用根上的索引、改了经营结果索引的表达式），只有代码单元的容器应用过早先的版本；主导者在合并后的树上的容器应用的是最终版本，事后删除；演示库在 `d29b41a`，没有迁移到这些分支。
+
+**评审**：两个单元各由一个独立代理只读评审（不是人的评审）。
+
+- `ui-reads-c`（`b2afeab`）：没有正确性或可见性缺陷。四个低级问题都改了：许可证、合规检查、期初材料的列表每项一次查询（1＋N）→ 一页固定几条语句（`d679c2f`；200 项一页时合规检查 202 → 3 条、许可证 201 → 2 条、期初材料 401 → 5 条；约 3,000 行、首页 200 项、读 7 次的中位数：96 → 26 ms、90 → 9 ms、79 → 6 ms，客户端与数据库在同一台主机上）；许可证有效期的边界没有测（`c590cf8`，从起点前 1 微秒到终点，六个变异都被抓住）；`*_minor` 旁边没有最小单位（`29e081a`，它让三个已有测试失败——没有金额的案子答成 `{"minor_units": 0}`——在 `550649c` 里只在写明币种时给出）；号码过滤的措辞（可能有几个签发机关）。交接没有记载对这一修改轮的再评审。
+- `ui-reads-d`（`0efdae5`）：**中**——`order_result.list` 在 SQL 之后才判定 TRD 的可见性；带过滤的扫描到了 `listquery.ScanRows` 的界限时，游标点名一个调用者读不到的订单的结果（评审者用探查证明），短页加 `next` 还透露有几百条读不到的结果。**低**——客户信用的一项与列表的顺序透露同事的信用命令的时刻（根的 `updated_at` 随每一条信用命令改动）。主导者的决定：TRD 发布上面的集合，STL 在 SQL 里过滤，没有它就失败；客户信用列表去掉这些时刻、按最新额度版本的发布排序，经营结果的 `updated_at` 只给复核过的结果。在 `01c5797`（TRD）与 `627c261`（STL）里改了；**再评审**认为修正正确、没有泄露，找到一处测试缺口（把排序键改回 `updated_at` 两个测试仍通过），在 `174507e` 里补上（只有测试）。
+
+**仍开着**：
+
+- TRD 的可读订单集合每一页都重算，走顺序扫描：10 万张订单时每页 26—27 ms，因为报价的所有人上没有索引（以后的 TRD 迁移可以加，或在一次翻阅的几页之间缓存）；客户信用列表每页给公司的全部客户排序，2 万个客户约 10 ms（排序跨两张表，没有索引能用）。
+- CNX 按不是列的值过滤（发票 JSON 事实里的供应商与开票日、检查最新评估的结论与法规、退税案的税期、许可证的状态与有效期）与每个 `q` 要走公司的列表索引、逐行判定；没有加表达式或部分索引，也没有在大数据上量过。STL 的本人范围不走索引（20 万占用里 100 行时 20 ms），与每条列表一样。
+- 还没有 schema 的读取：STL 的付款计划复核、CNX 的证书适用性、PTY 的交易档案。三条按对象的合规与筛查列表（按法规、按名单、到期筛查）仍不分页，一条法规的 clear 结论没有上限。
+- 页面还显示不了的（没有读取给出）：名字（对方、订单、SKU、法规都只给 ID）；跨主体的筛查结论列表（PTY 没有，要做是 PTY 自己的一条新列表）；发票逐个匹配的状态与逐行凭证余额、退税案的两个差额（只在详情）；期初材料只能按确切的截止时刻过滤；合规检查不能按现在的状态（`expired`、`list_updated`）或是否要许可证过滤，许可证不能按持证人或最终用户过滤（持证人用 `q`）；客户的敞口、已用与可用（只在详情，每个客户读一次）、按推出的状态（`expired`）过滤；订单损益的实时数字与关闭条件、没有结果行的订单、订单的客户与按客户过滤、“已重开”的过滤；信用对象与经营结果没有单据号；排序不能选。
+
+门禁与证据见 [33_UI_COMPLIANCE_CREDIT_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/33_UI_COMPLIANCE_CREDIT_READS_EVIDENCE/README.md)。
 
 {{ec_queries}}
 

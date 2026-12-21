@@ -1,5 +1,53 @@
 # IDP Brant 主档案变更记录
 
+## V1.32 · 2026-12-21 · 贸易合规、出口许可、退税与进项发票、客户信用、订单损益页面的读取（本机分支，不在 main）；AI 执行器的修正在 main
+
+基于 `main` `d29b41a`（拉取请求 #40 的合并）上的两条本机分支：`ui/ui-reads-c`，十个代码提交（第一轮 `d58617f`、`67b47b5`、`42a23dd`、`49e99bf`、`2c2d932`、`b2afeab`；评审轮 `d679c2f`、`c590cf8`、`29e081a`、`550649c`）；`ui/ui-reads-d`，十一个代码提交（第一轮 `f0f1069`、`8acaad9`、`0a8fece`、`9d9611b`、`b4fb9e4`、`817fdbc`、`5148875`、`0efdae5`；评审轮 `01c5797`、`627c261`；再评审后 `174507e`）。主导者把两者合并为 `9d06d01`（没有文本冲突，契约重新生成与合并的相同），本版在那之上。档案单元只改文档；代码是两个代码单元的，**没有推送、不在 `main`、没有远程运行**。
+
+### 运维须知（随这部分代码发布时生效）
+1. 迁移 `cnx/000013` 与 `stl/000014` **只建索引**，用的是 `CREATE INDEX`（不是 `CONCURRENTLY`）；一个文件在一个事务里执行。`cnx/000013` 在合规检查、许可证、采购发票、退税案（两个）与期初退税材料上建六个索引，`stl/000014` 在额度申请、占用（两个）、信用决定、经营结果与经营结果快照上建六个索引；一个文件涉及的表要到它的索引都建完、文件提交才能写。读不受影响。
+2. 不改列，授权文件没有变；没有新的命令、权限或岗位。
+3. `stl/000014` 在单元里原地改过两次；只有代码单元的容器应用过早先的版本；演示库（在 `d29b41a`）没有迁移到这些分支。
+4. CNX 的许可证、采购发票、退税案、期初退税材料四条列表对已有调用者答一页（默认 50），未知或多余的查询参数答 422，采购发票一项的 `supplier_name` 改为 `supplier.name`。
+
+### 一、决定
+- 主导者 2026-12-16 收尾时的交接（建议先查 AI 并发问题的那一份）列的其他待办里有“客户信用、订单损益、出口许可、退税、贸易合规这几个页面（缺读取接口）”；负责人 2026-12-21：“做缺读取接口的那几个页面”。主导者分成两个后端单元同时做：`ui-reads-c`（CNX，PTY 筛查读取的 schema）与 `ui-reads-d`（STL）。
+- 主导者对两个单元留下的问题的决定：发票一项的 `supplier_name` 改为 `supplier.name`（没有找到调用者）；旧列表有推出成员的地方保留（许可证的用量与状态、期初材料的视图）；合规检查一项给最新的评估与决定（`current_*_id` 说明是否当前）；发票金额是发票写明的十进制文本（带 `currency_code` 与 `minor_units`）。
+- 主导者在 `ui-reads-d` 的评审之后的决定：TRD 发布 `OrderSightSetLookups.ReadableOrderSet`，STL 的 `order_result.list` 在 SQL 里按它过滤，没有它就失败；客户信用列表去掉同事信用命令的时刻，按最新额度版本的发布排序。
+
+### 二、已建成（两个代码单元，合并为 `9d06d01`）
+- 七条新读取登记进读取目录（由 178 条变为 185 条）：`cnx.trade_compliance.list`（`GET /cnx/trade_compliance_checks`）、`stl.customer_credit.list`、`stl.credit_limit_request.list`、`stl.credit_limit_request.get`、`stl.credit_reservation.list`、`stl.credit_decision.list`、`stl.order_result.list`。看见的规则从按 ID 读取读出：合规检查按开立人的数据范围；客户信用根对每个持有 `stl.read` 的人；额度申请、占用、信用决定按各自的所有人；经营结果按 TRD 对订单的可见性。全文见工程契约 7.4。
+- CNX 的 `export_license.list`、`purchase_invoice.list`、`tax_refund_case.list`、`tax_opening.list` 名字不变，由一次给出全公司的全部改为分页（默认 50、最多 200，最后改动倒序，期初材料按记录时间倒序，有过滤，查询受检），仍是全公司的。
+- CNX、PTY、STL 11 条已有读取有了 200 响应 schema（STL 的 `credit_decisions/{id}`、`orders/{id}/result`；CNX 的许可证、按出运的许可证、采购发票、退税案、期初材料的按 ID 读取与按法规、按名单的合规读取；PTY 的筛查与到期筛查）；现在只剩 STL 的付款计划复核、CNX 的证书适用性、PTY 的交易档案没有。档案单元对照 `d29b41a` 按 JSON 比较过 OpenAPI：620 条路径变为 627 条，多了 7 条，改了 15 条，没有删掉的，组件不变。
+- TRD 的进程内查找 `OrderSightSetLookups`：Context Map 的 R32（TRD→STL）在 `OrderCommercialSnapshot v1` 旁登记它；STL 不再用 `OrderSightLookups`。`make allowlist` 只改了表头的哈希。
+- 对已有调用者的变化（之前 → 之后）只在 CNX 的四条列表：全部 → 前 50 个与 `next`；按登记、导入、开立倒序或按截止正序 → 按最后改动（或记录）倒序；`"licenses": []` 等 → `{"ok": true}`；忽略查询 → 未知、重复或空的参数 422；项多了成员，发票的 `supplier_name` → `supplier.name`；一张快照 → 每页单独读取；契约不再写 404；进程内的 `Licenses` 等 → 返回一页的 `ListLicenses` 等。`GET /cnx/tax_refund_cases/{id}` 多了 `minor_units`（只在写明币种时）。STL 没有已有的回答改变。
+- **评审**（两个独立代理只读，不是人的评审）：`ui-reads-c` 没有正确性或可见性缺陷，四个低级问题都改了——每项一次查询改为一页固定几条语句（约 3,000 行、首页 200 项的中位数：合规检查 96 → 26 ms、许可证 90 → 9 ms、期初材料 79 → 6 ms）、有效期边界的测试、`*_minor` 旁的最小单位（`29e081a` 让三个已有测试失败，`550649c` 改为只在写明币种时给出）、号码过滤的措辞；交接没有记载对这一修改轮的再评审。`ui-reads-d`：中等（经营结果列表在 SQL 之后才判定 TRD 的可见性，扫描到界限时游标点名调用者读不到的订单的结果）、低级（客户信用透露同事信用命令的时刻）与几处小问题，在 `01c5797`、`627c261` 里改了；再评审认为修正正确、没有泄露，补了一处测试缺口（`174507e`）。
+- 门禁（**代码单元**与**主导者**；档案单元没有重跑）：`ui-reads-c` 在 `550649c` 上 `CI=true make check` 0、`CI=true make integration PG_PORT=56891 SHARDS=4` 0（1081 个 bootstrap 测试，277＋267＋259＋278，与 222 个包，墙钟 10 分 55 秒）；`ui-reads-d` 在 `627c261` 上 `make check` 0、集成 0（1079 个，278＋265＋259＋277，与 222 个包，墙钟 12 分 38 秒），在 `174507e` 上 `make check` 0 与它的六个集成测试通过；**主导者**在合并后的 `9d06d01` 上 `CI=true make check` 0（lint 0 issues，dependency-check 无违规，89 条上下文关系）、`CI=true make integration PG_PORT=58897 SHARDS=4` 0（容器 `brant-pg16-cd`，PostgreSQL 16.12，100 个连接：1087 个 bootstrap 测试，280＋267＋262＋278，与 222 个包，2026-12-21T11:06:40Z—11:18:10Z，墙钟 11 分 30 秒）。没有执行：`make ai-eval`（`internal/ai/` 没有变）、`make race`、真实模型与 EER 的套件、负载、GitHub Actions。
+
+### 三、V1.31 在 main
+- 档案 V1.31 与 AI 执行器的修正已随拉取请求 [#40](https://github.com/idp-xyz/idp-brantgo/pull/40)（头提交 `d7fb42e`，32 项检查全部成功；分支的推送运行 50760796855 与拉取请求运行 50760808211 都是第一次尝试即成功）于 2026-12-21T08:49:03Z 进入 `main`，合并提交 `d29b41a`，`main` 上的推送运行 [50763594679](https://github.com/idp-xyz/idp-brantgo/actions/runs/50763594679) 结论成功，16 项作业全部成功。主导者随后把演示环境升级到 `d29b41a`（没有迁移）。
+
+### 四、还开着的（记为未决，不是决定）
+- TRD 的可读订单集合每页重算，走顺序扫描：10 万张订单时每页 26—27 ms（报价的所有人上没有索引；以后的 TRD 迁移可以加，或在一次翻阅的几页之间缓存）。客户信用列表每页给公司的全部客户排序（2 万个约 10 ms，跨两张表，没有索引能用）。
+- CNX 按不是列的值过滤（发票的供应商与开票日、检查最新评估的结论、法规与名单、退税案的税期、许可证的状态与有效期）与每个 `q` 要走公司的列表索引；没有表达式或部分索引，没有在大数据上量过。
+- 还没有 schema 的读取：STL 的付款计划复核、CNX 的证书适用性、PTY 的交易档案；按法规、按名单与到期筛查三条按对象的列表不分页。
+- 页面还显示不了的：名字（只有 ID）；跨主体的筛查结论列表；列表里发票逐个匹配的状态与逐行凭证余额、退税案的两个差额、客户的敞口与可用额度、订单的实时损益与关闭条件；没有结果行的订单；期初材料按期间、检查按现在的状态、许可证按持证人或最终用户、经营结果按客户或“已重开”的过滤；信用对象与经营结果没有单据号。
+- V1.31 列的各项照旧；V1.29 列的“`orders/{id}/result`、`credit_decisions/{id}` 没有类型”与“CNX 的其他列表不分页、没有类型”由本版关闭。
+
+### 五、文档改了哪里
+- Context Map：CNX 与 STL 的 `queries` 加七条读取；R32 的契约加 `OrderSightSetLookups`。读取条目没有描述一栏，四条改为分页的 CNX 列表的条目不变。`make allowlist` 只改了表头的哈希。
+- 工程契约页：新的 7.4；7.2 三处现在不对的话（还没有 schema 的读取、`orders/{id}/result` 与 `credit_decisions/{id}` 没有类型、CNX 的其他列表不分页）加了指向 7.4。
+- 错误码目录：`SCHEMA_INVALID`（四条 CNX 列表检查查询）、`NOT_FOUND`（额度申请的按 ID 读取；四条列表不写 404）、`REFERENCE_INVALID`（合规检查列表不解封评估文件）。
+- 战术模型：`CNX-AGG-TradeComplianceCheck`、`CNX-AGG-ExportLicense`、`CNX-AGG-PurchaseInvoice`、`CNX-AGG-TaxRefundCase`（含期初材料）、`PTY-AGG-PartyScreening`、`STL-AGG-CustomerCredit`、`STL-AGG-OrderResult`、`TRD-AGG-SalesOrder` 的备注；`TSK-AGG-ActionExecution` 里 V1.31 的备注改为在 `main`。
+- 《单据编号设计 V0.1》：没有改——这些读取的对象都不取我方的单据号（合规筛查、退税案、信用决定本来就列在不取号的一栏；许可证与进项发票的号是签发方与开票方的），它说的没有因此变得不对。
+- S4 执行报告：开头的后记与第 17 节写明 V1.31 随 #40 进入 `main`。
+- 实施总计划（`S7` 一节的日期、V1.31 在 `main`、`S7-06` 的表加一行）、WBS（`S7-06` 的说明加 V1.32 一段，仍为 `PARTIAL`，没有新增 WBS 项）、两份 README（根目录 README 加了这两个迁移的升级须知）、本变更记录。
+
+### 六、构建器与证据
+- 构建器：版本 1.32；新增证据目录 33 的文件检查，源码快照先对照 33 号目录。没有改动或放宽其他检查。
+- 证据目录 `09_IMPLEMENTATION_PLAN/33_UI_COMPLIANCE_CREDIT_READS_EVIDENCE`：#40 与它的运行、本版的源码快照（合并后的 `9d06d01` 的源码，1,812 个文件）、两个代码单元与主导者的门禁、两次评审与再评审；没有脚本化评测。32 号目录仍是 V1.31 当天的记录。
+- 本版自己的提交没有推送。G0–G5 仍为 NO-GO。
+
 ## V1.31 · 2026-12-21 · 两个 AI 运行器同时恢复同一任务时，发送之后用这次尝试自己的键对账（本机分支，不在 main）；STL 读取的后续在 main
 
 基于 `main` `5530564`（拉取请求 #39 的合并）上的本机分支 `fix/ai-verify-after-send`：两个代码提交，`c7d7304`（修正与测试）与评审之后的 `3738a8c`（注释与一个对真实 TSK 的测试）。这一版没有代码单元与档案单元之分：代码、门禁与档案都由主导者执行，评审由一个独立代理只读进行。**没有推送、不在 `main`、没有远程运行。**
