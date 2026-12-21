@@ -151,11 +151,11 @@ func (w *rdCreditFixture) callers() []listCaller {
 		otherCallers(w.world, "rd", rdReaders)...)
 }
 
-// refusedAndAudited fails unless n refused queries of command and at least one answered one are in STL's audit trail.
-func (w *rdCreditFixture) refusedAndAudited(command string, n int) {
-	w.t.Helper()
+// refusedAndAudited fails t unless n refused queries of command and at least one answered one are in STL's audit trail.
+func (w *rdCreditFixture) refusedAndAudited(t *testing.T, command string, n int) {
+	t.Helper()
 	trail, err := w.stl.Audit(w.lead)
-	w.must(err)
+	rdMust(t, err)
 	refused, read := 0, 0
 	for _, e := range trail {
 		switch {
@@ -166,7 +166,7 @@ func (w *rdCreditFixture) refusedAndAudited(command string, n int) {
 		}
 	}
 	if refused != n || read == 0 {
-		w.t.Errorf("%s: %d refused and %d answered entries in the audit trail, want %d refused", command, refused, read, n)
+		t.Errorf("%s: %d refused and %d answered entries in the audit trail, want %d refused", command, refused, read, n)
 	}
 }
 
@@ -255,9 +255,10 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 			_, err := w.stl.GetCustomerCredit(ctx, id)
 			return err
 		})
-		// Every command on a customer's credit moves its root, whoever owns what it changed: customer.1 last by the
-		// first approval of dec.x, customer.solo by the rejection of dec.r, customer.2 by res.e.
-		whole := []string{"customer.1", "customer.solo", "customer.2"}
+		// The customer whose latest limit version was published last first (customer.solo's req.solo after customer.1's
+		// req.lead), then those without one (customer.2) — not by the root's last change, which moves with commands on
+		// reservations and decisions a reader may not see (review of ui-reads-d).
+		whole := []string{"customer.solo", "customer.1", "customer.2"}
 		scExpectLists(t, "customers", callers, all, map[string][]string{
 			"the lead": whole, "an own-scope owner": whole, "the east team": whole, "the lead's team": whole, "a system actor": whole,
 			"an AI actor of the east team": whole, "another company": {}, "another tenant": {},
@@ -266,31 +267,32 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 		// request only among the requests the caller sees.
 		for _, c := range callers[:5] {
 			page, err := w.stl.ListCustomerCredits(c.ctx, stlapi.CustomerCreditListQuery{})
-			w.must(err)
+			rdMust(t, err)
 			if page.CheckedAt.IsZero() || page.Next != "" {
 				t.Errorf("%s: checked at %v, next %q", c.name, page.CheckedAt, page.Next)
 			}
 			for _, e := range page.CustomerCredits {
 				v, err := w.stl.GetCustomerCredit(c.ctx, e.PartyID)
-				w.must(err)
+				rdMust(t, err)
 				pending := slices.ContainsFunc(v.Requests, func(r stlapi.LimitRequestView) bool { return r.Status == stlapi.RequestRequested })
 				if e.RowVersion != v.RowVersion || e.LimitVersions != int64(len(v.Versions)) || !reflect.DeepEqual(e.LimitInForce, v.LimitInForce) ||
-					e.LimitRequestPending != pending || e.CreatedAt.IsZero() || e.UpdatedAt.Before(e.CreatedAt) {
+					e.LimitRequestPending != pending || !e.LatestPublishedAt.Equal(rdLatestPublished(v)) {
 					t.Errorf("%s: %s is listed %+v; the read by ID shows %+v", c.name, e.PartyID, e, v)
 				}
 			}
 		}
 		page, err := w.stl.ListCustomerCredits(w.lead, stlapi.CustomerCreditListQuery{})
-		w.must(err)
+		rdMust(t, err)
 		byID := map[string]stlapi.CustomerCreditSummary{}
 		for _, e := range page.CustomerCredits {
 			byID[e.PartyID] = e
 		}
 		if e := byID["customer.1"]; e.LimitInForce == nil || e.LimitInForce.Version != 1 || e.LimitInForce.AmountMinor != "1000000" ||
-			e.LimitInForce.RequestID != "req.lead" || !e.LimitInForce.InForce || e.LimitVersions != 1 || e.LimitRequestPending {
+			e.LimitInForce.RequestID != "req.lead" || !e.LimitInForce.InForce || e.LimitVersions != 1 || e.LimitRequestPending ||
+			!e.LatestPublishedAt.Equal(e.LimitInForce.PublishedAt) {
 			t.Errorf("customer.1 is listed %+v", e)
 		}
-		if e := byID["customer.2"]; e.LimitInForce != nil || e.LimitVersions != 0 || !e.LimitRequestPending {
+		if e := byID["customer.2"]; e.LimitInForce != nil || e.LimitVersions != 0 || !e.LimitRequestPending || !e.LatestPublishedAt.IsZero() {
 			t.Errorf("customer.2 is listed %+v", e)
 		}
 		// A pending request counts for a caller who sees it.
@@ -304,7 +306,7 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 		}{
 			{stlapi.CustomerCreditListQuery{PartyID: "customer.2"}, []string{"customer.2"}},
 			{stlapi.CustomerCreditListQuery{PartyID: "customer.none"}, []string{}},
-			{stlapi.CustomerCreditListQuery{LimitStatus: stlapi.LimitStatusInForce}, []string{"customer.1", "customer.solo"}},
+			{stlapi.CustomerCreditListQuery{LimitStatus: stlapi.LimitStatusInForce}, []string{"customer.solo", "customer.1"}},
 			{stlapi.CustomerCreditListQuery{LimitStatus: stlapi.LimitStatusNone}, []string{"customer.2"}},
 			{stlapi.CustomerCreditListQuery{LimitStatus: stlapi.LimitStatusNone, RequestPending: true}, []string{"customer.2"}},
 			{stlapi.CustomerCreditListQuery{LimitStatus: stlapi.LimitStatusInForce, RequestPending: true}, []string{"customer.solo"}},
@@ -326,8 +328,8 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 			}
 		}
 		_, err = w.stl.ListCustomerCredits(w.none, stlapi.CustomerCreditListQuery{})
-		w.want(err, kernel.CodePermissionDenied)
-		w.refusedAndAudited(stlapi.CommandListCustomerCredits, len(bad))
+		rdWant(t, err, kernel.CodePermissionDenied)
+		w.refusedAndAudited(t, stlapi.CommandListCustomerCredits, len(bad))
 	})
 
 	t.Run("limit requests", func(t *testing.T) {
@@ -349,12 +351,12 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 		// by ID; a request the caller does not see is answered as one that does not exist.
 		for _, c := range callers[:5] {
 			page, err := w.stl.ListLimitRequests(c.ctx, stlapi.LimitRequestListQuery{})
-			w.must(err)
+			rdMust(t, err)
 			for _, e := range page.LimitRequests {
 				v, err := w.stl.GetLimitRequest(c.ctx, e.RequestID)
-				w.must(err)
+				rdMust(t, err)
 				credit, err := w.stl.GetCustomerCredit(c.ctx, v.PartyID)
-				w.must(err)
+				rdMust(t, err)
 				i := slices.IndexFunc(credit.Requests, func(r stlapi.LimitRequestView) bool { return r.RequestID == e.RequestID })
 				if !reflect.DeepEqual(e, v) || i < 0 || !reflect.DeepEqual(credit.Requests[i], v.LimitRequestView) {
 					t.Errorf("%s: %s is listed %+v; the read by ID answers %+v", c.name, e.RequestID, e, v)
@@ -362,13 +364,13 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 			}
 		}
 		half, err := w.stl.GetLimitRequest(w.eve, "req.half")
-		w.must(err)
+		rdMust(t, err)
 		if half.PartyID != "customer.2" || half.Status != stlapi.RequestRequested || half.Version != 2 || len(half.Approvals) != 1 ||
 			half.Approvals[0].Approver.ID != "manager.1" || half.AmountMinor != "800000" || half.Currency != "USD" || !half.DecidedAt.IsZero() {
 			t.Errorf("req.half %+v", half)
 		}
 		lead, err := w.stl.GetLimitRequest(w.lead, "req.lead")
-		w.must(err)
+		rdMust(t, err)
 		if lead.Status != stlapi.RequestPublished || lead.Version != 3 || len(lead.Approvals) != 2 || lead.LimitVersion != 1 || lead.DecidedBy.ID != "manager.2" ||
 			len(lead.Sources) != 1 || lead.Sources[0].EvidenceIDs[0] != "assessment.1" {
 			t.Errorf("req.lead %+v", lead)
@@ -380,7 +382,7 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 		_, err = w.stl.GetLimitRequest(w.lead, "a b")
 		wantRefused(t, "a malformed ID", err, kernel.CodeSchemaInvalid, "/id")
 		_, err = w.stl.GetLimitRequest(w.none, "req.lead")
-		w.want(err, kernel.CodePermissionDenied)
+		rdWant(t, err, kernel.CodePermissionDenied)
 
 		requested := kernel.FormatTimestamp(half.RequestedAt)
 		for _, c := range []struct {
@@ -415,8 +417,8 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 			}
 		}
 		_, err = w.stl.ListLimitRequests(w.none, stlapi.LimitRequestListQuery{})
-		w.want(err, kernel.CodePermissionDenied)
-		w.refusedAndAudited(stlapi.CommandListLimitRequests, len(bad))
+		rdWant(t, err, kernel.CodePermissionDenied)
+		w.refusedAndAudited(t, stlapi.CommandListLimitRequests, len(bad))
 	})
 
 	t.Run("reservations", func(t *testing.T) {
@@ -434,10 +436,10 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 		})
 		for _, c := range callers[:5] {
 			page, err := w.stl.ListReservations(c.ctx, stlapi.ReservationListQuery{})
-			w.must(err)
+			rdMust(t, err)
 			for _, e := range page.Reservations {
 				v, err := w.stl.GetReservation(c.ctx, e.ReservationID)
-				w.must(err)
+				rdMust(t, err)
 				e.CheckedAt, v.CheckedAt = time.Time{}, time.Time{}
 				if !reflect.DeepEqual(e, v) {
 					t.Errorf("%s: %s is listed %+v; the read by ID answers %+v", c.name, e.ReservationID, e, v)
@@ -445,7 +447,7 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 			}
 		}
 		page, err := w.stl.ListReservations(w.lead, stlapi.ReservationListQuery{})
-		w.must(err)
+		rdMust(t, err)
 		byID := map[string]stlapi.ReservationView{}
 		for _, e := range page.Reservations {
 			byID[e.ReservationID] = e
@@ -493,8 +495,8 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 			}
 		}
 		_, err = w.stl.ListReservations(w.none, stlapi.ReservationListQuery{})
-		w.want(err, kernel.CodePermissionDenied)
-		w.refusedAndAudited(stlapi.CommandListReservations, len(bad))
+		rdWant(t, err, kernel.CodePermissionDenied)
+		w.refusedAndAudited(t, stlapi.CommandListReservations, len(bad))
 	})
 
 	t.Run("decisions", func(t *testing.T) {
@@ -513,10 +515,10 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 		})
 		for _, c := range callers[:5] {
 			page, err := w.stl.ListDecisions(c.ctx, stlapi.DecisionListQuery{})
-			w.must(err)
+			rdMust(t, err)
 			for _, e := range page.Decisions {
 				v, err := w.stl.GetDecision(c.ctx, e.DecisionID)
-				w.must(err)
+				rdMust(t, err)
 				e.CheckedAt, v.CheckedAt = time.Time{}, time.Time{}
 				if !reflect.DeepEqual(e, v) {
 					t.Errorf("%s: %s is listed %+v; the read by ID answers %+v", c.name, e.DecisionID, e, v)
@@ -524,13 +526,13 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 			}
 		}
 		x, err := w.stl.GetDecision(w.lead, w.decX)
-		w.must(err)
+		rdMust(t, err)
 		if x.Status != stlapi.DecisionOpen || x.Version != 2 || len(x.Approvals) != 1 || x.PartyID != "customer.1" || x.OrderID != "order.x" ||
 			x.OpenedBy.ID != "rd.lead" || x.ReservationID != "" {
 			t.Errorf("dec.x %+v", x)
 		}
 		e, err := w.stl.GetDecision(w.eve, w.decE)
-		w.must(err)
+		rdMust(t, err)
 		if e.Status != stlapi.DecisionReleased || e.ReservationID != "res.e" || e.DecidedBy.ID != "officer.1" || len(e.Approvals) != 1 {
 			t.Errorf("dec.e %+v", e)
 		}
@@ -567,8 +569,8 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 			}
 		}
 		_, err = w.stl.ListDecisions(w.none, stlapi.DecisionListQuery{})
-		w.want(err, kernel.CodePermissionDenied)
-		w.refusedAndAudited(stlapi.CommandListDecisions, len(bad))
+		rdWant(t, err, kernel.CodePermissionDenied)
+		w.refusedAndAudited(t, stlapi.CommandListDecisions, len(bad))
 	})
 
 	// Paging to the end, one and two at a time, while a row not yet met changes (it moves to the front and is not
@@ -579,9 +581,9 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 			return rdReservationIDs(p), p.Next, err
 		}, func() {
 			_, err := w.release(w.lead, "res.a", 1) // res.a, the last, changes
-			w.must(err)
+			rdMust(t, err)
 			_, err = w.reserve(w.lead, "res.n", w.rdOrder("order.n", "customer.1", "10000"))
-			w.must(err)
+			rdMust(t, err)
 		})
 		if want := []string{"res.e", "res.s", "res.c", "res.b"}; !slices.Equal(met, want) {
 			t.Errorf("paging the reservations met %v, want %v", met, want)
@@ -594,7 +596,7 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 			return rdDecisionIDs(p), p.Next, err
 		}, func() {
 			_, err := w.decide(w.manager2, w.decX, 2, stlapi.DecisionRelease) // dec.x, not yet met, is decided
-			w.must(err)
+			rdMust(t, err)
 		})
 		if want := []string{w.decR, w.decE}; !slices.Equal(met, want) {
 			t.Errorf("paging the decisions met %v, want %v", met, want)
@@ -604,7 +606,7 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 			return rdRequestIDs(p), p.Next, err
 		}, func() {
 			_, err := w.publish(w.manager2, "req.half", 2, stlapi.DecisionPublish) // req.half, already met, is published
-			w.must(err)
+			rdMust(t, err)
 		})
 		if want := []string{"req.solo2", "req.half", "req.eve", "req.rej", "req.solo", "req.lead"}; !slices.Equal(met, want) {
 			t.Errorf("paging the limit requests met %v, want %v", met, want)
@@ -613,9 +615,25 @@ func TestRdCreditListsFollowTheReadsByID(t *testing.T) {
 			p, err := w.stl.ListCustomerCredits(w.ann, stlapi.CustomerCreditListQuery{After: after, Limit: limit})
 			return rdCustomerIDs(p), p.Next, err
 		}, nil)
-		// customer.2's limit is in force now (req.half published), and its root moved to the front.
-		if want := []string{"customer.2", "customer.1", "customer.solo"}; !slices.Equal(met, want) {
+		// customer.2's limit is in force now: req.half was published last.
+		if want := []string{"customer.2", "customer.solo", "customer.1"}; !slices.Equal(met, want) {
 			t.Errorf("paging the customers met %v, want %v", met, want)
 		}
 	})
+}
+
+// rdWant fails t (a subtest's own) unless err has code.
+func rdWant(t *testing.T, err error, wantCode string) {
+	t.Helper()
+	if got := code(err); got != wantCode {
+		t.Fatalf("want %s, got %s", wantCode, got)
+	}
+}
+
+// rdLatestPublished is when the latest limit version customer_credit.get shows was published, zero when none was.
+func rdLatestPublished(v stlapi.CustomerCreditView) time.Time {
+	if n := len(v.Versions); n > 0 {
+		return v.Versions[n-1].PublishedAt
+	}
+	return time.Time{}
 }

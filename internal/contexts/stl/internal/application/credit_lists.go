@@ -4,13 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/adapters/postgres"
 	cc "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/customercredit"
-	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -19,9 +17,9 @@ import (
 // The reads of the pages 客户信用 and 订单损益 (api/credit_lists.go). The credit lists apply in their query the sight
 // their reads by ID apply — every root of the company, the owner of a limit request, reservation or decision within the
 // caller's data scope — and show each object with the view its read by ID shows it with. The order results' sight is
-// TRD's (order_result.get answers NOT_FOUND for an order TRD does not show the caller): it is asked for the orders of
-// the rows a page reads, between STL's transactions (listquery.Run), and a result whose order the caller does not read
-// is left out of every page — never listed restricted, which would tell the caller the order exists.
+// TRD's (order_result.get answers NOT_FOUND for an order TRD does not show the caller): the orders the caller reads are
+// asked of TRD before the audited read and put into the list's query (review of ui-reads-d: judged after the rows were
+// read, a scan that found nothing to list named in its cursor a result the caller could not read).
 
 // ListCustomerCredits returns a page of the customers' credit (customer_credit.list).
 func (s Service) ListCustomerCredits(ctx context.Context, q api.CustomerCreditListQuery) (api.CustomerCreditPage, error) {
@@ -32,7 +30,7 @@ func (s Service) ListCustomerCredits(ctx context.Context, q api.CustomerCreditLi
 		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]postgres.CustomerCreditListRow, error) {
 			return postgres.ListCustomerCredits(ctx, exec, scope(ctx), f, sight)
 		}, func(r postgres.CustomerCreditListRow) kernel.ListCursor {
-			return kernel.ListCursor{At: r.UpdatedAt, ID: r.PartyID}
+			return kernel.ListCursor{At: r.LatestPublishedAt, ID: r.PartyID}
 		},
 		func(ctx context.Context, exec bentopg.Executor, page []postgres.CustomerCreditListRow) error {
 			parties := make([]string, 0, len(page))
@@ -46,7 +44,10 @@ func (s Service) ListCustomerCredits(ctx context.Context, q api.CustomerCreditLi
 			out.CustomerCredits = []api.CustomerCreditSummary{}
 			for _, r := range page {
 				e := api.CustomerCreditSummary{PartyID: r.PartyID, RowVersion: r.RowVersion, LimitVersions: r.LimitVersion,
-					LimitRequestPending: r.RequestPending, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+					LimitRequestPending: r.RequestPending}
+				if r.LimitVersion > 0 {
+					e.LatestPublishedAt = r.LatestPublishedAt
+				}
 				// The version in force as customer_credit.get judges it, at the instant the query's limit_status was.
 				if in := cc.LimitInForce(versions[r.PartyID], now); in != nil {
 					v := versionView(in, now)
@@ -164,102 +165,79 @@ func (s Service) ListDecisions(ctx context.Context, q api.DecisionListQuery) (ap
 	return out, nil
 }
 
-// readableOrders asks TRD, between STL's transactions, which of the orders ids the caller reads: the sight alone when
-// the port offers it (OrderSight), otherwise the orders' facts, of which a draft is not readable (order_result.get
-// answers NOT_FOUND for a draft; no result row is ever made for one: charge.record and order_result.review refuse a
-// draft order in the transaction that would make it, and an order never returns to draft). An error is a question
-// that could not be asked, or TRD's refusal (a rejection).
-func (s Service) readableOrders(ctx context.Context, ids []string) (map[string]bool, error) {
-	slices.Sort(ids)
-	readable := map[string]bool{}
-	for chunk := range slices.Chunk(slices.Compact(ids), trdapi.MaxOrderRefs) {
-		if sight, ok := s.Upstream.Orders.(OrderSight); ok {
-			got, err := sight.ReadableOrders(ctx, chunk)
-			if err != nil {
-				return nil, err
-			}
-			for id, ok := range got {
-				if ok {
-					readable[id] = true
-				}
-			}
-			continue
-		}
-		orders, err := s.Upstream.Orders.ResolveOrders(ctx, chunk)
-		if err != nil {
-			return nil, err
-		}
-		for id, o := range orders {
-			if o.Status != OrderDraft {
-				readable[id] = true
-			}
-		}
+// readableOrderSet asks TRD, before STL's audited read, for every order the caller reads (OrderSightSet: an active
+// grant, the order's quote within the caller's data scope, the rule order_result.get applies through ResolveOrders).
+// TRD refusing the caller (a rejection) is no order at all. A port without the set, or a question that could not be
+// asked, is an error: the list does not answer rather than read rows it would have to judge after.
+func (s Service) readableOrderSet(ctx context.Context) (OrderSet, error) {
+	sight, ok := s.Upstream.Orders.(OrderSightSet)
+	if !ok {
+		return OrderSet{}, errNoOrderSightSet
 	}
-	return readable, nil
+	set, err := sight.ReadableOrderSet(ctx)
+	if _, refused := kernel.AsRejection(err); refused {
+		return OrderSet{}, nil
+	}
+	return set, err
 }
 
-// ListOrderResults returns a page of the order results whose orders TRD shows the caller (order_result.list): the
-// rows of the scope are read a page at a time, TRD is asked which of their orders the caller reads, and the page is
-// read again by ID in the audited read (listquery.Run). Every query is read as filtered: a result whose order the caller
-// does not read is not in the answer at all, and the page is filled by reading on, within listquery.ScanRows rows.
-// TRD refusing the caller (a rejection) leaves every result out; a question that could not be asked fails the read.
+// errNoOrderSightSet is order_result.list's failure when STL's port to TRD gives no readable order set.
+var errNoOrderSightSet = errors.New("stl: order_result.list needs TRD's readable order set (OrderSightSet), which the port does not give")
+
+// ListOrderResults returns a page of the order results whose orders TRD shows the caller (order_result.list).
+// TRD's sight goes into the list's own query: the orders the caller reads are asked of TRD before the audited read —
+// after an unaudited check of the list's permission, so that a caller without stl.read costs no question to TRD —
+// and the query holds the results of those orders only (all of the company's for a company-scope reader). No row of
+// an order the caller does not read is read, counted, or named in a cursor; the page is an ordinary keyset page.
 func (s Service) ListOrderResults(ctx context.Context, q api.OrderResultListQuery) (api.OrderResultPage, error) {
-	if err := q.Validate(); err != nil {
-		if rej, ok := kernel.AsRejection(err); ok {
-			if aerr := s.Ledger.AuditRejected(ctx, api.CommandListOrderResults, "", rej.Code); aerr != nil {
-				return api.OrderResultPage{}, errors.Join(err, aerr)
-			}
-		}
-		return api.OrderResultPage{}, err
-	}
-	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
+	valid := q.Validate()
 	f := postgres.ResultFilter{OrderID: q.OrderID, Status: q.Status, Search: q.Search}
 	f.ClosedFrom, f.ClosedUntil = q.Period()
-	rows, next, err := listquery.Run(ctx, s.Ledger, listquery.Read[postgres.ResultListRow]{Command: api.CommandListOrderResults,
-		Size: kernel.ListSize(q.Limit), After: pos, Filtered: true,
-		List: func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight, ids []string) ([]postgres.ResultListRow, error) {
-			by := f
-			by.IDs = ids
-			return postgres.ListResults(ctx, exec, scope(ctx), by, sight)
-		},
-		Judge: func(ctx context.Context, rows []postgres.ResultListRow) ([]bool, bool, error) {
-			ids := make([]string, len(rows))
-			for i, r := range rows {
-				ids[i] = r.OrderID
+	if valid == nil {
+		err := s.Ledger.Lookup(ctx, api.CommandListOrderResults, func(context.Context, bentopg.Executor, authorization.Decision) error { return nil })
+		if rej, ok := kernel.AsRejection(err); !ok || rej.Code != kernel.CodePermissionDenied {
+			if err != nil {
+				return api.OrderResultPage{}, err
 			}
-			full := make([]bool, len(rows))
-			readable, err := s.readableOrders(ctx, ids)
-			if _, refused := kernel.AsRejection(err); refused {
-				return full, true, nil // TRD refuses the caller every order: nothing can be listed
+			set, err := s.readableOrderSet(ctx)
+			if err != nil {
+				return api.OrderResultPage{}, err
 			}
-			for i, r := range rows {
-				full[i] = readable[r.OrderID]
+			f.AllOrders, f.Orders = set.All, set.OrderIDs
+		} // refused: the audited read refuses the caller too, and records it
+	}
+	out := api.OrderResultPage{}
+	next, err := listed(ctx, s, api.CommandListOrderResults, valid, q.After, q.Limit,
+		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]postgres.ResultListRow, error) {
+			return postgres.ListResults(ctx, exec, scope(ctx), f, sight)
+		}, func(r postgres.ResultListRow) kernel.ListCursor {
+			return kernel.ListCursor{At: r.ChangedAt, ID: r.OrderID}
+		},
+		func(ctx context.Context, exec bentopg.Executor, page []postgres.ResultListRow) error {
+			if err := postgres.LastOfResults(ctx, exec, scope(ctx), page); err != nil {
+				return err
 			}
-			return full, false, err
-		},
-		Same: func(judged, now postgres.ResultListRow) bool { return judged.OrderID == now.OrderID },
-		Key: func(r postgres.ResultListRow) kernel.ListCursor {
-			return kernel.ListCursor{At: r.UpdatedAt, ID: r.OrderID}
-		},
-	})
+			out.OrderResults = []api.OrderResultSummary{}
+			for _, r := range page {
+				e, err := resultSummary(r)
+				if err != nil {
+					return err
+				}
+				out.OrderResults = append(out.OrderResults, e)
+			}
+			return nil
+		})
 	if err != nil {
 		return api.OrderResultPage{}, err
 	}
-	out := api.OrderResultPage{OrderResults: []api.OrderResultSummary{}, Next: next}
-	for _, l := range rows {
-		e, err := resultSummary(l.Row)
-		if err != nil {
-			return api.OrderResultPage{}, err
-		}
-		out.OrderResults = append(out.OrderResults, e)
-	}
+	out.Next = next
 	return out, nil
 }
 
 // resultSummary is r as an entry: its last review as order_result.get shows its reviews, its last closing with the
 // confirmed figures its snapshot's content holds, as order_result.get shows its snapshots.
 func resultSummary(r postgres.ResultListRow) (api.OrderResultSummary, error) {
-	e := api.OrderResultSummary{OrderID: r.OrderID, Status: r.Status, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+	e := api.OrderResultSummary{OrderID: r.OrderID, Status: r.Status, Version: r.Version, UpdatedAt: r.UpdatedAt}
 	if rv := r.LastReview; rv != nil {
 		e.LastReview = &api.ReviewView{Seq: rv.Seq, OrderRevision: rv.OrderRevision, SummarySHA256: rv.SummarySHA256, Note: rv.Note,
 			ReviewedBy: actorRef(rv.ReviewedKind, rv.Reviewer), ReviewedAt: rv.ReviewedAt}

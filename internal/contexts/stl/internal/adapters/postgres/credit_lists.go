@@ -35,17 +35,26 @@ type CustomerCreditFilter struct {
 	At                           time.Time
 }
 
-// CustomerCreditListRow is a customer's credit root, and whether a limit request the caller sees awaits its decision.
+// CustomerCreditListRow is a customer's credit root, when its latest limit version was published (zero when none
+// was), and whether a limit request the caller sees awaits its decision.
 type CustomerCreditListRow struct {
 	PartyID                  string
 	RowVersion, LimitVersion int64
+	LatestPublishedAt        time.Time
 	RequestPending           bool
-	CreatedAt, UpdatedAt     time.Time
 }
 
-// ListCustomerCredits returns the customers' credit roots of the scope that a command made (row version above 0), in
-// (updated_at, party_id) descending order (index customer_credit_listing). Every holder of stl.read sees every root;
-// the pending request is one of those the caller sees (credit_limit_request_party, 000001).
+// CustomerPublished is the instant a customer's credit is listed at: the publication of its latest limit version
+// (the version the root counts up to, read by the version's primary key), the Unix epoch for a customer without one.
+// Limit versions are shown to every reader of customer_credit.get; the root's updated_at is not (it moves with
+// commands on objects the reader may not see). No index serves it: the roots of the company are read and sorted, as
+// many as the company has customers with credit.
+const customerPublished = `coalesce(v.published_at, to_timestamp(0))`
+
+// ListCustomerCredits returns the customers' credit roots of the scope that a command made (row version above 0), the
+// customer whose latest limit version was published most recently first, then those without a version, each by
+// party ID descending. Every holder of stl.read sees every root; the pending request is one of those the caller sees
+// (credit_limit_request_party, 000001).
 func ListCustomerCredits(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f CustomerCreditFilter, s listquery.Sight) (
 	[]CustomerCreditListRow, error) {
 	var w listquery.Where
@@ -72,16 +81,18 @@ func ListCustomerCredits(ctx context.Context, exec bentopg.Executor, scope kerne
 	if f.Search != "" {
 		w.Contains(f.Search, "c.party_id")
 	}
-	w.After(s, "c.updated_at", "c.party_id")
-	rows, err := exec.Query(ctx, `SELECT c.party_id, c.row_version, c.limit_version, `+pending+`, c.created_at, c.updated_at
-		FROM brant_stl.customer_credit c WHERE `+w.SQL()+` ORDER BY c.updated_at DESC, c.party_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
+	w.After(s, customerPublished, "c.party_id")
+	rows, err := exec.Query(ctx, `SELECT c.party_id, c.row_version, c.limit_version, `+pending+`, `+customerPublished+`
+		FROM brant_stl.customer_credit c LEFT JOIN brant_stl.credit_limit_version v ON v.tenant_id = c.tenant_id AND v.company_id = c.company_id
+			AND v.party_id = c.party_id AND v.version = c.limit_version
+		WHERE `+w.SQL()+` ORDER BY `+customerPublished+` DESC, c.party_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (CustomerCreditListRow, error) {
 		var r CustomerCreditListRow
-		err := row.Scan(&r.PartyID, &r.RowVersion, &r.LimitVersion, &r.RequestPending, &r.CreatedAt, &r.UpdatedAt)
-		r.CreatedAt, r.UpdatedAt = kernel.Instant(r.CreatedAt), kernel.Instant(r.UpdatedAt)
+		err := row.Scan(&r.PartyID, &r.RowVersion, &r.LimitVersion, &r.RequestPending, &r.LatestPublishedAt)
+		r.LatestPublishedAt = kernel.Instant(r.LatestPublishedAt)
 		return r, err
 	})
 }

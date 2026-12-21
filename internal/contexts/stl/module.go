@@ -92,6 +92,10 @@ type (
 	CurrencyRef  = application.CurrencyRef
 	// OrderAnalysis is the order's analysis rate (TRD AnalysisFX) a cross-currency application compares with (C8).
 	OrderAnalysis = application.OrderAnalysis
+	// OrderSightSet and OrderSet are the half of the port order_result.list uses: every order the caller reads (TRD
+	// OrderSightSetLookups, ui-reads-d).
+	OrderSightSet = application.OrderSightSet
+	OrderSet      = application.OrderSet
 )
 
 // Order states TRD reports.

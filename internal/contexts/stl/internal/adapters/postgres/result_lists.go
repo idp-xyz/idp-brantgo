@@ -11,13 +11,20 @@ import (
 )
 
 // ResultFilter narrows a list of order results: the order, the stored status, the period of the last closing, a
-// search on the order ID. IDs, when set, reads the results of those orders only (the audited read of a page), with
-// their last review and last closing.
+// search on the order ID. AllOrders, or else Orders, are the orders whose results the caller reads (TRD's sight of
+// them, asked before the list's transaction): the query holds no other result, and with neither it holds none.
 type ResultFilter struct {
 	OrderID, Status, Search string
 	ClosedFrom, ClosedUntil *time.Time
-	IDs                     []string
+	AllOrders               bool
+	Orders                  []string
 }
+
+// resultChanged is the instant an order result is listed at: when its row last changed for a result reviewed,
+// closed or reopened since it was made (version above 0) — the instant of that review, closing or reopening, which
+// order_result.get shows every reader of it — and the Unix epoch for one never reviewed (version 0): it was made by a
+// charge of its order, whose instant its reader need not see. Index order_result_listing (000014) is on it.
+const resultChanged = `CASE WHEN r.version > 0 THEN r.updated_at ELSE to_timestamp(0) END`
 
 // ResultReviewRow is an order result's review as stored, without its summary.
 type ResultReviewRow struct {
@@ -38,21 +45,28 @@ type ResultClosingRow struct {
 	Reopened           bool
 }
 
-// ResultListRow is an order result's row; LastReview and LastClosing are read with the rows of an IDs filter only.
+// ResultListRow is an order result's row; LastReview and LastClosing are read by LastOfResults. ChangedAt is the
+// instant it is listed at (resultChanged); UpdatedAt is its row's, zero for a result never reviewed.
 type ResultListRow struct {
 	OrderID, Status      string
 	Version              int64
-	CreatedAt, UpdatedAt time.Time
+	ChangedAt, UpdatedAt time.Time
 	LastReview           *ResultReviewRow
 	LastClosing          *ResultClosingRow
 }
 
-// ListResults returns the order results of the scope in (updated_at, order_id) descending order (index
-// order_result_listing). Which of them the caller sees is TRD's sight of their orders, judged outside this query:
-// s gives the page boundary and size only. The period bounds the last closing (the snapshot of the highest number).
+// ListResults returns the order results of the scope whose orders f names (all of them with AllOrders), most
+// recently reviewed, closed or reopened first, then those never reviewed, each by order ID descending (index
+// order_result_listing; the orders through the primary key when they are few). The period bounds the last closing.
 func ListResults(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, f ResultFilter, s listquery.Sight) ([]ResultListRow, error) {
+	if !f.AllOrders && len(f.Orders) == 0 {
+		return nil, nil
+	}
 	var w listquery.Where
 	w.Scope("r", sc)
+	if !f.AllOrders {
+		w.Add("r.order_id = ANY(" + w.Arg(f.Orders) + ")")
+	}
 	equals(&w, [2]string{"r.order_id", f.OrderID}, [2]string{"r.status", f.Status})
 	if f.ClosedFrom != nil || f.ClosedUntil != nil {
 		// The results whose last closing (the snapshot no later one follows) falls in the period, found from the closings
@@ -74,29 +88,28 @@ func ListResults(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, f 
 	if f.Search != "" {
 		w.Contains(f.Search, "r.order_id")
 	}
-	if f.IDs != nil {
-		w.Add("r.order_id = ANY(" + w.Arg(f.IDs) + ")")
-	}
-	w.After(s, "r.updated_at", "r.order_id")
-	rows, err := exec.Query(ctx, `SELECT r.order_id, r.status, r.version, r.created_at, r.updated_at FROM brant_stl.order_result r
-		WHERE `+w.SQL()+` ORDER BY r.updated_at DESC, r.order_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
+	w.After(s, resultChanged, "r.order_id")
+	rows, err := exec.Query(ctx, `SELECT r.order_id, r.status, r.version, `+resultChanged+`, r.updated_at FROM brant_stl.order_result r
+		WHERE `+w.SQL()+` ORDER BY `+resultChanged+` DESC, r.order_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
 	if err != nil {
 		return nil, err
 	}
-	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResultListRow, error) {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResultListRow, error) {
 		var r ResultListRow
-		err := row.Scan(&r.OrderID, &r.Status, &r.Version, &r.CreatedAt, &r.UpdatedAt)
-		r.CreatedAt, r.UpdatedAt = kernel.Instant(r.CreatedAt), kernel.Instant(r.UpdatedAt)
+		err := row.Scan(&r.OrderID, &r.Status, &r.Version, &r.ChangedAt, &r.UpdatedAt)
+		r.ChangedAt, r.UpdatedAt = kernel.Instant(r.ChangedAt), kernel.Instant(r.UpdatedAt)
+		if r.Version == 0 {
+			r.UpdatedAt = time.Time{}
+		}
 		return r, err
 	})
-	if err != nil || f.IDs == nil || len(out) == 0 {
-		return out, err
-	}
-	return out, lastOfResults(ctx, exec, sc, out)
 }
 
-// lastOfResults reads the last review and the last closing of each result of rows, by their primary keys.
-func lastOfResults(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, rows []ResultListRow) error {
+// LastOfResults reads the last review and the last closing of each result of rows, by their primary keys.
+func LastOfResults(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, rows []ResultListRow) error {
+	if len(rows) == 0 {
+		return nil
+	}
 	t, c := ts(sc)
 	ids := make([]string, len(rows))
 	at := map[string]*ResultListRow{}

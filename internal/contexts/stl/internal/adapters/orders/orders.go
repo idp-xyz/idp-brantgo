@@ -6,7 +6,7 @@ package orders
 
 import (
 	"context"
-	"slices"
+	"errors"
 
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/application"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
@@ -20,38 +20,21 @@ type TRD struct {
 var (
 	_ application.Orders         = TRD{}
 	_ application.OrderRevisions = TRD{}
-	_ application.OrderSight     = TRD{}
+	_ application.OrderSightSet  = TRD{}
 )
 
-// ReadableOrders asks TRD's OrderSightLookups, when the lookups it was given publish them, which of the orders ids the
-// caller reads, MaxOrderRefs at a time; otherwise it asks ResolveOrders, which decides the same with the orders' facts
-// (a draft is not readable then: no read STL answers by an order shows a draft's).
-func (t TRD) ReadableOrders(ctx context.Context, ids []string) (map[string]bool, error) {
-	out := map[string]bool{}
-	for chunk := range slices.Chunk(ids, trdapi.MaxOrderRefs) {
-		if sight, ok := t.Lookups.(trdapi.OrderSightLookups); ok {
-			got, err := sight.ReadableOrders(ctx, chunk)
-			if err != nil {
-				return nil, err
-			}
-			for id, ok := range got {
-				if ok {
-					out[id] = true
-				}
-			}
-			continue
-		}
-		orders, err := t.ResolveOrders(ctx, chunk)
-		if err != nil {
-			return nil, err
-		}
-		for id, o := range orders {
-			if o.Status != application.OrderDraft {
-				out[id] = true
-			}
-		}
+// ErrNoOrderSightSet is ReadableOrderSet's answer when the lookups it was given publish no
+// OrderSightSetLookups: nobody decided which orders the caller reads.
+var ErrNoOrderSightSet = errors.New("stl: TRD's lookups publish no readable order set (OrderSightSetLookups)")
+
+// ReadableOrderSet asks TRD's OrderSightSetLookups for every order the caller reads (ui-reads-d).
+func (t TRD) ReadableOrderSet(ctx context.Context) (application.OrderSet, error) {
+	sets, ok := t.Lookups.(trdapi.OrderSightSetLookups)
+	if !ok {
+		return application.OrderSet{}, ErrNoOrderSightSet
 	}
-	return out, nil
+	set, err := sets.ReadableOrderSet(ctx)
+	return application.OrderSet{All: set.All, OrderIDs: set.OrderIDs}, err
 }
 
 // ResolveOrderIncoterms asks TRD's OrderRevisionLookups (OrderRevisionRef v1, an active grant, no lock) for the

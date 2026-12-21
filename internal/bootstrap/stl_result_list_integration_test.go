@@ -5,6 +5,7 @@ package bootstrap_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -21,73 +22,79 @@ import (
 )
 
 // rdSightOrders is TRD's stand-in with a sight, for the order result list (ui-reads-d): it shows an order of company.A
-// to the actors of company.A in the world's tenant that seen names for it ("*": all of them), with what the world's
-// stand-in says of it. TRD refuses every order to the actor refuse (a rejection) and cannot be asked for the actor fail.
+// to the actors of company.A in the world's tenant that seen names for it ("*": all of them) and to the actors of all,
+// who read every order; with what the world's stand-in says of it (an order it does not hold is shown to nobody).
+// ReadableOrderSet answers the same sight as a set (TRD's OrderSightSetLookups): All for the actors of all, otherwise
+// the orders shown. TRD refuses every order to the actor refuse (a rejection) and cannot be asked for the actor fail.
 // asked counts the questions.
 type rdSightOrders struct {
 	inner        *creditOrders
 	tenant       string
 	seen         map[string][]string
+	all          map[string]bool
 	refuse, fail string
 	mu           sync.Mutex
 	asked        int
 }
 
-func (o *rdSightOrders) sees(ctx context.Context, ids []string) (map[string]bool, error) {
+// caller returns the actor of ctx, whether it is of the world's company.A, and the refusal or failure TRD answers it.
+func (o *rdSightOrders) caller(ctx context.Context) (string, bool, error) {
 	o.mu.Lock()
 	o.asked++
 	o.mu.Unlock()
 	p, err := identity.FromContext(ctx)
 	if err != nil {
-		return nil, err
+		return "", false, err
 	}
 	switch p.Actor.ID {
 	case o.refuse:
-		return nil, kernel.Reject(kernel.CodePermissionDenied, "/order_ids", "TRD refuses the caller")
+		return "", false, kernel.Reject(kernel.CodePermissionDenied, "/order_ids", "TRD refuses the caller")
 	case o.fail:
-		return nil, errors.New("TRD cannot be asked")
+		return "", false, errors.New("TRD cannot be asked")
 	}
-	out := map[string]bool{}
-	if string(p.Scope.Tenant) != o.tenant || p.Scope.Company != "company.A" {
-		return out, nil
-	}
-	for _, id := range ids {
-		if who := o.seen[id]; slices.Contains(who, "*") || slices.Contains(who, p.Actor.ID) {
-			out[id] = true
-		}
-	}
-	return out, nil
+	return p.Actor.ID, string(p.Scope.Tenant) == o.tenant && p.Scope.Company == "company.A", nil
+}
+
+func (o *rdSightOrders) shows(actor, id string) bool {
+	who := o.seen[id]
+	return o.all[actor] || slices.Contains(who, "*") || slices.Contains(who, actor)
 }
 
 func (o *rdSightOrders) ResolveOrders(ctx context.Context, ids []string) (map[string]stl.Order, error) {
-	shown, err := o.sees(ctx, ids)
+	actor, ours, err := o.caller(ctx)
 	if err != nil {
 		return nil, err
 	}
 	all, err := o.inner.ResolveOrders(ctx, ids)
 	for id := range all {
-		if !shown[id] {
+		if !ours || !o.shows(actor, id) {
 			delete(all, id)
 		}
 	}
 	return all, err
 }
 
-func (o *rdSightOrders) ReadableOrders(ctx context.Context, ids []string) (map[string]bool, error) {
-	shown, err := o.sees(ctx, ids)
-	if err != nil {
-		return nil, err
+func (o *rdSightOrders) ReadableOrderSet(ctx context.Context) (stl.OrderSet, error) {
+	actor, ours, err := o.caller(ctx)
+	if err != nil || !ours {
+		return stl.OrderSet{}, err
 	}
-	all, _ := o.inner.ResolveOrders(ctx, ids)
-	for id := range shown {
-		if _, ok := all[id]; !ok {
-			delete(shown, id)
+	if o.all[actor] {
+		return stl.OrderSet{All: true}, nil
+	}
+	o.inner.mu.Lock()
+	defer o.inner.mu.Unlock()
+	set := stl.OrderSet{OrderIDs: []string{}}
+	for id := range o.inner.orders {
+		if o.shows(actor, id) {
+			set.OrderIDs = append(set.OrderIDs, id)
 		}
 	}
-	return shown, nil
+	slices.Sort(set.OrderIDs)
+	return set, nil
 }
 
-// rdResolveOnly is the same stand-in without the sight half of the port: STL asks ResolveOrders.
+// rdResolveOnly is the same stand-in without the readable order set: the list does not answer through it.
 type rdResolveOnly struct{ o *rdSightOrders }
 
 func (r rdResolveOnly) ResolveOrders(ctx context.Context, ids []string) (map[string]stl.Order, error) {
@@ -103,9 +110,9 @@ func (r rdResolveOnly) ResolveOrders(ctx context.Context, ids []string) (map[str
 //	          open at version 3, its last closing reopened
 //
 // and order.sd, an active order with no result row. The writes go through the world's STL (its stand-in shows every
-// order to everyone); the reads through sight — STL on rdSightOrders, which shows order.sa and order.sd to everyone of
-// company.A, order.sb to treasury.1 and rr.east, order.sc to treasury.1 and rr.fin — and through resolving, the same
-// without the sight half of the port.
+// order to everyone); the reads through sight — STL on rdSightOrders, which shows every order to treasury.1, order.sa
+// and order.sd to everyone of company.A, order.sb to rr.east and order.sc to rr.fin — and through resolving, the same
+// without the readable order set.
 type rdResultFixture struct {
 	*resultWorld
 	sight              *rdSightOrders
@@ -118,8 +125,8 @@ type rdResultFixture struct {
 func newRdResultFixture(t *testing.T) *rdResultFixture {
 	t.Helper()
 	w := &rdResultFixture{resultWorld: newResultWorld(t)}
-	w.sight = &rdSightOrders{inner: w.orders, tenant: w.tenant, refuse: "rr.refused", fail: "rr.failing", seen: map[string][]string{
-		"order.sa": {"*"}, "order.sd": {"*"}, "order.sb": {"treasury.1", "rr.east"}, "order.sc": {"treasury.1", "rr.fin"}}}
+	w.sight = &rdSightOrders{inner: w.orders, tenant: w.tenant, refuse: "rr.refused", fail: "rr.failing", all: map[string]bool{"treasury.1": true},
+		seen: map[string][]string{"order.sa": {"*"}, "order.sd": {"*"}, "order.sb": {"rr.east"}, "order.sc": {"rr.fin"}}}
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
 	up := stl.Upstream{Orders: w.sight, Configs: w.c.POL, Parties: w.c.PTY, Sources: w.c.EVD, Shipments: resultShipments{w.ful}, Deliveries: w.pur,
@@ -165,84 +172,96 @@ func rdResultIDs(p stlapi.OrderResultPage) []string {
 	return rdIDs(p.OrderResults, func(e stlapi.OrderResultSummary) string { return e.OrderID })
 }
 
+// rdMust fails t (a subtest's own) when err is not nil.
+func rdMust(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // order_result.list (GET /stl/order_results; owner 2026-12-21, ui-reads-d) follows order_result.get: a result is
 // listed to a caller exactly when its read by ID answers it — when TRD shows the caller the order, which STL's data
-// scope does not decide — through TRD's sight lookup and, without it, through the orders' facts alike. A result of an
-// order the caller does not read is never listed, filtered or not, and a page is filled past it. An entry holds the
-// result's state and version, its last review and its last closing as order_result.get shows them. Each filter
-// narrows; the cursor pages to the end; TRD refusing the caller lists nothing and a TRD that cannot be asked fails the
-// read; a refused query is audited; a caller without stl.read is refused before TRD is asked. An order with no result
-// row is not listed, although its read by ID answers (open, version 0): the list holds the results STL stores.
+// scope does not decide. TRD's sight is asked as the set of orders the caller reads, before the list's query, which
+// holds only their results. An entry holds the result's state and version, when it was last reviewed, closed or
+// reopened, its last review and its last closing as order_result.get shows them. Each filter narrows; the cursor pages
+// to the end; TRD refusing the caller lists nothing and a TRD that cannot be asked fails the read, and so does a port
+// without the set (it never falls back to reading rows and judging them after); a refused query is audited; a caller
+// without stl.read is refused before TRD is asked. An order with no result row is not listed, although its read by ID
+// answers (open, version 0): the list holds the results STL stores.
 func TestRdOrderResultListFollowsTheReadByID(t *testing.T) {
 	w := newRdResultFixture(t)
 	callers := append([]listCaller{{"treasury", w.treasury}, {"the east team", w.east}, {"the fin team", w.fin}, {"another company", w.outside},
 		{"the credit officer", w.officer}}, otherCallers(w.world, "rr", []string{stlapi.PermissionRead})...)
 	universe := []string{"order.sa", "order.sb", "order.sc"}
-	for _, m := range []struct {
-		name string
-		stl  *stl.Module
-	}{{"through TRD's sight", w.withSight}, {"through the orders' facts", w.resolve}} {
-		t.Run(m.name, func(t *testing.T) {
-			list := func(ctx context.Context, q stlapi.OrderResultListQuery) []string {
-				t.Helper()
-				return scListedIDs(t, ctx, m.stl.ListOrderResults, q, rdResultIDs)
-			}
-			all := func(ctx context.Context) []string { return list(ctx, stlapi.OrderResultListQuery{}) }
-			sameSight(t, "order result", callers, universe, all, func(ctx context.Context, id string) error {
-				_, err := m.stl.GetOrderResult(ctx, id)
-				return err
-			})
-			scExpectLists(t, "order results", callers, all, map[string][]string{
-				"treasury": {"order.sa", "order.sc", "order.sb"}, "the east team": {"order.sa", "order.sb"}, "the fin team": {"order.sa", "order.sc"},
-				"the credit officer": {"order.sa"}, "another company": {}, "another tenant": {},
-			})
-			// Filtered, a page of one is filled past what the caller does not read.
-			for _, c := range []struct {
-				ctx  context.Context
-				q    stlapi.OrderResultListQuery
-				want []string
-			}{
-				{w.treasury, stlapi.OrderResultListQuery{Status: stlapi.ResultOpen}, []string{"order.sa", "order.sb"}},
-				{w.treasury, stlapi.OrderResultListQuery{Status: stlapi.ResultReviewed}, []string{"order.sc"}},
-				{w.treasury, stlapi.OrderResultListQuery{Status: stlapi.ResultSettled}, []string{}},
-				{w.treasury, stlapi.OrderResultListQuery{OrderID: "order.sb"}, []string{"order.sb"}},
-				{w.treasury, stlapi.OrderResultListQuery{OrderID: "order.sd"}, []string{}},
-				{w.treasury, stlapi.OrderResultListQuery{Search: "S"}, []string{"order.sa", "order.sc", "order.sb"}},
-				{w.treasury, stlapi.OrderResultListQuery{Search: "order_"}, []string{}},
-				{w.east, stlapi.OrderResultListQuery{OrderID: "order.sc"}, []string{}},
-				{w.east, stlapi.OrderResultListQuery{Status: stlapi.ResultReviewed}, []string{}},
-				{w.fin, stlapi.OrderResultListQuery{Status: stlapi.ResultOpen, Limit: 1}, []string{"order.sa"}},
-				{w.east, stlapi.OrderResultListQuery{Status: stlapi.ResultOpen}, []string{"order.sa", "order.sb"}},
-			} {
-				if got := list(c.ctx, c.q); !slices.Equal(got, c.want) {
-					t.Errorf("%+v lists %v, want %v", c.q, got, c.want)
-				}
-			}
-			// Paging one at a time: the caller meets what it reads, each once, and no more pages.
-			for _, c := range []struct {
-				ctx  context.Context
-				want []string
-			}{{w.treasury, []string{"order.sa", "order.sc", "order.sb"}}, {w.east, []string{"order.sa", "order.sb"}}, {w.fin, []string{"order.sa", "order.sc"}}} {
-				met := rdPaged(t, 1, func(after string, limit int) ([]string, string, error) {
-					p, err := m.stl.ListOrderResults(c.ctx, stlapi.OrderResultListQuery{After: after, Limit: limit})
-					return rdResultIDs(p), p.Next, err
-				}, nil)
-				if !slices.Equal(met, c.want) {
-					t.Errorf("paging met %v, want %v", met, c.want)
-				}
-			}
-		})
+	list := func(ctx context.Context, q stlapi.OrderResultListQuery) []string {
+		t.Helper()
+		return scListedIDs(t, ctx, w.withSight.ListOrderResults, q, rdResultIDs)
+	}
+	all := func(ctx context.Context) []string { return list(ctx, stlapi.OrderResultListQuery{}) }
+	sameSight(t, "order result", callers, universe, all, func(ctx context.Context, id string) error {
+		_, err := w.withSight.GetOrderResult(ctx, id)
+		return err
+	})
+	// Reviewed, closed or reopened most recently first; a result never reviewed (order.sb, version 0) last.
+	scExpectLists(t, "order results", callers, all, map[string][]string{
+		"treasury": {"order.sa", "order.sc", "order.sb"}, "the east team": {"order.sa", "order.sb"}, "the fin team": {"order.sa", "order.sc"},
+		"the credit officer": {"order.sa"}, "another company": {}, "another tenant": {},
+	})
+	for _, c := range []struct {
+		ctx  context.Context
+		q    stlapi.OrderResultListQuery
+		want []string
+	}{
+		{w.treasury, stlapi.OrderResultListQuery{Status: stlapi.ResultOpen}, []string{"order.sa", "order.sb"}},
+		{w.treasury, stlapi.OrderResultListQuery{Status: stlapi.ResultReviewed}, []string{"order.sc"}},
+		{w.treasury, stlapi.OrderResultListQuery{Status: stlapi.ResultSettled}, []string{}},
+		{w.treasury, stlapi.OrderResultListQuery{OrderID: "order.sb"}, []string{"order.sb"}},
+		{w.treasury, stlapi.OrderResultListQuery{OrderID: "order.sd"}, []string{}},
+		{w.treasury, stlapi.OrderResultListQuery{Search: "S"}, []string{"order.sa", "order.sc", "order.sb"}},
+		{w.treasury, stlapi.OrderResultListQuery{Search: "order_"}, []string{}},
+		{w.east, stlapi.OrderResultListQuery{OrderID: "order.sc"}, []string{}},
+		{w.east, stlapi.OrderResultListQuery{Status: stlapi.ResultReviewed}, []string{}},
+		{w.fin, stlapi.OrderResultListQuery{Status: stlapi.ResultOpen, Limit: 1}, []string{"order.sa"}},
+		{w.east, stlapi.OrderResultListQuery{Status: stlapi.ResultOpen}, []string{"order.sa", "order.sb"}},
+	} {
+		if got := list(c.ctx, c.q); !slices.Equal(got, c.want) {
+			t.Errorf("%+v lists %v, want %v", c.q, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		ctx  context.Context
+		want []string
+	}{{w.treasury, []string{"order.sa", "order.sc", "order.sb"}}, {w.east, []string{"order.sa", "order.sb"}}, {w.fin, []string{"order.sa", "order.sc"}}} {
+		met := rdPaged(t, 1, func(after string, limit int) ([]string, string, error) {
+			p, err := w.withSight.ListOrderResults(c.ctx, stlapi.OrderResultListQuery{After: after, Limit: limit})
+			return rdResultIDs(p), p.Next, err
+		}, nil)
+		if !slices.Equal(met, c.want) {
+			t.Errorf("paging met %v, want %v", met, c.want)
+		}
 	}
 
-	// An entry is the result as order_result.get shows it: state, version, the last review, the last closing with the
-	// confirmed figures its snapshot holds (S-A's in CNY: 7,000.00 − 4,000.00 − 650.00 = 2,350.00).
+	// An entry is the result as order_result.get shows it: state, version, when it was last reviewed, closed or
+	// reopened, the last review, the last closing with the confirmed figures its snapshot holds (S-A's in CNY:
+	// 7,000.00 − 4,000.00 − 650.00 = 2,350.00).
 	page, err := w.withSight.ListOrderResults(w.treasury, stlapi.OrderResultListQuery{})
 	w.must(err)
 	for _, e := range page.OrderResults {
 		v, err := w.withSight.GetOrderResult(w.treasury, e.OrderID)
 		w.must(err)
-		if e.Status != v.Status || e.Version != v.Version || e.CreatedAt.IsZero() || e.UpdatedAt.Before(e.CreatedAt) {
-			t.Errorf("%s is listed %+v; the read by ID answers %s version %d", e.OrderID, e, v.Status, v.Version)
+		shown := time.Time{} // the last instant order_result.get shows of the result
+		for _, r := range v.Reviews {
+			shown = rdLater(shown, r.ReviewedAt)
+		}
+		for _, s := range v.Snapshots {
+			shown = rdLater(shown, s.ClosedAt)
+		}
+		for _, r := range v.Reopenings {
+			shown = rdLater(shown, r.ReopenedAt)
+		}
+		if e.Status != v.Status || e.Version != v.Version || !e.UpdatedAt.Equal(shown) {
+			t.Errorf("%s is listed %+v; the read by ID answers %s version %d, last shown at %v", e.OrderID, e, v.Status, v.Version, shown)
 		}
 		switch n := len(v.Reviews); {
 		case n == 0 && e.LastReview != nil, n > 0 && (e.LastReview == nil || *e.LastReview != v.Reviews[n-1]):
@@ -276,13 +295,13 @@ func TestRdOrderResultListFollowsTheReadByID(t *testing.T) {
 		t.Errorf("order.sa is listed %+v %+v", e, e.LastClosing)
 	}
 	if e := byID["order.sc"]; e.Status != stlapi.ResultReviewed || e.Version != 1 || e.LastReview == nil || e.LastReview.ReviewedBy.ID != "treasury.1" ||
-		e.LastClosing != nil {
+		e.LastClosing != nil || !e.UpdatedAt.Equal(e.LastReview.ReviewedAt) {
 		t.Errorf("order.sc is listed %+v", e)
 	}
-	if e := byID["order.sb"]; e.Status != stlapi.ResultOpen || e.Version != 0 || e.LastReview != nil || e.LastClosing != nil {
+	// Made by a charge: the instant it was made is not shown (its reader need not see the charge).
+	if e := byID["order.sb"]; e.Status != stlapi.ResultOpen || e.Version != 0 || e.LastReview != nil || e.LastClosing != nil || !e.UpdatedAt.IsZero() {
 		t.Errorf("order.sb is listed %+v", e)
 	}
-	// The period bounds the last closing; a result never closed is left out by any period.
 	closed := byID["order.sa"].LastClosing.ClosedAt
 	for _, c := range []struct {
 		q    stlapi.OrderResultListQuery
@@ -294,11 +313,10 @@ func TestRdOrderResultListFollowsTheReadByID(t *testing.T) {
 		{stlapi.OrderResultListQuery{From: "0001-01-01T00:00:00Z"}, []string{"order.sa"}},
 		{stlapi.OrderResultListQuery{OrderID: "order.sa", Status: stlapi.ResultOpen, From: kernel.FormatTimestamp(closed), Search: "sa"}, []string{"order.sa"}},
 	} {
-		if got := scListedIDs(t, w.treasury, w.withSight.ListOrderResults, c.q, rdResultIDs); !slices.Equal(got, c.want) {
+		if got := list(w.treasury, c.q); !slices.Equal(got, c.want) {
 			t.Errorf("%+v lists %v, want %v", c.q, got, c.want)
 		}
 	}
-	// The read by ID answers an order that has no result row; the list holds none for it.
 	if v, err := w.withSight.GetOrderResult(w.treasury, "order.sd"); err != nil || v.Version != 0 || v.Status != stlapi.ResultOpen {
 		t.Errorf("order.sd's result: %+v %v", v, err)
 	}
@@ -314,18 +332,21 @@ func TestRdOrderResultListFollowsTheReadByID(t *testing.T) {
 	if want := []string{"order.sa", "order.sc"}; !slices.Equal(met, want) {
 		t.Errorf("paging met %v, want %v (order.sb was reviewed after the first page)", met, want)
 	}
-	if got := scListedIDs(t, w.treasury, w.withSight.ListOrderResults, stlapi.OrderResultListQuery{}, rdResultIDs); !slices.Equal(got,
-		[]string{"order.sb", "order.sa", "order.sc"}) {
+	if got := all(w.treasury); !slices.Equal(got, []string{"order.sb", "order.sa", "order.sc"}) {
 		t.Errorf("after the review the list is %v", got)
 	}
 
-	// TRD refusing the caller lists nothing; a TRD that cannot be asked fails the read; filtered or not.
+	// TRD refusing the caller lists nothing; a TRD that cannot be asked fails the read; so does a port without the
+	// readable order set — filtered or not, and without reading a row.
 	for _, q := range []stlapi.OrderResultListQuery{{}, {Status: stlapi.ResultOpen}} {
 		if p, err := w.withSight.ListOrderResults(w.refused, q); err != nil || len(p.OrderResults) != 0 || p.Next != "" {
 			t.Errorf("TRD refuses the caller: %+v %v", p, err)
 		}
-		if _, err := w.withSight.ListOrderResults(w.failing, q); err == nil || code(err) == kernel.CodeNotFound || code(err) == "OK" {
+		if _, err := w.withSight.ListOrderResults(w.failing, q); err == nil || code(err) == kernel.CodeNotFound {
 			t.Errorf("TRD cannot be asked: %v", err)
+		}
+		if p, err := w.resolve.ListOrderResults(w.treasury, q); err == nil || len(p.OrderResults) != 0 {
+			t.Errorf("a port without the readable order set: %+v %v", p, err)
 		}
 	}
 	// A caller without stl.read is refused before TRD is asked; refused queries are audited.
@@ -333,7 +354,7 @@ func TestRdOrderResultListFollowsTheReadByID(t *testing.T) {
 	_, err = w.withSight.ListOrderResults(w.none, stlapi.OrderResultListQuery{})
 	w.want(err, kernel.CodePermissionDenied)
 	if w.sight.asked != asked {
-		t.Errorf("TRD was asked about the rows of a caller without stl.read")
+		t.Errorf("TRD was asked about the orders of a caller without stl.read")
 	}
 	bad := []stlapi.OrderResultListQuery{{OrderID: "o/1"}, {Status: "closed"}, {From: "2026-12-01"}, {From: kernel.FormatTimestamp(closed),
 		Until: kernel.FormatTimestamp(closed)}, {Search: "\t"}, {After: "x"}, {Limit: kernel.MaxListPage + 1}}
@@ -341,6 +362,9 @@ func TestRdOrderResultListFollowsTheReadByID(t *testing.T) {
 		if _, err := w.withSight.ListOrderResults(w.treasury, q); code(err) != kernel.CodeSchemaInvalid {
 			t.Errorf("%+v: %s", q, code(err))
 		}
+	}
+	if w.sight.asked != asked {
+		t.Errorf("TRD was asked about the orders of a refused query")
 	}
 	trail, err := w.withSight.Audit(w.east)
 	w.must(err)
@@ -358,5 +382,74 @@ func TestRdOrderResultListFollowsTheReadByID(t *testing.T) {
 	if refused != len(bad) || read == 0 || denied != 1 {
 		t.Errorf("the audit trail holds %d refused, %d denied and %d answered order_result.list, want %d refused and 1 denied", refused, denied, read,
 			len(bad))
+	}
+}
+
+func rdLater(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+// Review of ui-reads-d (finding 1): more than listquery.ScanRows results of orders a reader does not read, all of them
+// changed more recently than the results it reads. A team or own reader pages one at a time to its own older results;
+// every page holds an entry, and every cursor names a result the reader reads (its read by ID answers it) — none of
+// the others is ever named, and no page tells how many there are. A company reader lists them all.
+func TestRdOrderResultCursorsNameOnlyResultsTheCallerReads(t *testing.T) {
+	w := newRdResultFixture(t)
+	const hidden = 1010
+	ids := make([]string, 0, hidden)
+	for i := range hidden {
+		id := fmt.Sprintf("order.hidden%04d", i)
+		ids = append(ids, id)
+		w.orders.put(stl.Order{Binding: stl.OrderBinding{OrderID: id, OrderRevision: 1, OrderHash: orderHashOf(id, 1)}, Status: stl.OrderActive,
+			CustomerID: "customer.1", Currency: stl.CurrencyRef{ID: w.usd.ConfigID, Revision: w.usd.Revision}})
+	}
+	// Reviewed results, written by the migrator with the guards lifted (a review of each would be a thousand commands):
+	// each changed after every result of the fixture.
+	stlTampered(w.world, "brant_stl.order_result", `INSERT INTO brant_stl.order_result (tenant_id, company_id, order_id, status, version,
+		owner_actor_id, created_at, updated_at) SELECT current_setting('app.tenant_id'), 'company.A', 'order.hidden' || lpad(g::text, 4, '0'),
+		'reviewed', 1, 'officer.1', now() + interval '1 hour', now() + interval '1 hour' + g * interval '1 microsecond'
+		FROM generate_series(0, `+fmt.Sprint(hidden-1)+`) g`)
+	for _, c := range []struct {
+		name string
+		ctx  context.Context
+		want []string
+	}{
+		{"the credit officer", w.officer, []string{"order.sa"}},
+		{"the east team", w.east, []string{"order.sa", "order.sb"}},
+		{"the fin team", w.fin, []string{"order.sa", "order.sc"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var met []string
+			after := ""
+			for n := 0; ; n++ {
+				p, err := w.withSight.ListOrderResults(c.ctx, stlapi.OrderResultListQuery{After: after, Limit: 1})
+				rdMust(t, err)
+				if len(p.OrderResults) != 1 {
+					t.Fatalf("page %d after %q holds %d entries, next %q", n, after, len(p.OrderResults), p.Next)
+				}
+				met = append(met, p.OrderResults[0].OrderID)
+				if p.Next == "" {
+					break
+				}
+				cursor, err := kernel.ParseListCursor(p.Next)
+				rdMust(t, err)
+				if _, err := w.withSight.GetOrderResult(c.ctx, cursor.ID); err != nil || cursor.ID != p.OrderResults[0].OrderID {
+					t.Fatalf("page %d's cursor names %s (%v), not the entry %s", n, cursor.ID, err, p.OrderResults[0].OrderID)
+				}
+				after = p.Next
+			}
+			if !slices.Equal(met, c.want) {
+				t.Errorf("met %v, want %v", met, c.want)
+			}
+		})
+	}
+	// TRD shows the company reader every order: the hidden results come first.
+	page, err := w.withSight.ListOrderResults(w.treasury, stlapi.OrderResultListQuery{Limit: 3})
+	w.must(err)
+	if got := rdResultIDs(page); !slices.Equal(got, []string{ids[hidden-1], ids[hidden-2], ids[hidden-3]}) || page.Next == "" {
+		t.Errorf("treasury's first page %v, next %q", got, page.Next)
 	}
 }

@@ -89014,7 +89014,7 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
-                          "created_at": {
+                          "latest_published_at": {
                             "minLength": 1,
                             "type": "string"
                           },
@@ -89084,10 +89084,6 @@
                           },
                           "row_version": {
                             "type": "integer"
-                          },
-                          "updated_at": {
-                            "minLength": 1,
-                            "type": "string"
                           }
                         },
                         "type": "object"
@@ -89152,7 +89148,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the customers' credit — every customer whose credit a command made, to every holder of stl.read, as GET /stl/customers/{id}/credit answers it — most recently changed first (a customer's credit changes with every command on its limit requests, limit versions, reservations and decisions, whoever owns them), each with its row version, how many limit versions were published, the limit version in force at the page's checked_at (absent when none is: the credit policy's default limit applies), whether a limit request the caller sees awaits its decision, and when it was made and last changed; not the exposure, which the read by ID derives from every live reservation and open receivable and STL never stores. party_id narrows to one customer, limit_status keeps those with a limit in force now (in_force) or none (none), request_pending=true those with a limit request the caller sees awaiting its decision, q those whose customer ID contains the text (?party_id=, ?limit_status=, ?request_pending=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the customers' credit — every customer whose credit a command made, to every holder of stl.read, as GET /stl/customers/{id}/credit answers it — the customer whose latest limit version was published most recently first, then the customers without a limit version, each by customer ID descending (limit versions are shown to every reader; not ordered by the last change of the customer's credit, which moves with commands on reservations and decisions the reader may not see), each with its row version, how many limit versions were published and when the latest was, the limit version in force at the page's checked_at (absent when none is: the credit policy's default limit applies) and whether a limit request the caller sees awaits its decision; not the exposure, which the read by ID derives from every live reservation and open receivable and STL never stores. party_id narrows to one customer, limit_status keeps those with a limit in force now (in_force) or none (none), request_pending=true those with a limit request the caller sees awaiting its decision, q those whose customer ID contains the text (?party_id=, ?limit_status=, ?request_pending=, ?q=, ?after=, ?limit=)",
         "tags": [
           "stl"
         ]
@@ -93503,10 +93499,6 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
-                          "created_at": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
                           "last_closing": {
                             "additionalProperties": false,
                             "properties": {
@@ -93687,7 +93679,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the order results whose orders TRD shows the caller — exactly the results GET /stl/orders/{id}/result answers it: TRD's sight of the order (its quote's owner within the caller's data scope), not STL's data scope; a result of an order the caller does not read is never listed — most recently changed first (a result changes when it is reviewed, closed and reopened; it is made open, at version 0, by the first charge of its order or its first review). Each entry holds its state (open, reviewed, settled; a reopened result is open with a last closing that is reopened), version, last review, and last closing with the confirmed figures its snapshot stores in the result currency (net sales, credits, purchase cost, direct charges, result, margin), whether it closed a cancelled order's result, who closed it, when and why; not the live figures and close conditions, which the read by ID derives from TRD, FUL, PUR and STL, and not the order's customer. order_id and status narrow, from (included) and until (excluded) bound the last closing (a result never closed is then left out), q keeps those whose order ID contains the text. A page may hold fewer entries than asked for, or none, and still have next: results of orders the caller does not read are left out after the rows are read, and the reading on is bounded; keep paging while next is present (?order_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the order results whose orders TRD shows the caller — exactly the results GET /stl/orders/{id}/result answers it: TRD's sight of the order (its quote's owner within the caller's data scope), not STL's data scope. The orders the caller reads are asked of TRD first and only their results are read: no other result is read, counted or named in a cursor. Most recently reviewed, closed or reopened first, then the results never reviewed (made open, at version 0, by a charge of their order), each by order ID descending. Each entry holds its state (open, reviewed, settled; a reopened result is open with a last closing that is reopened), version, when it was last reviewed, closed or reopened (absent for a result never reviewed), last review, and last closing with the confirmed figures its snapshot stores in the result currency (net sales, credits, purchase cost, direct charges, result, margin), whether it closed a cancelled order's result, who closed it, when and why; not the live figures and close conditions, which the read by ID derives from TRD, FUL, PUR and STL, and not the order's customer. order_id and status narrow, from (included) and until (excluded) bound the last closing (a result never closed is then left out), q keeps those whose order ID contains the text (?order_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
         "tags": [
           "stl"
         ]

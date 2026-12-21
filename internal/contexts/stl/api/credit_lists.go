@@ -19,14 +19,20 @@ import (
 //     credit.reserve opened it — is within the caller's data scope (own, team, company), as customer_credit.get
 //     lists them and credit_reservation.get and credit_decision.get answer them;
 //   - an order's result when TRD shows the caller the order (order_result.get): not STL's data scope but TRD's sight
-//     of the order, asked for the orders of the rows a page reads (TRD OrderSightLookups); a result of an order the
-//     caller does not read is never listed, not even as a restricted entry.
+//     of the order — every order the caller reads is asked of TRD before the list's query (TRD
+//     OrderSightSetLookups) and the query holds the results of those orders only; no other result is read, counted
+//     or named in a cursor.
 //
-// A page is ordered by when the object's row last changed, most recent first, then by ID (kernel.ListCursor): a
-// customer's credit and an order result by the updated_at their commands set; a limit request by its decision, else
-// its request; a decision by its decision, else its opening; a reservation by its release, else its consumption,
-// else its reservation. Those instants are the rows' own: an approval that does not yet decide a limit request or a
-// decision (the first of two above the top tier) moves its version and its approvals, not its place in the list.
+// A page is ordered by an instant every reader of the read by ID sees, most recent first, then by ID
+// (kernel.ListCursor): a customer's credit by the publication of its latest limit version (the versions are shown to
+// every reader; a customer without one comes after those with one), an order result by its last review, closing or
+// reopening (a result never reviewed after those reviewed), a limit request by its decision, else its request, a
+// decision by its decision, else its opening, a reservation by its release, else its consumption, else its
+// reservation — each within the caller's sight of the object. An approval that does not yet decide a limit request or
+// a decision (the first of two above the top tier) moves its version and its approvals, not its place in the list.
+// Neither a customer's credit nor an order result is ordered by its row's updated_at: a customer's root moves with
+// every command on its credit, whoever owns what it changed, and a result's row is made by a charge of its order —
+// instants their readers need not see (review of ui-reads-d).
 //
 // An entry states what the stored rows hold. A limit request, a reservation and a decision are listed as their reads
 // by ID show them, with the same views: state (a reservation reserved, or a decision open or released and unused, at
@@ -84,19 +90,19 @@ func (q CustomerCreditListQuery) Validate() error {
 }
 
 // CustomerCreditSummary is one customer's credit in a list: its root as customer_credit.get shows it — row version,
-// how many limit versions were published (LimitVersions) and the version in force at the page's CheckedAt (absent
-// when none is: the policy's default limit applies) — whether a limit request the caller sees awaits its decision,
-// and when the root was made and last changed. It holds neither the versions, requests, reservations and decisions
-// nor the exposure (derived by the read by ID, never stored). UpdatedAt changes with every command on the customer's
-// credit, whoever owns the object it changed, and is the order of the list.
+// how many limit versions were published (LimitVersions), when the latest of them was (LatestPublishedAt, absent when
+// none was; the order of the list) and the version in force at the page's CheckedAt (absent when none is: the policy's
+// default limit applies) — and whether a limit request the caller sees awaits its decision. It holds neither the
+// versions, requests, reservations and decisions nor the exposure (derived by the read by ID, never stored), nor when
+// the root was made or last changed (the read by ID shows neither: the root changes with commands on objects the
+// caller may not see).
 type CustomerCreditSummary struct {
 	PartyID             string
 	RowVersion          int64
 	LimitVersions       int64
+	LatestPublishedAt   time.Time
 	LimitInForce        *LimitVersionView
 	LimitRequestPending bool
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
 }
 
 // CustomerCreditPage is a page of a CustomerCreditListQuery: CheckedAt is the instant the limits in force were judged
@@ -278,8 +284,9 @@ type ClosingSummary struct {
 }
 
 // OrderResultSummary is one order result of a list: its row as order_result.get shows it — status (open, reviewed,
-// settled) and version — its last review and its last closing as stored (absent when there is none), and when the
-// row was made and last changed (a review, a closing, a reopening; the order of the list). The order's customer is
+// settled) and version — its last review and its last closing as stored (absent when there is none), and UpdatedAt:
+// when it was last reviewed, closed or reopened (the instant its reviews, snapshots or reopenings show; the order of
+// the list), absent for a result never reviewed (version 0, made by a charge of its order). The order's customer is
 // TRD's and is not stored with the result. The live figures and close conditions are derived by order_result.get.
 type OrderResultSummary struct {
 	OrderID     string
@@ -287,13 +294,10 @@ type OrderResultSummary struct {
 	Version     int64
 	LastReview  *ReviewView
 	LastClosing *ClosingSummary
-	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
 
-// OrderResultPage is a page of an OrderResultListQuery. Next is the After of the following page, empty on the last;
-// a page may hold fewer entries than asked for, or none, and still have a Next: the results of the orders the caller
-// does not read are left out after the page is read, and the reading on is bounded (listquery.ScanRows).
+// OrderResultPage is a page of an OrderResultListQuery. Next is the After of the following page, empty on the last.
 type OrderResultPage struct {
 	OrderResults []OrderResultSummary
 	Next         string
