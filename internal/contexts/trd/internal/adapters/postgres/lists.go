@@ -249,6 +249,31 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 // QuoteOwner is the owner of a quote: the actor and the team it had when it took ownership.
 type QuoteOwner struct{ Actor, Team string }
 
+// OrdersOfQuoteOwners returns, in ID order, the orders of the scope whose quote's owner is within sight:
+// the caller's own and, for a team-scope caller, its team's (listquery.Where.Sees, the rule of
+// authorization.Decision.Sees). A company-scope caller reads every order; ReadableOrderSet does not ask.
+func OrdersOfQuoteOwners(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, sight Sight) ([]string, error) {
+	var w listquery.Where
+	w.Scope("o", scope)
+	w.Sees(sight, "q.owner_actor_id", "q.owner_team_id")
+	rows, err := exec.Query(ctx, `SELECT o.order_id FROM brant_trd.sales_order o
+		JOIN brant_trd.quote_root q ON q.tenant_id = o.tenant_id AND q.company_id = o.company_id AND q.quote_id = o.quote_id
+		WHERE `+w.SQL()+` ORDER BY o.order_id`, w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // OrderQuoteOwners returns, for each of the orders ids that exists in the scope, the owner of the
 // quote it converts: what decides who reads the order (the sight of ResolveActiveOrders).
 func OrderQuoteOwners(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, ids []string) (map[string]QuoteOwner, error) {
