@@ -9,6 +9,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/cnx/internal/adapters/postgres"
 	el "go.idp.xyz/idp-brant/internal/contexts/cnx/internal/domain/exportlicense"
 	tr "go.idp.xyz/idp-brant/internal/contexts/cnx/internal/domain/taxrefund"
+	tcc "go.idp.xyz/idp-brant/internal/contexts/cnx/internal/domain/tradecompliancecheck"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -32,13 +33,17 @@ func (s Service) ListChecks(ctx context.Context, q api.CheckListQuery) (api.Chec
 		}, func(r postgres.CheckListRow) kernel.ListCursor { return kernel.ListCursor{At: r.UpdatedAt, ID: r.ID} },
 		func(ctx context.Context, exec bentopg.Executor, page []postgres.CheckListRow) error {
 			now := kernel.Instant(s.Clock.Now())
-			out.Checks = []api.CheckEntry{}
+			bindings := make([]tcc.Binding, 0, len(page))
 			for _, r := range page {
-				state, err := postgres.StateOf(ctx, exec, r.Binding, now)
-				if err != nil {
-					return err
-				}
-				out.Checks = append(out.Checks, checkEntry(r, state, now))
+				bindings = append(bindings, r.Binding)
+			}
+			states, err := postgres.StatesOf(ctx, exec, bindings, now)
+			if err != nil {
+				return err
+			}
+			out.Checks = []api.CheckEntry{}
+			for i, r := range page {
+				out.Checks = append(out.Checks, checkEntry(r, states[i], now))
 			}
 			return nil
 		})
@@ -88,14 +93,18 @@ func (s Service) ListLicenses(ctx context.Context, q api.LicenseListQuery) (api.
 			return page, nil, err
 		}, func(r postgres.LicenseListRow) kernel.ListCursor { return kernel.ListCursor{At: r.UpdatedAt, ID: r.ID} },
 		func(ctx context.Context, exec bentopg.Executor, page []postgres.LicenseListRow) error {
+			licences := make([]*el.License, 0, len(page))
+			for _, r := range page {
+				licences = append(licences, r.License)
+			}
+			allocations, err := postgres.AllocationsOf(ctx, exec, scope(ctx), licences)
+			if err != nil {
+				return err
+			}
 			out.Licenses = []api.LicenseEntry{}
 			for _, r := range page {
 				l := r.License
-				allocations, err := postgres.Allocations(ctx, exec, scope(ctx), l, "")
-				if err != nil {
-					return err
-				}
-				usage, err := usageView(l, allocations)
+				usage, err := usageView(l, allocations[l.ID])
 				if err != nil {
 					return err
 				}
@@ -208,13 +217,13 @@ func (s Service) ListTaxOpenings(ctx context.Context, q api.TaxOpeningListQuery)
 		}, func(o *tr.Opening) kernel.ListCursor { return kernel.ListCursor{At: o.At, ID: o.ID} },
 		func(ctx context.Context, exec bentopg.Executor, page []*tr.Opening) error {
 			now := kernel.Instant(s.Clock.Now())
+			f, err := readOpeningFacts(ctx, exec, page)
+			if err != nil {
+				return err
+			}
 			out.TaxOpenings = []api.TaxOpeningView{}
 			for _, o := range page {
-				v, err := taxOpeningView(ctx, exec, o, now)
-				if err != nil {
-					return err
-				}
-				out.TaxOpenings = append(out.TaxOpenings, v)
+				out.TaxOpenings = append(out.TaxOpenings, taxOpeningView(o, f, now))
 			}
 			return nil
 		})

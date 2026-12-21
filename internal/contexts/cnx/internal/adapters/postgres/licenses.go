@@ -162,41 +162,91 @@ func Allocations(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	defer rows.Close()
 	var out []*el.Allocation
 	for rows.Next() {
-		var a el.Allocation
-		var lines, quantity, value, kind, released, releasedValue string
-		if err := rows.Scan(&a.ID, &a.LicenseID, &a.Target.Kind, &a.Target.ID, &a.Target.Version, &a.Attempt, &a.Target.OrderID,
-			&a.Target.OrderRevision, &a.Target.Destination, &a.Target.EndUserPartyID, &lines, &a.LinesHash, &quantity, &value, &kind, &a.By.ID,
-			&a.Epoch, &a.At, &a.Target.ShipmentID, &a.Target.EndUserSource, &released, &releasedValue); err != nil {
+		a, err := scanAllocation(rows, func(string) (kernel.Currency, error) { return c, nil })
+		if err != nil {
 			return nil, err
 		}
-		var docs []lineDoc
-		if err := json.Unmarshal([]byte(lines), &docs); err != nil {
-			return nil, err
-		}
-		for _, d := range docs {
-			q, err := decimal(d.Quantity)
-			if err != nil {
-				return nil, err
-			}
-			a.Target.Lines = append(a.Target.Lines, el.Line{LineID: d.LineID, SkuID: d.SkuID, SpecRevision: d.SpecRevision, Quantity: q,
-				Unit: kernel.UnitCode(d.Unit), CommodityCode: d.CommodityCode, ShipmentLineID: d.ShipmentLineID})
-		}
-		if a.Quantity, err = decimal(quantity); err != nil {
-			return nil, err
-		}
-		if a.Released, err = decimal(released); err != nil {
-			return nil, err
-		}
-		if a.Value, err = minor(c, value); err != nil {
-			return nil, err
-		}
-		if a.ReleasedValue, err = minor(c, releasedValue); err != nil {
-			return nil, err
-		}
-		a.Target.Value, a.By.Kind, a.At = a.Value, kernel.ActorKind(kind), kernel.Instant(a.At)
-		out = append(out, &a)
+		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// AllocationsOf returns, in one query, the allocations of each of licences, by licence ID, each licence's oldest first
+// with what their releases released, as Allocations returns them.
+func AllocationsOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, licences []*el.License) (map[string][]*el.Allocation, error) {
+	out := map[string][]*el.Allocation{}
+	currencies := map[string]kernel.Currency{}
+	ids := make([]string, 0, len(licences))
+	for _, l := range licences {
+		c, err := l.Currency.Kernel()
+		if err != nil {
+			return nil, err
+		}
+		currencies[l.ID] = c
+		ids = append(ids, l.ID)
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := exec.Query(ctx, `SELECT `+allocationColumns+` FROM brant_cnx.export_license_allocation a
+		WHERE a.tenant_id = $1 AND a.company_id = $2 AND a.license_id = ANY($3)
+		ORDER BY a.license_id, a.allocated_at, a.allocation_id`, scoped(scope, ids)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		a, err := scanAllocation(rows, func(id string) (kernel.Currency, error) { return currencies[id], nil })
+		if err != nil {
+			return nil, err
+		}
+		out[a.LicenseID] = append(out[a.LicenseID], a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// scanAllocation reads an allocation of allocationColumns, its values in the currency of its licence (currency).
+func scanAllocation(row pgx.Row, currency func(licenseID string) (kernel.Currency, error)) (*el.Allocation, error) {
+	var a el.Allocation
+	var lines, quantity, value, kind, released, releasedValue string
+	if err := row.Scan(&a.ID, &a.LicenseID, &a.Target.Kind, &a.Target.ID, &a.Target.Version, &a.Attempt, &a.Target.OrderID,
+		&a.Target.OrderRevision, &a.Target.Destination, &a.Target.EndUserPartyID, &lines, &a.LinesHash, &quantity, &value, &kind, &a.By.ID,
+		&a.Epoch, &a.At, &a.Target.ShipmentID, &a.Target.EndUserSource, &released, &releasedValue); err != nil {
+		return nil, err
+	}
+	c, err := currency(a.LicenseID)
+	if err != nil {
+		return nil, err
+	}
+	var docs []lineDoc
+	if err := json.Unmarshal([]byte(lines), &docs); err != nil {
+		return nil, err
+	}
+	for _, d := range docs {
+		q, err := decimal(d.Quantity)
+		if err != nil {
+			return nil, err
+		}
+		a.Target.Lines = append(a.Target.Lines, el.Line{LineID: d.LineID, SkuID: d.SkuID, SpecRevision: d.SpecRevision, Quantity: q,
+			Unit: kernel.UnitCode(d.Unit), CommodityCode: d.CommodityCode, ShipmentLineID: d.ShipmentLineID})
+	}
+	if a.Quantity, err = decimal(quantity); err != nil {
+		return nil, err
+	}
+	if a.Released, err = decimal(released); err != nil {
+		return nil, err
+	}
+	if a.Value, err = minor(c, value); err != nil {
+		return nil, err
+	}
+	if a.ReleasedValue, err = minor(c, releasedValue); err != nil {
+		return nil, err
+	}
+	a.Target.Value, a.By.Kind, a.At = a.Value, kernel.ActorKind(kind), kernel.Instant(a.At)
+	return &a, nil
 }
 
 // AllocationOwner returns the licence an allocation ID belongs to, or "".

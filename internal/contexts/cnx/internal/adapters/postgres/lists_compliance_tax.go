@@ -417,3 +417,120 @@ func TaxResultsOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	}
 	return out, rows.Err()
 }
+
+// CasesOf returns, in one query, the cases of ids that exist, by ID, as LoadCase returns each without a lock.
+func CasesOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, ids []string) (map[string]*tr.Case, error) {
+	out := map[string]*tr.Case{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := exec.Query(ctx, `SELECT `+caseColumns+` FROM brant_cnx.tax_refund_case WHERE tenant_id = $1 AND company_id = $2
+		AND case_id = ANY($3)`, scoped(scope, ids)...)
+	if err != nil {
+		return nil, err
+	}
+	cases, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*tr.Case, error) { return scanCase(row) })
+	for _, c := range cases {
+		out[c.ID] = c
+	}
+	return out, err
+}
+
+// ConsumptionsOf returns, in one query, the opening consumption of each of the invoices ids, by invoice, each per
+// line and purpose as Consumptions returns it.
+func ConsumptionsOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, ids []string) (map[string][]tr.Consumption, error) {
+	out := map[string][]tr.Consumption{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := exec.Query(ctx, `SELECT purchase_invoice_id, opening_id, line_no, purpose, trim_scale(consumed)::text, unit
+		FROM brant_cnx.tax_evidence_opening WHERE tenant_id = $1 AND company_id = $2 AND purchase_invoice_id = ANY($3)
+		ORDER BY purchase_invoice_id, line_no, purpose`, scoped(scope, ids)...)
+	if err != nil {
+		return nil, err
+	}
+	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (tr.Consumption, error) {
+		var c tr.Consumption
+		var q, unit string
+		if err := row.Scan(&c.InvoiceID, &c.OpeningID, &c.LineNo, &c.Purpose, &q, &unit); err != nil {
+			return c, err
+		}
+		c.Unit = kernel.UnitCode(unit)
+		var err error
+		c.Consumed, err = decimal(q)
+		return c, err
+	})
+	for _, c := range all {
+		out[c.InvoiceID] = append(out[c.InvoiceID], c)
+	}
+	return out, err
+}
+
+// InvoiceUsageOf returns, in one query, per line and purpose what counting allocations take of each of the invoices
+// ids, by invoice, as InvoiceUsage returns it.
+func InvoiceUsageOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, ids []string) (map[string][]Balance, error) {
+	out := map[string][]Balance{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := exec.Query(ctx, `SELECT a.purchase_invoice_id, a.line_no, a.purpose, trim_scale(sum(a.quantity))::text
+		FROM brant_cnx.tax_evidence_allocation a WHERE a.tenant_id = $1 AND a.company_id = $2 AND a.purchase_invoice_id = ANY($3) AND `+counts+`
+		GROUP BY a.purchase_invoice_id, a.line_no, a.purpose ORDER BY a.purchase_invoice_id, a.line_no, a.purpose`, scoped(scope, ids)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, q string
+		var b Balance
+		if err := rows.Scan(&id, &b.LineNo, &b.Purpose, &q); err != nil {
+			return nil, err
+		}
+		if b.Used, err = decimal(q); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], b)
+	}
+	return out, rows.Err()
+}
+
+// InvoiceLinesOf is InvoiceLines in one query: each line of refs that exists, with the quantity it evidences now.
+func InvoiceLinesOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, refs []tr.InvoiceLineRef) (map[tr.InvoiceLineRef]tr.InvoiceLine, error) {
+	out := map[tr.InvoiceLineRef]tr.InvoiceLine{}
+	invoices, numbers := []string{}, []int32{}
+	seen := map[tr.InvoiceLineRef]bool{}
+	for _, r := range refs {
+		if !seen[r] {
+			seen[r] = true
+			invoices, numbers = append(invoices, r.InvoiceID), append(numbers, int32(r.LineNo))
+		}
+	}
+	if len(invoices) == 0 {
+		return out, nil
+	}
+	// The quantity a line evidences now: printed, less what verified red invoices reversed of it (S5R-D20).
+	rows, err := exec.Query(ctx, `SELECT l.purchase_invoice_id, l.line_no, i.status, i.colour, i.invoice_kind, i.invoice_number, l.unit,
+		trim_scale(l.quantity - brant_cnx.purchase_invoice_line_reversed(l.tenant_id, l.company_id, l.purchase_invoice_id, l.line_no))::text
+		FROM unnest($3::text[], $4::integer[]) AS r(purchase_invoice_id, line_no)
+		JOIN brant_cnx.purchase_invoice_line l ON l.tenant_id = $1 AND l.company_id = $2 AND l.purchase_invoice_id = r.purchase_invoice_id
+			AND l.line_no = r.line_no
+		JOIN brant_cnx.purchase_invoice i ON i.tenant_id = l.tenant_id AND i.company_id = l.company_id AND i.purchase_invoice_id = l.purchase_invoice_id`,
+		scoped(scope, invoices, numbers)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var l tr.InvoiceLine
+		var unit, q string
+		if err := rows.Scan(&l.InvoiceID, &l.LineNo, &l.InvoiceStatus, &l.Colour, &l.Kind, &l.Number, &unit, &q); err != nil {
+			return nil, err
+		}
+		l.Unit = kernel.UnitCode(unit)
+		if l.Quantity, err = decimal(q); err != nil {
+			return nil, err
+		}
+		out[tr.InvoiceLineRef{InvoiceID: l.InvoiceID, LineNo: l.LineNo}] = l
+	}
+	return out, rows.Err()
+}

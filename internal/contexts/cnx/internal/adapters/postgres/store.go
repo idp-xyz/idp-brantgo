@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -321,6 +322,39 @@ type State struct {
 	DecisionID      string
 	LicenseRequired bool
 	ValidUntil      time.Time
+}
+
+// StatesOf derives, in one statement, the state of each order revision of bindings at at without locks, in the
+// order of bindings: brant_cnx.trade_compliance_state applied to each, as StateOf applies it to one.
+func StatesOf(ctx context.Context, exec bentopg.Executor, bindings []tcc.Binding, at time.Time) ([]State, error) {
+	if len(bindings) == 0 {
+		return nil, nil
+	}
+	orders, revisions, hashes := make([]string, len(bindings)), make([]int64, len(bindings)), make([]string, len(bindings))
+	for i, b := range bindings {
+		orders[i], revisions[i], hashes[i] = b.OrderID, b.OrderRevision, b.OrderHash
+	}
+	rows, err := exec.Query(ctx, `SELECT s.clear, s.status, s.reason, s.check_id, s.decision_id, s.license_required, s.valid_until
+		FROM unnest($1::text[], $2::bigint[], $3::text[]) WITH ORDINALITY AS b(order_id, order_revision, order_hash, n)
+		CROSS JOIN LATERAL brant_cnx.trade_compliance_state(b.order_id, b.order_revision, b.order_hash, $4, false) s
+		ORDER BY b.n`, orders, revisions, hashes, kernel.Instant(at))
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (State, error) {
+		var s State
+		var until *time.Time
+		err := row.Scan(&s.Clear, &s.Status, &s.Reason, &s.CheckID, &s.DecisionID, &s.LicenseRequired, &until)
+		if until != nil {
+			s.ValidUntil = kernel.Instant(*until)
+		}
+		return s, err
+	})
+	if err == nil && len(out) != len(bindings) {
+		err = errors.New("cnx: trade_compliance_state answered " + strconv.Itoa(len(out)) + " states for " + strconv.Itoa(len(bindings)) +
+			" order revisions")
+	}
+	return out, err
 }
 
 // StateOf derives the state of order revision b at at without locks
