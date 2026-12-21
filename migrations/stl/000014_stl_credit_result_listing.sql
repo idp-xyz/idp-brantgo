@@ -10,7 +10,7 @@
 --
 -- Found through earlier indexes: the customer of a limit request, a reservation and a decision (credit_limit_request_party,
 -- credit_reservation_party, credit_decision_party, 000001), a decision's order (credit_decision_order), a customer's limit
--- versions and approvals and an order result's reviews, snapshots and reopenings by their primary keys.
+-- versions and approvals and an order result's reviews, last snapshot and reopenings by their primary keys.
 
 CREATE INDEX customer_credit_listing
     ON brant_stl.customer_credit (tenant_id, company_id, updated_at DESC, party_id DESC);
@@ -30,3 +30,7 @@ CREATE INDEX credit_decision_listing
 
 CREATE INDEX order_result_listing
     ON brant_stl.order_result (tenant_id, company_id, updated_at DESC, order_id DESC);
+
+-- The order results whose last closing falls in a period: the closings of the period, then the result's.
+CREATE INDEX order_result_snapshot_closed
+    ON brant_stl.order_result_snapshot (tenant_id, company_id, closed_at);
