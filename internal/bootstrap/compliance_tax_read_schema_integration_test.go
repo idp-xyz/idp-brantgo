@@ -140,6 +140,10 @@ func TestComplianceAndTaxReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		if u, _ := a["usage"].(map[string]any); u["allocated_quantity"] != "500" || u["available_value_minor"] != "500000" {
 			t.Errorf("licence a over HTTP: %v", a)
 		}
+		entry := scEntry(p.get(licenses, licenses+"?number=SYN-EL-LA"), "licenses", 0)
+		if c, _ := entry["currency"].(map[string]any); c["code"] != "USD" || c["minor_units"] != float64(2) || entry["usage"] == nil {
+			t.Errorf("licence a's entry over HTTP: %v", entry)
+		}
 		outside := ctClient(t, w.platform, w.tenant, "company.B", "doc.b")
 		if status, out := outside.do("GET", licenses, nil); status != http.StatusOK || len(out) != 1 || out["ok"] != true {
 			t.Errorf("another company's list: %d %v", status, out)
@@ -190,7 +194,8 @@ func TestComplianceAndTaxReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			t.Errorf("an invoice entry over HTTP: %v", inv)
 		}
 		c := scEntry(p.get(cases, cases+"?status=approved"), "tax_refund_cases", 0)
-		if a, _ := c["amounts"].(map[string]any); a["approved_minor"] != "45000" || a["offset_minor"] != "2000" || a["currency_code"] != "CNY" {
+		if a, _ := c["amounts"].(map[string]any); a["approved_minor"] != "45000" || a["offset_minor"] != "2000" || a["currency_code"] != "CNY" ||
+			a["minor_units"] != float64(2) {
 			t.Errorf("a case entry over HTTP: %v", c)
 		}
 		outside := ctClient(t, w.platform, w.tenant, "company.B", "tax.outside")

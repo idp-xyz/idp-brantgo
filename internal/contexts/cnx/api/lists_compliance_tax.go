@@ -165,9 +165,10 @@ type CheckPage struct {
 }
 
 // LicenseListQuery asks for a page of the company's export licences. State is a licence's state at the read (valid,
-// expired, not_yet_valid: what its validity says of the instant the page is read, as the entry's State); Number the
-// issuer's licence number, exact; Destination the country it licenses to; ShipmentID narrows to the licences with an
-// allocation to that FUL shipment or to an export lot of it. From (included) and Until (excluded) are UTC timestamps:
+// expired, not_yet_valid: what its validity says of the instant the page is read, as the entry's State); Number keeps
+// the licences with this licence number, exact — a number is unique for its issuer only, so licences of two issuers
+// may share it; Destination the country it licenses to; ShipmentID narrows to the licences with an allocation to that
+// FUL shipment or to an export lot of it. From (included) and Until (excluded) are UTC timestamps:
 // a licence is kept when its validity overlaps the period. Search keeps those whose ID, licence number, issuer or
 // holder contains the text. After and Limit page as on every list.
 type LicenseListQuery struct {
@@ -196,10 +197,11 @@ func (q LicenseListQuery) Period() (from, until *time.Time) {
 }
 
 // LicenseEntry is one licence of a LicenseListQuery: what it licenses (number, issuer, holder, the goods it covers,
-// destination and end user, validity, usage mode, customs office), its stored Status (registered) and, as of
-// CheckedAt, its State and Usage — the licensed, outstanding allocated and available quantity and value its
-// allocations and releases leave, as export_license.get derives them; how many allocations it has; who registered
-// it and when, and when its row last changed.
+// destination and end user, validity, usage mode, customs office), the currency of its value as export_license.get
+// states it (the POL revision, its code and minor units: the digits of Usage's *_value_minor), its stored Status
+// (registered) and, as of CheckedAt, its State and Usage — the licensed, outstanding allocated and available quantity
+// and value its allocations and releases leave, as export_license.get derives them; how many allocations it has; who
+// registered it and when, and when its row last changed.
 type LicenseEntry struct {
 	LicenseID     string
 	LicenseNumber string
@@ -213,6 +215,7 @@ type LicenseEntry struct {
 	ValidUntil    time.Time
 	UsageMode     string
 	CustomsOffice string
+	Currency      LicenseCurrencyView
 	Status        string
 	State         string
 	RowVersion    int64
@@ -336,10 +339,11 @@ func (q TaxCaseListQuery) Period() (from, until *time.Time) {
 }
 
 // TaxCaseStageAmounts are the amounts a case's results state, each the latest result of its stage, in minor units
-// of CurrencyCode ("" where no stage stated one): the expected (估算), planned (申报), approved with its offset, and
-// received amounts. Nothing is computed: the differences are the read by ID's.
+// of CurrencyCode, which has MinorUnits digits ("" where no stage stated one): the expected (估算), planned (申报),
+// approved with its offset, and received amounts. Nothing is computed: the differences are the read by ID's.
 type TaxCaseStageAmounts struct {
 	CurrencyCode  string
+	MinorUnits    int
 	ExpectedMinor string
 	PlannedMinor  string
 	ApprovedMinor string

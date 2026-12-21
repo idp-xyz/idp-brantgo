@@ -201,7 +201,7 @@ func (s Service) GetTaxCase(ctx context.Context, caseID string) (api.TaxCaseView
 				Reason: r.Reason, RecordedBy: r.By,
 				RecordedAt: r.At, AuthorityEpoch: r.Epoch}
 			if r.Currency != nil {
-				rv.CurrencyCode = r.Currency.Code
+				rv.CurrencyCode, rv.MinorUnits = r.Currency.Code, r.Currency.MinorUnits
 			}
 			v.Results = append(v.Results, rv)
 		}
@@ -209,7 +209,7 @@ func (s Service) GetTaxCase(ctx context.Context, caseID string) (api.TaxCaseView
 			return err
 		}
 		a := tr.AmountsOf(results)
-		v.Amounts = api.TaxAmountsView{CurrencyCode: a.Currency, ExpectedMinor: minorText(a.Expected), PlannedMinor: minorText(a.Planned),
+		v.Amounts = api.TaxAmountsView{CurrencyCode: a.Currency, MinorUnits: a.MinorUnits, ExpectedMinor: minorText(a.Expected), PlannedMinor: minorText(a.Planned),
 			ApprovedMinor: minorText(a.Approved), OffsetMinor: minorText(a.Offset), ReceivedMinor: minorText(a.Received),
 			ApprovedLessExpectedMinor: minorText(a.ApprovedLessExpected), ReceivedLessApprovedMinor: minorText(a.ReceivedLessApproved)}
 		return nil

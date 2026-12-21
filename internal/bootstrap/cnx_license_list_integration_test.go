@@ -143,7 +143,8 @@ func TestTheLicenceListFollowsTheReadByID(t *testing.T) {
 		w.must(err)
 		if e.LicenseNumber != v.LicenseNumber || e.Issuer != v.Issuer || e.Holder != v.Holder || !reflect.DeepEqual(e.Goods, v.Goods) ||
 			e.Destination != v.Destination || e.EndUserID != v.EndUser.PartyID || e.EndUserName != v.EndUser.Name || !e.ValidFrom.Equal(v.ValidFrom) ||
-			!e.ValidUntil.Equal(v.ValidUntil) || e.UsageMode != v.UsageMode || e.CustomsOffice != v.CustomsOffice || e.Status != v.Status ||
+			!e.ValidUntil.Equal(v.ValidUntil) || e.UsageMode != v.UsageMode || e.CustomsOffice != v.CustomsOffice || e.Currency != v.Currency ||
+			e.Status != v.Status ||
 			e.State != v.State || e.RowVersion != v.RowVersion || e.Usage != v.Usage || e.Allocations != len(v.Allocations) ||
 			e.RegisteredBy != v.RegisteredBy || !e.RegisteredAt.Equal(v.RegisteredAt) || e.UpdatedAt.Before(e.RegisteredAt) || e.CheckedAt.IsZero() {
 			t.Errorf("the entry %+v is not what the read by ID shows: %+v", e, v)
@@ -156,7 +157,8 @@ func TestTheLicenceListFollowsTheReadByID(t *testing.T) {
 	if e := entry[w.license["a"].LicenseID]; e.State != cnxapi.LicenseValid || e.Status != cnxapi.LicenseStatusRegistered || e.Allocations != 1 ||
 		e.Usage != (cnxapi.Usage{Unit: "PCS", LicensedQuantity: "1000", AllocatedQuantity: "500", AvailableQuantity: "500", Currency: "USD",
 			LicensedValueMinor: "1000000", AllocatedValueMinor: "500000", AvailableValueMinor: "500000"}) || e.RowVersion != 3 ||
-		e.RegisteredBy.ID != "doc.1" || !e.UpdatedAt.After(e.RegisteredAt) {
+		e.RegisteredBy.ID != "doc.1" || !e.UpdatedAt.After(e.RegisteredAt) || e.Currency.Code != "USD" || e.Currency.MinorUnits != 2 ||
+		e.Currency.ID != w.usd.ConfigID || e.Currency.Revision != w.usd.Revision {
 		t.Errorf("a, allocated and released in part: %+v", e)
 	}
 	if e := entry[w.license["b"].LicenseID]; e.State != cnxapi.LicenseExpired || e.Allocations != 0 || e.Usage.AllocatedQuantity != "0" ||

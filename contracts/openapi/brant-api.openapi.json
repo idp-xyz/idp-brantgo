@@ -20515,6 +20515,26 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "currency": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "code": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "minor_units": {
+                                "type": "integer"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "customs_office": {
                             "minLength": 1,
                             "type": "string"
@@ -20732,7 +20752,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the company's export licences, most recently changed first (a licence changes with every allocation and release); a licence belongs to the company, so the data scope does not narrow the page. Each with its licence number, issuer, holder, the goods it covers, destination, end user, validity, usage mode and customs office, its status (registered) and, as of checked_at, its state (valid, expired, not_yet_valid) and its usage (licensed, outstanding allocated and available quantity and value, from its allocations and releases as the read by ID derives them), how many allocations it has, who registered it and when; state keeps the licences in that state now, number the one with this licence number, destination those for that country, shipment_id those with an allocation to that shipment or to an export lot of it, from (included) and until (excluded) keep those whose validity overlaps the period, q those whose ID, licence number, issuer or holder contains the text (?state=, ?number=, ?destination=, ?shipment_id=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the company's export licences, most recently changed first (a licence changes with every allocation and release); a licence belongs to the company, so the data scope does not narrow the page. Each with its licence number, issuer, holder, the goods it covers, destination, end user, validity, usage mode and customs office, the currency of its value as the read by ID states it (the POL revision, its code and minor units), its status (registered) and, as of checked_at, its state (valid, expired, not_yet_valid) and its usage (licensed, outstanding allocated and available quantity and value, from its allocations and releases as the read by ID derives them), how many allocations it has, who registered it and when; state keeps the licences in that state now, number those with this licence number (unique for its issuer: licences of two issuers may share one), destination those for that country, shipment_id those with an allocation to that shipment or to an export lot of it, from (included) and until (excluded) keep those whose validity overlaps the period, q those whose ID, licence number, issuer or holder contains the text (?state=, ?number=, ?destination=, ?shipment_id=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
         "tags": [
           "cnx"
         ]
@@ -23620,6 +23640,9 @@
                                 "minLength": 1,
                                 "type": "string"
                               },
+                              "minor_units": {
+                                "type": "integer"
+                              },
                               "offset_minor": {
                                 "minLength": 1,
                                 "type": "string"
@@ -23757,7 +23780,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the company's tax refund cases, most recently changed first (a case changes with every allocation, result and rebinding); a case belongs to the company, so the data scope does not narrow the page. Each with its export lot (an opening case's export reference) and attempt, sales order, export date, whether it was opened from opening material, the export tax policy revision it binds with the refund method, its state, the tax period of its latest planned stage, the amounts its results state — the latest expected, planned, approved with its offset, and received amount, in minor units of currency_code; no difference is computed — how many evidence allocations it has, who opened it and when; status keeps those cases, export_lot_id and order_id those of one export lot or sales order, tax_period (YYYY-MM) those whose latest planned stage has that tax period, from (included) and until (excluded) bound the export date, q keeps those whose ID, export lot or order ID contains the text (?status=, ?export_lot_id=, ?order_id=, ?tax_period=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the company's tax refund cases, most recently changed first (a case changes with every allocation, result and rebinding); a case belongs to the company, so the data scope does not narrow the page. Each with its export lot (an opening case's export reference) and attempt, sales order, export date, whether it was opened from opening material, the export tax policy revision it binds with the refund method, its state, the tax period of its latest planned stage, the amounts its results state — the latest expected, planned, approved with its offset, and received amount, in minor units of currency_code with its minor_units; no difference is computed — how many evidence allocations it has, who opened it and when; status keeps those cases, export_lot_id and order_id those of one export lot or sales order, tax_period (YYYY-MM) those whose latest planned stage has that tax period, from (included) and until (excluded) bound the export date, q keeps those whose ID, export lot or order ID contains the text (?status=, ?export_lot_id=, ?order_id=, ?tax_period=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
         "tags": [
           "cnx"
         ]
@@ -23901,6 +23924,9 @@
                         "expected_minor": {
                           "minLength": 1,
                           "type": "string"
+                        },
+                        "minor_units": {
+                          "type": "integer"
                         },
                         "offset_minor": {
                           "minLength": 1,
@@ -24156,6 +24182,9 @@
                           },
                           "fund_record_reversed": {
                             "type": "boolean"
+                          },
+                          "minor_units": {
+                            "type": "integer"
                           },
                           "offset_minor": {
                             "minLength": 1,
