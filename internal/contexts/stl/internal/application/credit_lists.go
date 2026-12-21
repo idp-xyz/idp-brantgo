@@ -179,7 +179,9 @@ func (s Service) readableOrders(ctx context.Context, ids []string) (map[string]b
 				return nil, err
 			}
 			for id, ok := range got {
-				readable[id] = readable[id] || ok
+				if ok {
+					readable[id] = true
+				}
 			}
 			continue
 		}
@@ -188,7 +190,9 @@ func (s Service) readableOrders(ctx context.Context, ids []string) (map[string]b
 			return nil, err
 		}
 		for id, o := range orders {
-			readable[id] = readable[id] || o.Status != OrderDraft
+			if o.Status != OrderDraft {
+				readable[id] = true
+			}
 		}
 	}
 	return readable, nil

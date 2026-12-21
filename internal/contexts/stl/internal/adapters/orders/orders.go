@@ -35,7 +35,9 @@ func (t TRD) ReadableOrders(ctx context.Context, ids []string) (map[string]bool,
 				return nil, err
 			}
 			for id, ok := range got {
-				out[id] = out[id] || ok
+				if ok {
+					out[id] = true
+				}
 			}
 			continue
 		}
@@ -44,7 +46,9 @@ func (t TRD) ReadableOrders(ctx context.Context, ids []string) (map[string]bool,
 			return nil, err
 		}
 		for id, o := range orders {
-			out[id] = out[id] || o.Status != application.OrderDraft
+			if o.Status != application.OrderDraft {
+				out[id] = true
+			}
 		}
 	}
 	return out, nil
