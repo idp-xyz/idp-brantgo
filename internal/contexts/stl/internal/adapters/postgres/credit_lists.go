@@ -181,8 +181,8 @@ func ReservationChanged(r cc.Reservation) time.Time {
 }
 
 // ListReservations returns the reservations of the scope the caller sees, most recently released, consumed or
-// reserved first (index credit_reservation_listing). An order's reservations are found through
-// credit_reservation_live and credit_reservation_order (000014).
+// reserved first (index credit_reservation_listing). An order's reservations, of every state, are found through
+// credit_reservation_order (000014).
 func ListReservations(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, f CreditFilter, s listquery.Sight) ([]cc.Reservation, error) {
 	w := creditWhere(sc, "", f, s, "reserved_at", "reservation_id", reservationChanged)
 	rows, err := exec.Query(ctx, `SELECT `+reservationColumns+` FROM brant_stl.credit_reservation WHERE `+w.SQL()+`
