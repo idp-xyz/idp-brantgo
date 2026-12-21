@@ -453,3 +453,46 @@ func TestRdOrderResultCursorsNameOnlyResultsTheCallerReads(t *testing.T) {
 		t.Errorf("treasury's first page %v, next %q", got, page.Next)
 	}
 }
+
+// Review of ui-reads-d (re-review of 627c261): a result never reviewed (version 0, made by a charge of its order) is
+// listed at the Unix epoch, not at the instant its row was made — that instant is the charge's, which its reader need
+// not see. Two more are made after every review of the fixture, order.v0b before order.v0a (the reverse of their ID
+// order): they come after the reviewed results, in ID descending order with order.sb (order.v0b, order.v0a,
+// order.sb), whatever order they were made in; a page that ends on one of them has a cursor at the epoch, and a page
+// that ends on a reviewed one a cursor at the instant the entry states (its last review, closing or reopening).
+func TestRdOrderResultsNeverReviewedAreListedAtTheEpoch(t *testing.T) {
+	w := newRdResultFixture(t)
+	for _, id := range []string{"order.v0b", "order.v0a"} {
+		o := w.activeOrder(id, "customer.1", w.usd, payStage("P1", "order_confirmed", "10000"))
+		o.Analysis, o.NetMinor = &stl.OrderAnalysis{OrderCurrency: "USD", Currency: "CNY", Rate: "7.0", CurrencyRevision: w.cny.Revision}, "10000"
+		w.orders.put(o)
+		_, err := w.record(w.officer, w.estimate("ch."+id, "OFFER-"+id, "100.00", orderTarget(id)))
+		w.must(err)
+	}
+	want := []string{"order.sa", "order.sc", "order.v0b", "order.v0a", "order.sb"}
+	if got := scListedIDs(t, w.treasury, w.withSight.ListOrderResults, stlapi.OrderResultListQuery{}, rdResultIDs); !slices.Equal(got, want) {
+		t.Errorf("the results are listed %v, want %v", got, want)
+	}
+	met := rdPaged(t, 1, func(after string, limit int) ([]string, string, error) {
+		p, err := w.withSight.ListOrderResults(w.treasury, stlapi.OrderResultListQuery{After: after, Limit: limit})
+		return rdResultIDs(p), p.Next, err
+	}, nil)
+	if !slices.Equal(met, want) {
+		t.Errorf("paging met %v, want %v", met, want)
+	}
+	for limit, last := range map[int]string{1: "order.sa", 2: "order.sc", 3: "order.v0b", 4: "order.v0a"} {
+		p, err := w.withSight.ListOrderResults(w.treasury, stlapi.OrderResultListQuery{Limit: limit})
+		w.must(err)
+		c, err := kernel.ParseListCursor(p.Next)
+		w.must(err)
+		e := p.OrderResults[len(p.OrderResults)-1]
+		at := e.UpdatedAt // the instant a reviewed result's entry states
+		if e.Version == 0 {
+			at = time.Unix(0, 0) // a result never reviewed states none
+		}
+		if e.OrderID != last || c.ID != last || !c.At.Equal(at) || (e.Version == 0) != e.UpdatedAt.IsZero() {
+			t.Errorf("a page of %d ends on %s (version %d, updated at %v); its cursor is %s at %v, want %s at %v", limit, e.OrderID, e.Version,
+				e.UpdatedAt, c.ID, c.At, last, at)
+		}
+	}
+}
