@@ -159,6 +159,8 @@ type CommitmentListRow struct {
 	RowVersion, Revision                                                              int64
 	SupplyValidUntil, ValidUntil, RequestedAt, DecidedAt, IssuedAt, SentAt, Cancelled time.Time
 	UpdatedAt                                                                         time.Time
+	RequestedKind, RequestedID                                                        string
+	Involved                                                                          bool // the caller prepared the draft or requested it
 }
 
 // ListCommitments returns the commitments of the scope the caller sees, in (updated_at,
@@ -178,8 +180,12 @@ func ListCommitments(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	among(&w, "commitment_id", f.IDs)
 	w.Sees(s, "owner_actor_id", "owner_team_id")
 	w.After(s, "updated_at", "commitment_id")
+	me := w.Arg(s.ActorID)
 	rows, err := exec.Query(ctx, `SELECT commitment_id, coalesce(po_number, ''), status, row_version, revision, draft_id, order_id, supplier_id,
-		currency, supply_valid_until, valid_until, owner_actor_id, requested_at, decided_at, issued_at, sent_at, cancelled_at, updated_at
+		currency, supply_valid_until, valid_until, owner_actor_id, requested_at, decided_at, issued_at, sent_at, cancelled_at, updated_at,
+		requested_by_kind, requested_by_id, requested_by_id = `+me+` OR EXISTS (SELECT 1 FROM brant_pur.purchase_draft d
+			WHERE d.tenant_id = purchase_commitment.tenant_id AND d.company_id = purchase_commitment.company_id
+			AND d.draft_id = purchase_commitment.draft_id AND d.prepared_by_id = `+me+`)
 		FROM brant_pur.purchase_commitment WHERE `+w.SQL()+` ORDER BY updated_at DESC, commitment_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
 	if err != nil {
 		return nil, err
@@ -188,7 +194,8 @@ func ListCommitments(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 		var r CommitmentListRow
 		var valid, decided, issued, sent, cancelled *time.Time
 		err := row.Scan(&r.ID, &r.PONumber, &r.Status, &r.RowVersion, &r.Revision, &r.DraftID, &r.OrderID, &r.SupplierID, &r.Currency,
-			&r.SupplyValidUntil, &valid, &r.OwnerActor, &r.RequestedAt, &decided, &issued, &sent, &cancelled, &r.UpdatedAt)
+			&r.SupplyValidUntil, &valid, &r.OwnerActor, &r.RequestedAt, &decided, &issued, &sent, &cancelled, &r.UpdatedAt,
+			&r.RequestedKind, &r.RequestedID, &r.Involved)
 		r.SupplyValidUntil, r.RequestedAt, r.UpdatedAt = kernel.Instant(r.SupplyValidUntil), kernel.Instant(r.RequestedAt), kernel.Instant(r.UpdatedAt)
 		r.ValidUntil, r.DecidedAt, r.IssuedAt, r.SentAt, r.Cancelled = instant(valid), instant(decided), instant(issued), instant(sent), instant(cancelled)
 		return r, err
@@ -259,5 +266,111 @@ func ListDeliveries(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 			&r.LatestVersion, &r.VerifiedVersion, &r.HandoverPlace, &r.HandedOverAt, &r.SupplierReference, &r.OwnerActor, &r.CreatedAt, &r.UpdatedAt)
 		r.HandedOverAt, r.CreatedAt, r.UpdatedAt = kernel.Instant(r.HandedOverAt), kernel.Instant(r.CreatedAt), kernel.Instant(r.UpdatedAt)
 		return r, err
+	})
+}
+
+// ChangeFilter narrows a list of commitment changes; an empty member does not narrow.
+type ChangeFilter struct {
+	Status, CommitmentID, SupplierID, OrderID, Number string
+	// IDs, when not nil, keeps the rows with these IDs: the audited read of a page that was scanned.
+	IDs []string
+}
+
+// ChangeListRow is one commitment change of a list, with its commitment's purchase order number and
+// owner. Involved says the caller prepared it or requested the commitment.
+type ChangeListRow struct {
+	ID, Number, CommitmentID, PONumber, Status, OrderID, SupplierID, Currency, Reason, OwnerActor string
+	PreparedKind, PreparedID, DecidedKind, DecidedID                                              string
+	RowVersion, BaseRevision                                                                      int64
+	Involved                                                                                      bool
+	PreparedAt, DecidedAt, AppliedAt                                                              time.Time
+}
+
+// ListChanges returns the changes of the commitments of the scope the caller sees, in (prepared_at,
+// change_id) descending order. The commitment narrows by purchase_commitment_change_commitment
+// (000004), the number by purchase_commitment_change_number (000008).
+func ListChanges(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f ChangeFilter, s listquery.Sight) ([]ChangeListRow, error) {
+	var w listquery.Where
+	w.Scope("x", scope)
+	equals(&w, [2]string{"x.status", f.Status}, [2]string{"x.commitment_id", f.CommitmentID}, [2]string{"x.supplier_id", f.SupplierID},
+		[2]string{"x.order_id", f.OrderID}, [2]string{"x.number", f.Number})
+	among(&w, "x.change_id", f.IDs)
+	w.Sees(s, "c.owner_actor_id", "c.owner_team_id")
+	w.After(s, "x.prepared_at", "x.change_id")
+	me := w.Arg(s.ActorID)
+	rows, err := exec.Query(ctx, `SELECT x.change_id, coalesce(x.number, ''), x.commitment_id, coalesce(c.po_number, ''), x.status, x.row_version,
+		x.base_revision, x.order_id, x.supplier_id, x.currency, x.reason, c.owner_actor_id, x.prepared_by_kind, x.prepared_by_id,
+		coalesce(x.decided_by_kind, ''), coalesce(x.decided_by_id, ''), x.prepared_by_id = `+me+` OR c.requested_by_id = `+me+`,
+		x.prepared_at, x.decided_at, x.applied_at
+		FROM brant_pur.purchase_commitment_change x
+		JOIN brant_pur.purchase_commitment c ON c.tenant_id = x.tenant_id AND c.company_id = x.company_id AND c.commitment_id = x.commitment_id
+		WHERE `+w.SQL()+` ORDER BY x.prepared_at DESC, x.change_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ChangeListRow, error) {
+		var r ChangeListRow
+		var decided, applied *time.Time
+		err := row.Scan(&r.ID, &r.Number, &r.CommitmentID, &r.PONumber, &r.Status, &r.RowVersion, &r.BaseRevision, &r.OrderID, &r.SupplierID,
+			&r.Currency, &r.Reason, &r.OwnerActor, &r.PreparedKind, &r.PreparedID, &r.DecidedKind, &r.DecidedID, &r.Involved, &r.PreparedAt,
+			&decided, &applied)
+		r.PreparedAt, r.DecidedAt, r.AppliedAt = kernel.Instant(r.PreparedAt), instant(decided), instant(applied)
+		return r, err
+	})
+}
+
+// DispositionFilter narrows a list of dispositions; an empty member does not narrow.
+type DispositionFilter struct {
+	Status, CommitmentID, OrderID string
+	// IDs, when not nil, keeps the rows with these IDs: the audited read of a page that was scanned.
+	IDs []string
+}
+
+// DispositionListRow is one disposition of a list, with its commitment's purchase order number,
+// supplier and owner. Involved says the caller requested it.
+type DispositionListRow struct {
+	ID, CommitmentID, PONumber, Status, OrderID, OrderLineID, SupplierID, Kind, Quantity, UnitID, Reason, OwnerActor string
+	RequestedKind, RequestedID, DecidedKind, DecidedID                                                               string
+	RowVersion                                                                                                       int64
+	Involved                                                                                                         bool
+	RequestedAt, DecidedAt                                                                                           time.Time
+}
+
+// ListDispositions returns the dispositions of the commitments of the scope the caller sees, in
+// (requested_at, disposition_id) descending order. The commitment and the order narrow by the indexes
+// of 000006.
+func ListDispositions(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f DispositionFilter, s listquery.Sight) ([]DispositionListRow, error) {
+	var w listquery.Where
+	w.Scope("x", scope)
+	equals(&w, [2]string{"x.status", f.Status}, [2]string{"x.commitment_id", f.CommitmentID}, [2]string{"x.order_id", f.OrderID})
+	among(&w, "x.disposition_id", f.IDs)
+	w.Sees(s, "c.owner_actor_id", "c.owner_team_id")
+	w.After(s, "x.requested_at", "x.disposition_id")
+	me := w.Arg(s.ActorID)
+	rows, err := exec.Query(ctx, `SELECT x.disposition_id, x.commitment_id, coalesce(c.po_number, ''), x.status, x.row_version, x.order_id,
+		x.order_line_id, c.supplier_id, x.kind, x.quantity::text, x.unit_id, x.reason, c.owner_actor_id, x.requested_by_kind, x.requested_by_id,
+		coalesce(x.decided_by_kind, ''), coalesce(x.decided_by_id, ''), x.requested_by_id = `+me+`, x.requested_at, x.decided_at
+		FROM brant_pur.purchase_commitment_disposition x
+		JOIN brant_pur.purchase_commitment c ON c.tenant_id = x.tenant_id AND c.company_id = x.company_id AND c.commitment_id = x.commitment_id
+		WHERE `+w.SQL()+` ORDER BY x.requested_at DESC, x.disposition_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (DispositionListRow, error) {
+		var r DispositionListRow
+		var decided *time.Time
+		var stored string
+		if err := row.Scan(&r.ID, &r.CommitmentID, &r.PONumber, &r.Status, &r.RowVersion, &r.OrderID, &r.OrderLineID, &r.SupplierID, &r.Kind,
+			&stored, &r.UnitID, &r.Reason, &r.OwnerActor, &r.RequestedKind, &r.RequestedID, &r.DecidedKind, &r.DecidedID, &r.Involved,
+			&r.RequestedAt, &decided); err != nil {
+			return r, err
+		}
+		q, err := quantity(stored)
+		if err != nil {
+			return r, err
+		}
+		r.Quantity, _ = q.Exact()
+		r.RequestedAt, r.DecidedAt = kernel.Instant(r.RequestedAt), instant(decided)
+		return r, nil
 	})
 }

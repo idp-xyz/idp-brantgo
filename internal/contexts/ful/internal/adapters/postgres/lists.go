@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipment"
 	docs "go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipmentdocumentset"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -191,4 +192,65 @@ func listedDocuments(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 		return nil
 	})
 	return err
+}
+
+// ReleaseFilter narrows a list of commercial releases; an empty member does not narrow.
+type ReleaseFilter struct {
+	Status, Scope, ShipmentID, OrderID string
+	PaymentBlocked                     bool
+}
+
+// ReleaseListRow is one commercial release of a list, with its shipment's number, customer and owner
+// and its latest evaluation. Involved says the caller recorded one of its evaluations.
+type ReleaseListRow struct {
+	ID, ShipmentID, ShipmentNumber, Scope, Status, OrderID, CustomerID, OwnerActor string
+	Guard, Code, Reason, EvaluatedKind, EvaluatedID                                string
+	PaymentReason, StageID, Currency, ShortfallMinor                               string
+	RowVersion, OrderRevision                                                      int64
+	PaymentBlocked, Involved                                                       bool
+	EvaluatedAt, OpenedAt                                                          time.Time
+}
+
+// ListReleases returns the commercial releases of the shipments of the scope the caller sees, in
+// (opened_at, release_id) descending order, without locks. A release is seen through its shipment's
+// owner, as GetRelease decides it. Its latest evaluation is the one of its number of evaluations.
+func ListReleases(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f ReleaseFilter, s listquery.Sight) ([]ReleaseListRow, error) {
+	var w listquery.Where
+	w.Scope("r", scope)
+	for _, c := range []struct{ column, value string }{{"r.status", f.Status}, {"r.scope", f.Scope}, {"r.shipment_id", f.ShipmentID},
+		{"r.order_id", f.OrderID}} {
+		if c.value != "" {
+			w.Add(c.column + " = " + w.Arg(c.value))
+		}
+	}
+	blocked := "(r.status = 'blocked' AND e.outcome = 'blocked' AND e.guard = " + w.Arg(shipment.GuardPaymentCondition) + ")"
+	if f.PaymentBlocked {
+		w.Add(blocked)
+	}
+	w.Sees(s, "s.owner_actor_id", "s.owner_team_id")
+	w.After(s, "r.opened_at", "r.release_id")
+	me := w.Arg(s.ActorID)
+	rows, err := exec.Query(ctx, `SELECT r.release_id, r.shipment_id, coalesce(s.number, ''), r.scope, r.status, r.row_version, r.order_id,
+		r.order_revision, s.customer_id, s.owner_actor_id, coalesce(e.guard, ''), coalesce(e.code, ''), coalesce(e.reason, ''),
+		coalesce(`+blocked+`, false), coalesce(e.bindings #>> '{payment_condition,reason}', ''),
+		coalesce(e.bindings #>> '{payment_condition,stage_id}', ''), coalesce(e.bindings #>> '{payment_condition,currency}', ''),
+		coalesce(e.bindings #>> '{payment_condition,shortfall_minor}', ''), e.evaluated_by_kind, e.evaluated_by_id, e.evaluated_at,
+		EXISTS (SELECT 1 FROM brant_ful.commercial_release_evaluation m WHERE m.tenant_id = r.tenant_id AND m.company_id = r.company_id
+			AND m.release_id = r.release_id AND m.evaluated_by_id = `+me+`), r.opened_at
+		FROM brant_ful.commercial_release r
+		JOIN brant_ful.shipment s ON s.tenant_id = r.tenant_id AND s.company_id = r.company_id AND s.shipment_id = r.shipment_id
+		JOIN brant_ful.commercial_release_evaluation e ON e.tenant_id = r.tenant_id AND e.company_id = r.company_id
+			AND e.release_id = r.release_id AND e.seq = r.evaluations
+		WHERE `+w.SQL()+` ORDER BY r.opened_at DESC, r.release_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ReleaseListRow, error) {
+		var r ReleaseListRow
+		err := row.Scan(&r.ID, &r.ShipmentID, &r.ShipmentNumber, &r.Scope, &r.Status, &r.RowVersion, &r.OrderID, &r.OrderRevision, &r.CustomerID,
+			&r.OwnerActor, &r.Guard, &r.Code, &r.Reason, &r.PaymentBlocked, &r.PaymentReason, &r.StageID, &r.Currency, &r.ShortfallMinor,
+			&r.EvaluatedKind, &r.EvaluatedID, &r.EvaluatedAt, &r.Involved, &r.OpenedAt)
+		r.EvaluatedAt, r.OpenedAt = kernel.Instant(r.EvaluatedAt), kernel.Instant(r.OpenedAt)
+		return r, err
+	})
 }

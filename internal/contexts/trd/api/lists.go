@@ -14,10 +14,11 @@ import (
 // quote.get and order.get decide it; the data scope is applied in the query, so a page never
 // spends its limit on rows the caller does not see.
 const (
-	QueryQuoteList    = "quote.list"
-	QueryOrderList    = "order.list"
-	QueryResponseList = "quote.response.list"
-	QueryRfqCoverage  = "quote.rfq_coverage"
+	QueryQuoteList     = "quote.list"
+	QueryOrderList     = "order.list"
+	QueryAmendmentList = "order.amendment.list"
+	QueryResponseList  = "quote.response.list"
+	QueryRfqCoverage   = "quote.rfq_coverage"
 )
 
 // QuoteStatuses are the revision statuses a QuoteListQuery may name.
@@ -33,13 +34,14 @@ var OrderStatuses = []string{"draft", "active", "cancelled", "closed_unfulfilled
 // AwaitingResponse narrows to the quotes whose active revision no customer response answers yet,
 // whatever the status of a later revision. ActiveExpired narrows to the quotes whose active revision
 // is past its validity at the page's CheckedAt, those whose entry says ActiveExpired; each page is
-// judged at its own instant.
+// judged at its own instant. AwaitingDecision narrows to the quotes whose entry has an AwaitingDecision.
 type QuoteListQuery struct {
 	Status           string
 	CustomerID       string
 	RfqID            string
 	AwaitingResponse bool
 	ActiveExpired    bool
+	AwaitingDecision bool
 	After            string
 	Limit            int
 }
@@ -66,7 +68,8 @@ func (q QuoteListQuery) Validate() error {
 // none is. AwaitingResponse says the active revision has no customer response yet. ActiveExpiresAt
 // is the validity end of the active revision, zero when none is in force, and ActiveExpired says
 // that end had come at the page's CheckedAt (CheckedAt >= ActiveExpiresAt), as quote.ready judges it
-// (QUOTE_EXPIRED); neither says anything of a later revision that is not in force.
+// (QUOTE_EXPIRED); neither says anything of a later revision that is not in force. AwaitingDecision is
+// the review quote.review.decide can still take a decision on, nil when there is none.
 type QuoteSummary struct {
 	QuoteID          string
 	RootVersion      int64
@@ -83,6 +86,21 @@ type QuoteSummary struct {
 	ControlState     string
 	OwnerActorID     string
 	UpdatedAt        time.Time
+	AwaitingDecision *QuoteDecisionDue
+}
+
+// QuoteDecisionDue is a quote review that waits for a decision: who submitted it and when, and
+// whether the revision's margin needs an exception (quote.margin_exception.approve). ExceptionOnly
+// says the review is approved and only that exception is missing, its approval valid and unexpired at
+// the page's CheckedAt. CallerInvolved says the caller contributed to, froze or submitted the
+// revision, so quote.review.decide refuses the caller's decision (INDEPENDENT_REVIEW_REQUIRED).
+type QuoteDecisionDue struct {
+	ReviewID                string
+	RequestedBy             kernel.ActorRef
+	RequestedAt             time.Time
+	MarginExceptionRequired bool
+	ExceptionOnly           bool
+	CallerInvolved          bool
 }
 
 // QuotePage is a page of a QuoteListQuery. Next is the After of the following page, empty on the
@@ -129,25 +147,101 @@ var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
 // OrderSummary is one order of a list. OpenReviewID is the review waiting for a decision, empty
 // when none is. OrderNumber is the order's own formal number, empty until the order has one;
 // QuoteNumber is the number of the quote it converts, and Number that same value under its earlier
-// name (OrderView says which is which).
+// name (OrderView says which is which). AwaitingDecision is review OpenReviewID, nil when none waits.
 type OrderSummary struct {
-	OrderID         string
-	OrderNumber     string
-	QuoteID         string
-	QuoteNumber     string
-	Status          string
-	RowVersion      int64
-	OrderRevision   int64
-	Number          string
-	OpenReviewID    string
-	DocumentProfile string
-	UpdatedAt       time.Time
+	OrderID          string
+	OrderNumber      string
+	QuoteID          string
+	QuoteNumber      string
+	Status           string
+	RowVersion       int64
+	OrderRevision    int64
+	Number           string
+	OpenReviewID     string
+	DocumentProfile  string
+	UpdatedAt        time.Time
+	AwaitingDecision *OrderDecisionDue
+}
+
+// OrderDecisionDue is an order review that waits for a decision: who asked for it and when.
+// CallerInvolved says the caller prepared the order or asked for the review, so order.review.decide
+// refuses the caller's decision (REVIEWER_NOT_INDEPENDENT).
+type OrderDecisionDue struct {
+	ReviewID       string
+	RequestedBy    kernel.ActorRef
+	RequestedAt    time.Time
+	CallerInvolved bool
 }
 
 // OrderPage is a page of an OrderListQuery. Next is the After of the following page, empty on the last.
 type OrderPage struct {
 	Orders []OrderSummary
 	Next   string
+}
+
+// AmendmentStatuses are the statuses an AmendmentListQuery may name.
+var AmendmentStatuses = []string{"draft", "pending_approval", "approved", "applied", "rejected", "withdrawn"}
+
+// AmendmentListQuery asks for a page of order amendments, most recently created first: an
+// amendment's creation never changes, so one that is submitted, decided or applied keeps its place.
+// pending_approval is the status of the amendments order.amendment.decide takes. OrderID keeps those
+// of one order, Number the one that has this formal number. After and Limit are QuoteListQuery's.
+type AmendmentListQuery struct {
+	Status  string
+	OrderID string
+	Number  string
+	After   string
+	Limit   int
+}
+
+// Validate checks the closed contract.
+func (q AmendmentListQuery) Validate() error {
+	switch {
+	case q.Status != "" && !slices.Contains(AmendmentStatuses, q.Status):
+		return schema("/status")
+	case q.OrderID != "" && !kernel.ValidIdentifier(q.OrderID):
+		return schema("/order_id")
+	case q.Number != "" && !documentNumber.MatchString(q.Number):
+		return schema("/number")
+	}
+	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
+		return schema("/" + field)
+	}
+	return nil
+}
+
+// AmendmentSummary is one order amendment of a list, as order.get shows it without its content,
+// impact assessment and reasons. An amendment is seen by whoever sees its order. AmendmentID is
+// unique within its order only. OrderRevision is the order's current revision and BaseRevision the
+// one the amendment binds; Stale says an open amendment binds one the order has moved past. Number is
+// empty until the amendment is applied. SubmittedBy and DecidedBy are nil before. CallerInvolved says
+// the caller prepared or submitted it, so order.amendment.decide refuses the caller's decision.
+type AmendmentSummary struct {
+	OrderID        string
+	AmendmentID    string
+	OrderNumber    string
+	OrderStatus    string
+	OrderRevision  int64
+	Number         string
+	Version        int64
+	Status         string
+	BaseRevision   int64
+	Stale          bool
+	SubmittedBy    *kernel.ActorRef
+	SubmittedAt    time.Time
+	DecidedBy      *kernel.ActorRef
+	DecidedAt      time.Time
+	AppliedAt      time.Time
+	CallerInvolved bool
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+// AmendmentPage is a page of an AmendmentListQuery. Next is the After of the following page, empty on
+// the last.
+type AmendmentPage struct {
+	Amendments []AmendmentSummary
+	Next       string
 }
 
 // ResponseClassifications are the classifications a ResponseListQuery may name.

@@ -27,6 +27,8 @@ func TestCostingAndStyleListRoutesRefuseMalformedQueries(t *testing.T) {
 		"/api/brant/v1/cst/cost_snapshots":   "status=frozen",
 		"/api/brant/v1/cst/cost_boms":        "rfq_id=rfq.1",
 		"/api/brant/v1/cat/items":            "sku_id=sku.1",
+		cstSubstitutions:                     "sku_id=sku.1",
+		trdAmendments:                        "quote_id=quote.1",
 		"/api/brant/v1/cat/sample_approvals": "q=pp",
 	} {
 		for _, query := range []string{foreign, "owner=u1", "after=a&after=b", "after=", "limit=0", "limit=201", "limit=x"} {
@@ -253,6 +255,9 @@ func TestGoodsFlowListRoutesRefuseMalformedQueries(t *testing.T) {
 		qltReleases:     {"number=QC-1", "nonconforming=true", "from=2026-01-01T00:00:00Z"},
 		fulShipments:    {"supplier_id=s.1", "subject_id=c.1"},
 		fulDocumentSets: {"route=stock", "document_kind=packing_list"},
+		purChanges:      {"draft_id=d.1", "q=x", "from=2026-01-01T00:00:00Z"},
+		purDispositions: {"supplier_id=s.1", "number=PO-1"},
+		fulReleases:     {"number=SH-1", "payment_blocked=yes", "payment_blocked=false"},
 	} {
 		if a := call(t, h, "GET", route, "", ""); a.status != 401 || a.body["code"] != "UNAUTHENTICATED" {
 			t.Errorf("%s without a token: %d %v", route, a.status, a.body)

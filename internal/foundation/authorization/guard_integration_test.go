@@ -742,3 +742,32 @@ func TestATemplateChangeReachesAnActorWhenItsRolesAreAssignedAgain(t *testing.T)
 		t.Fatalf("after defining the role again: bob %v, carol %v, epoch %d after %d", holds(bob), holds(carol), epoch, stale)
 	}
 }
+
+// A caller reads its own grant and nobody else's: Own takes no actor. A caller without an active
+// grant of its kind in the scope is PERMISSION_DENIED, and a revocation is seen at once.
+func TestOwnPermissionsAreTheCallersAlone(t *testing.T) {
+	f := newFixture(t)
+	own := authorization.Own{DB: f.db}
+	h, err := own.Permissions(f.as(context.Background(), alice))
+	if err != nil || h.Actor != alice || !h.Holds("quote.write") || !h.Holds("quote.activate") || len(h.Permissions) != 2 ||
+		h.DataScope == "" {
+		t.Fatalf("alice %+v %v", h, err)
+	}
+	denied := func(what string, ctx context.Context) {
+		t.Helper()
+		h, err := own.Permissions(ctx)
+		if rej, ok := kernel.AsRejection(err); !ok || rej.Code != kernel.CodePermissionDenied || len(h.Permissions) != 0 {
+			t.Errorf("%s: %+v %v", what, h, err)
+		}
+	}
+	denied("no grant", f.as(context.Background(), bob))
+	denied("the grant of another kind", f.as(context.Background(), kernel.ActorRef{Kind: kernel.ActorAI, ID: alice.ID}))
+	denied("no principal", context.Background())
+	if err = f.inScope(f.scope, func(ctx context.Context, exec bentopg.Executor) error {
+		_, err := authorization.Grants{}.Revoke(ctx, exec, f.scope, alice.ID, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	denied("revoked", f.as(context.Background(), alice))
+}

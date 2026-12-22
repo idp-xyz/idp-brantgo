@@ -431,16 +431,21 @@ func costBOMView(b *costbom.BOM, subs []postgres.SubstitutionRecord) api.CostBOM
 		v.Revisions = append(v.Revisions, rev)
 	}
 	for _, x := range subs {
-		sub := api.SubstitutionView{SubstitutionID: x.ID, OriginalLineID: x.LineID, OriginalMaterialCode: x.FromCode, SubstituteMaterialCode: x.ToCode,
-			ApplicableQuantity: x.Quantity, TargetSpecRevision: x.SpecRevision, CostDeltaMinor: strconv.FormatInt(x.CostDeltaMinor, 10),
-			Currency: x.Currency, MinorUnits: x.MinorUnits, LeadDaysDelta: x.LeadDays, SampleImpact: x.SampleImpact, SubstituteMeasured: x.Measured,
-			SubstituteEvidenceID: x.EvidenceID, Reason: x.Reason, Status: x.Status,
-			RequestedBy: kernel.ActorRef{Kind: kernel.ActorKind(x.RequestedByKind), ID: x.RequestedByID}, RequestedAt: x.RequestedAt,
-			DecidedAt: x.DecidedAt, DecidedRevision: x.DecidedRevision}
-		if x.DecidedByID != "" {
-			sub.DecidedBy = &kernel.ActorRef{Kind: kernel.ActorHuman, ID: x.DecidedByID}
-		}
-		v.Substitutions = append(v.Substitutions, sub)
+		v.Substitutions = append(v.Substitutions, substitutionView(x))
 	}
 	return v
+}
+
+// substitutionView is a stored substitution as the reads show it.
+func substitutionView(x postgres.SubstitutionRecord) api.SubstitutionView {
+	sub := api.SubstitutionView{SubstitutionID: x.ID, OriginalLineID: x.LineID, OriginalMaterialCode: x.FromCode, SubstituteMaterialCode: x.ToCode,
+		ApplicableQuantity: x.Quantity, TargetSpecRevision: x.SpecRevision, CostDeltaMinor: strconv.FormatInt(x.CostDeltaMinor, 10),
+		Currency: x.Currency, MinorUnits: x.MinorUnits, LeadDaysDelta: x.LeadDays, SampleImpact: x.SampleImpact, SubstituteMeasured: x.Measured,
+		SubstituteEvidenceID: x.EvidenceID, Reason: x.Reason, Status: x.Status,
+		RequestedBy: kernel.ActorRef{Kind: kernel.ActorKind(x.RequestedByKind), ID: x.RequestedByID}, RequestedAt: x.RequestedAt,
+		DecidedAt: x.DecidedAt, DecidedRevision: x.DecidedRevision}
+	if x.DecidedByID != "" {
+		sub.DecidedBy = &kernel.ActorRef{Kind: kernel.ActorHuman, ID: x.DecidedByID}
+	}
+	return sub
 }

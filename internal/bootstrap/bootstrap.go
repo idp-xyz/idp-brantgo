@@ -609,6 +609,11 @@ func (p *Platform) API(cfg APIConfig) (http.Handler, error) {
 	if c.EXT != nil {
 		tc.EXT = c.EXT
 	}
+	own, err := p.newDB()
+	if err != nil {
+		return nil, err
+	}
+	tc.Own = authorization.Own{DB: own}
 	if cfg.ReplaySinkURL != "" || cfg.ReplayDispatch {
 		rc := ReplayConfig{SinkURL: cfg.ReplaySinkURL, PublishTimeout: cfg.ReplayPublishTimeout}
 		if cfg.ReplayDispatch {

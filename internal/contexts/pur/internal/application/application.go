@@ -84,6 +84,7 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandGetAllocationReview, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetAllocationReviews, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListDrafts, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListDispositions, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandAudit, Permission: api.PermissionAudit, ActorKinds: anyActor},
 	}
 }

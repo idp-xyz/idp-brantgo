@@ -217,6 +217,9 @@ func (q CommitmentListQuery) Period() (from, until *time.Time) {
 // ValidUntil until it is approved, DecidedAt until it is decided, CancelledAt unless it was
 // cancelled. Revision is its revision in force. UpdatedAt is its last change, the order of the
 // list. A Restricted entry states only CommitmentID, OwnerActorID and UpdatedAt.
+// RequestedBy is who asked for the commitment, and CallerInvolved says the caller prepared its draft
+// or asked for it, so purchase.commitment.decide refuses the caller's decision
+// (INDEPENDENT_REVIEW_REQUIRED).
 type CommitmentSummary struct {
 	CommitmentID     string
 	Restricted       bool
@@ -237,6 +240,8 @@ type CommitmentSummary struct {
 	SentAt           time.Time
 	CancelledAt      time.Time
 	UpdatedAt        time.Time
+	RequestedBy      *kernel.ActorRef
+	CallerInvolved   *bool
 }
 
 // CommitmentPage is a page of a CommitmentListQuery. Next is the After of the following page, empty
@@ -335,6 +340,148 @@ type DeliveryPage struct {
 	Next       string
 }
 
+// The lists of what an order reviewer decides after a commitment is issued (the page 待我审批, owner
+// 2026-12-22): commitment changes and dispositions of delivered goods. Both follow the rules above
+// — an entry is seen as the read by ID of its commitment decides it — and are ordered by their
+// preparation and request, which never change. The page of changes is audited as
+// purchase.commitment.change.list, like the changes of one commitment.
+
+// CommandListDispositions is the audited name of the page of dispositions.
+const CommandListDispositions = "purchase.commitment.disposition.list"
+
+// ChangeStatuses and DispositionStatuses are the statuses a list query may name. A change waits for its
+// decision while it is draft, a disposition while it is requested.
+var (
+	ChangeStatuses      = []string{ChangeDraft, ChangeApproved, ChangeRejected, ChangeApplied}
+	DispositionStatuses = []string{DispositionRequested, DispositionApproved, DispositionRejected}
+)
+
+// ChangeListQuery asks for a page of commitment changes. CommitmentID, SupplierID and OrderID keep
+// those of one commitment, supplier or sales order, Number the one that has this formal number. After
+// and Limit are as in a CommitmentListQuery.
+type ChangeListQuery struct {
+	Status       string
+	CommitmentID string
+	SupplierID   string
+	OrderID      string
+	Number       string
+	After        string
+	Limit        int
+}
+
+// Validate checks the closed contract.
+func (q ChangeListQuery) Validate() error {
+	switch {
+	case q.Status != "" && !slices.Contains(ChangeStatuses, q.Status):
+		return schema("/status")
+	case q.CommitmentID != "" && !kernel.ValidIdentifier(q.CommitmentID):
+		return schema("/commitment_id")
+	case q.SupplierID != "" && !kernel.ValidIdentifier(q.SupplierID):
+		return schema("/supplier_id")
+	case q.OrderID != "" && !kernel.ValidIdentifier(q.OrderID):
+		return schema("/order_id")
+	case q.Number != "" && !documentNumber.MatchString(q.Number):
+		return schema("/number")
+	}
+	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
+		return schema("/" + field)
+	}
+	return nil
+}
+
+// ChangeSummary is one commitment change of a list: the stored row as purchase.commitment.change.get
+// shows it, without its document, lines, deviations, evidence and decision's reason. Number is empty
+// until the change is applied. CallerInvolved says the caller prepared the change or asked for the
+// commitment, so purchase.commitment.change.decide refuses the caller's decision. A Restricted entry
+// states only ChangeID, OwnerActorID (the commitment's owner) and PreparedAt.
+type ChangeSummary struct {
+	ChangeID       string
+	Restricted     bool
+	Number         string
+	CommitmentID   string
+	PONumber       string
+	Status         string
+	RowVersion     *int64
+	BaseRevision   *int64
+	OrderID        string
+	SupplierID     string
+	Currency       string
+	Reason         string
+	PreparedBy     *kernel.ActorRef
+	DecidedBy      *kernel.ActorRef
+	DecidedAt      time.Time
+	AppliedAt      time.Time
+	CallerInvolved *bool
+	OwnerActorID   string
+	PreparedAt     time.Time
+}
+
+// ChangePage is a page of a ChangeListQuery. Next is the After of the following page, empty on the last.
+type ChangePage struct {
+	Changes []ChangeSummary
+	Next    string
+}
+
+// DispositionListQuery asks for a page of dispositions of delivered goods. CommitmentID and OrderID
+// keep those of one commitment or sales order. After and Limit are as in a CommitmentListQuery.
+type DispositionListQuery struct {
+	Status       string
+	CommitmentID string
+	OrderID      string
+	After        string
+	Limit        int
+}
+
+// Validate checks the closed contract.
+func (q DispositionListQuery) Validate() error {
+	switch {
+	case q.Status != "" && !slices.Contains(DispositionStatuses, q.Status):
+		return schema("/status")
+	case q.CommitmentID != "" && !kernel.ValidIdentifier(q.CommitmentID):
+		return schema("/commitment_id")
+	case q.OrderID != "" && !kernel.ValidIdentifier(q.OrderID):
+		return schema("/order_id")
+	}
+	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
+		return schema("/" + field)
+	}
+	return nil
+}
+
+// DispositionSummary is one disposition of a list: the commitment line's delivered goods it is about,
+// what is to become of them (Disposition), how many and why, who asked for it and who decided. RowVersion is
+// what purchase.commitment.disposition.decide expects. CallerInvolved says the caller asked for it, so
+// the decision is someone else's. The evidence is in the read of its commitment. A Restricted entry
+// states only DispositionID, OwnerActorID (the commitment's owner) and RequestedAt.
+type DispositionSummary struct {
+	DispositionID  string
+	Restricted     bool
+	CommitmentID   string
+	PONumber       string
+	Status         string
+	RowVersion     *int64
+	OrderID        string
+	OrderLineID    string
+	SupplierID     string
+	Disposition    string
+	Quantity       string
+	UnitID         string
+	Reason         string
+	RequestedBy    *kernel.ActorRef
+	DecidedBy      *kernel.ActorRef
+	DecidedAt      time.Time
+	CallerInvolved *bool
+	OwnerActorID   string
+	RequestedAt    time.Time
+}
+
+// DispositionPage is a page of a DispositionListQuery. Next is the After of the following page, empty
+// on the last.
+type DispositionPage struct {
+	Dispositions []DispositionSummary
+	Next         string
+}
+
 // ListQueries are PUR's audited list reads (pur.read).
 type ListQueries interface {
 	// ListDrafts is audited as purchase.draft.list.
@@ -343,4 +490,8 @@ type ListQueries interface {
 	ListCommitments(ctx context.Context, q CommitmentListQuery) (CommitmentPage, error)
 	// ListDeliveries is audited as supplier_delivery.list.
 	ListDeliveries(ctx context.Context, q DeliveryListQuery) (DeliveryPage, error)
+	// ListChanges is audited as purchase.commitment.change.list.
+	ListChanges(ctx context.Context, q ChangeListQuery) (ChangePage, error)
+	// ListDispositions is audited as purchase.commitment.disposition.list.
+	ListDispositions(ctx context.Context, q DispositionListQuery) (DispositionPage, error)
 }

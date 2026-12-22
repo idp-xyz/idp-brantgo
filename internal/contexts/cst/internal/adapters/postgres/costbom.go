@@ -405,29 +405,35 @@ type SubstitutionRecord struct {
 	DecidedRevision int64
 }
 
+// substitutionColumns are the columns scanSubstitution reads; no other table of a query may have them.
+const substitutionColumns = `substitution_id, bom_id, original_line_id, original_material_code, substitute_material_code,
+		applicable_quantity, target_spec_revision, cost_delta_minor, currency, minor_units, lead_days_delta, sample_impact, reason,
+		status, requested_by_kind, requested_by_id, substitute_measured, coalesce(substitute_evidence_id, ''), requested_at,
+		coalesce(decided_by_id, ''), decided_at, coalesce(decided_revision, 0)`
+
+// more are the destinations of the columns that follow.
+func scanSubstitution(row pgx.CollectableRow, more ...any) (SubstitutionRecord, error) {
+	var r SubstitutionRecord
+	var decidedAt *time.Time
+	err := row.Scan(append([]any{&r.ID, &r.BomID, &r.LineID, &r.FromCode, &r.ToCode, &r.Quantity, &r.SpecRevision, &r.CostDeltaMinor, &r.Currency,
+		&r.MinorUnits, &r.LeadDays, &r.SampleImpact, &r.Reason, &r.Status, &r.RequestedByKind, &r.RequestedByID, &r.Measured, &r.EvidenceID,
+		&r.RequestedAt, &r.DecidedByID, &decidedAt, &r.DecidedRevision}, more...)...)
+	if decidedAt != nil {
+		r.DecidedAt = *decidedAt
+	}
+	return r, err
+}
+
 // LoadSubstitutions returns the substitutions requested of cost BOM bomID in the caller's company,
 // in ID order, without a lock.
 func LoadSubstitutions(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, bomID string) ([]SubstitutionRecord, error) {
-	rows, err := exec.Query(ctx, `SELECT substitution_id, bom_id, original_line_id, original_material_code, substitute_material_code,
-		applicable_quantity, target_spec_revision, cost_delta_minor, currency, minor_units, lead_days_delta, sample_impact, reason,
-		status, requested_by_kind, requested_by_id, substitute_measured, coalesce(substitute_evidence_id, ''), requested_at,
-		coalesce(decided_by_id, ''), decided_at, coalesce(decided_revision, 0)
+	rows, err := exec.Query(ctx, `SELECT `+substitutionColumns+`
 		FROM brant_cst.cost_bom_substitution WHERE tenant_id = $1 AND company_id = $2 AND bom_id = $3 ORDER BY substitution_id`,
 		string(scope.Tenant), string(scope.Company), bomID)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SubstitutionRecord, error) {
-		var r SubstitutionRecord
-		var decidedAt *time.Time
-		err := row.Scan(&r.ID, &r.BomID, &r.LineID, &r.FromCode, &r.ToCode, &r.Quantity, &r.SpecRevision, &r.CostDeltaMinor, &r.Currency,
-			&r.MinorUnits, &r.LeadDays, &r.SampleImpact, &r.Reason, &r.Status, &r.RequestedByKind, &r.RequestedByID, &r.Measured, &r.EvidenceID,
-			&r.RequestedAt, &r.DecidedByID, &decidedAt, &r.DecidedRevision)
-		if decidedAt != nil {
-			r.DecidedAt = *decidedAt
-		}
-		return r, err
-	})
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SubstitutionRecord, error) { return scanSubstitution(row) })
 }
 
 // SubstitutionRow is a stored substitution request.

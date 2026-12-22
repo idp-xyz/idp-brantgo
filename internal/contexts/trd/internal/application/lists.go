@@ -45,7 +45,7 @@ func (s Service) ListQuotes(ctx context.Context, q api.QuoteListQuery) (api.Quot
 		func(ctx context.Context, exec bentopg.Executor, sight postgres.Sight) (int, error) {
 			var err error
 			now = kernel.Instant(s.Clock.Now())
-			f := postgres.QuoteFilter{Status: q.Status, CustomerID: q.CustomerID, RfqID: q.RfqID, Unanswered: q.AwaitingResponse}
+			f := postgres.QuoteFilter{Status: q.Status, CustomerID: q.CustomerID, RfqID: q.RfqID, Unanswered: q.AwaitingResponse, Awaiting: q.AwaitingDecision, Now: now}
 			if q.ActiveExpired {
 				f.ExpiredAt = now // the instant the entries are judged at, so the filter and they agree
 			}
@@ -68,6 +68,10 @@ func (s Service) ListQuotes(ctx context.Context, q api.QuoteListQuery) (api.Quot
 		if r.ActiveExpiresAt != nil {
 			sum.ActiveExpiresAt = kernel.Instant(*r.ActiveExpiresAt)
 			sum.ActiveExpired = !now.Before(sum.ActiveExpiresAt) // as readiness judges CheckValidity
+		}
+		if d := r.Due; d.ReviewID != "" {
+			sum.AwaitingDecision = &api.QuoteDecisionDue{ReviewID: d.ReviewID, RequestedBy: actor(d.RequestedKind, d.RequestedID),
+				RequestedAt: d.RequestedAt, MarginExceptionRequired: d.Margin, ExceptionOnly: d.ExceptionOnly, CallerInvolved: d.Involved}
 		}
 		out.Quotes = append(out.Quotes, sum)
 	}
@@ -92,8 +96,54 @@ func (s Service) ListOrders(ctx context.Context, q api.OrderListQuery) (api.Orde
 		out.Next = kernel.ListCursor{At: rows[size-1].UpdatedAt, ID: rows[size-1].ID}.String()
 	}
 	for _, r := range rows {
-		out.Orders = append(out.Orders, api.OrderSummary{OrderID: r.ID, OrderNumber: r.OrderNumber, QuoteID: r.QuoteID, QuoteNumber: r.Number,
-			Status: r.Status, RowVersion: r.RowVersion, OrderRevision: r.OrderRevision, Number: r.Number, OpenReviewID: r.OpenReview, DocumentProfile: r.DocumentProfile, UpdatedAt: r.UpdatedAt})
+		sum := api.OrderSummary{OrderID: r.ID, OrderNumber: r.OrderNumber, QuoteID: r.QuoteID, QuoteNumber: r.Number,
+			Status: r.Status, RowVersion: r.RowVersion, OrderRevision: r.OrderRevision, Number: r.Number, OpenReviewID: r.OpenReview, DocumentProfile: r.DocumentProfile, UpdatedAt: r.UpdatedAt}
+		if d := r.Due; d.ReviewID != "" {
+			sum.AwaitingDecision = &api.OrderDecisionDue{ReviewID: d.ReviewID, RequestedBy: actor(d.RequestedKind, d.RequestedID),
+				RequestedAt: d.RequestedAt, CallerInvolved: d.Involved}
+		}
+		out.Orders = append(out.Orders, sum)
+	}
+	return out, nil
+}
+
+func actor(kind, id string) kernel.ActorRef {
+	return kernel.ActorRef{Kind: kernel.ActorKind(kind), ID: id}
+}
+
+// actorOf is actor for someone who may not have acted yet: nil then.
+func actorOf(kind, id string) *kernel.ActorRef {
+	if id == "" {
+		return nil
+	}
+	a := actor(kind, id)
+	return &a
+}
+
+// ListAmendments returns a page of the amendments of the orders the caller sees, audited as
+// order.amendment.list.
+func (s Service) ListAmendments(ctx context.Context, q api.AmendmentListQuery) (api.AmendmentPage, error) {
+	var rows []postgres.AmendmentListRow
+	size, more, err := s.listRead(ctx, api.QueryAmendmentList, q.Validate(), q.After, q.Limit,
+		func(ctx context.Context, exec bentopg.Executor, sight postgres.Sight) (int, error) {
+			var err error
+			rows, err = postgres.ListAmendments(ctx, exec, scope(ctx), q.Status, q.OrderID, q.Number, sight)
+			return len(rows), err
+		})
+	if err != nil {
+		return api.AmendmentPage{}, err
+	}
+	out := api.AmendmentPage{Amendments: []api.AmendmentSummary{}}
+	if more {
+		rows = rows[:size]
+		out.Next = kernel.ListCursor{At: rows[size-1].CreatedAt, ID: rows[size-1].Key}.String()
+	}
+	for _, r := range rows {
+		out.Amendments = append(out.Amendments, api.AmendmentSummary{OrderID: r.OrderID, AmendmentID: r.ID, OrderNumber: r.OrderNumber,
+			OrderStatus: r.OrderStatus, OrderRevision: r.OrderRevision, Number: r.Number, Version: r.Version, Status: r.Status,
+			BaseRevision: r.BaseRevision, Stale: r.Stale, SubmittedBy: actorOf(r.SubmittedKind, r.SubmittedID), SubmittedAt: r.SubmittedAt,
+			DecidedBy: actorOf(r.DecidedKind, r.DecidedID), DecidedAt: r.DecidedAt, AppliedAt: r.AppliedAt, CallerInvolved: r.Involved,
+			CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt})
 	}
 	return out, nil
 }

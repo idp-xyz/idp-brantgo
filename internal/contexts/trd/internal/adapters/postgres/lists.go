@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -20,6 +21,15 @@ type QuoteListRow struct {
 	Unanswered                                                                           bool
 	ActiveExpiresAt                                                                      *time.Time
 	UpdatedAt                                                                            time.Time
+	Due                                                                                  Due
+}
+
+// Due is the review of a list row that waits for a decision; ReviewID is empty when none does.
+// Involved says the caller may not decide it: the caller made or submitted what it reviews.
+type Due struct {
+	ReviewID, RequestedKind, RequestedID string
+	RequestedAt                          time.Time
+	Margin, ExceptionOnly, Involved      bool
 }
 
 // The two values of a quote's latest revision a list filters on. Index quote_revision_customer and
@@ -38,11 +48,31 @@ const (
 
 // QuoteFilter narrows a quote list by the latest revision (Status, CustomerID, RfqID) and, with
 // Unanswered, to the roots whose active revision no customer response answers; with ExpiredAt, to
-// those whose active revision's validity had ended at that instant (zero: no such filter).
+// those whose active revision's validity had ended at that instant (zero: no such filter); with
+// Awaiting, to those with a review that waits for a decision. Now is the instant approvals are judged at.
 type QuoteFilter struct {
 	Status, CustomerID, RfqID string
-	Unanswered                bool
-	ExpiredAt                 time.Time
+	Unanswered, Awaiting      bool
+	ExpiredAt, Now            time.Time
+}
+
+// quoteDue is the review of quote root q that quote.review.decide can still take a decision on: the
+// open one, or an approved one whose margin exception is missing while its approval stands
+// (domain/quote DecideReview). me and now are placeholders; involved is quote.authors.
+func quoteDue(me, now string) string {
+	return `LEFT JOIN LATERAL (SELECT v.review_id, v.requested_by_kind, v.requested_by_id, v.requested_at, v.margin_exception_required,
+			v.status = 'approved' AS exception_only,
+			(` + me + ` = v.requested_by_id OR ` + me + ` = ANY (x.contributors) OR ` + me + ` = coalesce(x.frozen_by_id, '')) AS involved
+		FROM brant_trd.quote_review v
+		JOIN brant_trd.quote_revision x ON x.tenant_id = v.tenant_id AND x.company_id = v.company_id AND x.quote_id = v.quote_id
+			AND x.revision = v.revision
+		WHERE v.tenant_id = q.tenant_id AND v.company_id = q.company_id AND v.quote_id = q.quote_id
+			AND (v.status = 'open' OR (v.status = 'approved' AND v.margin_exception_required AND x.status = 'pending_approval'
+				AND EXISTS (SELECT 1 FROM brant_trd.quote_approval p WHERE p.tenant_id = v.tenant_id AND p.company_id = v.company_id
+					AND p.quote_id = v.quote_id AND p.review_id = v.review_id AND p.effectivity = 'valid' AND p.expires_at > ` + now + `
+					AND NOT EXISTS (SELECT 1 FROM brant_trd.quote_margin_exception e WHERE e.tenant_id = p.tenant_id
+						AND e.company_id = p.company_id AND e.quote_id = p.quote_id AND e.approval_id = p.approval_id))))
+		ORDER BY v.requested_at DESC, v.review_id DESC LIMIT 1) w ON true`
 }
 
 // ListQuotes returns the quote roots of the scope the caller sees, in (updated_at, quote_id)
@@ -67,6 +97,10 @@ func ListQuotes(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 		w.Add(`EXISTS (SELECT 1 FROM brant_trd.quote_revision a WHERE a.tenant_id = q.tenant_id AND a.company_id = q.company_id
 			AND a.quote_id = q.quote_id AND a.status = 'active' AND a.expires_at <= ` + w.Arg(f.ExpiredAt) + `)`)
 	}
+	if f.Awaiting {
+		w.Add("w.review_id IS NOT NULL")
+	}
+	due := quoteDue(w.Arg(s.ActorID), w.Arg(f.Now))
 	w.Sees(s, "q.owner_actor_id", "q.owner_team_id")
 	w.After(s, "q.updated_at", "q.quote_id")
 	rows, err := exec.Query(ctx, `SELECT q.quote_id, q.root_version, q.last_revision, r.status,
@@ -77,10 +111,13 @@ func ListQuotes(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 		coalesce((SELECT v.review_id FROM brant_trd.quote_review v WHERE v.tenant_id = q.tenant_id AND v.company_id = q.company_id
 			AND v.quote_id = q.quote_id AND v.status = 'open'), ''),
 		coalesce(`+revisionCustomer+`, ''), coalesce(`+revisionRfq+`, ''), `+unanswered+`,
-		q.document_profile, q.control_state, q.owner_actor_id, q.updated_at
+		q.document_profile, q.control_state, q.owner_actor_id, q.updated_at, coalesce(w.review_id, ''), coalesce(w.requested_by_kind, ''),
+		coalesce(w.requested_by_id, ''), w.requested_at, coalesce(w.margin_exception_required, false), coalesce(w.exception_only, false),
+		coalesce(w.involved, false)
 		FROM brant_trd.quote_root q
 		JOIN brant_trd.quote_revision r ON r.tenant_id = q.tenant_id AND r.company_id = q.company_id AND r.quote_id = q.quote_id
 			AND r.revision = q.last_revision
+		`+due+`
 		WHERE `+w.SQL()+`
 		ORDER BY q.updated_at DESC, q.quote_id DESC
 		LIMIT `+w.Arg(s.Limit), w.Args...)
@@ -91,10 +128,13 @@ func ListQuotes(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	var out []QuoteListRow
 	for rows.Next() {
 		var r QuoteListRow
+		var requested *time.Time
 		if err := rows.Scan(&r.ID, &r.RootVersion, &r.LastRevision, &r.Status, &r.ActiveRevision, &r.ActiveExpiresAt, &r.OpenReview, &r.CustomerID, &r.RfqID,
-			&r.Unanswered, &r.DocumentProfile, &r.ControlState, &r.OwnerActor, &r.UpdatedAt); err != nil {
+			&r.Unanswered, &r.DocumentProfile, &r.ControlState, &r.OwnerActor, &r.UpdatedAt, &r.Due.ReviewID, &r.Due.RequestedKind,
+			&r.Due.RequestedID, &requested, &r.Due.Margin, &r.Due.ExceptionOnly, &r.Due.Involved); err != nil {
 			return nil, err
 		}
+		r.Due.RequestedAt = instant(requested)
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -204,6 +244,7 @@ type OrderListRow struct {
 	OrderNumber                                              string // the order's own number; Number is the quote's
 	RowVersion, OrderRevision                                int64
 	UpdatedAt                                                time.Time
+	Due                                                      Due
 }
 
 // ListOrders returns the orders of the scope whose quote root the caller sees, in (updated_at,
@@ -231,12 +272,15 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	}
 	w.Sees(s, "q.owner_actor_id", "q.owner_team_id")
 	w.After(s, "o.updated_at", "o.order_id")
+	me := w.Arg(s.ActorID)
 	rows, err := exec.Query(ctx, `SELECT o.order_id, o.quote_id, o.status, o.row_version, o.order_revision, coalesce(o.number, ''),
-		coalesce((SELECT v.review_id FROM brant_trd.sales_order_review v WHERE v.tenant_id = o.tenant_id AND v.company_id = o.company_id
-			AND v.order_id = o.order_id AND v.status = 'open' ORDER BY v.requested_at DESC, v.review_id DESC LIMIT 1), ''),
-		o.document_profile, o.updated_at, coalesce(o.order_number, '')
+		coalesce(v.review_id, ''), o.document_profile, o.updated_at, coalesce(o.order_number, ''), coalesce(v.requested_by_kind, ''),
+		coalesce(v.requested_by_id, ''), v.requested_at, coalesce(v.requested_by_id = `+me+` OR o.prepared_by_id = `+me+`, false)
 		FROM brant_trd.sales_order o
 		JOIN brant_trd.quote_root q ON q.tenant_id = o.tenant_id AND q.company_id = o.company_id AND q.quote_id = o.quote_id
+		LEFT JOIN LATERAL (SELECT v.review_id, v.requested_by_kind, v.requested_by_id, v.requested_at FROM brant_trd.sales_order_review v
+			WHERE v.tenant_id = o.tenant_id AND v.company_id = o.company_id AND v.order_id = o.order_id AND v.status = 'open'
+			ORDER BY v.requested_at DESC, v.review_id DESC LIMIT 1) v ON true
 		WHERE `+w.SQL()+`
 		ORDER BY o.updated_at DESC, o.order_id DESC
 		LIMIT `+w.Arg(s.Limit), w.Args...)
@@ -247,13 +291,78 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	var out []OrderListRow
 	for rows.Next() {
 		var r OrderListRow
+		var requested *time.Time
 		if err := rows.Scan(&r.ID, &r.QuoteID, &r.Status, &r.RowVersion, &r.OrderRevision, &r.Number, &r.OpenReview, &r.DocumentProfile,
-			&r.UpdatedAt, &r.OrderNumber); err != nil {
+			&r.UpdatedAt, &r.OrderNumber, &r.Due.RequestedKind, &r.Due.RequestedID, &requested, &r.Due.Involved); err != nil {
 			return nil, err
 		}
+		r.Due.ReviewID, r.Due.RequestedAt = r.OpenReview, instant(requested)
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+func instant(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return kernel.Instant(*t)
+}
+
+// AmendmentListRow is one order amendment of a list with its order's number, status and revision.
+// Key orders it among those created at the same instant: an amendment ID is unique within its order
+// only.
+type AmendmentListRow struct {
+	Key, OrderID, ID, OrderNumber, OrderStatus, Number, Status string
+	SubmittedKind, SubmittedID, DecidedKind, DecidedID         string
+	OrderRevision, Version, BaseRevision                       int64
+	Stale, Involved                                            bool
+	SubmittedAt, DecidedAt, AppliedAt, CreatedAt, UpdatedAt    time.Time
+}
+
+// amendmentKey identifies an amendment in the scope: / is in no identifier.
+const amendmentKey = `md5(a.order_id || '/' || a.amendment_id)`
+
+// ListAmendments returns the amendments of the orders of the scope whose quote root the caller sees,
+// in (created_at, key) descending order, without locks. status, order and number narrow when not
+// empty (the order by the primary key, the number by sales_order_amendment_number).
+func ListAmendments(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, status, order, number string, s Sight) ([]AmendmentListRow, error) {
+	var w listquery.Where
+	w.Scope("a", scope)
+	for _, c := range [][2]string{{"a.status", status}, {"a.order_id", order}, {"a.number", number}} {
+		if c[1] != "" {
+			w.Add(c[0] + " = " + w.Arg(c[1]))
+		}
+	}
+	w.Sees(s, "q.owner_actor_id", "q.owner_team_id")
+	w.After(s, "a.created_at", amendmentKey)
+	me := w.Arg(s.ActorID)
+	rows, err := exec.Query(ctx, `SELECT `+amendmentKey+`, a.order_id, a.amendment_id, coalesce(o.order_number, ''), o.status, o.order_revision,
+		coalesce(a.number, ''), a.version, a.status, a.base_revision,
+		a.status IN ('draft', 'pending_approval', 'approved') AND (a.base_revision, a.base_hash) <> (o.order_revision, o.order_hash),
+		coalesce(a.submitted_by_kind, ''), coalesce(a.submitted_by_id, ''), a.submitted_at, coalesce(a.decided_by_kind, ''),
+		coalesce(a.decided_by_id, ''), a.decided_at, a.applied_at,
+		coalesce(a.submitted_by_id, '') = `+me+` OR EXISTS (SELECT 1 FROM jsonb_array_elements(a.preparations::jsonb) p WHERE p ->> 'by_id' = `+me+`),
+		a.created_at, a.updated_at
+		FROM brant_trd.sales_order_amendment a
+		JOIN brant_trd.sales_order o ON o.tenant_id = a.tenant_id AND o.company_id = a.company_id AND o.order_id = a.order_id
+		JOIN brant_trd.quote_root q ON q.tenant_id = o.tenant_id AND q.company_id = o.company_id AND q.quote_id = o.quote_id
+		WHERE `+w.SQL()+`
+		ORDER BY a.created_at DESC, `+amendmentKey+` DESC
+		LIMIT `+w.Arg(s.Limit), w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (AmendmentListRow, error) {
+		var r AmendmentListRow
+		var submitted, decided, applied *time.Time
+		err := row.Scan(&r.Key, &r.OrderID, &r.ID, &r.OrderNumber, &r.OrderStatus, &r.OrderRevision, &r.Number, &r.Version, &r.Status,
+			&r.BaseRevision, &r.Stale, &r.SubmittedKind, &r.SubmittedID, &submitted, &r.DecidedKind, &r.DecidedID, &decided, &applied,
+			&r.Involved, &r.CreatedAt, &r.UpdatedAt)
+		r.SubmittedAt, r.DecidedAt, r.AppliedAt = instant(submitted), instant(decided), instant(applied)
+		r.CreatedAt, r.UpdatedAt = kernel.Instant(r.CreatedAt), kernel.Instant(r.UpdatedAt)
+		return r, err
+	})
 }
 
 // QuoteOwner is the owner of a quote: the actor and the team it had when it took ownership.

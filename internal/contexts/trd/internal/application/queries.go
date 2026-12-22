@@ -33,7 +33,7 @@ func readRules() []authorization.Rule {
 	for _, q := range []string{api.QueryQuoteReady, api.QueryQuoteHistory, api.QueryApprovalHistory, api.QueryDocumentHistory,
 		api.QueryCommitHistory, api.QueryOutboxHistory, api.QueryDispatchPreflight, api.QueryDispatchTarget, api.QueryGoalReadiness,
 		api.QueryPriceProposal, api.QueryQuoteList, api.QueryOrderList, api.QueryResponseList,
-		api.QueryRfqCoverage} {
+		api.QueryRfqCoverage, api.QueryAmendmentList} {
 		out = append(out, authorization.Rule{Command: q, Permission: PermissionRead, ActorKinds: anyActor})
 	}
 	return out

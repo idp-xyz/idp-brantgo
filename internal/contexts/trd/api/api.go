@@ -824,6 +824,9 @@ type Queries interface {
 	// ListOrders returns a page of the orders the caller sees, most recently changed first,
 	// audited as order.list (trd.read); lists.go.
 	ListOrders(ctx context.Context, q OrderListQuery) (OrderPage, error)
+	// ListAmendments returns a page of the amendments of the orders the caller sees, most recently
+	// created first, audited as order.amendment.list (trd.read); lists.go.
+	ListAmendments(ctx context.Context, q AmendmentListQuery) (AmendmentPage, error)
 	// ListResponses returns a page of the customer responses the caller sees, most recently
 	// recorded first, audited as quote.response.list (trd.read); lists.go.
 	ListResponses(ctx context.Context, q ResponseListQuery) (ResponsePage, error)

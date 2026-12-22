@@ -154,6 +154,7 @@ func (s Service) ListCommitments(ctx context.Context, q api.CommitmentListQuery)
 			e.PONumber, e.Status, e.RowVersion, e.Revision, e.DraftID, e.OrderID = r.PONumber, r.Status, version(r.RowVersion), version(r.Revision), r.DraftID, r.OrderID
 			e.SupplierID, e.Currency, e.SupplyValidUntil, e.ValidUntil, e.RequestedAt = r.SupplierID, r.Currency, r.SupplyValidUntil, r.ValidUntil, r.RequestedAt
 			e.DecidedAt, e.IssuedAt, e.SentAt, e.CancelledAt = r.DecidedAt, r.IssuedAt, r.SentAt, r.Cancelled
+			e.RequestedBy, e.CallerInvolved = actorOf(r.RequestedKind, r.RequestedID), &r.Involved
 		}
 		out.Commitments = append(out.Commitments, e)
 	}
@@ -343,4 +344,111 @@ func (s Service) readableDrafts(ctx context.Context, rows []draftRow) (full []bo
 		}
 	}
 	return full, none, nil
+}
+
+// actorOf is the actor of a stored act, nil when nobody has acted.
+func actorOf(kind, id string) *kernel.ActorRef {
+	if id == "" {
+		return nil
+	}
+	return &kernel.ActorRef{Kind: kernel.ActorKind(kind), ID: id}
+}
+
+// judgeOrders is the Judge of a list whose rows rest on one order each: a row is full when TRD says
+// the caller reads its order.
+func judgeOrders[R any](s Service, order func(R) string) func(context.Context, []R) ([]bool, bool, error) {
+	return func(ctx context.Context, rows []R) ([]bool, bool, error) {
+		ids := make([]string, len(rows))
+		for i, r := range rows {
+			ids[i] = order(r)
+		}
+		readable, refused, err := s.readableOrders(ctx, ids)
+		full := make([]bool, len(rows))
+		for i, r := range rows {
+			full[i] = readable[order(r)]
+		}
+		return full, refused, err
+	}
+}
+
+// ListChanges returns a page of the changes of the commitments the caller sees, most recently
+// prepared first, audited as purchase.commitment.change.list (api/lists.go). A query that fails
+// validation is refused and audited.
+func (s Service) ListChanges(ctx context.Context, q api.ChangeListQuery) (api.ChangePage, error) {
+	if err := q.Validate(); err != nil {
+		return api.ChangePage{}, s.refuseList(ctx, api.CommandGetCommitmentChanges, err)
+	}
+	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
+	f := postgres.ChangeFilter{Status: q.Status, CommitmentID: q.CommitmentID, SupplierID: q.SupplierID, OrderID: q.OrderID, Number: q.Number}
+	rows, next, err := listquery.Run(ctx, s.Ledger, listquery.Read[postgres.ChangeListRow]{Command: api.CommandGetCommitmentChanges,
+		Size: kernel.ListSize(q.Limit), After: pos, Filtered: q != (api.ChangeListQuery{After: q.After, Limit: q.Limit}),
+		List: func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight, ids []string) ([]postgres.ChangeListRow, error) {
+			by := f
+			by.IDs = ids
+			return postgres.ListChanges(ctx, exec, scope(ctx), by, sight)
+		},
+		Judge: judgeOrders(s, func(r postgres.ChangeListRow) string { return r.OrderID }),
+		Same:  func(judged, now postgres.ChangeListRow) bool { return judged.OrderID == now.OrderID },
+		Key: func(r postgres.ChangeListRow) kernel.ListCursor {
+			return kernel.ListCursor{At: r.PreparedAt, ID: r.ID}
+		},
+	})
+	if err != nil {
+		return api.ChangePage{}, err
+	}
+	out := api.ChangePage{Changes: []api.ChangeSummary{}, Next: next}
+	for _, l := range rows {
+		r := l.Row
+		e := api.ChangeSummary{ChangeID: r.ID, Restricted: true, OwnerActorID: r.OwnerActor, PreparedAt: r.PreparedAt}
+		if l.Full {
+			e = api.ChangeSummary{ChangeID: r.ID, Number: r.Number, CommitmentID: r.CommitmentID, PONumber: r.PONumber, Status: r.Status,
+				RowVersion: version(r.RowVersion), BaseRevision: version(r.BaseRevision), OrderID: r.OrderID, SupplierID: r.SupplierID,
+				Currency: r.Currency, Reason: r.Reason, PreparedBy: actorOf(r.PreparedKind, r.PreparedID),
+				DecidedBy: actorOf(r.DecidedKind, r.DecidedID), DecidedAt: r.DecidedAt, AppliedAt: r.AppliedAt, CallerInvolved: &r.Involved,
+				OwnerActorID: r.OwnerActor, PreparedAt: r.PreparedAt}
+		}
+		out.Changes = append(out.Changes, e)
+	}
+	return out, nil
+}
+
+// ListDispositions returns a page of the dispositions of the commitments the caller sees, most
+// recently requested first, audited as purchase.commitment.disposition.list (api/lists.go). A query
+// that fails validation is refused and audited.
+func (s Service) ListDispositions(ctx context.Context, q api.DispositionListQuery) (api.DispositionPage, error) {
+	if err := q.Validate(); err != nil {
+		return api.DispositionPage{}, s.refuseList(ctx, api.CommandListDispositions, err)
+	}
+	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
+	f := postgres.DispositionFilter{Status: q.Status, CommitmentID: q.CommitmentID, OrderID: q.OrderID}
+	rows, next, err := listquery.Run(ctx, s.Ledger, listquery.Read[postgres.DispositionListRow]{Command: api.CommandListDispositions,
+		Size: kernel.ListSize(q.Limit), After: pos, Filtered: q != (api.DispositionListQuery{After: q.After, Limit: q.Limit}),
+		List: func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight, ids []string) ([]postgres.DispositionListRow, error) {
+			by := f
+			by.IDs = ids
+			return postgres.ListDispositions(ctx, exec, scope(ctx), by, sight)
+		},
+		Judge: judgeOrders(s, func(r postgres.DispositionListRow) string { return r.OrderID }),
+		Same:  func(judged, now postgres.DispositionListRow) bool { return judged.OrderID == now.OrderID },
+		Key: func(r postgres.DispositionListRow) kernel.ListCursor {
+			return kernel.ListCursor{At: r.RequestedAt, ID: r.ID}
+		},
+	})
+	if err != nil {
+		return api.DispositionPage{}, err
+	}
+	out := api.DispositionPage{Dispositions: []api.DispositionSummary{}, Next: next}
+	for _, l := range rows {
+		r := l.Row
+		e := api.DispositionSummary{DispositionID: r.ID, Restricted: true, OwnerActorID: r.OwnerActor, RequestedAt: r.RequestedAt}
+		if l.Full {
+			e = api.DispositionSummary{DispositionID: r.ID, CommitmentID: r.CommitmentID, PONumber: r.PONumber, Status: r.Status,
+				RowVersion: version(r.RowVersion), OrderID: r.OrderID, OrderLineID: r.OrderLineID, SupplierID: r.SupplierID, Disposition: r.Kind,
+				Quantity: r.Quantity, UnitID: r.UnitID, Reason: r.Reason, RequestedBy: actorOf(r.RequestedKind, r.RequestedID),
+				DecidedBy: actorOf(r.DecidedKind, r.DecidedID), DecidedAt: r.DecidedAt, CallerInvolved: &r.Involved,
+				OwnerActorID: r.OwnerActor, RequestedAt: r.RequestedAt}
+		}
+		out.Dispositions = append(out.Dispositions, e)
+	}
+	return out, nil
 }
