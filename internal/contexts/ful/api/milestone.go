@@ -36,6 +36,8 @@ const (
 	CommandPlanMilestones        = "milestone.plan"
 	CommandRecordMilestoneActual = "milestone.record_actual"
 	CommandGetMilestonePlan      = "milestone_plan.get"
+	CommandOrderMilestonePlan    = "milestone_plan.order"
+	CommandShipmentMilestonePlan = "milestone_plan.shipment"
 
 	EventMilestoneActualRecorded = "idp-brant.ful.milestone_actual_recorded.v1"
 
@@ -302,6 +304,16 @@ type MilestonePlanView struct {
 	CheckedAt      time.Time
 }
 
+// SubjectPlanView answers which plan follows one object, an order or a shipment the caller sees. Plan
+// is nil when none does, and when the one that does is outside the caller's data scope: Restricted then
+// says that there is one, and nothing else of it. An object has one plan, so a caller who does not see
+// it is refused a second (BUSINESS_KEY_CONFLICT) and told no more than this.
+type SubjectPlanView struct {
+	Subject    MilestoneSubject
+	Plan       *MilestonePlanView
+	Restricted bool
+}
+
 // MilestoneCommands is FUL's command entry point for milestone plans. Errors are *kernel.Rejection
 // for refusals.
 type MilestoneCommands interface {
@@ -314,4 +326,10 @@ type MilestoneQueries interface {
 	// GetMilestonePlan returns a plan the caller sees, audited as milestone_plan.get (ful.read):
 	// NOT_FOUND otherwise.
 	GetMilestonePlan(ctx context.Context, planID string) (MilestonePlanView, error)
+	// OrderMilestonePlan returns the plan of an order the caller reads through TRD, audited as
+	// milestone_plan.order (ful.read): NOT_FOUND for another order, whether or not a plan follows it.
+	OrderMilestonePlan(ctx context.Context, orderID string) (SubjectPlanView, error)
+	// ShipmentMilestonePlan returns the plan of a shipment the caller sees, audited as
+	// milestone_plan.shipment (ful.read): NOT_FOUND for another shipment.
+	ShipmentMilestonePlan(ctx context.Context, shipmentID string) (SubjectPlanView, error)
 }

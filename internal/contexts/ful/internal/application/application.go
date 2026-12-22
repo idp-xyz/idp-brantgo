@@ -96,7 +96,10 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandRecordMilestoneActual, Permission: api.CommandRecordMilestoneActual, ActorKinds: humanOrAgent},
 		{Command: api.CommandRegisterExportLot, Permission: api.CommandRegisterExportLot, ActorKinds: humanOrAgent},
 		{Command: api.CommandGetMilestonePlan, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandOrderMilestonePlan, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandShipmentMilestonePlan, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetExportLot, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListShipmentExportLots, Permission: api.PermissionRead, ActorKinds: anyActor},
 	}, append(documentRules(), reviewRules()...)...) // S5-08: bookings and shipment documents (documents.go); S5-09b: shipment reviews (review.go)
 }
 

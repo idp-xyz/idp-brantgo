@@ -122,6 +122,15 @@ func reviewLine(it fulapi.ShipmentReviewItemView) string {
 	return strings.Join([]string{l.Impact, l.Quantity, l.TargetQuantity, l.ShippedQuantity, l.RemainingQuantity}, " ")
 }
 
+// The reads of the shipment reviews and their paths.
+const (
+	reviewRoute        = "/api/brant/v1/ful/shipment_reviews/{id}"
+	ordersReviewsRoute = "/api/brant/v1/ful/orders/{id}/shipment_reviews"
+)
+
+func reviewAt(id string) string     { return strings.Replace(reviewRoute, "{id}", id, 1) }
+func reviewsOf(order string) string { return strings.Replace(ordersReviewsRoute, "{id}", order, 1) }
+
 // planned records the packing plan of shipment id at expected: cartons of 10 PCS of line S1.
 func (r *fulReview) planned(id string, expected, cartons int64) {
 	r.t.Helper()
@@ -175,6 +184,9 @@ func TestShipmentReviewFollowsAReducedOrderBT10(t *testing.T) {
 	if v := r.reviews(); len(v) != 0 {
 		t.Fatalf("an activation opens no review: %+v", v)
 	}
+	// Every answer of the two reads over HTTP satisfies the response structure the contract gives it.
+	probe := documentProbe(t, w.platform, w.tenant, "merch.1")
+	probe.get(ordersReviewsRoute, reviewsOf(order))
 
 	r.amendedTo("amendment.110", "110")
 	amended := eventOf(r.relayTRD(), trdapi.EventOrderAmended)
@@ -183,6 +195,7 @@ func TestShipmentReviewFollowsAReducedOrderBT10(t *testing.T) {
 		t.Fatalf("after OrderAmended %s: %d reviews", amended.ID, len(v))
 	}
 	rv := v[0]
+	probe.get(reviewRoute, reviewAt(rv.ReviewID))
 	if rv.Status != fulapi.ReviewOpen || rv.RowVersion != 1 || rv.Cause != fulapi.CauseOrderAmended || rv.OrderRevision != 2 ||
 		rv.EventID != string(amended.ID) || rv.OrderVersion != w.orderVersion(order) || rv.OrderHash != w.getOrder(order).OrderHash ||
 		rv.ResponsibleRole != fulapi.ReviewResponsibleRole || rv.OpenedBy != shipmentReviewActor ||
@@ -321,6 +334,8 @@ func TestShipmentReviewFollowsAReducedOrderBT10(t *testing.T) {
 	if v := r.reviews(); len(v) != 1 || v[0].Status != fulapi.ReviewSettled {
 		t.Fatalf("after redeliveries %+v", v)
 	}
+	readsAnswerBut(t, probe, map[string][]string{reviewRoute: {reviewAt(rv.ReviewID)}, ordersReviewsRoute: {reviewsOf(order)}},
+		map[string][]string{reviewRoute: {"superseded_*"}, ordersReviewsRoute: {"shipment_reviews[].superseded_*"}})
 }
 
 // SM-FUL-SHIPMENT-REVIEW open → superseded ("更晚的订单修订开启新复核") and WF-06's idempotency ("更晚修订的复核取代未
@@ -373,6 +388,11 @@ func TestShipmentReviewIsSupersededByALaterChange(t *testing.T) {
 		t.Fatalf("review C of the cancellation %+v", v)
 	}
 	c := v[2]
+	probe := documentProbe(t, w.platform, w.tenant, "merch.1")
+	if b := probe.get(reviewRoute, reviewAt(b.ReviewID)); b["superseded_by"] != c.ReviewID || b["superseded_at"] == nil {
+		t.Errorf("a superseded review is answered %v", b)
+	}
+	probe.get(ordersReviewsRoute, reviewsOf(order))
 	every := func(kind, shipment string) []fulapi.ReviewItemDisposition {
 		return []fulapi.ReviewItemDisposition{disposal(1, kind, shipment, "合成：订单已取消"), disposal(2, kind, shipment, "合成：订单已取消"),
 			disposal(3, kind, shipment, "合成：订单已取消")}

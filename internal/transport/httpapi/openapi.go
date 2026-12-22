@@ -587,6 +587,13 @@ var apiViews = map[string]reflect.Type{
 	"/api/brant/v1/ful/milestone_plans/{id}":                 reflect.TypeFor[fulapi.MilestonePlanView](),
 	"/api/brant/v1/ful/export_lots/{id}":                     reflect.TypeFor[fulapi.ExportLotView](),
 	"/api/brant/v1/ful/orders/{id}/fulfilment":               reflect.TypeFor[fulapi.FulfilmentView](),
+	// The plan of an order or shipment, the export lots of a shipment and the reviews after an order change (owner 2026-12-22).
+	fulOrderPlan:    reflect.TypeFor[fulapi.SubjectPlanView](),
+	fulShipmentPlan: reflect.TypeFor[fulapi.SubjectPlanView](),
+	fulShipmentLots: reflect.TypeFor[fulapi.ShipmentExportLots](),
+	fulReview:       reflect.TypeFor[fulapi.ShipmentReviewView](),
+	fulOrderReviews: reflect.TypeFor[fulapi.OrderShipmentReviews](),
+	"/api/brant/v1/pur/allocation_reviews/{id}": reflect.TypeFor[purapi.AllocationReviewView](),
 	// The reads of the page 出运单证 (owner 2026-12-22).
 	fulDocumentSets + "/{id}":                                                reflect.TypeFor[fulapi.DocumentSetView](),
 	fulDocumentSets + "/{id}/insurance":                                      reflect.TypeFor[fulapi.InsuranceView](),
@@ -609,7 +616,9 @@ var memberViews = map[string]struct {
 	// The commitments and the demand allocation of a sales order, and the changes of a commitment.
 	"/api/brant/v1/pur/orders/{id}/commitments": {"order_id", "commitments", reflect.TypeFor[purapi.CommitmentView](), true},
 	"/api/brant/v1/pur/orders/{id}/allocations": {"order_id", "allocations", reflect.TypeFor[purapi.AllocationView](), true},
-	purCommitments + "/{id}/changes":            {"commitment_id", "changes", reflect.TypeFor[purapi.ChangeView](), true},
+	// The allocation reviews of a sales order after its changes, by order version (owner 2026-12-22).
+	"/api/brant/v1/pur/orders/{id}/allocation_reviews": {"order_id", "allocation_reviews", reflect.TypeFor[purapi.AllocationReviewView](), true},
+	purCommitments + "/{id}/changes":                   {"commitment_id", "changes", reflect.TypeFor[purapi.ChangeView](), true},
 	// The clear conclusions a regulation or a programme list carries, and the parties whose screening is due at an
 	// instant (the page 贸易合规, owner 2026-12-21).
 	"/api/brant/v1/cnx/regulations/{id}/trade_compliance":     {"regulation_id", "checks", reflect.TypeFor[cnxapi.ClearCheck](), true},
