@@ -131805,6 +131805,17 @@
             }
           },
           {
+            "in": "query",
+            "name": "active_expired",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "The next of the previous page",
             "in": "query",
             "name": "after",
@@ -131959,7 +131970,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the quotes the caller sees, most recently changed first; status, customer and RFQ are those of the latest revision; active_expires_at is the validity end of the active revision (absent when none is active) and active_expired whether it had come at checked_at, as quote.ready judges it; awaiting_response keeps the quotes whose active revision has no customer response (?status=, ?customer_id=, ?rfq_id=, ?awaiting_response=true, ?after=, ?limit=)",
+        "summary": "A page of the quotes the caller sees, most recently changed first; status, customer and RFQ are those of the latest revision; active_expires_at is the validity end of the active revision (absent when none is active) and active_expired whether it had come at checked_at, as quote.ready judges it; awaiting_response keeps the quotes whose active revision has no customer response, active_expired those whose active revision had expired at checked_at (?status=, ?customer_id=, ?rfq_id=, ?awaiting_response=true, ?active_expired=true, ?after=, ?limit=)",
         "tags": [
           "trd"
         ]

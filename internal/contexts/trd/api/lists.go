@@ -31,12 +31,15 @@ var OrderStatuses = []string{"draft", "active", "cancelled", "closed_unfulfilled
 // previous page, empty for the first. Limit is 0 (kernel.DefaultListPage) to kernel.MaxListPage.
 //
 // AwaitingResponse narrows to the quotes whose active revision no customer response answers yet,
-// whatever the status of a later revision.
+// whatever the status of a later revision. ActiveExpired narrows to the quotes whose active revision
+// is past its validity at the page's CheckedAt, those whose entry says ActiveExpired; each page is
+// judged at its own instant.
 type QuoteListQuery struct {
 	Status           string
 	CustomerID       string
 	RfqID            string
 	AwaitingResponse bool
+	ActiveExpired    bool
 	After            string
 	Limit            int
 }

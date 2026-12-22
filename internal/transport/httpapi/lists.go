@@ -102,7 +102,7 @@ var listRoutes = map[string]listRoute{
 	"/api/brant/v1/sup/supplier_rfqs":   {filters: []string{"rfq_id", "supplier_id", "status", "number"}, page: reflect.TypeFor[supapi.SupplierRfqPage]()},
 	"/api/brant/v1/sup/supplier_offers": {filters: []string{"rfq_id", "supplier_id", "status"}, page: reflect.TypeFor[supapi.OfferPage]()},
 	"/api/brant/v1/inq/rfqs":            {filters: []string{"status", "customer_id", "number"}, page: reflect.TypeFor[inqapi.RfqPage]()},
-	"/api/brant/v1/trd/quotes":          {filters: []string{"status", "customer_id", "rfq_id"}, flags: []string{"awaiting_response"}, page: reflect.TypeFor[trdapi.QuotePage]()},
+	"/api/brant/v1/trd/quotes":          {filters: []string{"status", "customer_id", "rfq_id"}, flags: []string{"awaiting_response", "active_expired"}, page: reflect.TypeFor[trdapi.QuotePage]()},
 	"/api/brant/v1/trd/orders":          {filters: []string{"status", "quote_id", "order_number"}, flags: []string{"open_review"}, page: reflect.TypeFor[trdapi.OrderPage]()},
 	"/api/brant/v1/trd/customer_responses": {filters: []string{"quote_id", "classification"}, flags: []string{"unverified"},
 		page: reflect.TypeFor[trdapi.ResponsePage]()},
@@ -228,14 +228,17 @@ func (s *server) listRfqs(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) listQuotes(w http.ResponseWriter, r *http.Request) {
 	p, limit, err := listRoutes["/api/brant/v1/trd/quotes"].params(r)
-	var awaiting bool
+	var awaiting, expired bool
 	if err == nil {
 		awaiting, err = flag(p, "awaiting_response")
 	}
 	if err == nil {
+		expired, err = flag(p, "active_expired")
+	}
+	if err == nil {
 		var page trdapi.QuotePage
 		if page, err = s.cfg.TRD.ListQuotes(r.Context(), trdapi.QuoteListQuery{Status: p["status"], CustomerID: p["customer_id"],
-			RfqID: p["rfq_id"], AwaitingResponse: awaiting, After: p["after"], Limit: limit}); err == nil {
+			RfqID: p["rfq_id"], AwaitingResponse: awaiting, ActiveExpired: expired, After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}

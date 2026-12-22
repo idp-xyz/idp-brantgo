@@ -317,4 +317,49 @@ func TestQuoteListSaysWhetherTheActiveRevisionExpired(t *testing.T) {
 	}
 	agrees("quote.short", true)
 	agrees("quote.long", false)
+
+	// active_expired keeps exactly the quotes whose entry says so, beside the other filters and the
+	// caller's sight, and page by page.
+	own := q.provision(bootstrap.Grant{Scope: q.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "expiry.own"},
+		Permissions: allPermissions, DataScope: "own"})
+	b, expires2 := q.shortlyActivated("quote.short2", 10*time.Second)
+	expired := func(ctx context.Context, query trdapi.QuoteListQuery) ([]string, string) {
+		t.Helper()
+		query.ActiveExpired = true
+		p, err := q.c.TRD.ListQuotes(ctx, query)
+		q.must(err)
+		ids := []string{}
+		for _, r := range p.Quotes {
+			if !r.ActiveExpired {
+				t.Fatalf("listed as expired: %+v", r)
+			}
+			ids = append(ids, r.QuoteID)
+		}
+		return ids, p.Next
+	}
+	if got, _ := expired(lead, trdapi.QuoteListQuery{}); !slices.Contains(got, "quote.short") || slices.Contains(got, "quote.long") || slices.Contains(got, "quote.frozen") {
+		t.Fatalf("expired %v", got)
+	}
+	time.Sleep(time.Until(expires2) + 100*time.Millisecond)
+	if got, next := expired(lead, trdapi.QuoteListQuery{}); !slices.Equal(got, []string{"quote.short2", "quote.short"}) || next != "" {
+		t.Fatalf("expired %v next %q", got, next)
+	}
+	first, next := expired(lead, trdapi.QuoteListQuery{Limit: 1})
+	rest, last := expired(lead, trdapi.QuoteListQuery{Limit: 1, After: next})
+	if !slices.Equal(first, []string{"quote.short2"}) || !slices.Equal(rest, []string{"quote.short"}) || last != "" {
+		t.Fatalf("pages %v then %v, next %q", first, rest, last)
+	}
+	// The status is the latest revision's: the quote with a later draft is working.
+	if got, _ := expired(lead, trdapi.QuoteListQuery{Status: "working"}); !slices.Equal(got, []string{"quote.short"}) {
+		t.Fatalf("expired with a draft %v", got)
+	}
+	_, err = q.c.TRD.RecordResponse(q.author, q.reply("response.late", "quote.short2", 1, b.BusinessHash,
+		trdapi.ClassificationConditional, time.Now(), trdapi.ArrivalChannelServer))
+	q.must(err)
+	if got, _ := expired(lead, trdapi.QuoteListQuery{AwaitingResponse: true}); !slices.Equal(got, []string{"quote.short"}) {
+		t.Fatalf("expired and unanswered %v", got)
+	}
+	if got, _ := expired(own, trdapi.QuoteListQuery{}); len(got) != 0 {
+		t.Fatalf("a caller that owns nothing sees %v", got)
+	}
 }
