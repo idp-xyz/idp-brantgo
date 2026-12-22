@@ -671,8 +671,12 @@ func TestOnHTTP2AFailedWriteAfterTheRequestIsNotARequestNotSent(t *testing.T) {
 	}
 	received := make(chan seen, 4)
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n, _ := io.Copy(io.Discard, r.Body)
-		received <- seen{r.ProtoMajor, n}
+		// The handler starts on the request's headers. A body cut off by the broken connection ends with
+		// an error: that request was not read whole.
+		n, err := io.Copy(io.Discard, r.Body)
+		if err == nil {
+			received <- seen{r.ProtoMajor, n}
+		}
 		<-r.Context().Done()
 	}))
 	srv.EnableHTTP2 = true
