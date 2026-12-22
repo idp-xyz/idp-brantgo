@@ -505,6 +505,12 @@
           "audited": true
         },
         {
+          "name": "sup.purchase_terms.list",
+          "route": "GET /api/brant/v1/sup/purchase_terms",
+          "permission": "sup.read",
+          "audited": true
+        },
+        {
           "name": "sup.supplier_offer.list",
           "route": "GET /api/brant/v1/sup/supplier_offers",
           "permission": "sup.read",

@@ -37,6 +37,7 @@ SUP,sup.logistics_offer.get,GET /api/brant/v1/sup/logistics_offers/{id},sup.read
 SUP,sup.purchase_terms.get,GET /api/brant/v1/sup/purchase_terms/{id},sup.read,是
 SUP,sup.supplier_offer.get,GET /api/brant/v1/sup/supplier_offers/{id},sup.read,是
 SUP,sup.supplier_rfq.get,GET /api/brant/v1/sup/supplier_rfqs/{id},sup.read,是
+SUP,sup.purchase_terms.list,GET /api/brant/v1/sup/purchase_terms,sup.read,是
 SUP,sup.supplier_offer.list,GET /api/brant/v1/sup/supplier_offers,sup.read,是
 SUP,sup.supplier_rfq.list,GET /api/brant/v1/sup/supplier_rfqs,sup.read,是
 CST,cst.cost_evaluation.get,GET /api/brant/v1/cst/cost_evaluations/{id},cst.read,是
