@@ -49,7 +49,8 @@ func requestView(r *cc.LimitRequest) api.LimitRequestView {
 		src  *cc.SourceAmount
 	}{{cc.SourceInternalAssessment, r.Internal}, {cc.SourceSinosureBuyerLimit, r.Sinosure}} {
 		if s.src != nil {
-			v.Sources = append(v.Sources, api.LimitSourceView{Source: s.name, AmountMinor: s.src.Amount.MinorString(), EvidenceIDs: s.src.EvidenceIDs})
+			v.Sources = append(v.Sources, api.LimitSourceView{Source: s.name, AmountMinor: s.src.Amount.MinorString(), EvidenceIDs: s.src.EvidenceIDs,
+				InsuredLimitID: s.src.InsuredLimitID})
 		}
 	}
 	v.DecidedBy, v.DecidedAt, v.DecisionReason = actorOf(r.Decided)
@@ -59,7 +60,7 @@ func requestView(r *cc.LimitRequest) api.LimitRequestView {
 func versionView(x *cc.LimitVersion, now time.Time) api.LimitVersionView {
 	return api.LimitVersionView{Version: x.Version, RequestID: x.RequestID, Currency: x.Currency.Code(), AmountMinor: x.Amount.MinorString(),
 		Source: x.Source, ValidFrom: x.ValidFrom, ValidUntil: x.ValidUntil, InForce: x.InForce(now), PublishedBy: x.Published.By,
-		PublishedAt: x.Published.At}
+		PublishedAt: x.Published.At, InsuredLimitID: x.InsuredLimitID}
 }
 
 func reservationView(r *cc.Reservation, now time.Time) api.ReservationView {
@@ -77,7 +78,7 @@ func reservationView(r *cc.Reservation, now time.Time) api.ReservationView {
 	}
 	v.ConsumedBy, v.ConsumedAt, _ = actorOf(r.Consumed)
 	v.ReleasedBy, v.ReleasedAt, v.ReleaseReason = actorOf(r.Released)
-	v.ReleaseCause, v.CarriedFrom = r.ReleaseCause, r.CarriedFrom
+	v.ReleaseCause, v.CarriedFrom, v.InsuredLimitID = r.ReleaseCause, r.CarriedFrom, r.InsuredLimitID
 	return v
 }
 
@@ -117,6 +118,9 @@ func (s Service) GetCustomerCredit(ctx context.Context, partyID string) (api.Cus
 		if in := cc.LimitInForce(versions, now); in != nil {
 			x := versionView(in, now)
 			v.LimitInForce = &x
+			if v.InsuredLimit, err = insuredLimit(ctx, exec, in.InsuredLimitID, now); err != nil {
+				return err
+			}
 		}
 		requests, err := postgres.LoadRequests(ctx, exec, sc, partyID)
 		if err != nil {

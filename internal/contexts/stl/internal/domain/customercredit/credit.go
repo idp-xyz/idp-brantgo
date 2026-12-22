@@ -63,10 +63,12 @@ type Root struct {
 	CreatedAt    time.Time
 }
 
-// SourceAmount is one source of a limit request: its amount and evidence.
+// SourceAmount is one source of a limit request: its amount and evidence. InsuredLimitID is the insured buyer limit the
+// Sinosure amount rests on, when the request names one (S8-01, STL-INV-024).
 type SourceAmount struct {
-	Amount      kernel.Money
-	EvidenceIDs []string
+	Amount         kernel.Money
+	EvidenceIDs    []string
+	InsuredLimitID string
 }
 
 // LimitRequest is a CreditLimitRequest (SM-STL-CREDIT-LIMIT): an amount in the policy's currency
@@ -150,6 +152,14 @@ func NewLimitRequest(in LimitInput, p Policy) (*LimitRequest, error) {
 	return r, nil
 }
 
+// InsuredLimitID returns the insured buyer limit the request rests on, "" for none.
+func (r *LimitRequest) InsuredLimitID() string {
+	if r.Sinosure == nil {
+		return ""
+	}
+	return r.Sinosure.InsuredLimitID
+}
+
 // Source returns the source the limit version records.
 func (r *LimitRequest) Source() string {
 	switch {
@@ -161,18 +171,20 @@ func (r *LimitRequest) Source() string {
 	return SourceInternalAssessment
 }
 
-// LimitVersion is a published credit limit: immutable, valid from–until.
+// LimitVersion is a published credit limit: immutable, valid from–until. InsuredLimitID is the insured buyer limit its
+// request rests on, if any.
 type LimitVersion struct {
-	PartyID    string
-	Version    int64
-	RequestID  string
-	Currency   kernel.Currency
-	Amount     kernel.Money
-	Source     string
-	ValidFrom  time.Time
-	ValidUntil time.Time
-	Policy     ConfigUse
-	Published  Act
+	PartyID        string
+	Version        int64
+	RequestID      string
+	Currency       kernel.Currency
+	Amount         kernel.Money
+	Source         string
+	InsuredLimitID string
+	ValidFrom      time.Time
+	ValidUntil     time.Time
+	Policy         ConfigUse
+	Published      Act
 }
 
 // InForce reports whether v applies at t.
@@ -213,7 +225,7 @@ func (r *LimitRequest) Publish(p Policy, a Approver, act Act, next int64) (*Limi
 	}
 	r.Status, r.Decided, r.LimitVersion = RequestPublished, &act, next
 	return &LimitVersion{PartyID: r.PartyID, Version: next, RequestID: r.ID, Currency: r.Currency, Amount: r.Amount, Source: r.Source(),
-		ValidFrom: r.ValidFrom, ValidUntil: r.ValidUntil, Policy: p.Use, Published: act}, required, nil
+		InsuredLimitID: r.InsuredLimitID(), ValidFrom: r.ValidFrom, ValidUntil: r.ValidUntil, Policy: p.Use, Published: act}, required, nil
 }
 
 // Reject rejects r (a reason is required by the contract); the approver is independent of the
@@ -368,6 +380,11 @@ type Reservation struct {
 	Released     *Act
 	CarriedFrom  string
 	ReleaseCause string
+	// InsuredLimitID is the insured buyer limit of the credit limit version r was reserved under, if any, and InsuredRate
+	// the credit rate from the order's currency into the limit's, zero when they are one (S8-01): what CreditInsuranceGuard
+	// v1 judges the order's shipments by.
+	InsuredLimitID string
+	InsuredRate    kernel.Decimal
 }
 
 // Live reports whether r holds credit at t: consumed, or reserved and not expired.

@@ -93,7 +93,7 @@ func fundRef(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, f *fr.
 	}
 	if x := f.FX; x != nil {
 		r.FX = &api.FXView{SoldCurrency: x.Sold.Currency().Code(), SoldMinor: x.Sold.MinorString(), BankRate: x.Rate.String(),
-			FeeMinor: x.Fee.MinorString()}
+			FeeMinor: x.Fee.MinorString(), ForwardID: x.ForwardID}
 	}
 	for _, s := range f.Resolutions {
 		r.Resolutions = append(r.Resolutions, api.ResolutionView{Seq: s.Seq, Resolution: s.Resolution, AmountMinor: s.Amount.MinorString(),

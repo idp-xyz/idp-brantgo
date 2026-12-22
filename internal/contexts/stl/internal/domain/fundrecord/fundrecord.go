@@ -68,12 +68,20 @@ type Act struct {
 	Reason string
 }
 
+// Day returns the calendar day t falls on in zone, as midnight UTC of that day.
+func Day(t time.Time, zone *time.Location) time.Time {
+	y, m, d := t.In(zone).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
 // FX is a conversion's sale: Sold in the source's currency at the bank's Rate (target units per
-// source unit, as the bank states it), and the bank's Fee in the target currency.
+// source unit, as the bank states it), and the bank's Fee in the target currency. ForwardID is the forward exchange
+// contract it delivers under, "" for none.
 type FX struct {
-	Sold kernel.Money
-	Rate kernel.Decimal
-	Fee  kernel.Money
+	Sold      kernel.Money
+	Rate      kernel.Decimal
+	Fee       kernel.Money
+	ForwardID string
 }
 
 // Resolution is one resolved part of a receipt's difference.
@@ -362,8 +370,8 @@ func (f *FundRecord) convert(in Input, src *Source) error {
 	if !gross.Equal(must(in.Received.Add(x.Fee))) {
 		return invalid("/args/fx/bank_rate", x.Sold.String()+" at the rate is "+gross.String()+", not received + fee")
 	}
-	f.FX = &FX{Sold: x.Sold, Rate: x.Rate, Fee: x.Fee}
-	f.CounterpartyID = ""
+	fx := *x
+	f.FX, f.CounterpartyID = &fx, ""
 	return nil
 }
 

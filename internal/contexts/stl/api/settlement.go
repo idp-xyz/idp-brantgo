@@ -316,7 +316,8 @@ type PurchasePositionView struct {
 // a sum that counts a document the caller does not see is withheld — absent, never zero — and SumsWithheld is true.
 // Receivables, PurchaseLines, Payables and FXDifferences are the statements and applications the caller sees, each as
 // its own read shows it; SettledMinor, AppliedMinor, OpenMinor, OverdueMinor, CreditedMinor and NetSalesMinor add up
-// the Receivables listed ("0" when none is).
+// the Receivables listed ("0" when none is). Forwards are the forward exchange contracts the order is assigned to now that
+// the caller sees (S8-01); they change none of the figures.
 type OrderSettlementView struct {
 	OrderID       string
 	OrderRevision int64
@@ -333,6 +334,7 @@ type OrderSettlementView struct {
 	PurchaseLines []PurchasePositionView
 	Payables      []BalanceView
 	FXDifferences []FXDifferenceView
+	Forwards      []OrderForwardView
 	SumsWithheld  bool
 	CheckedAt     time.Time
 }

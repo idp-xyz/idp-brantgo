@@ -20,7 +20,8 @@ import (
 //	                         verification), a payment to a payee, a refund or a returned remittance
 //	                         (drawn on an earlier fund record: never more than is unapplied and still
 //	                         on the account), or an FX conversion of an earlier receipt into another
-//	                         currency (a transfer with the bank's rate and fee, never a receipt). A
+//	                         currency (a transfer with the bank's rate and fee, never a receipt),
+//	                         which may deliver under a forward exchange contract (S8-01, forwards.go). A
 //	                         receipt keeps the remitted amount, the bank's credit and the stated bank
 //	                         charges apart; the difference stays unexplained. A bank account that is
 //	                         not the company's is PARTY_ENTITY_MISMATCH (CN-AT15); a bank reference
@@ -45,7 +46,7 @@ import (
 //
 // Request members: fund.record {fund_record_id, kind, counterparty_id, currency {kind, id, revision},
 // bank_account {kind, id, revision}, received_amount, remitted_amount, bank_charges, value_date,
-// bank_reference, evidence_ids, source_fund_record_id, fx {sold_amount, bank_rate, fee}};
+// bank_reference, evidence_ids, source_fund_record_id, fx {sold_amount, bank_rate, fee, forward_id}};
 // fund.resolve_difference {fund_record_id, expected_version, resolution, amount, evidence_ids,
 // reason}; order_account.open {order_id, order_revision, order_hash}; application.apply
 // {application_id, fund_record_id, target {kind, order_id, stage_id}, amount}; application.unapply
@@ -103,11 +104,14 @@ var bankReference = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$`)
 var RateFormat = kernel.DecimalFormat{IntDigits: 8, Scale: 10}
 
 // FXSale is a conversion's sale: SoldAmount in the source's currency, the bank's BankRate (target
-// units per source unit) and its Fee in the target currency ("" is none).
+// units per source unit) and its Fee in the target currency ("" is none). ForwardID names the forward
+// exchange contract it delivers under (S8-01, forwards.go), "" for none; left out of the request hash while
+// empty, so earlier requests replay unchanged.
 type FXSale struct {
 	SoldAmount string
 	BankRate   string
 	Fee        string
+	ForwardID  string `json:",omitempty"`
 }
 
 // RecordFund records fund record FundRecordID of FundKind ("kind"). CounterpartyID is the payer of
@@ -266,6 +270,8 @@ func (c RecordFund) Validate() error {
 			return schema("/args/fx/sold_amount")
 		case c.FX.Fee != "" && !amount(c.FX.Fee):
 			return schema("/args/fx/fee")
+		case c.FX.ForwardID != "" && !kernel.ValidIdentifier(c.FX.ForwardID):
+			return schema("/args/fx/forward_id")
 		}
 		if _, err := kernel.ParseDecimal(c.FX.BankRate, RateFormat); err != nil {
 			return schema("/args/fx/bank_rate")
@@ -449,12 +455,13 @@ type ResolutionView struct {
 	ResolvedAt  time.Time
 }
 
-// FXView is a conversion's sale.
+// FXView is a conversion's sale. ForwardID is the forward exchange contract it delivers under, if any (S8-01).
 type FXView struct {
 	SoldCurrency string
 	SoldMinor    string
 	BankRate     string
 	FeeMinor     string
+	ForwardID    string
 }
 
 // AllocationView is one application of a fund record: its commercial allocation to an order stage,

@@ -74,6 +74,11 @@ var (
 
 	_ api.GLExportCommands = (*Module)(nil) // posting vouchers for the external ledger (S7-08)
 	_ api.GLExportQueries  = (*Module)(nil)
+
+	_ api.InsuranceCommands = (*Module)(nil) // export credit insurance and forward exchange contracts (S8-01)
+	_ api.InsuranceQueries  = (*Module)(nil)
+	_ api.ForwardCommands   = (*Module)(nil)
+	_ api.ForwardQueries    = (*Module)(nil)
 )
 
 // Upstream are the lookups of STL's upstream contexts: TRD's orders through STL's port Orders (R32),
@@ -212,7 +217,8 @@ func New(db *bentopg.DB, upstream Upstream) (*Module, error) {
 // stl.order_credit, which has TRD's order events consume and release the order's credit reservations
 // (Context Map R32; PL-12, PL-13) and moves them to an amended revision, and stl.order_account, which
 // opens an activated order's account and opens the payment plan review of an amended one (D-4, D-18,
-// PL-09).
+// PL-09); and stl.insurance_declaration, which opens the declaration of a shipment FUL confirmed on
+// insured credit (R30, S8-01).
 func (m *Module) Subscriptions() []messaging.Subscription {
 	return events.Subscriptions(m.Ledger.DB, m.Service)
 }

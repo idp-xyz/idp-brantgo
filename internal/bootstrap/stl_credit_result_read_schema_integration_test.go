@@ -78,7 +78,12 @@ func TestRdCreditAndResultReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			// Every reservation of the fixture is in the limit's currency, of an order without an over-shipment allowance,
 			// and none was carried over to an amended order revision (S5R-D08).
 			api + "/stl/credit_reservations": {"reservations[].fx_rate", "reservations[].fx_rate.id", "reservations[].fx_rate.kind",
-				"reservations[].fx_rate.revision", "reservations[].over_shipment_allowance_minor", "reservations[].carried_from"},
+				"reservations[].fx_rate.revision", "reservations[].over_shipment_allowance_minor", "reservations[].carried_from",
+				"reservations[].insured_limit_id"},
+			// No limit of the fixture rests on an insured buyer limit (S8-01), here and below:
+			// TestAnInsuredOrderFromItsLimitToTheDeclarationOverHTTP reads one everywhere.
+			api + "/stl/customer_credits":      {"customer_credits[].limit_in_force.insured_limit_id"},
+			api + "/stl/credit_limit_requests": {"limit_requests[].sources[].insured_limit_id"},
 		})
 		paths := func(prefix string, ids ...string) []string {
 			out := []string{}
@@ -92,12 +97,17 @@ func TestRdCreditAndResultReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			api + "/stl/credit_limit_requests/{id}": paths("/stl/credit_limit_requests/", "req.lead", "req.solo", "req.rej", "req.eve", "req.half", "req.solo2"),
 			api + "/stl/credit_reservations/{id}":   paths("/stl/credit_reservations/", "res.a", "res.b", "res.c", "res.s", "res.e"),
 			api + "/stl/customers/{id}/credit":      paths("/stl/customers/", "customer.1/credit", "customer.2/credit", "customer.solo/credit"),
-		}, []string{
+		}, slices.Concat([]string{
 			// As above: no cross-currency reservation, no allowance, nothing carried over; and no customer has an open
 			// receivable in another currency, so no currency is left unconverted.
 			"stl/credit_reservations/{id} carried_from", "stl/credit_reservations/{id} fx_rate",
 			"stl/credit_reservations/{id} over_shipment_allowance_minor", "stl/customers/{id}/credit unconverted_currencies",
-		})
+			"stl/credit_limit_requests/{id} sources[].insured_limit_id", "stl/credit_reservations/{id} insured_limit_id",
+			"stl/customers/{id}/credit limit_in_force.insured_limit_id", "stl/customers/{id}/credit insured_limit"},
+			scUnder("stl/customers/{id}/credit insured_limit.", "currency", "ended_from", "insured_limit_id", "minor_units", "open_minor", "party_id",
+				"policy_id", "policy_number", "policy_state", "remaining_minor", "row_version", "state", "terms", "updated_at"),
+			scUnder("stl/customers/{id}/credit insured_limit.terms.", "approval_number", "approved_minor", "conditions", "max_term_days",
+				"payment_modes", "valid_from", "valid_until")))
 		// As the east team: the lead's request, decision and reservation are answered as missing ones, and the lists
 		// narrowed to the lead's customer or order as lists narrowed to one that does not exist.
 		ann := documentProbe(t, w.platform, w.tenant, "rd.ann")

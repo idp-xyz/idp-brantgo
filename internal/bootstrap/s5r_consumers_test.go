@@ -95,7 +95,7 @@ func TestS5RConsumerGrantsAreTheContextMapsConsumers(t *testing.T) {
 // (its commands run as a system actor). Commands a person may also issue (payment_plan_review.open,
 // order_account.open, trade_compliance.reopen) stay in their templates.
 func TestS5RSystemOnlyPermissionsAreInNoTemplate(t *testing.T) {
-	for _, p := range []string{"shipment_review.open", "allocation_review.open"} {
+	for _, p := range []string{"shipment_review.open", "allocation_review.open", "insurance_declaration.open"} {
 		for _, tpl := range authorization.Templates() {
 			if slices.Contains(tpl.Permissions, p) {
 				t.Errorf("template %s holds %s, which only system:inbox consumers hold (S5R-D29)", tpl.Code, p)

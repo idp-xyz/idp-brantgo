@@ -48,7 +48,7 @@ type Carry struct {
 // the same order; the new revision's portion is no larger than From's, so no limit check applies
 // (a larger one needs a reservation of its own before the amendment is applied, D-9); something is
 // due on credit or secured by documents. The new reservation keeps From's customer, owner, policy,
-// rate and expiry, and is consumed at AppliedAt.
+// rate, insured buyer limit and expiry, and is consumed at AppliedAt.
 func CarryOver(c Carry) (*Reservation, error) {
 	f := c.From
 	switch {
@@ -95,5 +95,6 @@ func CarryOver(c Carry) (*Reservation, error) {
 	by := c.By
 	return &Reservation{ID: c.ID, PartyID: f.PartyID, Binding: c.Binding, Amount: amount, Allowance: allowance, Secured: c.Secured, Exposure: exposure, FX: f.FX,
 		Basis: BasisCarriedOver, Policy: f.Policy, Status: ReservationConsumed, Version: 1, ExpiresAt: f.ExpiresAt, OwnerActor: f.OwnerActor,
-		OwnerTeam: f.OwnerTeam, Reserved: by, Consumed: &by, ActivatedAt: kernel.Instant(c.AppliedAt), CarriedFrom: f.ID}, nil
+		OwnerTeam: f.OwnerTeam, Reserved: by, Consumed: &by, ActivatedAt: kernel.Instant(c.AppliedAt), CarriedFrom: f.ID,
+		InsuredLimitID: f.InsuredLimitID, InsuredRate: f.InsuredRate}, nil
 }

@@ -136,6 +136,7 @@ const (
 	GuardTradeCompliance   = "cnx.trade_compliance_guard.v1"
 	GuardExportLicense     = "cnx.export_license_guard.v1"
 	GuardPaymentCondition  = "stl.payment_condition_guard.v1"
+	GuardCreditInsurance   = "stl.credit_insurance_guard.v1" // named only for an order on insured credit (S8-01)
 	GuardPartyScreening    = "pty.party_screening_guard.v1"
 	GuardSupplierDelivery  = "pur.supplier_delivery_guard.v2"
 	GuardQualityRelease    = "qlt.quality_release_guard.v1"

@@ -297,6 +297,15 @@ var listRoutes = map[string]listRoute{
 		enums: map[string][]string{"kind": accounts.Kinds, "active": accounts.Activity}},
 	authRoles:      {unpaged: true, page: reflect.TypeFor[accounts.Roles]()},
 	msgDeadLetters: {filters: []string{"source", "type"}, flags: []string{"replayed"}, page: reflect.TypeFor[messaging.LetterPage]()},
+	// Export credit insurance and forward exchange contracts (S8-01).
+	stlPolicies: {filters: []string{"state", "ending_before", "q"}, page: reflect.TypeFor[stlapi.InsurancePolicyPage](),
+		enums: map[string][]string{"state": stlapi.InsuranceStates}, times: []string{"ending_before"}},
+	stlBuyerLimits: {filters: []string{"policy_id", "party_id", "state", "ending_before", "q"}, page: reflect.TypeFor[stlapi.BuyerLimitPage](),
+		enums: map[string][]string{"state": stlapi.InsuranceStates}, times: []string{"ending_before"}},
+	stlDeclarations: {filters: []string{"state", "party_id", "order_id", "due_before", "q"}, page: reflect.TypeFor[stlapi.DeclarationPage](),
+		enums: map[string][]string{"state": stlapi.DeclarationStates}, days: []string{"due_before"}},
+	stlForwards: {filters: []string{"state", "bank_account_id", "sold_currency", "deliver_before", "q"}, page: reflect.TypeFor[stlapi.FXForwardPage](),
+		enums: map[string][]string{"state": stlapi.ForwardStates}, days: []string{"deliver_before"}, patterns: map[string]string{"sold_currency": "^[A-Z]{3}$"}},
 }
 
 // period are the filters that bound a period, and duePeriod those that bound the due instant of an installment.

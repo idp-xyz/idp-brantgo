@@ -185,11 +185,11 @@ func insertApprovals(ctx context.Context, exec bentopg.Executor, sc kernel.Scope
 const requestColumns = `request_id, party_id, status, version, currency, minor_units, currency_revision, amount_minor::text,
 	internal_minor::text, internal_evidence, sinosure_minor::text, sinosure_evidence, valid_from, valid_until, policy_id, policy_revision,
 	policy_hash, reason, owner_actor_id, coalesce(owner_team_id, ''), requested_by_kind, requested_by_id, request_epoch, requested_at,
-	decided_by_kind, decided_by_id, decide_epoch, decided_at, decision_reason, coalesce(limit_version, 0)`
+	decided_by_kind, decided_by_id, decide_epoch, decided_at, decision_reason, coalesce(limit_version, 0), coalesce(insured_limit_id, '')`
 
 func scanRequest(row pgx.Row) (*cc.LimitRequest, error) {
 	var r cc.LimitRequest
-	var code, amount, rKind string
+	var code, amount, rKind, insured string
 	var units int16
 	var internal, sinosure *string
 	var internalEv, sinosureEv []string
@@ -198,7 +198,7 @@ func scanRequest(row pgx.Row) (*cc.LimitRequest, error) {
 	var dAt *time.Time
 	err := row.Scan(&r.ID, &r.PartyID, &r.Status, &r.Version, &code, &units, &r.CurrencyRevision, &amount, &internal, &internalEv, &sinosure,
 		&sinosureEv, &r.ValidFrom, &r.ValidUntil, &r.Policy.ID, &r.Policy.Revision, &r.Policy.Hash, &r.Reason, &r.OwnerActor, &r.OwnerTeam,
-		&rKind, &r.Requested.By.ID, &r.Requested.Epoch, &r.Requested.At, &dKind, &dID, &dEpoch, &dAt, &dReason, &r.LimitVersion)
+		&rKind, &r.Requested.By.ID, &r.Requested.Epoch, &r.Requested.At, &dKind, &dID, &dEpoch, &dAt, &dReason, &r.LimitVersion, &insured)
 	if err != nil {
 		return nil, err
 	}
@@ -209,10 +209,11 @@ func scanRequest(row pgx.Row) (*cc.LimitRequest, error) {
 		return nil, err
 	}
 	for _, s := range []struct {
-		minor *string
-		ev    []string
-		to    **cc.SourceAmount
-	}{{internal, internalEv, &r.Internal}, {sinosure, sinosureEv, &r.Sinosure}} {
+		minor   *string
+		ev      []string
+		insured string
+		to      **cc.SourceAmount
+	}{{internal, internalEv, "", &r.Internal}, {sinosure, sinosureEv, insured, &r.Sinosure}} {
 		if s.minor == nil {
 			continue
 		}
@@ -220,7 +221,7 @@ func scanRequest(row pgx.Row) (*cc.LimitRequest, error) {
 		if err != nil {
 			return nil, err
 		}
-		*s.to = &cc.SourceAmount{Amount: m, EvidenceIDs: s.ev}
+		*s.to = &cc.SourceAmount{Amount: m, EvidenceIDs: s.ev, InsuredLimitID: s.insured}
 	}
 	r.Requested.By.Kind = kernel.ActorKind(rKind)
 	r.Requested.At, r.ValidFrom, r.ValidUntil = kernel.Instant(r.Requested.At), kernel.Instant(r.ValidFrom), kernel.Instant(r.ValidUntil)
@@ -286,11 +287,11 @@ func InsertRequest(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, 
 	_, err := exec.Exec(ctx, `INSERT INTO brant_stl.credit_limit_request (tenant_id, company_id, request_id, party_id, status, version, currency,
 		minor_units, currency_revision, amount_minor, internal_minor, internal_evidence, sinosure_minor, sinosure_evidence, valid_from,
 		valid_until, policy_id, policy_revision, policy_hash, reason, owner_actor_id, owner_team_id, requested_by_kind, requested_by_id,
-		request_epoch, requested_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::numeric, $11::text::numeric, $12,
-		$13::text::numeric, $14, $15, $16, $17, $18, $19, $20, $21, nullif($22, ''), $23, $24, $25, $26)`,
+		request_epoch, requested_at, insured_limit_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::numeric, $11::text::numeric, $12,
+		$13::text::numeric, $14, $15, $16, $17, $18, $19, $20, $21, nullif($22, ''), $23, $24, $25, $26, nullif($27, ''))`,
 		t, c, r.ID, r.PartyID, r.Status, r.Version, r.Currency.Code(), r.Currency.MinorUnits(), r.CurrencyRevision, r.Amount.MinorString(),
 		internal, internalEv, sinosure, sinosureEv, r.ValidFrom, r.ValidUntil, r.Policy.ID, r.Policy.Revision, r.Policy.Hash, r.Reason,
-		r.OwnerActor, r.OwnerTeam, string(r.Requested.By.Kind), r.Requested.By.ID, r.Requested.Epoch, r.Requested.At)
+		r.OwnerActor, r.OwnerTeam, string(r.Requested.By.Kind), r.Requested.By.ID, r.Requested.Epoch, r.Requested.At, r.InsuredLimitID())
 	return err
 }
 
@@ -316,15 +317,18 @@ func UpdateRequest(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, 
 	return insertApprovals(ctx, exec, sc, SubjectLimitRequest, r.ID, r.Approvals, prior)
 }
 
+// versionColumns ends with the insured buyer limit the version's request rests on (S8-01).
 const versionColumns = `party_id, version, request_id, currency, minor_units, amount_minor::text, source, valid_from, valid_until,
-	policy_id, policy_revision, policy_hash, published_by_id, publish_epoch, published_at`
+	policy_id, policy_revision, policy_hash, published_by_id, publish_epoch, published_at,
+	coalesce((SELECT r.insured_limit_id FROM brant_stl.credit_limit_request r WHERE r.tenant_id = credit_limit_version.tenant_id
+		AND r.company_id = credit_limit_version.company_id AND r.request_id = credit_limit_version.request_id), '')`
 
 func scanVersion(row pgx.CollectableRow) (cc.LimitVersion, error) {
 	var v cc.LimitVersion
 	var code, amount string
 	var units int16
 	if err := row.Scan(&v.PartyID, &v.Version, &v.RequestID, &code, &units, &amount, &v.Source, &v.ValidFrom, &v.ValidUntil, &v.Policy.ID,
-		&v.Policy.Revision, &v.Policy.Hash, &v.Published.By.ID, &v.Published.Epoch, &v.Published.At); err != nil {
+		&v.Policy.Revision, &v.Policy.Hash, &v.Published.By.ID, &v.Published.Epoch, &v.Published.At, &v.InsuredLimitID); err != nil {
 		return v, err
 	}
 	v.Published.By.Kind = kernel.ActorHuman
@@ -499,11 +503,11 @@ const reservationColumns = `reservation_id, party_id, order_id, order_revision, 
 	policy_id, policy_revision, policy_hash, status, version, expires_at, owner_actor_id, coalesce(owner_team_id, ''), reserved_by_kind,
 	reserved_by_id, reserve_epoch, reserved_at, consumed_by_kind, consumed_by_id, consume_epoch, consumed_at, activated_at, released_by_kind,
 	released_by_id, release_epoch, released_at, release_reason, coalesce(carried_from, ''), coalesce(release_cause, ''),
-	over_shipment_allowance_minor::text`
+	over_shipment_allowance_minor::text, coalesce(insured_limit_id, ''), coalesce(insured_rate, 0)::text`
 
 func scanReservation(row pgx.Row) (*cc.Reservation, error) {
 	var r cc.Reservation
-	var code, limitCode, amount, secured, exposure, rKind, allowance string
+	var code, limitCode, amount, secured, exposure, rKind, allowance, rate string
 	var units, limitUnits int16
 	var fxID, fxHash *string
 	var fxRev *int64
@@ -513,7 +517,8 @@ func scanReservation(row pgx.Row) (*cc.Reservation, error) {
 	err := row.Scan(&r.ID, &r.PartyID, &r.Binding.OrderID, &r.Binding.OrderRevision, &r.Binding.OrderHash, &code, &units, &amount, &secured,
 		&limitCode, &limitUnits, &exposure, &fxID, &fxRev, &fxHash, &r.Basis, &r.DecisionID, &r.Policy.ID, &r.Policy.Revision, &r.Policy.Hash,
 		&r.Status, &r.Version, &r.ExpiresAt, &r.OwnerActor, &r.OwnerTeam, &rKind, &r.Reserved.By.ID, &r.Reserved.Epoch, &r.Reserved.At,
-		&cKind, &cID, &cEpoch, &cAt, &activated, &lKind, &lID, &lEpoch, &lAt, &lReason, &r.CarriedFrom, &r.ReleaseCause, &allowance)
+		&cKind, &cID, &cEpoch, &cAt, &activated, &lKind, &lID, &lEpoch, &lAt, &lReason, &r.CarriedFrom, &r.ReleaseCause, &allowance,
+		&r.InsuredLimitID, &rate)
 	if err != nil {
 		return nil, err
 	}
@@ -538,6 +543,9 @@ func scanReservation(row pgx.Row) (*cc.Reservation, error) {
 		}
 	}
 	if r.Exposure, err = money(lc, exposure); err != nil {
+		return nil, err
+	}
+	if r.InsuredRate, err = kernel.ParseDecimal(rate, kernel.FactorFormat); err != nil {
 		return nil, err
 	}
 	r.FX = optUse(fxID, fxRev, fxHash)
@@ -598,13 +606,15 @@ func InsertReservation(ctx context.Context, exec bentopg.Executor, sc kernel.Sco
 		order_hash, currency, minor_units, amount_minor, secured_minor, limit_currency, limit_minor_units, exposure_minor, fx_id, fx_revision,
 		fx_hash, basis, decision_id, policy_id, policy_revision, policy_hash, status, version, expires_at, owner_actor_id, owner_team_id,
 		reserved_by_kind, reserved_by_id, reserve_epoch, reserved_at, consumed_by_kind, consumed_by_id, consume_epoch, consumed_at, activated_at,
-		carried_from, over_shipment_allowance_minor) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::numeric,
-		$11::text::numeric, $12, $13, $14::text::numeric, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, nullif($27, ''), $28, $29,
-		$30, $31, $32, $33, $34, $35, $36, nullif($37, ''), $38::text::numeric)`,
+		carried_from, over_shipment_allowance_minor, insured_limit_id, insured_rate) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+		$10::text::numeric, $11::text::numeric, $12, $13, $14::text::numeric, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26,
+		nullif($27, ''), $28, $29, $30, $31, $32, $33, $34, $35, $36, nullif($37, ''), $38::text::numeric, nullif($39, ''),
+		nullif($40::text::numeric, 0))`,
 		t, c, r.ID, r.PartyID, r.Binding.OrderID, r.Binding.OrderRevision, r.Binding.OrderHash, oc.Code(), oc.MinorUnits(), r.Amount.MinorString(),
 		r.Secured.MinorString(), lc.Code(), lc.MinorUnits(), r.Exposure.MinorString(), fxID, fxRev, fxHash, r.Basis, decision, r.Policy.ID,
 		r.Policy.Revision, r.Policy.Hash, r.Status, r.Version, r.ExpiresAt, r.OwnerActor, r.OwnerTeam, string(r.Reserved.By.Kind), r.Reserved.By.ID,
-		r.Reserved.Epoch, r.Reserved.At, cKind, cID, cEpoch, cAt, activated, r.CarriedFrom, allowanceMinor(r))
+		r.Reserved.Epoch, r.Reserved.At, cKind, cID, cEpoch, cAt, activated, r.CarriedFrom, allowanceMinor(r), r.InsuredLimitID,
+		r.InsuredRate.String())
 	return err
 }
 

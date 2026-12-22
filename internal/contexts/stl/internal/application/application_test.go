@@ -9,6 +9,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/charge"
 	cc "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/customercredit"
 	fr "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/fundrecord"
+	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/fxforward"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/glexport"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/orderresult"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/settlement"
@@ -23,7 +24,7 @@ func TestAPICodesAreTheRulesCodes(t *testing.T) {
 	for c, cat := range settlement.Codes {
 		rules[c] = cat
 	}
-	for _, codes := range []map[string]kernel.Category{charge.Codes, orderresult.Codes, glexport.Codes} {
+	for _, codes := range []map[string]kernel.Category{charge.Codes, orderresult.Codes, glexport.Codes, fxforward.Codes} {
 		for c, cat := range codes {
 			rules[c] = cat
 		}
@@ -79,8 +80,8 @@ func TestActorKindsOfTheCreditCommands(t *testing.T) {
 		}
 	}
 	for _, r := range Rules() {
-		if !held[r.Permission] {
-			t.Errorf("no role template holds %s", r.Permission)
+		if held[r.Permission] == (r.Permission == api.CommandOpenDeclaration) { // the consumer's alone (S5R-D29)
+			t.Errorf("held by a role template %v: %s", held[r.Permission], r.Permission)
 		}
 	}
 }

@@ -294,7 +294,7 @@ func figuresView(f orderresult.Figures, orderCurrency kernel.Currency) api.Resul
 		Confirmed: api.ConfirmedResultView{FigureView: figureView(f.Confirmed.Figure), Batches: []api.BatchView{},
 			OrderLevelChargesMinor: f.Confirmed.OrderLevelCharges.MinorString(), UnsoldPurchaseCostMinor: f.Confirmed.UnsoldPurchaseCost.MinorString()},
 		FXDifference: api.FXResultView{DifferenceMinor: f.FX.Difference.MinorString(), RealizedMinor: f.FX.Realized.MinorString(),
-			UnrealizedMinor: f.FX.Unrealized.MinorString(), Items: []api.FXItemView{}, Gaps: gapsOf(f.FX.Gaps)},
+			UnrealizedMinor: f.FX.Unrealized.MinorString(), Items: fxItemViews(f.FX.Items), Gaps: gapsOf(f.FX.Gaps)},
 		NetCash: api.CashView{ReceiptsMinor: f.Cash.Receipts.MinorString(), PaymentsMinor: f.Cash.Payments.MinorString(),
 			ChargePaymentsMinor: f.Cash.ChargePayments.MinorString(), NetMinor: f.Cash.Net.MinorString(), UnpaidChargesMinor: f.Cash.Unpaid.MinorString(),
 			Sources: sourcesView(f.Cash.Sources), Unpaid: sourcesView(f.Cash.UnpaidSources), Gaps: gapsOf(f.Cash.Gaps)},
@@ -305,13 +305,18 @@ func figuresView(f orderresult.Figures, orderCurrency kernel.Currency) api.Resul
 			NetSalesMinor: b.NetSales.MinorString(), CreditsMinor: b.Credits.MinorString(), CostOfSalesMinor: b.CostOfSales.MinorString(),
 			DirectChargesMinor: b.DirectCharges.MinorString(), ResultMinor: b.Result.MinorString()})
 	}
-	for _, x := range f.FX.Items {
-		v.FXDifference.Items = append(v.FXDifference.Items, api.FXItemView{ApplicationID: x.ApplicationID, TargetKind: x.TargetKind,
+	return v
+}
+
+func fxItemViews(items []orderresult.FXItem) []api.FXItemView {
+	out := make([]api.FXItemView, 0, len(items))
+	for _, x := range items {
+		out = append(out, api.FXItemView{ApplicationID: x.ApplicationID, TargetKind: x.TargetKind,
 			StatementID: x.StatementID, StageID: x.StageID, SourceCurrency: x.Source.Currency().Code(), SourceAmountMinor: x.Source.MinorString(),
 			TargetCurrency: x.Target.Currency().Code(), TargetAmountMinor: x.Target.MinorString(), DifferenceMinor: x.Difference.MinorString(),
 			Basis: x.Basis, FundRecordID: x.FundRecordID, Rate: x.Rate, ConversionIDs: nonNilStrings(x.ConversionIDs), Unrealized: x.Unrealized})
 	}
-	return v
+	return out
 }
 
 func conditionsView(dims []orderresult.Dimension) []api.CloseConditionView {

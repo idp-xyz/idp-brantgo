@@ -12,6 +12,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/adapters/postgres"
 	fr "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/fundrecord"
+	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/fxforward"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -79,8 +80,9 @@ func amountIn(c kernel.Currency, s, path string) (kernel.Money, error) {
 
 // recordFund runs fund.record (D-16: human only, bank evidence). Before the transaction it reads the
 // counterparty (PTY), the evidence (EVD), the currency and the bank account (POL); inside it, it
-// locks the source a refund, return or conversion draws on FOR UPDATE, re-checks both POL revisions
-// with ConfigGuard and writes the record.
+// locks the source a refund, return or conversion draws on FOR UPDATE, then the forward exchange
+// contract a conversion delivers under (S8-01, STL-INV-026), re-checks both POL revisions with
+// ConfigGuard and writes the record.
 //
 // S7-12 batch 4: the record is written with its formal number, which POL issues in the preparation
 // (numbers.go): of document type fund_receipt (收款单) when the money comes in, fund_payment (付款单) when it
@@ -96,6 +98,7 @@ type recordFund struct {
 	account  polapi.ResolvedConfig
 	source   *fr.FundRecord
 	existing *fr.FundRecord
+	forward  *fxforward.Contract // the contract a conversion delivers under (S8-01)
 	remedy   remedyCite
 	number   string // the record's number POL issued in the preparation (S7-12 batch 4)
 	numbered string // the direction of the money the number was taken for
@@ -127,7 +130,11 @@ func (h *recordFund) Prepare(ctx context.Context) error {
 				return err
 			}
 		}
-		f, err = h.judge(ctx, exec, d, existing, source, kernel.Instant(h.s.Clock.Now()), false)
+		forward, err := h.loadForward(ctx, exec, false)
+		if err != nil {
+			return err
+		}
+		f, err = h.judge(ctx, exec, d, existing, source, forward, kernel.Instant(h.s.Clock.Now()), false)
 		return err
 	})
 	if err != nil || f == nil {
@@ -173,7 +180,7 @@ func (h *recordFund) prepareFacts(ctx context.Context) error {
 }
 
 func (h *recordFund) Lock(ctx context.Context, exec bentopg.Executor) error {
-	h.source, h.existing = nil, nil
+	h.source, h.existing, h.forward = nil, nil, nil
 	sc := scope(ctx)
 	var err error
 	if h.cmd.SourceFundRecordID != "" {
@@ -181,18 +188,29 @@ func (h *recordFund) Lock(ctx context.Context, exec bentopg.Executor) error {
 			return err
 		}
 	}
+	if h.forward, err = h.loadForward(ctx, exec, true); err != nil {
+		return err
+	}
 	h.existing, err = postgres.LoadFund(ctx, exec, sc, h.cmd.FundRecordID, false)
 	return err
 }
 
+// loadForward returns the contract the command names, nil for none or an unknown one.
+func (h *recordFund) loadForward(ctx context.Context, exec bentopg.Executor, forUpdate bool) (*fxforward.Contract, error) {
+	if h.cmd.FX == nil || h.cmd.FX.ForwardID == "" {
+		return nil, nil
+	}
+	return postgres.LoadForward(ctx, exec, scope(ctx), h.cmd.FX.ForwardID, forUpdate)
+}
+
 // judge judges the record by d's actor at now on STL's own rows read through exec — under the transaction's
 // locks, or as read in the preparation — every check of the command in its order: the fund record ID not
-// taken (existing), the counterparty, the source the record draws on (source) seen by the actor, the
-// evidence, the currency and bank account, POL's ConfigGuard of both (guard: in the transaction only), the
+// taken (existing), the counterparty, the source the record draws on (source) and the contract a conversion
+// delivers under (forward) seen by the actor, the evidence, the currency and bank account, POL's ConfigGuard of both (guard: in the transaction only), the
 // bank reference not recorded on the account, the amounts, the record's rules against its source and the
-// remedy a refund settles, not settled already. It returns the record the command writes, without its number.
-func (h *recordFund) judge(ctx context.Context, exec bentopg.Executor, d authorization.Decision, existing, source *fr.FundRecord, now time.Time,
-	guard bool) (*fr.FundRecord, error) {
+// contract, and the remedy a refund settles, not settled already. It returns the record the command writes, without its number.
+func (h *recordFund) judge(ctx context.Context, exec bentopg.Executor, d authorization.Decision, existing, source *fr.FundRecord,
+	forward *fxforward.Contract, now time.Time, guard bool) (*fr.FundRecord, error) {
 	sc, c := scope(ctx), h.cmd
 	switch {
 	case existing != nil:
@@ -201,6 +219,8 @@ func (h *recordFund) judge(ctx context.Context, exec bentopg.Executor, d authori
 		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/counterparty_id", "PTY shows no such confirmed party")
 	case c.SourceFundRecordID != "" && (source == nil || !d.Sees(source.OwnerActor, source.OwnerTeam)):
 		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/source_fund_record_id", "STL has no such fund record")
+	case c.FX != nil && c.FX.ForwardID != "" && (forward == nil || !d.Sees(forward.Recorded.By.ID, forward.OwnerTeam)):
+		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/fx/forward_id", "STL has no such forward exchange contract")
 	}
 	if err := evidenceFound(h.sources, c.EvidenceIDs, "/args/evidence_ids"); err != nil {
 		return nil, err
@@ -258,7 +278,7 @@ func (h *recordFund) judge(ctx context.Context, exec bentopg.Executor, d authori
 		in.Source = &fr.Source{Record: source, Entries: entries}
 	}
 	if x := c.FX; x != nil && source != nil {
-		fx := &fr.FX{}
+		fx := &fr.FX{ForwardID: x.ForwardID}
 		if fx.Sold, err = amountIn(source.Currency(), x.SoldAmount, "/args/fx/sold_amount"); err != nil {
 			return nil, err
 		}
@@ -275,6 +295,11 @@ func (h *recordFund) judge(ctx context.Context, exec bentopg.Executor, d authori
 	f, err := fr.Record(in)
 	if err != nil {
 		return nil, err
+	}
+	if forward != nil {
+		if err = forward.Deliver(f.FX.Sold, f.Currency(), f.FX.Rate, f.ValueDate); err != nil {
+			return nil, err
+		}
 	}
 	if h.remedy.set {
 		customer := ""
@@ -299,7 +324,7 @@ func (h *recordFund) judge(ctx context.Context, exec bentopg.Executor, d authori
 
 func (h *recordFund) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 	sc, c, now := scope(ctx), h.cmd, kernel.Instant(h.s.Clock.Now())
-	f, err := h.judge(ctx, exec, d, h.existing, h.source, now, true)
+	f, err := h.judge(ctx, exec, d, h.existing, h.source, h.forward, now, true)
 	if err != nil {
 		return action.Outcome{}, err
 	}

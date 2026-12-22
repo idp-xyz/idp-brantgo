@@ -497,6 +497,23 @@ GRANT UPDATE (status, version, discarded_by_kind, discarded_by_id, discard_epoch
               release_epoch, released_at, posted_by_kind, posted_by_id, post_epoch, posted_at) ON brant_stl.gl_export_batch TO brant_app;
 GRANT UPDATE (standing) ON brant_stl.gl_voucher TO brant_app;
 
+-- STL credit insurance (S8-01): a policy and an insured buyer limit move by one version per entry, and entries are only
+-- inserted; a declaration moves open → declared or dismissed (triggers). What a shipment left on credit under a buyer limit
+-- is written by CreditInsuranceGuard v1 alone, which FUL calls in shipment.confirm. FOR UPDATE and FOR SHARE on the roots
+-- need the column grants. Nothing is deleted.
+GRANT SELECT, INSERT ON brant_stl.credit_insurance_policy, brant_stl.credit_insurance_policy_version, brant_stl.insured_buyer_limit,
+    brant_stl.insured_buyer_limit_version, brant_stl.insurance_declaration, brant_stl.insurance_declaration_version TO brant_app;
+GRANT SELECT ON brant_stl.insured_shipment TO brant_app;
+GRANT UPDATE (row_version, updated_at) ON brant_stl.credit_insurance_policy, brant_stl.insured_buyer_limit TO brant_app;
+GRANT UPDATE (status, row_version, updated_at, dismissed_by_kind, dismissed_by_id, dismiss_epoch, dismissed_at, dismiss_reason, dismiss_evidence)
+    ON brant_stl.insurance_declaration TO brant_app;
+GRANT EXECUTE ON FUNCTION brant_stl.guard_credit_insurance_v1(text, bigint, text, numeric, numeric, boolean, timestamptz) TO brant_app;
+
+-- STL forward exchange contracts (S8-01): a contract moves by one version per list of orders and per close-out, which are
+-- only inserted (triggers); nothing is deleted. FOR UPDATE on a contract needs the column grant.
+GRANT SELECT, INSERT ON brant_stl.fx_forward, brant_stl.fx_forward_assignment, brant_stl.fx_forward_order, brant_stl.fx_forward_close_out TO brant_app;
+GRANT UPDATE (row_version, updated_at) ON brant_stl.fx_forward TO brant_app;
+
 -- CNX: a trade compliance check moves its state, current evaluation and decision and its version
 -- along SM-CNX-COMPLIANCE (trigger: binding, owner and opening fixed); evaluations, decisions and
 -- reopenings are only inserted (triggers); nothing is deleted; the ledger only grows. FOR UPDATE on
