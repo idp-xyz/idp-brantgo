@@ -8,6 +8,7 @@ import (
 
 	"go.idp.xyz/idp-bento-go/eventing"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	icoapi "go.idp.xyz/idp-brant/internal/contexts/ico/api"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/messaging"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -42,8 +43,13 @@ func collectSubscriptions(modules any) []messaging.Subscription {
 
 // Dispatcher returns in-process dispatch to the subscriptions of c (messaging.Dispatcher): each
 // event reaches every subscribed consumer through the Inbox on its context's own transaction owner.
+// ICO's sealed messages it carries to the company they are for (messaging.Carrier, S8-02).
 func (c *Contexts) Dispatcher() (*messaging.Dispatcher, error) {
-	return messaging.NewDispatcher(c.Subscriptions()...)
+	d, err := messaging.NewDispatcher(c.Subscriptions()...)
+	if err == nil && c.ICO != nil {
+		d.SetCarrier(c.ICO.Carrier())
+	}
+	return d, err
 }
 
 // Dispatcher wires every context (Contexts) and returns the dispatch to their subscriptions, the
@@ -117,4 +123,17 @@ func (p *Platform) ProvisionInboxFor(ctx context.Context, tenant, company string
 	}
 	epoch, err := p.ProvisionInbox(ctx, scope, subs)
 	return grants, epoch, err
+}
+
+// ProvisionChannelFor gives system:ico.channel, which carries what two companies of a group say to each
+// other (brant-worker -dispatch), exactly icoapi.ChannelPermissions with data scope company in one
+// company (brant-admin channel). Each company lets it in by itself: one that did not takes and gives
+// no message. It returns the company's authority epoch after the change.
+func (p *Platform) ProvisionChannelFor(ctx context.Context, tenant, company string) (int64, error) {
+	scope, err := kernel.NewScope(tenant, company)
+	if err != nil {
+		return 0, err
+	}
+	return p.Provision(ctx, Grant{Scope: scope, Actor: kernel.ActorRef{Kind: kernel.ActorSystem, ID: icoapi.ChannelActorID},
+		Permissions: icoapi.ChannelPermissions, DataScope: authorization.DataScopeCompany})
 }

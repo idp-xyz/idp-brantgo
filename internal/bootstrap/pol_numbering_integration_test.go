@@ -842,18 +842,18 @@ func TestFormatsThatCanFormTheSameNumberAreNotPublished(t *testing.T) {
 	}
 }
 
-// publishedBeforeTheRule stores a published number_sequence revision of company.A with SQL, valid
+// publishedBeforeTheRule stores a published number_sequence revision of the company with SQL, valid
 // and published since longAgo: what a company has from before a rule of today's code, which no
 // command of today's code would let it publish.
 func (w *world) publishedBeforeTheRule(id, data string) polapi.ConfigRef {
 	w.t.Helper()
-	w.must(w.exec("company.A", fmt.Sprintf(`
+	w.must(w.exec(w.home, fmt.Sprintf(`
 INSERT INTO brant_pol.config_root (tenant_id, company_id, kind, config_id, root_version, last_revision, created_at, updated_at)
-VALUES ('%[1]s', 'company.A', 'number_sequence', '%[2]s', 2, 1, '1999-01-01 00:00:00+00', '1999-01-01 00:00:00+00');
+VALUES ('%[1]s', '%[4]s', 'number_sequence', '%[2]s', 2, 1, '1999-01-01 00:00:00+00', '1999-01-01 00:00:00+00');
 INSERT INTO brant_pol.config_revision (tenant_id, company_id, kind, config_id, revision, status, data, content_hash, valid_from, saved_by_kind,
 	saved_by_id, saved_epoch, saved_at, published_by_kind, published_by_id, publish_epoch, published_at, evidence_ids)
-VALUES ('%[1]s', 'company.A', 'number_sequence', '%[2]s', 1, 'active', '%[3]s', encode(sha256('%[3]s'::bytea), 'hex'), '1999-01-01 00:00:00+00',
-	'human', 'editor', 1, '1999-01-01 00:00:00+00', 'human', 'reviewer', 1, '1999-01-01 00:00:00+00', '{evidence}')`, w.tenant, id, data)))
+VALUES ('%[1]s', '%[4]s', 'number_sequence', '%[2]s', 1, 'active', '%[3]s', encode(sha256('%[3]s'::bytea), 'hex'), '1999-01-01 00:00:00+00',
+	'human', 'editor', 1, '1999-01-01 00:00:00+00', 'human', 'reviewer', 1, '1999-01-01 00:00:00+00', '{evidence}')`, w.tenant, id, data, w.home)))
 	return polapi.ConfigRef{Kind: polapi.KindNumberSequence, ConfigID: id, Revision: 1}
 }
 

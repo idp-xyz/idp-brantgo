@@ -171,6 +171,9 @@ type ShipmentLineRef struct {
 	// Route is supplier_direct or stock (R29). Empty on a line read before the stock route existed.
 	Route string
 	Code  string
+	// ShipmentNumber is the shipment's formal number (S7-12), "" for a shipment prepared before it had
+	// one. ICO names a shipment by it to the group's other company (S8-02, R100).
+	ShipmentNumber string
 }
 
 // Settleable reports whether the line is a source of sales settlement.

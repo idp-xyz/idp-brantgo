@@ -21,8 +21,9 @@ cmd/brant-admin/                  operator-only grants and roles: authority row,
 cmd/brant-cli/                    local operations and demo: foundation-demo publishes synthetic POL configurations in a fresh company
 cmd/brant-migrate/                operator-only migrations: Bento schema, framework migration, then each manifest directory in order
 cmd/brant-worker/                 Outbox relay: claim, publish to an HTTP sink or (-dispatch) to the contexts' subscriptions
-                                  in process, settle; at least once; lag alerts and GET /metrics (S5R-D07); -mail serves
-                                  one company's mail account (S7-07)
+                                  in process, settle; at least once; lag alerts and GET /metrics (S5R-D07); -dispatch also
+                                  carries what two companies of a group seal for each other (S8-02); -mail serves one
+                                  company's mail account (S7-07)
 internal/bootstrap/               composition root: one connection pool, a Bento transaction owner per context and for the relay
 internal/contexts/evd/            EVD: text sources (content, origin, import) and business files, immutable; SourceRef lookup
                                   and file extracts; consumer of TRD's formal document events and of FUL's issued invoices and
@@ -134,6 +135,13 @@ internal/contexts/ful/            FUL (S5): shipments, packing and the order ful
                                   release and its payment-condition exception; bookings, shipment documents rendered by
                                   shipment-text/0.1.0 and reconciled before issue; insurance; shipment reviews; a
                                   shipment takes its formal number from POL when it is first prepared (S7-12 batch 3)
+internal/contexts/ico/            ICO (S8-02): two companies of one tenant that trade with each other. Each registers the other;
+                                  what one says is sealed in its own books and carried to the other by the channel, the only
+                                  code that works in two companies, in one after the other. Internal agreements two people
+                                  sign, internal orders priced by resale minus, cost plus or a stated price, their binding to
+                                  each side's own TRD and PUR documents, the settlement of the pair to the cent, and the
+                                  group's margin with the unrealised internal profit taken out (management information, not
+                                  statutory accounts)
 internal/contexts/tsk/            TSK (S4): business tasks (thirteen states; AI and manual control; goal verification against
                                   TRD's GoalReadiness v1), action executions with reconciliation and the stop barrier;
                                   consumer of TRD's facts for task progress
@@ -180,7 +188,7 @@ migrations/manifest/contexts.txt  order of migration directories
 migrations/auth/                  brant_auth: authority guard row per scope, local authorization projection (FORCE RLS)
 migrations/msg/                   brant_msg: dead letters of the Outbox relay (FORCE RLS)
 migrations/ref/                   brant_ref: screening and country programme list versions and entries, immutable (FORCE RLS)
-migrations/{evd,pty,cat,pol,inq,sup,cst,trd,pur,qlt,stl,cnx,ful,tsk}/ brant_<bc>: each context's tables and command ledger (FORCE RLS, immutability triggers)
+migrations/{evd,pty,cat,pol,inq,sup,cst,trd,pur,qlt,stl,cnx,ful,ico,tsk}/ brant_<bc>: each context's tables and command ledger (FORCE RLS, immutability triggers)
 migrations/ext/                   brant_ext: plugin activations and their history (FORCE RLS); after ref, before the contexts
 migrations/ai/                    brant_ai: delegations, model calls, proposals and execution bundles with their plugin
                                   fingerprint (FORCE RLS)
@@ -272,6 +280,15 @@ SSL_CERT_FILE=/tmp/devmailbox.pem IDP_BRANT_MAIL_IMAP_USERNAME=dev IDP_BRANT_MAI
     go run ./cmd/brant-worker -mail ... -mail-imap imaps://127.0.0.1:19993 -mail-smtp smtps://127.0.0.1:19465
 ```
 
+Two companies of one tenant that trade with each other (S8-02) use the channel of `brant-worker -dispatch`. It works in each of them as that company's own system actor `system:ico.channel`, so each company lets it in once, before it registers the other with `counterpart.register`; a company that did not takes and gives nothing:
+
+```
+IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-admin channel -tenant t -company hk
+IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-admin channel -tenant t -company cn
+```
+
+`GET /api/brant/v1/ico/channel_messages` shows each company what it sent and took, and why the other refused a message. A refused message holds up what follows it for that company; it is offered again when the other registers, with the next message, or by `channel_message.resend`. A worker that relays to an HTTP sink carries nothing.
+
 `scripts/dev-postgres.sh` pulls PostgreSQL 16.12 by the digest CI pins. Set `BRANT_PG_IMAGE` to pull the same digest from another registry and `BRANT_PG_PORT` for another port. A new container starts with `max_connections` 100, CI's (GitHub's service container runs the image's default), so a local gate refuses what CI refuses; a higher local limit (300, from `2da45f9`) hid CI failures twice (S4-D36 in the archive's S4 report, and pull request #32). `BRANT_PG_MAX_CONNECTIONS` sets another limit; an existing container keeps its own until `ALTER SYSTEM SET max_connections` and a restart.
 
 Against another PostgreSQL 16:
@@ -349,6 +366,8 @@ Archive V1.38 (2026-12-22). `GET /sup/purchase_terms` lists the purchase terms t
 
 **Upgrading across migrations `pty/000009`, `evd/000005` and `evd/000006`** (standard mail, S7-07; on the branch `feat/s7-07-mail`, not on `main` when this was written). (1) Migrate and apply `deploy/postgres/10_app_grants.sql` before the new binaries start: `pty/000009` adds a column with a constant default to `brant_pty.contact` and `brant_pty.contact_revision`, the two EVD files only create tables, and the earlier binaries work on the migrated schema. (2) Run `brant-admin inbox` again for every company: the consumer `evd.formal_files` now also files the commercial invoices and packing lists FUL issues and needs `ful.read`. Without it their events are dead-lettered; provisioned, they can be replayed. Documents issued before the upgrade are not filed; their next issued version is. (3) The role templates `sales_clerk`, `merchandiser` and `documentation` hold `mail.file`, `mail.dismiss`, `mail.prepare`, `mail.send`, `mail.reconcile` and `mail.cancel`; an actor assigned before gets them when its roles are assigned again (`brant-admin assign`, or `brant-admin role` for a tenant role). (4) A company that uses mail runs `brant-admin mail` and `brant-worker -mail` (above); without them nothing else changes. A contact who gets a mail address gets a new row version: a quotation frozen before is bound to the earlier one, and `quote.dispatch.preflight` then answers `REFERENCE_STALE` at the contact until the quotation is revised.
 
+**Upgrading across migrations `pur/000011` and `ico/000001`** (two companies of one group, S8-02; on the branch `feat/s8-02-two-entities`, not on `main` when this was written). (1) Migrate and apply `deploy/postgres/10_app_grants.sql` before the new binaries start: `pur/000011` only creates a guard function, `ico/000001` only the schema `brant_ico`, and the earlier binaries work on the migrated schema. (2) Run `brant-admin inbox` again for every company: the new consumer `ico.bindings` follows the changes of export orders and purchase commitments. Without it those events are dead-lettered, also in a company that trades with no other; provisioned, they can be replayed. (3) The role templates hold the permissions of ICO; an actor assigned before gets them when its roles are assigned again (`brant-admin assign`, or `brant-admin role` for a tenant role). The group's margin has its own permission, `ico.group_margin`. (4) Companies that trade with each other run `brant-admin channel` (above) and then register each other; for every other company nothing changes, and nothing crosses.
+
 Erratum on the evaluation family `ct14` (archive V1.16, owner decision 2026-12-01): `ct14` pauses its task before any model is asked, so on the live suite it could only pass, whatever the model, also with the model service down. It was listed as applicable, and four archived live runs count its five trials as passed. It is scripted-only now (`tests/ai-evaluation/families.go`): on the live suite NOT APPLICABLE, never a pass and never a failure; of the 17 families 12 run on a live model. The archived `summary.md` and `report.json` files are not edited. Without `ct14` the four runs read 0 of 60 (reported 5 of 65), 10 of 65 (15 of 70), 30 of 40 (35 of 45) and 24 of 25 (29 of 30). No gate and no status depended on those trials. Chapter 14 of the S4 execution report has every figure and how to check it. The change is on this version's branch, not pushed; the scripted suite passes with it (85 of 85); the live suite has not run since.
 
 S6, 2026-11-23 (archive V1.11, branch `s6/business`, tip `9e2502a`, pushed): S6-07, S6-01, S6-02, S6-03, S6-04 and S6-05 are DONE_LOCAL. S6-06 is PARTIAL. The local tip gate on PostgreSQL 16 container `brant-pg16`, port 55471, is db 0 (106 migrations already recorded) and integration 0 (795 tests, SHARDS=4, 208+193+184+210, wall 8m04s) for the regression at `95e011a` merged as `9e2502a`. G5 is a simulated NO-GO: no real customer, no human sign-off, no release metric, and no live Single Window or Golden Tax. A GitHub Actions conclusion for `9e2502a` is not in this archive, so none of S6 is DONE_CI. `make race`, `make ai-eval-live` and `make eer-live` were not run for this version. The report and evidence are `docs/09_IMPLEMENTATION_PLAN/14_IDP_Brant_S6_Execution_Report_V0.1.html` and `15_S6_EVIDENCE/`. This version does not change product behaviour.
@@ -379,6 +398,7 @@ M0, local runs on 2026-11-07 against the dedicated container (PostgreSQL 16.12, 
 - FORCE RLS on `app.tenant_id` and `app.company_id` protects against a missing or wrong scope in a query. SQL injection that can run `set_config` is outside its boundary.
 - Each context has its own Bento transaction owner. A context reads another context before it opens its transaction, or re-checks a qualification through a guard function the upstream context publishes, called with its own executor (ADR-BR-004 option B, accepted in the simulated review). INQ reads PTY, CAT and EVD before its transaction (no guard lock on R01–R03).
 - Lock order (ADR-BR-011, accepted in the simulated review): a command locks its own aggregate root `FOR UPDATE` first, then upstream guard rows `FOR SHARE`; upstream contexts never lock downstream rows.
+- Companies of one tenant see nothing of each other. The one exception is ICO's channel (S8-02): when both registered each other, a worker takes a sealed message in the company that wrote it and gives it to the other, in two transactions, each under its own company's row level security. No session sees both companies, no function bypasses the policies, and `internal/foundation/identity/scopes_test.go` lists every place that names the company it works in.
 - The relay delivers at least once; consumers deduplicate by event ID (`Idempotency-Key`). Leases compare wall-clock readings, so worker hosts need clocks that are slewed, not stepped: a WSL2 development host stepped its wall clock during one drill and re-delivered 1.45 s into a 3 s lease.
 - A context subscribes only to the events of its upstreams in the Context Map (rule D1; a unit test checks every subscription against the generated allowlist). With `brant-worker -dispatch` each event reaches every subscribed consumer through the Inbox in the consumer context's own transaction, as `system:inbox.<consumer>`; the relay's partitions keep the events of one aggregate in order, a consumer's rejection dead-letters the event, and an event nobody subscribes to is settled as delivered.
 - A delivery the relay gives up on is abandoned and stored as a dead letter in `brant_msg` in one transaction, then alerted; revocation, repudiation and risk event types alert as critical. A human holding `dead_letter.replay` replays it by event ID with the same event ID, so consumers deduplicate the replay like any redelivery.

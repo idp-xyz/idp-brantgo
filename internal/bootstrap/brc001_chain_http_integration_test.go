@@ -317,9 +317,14 @@ type brc001 struct {
 func newBRC001(t *testing.T) *brc001 { return newBRC001With(t, bootstrap.PlatformConfig{}) }
 
 func newBRC001With(t *testing.T, opt bootstrap.PlatformConfig) *brc001 {
-	w := newWorldWith(t, opt)
+	return newBRC001On(newWorldWith(t, opt), opt.DisableCRM)
+}
+
+// newBRC001On is the chain's driver in w's company.
+func newBRC001On(w *world, disableCRM bool) *brc001 {
+	t := w.t
 	is := newIssuer(t)
-	handler, err := w.platform.API(bootstrap.APIConfig{Issuer: is.srv.URL, Audience: "brant-api", AllowInsecureHTTP: true, DisableCRM: opt.DisableCRM})
+	handler, err := w.platform.API(bootstrap.APIConfig{Issuer: is.srv.URL, Audience: "brant-api", AllowInsecureHTTP: true, DisableCRM: disableCRM})
 	w.must(err)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
@@ -335,13 +340,13 @@ func newBRC001With(t *testing.T, opt bootstrap.PlatformConfig) *brc001 {
 		Environment: map[string]string{"go": runtime.Version(), "os_arch": runtime.GOOS + "/" + runtime.GOARCH, "postgresql": version,
 			"transport": "bootstrap.Platform.API behind net/http/httptest on loopback",
 			"identity":  "local OIDC issuer of the test (RS256, typ at+jwt, JWKS by discovery); no real identity provider"},
-		Tenant: w.tenant, Company: "company.A",
+		Tenant: w.tenant, Company: w.home,
 		Actors: map[string]string{brcSales: "销售经办", brcAdmin: "管理员（POL 草稿）", brcController: "配置与交易档案发布人（独立复核）",
 			brcCompliance: "合规（名单与主体筛查）", brcBuyer: "采购／核价经办（起草）", brcCostChecker: "核价复核（核实、评估、冻结）",
 			brcQuoteReviewer: "报价审核人", brcVerifier: "客户确认核实人", brcOrderReviewer: "订单审核人", brcPurchaser: "采购编制人",
 			brcDocumentation: "单证（申报要素归类）", brcDocVerifier: "单证（归类核实）", brcCreditManager1: "信用经理", brcCreditManager2: "信用经理"},
 		Fixtures: []brcFixture{
-			{What: "tenant " + w.tenant + " with company.A", How: "newWorld (pgtest.UniqueID)",
+			{What: "tenant " + w.tenant + " with " + w.home, How: "newWorld (pgtest.UniqueID)",
 				Why: "a tenant is the access token's brant_tenant claim; there is no business HTTP route for it"},
 			{What: "grants of the ten humans", How: "bootstrap.Platform.Provision: every permission, company data scope, team trade",
 				Why: "operator-only (cmd/brant-admin grant); no business HTTP route"},
@@ -369,7 +374,7 @@ func newBRC001With(t *testing.T, opt bootstrap.PlatformConfig) *brc001 {
 		case brcCompliance:
 			permissions = append(slices.Clone(allPermissions), cnxCompliancePermissions...)
 		}
-		w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: actorRef("human", actor), Permissions: permissions,
+		w.provision(bootstrap.Grant{Scope: w.scope(w.home), Actor: actorRef("human", actor), Permissions: permissions,
 			DataScope: "company", Team: "trade"})
 	}
 	w.assign(brcDocumentation, "documentation")
@@ -406,7 +411,7 @@ func (b *brc001) writeRecord() {
 }
 
 func (b *brc001) client(actor string) *client {
-	return &client{t: b.t, base: b.base, token: b.is.token(b.w.tenant, "company.A", actor, "human")}
+	return &client{t: b.t, base: b.base, token: b.is.token(b.w.tenant, b.w.home, actor, "human")}
 }
 
 func (b *brc001) add(s brcStep) {

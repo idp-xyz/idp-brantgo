@@ -29,7 +29,8 @@
     "S7（按代码补录，2026-12-01）：平台插件守卫 brant_ext.guard_plugin_active_v1 与公司授权守卫同属平台守卫，在授权行之后、业务上下文守卫之前以 FOR SHARE 调用（INQ rfq.save_draft、CST cost_scenario.evaluate、TRD 的 apparel 报价与订单命令及 GoalReadiness、TSK task.create），不按上下文代码字母序排入；TRD 对 apparel 报价先调 CAT SampleGuard v1 再调 CAT SkuGuard v1（服装设计 6.2 写的是相反顺序，实现保留 S7-02 合并时的顺序）；FUL 的 STL OverShipmentCreditGuard v1 紧随 STL PaymentConditionGuard v1。EXT 不调用任何上下文的守卫，守卫锁边仍无环。",
     "S7-05：FUL 自身根的顺序是出运根（多张按 ID）→ 订单履约根与其复核 → 商业条件放行根 → 拼柜装载单根。consolidation.plan 与 consolidation.record_loaded 对成员出运 FOR SHARE、再对装载单 FOR UPDATE；consolidation.cancel 与 consolidation.settle_review 只锁装载单，再无锁读取成员出运；shipment.confirm 对所在装载单 FOR SHARE，shipment.cancel、packing.record_actual 与 shipment_review.open 对它 FOR UPDATE（shipment_review.open 先对失效的成员出运 FOR SHARE）。授权守卫在其后，然后是 POL container_spec 的修订与各订单（按订单 ID），均 FOR SHARE。",
     "S8-01：STL 自身根的顺序是客户信用根 → 信用保险保单根 → 买方信用限额根（credit_limit.request 与 credit_limit.publish 对后两者 FOR SHARE，credit_insurance.record_buyer_limit 对两者 FOR UPDATE）；STL CreditInsuranceGuard v1 紧随 STL PaymentConditionGuard v2，在 FUL 的事务里对保单 FOR SHARE、对买方信用限额 FOR NO KEY UPDATE（credit.reserve 引用该限额时不等待出运，不与随后的 OverShipmentCreditGuard v1 死锁）。fund.record 结汇时先锁来源资金记录、再锁远期结汇合约，均 FOR UPDATE。",
-    "S8-01：STL 的信用证根 → 交单根，均 FOR UPDATE。FUL 自此调用 PaymentConditionGuard v2（上文 S7 写的 v1 由它先行调用）：在订单账户（v1 的 FOR SHARE）之后，按 ID 顺序对覆盖该订单的信用证、documents 范围再对该出运单的交单 FOR SHARE。"
+    "S8-01：STL 的信用证根 → 交单根，均 FOR UPDATE。FUL 自此调用 PaymentConditionGuard v2（上文 S7 写的 v1 由它先行调用）：在订单账户（v1 的 FOR SHARE）之后，按 ID 顺序对覆盖该订单的信用证、documents 范围再对该出运单的交单 FOR SHARE。",
+    "S8-02：ICO 自身根的顺序是买方外销订单行（external_order，同一外销订单的内部订单合计占用数量）→ 所涉对手公司登记行（counterpart，多行按公司 ID，FOR UPDATE；它是与该公司共享的一切的锁）→ 公司授权守卫 → PTY PartyGuard v1、PUR CommitmentGuard v1、TRD OrderGuard v1（FOR SHARE，按上下文代码字母序）。通道的一步是两个先后的事务，各在一家公司里，从不同时持有两家公司的锁。"
   ],
   "contexts": [
     {
@@ -3969,6 +3970,176 @@
       "consistency": "单聚合事务：线索或商机根行锁。关闭时不构造 CRM。",
       "risks": [
         "交易链反向依赖 CRM。"
+      ]
+    },
+    {
+      "id": "ICO",
+      "depth": "full",
+      "coreQuestion": "两家公司怎样在各自的账里说同一件事，而谁也读不到对方的账？",
+      "aggregates": [
+        {
+          "id": "ICO-AGG-Counterpart",
+          "name": "Counterpart",
+          "cn": "对手公司登记与通道",
+          "root": "Counterpart",
+          "entities": [
+            "RegistrationVersion",
+            "OutgoingMessage",
+            "IncomingMessage"
+          ],
+          "valueObjects": [
+            "Side",
+            "SealedMessage"
+          ],
+          "identity": "(tenant, company, counterpart_company_id)；消息 (tenant, company, message_id)",
+          "concurrency": "对手公司登记行 FOR UPDATE：同一对公司的写入逐一进行；调用者给出 expected_version",
+          "invariants": [
+            "ICO-INV-001",
+            "ICO-INV-002",
+            "ICO-INV-009"
+          ],
+          "commands": [
+            "counterpart.register",
+            "counterpart.close",
+            "channel_message.resend",
+            "channel.receive",
+            "channel.settle"
+          ],
+          "events": [
+            "MessageSealed",
+            "MessageReceived"
+          ],
+          "goPackage": "internal/contexts/ico/internal/domain/{registration,seal}",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "一家公司登记另一家：在本公司由哪个已核实主体代表它，本公司卖给它、从它买或两者。消息是一家公司说的一件事：正文规范化、带 SHA-256，按这对公司的序号排列。寄出的一份在寄出公司，收到的一份在收件公司；被拒绝的留在寄出公司，写明代码与理由，挡住它后面的，直到再次送出被收下。",
+          "eventPayloads": {
+            "MessageSealed": [
+              "message_id",
+              "counterpart_company_id",
+              "sequence",
+              "kind",
+              "object_id",
+              "content_sha256"
+            ],
+            "MessageReceived": [
+              "message_id",
+              "counterpart_company_id",
+              "sequence",
+              "kind",
+              "object_id",
+              "content_sha256"
+            ]
+          }
+        },
+        {
+          "id": "ICO-AGG-InternalAgreement",
+          "name": "InternalAgreement",
+          "cn": "关联交易协议",
+          "root": "InternalAgreement",
+          "entities": [
+            "AgreementVersion"
+          ],
+          "valueObjects": [
+            "PriceRule",
+            "Signature",
+            "EndNotice"
+          ],
+          "identity": "(tenant, company, agreement_id)；两家公司各一份，标识与各版本的哈希相同",
+          "concurrency": "对手公司登记行 FOR UPDATE：同一对公司的写入逐一进行；调用者给出 expected_version",
+          "invariants": [
+            "ICO-INV-003",
+            "ICO-INV-004"
+          ],
+          "commands": [
+            "internal_agreement.propose",
+            "internal_agreement.sign",
+            "internal_agreement.decline",
+            "internal_agreement.end"
+          ],
+          "events": [],
+          "goPackage": "internal/contexts/ico/internal/domain/agreement",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "货物是全部 SKU 或列出的 SKU（CAT 没有 SKU 分类，所以没有按分类）。版本只由首次提出的那家公司提出；现行版本是两家公司都签了的、已开始的最后一版。终止以两家公司给出的较早日期为准。"
+        },
+        {
+          "id": "ICO-AGG-InternalOrder",
+          "name": "InternalOrder",
+          "cn": "内部订单",
+          "root": "InternalOrder",
+          "entities": [
+            "InternalOrderVersion",
+            "Binding"
+          ],
+          "valueObjects": [
+            "Line",
+            "Derivation",
+            "Difference"
+          ],
+          "identity": "(tenant, company, internal_order_id)；两家公司各一份，标识与各版本的哈希相同",
+          "concurrency": "买方先锁外销订单行（同一外销订单的内部订单逐一占用数量），再锁对手公司登记行；expected_version",
+          "invariants": [
+            "ICO-INV-004",
+            "ICO-INV-005",
+            "ICO-INV-006"
+          ],
+          "commands": [
+            "internal_order.place",
+            "internal_order.accept",
+            "internal_order.decline",
+            "internal_order.cancel",
+            "internal_order.bind_order",
+            "internal_order.bind_commitments",
+            "binding.judge"
+          ],
+          "events": [],
+          "goPackage": "internal/contexts/ico/internal/domain/internalorder",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "行标识是买方外销订单的行标识。各版本沿用首次下单时的协议版本。绑定是一家公司对自己普通单据的陈述：卖方的外销订单，买方的采购承诺与它的外销订单；单据的事实随绑定留在本公司，对手公司只得到单据标识、状态与差异。"
+        },
+        {
+          "id": "ICO-AGG-InternalSettlement",
+          "name": "InternalSettlement",
+          "cn": "内部结算单",
+          "root": "InternalSettlement",
+          "entities": [
+            "Statement"
+          ],
+          "valueObjects": [
+            "Entry",
+            "Difference",
+            "Acceptance",
+            "GroupFigures"
+          ],
+          "identity": "(tenant, company, internal_order_id)",
+          "concurrency": "对手公司登记行 FOR UPDATE：同一对公司的写入逐一进行；调用者给出 expected_version",
+          "invariants": [
+            "ICO-INV-007",
+            "ICO-INV-008"
+          ],
+          "commands": [
+            "internal_settlement.state",
+            "internal_settlement.accept_difference"
+          ],
+          "events": [],
+          "goPackage": "internal/contexts/ico/internal/domain/settlement",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "每家公司从自己的 STL 事实陈述；两份最新的陈述按单据、数量与金额比较。合并经营毛利是读取，由两份陈述推出，不过账。卖方的成本只在协议规定披露时写进陈述。"
+        }
+      ],
+      "policies": [
+        "两家公司都登记了对方且登记开放，才有任何往来；没有登记的公司不会知道自己被人登记过。",
+        "一家公司只陈述自己的事实；另一家的数字从不被改写，也不被当作自己的。",
+        "未披露的写明未披露，从不写成零；内部销售与内部采购不能抵销时不给合并毛利。"
+      ],
+      "crossBoundary": [
+        "R97—R103：事务之前读 PTY、TRD、PUR、FUL、STL、POL、EVD 的已发布读取；事务内以自己的 executor 调 PTY、PUR、TRD 的守卫函数。",
+        "ICO 是全部上游的下游：没有上下文读取它，也不由它写入。",
+        "两家公司之间只有通道（messaging.Carrier，brant-worker -dispatch）；以 HTTP 接收端转发事件的部署不搬运消息。"
+      ],
+      "consistency": "一条命令只在调用者的公司里写：自己的一份、寄出的消息、动作结果、审计与 Outbox 同一事务。对手公司的一份由通道最终一致地写入；两步之间崩溃时消息再次送出，收件公司按消息标识与哈希认出它。",
+      "risks": [
+        "转让定价与合并规则没有税务顾问或审计师确认（NOT VERIFIED）。",
+        "对手公司没有运行 brant-admin channel 时，消息被拒绝并留在寄出公司。"
       ]
     }
   ],
@@ -8734,6 +8905,515 @@
           1
         ]
       }
+    },
+    {
+      "id": "SM-ICO-COUNTERPART",
+      "context": "ICO",
+      "aggregate": "Counterpart",
+      "object": "Counterpart",
+      "states": [
+        "open",
+        "closed"
+      ],
+      "initial": "open",
+      "terminal": [],
+      "transitions": [
+        {
+          "from": "open",
+          "command": "counterpart.register",
+          "to": "open",
+          "guard": "仅人工：换代表主体或方向；只影响此后绑定的单据",
+          "actor": "human"
+        },
+        {
+          "from": "open",
+          "command": "counterpart.close",
+          "to": "closed",
+          "guard": "仅人工，写明理由；进行中的内部订单保持原状，两个方向都不再搬运",
+          "actor": "human"
+        },
+        {
+          "from": "closed",
+          "command": "counterpart.register",
+          "to": "open",
+          "guard": "仅人工：重新开放；此前被拒绝或封存的消息再次送出",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "open": [
+          0,
+          0
+        ],
+        "closed": [
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "id": "SM-ICO-MESSAGE",
+      "context": "ICO",
+      "aggregate": "Counterpart",
+      "object": "OutgoingMessage",
+      "states": [
+        "sealed",
+        "delivered",
+        "refused"
+      ],
+      "initial": "sealed",
+      "terminal": [
+        "delivered"
+      ],
+      "transitions": [
+        {
+          "from": "sealed",
+          "command": "channel.settle",
+          "to": "delivered",
+          "guard": "对手公司以同一标识与同一哈希收下（channel.receive）",
+          "actor": "system"
+        },
+        {
+          "from": "sealed",
+          "command": "channel.settle",
+          "to": "refused",
+          "guard": "对手公司拒绝：没有开放的登记、哈希不符、不是给它的、不接上一条；记下代码与理由",
+          "actor": "system"
+        },
+        {
+          "from": "refused",
+          "command": "channel_message.resend",
+          "to": "refused",
+          "guard": "仅人工：再次送出，结果由 channel.settle 记下",
+          "actor": "human"
+        },
+        {
+          "from": "refused",
+          "command": "channel.settle",
+          "to": "delivered",
+          "guard": "再次送出后被收下",
+          "actor": "system"
+        },
+        {
+          "from": "refused",
+          "command": "channel.settle",
+          "to": "refused",
+          "guard": "再次送出仍被拒绝",
+          "actor": "system"
+        }
+      ],
+      "layout": {
+        "sealed": [
+          0,
+          0
+        ],
+        "delivered": [
+          1,
+          0
+        ],
+        "refused": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "SM-ICO-AGREEMENT",
+      "context": "ICO",
+      "aggregate": "InternalAgreement",
+      "object": "InternalAgreement",
+      "states": [
+        "proposed",
+        "declined",
+        "signed",
+        "ended"
+      ],
+      "initial": "proposed",
+      "terminal": [
+        "ended"
+      ],
+      "transitions": [
+        {
+          "from": "proposed",
+          "command": "internal_agreement.sign",
+          "to": "proposed",
+          "guard": "仅人工：第一家公司签署；签署人不是提出人",
+          "actor": "human"
+        },
+        {
+          "from": "proposed",
+          "command": "internal_agreement.sign",
+          "to": "signed",
+          "guard": "仅人工：第二家公司签署同一哈希；两位签署人不同；本公司没有签过方向、货物与期间重叠的另一份协议",
+          "actor": "human"
+        },
+        {
+          "from": "proposed",
+          "command": "internal_agreement.decline",
+          "to": "declined",
+          "guard": "仅人工，写明理由；本公司没有签过这一版本",
+          "actor": "human"
+        },
+        {
+          "from": "declined",
+          "command": "internal_agreement.propose",
+          "to": "proposed",
+          "guard": "仅人工：首次提出的公司提出下一版本",
+          "actor": "human"
+        },
+        {
+          "from": "signed",
+          "command": "internal_agreement.propose",
+          "to": "signed",
+          "guard": "仅人工：下一版本等待签署；现行版本仍有效",
+          "actor": "human"
+        },
+        {
+          "from": "signed",
+          "command": "internal_agreement.sign",
+          "to": "signed",
+          "guard": "仅人工：下一版本自它的 valid_from 起取代",
+          "actor": "human"
+        },
+        {
+          "from": "signed",
+          "command": "internal_agreement.decline",
+          "to": "signed",
+          "guard": "仅人工：下一版本不生效",
+          "actor": "human"
+        },
+        {
+          "from": "signed",
+          "command": "internal_agreement.end",
+          "to": "ended",
+          "guard": "仅人工：任一公司，至少提前协议的通知天数",
+          "actor": "human"
+        },
+        {
+          "from": "ended",
+          "command": "internal_agreement.end",
+          "to": "ended",
+          "guard": "仅人工：另一家公司也给出通知；较早的终止日有效",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "proposed": [
+          0,
+          0
+        ],
+        "declined": [
+          0,
+          1
+        ],
+        "signed": [
+          1,
+          0
+        ],
+        "ended": [
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": "SM-ICO-INTERNAL-ORDER",
+      "context": "ICO",
+      "aggregate": "InternalOrder",
+      "object": "InternalOrder",
+      "states": [
+        "placed",
+        "accepted",
+        "declined",
+        "cancelled"
+      ],
+      "initial": "placed",
+      "terminal": [
+        "cancelled"
+      ],
+      "transitions": [
+        {
+          "from": "placed",
+          "command": "internal_order.place",
+          "to": "placed",
+          "guard": "仅人工，买方：下一版本",
+          "actor": "human"
+        },
+        {
+          "from": "placed",
+          "command": "internal_order.accept",
+          "to": "accepted",
+          "guard": "仅人工，卖方：最新版本；接受人不是下单人；不低于已出运量",
+          "actor": "human"
+        },
+        {
+          "from": "placed",
+          "command": "internal_order.decline",
+          "to": "declined",
+          "guard": "仅人工，卖方，写明理由",
+          "actor": "human"
+        },
+        {
+          "from": "declined",
+          "command": "internal_order.place",
+          "to": "placed",
+          "guard": "仅人工，买方：下一版本",
+          "actor": "human"
+        },
+        {
+          "from": "accepted",
+          "command": "internal_order.place",
+          "to": "accepted",
+          "guard": "仅人工，买方：下一版本等待答复；已接受的版本仍有效；不低于已交付量",
+          "actor": "human"
+        },
+        {
+          "from": "accepted",
+          "command": "internal_order.accept",
+          "to": "accepted",
+          "guard": "仅人工，卖方：下一版本取代；两边的绑定再判定",
+          "actor": "human"
+        },
+        {
+          "from": "accepted",
+          "command": "internal_order.decline",
+          "to": "accepted",
+          "guard": "仅人工，卖方：下一版本（含取消）不生效",
+          "actor": "human"
+        },
+        {
+          "from": "accepted",
+          "command": "internal_order.cancel",
+          "to": "accepted",
+          "guard": "仅人工：买方提出取消版本，或卖方请求取消；没有出运或交付",
+          "actor": "human"
+        },
+        {
+          "from": "placed",
+          "command": "internal_order.cancel",
+          "to": "placed",
+          "guard": "仅人工：同上",
+          "actor": "human"
+        },
+        {
+          "from": "placed",
+          "command": "internal_order.accept",
+          "to": "cancelled",
+          "guard": "仅人工，卖方：接受取消版本；没有出运",
+          "actor": "human"
+        },
+        {
+          "from": "accepted",
+          "command": "internal_order.accept",
+          "to": "cancelled",
+          "guard": "仅人工，卖方：接受取消版本；没有出运",
+          "actor": "human"
+        },
+        {
+          "from": "placed",
+          "command": "internal_order.cancel",
+          "to": "cancelled",
+          "guard": "仅人工，买方：卖方已请求取消，且请求人是另一人",
+          "actor": "human"
+        },
+        {
+          "from": "accepted",
+          "command": "internal_order.cancel",
+          "to": "cancelled",
+          "guard": "仅人工，买方：卖方已请求取消，且请求人是另一人",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "placed": [
+          0,
+          0
+        ],
+        "accepted": [
+          1,
+          0
+        ],
+        "declined": [
+          0,
+          1
+        ],
+        "cancelled": [
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": "SM-ICO-BINDING",
+      "context": "ICO",
+      "aggregate": "InternalOrder",
+      "object": "Binding",
+      "states": [
+        "bound",
+        "deviating"
+      ],
+      "initial": "bound",
+      "terminal": [],
+      "transitions": [
+        {
+          "from": "bound",
+          "command": "internal_order.bind_order",
+          "to": "bound",
+          "guard": "仅人工，卖方：外销订单逐行到分与内部订单相同",
+          "actor": "human"
+        },
+        {
+          "from": "bound",
+          "command": "internal_order.bind_commitments",
+          "to": "bound",
+          "guard": "仅人工，买方：采购承诺逐行到分与内部订单相同",
+          "actor": "human"
+        },
+        {
+          "from": "bound",
+          "command": "binding.judge",
+          "to": "deviating",
+          "guard": "绑定的单据或买方的外销订单变更后不再相同；列出每处差异与两个数字",
+          "actor": "system"
+        },
+        {
+          "from": "deviating",
+          "command": "binding.judge",
+          "to": "bound",
+          "guard": "单据改回后再次相同",
+          "actor": "system"
+        },
+        {
+          "from": "deviating",
+          "command": "binding.judge",
+          "to": "deviating",
+          "guard": "差异有变",
+          "actor": "system"
+        },
+        {
+          "from": "deviating",
+          "command": "internal_order.accept",
+          "to": "bound",
+          "guard": "仅人工，卖方：新版本与单据相同",
+          "actor": "human"
+        },
+        {
+          "from": "bound",
+          "command": "internal_order.accept",
+          "to": "deviating",
+          "guard": "仅人工，卖方：新版本生效，单据还没有跟上",
+          "actor": "human"
+        },
+        {
+          "from": "deviating",
+          "command": "internal_order.bind_order",
+          "to": "bound",
+          "guard": "仅人工，卖方：改绑相同的外销订单",
+          "actor": "human"
+        },
+        {
+          "from": "deviating",
+          "command": "internal_order.bind_commitments",
+          "to": "bound",
+          "guard": "仅人工，买方：改绑相同的采购承诺",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "bound": [
+          0,
+          0
+        ],
+        "deviating": [
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "id": "SM-ICO-SETTLEMENT",
+      "context": "ICO",
+      "aggregate": "InternalSettlement",
+      "object": "InternalSettlement",
+      "states": [
+        "awaiting",
+        "matched",
+        "differing"
+      ],
+      "initial": "awaiting",
+      "terminal": [],
+      "transitions": [
+        {
+          "from": "awaiting",
+          "command": "internal_settlement.state",
+          "to": "awaiting",
+          "guard": "仅人工：第一家公司陈述",
+          "actor": "human"
+        },
+        {
+          "from": "awaiting",
+          "command": "internal_settlement.state",
+          "to": "matched",
+          "guard": "仅人工：两份陈述按单据、数量与金额逐分相同",
+          "actor": "human"
+        },
+        {
+          "from": "awaiting",
+          "command": "internal_settlement.state",
+          "to": "differing",
+          "guard": "仅人工：两份陈述有差异，逐项列出",
+          "actor": "human"
+        },
+        {
+          "from": "matched",
+          "command": "internal_settlement.state",
+          "to": "matched",
+          "guard": "仅人工：新的陈述仍相同",
+          "actor": "human"
+        },
+        {
+          "from": "matched",
+          "command": "internal_settlement.state",
+          "to": "differing",
+          "guard": "仅人工：新的陈述有差异",
+          "actor": "human"
+        },
+        {
+          "from": "differing",
+          "command": "internal_settlement.state",
+          "to": "matched",
+          "guard": "仅人工：新的陈述相同",
+          "actor": "human"
+        },
+        {
+          "from": "differing",
+          "command": "internal_settlement.state",
+          "to": "differing",
+          "guard": "仅人工：新的陈述仍有差异",
+          "actor": "human"
+        },
+        {
+          "from": "differing",
+          "command": "internal_settlement.accept_difference",
+          "to": "differing",
+          "guard": "仅人工：一家公司的一人接受一项差异至某日；不改任何数字，两家公司的两个人都接受才算双方接受",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "awaiting": [
+          0,
+          0
+        ],
+        "matched": [
+          1,
+          0
+        ],
+        "differing": [
+          1,
+          1
+        ]
+      }
     }
   ],
   "invariantRegister": [
@@ -10682,6 +11362,132 @@
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
       "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
+    },
+    {
+      "id": "ICO-INV-001",
+      "context": "ICO",
+      "aggregate": "Counterpart",
+      "rule": "同一租户的两家公司都登记了对方且登记开放，才有任何往来。登记只由本公司的管理员作出：对手公司、在本公司代表它的已核实主体、方向与依据。没有这样的登记时，与单主体（CN-M01）一样严格拒绝，而且在另一家公司里什么也不写。",
+      "enforcement": "每条对另一家公司说话的命令在锁定登记行后检查；通道送出前先在收件公司只读地查登记",
+      "positive": "两家公司互相登记后，封存过的登记消息送达，协议可以提出",
+      "negative": "只有一家登记时提出协议返回 COUNTERPART_NOT_OPEN，另一家公司没有任何新行；另一租户的同名公司同样；主体未核实或角色不符被拒绝",
+      "concurrency": "关闭登记与下单争用同一登记行，后到者看到关闭",
+      "errors": "COUNTERPART_NOT_OPEN、REFERENCE_INVALID、REFERENCE_STALE",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-02，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "ICO-INV-002",
+      "context": "ICO",
+      "aggregate": "Counterpart",
+      "rule": "一家公司对另一家说的每件事是一条封存消息：写在自己的事务里，正文规范化并带 SHA-256，按这对公司的序号排列。每条恰好收下一次（按消息标识与哈希），按序号收下；哈希不符、发件公司不明、登记已关闭、租户或收件公司不符的被拒绝，记下代码与理由并可查阅。",
+      "enforcement": "outgoing_message、incoming_message 的主键与触发器（只有送达结果可改）；channel.receive 以消息标识为幂等键；序号接续检查",
+      "positive": "同一条送出两次只收下一次；两步之间崩溃后再次送出，标为已送达",
+      "negative": "正文被改动返回 MESSAGE_NOT_INTACT；跳过一条返回 MESSAGE_OUT_OF_ORDER；登记关闭返回 COUNTERPART_NOT_OPEN；被拒绝的留在寄出公司并挡住后面的",
+      "concurrency": "两个工作进程同时搬运同一条：一个写入，另一个得到同一结果",
+      "errors": "MESSAGE_NOT_INTACT、MESSAGE_OUT_OF_ORDER、COUNTERPART_NOT_OPEN",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-02，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "ICO-INV-003",
+      "context": "ICO",
+      "aggregate": "InternalAgreement",
+      "rule": "协议的一个版本在两家公司各由一人签署同一哈希后才生效；提出人不签，两位签署人不是同一人，即使一人在两家公司任职。同一方向、货物与期间不能有两份协议生效。",
+      "enforcement": "领域规则 MaySign、Agreed、Clash；每家公司在签署前、锁定登记行后检查自己签过的协议",
+      "positive": "costing 提出，两家公司的 margin_approver 各签一次后生效；新版本自约定日起取代",
+      "negative": "提出人签署、同一人为两家公司签署返回 INDEPENDENT_REVIEW_REQUIRED；与已签协议重叠返回 AGREEMENT_OVERLAP",
+      "concurrency": "两份重叠的协议同时签署：同一登记行串行，至多一份得到两个签名",
+      "errors": "INDEPENDENT_REVIEW_REQUIRED、AGREEMENT_OVERLAP、INVALID_STATE、VERSION_CONFLICT",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-02，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "ICO-INV-004",
+      "context": "ICO",
+      "aggregate": "InternalAgreement",
+      "rule": "内部单价由服务端按协议的一种规则计算：resale_minus（买方对外单价折后减去比率）、cost_plus（卖方陈述的单位成本加上比率）或 stated（协议内价目）。整个推导只舍入一次：HALF_UP 到协议写明的位数；行金额再按币种 HALF_UP 一次。推导随内部订单保存。",
+      "enforcement": "领域函数 PriceOf、Content.Price；卖方接受前按同一条款复算（Content.Check）",
+      "positive": "除不尽的对外单价按 4 位小数舍入，两家公司得到同一单价与金额",
+      "negative": "协议不含这个 SKU 时返回 AGREEMENT_NOT_IN_FORCE；价目或成本里没有它与单位的金额、对外币种与协议不符、按规则得不到大于零的单价时返回 REFERENCE_INVALID，不猜价",
+      "concurrency": "—",
+      "errors": "AGREEMENT_NOT_IN_FORCE、REFERENCE_INVALID、CALCULATION_LIMIT_EXCEEDED",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-02，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "ICO-INV-005",
+      "context": "ICO",
+      "aggregate": "InternalOrder",
+      "rule": "内部订单是一对副本：同一标识、同一内容哈希，行、金额与总额逐分相同。它只取买方自己生效外销订单的行，全部内部订单合计不超过该行的数量。变更是买方的新版本，由卖方接受；不减到已出运或已交付的数量以下；取消须两家公司的两个人同意。",
+      "enforcement": "外销订单行 external_order FOR UPDATE 后合计全部内部订单占用的数量；TRD OrderGuard v1 事务内复核；领域规则 MayAnswer、MayCancel、CheckMoved",
+      "positive": "从外销订单的两行下内部订单，卖方接受后两边内容哈希相同",
+      "negative": "超过未清数量返回 INTERNAL_QUANTITY_EXCEEDED；下单人自己接受返回 INDEPENDENT_REVIEW_REQUIRED；减到已出运量以下返回 QUANTITY_BELOW_SHIPPED",
+      "concurrency": "两张内部订单争用同一未清数量，恰好一张成功",
+      "errors": "INTERNAL_QUANTITY_EXCEEDED、AGREEMENT_NOT_IN_FORCE、QUANTITY_BELOW_SHIPPED、INDEPENDENT_REVIEW_REQUIRED、REFERENCE_INVALID、REFERENCE_STALE、INVALID_STATE、VERSION_CONFLICT",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-02，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "ICO-INV-006",
+      "context": "ICO",
+      "aggregate": "InternalOrder",
+      "rule": "绑定的普通单据必须就是内部订单所说的：对方是登记的主体，SKU、单位、数量、折后单价、币种、行金额与总额逐行逐分相同。一份单据只属于一张内部订单。单据、买方外销订单或内部订单的版本变更后再判定；不同即为 deviating，两家公司都看得到每处差异与两个数字，直到单据或内部订单改正。",
+      "enforcement": "领域函数 Judge；bound_document 唯一约束；PUR CommitmentGuard v1 与 TRD OrderGuard v1 事务内复核；消费方 ico.bindings",
+      "positive": "卖方的外销订单与买方的采购承诺逐行相同，绑定为 bound",
+      "negative": "差一分、一件或单价一位返回 INTERNAL_ORDER_MISMATCH，写明行与两个数字；单据已属于另一张内部订单返回 BUSINESS_KEY_CONFLICT",
+      "concurrency": "绑定与单据变更并发：守卫看到变更返回 REFERENCE_STALE，或变更的事件使绑定再判定",
+      "errors": "INTERNAL_ORDER_MISMATCH、BUSINESS_KEY_CONFLICT、REFERENCE_INVALID、REFERENCE_STALE、INVALID_STATE",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-02，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "ICO-INV-007",
+      "context": "ICO",
+      "aggregate": "InternalSettlement",
+      "rule": "卖方在内部订单上的应收与买方的应付各由本公司从自己的 STL 事实陈述，按单据、数量与金额逐分比较：相同为 matched，否则列出每项差异。两家公司各有一人（两个不同的人）接受一项差异时，记下理由与截止日；它不改变任何数字，数字变了即失效。",
+      "enforcement": "领域函数 Collect、Differences、MayAccept；陈述以封存消息送达",
+      "positive": "出运、交付、双方对账单确认后两份陈述相同，状态 matched",
+      "negative": "买方多记一分时为 differing，给出单据、行与两个金额；接受的差异与现有的不符返回 INVALID_STATE",
+      "concurrency": "两家公司同时陈述：各写自己的消息，结果与到达先后无关",
+      "errors": "INVALID_STATE、INDEPENDENT_REVIEW_REQUIRED、REFERENCE_INVALID",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-02，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "ICO-INV-008",
+      "context": "ICO",
+      "aggregate": "InternalSettlement",
+      "rule": "合并经营毛利＝对外收入－买方对外成本－卖方对外成本＋尚未对外售出货物的内部价－未实现内部利润，用集团币种。内部销售与内部采购不能逐分抵销、一家未陈述、卖方成本未披露或任一方结果不完整时，写明原因且不给合并毛利。未实现利润是卖方已对内售出而买方尚未对外售出的数量的内部价减卖方成本，HALF_UP 一次。两种本位币只按 POL fx_rate 用途 group_consolidation 的修订折算，结果写明该修订。它不过账。",
+      "enforcement": "领域函数 Group、GroupOf；汇率修订随陈述保存",
+      "positive": "货物到达客户之前有未实现利润，对外售出后归零，合并毛利等于手算值",
+      "negative": "没有该用途的汇率、或给出的修订不是这对币种的返回 FX_SCOPE_MISMATCH；未披露的成本写作未披露，不写零",
+      "concurrency": "—",
+      "errors": "FX_SCOPE_MISMATCH、CONFIG_NOT_ACTIVE、CONFIG_EXPIRED、FX_STALE、REFERENCE_INVALID",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-02，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "ICO-INV-009",
+      "context": "ICO",
+      "aggregate": "Counterpart",
+      "rule": "只有通道的一步先后进入两家公司，每次以该公司自己的系统操作者 system:ico.channel、在一个只属于该公司的事务里、在它的 FORCE RLS 之下。没有同时看得到两家公司的会话，没有 BYPASSRLS，没有读取另一家公司的 SECURITY DEFINER 函数；没有别的代码能在一次请求里换公司。",
+      "enforcement": "ScopeTransactor 拒绝在一个作用域的事务里进入另一个；测试列出全部能以某一主体身份执行的代码（identity.WithPrincipal 的调用者）；brant_ico 的表都是 FORCE RLS，函数都不是 SECURITY DEFINER",
+      "positive": "通道以两家公司各自的授权搬运一条消息",
+      "negative": "收件公司没有授予通道时返回 COUNTERPART_NOT_OPEN 且没有写入；以应用角色在一家公司里读不到另一家公司的行",
+      "concurrency": "—",
+      "errors": "COUNTERPART_NOT_OPEN",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-02，2026-12-22；未经模拟评审与真人签核）"
     }
   ],
   "crossContextOrchestrations": [
@@ -12272,7 +13078,22 @@
     "mail.prepare",
     "mail.send",
     "mail.reconcile",
-    "mail.cancel"
+    "mail.cancel",
+    "counterpart.register",
+    "counterpart.close",
+    "internal_agreement.propose",
+    "internal_agreement.sign",
+    "internal_agreement.decline",
+    "internal_agreement.end",
+    "internal_order.place",
+    "internal_order.accept",
+    "internal_order.decline",
+    "internal_order.cancel",
+    "internal_order.bind_order",
+    "internal_order.bind_commitments",
+    "internal_settlement.state",
+    "internal_settlement.accept_difference",
+    "channel_message.resend"
   ],
   "commandActors": {
     "order_account.open": "human|system",
@@ -12281,6 +13102,9 @@
     "order.risk.record": "system",
     "formal_file.register": "system",
     "mail_account.open": "system",
-    "insurance_declaration.open": "system"
+    "insurance_declaration.open": "system",
+    "channel.receive": "system",
+    "channel.settle": "system",
+    "binding.judge": "system"
   }
 }

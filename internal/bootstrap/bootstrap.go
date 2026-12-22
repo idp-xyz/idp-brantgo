@@ -31,6 +31,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/evd"
 	"go.idp.xyz/idp-brant/internal/contexts/ful"
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
+	"go.idp.xyz/idp-brant/internal/contexts/ico"
 	"go.idp.xyz/idp-brant/internal/contexts/inq"
 	"go.idp.xyz/idp-brant/internal/contexts/mfg"
 	"go.idp.xyz/idp-brant/internal/contexts/pol"
@@ -207,6 +208,7 @@ type Contexts struct {
 	CNX *cnx.Module
 	FUL *ful.Module
 	CLM *clm.Module
+	ICO *ico.Module
 	TSK *tsk.Module
 	AI  *ai.Layer      // internal/ai: not a bounded context (ADR-BR-003)
 	EXT *plugin.Module // industry plugin platform; not a bounded context (ADR-BR-EXT-001)
@@ -463,6 +465,14 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		db, err = p.newDB()
 	}
 	if err == nil {
+		// ICO (S8-02) after the contexts whose documents two companies of a group bind to an internal order (R97–R103).
+		c.ICO, err = ico.New(db, ico.Upstream{Parties: c.PTY, Orders: c.TRD, Commitments: c.PUR, Shipments: c.FUL, Figures: c.STL, Rates: c.POL,
+			Sources: c.EVD})
+	}
+	if err == nil {
+		db, err = p.newDB()
+	}
+	if err == nil {
 		// TSK (S4) after TRD: it calls TRD's object control (R17) and its GoalReadiness v1 (R18; S4
 		// unit B2: goal.verify) before its own transactions, and the ActionReconciliation v1 of the
 		// contexts a task step writes (R18, R66–R69; S4 unit B1).
@@ -612,6 +622,7 @@ func (p *Platform) API(cfg APIConfig) (http.Handler, error) {
 	tc.CNX = c.CNX
 	tc.FUL = c.FUL
 	tc.CLM = c.CLM
+	tc.ICO = c.ICO
 	tc.TSK = c.TSK
 	tc.AI = c.AI
 	if c.EXT != nil {

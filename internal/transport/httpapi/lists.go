@@ -19,6 +19,7 @@ import (
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
+	icoapi "go.idp.xyz/idp-brant/internal/contexts/ico/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
@@ -312,6 +313,19 @@ var listRoutes = map[string]listRoute{
 	stlPresentations: {filters: []string{"status", "order_id", "shipment_id", "letter_of_credit_id", "last_day_before", "discrepancy", "q"},
 		page: reflect.TypeFor[stlapi.PresentationPage](), enums: map[string][]string{"status": stlapi.PresentationStatuses,
 			"discrepancy": {stlapi.DiscrepancyFilterOpen}}, days: []string{"last_day_before"}},
+	// Intercompany (S8-02).
+	icoCounterparts: {filters: []string{"state"}, page: reflect.TypeFor[icoapi.CounterpartPage](),
+		enums: map[string][]string{"state": icoapi.RegistrationStates}},
+	icoAgreements: {filters: []string{"state", "counterpart_company_id", "side", "q"}, page: reflect.TypeFor[icoapi.AgreementPage](),
+		enums: map[string][]string{"state": icoapi.AgreementStates, "side": {icoapi.SideSells, icoapi.SideBuys}}},
+	icoOrders: {filters: []string{"state", "counterpart_company_id", "side", "order_id", "q"}, flags: []string{"deviating"},
+		page:  reflect.TypeFor[icoapi.InternalOrderPage](),
+		enums: map[string][]string{"state": icoapi.OrderStates, "side": {icoapi.SideSells, icoapi.SideBuys}}},
+	icoSettlements: {filters: []string{"state", "counterpart_company_id"}, page: reflect.TypeFor[icoapi.SettlementPage](),
+		enums: map[string][]string{"state": icoapi.SettlementStates}},
+	icoMessages: {filters: []string{"state", "kind", "direction", "counterpart_company_id", "object_id"}, page: reflect.TypeFor[icoapi.MessagePage](),
+		enums: map[string][]string{"state": icoapi.MessageStates, "kind": icoapi.MessageKinds, "direction": icoapi.MessageDirections}},
+	icoGroupMargins: {filters: []string{"counterpart_company_id", "from", "until"}, page: reflect.TypeFor[icoapi.GroupMarginPage](), times: period},
 }
 
 // period are the filters that bound a period, and duePeriod those that bound the due instant of an installment.

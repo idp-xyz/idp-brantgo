@@ -29,7 +29,7 @@ func newWindow() window {
 // permission and company data scope.
 func (w *world) polActors() (editor, reviewer context.Context) {
 	grant := func(id string) context.Context {
-		return w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: id},
+		return w.provision(bootstrap.Grant{Scope: w.scope(w.home), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: id},
 			Permissions: allPermissions, DataScope: "company", Team: "trade"})
 	}
 	editor, reviewer = grant("editor"), grant("reviewer")

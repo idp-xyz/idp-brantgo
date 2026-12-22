@@ -61,6 +61,7 @@ type s5scDeal struct {
 	consignee  string // customer.1's consignee address the quote binds (cons.de or cons.aq)
 	freight    string // provider.1's freight in the purchase currency
 	supplier   string // supplier.A when empty
+	of         string // the deal whose order it buys and ships a part of; empty for a deal with its own order
 
 	rfqVersion                                     int64
 	snapshotID, resultHash, quoteHash, orderHash   string
@@ -68,7 +69,12 @@ type s5scDeal struct {
 	orderRevision                                  int64
 }
 
-func (d *s5scDeal) order() string { return "order." + d.id }
+func (d *s5scDeal) order() string {
+	if d.of != "" {
+		return "order." + d.of
+	}
+	return "order." + d.id
+}
 
 func (d *s5scDeal) basis() string {
 	if d.priceBasis == "" {
@@ -127,7 +133,7 @@ func (s *s5sc) dealFoundation(t s5scTenant) {
 		"responsibility_note": "synthetic evidence only", "delivery": map[string]any{"kind": polapi.DeliveryFixedDate, "date": "2027-01-31"}})
 	b.policy = b.config("pricing_policy", "policy.1", map[string]any{"name": "synthetic D2b policy", "calculation_currency": t.calc,
 		"minimum_margin": "0.25", "quote_valid_days": 7, "max_fx_age_seconds": 3600, "tax_profile": b.zero})
-	b.company = b.config("company_profile", "company.A", map[string]any{"legal_name": "合成企业", "registration_no": "SYNTHETIC-NOT-REAL",
+	b.company = b.config("company_profile", b.w.home, map[string]any{"legal_name": "合成企业", "registration_no": "SYNTHETIC-NOT-REAL",
 		"country": "CN", "address": "合成地址", "base_currency": "USD", "time_zone": "Asia/Shanghai", "policy_scope": "synthetic general trade test"})
 	b.template = b.config("quote_document_template", "quote.template", map[string]any{"name": "formal", "language": polapi.LanguageEn,
 		"renderer_version": polapi.QuoteRendererVersion, "title": "Quotation", "sections": polapi.QuoteSections(), "footer_note": "合成测试，不构成要约"})

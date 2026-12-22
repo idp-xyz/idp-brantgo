@@ -79,8 +79,10 @@ type s5sc struct {
 }
 
 // newS5SC is newBRC001S5 in a tenant of its own, with the scenario's record.
-func newS5SC(t *testing.T, meta s5scMeta) *s5sc {
-	c := newBRC001S5(t)
+func newS5SC(t *testing.T, meta s5scMeta) *s5sc { return newBRC001S5(t).s5sc(meta) }
+
+// s5sc makes the driver the scenario's.
+func (c *brcS5) s5sc(meta s5scMeta) *s5sc {
 	c.report = "BRANT_S5SC_CHAIN_UNUSED" // the scenario writes its own record
 	c.record.Scenario, c.record.WBS, c.record.Parity = meta.ID, "S5 D2b (S5 plan §5 companions)", strings.Join(meta.Design, ", ")
 	for _, actor := range s5scSortedKeys(func() map[string]any {
@@ -94,7 +96,7 @@ func newS5SC(t *testing.T, meta s5scMeta) *s5sc {
 		c.record.Actors[actor] = meta.Humans[actor]
 	}
 	s := &s5sc{brcS5: c, meta: meta, figures: map[string]string{}}
-	t.Cleanup(s.write)
+	c.t.Cleanup(s.write)
 	return s
 }
 
@@ -1832,8 +1834,8 @@ func TestS5SCBT10OrderChangeAfterPartialShipmentOverHTTP(t *testing.T) {
 	}
 	slices.Sort(consumers)
 	s.want("order_amended_consumers", strings.Join(consumers, "; "), "cnx.trade_compliance ← "+trdapi.EventOrderAmended+"; ful.shipment_review ← "+
-		trdapi.EventOrderAmended+"; pur.allocation_review ← "+trdapi.EventOrderAmended+"; stl.order_account ← "+trdapi.EventOrderAmended+
-		"; stl.order_credit ← "+trdapi.EventOrderAmended)
+		trdapi.EventOrderAmended+"; ico.bindings ← "+trdapi.EventOrderAmended+"; pur.allocation_review ← "+trdapi.EventOrderAmended+
+		"; stl.order_account ← "+trdapi.EventOrderAmended+"; stl.order_credit ← "+trdapi.EventOrderAmended)
 	// S5R-D08 (S5 kept res.order.1 consumed here until the order ended): the credit follows revision 2 — res.order.1
 	// is released as superseded and carried over at revision 2's credit portion 604.80.
 	r1 := s.reservation()

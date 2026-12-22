@@ -74,6 +74,7 @@ type world struct {
 	platform *bootstrap.Platform
 	c        *bootstrap.Contexts
 	tenant   string
+	home     string       // the company the fixtures work in: company.A unless in chose another
 	serial   atomic.Int64 // keys may be drawn from concurrent goroutines
 	numbered sync.Once    // salesNumbers ran (sales_numbers_fixture_integration_test.go)
 	// purchaseNumbered: purchaseNumbers ran (sales_numbers_fixture_integration_test.go, S7-12 batch 2).
@@ -99,16 +100,21 @@ func newWorldWith(t *testing.T, opt bootstrap.PlatformConfig) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &world{t: t, platform: platform, c: c, tenant: pgtest.UniqueID(t, "tenant.")}
+	return &world{t: t, platform: platform, c: c, tenant: pgtest.UniqueID(t, "tenant."), home: "company.A"}
+}
+
+// in is the same tenant with company as the one the fixtures work in.
+func (w *world) in(company string) *world {
+	return &world{t: w.t, platform: w.platform, c: w.c, tenant: w.tenant, home: company}
 }
 
 func (w *world) scope(company string) kernel.Scope {
 	return kernel.Scope{Tenant: kernel.TenantID(w.tenant), Company: kernel.CompanyID(company)}
 }
 
-// actor provisions a human actor in company.A with permissions and returns its request context.
+// actor provisions a human actor in w's company with permissions and returns its request context.
 func (w *world) actor(id string, permissions ...string) context.Context {
-	return w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: id}, Permissions: permissions})
+	return w.provision(bootstrap.Grant{Scope: w.scope(w.home), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: id}, Permissions: permissions})
 }
 
 func (w *world) provision(g bootstrap.Grant) context.Context {

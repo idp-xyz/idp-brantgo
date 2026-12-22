@@ -2336,6 +2336,130 @@
       "status": "CANDIDATE"
     },
     {
+      "id": "ICO",
+      "name": "关联公司",
+      "english": "Intercompany",
+      "tier": "Supporting",
+      "conditional": false,
+      "role": "维护同一租户两家公司之间的一笔交易（CN-M05）：互相登记的对手公司、关联交易协议、成对的内部订单、各自普通单据的绑定、内部结算的逐分核对与合并经营毛利视图。",
+      "scope": "Counterpart（对手公司登记与两家公司之间的通道）、InternalAgreement、InternalOrder（含 Binding）、InternalSettlement。",
+      "truth": "一家公司对另一家公司说过的每件事（封存消息，双方各存一份）及由它推出的协议、内部订单、绑定与结算核对的状态。",
+      "aggregates": [
+        "Counterpart",
+        "InternalAgreement",
+        "InternalOrder",
+        "InternalSettlement"
+      ],
+      "commands": [
+        "counterpart.register",
+        "counterpart.close",
+        "internal_agreement.propose",
+        "internal_agreement.sign",
+        "internal_agreement.decline",
+        "internal_agreement.end",
+        "internal_order.place",
+        "internal_order.accept",
+        "internal_order.decline",
+        "internal_order.cancel",
+        "internal_order.bind_order",
+        "internal_order.bind_commitments",
+        "internal_settlement.state",
+        "internal_settlement.accept_difference",
+        "channel_message.resend",
+        "binding.judge"
+      ],
+      "facts": [
+        "MessageSealed",
+        "MessageReceived"
+      ],
+      "queries": [
+        {
+          "name": "ico.counterpart.list",
+          "route": "GET /api/brant/v1/ico/counterparts",
+          "permission": "ico.read",
+          "audited": true
+        },
+        {
+          "name": "ico.counterpart.get",
+          "route": "GET /api/brant/v1/ico/counterparts/{id}",
+          "permission": "ico.read",
+          "audited": true
+        },
+        {
+          "name": "ico.internal_agreement.list",
+          "route": "GET /api/brant/v1/ico/internal_agreements",
+          "permission": "ico.read",
+          "audited": true
+        },
+        {
+          "name": "ico.internal_agreement.get",
+          "route": "GET /api/brant/v1/ico/internal_agreements/{id}",
+          "permission": "ico.read",
+          "audited": true
+        },
+        {
+          "name": "ico.internal_order.list",
+          "route": "GET /api/brant/v1/ico/internal_orders",
+          "permission": "ico.read",
+          "audited": true
+        },
+        {
+          "name": "ico.internal_order.get",
+          "route": "GET /api/brant/v1/ico/internal_orders/{id}",
+          "permission": "ico.read",
+          "audited": true
+        },
+        {
+          "name": "ico.internal_settlement.list",
+          "route": "GET /api/brant/v1/ico/internal_settlements",
+          "permission": "ico.read",
+          "audited": true
+        },
+        {
+          "name": "ico.internal_settlement.get",
+          "route": "GET /api/brant/v1/ico/internal_settlements/{id}",
+          "permission": "ico.read",
+          "audited": true
+        },
+        {
+          "name": "ico.channel_message.list",
+          "route": "GET /api/brant/v1/ico/channel_messages",
+          "permission": "ico.read",
+          "audited": true
+        },
+        {
+          "name": "ico.channel_message.get",
+          "route": "GET /api/brant/v1/ico/channel_messages/{id}",
+          "permission": "ico.read",
+          "audited": true
+        },
+        {
+          "name": "ico.group_margin.list",
+          "route": "GET /api/brant/v1/ico/group_margins",
+          "permission": "ico.group_margin",
+          "audited": true
+        },
+        {
+          "name": "ico.group_margin.get",
+          "route": "GET /api/brant/v1/ico/group_margins/{id}",
+          "permission": "ico.group_margin",
+          "audited": true
+        },
+        {
+          "name": "ico.group_margin.order",
+          "route": "GET /api/brant/v1/ico/orders/{id}/group_margin",
+          "permission": "ico.group_margin",
+          "audited": true
+        }
+      ],
+      "invariants": [],
+      "boundary": "每家公司只读写自己的一份；两家公司都登记了对方才有往来，否则与单主体（CN-M01）一样严格拒绝。不写 TRD、PUR、FUL、STL 的单据，不向任何一家公司的账过账；合并经营毛利是管理信息，不是法定合并报表。",
+      "decision": "S8-02（2026-12-22，按任务书实现，未经模拟评审与真人签核；ADR-BR-001 的 18 个候选上下文因此变为 19 个）：两家公司共享的一切都是封存消息——由一家公司写在自己的事务里，正文规范化、带 SHA-256，双方各存一份，协议、内部订单与结算的状态由消息推出，与两家公司消息到达的先后无关。通道（brant-worker -dispatch）的一步先在寄出公司、再在收件公司各开一个事务，都以该公司自己的系统操作者 system:ico.channel（brant-admin channel 授予）执行；没有同时看得到两家公司的会话，没有 BYPASSRLS，没有读取另一家公司的 SECURITY DEFINER 函数。内部价按协议的一种规则由服务端计算（resale_minus、cost_plus、stated），只舍入一次（HALF_UP）。NOT VERIFIED：没有税务顾问或审计师确认过这里算出的转让定价、合并规则或离岸公司的义务。",
+      "legacy": "无（产品基线 CN-M05）",
+      "stage": "S8",
+      "status": "CANDIDATE"
+    },
+    {
       "id": "TSK",
       "name": "业务任务与执行控制",
       "english": "Business Task & Execution Control",
@@ -2451,6 +2575,7 @@
         "FUL",
         "CLM",
         "CNX",
+        "ICO",
         "TSK"
       ],
       "why": "业务必需、行业共性较强；在存在生命周期或法律约束处建聚合，其余用轻量应用服务。",
@@ -3644,6 +3769,90 @@
       "risk": "EVD 登记的文件与 FUL 签发的字节不一致；寄出已被替代的版本",
       "contractStatus": "DESIGN",
       "guardLock": false
+    },
+    {
+      "id": "R97",
+      "frm": "PTY",
+      "to": "ICO",
+      "pattern": "OHS / Published Language",
+      "fact": "在本公司代表对手公司的已核实主体及其角色：卖给它须是客户，从它买须是供应商（S8-02）",
+      "contract": "PartyRef v1（ICO 事务之前读取）＋PartyGuard v1（事务内 FOR SHARE）",
+      "authority": "PTY",
+      "risk": "把未核实或角色不符的主体当作对手公司",
+      "contractStatus": "DESIGN",
+      "guardLock": true
+    },
+    {
+      "id": "R98",
+      "frm": "TRD",
+      "to": "ICO",
+      "pattern": "OHS / Published Language",
+      "fact": "买方公司外销订单的行、数量、价格与在效状态（内部订单由它而来）；卖方公司绑定的外销订单；两者的变更、取消与关闭（S8-02）",
+      "contract": "OrderSnapshot v1（ICO 事务之前读取）＋OrderGuard v1（事务内 FOR SHARE）；TRD 集成事件 v1",
+      "authority": "TRD",
+      "risk": "内部订单超过外销订单的未清数量；订单变更后绑定仍被当作一致",
+      "contractStatus": "DESIGN",
+      "guardLock": true
+    },
+    {
+      "id": "R99",
+      "frm": "PUR",
+      "to": "ICO",
+      "pattern": "OHS / Published Language",
+      "fact": "买方公司采购承诺的行、数量、单价、税额与已核实交付（含供应商单号）；承诺的签发、变更、取消与撤销（S8-02）",
+      "contract": "CommitmentRef v1（ResolveCommitments：最多 20 份承诺，按调用者看得到的作答；ICO 事务之前读取）＋CommitmentGuard v1（brant_pur.guard_commitment_v1：事务内 FOR SHARE，答承诺当前的行版本与状态）；PUR 集成事件 v1",
+      "authority": "PUR",
+      "risk": "采购承诺变更后绑定仍被当作一致",
+      "contractStatus": "DESIGN",
+      "guardLock": true
+    },
+    {
+      "id": "R100",
+      "frm": "FUL",
+      "to": "ICO",
+      "pattern": "OHS / Published Language",
+      "fact": "卖方公司订单行的已确认出运量与出运编号；买方公司已出运的行出自哪份采购承诺（S8-02）",
+      "contract": "ShipmentLineRef v1（增 ShipmentNumber；ICO 事务之前读取，不加锁）",
+      "authority": "FUL",
+      "risk": "内部订单减到已出运量以下",
+      "contractStatus": "DESIGN",
+      "guardLock": false
+    },
+    {
+      "id": "R101",
+      "frm": "STL",
+      "to": "ICO",
+      "pattern": "OHS / Published Language",
+      "fact": "一张外销订单在本公司结算里的数字：销售与采购对账单的行、贷项、收付、成本与汇兑差额，以及尚缺什么（S8-02）",
+      "contract": "OrderFigures v1（ResolveOrderFigures；ICO 事务之前读取，不加锁；不含出口退税）",
+      "authority": "STL",
+      "risk": "把一家公司的估计数当作已结算的数字陈述给另一家",
+      "contractStatus": "DESIGN",
+      "guardLock": false
+    },
+    {
+      "id": "R102",
+      "frm": "POL",
+      "to": "ICO",
+      "pattern": "OHS / Published Language",
+      "fact": "把两家公司的本位币折算到集团币种的汇率修订（fx_rate 用途 group_consolidation，S8-02）",
+      "contract": "ConfigRef v1（LookupFX；ICO 事务之前读取，不加锁）",
+      "authority": "POL",
+      "risk": "用报价或结算汇率折算合并毛利",
+      "contractStatus": "DESIGN",
+      "guardLock": false
+    },
+    {
+      "id": "R103",
+      "frm": "EVD",
+      "to": "ICO",
+      "pattern": "OHS / Published Language",
+      "fact": "对手公司登记与关联交易协议所附依据（转让定价文件）的来源及其内容哈希（S8-02）",
+      "contract": "SourceRef v1（ICO 事务之前读取，不加锁）",
+      "authority": "EVD",
+      "risk": "协议引用读不到或内容已变的依据",
+      "contractStatus": "DESIGN",
+      "guardLock": false
     }
   ],
   "platformCommands": [
@@ -4608,6 +4817,17 @@
       "invariant": "外厂进度只是来源声明，不形成合格库存或客户交付；交接区分转移、耗用、退回与损耗",
       "forbidden": "工序加工量累加为销售需求",
       "priority": "P2"
+    },
+    {
+      "id": "MD-54",
+      "fact": "两家关联公司之间的协议、内部订单、单据绑定与结算核对",
+      "classification": "交易",
+      "fact_authority": "ICO",
+      "write_owner": "ICO",
+      "consumers": "—（只读；没有别的上下文引用）",
+      "invariant": "双方各存一份，ID、内容哈希与金额逐分相同；一家公司只能陈述自己的事实",
+      "forbidden": "一个会话读写两家公司；用 ICO 的数字给任何一家公司过账",
+      "priority": "P2"
     }
   ],
   "counts": {},
@@ -4986,6 +5206,30 @@
         "evd.formal_document_not_fileable"
       ],
       "policies": "R65；S4 D-8；IG-08：事务前重读 TRD 封存的正式文档，核对 SHA-256 后登记为业务文件；R96（S7-07）：FUL 签发的商业发票与装箱单按版本与语言同样登记"
+    },
+    {
+      "id": "ico.bindings",
+      "context": "ICO",
+      "systemActor": "system:inbox.ico.bindings",
+      "subscribes": [
+        "idp-brant.trd.order_amended.v1",
+        "idp-brant.trd.order_cancelled.v1",
+        "idp-brant.trd.order_closed_unfulfilled.v1",
+        "idp-brant.trd.order_remainder_closed.v1",
+        "idp-brant.trd.order_closed.v1",
+        "idp-brant.pur.purchase_commitment_issued.v1",
+        "idp-brant.pur.purchase_commitment_changed.v1",
+        "idp-brant.pur.purchase_commitment_cancelled.v1",
+        "idp-brant.pur.purchase_commitment_revoked.v1"
+      ],
+      "permissions": [
+        "binding.judge",
+        "ico.read"
+      ],
+      "failureCodes": [
+        "ico.document_event_invalid"
+      ],
+      "policies": "R98、R99（S8-02）：绑定的外销订单、采购承诺或买方的外销订单变更后，事务前重读单据，再判定它所属的每张内部订单的绑定；结果有变才封存并告诉对手公司"
     }
   ]
 }

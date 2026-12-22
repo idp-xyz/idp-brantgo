@@ -308,7 +308,7 @@ type FXRate struct {
 	FromCurrency string // currency code
 	ToCurrency   string
 	Rate         string // kernel.FactorFormat, positive
-	Purpose      string `enum:"cost_estimate,quotation,credit,settlement,gl_booking"`
+	Purpose      string `enum:"cost_estimate,quotation,credit,settlement,gl_booking,group_consolidation"`
 	SourceName   string
 	ObservedAt   string // UTC timestamp, not after the revision's ValidFrom
 }

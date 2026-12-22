@@ -12,6 +12,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/testkit"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
+	"go.idp.xyz/idp-brant/internal/foundation/bento"
 	"go.idp.xyz/idp-brant/internal/foundation/identity"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -369,6 +370,41 @@ func TestSourceAndConsumerContexts(t *testing.T) {
 	} {
 		if got := ConsumerContext(consumer); got != want {
 			t.Errorf("ConsumerContext(%q) = %q, want %q", consumer, got, want)
+		}
+	}
+}
+
+// A carrier (S8-02) is given its own context's event after the event's consumers, outside any transaction and without a
+// Principal, and no other event. One that fails is offered the event again, as a consumer is, and the consumers that had
+// it run no second time.
+func TestDispatcherGivesACarrierItsEvent(t *testing.T) {
+	stl := &recorder{}
+	f := newFakeDispatch(t, subscription(stlConsumer, stl.handle, orderActivated, orderAmended))
+	var carried []eventing.EventID
+	fail := errors.New("the other company's database is away")
+	f.SetCarrier(Carrier{Name: "trd.channel", Source: trdSource, Type: orderActivated, Carry: func(ctx context.Context, e eventing.Envelope) error {
+		if _, err := identity.FromContext(ctx); !errors.Is(err, identity.ErrUnauthenticated) {
+			t.Errorf("the carrier runs as someone: %v", err)
+		}
+		if scope, bound := bento.ScopeFromContext(ctx); bound || len(stl.events) != 1 {
+			t.Errorf("the carrier runs in %s after %d consumers", scope, len(stl.events))
+		}
+		carried = append(carried, e.ID)
+		return fail
+	}})
+	e := trdEnvelope("evt-carried", orderActivated)
+	if err := f.Publish(context.Background(), e); !errors.Is(err, fail) || errors.Is(err, eventing.ErrPublishRejected) || !strings.Contains(err.Error(), "carrier trd.channel") {
+		t.Fatalf("first attempt: %v; want a retryable error naming the carrier", err)
+	}
+	fail = nil
+	if err := f.Publish(context.Background(), e); err != nil || len(carried) != 2 || len(stl.events) != 1 {
+		t.Fatalf("again: %v, carried %v, the consumer ran %d times", err, carried, len(stl.events))
+	}
+	other := trdEnvelope("evt-other-source", orderActivated)
+	other.Source = "idp-brant.cst"
+	for _, e := range []eventing.Envelope{trdEnvelope("evt-amended", orderAmended), other} {
+		if err := f.Publish(context.Background(), e); err != nil || len(carried) != 2 {
+			t.Fatalf("%s: %v, carried %v", e.ID, err, carried)
 		}
 	}
 }
