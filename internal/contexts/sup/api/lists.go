@@ -8,9 +8,9 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
-// The list queries (S7-06 read models): a page of the supplier RFQs or the supplier offers the
-// caller sees, most recently changed first (kernel.ListCursor), audited under sup.read. Each is
-// seen as its read by ID decides it; the data scope is applied in the query. Together they are
+// The list queries (S7-06 read models): a page of the supplier RFQs, the supplier offers or the
+// purchase terms the caller sees, most recently changed first (kernel.ListCursor), audited under sup.read. Each is
+// seen as its read by ID decides it; the data scope is applied in the query. The first two are
 // what a comparison of the offers made for one customer RFQ is built from.
 
 // documentNumber is the form of a document number POL issues: 1 to 64 upper-case letters, digits
@@ -22,6 +22,9 @@ var SupplierRfqStatuses = []string{StatusDraft, StatusIssued, StatusClosed}
 
 // OfferStatuses are the revision statuses an OfferQuery may name.
 var OfferStatuses = []string{StatusDraft, StatusActive, StatusSuperseded, StatusWithdrawn, StatusDiscarded}
+
+// PurchaseTermsStatuses are the revision statuses a PurchaseTermsQuery may name.
+var PurchaseTermsStatuses = []string{StatusDraft, StatusActive, StatusSuperseded, StatusRetired, StatusDiscarded}
 
 // SupplierRfqQuery asks for a page of supplier RFQs. RfqID narrows to the ones sent for one
 // customer RFQ, SupplierID to one supplier's, Number to the one that has this formal number (S7-12).
@@ -123,4 +126,54 @@ type OfferSummary struct {
 type OfferPage struct {
 	Offers []OfferSummary
 	Next   string
+}
+
+// PurchaseTermsQuery asks for a page of purchase terms. Status is the status of the terms' latest
+// revision; SupplierID is the supplier that revision names. Purchase terms name no customer RFQ.
+type PurchaseTermsQuery struct {
+	SupplierID string
+	Status     string
+	After      string
+	Limit      int
+}
+
+// Validate checks the closed contract.
+func (q PurchaseTermsQuery) Validate() error {
+	switch {
+	case q.SupplierID != "" && !kernel.ValidIdentifier(q.SupplierID):
+		return schema("/supplier_id")
+	case q.Status != "" && !slices.Contains(PurchaseTermsStatuses, q.Status):
+		return schema("/status")
+	}
+	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
+		return schema("/" + field)
+	}
+	return nil
+}
+
+// PurchaseTermsSummary is one set of purchase terms of a list. Status, SupplierID, the source
+// offer, the validity with its mode and Lines are those of the latest revision (LastRevision);
+// ActiveRevision is the revision in force, 0 when none is. What a draft does not state yet is
+// empty. What the terms price is in purchase_terms.get.
+type PurchaseTermsSummary struct {
+	TermsID             string
+	RootVersion         int64
+	LastRevision        int64
+	Status              string
+	ActiveRevision      int64
+	SupplierID          string
+	SourceOfferID       string
+	SourceOfferRevision int64
+	ValidityMode        string
+	ValidFrom           time.Time
+	ValidUntil          time.Time
+	Lines               int
+	OwnerActorID        string
+	UpdatedAt           time.Time
+}
+
+// PurchaseTermsPage is a page of a PurchaseTermsQuery. Next is the After of the following page, empty on the last.
+type PurchaseTermsPage struct {
+	PurchaseTerms []PurchaseTermsSummary
+	Next          string
 }

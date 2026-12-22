@@ -139,3 +139,86 @@ func TestSourcingListsNarrowByRfqAndFollowTheDataScope(t *testing.T) {
 		t.Fatalf("%d refused supplier_offer.list entries in the audit trail", refused)
 	}
 }
+
+// purchase_terms.list (S7-06 read models): a page of the purchase terms the caller sees, most
+// recently changed first, narrowed by supplier and status, each with its source offer and the
+// revision in force; neither offers nor what the caller does not see is listed.
+func TestPurchaseTermsListFollowsTheLatestRevisionAndTheDataScope(t *testing.T) {
+	s := newSupWorld(t)
+	s.verified(supapi.KindSupplierOffer, "offer.1", s.offer()) // another kind, never listed
+	s.verified(supapi.KindPurchaseTerms, "terms.1", s.terms("offer.1", supapi.ValidityIndependent))
+	_, err := s.save(s.author, supapi.KindPurchaseTerms, "terms.2", 0, supapi.PurchaseTerms{Supplier: s.offer().Supplier}) // a draft that states little yet
+	s.must(err)
+	list := func(ctx context.Context, q supapi.PurchaseTermsQuery) []string {
+		t.Helper()
+		p, err := s.c.SUP.ListPurchaseTerms(ctx, q)
+		s.must(err)
+		ids := []string{}
+		for _, r := range p.PurchaseTerms {
+			ids = append(ids, r.TermsID)
+		}
+		return ids
+	}
+	for _, c := range []struct {
+		q    supapi.PurchaseTermsQuery
+		want []string
+	}{
+		{supapi.PurchaseTermsQuery{}, []string{"terms.2", "terms.1"}},
+		{supapi.PurchaseTermsQuery{SupplierID: "supplier.1", Status: supapi.StatusActive}, []string{"terms.1"}},
+		{supapi.PurchaseTermsQuery{Status: supapi.StatusDraft}, []string{"terms.2"}},
+		{supapi.PurchaseTermsQuery{Status: supapi.StatusRetired}, []string{}},
+		{supapi.PurchaseTermsQuery{SupplierID: "provider.1"}, []string{}},
+	} {
+		if got := list(s.author, c.q); !slices.Equal(got, c.want) {
+			t.Fatalf("%+v lists %v, want %v", c.q, got, c.want)
+		}
+	}
+	page, err := s.c.SUP.ListPurchaseTerms(s.author, supapi.PurchaseTermsQuery{Limit: 1})
+	s.must(err)
+	if d := page.PurchaseTerms[0]; page.Next == "" || d.Status != supapi.StatusDraft || d.ActiveRevision != 0 || d.LastRevision != 1 || d.SourceOfferID != "" ||
+		d.SourceOfferRevision != 0 || d.ValidityMode != "" || !d.ValidFrom.IsZero() || d.Lines != 0 || d.SupplierID != "supplier.1" {
+		t.Fatalf("draft terms %+v", page)
+	}
+	page, err = s.c.SUP.ListPurchaseTerms(s.author, supapi.PurchaseTermsQuery{Limit: 1, After: page.Next})
+	s.must(err)
+	if a := page.PurchaseTerms[0]; page.Next != "" || a.TermsID != "terms.1" || a.RootVersion != 2 || a.ActiveRevision != 1 || a.SourceOfferID != "offer.1" ||
+		a.SourceOfferRevision != 1 || a.ValidityMode != supapi.ValidityIndependent || a.Lines != 1 || !a.ValidFrom.Equal(s.win.from) || !a.ValidUntil.Equal(s.win.until) {
+		t.Fatalf("active terms %+v", page)
+	}
+	// A revision in work: the list shows the draft first, and still names the revision in force.
+	_, err = s.revise(s.author, supapi.KindPurchaseTerms, "terms.1", 2, 1)
+	s.must(err)
+	page, err = s.c.SUP.ListPurchaseTerms(s.author, supapi.PurchaseTermsQuery{Limit: 1})
+	s.must(err)
+	if r := page.PurchaseTerms[0]; r.TermsID != "terms.1" || r.Status != supapi.StatusDraft || r.LastRevision != 2 || r.ActiveRevision != 1 {
+		t.Fatalf("revised terms %+v", page)
+	}
+
+	own := s.provision(bootstrap.Grant{Scope: s.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "sup.own"},
+		Permissions: allPermissions, DataScope: "own", Team: "west"})
+	outside := s.provision(bootstrap.Grant{Scope: s.scope("company.B"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "sup.outside"},
+		Permissions: allPermissions, DataScope: "company"})
+	for _, ctx := range []context.Context{own, outside} {
+		if got := list(ctx, supapi.PurchaseTermsQuery{}); len(got) != 0 {
+			t.Fatalf("an actor without sight lists purchase terms %v", got)
+		}
+	}
+	bad := []supapi.PurchaseTermsQuery{{Status: supapi.StatusWithdrawn}, {SupplierID: "a b"}, {After: "x"}, {Limit: kernel.MaxListPage + 1}}
+	for _, q := range bad {
+		_, err = s.c.SUP.ListPurchaseTerms(s.author, q)
+		s.want(err, kernel.CodeSchemaInvalid)
+	}
+	_, err = s.c.SUP.ListPurchaseTerms(s.actor("sup.none"), supapi.PurchaseTermsQuery{})
+	s.want(err, kernel.CodePermissionDenied)
+	trail, err := s.c.SUP.Audit(s.author)
+	s.must(err)
+	refused := 0
+	for _, e := range trail {
+		if e.Command == "purchase_terms.list" && e.Code == kernel.CodeSchemaInvalid {
+			refused++
+		}
+	}
+	if refused != len(bad) {
+		t.Fatalf("%d refused purchase_terms.list entries in the audit trail", refused)
+	}
+}

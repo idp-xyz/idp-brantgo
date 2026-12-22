@@ -275,6 +275,7 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET /api/brant/v1/pol/issued_numbers", s.authenticated(s.listIssuedNumbers))
 	mux.Handle("GET /api/brant/v1/sup/supplier_rfqs", s.authenticated(s.listSupplierRfqs))
 	mux.Handle("GET /api/brant/v1/sup/supplier_offers", s.authenticated(s.listSupplierOffers))
+	mux.Handle("GET /api/brant/v1/sup/purchase_terms", s.authenticated(s.listPurchaseTerms))
 	mux.Handle("GET /api/brant/v1/sup/supplier_rfqs/{id}", s.authenticated(read(s, cfg.SUP.GetSupplierRfq, okView[supapi.SupplierRfqView])))
 	for _, k := range supConditionKinds {
 		get := func(ctx context.Context, id string) (supapi.ConditionView, error) {

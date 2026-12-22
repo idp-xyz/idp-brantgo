@@ -101,6 +101,7 @@ var listRoutes = map[string]listRoute{
 	"/api/brant/v1/pol/configs/{kind}":  {filters: []string{"q"}, flags: []string{"active"}, page: reflect.TypeFor[polapi.ConfigPage]()},
 	"/api/brant/v1/sup/supplier_rfqs":   {filters: []string{"rfq_id", "supplier_id", "status", "number"}, page: reflect.TypeFor[supapi.SupplierRfqPage]()},
 	"/api/brant/v1/sup/supplier_offers": {filters: []string{"rfq_id", "supplier_id", "status"}, page: reflect.TypeFor[supapi.OfferPage]()},
+	"/api/brant/v1/sup/purchase_terms":  {filters: []string{"supplier_id", "status"}, page: reflect.TypeFor[supapi.PurchaseTermsPage]()},
 	"/api/brant/v1/inq/rfqs":            {filters: []string{"status", "customer_id", "number"}, page: reflect.TypeFor[inqapi.RfqPage]()},
 	"/api/brant/v1/trd/quotes":          {filters: []string{"status", "customer_id", "rfq_id"}, flags: []string{"awaiting_response", "active_expired", "awaiting_decision"}, page: reflect.TypeFor[trdapi.QuotePage]()},
 	"/api/brant/v1/trd/orders":          {filters: []string{"status", "quote_id", "order_number"}, flags: []string{"open_review"}, page: reflect.TypeFor[trdapi.OrderPage]()},
@@ -414,6 +415,18 @@ func (s *server) listSupplierOffers(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		var page supapi.OfferPage
 		if page, err = s.cfg.SUP.ListOffers(r.Context(), supapi.OfferQuery{RfqID: p["rfq_id"], SupplierID: p["supplier_id"], Status: p["status"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listPurchaseTerms(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes["/api/brant/v1/sup/purchase_terms"].params(r)
+	if err == nil {
+		var page supapi.PurchaseTermsPage
+		if page, err = s.cfg.SUP.ListPurchaseTerms(r.Context(), supapi.PurchaseTermsQuery{SupplierID: p["supplier_id"], Status: p["status"], After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}
