@@ -1,0 +1,57 @@
+{
+  "recorded_at": "2026-12-22T09:14:31Z",
+  "recorded_by": "The lead, who also wrote the correction and ran the local checks.",
+  "archive_version": "1.37",
+  "archive_date": "2026-12-22",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20,
+    "go": "go version go1.26.8 linux/amd64"
+  },
+  "git": {
+    "branch": "main",
+    "code_commit": "31d0cd31603b59afe6f3b2b13931c425eaf451e3",
+    "tree": "31d0cd31603b59afe6f3b2b13931c425eaf451e3",
+    "on_main": true,
+    "pushed": true,
+    "repository": "idp-xyz/idp-brantgo"
+  },
+  "contract": {
+    "sha256": "d118cd8671c5bc74931173d962f00f805d945c4054ecfb2ccbddde55fa00316c",
+    "paths": 634,
+    "changed": "nothing since V1.36"
+  },
+  "migrations": "none",
+  "gates": {
+    "local_on": "20691fb",
+    "make_check": 0,
+    "race_repetitions": {
+      "before": "6 parallel runs of 60: 3 failed",
+      "after": "6 parallel runs of 200: all passed"
+    },
+    "integration": "not run locally for the correction; the pull request's and main's runs execute it"
+  },
+  "reviews": "none",
+  "not_executed": [
+    "local make integration",
+    "make ai-eval",
+    "make ai-eval-live",
+    "make eer-live",
+    "make load"
+  ],
+  "open": [
+    "the lists of credit decisions and limit requests do not say whether the caller's approval tier covers the amount"
+  ],
+  "source_manifest": {
+    "files": 1815,
+    "compared_with": "37 (ff33eab)",
+    "changed": [
+      "internal/ai/adapters/model/openaicompat/openaicompat_test.go"
+    ],
+    "added": [],
+    "removed": []
+  }
+}

@@ -408,7 +408,7 @@ STL 没有已有的回答改变：两条按 ID 读取只是多了 schema。
 
 **仍开着**：正文是纯文本，没有 PDF 版式。没有独立评审。门禁与证据见 [36_SHIPMENT_DOCUMENT_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/36_SHIPMENT_DOCUMENT_READS_EVIDENCE/README.md)。出运单证的读取随拉取请求 #45（头提交 7b5b5f0，32 项检查全部成功）于 2026-12-22T06:43:17Z 进入 main（合并提交 1b1b7db，推送运行 50992983848 成功，16 项作业）。
 
-### 7.7 待审批事项的读取（2026-12-22，档案 V1.36；本机分支 `ui/pending-approvals` 的 `ff33eab`，写入时不在 `main`）
+### 7.7 待审批事项的读取（2026-12-22，档案 V1.36；`ff33eab`，随拉取请求 #46 在 `main`）
 
 负责人 2026-12-22 同意的方案：“好，先把待审批列表做全，审批按钮下一轮再加”。此前只有报价、订单、采购承诺、信用例外、额度申请、贷项通知和索赔有列表能找到等人决定的，其中报价、订单说不出谁提交、等了多久。
 
@@ -428,7 +428,7 @@ STL 没有已有的回答改变：两条按 ID 读取只是多了 schema。
 - 可见范围没有放宽，每个列表和它按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。采购的两个列表读不到订单的条目只有编号、责任人与时间，有过滤时不返回。
 - 测试：`TestQuotesSayWhatWaitsForADecision`、`TestOrdersAndAmendmentsSayWhatWaitsForADecision`、`TestCommitmentChangesAndDispositionsFollowTheirCommitment`、`TestReleasesBlockedByThePaymentConditionAreListed`、`TestSubstitutionsAreListedAcrossCostBOMs`、`TestOwnPermissionsAreTheCallersAlone`、`TestOwnPermissionsRoute`。
 
-**仍开着**：信用例外与额度申请的列表说不出调用者的审批档位够不够。没有独立评审。门禁与证据见 [37_PENDING_APPROVAL_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/37_PENDING_APPROVAL_READS_EVIDENCE/README.md)。
+**仍开着**：信用例外与额度申请的列表说不出调用者的审批档位够不够。没有独立评审。门禁与证据见 [37_PENDING_APPROVAL_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/37_PENDING_APPROVAL_READS_EVIDENCE/README.md)。它随拉取请求 #46（头提交 eed4155，32 项检查全部成功）于 2026-12-22T08:09:12Z 进入 main（合并提交 5a22e53；推送运行 51007399380 失败，16 项作业成功 14 项：竞态作业里 TestOnHTTP2AFailedWriteAfterTheRequestIsNotARequestNotSent 失败，汇总作业随之失败）；那次失败的原因与改正见 [38_PENDING_APPROVAL_READS_MAIN_EVIDENCE](../09_IMPLEMENTATION_PLAN/38_PENDING_APPROVAL_READS_MAIN_EVIDENCE/README.md)。
 
 {{ec_queries}}
 
