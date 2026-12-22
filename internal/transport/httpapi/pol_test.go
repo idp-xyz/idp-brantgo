@@ -86,8 +86,8 @@ func TestConfigDataRejectsWithPathsIntoTheData(t *testing.T) {
 }
 
 // The S5 additions of POL (s5-plan A3a) reach the transport through the reflective mapping alone:
-// a credit policy's S5 members, a payment stage's release control and the two new kinds decode,
-// read back as the same request, and appear in the OpenAPI document.
+// a credit policy's S5 members, a payment stage's release control, its instrument (S8-01) and the two
+// new kinds decode, read back as the same request, and appear in the OpenAPI document.
 func TestS5ConfigDataOverHTTP(t *testing.T) {
 	for kind, in := range map[string]string{
 		"credit_policy": `{"name":"E-2","currency":"USD","default_limit":"0","limit_sources":["internal_assessment"],` +
@@ -95,7 +95,8 @@ func TestS5ConfigDataOverHTTP(t *testing.T) {
 			`"overdue_tolerance_days":30,"documents_secured":true,"reservation_validity_days":30,"decision_validity_days":7,` +
 			`"two_approvers_above_top":true}`,
 		"payment_terms": `{"name":"30/70 CAD","stages":[{"stage_id":"S1","percent":"30","trigger":"order_confirmed","days":0},` +
-			`{"stage_id":"S2","percent":"70","trigger":"after_shipment","days":0,"release_control":"documents"}]}`,
+			`{"stage_id":"S2","percent":"40","trigger":"after_shipment","days":0,"release_control":"documents"},` +
+			`{"stage_id":"S3","percent":"30","trigger":"after_shipment","days":0,"release_control":"documents","instrument":"letter_of_credit"}]}`,
 		"shipment_document_template": `{"name":"pl","document_kind":"packing_list","language":"en","renderer_version":"shipment-text/0.1.0",` +
 			`"title":"PACKING LIST","sections":["seller","buyer","identity","shipment","packages","totals","marks","notes"],"footer_note":"f"}`,
 		"export_tax_policy": `{"name":"n","refund_method":"exempt_refund","policy_basis":"b","professional_review_evidence_id":"review"}`,

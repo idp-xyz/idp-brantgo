@@ -75,8 +75,9 @@ type AmountLine struct {
 // Payment is one stage of the payment schedule with its amount: the payment terms' stage, trigger
 // and days, the terms' day basis and calendar when they count working days, and the stage's
 // release control (D-5, F-04: "documents" when FUL holds the shipping documents back until the
-// stage is paid). ReleaseControl is omitted when empty, so every document sealed before POL stated
-// one hashes as it did.
+// stage is paid) and what the customer pays it by when it is not a remittance (WBS S8-01:
+// letter_of_credit, documents_against_payment or documents_against_acceptance). ReleaseControl and
+// Instrument are omitted when empty, so every document sealed before POL stated one hashes as it did.
 type Payment struct {
 	StageID        string `json:"stage_id"`
 	Percent        string `json:"percent"`
@@ -86,6 +87,7 @@ type Payment struct {
 	Calendar       *Ref   `json:"calendar,omitempty"`
 	AmountMinor    string `json:"amount_minor"`
 	ReleaseControl string `json:"release_control,omitempty"`
+	Instrument     string `json:"instrument,omitempty"`
 }
 
 // ScopeBinding is the cost scope the calculation bound (calc.ScopeBinding): the RFQ revision, the
@@ -153,6 +155,7 @@ type Stage struct {
 	DayBasis       string
 	Calendar       *Ref
 	ReleaseControl string // "" or documents (D-5)
+	Instrument     string // "" (a remittance) or POL's instrument (S8-01)
 }
 
 // NewCalculation is the document form of c, the result of calc.Calculate: comparison is the POL
@@ -182,7 +185,8 @@ func NewCalculation(c calc.Calculation, comparison Ref, stages map[string]Stage)
 	for _, p := range c.Payments {
 		s := stages[p.StageID]
 		out.Payments = append(out.Payments, Payment{StageID: p.StageID, Percent: exact(p.Percent), Trigger: s.Trigger, Days: s.Days,
-			DayBasis: s.DayBasis, Calendar: s.Calendar, AmountMinor: p.Amount.MinorString(), ReleaseControl: s.ReleaseControl})
+			DayBasis: s.DayBasis, Calendar: s.Calendar, AmountMinor: p.Amount.MinorString(), ReleaseControl: s.ReleaseControl,
+			Instrument: s.Instrument})
 	}
 	return out
 }

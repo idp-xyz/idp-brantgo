@@ -8,7 +8,7 @@ import "go.idp.xyz/idp-brant/internal/kernel"
 // REFERENCE_INVALID, INVALID_STATE, VERSION_CONFLICT, NOT_FOUND, PERMISSION_DENIED and the rest).
 const (
 	// CodeCommercialReleaseBlocked (409): the payment condition of the release's scope is not met
-	// (STL's PaymentConditionGuard v1) and no exception covers it, or the command needs a granted
+	// (STL's PaymentConditionGuard v2) and no exception covers it, or the command needs a granted
 	// release of its scope and there is none.
 	CodeCommercialReleaseBlocked = "COMMERCIAL_RELEASE_BLOCKED"
 	// CodeTradeComplianceNotClear (409): no valid clear trade compliance conclusion covers the order

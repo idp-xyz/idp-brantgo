@@ -36,6 +36,32 @@ func TestReleaseControlOnlyAfterShipment(t *testing.T) {
 	}
 }
 
+// WBS S8-01: a letter of credit and a collection pay a stage due after shipment; the letter of credit
+// and D/P are paid for the documents, which stay under release control, and D/A hands them over for a
+// signed draft, so nothing may hold them. A stage without an instrument is judged as before.
+func TestAnInstrumentNeedsItsTriggerAndItsReleaseControl(t *testing.T) {
+	deposit := PaymentStage{StageID: "deposit", Percent: "30", Trigger: "order_confirmed"}
+	for _, c := range []struct {
+		trigger, control, instrument string
+		want                         string
+	}{
+		{"after_shipment", "documents", "letter_of_credit", "OK"},
+		{"after_shipment", "documents", "documents_against_payment", "OK"},
+		{"after_shipment", "", "documents_against_acceptance", "OK"},
+		{"after_shipment", "", "letter_of_credit", "INVALID_KNOWN_VALUE /args/data/stages/1/release_control"},
+		{"after_shipment", "", "documents_against_payment", "INVALID_KNOWN_VALUE /args/data/stages/1/release_control"},
+		{"after_shipment", "documents", "documents_against_acceptance", "INVALID_KNOWN_VALUE /args/data/stages/1/release_control"},
+		{"before_shipment", "", "letter_of_credit", "INVALID_KNOWN_VALUE /args/data/stages/1/instrument"},
+		{"order_confirmed", "", "documents_against_payment", "INVALID_KNOWN_VALUE /args/data/stages/1/instrument"},
+		{"after_invoice", "", "documents_against_acceptance", "INVALID_KNOWN_VALUE /args/data/stages/1/instrument"},
+	} {
+		balance := PaymentStage{StageID: "balance", Percent: "70", Trigger: c.trigger, ReleaseControl: c.control, Instrument: c.instrument}
+		if got := code(Validate("terms", terms(deposit, balance))); got != c.want {
+			t.Errorf("%s with %q by %s: %s, want %s", c.trigger, c.control, c.instrument, got, c.want)
+		}
+	}
+}
+
 // CN-D02 (CN-AT12): an export tax policy is published only on its professional review, which the
 // publication cites, so the publisher can read it (R63).
 func TestExportTaxPolicyCitesItsProfessionalReview(t *testing.T) {
@@ -69,10 +95,11 @@ func TestExportTaxPolicyCitesItsProfessionalReview(t *testing.T) {
 	}
 }
 
-// The S5 members are stored when set, read back and hash as stored.
+// The S5 members and the instrument of S8-01 are stored when set, read back and hash as stored.
 func TestS5ContentRoundTrips(t *testing.T) {
 	cad := terms(PaymentStage{StageID: "deposit", Percent: "30", Trigger: "order_confirmed"},
 		PaymentStage{StageID: "balance", Percent: "70", Trigger: "after_shipment", ReleaseControl: "documents"})
+	lc := terms(PaymentStage{StageID: "lc", Percent: "100", Trigger: "after_shipment", ReleaseControl: "documents", Instrument: "letter_of_credit"})
 	e2 := Content{Kind: KindCreditPolicy, ValidFrom: start, CreditPolicy: &CreditPolicy{Name: "E-2", Currency: "USD", DefaultLimit: "0",
 		LimitSources: []string{"internal_assessment"}, ApprovalTiers: []CreditApprovalTier{{Level: "credit_officer", MaxAmount: "1000.00"},
 			{Level: "credit_manager", MaxAmount: "5000.00"}}, OverdueToleranceDays: 30, DocumentsSecured: true, ReservationValidityDays: 30,
@@ -85,6 +112,8 @@ func TestS5ContentRoundTrips(t *testing.T) {
 	for c, want := range map[*Content]string{
 		&cad: `{"name":"30/70 CAD","stages":[{"stage_id":"deposit","percent":"30","trigger":"order_confirmed","days":0},` +
 			`{"stage_id":"balance","percent":"70","trigger":"after_shipment","days":0,"release_control":"documents"}]}`,
+		&lc: `{"name":"30/70 CAD","stages":[{"stage_id":"lc","percent":"100","trigger":"after_shipment","days":0,` +
+			`"release_control":"documents","instrument":"letter_of_credit"}]}`,
 		&e2: `{"name":"E-2","currency":"USD","default_limit":"0","limit_sources":["internal_assessment"],"approval_tiers":[` +
 			`{"level":"credit_officer","max_amount":"1000.00"},{"level":"credit_manager","max_amount":"5000.00"}],"overdue_tolerance_days":30,` +
 			`"documents_secured":true,"reservation_validity_days":30,"decision_validity_days":7,"two_approvers_above_top":true}`,

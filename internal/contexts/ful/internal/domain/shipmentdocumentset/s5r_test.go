@@ -294,6 +294,20 @@ func TestS5RD35TheInvoicePrintsTheBoundRevision(t *testing.T) {
 	if zh := string(d.Renditions[1].Content); !strings.Contains(zh, "单价 800 每 100 PCS") || !strings.Contains(zh, "折扣 0.05") {
 		t.Fatal(zh)
 	}
+	// A stage paid by a letter of credit says so (S8-01); every other stage prints and stores as before.
+	if strings.Contains(d.ContentJSON, "instrument") {
+		t.Fatalf("a stage paid by remittance names an instrument: %s", d.ContentJSON)
+	}
+	byLC := fixtureUpstream("CI-2026-00011")
+	byLC.Order.Stages[len(byLC.Order.Stages)-1].Instrument = "letter_of_credit"
+	c, err := Prepare(NewSet("docs.1", fixtureShipment(), "", act()), request(KindCommercialInvoice), fixtureFacts(), byLC, act())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if en, zh := string(c.Renditions[0].Content), string(c.Renditions[1].Content); !strings.Contains(en, " days | letter_of_credit\n") ||
+		!strings.Contains(zh, "个日历日 | 信用证\n") {
+		t.Fatalf("%s\n%s", en, zh)
+	}
 	s.Add(d)
 	diffs := Reconcile(s, fixtureFacts())
 	var prices []string

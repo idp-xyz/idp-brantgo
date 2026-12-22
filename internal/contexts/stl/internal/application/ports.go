@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -68,8 +69,9 @@ type OrderBinding struct {
 
 // OrderStage is one payment stage of the order revision (TRD's sealed calculation, Payments): its
 // trigger (order_confirmed, before_shipment, after_shipment, after_invoice), days, percentage,
-// scheduled amount in minor units of the order currency, release control ("" or documents), and
-// whether TRD counts it in the credit portion (OnCredit).
+// scheduled amount in minor units of the order currency, release control ("" or documents), what the
+// customer pays it by (Instrument: "" a remittance, S8-01), and whether TRD counts it in the credit
+// portion (OnCredit).
 type OrderStage struct {
 	StageID        string
 	Trigger        string
@@ -77,6 +79,7 @@ type OrderStage struct {
 	Percent        string
 	AmountMinor    string
 	ReleaseControl string
+	Instrument     string
 	OnCredit       bool
 }
 
@@ -109,6 +112,18 @@ type Order struct {
 	NetMinor string
 	// S5R-D24: the Incoterm of the POL trade_terms revision the order's current revision binds (TRD TradeTerms).
 	Incoterm string
+	// S8-01 (the review of a letter of credit): the named place the order binds, and its delivery.
+	NamedPlace string
+	Delivery   OrderDelivery
+}
+
+// OrderDelivery is the delivery the order promises: Milestone (goods_ready, handover or arrival) on Date, or, when Date is
+// "", Days calendar or working days (DayBasis) after an event.
+type OrderDelivery struct {
+	Milestone string
+	Date      string
+	Days      int
+	DayBasis  string
 }
 
 // OrderAnalysis is the order's analysis rate (TRD AnalysisFX, baseline 4.5): one unit of OrderCurrency is Rate
@@ -191,7 +206,9 @@ func polRef(r api.ConfigRef) polapi.ConfigRef {
 func (s Service) resolveConfigs(ctx context.Context, at time.Time, refs map[string]polapi.ConfigRef) (map[string]polapi.ResolvedConfig, error) {
 	list := make([]polapi.ConfigRef, 0, len(refs))
 	for _, r := range refs {
-		list = append(list, r)
+		if !slices.Contains(list, r) { // several paths may name one revision; POL takes it once
+			list = append(list, r)
+		}
 	}
 	found, err := s.Upstream.Configs.ResolveConfigs(ctx, list, at)
 	if err != nil {

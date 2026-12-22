@@ -143,7 +143,7 @@ func (d *downstream) paymentGuard(q stlapi.PaymentQuery) (stlapi.PaymentVerdict,
 	var v stlapi.PaymentVerdict
 	err := d.in(d.scope, func(ctx context.Context, exec bentopg.Executor) error {
 		var err error
-		v, err = stlapi.ScanPaymentCondition(q, exec.QueryRow(ctx, stlapi.PaymentConditionSQL, stlapi.PaymentConditionArgs(q)...).Scan)
+		v, err = paymentConditions(ctx, exec, q)
 		return err
 	})
 	return v, err
@@ -177,7 +177,7 @@ func (d *downstream) release(quoteID string, q stlapi.PaymentQuery, s stage) (st
 			return err
 		}
 		var err error
-		if v, err = stlapi.ScanPaymentCondition(q, exec.QueryRow(ctx, stlapi.PaymentConditionSQL, stlapi.PaymentConditionArgs(q)...).Scan); err != nil {
+		if v, err = paymentConditions(ctx, exec, q); err != nil {
 			return err
 		}
 		if err = v.Check("/args/shipment_id"); err != nil {

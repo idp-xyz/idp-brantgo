@@ -60,7 +60,7 @@ func (w *world) paymentCondition(order string, revision int64, scope string) stl
 		if err != nil {
 			return err
 		}
-		v, err = stlapi.ScanPaymentCondition(q, exec.QueryRow(ctx, stlapi.PaymentConditionSQL, stlapi.PaymentConditionArgs(q)...).Scan)
+		v, err = paymentConditions(ctx, exec, q)
 		return err
 	}))
 	return v

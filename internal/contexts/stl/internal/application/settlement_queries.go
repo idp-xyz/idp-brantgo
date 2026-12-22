@@ -330,7 +330,7 @@ func (s Service) GetOrderSettlement(ctx context.Context, orderID string) (api.Or
 			}
 			unsettled, _ := st.Amount.Sub(get(settledBy))
 			p := api.StagePositionView{StageID: st.StageID, Seq: st.Seq, Trigger: st.Trigger, ReleaseControl: st.ReleaseControl,
-				AmountMinor: st.Amount.MinorString(), PaidMinor: get(paidBy).MinorString()}
+				Instrument: st.Instrument, AmountMinor: st.Amount.MinorString(), PaidMinor: get(paidBy).MinorString()}
 			if prepaidSeen {
 				p.PrepaidMinor = get(prepaid).MinorString()
 			}
@@ -390,6 +390,17 @@ func (s Service) GetOrderSettlement(ctx context.Context, orderID string) (api.Or
 			v.SettledMinor, v.AppliedMinor, v.OpenMinor, v.OverdueMinor, v.CreditedMinor, v.NetSalesMinor = "0", "0", "0", "0", "0", "0"
 		}
 		if v.FXDifferences, err = fxDifferences(ctx, exec, orderID, d); err != nil {
+			return err
+		}
+		letters, err := postgres.OrderLetters(ctx, exec, sc, orderID)
+		if err != nil {
+			return err
+		}
+		for _, l := range letters {
+			v.LettersOfCredit = append(v.LettersOfCredit, api.LetterRef{LetterOfCreditID: l.ID, Number: l.Number, Status: l.Status, Currency: l.Currency,
+				CoveredMinor: l.Covered, DrawnMinor: l.Drawn, LatestShipmentOn: l.LatestShipment, ExpiresOn: l.ExpiresOn})
+		}
+		if v.Presentations, err = presentationRefs(ctx, exec, sc, api.PresentationListQuery{OrderID: orderID}, companyWide); err != nil {
 			return err
 		}
 		purchases, err := postgres.Statements(ctx, exec, sc, settlement.KindPurchase, orderID)

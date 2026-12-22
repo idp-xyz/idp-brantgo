@@ -8,7 +8,9 @@ package release
 
 import (
 	"math/big"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipment"
@@ -36,14 +38,19 @@ const (
 	// GuardFulfilment names FUL's own quantity rules among the guards.
 	GuardFulfilment = "ful.fulfilment"
 
-	// PaymentStageUnpaid is STL's reason for a stage that is not fully applied: the only payment
-	// verdict an exception can cover.
+	// PaymentStageUnpaid is STL's reason for a stage that is not fully applied.
 	PaymentStageUnpaid = "stage_unpaid"
 
 	// MaxExceptionValidity bounds an exception's validity whatever the credit policy says: FUL's hard
 	// cap, kept as the protection against a policy parameter out of the ordinary (S5R-D09).
 	MaxExceptionValidity = 90 * 24 * time.Hour
 )
+
+// exceptable are STL's reasons an exception can cover: money that is short, of a stage that is not fully applied or that no
+// letter of credit covers (S8-01). A presentation that is missing, late or refused, and a discrepancy, are never excepted: the
+// documents would leave without the claim they are to secure.
+var exceptable = []string{PaymentStageUnpaid, "letter_of_credit_missing", "letter_of_credit_not_accepted", "letter_of_credit_late",
+	"letter_of_credit_insufficient"}
 
 // Act is who did something, under which authority epoch, when.
 type Act = shipment.Act
@@ -54,9 +61,12 @@ type Entry = shipment.Entry
 // Reject returns a rejection with a code of FUL's rules or a shared kernel code.
 func Reject(code, path, reason string) *kernel.Rejection { return shipment.Reject(code, path, reason) }
 
-// PaymentVerdict is STL's PaymentConditionGuard v1 for the release's scope on the order revision the
+// PaymentVerdict is STL's PaymentConditionGuard v2 for the release's scope on the order revision the
 // shipment binds — or, for the documents release of a confirmed shipment, on the order's current
-// revision (confirmed.go). Amounts are integer minor units of Currency.
+// revision (confirmed.go). Amounts are integer minor units of Currency. SecuredMinor is what of the required amount is not
+// applied and stands on a letter of credit or a presentation, LettersOfCredit and Presentations are those, BillsOfLading the
+// versions of the bill of lading that were presented, StageInstrument is what the unmet stage is paid by and Why says it in
+// STL's words (S8-01): all empty where no stage the scope asks for has an instrument.
 type PaymentVerdict struct {
 	Scope             string
 	Satisfied         bool
@@ -72,6 +82,12 @@ type PaymentVerdict struct {
 	StageDueMinor     string
 	StageAppliedMinor string
 	ShortfallMinor    string
+	StageInstrument   string
+	SecuredMinor      string
+	LettersOfCredit   []string
+	Presentations     []string
+	BillsOfLading     []int64
+	Why               string
 }
 
 func minor(s string) *big.Int {
@@ -82,9 +98,35 @@ func minor(s string) *big.Int {
 	return v
 }
 
-// ScopeShortfall is what the scope's stages miss together: required less applied.
+// ScopeShortfall is what the scope's stages miss together: required less applied and secured.
 func (p PaymentVerdict) ScopeShortfall() *big.Int {
-	return new(big.Int).Sub(minor(p.RequiredMinor), minor(p.AppliedMinor))
+	short := new(big.Int).Sub(minor(p.RequiredMinor), minor(p.AppliedMinor))
+	return short.Sub(short, minor(p.SecuredMinor))
+}
+
+// CheckKind refuses a telex release while a stage stands on a letter of credit or on documents against payment and is not
+// paid: it hands over the goods without the documents that the bank gives against the payment.
+func (p PaymentVerdict) CheckKind(kind string) error {
+	if kind != KindTelexRelease || minor(p.SecuredMinor).Sign() == 0 {
+		return nil
+	}
+	return Reject(shipment.CodeCommercialReleaseBlocked, "/args/release_kind", p.SecuredMinor+" "+p.Currency+
+		" is still to be paid for the documents: release the original bill of lading to the bank; a telex release waits for the payment")
+}
+
+// CheckLading refuses to release version of the bill of lading while a stage stands on a presentation of another version and is
+// not paid: the bank would get a document that was not compared with what it pays against.
+func (p PaymentVerdict) CheckLading(version int64) error {
+	if minor(p.SecuredMinor).Sign() == 0 {
+		return nil
+	}
+	for _, v := range p.BillsOfLading {
+		if v != version {
+			return Reject(shipment.CodeCommercialReleaseBlocked, "/args/shipment_id", "Presentation "+strings.Join(p.Presentations, ", ")+" holds version "+
+				strconv.FormatInt(v, 10)+" of the bill of lading, and version "+strconv.FormatInt(version, 10)+" is issued now: cancel it and prepare it anew")
+		}
+	}
+	return nil
 }
 
 // Evidence is the value an evaluation records for the payment condition.
@@ -94,14 +136,20 @@ func (p PaymentVerdict) Evidence() string {
 	if p.StageID != "" {
 		v += "/stage=" + p.StageID + "/shortfall=" + p.ShortfallMinor
 	}
+	if p.SecuredMinor != "" {
+		v += "/secured=" + p.SecuredMinor + "/letters_of_credit=" + strings.Join(p.LettersOfCredit, ",") + "/presentations=" +
+			strings.Join(p.Presentations, ",")
+	}
 	return v
 }
 
 func (p PaymentVerdict) refusal() string {
-	switch p.Reason {
-	case "no_account":
+	switch {
+	case p.StageInstrument != "":
+		return p.Why
+	case p.Reason == "no_account":
 		return "The order has no order account in STL"
-	case "revision_mismatch":
+	case p.Reason == "revision_mismatch":
 		return "The order account holds revision " + strconv.FormatInt(p.OrderRevision, 10) + ": its payment plan review is pending"
 	}
 	return "Payment stage " + p.StageID + " (" + p.StageTrigger + ") has " + p.StageAppliedMinor + " of " + p.StageDueMinor + " " + p.Currency +
@@ -161,6 +209,10 @@ type (
 		StageID        string `json:"stage_id"`
 		ShortfallMinor string `json:"shortfall_minor"`
 		ExceptionSeq   int64  `json:"exception_seq"`
+		// Set by a stage with an instrument (S8-01).
+		SecuredMinor      string   `json:"secured_minor,omitempty"`
+		LetterOfCreditIDs []string `json:"letter_of_credit_ids,omitempty"`
+		PresentationIDs   []string `json:"presentation_ids,omitempty"`
 	}
 	OrderBindingSeen struct {
 		OrderID       string `json:"order_id"`
@@ -221,8 +273,8 @@ func (p CreditPolicy) MaxValidity() time.Duration {
 	return min(time.Duration(p.DecisionValidityDays)*24*time.Hour, MaxExceptionValidity)
 }
 
-// Exception is a payment-condition exception: one unpaid stage of the order revision the payment
-// condition was judged on (Order: the revision the shipment binds, or the order's current revision
+// Exception is a payment-condition exception: one unpaid stage — or one that no letter of credit covers — of the order revision
+// the payment condition was judged on (Order: the revision the shipment binds, or the order's current revision
 // for the documents release of a confirmed shipment), short ShortfallMinor of Currency in the
 // release's scope, until ValidUntil. Policy is the credit_policy revision its validity was bounded by
 // (S5R-D09; nil for an exception granted before S5R).
@@ -243,11 +295,11 @@ type Exception struct {
 	Granted        Act
 }
 
-// Covers reports whether e covers the unmet payment verdict p at now: within its validity, the same
+// Covers reports whether e covers the unmet payment verdict p at now: money that is short, within its validity, the same
 // order revision, currency and first unpaid stage, and no more short in the whole scope than it
 // was granted for.
 func (e Exception) Covers(p PaymentVerdict, now time.Time) bool {
-	return !p.Satisfied && p.Reason == PaymentStageUnpaid && now.Before(e.ValidUntil) && p.OrderRevision == e.Order.OrderRevision &&
+	return !p.Satisfied && slices.Contains(exceptable, p.Reason) && now.Before(e.ValidUntil) && p.OrderRevision == e.Order.OrderRevision &&
 		p.StageID == e.StageID && p.Currency == e.Currency && p.ScopeShortfall().Cmp(minor(e.ShortfallMinor)) <= 0
 }
 
@@ -411,8 +463,8 @@ func (r *Release) Exceptable(expected int64) error {
 // the exception is independent of the release's evaluators); any other unmet guard, with its own
 // code (quality, screening, trade compliance, licence, delivery and order are never excepted); a met
 // payment condition (INVALID_STATE: evaluate instead); an unmet condition that is not an unpaid
-// stage — no account, a pending payment plan review — or more than one unpaid stage
-// (COMMERCIAL_RELEASE_BLOCKED); and a request that is not what STL says now: another stage,
+// stage — no account, a pending payment plan review, a presentation that is missing, late, refused or discrepant — or more than
+// one unpaid stage (COMMERCIAL_RELEASE_BLOCKED); and a request that is not what STL says now: another stage,
 // currency or shortfall (INVALID_KNOWN_VALUE); a request without the credit policy that bounds it
 // (REFERENCE_INVALID at /args/credit_policy: fail closed); a validity that ended or exceeds the
 // policy's decision_validity_days or MaxExceptionValidity (INVALID_KNOWN_VALUE at /args/valid_until,
@@ -431,7 +483,7 @@ func (r *Release) GrantException(req ExceptionRequest, other *kernel.Rejection, 
 		return nil, other
 	case p.Satisfied:
 		return nil, Reject(kernel.CodeInvalidState, "/args/scope", "The payment condition is met: evaluate the release")
-	case p.Reason != PaymentStageUnpaid:
+	case !slices.Contains(exceptable, p.Reason):
 		return nil, Reject(shipment.CodeCommercialReleaseBlocked, "/args/scope", p.refusal()+"; an exception covers an unpaid stage only")
 	case p.ScopeShortfall().Cmp(minor(p.ShortfallMinor)) != 0:
 		return nil, Reject(shipment.CodeCommercialReleaseBlocked, "/args/scope",

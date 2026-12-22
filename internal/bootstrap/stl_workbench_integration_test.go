@@ -78,7 +78,8 @@ func TestOrderAccountAndPaymentPlanReviewLists(t *testing.T) {
 			OrderRevision: o.Binding.OrderRevision, OrderHash: o.Binding.OrderHash})
 		fw.must(err)
 	}
-	later := stl.OrderStage{StageID: "P2", Trigger: "after_shipment", Days: 30, Percent: "80", AmountMinor: "80000", ReleaseControl: "documents"}
+	later := stl.OrderStage{StageID: "P2", Trigger: "after_shipment", Days: 30, Percent: "80", AmountMinor: "80000", ReleaseControl: "documents",
+		Instrument: stlapi.InstrumentLetterOfCredit}
 	open(olive, fw.ordered("order.a", 1, "customer.1", fw.usd, payStage("P1", "order_confirmed", "20000"), later))
 	open(tess, fw.ordered("order.b", 1, "customer.2", fw.cny, payStage("P1", "order_confirmed", "10000")))
 	open(wes, fw.ordered("order.c", 1, "customer.1", fw.usd, payStage("P1", "order_confirmed", "5000")))

@@ -122,7 +122,8 @@ func TestChargesAndRecipientAddress(t *testing.T) {
 
 // Forms beyond Python's (package doc): a stage of payment terms without a day basis counts
 // calendar days and one without a calendar prints no calendar; a lead-time delivery prints its
-// days, day basis, anchor and calendar in place of the date.
+// days, day basis, anchor and calendar in place of the date; a stage paid by a letter of credit
+// prints it (S8-01).
 func TestFormsBeyondPython(t *testing.T) {
 	anchor := quote.BusinessRef{Kind: "delivery_anchor", ID: "order_confirmed", Revision: 1}
 	cn := quote.Ref{Kind: quote.KindCalendar, ID: "cal.cn", Revision: 2}
@@ -149,6 +150,13 @@ func TestFormsBeyondPython(t *testing.T) {
 	text = string(formalize(t, working, template(), facts(), "Q-1").File.Content)
 	if !strings.Contains(text, "\nDelivery: 2027-01-31 | handover | Asia/Shanghai\n\n") ||
 		!strings.Contains(text, "| 0 working days | calendar payment.calendar r1\n") {
+		t.Errorf("%s", text)
+	}
+	lc := seal(t, nil, func(_ *calc.Quote, _ *calc.Facts, stages map[string]quote.Stage) {
+		stages["P1"] = quote.Stage{Trigger: "after_shipment", ReleaseControl: "documents", Instrument: "letter_of_credit"}
+	})
+	text = string(formalize(t, lc, template(), facts(), "Q-1").File.Content)
+	if !strings.Contains(text, "\nP1 | 100% | 96000 | after_shipment | 0 calendar days | letter_of_credit\n") {
 		t.Errorf("%s", text)
 	}
 }

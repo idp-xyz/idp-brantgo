@@ -85,14 +85,9 @@ func (h *openAccount) Apply(ctx context.Context, exec bentopg.Executor, d author
 	if err = guardConfig(ctx, exec, h.currency.Ref, h.currency.ContentHash, now, "/args/order_id"); err != nil {
 		return action.Outcome{}, err
 	}
-	stages := make([]oa.Stage, 0, len(o.Stages))
-	for _, s := range o.Stages {
-		m, err := kernel.ParseMinor(cur, s.AmountMinor)
-		if err != nil {
-			return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", "TRD's payment stage "+s.StageID+" has no amount")
-		}
-		stages = append(stages, oa.Stage{StageID: s.StageID, Trigger: s.Trigger, Days: s.Days, Percent: s.Percent, Amount: m,
-			ReleaseControl: s.ReleaseControl})
+	stages, err := stagesOf(o.Stages, cur)
+	if err != nil {
+		return action.Outcome{}, err
 	}
 	a, err := oa.Open(c.OrderID, c.OrderRevision, c.OrderHash, o.CustomerID, o.Currency.Revision, stages, fundAct(d, now, ""), d.Team)
 	if err != nil {

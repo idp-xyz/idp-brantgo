@@ -52,7 +52,7 @@
 //	delivery    Delivery: <date> | <milestone> | <time zone>
 //	            (a lead time: <days> <day basis> days after <anchor id> r<revision> | calendar <id> r<revision> | <milestone> | <time zone>)
 //	payments    Payment plan (planned amounts, not receipts):
-//	            <stage_id> | <percent>% | <amount> | <trigger> | <days> <day basis> days[ | calendar <id> r<revision>]
+//	            <stage_id> | <percent>% | <amount> | <trigger> | <days> <day basis> days[ | calendar <id> r<revision>][ | <instrument>]
 //	clauses     Clauses:
 //	            1. <clause>
 //	law         Legal terms: <id> r<revision>

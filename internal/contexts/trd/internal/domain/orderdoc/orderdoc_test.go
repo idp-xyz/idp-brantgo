@@ -329,6 +329,13 @@ func TestVariantDocument(t *testing.T) {
 		"Clauses:\n1. Bank charges outside China are the buyer's.\n") {
 		t.Errorf("PI with clauses: %s", g.File.Content)
 	}
+	// A stage the customer pays by a letter of credit says so (S8-01).
+	lc := revisionOne()
+	lc.Amounts.Payments[1].ReleaseControl, lc.Amounts.Payments[1].Instrument = "documents", "letter_of_credit"
+	if g := render(t, lc, invoiceTemplate(), facts(KindProformaInvoice), "PI-2026-00005"); !strings.Contains(string(g.File.Content),
+		"P2 | 70% | 672.00 | after_shipment | 30 calendar days | letter_of_credit\n") {
+		t.Errorf("PI by letter of credit: %s", g.File.Content)
+	}
 	// JPY has no minor digits.
 	yen := revisionOne()
 	yen.Currency = ref(quote.KindCurrency, "JPY")

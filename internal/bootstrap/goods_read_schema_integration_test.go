@@ -256,12 +256,14 @@ func TestGoodsFlowReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 	// fixture does not do — apparel checks and packing (the apparel plugin), the stock route, a
 	// commercial release that was blocked, re-checked or excepted, an export licence, a bill of lading,
 	// an overbuy, a re-planned milestone plan, a guard found not wired, a container shared with other
-	// shipments (TestConsolidationsOverHTTP).
+	// shipments (TestConsolidationsOverHTTP), a letter of credit (TestAnOrderPaidByLetterOfCreditOverHTTP).
 	apparelPacking := []string{"actual_packing.apparel*", "packing_plan.apparel*", "actual_packing.packages[].contents[].dye_lot_no",
 		"packing_plan.packages[].contents[].dye_lot_no"}
 	blocked := []string{"consumption.bill_of_lading*", "consumption.release_kind", "evaluations[].bindings.confirmation*",
-		"evaluations[].bindings.export_license*", "evaluations[].bindings.payment_condition.reason",
-		"evaluations[].bindings.payment_condition.shortfall_minor", "evaluations[].bindings.payment_condition.stage_id",
+		"evaluations[].bindings.export_license*", "evaluations[].bindings.payment_condition.letter_of_credit_ids",
+		"evaluations[].bindings.payment_condition.presentation_ids", "evaluations[].bindings.payment_condition.reason",
+		"evaluations[].bindings.payment_condition.secured_minor", "evaluations[].bindings.payment_condition.shortfall_minor",
+		"evaluations[].bindings.payment_condition.stage_id",
 		"evaluations[].bindings.rechecked*", "evaluations[].code", "evaluations[].guard", "evaluations[].reason", "exceptions*"}
 	listed := make([]string, len(blocked))
 	for i, name := range blocked {

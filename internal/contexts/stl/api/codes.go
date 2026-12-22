@@ -69,6 +69,8 @@ var codes = map[string]kernel.Category{
 	CodeGLAccountUnmapped:           kernel.CategoryInvalid,  // S7-08 (glexport.go)
 	CodeGLPeriodEmpty:               kernel.CategoryConflict, // S7-08 (glexport.go)
 	CodeFXForwardExceeded:           kernel.CategoryConflict, // S8-01 (forwards.go)
+	CodeLetterFindingsOpen:          kernel.CategoryConflict, // S8-01 (letterofcredit.go)
+	CodeDiscrepancyOpen:             kernel.CategoryConflict, // S8-01 (presentation.go)
 }
 
 // Category returns the category of a code STL declares.

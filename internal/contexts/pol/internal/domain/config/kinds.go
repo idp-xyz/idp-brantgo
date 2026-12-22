@@ -67,6 +67,10 @@ const (
 	ReleaseControlDocuments = "documents"
 	TriggerAfterShipment    = "after_shipment"
 
+	// InstrumentDocumentsAgainstAcceptance is the one payment instrument whose documents leave
+	// without a payment (WBS S8-01): against the customer's signed draft.
+	InstrumentDocumentsAgainstAcceptance = "documents_against_acceptance"
+
 	// RefundNotApplicable is the refund method of S5 that a new export_tax_policy revision may not
 	// state (S5R-D14): exempt and taxable say which of the two it meant.
 	RefundNotApplicable = "not_applicable"
@@ -181,14 +185,16 @@ type PaymentTerms struct {
 }
 
 // PaymentStage is one stage of PaymentTerms. ReleaseControl documents (S5 D-5) marks an
-// after-shipment stage paid against the shipping documents; it is omitted when empty, so payment
-// terms published before it existed keep their content hash.
+// after-shipment stage paid against the shipping documents, and Instrument (WBS S8-01) what the
+// customer pays an after-shipment stage by when it is not a remittance; both are omitted when empty,
+// so payment terms published before they existed keep their content hash.
 type PaymentStage struct {
 	StageID        string `json:"stage_id"`
 	Percent        string `json:"percent"`
 	Trigger        string `json:"trigger"`
 	Days           int    `json:"days"`
 	ReleaseControl string `json:"release_control,omitempty"`
+	Instrument     string `json:"instrument,omitempty"`
 }
 
 // TaxProfile is a tax rate with its price basis and whether the tax is recoverable.
@@ -504,7 +510,10 @@ func Validate(id string, c Content) error {
 		if err := checkStages(c.PaymentTerms.Stages); err != nil {
 			return err
 		}
-		return checkReleaseControl(c.PaymentTerms.Stages)
+		if err := checkReleaseControl(c.PaymentTerms.Stages); err != nil {
+			return err
+		}
+		return checkInstruments(c.PaymentTerms.Stages)
 	case KindTaxProfile:
 		t := c.TaxProfile
 		if !ratio(t.Rate) {
@@ -743,6 +752,32 @@ func checkReleaseControl(stages []PaymentStage) error {
 		if s.ReleaseControl == ReleaseControlDocuments && s.Trigger != TriggerAfterShipment {
 			return kernel.Reject(kernel.CodeInvalidKnownValue, "/args/data/stages/"+strconv.Itoa(i)+"/release_control",
 				"Only a stage due after shipment is paid against the shipping documents")
+		}
+	}
+	return nil
+}
+
+// checkInstruments allows a payment instrument only on a stage due after shipment, and with the
+// release control it implies (WBS S8-01): a letter of credit and a collection against payment are
+// paid for the documents, which therefore stay under control; under a collection against acceptance
+// the documents go for a signed draft, so the stage is on open account and nothing holds them.
+func checkInstruments(stages []PaymentStage) error {
+	for i, s := range stages {
+		if s.Instrument == "" {
+			continue
+		}
+		at := "/args/data/stages/" + strconv.Itoa(i)
+		documents := s.ReleaseControl == ReleaseControlDocuments
+		switch {
+		case s.Trigger != TriggerAfterShipment:
+			return kernel.Reject(kernel.CodeInvalidKnownValue, at+"/instrument",
+				"A letter of credit or a collection pays a stage due after shipment: its documents exist only then")
+		case s.Instrument == InstrumentDocumentsAgainstAcceptance && documents:
+			return kernel.Reject(kernel.CodeInvalidKnownValue, at+"/release_control",
+				"Documents against acceptance go against a signed draft, not a payment: the stage carries no release control")
+		case s.Instrument != InstrumentDocumentsAgainstAcceptance && !documents:
+			return kernel.Reject(kernel.CodeInvalidKnownValue, at+"/release_control",
+				"A stage paid by letter of credit or against documents carries the release control documents")
 		}
 	}
 	return nil

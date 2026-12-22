@@ -35,6 +35,9 @@ func TestEveryKindConvertsBothWays(t *testing.T) {
 		"payment_terms paid against the documents": {PaymentTerms: &api.PaymentTerms{Name: "n", Stages: []api.PaymentStage{
 			{StageID: "d", Percent: "30", Trigger: "order_confirmed"}, {StageID: "b", Percent: "70", Trigger: "after_shipment", Days: 30,
 				ReleaseControl: api.ReleaseControlDocuments}}}},
+		"payment_terms by letter of credit": {PaymentTerms: &api.PaymentTerms{Name: "n", Stages: []api.PaymentStage{
+			{StageID: "lc", Percent: "100", Trigger: "after_shipment", ReleaseControl: api.ReleaseControlDocuments,
+				Instrument: api.InstrumentLetterOfCredit}}}},
 		api.KindTaxProfile: {TaxProfile: &api.TaxProfile{Name: "n", Rate: "0.13", PriceBasis: "inclusive", RecoveryTreatment: "unknown",
 			PolicyBasis: "p"}},
 		api.KindTaxApplication: {TaxApplication: &api.TaxApplication{Name: "n", Side: "sales", SubjectKind: "fee_category", SubjectID: "freight",

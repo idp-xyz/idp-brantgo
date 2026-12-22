@@ -46,7 +46,8 @@ func stagesOf(stages []OrderStage, cur kernel.Currency) ([]oa.Stage, error) {
 		if err != nil {
 			return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", "TRD's payment stage "+s.StageID+" has no amount")
 		}
-		out = append(out, oa.Stage{StageID: s.StageID, Trigger: s.Trigger, Days: s.Days, Percent: s.Percent, Amount: m, ReleaseControl: s.ReleaseControl})
+		out = append(out, oa.Stage{StageID: s.StageID, Trigger: s.Trigger, Days: s.Days, Percent: s.Percent, Amount: m, ReleaseControl: s.ReleaseControl,
+			Instrument: s.Instrument})
 	}
 	return out, nil
 }

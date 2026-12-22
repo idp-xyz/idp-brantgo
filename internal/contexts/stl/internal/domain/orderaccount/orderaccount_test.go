@@ -80,6 +80,40 @@ func TestConditionPerScope(t *testing.T) {
 	}
 }
 
+// S8-01: what a letter of credit pays is no payment the shipment waits for, and what a letter of credit or documents against
+// payment pay is none the documents wait for: PaymentConditionGuard v2 judges those stages with the shipment. The other stages
+// are judged as before, and documents against acceptance are an open account nothing waits for.
+func TestConditionLeavesOutWhatIsPresentedFor(t *testing.T) {
+	stages := []Stage{{StageID: "P1", Trigger: TriggerBeforeShipment, Amount: money(t, "288.00")},
+		{StageID: "P2", Trigger: TriggerAfterShipment, ReleaseControl: ReleaseDocuments, Amount: money(t, "672.00")}}
+	for _, c := range []struct {
+		instrument          string
+		shipment, documents bool   // Presented for the scope
+		required            string // of the documents scope
+	}{{"", false, false, "960.00"}, {InstrumentLetterOfCredit, true, true, "288.00"}, {InstrumentDocumentsAgainstPayment, false, true, "288.00"},
+		{InstrumentDocumentsAgainstAcceptance, false, false, "288.00"}} {
+		stages[1].Instrument = c.instrument
+		if c.instrument == InstrumentDocumentsAgainstAcceptance {
+			stages[1].ReleaseControl = ""
+		}
+		if Presented(ScopeShipment, stages[1]) != c.shipment || Presented(ScopeDocuments, stages[1]) != c.documents {
+			t.Errorf("%q presented for shipment %v, documents %v", c.instrument, Presented(ScopeShipment, stages[1]), Presented(ScopeDocuments, stages[1]))
+		}
+		a, err := Open("order.1", 1, "hash", "customer.1", 1, stages, by, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := Condition(a, 1, ScopeDocuments, nil, by.At)
+		if v.Status != Blocked || v.Stage.StageID != "P1" || v.Required.Amount() != c.required {
+			t.Errorf("%q nothing paid: %+v", c.instrument, v)
+		}
+		v = Condition(a, 1, ScopeDocuments, map[string]kernel.Money{"P1": money(t, "288.00")}, by.At)
+		if (v.Status == Satisfied) != (c.instrument != "") {
+			t.Errorf("%q deposit paid: %+v", c.instrument, v)
+		}
+	}
+}
+
 // Open refuses plans STL cannot judge by.
 func TestOpenNeedsKnownStages(t *testing.T) {
 	for name, stages := range map[string][]Stage{

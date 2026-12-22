@@ -317,7 +317,8 @@ func (s Service) orderFacts(ctx context.Context, ship *shipment.Shipment) (*docs
 		Incoterm: f.TradeTerms.Incoterm, Edition: f.TradeTerms.Edition, NamedPlace: f.TradeTerms.NamedPlace.ID, Lines: map[string]docs.LinePrice{},
 		NetMinor: f.NetMinor}
 	for _, st := range f.Stages {
-		o.Stages = append(o.Stages, docs.Stage{StageID: st.StageID, Percent: st.Percent, Trigger: st.Trigger, Days: st.Days, DayBasis: st.DayBasis})
+		o.Stages = append(o.Stages, docs.Stage{StageID: st.StageID, Percent: st.Percent, Trigger: st.Trigger, Days: st.Days, DayBasis: st.DayBasis,
+			Instrument: st.Instrument})
 	}
 	for _, a := range f.Addresses {
 		o.Addresses = append(o.Addresses, docs.Address{Role: a.Role, PartyID: a.PartyID, PartyRevision: a.PartyRevision, Text: a.Address})

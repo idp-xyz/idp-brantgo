@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -134,5 +135,43 @@ func TestPaymentVerdicts(t *testing.T) {
 	}
 	if _, err := ScanPaymentCondition(q, func(...any) error { return errors.New("scan") }); err == nil {
 		t.Fatal("scan error")
+	}
+
+	// v2's row is v1's with five columns more: NULL where no stage has an instrument (S8-01).
+	v2 := func(first func(...any) error, instrument, secured *string, letters, presentations []string, ladings []int64) func(...any) error {
+		return func(dest ...any) error {
+			if len(dest) != 19 {
+				t.Fatalf("%d columns", len(dest))
+			}
+			*dest[14].(**string), *dest[15].(**string) = instrument, secured
+			*dest[16].(*[]string), *dest[17].(*[]string), *dest[18].(*[]int64) = letters, presentations, ladings
+			return first(dest[:14]...)
+		}
+	}
+	same, err := ScanPaymentConditionV2(q, v2(row(PaymentSatisfied, "", &two, nil, nil), nil, nil, nil, nil, nil))
+	if err != nil || !reflect.DeepEqual(same, ok) {
+		t.Fatalf("without an instrument %+v, v1 %+v %v", same, ok, err)
+	}
+	for reason, want := range map[string]string{
+		PaymentLetterMissing:       "No letter of credit in the order's currency covers the order: payment stage P2 is 67200 USD short for shipment",
+		PaymentLetterNotAccepted:   "Letter of credit lc.1, lc.2 is not accepted: payment stage P2 is 67200 USD short for shipment",
+		PaymentLetterLate:          "Letter of credit lc.1, lc.2 is past its latest shipment date or its expiry: payment stage P2 is 67200 USD short for shipment",
+		PaymentLetterInsufficient:  "Letter of credit lc.1, lc.2 does not give enough: payment stage P2 is 67200 USD short for shipment",
+		PaymentPresentationMissing: "No presentation of the shipment's documents is prepared for payment stage P2 (letter_of_credit)",
+		PaymentPresentationLate:    "Presentation pres.1 of the shipment is past its last day to present: cancel it and prepare it anew (payment stage P2)",
+		PaymentPresentationRefused: "Presentation pres.1 of the shipment is refused: present the documents again, or have payment stage P2 paid",
+		PaymentDiscrepancyOpen:     "Presentation pres.1 of the shipment has a discrepancy that is not settled (payment stage P2)",
+	} {
+		v, err := ScanPaymentConditionV2(q, v2(row(PaymentBlocked, reason, &two, str("P2"), blocked), str("letter_of_credit"), str("0"),
+			[]string{"lc.1", "lc.2"}, []string{"pres.1"}, []int64{3}))
+		if err != nil || v.Satisfied() || v.StageInstrument != "letter_of_credit" || v.SecuredMinor != "0" || !reflect.DeepEqual(v.BillOfLadingVersions, []int64{3}) {
+			t.Fatalf("%s %+v %v", reason, v, err)
+		}
+		if rej, _ := kernel.AsRejection(v.Check("/args/shipment_id")); rej == nil || rej.Code != CodeCommercialReleaseBlocked || rej.Fields[0].Reason != want {
+			t.Errorf("%s: %v", reason, v.Check("/args/shipment_id"))
+		}
+	}
+	if _, err := ScanPaymentConditionV2(q, func(...any) error { return errors.New("scan") }); err == nil {
+		t.Fatal("scan error of v2")
 	}
 }

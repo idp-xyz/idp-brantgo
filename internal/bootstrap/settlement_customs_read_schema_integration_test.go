@@ -335,7 +335,16 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			// No forward exchange contract (S8-01) hedges these orders; TestForwardContractOverHTTP reads both of these.
 			[]string{"stl/fund_records/{id} fx.forward_id", "stl/orders/{id}/settlement forwards"},
 			scUnder("stl/orders/{id}/settlement forwards[].", "bought_currency", "contract_number", "deliver_from", "deliver_until", "forward_id",
-				"hedged_minor", "rate", "sold_currency", "sold_minor_units", "state")))
+				"hedged_minor", "rate", "sold_currency", "sold_minor_units", "state"),
+			// The orders of this world are paid by remittance; TestAnOrderPaidByLetterOfCreditOverHTTP reads one paid by letter of
+			// credit (S8-01).
+			[]string{"stl/order_accounts/{id} stages[].instrument", "stl/orders/{id}/settlement stages[].instrument",
+				"stl/orders/{id}/settlement letters_of_credit", "stl/orders/{id}/settlement presentations"},
+			scUnder("stl/order_accounts/{id} conditions[].", "letter_of_credit_ids", "secured_minor"),
+			scUnder("stl/orders/{id}/settlement letters_of_credit[].", "covered_minor", "currency", "drawn_minor", "expires_on", "latest_shipment_on",
+				"letter_of_credit_id", "number", "status"),
+			scUnder("stl/orders/{id}/settlement presentations[].", "amount_minor", "currency", "instrument", "last_day", "letter_of_credit_id",
+				"matures_on", "minor_units", "open_discrepancies", "order_id", "presentation_id", "presented_on", "shipment_id", "status")))
 
 		// A purchase statement is written with its flags whether or not CNX shows invoices; a reversed fund record and
 		// a moved prepayment are read as such.

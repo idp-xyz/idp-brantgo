@@ -160,6 +160,25 @@ func Rules() []authorization.Rule {
 		authorization.HumanOnly(api.CommandCloseOutFXForward, api.CommandCloseOutFXForward),
 		{Command: api.CommandListFXForwards, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetFXForward, Permission: api.PermissionRead, ActorKinds: anyActor},
+		// Letters of credit and presentations (letterofcredit.go, presentation.go, S8-01): humanOnlyCommands, each under the
+		// permission of its name (role templates documentation, treasury, credit_manager).
+		authorization.HumanOnly(api.CommandRecordLetterOfCredit, api.CommandRecordLetterOfCredit),
+		authorization.HumanOnly(api.CommandReviewLetterOfCredit, api.CommandReviewLetterOfCredit),
+		authorization.HumanOnly(api.CommandRequestLetterAmendment, api.CommandRequestLetterAmendment),
+		authorization.HumanOnly(api.CommandRecordLetterAmendment, api.CommandRecordLetterAmendment),
+		authorization.HumanOnly(api.CommandAcceptLetterOfCredit, api.CommandAcceptLetterOfCredit),
+		authorization.HumanOnly(api.CommandRejectLetterAmendment, api.CommandRejectLetterAmendment),
+		authorization.HumanOnly(api.CommandCloseLetterOfCredit, api.CommandCloseLetterOfCredit),
+		authorization.HumanOnly(api.CommandPreparePresentation, api.CommandPreparePresentation),
+		authorization.HumanOnly(api.CommandPresent, api.CommandPresent),
+		authorization.HumanOnly(api.CommandRecordResponse, api.CommandRecordResponse),
+		authorization.HumanOnly(api.CommandResolveDiscrepancy, api.CommandResolveDiscrepancy),
+		authorization.HumanOnly(api.CommandRecordUndertaking, api.CommandRecordUndertaking),
+		authorization.HumanOnly(api.CommandCancelPresentation, api.CommandCancelPresentation),
+		{Command: api.CommandListLettersOfCredit, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandGetLetterOfCredit, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListPresentations, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandGetPresentation, Permission: api.PermissionRead, ActorKinds: anyActor},
 	}
 }
 
@@ -239,6 +258,20 @@ func Visible(ctx context.Context, exec bentopg.Executor, d authorization.Decisio
 	case api.CommandRecordFXForward, api.CommandAssignForwardOrders, api.CommandCloseOutFXForward:
 		x, err := postgres.LoadForward(ctx, exec, scope(ctx), id, false)
 		return err == nil && x != nil && d.Sees(x.Recorded.By.ID, x.OwnerTeam), err
+	case api.CommandRecordLetterOfCredit, api.CommandReviewLetterOfCredit, api.CommandRequestLetterAmendment, api.CommandRecordLetterAmendment,
+		api.CommandAcceptLetterOfCredit, api.CommandRejectLetterAmendment, api.CommandCloseLetterOfCredit:
+		l, err := postgres.LoadLetter(ctx, exec, scope(ctx), id, false)
+		if err != nil || l == nil {
+			return false, err
+		}
+		return seesLetter(ctx, exec, d, l)
+	case api.CommandPreparePresentation, api.CommandPresent, api.CommandRecordResponse, api.CommandResolveDiscrepancy, api.CommandRecordUndertaking,
+		api.CommandCancelPresentation:
+		p, err := postgres.LoadPresentation(ctx, exec, scope(ctx), id, false)
+		if err != nil {
+			return false, err
+		}
+		return seesPresentation(ctx, exec, d, p)
 	}
 	sc := scope(ctx)
 	var subjects []string
@@ -468,6 +501,45 @@ func request(cmd api.Command) (name, key string, args any) {
 	case api.CloseOutFXForward:
 		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
 		return api.CommandCloseOutFXForward, key, c
+	case api.RecordLetterOfCredit:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandRecordLetterOfCredit, key, c
+	case api.ReviewLetterOfCredit:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandReviewLetterOfCredit, key, c
+	case api.RequestLetterAmendment:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandRequestLetterAmendment, key, c
+	case api.RecordLetterAmendment:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandRecordLetterAmendment, key, c
+	case api.AcceptLetterOfCredit:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandAcceptLetterOfCredit, key, c
+	case api.RejectLetterAmendment:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandRejectLetterAmendment, key, c
+	case api.CloseLetterOfCredit:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandCloseLetterOfCredit, key, c
+	case api.PreparePresentation:
+		key, c.IdempotencyKey = c.IdempotencyKey, ""
+		return api.CommandPreparePresentation, key, c
+	case api.Present:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandPresent, key, c
+	case api.RecordResponse:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandRecordResponse, key, c
+	case api.ResolveDiscrepancy:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandResolveDiscrepancy, key, c
+	case api.RecordUndertaking:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandRecordUndertaking, key, c
+	case api.CancelPresentation:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandCancelPresentation, key, c
 	}
 	return "", "", nil
 }

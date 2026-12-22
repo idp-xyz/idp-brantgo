@@ -91,7 +91,9 @@ func orderOf(f trdapi.OrderSnapshotFact) application.Order {
 	o := application.Order{Binding: application.OrderBinding{OrderID: f.Binding.OrderID, OrderRevision: f.Binding.OrderRevision,
 		OrderHash: f.Binding.OrderHash}, Status: f.Status, Code: f.Code, CustomerID: f.CustomerRef.PartyID,
 		Currency: application.CurrencyRef{ID: f.CurrencyRef.ID, Revision: f.CurrencyRef.Revision}, CreditPortionMinor: f.CreditPortionMinor,
-		OverShipmentAllowanceMinor: f.OverShipmentAllowanceMinor, Ended: f.Ended, NetMinor: f.NetMinor, Incoterm: f.TradeTerms.Incoterm}
+		OverShipmentAllowanceMinor: f.OverShipmentAllowanceMinor, Ended: f.Ended, NetMinor: f.NetMinor, Incoterm: f.TradeTerms.Incoterm,
+		NamedPlace: f.TradeTerms.NamedPlace.ID, Delivery: application.OrderDelivery{Milestone: f.Delivery.Milestone, Date: f.Delivery.Date,
+			Days: f.Delivery.Days, DayBasis: f.Delivery.DayBasis}}
 	o.Stages = stagesOf(f.Stages)
 	if a := f.AnalysisFX; a.OrderCurrency != "" {
 		o.Analysis = &application.OrderAnalysis{OrderCurrency: a.OrderCurrency, Currency: a.ComparisonCurrencyRef.ID, Rate: a.Rate,
@@ -112,7 +114,7 @@ func stagesOf(stages []trdapi.PaymentStage) []application.OrderStage {
 	var out []application.OrderStage
 	for _, s := range stages {
 		out = append(out, application.OrderStage{StageID: s.StageID, Trigger: s.Trigger, Days: s.Days, Percent: s.Percent,
-			AmountMinor: s.AmountMinor, ReleaseControl: s.ReleaseControl, OnCredit: s.OnCredit})
+			AmountMinor: s.AmountMinor, ReleaseControl: s.ReleaseControl, Instrument: s.Instrument, OnCredit: s.OnCredit})
 	}
 	return out
 }

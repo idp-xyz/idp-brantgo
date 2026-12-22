@@ -172,6 +172,15 @@ const (
 	// TRD-INV-022, STL-INV-003). A stage without it carries no release control.
 	ReleaseControlDocuments = "documents"
 
+	// The instruments a payment stage due after shipment may be paid by (WBS S8-01); a stage without
+	// one is paid by remittance (T/T). Under a letter of credit (信用证) the bank pays against the
+	// documents, under documents against payment (付款交单, D/P) the collecting bank hands them over
+	// for the payment, and under documents against acceptance (承兑交单, D/A) for the customer's
+	// accepted draft, which leaves the claim on open account.
+	InstrumentLetterOfCredit             = "letter_of_credit"
+	InstrumentDocumentsAgainstPayment    = "documents_against_payment"
+	InstrumentDocumentsAgainstAcceptance = "documents_against_acceptance"
+
 	DimensionCount  = "count"
 	DimensionMass   = "mass"
 	DimensionLength = "length"
@@ -256,6 +265,7 @@ var (
 	purposes         = []string{PurposeCostEstimate, PurposeQuotation, PurposeCredit, PurposeSettlement, PurposeGLBooking}
 	snapshotPurposes = []string{PurposeCostEstimate, PurposeQuotation}
 	releaseControls  = []string{"", ReleaseControlDocuments}
+	instruments      = []string{"", InstrumentLetterOfCredit, InstrumentDocumentsAgainstPayment, InstrumentDocumentsAgainstAcceptance}
 	dimensions       = []string{DimensionCount, DimensionMass, DimensionLength, DimensionVolume}
 	triggers         = []string{TriggerOrderConfirmed, TriggerBeforeShipment, TriggerAfterShipment, TriggerAfterInvoice}
 	documentTypes    = []string{DocumentTypeRfq, DocumentTypeQuote, DocumentTypeOrder, DocumentTypePurchaseOrder, DocumentTypeInvoice,

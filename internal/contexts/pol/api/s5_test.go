@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -33,6 +34,15 @@ func TestS5Contracts(t *testing.T) {
 		{KindPaymentTerms, documents, "OK"},
 		{KindPaymentTerms, func(d *ConfigData) { documents(d); d.PaymentTerms.Stages[1].ReleaseControl = "telex_release" },
 			"SCHEMA_INVALID /args/data/stages/1/release_control"},
+		// WBS S8-01: the instruments a stage may name; POL's rules judge where one may stand (config.Validate).
+		{KindPaymentTerms, func(d *ConfigData) { documents(d); d.PaymentTerms.Stages[1].Instrument = InstrumentLetterOfCredit }, "OK"},
+		{KindPaymentTerms, func(d *ConfigData) {
+			documents(d)
+			d.PaymentTerms.Stages[1].Instrument = InstrumentDocumentsAgainstPayment
+		}, "OK"},
+		{KindPaymentTerms, func(d *ConfigData) { d.PaymentTerms.Stages[1].Instrument = InstrumentDocumentsAgainstAcceptance }, "OK"},
+		{KindPaymentTerms, func(d *ConfigData) { documents(d); d.PaymentTerms.Stages[1].Instrument = "cheque" },
+			"SCHEMA_INVALID /args/data/stages/1/instrument"},
 		{KindCreditPolicy, func(d *ConfigData) {
 			p := d.CreditPolicy
 			p.DocumentsSecured, p.TwoApproversAboveTop, p.ReservationValidityDays, p.DecisionValidityDays = true, true, 3650, 1
@@ -126,6 +136,23 @@ func TestS5ExchangeRatePurposes(t *testing.T) {
 		snapshot.Purpose = purpose
 		if got := code(snapshot.Validate()); got != "SCHEMA_INVALID /args/purpose" {
 			t.Errorf("a %s snapshot: %s", purpose, got)
+		}
+	}
+}
+
+// WBS S8-01: a stage paid by remittance is, for the request hash, the stage it was before a stage could name an instrument, so
+// a command sent before is still recognised when it is sent again.
+func TestARemittedStageIsTheRequestItWas(t *testing.T) {
+	for want, stage := range map[string]PaymentStage{
+		`{"StageID":"P1","Percent":"30","Trigger":"order_confirmed","Days":0,"ReleaseControl":""}`: {StageID: "P1", Percent: "30",
+			Trigger: TriggerOrderConfirmed},
+		`{"StageID":"P2","Percent":"70","Trigger":"after_shipment","Days":30,"ReleaseControl":"documents"}`: {StageID: "P2", Percent: "70",
+			Trigger: TriggerAfterShipment, Days: 30, ReleaseControl: ReleaseControlDocuments},
+		`{"StageID":"P2","Percent":"70","Trigger":"after_shipment","Days":0,"ReleaseControl":"documents","Instrument":"letter_of_credit"}`: {
+			StageID: "P2", Percent: "70", Trigger: TriggerAfterShipment, ReleaseControl: ReleaseControlDocuments, Instrument: InstrumentLetterOfCredit},
+	} {
+		if raw, err := json.Marshal(stage); err != nil || string(raw) != want {
+			t.Errorf("%s %v, want %s", raw, err, want)
 		}
 	}
 }

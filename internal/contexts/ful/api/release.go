@@ -22,7 +22,8 @@ import (
 //	                                  says a licence is required, ExportLicenseGuard on the shipment's
 //	                                  lines; PTY PartyScreeningGuard on the order's parties; PUR
 //	                                  SupplierDeliveryGuard; QLT QualityReleaseGuard; STL
-//	                                  PaymentConditionGuard for the scope; TRD OrderGuard; then FUL's
+//	                                  PaymentConditionGuard for the scope and the shipment; TRD
+//	                                  OrderGuard; then FUL's
 //	                                  own quantity rules — and records granted, binding what each guard
 //	                                  answered, or blocked with the first unmet guard, its code and why.
 //	                                  Both are committed outcomes. A consumed release is INVALID_STATE.
@@ -30,7 +31,11 @@ import (
 //	                                  whose only unmet guard is the payment condition, in this
 //	                                  transaction, for one unpaid stage: bound to the order revision,
 //	                                  the shipment, the scope, the stage, the currency and the shortfall
-//	                                  in minor units STL states now, until valid_until. Quality,
+//	                                  in minor units STL states now, until valid_until. S8-01: so is a
+//	                                  stage no letter of credit covers at the shipment (missing, not
+//	                                  accepted, late or insufficient), as money that is short; a
+//	                                  presentation that is missing, late or refused, or has a
+//	                                  discrepancy open, never. Quality,
 //	                                  screening, trade compliance, licence, delivery and order guards are
 //	                                  never excepted: their own code refuses the exception. S5R-D28: the
 //	                                  credit manager is independent of the release's evaluators
@@ -45,6 +50,12 @@ import (
 //	                                  it is recorded on the issued bill of lading record of the
 //	                                  shipment's document set (SHIPMENT_DOCUMENTS_UNRECONCILED without
 //	                                  one), which the consumption names (ConsumptionView.BillOfLading).
+//	                                  S8-01: where a letter of credit or documents against payment pay
+//	                                  for the documents, they are released to the bank unpaid; a telex
+//	                                  release, which hands over the goods without them, waits for the
+//	                                  payment (COMMERCIAL_RELEASE_BLOCKED at /args/release_kind). A
+//	                                  bill of lading issued again after it was presented waits until
+//	                                  that version is presented (at /args/shipment_id).
 //
 // shipment.confirm needs a granted shipment release, re-runs every guard and consumes it. A refused
 // confirmation or document release leaves the release as it was.
@@ -289,19 +300,24 @@ type QualityBinding struct {
 
 // PaymentBinding is the payment condition a release saw for its scope (PaymentConditionRef):
 // amounts in minor units of Currency, the first unpaid stage when blocked, and the exception that
-// covered it.
+// covered it. Where a stage is paid by letter of credit or against documents (S8-01), SecuredMinor is
+// what of RequiredMinor is not applied and stands on them, and LetterOfCreditIDs and PresentationIDs
+// name STL's letters of credit and presentations the answer rests on; absent otherwise.
 type PaymentBinding struct {
-	Scope          string `json:"scope" enum:"shipment,documents"`
-	Status         string `json:"status"`
-	Reason         string `json:"reason"`
-	OrderRevision  int64  `json:"order_revision"`
-	OrderHash      string `json:"order_hash"`
-	Currency       string `json:"currency"`
-	RequiredMinor  string `json:"required_minor"`
-	AppliedMinor   string `json:"applied_minor"`
-	StageID        string `json:"stage_id"`
-	ShortfallMinor string `json:"shortfall_minor"`
-	ExceptionSeq   int64  `json:"exception_seq"`
+	Scope             string   `json:"scope" enum:"shipment,documents"`
+	Status            string   `json:"status"`
+	Reason            string   `json:"reason"`
+	OrderRevision     int64    `json:"order_revision"`
+	OrderHash         string   `json:"order_hash"`
+	Currency          string   `json:"currency"`
+	RequiredMinor     string   `json:"required_minor"`
+	AppliedMinor      string   `json:"applied_minor"`
+	StageID           string   `json:"stage_id"`
+	ShortfallMinor    string   `json:"shortfall_minor"`
+	ExceptionSeq      int64    `json:"exception_seq"`
+	SecuredMinor      string   `json:"secured_minor,omitempty"`
+	LetterOfCreditIDs []string `json:"letter_of_credit_ids,omitempty"`
+	PresentationIDs   []string `json:"presentation_ids,omitempty"`
 }
 
 // OrderBindingSeen is the order as TRD's OrderGuard answered.

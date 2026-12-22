@@ -271,12 +271,14 @@ type StatementView struct {
 // position shows it: its amount, what stands prepaid on the stage (not yet settled), what the order's
 // receivables put on it (settled), what is paid on it (prepaid and received on its installments),
 // and what is not settled yet. PrepaidMinor, SettledMinor and UnsettledMinor are absent when they are
-// withheld from the caller (OrderSettlementView.SumsWithheld).
+// withheld from the caller (OrderSettlementView.SumsWithheld). Instrument is what the customer pays the
+// stage by, absent for a remittance (S8-01).
 type StagePositionView struct {
 	StageID        string
 	Seq            int
 	Trigger        string `enum:"order_confirmed,before_shipment,after_shipment,after_invoice"`
 	ReleaseControl string `enum:"documents"`
+	Instrument     string `enum:"letter_of_credit,documents_against_payment,documents_against_acceptance"`
 	AmountMinor    string
 	PrepaidMinor   string
 	SettledMinor   string
@@ -318,6 +320,9 @@ type PurchasePositionView struct {
 // its own read shows it; SettledMinor, AppliedMinor, OpenMinor, OverdueMinor, CreditedMinor and NetSalesMinor add up
 // the Receivables listed ("0" when none is). Forwards are the forward exchange contracts the order is assigned to now that
 // the caller sees (S8-01); they change none of the figures.
+//
+// LettersOfCredit and Presentations (S8-01) are the letters of credit that cover the order and the presentations of its
+// shipments' documents, every one, as the order's account is read; absent for an order that has none.
 type OrderSettlementView struct {
 	OrderID       string
 	OrderRevision int64
@@ -337,6 +342,9 @@ type OrderSettlementView struct {
 	Forwards      []OrderForwardView
 	SumsWithheld  bool
 	CheckedAt     time.Time
+
+	LettersOfCredit []LetterRef
+	Presentations   []PresentationRef
 }
 
 // SettlementCommands is STL's command entry point for settlement statements; errors as for Commands.

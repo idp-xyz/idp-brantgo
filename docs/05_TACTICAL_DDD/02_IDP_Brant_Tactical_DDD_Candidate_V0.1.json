@@ -28,7 +28,8 @@
     "上游的撤销、撤权与否认只以 FOR UPDATE 锁自己的守卫行，从不锁下游行；守卫锁边（Context Map relationships.guardLock）必须构成有向无环图，由构建器校验",
     "S7（按代码补录，2026-12-01）：平台插件守卫 brant_ext.guard_plugin_active_v1 与公司授权守卫同属平台守卫，在授权行之后、业务上下文守卫之前以 FOR SHARE 调用（INQ rfq.save_draft、CST cost_scenario.evaluate、TRD 的 apparel 报价与订单命令及 GoalReadiness、TSK task.create），不按上下文代码字母序排入；TRD 对 apparel 报价先调 CAT SampleGuard v1 再调 CAT SkuGuard v1（服装设计 6.2 写的是相反顺序，实现保留 S7-02 合并时的顺序）；FUL 的 STL OverShipmentCreditGuard v1 紧随 STL PaymentConditionGuard v1。EXT 不调用任何上下文的守卫，守卫锁边仍无环。",
     "S7-05：FUL 自身根的顺序是出运根（多张按 ID）→ 订单履约根与其复核 → 商业条件放行根 → 拼柜装载单根。consolidation.plan 与 consolidation.record_loaded 对成员出运 FOR SHARE、再对装载单 FOR UPDATE；consolidation.cancel 与 consolidation.settle_review 只锁装载单，再无锁读取成员出运；shipment.confirm 对所在装载单 FOR SHARE，shipment.cancel、packing.record_actual 与 shipment_review.open 对它 FOR UPDATE（shipment_review.open 先对失效的成员出运 FOR SHARE）。授权守卫在其后，然后是 POL container_spec 的修订与各订单（按订单 ID），均 FOR SHARE。",
-    "S8-01：STL 自身根的顺序是客户信用根 → 信用保险保单根 → 买方信用限额根（credit_limit.request 与 credit_limit.publish 对后两者 FOR SHARE，credit_insurance.record_buyer_limit 对两者 FOR UPDATE）；STL CreditInsuranceGuard v1 紧随 STL PaymentConditionGuard v1，在 FUL 的事务里对保单 FOR SHARE、对买方信用限额 FOR NO KEY UPDATE（credit.reserve 引用该限额时不等待出运，不与随后的 OverShipmentCreditGuard v1 死锁）。fund.record 结汇时先锁来源资金记录、再锁远期结汇合约，均 FOR UPDATE。"
+    "S8-01：STL 自身根的顺序是客户信用根 → 信用保险保单根 → 买方信用限额根（credit_limit.request 与 credit_limit.publish 对后两者 FOR SHARE，credit_insurance.record_buyer_limit 对两者 FOR UPDATE）；STL CreditInsuranceGuard v1 紧随 STL PaymentConditionGuard v2，在 FUL 的事务里对保单 FOR SHARE、对买方信用限额 FOR NO KEY UPDATE（credit.reserve 引用该限额时不等待出运，不与随后的 OverShipmentCreditGuard v1 死锁）。fund.record 结汇时先锁来源资金记录、再锁远期结汇合约，均 FOR UPDATE。",
+    "S8-01：STL 的信用证根 → 交单根，均 FOR UPDATE。FUL 自此调用 PaymentConditionGuard v2（上文 S7 写的 v1 由它先行调用）：在订单账户（v1 的 FOR SHARE）之后，按 ID 顺序对覆盖该订单的信用证、documents 范围再对该出运单的交单 FOR SHARE。"
   ],
   "contexts": [
     {
@@ -414,7 +415,7 @@
           ],
           "goPackage": "internal/contexts/pol/internal/domain/config",
           "pythonSource": "foundation.py save／publish／retire；t03_config.py",
-          "notes": "kind 封闭枚举：company_profile、currency、unit、unit_conversion、fx_rate、calendar、trade_terms、payment_terms、tax_profile、tax_application、fee_category、pricing_policy、bank_account、number_sequence、document_template、quote_document_template、screening_regulation（启用的筛查名单与合规法规、复筛频率）、credit_policy（默认额度、额度来源、审批层级与金额阈值、逾期容忍天数）、legal_terms（适用法律、CISG 适用或排除、合同成立规则、争议解决；公司档案可指定租户默认；WBS S3-17，F-02）、order_document_template（外销合同／形式发票版式；WBS S3-15）。 S5（负责人决定 2026-11-12）：fx_rate 用途增加 credit 与 settlement；payment_terms 阶段增加 release_control（documents：凭单证控制付款）；credit_policy 增加 documents_secured、占用与决定有效天数及最高层级以上两人审批；新增 shipment_document_template 与 export_tax_policy；编号单据类型增加 packing_list。 S5R（2026-11-13，模拟签核 E0）：trade_terms 加可选 insurance_percent（默认 110，下限 110，D06）；export_tax_policy 的 refund_method 取 exempt_credit_refund、exempt_refund、exempt、taxable，not_applicable 只保留给旧修订读取（D14）；screening_regulation 加可选 programmes（D38）；新修订的国别严格校验（D15）；credit_policy 的 approval_tiers[].level 须是已知岗位模板代码（D30）；credit_policy、export_tax_policy、screening_regulation 的发布另需 config.publish.<kind> 能力（D30）；发布 ConfigAt v1（D23）。新字段一律 omitempty，旧修订哈希不变。 S7-10（2026-12-02；随拉取请求 #28 在 main）：number_sequence 有两种写法。原有的 document_type、prefix、width（4—12）、reset = annual、time_zone 不变，等于模板 prefix{yyyy}-{seq:width}；新的写 document_type、template（1—64 个字符）、reset（annual、quarterly、monthly、daily、never，须等于平台库从模板推出的周期）、time_zone，模板含 {check} 时另写 check_algorithm（mod10、luhn、mod11）。模板接受的令牌：{yyyy} {yy} {mm} {dd} {q} {seq:N} {seq36:N} {check}；不接受财年、加扰流水、时刻、{rand} 与上下文令牌。被拒的模板答 TEMPLATE_INVALID（/args/data/template）。 S7-11 第二轮（随拉取请求 #29 于 2026-12-02 进入 main，合并提交 fecde75）：config.get 对每一种配置给出经过 history[]（保存、发布、退役、丢弃的人、时刻与理由）与每个修订的 publish_reason、ended_by、end_reason，取自 POL 的审计记录，没有新表；迁移 pol/000012 加一个部分索引。发布、退役、丢弃配置时填写的理由，原先只有持 pol.audit 的人读得到；现在随配置一起向每一个持有 pol.read 的人显示。config.publish 的各项判定收在一个函数里，预览用同一个函数回答“发布会不会被拒”。 S7-08：新增 kind gl_posting_profile（科目映射：目标系统 standard、kingdee 或 yonyou，记账本位币，时区，凭证字，各过账角色的科目与辅助核算，费用分类与银行账户的科目；目标系统与本位币是定义，不可改）；fx_rate 用途增加 gl_booking（入账汇率）。"
+          "notes": "kind 封闭枚举：company_profile、currency、unit、unit_conversion、fx_rate、calendar、trade_terms、payment_terms、tax_profile、tax_application、fee_category、pricing_policy、bank_account、number_sequence、document_template、quote_document_template、screening_regulation（启用的筛查名单与合规法规、复筛频率）、credit_policy（默认额度、额度来源、审批层级与金额阈值、逾期容忍天数）、legal_terms（适用法律、CISG 适用或排除、合同成立规则、争议解决；公司档案可指定租户默认；WBS S3-17，F-02）、order_document_template（外销合同／形式发票版式；WBS S3-15）。 S5（负责人决定 2026-11-12）：fx_rate 用途增加 credit 与 settlement；payment_terms 阶段增加 release_control（documents：凭单证控制付款）；credit_policy 增加 documents_secured、占用与决定有效天数及最高层级以上两人审批；新增 shipment_document_template 与 export_tax_policy；编号单据类型增加 packing_list。 S5R（2026-11-13，模拟签核 E0）：trade_terms 加可选 insurance_percent（默认 110，下限 110，D06）；export_tax_policy 的 refund_method 取 exempt_credit_refund、exempt_refund、exempt、taxable，not_applicable 只保留给旧修订读取（D14）；screening_regulation 加可选 programmes（D38）；新修订的国别严格校验（D15）；credit_policy 的 approval_tiers[].level 须是已知岗位模板代码（D30）；credit_policy、export_tax_policy、screening_regulation 的发布另需 config.publish.<kind> 能力（D30）；发布 ConfigAt v1（D23）。新字段一律 omitempty，旧修订哈希不变。 S7-10（2026-12-02；随拉取请求 #28 在 main）：number_sequence 有两种写法。原有的 document_type、prefix、width（4—12）、reset = annual、time_zone 不变，等于模板 prefix{yyyy}-{seq:width}；新的写 document_type、template（1—64 个字符）、reset（annual、quarterly、monthly、daily、never，须等于平台库从模板推出的周期）、time_zone，模板含 {check} 时另写 check_algorithm（mod10、luhn、mod11）。模板接受的令牌：{yyyy} {yy} {mm} {dd} {q} {seq:N} {seq36:N} {check}；不接受财年、加扰流水、时刻、{rand} 与上下文令牌。被拒的模板答 TEMPLATE_INVALID（/args/data/template）。 S7-11 第二轮（随拉取请求 #29 于 2026-12-02 进入 main，合并提交 fecde75）：config.get 对每一种配置给出经过 history[]（保存、发布、退役、丢弃的人、时刻与理由）与每个修订的 publish_reason、ended_by、end_reason，取自 POL 的审计记录，没有新表；迁移 pol/000012 加一个部分索引。发布、退役、丢弃配置时填写的理由，原先只有持 pol.audit 的人读得到；现在随配置一起向每一个持有 pol.read 的人显示。config.publish 的各项判定收在一个函数里，预览用同一个函数回答“发布会不会被拒”。 S7-08：新增 kind gl_posting_profile（科目映射：目标系统 standard、kingdee 或 yonyou，记账本位币，时区，凭证字，各过账角色的科目与辅助核算，费用分类与银行账户的科目；目标系统与本位币是定义，不可改）；fx_rate 用途增加 gl_booking（入账汇率）。 S8-01：payment_terms 阶段加可选 instrument（letter_of_credit、documents_against_payment、documents_against_acceptance；没有写就是电汇 T/T），阶段须在出运后到期，前两种须 release_control = documents，承兑交单不得写；旧修订哈希不变。"
         },
         {
           "id": "POL-AGG-FoundationSnapshot",
@@ -2333,7 +2334,7 @@
           ],
           "goPackage": "internal/contexts/ful/internal/domain/release",
           "pythonSource": "—（Python 未实现）",
-          "notes": "F29／BT13：出运（scope shipment）与正本提单、电放（scope documents）的统一闸门；评估按锁序读取 CNX、PTY、PUR、QLT、STL、TRD 守卫并记录各守卫版本；例外只覆盖付款条件，由授权人工批准并绑定订单、出运、阶段与金额；质量、筛查、合规与许可证不能被例外覆盖。 S5R：commercial_release.evaluate 只接受 human、ai；B0 不设系统重评估，STL 核销或 QLT 放行后由单证员（或其 AI 助手）重新评估（D29）；例外独立于该放行的评估人与订单准备人（D28），有效期不超过订单所绑定公司当时有效的 credit_policy 的 decision_validity_days，FUL 的 90 天硬上限保留为参数异常时的保护（D09）；已确认出运的单证放行细则见 FUL-INV-002（D10）。证据名：bindings.confirmation、bindings.rechecked、confirmation.rechecked、ful.shipment_confirmation、cnx.trade_compliance_guard.v1/current；C4a 改名后的证据常量 ful.shipment_facts.v1、pur.downstream_commitments.v1。 待审批的读取（档案 V1.36，代码 ff33eab，随拉取请求 #46 在 main；负责人 2026-12-22 同意的方案：“好，先把待审批列表做全，审批按钮下一轮再加”）：有了跨出运单的列表 GET /ful/commercial_releases，payment_blocked=true 只留被付款条件挡住的；caller_involved 说调用者参与过这件事，决定命令会因独立性拒绝；能不能批仍由决定命令当时判定；可见范围没有放宽，每个列表和它按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。 S8-01：shipment 范围的评估、例外的批准与出运确认，在 STL PaymentConditionGuard v1 之后再问 STL CreditInsuranceGuard v1（STL-INV-025）；订单不按买方信用限额赊销时不留证据；付款条件例外不能代替它。",
+          "notes": "F29／BT13：出运（scope shipment）与正本提单、电放（scope documents）的统一闸门；评估按锁序读取 CNX、PTY、PUR、QLT、STL、TRD 守卫并记录各守卫版本；例外只覆盖付款条件，由授权人工批准并绑定订单、出运、阶段与金额；质量、筛查、合规与许可证不能被例外覆盖。 S5R：commercial_release.evaluate 只接受 human、ai；B0 不设系统重评估，STL 核销或 QLT 放行后由单证员（或其 AI 助手）重新评估（D29）；例外独立于该放行的评估人与订单准备人（D28），有效期不超过订单所绑定公司当时有效的 credit_policy 的 decision_validity_days，FUL 的 90 天硬上限保留为参数异常时的保护（D09）；已确认出运的单证放行细则见 FUL-INV-002（D10）。证据名：bindings.confirmation、bindings.rechecked、confirmation.rechecked、ful.shipment_confirmation、cnx.trade_compliance_guard.v1/current；C4a 改名后的证据常量 ful.shipment_facts.v1、pur.downstream_commitments.v1。 待审批的读取（档案 V1.36，代码 ff33eab，随拉取请求 #46 在 main；负责人 2026-12-22 同意的方案：“好，先把待审批列表做全，审批按钮下一轮再加”）：有了跨出运单的列表 GET /ful/commercial_releases，payment_blocked=true 只留被付款条件挡住的；caller_involved 说调用者参与过这件事，决定命令会因独立性拒绝；能不能批仍由决定命令当时判定；可见范围没有放宽，每个列表和它按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。 S8-01：shipment 范围的评估、例外的批准与出运确认，在 STL PaymentConditionGuard v2 之后再问 STL CreditInsuranceGuard v1（STL-INV-025）；订单不按买方信用限额赊销时不留证据；付款条件例外不能代替它。",
           "eventPayloads": {
             "CommercialReleaseGranted": [
               "release_id",
@@ -3196,6 +3197,200 @@
               "seq"
             ]
           }
+        },
+        {
+          "id": "STL-AGG-LetterOfCredit",
+          "name": "LetterOfCredit",
+          "cn": "信用证",
+          "root": "LetterOfCredit",
+          "entities": [
+            "TermsRevision",
+            "Finding",
+            "Review",
+            "AmendmentRequest"
+          ],
+          "valueObjects": [
+            "LetterTerms",
+            "Bank",
+            "RequiredDocument",
+            "OrderCover",
+            "Difference"
+          ],
+          "identity": "(tenant, company, letter_of_credit_id)；同一开证行的同一证号只有一份未关闭的信用证",
+          "concurrency": "信用证根 FOR UPDATE；条款修订、所覆盖订单、审证与发现只追加，发现与修订各决定一次；PaymentConditionGuard v2 对覆盖该订单的信用证 FOR SHARE",
+          "invariants": [
+            "STL-INV-019",
+            "STL-INV-020"
+          ],
+          "commands": [
+            "letter_of_credit.record",
+            "letter_of_credit.review",
+            "letter_of_credit.request_amendment",
+            "letter_of_credit.record_amendment",
+            "letter_of_credit.accept",
+            "letter_of_credit.reject_amendment",
+            "letter_of_credit.close"
+          ],
+          "events": [
+            "LetterOfCreditRecorded",
+            "LetterOfCreditReviewed",
+            "LetterOfCreditAmendmentRequested",
+            "LetterOfCreditAmendmentRecorded",
+            "LetterOfCreditAccepted",
+            "LetterOfCreditAmendmentRejected",
+            "LetterOfCreditClosed"
+          ],
+          "goPackage": "internal/contexts/stl/internal/domain/lettercredit",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "S8-01（CN-M06 专项）：出口方一侧的信用证。条款按修订保存（开证、每次改证各一份，原文不改），只有被接受的修订算数：改证在接受之前原条款有效，接受是整份的（UCP 600 第 10 条 c 款）。审证（review）把待接受的条款——没有时是已接受的——与 TRD 现在的订单、按信用证付款的阶段、FUL 的出运单逐项比较：币种、申请人、金额、最迟装运日、有效期、交单期、贸易术语、港口、分批装运、保险单据，每处差异一条发现，写明信用证写的与订单要的；must_amend 的发现未改证、也未由接受人写明理由放弃时不能接受，币种不符永不放弃。溢装幅度（+%）不算保障。货物描述、单据措辞、附加条件与转运由人核对。订单在接受之后变更：letter_of_credit.get 每次与当前订单比较，列表给出 order_changed，不改变已接受的条款。日期是日历日，UCP 600 第 29 条（银行休息日顺延）没有应用，按 ID 读取一份信用证或其下一次交单时说明（notices：bank_holidays_not_applied）。可见范围：登记人与其团队，或读得到所覆盖每个订单账户的人。没有银行接口：通知与 SWIFT 原文作为 EVD 来源登记。规则没有经过银行、SWIFT 报文或 UCP 600 专家核对（NOT VERIFIED）。",
+          "eventPayloads": {
+            "LetterOfCreditRecorded": [
+              "letter_of_credit_id",
+              "revision",
+              "order_ids"
+            ],
+            "LetterOfCreditReviewed": [
+              "letter_of_credit_id",
+              "revision",
+              "order_ids",
+              "must_amend"
+            ],
+            "LetterOfCreditAmendmentRequested": [
+              "letter_of_credit_id",
+              "revision",
+              "order_ids",
+              "request"
+            ],
+            "LetterOfCreditAmendmentRecorded": [
+              "letter_of_credit_id",
+              "revision",
+              "order_ids",
+              "amendment_no"
+            ],
+            "LetterOfCreditAccepted": [
+              "letter_of_credit_id",
+              "revision",
+              "order_ids"
+            ],
+            "LetterOfCreditAmendmentRejected": [
+              "letter_of_credit_id",
+              "revision",
+              "order_ids",
+              "amendment_no"
+            ],
+            "LetterOfCreditClosed": [
+              "letter_of_credit_id",
+              "revision",
+              "order_ids",
+              "outcome"
+            ]
+          }
+        },
+        {
+          "id": "STL-AGG-Presentation",
+          "name": "Presentation",
+          "cn": "交单",
+          "root": "Presentation",
+          "entities": [
+            "PresentedDocument",
+            "Discrepancy",
+            "BankResponse"
+          ],
+          "valueObjects": [
+            "Collection",
+            "Undertaking",
+            "Drawing",
+            "PresentationCheck"
+          ],
+          "identity": "(tenant, company, presentation_id)；一张出运单在一份信用证下、或以同一种托收方式，只有一次有效的交单",
+          "concurrency": "信用证根 FOR UPDATE（支取在它之下串行）→ 交单根 FOR UPDATE；PaymentConditionGuard v2 在 documents 范围对该出运单的交单 FOR SHARE，登记不符点与单证放行因此有先后",
+          "invariants": [
+            "STL-INV-021",
+            "STL-INV-022"
+          ],
+          "commands": [
+            "presentation.prepare",
+            "presentation.present",
+            "presentation.record_response",
+            "presentation.resolve_discrepancy",
+            "presentation.record_undertaking",
+            "presentation.cancel"
+          ],
+          "events": [
+            "PresentationPrepared",
+            "PresentationPresented",
+            "PresentationResponseRecorded",
+            "PresentationDiscrepancyResolved",
+            "PresentationUndertakingRecorded",
+            "PresentationCancelled"
+          ],
+          "goPackage": "internal/contexts/stl/internal/domain/presentation",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "S8-01：一张出运单的单据在信用证下、或作托收（付款交单 D/P、承兑交单 D/A）向银行提交。单据是 FUL 单证集已签发的版本或 EVD 来源；最后交单日＝提单装船日加交单期与有效期中较早的一天（信用证未写交单期按 21 个日历日，UCP 600 第 14 条 c 款），托收没有。数据能证明的不符逐条开成不符点；数据不能证明的列入待人核对（checks），从不说相符；支取少于发票在其他付款阶段之外应付的金额也列在这里（drawing_below_invoice，银行不会提出）。交单不动钱：银行付的款仍是资金记录核销到订单阶段或应收，银行扣费仍是费用。顺序：编制交单 → FUL 评估并登记单证放行 → 交单给银行；电放在银行或客户付款之前不可用（FUL 拒绝）。可见范围：编制人与其团队，或读得到该订单账户的人。规则没有经过银行、UCP 600 或 URC 522 专家核对（NOT VERIFIED）。",
+          "eventPayloads": {
+            "PresentationPrepared": [
+              "presentation_id",
+              "letter_of_credit_id",
+              "instrument",
+              "shipment_id",
+              "order_id",
+              "status",
+              "open_discrepancies",
+              "currency",
+              "amount_minor",
+              "last_day"
+            ],
+            "PresentationPresented": [
+              "presentation_id",
+              "letter_of_credit_id",
+              "instrument",
+              "shipment_id",
+              "order_id",
+              "status",
+              "open_discrepancies",
+              "presented_on"
+            ],
+            "PresentationResponseRecorded": [
+              "presentation_id",
+              "letter_of_credit_id",
+              "instrument",
+              "shipment_id",
+              "order_id",
+              "status",
+              "open_discrepancies",
+              "outcome"
+            ],
+            "PresentationDiscrepancyResolved": [
+              "presentation_id",
+              "letter_of_credit_id",
+              "instrument",
+              "shipment_id",
+              "order_id",
+              "status",
+              "open_discrepancies",
+              "discrepancy",
+              "resolution"
+            ],
+            "PresentationUndertakingRecorded": [
+              "presentation_id",
+              "letter_of_credit_id",
+              "instrument",
+              "shipment_id",
+              "order_id",
+              "status",
+              "open_discrepancies",
+              "matures_on"
+            ],
+            "PresentationCancelled": [
+              "presentation_id",
+              "letter_of_credit_id",
+              "instrument",
+              "shipment_id",
+              "order_id",
+              "status",
+              "open_discrepancies"
+            ]
+          }
         }
       ],
       "policies": [
@@ -3205,7 +3400,8 @@
       "crossBoundary": [
         "消费 FUL（ShipmentLineRef v1）、PUR（PurchaseSettlementSource v1）、TRD（OrderCommercialSnapshot v1 与订单事件）、POL（ConfigGuard：credit_policy、汇率 credit／settlement 用途）、PTY、EVD、CNX；向 FUL 发布 PaymentConditionGuard v1，向 TRD 发布 CreditGuard v1，向 CNX 发布 FundRecordRef v1。",
         "读取 CNX PurchaseInvoiceRef v1 派生应付复核标记 invoice_reversed（R55，S5R-D20）；读取 PTY TradingProfileRef v1 的许可付款人（R43，S5R-D21）。",
-        "S8-01：向 FUL 发布 CreditInsuranceGuard v1（R45）；消费 FUL 的 ShipmentConfirmed，为在保赊销的出运单开立出运申报（R30）。"
+        "S8-01：向 FUL 发布 CreditInsuranceGuard v1（R45）；消费 FUL 的 ShipmentConfirmed，为在保赊销的出运单开立出运申报（R30）。",
+        "S8-01：向 FUL 发布 PaymentConditionGuard v2（R45：带出运单，信用证与交单也算在内；v1 保留），读取 FUL ShipmentDocumentRef v1（R30：出运单的状态、已签发单证的版本与可比较的数据）。"
       ],
       "consistency": "每命令只修改一个聚合：核销在资金记录根与目标根（按 ID 排序）FOR UPDATE 下写入新核销，余额由不可变分录派生；信用占用在信用根 FOR UPDATE 下串行。",
       "risks": [
@@ -7117,6 +7313,253 @@
       }
     },
     {
+      "id": "SM-STL-LETTER-OF-CREDIT",
+      "context": "STL",
+      "aggregate": "LetterOfCredit",
+      "object": "LetterOfCredit",
+      "states": [
+        "received",
+        "accepted",
+        "closed"
+      ],
+      "initial": "received",
+      "terminal": [
+        "closed"
+      ],
+      "transitions": [
+        {
+          "from": "received",
+          "command": "letter_of_credit.record",
+          "to": "received",
+          "guard": "接受之前可以重新登记通知行来的条款；同一开证行的同一证号只登记一次",
+          "actor": "human"
+        },
+        {
+          "from": "received",
+          "command": "letter_of_credit.review",
+          "to": "received",
+          "guard": "与所覆盖订单的当前修订比较，差异成为发现；不再成立的发现自动清除",
+          "actor": "human"
+        },
+        {
+          "from": "received",
+          "command": "letter_of_credit.request_amendment",
+          "to": "received",
+          "guard": "引用未解决的发现与发给客户的文字",
+          "actor": "human"
+        },
+        {
+          "from": "received",
+          "command": "letter_of_credit.record_amendment",
+          "to": "received",
+          "guard": "改证的完整条款；证号、开证行与币种不变",
+          "actor": "human"
+        },
+        {
+          "from": "received",
+          "command": "letter_of_credit.reject_amendment",
+          "to": "received",
+          "guard": "拒绝待接受的改证，前一份条款重新待接受",
+          "actor": "human"
+        },
+        {
+          "from": "received",
+          "command": "letter_of_credit.accept",
+          "to": "accepted",
+          "guard": "不是该修订的登记人；审证仍然成立；没有未改证也未放弃的 must_amend 发现",
+          "actor": "human"
+        },
+        {
+          "from": "accepted",
+          "command": "letter_of_credit.review",
+          "to": "accepted",
+          "guard": "没有待接受的改证时，把已接受的条款与订单现在的修订比较；不影响已接受",
+          "actor": "human"
+        },
+        {
+          "from": "accepted",
+          "command": "letter_of_credit.request_amendment",
+          "to": "accepted",
+          "guard": "引用未解决的发现与发给客户的文字",
+          "actor": "human"
+        },
+        {
+          "from": "accepted",
+          "command": "letter_of_credit.record_amendment",
+          "to": "accepted",
+          "guard": "改证在接受之前，已接受的条款继续有效",
+          "actor": "human"
+        },
+        {
+          "from": "accepted",
+          "command": "letter_of_credit.accept",
+          "to": "accepted",
+          "guard": "接受改证：新条款取代原条款，条件同上；没有已编制、未交单的交单",
+          "actor": "human"
+        },
+        {
+          "from": "accepted",
+          "command": "letter_of_credit.reject_amendment",
+          "to": "accepted",
+          "guard": "拒绝改证，已接受的条款不变",
+          "actor": "human"
+        },
+        {
+          "from": "received",
+          "command": "letter_of_credit.close",
+          "to": "closed",
+          "guard": "到期（有效期已过）或注销（附协议证据）；写明理由",
+          "actor": "human"
+        },
+        {
+          "from": "accepted",
+          "command": "letter_of_credit.close",
+          "to": "closed",
+          "guard": "用完（有过支取）、到期或注销；没有银行尚未最终答复的交单；写下未支取的金额",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "received": [
+          0,
+          0
+        ],
+        "accepted": [
+          0,
+          1
+        ],
+        "closed": [
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "id": "SM-STL-PRESENTATION",
+      "context": "STL",
+      "aggregate": "Presentation",
+      "object": "Presentation",
+      "states": [
+        "prepared",
+        "presented",
+        "honoured",
+        "accepted",
+        "deferred",
+        "refused",
+        "cancelled"
+      ],
+      "initial": "prepared",
+      "terminal": [
+        "honoured",
+        "accepted",
+        "deferred",
+        "refused",
+        "cancelled"
+      ],
+      "transitions": [
+        {
+          "from": "prepared",
+          "command": "presentation.resolve_discrepancy",
+          "to": "prepared",
+          "guard": "更正的单据、银行或申请人接受（附证据），或由编制人以外的人判定不是不符点",
+          "actor": "human"
+        },
+        {
+          "from": "prepared",
+          "command": "presentation.present",
+          "to": "presented",
+          "guard": "没有未解决的不符点；晚于最后交单日的开出 presented_late",
+          "actor": "human"
+        },
+        {
+          "from": "presented",
+          "command": "presentation.record_response",
+          "to": "presented",
+          "guard": "银行的答复：相符，或带其所列的不符点；可以多次",
+          "actor": "human"
+        },
+        {
+          "from": "presented",
+          "command": "presentation.resolve_discrepancy",
+          "to": "presented",
+          "guard": "银行提出的不符点只能更正，或由银行、申请人接受；更正不早于交单日、不晚于最后交单日",
+          "actor": "human"
+        },
+        {
+          "from": "presented",
+          "command": "presentation.record_undertaking",
+          "to": "honoured",
+          "guard": "即期付款、议付或付款交单已付款；没有未解决的不符点",
+          "actor": "human"
+        },
+        {
+          "from": "presented",
+          "command": "presentation.record_undertaking",
+          "to": "accepted",
+          "guard": "汇票已承兑，写明到期日；没有未解决的不符点",
+          "actor": "human"
+        },
+        {
+          "from": "presented",
+          "command": "presentation.record_undertaking",
+          "to": "deferred",
+          "guard": "延期付款承诺，写明到期日；没有未解决的不符点",
+          "actor": "human"
+        },
+        {
+          "from": "presented",
+          "command": "presentation.record_undertaking",
+          "to": "refused",
+          "guard": "拒付，写明理由；支取的金额退回信用证",
+          "actor": "human"
+        },
+        {
+          "from": "prepared",
+          "command": "presentation.cancel",
+          "to": "cancelled",
+          "guard": "写明理由；支取的金额退回信用证",
+          "actor": "human"
+        },
+        {
+          "from": "presented",
+          "command": "presentation.cancel",
+          "to": "cancelled",
+          "guard": "银行最终答复之前撤回；写明理由；支取的金额退回信用证",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "prepared": [
+          0,
+          0
+        ],
+        "presented": [
+          0,
+          1
+        ],
+        "honoured": [
+          0,
+          2
+        ],
+        "accepted": [
+          1,
+          2
+        ],
+        "deferred": [
+          2,
+          2
+        ],
+        "refused": [
+          3,
+          2
+        ],
+        "cancelled": [
+          1,
+          0
+        ]
+      }
+    },
+    {
       "id": "SM-CNX-DECLARATION",
       "context": "CNX",
       "aggregate": "DeclarationCase",
@@ -9180,7 +9623,7 @@
       "id": "FUL-INV-002",
       "context": "FUL",
       "aggregate": "CommercialRelease",
-      "rule": "出运确认与单证放行（正本提单、电放）须同时满足：有效质量放行（QLT 守卫）、合同付款条件满足（STL 守卫）、主体筛查 clear（PTY 守卫）、贸易合规 clear 且需要时已分配许可证（CNX 守卫）；任一不满足进入等待；付款条件例外须授权人工批准，绑定订单、出运、规则与金额；贸易合规 blocked 不能被例外覆盖。付款条件例外独立于该放行的评估人，有效期不超过订单所绑定公司当时有效的 credit_policy 的 decision_validity_days（S5R-D09、D28）。已确认出运的单证放行：付款条件按订单当前修订（S5-D36）；交易方筛查任何非 clear 都阻止，含筛查过期、名单新版本与主体修订（S5R-D10）；贸易合规在确认修订与当前修订上为 blocked 时阻止，pending 若最近决定为 blocked 也阻止（S5-D37、S5R-D10）；质量、许可证与货物事实保持确认时的判定；已取消订单不放行，已关闭订单可放行；生效批准被撤销仍拒绝。",
+      "rule": "出运确认与单证放行（正本提单、电放）须同时满足：有效质量放行（QLT 守卫）、合同付款条件满足（STL 守卫）、主体筛查 clear（PTY 守卫）、贸易合规 clear 且需要时已分配许可证（CNX 守卫）；任一不满足进入等待；付款条件例外须授权人工批准，绑定订单、出运、规则与金额；贸易合规 blocked 不能被例外覆盖。付款条件例外独立于该放行的评估人，有效期不超过订单所绑定公司当时有效的 credit_policy 的 decision_validity_days（S5R-D09、D28）。已确认出运的单证放行：付款条件按订单当前修订（S5-D36）；交易方筛查任何非 clear 都阻止，含筛查过期、名单新版本与主体修订（S5R-D10）；贸易合规在确认修订与当前修订上为 blocked 时阻止，pending 若最近决定为 blocked 也阻止（S5-D37、S5R-D10）；质量、许可证与货物事实保持确认时的判定；已取消订单不放行，已关闭订单可放行；生效批准被撤销仍拒绝。 S8-01：信用证缺失、未接受、逾期或不足是付款条件例外可以覆盖的短缺；缺交单、交单逾期或被拒付与未解决的不符点永远不能例外；按信用证或付款交单付款而尚未付清时，单证放行只能是正本提单（交给银行），且是交单所用的那一版，电放被拒绝。",
       "enforcement": "上游守卫（QLT、STL、PTY）",
       "positive": "质量放行、尾款到账、筛查 clear 后出运并放单",
       "negative": "尾款未到账返回 COMMERCIAL_RELEASE_BLOCKED；放行撤回后出运返回 QUALITY_RELEASE_REQUIRED；blocked 结论重新评估中放单返回 TRADE_COMPLIANCE_NOT_CLEAR；评估人自批例外返回 INDEPENDENT_REVIEW_REQUIRED；例外有效期超出政策天数返回 INVALID_KNOWN_VALUE",
@@ -9194,7 +9637,7 @@
       "id": "STL-INV-003",
       "context": "STL",
       "aggregate": "Application",
-      "rule": "付款条件满足为派生判断：按订单付款阶段与已核销到账金额（原币，未解释差额不计）判定；撤销核销、退款或退汇后重新判定；以守卫函数 PaymentConditionGuard 向 FUL 发布。 付款阶段取订单当前修订（OrderCommercialSnapshot v1）；scope shipment 要求订单确认时与出运前到期的阶段满足，scope documents 另要求单证控制的出运后阶段满足（S5 D-5）。付款阶段只按日历日计算，不支持工作日（S5R-D46）。",
+      "rule": "付款条件满足为派生判断：按订单付款阶段与已核销到账金额（原币，未解释差额不计）判定；撤销核销、退款或退汇后重新判定；以守卫函数 PaymentConditionGuard 向 FUL 发布。 付款阶段取订单当前修订（OrderCommercialSnapshot v1）；scope shipment 要求订单确认时与出运前到期的阶段满足，scope documents 另要求单证控制的出运后阶段满足（S5 D-5）。付款阶段只按日历日计算，不支持工作日（S5R-D46）。 S8-01：按信用证或付款交单付款的阶段由 PaymentConditionGuard v2 按出运单判定，见 STL-INV-019、STL-INV-021、STL-INV-022；没有这种阶段的订单，v2 与 v1 的回答相同。",
       "enforcement": "派生查询＋守卫函数",
       "positive": "出运前 70% 尾款 672.00 已到账并核销",
       "negative": "到账 670.00 且差额未解释：不满足",
@@ -10169,6 +10612,62 @@
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
       "status": "IMPLEMENTED（S8-01，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "STL-INV-019",
+      "context": "STL",
+      "aggregate": "LetterOfCredit",
+      "rule": "信用证各订单的覆盖金额合计不超过其金额，币种与订单相同；同一开证行的同一证号至多一份未关闭的信用证。已接受的条款是付款条件的依据：有效期与最迟装运日未过时，它给订单的是覆盖金额减去已支取的，溢装幅度（+%）不计；被拒绝或撤回的交单把支取的金额退回。",
+      "enforcement": "契约与领域检查；唯一索引 letter_of_credit_number；提交时的延迟约束触发器 brant_stl.check_letter_of_credit 复核",
+      "positive": "960.00 美元的订单，尾款 672.00 按信用证付：覆盖 672.00 的已接受信用证使出运的付款条件满足",
+      "negative": "少一分答 letter_of_credit_insufficient 并写明差额；最迟装运日次日答 letter_of_credit_late；未接受答 letter_of_credit_not_accepted；没有答 letter_of_credit_missing；覆盖合计超过金额答 INVALID_KNOWN_VALUE",
+      "concurrency": "PaymentConditionGuard v2 对信用证 FOR SHARE；接受、改证与支取都先锁信用证根",
+      "errors": "COMMERCIAL_RELEASE_BLOCKED、BUSINESS_KEY_CONFLICT、INVALID_KNOWN_VALUE",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-01，2026-12-22；未经模拟评审与真人签核；没有银行、SWIFT 报文或 UCP 600 专家核对过）"
+    },
+    {
+      "id": "STL-INV-020",
+      "context": "STL",
+      "aggregate": "LetterOfCredit",
+      "rule": "一次修订由登记人以外的人接受；接受之前审过证，且接受时与订单重新比较没有审证之外的新差异；每一条 must_amend 的发现已因改证清除，或由接受人写明理由放弃；币种不符永不放弃。放弃只对随之接受的那次修订有效，留着同一差异的改证要重新放弃。",
+      "enforcement": "领域规则；表约束（接受人不是登记人）；提交时的延迟约束触发器复核",
+      "positive": "审证列出最迟装运日、金额与交单期不符；改证之后审证自动清除，另一人接受",
+      "negative": "登记人自己接受答 INDEPENDENT_REVIEW_REQUIRED；留有未处理发现答 LETTER_OF_CREDIT_FINDINGS_OPEN；审证之后订单变更答 REFERENCE_STALE；没有审证答 INVALID_STATE",
+      "concurrency": "信用证根 CAS：审证与接受之间改证，后者答 VERSION_CONFLICT",
+      "errors": "INDEPENDENT_REVIEW_REQUIRED、LETTER_OF_CREDIT_FINDINGS_OPEN、REFERENCE_STALE、INVALID_STATE、VERSION_CONFLICT",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-01，2026-12-22；未经模拟评审与真人签核；没有银行、SWIFT 报文或 UCP 600 专家核对过）"
+    },
+    {
+      "id": "STL-INV-021",
+      "context": "STL",
+      "aggregate": "Presentation",
+      "rule": "一张出运单在一份信用证下、或以同一种托收方式，只有一次有效（未拒付、未撤回）的交单；有效交单的金额即已支取，各出运单的支取合计超过信用证金额与溢装幅度时开出 drawing_exceeds_credit。交单属于一张已准备或已确认的出运单，所用单据是其单证集已签发的版本或 EVD 来源。交单按编制时有效的条款判定：同一信用证下还有已编制、未交单的交单时，不接受改证；已交给银行的交单不受之后的改证影响。",
+      "enforcement": "唯一索引 presentation_standing；信用证根 FOR UPDATE 下计算已支取金额、查未交单的交单；FUL ShipmentDocumentRef v1 在事务前读取；提交时的延迟约束触发器 brant_stl.check_letter_of_credit 复核条款修订",
+      "positive": "分两批出运，两次交单各支取一半，信用证用完",
+      "negative": "同一出运单第二次交单答 INVALID_STATE；未签发的单证版本答 REFERENCE_INVALID，已被取代的答 REFERENCE_STALE；信用证未接受答 INVALID_STATE；有已编制、未交单的交单时接受改证答 INVALID_STATE",
+      "concurrency": "两次交单争最后的金额：先得锁者支取，后者开出 drawing_exceeds_credit",
+      "errors": "INVALID_STATE、REFERENCE_INVALID、REFERENCE_STALE",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-01，2026-12-22；未经模拟评审与真人签核；没有银行、SWIFT 报文或 UCP 600 专家核对过）"
+    },
+    {
+      "id": "STL-INV-022",
+      "context": "STL",
+      "aggregate": "Presentation",
+      "rule": "数据能证明的与人或银行提出的不符点，未解决之前单据不交单、不登记为承付、承兑或延期付款承诺，也不放单：PaymentConditionGuard v2 在 documents 范围答 discrepancy_open，任何例外都不覆盖，已付清的阶段也不例外。阶段尚未付清时还有两条：已编制、未交单的交单过了最后交单日（UTC 日），单据同样不放单（presentation_late），除非逾期交单已被接受或判定不是不符点；放出的提单必须是交单所用的那一版，之后签发的新版要重新编制交单（FUL 拒绝登记放单）。解决只有四种：更正的单据（不晚于最后交单日，已交单的不早于交单日）、银行接受、申请人接受（后两者附证据），或由编制人以外的人判定不是不符点（银行提出的除外）。",
+      "enforcement": "领域规则；PaymentConditionGuard v2；提交时的延迟约束触发器 brant_stl.check_presentation 复核",
+      "positive": "银行提出不符点，下一次单证放行评估被阻止；申请人接受后放行；最后交单日当天仍可放单",
+      "negative": "有未解决不符点时交单或登记承付答 DISCREPANCY_OPEN；放行评估答 COMMERCIAL_RELEASE_BLOCKED（discrepancy_open，最后交单日次日 presentation_late）；登记放出另一版提单答 COMMERCIAL_RELEASE_BLOCKED；更正日早于交单日答 INVALID_KNOWN_VALUE；编制人自己判定不是不符点答 INDEPENDENT_REVIEW_REQUIRED",
+      "concurrency": "登记不符点与登记单证放行并发：先提交者生效，后到的放行被阻止",
+      "errors": "DISCREPANCY_OPEN、COMMERCIAL_RELEASE_BLOCKED、INDEPENDENT_REVIEW_REQUIRED、INVALID_KNOWN_VALUE",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-01，2026-12-22；未经模拟评审与真人签核；没有银行、SWIFT 报文或 UCP 600 专家核对过）"
     },
     {
       "id": "TSK-INV-005",
@@ -11741,6 +12240,19 @@
     "fx_forward.record",
     "fx_forward.assign_orders",
     "fx_forward.close_out",
+    "letter_of_credit.record",
+    "letter_of_credit.review",
+    "letter_of_credit.request_amendment",
+    "letter_of_credit.record_amendment",
+    "letter_of_credit.accept",
+    "letter_of_credit.reject_amendment",
+    "letter_of_credit.close",
+    "presentation.prepare",
+    "presentation.present",
+    "presentation.record_response",
+    "presentation.resolve_discrepancy",
+    "presentation.record_undertaking",
+    "presentation.cancel",
     "declaration_profile.discard_draft",
     "tax_refund_case.rebind_policy",
     "order.prepare_partial",

@@ -180,3 +180,66 @@ func TestTheReleaseControlIsSealedWithThePlan(t *testing.T) {
 		t.Fatalf("revision on other terms: %s %+v", got, r3.Amounts.Payments)
 	}
 }
+
+// WBS S8-01: what the customer pays a stage by travels as its release control does — sealed with the
+// calculation, read by revision 1 from the snapshot, kept by an amendment that keeps the payment
+// terms and taken from the new terms by one that changes them. A stage paid by remittance has no
+// instrument member, so every plan sealed before S8-01 hashes as it did (the fixture's snapshot and
+// the golden revision of revision_test.go stay as they are). A letter of credit is held by the
+// documents and needs no credit; documents against acceptance leave the claim on open account.
+func TestTheInstrumentIsSealedWithThePlan(t *testing.T) {
+	const lc, da = "letter_of_credit", "documents_against_acceptance"
+	if plain := revisionOne(t); bytes.Contains(plain.Document, []byte("instrument")) {
+		t.Fatal("a plan paid by remittance names an instrument")
+	}
+	d := draft()
+	inner := calculator(d)
+	s, err := quote.SealDraft("quote.1", 1, d, freezeFacts(), func() (*quote.Calculation, error) {
+		c, err := inner()
+		if err == nil {
+			c.Payments[1].ReleaseControl, c.Payments[1].Instrument = ReleaseControlDocuments, lc
+		}
+		return c, err
+	}, issuedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(s.Commercial, []byte(`"instrument":"letter_of_credit"`)) || s.BusinessHash == sealed(t).BusinessHash {
+		t.Fatalf("the sealed commercial document %s", s.Commercial)
+	}
+	doc, hash := snapshot(t, s)
+	r1, err := FromSnapshot(doc, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := ProposalOf(r1)
+	p.Lines[0].Quantity = "20"
+	r2, _, err := Next(r1, amendment1, p, Fulfilment{Source: NotWired}, facts(), "/args/proposal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := Parse(r2.Document, r2.Hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, r := range map[string]*Revision{"the snapshot": r1, "the next revision": r2, "the next revision read back": back} {
+		if pay := r.Amounts.Payments; pay[0].Instrument != "" || pay[1].Instrument != lc {
+			t.Errorf("%s: %+v", name, pay)
+		}
+		if got, _ := CreditPortion(r.Amounts.Payments); got != "0" {
+			t.Errorf("%s: a letter of credit is held by its documents, not on credit: %s", name, got)
+		}
+	}
+	x := facts()
+	x.Stages = []Stage{{StageID: "D", Percent: "40", Trigger: TriggerAfterShipment, Days: 60, Instrument: da},
+		{StageID: "I", Percent: "60", Trigger: TriggerAfterShipment, ReleaseControl: ReleaseControlDocuments, Instrument: lc}}
+	p = ProposalOf(r1)
+	p.Terms.PaymentTerms = quote.Ref{Kind: quote.KindPaymentTerms, ID: "payment.da-lc", Revision: 1}
+	r3, _, err := Next(r1, amendment1, p, Fulfilment{Source: NotWired}, x, "/args/proposal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := CreditPortion(r3.Amounts.Payments); got != "38400" || r3.Amounts.Payments[0].Instrument != da || r3.Amounts.Payments[1].Instrument != lc {
+		t.Fatalf("revision on other terms: credit portion %s, %+v", got, r3.Amounts.Payments)
+	}
+}

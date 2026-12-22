@@ -514,6 +514,27 @@ GRANT EXECUTE ON FUNCTION brant_stl.guard_credit_insurance_v1(text, bigint, text
 GRANT SELECT, INSERT ON brant_stl.fx_forward, brant_stl.fx_forward_assignment, brant_stl.fx_forward_order, brant_stl.fx_forward_close_out TO brant_app;
 GRANT UPDATE (row_version, updated_at) ON brant_stl.fx_forward TO brant_app;
 
+-- STL letters of credit and presentations (S8-01): each root moves one version at a time along its state machine; a revision
+-- of the terms, a finding, a request, a presented document and a discrepancy are inserted undecided and decided once; covered
+-- orders, reviews and the bank's answers are only inserted (triggers); nothing is deleted. STL publishes
+-- PaymentConditionGuard v2 (R45) for FUL, next to v1.
+GRANT SELECT, INSERT ON brant_stl.letter_of_credit, brant_stl.letter_of_credit_revision, brant_stl.letter_of_credit_order,
+    brant_stl.letter_of_credit_finding, brant_stl.letter_of_credit_review, brant_stl.letter_of_credit_request, brant_stl.presentation,
+    brant_stl.presentation_document, brant_stl.presentation_discrepancy, brant_stl.presentation_response TO brant_app;
+GRANT UPDATE (status, row_version, revision, number, issuing_bic, updated_at, outcome, unused_minor, close_evidence_ids, closed_by_kind,
+              closed_by_id, close_epoch, closed_at, close_reason) ON brant_stl.letter_of_credit TO brant_app;
+GRANT UPDATE (status, decided_by_kind, decided_by_id, decide_epoch, decided_at, decision_reason) ON brant_stl.letter_of_credit_revision TO brant_app;
+GRANT UPDATE (status, settled_by_kind, settled_by_id, settle_epoch, settled_at, settle_reason) ON brant_stl.letter_of_credit_finding TO brant_app;
+GRANT UPDATE (answered_by) ON brant_stl.letter_of_credit_request TO brant_app;
+GRANT UPDATE (status, row_version, shipped_on, last_day, updated_at, presented_on, bank_reference, presented_evidence_ids, presented_by_kind,
+              presented_by_id, present_epoch, presented_at, answered_on, matures_on, answer_evidence_ids, answer_reason, answered_by_kind,
+              answered_by_id, answer_epoch, answered_at, cancelled_by_kind, cancelled_by_id, cancel_epoch, cancelled_at, cancel_reason)
+    ON brant_stl.presentation TO brant_app;
+GRANT UPDATE (replaced) ON brant_stl.presentation_document TO brant_app;
+GRANT UPDATE (status, resolution, corrected_on, evidence_ids, resolved_by_kind, resolved_by_id, resolve_epoch, resolved_at, resolve_reason)
+    ON brant_stl.presentation_discrepancy TO brant_app;
+GRANT EXECUTE ON FUNCTION brant_stl.guard_payment_condition_v2(text, bigint, text, text, timestamptz) TO brant_app;
+
 -- CNX: a trade compliance check moves its state, current evaluation and decision and its version
 -- along SM-CNX-COMPLIANCE (trigger: binding, owner and opening fixed); evaluations, decisions and
 -- reopenings are only inserted (triggers); nothing is deleted; the ledger only grows. FOR UPDATE on

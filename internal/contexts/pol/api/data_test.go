@@ -204,6 +204,7 @@ func TestConfigDataStatesItsClosedSets(t *testing.T) {
 		{Delivery{}, "DayBasis", dayBases},
 		{PaymentTerms{}, "DayBasis", dayBases},
 		{PaymentStage{}, "Trigger", triggers},
+		{PaymentStage{}, "Instrument", instruments[1:]},
 		{TaxProfile{}, "PriceBasis", priceBases},
 		{TaxProfile{}, "RecoveryTreatment", recoveries},
 		{TaxApplication{}, "Side", taxSides},

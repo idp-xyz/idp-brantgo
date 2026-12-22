@@ -14,7 +14,7 @@ import (
 // left under the clearance the shipment's confirmation judged, so commercial_release.evaluate,
 // commercial_release.grant_exception and document_release.record of such a release judge
 //
-//   - money on the order's current revision: STL's PaymentConditionGuard v1 for the documents scope
+//   - money on the order's current revision: STL's PaymentConditionGuard v2 for the documents scope
 //     on the revision and hash TRD shows now, because what the customer owes now is that
 //     revision's;
 //   - goods as confirmed: the export licence, supplier deliveries, quality releases and FUL-INV-001

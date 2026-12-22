@@ -3,7 +3,8 @@
 // S5-03a; milestone plans, export lots, ShipmentLineRef v1 for STL and ExportLotRef v1 for CNX; WBS
 // S5-03b; the commercial release of a shipment and its documents; WBS S5-07; bookings and the
 // shipment document set; WBS S5-08; the shipment reviews that follow an order change; WBS S5-09b;
-// container consolidations and ConsolidationLoadRef v1 for STL; WBS S7-05).
+// container consolidations and ConsolidationLoadRef v1 for STL; WBS S7-05; ShipmentDocumentRef v1 for STL;
+// WBS S8-01).
 // Code outside FUL uses it through package api; everything under internal/ is private to FUL.
 package ful
 
@@ -71,6 +72,9 @@ var (
 	_ api.ConsolidationCommands    = (*Module)(nil)
 	_ api.ConsolidationQueries     = (*Module)(nil)
 	_ api.ConsolidationLoadLookups = (*Module)(nil)
+
+	// S8-01: ShipmentDocumentRef v1 (R30).
+	_ api.ShipmentDocumentLookups = (*Module)(nil)
 )
 
 // Upstream are the lookups and guards of FUL's upstream contexts: TRD's orders (R27), QLT's quality
@@ -120,7 +124,7 @@ func PURDeliveries(deliveries purapi.DeliveryLookups) Deliveries {
 // CNXCompliance is the port to CNX's TradeComplianceGuard v1 and ExportLicenseGuard v1 (R56).
 func CNXCompliance() Compliance { return upstream.CNX{} }
 
-// STLPayments is the port to STL's PaymentConditionGuard v1 (R45).
+// STLPayments is the port to STL's PaymentConditionGuard v2 (R45).
 func STLPayments() Payments { return upstream.STL{} }
 
 // STLCredits is the port to STL's OverShipmentCreditGuard v1 (ADR-BR-EXT-007, R45).

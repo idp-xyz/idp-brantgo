@@ -260,6 +260,9 @@ func compose(r *orderrev.Revision, t Template, f Facts, at time.Time) (sheet, er
 		if p.Calendar != nil {
 			parts = append(parts, "calendar "+p.Calendar.ID+" r"+strconv.FormatInt(p.Calendar.Revision, 10))
 		}
+		if p.Instrument != "" {
+			parts = append(parts, p.Instrument)
+		}
 		s.payments = append(s.payments, strings.Join(parts, " | "))
 	}
 	if r.LegalTerms != nil && r.LegalTermsRef != nil {

@@ -54,8 +54,9 @@ const (
 	TriggerAfterInvoice   = "after_invoice"
 
 	// ReleaseControlDocuments is a stage FUL's release gate secures: the shipping documents stay
-	// with us until it is paid, so it needs no credit reservation and PaymentConditionGuard v1
-	// requires it for the documents scope.
+	// with us until it is paid or, by letter of credit or against payment (S8-01), presented to the
+	// bank, so it needs no credit reservation and STL's PaymentConditionGuard requires it for the
+	// documents scope.
 	ReleaseControlDocuments = "documents"
 )
 
@@ -207,8 +208,10 @@ type OrderAddress struct {
 // PaymentStage is one stage of the order revision's payment plan: its ID, trigger (order_confirmed,
 // before_shipment, after_shipment or after_invoice) and days, the day basis and POL calendar when
 // the days are working days, its percentage of the payable (0–100) and amount in minor units of the
-// order currency, and its release control ("" or ReleaseControlDocuments). OnCredit says whether it
-// is part of the credit portion.
+// order currency, its release control ("" or ReleaseControlDocuments) and what the customer pays it by
+// (S8-01, as POL's payment terms state it: "" for a remittance, letter_of_credit,
+// documents_against_payment or documents_against_acceptance). OnCredit says whether it is part of the
+// credit portion.
 type PaymentStage struct {
 	StageID        string
 	Trigger        string `enum:"order_confirmed,before_shipment,after_shipment,after_invoice"`
@@ -218,6 +221,7 @@ type PaymentStage struct {
 	Percent        string
 	AmountMinor    string
 	ReleaseControl string `enum:"documents"`
+	Instrument     string `enum:"letter_of_credit,documents_against_payment,documents_against_acceptance"`
 	OnCredit       bool
 }
 

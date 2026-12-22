@@ -3,7 +3,7 @@ package capability
 import "slices"
 
 // humanOnly is the tactical model's humanOnlyCommands (docs/05_TACTICAL_DDD/02_IDP_Brant_Tactical_DDD_
-// Candidate_V0.1.json, 159 entries, sorted), the single source of the commands only a human may issue
+// Candidate_V0.1.json, 172 entries, sorted), the single source of the commands only a human may issue
 // (UL-INV-17, X-INV-002). TestHumanOnlyListIsTheTacticalModels keeps it in step with the archive.
 var humanOnly = []string{
 	"acceptance.invalidate", "acceptance.mark_disputed", "ai.approval_grant.issue", "ai.approval_grant.revoke",
@@ -22,7 +22,9 @@ var humanOnly = []string{
 	"fund.verify_payer", "fx_forward.assign_orders", "fx_forward.close_out", "fx_forward.record",
 	"gl_export.discard", "gl_export.prepare", "gl_export.record_posted", "gl_export.release",
 	"insurance_declaration.correct", "insurance_declaration.dismiss", "insurance_declaration.record",
-	"item.confirm", "item_code_mapping.publish", "logistics_offer.verify", "logistics_offer.withdraw",
+	"item.confirm", "item_code_mapping.publish", "letter_of_credit.accept", "letter_of_credit.close",
+	"letter_of_credit.record", "letter_of_credit.record_amendment", "letter_of_credit.reject_amendment",
+	"letter_of_credit.request_amendment", "letter_of_credit.review", "logistics_offer.verify", "logistics_offer.withdraw",
 	"mail.cancel", "mail.dismiss", "mail.file", "mail.prepare", "mail.reconcile", "mail.send",
 	"measurement.record_verified", "measurement.supersede", "measurement.withdraw", "mfg.module.configure",
 	"object_control.release", "object_control.stop", "opening_balance.record", "order.activate",
@@ -32,6 +34,8 @@ var humanOnly = []string{
 	"order_result.reopen", "party.confirm", "party.deactivate", "party_screening.block",
 	"party_screening.decide", "payable_adjustment.confirm", "payable_adjustment.request",
 	"payment_plan_review.settle", "plugin.disable", "plugin.enable", "plugin.enter_readonly",
+	"presentation.cancel", "presentation.prepare", "presentation.present", "presentation.record_response",
+	"presentation.record_undertaking", "presentation.resolve_discrepancy",
 	"purchase.commitment.cancel", "purchase.commitment.change.apply",
 	"purchase.commitment.change.decide", "purchase.commitment.decide", "purchase.commitment.dispose",
 	"purchase.commitment.disposition.decide", "purchase.commitment.issue", "purchase.commitment.revoke",

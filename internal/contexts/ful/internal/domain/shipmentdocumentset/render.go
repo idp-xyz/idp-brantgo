@@ -47,7 +47,7 @@ import (
 //	            Quantity: <quantity> <unit>[; ...]
 //	            N.W.: <kg> kg | G.W.: <kg> kg | Volume: <cbm> cbm
 //	terms       Terms: <incoterm> <edition> | Named place: <place>                     (CI)
-//	            Payment: <stage> | <percent>% | <trigger> | <days> <day basis> days (zh-CN: 付款：… | <days> 个日历日)
+//	            Payment: <stage> | <percent>% | <trigger> | <days> <day basis> days[ | <instrument>] (zh-CN: 付款：… | <days> 个日历日)
 //	marks       Marks:
 //	            <marks, or N/M>
 //	clauses     Clauses:
@@ -68,7 +68,7 @@ type labels struct {
 	currency, quantity, netTotal, taxTotal, totalTotal, cartons, nwTotal, gwTotal, vol string
 	terms, namedPlace, payment, days, marks, clauses, signatures, sellerSign           string
 	sep                                                                                string
-	triggers, dayBases                                                                 map[string]string
+	triggers, dayBases, instruments                                                    map[string]string
 }
 
 var layouts = map[string]labels{
@@ -94,7 +94,9 @@ var layouts = map[string]labels{
 		clauses: "条款：", signatures: "签署（本生成件未经签署；签署或盖章件作为证据另行登记）：", sellerSign: "卖方：", sep: " | ",
 		triggers: map[string]string{"order_confirmed": "订单确认", "before_shipment": "出运前", "after_shipment": "出运后",
 			"after_invoice": "开票后"},
-		dayBases: map[string]string{"calendar": "个日历日", "business": "个工作日"}},
+		dayBases: map[string]string{"calendar": "个日历日", "business": "个工作日"},
+		instruments: map[string]string{"letter_of_credit": "信用证", "documents_against_payment": "付款交单",
+			"documents_against_acceptance": "承兑交单"}},
 }
 
 var (
@@ -206,8 +208,12 @@ func section(l labels, t Template, c *Content, name string) string {
 	case "terms":
 		out := []string{l.terms + c.Terms.Incoterm + " " + c.Terms.Edition + l.sep + l.namedPlace + dash(c.Terms.NamedPlace)}
 		for _, p := range c.Terms.Payments {
-			out = append(out, l.payment+strings.Join([]string{p.StageID, p.Percent + "%", translate(l.triggers, p.Trigger),
-				strconv.Itoa(p.Days) + " " + translate(l.dayBases, basis(p.DayBasis)) + l.days}, l.sep))
+			parts := []string{p.StageID, p.Percent + "%", translate(l.triggers, p.Trigger),
+				strconv.Itoa(p.Days) + " " + translate(l.dayBases, basis(p.DayBasis)) + l.days}
+			if p.Instrument != "" {
+				parts = append(parts, translate(l.instruments, p.Instrument))
+			}
+			out = append(out, l.payment+strings.Join(parts, l.sep))
 		}
 		return strings.Join(out, "\n")
 	case "marks":

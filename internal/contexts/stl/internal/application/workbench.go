@@ -28,8 +28,8 @@ func stageViews(a *oa.Account, applied map[string]kernel.Money) []api.StageView 
 	out := []api.StageView{}
 	for _, st := range a.Stages {
 		out = append(out, api.StageView{StageID: st.StageID, Seq: st.Seq, Trigger: st.Trigger, Days: st.Days, Percent: st.Percent,
-			AmountMinor: st.Amount.MinorString(), ReleaseControl: st.ReleaseControl, AppliedMinor: applied[st.StageID].MinorString(),
-			OpenMinor: oa.OpenOf(st, applied[st.StageID]).MinorString()})
+			AmountMinor: st.Amount.MinorString(), ReleaseControl: st.ReleaseControl, Instrument: st.Instrument,
+			AppliedMinor: applied[st.StageID].MinorString(), OpenMinor: oa.OpenOf(st, applied[st.StageID]).MinorString()})
 	}
 	return out
 }
