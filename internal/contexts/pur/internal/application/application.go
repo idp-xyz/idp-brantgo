@@ -75,6 +75,7 @@ func Rules() []authorization.Rule {
 		authorization.HumanOnly(api.CommandDecideDisposition, api.CommandDecideDisposition),
 		{Command: api.CommandGetDraft, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetAllocations, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandOrderCoverage, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetCommitment, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetOrderCommitments, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetDelivery, Permission: api.PermissionRead, ActorKinds: anyActor},

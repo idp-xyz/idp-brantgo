@@ -326,6 +326,8 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET "+purDeliveries, s.authenticated(s.listSupplierDeliveries))
 	mux.Handle("GET "+purChanges, s.authenticated(s.listCommitmentChanges))
 	mux.Handle("GET "+purDispositions, s.authenticated(s.listDispositions))
+	mux.Handle("GET "+purReviews, s.authenticated(s.listAllocationReviews))
+	mux.Handle("GET "+purCoverage, s.authenticated(s.orderCoverage))
 	mux.Handle("GET /api/brant/v1/pur/purchase_drafts/{id}", s.authenticated(read(s, cfg.PUR.GetDraft, okView[purapi.DraftView])))
 	mux.Handle("GET /api/brant/v1/pur/orders/{id}/allocations", s.authenticated(s.allocations))
 	mux.Handle("GET /api/brant/v1/pur/purchase_commitments/{id}", s.authenticated(read(s, cfg.PUR.GetCommitment, okView[purapi.CommitmentView])))
@@ -334,7 +336,7 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET /api/brant/v1/pur/purchase_commitments/{id}/deliveries", s.authenticated(read(s, cfg.PUR.GetCommitmentDeliveries, okView[purapi.CommitmentDeliveriesView])))
 	mux.Handle("GET /api/brant/v1/pur/purchase_commitment_changes/{id}", s.authenticated(read(s, cfg.PUR.GetCommitmentChange, okView[purapi.ChangeView])))
 	mux.Handle("GET /api/brant/v1/pur/purchase_commitments/{id}/changes", s.authenticated(s.commitmentChanges))
-	mux.Handle("GET /api/brant/v1/pur/allocation_reviews/{id}", s.authenticated(read(s, cfg.PUR.GetAllocationReview, okView[purapi.AllocationReviewView])))
+	mux.Handle("GET "+purReviews+"/{id}", s.authenticated(read(s, cfg.PUR.GetAllocationReview, okView[purapi.AllocationReviewView])))
 	mux.Handle("GET /api/brant/v1/pur/orders/{id}/allocation_reviews", s.authenticated(s.orderAllocationReviews))
 	if cfg.QLT != nil {
 		mux.Handle("GET "+qltInspections, s.authenticated(s.listInspections))

@@ -110,6 +110,9 @@ const (
 	// What an order reviewer decides of an issued commitment (the page 待我审批, owner 2026-12-22).
 	purChanges      = "/api/brant/v1/pur/purchase_commitment_changes"
 	purDispositions = "/api/brant/v1/pur/purchase_commitment_dispositions"
+	// The page 供需分配 (owner 2026-12-22): the allocation reviews across orders, and how far orders are allocated.
+	purReviews  = "/api/brant/v1/pur/allocation_reviews"
+	purCoverage = "/api/brant/v1/pur/order_coverage"
 )
 
 func (s *server) listPurchaseDrafts(w http.ResponseWriter, r *http.Request) {
@@ -177,6 +180,32 @@ func (s *server) listDispositions(w http.ResponseWriter, r *http.Request) {
 		if page, err = s.cfg.PUR.ListDispositions(r.Context(), purapi.DispositionListQuery{Status: p["status"], CommitmentID: p["commitment_id"],
 			OrderID: p["order_id"], After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listAllocationReviews(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[purReviews].params(r)
+	if err == nil {
+		var page purapi.AllocationReviewPage
+		if page, err = s.cfg.PUR.ListAllocationReviews(r.Context(), purapi.AllocationReviewListQuery{Status: p["status"], Cause: p["cause"],
+			OrderID: p["order_id"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+// orderCoverage answers GET /api/brant/v1/pur/order_coverage?order_id=<id>[&order_id=<id>...].
+func (s *server) orderCoverage(w http.ResponseWriter, r *http.Request) {
+	ids, err := repeatedParam(r, listRoutes[purCoverage].repeated)
+	if err == nil {
+		var v purapi.OrderCoverage
+		if v, err = s.cfg.PUR.OrderCoverage(r.Context(), purapi.OrderCoverageQuery{OrderIDs: ids}); err == nil {
+			writeJSON(w, http.StatusOK, okView(v))
 			return
 		}
 	}

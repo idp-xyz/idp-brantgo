@@ -30,6 +30,14 @@ type Orders interface {
 	OrderState(ctx context.Context, exec bentopg.Executor, orderID string) (trdapi.OrderState, error)
 }
 
+// OrderSightSet is the part of the port shipment_review.list uses: every order the caller reads, as
+// ResolveActiveOrders decides it (TRD OrderSightSetLookups, one statement of TRD's, asked before FUL's
+// transaction), so that the list's own query reads only the reviews of those orders. Without it the list
+// does not answer.
+type OrderSightSet interface {
+	ReadableOrderSet(ctx context.Context) (trdapi.ReadableOrderSet, error)
+}
+
 // boundRevision asks TRD's OrderRevisionRef v1 for the revision binding b names: the fact, or nil when
 // TRD shows the caller no such revision, the revision is not intact (Code) or its order hash is not
 // b's (a revision never changes: a different hash is not the revision the caller bound).

@@ -34,6 +34,21 @@ type OrderSight interface {
 	ReadableOrders(ctx context.Context, orderIDs []string) (map[string]bool, error)
 }
 
+// OrderSet is every order a caller reads: All, or the orders OrderIDs.
+type OrderSet struct {
+	All      bool
+	OrderIDs []string
+}
+
+// OrderSightSet is the part of the port allocation_review.list uses: every order the caller reads, as
+// ResolveOrders decides it (TRD OrderSightSetLookups, one statement of TRD's, asked before PUR's
+// transaction), so that the list's own query reads only the reviews of those orders. A review is not
+// shown at all to a caller who does not read its order, so there is nothing to judge row by row; without
+// the set the list does not answer.
+type OrderSightSet interface {
+	ReadableOrderSet(ctx context.Context) (OrderSet, error)
+}
+
 // Codes TRD answers about an order, which PUR passes on (error catalog: ORDER_NOT_ACTIVE,
 // ORDER_APPROVAL_REQUIRED and ORDER_APPROVAL_REVOKED list PUR; REFERENCE_STALE for an order at
 // another revision or hash than bound).

@@ -63,6 +63,10 @@ type (
 	OrderSnapshot = application.OrderSnapshot
 	OrderDelivery = application.OrderDelivery
 	OrderVerdict  = application.OrderVerdict
+	// OrderSightSet and OrderSet are the half of the port allocation_review.list uses: every order the
+	// caller reads (TRD OrderSightSetLookups).
+	OrderSightSet = application.OrderSightSet
+	OrderSet      = application.OrderSet
 )
 
 // Order codes TRD answers, which PUR passes on.

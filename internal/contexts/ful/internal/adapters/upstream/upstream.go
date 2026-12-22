@@ -5,6 +5,7 @@ package upstream
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -33,6 +34,21 @@ type TRD struct {
 
 func (t TRD) ResolveActiveOrders(ctx context.Context, ids []string) (map[string]trdapi.ActiveOrderFact, error) {
 	return t.Orders.ResolveActiveOrders(ctx, ids)
+}
+
+// ErrNoOrderSightSet is ReadableOrderSet's answer when the lookups it was given publish no
+// OrderSightSetLookups: nobody decided which orders the caller reads.
+var ErrNoOrderSightSet = errors.New("ful: TRD's lookups publish no readable order set (OrderSightSetLookups)")
+
+var _ application.OrderSightSet = TRD{}
+
+// ReadableOrderSet asks TRD's OrderSightSetLookups for every order the caller reads.
+func (t TRD) ReadableOrderSet(ctx context.Context) (trdapi.ReadableOrderSet, error) {
+	sets, ok := t.Orders.(trdapi.OrderSightSetLookups)
+	if !ok {
+		return trdapi.ReadableOrderSet{}, ErrNoOrderSightSet
+	}
+	return sets.ReadableOrderSet(ctx)
 }
 
 // ResolveOrderRevisions reads committed order revisions by (order, revision) (OrderRevisionRef v1,

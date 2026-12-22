@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -234,12 +233,12 @@ func TestS5RD35D40NewRevisionsSealTheirTermsAndEachRevisionReadsAsItWas(t *testi
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	ed := &client{t: t, base: srv.URL, token: is.token(q.tenant, "company.A", "editor", "human")}
-	status, body := ed.do("GET", "/api/brant/v1/trd/orders/"+id+"/snapshot", nil)
+	body := newSchemaProbe(t, ed).get("/api/brant/v1/trd/orders/{id}/snapshot", "/api/brant/v1/trd/orders/"+id+"/snapshot")
 	np, _ := body["notify_party"].(map[string]any)
 	lines, _ := body["lines"].([]any)
-	if status != http.StatusOK || np["country"] != "NL" || np["role"] != "notify" || len(lines) != 1 ||
+	if np["country"] != "NL" || np["role"] != "notify" || len(lines) != 1 ||
 		lines[0].(map[string]any)["cost_minor"] != "66000" || lines[0].(map[string]any)["price_basis_quantity"] != "1" {
-		t.Fatalf("order.snapshot.get over HTTP %d %v", status, body)
+		t.Fatalf("order.snapshot.get over HTTP %v", body)
 	}
 
 	// CNX's conclusion on the order: hq's country is PTY's now (DE), so none is entered for it.
