@@ -388,7 +388,25 @@ STL 没有已有的回答改变：两条按 ID 读取只是多了 schema。
 
 上面的有效期三个成员已随拉取请求 #42 于 2026-12-22T05:05:06Z 进入 `main`（合并提交 `093df72`）。
 
-**仍开着**：已冻结、待审核的修订过了有效期，列表与 `quote.ready` 都不说，提交审核与审核决定时才拒绝（`QUOTE_EXPIRED`）。没有独立评审。门禁与证据见 [34_QUOTE_LIST_EXPIRY_EVIDENCE](../09_IMPLEMENTATION_PLAN/34_QUOTE_LIST_EXPIRY_EVIDENCE/README.md) 与 [35_QUOTE_LIST_EXPIRED_FILTER_EVIDENCE](../09_IMPLEMENTATION_PLAN/35_QUOTE_LIST_EXPIRED_FILTER_EVIDENCE/README.md)。
+**仍开着**：已冻结、待审核的修订过了有效期，列表与 `quote.ready` 都不说，提交审核与审核决定时才拒绝（`QUOTE_EXPIRED`）。没有独立评审。门禁与证据见 [34_QUOTE_LIST_EXPIRY_EVIDENCE](../09_IMPLEMENTATION_PLAN/34_QUOTE_LIST_EXPIRY_EVIDENCE/README.md) 与 [35_QUOTE_LIST_EXPIRED_FILTER_EVIDENCE](../09_IMPLEMENTATION_PLAN/35_QUOTE_LIST_EXPIRED_FILTER_EVIDENCE/README.md)。只看已过期的过滤随拉取请求 #44（头提交 7c4cdd3，32 项检查全部成功）于 2026-12-22T05:45:46Z 进入 main（合并提交 d6d16d8，推送运行 50983896618 成功，16 项作业）。
+
+### 7.6 出运单证的读取（2026-12-22，档案 V1.35；本机分支 `ful/document-set-reads` 的 `851d9ee`，写入时不在 `main`）
+
+负责人 2026-12-22 同意的方案：“好，按方案做，看得到出运单就看得到单证”。此前从出运单找不到它的单证集，四条读取没有响应 schema，而且只有单证集自己的责任人与团队读得到。
+
+| 读取 | 变化 |
+|---|---|
+| `GET /ful/document_sets`（`ful.shipment_document_set.list`，权限 `ful.read`，记审计） | 新。过滤 `status`（draft、issued）、`shipment_id`、`order_id`、`customer_id`、`number`（任一单证的号）、`q`、`from`、`until`；`after`、`limit` 翻页。每项：单证集、出运单（号与状态）、订单与修订、客户、`documents`（每类现行的版本：草稿与已签发的，种类、版本、状态、号、时间）、`issue_count`、责任人、建立 |
+| `GET /ful/document_sets/{id}` | 200 响应 schema。视图多了 `status`、`shipment_number`、`shipment_status`、`customer_id`，每个版本多了 `bill_of_lading` 与 `certificate`（登记的外部单证写了什么） |
+| `GET /ful/document_sets/{id}/insurance` | 200 响应 schema |
+| `GET /ful/document_sets/{id}/documents/{kind}/versions/{version}/{language}` | 200 响应 schema；`content` 是渲染正文的字节（Base64，`contentEncoding`），每次读取核对 SHA-256 |
+| `GET /evd/files/{id}` | 200 响应 schema |
+
+- **谁看得到**：看得到出运单（或单证集）的人都读得到它的单证集、渲染正文与保险；命令的范围没有变，仍是单证集自己的责任人与团队；EVD 文件仍按 EVD 自己的规则。列表按同一条规则在查询里过滤，所以列表从不给出按 ID 读不到的单证集。
+- 列表按建立时间排，不说有没有差异（差异在读单证集时由服务端当场核对）；没有迁移、命令、权限或状态的变化。
+- 测试：`TestDocumentSetsAreSeenWithTheirShipment`（跟单、单证与无关的人；列表与三条读取一致；命令仍被拒绝）、`TestDocumentSetReadsAnswerWhatTheirSchemasSay`。
+
+**仍开着**：正文是纯文本，没有 PDF 版式。没有独立评审。门禁与证据见 [36_SHIPMENT_DOCUMENT_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/36_SHIPMENT_DOCUMENT_READS_EVIDENCE/README.md)。
 
 {{ec_queries}}
 
