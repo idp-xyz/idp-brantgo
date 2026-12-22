@@ -51,6 +51,7 @@ CST,cst.costing_context.list,GET /api/brant/v1/cst/costing_contexts,cst.read,是
 CST,cst.cost_scenario.list,GET /api/brant/v1/cst/cost_scenarios,cst.read,是
 CST,cst.cost_snapshot.list,GET /api/brant/v1/cst/cost_snapshots,cst.read,是
 CST,cst.cost_bom.list,GET /api/brant/v1/cst/cost_boms,cst.read,是
+CST,cst.cost_bom_substitution.list,GET /api/brant/v1/cst/cost_bom_substitutions,cst.read,是
 TRD,trd.acceptance.get,GET /api/brant/v1/trd/acceptances/{id},trd.read,是
 TRD,trd.customer_response.get,GET /api/brant/v1/trd/customer_responses/{id},trd.read,是
 TRD,trd.order.get,GET /api/brant/v1/trd/orders/{id},trd.read,是
@@ -76,6 +77,7 @@ TRD,trd.order.request_checks,—（进程内查询，TRD api，OrderRequestCheck
 TRD,trd.customer_response.list,GET /api/brant/v1/trd/customer_responses,trd.read,是
 TRD,trd.order.list,GET /api/brant/v1/trd/orders,trd.read,是
 TRD,trd.quote.list,GET /api/brant/v1/trd/quotes,trd.read,是
+TRD,trd.order_amendment.list,GET /api/brant/v1/trd/order_amendments,trd.read,是
 TRD,trd.quote.rfq_coverage,GET /api/brant/v1/trd/rfq_coverage,trd.read,是
 PUR,pur.allocation_review.get,GET /api/brant/v1/pur/allocation_reviews/{id},pur.read,是
 PUR,pur.allocation_review.list,GET /api/brant/v1/pur/orders/{id}/allocation_reviews,pur.read,是
@@ -89,6 +91,8 @@ PUR,pur.purchase_draft.get,GET /api/brant/v1/pur/purchase_drafts/{id},pur.read,�
 PUR,pur.supplier_delivery.get,GET /api/brant/v1/pur/supplier_deliveries/{id},pur.read,是
 PUR,pur.purchase_draft.list,GET /api/brant/v1/pur/purchase_drafts,pur.read,是
 PUR,pur.purchase_commitment.page,GET /api/brant/v1/pur/purchase_commitments,pur.read,是
+PUR,pur.purchase_commitment_change.page,GET /api/brant/v1/pur/purchase_commitment_changes,pur.read,是
+PUR,pur.purchase_commitment_disposition.page,GET /api/brant/v1/pur/purchase_commitment_dispositions,pur.read,是
 PUR,pur.supplier_delivery.page,GET /api/brant/v1/pur/supplier_deliveries,pur.read,是
 MFG,mfg.subcontract_order.list,GET /api/brant/v1/mfg/subcontracts,mfg.read,是
 MFG,mfg.subcontract_order.get,GET /api/brant/v1/mfg/subcontracts/{id},mfg.read,是
@@ -117,6 +121,7 @@ FUL,ful.booking.get,GET /api/brant/v1/ful/shipments/{id}/bookings,ful.read,是
 FUL,ful.commercial_release.list,GET /api/brant/v1/ful/shipments/{id}/commercial_releases,ful.read,是
 FUL,ful.shipment.list,GET /api/brant/v1/ful/shipments,ful.read,是
 FUL,ful.shipment_document_set.list,GET /api/brant/v1/ful/document_sets,ful.read,是
+FUL,ful.commercial_release.page,GET /api/brant/v1/ful/commercial_releases,ful.read,是
 STL,stl.application.get,GET /api/brant/v1/stl/applications/{id},stl.read,是
 STL,stl.charge.get,GET /api/brant/v1/stl/charges/{id},stl.read,是
 STL,stl.credit_decision.get,GET /api/brant/v1/stl/credit_decisions/{id},stl.read,是
@@ -185,3 +190,4 @@ AI,ai.proposal.get,GET /api/brant/v1/ai/proposals/{id},ai.read,是
 AI,ai.model_call.list,GET /api/brant/v1/ai/tasks/{id}/model_calls,ai.read,是
 AI,ai.execution_bundle.get,GET /api/brant/v1/ai/execution_bundles/{id}/{sha256},ai.read,是
 EXT,ext.plugins,GET /api/brant/v1/ext/plugins,ext.read,是
+AUTH,auth.permission.list,GET /api/brant/v1/auth/permissions,—（任何有效授权，只答调用者本人）,否
