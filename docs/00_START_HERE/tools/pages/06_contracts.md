@@ -430,6 +430,22 @@ STL 没有已有的回答改变：两条按 ID 读取只是多了 schema。
 
 **仍开着**：信用例外与额度申请的列表说不出调用者的审批档位够不够。没有独立评审。门禁与证据见 [37_PENDING_APPROVAL_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/37_PENDING_APPROVAL_READS_EVIDENCE/README.md)。它随拉取请求 #46（头提交 eed4155，32 项检查全部成功）于 2026-12-22T08:09:12Z 进入 main（合并提交 5a22e53；推送运行 51007399380 失败，16 项作业成功 14 项：竞态作业里 TestOnHTTP2AFailedWriteAfterTheRequestIsNotARequestNotSent 失败，汇总作业随之失败）；那次失败的原因与改正见 [38_PENDING_APPROVAL_READS_MAIN_EVIDENCE](../09_IMPLEMENTATION_PLAN/38_PENDING_APPROVAL_READS_MAIN_EVIDENCE/README.md)。
 
+### 7.8 采购条款的列表（2026-12-22，档案 V1.38；`03ee11f`，随拉取请求 #49 在 `main`）
+
+负责人 2026-12-22 的话：“然后给采购条款加列表接口”。此前采购条款只有按 ID 的读取，没有列表，页面列不出来供人选。
+
+| 读取 | 变化 |
+|---|---|
+| `GET /sup/purchase_terms`（`sup.purchase_terms.list`，`sup.read`，审计名 `purchase_terms.list`） | 新。过滤 `supplier_id`、`status`（最新修订的：`draft`、`active`、`superseded`、`retired`、`discarded`），分页 `after`、`limit`。每项：最新修订号与状态、现行修订 `active_revision`（没有为 0）、供应商、来源报盘及其修订、`validity_mode` 与有效期、行数、责任人 |
+| `GET /sup/purchase_terms/{id}` | 回答没有变；200 响应有了 schema |
+
+- 状态、供应商、来源、有效期和行数都是最新修订的；条款正在改版时状态是 `draft`，`active_revision` 仍指现行的那一版。草稿还没写的内容为空。
+- 列表不给价格，也不判断来源报盘现在是否还现行；随来源报盘有效的条款（`dependent_validity`）能不能用，由使用它的命令当时判定。
+- 可见范围没有放宽，列表和按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。
+- 测试：`TestPurchaseTermsListFollowsTheLatestRevisionAndTheDataScope`；按 ID 的读取的响应核对在 `internal/bootstrap/read_schema_integration_test.go`。
+
+**门禁**：代码 03ee11f 上 make check 0；集成 1096 个 bootstrap 测试（281＋270＋265＋280）与 222 个包退出 0（四个分片，墙钟 14m04s）；没有跑脚本化评测（没有改 AI 的产品代码）；没有独立评审。它随拉取请求 #49（头提交 03ee11f，32 项检查全部成功）于 2026-12-22T10:28:16Z 进入 main（合并提交 234b62b，推送运行 51034181209 成功，16 项作业）。证据见 [39_PURCHASE_TERMS_LIST_EVIDENCE](../09_IMPLEMENTATION_PLAN/39_PURCHASE_TERMS_LIST_EVIDENCE/README.md)。
+
 {{ec_queries}}
 
 ## 08 Go 进程内契约示意 {#s8}

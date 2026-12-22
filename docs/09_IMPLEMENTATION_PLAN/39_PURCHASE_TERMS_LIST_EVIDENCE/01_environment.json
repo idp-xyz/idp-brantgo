@@ -1,0 +1,75 @@
+{
+  "recorded_at": "2026-12-22T10:38:40Z",
+  "recorded_by": "The lead, who also wrote the code and ran the local gates.",
+  "archive_version": "1.38",
+  "archive_date": "2026-12-22",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20,
+    "go": "go version go1.26.8 linux/amd64"
+  },
+  "git": {
+    "branch": "main",
+    "code_commit": "03ee11f7681812416754a2148dae69ee483b3a22",
+    "tree": "234b62b1d4bb6292c7773e26d2dbc634b83708b1",
+    "on_main": true,
+    "pushed": true,
+    "repository": "idp-xyz/idp-brantgo",
+    "note": "the merge commit's tree is the code commit's tree"
+  },
+  "owner": "“然后给采购条款加列表接口” (2026-12-22)",
+  "contract": {
+    "sha256": "4e4bf3dcd5e132150e147a3b8b995702cb195fc73ab69b000818c1c30da6ef05",
+    "paths": 635,
+    "changed": "one path more: GET /api/brant/v1/sup/purchase_terms; GET /api/brant/v1/sup/purchase_terms/{id} has a 200 response schema"
+  },
+  "migrations": "none",
+  "gates": {
+    "local_on": "03ee11f",
+    "make_check": 0,
+    "integration": {
+      "exit": 0,
+      "bootstrap_tests": 1096,
+      "shards": [
+        281,
+        270,
+        265,
+        280
+      ],
+      "other_packages": 222,
+      "wall": "14m04s"
+    }
+  },
+  "reviews": "none",
+  "not_executed": [
+    "make ai-eval",
+    "make race (local)",
+    "make ai-eval-live",
+    "make eer-live",
+    "make load"
+  ],
+  "open": [
+    "the lists of credit decisions and limit requests do not say whether the caller's approval tier covers the amount"
+  ],
+  "source_manifest": {
+    "files": 1815,
+    "compared_with": "38 (31d0cd3)",
+    "changed": [
+      "internal/bootstrap/read_schema_integration_test.go",
+      "internal/bootstrap/sup_list_integration_test.go",
+      "internal/contexts/sup/api/api.go",
+      "internal/contexts/sup/api/lists.go",
+      "internal/contexts/sup/internal/adapters/postgres/lists.go",
+      "internal/contexts/sup/internal/application/application.go",
+      "internal/contexts/sup/internal/application/lists.go",
+      "internal/transport/httpapi/lists.go",
+      "internal/transport/httpapi/openapi.go",
+      "internal/transport/httpapi/server.go"
+    ],
+    "added": [],
+    "removed": []
+  }
+}

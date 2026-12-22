@@ -708,7 +708,7 @@
           ],
           "goPackage": "internal/contexts/sup/internal/domain/terms",
           "pythonSource": "t02_root／t02_revision（kind=purchase_terms）；A46 依附型与独立型",
-          "notes": "依附型条件同时要求原报价当前有效；独立型可引用历史原报价版本。"
+          "notes": "依附型条件同时要求原报价当前有效；独立型可引用历史原报价版本。 列表读取（档案 V1.38，代码 03ee11f，随拉取请求 #49 在 main；负责人 2026-12-22 的话：“然后给采购条款加列表接口”）：GET /sup/purchase_terms 列出最新修订的状态、来源报盘、有效期和现行修订；可见范围没有放宽，列表和按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。"
         },
         {
           "id": "SUP-AGG-LogisticsOffer",
