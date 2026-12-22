@@ -29,8 +29,9 @@ func MoveAccount(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, a 
 	}
 	for _, s := range a.Stages {
 		if _, err := exec.Exec(ctx, `INSERT INTO brant_stl.order_account_stage (tenant_id, company_id, order_id, order_revision, stage_id, seq,
-			stage_trigger, days, percent, amount_minor, release_control) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::numeric, $11)`,
-			t, c, a.OrderID, a.OrderRevision, s.StageID, s.Seq, s.Trigger, s.Days, s.Percent, s.Amount.MinorString(), s.ReleaseControl); err != nil {
+			stage_trigger, days, percent, amount_minor, release_control, instrument)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::numeric, $11, $12)`, t, c, a.OrderID, a.OrderRevision, s.StageID, s.Seq,
+			s.Trigger, s.Days, s.Percent, s.Amount.MinorString(), s.ReleaseControl, s.Instrument); err != nil {
 			return err
 		}
 	}

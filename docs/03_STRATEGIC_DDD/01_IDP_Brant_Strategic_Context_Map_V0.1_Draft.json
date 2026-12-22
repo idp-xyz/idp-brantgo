@@ -1607,7 +1607,7 @@
       "tier": "Core",
       "conditional": false,
       "role": "维护销售／采购结算单、业务应收应付、实际收付款、预收预付、核销与撤销核销、贷项、费用分配、订单经营结果，以及银行流水与结汇等资金记录。",
-      "scope": "SettlementStatement、Receivable、Payable、FundRecord、Application（核销）、CreditNote、ChargeAllocation、OrderResult、BankTransaction、FxConversion、OrderAccount（订单付款阶段与付款条件）、Charge（费用与费用分配）、期初余额。 S5R：资金冲销（fund.reverse）、第三方付款人核实（fund.verify_payer）、应付调整（payable_adjustment.request／confirm）与订单账户补建（order_account.open）。 S7-08：总账过账指令导出批次（gl_export.*）。 S8-01：短期出口信用保险的保单、买方信用限额与出运申报（credit_insurance.*、insurance_declaration.*），远期结汇合约（fx_forward.*）。",
+      "scope": "SettlementStatement、Receivable、Payable、FundRecord、Application（核销）、CreditNote、ChargeAllocation、OrderResult、BankTransaction、FxConversion、OrderAccount（订单付款阶段与付款条件）、Charge（费用与费用分配）、期初余额。 S5R：资金冲销（fund.reverse）、第三方付款人核实（fund.verify_payer）、应付调整（payable_adjustment.request／confirm）与订单账户补建（order_account.open）。 S7-08：总账过账指令导出批次（gl_export.*）。 S8-01：短期出口信用保险的保单、买方信用限额与出运申报（credit_insurance.*、insurance_declaration.*），远期结汇合约（fx_forward.*）。 S8-01：信用证的审证、改证与接受（letter_of_credit.*），信用证与托收下的交单、不符点与银行答复（presentation.*）。",
       "truth": "业务结算台账与核销关系；资金记录与银行核实状态；订单经营结果；合同付款条件满足状态（以守卫函数向 FUL 发布）；客户信用额度、信用占用与信用例外；登记的信用保险保单、买方信用限额、在保赊销与出运申报，登记的远期结汇合约及其余额（S8-01）。",
       "aggregates": [
         "SettlementStatement",
@@ -1621,7 +1621,9 @@
         "CreditInsurancePolicy",
         "InsuredBuyerLimit",
         "InsuranceDeclaration",
-        "FxForward"
+        "FxForward",
+        "LetterOfCredit",
+        "Presentation"
       ],
       "commands": [
         "settlement.confirm",
@@ -1666,7 +1668,20 @@
         "insurance_declaration.dismiss",
         "fx_forward.record",
         "fx_forward.assign_orders",
-        "fx_forward.close_out"
+        "fx_forward.close_out",
+        "letter_of_credit.record",
+        "letter_of_credit.review",
+        "letter_of_credit.request_amendment",
+        "letter_of_credit.record_amendment",
+        "letter_of_credit.accept",
+        "letter_of_credit.reject_amendment",
+        "letter_of_credit.close",
+        "presentation.prepare",
+        "presentation.present",
+        "presentation.record_response",
+        "presentation.resolve_discrepancy",
+        "presentation.record_undertaking",
+        "presentation.cancel"
       ],
       "facts": [
         "SettlementConfirmed",
@@ -1704,7 +1719,20 @@
         "InsuranceDeclarationDismissed",
         "FxForwardRecorded",
         "FxForwardOrdersAssigned",
-        "FxForwardClosedOut"
+        "FxForwardClosedOut",
+        "LetterOfCreditRecorded",
+        "LetterOfCreditReviewed",
+        "LetterOfCreditAmendmentRequested",
+        "LetterOfCreditAmendmentRecorded",
+        "LetterOfCreditAccepted",
+        "LetterOfCreditAmendmentRejected",
+        "LetterOfCreditClosed",
+        "PresentationPrepared",
+        "PresentationPresented",
+        "PresentationResponseRecorded",
+        "PresentationDiscrepancyResolved",
+        "PresentationUndertakingRecorded",
+        "PresentationCancelled"
       ],
       "queries": [
         {
@@ -1974,6 +2002,30 @@
         {
           "name": "stl.fx_forward.get",
           "route": "GET /api/brant/v1/stl/fx_forwards/{id}",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.letter_of_credit.list",
+          "route": "GET /api/brant/v1/stl/letters_of_credit",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.letter_of_credit.get",
+          "route": "GET /api/brant/v1/stl/letters_of_credit/{id}",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.presentation.list",
+          "route": "GET /api/brant/v1/stl/presentations",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.presentation.get",
+          "route": "GET /api/brant/v1/stl/presentations/{id}",
           "permission": "stl.read",
           "audited": true
         }
@@ -2794,8 +2846,8 @@
       "frm": "FUL",
       "to": "STL",
       "pattern": "Customer / Supplier",
-      "fact": "已确认出运明细（销售结算来源）；已装柜的拼柜装载单及各出运单的装柜实测（整柜费用的分摊依据，S7-05）；出运确认（在保赊销的出运申报义务，S8-01）",
-      "contract": "ShipmentLineRef v1、ConsolidationLoadRef v1（S7-05：一份已装柜的拼柜装载单及其版本、柜型与柜号、装柜时间、是否有未结复核，以及每张成员出运单与其订单修订、实测 CBM、毛重、净重、箱数，件数只在同一计量单位时给出；charge.allocate 按装载单分摊时在 STL 的事务之前读取，调用者看不到或未装柜的不作答；实测数据装柜后不再改变，不需守卫锁）、ShipmentConfirmed v1（S8-01：收件箱消费方 stl.insurance_declaration，只取出运单 ID；在保的赊销额已由 CreditInsuranceGuard v1 在 FUL 的确认事务里写下）",
+      "fact": "已确认出运明细（销售结算来源）；已装柜的拼柜装载单及各出运单的装柜实测（整柜费用的分摊依据，S7-05）；出运确认（在保赊销的出运申报义务，S8-01）；一张出运单已签发的单证与其数据（交单，S8-01）",
+      "contract": "ShipmentLineRef v1、ConsolidationLoadRef v1（S7-05：一份已装柜的拼柜装载单及其版本、柜型与柜号、装柜时间、是否有未结复核，以及每张成员出运单与其订单修订、实测 CBM、毛重、净重、箱数，件数只在同一计量单位时给出；charge.allocate 按装载单分摊时在 STL 的事务之前读取，调用者看不到或未装柜的不作答；实测数据装柜后不再改变，不需守卫锁）、ShipmentConfirmed v1（S8-01：收件箱消费方 stl.insurance_declaration，只取出运单 ID；在保的赊销额已由 CreditInsuranceGuard v1 在 FUL 的确认事务里写下）、ShipmentDocumentRef v1（S8-01：一张出运单的状态与订单修订，单证集每种单证已签发的版本、编号与内容 SHA-256，商业发票的币种与应付金额，提单的装船日与装卸港；presentation.prepare 与 presentation.resolve_discrepancy 在 STL 的事务之前读取，不加锁：已签发的版本不再改变，被取代的版本在下一次读取时答 REFERENCE_STALE）",
       "authority": "FUL",
       "risk": "同一出运明细重复结算",
       "contractStatus": "DESIGN",
@@ -2819,7 +2871,7 @@
       "to": "STL",
       "pattern": "OHS",
       "fact": "订单商业快照与付款计划（不生成应收）",
-      "contract": "OrderCommercialSnapshot v1（草稿与生效订单；付款阶段、金额与信用部分）；订单行的封存核价成本 CostMinor（未承诺行的预计成本，S5R-D33）与订单修订的 Incoterm（费用承担核对，S5R-D24，经 OrderRevisionRef v1）；订单条款自 S7-03 起含 DeliveryTolerance 与 OverShipmentAllowanceMinor（溢装增量的最坏情形金额，仅在大于 0 时给出；credit.reserve 与结转按信用部分加该金额占用）；OrderSightSetLookups（进程内查找 ReadableOrderSet：调用者读得到的订单作为一个集合——数据范围是公司时答“全部”，否则答所属报价的所有人在调用者数据范围之内（本人或本团队）的订单 ID；判定与 OrderSightLookups 逐单回答的、OrderCommercialSnapshot v1 的查找回答哪些订单的相同——有效授权、订单所属报价在调用者数据范围之内——在 TRD 的一条语句里以 TRD 的 executor 计算，不加锁，在 STL 的事务之前问；STL 的 order_result.list 把这个集合放进自己的查询，STL 的端口不给它时读取失败（不退回逐行判定）；草稿订单也在集合里，草稿没有经营结果行；没有 HTTP 路由；档案 V1.32，本机分支 ui/ui-reads-d，写入时不在 main）；S8-01：fx_forward.record 与 fx_forward.assign_orders 用同一查找确认所套保的订单对调用者可见、币种是合约卖出的币种，不加锁",
+      "contract": "OrderCommercialSnapshot v1（草稿与生效订单；付款阶段、金额与信用部分；S8-01 起付款阶段含可选的 instrument：信用证、付款交单或承兑交单，缺省为电汇，信用证审证另读订单修订的 Incoterm、指定地点与交付要求）；订单行的封存核价成本 CostMinor（未承诺行的预计成本，S5R-D33）与订单修订的 Incoterm（费用承担核对，S5R-D24，经 OrderRevisionRef v1）；订单条款自 S7-03 起含 DeliveryTolerance 与 OverShipmentAllowanceMinor（溢装增量的最坏情形金额，仅在大于 0 时给出；credit.reserve 与结转按信用部分加该金额占用）；OrderSightSetLookups（进程内查找 ReadableOrderSet：调用者读得到的订单作为一个集合——数据范围是公司时答“全部”，否则答所属报价的所有人在调用者数据范围之内（本人或本团队）的订单 ID；判定与 OrderSightLookups 逐单回答的、OrderCommercialSnapshot v1 的查找回答哪些订单的相同——有效授权、订单所属报价在调用者数据范围之内——在 TRD 的一条语句里以 TRD 的 executor 计算，不加锁，在 STL 的事务之前问；STL 的 order_result.list 把这个集合放进自己的查询，STL 的端口不给它时读取失败（不退回逐行判定）；草稿订单也在集合里，草稿没有经营结果行；没有 HTTP 路由；档案 V1.32，本机分支 ui/ui-reads-d，写入时不在 main）；S8-01：fx_forward.record 与 fx_forward.assign_orders 用同一查找确认所套保的订单对调用者可见、币种是合约卖出的币种，不加锁",
       "authority": "TRD",
       "risk": "付款计划被当作应收或到账",
       "contractStatus": "DESIGN",
@@ -2974,10 +3026,10 @@
       "frm": "STL",
       "to": "FUL",
       "pattern": "Customer／Supplier（守卫函数）",
-      "fact": "合同付款条件满足状态（如出运前尾款已到账并核销）；apparel 出运把某行带过订购量时，该溢装增量是否被订单的信用占用覆盖（S7-03，ADR-BR-EXT-007）；按买方信用限额赊销的订单，出运时保单与限额是否有效、账期是否过长、在保未付是否超出批准额（S8-01，CN-M06）",
-      "contract": "PaymentConditionGuard v1、OverShipmentCreditGuard v1（brant_stl.guard_over_shipment_credit_v1：订单的信用占用行 FOR SHARE，答 covered／missing／expired／insufficient；仅 shipment.confirm 在确认量超过订购量时调用，排在 PaymentConditionGuard v1 之后，未覆盖答 COMMERCIAL_RELEASE_BLOCKED；commercial_release.evaluate 不调用；S7-03，stl/000011）、CreditInsuranceGuard v1（brant_stl.guard_credit_insurance_v1：保单行 FOR SHARE、买方信用限额行 FOR NO KEY UPDATE；shipment 范围的 commercial_release.evaluate、付款条件例外的批准与 shipment.confirm 都在 PaymentConditionGuard v1 之后调用，documents 范围不调用；FUL 给出本单其他已确认出运与本次出运的应付价值，口径与 ShipmentLineRef v1 相同；订单不按买方信用限额赊销时答 not_insured，不留证据、不改变行为；不满足答 COMMERCIAL_RELEASE_BLOCKED，付款条件例外不能代替；确认时由该函数写下本次出运在限额下的赊销额；S8-01，stl/000018）",
+      "fact": "合同付款条件满足状态（如出运前尾款已到账并核销）；apparel 出运把某行带过订购量时，该溢装增量是否被订单的信用占用覆盖（S7-03，ADR-BR-EXT-007）；按买方信用限额赊销的订单，出运时保单与限额是否有效、账期是否过长、在保未付是否超出批准额（S8-01，CN-M06）；按信用证或付款交单付款的阶段对一张出运单是否满足（S8-01）",
+      "contract": "PaymentConditionGuard v2（S8-01，brant_stl.guard_payment_condition_v2，stl/000020：参数比 v1 多出运单，回答比 v1 多付款方式、由信用证或交单担保的金额、它们的 ID 与交单所用提单的版本；没有这类阶段的订单与 v1 的回答相同。shipment 范围要求已接受、当日未过期的信用证覆盖未付部分，documents 范围要求该出运单有效且没有未解决不符点的交单，尚未交给银行的不得过最后交单日，FUL 放出的提单须是所答的版本；依次对订单账户、覆盖该订单的信用证与该出运单的交单 FOR SHARE；FUL 自 S8-01 起调用 v2）、PaymentConditionGuard v1（保留）、OverShipmentCreditGuard v1（brant_stl.guard_over_shipment_credit_v1：订单的信用占用行 FOR SHARE，答 covered／missing／expired／insufficient；仅 shipment.confirm 在确认量超过订购量时调用，排在 PaymentConditionGuard 之后，未覆盖答 COMMERCIAL_RELEASE_BLOCKED；commercial_release.evaluate 不调用；S7-03，stl/000011）、CreditInsuranceGuard v1（brant_stl.guard_credit_insurance_v1：保单行 FOR SHARE、买方信用限额行 FOR NO KEY UPDATE；shipment 范围的 commercial_release.evaluate、付款条件例外的批准与 shipment.confirm 都在 PaymentConditionGuard 之后调用，documents 范围不调用；FUL 给出本单其他已确认出运与本次出运的应付价值，口径与 ShipmentLineRef v1 相同；订单不按买方信用限额赊销时答 not_insured，不留证据、不改变行为；不满足答 COMMERCIAL_RELEASE_BLOCKED，付款条件例外不能代替；确认时由该函数写下本次出运在限额下的赊销额；S8-01，stl/000018）",
       "authority": "STL",
-      "risk": "撤销核销或退汇后仍放单；借溢装绕过信用控制；预付订单没有信用占用，不能溢装出运；买方信用限额被撤销、降低或用尽后仍按赊销出运",
+      "risk": "撤销核销或退汇后仍放单；借溢装绕过信用控制；预付订单没有信用占用，不能溢装出运；买方信用限额被撤销、降低或用尽后仍按赊销出运；信用证的不符点未解决仍放单（S8-01）",
       "contractStatus": "DESIGN",
       "guardLock": true
     },

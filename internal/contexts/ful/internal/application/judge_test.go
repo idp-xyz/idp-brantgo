@@ -37,6 +37,7 @@ type guards struct {
 	complied []cnxapi.OrderBinding
 	screened []string
 	paid     []int64
+	paidFor  []string // the shipments
 	guarded  []trdapi.OrderBinding
 	// STL's answer on the credit insurance (S8-01), and what it was asked
 	insurance stlapi.CreditInsuranceVerdict
@@ -93,7 +94,7 @@ func (g *guards) GuardExportLicense(context.Context, bentopg.Executor, string, t
 	return g.license, nil
 }
 func (g *guards) GuardPaymentCondition(_ context.Context, _ bentopg.Executor, q stlapi.PaymentQuery) (stlapi.PaymentVerdict, error) {
-	g.calls, g.paid = append(g.calls, "stl."+q.Scope), append(g.paid, q.OrderRevision)
+	g.calls, g.paid, g.paidFor = append(g.calls, "stl."+q.Scope), append(g.paid, q.OrderRevision), append(g.paidFor, q.ShipmentID)
 	v := g.payment
 	v.Query = q
 	return v, nil
@@ -280,6 +281,31 @@ func TestJudgeAsksTheCreditInsurance(t *testing.T) {
 	g.insurance = stlapi.CreditInsuranceVerdict{Status: stlapi.CreditOwnRisk, InsuredLimitID: "bl.1"}
 	if j = judged(t, g, sh, release.ScopeShipment, nil); j.failure != nil || !slices.ContainsFunc(j.entries, named) {
 		t.Fatalf("own risk: %v %+v", j.failure, j.entries)
+	}
+}
+
+// S8-01: STL judges the payment condition for the shipment, before and after its confirmation, and the release binds the
+// letters of credit and presentations the answer stands on; an answer without an instrument binds none.
+func TestJudgeAsksThePaymentConditionForTheShipment(t *testing.T) {
+	g := clearGuards()
+	if j := judged(t, g, shipmentOf(shipment.StatusPrepared), release.ScopeShipment, nil); !slices.Equal(g.paidFor, []string{"shipment.1"}) ||
+		j.bindings.Payment.SecuredMinor != "" || j.bindings.Payment.LetterOfCreditIDs != nil || j.bindings.Payment.PresentationIDs != nil {
+		t.Fatalf("%v %+v", g.paidFor, j.bindings.Payment)
+	}
+	g = amendedGuards()
+	g.payment.AppliedMinor, g.payment.SecuredMinor = "28800", "67200"
+	g.payment.LetterOfCreditIDs, g.payment.PresentationIDs, g.payment.BillOfLadingVersions = []string{"lc.1"}, []string{"pres.1"}, []int64{2}
+	j := judgedRelease(t, g, &releaseRootsOf{existing: shipmentOf(shipment.StatusConfirmed), confirmation: consumedShipmentRelease(t)}, release.ScopeDocuments)
+	if b := j.bindings.Payment; j.failure != nil || !slices.Equal(g.paidFor, []string{"shipment.1"}) || b.SecuredMinor != "67200" ||
+		!slices.Equal(b.LetterOfCreditIDs, []string{"lc.1"}) || !slices.Equal(b.PresentationIDs, []string{"pres.1"}) || !slices.Equal(j.payment.BillsOfLading, []int64{2}) {
+		t.Fatalf("%v %v %+v", j.failure, g.paidFor, b)
+	}
+	g.payment.Status, g.payment.Reason, g.payment.Code = stlapi.PaymentBlocked, stlapi.PaymentDiscrepancyOpen, stlapi.CodeCommercialReleaseBlocked
+	g.payment.StageID, g.payment.StageInstrument = "P2", "letter_of_credit"
+	j = judgedRelease(t, g, &releaseRootsOf{existing: shipmentOf(shipment.StatusConfirmed), confirmation: consumedShipmentRelease(t)}, release.ScopeDocuments)
+	if codeOf(j.failure) != api.CodeCommercialReleaseBlocked || j.guard != shipment.GuardPaymentCondition ||
+		!strings.Contains(j.failure.Fields[0].Reason, "Presentation pres.1 of the shipment has a discrepancy") {
+		t.Fatalf("%v %s", j.failure, j.guard)
 	}
 }
 

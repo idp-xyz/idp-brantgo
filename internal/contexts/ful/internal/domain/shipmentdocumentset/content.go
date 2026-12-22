@@ -95,13 +95,15 @@ type TermsContent struct {
 	Payments      []StageContent `json:"payments"`
 }
 
-// StageContent is one payment stage.
+// StageContent is one payment stage; Instrument is what the customer pays it by when it is not a
+// remittance (S8-01), omitted otherwise.
 type StageContent struct {
-	StageID  string `json:"stage_id"`
-	Percent  string `json:"percent"`
-	Trigger  string `json:"trigger"`
-	Days     int    `json:"days"`
-	DayBasis string `json:"day_basis"`
+	StageID    string `json:"stage_id"`
+	Percent    string `json:"percent"`
+	Trigger    string `json:"trigger"`
+	Days       int    `json:"days"`
+	DayBasis   string `json:"day_basis"`
+	Instrument string `json:"instrument,omitempty"`
 }
 
 // CurrencyContent is the order currency: its code (the POL currency's ID), revision and minor units.
@@ -272,11 +274,12 @@ type Address struct {
 
 // Stage is a payment stage of the order's current revision.
 type Stage struct {
-	StageID  string
-	Percent  string
-	Trigger  string
-	Days     int
-	DayBasis string
+	StageID    string
+	Percent    string
+	Trigger    string
+	Days       int
+	DayBasis   string
+	Instrument string
 }
 
 // OrderFacts is what TRD shows of the order revision the shipment binds (OrderRevisionRef v1,

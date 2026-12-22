@@ -151,6 +151,83 @@ func TestPaymentConditionAndItsException(t *testing.T) {
 	}
 }
 
+// S8-01: a stage paid by letter of credit or against documents is judged by STL's guard v2. What an instrument secures is not
+// short; a letter of credit that does not cover the shipment is money that is short, which an exception covers; a presentation
+// that is missing, late or refused, or has a discrepancy open, is never excepted. Until it is paid the bank gets the original
+// bill of lading in the version that was presented. A payment condition without an instrument is recorded as it always was.
+func TestPaymentConditionOfAnInstrument(t *testing.T) {
+	short := unpaid()
+	short.Reason, short.StageInstrument, short.StageTrigger, short.StageAppliedMinor = "letter_of_credit_insufficient", "letter_of_credit", "after_shipment", "0"
+	short.AppliedMinor, short.SecuredMinor, short.LettersOfCredit = "28800", "67000", []string{"lc.1", "lc.2"}
+	short.Why = "Letter of credit lc.1, lc.2 does not give enough"
+	if short.ScopeShortfall().String() != "200" {
+		t.Fatalf("shortfall %s", short.ScopeShortfall())
+	}
+	r := evaluated(t, blocked(shipment.CodeCommercialReleaseBlocked))
+	e, _, err := r.CheckPayment(short, t0, "/x")
+	if rej, _ := kernel.AsRejection(err); rej == nil || rej.Code != shipment.CodeCommercialReleaseBlocked || rej.Fields[0].Reason != short.Why {
+		t.Fatal(err)
+	}
+	if e.Value != "blocked/letter_of_credit_insufficient/r2/USD/applied=28800/required=96000/stage=P2/shortfall=200/secured=67000/letters_of_credit=lc.1,lc.2/presentations=" {
+		t.Fatal(e.Value)
+	}
+	if _, err = r.GrantException(exceptionRequest(r), nil, short, nil, manager); err != nil {
+		t.Fatal(err)
+	}
+	if _, x, err := r.CheckPayment(short, t0.Add(time.Hour), "/x"); err != nil || x != 1 {
+		t.Fatalf("covered %d %v", x, err)
+	}
+	for reason, want := range map[string]string{"letter_of_credit_missing": "OK", "letter_of_credit_not_accepted": "OK", "letter_of_credit_late": "OK",
+		"presentation_missing": shipment.CodeCommercialReleaseBlocked, "presentation_refused": shipment.CodeCommercialReleaseBlocked,
+		"presentation_late": shipment.CodeCommercialReleaseBlocked, "discrepancy_open": shipment.CodeCommercialReleaseBlocked} {
+		p := short
+		p.Reason = reason
+		fresh := evaluated(t, blocked(shipment.CodeCommercialReleaseBlocked))
+		if _, err := fresh.GrantException(exceptionRequest(fresh), nil, p, nil, manager); code(err) != want {
+			t.Errorf("%s: %v", reason, err)
+		}
+		if _, x, err := r.CheckPayment(p, t0.Add(time.Hour), "/x"); code(err) != want {
+			t.Errorf("an exception granted for the letter of credit and %s: %d %v", reason, x, err)
+		}
+	}
+
+	bank := paid()
+	bank.AppliedMinor, bank.SecuredMinor, bank.Presentations = "28800", "67200", []string{"pres.1"}
+	if e, _, err := r.CheckPayment(bank, t0, "/x"); err != nil || e.Value != "satisfied//r2/USD/applied=28800/required=96000/secured=67200/letters_of_credit=/presentations=pres.1" {
+		t.Fatalf("documents to the bank %+v %v", e, err)
+	}
+	if err := bank.CheckKind(KindOriginalBL); err != nil {
+		t.Fatal(err)
+	}
+	if rej, _ := kernel.AsRejection(bank.CheckKind(KindTelexRelease)); rej == nil || rej.Code != shipment.CodeCommercialReleaseBlocked || rej.Fields[0].Path != "/args/release_kind" {
+		t.Fatal("a telex release before the bank paid")
+	}
+	if err := bank.CheckLading(2); err != nil {
+		t.Fatalf("no bill of lading was presented: %v", err)
+	}
+	bank.BillsOfLading = []int64{1}
+	if err := bank.CheckLading(1); err != nil {
+		t.Fatal(err)
+	}
+	if rej, _ := kernel.AsRejection(bank.CheckLading(2)); rej == nil || rej.Code != shipment.CodeCommercialReleaseBlocked || rej.Fields[0].Path != "/args/shipment_id" ||
+		rej.Fields[0].Reason != "Presentation pres.1 holds version 1 of the bill of lading, and version 2 is issued now: cancel it and prepare it anew" {
+		t.Fatalf("another bill of lading than the one presented: %v", bank.CheckLading(2))
+	}
+	bank.AppliedMinor, bank.SecuredMinor = "96000", "0"
+	if err := bank.CheckKind(KindTelexRelease); err != nil {
+		t.Fatal(err)
+	}
+	if err := bank.CheckLading(2); err != nil {
+		t.Fatal(err)
+	}
+	if err := paid().CheckKind(KindTelexRelease); err != nil {
+		t.Fatal(err)
+	}
+	if err := paid().CheckLading(2); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // FUL-INV-002, BT13, role template credit_manager: an exception grants a blocked release for one
 // unpaid stage exactly as STL states it, by a human, and never when another guard is unmet — that
 // guard's own code refuses it.

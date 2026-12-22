@@ -355,7 +355,7 @@ func TestReceivableUnapplyWaitsForTheGuard(t *testing.T) {
 				close(held)
 				return err
 			}
-			v, err := stlapi.ScanPaymentCondition(q, exec.QueryRow(ctx, stlapi.PaymentConditionSQL, stlapi.PaymentConditionArgs(q)...).Scan)
+			v, err := paymentConditions(ctx, exec, q)
 			judged <- v
 			close(held)
 			<-release

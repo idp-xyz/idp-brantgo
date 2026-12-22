@@ -270,8 +270,9 @@ func InsertAccount(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, 
 	}
 	for _, s := range a.Stages {
 		if _, err := exec.Exec(ctx, `INSERT INTO brant_stl.order_account_stage (tenant_id, company_id, order_id, order_revision, stage_id, seq,
-			stage_trigger, days, percent, amount_minor, release_control) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::numeric, $11)`,
-			t, c, a.OrderID, a.OrderRevision, s.StageID, s.Seq, s.Trigger, s.Days, s.Percent, s.Amount.MinorString(), s.ReleaseControl); err != nil {
+			stage_trigger, days, percent, amount_minor, release_control, instrument)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::numeric, $11, $12)`, t, c, a.OrderID, a.OrderRevision, s.StageID, s.Seq,
+			s.Trigger, s.Days, s.Percent, s.Amount.MinorString(), s.ReleaseControl, s.Instrument); err != nil {
 			return err
 		}
 	}
@@ -312,7 +313,7 @@ func loadStages(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, acc
 	for i, a := range accounts {
 		orders[i], revisions[i], at[a.OrderID] = a.OrderID, a.OrderRevision, a
 	}
-	rows, err := exec.Query(ctx, `SELECT s.order_id, s.stage_id, s.seq, s.stage_trigger, s.days, s.percent, s.amount_minor::text, s.release_control
+	rows, err := exec.Query(ctx, `SELECT s.order_id, s.stage_id, s.seq, s.stage_trigger, s.days, s.percent, s.amount_minor::text, s.release_control, s.instrument
 		FROM brant_stl.order_account_stage s JOIN unnest($3::text[], $4::bigint[]) AS a(order_id, order_revision)
 			ON s.order_id = a.order_id AND s.order_revision = a.order_revision
 		WHERE s.tenant_id = $1 AND s.company_id = $2 ORDER BY s.order_id, s.seq`, t, c, orders, revisions)
@@ -322,7 +323,7 @@ func loadStages(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, acc
 	_, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
 		var s oa.Stage
 		var order, amount string
-		if err := row.Scan(&order, &s.StageID, &s.Seq, &s.Trigger, &s.Days, &s.Percent, &amount, &s.ReleaseControl); err != nil {
+		if err := row.Scan(&order, &s.StageID, &s.Seq, &s.Trigger, &s.Days, &s.Percent, &amount, &s.ReleaseControl, &s.Instrument); err != nil {
 			return struct{}{}, err
 		}
 		var err error

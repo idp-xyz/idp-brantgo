@@ -105,7 +105,7 @@ func (q *trdWorld) reviewGuard(order string, revision int64) stlapi.PaymentVerdi
 	query := stlapi.PaymentQuery{OrderID: order, OrderRevision: revision, Scope: stlapi.ScopeShipment, At: time.Now()}
 	q.must(q.inTRD(func(ctx context.Context, exec bentopg.Executor) error {
 		var err error
-		v, err = stlapi.ScanPaymentCondition(query, exec.QueryRow(ctx, stlapi.PaymentConditionSQL, stlapi.PaymentConditionArgs(query)...).Scan)
+		v, err = paymentConditions(ctx, exec, query)
 		return err
 	}))
 	return v

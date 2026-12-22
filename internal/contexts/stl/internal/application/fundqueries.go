@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"time"
 
@@ -170,6 +171,27 @@ func conditionView(v oa.Verdict) api.ConditionView {
 	return c
 }
 
+// conditionOf is a's payment condition for scope release. A letter of credit covers the order as PaymentConditionGuard v2 says
+// it of a shipment that drew nothing yet. The documents that a letter of credit or a collection pays for leave by the
+// presentation of their own shipment, so the order has a condition of its own only on what is paid by remittance:
+// per_shipment once that is paid.
+func conditionOf(ctx context.Context, exec bentopg.Executor, a *oa.Account, release string, applied map[string]kernel.Money, now time.Time) (api.ConditionView, error) {
+	c := conditionView(oa.Condition(a, a.OrderRevision, release, applied, now))
+	if !slices.ContainsFunc(a.Stages, func(s oa.Stage) bool { return oa.Presented(release, s) }) {
+		return c, nil
+	}
+	if release == oa.ScopeDocuments {
+		if c.Status == oa.Satisfied {
+			c.Status = api.ConditionPerShipment
+		}
+		return c, nil
+	}
+	q := api.PaymentQuery{OrderID: a.OrderID, OrderRevision: a.OrderRevision, Scope: release, At: now}
+	v, err := api.ScanPaymentConditionV2(q, exec.QueryRow(ctx, api.PaymentConditionSQLV2, api.PaymentConditionArgsV2(q)...).Scan)
+	return api.ConditionView{Scope: release, Status: v.Status, Reason: v.Reason, RequiredMinor: v.RequiredMinor, AppliedMinor: v.AppliedMinor,
+		SecuredMinor: v.SecuredMinor, StageID: v.StageID, ShortfallMinor: v.ShortfallMinor, LetterOfCreditIDs: v.LetterOfCreditIDs}, err
+}
+
 // GetOrderAccount returns an order account with its payment condition per scope now
 // (order_account.get).
 func (s Service) GetOrderAccount(ctx context.Context, orderID string) (api.OrderAccountView, error) {
@@ -200,7 +222,11 @@ func (s Service) GetOrderAccount(ctx context.Context, orderID string) (api.Order
 			}
 		}
 		for _, release := range []string{oa.ScopeShipment, oa.ScopeDocuments} {
-			v.Conditions = append(v.Conditions, conditionView(oa.Condition(a, a.OrderRevision, release, applied, now)))
+			c, err := conditionOf(ctx, exec, a, release, applied, now)
+			if err != nil {
+				return err
+			}
+			v.Conditions = append(v.Conditions, c)
 		}
 		return nil
 	})

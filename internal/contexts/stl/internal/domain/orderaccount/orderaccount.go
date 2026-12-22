@@ -8,7 +8,8 @@
 // scope documents needs those and every post-shipment stage under document control (D-5). The
 // payment plan is not money received (MD-37): only applied receipts count, and an unexplained
 // difference never does, because applications cannot use it (fundrecord.Available).
-// PaymentConditionGuard v1 is the SQL form of Condition (migrations/stl/000002).
+// PaymentConditionGuard v1 is the SQL form of Condition (migrations/stl/000002). A stage that a letter of credit or documents
+// against payment pay (S8-01) is not Condition's: PaymentConditionGuard v2 (migrations/stl/000020) judges it with the shipment.
 package orderaccount
 
 import (
@@ -25,6 +26,13 @@ const (
 	TriggerAfterShipment  = "after_shipment"
 	TriggerAfterInvoice   = "after_invoice"
 	ReleaseDocuments      = "documents"
+)
+
+// What a customer pays a stage by besides a remittance, which is "" (POL PaymentStage, S8-01).
+const (
+	InstrumentLetterOfCredit             = "letter_of_credit"
+	InstrumentDocumentsAgainstPayment    = "documents_against_payment"
+	InstrumentDocumentsAgainstAcceptance = "documents_against_acceptance"
 )
 
 // Scopes of a payment condition (S5-07; FUL CommercialRelease scopes).
@@ -52,6 +60,7 @@ type Stage struct {
 	Percent        string
 	Amount         kernel.Money
 	ReleaseControl string
+	Instrument     string
 }
 
 // Account is the root of STL-AGG-OrderAccount.
@@ -96,9 +105,17 @@ func validTrigger(t string) bool {
 	return false
 }
 
+func validInstrument(s string) bool {
+	switch s {
+	case "", InstrumentLetterOfCredit, InstrumentDocumentsAgainstPayment, InstrumentDocumentsAgainstAcceptance:
+		return true
+	}
+	return false
+}
+
 // Open is order_account.open's rule: an account of an order revision with at least one stage, each
-// with a known trigger and release control, a non-negative amount in the order currency and an ID
-// of its own.
+// with a known trigger, release control and instrument, a non-negative amount in the order currency
+// and an ID of its own.
 func Open(orderID string, revision int64, hash, party string, currencyRevision int64, stages []Stage, by fundrecord.Act, team string) (*Account, error) {
 	if err := checkStages(stages); err != nil {
 		return nil, err
@@ -118,7 +135,7 @@ func checkStages(stages []Stage) error {
 		switch {
 		case seen[s.StageID] || !kernel.ValidIdentifier(s.StageID):
 			return kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", "TRD's payment stage IDs are not distinct identifiers")
-		case !validTrigger(s.Trigger) || (s.ReleaseControl != "" && s.ReleaseControl != ReleaseDocuments) || s.Days < 0:
+		case !validTrigger(s.Trigger) || (s.ReleaseControl != "" && s.ReleaseControl != ReleaseDocuments) || !validInstrument(s.Instrument) || s.Days < 0:
 			return kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", "TRD's payment stage "+s.StageID+" is not one STL knows")
 		case s.Amount.Currency() != c || s.Amount.Sign() < 0:
 			return kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", "TRD's payment stage "+s.StageID+" has no amount")
@@ -138,6 +155,13 @@ func Required(scope string, s Stage) bool {
 		return scope == ScopeDocuments && s.ReleaseControl == ReleaseDocuments
 	}
 	return false
+}
+
+// Presented reports whether scope asks of stage s, instead of its payment, a letter of credit that covers it or a presentation
+// of the shipment's documents (S8-01). Documents against acceptance are given out unpaid, a claim of the open account that
+// no scope waits for.
+func Presented(scope string, s Stage) bool {
+	return s.Instrument == InstrumentLetterOfCredit || (scope == ScopeDocuments && s.Instrument == InstrumentDocumentsAgainstPayment)
 }
 
 // OpenOf returns what is still open of stage s given applied, the applications standing on it.
@@ -178,7 +202,7 @@ type Verdict struct {
 }
 
 // Condition judges a's payment condition for scope at revision, applied holding the amount standing
-// on each stage (absent: none); a nil account is blocked (no_account).
+// on each stage (absent: none); a nil account is blocked (no_account). Stages that are Presented for the scope are left out.
 func Condition(a *Account, revision int64, scope string, applied map[string]kernel.Money, at time.Time) Verdict {
 	v := Verdict{Scope: scope, Status: Blocked, CheckedAt: at}
 	if a == nil {
@@ -195,7 +219,7 @@ func Condition(a *Account, revision int64, scope string, applied map[string]kern
 	v.Applied = v.Required
 	for i := range a.Stages {
 		s := a.Stages[i]
-		if !Required(scope, s) {
+		if !Required(scope, s) || Presented(scope, s) {
 			continue
 		}
 		got, ok := applied[s.StageID]

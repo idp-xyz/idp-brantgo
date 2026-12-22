@@ -110,10 +110,11 @@ type Compliance interface {
 	GuardExportLicense(ctx context.Context, exec bentopg.Executor, shipmentID string, at time.Time) (cnxapi.ExportLicenseVerdict, error)
 }
 
-// Payments is FUL's port to STL (R45): PaymentConditionGuard v1 for a release scope, which locks the
-// order's account FOR SHARE with FUL's executor until FUL's transaction ends; and CreditInsuranceGuard v1
-// for a shipment (S8-01), which for an order on insured credit locks the policy FOR SHARE and the buyer limit
-// FOR NO KEY UPDATE until then and, when the goods leave, writes what they leave on credit.
+// Payments is FUL's port to STL (R45): PaymentConditionGuard v2 for a release scope and a shipment, which locks the
+// order's account, and the letters of credit and presentations it reads, FOR SHARE with FUL's executor until FUL's
+// transaction ends; and CreditInsuranceGuard v1 for a shipment (S8-01), which for an order on insured credit locks the
+// policy FOR SHARE and the buyer limit FOR NO KEY UPDATE until then and, when the goods leave, writes what they leave on
+// credit.
 type Payments interface {
 	GuardPaymentCondition(ctx context.Context, exec bentopg.Executor, q stlapi.PaymentQuery) (stlapi.PaymentVerdict, error)
 	GuardCreditInsurance(ctx context.Context, exec bentopg.Executor, q stlapi.CreditInsuranceQuery) (stlapi.CreditInsuranceVerdict, error)

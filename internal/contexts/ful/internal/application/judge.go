@@ -96,7 +96,9 @@ func complianceVerdict(b shipment.OrderBinding, v cnxapi.TradeComplianceVerdict)
 func paymentVerdict(v stlapi.PaymentVerdict) release.PaymentVerdict {
 	return release.PaymentVerdict{Scope: v.Query.Scope, Satisfied: v.Satisfied(), Status: v.Status, Reason: v.Reason, OrderRevision: v.OrderRevision,
 		OrderHash: v.OrderHash, Currency: v.Currency, RequiredMinor: v.RequiredMinor, AppliedMinor: v.AppliedMinor, StageID: v.StageID,
-		StageTrigger: v.StageTrigger, StageDueMinor: v.StageDueMinor, StageAppliedMinor: v.StageAppliedMinor, ShortfallMinor: v.ShortfallMinor}
+		StageTrigger: v.StageTrigger, StageDueMinor: v.StageDueMinor, StageAppliedMinor: v.StageAppliedMinor, ShortfallMinor: v.ShortfallMinor,
+		StageInstrument: v.StageInstrument, SecuredMinor: v.SecuredMinor, LettersOfCredit: v.LetterOfCreditIDs, Presentations: v.PresentationIDs,
+		BillsOfLading: v.BillOfLadingVersions, Why: v.Explain()}
 }
 
 // judge runs, with FUL's executor in the caller's transaction (which holds the shipment, the
@@ -105,12 +107,13 @@ func paymentVerdict(v stlapi.PaymentVerdict) release.PaymentVerdict {
 // the transaction ends: CNX TradeComplianceGuard v1 on the order revision the shipment binds and,
 // when its clear conclusion says a licence is required, ExportLicenseGuard v1 on the shipment's
 // lines (R56); PTY PartyScreeningGuard v1 on every party (R44); PUR SupplierDeliveryGuard v2 on
-// every delivery line, then the commitment lines' totals it stated (R59, FUL-INV-003, S5R-D05); QLT QualityReleaseGuard v1 on every release (R26); STL
-// PaymentConditionGuard v1 for the scope (R45), which a live exception of rel may cover, and for the scope
-// shipment CreditInsuranceGuard v1 (R45, S8-01); TRD OrderGuard v1 (R27); then FUL-INV-001. The quantities are judged on what FUL's confirmed shipments
-// consumed besides this one. Every guard runs; the first refusal in this order decides. rel may be
-// nil. The documents release of a confirmed shipment is judged by judgeDocuments instead
-// (judgeRelease).
+// every delivery line, then the commitment lines' totals it stated (R59, FUL-INV-003, S5R-D05); QLT
+// QualityReleaseGuard v1 on every release (R26); STL PaymentConditionGuard v2 for the scope and the
+// shipment (R45), which a live exception of rel may cover, and for the scope shipment
+// CreditInsuranceGuard v1 (R45, S8-01); TRD OrderGuard v1 (R27); then FUL-INV-001. The quantities are
+// judged on what FUL's confirmed shipments consumed besides this one. Every guard runs; the first
+// refusal in this order decides. rel may be nil. The documents release of a confirmed shipment is
+// judged by judgeDocuments instead (judgeRelease).
 func (s Service) judge(ctx context.Context, exec bentopg.Executor, sh *shipment.Shipment, consumed shipment.Consumed, scope string,
 	rel *release.Release, now time.Time) (*judgement, error) {
 	return s.judgeAt(ctx, exec, sh, consumed, scope, rel, now, false, authorization.Decision{})
@@ -203,7 +206,7 @@ func (s Service) judgeAt(ctx context.Context, exec bentopg.Executor, sh *shipmen
 			return nil, err
 		}
 	}
-	if err = s.judgePayment(ctx, exec, j, scope, rel, now); err != nil {
+	if err = s.judgePayment(ctx, exec, j, sh.ID, scope, rel, now); err != nil {
 		return nil, err
 	}
 	if scope == release.ScopeShipment {
@@ -354,11 +357,11 @@ func (s Service) screen(ctx context.Context, exec bentopg.Executor, j *judgement
 	return out, nil
 }
 
-// judgePayment asks STL's PaymentConditionGuard v1 (R45) for scope on the order binding j judges
+// judgePayment asks STL's PaymentConditionGuard v2 (R45) for scope and shipment id on the order binding j judges
 // (j.order), with FUL's executor, and records its answer: satisfied, covered by a live exception of
 // rel, or COMMERCIAL_RELEASE_BLOCKED.
-func (s Service) judgePayment(ctx context.Context, exec bentopg.Executor, j *judgement, scope string, rel *release.Release, now time.Time) error {
-	q := stlapi.PaymentQuery{OrderID: j.order.OrderID, OrderRevision: j.order.OrderRevision, Scope: scope, At: now}
+func (s Service) judgePayment(ctx context.Context, exec bentopg.Executor, j *judgement, id, scope string, rel *release.Release, now time.Time) error {
+	q := stlapi.PaymentQuery{OrderID: j.order.OrderID, OrderRevision: j.order.OrderRevision, Scope: scope, ShipmentID: id, At: now}
 	pv, err := s.Upstream.Payments.GuardPaymentCondition(ctx, exec, q)
 	if err != nil {
 		return err
@@ -369,7 +372,8 @@ func (s Service) judgePayment(ctx context.Context, exec bentopg.Executor, j *jud
 	p := j.payment
 	j.bindings.Payment = &release.PaymentBinding{Scope: scope, Status: p.Status, Reason: p.Reason, OrderRevision: p.OrderRevision,
 		OrderHash: p.OrderHash, Currency: p.Currency, RequiredMinor: p.RequiredMinor, AppliedMinor: p.AppliedMinor, StageID: p.StageID,
-		ShortfallMinor: p.ShortfallMinor, ExceptionSeq: exception}
+		ShortfallMinor: p.ShortfallMinor, ExceptionSeq: exception, SecuredMinor: p.SecuredMinor, LetterOfCreditIDs: p.LettersOfCredit,
+		PresentationIDs: p.Presentations}
 	return j.note(shipment.GuardPaymentCondition, refused)
 }
 
@@ -433,7 +437,7 @@ func stockRefusal(v stkapi.StockAvailabilityVerdict, path string) error {
 // transaction ends, in context code order: CNX's TradeComplianceGuard v1 on the revision the goods
 // left under and, when later, on the current revision, refusing only a blocked conclusion (R56,
 // CNX-INV-001); PTY's PartyScreeningGuard v1 on every party, refusing anything but clear (R44); STL's
-// PaymentConditionGuard v1 for the documents scope on the current revision, which a live exception
+// PaymentConditionGuard v2 for the documents scope on the current revision, which a live exception
 // of rel may cover (R45, D-5); TRD's OrderGuard v1 on the current binding (R27). rel may be nil.
 func (s Service) judgeDocuments(ctx context.Context, exec bentopg.Executor, sh *shipment.Shipment, goods release.Bindings, entry shipment.Entry,
 	rel *release.Release, now time.Time) (*judgement, error) {
@@ -465,7 +469,7 @@ func (s Service) judgeDocuments(ctx context.Context, exec bentopg.Executor, sh *
 		return nil, err
 	}
 	j.bindings.Rechecked = again
-	if err = s.judgePayment(ctx, exec, j, release.ScopeDocuments, rel, now); err != nil {
+	if err = s.judgePayment(ctx, exec, j, sh.ID, release.ScopeDocuments, rel, now); err != nil {
 		return nil, err
 	}
 	ov, err := s.Upstream.Orders.GuardOrder(ctx, exec, binding(j.order))

@@ -296,8 +296,14 @@ func (h *documentReleaseCommand) Apply(ctx context.Context, exec bentopg.Executo
 	if err = rel.Consumable(release.ScopeDocuments, "/args/shipment_id"); err != nil {
 		return action.Outcome{}, err
 	}
+	if err = j.payment.CheckKind(h.cmd.ReleaseKind); err != nil {
+		return action.Outcome{}, err
+	}
 	bl, blEntry, err := billOfLadingOf(h.set)
 	if err != nil {
+		return action.Outcome{}, err
+	}
+	if err = j.payment.CheckLading(bl.Version); err != nil {
 		return action.Outcome{}, err
 	}
 	entries := append(j.entries, rel.Entry(j.exception), blEntry)

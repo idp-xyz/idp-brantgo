@@ -151,13 +151,13 @@ func (CNX) GuardExportLicense(ctx context.Context, exec bentopg.Executor, shipme
 	return cnxapi.ScanExportLicenseGuard(shipmentID, exec.QueryRow(ctx, cnxapi.ExportLicenseGuardSQL, cnxapi.ExportLicenseGuardArgs(shipmentID, at)...).Scan)
 }
 
-// STL is FUL's port to STL's payment condition (R45): PaymentConditionGuard v1 and CreditInsuranceGuard v1.
+// STL is FUL's port to STL's payment condition (R45): PaymentConditionGuard v2 and CreditInsuranceGuard v1.
 type STL struct{}
 
-// GuardPaymentCondition runs PaymentConditionGuard v1 for q, which locks the order's account FOR
-// SHARE until FUL's transaction ends.
+// GuardPaymentCondition runs PaymentConditionGuard v2 for q, which locks the order's account, and the letters of credit and
+// presentations the condition stands on, FOR SHARE until FUL's transaction ends.
 func (STL) GuardPaymentCondition(ctx context.Context, exec bentopg.Executor, q stlapi.PaymentQuery) (stlapi.PaymentVerdict, error) {
-	return stlapi.ScanPaymentCondition(q, exec.QueryRow(ctx, stlapi.PaymentConditionSQL, stlapi.PaymentConditionArgs(q)...).Scan)
+	return stlapi.ScanPaymentConditionV2(q, exec.QueryRow(ctx, stlapi.PaymentConditionSQLV2, stlapi.PaymentConditionArgsV2(q)...).Scan)
 }
 
 // GuardCreditInsurance runs CreditInsuranceGuard v1 for q (S8-01), which for an order on insured credit locks the policy

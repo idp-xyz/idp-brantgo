@@ -69,7 +69,8 @@
 //   - Beyond Python's forms: a payment stage without a day basis counts calendar days (POL), one
 //     without a calendar prints no calendar part, and a lead-time delivery prints
 //     "<days> <day basis> days after <anchor id> r<revision> | calendar <id> r<revision>" in
-//     place of the date.
+//     place of the date. A stage paid by a letter of credit or a collection (S8-01) prints its
+//     instrument as a last part; every other stage prints as it did.
 //   - Only language en: Python's renderer has no zh-CN layout (DEPENDENCY_NOT_SUPPORTED).
 //
 // # quote-text/0.2.0

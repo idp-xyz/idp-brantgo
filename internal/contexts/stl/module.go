@@ -79,6 +79,11 @@ var (
 	_ api.InsuranceQueries  = (*Module)(nil)
 	_ api.ForwardCommands   = (*Module)(nil)
 	_ api.ForwardQueries    = (*Module)(nil)
+
+	_ api.LetterCommands       = (*Module)(nil) // letters of credit (S8-01)
+	_ api.LetterQueries        = (*Module)(nil)
+	_ api.PresentationCommands = (*Module)(nil) // presentations of documents (S8-01)
+	_ api.PresentationQueries  = (*Module)(nil)
 )
 
 // Upstream are the lookups of STL's upstream contexts: TRD's orders through STL's port Orders (R32),

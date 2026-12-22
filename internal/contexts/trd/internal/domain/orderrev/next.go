@@ -108,7 +108,8 @@ type Measurement struct {
 
 // Stage is one stage of a POL payment terms revision as the payment plan prints it: its ID, its
 // percentage of the payable (0–100, kernel PercentFormat), the trigger and days, the day basis
-// and calendar when the terms count working days, and its release control ("" or documents, D-5).
+// and calendar when the terms count working days, its release control ("" or documents, D-5) and its
+// instrument ("" for a remittance, S8-01).
 type Stage struct {
 	StageID        string
 	Percent        string
@@ -117,6 +118,7 @@ type Stage struct {
 	DayBasis       string
 	Calendar       *quote.Ref
 	ReleaseControl string
+	Instrument     string
 }
 
 // Diff is what the next revision changes of the current one (AmendmentImpact's commercial part,
@@ -276,7 +278,8 @@ func Next(base *Revision, by AmendmentRef, p Proposal, f Fulfilment, facts Facts
 	for i, pay := range plan {
 		s := stages[i]
 		next.Amounts.Payments = append(next.Amounts.Payments, quote.Payment{StageID: s.StageID, Percent: exact(pay.Percent), Trigger: s.Trigger,
-			Days: s.Days, DayBasis: s.DayBasis, Calendar: s.Calendar, AmountMinor: pay.Amount.MinorString(), ReleaseControl: s.ReleaseControl})
+			Days: s.Days, DayBasis: s.DayBasis, Calendar: s.Calendar, AmountMinor: pay.Amount.MinorString(), ReleaseControl: s.ReleaseControl,
+			Instrument: s.Instrument})
 	}
 	sortRevision(next)
 	doc, hash, err := encode(next)
@@ -517,7 +520,7 @@ func stagesOf(base *Revision, terms Terms, facts []Stage, path string) ([]Stage,
 		out := make([]Stage, len(base.Amounts.Payments))
 		for i, p := range base.Amounts.Payments {
 			out[i] = Stage{StageID: p.StageID, Percent: p.Percent, Trigger: p.Trigger, Days: p.Days, DayBasis: p.DayBasis, Calendar: p.Calendar,
-				ReleaseControl: p.ReleaseControl}
+				ReleaseControl: p.ReleaseControl, Instrument: p.Instrument}
 		}
 		return out, nil
 	}

@@ -5,6 +5,7 @@ import (
 
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/charge"
+	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/presentation"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/settlement"
 )
 
@@ -57,6 +58,8 @@ type DeliverySource struct {
 //   - ConsolidationLoads (FUL, R30 ConsolidationLoadRef v1; WBS S7-05): ResolveConsolidation answers a loaded
 //     container consolidation the caller sees with what was measured of each of its shipments, nil for any other —
 //     what charge.allocate splits the charge of the container by.
+//   - ShipmentDocuments (FUL, R30 ShipmentDocumentRef v1; WBS S8-01): ResolveShipmentDocuments answers a shipment the
+//     caller sees with the documents issued for it, nil for any other — what a presentation presents.
 //
 // adapters/sources implements them on FUL's and PUR's api beside Shipments and Deliveries. A port value that does
 // not implement them (a stand-in of an earlier unit's tests) answers nothing: the order result then says FUL or
@@ -71,7 +74,19 @@ type (
 	ConsolidationLoads interface {
 		ResolveConsolidation(ctx context.Context, consolidationID string) (*charge.Consolidation, error)
 	}
+	ShipmentDocuments interface {
+		ResolveShipmentDocuments(ctx context.Context, shipmentID string) (*DocumentedShipment, error)
+	}
 )
+
+// DocumentedShipment is a FUL shipment (prepared, confirmed or cancelled) of an order with the documents issued for it, by
+// kind.
+type DocumentedShipment struct {
+	ShipmentID string
+	Status     string
+	Order      OrderBinding
+	Issued     map[string]presentation.Document
+}
 
 // OrderShipmentLine is a line of a FUL shipment of an order: its state (prepared, confirmed, cancelled), the order
 // line, unit and quantity. Route is supplier_direct or stock; empty means the line was not marked.

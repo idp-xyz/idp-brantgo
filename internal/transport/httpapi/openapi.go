@@ -607,6 +607,8 @@ var apiViews = map[string]reflect.Type{
 	stlBuyerLimits + "/{id}":               reflect.TypeFor[stlapi.BuyerLimitView](),
 	stlDeclarations + "/{id}":              reflect.TypeFor[stlapi.DeclarationView](),
 	stlForwards + "/{id}":                  reflect.TypeFor[stlapi.FXForwardView](),
+	stlLetters + "/{id}":                   reflect.TypeFor[stlapi.LetterView](),
+	stlPresentations + "/{id}":             reflect.TypeFor[stlapi.PresentationView](),
 	// The reads by ID of CNX's page 报关.
 	cnxDeclarations + "/{id}": reflect.TypeFor[cnxapi.DeclarationView](),
 	cnxBundles + "/{id}":      reflect.TypeFor[cnxapi.BundleView](),

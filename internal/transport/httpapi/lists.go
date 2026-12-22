@@ -306,6 +306,12 @@ var listRoutes = map[string]listRoute{
 		enums: map[string][]string{"state": stlapi.DeclarationStates}, days: []string{"due_before"}},
 	stlForwards: {filters: []string{"state", "bank_account_id", "sold_currency", "deliver_before", "q"}, page: reflect.TypeFor[stlapi.FXForwardPage](),
 		enums: map[string][]string{"state": stlapi.ForwardStates}, days: []string{"deliver_before"}, patterns: map[string]string{"sold_currency": "^[A-Z]{3}$"}},
+	stlLetters: {filters: []string{"status", "customer_id", "order_id", "expires_before", "latest_shipment_before", "q"},
+		page: reflect.TypeFor[stlapi.LetterPage](), enums: map[string][]string{"status": stlapi.LetterStatuses},
+		days: []string{"expires_before", "latest_shipment_before"}},
+	stlPresentations: {filters: []string{"status", "order_id", "shipment_id", "letter_of_credit_id", "last_day_before", "discrepancy", "q"},
+		page: reflect.TypeFor[stlapi.PresentationPage](), enums: map[string][]string{"status": stlapi.PresentationStatuses,
+			"discrepancy": {stlapi.DiscrepancyFilterOpen}}, days: []string{"last_day_before"}},
 }
 
 // period are the filters that bound a period, and duePeriod those that bound the due instant of an installment.

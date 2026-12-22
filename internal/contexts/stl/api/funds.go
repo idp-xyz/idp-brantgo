@@ -557,7 +557,8 @@ type FundRecordView struct {
 	CheckedAt time.Time
 }
 
-// StageView is one payment stage of an order account with what stands applied and is open on it.
+// StageView is one payment stage of an order account with what stands applied and is open on it. Instrument is what the
+// customer pays it by, absent for a remittance (S8-01).
 type StageView struct {
 	StageID        string
 	Seq            int
@@ -566,20 +567,31 @@ type StageView struct {
 	Percent        string
 	AmountMinor    string
 	ReleaseControl string `enum:"documents"`
+	Instrument     string `enum:"letter_of_credit,documents_against_payment,documents_against_acceptance"`
 	AppliedMinor   string
 	OpenMinor      string
 }
 
+// ConditionPerShipment is the documents condition of an order whose documents a letter of credit or documents against payment
+// pay for, once its other stages are paid: the presentation of each shipment decides it.
+const ConditionPerShipment = "per_shipment"
+
 // ConditionView is an order account's payment condition for a scope now (PaymentConditionGuard v1's
-// verdict as the read derives it).
+// verdict as the read derives it). Of an order with a stage paid by letter of credit (S8-01), the shipment condition is
+// PaymentConditionGuard v2's for a shipment that drew nothing yet: SecuredMinor is what the letters of credit
+// LetterOfCreditIDs cover of what is not paid. Its documents condition, and that of an order paid by documents against
+// payment, judges the stages paid by remittance alone and is per_shipment once they are paid. SecuredMinor and
+// LetterOfCreditIDs are absent otherwise.
 type ConditionView struct {
-	Scope          string `enum:"shipment,documents"`
-	Status         string `enum:"satisfied,blocked"`
-	Reason         string
-	RequiredMinor  string
-	AppliedMinor   string
-	StageID        string
-	ShortfallMinor string
+	Scope             string `enum:"shipment,documents"`
+	Status            string `enum:"satisfied,blocked,per_shipment"`
+	Reason            string
+	RequiredMinor     string
+	AppliedMinor      string
+	SecuredMinor      string
+	StageID           string
+	ShortfallMinor    string
+	LetterOfCreditIDs []string
 }
 
 // OrderAccountView is an order account as order_account.get shows it: the revision it holds, its

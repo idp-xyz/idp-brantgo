@@ -11,7 +11,9 @@ import (
 	fr "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/fundrecord"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/fxforward"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/glexport"
+	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/lettercredit"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/orderresult"
+	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/presentation"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/settlement"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
@@ -24,7 +26,8 @@ func TestAPICodesAreTheRulesCodes(t *testing.T) {
 	for c, cat := range settlement.Codes {
 		rules[c] = cat
 	}
-	for _, codes := range []map[string]kernel.Category{charge.Codes, orderresult.Codes, glexport.Codes, fxforward.Codes} {
+	for _, codes := range []map[string]kernel.Category{charge.Codes, orderresult.Codes, glexport.Codes, fxforward.Codes, lettercredit.Codes,
+		presentation.Codes} {
 		for c, cat := range codes {
 			rules[c] = cat
 		}

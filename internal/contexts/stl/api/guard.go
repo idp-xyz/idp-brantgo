@@ -168,7 +168,7 @@ func (v CreditVerdict) Check(path string) error {
 // also a reservation whose stages are secured by documents, which holds none). Code is empty for covered
 // and CREDIT_RESERVATION_REQUIRED otherwise.
 //
-// FUL calls it in shipment.confirm, after PaymentConditionGuard v1 and before TRD's OrderGuard v1,
+// FUL calls it in shipment.confirm, after PaymentConditionGuard v2 and before TRD's OrderGuard v1,
 // only when the confirmation takes an order line beyond its ordered quantity, with the amount the
 // order's lines have then shipped over (each line's net and tax × over ÷ ordered, HALF_UP):
 //

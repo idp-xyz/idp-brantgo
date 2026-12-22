@@ -245,7 +245,7 @@ func paymentPlan(r *orderrev.Revision) ([]api.PaymentStage, string, error) {
 	for _, p := range r.Amounts.Payments {
 		stages = append(stages, api.PaymentStage{StageID: p.StageID, Trigger: p.Trigger, Days: p.Days, DayBasis: p.DayBasis,
 			CalendarRef: optAPIRef(p.Calendar), Percent: p.Percent, AmountMinor: p.AmountMinor, ReleaseControl: p.ReleaseControl,
-			OnCredit: orderrev.OnCredit(p)})
+			Instrument: p.Instrument, OnCredit: orderrev.OnCredit(p)})
 	}
 	return stages, portion, nil
 }

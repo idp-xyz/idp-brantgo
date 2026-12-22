@@ -47,9 +47,9 @@ type lineRow struct {
 type chargeRow struct{ id, obligation, inclusion, net, tax, payable string }
 
 type paymentRow struct {
-	stage, percent, amount, trigger, dayBasis string
-	days                                      int
-	calendar                                  *quote.Ref
+	stage, percent, amount, trigger, dayBasis, instrument string
+	days                                                  int
+	calendar                                              *quote.Ref
 }
 
 // text renders s with t (Python document.render): the title, a blank line, the sections in t's
@@ -106,6 +106,9 @@ func block(t Template, s sheet, name string) string {
 			parts := []string{p.stage, p.percent + "%", p.amount, p.trigger, strconv.Itoa(p.days) + " " + basis + " days"}
 			if p.calendar != nil {
 				parts = append(parts, "calendar "+refText(*p.calendar))
+			}
+			if p.instrument != "" {
+				parts = append(parts, p.instrument)
 			}
 			out = append(out, strings.Join(parts, " | "))
 		}
@@ -194,7 +197,7 @@ func compose(c quote.Commercial, hash string, f Facts) (sheet, error) {
 
 	for _, p := range calc.Payments {
 		s.payments = append(s.payments, paymentRow{stage: p.StageID, percent: p.Percent, amount: p.AmountMinor, trigger: p.Trigger,
-			dayBasis: p.DayBasis, days: p.Days, calendar: p.Calendar})
+			dayBasis: p.DayBasis, days: p.Days, calendar: p.Calendar, instrument: p.Instrument})
 	}
 	if c.LegalTerms != nil {
 		if s.legal, err = legalLines(c); err != nil {

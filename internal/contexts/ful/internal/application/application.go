@@ -5,7 +5,7 @@
 // OrderGuard v1 inside it), QLT (R26: QualityReleaseRef v1, QualityReleaseGuard v1), PUR (R59:
 // supplier delivery lines and SupplierDeliveryGuard v2, through FUL's port Deliveries), PTY (R44:
 // PartyScreeningGuard v1), CNX (R56: TradeComplianceGuard v1, ExportLicenseGuard v1), STL (R45:
-// PaymentConditionGuard v1) and EVD (R74: SourceRef v1 for evidence). A command reads them before
+// PaymentConditionGuard v2) and EVD (R74: SourceRef v1 for evidence). A command reads them before
 // its transaction (the ledger's Preparer step); inside it, it calls their guard functions with FUL's
 // own executor, through the ports below. FUL never calls another context's transaction owner. It
 // publishes ShipmentFacts v1 to TRD (R70). POL (R49) issues the numbers of FUL's documents through
@@ -114,7 +114,7 @@ type Upstream struct {
 	Screening  Screening      // PTY PartyScreeningGuard v1 (R44)
 	Sources    evdapi.Queries // EVD SourceRef v1 (R74)
 	Compliance Compliance     // CNX TradeComplianceGuard v1 and ExportLicenseGuard v1 (R56)
-	Payments   Payments       // STL PaymentConditionGuard v1 (R45)
+	Payments   Payments       // STL PaymentConditionGuard v2 (R45)
 	// Documents are the upstreams of bookings and shipment documents (S5-08, document_ports.go).
 	Documents DocumentUpstream
 	// Costs is CST's cost snapshot by category (R78): the insurance component (S5-16, insurance.go).

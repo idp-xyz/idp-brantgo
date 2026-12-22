@@ -50,7 +50,7 @@ import (
 // SHARE and the limit's FOR NO KEY UPDATE, in this order; an end recorded meanwhile comes before the verdict or after the caller's
 // transaction.
 //
-// FUL calls it at commercial_release.evaluate for a shipment and at shipment.confirm, right after PaymentConditionGuard v1:
+// FUL calls it at commercial_release.evaluate for a shipment and at shipment.confirm, right after PaymentConditionGuard v2:
 // first without amounts, then, only when the answer is amounts_required, with them. Nothing but a new or higher buyer
 // limit, a payment, or another credit limit lifts it: no exception of FUL's covers what the insurer does not.
 //

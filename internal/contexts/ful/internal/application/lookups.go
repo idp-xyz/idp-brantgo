@@ -7,6 +7,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipment"
+	docs "go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipmentdocumentset"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -135,6 +136,49 @@ func (s Service) ResolveOrderShipmentLines(ctx context.Context, orderIDs []strin
 		return nil
 	})
 	return out, err
+}
+
+// ResolveShipmentDocuments answers ShipmentDocumentRef v1 (R30) lookups of STL in a FUL transaction of its own: the issued
+// documents of a shipment the caller sees (an active grant, FUL's data scope), nil for any other.
+func (s Service) ResolveShipmentDocuments(ctx context.Context, shipmentID string) (*api.ShipmentDocumentRef, error) {
+	var out *api.ShipmentDocumentRef
+	err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		sh, err := postgres.LoadShipment(ctx, exec, scope(ctx), shipmentID, postgres.NoLock)
+		if err != nil || sh == nil || !d.Sees(sh.OwnerActor, sh.OwnerTeam) {
+			return err
+		}
+		ref := &api.ShipmentDocumentRef{ShipmentID: sh.ID, ShipmentStatus: sh.Status, Order: orderRef(sh.Order)}
+		id, err := postgres.SetOfShipment(ctx, exec, scope(ctx), sh.ID)
+		if err != nil {
+			return err
+		}
+		if id != "" {
+			set, err := postgres.LoadSet(ctx, exec, scope(ctx), id, postgres.NoLock)
+			if err != nil {
+				return err
+			}
+			for _, x := range set.Documents {
+				if x.Status == docs.Issued {
+					ref.Issued = append(ref.Issued, issuedRef(x))
+				}
+			}
+		}
+		out = ref
+		return nil
+	})
+	return out, err
+}
+
+func issuedRef(x *docs.Document) api.IssuedDocumentRef {
+	r := api.IssuedDocumentRef{Kind: x.Kind, Version: x.Version, Number: x.Number, ContentSHA256: x.ContentSHA256}
+	if c := x.Content; c != nil && c.Currency != nil {
+		r.Currency, r.MinorUnits, r.PayableMinor = c.Currency.Code, c.Currency.MinorUnits, c.Totals.PayableMinor
+	}
+	if x.Record != nil && x.Record.BillOfLading != nil {
+		b := x.Record.BillOfLading
+		r.ShippedOnBoard, r.PortOfLoading, r.PortOfDischarge = b.ShippedOnBoard, b.PortOfLoading, b.PortOfDischarge
+	}
+	return r
 }
 
 // ResolveExportLots answers ExportLotRef v1 (R36) lookups of CNX in a FUL transaction of its own:

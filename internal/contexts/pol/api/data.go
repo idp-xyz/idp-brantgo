@@ -374,12 +374,21 @@ type PaymentTerms struct {
 // (PaymentConditionGuard, scope documents); STL treats it as secured, without a credit reservation,
 // where the credit policy says so (CreditPolicy.DocumentsSecured). Empty is no release control; POL
 // leaves it out of the stored data, so payment terms published before it existed keep their hash.
+//
+// Instrument (WBS S8-01) is what the customer pays the stage by: empty is a remittance (T/T), which is
+// every stage published before it existed and is left out of the stored data and of the command's
+// request hash. An instrument is for a stage due after shipment. A letter of credit and documents
+// against payment need the documents release control: the documents leave us only for the bank's
+// payment. Documents against acceptance carries none: the documents go against a signed draft, so
+// the stage is on open account and needs credit. It is the sales side's: a purchase's payment terms
+// are not judged by it.
 type PaymentStage struct {
 	StageID        string
 	Percent        string // PercentFormat
 	Trigger        string `enum:"order_confirmed,before_shipment,after_shipment,after_invoice"`
 	Days           int    // 0–3650
 	ReleaseControl string // "" or documents; documents only with trigger after_shipment
+	Instrument     string `json:",omitempty" enum:"letter_of_credit,documents_against_payment,documents_against_acceptance"`
 }
 
 // TaxProfile is a tax rate, the price basis amounts are quoted on and whether the tax is
@@ -941,7 +950,8 @@ func (p *PaymentTerms) validate() error {
 		at := "stages/" + strconv.Itoa(i)
 		if err := first(field{at + "/stage_id", kernel.ValidIdentifier(s.StageID)}, field{at + "/percent", decimal(s.Percent, PercentFormat)},
 			field{at + "/trigger", slices.Contains(triggers, s.Trigger)}, field{at + "/days", s.Days >= 0 && s.Days <= maxPaymentDays},
-			field{at + "/release_control", slices.Contains(releaseControls, s.ReleaseControl)}); err != nil {
+			field{at + "/release_control", slices.Contains(releaseControls, s.ReleaseControl)},
+			field{at + "/instrument", slices.Contains(instruments, s.Instrument)}); err != nil {
 			return err
 		}
 	}

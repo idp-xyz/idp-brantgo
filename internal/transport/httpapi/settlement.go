@@ -39,6 +39,10 @@ type STL interface {
 	stlapi.InsuranceQueries
 	stlapi.ForwardCommands
 	stlapi.ForwardQueries
+	stlapi.LetterCommands
+	stlapi.LetterQueries
+	stlapi.PresentationCommands
+	stlapi.PresentationQueries
 	stlapi.Reconciler
 	stlapi.Auditor
 }
@@ -94,6 +98,20 @@ func stlCommands(c STL) *commandSet {
 			stlapi.CommandRecordFXForward:       reflected("", "", receiptOf[stlapi.Receipt](c.RecordFXForward)),
 			stlapi.CommandAssignForwardOrders:   reflected("", "", receiptOf[stlapi.Receipt](c.AssignForwardOrders)),
 			stlapi.CommandCloseOutFXForward:     reflected("", "", receiptOf[stlapi.Receipt](c.CloseOutFXForward)),
+			// Letters of credit and the documents presented under them or as a collection (S8-01).
+			stlapi.CommandRecordLetterOfCredit:   reflected("", "", receiptOf[stlapi.Receipt](c.RecordLetterOfCredit)),
+			stlapi.CommandReviewLetterOfCredit:   reflected("", "", receiptOf[stlapi.Receipt](c.ReviewLetterOfCredit)),
+			stlapi.CommandRequestLetterAmendment: reflected("", "", receiptOf[stlapi.Receipt](c.RequestLetterAmendment)),
+			stlapi.CommandRecordLetterAmendment:  reflected("", "", receiptOf[stlapi.Receipt](c.RecordLetterAmendment)),
+			stlapi.CommandAcceptLetterOfCredit:   reflected("", "", receiptOf[stlapi.Receipt](c.AcceptLetterOfCredit)),
+			stlapi.CommandRejectLetterAmendment:  reflected("", "", receiptOf[stlapi.Receipt](c.RejectLetterAmendment)),
+			stlapi.CommandCloseLetterOfCredit:    reflected("", "", receiptOf[stlapi.Receipt](c.CloseLetterOfCredit)),
+			stlapi.CommandPreparePresentation:    reflected("", "", receiptOf[stlapi.Receipt](c.PreparePresentation)),
+			stlapi.CommandPresent:                reflected("", "", receiptOf[stlapi.Receipt](c.Present)),
+			stlapi.CommandRecordResponse:         reflected("", "", receiptOf[stlapi.Receipt](c.RecordResponse)),
+			stlapi.CommandResolveDiscrepancy:     reflected("", "", receiptOf[stlapi.Receipt](c.ResolveDiscrepancy)),
+			stlapi.CommandRecordUndertaking:      reflected("", "", receiptOf[stlapi.Receipt](c.RecordUndertaking)),
+			stlapi.CommandCancelPresentation:     reflected("", "", receiptOf[stlapi.Receipt](c.CancelPresentation)),
 		}}
 }
 
@@ -121,6 +139,12 @@ const (
 const (
 	stlGLExports    = "/api/brant/v1/stl/gl_exports"
 	stlGLExportFile = stlGLExports + "/{id}/file"
+)
+
+// The letters of credit and the presentations of documents (S8-01).
+const (
+	stlLetters       = "/api/brant/v1/stl/letters_of_credit"
+	stlPresentations = "/api/brant/v1/stl/presentations"
 )
 
 // stlRoutes registers STL's audited reads.
@@ -166,6 +190,17 @@ func (s *server) stlRoutes(mux routeMux) {
 	mux.Handle("GET "+stlGLExports+"/{id}", s.authenticated(read(s, s.cfg.STL.GetGLExport, okView[stlapi.GLExportView])))
 	mux.Handle("GET "+stlGLExportFile, s.authenticated(s.glExportFile))
 	s.stlInsuranceRoutes(mux)
+	// Letters of credit and presentations (S8-01).
+	mux.Handle("GET "+stlLetters, listOf(s, stlLetters, func(p map[string]string, limit int) stlapi.LetterListQuery {
+		return stlapi.LetterListQuery{Status: p["status"], CustomerID: p["customer_id"], OrderID: p["order_id"], ExpiresBefore: p["expires_before"],
+			LatestShipmentBefore: p["latest_shipment_before"], Search: p["q"], After: p["after"], Limit: limit}
+	}, s.cfg.STL.ListLettersOfCredit))
+	mux.Handle("GET "+stlLetters+"/{id}", s.authenticated(read(s, s.cfg.STL.GetLetterOfCredit, okView[stlapi.LetterView])))
+	mux.Handle("GET "+stlPresentations, listOf(s, stlPresentations, func(p map[string]string, limit int) stlapi.PresentationListQuery {
+		return stlapi.PresentationListQuery{Status: p["status"], OrderID: p["order_id"], ShipmentID: p["shipment_id"], LetterOfCreditID: p["letter_of_credit_id"],
+			LastDayBefore: p["last_day_before"], Discrepancy: p["discrepancy"], Search: p["q"], After: p["after"], Limit: limit}
+	}, s.cfg.STL.ListPresentations))
+	mux.Handle("GET "+stlPresentations+"/{id}", s.authenticated(read(s, s.cfg.STL.GetPresentation, okView[stlapi.PresentationView])))
 }
 
 func (s *server) listGLExports(w http.ResponseWriter, r *http.Request) {
@@ -445,4 +480,13 @@ var stlReads = []readRoute{
 		"A page of the forward exchange contracts (远期结汇合约) the caller sees (those whose owner, who recorded it, is within the caller's data scope), most recently changed first (a delivery does not change a contract): each with its number, bank (a bank account of the company or a name), what it sells and buys, its rate in units of the bought currency for one of the sold, its trade date and delivery window, its state at the page's checked_at (pending, deliverable, lapsed, delivered, closed_out) and what is left of it. state, bank_account_id and sold_currency narrow, deliver_before keeps those whose last day of delivery is before it, q those whose ID, number or bank name contains the text (?state=, ?bank_account_id=, ?sold_currency=, ?deliver_before=, ?q=, ?after=, ?limit=)", nil, false},
 	{stlForwards + "/{id}", "stl.fx_forward.get", "stl",
 		"A forward exchange contract with what it brought: what the list states, every list of the orders it hedged, its deliveries (the conversions that name it, reversed ones included) and close-outs, and for each hedged order and each order whose receipts were delivered under it what was converted, for how much, and the exchange difference against the order's analysis rate, by the rule and to the cent of the order's result; each delivery states its part of these differences. reference_rate_id with reference_rate_revision, a published fx_rate revision from the sold into the bought currency, adds the same against that rate (REFERENCE_INVALID, FX_SCOPE_MISMATCH at /reference_rate_id). gap names why an order states no difference: TRD does not show it to the caller (not_shown), or it is in other currencies (other_currency)", []string{"id"}, false},
+	// Letters of credit and presentations (S8-01).
+	{stlLetters, "stl.letter_of_credit.list", "stl",
+		"A page of the letters of credit the caller sees — those whose recorder is within the caller's data scope, and those of which the caller sees the account of every order they cover — the last changed first: each with its state (received, accepted, closed), version, the terms that count (the accepted ones, or as received while none are: number, applicant, issuing bank, amount, latest shipment and expiry, the days for presenting documents and whether the letter of credit states them), what was drawn under it, whether an amendment is requested or waits for our decision, how many open findings have to be amended and whether an order it covers has changed since its last review. status, customer_id (the applicant) and order_id narrow, expires_before and latest_shipment_before (dates, excluded) keep those that expire or have their latest shipment before the day, q those whose ID or number contains the text (?status=, ?customer_id=, ?order_id=, ?expires_before=, ?latest_shipment_before=, ?q=, ?after=, ?limit=)", nil, false},
+	{stlLetters + "/{id}", "stl.letter_of_credit.get", "stl",
+		"A letter of credit with its history: every revision of its terms (as issued and as each amendment leaves them) with who recorded, accepted or rejected it, what it covers each order for and what was drawn, the findings of the reviews and of persons with what became of them, the reviews with the order revisions they compared, the amendments asked for, the presentations under it the caller sees, and how it was closed. differences are what the terms that stand differ in from the orders as they are now, as a review would find them: the read changes nothing. The goods description, the wording of documents, the additional conditions and transhipment are for a person to compare. Notices: bank_holidays_not_applied, a last day is a calendar day and UCP 600 article 29 is not applied. NOT VERIFIED: no bank and no expert on UCP 600 has checked the comparison", []string{"id"}, false},
+	{stlPresentations, "stl.presentation.list", "stl",
+		"A page of the presentations of documents the caller sees — those whose preparer is within the caller's data scope, and those of which the caller sees the order's account — the last changed first: each with its state (prepared, presented, honoured, accepted, deferred, refused, cancelled), version, instrument (letter_of_credit, documents_against_payment, documents_against_acceptance), letter of credit, order, shipment, the amount it draws, the last day to present (a calendar day: UCP 600 article 29 is not applied), when it was presented and the bank's reference, when an accepted draft or a deferred payment falls due, and how many of its discrepancies are open. status, order_id, shipment_id and letter_of_credit_id narrow, last_day_before (a date, excluded) keeps the prepared ones that have to be presented before the day, discrepancy=open those with one that is not settled, q those whose ID or bank reference contains the text (?status=, ?order_id=, ?shipment_id=, ?letter_of_credit_id=, ?last_day_before=, ?discrepancy=, ?q=, ?after=, ?limit=)", nil, false},
+	{stlPresentations + "/{id}", "stl.presentation.get", "stl",
+		"A presentation of a shipment's documents under a letter of credit or as a collection: what the list states, the revision of the terms it was prepared under, the bill of lading's on-board date and the days it counts from, its documents (a version the shipment's document set issued, with the version issued now, or an EVD source), its discrepancies with who raised each and how it was settled, checks (what data cannot prove, for a person to compare: never said to comply), the bank's answers, its undertaking, and the order's payment stages it is to be paid under with what is applied to them. A presentation moves no money: what the bank pays is a fund record applied to the stage or the receivable. Notices: bank_holidays_not_applied under a letter of credit, as its own read states it; a collection has no last day. NOT VERIFIED: no bank and no expert on UCP 600 or URC 522 has checked these rules", []string{"id"}, false},
 }

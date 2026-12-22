@@ -457,7 +457,7 @@ func TestOrderAccountAppearsAfterActivationOverHTTP(t *testing.T) {
 		query := stlapi.PaymentQuery{OrderID: o.ObjectID, OrderRevision: snap.Binding.OrderRevision, Scope: stlapi.ScopeShipment, At: time.Now()}
 		q.must(q.inTRD(func(ctx context.Context, exec bentopg.Executor) error {
 			var err error
-			v, err = stlapi.ScanPaymentCondition(query, exec.QueryRow(ctx, stlapi.PaymentConditionSQL, stlapi.PaymentConditionArgs(query)...).Scan)
+			v, err = paymentConditions(ctx, exec, query)
 			return err
 		}))
 		return v
