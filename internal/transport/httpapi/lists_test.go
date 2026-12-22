@@ -246,12 +246,13 @@ func TestGoodsFlowListRoutesRefuseMalformedQueries(t *testing.T) {
 		t.Fatal(err)
 	}
 	for route, foreign := range map[string][]string{
-		purDrafts:      {"number=PO-1", "draft_id=d.1"},
-		purCommitments: {"commitment_id=c.1", "pending=true"},
-		purDeliveries:  {"draft_id=d.1", "pending=yes", "pending=false"},
-		qltInspections: {"inspection_id=i.1", "nonconforming=1"},
-		qltReleases:    {"number=QC-1", "nonconforming=true", "from=2026-01-01T00:00:00Z"},
-		fulShipments:   {"supplier_id=s.1", "subject_id=c.1"},
+		purDrafts:       {"number=PO-1", "draft_id=d.1"},
+		purCommitments:  {"commitment_id=c.1", "pending=true"},
+		purDeliveries:   {"draft_id=d.1", "pending=yes", "pending=false"},
+		qltInspections:  {"inspection_id=i.1", "nonconforming=1"},
+		qltReleases:     {"number=QC-1", "nonconforming=true", "from=2026-01-01T00:00:00Z"},
+		fulShipments:    {"supplier_id=s.1", "subject_id=c.1"},
+		fulDocumentSets: {"route=stock", "document_kind=packing_list"},
 	} {
 		if a := call(t, h, "GET", route, "", ""); a.status != 401 || a.body["code"] != "UNAUTHENTICATED" {
 			t.Errorf("%s without a token: %d %v", route, a.status, a.body)

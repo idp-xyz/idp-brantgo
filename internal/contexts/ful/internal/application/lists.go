@@ -55,3 +55,55 @@ func (s Service) ListShipments(ctx context.Context, q api.ShipmentListQuery) (ap
 	}
 	return out, nil
 }
+
+// ListDocumentSets returns a page of the document sets the caller sees, most recently created first,
+// audited as shipment_document_set.list (api/lists.go). A set is in it exactly when
+// shipment_document_set.get shows it to the caller (seenSet), in the query. A query that fails
+// validation is refused and audited.
+func (s Service) ListDocumentSets(ctx context.Context, q api.DocumentSetListQuery) (api.DocumentSetPage, error) {
+	if err := q.Validate(); err != nil {
+		if rej, ok := kernel.AsRejection(err); ok {
+			if aerr := s.Ledger.AuditRejected(ctx, api.CommandListDocumentSets, "", rej.Code); aerr != nil {
+				return api.DocumentSetPage{}, errors.Join(err, aerr)
+			}
+		}
+		return api.DocumentSetPage{}, err
+	}
+	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
+	size := kernel.ListSize(q.Limit)
+	f := postgres.DocumentSetFilter{Status: q.Status, ShipmentID: q.ShipmentID, OrderID: q.OrderID, CustomerID: q.CustomerID, Number: q.Number,
+		Search: q.Search}
+	f.From, f.Until = q.Period()
+	var out api.DocumentSetPage
+	err := s.Ledger.Read(ctx, api.CommandListDocumentSets, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		rows, err := postgres.ListDocumentSets(ctx, exec, scope(ctx), f,
+			listquery.Sight{DataScope: string(d.DataScope), ActorID: d.Actor.ID, Team: d.Team, After: pos, Limit: size + 1})
+		if err != nil {
+			return err
+		}
+		out = api.DocumentSetPage{DocumentSets: []api.DocumentSetSummary{}}
+		if len(rows) > size {
+			rows = rows[:size]
+			out.Next = kernel.ListCursor{At: rows[size-1].CreatedAt, ID: rows[size-1].ID}.String()
+		}
+		for _, r := range rows {
+			e := api.DocumentSetSummary{DocumentSetID: r.ID, Status: api.DocumentIssued, RowVersion: r.RowVersion, ShipmentID: r.ShipmentID,
+				ShipmentNumber: r.ShipmentNumber, ShipmentStatus: r.ShipmentStatus, OrderID: r.OrderID, OrderRevision: r.OrderRevision,
+				CustomerID: r.CustomerID, IssueCount: r.IssueCount, OwnerActorID: r.OwnerActor,
+				CreatedBy: kernel.ActorRef{Kind: kernel.ActorKind(r.CreatedKind), ID: r.CreatedID}, CreatedAt: r.CreatedAt}
+			for _, d := range r.Documents {
+				if d.Status == api.DocumentDraft {
+					e.Status = api.DocumentDraft
+				}
+				e.Documents = append(e.Documents, api.DocumentSummary{DocumentKind: d.Kind, Version: d.Version, Status: d.Status, Number: d.Number,
+					PreparedAt: d.PreparedAt, IssuedAt: d.IssuedAt})
+			}
+			out.DocumentSets = append(out.DocumentSets, e)
+		}
+		return nil
+	})
+	if err != nil {
+		return api.DocumentSetPage{}, err
+	}
+	return out, nil
+}

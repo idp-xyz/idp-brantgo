@@ -148,8 +148,109 @@ type ShipmentPage struct {
 	Next      string
 }
 
+// CommandListDocumentSets is the audited name of the page of shipment document sets (the page 出运单证,
+// owner 2026-12-22). A set is seen by whoever sees its shipment, and by the owner of the set: the rule
+// of shipment_document_set.get, shipment_document.get and insurance.get, applied in the query. The page
+// is ordered by the set's creation, most recent first, which never changes.
+const CommandListDocumentSets = "shipment_document_set.list"
+
+// DocumentSetStatuses are the values a DocumentSetListQuery may name: draft while some document of the
+// set has a draft version, issued when none has.
+var DocumentSetStatuses = []string{DocumentDraft, DocumentIssued}
+
+// DocumentSetListQuery asks for a page of document sets. ShipmentID keeps the set of one shipment (it
+// has one at most), OrderID the sets of one sales order, CustomerID one customer's. Number keeps the
+// sets with a document version of exactly this number, whatever its kind and state. Search keeps those
+// whose ID, shipment, shipment number or a document's number contains the text, whatever its case. From
+// and Until bound the creation, From included and Until not (UTC timestamps). After and Limit are as in
+// a ShipmentListQuery.
+type DocumentSetListQuery struct {
+	Status     string
+	ShipmentID string
+	OrderID    string
+	CustomerID string
+	Number     string
+	Search     string
+	From       string
+	Until      string
+	After      string
+	Limit      int
+}
+
+// Validate checks the closed contract.
+func (q DocumentSetListQuery) Validate() error {
+	switch {
+	case q.Status != "" && !slices.Contains(DocumentSetStatuses, q.Status):
+		return schema("/status")
+	case q.ShipmentID != "" && !kernel.ValidIdentifier(q.ShipmentID):
+		return schema("/shipment_id")
+	case q.OrderID != "" && !kernel.ValidIdentifier(q.OrderID):
+		return schema("/order_id")
+	case q.CustomerID != "" && !kernel.ValidIdentifier(q.CustomerID):
+		return schema("/customer_id")
+	case q.Number != "" && !documentNumber(q.Number):
+		return schema("/number")
+	case q.Search != "" && !kernel.ValidSearchText(q.Search):
+		return schema("/q")
+	}
+	if _, _, field := listPeriod(q.From, q.Until); field != "" {
+		return schema("/" + field)
+	}
+	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
+		return schema("/" + field)
+	}
+	return nil
+}
+
+// Period returns From and Until as instants, nil when not set. Validate has accepted them.
+func (q DocumentSetListQuery) Period() (from, until *time.Time) {
+	from, until, _ = listPeriod(q.From, q.Until)
+	return from, until
+}
+
+// DocumentSummary is a draft or issued version of a set's document in a list: a kind has at most one
+// of each, and superseded versions are left to the read by ID. IssuedAt is empty for a draft.
+type DocumentSummary struct {
+	DocumentKind string
+	Version      int64
+	Status       string
+	Number       string
+	PreparedAt   time.Time
+	IssuedAt     time.Time
+}
+
+// DocumentSetSummary is one document set of a list, with its shipment's number, status and customer.
+// Status is one of DocumentSetStatuses, IssueCount how many times documents of the set were issued.
+// Documents are in kind order, a kind's issued version before its draft. An entry does not state the
+// reconciliation: the read by ID judges it. CreatedAt is the order of the list.
+type DocumentSetSummary struct {
+	DocumentSetID  string
+	Status         string
+	RowVersion     int64
+	ShipmentID     string
+	ShipmentNumber string
+	ShipmentStatus string
+	OrderID        string
+	OrderRevision  int64
+	CustomerID     string
+	Documents      []DocumentSummary
+	IssueCount     int64
+	OwnerActorID   string
+	CreatedBy      kernel.ActorRef
+	CreatedAt      time.Time
+}
+
+// DocumentSetPage is a page of a DocumentSetListQuery. Next is the After of the following page, empty
+// on the last.
+type DocumentSetPage struct {
+	DocumentSets []DocumentSetSummary
+	Next         string
+}
+
 // ListQueries are FUL's audited list reads (ful.read).
 type ListQueries interface {
+	// ListDocumentSets is audited as shipment_document_set.list.
+	ListDocumentSets(ctx context.Context, q DocumentSetListQuery) (DocumentSetPage, error)
 	// ListShipments is audited as shipment.list.
 	ListShipments(ctx context.Context, q ShipmentListQuery) (ShipmentPage, error)
 }

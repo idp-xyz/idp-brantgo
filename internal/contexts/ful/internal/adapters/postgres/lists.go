@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	docs "go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipmentdocumentset"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -79,4 +80,115 @@ func ListShipments(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 		}
 		return r, err
 	})
+}
+
+// DocumentSetFilter narrows a list of document sets; an empty member does not narrow.
+type DocumentSetFilter struct {
+	Status, ShipmentID, OrderID, CustomerID, Number, Search string
+	From, Until                                             *time.Time
+}
+
+// DocumentListRow is a draft or issued document version of a listed set.
+type DocumentListRow struct {
+	Kind, Status, Number string
+	Version              int64
+	PreparedAt, IssuedAt time.Time
+}
+
+// DocumentSetListRow is one document set of a list with its shipment's number, status and customer.
+type DocumentSetListRow struct {
+	ID, ShipmentID, ShipmentNumber, ShipmentStatus, OrderID, CustomerID, OwnerActor, CreatedKind, CreatedID string
+	RowVersion, OrderRevision, IssueCount                                                                   int64
+	CreatedAt                                                                                               time.Time
+	Documents                                                                                               []DocumentListRow
+}
+
+// ListDocumentSets returns the document sets of the scope the caller sees, in (created_at,
+// document_set_id) descending order, without locks. A set is seen through its shipment's owner or its
+// own, as GetDocumentSet decides it. A company has one set per shipment at most, so the page is sorted
+// without an index of its own.
+func ListDocumentSets(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f DocumentSetFilter, s listquery.Sight) ([]DocumentSetListRow, error) {
+	const documentsOf = `SELECT 1 FROM brant_ful.shipment_document d WHERE d.tenant_id = s.tenant_id AND d.company_id = s.company_id
+		AND d.document_set_id = s.document_set_id AND `
+	var w listquery.Where
+	w.Scope("s", scope)
+	for _, c := range []struct{ column, value string }{{"s.shipment_id", f.ShipmentID}, {"s.order_id", f.OrderID}, {"sh.customer_id", f.CustomerID}} {
+		if c.value != "" {
+			w.Add(c.column + " = " + w.Arg(c.value))
+		}
+	}
+	switch f.Status {
+	case docs.Draft:
+		w.Add("EXISTS (" + documentsOf + "d.status = 'draft')")
+	case docs.Issued:
+		w.Add("NOT EXISTS (" + documentsOf + "d.status = 'draft')")
+	}
+	if f.Number != "" {
+		w.Add("EXISTS (" + documentsOf + "d.number = " + w.Arg(f.Number) + ")")
+	}
+	if f.Search != "" {
+		w.Contains(f.Search, "s.document_set_id", "s.shipment_id", "sh.number", `(SELECT string_agg(d.number, chr(10))
+			FROM brant_ful.shipment_document d WHERE d.tenant_id = s.tenant_id AND d.company_id = s.company_id
+			AND d.document_set_id = s.document_set_id)`)
+	}
+	if f.From != nil {
+		w.Add("s.created_at >= " + w.Arg(*f.From))
+	}
+	if f.Until != nil {
+		w.Add("s.created_at < " + w.Arg(*f.Until))
+	}
+	if c := w.SeesClause(s, "sh.owner_actor_id", "sh.owner_team_id"); c != "" {
+		w.Add("(" + c + " OR " + w.SeesClause(s, "s.owner_actor_id", "s.owner_team_id") + ")")
+	}
+	w.After(s, "s.created_at", "s.document_set_id")
+	rows, err := exec.Query(ctx, `SELECT s.document_set_id, s.shipment_id, coalesce(sh.number, ''), sh.status, s.order_id, sh.customer_id,
+		s.owner_actor_id, s.created_by_kind, s.created_by_id, s.row_version, s.order_revision, s.issue_count, s.created_at
+		FROM brant_ful.shipment_document_set s JOIN brant_ful.shipment sh ON sh.tenant_id = s.tenant_id AND sh.company_id = s.company_id
+			AND sh.shipment_id = s.shipment_id
+		WHERE `+w.SQL()+` ORDER BY s.created_at DESC, s.document_set_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (DocumentSetListRow, error) {
+		var r DocumentSetListRow
+		err := row.Scan(&r.ID, &r.ShipmentID, &r.ShipmentNumber, &r.ShipmentStatus, &r.OrderID, &r.CustomerID, &r.OwnerActor, &r.CreatedKind,
+			&r.CreatedID, &r.RowVersion, &r.OrderRevision, &r.IssueCount, &r.CreatedAt)
+		r.CreatedAt = kernel.Instant(r.CreatedAt)
+		return r, err
+	})
+	if err != nil || len(out) == 0 {
+		return out, err
+	}
+	return out, listedDocuments(ctx, exec, scope, out)
+}
+
+// listedDocuments fills the draft and issued document versions of sets, in kind order,
+// then version.
+func listedDocuments(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, sets []DocumentSetListRow) error {
+	at := make(map[string]*DocumentSetListRow, len(sets))
+	ids := make([]string, 0, len(sets))
+	for i := range sets {
+		at[sets[i].ID] = &sets[i]
+		ids = append(ids, sets[i].ID)
+	}
+	t, c := scope2(scope)
+	rows, err := exec.Query(ctx, `SELECT document_set_id, document_kind, version, status, number, prepared_at, issued_at
+		FROM brant_ful.shipment_document WHERE tenant_id = $1 AND company_id = $2 AND document_set_id = ANY($3) AND status <> 'superseded'
+		ORDER BY document_set_id, array_position($4, document_kind), version`, t, c, ids, docs.Kinds())
+	if err != nil {
+		return err
+	}
+	var id string
+	var d DocumentListRow
+	var issued *time.Time
+	_, err = pgx.ForEachRow(rows, []any{&id, &d.Kind, &d.Version, &d.Status, &d.Number, &d.PreparedAt, &issued}, func() error {
+		r := d
+		r.PreparedAt = kernel.Instant(d.PreparedAt)
+		if issued != nil {
+			r.IssuedAt = kernel.Instant(*issued)
+		}
+		at[id].Documents = append(at[id].Documents, r)
+		return nil
+	})
+	return err
 }

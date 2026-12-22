@@ -463,6 +463,7 @@ func reconcileResponses() map[string]any {
 var readViews = map[string]reflect.Type{
 	"/api/brant/v1/inq/rfqs/{id}":     reflect.TypeFor[rfqJSON](),
 	"/api/brant/v1/evd/sources/{id}":  reflect.TypeFor[sourceJSON](),
+	"/api/brant/v1/evd/files/{id}":    reflect.TypeFor[fileJSON](),
 	"/api/brant/v1/pty/parties/{id}":  reflect.TypeFor[partyJSON](),
 	"/api/brant/v1/pty/contacts/{id}": reflect.TypeFor[contactJSON](),
 	"/api/brant/v1/cat/skus/{id}":     reflect.TypeFor[skuJSON](),
@@ -572,6 +573,10 @@ var apiViews = map[string]reflect.Type{
 	"/api/brant/v1/ful/milestone_plans/{id}":                 reflect.TypeFor[fulapi.MilestonePlanView](),
 	"/api/brant/v1/ful/export_lots/{id}":                     reflect.TypeFor[fulapi.ExportLotView](),
 	"/api/brant/v1/ful/orders/{id}/fulfilment":               reflect.TypeFor[fulapi.FulfilmentView](),
+	// The reads of the page 出运单证 (owner 2026-12-22).
+	fulDocumentSets + "/{id}":                                                reflect.TypeFor[fulapi.DocumentSetView](),
+	fulDocumentSets + "/{id}/insurance":                                      reflect.TypeFor[fulapi.InsuranceView](),
+	fulDocumentSets + "/{id}/documents/{kind}/versions/{version}/{language}": reflect.TypeFor[fulapi.DocumentFile](),
 }
 
 // memberViews are the reads that answer {"ok", "<owner>": "<id>", "<member>": [...]}: the list of
@@ -694,6 +699,10 @@ func schemaFor(t reflect.Type, written bool) map[string]any {
 	case reflect.Int, reflect.Int32, reflect.Int64, reflect.Uint32:
 		return map[string]any{"type": "integer"}
 	case reflect.Slice:
+		if t.Elem().Kind() == reflect.Uint8 {
+			// Bytes are written as Base64 text (encoding/json).
+			return map[string]any{"type": "string", "minLength": 1, "contentEncoding": "base64"}
+		}
 		return map[string]any{"type": "array", "items": schemaFor(t.Elem(), written)}
 	case reflect.Struct:
 		props := map[string]any{}
@@ -764,7 +773,12 @@ var neverWritten = map[string][]string{
 	"/api/brant/v1/stl/opening_balances/{id}": {"balance.number", "balance.order_id"},
 	// The buyer of a purchase invoice is the company's entity, named and taxed as printed, never a PTY party; a verified
 	// value comes from the verification, which reads no file (the import does).
-	cnxInvoices + "/{id}": {"candidate.buyer.party_id", "verified.buyer.party_id", "differences[].verified_source.file_id"},
+	// Only a commercial invoice or a packing list is rendered: the document of a rendition is never the record of an
+	// external one. The policy a set stands on is its draft or its issued one.
+	fulDocumentSets + "/{id}/documents/{kind}/versions/{version}/{language}": {"document.bill_of_lading", "document.certificate",
+		"document.file_id", "document.file_sha256", "document.file_mime_type"},
+	fulDocumentSets + "/{id}/insurance": {"current.superseded_at"},
+	cnxInvoices + "/{id}":               {"candidate.buyer.party_id", "verified.buyer.party_id", "differences[].verified_source.file_id"},
 }
 
 // leaveOut takes the member path names out of schema, and reports whether the schema named it.
