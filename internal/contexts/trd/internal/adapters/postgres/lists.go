@@ -242,6 +242,7 @@ func ListResponses(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 type OrderListRow struct {
 	ID, QuoteID, Status, Number, OpenReview, DocumentProfile string
 	OrderNumber                                              string // the order's own number; Number is the quote's
+	CustomerID                                               string
 	RowVersion, OrderRevision                                int64
 	UpdatedAt                                                time.Time
 	Due                                                      Due
@@ -253,7 +254,11 @@ type OrderListRow struct {
 //
 // number narrows to the order that has this number of its own (index sales_order_order_number). A
 // row's Number is the number of the quote the order converts and OrderNumber the order's own.
-func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, status, quote, number string, openReview bool, s Sight) ([]OrderListRow, error) {
+//
+// The customer is read from the acceptance the order was prepared from, which verification made name
+// the quote revision's customer; customer narrows to its orders (indexes acceptance_of_customer and
+// sales_order_of_acceptance).
+func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, status, quote, customer, number string, openReview bool, s Sight) ([]OrderListRow, error) {
 	var w listquery.Where
 	w.Add("o.tenant_id = " + w.Arg(string(scope.Tenant)))
 	w.Add("o.company_id = " + w.Arg(string(scope.Company)))
@@ -262,6 +267,9 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	}
 	if quote != "" {
 		w.Add("o.quote_id = " + w.Arg(quote))
+	}
+	if customer != "" {
+		w.Add("c.customer_party_id = " + w.Arg(customer))
 	}
 	if number != "" {
 		w.Add("o.order_number = " + w.Arg(number))
@@ -275,9 +283,11 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	me := w.Arg(s.ActorID)
 	rows, err := exec.Query(ctx, `SELECT o.order_id, o.quote_id, o.status, o.row_version, o.order_revision, coalesce(o.number, ''),
 		coalesce(v.review_id, ''), o.document_profile, o.updated_at, coalesce(o.order_number, ''), coalesce(v.requested_by_kind, ''),
-		coalesce(v.requested_by_id, ''), v.requested_at, coalesce(v.requested_by_id = `+me+` OR o.prepared_by_id = `+me+`, false)
+		coalesce(v.requested_by_id, ''), v.requested_at, coalesce(v.requested_by_id = `+me+` OR o.prepared_by_id = `+me+`, false),
+		c.customer_party_id
 		FROM brant_trd.sales_order o
 		JOIN brant_trd.quote_root q ON q.tenant_id = o.tenant_id AND q.company_id = o.company_id AND q.quote_id = o.quote_id
+		JOIN brant_trd.acceptance c ON c.tenant_id = o.tenant_id AND c.company_id = o.company_id AND c.acceptance_id = o.acceptance_id
 		LEFT JOIN LATERAL (SELECT v.review_id, v.requested_by_kind, v.requested_by_id, v.requested_at FROM brant_trd.sales_order_review v
 			WHERE v.tenant_id = o.tenant_id AND v.company_id = o.company_id AND v.order_id = o.order_id AND v.status = 'open'
 			ORDER BY v.requested_at DESC, v.review_id DESC LIMIT 1) v ON true
@@ -293,7 +303,7 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 		var r OrderListRow
 		var requested *time.Time
 		if err := rows.Scan(&r.ID, &r.QuoteID, &r.Status, &r.RowVersion, &r.OrderRevision, &r.Number, &r.OpenReview, &r.DocumentProfile,
-			&r.UpdatedAt, &r.OrderNumber, &r.Due.RequestedKind, &r.Due.RequestedID, &requested, &r.Due.Involved); err != nil {
+			&r.UpdatedAt, &r.OrderNumber, &r.Due.RequestedKind, &r.Due.RequestedID, &requested, &r.Due.Involved, &r.CustomerID); err != nil {
 			return nil, err
 		}
 		r.Due.ReviewID, r.Due.RequestedAt = r.OpenReview, instant(requested)

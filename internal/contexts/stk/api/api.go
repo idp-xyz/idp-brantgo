@@ -20,6 +20,7 @@ package api
 
 import (
 	"context"
+	"time"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -80,6 +81,7 @@ const (
 	StatusIssued   = "issued"
 	StatusAdjusted = "adjusted"
 	StatusActive   = "active"
+	StatusConsumed = "consumed"
 	StatusReleased = "released"
 
 	MaxReason = 1000
@@ -249,11 +251,11 @@ type Commands interface {
 	RecordHandover(ctx context.Context, cmd RecordHandover) (Receipt, error)
 }
 
-// SettingView is the company switch.
+// SettingView is the company switch. A company that was never configured is disabled at version 0.
 type SettingView struct {
 	Enabled    bool
-	RowVersion int64
-	UpdatedAt  string
+	RowVersion int64     // what module.configure expects
+	UpdatedAt  time.Time // when it was last set; zero when it never was
 }
 
 // BalanceKey names one balance.
@@ -269,7 +271,7 @@ type BalanceView struct {
 	SkuID        string
 	LocationID   string
 	BatchID      string
-	CustodyKind  string
+	CustodyKind  string `enum:"own_warehouse,external_factory_material,external_factory_wip,in_transit"`
 	OnHand       string
 	Reserved     string
 	Available    string
@@ -286,12 +288,12 @@ type ReservationView struct {
 	SkuID         string
 	LocationID    string
 	BatchID       string
-	CustodyKind   string
+	CustodyKind   string `enum:"own_warehouse,external_factory_material,external_factory_wip,in_transit"`
 	OrderID       string
 	OrderLineID   string
 	Quantity      string
 	Remaining     string
-	Status        string
+	Status        string `enum:"active,consumed,released"`
 	UnitID        string
 	UnitRevision  int64
 	RowVersion    int64
@@ -335,6 +337,8 @@ type Queries interface {
 // Auditor is the audit trail.
 type Auditor interface {
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 	AuditRejected(ctx context.Context, command, objectID, code string) error
 }
 

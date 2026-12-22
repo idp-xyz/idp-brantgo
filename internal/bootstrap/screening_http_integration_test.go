@@ -104,7 +104,7 @@ func TestPartyScreeningOverHTTP(t *testing.T) {
 		entries[0].(map[string]any)["primary_name"] != "Acme Trading Co." {
 		t.Fatalf("version %d %v", status, version)
 	}
-	status, audit := compliance.do("GET", "/api/brant/v1/ref/audit", nil)
+	status, audit := compliance.do("GET", "/api/brant/v1/ref/audit?command=screening_list.import", nil)
 	if status != http.StatusOK || audit["entries"].([]any)[0].(map[string]any)["command"] != "screening_list.import" {
 		t.Fatalf("ref audit %d %v", status, audit)
 	}

@@ -18,7 +18,7 @@ type PUR interface {
 func purCommands(c PUR) *commandSet {
 	// PUR's commands name their objects as Python's T04 A46 contract does (draft_id), so no member
 	// is renamed to id.
-	return &commandSet{bc: "pur", contract: purapi.Contract, auditor: c, audit: c.Audit, reconcile: reconciler(c.Reconcile),
+	return &commandSet{bc: "pur", contract: purapi.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile),
 		commands: map[string]commandFunc{
 			purapi.CommandPrepareDraft: reflected("", "", receiptOf[purapi.Receipt](c.PrepareDraft)),
 			purapi.CommandVoidDraft:    reflected("", "", receiptOf[purapi.Receipt](c.VoidDraft)),

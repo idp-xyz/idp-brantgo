@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
@@ -170,4 +171,34 @@ func ListPurchaseTerms(ctx context.Context, exec bentopg.Executor, scope kernel.
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// ListLogisticsOffers returns the logistics offers of the scope the caller sees, in (updated_at, condition_id)
+// descending order (index condition_root_listing), without locks. The filters narrow by the latest revision.
+func ListLogisticsOffers(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q api.LogisticsOfferQuery, s listquery.Sight) ([]api.LogisticsOfferSummary, error) {
+	const forwarder = `(v.data #>> '{service_role_ref,party_id}')`
+	const charges = `CASE WHEN jsonb_typeof(v.data -> 'fees') = 'array' THEN v.data -> 'fees' ELSE '[]' END`
+	var w listquery.Where
+	w.Scope("r", scope)
+	w.Is("r.kind", api.KindLogisticsOffer)
+	w.Is(forwarder, q.SupplierID)
+	w.Is("v.status", q.Status)
+	w.Contains(q.Search, "r.condition_id", "v.data ->> 'service_code'", "v.data ->> 'origin'", "v.data ->> 'destination'")
+	w.Sees(s, "r.owner_actor_id", "r.owner_team_id")
+	return listquery.Rows(ctx, exec, &w, s, `r.condition_id, r.root_version, r.last_revision, v.status,
+		coalesce((SELECT a.revision FROM brant_sup.condition_revision a WHERE a.tenant_id = r.tenant_id AND a.company_id = r.company_id
+			AND a.kind = r.kind AND a.condition_id = r.condition_id AND a.status = 'active'), 0),
+		coalesce(`+forwarder+`, ''), coalesce(v.data #>> '{service_role_ref,service_role_id}', ''), coalesce(v.data ->> 'service_code', ''),
+		coalesce(v.data ->> 'mode', ''), coalesce(v.data ->> 'origin', ''), coalesce(v.data ->> 'destination', ''), v.valid_from, v.valid_until,
+		jsonb_array_length(`+charges+`), ARRAY(SELECT DISTINCT c.fee #>> '{currency_ref,id}' FROM jsonb_array_elements(`+charges+`) AS c(fee)
+			WHERE c.fee #>> '{currency_ref,id}' IS NOT NULL ORDER BY 1), r.owner_actor_id, r.updated_at`,
+		`brant_sup.condition_root r JOIN brant_sup.condition_revision v ON v.tenant_id = r.tenant_id AND v.company_id = r.company_id
+			AND v.kind = r.kind AND v.condition_id = r.condition_id AND v.revision = r.last_revision`, "r.updated_at", "r.condition_id",
+		func(row pgx.CollectableRow) (api.LogisticsOfferSummary, error) {
+			var o api.LogisticsOfferSummary
+			err := row.Scan(&o.OfferID, &o.RootVersion, &o.LastRevision, &o.Status, &o.ActiveRevision, &o.SupplierID, &o.ServiceRoleID,
+				&o.ServiceCode, &o.Mode, &o.Origin, &o.Destination, listquery.At(&o.ValidFrom), listquery.At(&o.ValidUntil), &o.Charges,
+				&o.Currencies, &o.OwnerActorID, listquery.At(&o.UpdatedAt))
+			return o, err
+		})
 }

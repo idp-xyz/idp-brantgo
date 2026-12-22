@@ -26,6 +26,7 @@ import (
 	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
+	"go.idp.xyz/idp-brant/internal/foundation/accounts"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/identity"
@@ -51,6 +52,7 @@ type (
 		evdapi.Reconciler
 		evdapi.ActionReconciler
 		evdapi.Auditor
+		evdapi.ListQueries
 	}
 	PTY interface {
 		ptyapi.Commands
@@ -70,6 +72,7 @@ type (
 		catapi.ItemQueries
 		catapi.SampleCommands
 		catapi.SampleQueries
+		catapi.ListQueries
 		catapi.Auditor
 	}
 	INQ interface {
@@ -82,10 +85,11 @@ type (
 	REF interface {
 		refapi.Commands
 		refapi.Auditor
+		refapi.ListQueries
 		REFProgrammes
 		GetList(ctx context.Context, listCode string) (refapi.ListView, error)
 		GetListVersion(ctx context.Context, listCode, version string) (refapi.ListVersionView, error)
-		Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+		AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 	}
 )
 
@@ -97,6 +101,19 @@ type DeadLetterReplayer interface {
 // OwnPermissions answers the grant of the Principal in ctx (authorization.Own).
 type OwnPermissions interface {
 	Permissions(ctx context.Context) (authorization.Holding, error)
+}
+
+// Accounts answers who has an account in the company of the Principal in ctx, which roles there are, and
+// the platform's own audit trail (accounts.Directory).
+type Accounts interface {
+	Accounts(ctx context.Context, q accounts.Query) (accounts.Page, error)
+	Roles(ctx context.Context) (accounts.Roles, error)
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
+}
+
+// DeadLetters lists the dead letters of the company of the Principal in ctx (messaging.Letters).
+type DeadLetters interface {
+	List(ctx context.Context, q messaging.LetterQuery) (messaging.LetterPage, error)
 }
 
 // Config wires the transport.
@@ -128,6 +145,10 @@ type Config struct {
 	Verifier Verifier
 	// Own answers a caller its own permissions; nil leaves the route out.
 	Own OwnPermissions
+	// Accounts and DeadLetters are the platform's own lists (auth.read, dead_letter.replay); nil leaves
+	// the routes of either out.
+	Accounts    Accounts
+	DeadLetters DeadLetters
 	// Replayer replays Outbox dead letters for an authorized human (ADR-BR-015); nil leaves the
 	// route out.
 	Replayer DeadLetterReplayer
@@ -240,7 +261,7 @@ func New(cfg Config) (http.Handler, error) {
 	})
 	mux.Handle("POST /api/brant/v1/{bc}/commands/{command}", s.authenticated(s.command))
 	mux.Handle("POST /api/brant/v1/{bc}/commands/{command}/reconcile", s.authenticated(s.reconcile))
-	mux.Handle("GET /api/brant/v1/{bc}/audit", s.authenticated(s.audit))
+	mux.Handle("GET "+auditPath, s.authenticated(s.audit))
 	if cfg.Own != nil {
 		mux.Handle("GET "+ownPermissions, s.authenticated(s.permissions))
 	}
@@ -370,6 +391,9 @@ func New(cfg Config) (http.Handler, error) {
 	if cfg.CLM != nil {
 		s.clmRoutes(mux)
 	}
+	if cfg.CRM != nil {
+		s.crmRoutes(mux)
+	}
 	if cfg.TSK != nil {
 		s.tskRoutes(mux)
 	}
@@ -379,6 +403,7 @@ func New(cfg Config) (http.Handler, error) {
 	if cfg.AI != nil {
 		s.aiRoutes(mux)
 	}
+	s.workbenchRoutes(mux)
 	return &registeredHandler{Handler: s.correlated(mux), patterns: append([]string(nil), mux.patterns...)}, nil
 }
 
@@ -493,25 +518,46 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = enc.Encode(v) // the status is sent; a broken connection is the client's to retry
 }
 
-// audit answers GET /api/brant/v1/<bc>/audit.
+// auditPath is the read of a context's audit trail.
+const auditPath = "/api/brant/v1/{bc}/audit"
+
+// audit answers GET /api/brant/v1/<bc>/audit: a page of the trail, most recently recorded first. Reading it is not an
+// entry of it, so a client that pages meets no entry of its own.
 func (s *server) audit(w http.ResponseWriter, r *http.Request) {
-	set, ok := s.contexts[r.PathValue("bc")]
-	if !ok {
+	trail := s.trailOf(r.PathValue("bc"))
+	if trail == nil {
 		s.reject(w, r, kernel.Reject(kernel.CodeNotFound, "/", ""))
 		return
 	}
-	entries, err := set.audit(r.Context())
+	p, limit, err := listRoutes[auditPath].params(r)
+	var page kernel.AuditPage
+	if err == nil {
+		page, err = trail(r.Context(), kernel.AuditQuery{ActorID: p["actor_id"], ObjectID: p["object_id"], Command: p["command"],
+			Outcome: p["outcome"], CorrelationID: p["correlation_id"], From: p["from"], Until: p["until"], After: p["after"], Limit: limit})
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	out := make([]auditView, len(entries))
-	for i, e := range entries {
-		out[i] = auditView{Seq: e.Seq, Actor: actorView{string(e.Actor.Kind), e.Actor.ID}, Command: e.Command, ObjectID: e.ObjectID,
+	out := auditPage{Entries: make([]auditView, len(page.Entries)), Next: page.Next, OK: true}
+	for i, e := range page.Entries {
+		out.Entries[i] = auditView{Seq: e.Seq, Actor: actorView{string(e.Actor.Kind), e.Actor.ID}, Command: e.Command, ObjectID: e.ObjectID,
 			Outcome: e.Outcome, Code: e.Code, CorrelationID: e.CorrelationID, RecordedAt: timestamp(e.RecordedAt), Reason: e.Reason,
 			AuthorityEpoch: e.AuthorityEpoch}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "entries": out})
+	writeJSON(w, http.StatusOK, out)
+}
+
+// trailOf returns the audit trail of bc: a context's, or auth, the trail of the platform's own reads; nil
+// when this process serves neither.
+func (s *server) trailOf(bc string) func(context.Context, kernel.AuditQuery) (kernel.AuditPage, error) {
+	if set, ok := s.contexts[bc]; ok {
+		return set.audit
+	}
+	if bc == "auth" && s.cfg.Accounts != nil {
+		return s.cfg.Accounts.AuditPage
+	}
+	return nil
 }
 
 // read answers GET of one object through an audited query.
@@ -536,7 +582,7 @@ const ownPermissions = "/api/brant/v1/auth/permissions"
 // it sees and the permissions it holds, in alphabetical order (absent when it holds none).
 type ownPermissionsView struct {
 	Actor       kernel.ActorRef
-	DataScope   string
+	DataScope   string `enum:"own,team,company"`
 	Team        string
 	Permissions []string
 }

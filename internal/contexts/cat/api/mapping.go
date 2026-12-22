@@ -139,7 +139,7 @@ func (c PublishItemCodeMapping) Validate() error {
 // resolved by.
 type ItemCode struct {
 	PartyID      string
-	PartyRole    string // customer or supplier
+	PartyRole    string `enum:"customer,supplier"` // customer or supplier
 	ExternalCode string
 }
 
@@ -236,7 +236,7 @@ func (s SpecStanding) Check(path string) error {
 // ItemCodeMappingRevision is one revision of a mapping. Published revisions never change.
 type ItemCodeMappingRevision struct {
 	Revision     int64
-	Status       string // draft, active or superseded
+	Status       string `enum:"draft,active,superseded"`
 	Sku          SpecRef
 	SavedBy      kernel.ActorRef // the last editor
 	SavedAt      time.Time

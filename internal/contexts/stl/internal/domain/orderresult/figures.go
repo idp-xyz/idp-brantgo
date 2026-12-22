@@ -336,8 +336,8 @@ func split(total kernel.Money, ids []string, weights []kernel.Decimal) []kernel.
 	return out
 }
 
-// margin is result ÷ base in percent, HALF_UP to 2 places ("31.25"); "" for no base.
-func margin(result, base kernel.Money) string {
+// Margin is result ÷ base in percent, HALF_UP to 2 places ("31.25"); "" for no base.
+func Margin(result, base kernel.Money) string {
 	if base.Sign() <= 0 {
 		return ""
 	}
@@ -347,6 +347,34 @@ func margin(result, base kernel.Money) string {
 	}
 	return q.StringFixed(2)
 }
+
+// Total is the confirmed figures of a number of closed results added up; WriteOffCost is a part of PurchaseCost.
+type Total struct {
+	Orders                                                               int
+	NetSales, Credits, PurchaseCost, WriteOffCost, DirectCharges, Result kernel.Money
+}
+
+func (t *Total) amounts() []*kernel.Money {
+	return []*kernel.Money{&t.NetSales, &t.Credits, &t.PurchaseCost, &t.WriteOffCost, &t.DirectCharges, &t.Result}
+}
+
+// NewTotal is the total of no result, in c.
+func NewTotal(c kernel.Currency) Total {
+	var t Total
+	for _, m := range t.amounts() {
+		*m = zero(c)
+	}
+	return t
+}
+
+// Add counts o with t. They are in one currency.
+func (t *Total) Add(o Total) error {
+	t.Orders += o.Orders
+	return settlement.AddEach(t.amounts(), o.amounts())
+}
+
+// Margin is the margin of the total as one result's.
+func (t Total) Margin() string { return Margin(t.Result, sub(t.NetSales, t.Credits)) }
 
 func standing(st *settlement.Statement) bool { return st.Status == settlement.StatusConfirmed }
 
@@ -513,7 +541,7 @@ func Compute(in Input) (Figures, []Dimension) {
 	}
 	fc.ChargesEstimated = fc.DirectCharges
 	fc.Result = sub(sub(net, expected), fc.DirectCharges)
-	fc.Margin = margin(fc.Result, net)
+	fc.Margin = Margin(fc.Result, net)
 	fc.Gaps = append(append([]string{}, expectGaps...), fGaps...)
 	f.Forecast = fc
 
@@ -549,7 +577,7 @@ func Compute(in Input) (Figures, []Dimension) {
 	}
 	ex.DirectCharges = add(ex.ChargesConfirmed, ex.ChargesEstimated)
 	ex.Result = sub(sub(net, ex.PurchaseCost), ex.DirectCharges)
-	ex.Margin = margin(ex.Result, net)
+	ex.Margin = Margin(ex.Result, net)
 	ex.Gaps = append(append(append([]string{}, expectGaps...), p.gaps...), cGaps...)
 	f.Executing = ex
 
@@ -718,7 +746,7 @@ func (in Input) confirmed(b basis, p purchases, shares []share, chargeGaps []str
 	out.Gaps = append(out.Gaps, w.gaps...)
 	out.NetSales, out.Credits, out.PurchaseConfirmed, out.ChargesConfirmed = netR, creditsR, out.PurchaseCost, out.DirectCharges
 	out.Result = sub(sub(sub(netR, creditsR), out.PurchaseCost), out.DirectCharges)
-	out.Margin = margin(out.Result, sub(netR, creditsR))
+	out.Margin = Margin(out.Result, sub(netR, creditsR))
 	out.Batches = result
 	return out
 }

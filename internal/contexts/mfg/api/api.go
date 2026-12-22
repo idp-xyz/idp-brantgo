@@ -232,8 +232,8 @@ type Commands interface {
 // SettingView is the company switch. A company that was never configured is disabled at version 0.
 type SettingView struct {
 	Enabled    bool
-	RowVersion int64
-	UpdatedAt  string
+	RowVersion int64     // what module.configure expects
+	UpdatedAt  time.Time // when it was last set; zero when it never was
 }
 
 // OperationView is one operation of a plan.
@@ -251,7 +251,7 @@ type OperationView struct {
 // MaterialView is one material responsibility.
 type MaterialView struct {
 	MaterialID   string
-	Kind         string
+	Kind         string `enum:"factory_purchased,our_supply,customer_supply,mixed"`
 	SkuID        string
 	Quantity     string
 	UnitID       string
@@ -262,7 +262,7 @@ type MaterialView struct {
 // PlanView is a collaboration plan.
 type PlanView struct {
 	PlanID         string
-	Status         string
+	Status         string `enum:"draft,published,in_progress,paused,completed,cancelled"`
 	RowVersion     int64
 	FactoryPartyID string
 	Note           string
@@ -281,7 +281,7 @@ type PlanView struct {
 type SubcontractView struct {
 	SubcontractID      string
 	Number             string
-	Status             string
+	Status             string `enum:"issued,in_progress,completed,cancelled"`
 	RowVersion         int64
 	PlanID             string
 	OperationID        string
@@ -308,7 +308,7 @@ type SubcontractView struct {
 type ProgressView struct {
 	ProgressID  string
 	OperationID string
-	Kind        string
+	Kind        string `enum:"in_progress,completed,cancelled"`
 	Quantity    string
 	UnitID      string
 	ReportedAt  time.Time
@@ -365,6 +365,8 @@ type Queries interface {
 // Auditor is the audit trail.
 type Auditor interface {
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 	AuditRejected(ctx context.Context, command, objectID, code string) error
 }
 

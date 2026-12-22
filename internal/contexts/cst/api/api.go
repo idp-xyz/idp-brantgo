@@ -133,6 +133,8 @@ type Queries interface {
 	// audited as measurement.get.
 	GetMeasurement(ctx context.Context, measurementID string) (MeasurementView, error)
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 func head(key, id string, expected, minVersion int64) error {

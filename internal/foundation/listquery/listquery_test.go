@@ -64,3 +64,23 @@ func TestSeesClauseIsWhatSeesAdds(t *testing.T) {
 		t.Fatalf("own scope: %q %v", c, w.Args)
 	}
 }
+
+func TestFiltersThatAreNotSetAreNotInTheStatement(t *testing.T) {
+	var w Where
+	w.Is("status", "")
+	w.During("at", "", "")
+	w.Contains("", "id")
+	if w.SQL() != "" || len(w.Args) != 0 {
+		t.Fatalf("%s %v", w.SQL(), w.Args)
+	}
+	w.Is("status", "open")
+	w.During("at", "2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z")
+	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	if got := w.SQL(); got != "status = $1 AND at >= $2 AND at < $3" || len(w.Args) != 3 || w.Args[0] != "open" || w.Args[1] != from || w.Args[2] != from.AddDate(0, 0, 1) {
+		t.Fatalf("%s %v", got, w.Args)
+	}
+	w = Where{}
+	if w.During("at", "2026-12-02T00:00:00Z", "2026-12-01T00:00:00Z"); w.SQL() != "false" {
+		t.Fatalf("a period that ends before it begins: %s", w.SQL())
+	}
+}

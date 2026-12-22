@@ -703,10 +703,11 @@
   {
    "code": "compliance",
    "name": "合规",
-   "duties": "主体筛查记录、裁决与阻断，贸易合规评估与决定；只由本岗位给出合规结论；筛查与合规法规配置的发布（S5R-D30）；登记本岗位决定所依据的证据（S5R-D26）",
+   "duties": "主体筛查记录、裁决与阻断，贸易合规评估与决定；只由本岗位给出合规结论；筛查与合规法规配置的发布（S5R-D30）；登记本岗位决定所依据的证据（S5R-D26）；查阅公司的账号、岗位与平台审计（S7-06）",
    "permissions": [
     "ai.audit",
     "ai.read",
+    "auth.read",
     "cat.audit",
     "cat.read",
     "clm.audit",
@@ -803,10 +804,11 @@
   {
    "code": "administrator",
    "name": "管理员",
-   "duties": "主数据核实与停用、服务方核实、交易档案发布、配置发布与退役、编号、Outbox 死信重放、审计查阅、行业插件启用／只读／停用；不作业务审批与合规结论；STK 与 MFG 的公司启用开关（S6-D02）",
+   "duties": "主数据核实与停用、服务方核实、交易档案发布、配置发布与退役、编号、Outbox 死信重放、审计查阅、行业插件启用／只读／停用；不作业务审批与合规结论；STK 与 MFG 的公司启用开关（S6-D02）；查阅公司的账号、岗位与平台审计（S7-06）",
    "permissions": [
     "ai.audit",
     "ai.read",
+    "auth.read",
     "cat.audit",
     "cat.read",
     "clm.audit",
@@ -1088,6 +1090,10 @@
   {
    "permission": "ai.audit",
    "meaning": "查阅 internal/ai 的审计记录"
+  },
+  {
+   "permission": "auth.read",
+   "meaning": "查阅公司的全部账号（身份、是否有效、数据范围、岗位、权限）、岗位模板与公司岗位，以及平台自身读取的审计记录（brant_auth.audit_event）；人工专属。没有此权限的人只读得到自己的权限（GET /auth/permissions）"
   },
   {
    "permission": "country_programme.import",

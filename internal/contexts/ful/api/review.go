@@ -249,7 +249,7 @@ type ReviewLineView struct {
 	TargetQuantity    string
 	ShippedQuantity   string
 	RemainingQuantity string
-	Impact            string
+	Impact            string `enum:"unchanged,reduced,line_removed,specification_changed,order_cancelled,remainder_closed"`
 }
 
 // ReviewDispositionView is how an item was settled: the disposition, the replacement shipment and
@@ -258,7 +258,7 @@ type ReviewLineView struct {
 // state (Status), when it happened (At: when the item's shipment was cancelled, or when the release
 // was last evaluated) and the reason.
 type ReviewDispositionView struct {
-	Disposition string
+	Disposition string `enum:"shipment_cancelled,replaced,reevaluated,no_action"`
 	ShipmentID  string
 	Revision    int64
 	Ref         string
@@ -275,14 +275,14 @@ type ReviewDispositionView struct {
 // and its disposition.
 type ShipmentReviewItemView struct {
 	ItemNo             int
-	Kind               string
+	Kind               string `enum:"shipment,packing,booking,document,release"`
 	ShipmentID         string
-	ShipmentStatus     string
+	ShipmentStatus     string `enum:"prepared,confirmed"`
 	ShipmentVersion    int64
 	ShipmentRevision   int64
-	Impact             string
+	Impact             string `enum:"revision_changed,order_cancelled,remainder_closed"`
 	Lines              []ReviewLineView
-	PackingKind        string
+	PackingKind        string `enum:"plan,actual"`
 	PackingSeq         int64
 	Cartons            int64
 	Packages           int64
@@ -292,12 +292,12 @@ type ShipmentReviewItemView struct {
 	Voyage             string
 	ETD                string
 	DocumentSetID      string
-	DocumentKind       string
+	DocumentKind       string `enum:"commercial_invoice,packing_list,bill_of_lading,certificate_of_origin,insurance_policy"`
 	DocumentVersion    int64
 	DocumentNumber     string
 	ReleaseID          string
-	ReleaseScope       string
-	ReleaseStatus      string
+	ReleaseScope       string `enum:"shipment,documents"`
+	ReleaseStatus      string `enum:"blocked,granted,consumed"`
 	ReleaseVersion     int64
 	ReleaseEvaluations int64
 	Facts              string
@@ -313,9 +313,9 @@ type ShipmentReviewView struct {
 	OrderRevision   int64
 	OrderHash       string
 	OrderVersion    int64
-	Cause           string
+	Cause           string `enum:"order_amended,order_cancelled,order_remainder_closed"`
 	EventID         string
-	Status          string
+	Status          string `enum:"open,settled,superseded"`
 	RowVersion      int64
 	ResponsibleRole string
 	Items           []ShipmentReviewItemView

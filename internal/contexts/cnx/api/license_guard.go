@@ -128,8 +128,8 @@ func LinesHash(lines []ShipmentLine) (string, error) {
 type ExportLicenseVerdict struct {
 	ShipmentID   string
 	Covered      bool
-	Status       string
-	Reason       string
+	Status       string `enum:"allocated,required,expired"`
+	Reason       string `enum:"allocated,not_allocated,released,expired,lines_changed,quantity_exceeded,lots_allocated,lines_not_covered"`
 	LicenseID    string
 	AllocationID string
 	Quantity     string

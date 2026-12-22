@@ -177,7 +177,7 @@ type DeliveryLineRef struct {
 type StockLine struct {
 	LocationID    string
 	BatchID       string
-	CustodyKind   string
+	CustodyKind   string `enum:"own_warehouse,external_factory_material,external_factory_wip,in_transit"`
 	ReservationID string `json:",omitempty"`
 }
 
@@ -673,7 +673,7 @@ type ShipmentParty struct {
 // Apparel is what an apparel packing record stated and was validated on (packing_apparel.go); nil
 // for a record without apparel members, which reads as it did.
 type PackingView struct {
-	Kind           string
+	Kind           string `enum:"plan,actual"`
 	Version        int64
 	Packages       []Package
 	CartonCount    int64
@@ -723,10 +723,10 @@ type CancellationView struct {
 type ShipmentView struct {
 	ShipmentID      string
 	Number          string
-	DocumentProfile string
-	Status          string
+	DocumentProfile string `enum:"generic,apparel"`
+	Status          string `enum:"prepared,confirmed,cancelled"`
 	RowVersion      int64
-	Route           string
+	Route           string `enum:"supplier_direct,stock"`
 	Order           OrderBinding
 	CustomerID      string
 	Lines           []ShipmentLineView
@@ -759,7 +759,7 @@ type FulfilmentLine struct {
 type FulfilmentShipment struct {
 	ShipmentID    string
 	Number        string
-	Status        string
+	Status        string `enum:"prepared,confirmed,cancelled"`
 	OrderRevision int64
 	ConfirmedAt   time.Time
 }
@@ -797,6 +797,8 @@ type Queries interface {
 	GetFulfilment(ctx context.Context, orderID string) (FulfilmentView, error)
 	// Audit returns FUL's audit trail (ful.audit).
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 // Auditor records a request an inbound adapter refused before it became a command.

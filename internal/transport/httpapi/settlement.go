@@ -34,6 +34,7 @@ type STL interface {
 	stlapi.ResultListQueries
 	stlapi.GLExportCommands
 	stlapi.GLExportQueries
+	stlapi.WorkbenchQueries
 	stlapi.Reconciler
 	stlapi.Auditor
 }
@@ -41,7 +42,7 @@ type STL interface {
 func stlCommands(c STL) *commandSet {
 	// STL's commands name their objects (request_id, reservation_id, decision_id, fund_record_id,
 	// order_id, application_id), so no member is renamed to id.
-	return &commandSet{bc: "stl", contract: stlapi.Contract, auditor: c, audit: c.Audit, reconcile: reconciler(c.Reconcile),
+	return &commandSet{bc: "stl", contract: stlapi.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile),
 		commands: map[string]commandFunc{
 			stlapi.CommandRequestLimit:      reflected("", "", receiptOf[stlapi.Receipt](c.RequestCreditLimit)),
 			stlapi.CommandPublishLimit:      reflected("", "", receiptOf[stlapi.Receipt](c.PublishCreditLimit)),
@@ -140,7 +141,10 @@ func (s *server) stlRoutes(mux routeMux) {
 	mux.Handle("GET "+stlLimitRequests+"/{id}", s.authenticated(read(s, s.cfg.STL.GetLimitRequest, okView[stlapi.LimitRequestDetail])))
 	mux.Handle("GET "+stlReservations, s.authenticated(s.listReservations))
 	mux.Handle("GET "+stlDecisions, s.authenticated(s.listDecisions))
-	mux.Handle("GET "+stlOrderResults, s.authenticated(s.listOrderResults))
+	mux.Handle("GET "+stlOrderResults, listOf(s, stlOrderResults, func(p map[string]string, limit int) stlapi.OrderResultListQuery {
+		return stlapi.OrderResultListQuery{OrderID: p["order_id"], Status: p["status"], From: p["from"], Until: p["until"], Search: p["q"],
+			Figures: p["figures"] != "", After: p["after"], Limit: limit}
+	}, s.cfg.STL.ListOrderResults))
 	// Posting vouchers for the external ledger (S7-08).
 	mux.Handle("GET "+stlGLExports, s.authenticated(s.listGLExports))
 	mux.Handle("GET "+stlGLExports+"/{id}", s.authenticated(read(s, s.cfg.STL.GetGLExport, okView[stlapi.GLExportView])))
@@ -230,19 +234,6 @@ func (s *server) listDecisions(w http.ResponseWriter, r *http.Request) {
 		var page stlapi.DecisionPage
 		if page, err = s.cfg.STL.ListDecisions(r.Context(), stlapi.DecisionListQuery{PartyID: p["party_id"], OrderID: p["order_id"],
 			Status: p["status"], From: p["from"], Until: p["until"], Search: p["q"], After: p["after"], Limit: limit}); err == nil {
-			writeJSON(w, http.StatusOK, okView(page))
-			return
-		}
-	}
-	s.fail(w, r, err)
-}
-
-func (s *server) listOrderResults(w http.ResponseWriter, r *http.Request) {
-	p, limit, err := listRoutes[stlOrderResults].params(r)
-	if err == nil {
-		var page stlapi.OrderResultPage
-		if page, err = s.cfg.STL.ListOrderResults(r.Context(), stlapi.OrderResultListQuery{OrderID: p["order_id"], Status: p["status"],
-			From: p["from"], Until: p["until"], Search: p["q"], After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}
@@ -412,7 +403,7 @@ var stlReads = []readRoute{
 	{stlDecisions, "stl.credit_decision.list", "stl",
 		"A page of the credit decisions — the credit exceptions — the caller sees, those whose owner (who reserved the credit that opened it) is within the caller's data scope, most recently decided or opened first (an approval that does not yet decide it, the first of two above the top tier, moves its version and approvals but not its place), each as GET /stl/credit_decisions/{id} answers it with its approvals and the reservation it allowed, its state judged at its checked_at (an open or released decision no reservation used is expired at or after its expiry). party_id, order_id (every revision of the order) and status (the stored one: open, released, rejected) narrow, from (included) and until (excluded) bound when it was opened, q keeps those whose ID contains the text (?party_id=, ?order_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
 	{stlOrderResults, "stl.order_result.list", "stl",
-		"A page of the order results whose orders TRD shows the caller — exactly the results GET /stl/orders/{id}/result answers it: TRD's sight of the order (its quote's owner within the caller's data scope), not STL's data scope. The orders the caller reads are asked of TRD first and only their results are read: no other result is read, counted or named in a cursor. Most recently reviewed, closed or reopened first, then the results never reviewed (made open, at version 0, by a charge of their order), each by order ID descending. Each entry holds its state (open, reviewed, settled; a reopened result is open with a last closing that is reopened), version, when it was last reviewed, closed or reopened (absent for a result never reviewed), last review, and last closing with the confirmed figures its snapshot stores in the result currency (net sales, credits, purchase cost, direct charges, result, margin), whether it closed a cancelled order's result, who closed it, when and why; not the live figures and close conditions, which the read by ID derives from TRD, FUL, PUR and STL, and not the order's customer. order_id and status narrow, from (included) and until (excluded) bound the last closing (a result never closed is then left out), q keeps those whose order ID contains the text (?order_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
+		"A page of the order results whose orders TRD shows the caller — exactly the results GET /stl/orders/{id}/result answers it: TRD's sight of the order (its quote's owner within the caller's data scope), not STL's data scope. The orders the caller reads are asked of TRD first and only their results are read: no other result is read, counted or named in a cursor. Most recently reviewed, closed or reopened first, then the results never reviewed (made open, at version 0, by a charge of their order), each by order ID descending. Each entry holds its state (open, reviewed, settled; a reopened result is open with a last closing that is reopened), version, when it was last reviewed, closed or reopened (absent for a result never reviewed), last review, and last closing with the confirmed figures its snapshot stores in the result currency (net sales, credits, purchase cost, direct charges, result, margin), whether it closed a cancelled order's result, who closed it, when and why; not the live close conditions, which the read by ID derives from TRD, FUL, PUR and STL, and not the order's customer. figures=true adds the live figures of each result as the read by ID derives them now (forecast, executing, confirmed: net sales, credits, purchase cost, direct charges, result, margin and gaps, without what each counts), or figures_refused with the code the read by ID refuses with now; a page then holds at most 50 results. order_id and status narrow, from (included) and until (excluded) bound the last closing (a result never closed is then left out), q keeps those whose order ID contains the text (?order_id=, ?status=, ?from=, ?until=, ?q=, ?figures=true, ?after=, ?limit=)", nil, false},
 	// Posting vouchers for the external ledger (S7-08).
 	{stlGLExports, "stl.gl_export.list", "stl",
 		"A page of the batches of posting vouchers for the company's external general ledger, most recently prepared first, for a caller with company data scope (another caller's page is empty): each with its state (prepared, released, posted, discarded), version, posting profile and that profile's target system and book currency, its period, how many vouchers it holds and how many have their number in the ledger, and who prepared, discarded and released it and when. status narrows, from (included) and until (excluded) keep the batches whose period overlaps theirs, q those whose ID contains the text, or with a voucher whose source ID, document number or number in the ledger does (?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},

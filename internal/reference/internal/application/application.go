@@ -40,6 +40,8 @@ func Rules() []authorization.Rule {
 		authorization.HumanOnly(api.CommandImportCountryProgrammes, api.CommandImportCountryProgrammes),
 		{Command: CommandGetList, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandGetProgrammeList, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListScreeningLists, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListProgrammeLists, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandAudit, Permission: PermissionAudit, ActorKinds: anyActor},
 	}
 }
@@ -277,6 +279,11 @@ func (s Service) GetListVersion(ctx context.Context, code, version string) (api.
 // Audit returns the audit trail of reference data.
 func (s Service) Audit(ctx context.Context) ([]kernel.AuditEntry, error) {
 	return s.Ledger.Audit(ctx, CommandAudit)
+}
+
+// AuditPage returns a page of that trail, most recently recorded first.
+func (s Service) AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error) {
+	return s.Ledger.AuditPage(ctx, CommandAudit, q)
 }
 
 // AuditRejected records a request an inbound adapter refused before it became a command.

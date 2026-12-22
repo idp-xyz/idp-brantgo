@@ -14,6 +14,8 @@ GRANT SELECT, INSERT, UPDATE ON brant_auth.authority_scope, brant_auth.actor_gra
 GRANT SELECT, INSERT, UPDATE ON brant_auth.role TO brant_app;
 GRANT SELECT, INSERT ON brant_auth.actor_role TO brant_app;
 GRANT UPDATE (removed_epoch, removed_at) ON brant_auth.actor_role TO brant_app;
+-- foundation/accounts: the platform's own audit trail only grows.
+GRANT SELECT, INSERT ON brant_auth.audit_event TO brant_app;
 
 -- foundation/messaging: dead letters are replayed, never deleted, and their envelope never changes.
 GRANT USAGE ON SCHEMA brant_msg TO brant_app;

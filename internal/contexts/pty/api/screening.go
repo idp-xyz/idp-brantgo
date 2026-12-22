@@ -186,7 +186,7 @@ type ScreeningCommands interface {
 // ScreeningListUsed is a list version a screening used.
 type ScreeningListUsed struct {
 	ListCode     string
-	Jurisdiction string
+	Jurisdiction string `enum:"CN,UN,foreign"`
 	Version      string
 	ContentHash  string
 }
@@ -200,13 +200,13 @@ type ScreeningHit struct {
 	PrimaryName      string
 	MatchedName      string
 	NameKey          string
-	Disposition      string // suspected, positive_list or confirmed_match
+	Disposition      string `enum:"suspected,positive_list,confirmed_match"` // suspected, positive_list or confirmed_match
 	PositiveID       string // the positive-list entry that covered it
 }
 
 // ScreeningDecisionView is the decision on a suspected match.
 type ScreeningDecisionView struct {
-	Decision       string
+	Decision       string `enum:"false_positive,true_match"`
 	Reason         string
 	DecidedBy      kernel.ActorRef
 	DecidedAt      time.Time
@@ -222,8 +222,8 @@ type ScreeningResultView struct {
 	RegulationID       string
 	RegulationRevision int64
 	RegulationHash     string
-	Outcome            string
-	Status             string
+	Outcome            string `enum:"clear,match,pending"`
+	Status             string `enum:"clear,match,pending,blocked"`
 	Lists              []ScreeningListUsed
 	MissingLists       []string
 	Hits               []ScreeningHit
@@ -263,8 +263,8 @@ type NegativeEntryView struct {
 // and its negative-list entry.
 type ScreeningView struct {
 	PartyID            string
-	RowVersion         int64 // 0: never screened or blocked
-	Status             string
+	RowVersion         int64  // 0: never screened or blocked
+	Status             string `enum:"clear,match,pending,blocked,expired"`
 	Reason             string
 	CurrentScreeningID string
 	Screenings         []ScreeningResultView
@@ -279,7 +279,7 @@ type ScreeningDue struct {
 	PartyID            string
 	PartyRevision      int64
 	RowVersion         int64
-	Status             string
+	Status             string `enum:"clear,match,pending,blocked,expired"`
 	Reason             string
 	RegulationID       string // of the current conclusion; empty when never screened
 	RegulationRevision int64

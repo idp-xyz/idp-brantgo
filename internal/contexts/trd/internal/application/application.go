@@ -700,6 +700,11 @@ func (s Service) Audit(ctx context.Context) ([]kernel.AuditEntry, error) {
 	return s.Ledger.Audit(ctx, CommandAudit)
 }
 
+// AuditPage returns a page of that trail, most recently recorded first.
+func (s Service) AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error) {
+	return s.Ledger.AuditPage(ctx, CommandAudit, q)
+}
+
 // AuditRejected records a request an inbound adapter refused before it became a command.
 func (s Service) AuditRejected(ctx context.Context, command, objectID, code string) error {
 	return s.Ledger.AuditRejected(ctx, command, objectID, code)

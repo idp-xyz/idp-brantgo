@@ -568,7 +568,7 @@ type ApprovalView struct {
 
 // LimitSourceView is one source of a limit request.
 type LimitSourceView struct {
-	Source      string
+	Source      string `enum:"internal_assessment,sinosure_buyer_limit"`
 	AmountMinor string
 	EvidenceIDs []string
 }
@@ -576,7 +576,7 @@ type LimitSourceView struct {
 // LimitRequestView is a limit request as the reads show it.
 type LimitRequestView struct {
 	RequestID      string
-	Status         string
+	Status         string `enum:"requested,published,rejected"`
 	Version        int64
 	Currency       string
 	AmountMinor    string
@@ -601,7 +601,7 @@ type LimitVersionView struct {
 	RequestID   string
 	Currency    string
 	AmountMinor string
-	Source      string
+	Source      string `enum:"internal_assessment,sinosure_buyer_limit,lower_of_both"`
 	ValidFrom   time.Time
 	ValidUntil  time.Time
 	InForce     bool
@@ -617,8 +617,8 @@ type ReservationView struct {
 	OrderID       string
 	OrderRevision int64
 	OrderHash     string
-	Status        string
-	State         string
+	Status        string `enum:"reserved,consumed,released"`
+	State         string `enum:"reserved,consumed,released,expired"`
 	Version       int64
 	Currency      string
 	PortionMinor  string
@@ -627,7 +627,7 @@ type ReservationView struct {
 	ExposureMinor string
 	FXRate        *ConfigRef
 	CreditPolicy  ConfigRef
-	Basis         string
+	Basis         string `enum:"within_limit,credit_decision,documents_secured,carried_over"`
 	DecisionID    string
 	ExpiresAt     time.Time
 	ReservedBy    kernel.ActorRef
@@ -638,7 +638,7 @@ type ReservationView struct {
 	ReleasedBy    kernel.ActorRef
 	ReleasedAt    time.Time
 	ReleaseReason string
-	ReleaseCause  string // S5R-D08; empty for releases before it
+	ReleaseCause  string `enum:"abandoned,expired,order_ended,superseded"` // S5R-D08; empty for releases before it
 	CarriedFrom   string // basis carried_over: the earlier revision's reservation it carries over (S5R-D08)
 	CheckedAt     time.Time
 	// OverShipmentAllowanceMinor is the part of PortionMinor reserved for what the order may ship
@@ -656,8 +656,8 @@ type DecisionView struct {
 	OrderID        string
 	OrderRevision  int64
 	OrderHash      string
-	Status         string
-	State          string
+	Status         string `enum:"open,released,rejected"`
+	State          string `enum:"open,released,rejected,expired"`
 	Version        int64
 	Reasons        []string
 	Currency       string
@@ -726,6 +726,8 @@ type Queries interface {
 	GetDecision(ctx context.Context, decisionID string) (DecisionView, error)
 	// Audit returns STL's audit trail (stl.audit).
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 // Auditor records a request an inbound adapter refused before it became a command.

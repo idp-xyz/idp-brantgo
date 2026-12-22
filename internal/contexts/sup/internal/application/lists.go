@@ -14,9 +14,10 @@ import (
 
 // The list reads (api/lists.go), audited under sup.read.
 const (
-	CommandListSupplierRfqs  = "supplier_rfq.list"
-	CommandListOffers        = "supplier_offer.list"
-	CommandListPurchaseTerms = "purchase_terms.list"
+	CommandListSupplierRfqs    = "supplier_rfq.list"
+	CommandListOffers          = "supplier_offer.list"
+	CommandListPurchaseTerms   = "purchase_terms.list"
+	CommandListLogisticsOffers = "logistics_offer.list"
 )
 
 // listRead runs the audited list read command. fetch returns up to limit+1 rows of the caller's
@@ -128,4 +129,15 @@ func (s Service) ListPurchaseTerms(ctx context.Context, q api.PurchaseTermsQuery
 		out.PurchaseTerms = append(out.PurchaseTerms, t)
 	}
 	return out, nil
+}
+
+// ListLogisticsOffers returns a page of the logistics offers the caller sees, audited as logistics_offer.list.
+func (s Service) ListLogisticsOffers(ctx context.Context, q api.LogisticsOfferQuery) (api.LogisticsOfferPage, error) {
+	rows, next, err := listquery.Page(ctx, s.Ledger, CommandListLogisticsOffers, q.Validate(), q.After, q.Limit,
+		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]api.LogisticsOfferSummary, error) {
+			return postgres.ListLogisticsOffers(ctx, exec, scope(ctx), q, sight)
+		}, func(o api.LogisticsOfferSummary) kernel.ListCursor {
+			return kernel.ListCursor{At: o.UpdatedAt, ID: o.OfferID}
+		})
+	return api.LogisticsOfferPage{LogisticsOffers: rows, Next: next}, err
 }

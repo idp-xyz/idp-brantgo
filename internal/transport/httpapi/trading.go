@@ -40,7 +40,7 @@ func receiptOf[Rec, C, R any](call func(context.Context, C) (R, error)) func(con
 func trdCommands(c TRD) *commandSet {
 	// TRD's commands name their objects as Python's T03/T04 contracts do (quote_id, response_id,
 	// acceptance_id, order_id), so no member is renamed to id.
-	return &commandSet{bc: "trd", contract: trdapi.Contract, auditor: c, audit: c.Audit, reconcile: hashReconciler(c.Reconcile, c.ReconcileHash), commands: map[string]commandFunc{
+	return &commandSet{bc: "trd", contract: trdapi.Contract, auditor: c, audit: c.AuditPage, reconcile: hashReconciler(c.Reconcile, c.ReconcileHash), commands: map[string]commandFunc{
 		trdapi.CommandSaveDraft:                 reflected("", "", receiptOf[trdapi.Receipt](c.SaveDraft)),
 		trdapi.CommandRevise:                    reflected("", "", receiptOf[trdapi.Receipt](c.Revise)),
 		trdapi.CommandDiscardDraft:              reflected("", "", receiptOf[trdapi.Receipt](c.DiscardDraft)),

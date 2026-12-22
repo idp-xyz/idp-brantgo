@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"go.idp.xyz/idp-brant/internal/ai/capability"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -86,7 +87,11 @@ func taggedKind(t reflect.Type) reflect.Type {
 				// a view reads back as a valid request. A zero number is a value (minor_units 0).
 				tag = `json:"` + name + `,omitempty"`
 			}
-			if values := f.Tag.Get("enum"); values != "" {
+			values := f.Tag.Get("enum")
+			if rule, err := capability.RuleOf(f); values == "" && err == nil {
+				values = strings.Join(rule.Enum, ",") // a command's member states its set in its contract tag
+			}
+			if values != "" {
 				// A member of a closed set of values keeps the set: the schema states it (schemaFor).
 				tag += ` enum:"` + values + `"`
 			}

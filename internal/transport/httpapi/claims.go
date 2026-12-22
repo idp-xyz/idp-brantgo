@@ -16,7 +16,7 @@ type CLM interface {
 }
 
 func clmCommands(c CLM) *commandSet {
-	return &commandSet{bc: "clm", contract: clmapi.Contract, auditor: c, audit: c.Audit, reconcile: reconciler(c.Reconcile),
+	return &commandSet{bc: "clm", contract: clmapi.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile),
 		commands: map[string]commandFunc{
 			clmapi.CommandOpenClaim:      reflected("", "", receiptOf[clmapi.Receipt](c.OpenClaim)),
 			clmapi.CommandRegisterReturn: reflected("", "", receiptOf[clmapi.Receipt](c.RegisterReturn)),

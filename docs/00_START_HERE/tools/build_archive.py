@@ -2449,7 +2449,8 @@ def validate(pages: list[str]) -> list[dict]:
     api_q = openapi_reads()
     bad = [f"未登记 {n} {r}" for n, r in sorted(api_q - reg_q)] + [f"OpenAPI 无 {n} {r}" for n, r in sorted(reg_q - api_q)]
     # auth.permission.list answers the caller's own permissions to any valid grant: no permission guards it (V1.36).
-    own = {"auth.permission.list": "—（任何有效授权，只答调用者本人）"}
+    # msg.dead_letter.list is read by those who may replay a dead letter.
+    own = {"auth.permission.list": "—（任何有效授权，只答调用者本人）", "msg.dead_letter.list": "dead_letter.replay"}
     bad += [f"{q[0]}: {q[1]} 权限 {q[3]}" for q in query_rows() if q[2].startswith("GET ") and q[3] != own.get(q[1], f"{q[2].split('/')[4]}.read")]
     bad += [f"{q[0]}: {q[1]} 不属于本上下文" for q in query_rows() if q[2].startswith("GET ") and q[2].split("/")[4] != q[0].lower()]
     bad += [f"{k}: 重复" for k, n in Counter(q[1] for q in query_rows()).items() if n > 1]

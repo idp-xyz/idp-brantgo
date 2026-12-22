@@ -131,7 +131,7 @@ var AllocationMeasures = []string{MeasureVolume, MeasureGrossWeight, MeasureCart
 // ChargeSource is where a charge comes from: Kind supplier_bill or logistics_offer of PartyID (PTY) with its
 // Reference (a bill or offer number, 1–128 characters), or internal (no party; a reference optional).
 type ChargeSource struct {
-	Kind      string
+	Kind      string `enum:"supplier_bill,logistics_offer,internal"`
 	PartyID   string
 	Reference string
 }
@@ -139,7 +139,7 @@ type ChargeSource struct {
 // ChargeTarget is an order {kind: "order", order_id} or a shipment of an order {kind: "shipment", order_id,
 // shipment_id} that a charge benefits or an allocation line goes to.
 type ChargeTarget struct {
-	Kind       string
+	Kind       string `enum:"order,shipment"`
 	OrderID    string
 	ShipmentID string
 }
@@ -530,8 +530,8 @@ type ChargeReceipt struct {
 
 // CloseConditionView is one close condition as it stands: its dimension, status (met, unmet or not_enabled) and items.
 type CloseConditionView struct {
-	Dimension string
-	Status    string
+	Dimension string `enum:"fulfilment,receivables,payables,purchase_costs,direct_charges,claims"`
+	Status    string `enum:"met,unmet,not_enabled"`
 	Items     []string
 }
 
@@ -550,7 +550,7 @@ type OrderResultReceipt struct {
 // ChargeConversionView is a charge's conversion basis: kind, and for fx_rate the POL revision, its hash, the rate
 // and the currency it converts into.
 type ChargeConversionView struct {
-	Kind       string
+	Kind       string `enum:"same_currency,order_analysis,fx_rate"`
 	FXRate     *ConfigRef
 	FXRateHash string
 	Rate       string
@@ -571,7 +571,7 @@ type AllocationConsolidationView struct {
 type ChargeAllocationView struct {
 	Seq           int
 	ChargeVersion int64
-	Basis         string
+	Basis         string `enum:"amount,quantity,weight,volume"`
 	DataBasis     string
 	Consolidation *AllocationConsolidationView
 	EvidenceIDs   []string
@@ -588,7 +588,7 @@ type ChargeAllocationView struct {
 type ChargeView struct {
 	ChargeID          string
 	Number            string
-	Status            string
+	Status            string `enum:"estimated,pending,confirmed"`
 	Version           int64
 	Source            ChargeSource
 	EstimateReference string
@@ -598,7 +598,7 @@ type ChargeView struct {
 	EstimateMinor     string
 	AmountMinor       string
 	Conversion        ChargeConversionView
-	CostComponent     string // S5R-D24
+	CostComponent     string `enum:"pre_carriage,export_clearance,main_carriage,insurance,other"` // S5R-D24
 	Recharged         bool   // S5R-D24
 	OccurredOn        string
 	AnalysisOn        string
@@ -609,7 +609,7 @@ type ChargeView struct {
 	// paid) and the payments.
 	PaidMinor          string
 	OpenMinor          string
-	PaymentStatus      string
+	PaymentStatus      string `enum:"unpaid,partly_paid,paid"`
 	Payments           []AllocationView
 	AllocationSeq      int
 	Allocations        []ChargeAllocationView
@@ -682,7 +682,7 @@ type ConfirmedResultView struct {
 // Target its value.
 type FXItemView struct {
 	ApplicationID     string
-	TargetKind        string
+	TargetKind        string `enum:"order_stage,receivable"`
 	StatementID       string
 	StageID           string
 	SourceCurrency    string
@@ -690,7 +690,7 @@ type FXItemView struct {
 	TargetCurrency    string
 	TargetAmountMinor string
 	DifferenceMinor   string
-	Basis             string
+	Basis             string `enum:"settlement_rate,conversion,unrealized"`
 	FundRecordID      string
 	Rate              string
 	ConversionIDs     []string
@@ -787,7 +787,7 @@ type ReopeningView struct {
 // the reopenings.
 type OrderResultView struct {
 	OrderID       string
-	Status        string
+	Status        string `enum:"open,reviewed,settled"`
 	Version       int64
 	OrderRevision int64
 	OrderStatus   string

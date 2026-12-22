@@ -169,7 +169,7 @@ type InsuranceCoverage struct {
 // the component's amount and IDs, the premium and the difference premium − component (when the
 // currencies match), and why there is nothing to compare when there is not.
 type PremiumComparison struct {
-	Status          string
+	Status          string `enum:"equal,different,not_comparable,no_component,unavailable"`
 	SnapshotID      string
 	ResultHash      string
 	Currency        string
@@ -202,7 +202,7 @@ type InsuranceReceipt struct {
 // commit evidence, and the issue that issued it.
 type InsurancePolicyView struct {
 	Version         int64
-	Status          string
+	Status          string `enum:"draft,issued,superseded"`
 	SetVersion      int64
 	Insurer         ServiceRoleRef
 	PolicyNumber    string

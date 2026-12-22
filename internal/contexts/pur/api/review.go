@@ -229,7 +229,7 @@ func referenceMember(kind string) string {
 // Quantities are in the line's unit.
 type ReviewLineView struct {
 	OrderLineID       string
-	Impact            string
+	Impact            string `enum:"reduced,line_removed,specification_changed,order_cancelled,remainder_closed"`
 	TargetQuantity    string
 	UnitID            string
 	DemandQuantity    string
@@ -247,7 +247,7 @@ type ReviewHolderView struct {
 	DraftID            string
 	Quantity           string
 	CommitmentID       string
-	CommitmentStatus   string
+	CommitmentStatus   string `enum:"requested,approved,rejected,revoked,issued,confirmed,cancelled"`
 	CommitmentRevision int64
 }
 
@@ -255,7 +255,7 @@ type ReviewHolderView struct {
 // object shows of it (Revision: the commitment revision the change or the cancellation made; At:
 // when the draft was voided, the change applied or the commitment cancelled) and the reason.
 type ReviewDispositionView struct {
-	Disposition  string
+	Disposition  string `enum:"draft_voided,commitment_changed,commitment_cancelled,no_action"`
 	DraftID      string
 	ChangeID     string
 	CommitmentID string
@@ -270,7 +270,7 @@ type ReviewDispositionView struct {
 // holders of an allocation item, the canonical JSON Facts the item stores, and its disposition.
 type ReviewItemView struct {
 	ItemNo             int
-	Kind               string
+	Kind               string `enum:"allocation,draft,commitment"`
 	OrderLineID        string
 	DraftID            string
 	DraftHash          string
@@ -296,9 +296,9 @@ type AllocationReviewView struct {
 	OrderRevision   int64
 	OrderHash       string
 	OrderVersion    int64
-	Cause           string
+	Cause           string `enum:"order_amended,order_cancelled,order_remainder_closed"`
 	EventID         string
-	Status          string
+	Status          string `enum:"open,settled,superseded"`
 	RowVersion      int64
 	ResponsibleRole string
 	Items           []ReviewItemView

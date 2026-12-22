@@ -64,17 +64,17 @@ type SizeGrade struct {
 // CostBOMLine is one material row.
 type CostBOMLine struct {
 	LineID             string
-	MaterialKind       string
+	MaterialKind       string `enum:"shell_fabric,lining,interlining,trim,packaging,labor_cm"`
 	MaterialCode       string
 	Unit               string
-	GradingMode        string
+	GradingMode        string `enum:"uniform,size_graded"`
 	ConsumptionPerUnit string
 	WastageRatio       string
 	ShrinkageFactor    string
 	FabricWidthCM      string
 	FabricGSM          string
 	Measured           bool
-	FormulaBasis       string
+	FormulaBasis       string `enum:"direct_qty,width_length_m,gsm_weight_kg"`
 	Supply             *SupplyRef
 	Grades             []SizeGrade
 }
@@ -83,8 +83,8 @@ type CostBOMLine struct {
 // a threshold without an amount is stored and refused later by the estimator, not here.
 type CostBOMSurcharge struct {
 	SurchargeID  string
-	Kind         string
-	Scope        string
+	Kind         string `enum:"dye_lot_mcq,trim_moq_surcharge,sample_dev_fee,pattern_fee"`
+	Scope        string `enum:"per_color,per_style,per_order"`
 	ColorCode    string
 	MaterialCode string
 	MCQThreshold string
@@ -92,7 +92,7 @@ type CostBOMSurcharge struct {
 	AmountMinor  string
 	Currency     string
 	MinorUnits   int
-	Allocation   string
+	Allocation   string `enum:"order_lump_sum,allocate_by_qty"`
 	FeeCategory  string
 }
 
@@ -188,12 +188,12 @@ type CostBOMQueries interface {
 // in ID order, decided or not.
 type CostBOMView struct {
 	BomID           string
-	DocumentProfile string
+	DocumentProfile string `enum:"generic,apparel"`
 	BaseSizeCode    string
 	ItemID          string
 	SkuID           string
 	SpecRevision    int64
-	Status          string
+	Status          string `enum:"draft,verified,withdrawn"`
 	RootVersion     int64
 	ActiveRevision  int64 // 0: no revision is verified
 	LastRevision    int64
@@ -208,7 +208,7 @@ type CostBOMView struct {
 // impact that produced this revision or an earlier one; zero when there is none.
 type CostBOMRevisionView struct {
 	Revision           int64
-	Status             string
+	Status             string `enum:"draft,verified,superseded,withdrawn"`
 	ContentSHA256      string
 	Lines              []CostBOMLine
 	Surcharges         []CostBOMSurcharge
@@ -241,7 +241,7 @@ type SubstitutionView struct {
 	SubstituteMeasured     bool
 	SubstituteEvidenceID   string
 	Reason                 string
-	Status                 string
+	Status                 string `enum:"requested,approved,rejected"`
 	RequestedBy            kernel.ActorRef
 	RequestedAt            time.Time
 	DecidedBy              *kernel.ActorRef

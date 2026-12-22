@@ -170,9 +170,9 @@ type InspectionSummary struct {
 	InspectionID             string
 	Restricted               bool
 	Number                   string
-	Status                   string
+	Status                   string `enum:"recorded,disposed,superseded"`
 	RowVersion               *int64
-	SubjectKind              string
+	SubjectKind              string `enum:"purchase_commitment_line,mfg_subcontract_operation"`
 	SubjectID                string
 	SubjectLineID            string
 	SupplierID               string
@@ -183,8 +183,8 @@ type InspectionSummary struct {
 	InspectedQuantity        string
 	ConformingQuantity       string
 	NonconformingQuantity    string
-	SamplingMethod           string
-	InspectorKind            string
+	SamplingMethod           string `enum:"full,sample"`
+	InspectorKind            string `enum:"internal,external_agency"`
 	InspectorActorID         string
 	AgencyPartyID            string
 	InspectedAt              time.Time
@@ -255,9 +255,9 @@ func (q ReleaseListQuery) Validate() error {
 type ReleaseSummary struct {
 	ReleaseID          string
 	Restricted         bool
-	Status             string
+	Status             string `enum:"granted,revoked"`
 	RowVersion         *int64
-	SubjectKind        string
+	SubjectKind        string `enum:"purchase_commitment_line,mfg_subcontract_operation"`
 	SubjectID          string
 	SubjectLineID      string
 	SupplierID         string

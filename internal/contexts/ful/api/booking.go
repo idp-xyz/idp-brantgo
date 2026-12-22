@@ -181,7 +181,7 @@ func (c RecordBooking) Validate() error {
 type BookingView struct {
 	Version         int64
 	ServiceRole     ServiceRoleRef
-	ServiceKind     string
+	ServiceKind     string `enum:"forwarder,carrier"`
 	BookingNumber   string
 	Vessel          string
 	Voyage          string
@@ -202,7 +202,7 @@ type BookingView struct {
 // oldest first.
 type ShipmentBookingsView struct {
 	ShipmentID     string
-	ShipmentStatus string
+	ShipmentStatus string `enum:"prepared,confirmed,cancelled"`
 	Current        *BookingView
 	Versions       []BookingView
 }

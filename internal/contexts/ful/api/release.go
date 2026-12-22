@@ -291,7 +291,7 @@ type QualityBinding struct {
 // amounts in minor units of Currency, the first unpaid stage when blocked, and the exception that
 // covered it.
 type PaymentBinding struct {
-	Scope          string `json:"scope"`
+	Scope          string `json:"scope" enum:"shipment,documents"`
 	Status         string `json:"status"`
 	Reason         string `json:"reason"`
 	OrderRevision  int64  `json:"order_revision"`
@@ -386,7 +386,7 @@ type ReleaseBindings struct {
 type EvaluationView struct {
 	Seq            int64
 	ReleaseVersion int64
-	Outcome        string
+	Outcome        string `enum:"granted,blocked"`
 	Guard          string
 	Code           string
 	Reason         string
@@ -427,7 +427,7 @@ type ExceptionView struct {
 // how the documents were released.
 type ConsumptionView struct {
 	Command        string
-	ReleaseKind    string
+	ReleaseKind    string           `enum:"original_bl,telex_release"`
 	BillOfLading   *BillOfLadingRef // the issued B/L record a documents release was recorded on (S5-08)
 	EvidenceIDs    []string
 	Guards         []GuardEvidence
@@ -441,8 +441,8 @@ type ConsumptionView struct {
 type ReleaseView struct {
 	ReleaseID   string
 	ShipmentID  string
-	Scope       string
-	Status      string
+	Scope       string `enum:"shipment,documents"`
+	Status      string `enum:"blocked,granted,consumed"`
 	RowVersion  int64
 	Order       OrderBinding
 	Evaluations []EvaluationView

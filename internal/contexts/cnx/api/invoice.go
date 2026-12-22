@@ -136,7 +136,7 @@ type InvoiceParty struct {
 
 // InvoiceRef names an invoice by kind and number.
 type InvoiceRef struct {
-	Kind   string
+	Kind   string `enum:"special_vat,ordinary_vat,digital_special,digital_ordinary"`
 	Number string
 }
 
@@ -154,8 +154,8 @@ type InvoiceLine struct {
 
 // InvoiceFacts is what an invoice says, as a candidate or as verified.
 type InvoiceFacts struct {
-	Kind       string
-	Colour     string
+	Kind       string `enum:"special_vat,ordinary_vat,digital_special,digital_ordinary"`
+	Colour     string `enum:"blue,red"`
 	Number     string
 	IssuedOn   string
 	Supplier   InvoiceParty
@@ -405,7 +405,7 @@ type MatchView struct {
 	PONumber          string
 	PurchaseQuantity  string
 	DeliveredQuantity string
-	Status            string
+	Status            string `enum:"standing,review,reversal"`
 	MatchedAt         time.Time
 }
 
@@ -415,7 +415,7 @@ type MatchView struct {
 type EvidenceBalanceView struct {
 	LineNo          int
 	Unit            string
-	Purpose         string
+	Purpose         string `enum:"export_refund,export_exemption"`
 	Quantity        string
 	Reversed        string // what verified red invoices reversed of the line (S5R-D20); Available is net of it
 	Allocated       string
@@ -429,14 +429,14 @@ type EvidenceBalanceView struct {
 // reversed.
 type InvoiceView struct {
 	PurchaseInvoiceID string
-	Status            string
+	Status            string `enum:"imported,verified,rejected,reversed"`
 	RowVersion        int64
 	File              LicenseFileView
 	Candidate         FactsView
 	ImportedBy        kernel.ActorRef
 	ImportedAt        time.Time
 	Verified          *FactsView
-	Decision          string
+	Decision          string `enum:"verify,reject"`
 	Reason            string
 	DecidedBy         kernel.ActorRef
 	DecidedAt         time.Time
@@ -446,7 +446,7 @@ type InvoiceView struct {
 	ReversesInvoiceID string
 	ReversedByID      string   // the red invoice that reversed what remained (state reversed)
 	ReversedByIDs     []string // every verified red invoice that reverses it, oldest first (S5R-D20)
-	Reversal          string   // "" none, partial or full (S5R-D20)
+	Reversal          string   `enum:"partial,full"` // "" none, partial or full (S5R-D20)
 	AuthorityEpoch    int64
 	CheckedAt         time.Time
 }

@@ -35,8 +35,11 @@ const (
 		WHERE tenant_id = $1 AND company_id = $2 AND source = $3 AND event_id = $4 AND state = 'dead'`
 )
 
-// stateDead is a dead letter not yet replayed; a replay moves it to 'replayed'.
-const stateDead = "dead"
+// stateDead is a dead letter not yet replayed; a replay moves it to stateReplayed.
+const (
+	stateDead     = "dead"
+	stateReplayed = "replayed"
+)
 
 // maxErrorBytes bounds the error texts a dead letter keeps.
 const maxErrorBytes = 1024

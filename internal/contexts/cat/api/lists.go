@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"slices"
 	"time"
 
@@ -40,7 +41,7 @@ func (q SkuQuery) Validate() error {
 type SkuSummary struct {
 	SkuID        string
 	Name         string
-	Status       string
+	Status       string `enum:"draft,confirmed,inactive"`
 	BaseUnit     string
 	SpecRevision int64
 	RowVersion   int64
@@ -98,9 +99,9 @@ func (q ItemQuery) Validate() error {
 // revision (LastRevision); CurrentRevision is the confirmed revision, 0 when none is.
 type ItemSummary struct {
 	ItemID            string
-	DocumentProfile   string
+	DocumentProfile   string `enum:"generic,apparel"`
 	StyleCode         string
-	Status            string
+	Status            string `enum:"draft,confirmed"`
 	RootVersion       int64
 	LastRevision      int64
 	CurrentRevision   int64
@@ -147,8 +148,8 @@ func (q SampleApprovalQuery) Validate() error {
 type SampleApprovalSummary struct {
 	SampleApprovalID string
 	SkuID            string
-	SampleStage      string
-	Status           string
+	SampleStage      string `enum:"proto,fit,pp_sample,shipment"`
+	Status           string `enum:"draft,approved,revoked"`
 	RootVersion      int64
 	LastRevision     int64
 	CurrentRevision  int64
@@ -162,4 +163,104 @@ type SampleApprovalSummary struct {
 type SampleApprovalPage struct {
 	SampleApprovals []SampleApprovalSummary
 	Next            string
+}
+
+// The declaration profile and item code mapping lists (S7-06; owner 2026-12-22): a page of the company's, most recently
+// changed first, audited under cat.read as declaration_profile.list, like the profiles of one SKU, and
+// item_code_mapping.list. Both belong to the company: their reads by ID show them to every holder of cat.read whatever
+// the data scope, and so do the lists.
+const (
+	CommandListDeclarationProfiles = "declaration_profile.list"
+	CommandListItemCodeMappings    = "item_code_mapping.list"
+)
+
+// Statuses the latest revision of a declaration profile or of an item code mapping can have: a superseded revision is
+// never the latest.
+var (
+	DeclarationProfileStatuses = []string{"draft", "verified"}
+	ItemCodeMappingStatuses    = []string{"draft", "active"}
+)
+
+// DeclarationProfileQuery asks for a page of declaration profiles. Status is the status of the latest revision; Search
+// keeps the profiles whose ID, or whose latest revision's commodity code or declaration name, contains the text.
+type DeclarationProfileQuery struct {
+	SkuID  string
+	Status string
+	Search string
+	After  string
+	Limit  int
+}
+
+// Validate checks the closed contract.
+func (q DeclarationProfileQuery) Validate() error {
+	return kernel.CheckList(q.After, q.Limit, kernel.Filter(q.SkuID, "/sku_id", kernel.ValidIdentifier),
+		kernel.Filter(q.Status, "/status", kernel.OneOf(DeclarationProfileStatuses...)),
+		kernel.Filter(q.Search, "/q", kernel.ValidSearchText))
+}
+
+// DeclarationProfileEntry is one profile of the company's list: where its revisions stand (VerifiedRevision is the one
+// in force) and what the latest, the draft when there is one, declares.
+type DeclarationProfileEntry struct {
+	DeclarationProfileSummary
+	Status              string `enum:"draft,verified"`
+	CommodityCode       string
+	DeclarationName     string
+	OriginCountry       string
+	ExportControlStatus string `enum:"not_controlled,controlled"`
+	SavedBy             kernel.ActorRef
+	UpdatedAt           time.Time
+}
+
+// DeclarationProfilePage is a page of a DeclarationProfileQuery. Next is the After of the following page, empty on the
+// last.
+type DeclarationProfilePage struct {
+	Profiles []DeclarationProfileEntry
+	Next     string
+}
+
+// ItemCodeMappingQuery asks for a page of item code mappings. Status is the status of the latest revision; SkuID keeps
+// the mappings whose latest revision or revision in force maps to the SKU; Search those whose ID or external code
+// contains the text.
+type ItemCodeMappingQuery struct {
+	PartyID string
+	SkuID   string
+	Status  string
+	Search  string
+	After   string
+	Limit   int
+}
+
+// Validate checks the closed contract.
+func (q ItemCodeMappingQuery) Validate() error {
+	return kernel.CheckList(q.After, q.Limit, kernel.Filter(q.PartyID, "/party_id", kernel.ValidIdentifier),
+		kernel.Filter(q.SkuID, "/sku_id", kernel.ValidIdentifier),
+		kernel.Filter(q.Status, "/status", kernel.OneOf(ItemCodeMappingStatuses...)),
+		kernel.Filter(q.Search, "/q", kernel.ValidSearchText))
+}
+
+// ItemCodeMappingSummary is one mapping of a list: its code, where its revisions stand, the SKU specification its
+// latest revision maps to (Sku) and the one in force (ActiveSku, nil when none is).
+type ItemCodeMappingSummary struct {
+	MappingID      string
+	Code           ItemCode
+	RootVersion    int64
+	DraftRevision  int64  // 0: none
+	ActiveRevision int64  // 0: none
+	Status         string `enum:"draft,active"`
+	Sku            SpecRef
+	ActiveSku      *SpecRef
+	SavedBy        kernel.ActorRef
+	UpdatedAt      time.Time
+}
+
+// ItemCodeMappingPage is a page of an ItemCodeMappingQuery. Next is the After of the following page, empty on the last.
+type ItemCodeMappingPage struct {
+	Mappings []ItemCodeMappingSummary
+	Next     string
+}
+
+// ListQueries is the company's lists of declaration profiles and item code mappings.
+type ListQueries interface {
+	PageDeclarationProfiles(ctx context.Context, q DeclarationProfileQuery) (DeclarationProfilePage, error)
+	ListItemCodeMappings(ctx context.Context, q ItemCodeMappingQuery) (ItemCodeMappingPage, error)
 }

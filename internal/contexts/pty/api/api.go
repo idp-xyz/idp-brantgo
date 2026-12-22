@@ -399,6 +399,8 @@ type Queries interface {
 	// active grant; ask before opening your own transaction.
 	FindCustomers(ctx context.Context, q FindCustomers) ([]CustomerMatch, error)
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 func head(key, id string, expected, minVersion int64) error {

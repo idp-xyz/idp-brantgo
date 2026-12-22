@@ -172,7 +172,7 @@ func (p DocumentParty) validate(path string) error {
 // Description names the goods of a SKU in one language.
 type Description struct {
 	SkuID    string
-	Language string
+	Language string `enum:"en,zh-CN"`
 	Text     string
 }
 
@@ -270,7 +270,7 @@ type RecordSignedShipmentDocument struct {
 	DocumentSetID  string
 	DocumentKind   string
 	Version        int64
-	Language       string
+	Language       string `enum:"en,zh-CN"`
 	FileID         string
 	EvidenceIDs    []string
 }
@@ -558,7 +558,7 @@ func (c RecordSignedShipmentDocument) Validate() error {
 
 // RenditionReceipt is one language of a rendered version: its file name, SHA-256 and size.
 type RenditionReceipt struct {
-	Language  string
+	Language  string `enum:"en,zh-CN"`
 	FileName  string
 	SHA256    string
 	SizeBytes int
@@ -576,7 +576,7 @@ type DocumentReceipt struct {
 
 // DocumentRef names a version of a kind.
 type DocumentRef struct {
-	DocumentKind string
+	DocumentKind string `enum:"commercial_invoice,packing_list,bill_of_lading,certificate_of_origin,insurance_policy"`
 	Version      int64
 }
 
@@ -597,7 +597,7 @@ type Entry struct {
 // RenditionView is one language of a rendered version: the template revision and content hash it
 // was rendered from and the file.
 type RenditionView struct {
-	Language     string
+	Language     string `enum:"en,zh-CN"`
 	Template     ConfigRef
 	TemplateHash string
 	FileName     string
@@ -608,7 +608,7 @@ type RenditionView struct {
 
 // SignedCopyView is the signed or stamped copy of one language of an issued version.
 type SignedCopyView struct {
-	Language       string
+	Language       string `enum:"en,zh-CN"`
 	FileID         string
 	FileSHA256     string
 	MimeType       string
@@ -624,9 +624,9 @@ type SignedCopyView struct {
 // (Sources) and the content's SHA-256 — its renditions or, for a B/L or CO, its EVD file, who
 // prepared it and its commit evidence, the issue that issued it and its signed copies.
 type DocumentVersionView struct {
-	DocumentKind    string
+	DocumentKind    string `enum:"commercial_invoice,packing_list,bill_of_lading,certificate_of_origin,insurance_policy"`
 	Version         int64
-	Status          string
+	Status          string `enum:"draft,issued,superseded"`
 	Number          string
 	SetVersion      int64
 	Sequence        *ConfigRef
@@ -671,7 +671,7 @@ type DifferenceView struct {
 // ReconciliationView is the reconciliation of a set's current versions, judged at CheckedAt: State
 // reconciled when it has no difference, its differences in path order and their SHA-256.
 type ReconciliationView struct {
-	State       string
+	State       string `enum:"reconciled,unreconciled"`
 	Differences []DifferenceView
 	SHA256      string
 	CheckedAt   time.Time
@@ -706,10 +706,10 @@ type IssueView struct {
 // Status, ShipmentNumber, ShipmentStatus and CustomerID are as in a DocumentSetSummary.
 type DocumentSetView struct {
 	DocumentSetID  string
-	Status         string
+	Status         string `enum:"draft,issued"`
 	ShipmentID     string
 	ShipmentNumber string
-	ShipmentStatus string
+	ShipmentStatus string `enum:"prepared,confirmed,cancelled"`
 	CustomerID     string
 	Order          OrderBinding
 	RowVersion     int64
@@ -729,7 +729,7 @@ type DocumentSetView struct {
 type DocumentFile struct {
 	DocumentSetID string
 	Document      DocumentVersionView
-	Language      string
+	Language      string `enum:"en,zh-CN"`
 	Content       []byte
 	// Order is the order revision the set is bound to; OwnerActorID and OwnerTeamID are the set's
 	// owner: EVD files the document under them (Context Map R96).

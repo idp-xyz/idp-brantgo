@@ -309,7 +309,7 @@ type TaxOpeningReceipt struct {
 type TaxOpeningLineView struct {
 	LineNo         int
 	Unit           string
-	Purpose        string
+	Purpose        string `enum:"export_refund,export_exemption"`
 	Quantity       string
 	Consumed       string
 	RemainingAtCut string
@@ -321,7 +321,7 @@ type TaxOpeningLineView struct {
 // balance's lines; an opening case's export, the position it opened in and the case now.
 type TaxOpeningView struct {
 	OpeningID         string
-	OpeningKind       string `json:"kind"`
+	OpeningKind       string `json:"kind" enum:"invoice_balance,refund_case"`
 	CutoffAt          time.Time
 	SourceDocument    string
 	Evidence          []EvidenceView
@@ -331,7 +331,7 @@ type TaxOpeningView struct {
 	ExportReference   string
 	ExportedAt        time.Time
 	OrderReference    string
-	Position          string
+	Position          string `enum:"expected,planned,submitted,approved"`
 	Case              *TaxCaseSummary
 	RecordedBy        kernel.ActorRef
 	RecordedAt        time.Time
@@ -346,7 +346,7 @@ type TaxOpeningRef struct {
 	SourceDocument  string
 	ExportReference string
 	OrderReference  string
-	Position        string
+	Position        string `enum:"expected,planned,submitted,approved"`
 }
 
 // TaxOpeningCommands is the opening part of CNX's command entry point.

@@ -285,7 +285,7 @@ type CertificateRef struct {
 // CertificateUse is what a certificate is asked to apply to.
 type CertificateUse struct {
 	Ref    CertificateRef
-	Kind   string
+	Kind   string `enum:"certificate_of_origin,license_copy,inspection_certificate,preferential_certificate_of_origin"`
 	Target ExportTarget
 	At     time.Time
 }
@@ -316,24 +316,24 @@ func (u CertificateUse) Validate(path string) error {
 type CertificateResult struct {
 	Use             CertificateUse
 	Code            string
-	Reason          string
+	Reason          string `enum:"applicable,unknown,target_unknown,superseded,kind,market,market_unknown,not_yet_valid,expired,goods"`
 	Applicable      bool
 	CertificateID   string
 	Revision        int64
 	CurrentRevision int64
 	ContentSHA256   string
-	Kind            string
+	Kind            string `enum:"certificate_of_origin,license_copy,inspection_certificate,preferential_certificate_of_origin"`
 	AgreementCode   string // a preferential certificate of origin's (S5R-D12), with its form and issuing body
-	OriginForm      string
-	IssuingBody     string
+	OriginForm      string `enum:"certificate,origin_declaration"`
+	IssuingBody     string `enum:"customs,ccpit"`
 	Number          string
 	Issuer          string
 	IssuedOn        string
 	Market          string
 	ValidFrom       time.Time
 	ValidUntil      time.Time
-	State           string
-	ObjectKind      string
+	State           string `enum:"valid,expired,not_yet_valid"`
+	ObjectKind      string `enum:"sku_spec,export_lot,shipment"`
 	ObjectID        string
 	FileID          string
 	FileSHA256      string
@@ -378,7 +378,7 @@ type CertificateLineView struct {
 
 // CertificateObjectView is what a revision applies to, with what CNX read of a shipment or export lot.
 type CertificateObjectView struct {
-	Kind          string
+	Kind          string `enum:"sku_spec,export_lot,shipment"`
 	ID            string
 	Version       int64
 	OrderID       string
@@ -390,7 +390,7 @@ type CertificateObjectView struct {
 // CertificateRevisionView is a revision as registered, with its state as of the read.
 type CertificateRevisionView struct {
 	Revision       int64
-	Kind           string
+	Kind           string `enum:"certificate_of_origin,license_copy,inspection_certificate,preferential_certificate_of_origin"`
 	Number         string
 	Issuer         string
 	IssuedOn       string
@@ -398,12 +398,12 @@ type CertificateRevisionView struct {
 	Market         string
 	ValidFrom      time.Time
 	ValidUntil     time.Time
-	State          string
+	State          string `enum:"valid,expired,not_yet_valid"`
 	File           EvidenceView
 	LicenseID      string
 	AgreementCode  string // S5R-D12: a preferential certificate of origin's agreement, form and issuing body
-	OriginForm     string
-	IssuingBody    string
+	OriginForm     string `enum:"certificate,origin_declaration"`
+	IssuingBody    string `enum:"customs,ccpit"`
 	Basis          string
 	Evidence       []EvidenceView
 	Supersedes     int64
@@ -418,11 +418,11 @@ type CertificateRevisionView struct {
 // revision's as of CheckedAt.
 type CertificateView struct {
 	CertificateID   string
-	Kind            string
-	Status          string
+	Kind            string `enum:"certificate_of_origin,license_copy,inspection_certificate,preferential_certificate_of_origin"`
+	Status          string `enum:"registered"`
 	CurrentRevision int64
 	RowVersion      int64
-	State           string
+	State           string `enum:"valid,expired,not_yet_valid"`
 	Revisions       []CertificateRevisionView
 	RegisteredBy    kernel.ActorRef
 	RegisteredAt    time.Time
@@ -446,7 +446,7 @@ type CertificateView struct {
 // revision that is not intact is found by certificate.get, which verifies every revision.
 type CertificateSummary struct {
 	CertificateID   string
-	Kind            string
+	Kind            string `enum:"certificate_of_origin,license_copy,inspection_certificate,preferential_certificate_of_origin"`
 	Intact          bool
 	NotIntactKind   string `enum:"no_revision,revision_mismatch,unreadable"`
 	NotIntactReason string
@@ -454,11 +454,11 @@ type CertificateSummary struct {
 	Number          string
 	Issuer          string
 	Market          string
-	ObjectKind      string
+	ObjectKind      string `enum:"sku_spec,export_lot,shipment"`
 	ObjectID        string
 	ValidFrom       time.Time
 	ValidUntil      time.Time
-	State           string
+	State           string `enum:"valid,expired,not_yet_valid"`
 	CurrentRevision int64
 	RowVersion      int64
 	RegisteredAt    time.Time
@@ -516,12 +516,12 @@ type CertificateLink struct {
 	CertificateID  string
 	Revision       int64
 	DocumentSHA256 string
-	Kind           string
+	Kind           string `enum:"certificate_of_origin,license_copy,inspection_certificate,preferential_certificate_of_origin"`
 	Number         string
 	Issuer         string
 	Market         string
 	ValidFrom      string
 	ValidUntil     string
-	State          string
+	State          string `enum:"valid,expired,not_yet_valid"`
 	Covered        []string
 }

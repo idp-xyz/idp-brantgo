@@ -25,6 +25,7 @@ var (
 	_ api.Queries           = (*Module)(nil)
 	_ api.ProgrammeCommands = (*Module)(nil)
 	_ api.ProgrammeQueries  = (*Module)(nil)
+	_ api.ListQueries       = (*Module)(nil)
 	_ api.Auditor           = (*Module)(nil)
 )
 

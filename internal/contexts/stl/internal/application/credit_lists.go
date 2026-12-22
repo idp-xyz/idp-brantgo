@@ -194,17 +194,17 @@ func (s Service) ListOrderResults(ctx context.Context, q api.OrderResultListQuer
 	f := postgres.ResultFilter{OrderID: q.OrderID, Status: q.Status, Search: q.Search}
 	f.ClosedFrom, f.ClosedUntil = q.Period()
 	if valid == nil {
-		err := s.Ledger.Lookup(ctx, api.CommandListOrderResults, func(context.Context, bentopg.Executor, authorization.Decision) error { return nil })
-		if rej, ok := kernel.AsRejection(err); !ok || rej.Code != kernel.CodePermissionDenied {
-			if err != nil {
-				return api.OrderResultPage{}, err
-			}
+		permitted, err := s.may(ctx, api.CommandListOrderResults)
+		if err != nil {
+			return api.OrderResultPage{}, err
+		}
+		if permitted {
 			set, err := s.readableOrderSet(ctx)
 			if err != nil {
 				return api.OrderResultPage{}, err
 			}
 			f.AllOrders, f.Orders = set.All, set.OrderIDs
-		} // refused: the audited read refuses the caller too, and records it
+		}
 	}
 	out := api.OrderResultPage{}
 	next, err := listed(ctx, s, api.CommandListOrderResults, valid, q.After, q.Limit,
@@ -229,6 +229,11 @@ func (s Service) ListOrderResults(ctx context.Context, q api.OrderResultListQuer
 		})
 	if err != nil {
 		return api.OrderResultPage{}, err
+	}
+	if q.Figures {
+		if err = s.stateFigures(ctx, out.OrderResults); err != nil {
+			return api.OrderResultPage{}, err
+		}
 	}
 	out.Next = next
 	return out, nil

@@ -14,13 +14,13 @@ type EXT interface {
 	EnterReadOnly(context.Context, plugin.EnterReadOnlyPlugin) (plugin.Receipt, error)
 	Disable(context.Context, plugin.DisablePlugin) (plugin.Receipt, error)
 	ListPlugins(context.Context) (plugin.PluginList, error)
-	Audit(context.Context) ([]kernel.AuditEntry, error)
+	AuditPage(context.Context, kernel.AuditQuery) (kernel.AuditPage, error)
 	Reconcile(context.Context, plugin.Command) (plugin.Reconciliation, error)
 	AuditRejected(context.Context, string, string, string) error
 }
 
 func extCommands(c EXT) *commandSet {
-	return &commandSet{bc: "ext", contract: plugin.Contract, auditor: c, audit: c.Audit, reconcile: reconciler(c.Reconcile),
+	return &commandSet{bc: "ext", contract: plugin.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile),
 		commands: map[string]commandFunc{
 			plugin.CommandEnable:        reflected("", "", receiptOf[plugin.Receipt](c.Enable)),
 			plugin.CommandEnterReadOnly: reflected("", "", receiptOf[plugin.Receipt](c.EnterReadOnly)),

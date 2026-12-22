@@ -224,7 +224,7 @@ type CommitView struct {
 
 // ClosureView is how a revision was withdrawn or cancelled.
 type ClosureView struct {
-	Status      string
+	Status      string `enum:"withdrawn,cancelled"`
 	ClosedBy    kernel.ActorRef
 	ClosedAt    time.Time
 	Reason      string
@@ -238,7 +238,7 @@ type ClosureView struct {
 type HoldView struct {
 	HoldID           string
 	BusinessRevision int64
-	Cause            string // approval_revoked, cost_source_denied
+	Cause            string `enum:"approval_revoked,cost_source_denied"` // approval_revoked, cost_source_denied
 	ApprovalID       string
 	CostSnapshotID   string
 	CostSourceID     string
@@ -268,7 +268,7 @@ type FormalDocument struct {
 	QuoteID          string
 	BusinessRevision int64
 	BusinessHash     string
-	Status           string
+	Status           string `enum:"working,frozen,discarded,pending_approval,active,superseded,withdrawn,cancelled"`
 	Formal           FormalView
 	Content          []byte
 	// OwnerActorID and OwnerTeamID are the quote root's owner, by whom TRD decides who sees the root
@@ -292,7 +292,7 @@ type QuoteRevisionRef struct {
 // QUOTE_NOT_CURRENT, the hold's code, or a document integrity code).
 type FormalRevision struct {
 	Ref             QuoteRevisionRef
-	Status          string
+	Status          string `enum:"working,frozen,discarded,pending_approval,active,superseded,withdrawn,cancelled"`
 	BusinessHash    string
 	IssuedAt        time.Time
 	ExpiresAt       time.Time

@@ -4,7 +4,6 @@ package bootstrap_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
@@ -24,7 +23,6 @@ import (
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/kernel"
-	"go.idp.xyz/idp-brant/internal/transport/httpapi"
 )
 
 // schemaProbe checks what a route really answers against the 200 schema the OpenAPI document gives
@@ -39,17 +37,7 @@ type schemaProbe struct {
 
 func newSchemaProbe(t *testing.T, c *client) *schemaProbe {
 	t.Helper()
-	raw, err := httpapi.OpenAPI()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		Paths map[string]any `json:"paths"`
-	}
-	if err = json.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
-	}
-	return &schemaProbe{t: t, paths: doc.Paths, named: map[string]map[string]bool{}, met: map[string]map[string]bool{}, client: c}
+	return &schemaProbe{t: t, paths: contractPaths(), named: map[string]map[string]bool{}, met: map[string]map[string]bool{}, client: c}
 }
 
 // schema returns the 200 schema of GET route.
@@ -75,15 +63,21 @@ func (p *schemaProbe) get(route, path string) map[string]any {
 	if status != http.StatusOK || out["ok"] != true {
 		p.t.Fatalf("GET %s: %d %v", path, status, out)
 	}
+	for _, problem := range p.record(route, out) {
+		p.t.Errorf("GET %s answers what its schema does not say: %s", path, problem)
+	}
+	return out
+}
+
+// record remembers the members out, an answer of route, holds, and returns how it differs from the route's schema.
+func (p *schemaProbe) record(route string, out map[string]any) []string {
+	p.t.Helper()
 	s := p.schema(route)
 	if p.named[route] == nil {
 		p.named[route], p.met[route] = map[string]bool{}, map[string]bool{}
 		names(s, "", p.named[route])
 	}
-	for _, problem := range conform(s, out, "", p.met[route]) {
-		p.t.Errorf("GET %s answers what its schema does not say: %s", path, problem)
-	}
-	return out
+	return conform(s, out, "", p.met[route])
 }
 
 // unmet returns the members the schema of route names that no answer of get held.
@@ -117,7 +111,7 @@ func names(schema map[string]any, at string, into map[string]bool) {
 // conform returns how v differs from schema: a member the schema does not name, a required member
 // that is absent, a value of another type, an empty string. It records the members v holds in met.
 // It knows the keywords the document's response schemas use: type, properties, required,
-// additionalProperties, items and minLength; a schema without a type accepts any value.
+// additionalProperties, items, minLength and enum; a schema without a type accepts any value.
 func conform(schema map[string]any, v any, at string, met map[string]bool) []string {
 	if _, ref := schema["$ref"]; ref {
 		return []string{at + ": a $ref, which this check does not follow"}
@@ -164,6 +158,9 @@ func conform(schema map[string]any, v any, at string, met map[string]bool) []str
 		}
 		if min, _ := schema["minLength"].(float64); float64(len(s)) < min {
 			out = append(out, at+": an empty string")
+		}
+		if values, _ := schema["enum"].([]any); values != nil && !slices.Contains(values, any(s)) {
+			out = append(out, fmt.Sprintf("%s: %q, not one of %v", at, s, values))
 		}
 	case "integer":
 		if n, ok := v.(float64); !ok || n != math.Trunc(n) {

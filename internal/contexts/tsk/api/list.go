@@ -18,14 +18,16 @@ var TaskStates = []string{StateCreated, StateScoping, StateRunning, StateWaiting
 	StateVerifying, StatePaused, StateStopping, StateCompleted, StateClosedUnfulfilled, StateCancelled, StateFailed}
 
 // TaskQuery asks for a page of tasks. Lifecycle and ControlMode narrow by the task's state;
-// RfqID by the RFQ the task targets; QuoteID by the quote it targets or has bound. After is the
-// Next of the previous page, empty for the first. Limit is 0 (kernel.DefaultListPage) to
-// kernel.MaxListPage.
+// RfqID by the RFQ the task targets; QuoteID by the quote it targets or has bound; TaskIDs to the
+// tasks named (the AI layer asks so which of them its caller sees; at most kernel.MaxListPage).
+// After is the Next of the previous page, empty for the first. Limit is 0 (kernel.DefaultListPage)
+// to kernel.MaxListPage.
 type TaskQuery struct {
 	Lifecycle   string
 	ControlMode string
 	RfqID       string
 	QuoteID     string
+	TaskIDs     []string
 	After       string
 	Limit       int
 }
@@ -41,6 +43,8 @@ func (q TaskQuery) Validate() error {
 		return schema("/rfq_id")
 	case q.QuoteID != "" && !kernel.ValidIdentifier(q.QuoteID):
 		return schema("/quote_id")
+	case len(q.TaskIDs) > kernel.MaxListPage || slices.ContainsFunc(q.TaskIDs, func(id string) bool { return !kernel.ValidIdentifier(id) }):
+		return schema("/task_ids")
 	}
 	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
 		return schema("/" + field)
@@ -53,16 +57,16 @@ func (q TaskQuery) Validate() error {
 // waits for (input, approval or external), empty otherwise.
 type TaskSummary struct {
 	TaskID        string
-	GoalCode      string
-	Lifecycle     string
-	ControlMode   string
+	GoalCode      string `enum:"quote_ready,order_active"`
+	Lifecycle     string `enum:"created,scoping,running,waiting_input,waiting_approval,waiting_external,verifying,paused,stopping,completed,closed_unfulfilled,cancelled,failed"`
+	ControlMode   string `enum:"ai,manual"`
 	TaskVersion   int64
 	OwnerID       string
 	AgentID       string
 	TargetRfqID   string
 	TargetQuoteID string
 	BoundQuoteID  string
-	WaitKind      string
+	WaitKind      string `enum:"input,approval,external"`
 	Deadline      time.Time
 	UpdatedAt     time.Time
 }

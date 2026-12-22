@@ -101,7 +101,7 @@ func polCommands(c POL) *commandSet {
 		Purpose string          `json:"purpose"`
 		Refs    []configRefJSON `json:"refs"`
 	}
-	return &commandSet{bc: "pol", contract: polapi.Contract, auditor: c, audit: c.Audit, commands: map[string]commandFunc{
+	return &commandSet{bc: "pol", contract: polapi.Contract, auditor: c, audit: c.AuditPage, commands: map[string]commandFunc{
 		polapi.CommandSaveDraft: handle(func(key string, a saveDraft) (polapi.SaveDraft, error) {
 			v, err := version(a.ExpectedVersion)
 			if err != nil {
@@ -144,7 +144,7 @@ func polCommands(c POL) *commandSet {
 
 type polRevisionJSON struct {
 	Revision      int64           `json:"revision"`
-	Status        string          `json:"status"`
+	Status        string          `json:"status" enum:"working,active,superseded,retired,discarded"`
 	ContentHash   string          `json:"content_hash"`
 	ValidFrom     string          `json:"valid_from"`
 	ValidUntil    string          `json:"valid_until,omitempty"`
@@ -229,13 +229,31 @@ func configView(v polapi.ConfigView) polConfigJSON {
 	return out
 }
 
-func snapshotView(v polapi.SnapshotView) any {
-	entries := []map[string]any{}
-	for _, e := range v.Entries {
-		entries = append(entries, map[string]any{"kind": e.Ref.Kind, "id": e.Ref.ConfigID, "revision": e.Ref.Revision, "content_hash": e.ContentHash})
+// snapshotJSON is a foundation snapshot as its read shows it, members in alphabetical order.
+type snapshotJSON struct {
+	CapturedAt  string              `json:"captured_at"`
+	CapturedBy  actorView           `json:"captured_by"`
+	ContentHash string              `json:"content_hash"`
+	Entries     []snapshotEntryJSON `json:"entries"`
+	OK          bool                `json:"ok"`
+	Purpose     string              `json:"purpose" enum:"cost_estimate,quotation"`
+	SnapshotID  string              `json:"snapshot_id"`
+}
+
+type snapshotEntryJSON struct {
+	ContentHash string `json:"content_hash"`
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	Revision    int64  `json:"revision"`
+}
+
+func snapshotView(v polapi.SnapshotView) snapshotJSON {
+	out := snapshotJSON{CapturedAt: timestamp(v.CapturedAt), CapturedBy: actorView{string(v.CapturedBy.Kind), v.CapturedBy.ID},
+		ContentHash: v.ContentHash, Entries: make([]snapshotEntryJSON, len(v.Entries)), OK: true, Purpose: v.Purpose, SnapshotID: v.SnapshotID}
+	for i, e := range v.Entries {
+		out.Entries[i] = snapshotEntryJSON{ContentHash: e.ContentHash, ID: e.Ref.ConfigID, Kind: e.Ref.Kind, Revision: e.Ref.Revision}
 	}
-	return map[string]any{"ok": true, "snapshot_id": v.SnapshotID, "purpose": v.Purpose, "captured_at": timestamp(v.CapturedAt),
-		"captured_by": actorView{string(v.CapturedBy.Kind), v.CapturedBy.ID}, "content_hash": v.ContentHash, "entries": entries}
+	return out
 }
 
 // configRead answers GET /api/brant/v1/pol/configs/<kind>/<id>.

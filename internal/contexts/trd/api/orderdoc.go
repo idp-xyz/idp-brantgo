@@ -169,7 +169,7 @@ type OrderDocumentReceipt struct {
 type OrderDocumentView struct {
 	OrderRevision   int64
 	OrderHash       string
-	DocumentKind    string
+	DocumentKind    string `enum:"sales_contract,proforma_invoice"`
 	Number          string
 	SequenceRef     ConfigRef
 	BusinessRef     string
@@ -195,7 +195,7 @@ type OrderDocumentView struct {
 // OrderSignatureView is a signed copy of an order document: its kind, the EVD file, its SHA-256 and
 // MIME type, who recorded it, when and on which evidence.
 type OrderSignatureView struct {
-	SignatureKind string
+	SignatureKind string `enum:"signed,countersigned"`
 	FileID        string
 	FileSHA256    string
 	MimeType      string

@@ -62,7 +62,7 @@ func (q SupplierRfqQuery) Validate() error {
 type SupplierRfqSummary struct {
 	SupplierRfqID string
 	Number        string
-	Status        string
+	Status        string `enum:"draft,issued,closed"`
 	RowVersion    int64
 	RfqID         string
 	SupplierID    string
@@ -110,7 +110,7 @@ type OfferSummary struct {
 	OfferID        string
 	RootVersion    int64
 	LastRevision   int64
-	Status         string
+	Status         string `enum:"draft,active,superseded,withdrawn,discarded"`
 	ActiveRevision int64
 	RfqID          string
 	SupplierID     string
@@ -159,12 +159,12 @@ type PurchaseTermsSummary struct {
 	TermsID             string
 	RootVersion         int64
 	LastRevision        int64
-	Status              string
+	Status              string `enum:"draft,active,superseded,retired,discarded"`
 	ActiveRevision      int64
 	SupplierID          string
 	SourceOfferID       string
 	SourceOfferRevision int64
-	ValidityMode        string
+	ValidityMode        string `enum:"independent_validity,dependent_validity"`
 	ValidFrom           time.Time
 	ValidUntil          time.Time
 	Lines               int
@@ -176,4 +176,55 @@ type PurchaseTermsSummary struct {
 type PurchaseTermsPage struct {
 	PurchaseTerms []PurchaseTermsSummary
 	Next          string
+}
+
+// LogisticsOfferStatuses are the revision statuses a LogisticsOfferQuery may name.
+var LogisticsOfferStatuses = OfferStatuses
+
+// LogisticsOfferQuery asks for a page of logistics offers. Status is the status of the offer's latest revision;
+// SupplierID is the forwarder, the party whose service role that revision names. Search keeps the offers whose ID,
+// service code, origin or destination contains the text.
+type LogisticsOfferQuery struct {
+	SupplierID string
+	Status     string
+	Search     string
+	After      string
+	Limit      int
+}
+
+// Validate checks the closed contract.
+func (q LogisticsOfferQuery) Validate() error {
+	return kernel.CheckList(q.After, q.Limit, kernel.Filter(q.SupplierID, "/supplier_id", kernel.ValidIdentifier),
+		kernel.Filter(q.Status, "/status", kernel.OneOf(LogisticsOfferStatuses...)),
+		kernel.Filter(q.Search, "/q", kernel.ValidSearchText))
+}
+
+// LogisticsOfferSummary is one logistics offer of a list. Status, the forwarder with its service role, the service, the
+// route (UN/LOCODE), the validity, Charges and Currencies are those of the latest revision (LastRevision);
+// ActiveRevision is the revision in force, 0 when none is. Currencies are the codes of the currencies its charges are
+// in, each once. What a draft does not state yet is empty. The charges are in logistics_offer.get.
+type LogisticsOfferSummary struct {
+	OfferID        string
+	RootVersion    int64
+	LastRevision   int64
+	Status         string `enum:"draft,active,superseded,withdrawn,discarded"`
+	ActiveRevision int64
+	SupplierID     string
+	ServiceRoleID  string
+	ServiceCode    string
+	Mode           string `enum:"sea,air,road,rail,courier"`
+	Origin         string
+	Destination    string
+	ValidFrom      time.Time
+	ValidUntil     time.Time
+	Charges        int
+	Currencies     []string
+	OwnerActorID   string
+	UpdatedAt      time.Time
+}
+
+// LogisticsOfferPage is a page of a LogisticsOfferQuery. Next is the After of the following page, empty on the last.
+type LogisticsOfferPage struct {
+	LogisticsOffers []LogisticsOfferSummary
+	Next            string
 }

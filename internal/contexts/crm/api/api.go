@@ -268,15 +268,17 @@ type Auditor interface {
 	AuditRejected(ctx context.Context, command, objectID, code string) error
 }
 
-// LeadView is a lead as its reader sees it.
+// LeadView is a lead as its reader sees it. OwnerActorID captured it.
 type LeadView struct {
 	LeadID        string
 	SourceChannel string
 	CompanyName   string
 	ContactName   string
 	Summary       string
-	Status        string
+	Status        string `enum:"captured"`
 	RowVersion    int64
+	OwnerActorID  string
+	CapturedAt    time.Time
 }
 
 // FollowUpView is one follow-up. RecordedAt is UTC, truncated to microseconds.
@@ -287,25 +289,31 @@ type FollowUpView struct {
 	RecordedAt time.Time
 }
 
-// OpportunityView is an opportunity and its follow-ups, in record order.
+// OpportunityView is an opportunity and its follow-ups, in record order. ExpectedAmountMinor is 0, and Currency
+// empty, when no amount was stated.
 type OpportunityView struct {
 	OpportunityID       string
 	LeadID              string
 	CustomerID          string
 	Title               string
-	Stage               string
+	Stage               string `enum:"qualified,proposal,negotiation,won,lost,abandoned"`
 	ExpectedAmountMinor int64
 	Currency            string
 	RowVersion          int64
+	OwnerActorID        string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
 	FollowUps           []FollowUpView
 }
 
-// Queries is CRM's audited read side. These reads are in-process: the context map registers no
-// CRM GET route, so the transport does not either.
+// Queries is CRM's audited read side.
 type Queries interface {
+	ListQueries
 	GetLead(ctx context.Context, leadID string) (LeadView, error)
 	GetOpportunity(ctx context.Context, opportunityID string) (OpportunityView, error)
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 // OpportunityRef is OpportunityRef v1 (Context Map R40, CRM → INQ). Active is false for lost and

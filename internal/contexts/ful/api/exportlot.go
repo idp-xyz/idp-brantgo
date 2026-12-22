@@ -227,20 +227,20 @@ type ExportLotDifference struct {
 // declaration and its result are CNX's.
 type ExportLotRef struct {
 	ExportLotID                   string
-	Status                        string
+	Status                        string `enum:"registered"`
 	RowVersion                    int64
 	ShipmentID                    string
-	ShipmentStatus                string
+	ShipmentStatus                string `enum:"prepared,confirmed,cancelled"`
 	ShipmentVersion               int64
 	ConfirmedAt                   time.Time
-	ShipmentStatusAtRegistration  string
+	ShipmentStatusAtRegistration  string `enum:"prepared,confirmed"`
 	ShipmentVersionAtRegistration int64
 	Order                         OrderBinding
 	CustomerID                    string
 	Currency                      CurrencyRef
 	Lines                         []ExportLotRefLine
 	Totals                        Amounts
-	Reconciliation                string
+	Reconciliation                string `enum:"awaiting_confirmation,matched,review_required"`
 	Differences                   []ExportLotDifference
 	RegisteredBy                  kernel.ActorRef
 	RegisteredAt                  time.Time

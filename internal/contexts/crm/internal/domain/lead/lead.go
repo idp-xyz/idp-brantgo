@@ -2,6 +2,8 @@
 // (S6-D04: no assignment, no public pool, no integration event).
 package lead
 
+import "time"
+
 // StatusCaptured is the only status.
 const StatusCaptured = "captured"
 
@@ -16,6 +18,7 @@ type Lead struct {
 	RowVersion    int64
 	OwnerActor    string
 	OwnerTeam     string
+	CapturedAt    time.Time // set on a stored lead
 }
 
 // Capture returns a new lead at row version 1.

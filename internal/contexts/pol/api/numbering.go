@@ -131,7 +131,7 @@ type DocumentTypeState struct {
 	NumberedBy       []string
 	Numbered         bool
 	StandardTemplate string
-	StandardReset    string
+	StandardReset    string `enum:"annual,quarterly,monthly,daily,never"`
 	Sequences        []SequenceState
 	StandardDraft    *StandardDraft
 }
@@ -154,12 +154,12 @@ const (
 type SequenceState struct {
 	ConfigID        string
 	RootVersion     int64
-	State           string
+	State           string `enum:"in_force,active,draft,ended"`
 	ActiveRevision  int64
 	InForce         bool
 	WorkingRevision int64
 	LastRevision    int64
-	LastStatus      string
+	LastStatus      string `enum:"working,active,superseded,retired,discarded"`
 	Current         *CurrentRule
 	// Draft is what a publication of the working revision would answer now (S7-12), for a sequence
 	// that has one: the judgement the preview of that revision states (NumberPreview's
@@ -186,8 +186,8 @@ type DraftPublication struct {
 type CurrentRule struct {
 	Revision       int64
 	Template       string
-	CheckAlgorithm string
-	Reset          string
+	CheckAlgorithm string `enum:"mod10,luhn,mod11"`
+	Reset          string `enum:"annual,quarterly,monthly,daily,never"`
 	TimeZone       string
 	Period         string
 	LastValue      int64
@@ -258,11 +258,11 @@ type Refusal struct {
 // is an earlier rejection: it is what the publication will answer once that one is gone.
 type NumberPreview struct {
 	Sequence           ConfigRef
-	Status             string
+	Status             string `enum:"working,active,superseded,retired,discarded"`
 	DocumentType       string
 	Template           string
-	CheckAlgorithm     string
-	Reset              string
+	CheckAlgorithm     string `enum:"mod10,luhn,mod11"`
+	Reset              string `enum:"annual,quarterly,monthly,daily,never"`
 	TimeZone           string
 	Capacity           int64
 	At                 time.Time

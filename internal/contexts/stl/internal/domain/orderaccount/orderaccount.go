@@ -149,6 +149,18 @@ func OpenOf(s Stage, applied kernel.Money) kernel.Money {
 	return m
 }
 
+// Totals adds up the stages of a: what they ask for, what of applied stands on them and what is open.
+func (a *Account) Totals(applied map[string]kernel.Money) (amount, paid, open kernel.Money) {
+	amount, _ = kernel.NewMoney(a.Currency(), 0)
+	paid, open = amount, amount
+	for _, s := range a.Stages {
+		amount, _ = amount.Add(s.Amount)
+		paid, _ = paid.Add(applied[s.StageID])
+		open, _ = open.Add(OpenOf(s, applied[s.StageID])) // panics on another currency
+	}
+	return amount, paid, open
+}
+
 // Verdict is the payment condition of an order revision for a scope: Status satisfied or blocked,
 // Reason, the totals of the required stages and, when blocked by a stage, the first unmet one.
 type Verdict struct {

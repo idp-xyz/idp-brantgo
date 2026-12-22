@@ -62,11 +62,11 @@ func TestForbiddenCombinationsAreRefused(t *testing.T) {
 }
 
 func TestPermissionsOfMergesTemplates(t *testing.T) {
-	p, err := permissionsOf([]string{"sales_clerk", "merchandiser"})
+	p, err := PermissionsOf([]string{"sales_clerk", "merchandiser"})
 	if err != nil || !slices.Contains(p, "rfq.confirm_scope") || !slices.Contains(p, "shipment.confirm") || slices.Contains(p, "party.confirm") {
 		t.Fatalf("%v %v", len(p), err)
 	}
-	if _, err = permissionsOf([]string{"nobody"}); !errors.Is(err, ErrInvalidPolicy) {
+	if _, err = PermissionsOf([]string{"nobody"}); !errors.Is(err, ErrInvalidPolicy) {
 		t.Fatalf("unknown template: %v", err)
 	}
 }

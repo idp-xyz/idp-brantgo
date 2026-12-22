@@ -206,7 +206,7 @@ type SkuRef struct {
 // revision}: a place (kind location) or a delivery anchor (kind delivery_anchor), compared as
 // identities, as CST compares them.
 type BusinessRef struct {
-	Kind     string `contract:"required,id"`
+	Kind     string `contract:"required,id" enum:"location,delivery_anchor"`
 	ID       string `contract:"required,id"`
 	Revision int64  `contract:"required"`
 }
@@ -848,6 +848,8 @@ type Queries interface {
 	// quote.active.get (trd.read); NO_ACTIVE_REVISION when there is none.
 	GetActiveRevision(ctx context.Context, quoteID string) (FormalRevision, error)
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 	AcceptanceQueries
 	ReadQueries
 	OrderQueries

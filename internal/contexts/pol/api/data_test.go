@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -173,6 +174,77 @@ func TestEveryImplementedKindHasAContract(t *testing.T) {
 				}
 				break
 			}
+		}
+	}
+}
+
+// The closed sets the contract document states for configuration data are the ones POL accepts.
+func TestConfigDataStatesItsClosedSets(t *testing.T) {
+	var roles, dims, order, shipment []string
+	for _, r := range PostingRoles() {
+		roles, dims = append(roles, r.Role), append(dims, r.Dimensions...)
+	}
+	for _, kind := range []string{OrderDocumentSalesContract, OrderDocumentProformaInvoice} {
+		order = slices.Concat(order, orderRequired[kind], orderOptional[kind])
+	}
+	for _, kind := range []string{ShipmentDocumentCommercialInvoice, ShipmentDocumentPackingList} {
+		shipment = slices.Concat(shipment, shipmentRequired[kind], shipmentOptional[kind])
+	}
+	verdicts := []string{ApparelBlock, ApparelRequiresApproval}
+	for _, c := range []struct {
+		data     any
+		member   string
+		accepted []string
+	}{
+		{Unit{}, "Dimension", dimensions},
+		{FXRate{}, "Purpose", purposes},
+		{TradeTerms{}, "Incoterm", incoterms},
+		{Delivery{}, "Kind", []string{DeliveryFixedDate, DeliveryLeadTime}},
+		{Delivery{}, "AnchorEvent", anchors},
+		{Delivery{}, "DayBasis", dayBases},
+		{PaymentTerms{}, "DayBasis", dayBases},
+		{PaymentStage{}, "Trigger", triggers},
+		{TaxProfile{}, "PriceBasis", priceBases},
+		{TaxProfile{}, "RecoveryTreatment", recoveries},
+		{TaxApplication{}, "Side", taxSides},
+		{TaxApplication{}, "SubjectKind", subjects},
+		{FeeCategory{}, "Category", feeCategories},
+		{FeeCategory{}, "Side", feeSides},
+		{FeeCategory{}, "Inclusion", inclusions},
+		{FeeCategory{}, "AllocationBasis", allocations},
+		{ApparelPolicy{}, "RequiredSampleStage", []string{"proto", "fit", "pp_sample", "shipment", ApparelSampleNone}},
+		{ApparelPolicy{}, "SampleMissing", verdicts},
+		{ApparelPolicy{}, "Unmeasured", verdicts},
+		{BankAccount{}, "OwnerKind", owners},
+		{BankAccount{}, "Purpose", accountUses},
+		{NumberSequence{}, "Reset", resets},
+		{NumberSequence{}, "CheckAlgorithm", checks},
+		{DocumentTemplate{}, "FieldNames", templateFields},
+		{QuoteDocumentTemplate{}, "Language", languages},
+		{QuoteDocumentTemplate{}, "RendererVersion", []string{QuoteRendererVersion, QuoteRendererVersion020}},
+		{QuoteDocumentTemplate{}, "Sections", QuoteSectionsFor(QuoteRendererVersion020)},
+		{OrderDocumentTemplate{}, "DocumentKind", []string{OrderDocumentSalesContract, OrderDocumentProformaInvoice}},
+		{OrderDocumentTemplate{}, "Language", languages},
+		{OrderDocumentTemplate{}, "Sections", order},
+		{ShipmentDocumentTemplate{}, "DocumentKind", []string{ShipmentDocumentCommercialInvoice, ShipmentDocumentPackingList}},
+		{ShipmentDocumentTemplate{}, "Language", languages},
+		{ShipmentDocumentTemplate{}, "Sections", shipment},
+		{CreditPolicy{}, "LimitSources", limitSources},
+		{ExportTaxPolicy{}, "RefundMethod", refundMethods},
+		{ScreeningList{}, "Jurisdiction", jurisdictions},
+		{LegalTerms{}, "CISG", cisgChoices},
+		{LegalTerms{}, "FormationRule", formationRules},
+		{DisputeResolution{}, "Method", []string{DisputeArbitration, DisputeLitigation}},
+		{ContainerSpec{}, "ContainerType", containerTypes},
+		{GLPostingProfile{}, "TargetSystem", ledgers},
+		{PostingAccount{}, "Role", roles},
+		{PostingAccount{}, "Dimensions", dims},
+		{ChargeExpenseAccount{}, "Dimensions", dims},
+	} {
+		f, _ := reflect.TypeOf(c.data).FieldByName(c.member)
+		stated := slices.Sorted(strings.SplitSeq(f.Tag.Get("enum"), ","))
+		if want := slices.Compact(slices.Sorted(slices.Values(c.accepted))); !slices.Equal(stated, want) {
+			t.Errorf("%T.%s states %v, want %v", c.data, c.member, stated, want)
 		}
 	}
 }

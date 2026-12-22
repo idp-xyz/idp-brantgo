@@ -92,7 +92,7 @@ func ActionIDOf(businessIntentID string) string {
 // TargetCommand is the command an action sends, as the target context's RequestOf returns it
 // (kernel.ActionRequest without the key, which is the action's).
 type TargetCommand struct {
-	Context     string
+	Context     string `enum:"evd,inq,sup,cst,trd"`
 	Command     string
 	RequestHash string
 }
@@ -261,8 +261,8 @@ type AttemptView struct {
 	Version        int64
 	Attempt        int
 	Command        string
-	State          string
-	Answer         string
+	State          string `enum:"submitted,rejected,unknown,not_committed,committed,conflict"`
+	Answer         string `enum:"committed,payload_conflict,not_committed"`
 	Code           string
 	ControlEpoch   int64
 	DelegationID   string
@@ -280,7 +280,7 @@ type ActionView struct {
 	TaskID           string
 	Target           TargetCommand
 	IdempotencyKey   string
-	State            string
+	State            string `enum:"submitted,rejected,unknown,not_committed,committed,conflict"`
 	Version          int64
 	Attempts         int
 	Result           *TargetReceipt

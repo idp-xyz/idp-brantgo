@@ -241,7 +241,7 @@ func (c ConfirmDeclaration) Validate() error {
 // Submitter is who filed the declaration: a broker (报关行, its PTY party, the verified PTY service role of kind
 // customs_broker it rests on — ServiceRoleRef v1, R77, S5R-D36 — and its name) or our own clerk (name only).
 type Submitter struct {
-	Kind        string
+	Kind        string `enum:"broker,own_clerk"`
 	PartyID     string
 	ServiceRole *ServiceRoleRef `json:",omitempty"`
 	Name        string
@@ -463,7 +463,7 @@ type LegalQuantityView struct {
 // ConversionView is how a line's quantity reached the base unit: base_unit, unit_conversion (the
 // POL revision, its content hash and factor) or none (the mapping is unverified).
 type ConversionView struct {
-	Source      string
+	Source      string `enum:"base_unit,unit_conversion,none"`
 	ConfigID    string
 	Revision    int64
 	ContentHash string
@@ -488,7 +488,7 @@ type DeclarationLineView struct {
 	Conversion      ConversionView
 	BaseQuantity    string
 	LegalQuantities []LegalQuantityView
-	Mapping         string
+	Mapping         string `enum:"verified,unverified"`
 	Reason          string
 }
 
@@ -503,7 +503,7 @@ type DeclarationItemView struct {
 	LegalQuantities []LegalQuantityView
 	CurrencyCode    string
 	ValueMinor      string
-	Mapping         string
+	Mapping         string `enum:"verified,unverified"`
 	Lines           []DeclarationLineView
 }
 
@@ -528,7 +528,7 @@ type AmendmentView struct {
 // (by an amendment receipt), its SHA-256, the lot and order as read, the items and the mapping.
 type DeclarationVersionView struct {
 	Version        int
-	Kind           string
+	Kind           string `enum:"prepared,amended"`
 	DocumentSHA256 string
 	ExportLotID    string
 	LotVersion     int64
@@ -540,7 +540,7 @@ type DeclarationVersionView struct {
 	SalesDocuments []SalesDocumentView
 	LotCurrency    string
 	LotValueMinor  string
-	Mapping        string
+	Mapping        string `enum:"verified,unverified"`
 	Items          []DeclarationItemView
 	Amendments     []AmendmentView
 	ReceiptID      string
@@ -566,7 +566,7 @@ type SubmissionView struct {
 	Version            int
 	OperationReference string
 	Submitter          Submitter
-	ServiceRoleKind    string
+	ServiceRoleKind    string `enum:"customs_broker,broker"`
 	SubmittedAt        time.Time
 	Evidence           []EvidenceView
 	Note               string
@@ -581,8 +581,8 @@ type SubmissionView struct {
 type ReceiptView struct {
 	ReceiptID         string
 	ReceiptNo         int
-	Outcome           string
-	From              string
+	Outcome           string `enum:"unknown,received,accepted,released,rejected,amended,withdrawn,not_received"`
+	From              string `enum:"draft,confirmed,submitted,unknown,received,accepted,released,rejected,amended,withdrawn,not_received"`
 	Sequence          int64
 	StatusCode        string
 	OriginalText      string
@@ -614,10 +614,10 @@ type DeclarationView struct {
 	OrderRevision     int64
 	OrderHash         string
 	CodeTableVersion  string
-	Status            string
+	Status            string `enum:"draft,confirmed,submitted,unknown,received,accepted,released,rejected,amended,withdrawn,not_received"`
 	RowVersion        int64
 	CurrentVersion    int
-	Mapping           string
+	Mapping           string `enum:"verified,unverified"`
 	DeclarationNumber string
 	CustomsReleased   bool
 	ExportedAt        time.Time
@@ -643,10 +643,10 @@ type DeclarationSummary struct {
 	Attempt           int
 	ShipmentID        string
 	OrderID           string
-	Status            string
+	Status            string `enum:"draft,confirmed,submitted,unknown,received,accepted,released,rejected,amended,withdrawn,not_received"`
 	RowVersion        int64
 	CurrentVersion    int
-	Mapping           string
+	Mapping           string `enum:"verified,unverified"`
 	DeclarationNumber string
 	ExportedAt        time.Time
 	OpenedBy          kernel.ActorRef

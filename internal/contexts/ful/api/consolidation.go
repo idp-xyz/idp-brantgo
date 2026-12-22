@@ -270,9 +270,9 @@ type LoadView struct {
 type ConsolidationMemberView struct {
 	ShipmentID     string
 	ShipmentNumber string
-	ShipmentStatus string
+	ShipmentStatus string `enum:"prepared,confirmed,cancelled"`
 	Order          OrderBinding
-	PackingKind    string
+	PackingKind    string `enum:"plan,actual"`
 	PackingVersion int64
 	Load           *LoadView
 	Booking        *BookingView
@@ -317,8 +317,8 @@ type ConsolidationView struct {
 	Status                string `enum:"planned,loaded,cancelled"`
 	RowVersion            int64
 	CustomerID            string
-	DocumentProfile       string
-	ContainerType         string
+	DocumentProfile       string `enum:"generic,apparel"`
+	ContainerType         string `enum:"20GP,40GP,40HQ"`
 	ContainerSpecRef      ConfigRef
 	NetVolumeCbm          string
 	PayloadKg             string
@@ -389,8 +389,8 @@ type ConsolidationSummary struct {
 	Status          string `enum:"planned,loaded,cancelled"`
 	RowVersion      int64
 	CustomerID      string
-	DocumentProfile string
-	ContainerType   string
+	DocumentProfile string `enum:"generic,apparel"`
+	ContainerType   string `enum:"20GP,40GP,40HQ"`
 	ContainerNo     string
 	SealNo          string
 	ShipmentCount   int64

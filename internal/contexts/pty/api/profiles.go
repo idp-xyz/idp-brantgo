@@ -326,7 +326,7 @@ type ServiceRoleView struct {
 // change.
 type TradingProfileRevisionView struct {
 	Revision      int64
-	Status        string
+	Status        string `enum:"working,active,superseded"`
 	ContentHash   string // SHA-256 of the revision's canonical content
 	PartyRevision int64
 	PaymentTerms  TermsRef

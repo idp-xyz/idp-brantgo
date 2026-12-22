@@ -27,10 +27,18 @@ func joinMail(m, column, tenant, company, id string) string {
 		ON ` + m + `_part.registered AND ` + m + `_part.tenant_id = ` + tenant + ` AND ` + m + `_part.company_id = ` + company + ` AND ` + m + `_part.` + column + ` = ` + id
 }
 
-// mailOwner is the owner of a row of table t: that of the message m joinMail joined, else its own.
+// mailActor and mailTeam are the owner of a row of table t: that of the message m joinMail joined, else its own.
+func mailActor(m, t string) string {
+	return `coalesce(` + m + `.owner_actor_id, ` + t + `.owner_actor_id)`
+}
+
+func mailTeam(m, t string) string {
+	return `CASE WHEN ` + m + `.message_id IS NULL THEN ` + t + `.owner_team_id ELSE ` + m + `.owner_team_id END`
+}
+
+// mailOwner is that owner as a read scans it, empty text for none.
 func mailOwner(m, t string) string {
-	return `coalesce(` + m + `.owner_actor_id, ` + t + `.owner_actor_id, ''),
-	coalesce(CASE WHEN ` + m + `.message_id IS NULL THEN ` + t + `.owner_team_id ELSE ` + m + `.owner_team_id END, '')`
+	return `coalesce(` + mailActor(m, t) + `, ''), coalesce(` + mailTeam(m, t) + `, '')`
 }
 
 // MailAccount is a mailbox of the company the mail worker opened.

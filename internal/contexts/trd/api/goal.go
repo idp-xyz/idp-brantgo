@@ -175,7 +175,7 @@ func (q GoalQuery) Validate() error {
 // EvidenceRef is a record an assertion rests on: its kind (Evidence* constants), ID, version and
 // hash ("" and 0 where the kind has none).
 type EvidenceRef struct {
-	Kind    string
+	Kind    string `enum:"quote_root,quote_revision,customer,rfq,commit_evidence,conversion_slot,cost_snapshot,approval,formal_document,sku_spec,acceptance,order,order_review"`
 	ID      string
 	Version int64
 	Hash    string
@@ -186,7 +186,7 @@ type EvidenceRef struct {
 // commercial document "/data/...", in the order "/order/...", or the query's own members).
 type GoalCheck struct {
 	Check  string
-	Answer string
+	Answer string `enum:"satisfied,unsatisfied,unknown,error"`
 	Code   string
 	Path   string
 }
@@ -196,8 +196,8 @@ type GoalCheck struct {
 // with the code of its first check that gave that answer. Checks lists every check made, in the
 // order made; Evidence the records judged.
 type Assertion struct {
-	Assertion string
-	Answer    string
+	Assertion string `enum:"Q01.scope,Q01.quote,Q01.lines,Q01.approval,Q01.document,Q01.industry,Q01.acceptance,Q01.order"`
+	Answer    string `enum:"satisfied,unsatisfied,unknown,error"`
 	Code      string
 	Checks    []GoalCheck
 	Evidence  []EvidenceRef
@@ -210,7 +210,7 @@ type Assertion struct {
 // code (REQUIRED_CHECK_UNSATISFIED for unsatisfied, REQUIRED_CHECK_UNKNOWN for unknown and error,
 // "" when satisfied), and the instant judged.
 type GoalAssessment struct {
-	Goal             string
+	Goal             string `enum:"quote_ready,order_active"`
 	GoalVersion      int64
 	QuoteID          string
 	RootVersion      int64
@@ -219,7 +219,7 @@ type GoalAssessment struct {
 	OrderID          string
 	OrderRevision    int64
 	OrderHash        string
-	Outcome          string
+	Outcome          string `enum:"satisfied,unsatisfied,unknown,error"`
 	Code             string
 	Assertions       []Assertion
 	CheckedAt        time.Time

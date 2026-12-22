@@ -7,6 +7,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/cst/api"
+	"go.idp.xyz/idp-brant/internal/contexts/cst/internal/domain/measurement"
 	"go.idp.xyz/idp-brant/internal/contexts/cst/internal/domain/scenario"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -274,4 +276,59 @@ func ListSubstitutions(ctx context.Context, exec bentopg.Executor, scope kernel.
 		r.SubstitutionRecord, err = scanSubstitution(row, &r.ItemID, &r.SkuID)
 		return r, err
 	})
+}
+
+// ListMeasurements returns the measurements of the scope the caller sees, in (updated_at, measurement_id) descending
+// order (index measurement_listing), without locks. The filters narrow by the latest revision, whose totals are those
+// of the calculation rules (rules.Measurement).
+func ListMeasurements(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q api.MeasurementListQuery, s listquery.Sight) ([]api.MeasurementSummary, error) {
+	var w listquery.Where
+	w.Scope("m", scope)
+	w.Is("v.status", q.Status)
+	w.Is("v.kind", q.Kind)
+	if q.LineID != "" {
+		w.Add(w.Arg(q.LineID) + " = ANY (v.line_ids)")
+	}
+	w.Contains(q.Search, "m.measurement_id")
+	w.Sees(s, "m.owner_actor_id", "m.owner_team_id")
+	return listquery.Rows(ctx, exec, &w, s, `m.measurement_id, m.root_version, m.last_revision, v.status,
+		coalesce((SELECT a.revision FROM brant_cst.measurement_revision a WHERE a.tenant_id = m.tenant_id AND a.company_id = m.company_id
+			AND a.measurement_id = m.measurement_id AND a.status = 'active'), 0), v.kind, v.observed_at, v.line_ids, v.data, v.recorded_by_kind,
+		v.recorded_by_id, v.recorded_at, m.owner_actor_id, m.updated_at`,
+		`brant_cst.measurement m JOIN brant_cst.measurement_revision v ON v.tenant_id = m.tenant_id AND v.company_id = m.company_id
+			AND v.measurement_id = m.measurement_id AND v.revision = m.last_revision`, "m.updated_at", "m.measurement_id",
+		func(row pgx.CollectableRow) (api.MeasurementSummary, error) {
+			var x api.MeasurementSummary
+			var data []byte
+			if err := row.Scan(&x.MeasurementID, &x.RootVersion, &x.LastRevision, &x.Status, &x.ActiveRevision, &x.Kind, listquery.At(&x.ObservedAt),
+				&x.LineIDs, &data, &x.RecordedBy.Kind, &x.RecordedBy.ID, listquery.At(&x.RecordedAt), &x.OwnerActorID, listquery.At(&x.UpdatedAt)); err != nil {
+				return x, err
+			}
+			var d measurement.Data
+			if err := json.Unmarshal(data, &d); err != nil {
+				return x, err
+			}
+			m, err := d.Rules("/data")
+			for _, p := range m.Packages {
+				x.Packages += p.Count
+			}
+			x.VolumeM3, x.GrossKG = m.Volume().String(), m.GrossKG().String()
+			return x, err
+		})
+}
+
+// ListAttestations returns the source attestations of the scope the caller sees, in (attested_at, attestation_id)
+// descending order (index source_attestation_listing), without locks: an attestation belongs to who recorded it.
+func ListAttestations(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q api.AttestationListQuery, s listquery.Sight) ([]api.AttestationSummary, error) {
+	var w listquery.Where
+	w.Scope("", scope)
+	w.Is("source_id", q.SourceID)
+	w.Is("verdict", q.Verdict)
+	w.Sees(s, "attested_by_id", "owner_team_id")
+	return listquery.Rows(ctx, exec, &w, s, `attestation_id, source_id, verdict, reason, attested_by_kind, attested_by_id, attested_at`,
+		`brant_cst.source_attestation`, "attested_at", "attestation_id", func(row pgx.CollectableRow) (api.AttestationSummary, error) {
+			var a api.AttestationSummary
+			err := row.Scan(&a.AttestationID, &a.SourceID, &a.Verdict, &a.Reason, &a.AttestedBy.Kind, &a.AttestedBy.ID, listquery.At(&a.AttestedAt))
+			return a, err
+		})
 }

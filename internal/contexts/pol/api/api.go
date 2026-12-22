@@ -791,6 +791,8 @@ type Queries interface {
 	// GetSnapshot returns a FoundationSnapshot, audited as snapshot.get.
 	GetSnapshot(ctx context.Context, snapshotID string) (SnapshotView, error)
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 // ValidateRefs checks a list of references of a query.

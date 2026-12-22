@@ -345,12 +345,12 @@ type CustomerResponseView struct {
 	BusinessHash     string
 	Number           string
 	ExpiresAt        time.Time
-	Classification   string
+	Classification   string `enum:"full_unconditional,conditional,partial,reject,ambiguous"`
 	Summary          string
 	SourceRef        Evidence
 	Evidence         []Evidence
 	ReceivedAt       time.Time
-	ReceivedAtBasis  string
+	ReceivedAtBasis  string `enum:"channel_server,import_record,source_claimed"`
 	CustomerPONumber string
 	RecordedBy       kernel.ActorRef
 	RecordedAt       time.Time
@@ -373,14 +373,14 @@ type AcceptanceView struct {
 	LineIDs            []string
 	SourceRef          Evidence
 	ArrivalAt          time.Time
-	ArrivalBasis       string
+	ArrivalBasis       string `enum:"channel_server,import_record,verification"`
 	ExpiresAt          time.Time
 	Formed             bool
 	FormationRule      string
-	FormationBasis     string
+	FormationBasis     string `enum:"cisg,prc_civil_code,default"`
 	VerifiedBy         kernel.ActorRef
 	VerifiedAt         time.Time
-	Effectivity        string
+	Effectivity        string `enum:"valid,disputed,invalidated"`
 	EffectivityVersion int64
 	History            []EffectivityView
 }
@@ -388,7 +388,7 @@ type AcceptanceView struct {
 // EffectivityView is one entry of an acceptance's effectivity ledger.
 type EffectivityView struct {
 	EffectivityVersion int64
-	Effectivity        string
+	Effectivity        string `enum:"valid,disputed,invalidated"`
 	ChangedBy          kernel.ActorRef
 	ChangedAt          time.Time
 	Reason             string     // invalidated and disputed

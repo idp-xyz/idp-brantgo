@@ -277,6 +277,61 @@ func InsertAccount(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, 
 	return nil
 }
 
+// AccountRow is an order account with the stages of its revision, and when its row last changed.
+type AccountRow struct {
+	oa.Account
+	UpdatedAt time.Time
+	currency  kernel.Currency
+}
+
+const accountColumns = `a.order_id, a.order_revision, a.order_hash, a.party_id, a.currency, a.minor_units, a.currency_revision, a.status, a.version,
+	a.owner_actor_id, coalesce(a.owner_team_id, ''), a.opened_by_kind, a.opened_by_id, a.open_epoch, a.opened_at, a.updated_at`
+
+// scanAccount reads accountColumns; loadStages completes the account.
+func scanAccount(row pgx.CollectableRow) (*AccountRow, error) {
+	var a AccountRow
+	var code, kind, by string
+	var units int16
+	var epoch int64
+	var at time.Time
+	err := row.Scan(&a.OrderID, &a.OrderRevision, &a.OrderHash, &a.PartyID, &code, &units, &a.CurrencyRevision, &a.Status, &a.Version,
+		&a.OwnerActor, &a.OwnerTeam, &kind, &by, &epoch, &at, &a.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	a.Opened, a.UpdatedAt = frAct(kind, by, epoch, at, ""), kernel.Instant(a.UpdatedAt)
+	a.currency, err = currency(code, units)
+	return &a, err
+}
+
+// loadStages completes accounts with the stages of the revision each holds.
+func loadStages(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, accounts ...*AccountRow) error {
+	t, c := ts(sc)
+	orders, revisions, at := make([]string, len(accounts)), make([]int64, len(accounts)), map[string]*AccountRow{}
+	for i, a := range accounts {
+		orders[i], revisions[i], at[a.OrderID] = a.OrderID, a.OrderRevision, a
+	}
+	rows, err := exec.Query(ctx, `SELECT s.order_id, s.stage_id, s.seq, s.stage_trigger, s.days, s.percent, s.amount_minor::text, s.release_control
+		FROM brant_stl.order_account_stage s JOIN unnest($3::text[], $4::bigint[]) AS a(order_id, order_revision)
+			ON s.order_id = a.order_id AND s.order_revision = a.order_revision
+		WHERE s.tenant_id = $1 AND s.company_id = $2 ORDER BY s.order_id, s.seq`, t, c, orders, revisions)
+	if err != nil {
+		return err
+	}
+	_, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
+		var s oa.Stage
+		var order, amount string
+		if err := row.Scan(&order, &s.StageID, &s.Seq, &s.Trigger, &s.Days, &s.Percent, &amount, &s.ReleaseControl); err != nil {
+			return struct{}{}, err
+		}
+		var err error
+		s.Amount, err = money(at[order].currency, amount)
+		at[order].Stages = append(at[order].Stages, s)
+		return struct{}{}, err
+	})
+	return err
+}
+
 // LoadAccount returns the order account of orderID with the stages of its revision, or nil;
 // forUpdate locks its row.
 func LoadAccount(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, orderID string, forUpdate bool) (*oa.Account, error) {
@@ -285,66 +340,59 @@ func LoadAccount(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, or
 	if forUpdate {
 		lock = " FOR UPDATE"
 	}
-	var a oa.Account
-	var code, kind, by string
-	var units int16
-	var epoch int64
-	var at time.Time
-	err := exec.QueryRow(ctx, `SELECT order_id, order_revision, order_hash, party_id, currency, minor_units, currency_revision, status, version,
-		owner_actor_id, coalesce(owner_team_id, ''), opened_by_kind, opened_by_id, open_epoch, opened_at FROM brant_stl.order_account
-		WHERE tenant_id = $1 AND company_id = $2 AND order_id = $3`+lock, t, c, orderID).Scan(&a.OrderID, &a.OrderRevision, &a.OrderHash, &a.PartyID,
-		&code, &units, &a.CurrencyRevision, &a.Status, &a.Version, &a.OwnerActor, &a.OwnerTeam, &kind, &by, &epoch, &at)
+	rows, err := exec.Query(ctx, `SELECT `+accountColumns+` FROM brant_stl.order_account a
+		WHERE a.tenant_id = $1 AND a.company_id = $2 AND a.order_id = $3`+lock, t, c, orderID)
+	if err != nil {
+		return nil, err
+	}
+	a, err := pgx.CollectOneRow(rows, scanAccount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	a.Opened = frAct(kind, by, epoch, at, "")
-	cur, err := currency(code, units)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := exec.Query(ctx, `SELECT stage_id, seq, stage_trigger, days, percent, amount_minor::text, release_control FROM brant_stl.order_account_stage
-		WHERE tenant_id = $1 AND company_id = $2 AND order_id = $3 AND order_revision = $4 ORDER BY seq`, t, c, orderID, a.OrderRevision)
-	if err != nil {
-		return nil, err
-	}
-	a.Stages, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (oa.Stage, error) {
-		var s oa.Stage
-		var amount string
-		if err := row.Scan(&s.StageID, &s.Seq, &s.Trigger, &s.Days, &s.Percent, &amount, &s.ReleaseControl); err != nil {
-			return s, err
-		}
-		var err error
-		s.Amount, err = money(cur, amount)
-		return s, err
-	})
-	return &a, err
+	return &a.Account, loadStages(ctx, exec, sc, a)
 }
+
+// standsOnStage is the condition that application p counts on a stage of account a: it stands, and was made at the
+// account's revision or an earlier one (migrations/stl/000003).
+const standsOnStage = `p.status = 'applied' AND p.order_revision <= a.order_revision`
 
 // StageApplied returns what stands applied on each stage of account a: the order's standing
 // applications on each stage ID made at a's revision or an earlier one (migrations/stl/000003). Stage
 // IDs a's revision no longer has appear with what still stands on them.
 func StageApplied(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, a *oa.Account) (map[string]kernel.Money, error) {
+	applied, err := StagesApplied(ctx, exec, sc, a)
+	return applied[a.OrderID], err
+}
+
+// StagesApplied is StageApplied of several accounts, by order.
+func StagesApplied(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, accounts ...*oa.Account) (map[string]map[string]kernel.Money, error) {
 	t, c := ts(sc)
-	rows, err := exec.Query(ctx, `SELECT stage_id, sum(amount_minor)::text FROM brant_stl.application WHERE tenant_id = $1 AND company_id = $2
-		AND order_id = $3 AND order_revision <= $4 AND status = 'applied' GROUP BY stage_id`, t, c, a.OrderID, a.OrderRevision)
+	orders, revisions, currencies := make([]string, len(accounts)), make([]int64, len(accounts)), map[string]kernel.Currency{}
+	out := map[string]map[string]kernel.Money{}
+	for i, a := range accounts {
+		orders[i], revisions[i], currencies[a.OrderID], out[a.OrderID] = a.OrderID, a.OrderRevision, a.Currency(), map[string]kernel.Money{}
+		for _, s := range a.Stages {
+			out[a.OrderID][s.StageID], _ = kernel.NewMoney(a.Currency(), 0)
+		}
+	}
+	rows, err := exec.Query(ctx, `SELECT p.order_id, p.stage_id, sum(p.amount_minor)::text
+		FROM brant_stl.application p JOIN unnest($3::text[], $4::bigint[]) AS a(order_id, order_revision) ON p.order_id = a.order_id
+		WHERE p.tenant_id = $1 AND p.company_id = $2 AND `+standsOnStage+` GROUP BY p.order_id, p.stage_id`, t, c, orders, revisions)
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]kernel.Money{}
-	for _, s := range a.Stages {
-		out[s.StageID], _ = kernel.NewMoney(a.Currency(), 0)
-	}
 	_, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
+		var order string
 		var id *string // a receivable's installment beyond the payment plan has no stage
 		var amount string
-		if err := row.Scan(&id, &amount); err != nil || id == nil {
+		if err := row.Scan(&order, &id, &amount); err != nil || id == nil {
 			return struct{}{}, err
 		}
-		m, err := money(a.Currency(), amount)
-		out[*id] = m
+		m, err := money(currencies[order], amount)
+		out[order][*id] = m
 		return struct{}{}, err
 	})
 	return out, err

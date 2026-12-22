@@ -589,6 +589,18 @@ func (s Service) resultReceipt(ctx context.Context, res api.Receipt, x *derived)
 	return out, err
 }
 
+// live derives what order_result.get shows of the order of facts f now: NOT_FOUND when TRD does not show the caller the
+// order, or as a draft.
+func (s Service) live(ctx context.Context, exec bentopg.Executor, f resultFacts) (derived, error) {
+	if f.order == nil || f.order.Status == OrderDraft {
+		return derived{}, kernel.Reject(kernel.CodeNotFound, "/id", "")
+	}
+	if f.currencies != nil {
+		return derived{}, f.currencies
+	}
+	return s.derive(ctx, exec, f)
+}
+
 // GetOrderResult returns an order's result (order_result.get): its state, the figures and close conditions
 // derived now, every snapshot, review and reopening. NOT_FOUND when TRD does not show the caller the order.
 func (s Service) GetOrderResult(ctx context.Context, orderID string) (api.OrderResultView, error) {
@@ -601,13 +613,7 @@ func (s Service) GetOrderResult(ctx context.Context, orderID string) (api.OrderR
 		return v, err
 	}
 	err = s.read(ctx, api.CommandGetOrderResult, orderID, func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
-		if facts.order == nil || facts.order.Status == OrderDraft {
-			return kernel.Reject(kernel.CodeNotFound, "/id", "")
-		}
-		if facts.currencies != nil {
-			return facts.currencies
-		}
-		x, err := s.derive(ctx, exec, facts)
+		x, err := s.live(ctx, exec, facts)
 		if err != nil {
 			return err
 		}

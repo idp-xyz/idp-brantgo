@@ -40,7 +40,7 @@ type FUL interface {
 func fulCommands(c FUL) *commandSet {
 	// FUL's commands name their objects (shipment_id, plan_id, export_lot_id), so no member is
 	// renamed to id; the members follow the reflective mapping (S3-D149).
-	return &commandSet{bc: "ful", contract: fulapi.Contract, auditor: c, audit: c.Audit, reconcile: reconciler(c.Reconcile),
+	return &commandSet{bc: "ful", contract: fulapi.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile),
 		commands: map[string]commandFunc{
 			fulapi.CommandPrepareShipment:       reflected("", "", receiptOf[fulapi.Receipt](c.PrepareShipment)),
 			fulapi.CommandPlanPacking:           reflected("", "", receiptOf[fulapi.Receipt](c.PlanPacking)),

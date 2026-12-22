@@ -41,7 +41,8 @@ var MovementDocuments = map[string][]string{
 	"stock_adjustment": {AdjustIn, AdjustOut},
 }
 
-var custodies = []string{CustodyOwnWarehouse, CustodyExternalFactoryMaterial, CustodyExternalFactoryWIP, CustodyInTransit}
+// CustodyKinds are the kinds of custody a balance is in (stock_balance.custody_kind).
+var CustodyKinds = []string{CustodyOwnWarehouse, CustodyExternalFactoryMaterial, CustodyExternalFactoryWIP, CustodyInTransit}
 
 // documentNumber is the form of a document number POL issues: 1 to 64 upper-case letters, digits
 // and hyphens, not starting with a hyphen.
@@ -89,7 +90,7 @@ func (q MovementListQuery) Validate() error {
 		return schema("/location_id")
 	case q.BatchID != "" && !kernel.ValidIdentifier(q.BatchID):
 		return schema("/batch_id")
-	case q.CustodyKind != "" && !slices.Contains(custodies, q.CustodyKind):
+	case q.CustodyKind != "" && !slices.Contains(CustodyKinds, q.CustodyKind):
 		return schema("/custody_kind")
 	case q.SourceKind != "" && !kernel.ValidIdentifier(q.SourceKind):
 		return schema("/source_kind")
@@ -143,11 +144,11 @@ func bound(s, path string) (*time.Time, error) {
 type MovementSummary struct {
 	MovementID   string
 	Number       string
-	Kind         string
+	Kind         string `enum:"receive,issue,adjust_in,adjust_out,handover_transfer,handover_consume,handover_return,handover_scrap,shipment_issue"`
 	SkuID        string
 	LocationID   string
 	BatchID      string
-	CustodyKind  string
+	CustodyKind  string `enum:"own_warehouse,external_factory_material,external_factory_wip,in_transit"`
 	Quantity     string
 	UnitID       string
 	UnitRevision int64
@@ -180,11 +181,11 @@ type MovementPage struct {
 type MovementDetail struct {
 	MovementID     string
 	Number         string
-	Kind           string
+	Kind           string `enum:"receive,issue,adjust_in,adjust_out,handover_transfer,handover_consume,handover_return,handover_scrap,shipment_issue"`
 	SkuID          string
 	LocationID     string
 	BatchID        string
-	CustodyKind    string
+	CustodyKind    string `enum:"own_warehouse,external_factory_material,external_factory_wip,in_transit"`
 	Quantity       string
 	UnitID         string
 	UnitRevision   int64
@@ -233,4 +234,88 @@ type MovementQueries interface {
 	// ListMovementPage is audited as stock.movement.list, like ListMovements: both list the
 	// movements the caller sees.
 	ListMovementPage(ctx context.Context, q MovementListQuery) (MovementPage, error)
+}
+
+// The lists of stock balances and of reservations (S7-06; owner 2026-12-22): a page of those the caller sees — their
+// owner within the caller's data scope, as stock.balance.get and reservation.get decide it — most recently changed
+// first (kernel.ListCursor), audited under stk.read. A balance has no ID of its own, only its key.
+const (
+	CommandListBalances     = "stock.balance.list"
+	CommandListReservations = "reservation.list"
+)
+
+// ReservationStatuses are the statuses of a reservation.
+var ReservationStatuses = []string{StatusActive, StatusConsumed, StatusReleased}
+
+// BalanceListQuery asks for a page of stock balances. SkuID, LocationID, BatchID and CustodyKind keep the balances whose
+// key names them; Available keeps those with something available, on hand less reserved; Search those whose SKU, location
+// or batch ID contains the text. After is the Next of the previous page, empty for the first. Limit is 0
+// (kernel.DefaultListPage) to kernel.MaxListPage.
+type BalanceListQuery struct {
+	SkuID       string
+	LocationID  string
+	BatchID     string
+	CustodyKind string
+	Available   bool
+	Search      string
+	After       string
+	Limit       int
+}
+
+// Validate checks the closed contract.
+func (q BalanceListQuery) Validate() error {
+	return kernel.CheckList(q.After, q.Limit, kernel.Filter(q.SkuID, "/sku_id", kernel.ValidIdentifier),
+		kernel.Filter(q.LocationID, "/location_id", kernel.ValidIdentifier), kernel.Filter(q.BatchID, "/batch_id", kernel.ValidIdentifier),
+		kernel.Filter(q.CustodyKind, "/custody_kind", kernel.OneOf(CustodyKinds...)), kernel.Filter(q.Search, "/q", kernel.ValidSearchText))
+}
+
+// BalanceSummary is one balance of a list, as stock.balance.get shows it. UpdatedAt is when its quantities last changed.
+type BalanceSummary struct {
+	BalanceView
+	OwnerActorID string
+	UpdatedAt    time.Time
+}
+
+// BalancePage is a page of a BalanceListQuery. Next is the After of the following page, empty on the last.
+type BalancePage struct {
+	Balances []BalanceSummary
+	Next     string
+}
+
+// ReservationListQuery asks for a page of reservations. SkuID and OrderID keep those of a SKU and those that hold stock
+// for a sales order; Search those whose ID contains the text.
+type ReservationListQuery struct {
+	Status  string
+	SkuID   string
+	OrderID string
+	Search  string
+	After   string
+	Limit   int
+}
+
+// Validate checks the closed contract.
+func (q ReservationListQuery) Validate() error {
+	return kernel.CheckList(q.After, q.Limit, kernel.Filter(q.Status, "/status", kernel.OneOf(ReservationStatuses...)),
+		kernel.Filter(q.SkuID, "/sku_id", kernel.ValidIdentifier), kernel.Filter(q.OrderID, "/order_id", kernel.ValidIdentifier),
+		kernel.Filter(q.Search, "/q", kernel.ValidSearchText))
+}
+
+// ReservationSummary is one reservation of a list, as reservation.get shows it. UpdatedAt is when it was placed or last
+// taken from or released.
+type ReservationSummary struct {
+	ReservationView
+	OwnerActorID string
+	UpdatedAt    time.Time
+}
+
+// ReservationPage is a page of a ReservationListQuery. Next is the After of the following page, empty on the last.
+type ReservationPage struct {
+	Reservations []ReservationSummary
+	Next         string
+}
+
+// ListQueries are the lists of balances and reservations.
+type ListQueries interface {
+	ListBalances(ctx context.Context, q BalanceListQuery) (BalancePage, error)
+	ListReservations(ctx context.Context, q ReservationListQuery) (ReservationPage, error)
 }

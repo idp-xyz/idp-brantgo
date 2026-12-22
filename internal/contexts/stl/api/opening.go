@@ -203,8 +203,8 @@ type OpeningReceipt struct {
 // (prepayments). Status is reversed once its statement was reversed (nothing is open then).
 type OpeningView struct {
 	OpeningID          string
-	OpeningKind        string `json:"kind"`
-	Status             string
+	OpeningKind        string `json:"kind" enum:"receivable,payable,customer_prepayment,supplier_prepayment"`
+	Status             string `enum:"recorded,reversed"`
 	CutoffAt           time.Time
 	SourceDocument     string
 	SourceIssuedAt     time.Time
@@ -232,7 +232,7 @@ type OpeningView struct {
 // was applied since and what is open now; minor units.
 type OpeningTotalView struct {
 	CutoffAt           time.Time
-	OpeningKind        string `json:"kind"`
+	OpeningKind        string `json:"kind" enum:"receivable,payable,customer_prepayment,supplier_prepayment"`
 	Currency           string
 	Items              int
 	SourceAmountMinor  string

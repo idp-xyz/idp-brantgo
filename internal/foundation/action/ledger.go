@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -543,24 +544,79 @@ func (l *Ledger) Audit(ctx context.Context, command string) ([]AuditEntry, error
 	var out []AuditEntry
 	err := l.Lookup(ctx, command, func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
 		p, _ := identity.FromContext(ctx)
-		rows, err := exec.Query(ctx, `SELECT seq, actor_kind, actor_id, command, coalesce(object_id, ''), outcome,
-			coalesce(code, ''), correlation_id, recorded_at, coalesce(reason, ''), coalesce(authority_epoch, 0)
-			FROM `+l.Schema+`.audit_event WHERE tenant_id = $1 AND company_id = $2 ORDER BY seq`,
+		rows, err := exec.Query(ctx, l.auditEntries()+` WHERE tenant_id = $1 AND company_id = $2 ORDER BY seq`,
 			string(p.Scope.Tenant), string(p.Scope.Company))
 		if err != nil {
 			return err
 		}
-		out, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (AuditEntry, error) {
-			var e AuditEntry
-			var kind string
-			err := row.Scan(&e.Seq, &kind, &e.Actor.ID, &e.Command, &e.ObjectID, &e.Outcome, &e.Code, &e.CorrelationID,
-				&e.RecordedAt, &e.Reason, &e.AuthorityEpoch)
-			e.Actor.Kind = kernel.ActorKind(kind)
-			return e, err
-		})
+		out, err = pgx.CollectRows(rows, auditEntry)
 		return err
 	})
 	return out, err
+}
+
+// AuditPage returns a page of the scope's audit trail, most recently recorded first; command is the read command that
+// guards it. Reading the trail is not recorded in it, as in Audit: a refused query is not either.
+func (l *Ledger) AuditPage(ctx context.Context, command string, q kernel.AuditQuery) (kernel.AuditPage, error) {
+	if err := q.Validate(); err != nil {
+		return kernel.AuditPage{}, err
+	}
+	size := kernel.ListSize(q.Limit)
+	var page kernel.AuditPage
+	err := l.Lookup(ctx, command, func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
+		var args []any
+		arg := func(v any) string {
+			args = append(args, v)
+			return "$" + strconv.Itoa(len(args))
+		}
+		p, _ := identity.FromContext(ctx)
+		where := "tenant_id = " + arg(string(p.Scope.Tenant)) + " AND company_id = " + arg(string(p.Scope.Company))
+		for _, f := range []struct{ column, value string }{{"actor_id", q.ActorID}, {"object_id", q.ObjectID}, {"command", q.Command},
+			{"outcome", q.Outcome}, {"correlation_id", q.CorrelationID}} {
+			if f.value != "" {
+				where += " AND " + f.column + " = " + arg(f.value)
+			}
+		}
+		from, until, _ := kernel.ListPeriod(q.From, q.Until) // Validate accepted them
+		if from != nil {
+			where += " AND recorded_at >= " + arg(*from)
+		}
+		if until != nil {
+			where += " AND recorded_at < " + arg(*until)
+		}
+		if at, seq := q.Position(); at != nil {
+			where += " AND (recorded_at, seq) < (" + arg(*at) + "::timestamptz, " + arg(seq) + "::bigint)"
+		}
+		rows, err := exec.Query(ctx, l.auditEntries()+` WHERE `+where+` ORDER BY recorded_at DESC, seq DESC LIMIT `+arg(size+1), args...)
+		if err != nil {
+			return err
+		}
+		page = kernel.AuditPage{}
+		if page.Entries, err = pgx.CollectRows(rows, auditEntry); err != nil {
+			return err
+		}
+		if len(page.Entries) > size {
+			page.Entries = page.Entries[:size]
+			last := page.Entries[size-1]
+			page.Next = kernel.ListCursor{At: last.RecordedAt, ID: strconv.FormatInt(last.Seq, 10)}.String()
+		}
+		return nil
+	})
+	return page, err
+}
+
+func (l *Ledger) auditEntries() string {
+	return `SELECT seq, actor_kind, actor_id, command, coalesce(object_id, ''), outcome, coalesce(code, ''), correlation_id, recorded_at,
+		coalesce(reason, ''), coalesce(authority_epoch, 0) FROM ` + l.Schema + `.audit_event`
+}
+
+func auditEntry(row pgx.CollectableRow) (AuditEntry, error) {
+	var e AuditEntry
+	var kind string
+	err := row.Scan(&e.Seq, &kind, &e.Actor.ID, &e.Command, &e.ObjectID, &e.Outcome, &e.Code, &e.CorrelationID,
+		&e.RecordedAt, &e.Reason, &e.AuthorityEpoch)
+	e.Actor.Kind = kernel.ActorKind(kind)
+	return e, err
 }
 
 func (l *Ledger) inScope(ctx context.Context, p identity.Principal, fn func(context.Context, bentopg.Executor) error) error {

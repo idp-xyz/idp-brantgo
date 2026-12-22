@@ -3,6 +3,7 @@ package kernel
 import (
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -95,4 +96,57 @@ func ValidSearchText(s string) bool {
 		n++
 	}
 	return n >= 1 && n <= MaxSearchText && strings.TrimSpace(s) != ""
+}
+
+// ListFilter is one text filter of a list query: its value, the member it is refused at, and what a value must be.
+type ListFilter struct {
+	Value, Path string
+	OK          func(string) bool
+}
+
+// Filter returns the filter that is refused at path when value is set and not ok.
+func Filter(value, path string, ok func(string) bool) ListFilter {
+	return ListFilter{Value: value, Path: path, OK: ok}
+}
+
+// OneOf is the check of a filter that takes one of a closed set.
+func OneOf(values ...string) func(string) bool {
+	return func(s string) bool { return slices.Contains(values, s) }
+}
+
+// CheckList checks the filters of a list query that are set, then its paging, and refuses the first that is not
+// valid at its member (SCHEMA_INVALID).
+func CheckList(after string, limit int, filters ...ListFilter) error {
+	for _, f := range filters {
+		if f.Value != "" && !f.OK(f.Value) {
+			return Reject(CodeSchemaInvalid, f.Path, "")
+		}
+	}
+	if _, field := ListPosition(after, limit); field != "" {
+		return Reject(CodeSchemaInvalid, "/"+field, "")
+	}
+	return nil
+}
+
+// ListPeriod reads the bounds of a list query's period, UTC timestamps: from (included) and until (excluded), nil
+// when not set. A bound that is no timestamp is refused at its member, a period that holds nothing at until.
+func ListPeriod(from, until string) (f, u *time.Time, err error) {
+	for _, b := range []struct {
+		text, path string
+		at         **time.Time
+	}{{from, "/from", &f}, {until, "/until", &u}} {
+		if b.text == "" {
+			continue
+		}
+		t, err := ParseTimestamp(b.text)
+		if err != nil {
+			return nil, nil, Reject(CodeSchemaInvalid, b.path, "UTC timestamp")
+		}
+		t = Instant(t)
+		*b.at = &t
+	}
+	if f != nil && u != nil && !f.Before(*u) {
+		return nil, nil, Reject(CodeSchemaInvalid, "/until", "after from")
+	}
+	return f, u, nil
 }

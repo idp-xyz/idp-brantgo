@@ -566,7 +566,7 @@ type OrderAmendmentView struct {
 	AmendmentID     string
 	Number          string
 	Version         int64
-	Status          string
+	Status          string `enum:"draft,pending_approval,approved,applied,rejected,withdrawn"`
 	BaseRevision    int64
 	BaseHash        string
 	AmendmentHash   string
@@ -593,7 +593,7 @@ type OrderAmendmentView struct {
 // not_wired for an end recorded before S5 C4a), who, when, why.
 type OrderEndView struct {
 	Command          string
-	Status           string
+	Status           string `enum:"cancelled,closed"`
 	OrderRevision    int64
 	OrderHash        string
 	Lines            []OrderEndLine

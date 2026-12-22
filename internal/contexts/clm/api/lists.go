@@ -65,7 +65,7 @@ func (q ClaimListQuery) Validate() error {
 type ClaimSummary struct {
 	ClaimID           string
 	Number            string
-	Status            string
+	Status            string `enum:"open,closed"`
 	RowVersion        int64
 	OrderID           string
 	CustomerID        string
@@ -78,7 +78,7 @@ type ClaimSummary struct {
 	Currency          string
 	MinorUnits        int
 	Reason            string
-	RemedyKind        string
+	RemedyKind        string `enum:"credit_note,refund,reject,reshipment_ref,rework_ref"`
 	RemedyAmountMinor string
 	OpenedBy          kernel.ActorRef
 	OwnerActorID      string

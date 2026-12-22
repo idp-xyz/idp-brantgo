@@ -74,7 +74,7 @@ type QuoteSummary struct {
 	QuoteID          string
 	RootVersion      int64
 	LastRevision     int64
-	Status           string
+	Status           string `enum:"working,frozen,pending_approval,active,superseded,withdrawn,cancelled,discarded"`
 	ActiveRevision   int64
 	OpenReviewID     string
 	ActiveExpiresAt  time.Time
@@ -82,8 +82,8 @@ type QuoteSummary struct {
 	AwaitingResponse bool
 	CustomerID       string
 	RfqID            string
-	DocumentProfile  string
-	ControlState     string
+	DocumentProfile  string `enum:"generic,apparel"`
+	ControlState     string `enum:"unbound,bound,stopping,manual"`
 	OwnerActorID     string
 	UpdatedAt        time.Time
 	AwaitingDecision *QuoteDecisionDue
@@ -112,13 +112,14 @@ type QuotePage struct {
 }
 
 // OrderListQuery asks for a page of orders. QuoteID narrows the list to the orders one quote was
-// converted into, and OrderNumber to the order that has this number of its own. After and Limit are
-// QuoteListQuery's.
+// converted into, CustomerID to one customer's, and OrderNumber to the order that has this number of
+// its own. After and Limit are QuoteListQuery's.
 //
 // OpenReview narrows to the orders that have a review waiting for a decision.
 type OrderListQuery struct {
 	Status      string
 	QuoteID     string
+	CustomerID  string
 	OrderNumber string
 	OpenReview  bool
 	After       string
@@ -132,6 +133,8 @@ func (q OrderListQuery) Validate() error {
 		return schema("/status")
 	case q.QuoteID != "" && !kernel.ValidIdentifier(q.QuoteID):
 		return schema("/quote_id")
+	case q.CustomerID != "" && !kernel.ValidIdentifier(q.CustomerID):
+		return schema("/customer_id")
 	case q.OrderNumber != "" && !documentNumber.MatchString(q.OrderNumber):
 		return schema("/order_number")
 	}
@@ -147,18 +150,20 @@ var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
 // OrderSummary is one order of a list. OpenReviewID is the review waiting for a decision, empty
 // when none is. OrderNumber is the order's own formal number, empty until the order has one;
 // QuoteNumber is the number of the quote it converts, and Number that same value under its earlier
-// name (OrderView says which is which). AwaitingDecision is review OpenReviewID, nil when none waits.
+// name (OrderView says which is which). CustomerID is the customer of the quote revision it converts.
+// AwaitingDecision is review OpenReviewID, nil when none waits.
 type OrderSummary struct {
 	OrderID          string
 	OrderNumber      string
 	QuoteID          string
 	QuoteNumber      string
-	Status           string
+	CustomerID       string
+	Status           string `enum:"draft,active,cancelled,closed_unfulfilled,closed"`
 	RowVersion       int64
 	OrderRevision    int64
 	Number           string
 	OpenReviewID     string
-	DocumentProfile  string
+	DocumentProfile  string `enum:"generic,apparel"`
 	UpdatedAt        time.Time
 	AwaitingDecision *OrderDecisionDue
 }
@@ -220,11 +225,11 @@ type AmendmentSummary struct {
 	OrderID        string
 	AmendmentID    string
 	OrderNumber    string
-	OrderStatus    string
+	OrderStatus    string `enum:"draft,active,cancelled,closed_unfulfilled,closed"`
 	OrderRevision  int64
 	Number         string
 	Version        int64
-	Status         string
+	Status         string `enum:"draft,pending_approval,approved,applied,rejected,withdrawn"`
 	BaseRevision   int64
 	Stale          bool
 	SubmittedBy    *kernel.ActorRef
@@ -282,7 +287,7 @@ type ResponseSummary struct {
 	ResponseID       string
 	QuoteID          string
 	BusinessRevision int64
-	Classification   string
+	Classification   string `enum:"full_unconditional,conditional,partial,reject,ambiguous"`
 	Verified         bool
 	RecordedByID     string
 	ReceivedAt       time.Time

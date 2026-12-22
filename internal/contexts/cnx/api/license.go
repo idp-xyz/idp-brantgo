@@ -307,7 +307,7 @@ func (g LicensedGoods) validate(path string) error {
 
 // ExportTarget is what an allocation covers: a FUL shipment or export lot.
 type ExportTarget struct {
-	Kind string
+	Kind string `enum:"shipment,export_lot"`
 	ID   string
 }
 
@@ -515,10 +515,10 @@ type AllocationLineView struct {
 // local_cancellation, Kind cancelled, S5R-D03) the cancelled target's version.
 type ReleaseView struct {
 	ReleaseID         string
-	Basis             string
+	Basis             string `enum:"external_result,local_cancellation"`
 	TargetVersion     int64
-	Kind              string
-	Source            string
+	Kind              string `enum:"amended,withdrawn,cancelled"`
+	Source            string `enum:"stated,declaration_receipt,local_cancellation"`
 	ReceiptID         string
 	DeclarationNumber string
 	ReceiptText       string
@@ -538,10 +538,10 @@ type ReleaseView struct {
 // outstanding after its releases and its state.
 type AllocationView struct {
 	AllocationID          string
-	TargetKind            string
+	TargetKind            string `enum:"shipment,export_lot"`
 	TargetID              string
 	ShipmentID            string
-	EndUserSource         string
+	EndUserSource         string `enum:"stated,consignee,customer"`
 	TargetVersion         int64
 	Attempt               int
 	OrderID               string
@@ -554,7 +554,7 @@ type AllocationView struct {
 	ValueMinor            string
 	OutstandingQuantity   string
 	OutstandingValueMinor string
-	Status                string
+	Status                string `enum:"allocated,released"`
 	AllocatedBy           kernel.ActorRef
 	AllocatedAt           time.Time
 	AuthorityEpoch        int64
@@ -578,11 +578,11 @@ type LicenseView struct {
 	ValidFrom        time.Time
 	ValidUntil       time.Time
 	File             LicenseFileView
-	UsageMode        string
+	UsageMode        string `enum:"single_use,multi_use"`
 	UsageEvidence    []EvidenceView
 	CustomsOffice    string // "" for a licence registered before S5R-D04
-	Status           string
-	State            string
+	Status           string `enum:"registered"`
+	State            string `enum:"valid,expired,not_yet_valid"`
 	RowVersion       int64
 	Usage            Usage
 	Allocations      []AllocationView

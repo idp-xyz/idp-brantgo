@@ -18,7 +18,7 @@ type QLT interface {
 func qltCommands(c QLT) *commandSet {
 	// QLT's commands name their objects by kind (inspection_id, release_id), as PUR's do, so no
 	// member is renamed to id.
-	return &commandSet{bc: "qlt", contract: qltapi.Contract, auditor: c, audit: c.Audit, reconcile: reconciler(c.Reconcile),
+	return &commandSet{bc: "qlt", contract: qltapi.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile),
 		commands: map[string]commandFunc{
 			qltapi.CommandRecordInspection:  reflected("", "", receiptOf[qltapi.Receipt](c.RecordInspection)),
 			qltapi.CommandDecideDisposition: reflected("", "", receiptOf[qltapi.Receipt](c.DecideDisposition)),

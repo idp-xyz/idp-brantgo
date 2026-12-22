@@ -40,6 +40,9 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandRecordFollowUp, Permission: api.CommandRecordFollowUp, ActorKinds: humanOrAI},
 		{Command: CommandGetLead, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandGetOpportunity, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListLeads, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListOpportunities, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListFollowUps, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandAudit, Permission: PermissionAudit, ActorKinds: anyActor},
 	}
 }
@@ -247,7 +250,7 @@ func (s Service) GetLead(ctx context.Context, id string) (api.LeadView, error) {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
 		v = api.LeadView{LeadID: l.ID, SourceChannel: l.SourceChannel, CompanyName: l.CompanyName, ContactName: l.ContactName,
-			Summary: l.Summary, Status: l.Status, RowVersion: l.RowVersion}
+			Summary: l.Summary, Status: l.Status, RowVersion: l.RowVersion, OwnerActorID: l.OwnerActor, CapturedAt: l.CapturedAt}
 		return nil
 	})
 	return v, err
@@ -275,6 +278,11 @@ func (s Service) Audit(ctx context.Context) ([]kernel.AuditEntry, error) {
 	return s.Ledger.Audit(ctx, CommandAudit)
 }
 
+// AuditPage returns a page of that trail, most recently recorded first.
+func (s Service) AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error) {
+	return s.Ledger.AuditPage(ctx, CommandAudit, q)
+}
+
 // AuditRejected records a request an inbound adapter refused before it became a command.
 func (s Service) AuditRejected(ctx context.Context, command, objectID, code string) error {
 	return s.Ledger.AuditRejected(ctx, command, objectID, code)
@@ -282,7 +290,8 @@ func (s Service) AuditRejected(ctx context.Context, command, objectID, code stri
 
 func viewOf(o *opportunity.Opportunity) api.OpportunityView {
 	v := api.OpportunityView{OpportunityID: o.ID, LeadID: o.LeadID, CustomerID: o.CustomerID, Title: o.Title, Stage: o.Stage,
-		ExpectedAmountMinor: o.AmountMinor, Currency: o.Currency, RowVersion: o.RowVersion, FollowUps: []api.FollowUpView{}}
+		ExpectedAmountMinor: o.AmountMinor, Currency: o.Currency, RowVersion: o.RowVersion, OwnerActorID: o.OwnerActor,
+		CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, FollowUps: []api.FollowUpView{}}
 	for _, f := range o.FollowUps {
 		v.FollowUps = append(v.FollowUps, api.FollowUpView{FollowUpID: f.ID, Summary: f.Summary, NextStep: f.NextStep, RecordedAt: f.RecordedAt})
 	}

@@ -149,7 +149,7 @@ type StatementReceipt struct {
 // were handed over, and its state.
 type StatementLineView struct {
 	Seq           int
-	SourceKind    string
+	SourceKind    string `enum:"shipment_line,supplier_delivery_line"`
 	SourceID      string
 	SourceLineID  string
 	SourceVersion int64
@@ -172,7 +172,7 @@ type StatementLineView struct {
 	TaxMinor      string
 	AmountMinor   string
 	OccurredAt    time.Time
-	Status        string
+	Status        string `enum:"settled,reversed"`
 }
 
 // InstallmentView is an installment of a receivable or payable now: the payment stage it is due for
@@ -181,9 +181,9 @@ type StatementLineView struct {
 type InstallmentView struct {
 	Seq            int
 	StageID        string
-	Trigger        string
+	Trigger        string `enum:"order_confirmed,before_shipment,after_shipment,after_invoice"`
 	Days           int
-	ReleaseControl string
+	ReleaseControl string `enum:"documents"`
 	AmountMinor    string
 	AppliedMinor   string
 	OpenMinor      string
@@ -198,8 +198,8 @@ type InstallmentView struct {
 type BalanceView struct {
 	StatementID    string
 	Number         string
-	Kind           string
-	Status         string
+	Kind           string `enum:"receivable,payable"`
+	Status         string `enum:"confirmed,reversed"`
 	CounterpartyID string
 	OrderID        string
 	OrderRevision  int64
@@ -234,8 +234,8 @@ type BalanceView struct {
 type StatementView struct {
 	StatementID    string
 	Number         string
-	Kind           string
-	Status         string
+	Kind           string `enum:"sales,purchase"`
+	Status         string `enum:"confirmed,reversed"`
 	Version        int64
 	CounterpartyID string
 	OrderID        string
@@ -275,8 +275,8 @@ type StatementView struct {
 type StagePositionView struct {
 	StageID        string
 	Seq            int
-	Trigger        string
-	ReleaseControl string
+	Trigger        string `enum:"order_confirmed,before_shipment,after_shipment,after_invoice"`
+	ReleaseControl string `enum:"documents"`
 	AmountMinor    string
 	PrepaidMinor   string
 	SettledMinor   string

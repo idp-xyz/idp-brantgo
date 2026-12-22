@@ -73,7 +73,7 @@ func (q SubcontractListQuery) Validate() error {
 type SubcontractSummary struct {
 	SubcontractID      string
 	Number             string
-	Status             string
+	Status             string `enum:"issued,in_progress,completed,cancelled"`
 	RowVersion         int64
 	PlanID             string
 	OperationID        string
@@ -100,8 +100,58 @@ type SubcontractPage struct {
 	Next         string
 }
 
+// CommandListPlans is the audited list of collaboration plans (mfg.read).
+const CommandListPlans = "collaboration_plan.list"
+
+// PlanStatuses are the statuses a PlanListQuery may name (SM-MFG-PLAN).
+var PlanStatuses = []string{StatusDraft, StatusPublished, StatusInProgress, StatusPaused, StatusCompleted, StatusCancelled}
+
+// PlanListQuery asks for a page of the collaboration plans the caller sees (S7-06; owner 2026-12-22), as
+// collaboration_plan.get decides it, the most recently opened first: a plan stores no time of a later change, so one
+// that moves on keeps its place. A plan names no order; OrderID keeps the plans under which a subcontract the caller
+// sees serves it. FactoryID keeps one factory's; Search those whose ID or note contains the text. After is the Next of
+// the previous page, empty for the first. Limit is 0 (kernel.DefaultListPage) to kernel.MaxListPage.
+type PlanListQuery struct {
+	Status    string
+	OrderID   string
+	FactoryID string
+	Search    string
+	After     string
+	Limit     int
+}
+
+// Validate checks the closed contract.
+func (q PlanListQuery) Validate() error {
+	return kernel.CheckList(q.After, q.Limit, kernel.Filter(q.Status, "/status", kernel.OneOf(PlanStatuses...)),
+		kernel.Filter(q.OrderID, "/order_id", kernel.ValidIdentifier), kernel.Filter(q.FactoryID, "/factory_id", kernel.ValidIdentifier),
+		kernel.Filter(q.Search, "/q", kernel.ValidSearchText))
+}
+
+// PlanSummary is one plan of a list: how many operations and material responsibilities it holds, and the orders the
+// subcontracts issued under it serve, of the subcontracts the caller sees. The rest is in collaboration_plan.get.
+type PlanSummary struct {
+	PlanID         string
+	Status         string `enum:"draft,published,in_progress,paused,completed,cancelled"`
+	RowVersion     int64
+	FactoryPartyID string
+	Operations     int
+	Materials      int
+	OrderIDs       []string
+	OwnerActorID   string
+	OpenedBy       kernel.ActorRef
+	OpenedAt       time.Time
+}
+
+// PlanPage is a page of a PlanListQuery. Next is the After of the following page, empty on the last.
+type PlanPage struct {
+	Plans []PlanSummary
+	Next  string
+}
+
 // ListQueries are MFG's audited list reads (mfg.read).
 type ListQueries interface {
+	// ListPlans is audited as collaboration_plan.list.
+	ListPlans(ctx context.Context, q PlanListQuery) (PlanPage, error)
 	// ListSubcontracts is audited as subcontract_order.list.
 	ListSubcontracts(ctx context.Context, q SubcontractListQuery) (SubcontractPage, error)
 }

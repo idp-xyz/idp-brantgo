@@ -61,7 +61,7 @@ type SampleRevisionView struct {
 	SpecRevision   int64
 	TechPackSHA256 string
 	EvidenceIDs    []string
-	Status         string
+	Status         string `enum:"draft,approved,superseded,revoked"`
 	SavedBy        kernel.ActorRef
 	ApprovedBy     kernel.ActorRef
 	RevokeReason   string
@@ -72,8 +72,8 @@ type SampleRevisionView struct {
 type SampleApprovalView struct {
 	SampleApprovalID string
 	SkuID            string
-	SampleStage      string
-	Status           string
+	SampleStage      string `enum:"proto,fit,pp_sample,shipment"`
+	Status           string `enum:"draft,approved,revoked"`
 	RootVersion      int64
 	CurrentRevision  int64
 	Revisions        []SampleRevisionView

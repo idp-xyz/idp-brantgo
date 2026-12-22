@@ -9,7 +9,7 @@ import (
 // QuoteView is a quote root with all its revisions, oldest first.
 type QuoteView struct {
 	QuoteID         string
-	DocumentProfile string
+	DocumentProfile string `enum:"generic,apparel"`
 	RootVersion     int64
 	WorkingRevision int64 // 0: none
 	ActiveRevision  int64 // 0: none
@@ -38,7 +38,7 @@ type QuoteView struct {
 // SHA-256, which quote.review.decide restates to approve the findings that require approval.
 type PluginSnapshotView struct {
 	BusinessRevision int64
-	Stage            string
+	Stage            string `enum:"freeze,activate"`
 	PluginID         string
 	PluginVersion    string
 	ContractVersion  string
@@ -48,7 +48,7 @@ type PluginSnapshotView struct {
 	// CostBasis is the cost basis the revision was frozen on and its activation guards: nil only
 	// for a snapshot stored without one.
 	CostBasis       *PluginCostBasisView
-	Verdict         string
+	Verdict         string `enum:"pass,requires_approval"`
 	Findings        []PluginFindingView
 	SnapshotSHA256  string
 	ApprovalRuleIDs []string // the rule IDs of the findings that require approval, sorted
@@ -69,7 +69,7 @@ type PluginPolicyView struct {
 type PluginCostBasisView struct {
 	// SourcingMode is full_package (the cost is the supply conditions'; the cost BOM adds no
 	// component) or cut_make_trim (a processing fee plus the company's materials from the BOM).
-	SourcingMode     string
+	SourcingMode     string `enum:"full_package,cut_make_trim"`
 	BomID            string
 	Revision         int64
 	ContentSHA256    string
@@ -83,7 +83,7 @@ type PluginCostBasisView struct {
 // two findings of one rule at one path apart (the sample stage, the size, the unmeasured input).
 type PluginFindingView struct {
 	RuleID        string
-	Verdict       string
+	Verdict       string `enum:"pass,requires_approval"`
 	Code          string
 	Path          string
 	Subject       string
@@ -113,7 +113,7 @@ type MultiOrderLedgerLine struct {
 // and, when bound from TRD 000009 on, the delegation its last bind or handoff recorded: the task's
 // initiator and AI agent (S4 decision D-5).
 type ControlView struct {
-	State        string // unbound, bound, stopping or manual
+	State        string `enum:"unbound,bound,stopping,manual"` // unbound, bound, stopping or manual
 	ControlEpoch int64
 	TaskID       string // bound, stopping and manual
 	InitiatorID  string
@@ -129,8 +129,8 @@ type ControlView struct {
 // discarded revision has who ended it, why and on which evidence.
 type RevisionView struct {
 	Revision       int64
-	Status         string
-	BaseRevision   int64 // 0: none
+	Status         string `enum:"working,frozen,pending_approval,active,superseded,withdrawn,cancelled,discarded"`
+	BaseRevision   int64  // 0: none
 	ContentHash    string
 	Data           QuoteData
 	Contributors   []string

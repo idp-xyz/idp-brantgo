@@ -156,7 +156,7 @@ type ApparelItemBinding struct {
 	ItemRevision         int64
 	ColorCode            string
 	SizeCode             string
-	DyeLotPolicy         string
+	DyeLotPolicy         string `enum:"none,same_lot_per_color,same_lot_per_order"`
 	SpecWarpShrinkagePct string
 	SpecWeftShrinkagePct string
 }

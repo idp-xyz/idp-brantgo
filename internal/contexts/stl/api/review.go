@@ -159,12 +159,12 @@ type PaymentPlanReviewReceipt struct {
 // credit portion the portion before and now; the disposition once settled.
 type ReviewItemView struct {
 	Seq          int
-	Kind         string
+	Kind         string `enum:"stage_removed,stage_over_applied,credit_portion_changed"`
 	StageID      string
 	FromMinor    string
 	ToMinor      string
 	AppliedMinor string
-	Disposition  string
+	Disposition  string `enum:"accepted,corrected"`
 	Note         string
 }
 
@@ -175,7 +175,7 @@ type PaymentPlanReviewView struct {
 	FromRevision    int64
 	FromHash        string
 	ResponsibleRole string
-	Status          string
+	Status          string `enum:"open,settled,superseded"`
 	Version         int64
 	Items           []ReviewItemView
 	OpenedBy        kernel.ActorRef

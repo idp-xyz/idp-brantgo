@@ -42,6 +42,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/sup"
 	"go.idp.xyz/idp-brant/internal/contexts/trd"
 	"go.idp.xyz/idp-brant/internal/contexts/tsk"
+	"go.idp.xyz/idp-brant/internal/foundation/accounts"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/bento"
 	"go.idp.xyz/idp-brant/internal/foundation/database"
@@ -621,6 +622,11 @@ func (p *Platform) API(cfg APIConfig) (http.Handler, error) {
 		return nil, err
 	}
 	tc.Own = authorization.Own{DB: own}
+	platform, err := accounts.NewLedger(own, append(accounts.Rules(), messaging.ListRule())...)
+	if err != nil {
+		return nil, err
+	}
+	tc.Accounts, tc.DeadLetters = accounts.Directory{Ledger: platform}, messaging.Letters{Ledger: platform}
 	if cfg.ReplaySinkURL != "" || cfg.ReplayDispatch {
 		rc := ReplayConfig{SinkURL: cfg.ReplaySinkURL, PublishTimeout: cfg.ReplayPublishTimeout}
 		if cfg.ReplayDispatch {

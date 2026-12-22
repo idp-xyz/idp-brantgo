@@ -641,31 +641,71 @@ func lockBudget(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	return stored, err
 }
 
+const selectBudget = `SELECT task_id, max_model_calls, max_retries, currency, minor_units, max_cost_minor::text, source
+	FROM brant_ai.task_budget WHERE tenant_id = $1 AND company_id = $2 AND `
+
 func loadBudget(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, task, lock string) (Limits, bool, error) {
-	var l Limits
-	var code string
-	var units int
-	var maxCost *string
-	err := exec.QueryRow(ctx, `SELECT max_model_calls, max_retries, currency, minor_units, max_cost_minor::text, source
-		FROM brant_ai.task_budget WHERE tenant_id = $1 AND company_id = $2 AND task_id = $3`+lock,
-		string(scope.Tenant), string(scope.Company), task).Scan(&l.MaxModelCalls, &l.MaxRetries, &code, &units, &maxCost, &l.Source)
+	_, l, err := scanBudget(exec.QueryRow(ctx, selectBudget+`task_id = $3`+lock, string(scope.Tenant), string(scope.Company), task))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Limits{}, false, nil
 	}
-	if err != nil {
-		return Limits{}, false, err
+	return l, err == nil, err
+}
+
+func scanBudget(row pgx.Row) (task string, l Limits, err error) {
+	var code string
+	var units int
+	var maxCost *string
+	if err = row.Scan(&task, &l.MaxModelCalls, &l.MaxRetries, &code, &units, &maxCost, &l.Source); err != nil {
+		return "", Limits{}, err
 	}
 	if l.Currency, err = kernel.NewCurrency(code, units); err != nil {
-		return Limits{}, false, err
+		return "", Limits{}, err
 	}
 	if maxCost != nil {
 		m, err := minor(l.Currency, *maxCost)
 		if err != nil {
-			return Limits{}, false, err
+			return "", Limits{}, err
 		}
 		l.MaxCost = &m
 	}
-	return l, true, nil
+	return task, l, nil
+}
+
+// TaskSpend is what task TaskID has used of its budget.
+type TaskSpend struct {
+	TaskID string
+	Spend
+}
+
+// LoadSpends reads through exec what each of tasks has used of its budget, in the order of their IDs;
+// a task without a budget (no call was ever reserved for it) is absent.
+func LoadSpends(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, tasks []string) ([]TaskSpend, error) {
+	rows, err := exec.Query(ctx, selectBudget+`task_id = ANY($3::text[]) ORDER BY task_id`, string(scope.Tenant), string(scope.Company), tasks)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (TaskSpend, error) {
+		task, limits, err := scanBudget(row)
+		return TaskSpend{TaskID: task, Spend: Spend{Limits: limits}}, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	calls, err := loadCalls(ctx, exec, scope, `task_id = ANY($3::text[]) ORDER BY task_id, seq`, tasks)
+	if err != nil {
+		return nil, err
+	}
+	of := map[string][]Call{}
+	for _, c := range calls {
+		of[c.TaskID] = append(of[c.TaskID], c)
+	}
+	for i, t := range out {
+		if out[i].Spend, _, err = sumCalls(of[t.TaskID], t.Limits); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // spendOf sums a task's calls under limits and returns the highest sequence number.
@@ -674,6 +714,11 @@ func spendOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, tas
 	if err != nil {
 		return Spend{}, 0, err
 	}
+	return sumCalls(calls, limits)
+}
+
+func sumCalls(calls []Call, limits Limits) (Spend, int, error) {
+	var err error
 	s := Spend{Limits: limits, Settled: zero(limits.Currency), Assumed: zero(limits.Currency), Open: zero(limits.Currency)}
 	seq := 0
 	for _, c := range calls {
@@ -720,7 +765,7 @@ const selectCall = `SELECT call_id, task_id, seq, kind, retry, state, actor_id, 
 	coalesce(unknown_cause, ''), coalesce(charge_basis, ''), coalesce(charge_rule, ''), assumed_at, settle_by
 	FROM brant_ai.model_call WHERE tenant_id = $1 AND company_id = $2 AND `
 
-func loadCalls(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, where string, arg string) ([]Call, error) {
+func loadCalls(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, where string, arg any) ([]Call, error) {
 	rows, err := exec.Query(ctx, selectCall+where, string(scope.Tenant), string(scope.Company), arg)
 	if err != nil {
 		return nil, err

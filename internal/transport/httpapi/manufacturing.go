@@ -17,7 +17,7 @@ type MFG interface {
 }
 
 func mfgCommands(c MFG) *commandSet {
-	return &commandSet{bc: "mfg", contract: mfgapi.Contract, auditor: c, audit: c.Audit, reconcile: reconciler(c.Reconcile),
+	return &commandSet{bc: "mfg", contract: mfgapi.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile),
 		commands: map[string]commandFunc{
 			mfgapi.CommandConfigure: reflected("", "", receiptOf[mfgapi.Receipt](c.ConfigureModule)),
 			mfgapi.CommandPublish:   reflected("", "", receiptOf[mfgapi.Receipt](c.PublishPlan)),

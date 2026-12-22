@@ -64,7 +64,7 @@ type SupplyRef struct {
 
 // SupplyLineRef is a condition line of a supplier offer or purchase terms revision.
 type SupplyLineRef struct {
-	Kind            string // supplier_offer or purchase_terms
+	Kind            string `enum:"supplier_offer,purchase_terms"` // supplier_offer or purchase_terms
 	ID              string
 	Revision        int64
 	ConditionLineID string
@@ -98,7 +98,7 @@ type ScenarioData struct {
 	// cut_make_trim. An apparel scenario must state it (no default, no inference from the BOM); a
 	// generic one is refused with it. Out of the Q01 tool schema and of the request hash when empty,
 	// like CostBOMRef.
-	SourcingMode string `json:",omitempty" ai:"-"`
+	SourcingMode string `json:",omitempty" ai:"-" enum:"full_package,cut_make_trim"`
 }
 
 // Sourcing modes of an industry scenario (owner decision 2026-11-26). full_package: the supplier
@@ -278,8 +278,8 @@ type EvaluationSummary struct {
 	Restricted         bool
 	InputHash          string
 	ResultHash         string
-	VerificationStatus string
-	ComparisonStatus   string
+	VerificationStatus string `enum:"verified,provisional"`
+	ComparisonStatus   string `enum:"comparable,not_comparable"`
 	TotalMinor         string
 }
 
@@ -287,7 +287,7 @@ type EvaluationSummary struct {
 type ScenarioView struct {
 	ScenarioID     string
 	RootVersion    int64
-	Status         string
+	Status         string `enum:"draft,frozen"`
 	ContentHash    string
 	Data           ScenarioData
 	Contributors   []string
@@ -338,12 +338,12 @@ type EvaluationResult struct {
 	InputHash              string                `json:"input_hash"`
 	ScenarioID             string                `json:"scenario_id"`
 	ContextRef             EvaluatedContext      `json:"context_ref"`
-	ContextKind            string                `json:"context_kind"`
+	ContextKind            string                `json:"context_kind" enum:"actual,what_if"`
 	Rfq                    EvaluatedRfq          `json:"rfq"`
 	Currency               string                `json:"currency"`
 	MinorUnits             int                   `json:"minor_units"`
-	VerificationStatus     string                `json:"verification_status"`
-	ComparisonStatus       string                `json:"comparison_status"`
+	VerificationStatus     string                `json:"verification_status" enum:"verified,provisional"`
+	ComparisonStatus       string                `json:"comparison_status" enum:"comparable,not_comparable"`
 	TotalMinor             string                `json:"total_minor"`
 	Components             []CostComponent       `json:"components"`
 	ExcludedComponents     []ExcludedCharge      `json:"excluded_components"`
@@ -351,7 +351,7 @@ type EvaluationResult struct {
 	DeliveryChecks         []DeliveryCheck       `json:"delivery_checks"`
 	CommercialChecks       []CommercialCheck     `json:"commercial_checks"`
 	Assumptions            []EvaluatedAssumption `json:"assumptions"`
-	CostBasis              string                `json:"cost_basis"`
+	CostBasis              string                `json:"cost_basis" enum:"nominal_direct_cost"`
 	ExcludedCostCategories []string              `json:"excluded_cost_categories"`
 	Budget                 BudgetUsage           `json:"budget"`
 	SelectionReason        string                `json:"selection_reason"`
@@ -372,7 +372,7 @@ type EvaluatedEstimate struct {
 	ProviderID string `json:"provider_id"`
 	// SourcingMode is full_package or cut_make_trim. In full_package the result holds no component
 	// of the cost BOM: Usages and Minimums are what the BOM tells.
-	SourcingMode string             `json:"sourcing_mode"`
+	SourcingMode string             `json:"sourcing_mode" enum:"full_package,cut_make_trim"`
 	Usages       []EstimatedUsage   `json:"usage"`
 	Minimums     []EstimatedMinimum `json:"minimums"`
 	BOM          EvaluatedBOM       `json:"cost_bom_ref"`
@@ -391,7 +391,7 @@ type EvaluatedEstimate struct {
 // EstimatedUsage is what one cost BOM line uses over every demand line.
 type EstimatedUsage struct {
 	SourceLineID string `json:"cost_bom_line_id"`
-	MaterialKind string `json:"material_kind"`
+	MaterialKind string `json:"material_kind" enum:"shell_fabric,lining,interlining,trim,packaging,labor_cm"`
 	MaterialCode string `json:"material_code"`
 	Usage        string `json:"usage"`
 	Unit         string `json:"unit"`
@@ -401,7 +401,7 @@ type EstimatedUsage struct {
 // triggered means the usage is below the threshold. Only cut_make_trim charges it.
 type EstimatedMinimum struct {
 	SurchargeID  string `json:"surcharge_id"`
-	Kind         string `json:"kind"`
+	Kind         string `json:"kind" enum:"dye_lot_mcq,trim_moq_surcharge"`
 	MaterialCode string `json:"material_code"`
 	ColorCode    string `json:"color_code,omitempty"`
 	Usage        string `json:"usage"`
@@ -427,13 +427,13 @@ type EstimatedLine struct {
 // EstimatedTrigger keeps why a surcharge or fee was charged.
 type EstimatedTrigger struct {
 	ComponentID  string `json:"component_id"`
-	Kind         string `json:"kind"`
+	Kind         string `json:"kind" enum:"surcharge,one_off_fee"`
 	MaterialCode string `json:"material_code,omitempty"`
 	ColorCode    string `json:"color_code,omitempty"`
 	Usage        string `json:"usage,omitempty"`
 	Threshold    string `json:"threshold,omitempty"`
 	Unit         string `json:"unit,omitempty"`
-	Allocation   string `json:"allocation"`
+	Allocation   string `json:"allocation" enum:"order_lump_sum,allocate_by_qty"`
 }
 
 // EvaluatedContext is the costing context revision an evaluation costed.
@@ -454,7 +454,7 @@ type EvaluatedRfq struct {
 // the amount in the calculation currency, allocated to lines in integer minor units (CST-INV-004).
 type CostComponent struct {
 	ComponentID    string           `json:"id"`
-	Kind           string           `json:"kind"` // purchase or charge
+	Kind           string           `json:"kind" enum:"purchase,charge,material,labour,surcharge,one_off_fee"` // purchase or charge
 	Source         EvaluatedRef     `json:"source"`
 	SourceLineID   string           `json:"source_line_id"`
 	ObligationID   string           `json:"obligation_id"`
@@ -483,7 +483,7 @@ type EvaluatedRef struct {
 // LineAllocation is what one demand line receives of a component: its integer weight and amount.
 type LineAllocation struct {
 	LineID      string `json:"line_id"`
-	Basis       string `json:"basis"`
+	Basis       string `json:"basis" enum:"quantity,weight,volume,amount,explicit,usage"`
 	BaseInteger string `json:"base_integer"`
 	AmountMinor string `json:"amount_minor"`
 }
@@ -511,11 +511,11 @@ type Difference struct {
 // reason no date was assumed.
 type DeliveryCheck struct {
 	Path      string `json:"path"`
-	Role      string `json:"role"`
-	Milestone string `json:"milestone"`
+	Role      string `json:"role" enum:"requirement,supply"`
+	Milestone string `json:"milestone" enum:"goods_ready,handover,arrival"`
 	Place     string `json:"place"`
 	TimeZone  string `json:"time_zone"`
-	Status    string `json:"status"`
+	Status    string `json:"status" enum:"resolved,unresolved"`
 	Date      string `json:"date,omitempty"`
 	Reason    string `json:"reason,omitempty"`
 }
@@ -524,7 +524,7 @@ type DeliveryCheck struct {
 type CommercialCheck struct {
 	Path     string   `json:"path"`
 	Category string   `json:"category"`
-	Status   string   `json:"status"`
+	Status   string   `json:"status" enum:"matched,normalized,different_cashflow,customer_borne,mismatch"`
 	Reason   string   `json:"reason"`
 	Refs     []string `json:"refs"`
 }
@@ -536,10 +536,10 @@ type EvaluatedAssumption struct {
 	Path               string `json:"path"`
 	ValueText          string `json:"value_text"`
 	Reason             string `json:"reason"`
-	ProposedByKind     string `json:"proposed_by_kind"`
+	ProposedByKind     string `json:"proposed_by_kind" enum:"human,ai"`
 	ProposedByID       string `json:"proposed_by_id"`
 	ProposedAt         string `json:"proposed_at"`
-	VerificationStatus string `json:"verification_status"`
+	VerificationStatus string `json:"verification_status" enum:"unverified"`
 }
 
 // BudgetUsage is what the calculation used of the resource budget (T02 §16.4).
@@ -574,7 +574,7 @@ type PurchaseLine struct {
 type ChargeDecision struct {
 	ComponentID  string `json:"component_id"`
 	ObligationID string `json:"obligation_id"`
-	Status       string `json:"status"` // payable, included or customer_borne
+	Status       string `json:"status" enum:"payable,included,customer_borne"` // payable, included or customer_borne
 	IncludedIn   string `json:"included_in_component_ref,omitempty"`
 }
 

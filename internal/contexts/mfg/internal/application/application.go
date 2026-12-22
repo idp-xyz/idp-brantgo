@@ -57,6 +57,7 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandGetPlan, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetSubcontract, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListSubcontracts, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListPlans, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandAudit, Permission: api.PermissionAudit, ActorKinds: anyActor},
 	}
 }
@@ -206,6 +207,11 @@ func (s Service) Reconcile(ctx context.Context, cmd api.Command) (api.Reconcilia
 // Audit returns MFG's audit trail.
 func (s Service) Audit(ctx context.Context) ([]kernel.AuditEntry, error) {
 	return s.Ledger.Audit(ctx, api.CommandAudit)
+}
+
+// AuditPage returns a page of that trail, most recently recorded first.
+func (s Service) AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error) {
+	return s.Ledger.AuditPage(ctx, api.CommandAudit, q)
 }
 
 // AuditRejected records a request an inbound adapter refused before it became a command.

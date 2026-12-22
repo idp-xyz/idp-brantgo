@@ -23,31 +23,38 @@ const (
 	ForUpdate Lock = " FOR UPDATE"
 )
 
-const selectDelegation = `SELECT delegation_id, initiator_id, agent_id, task_id, autonomy, capabilities, expires_at, status,
+// delegationColumns are the columns scanDelegation reads.
+const delegationColumns = `delegation_id, initiator_id, agent_id, task_id, autonomy, capabilities, expires_at, status,
 	row_version, coalesce(owner_team_id, ''), granted_epoch, granted_at, coalesce(revoked_by_id, ''), revoked_at,
-	coalesce(revoke_reason, '')
+	coalesce(revoke_reason, '')`
+
+const selectDelegation = `SELECT ` + delegationColumns + `
 	FROM brant_ai.delegation WHERE tenant_id = $1 AND company_id = $2 AND delegation_id = $3`
 
 // Load reads delegation id of scope through exec; nil when there is none.
 func Load(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string, lock Lock) (*Delegation, error) {
-	var d Delegation
-	var autonomy string
-	var revokedAt *time.Time
-	err := exec.QueryRow(ctx, selectDelegation+string(lock), string(scope.Tenant), string(scope.Company), id).Scan(
-		&d.DelegationID, &d.InitiatorID, &d.AgentID, &d.TaskID, &autonomy, &d.Capabilities, &d.ExpiresAt, &d.Status,
-		&d.RowVersion, &d.OwnerTeamID, &d.GrantedEpoch, &d.GrantedAt, &d.RevokedByID, &revokedAt, &d.RevokeReason)
+	d, err := scanDelegation(exec.QueryRow(ctx, selectDelegation+string(lock), string(scope.Tenant), string(scope.Company), id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	return &d, nil
+}
+
+func scanDelegation(row pgx.Row) (Delegation, error) {
+	var d Delegation
+	var autonomy string
+	var revokedAt *time.Time
+	err := row.Scan(&d.DelegationID, &d.InitiatorID, &d.AgentID, &d.TaskID, &autonomy, &d.Capabilities, &d.ExpiresAt, &d.Status,
+		&d.RowVersion, &d.OwnerTeamID, &d.GrantedEpoch, &d.GrantedAt, &d.RevokedByID, &revokedAt, &d.RevokeReason)
 	d.Autonomy = capability.SideEffect(autonomy)
 	d.ExpiresAt, d.GrantedAt = d.ExpiresAt.UTC(), d.GrantedAt.UTC()
 	if revokedAt != nil {
 		d.RevokedAt = revokedAt.UTC()
 	}
-	return &d, nil
+	return d, err
 }
 
 func insert(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, d Delegation) error {

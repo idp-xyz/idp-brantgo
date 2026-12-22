@@ -441,7 +441,7 @@ type ApplicationReceipt struct {
 // ResolutionView is one resolved part of a receipt's difference.
 type ResolutionView struct {
 	Seq         int
-	Resolution  string
+	Resolution  string `enum:"bank_charge,discount"`
 	AmountMinor string
 	EvidenceIDs []string
 	Reason      string
@@ -464,7 +464,7 @@ type AllocationView struct {
 	ApplicationID  string
 	FundRecordID   string
 	CreditNoteID   string
-	TargetKind     string
+	TargetKind     string `enum:"order_stage,receivable,payable,charge"`
 	OrderID        string
 	OrderRevision  int64
 	StageID        string
@@ -472,10 +472,10 @@ type AllocationView struct {
 	InstallmentSeq int
 	MovedFrom      string
 	AmountMinor    string
-	Status         string
+	Status         string `enum:"applied,unapplied,moved"`
 	Conversion     *ConversionView
 	// S5R-D21: the payer basis, as on ApplicationReceipt.
-	PayerBasis           string
+	PayerBasis           string `enum:"customer,permitted_payer,verified_payer"`
 	PayerProfileRevision int64
 	// S5R-D19: the charge a payment pays; the settlement rate a receipt in the order's currency recorded.
 	ChargeID       string
@@ -486,7 +486,7 @@ type AllocationView struct {
 // (a conversion's sold amount).
 type DrawView struct {
 	FundRecordID string
-	Kind         string
+	Kind         string `enum:"refund,returned_remittance,fx_conversion"`
 	AmountMinor  string
 }
 
@@ -505,9 +505,9 @@ type DrawView struct {
 type FundRecordRef struct {
 	FundRecordID       string
 	Number             string
-	Kind               string
-	Direction          string
-	Status             string
+	Kind               string `enum:"receipt,non_goods,payment,refund,returned_remittance,fx_conversion"`
+	Direction          string `enum:"in,out"`
+	Status             string `enum:"recorded,difference_resolved,reversed"`
 	Version            int64
 	CounterpartyID     string
 	Currency           string
@@ -554,11 +554,11 @@ type FundRecordView struct {
 type StageView struct {
 	StageID        string
 	Seq            int
-	Trigger        string
+	Trigger        string `enum:"order_confirmed,before_shipment,after_shipment,after_invoice"`
 	Days           int
 	Percent        string
 	AmountMinor    string
-	ReleaseControl string
+	ReleaseControl string `enum:"documents"`
 	AppliedMinor   string
 	OpenMinor      string
 }
@@ -566,8 +566,8 @@ type StageView struct {
 // ConditionView is an order account's payment condition for a scope now (PaymentConditionGuard v1's
 // verdict as the read derives it).
 type ConditionView struct {
-	Scope          string
-	Status         string
+	Scope          string `enum:"shipment,documents"`
+	Status         string `enum:"satisfied,blocked"`
 	Reason         string
 	RequiredMinor  string
 	AppliedMinor   string
@@ -584,7 +584,7 @@ type OrderAccountView struct {
 	PartyID          string
 	Currency         string
 	CurrencyRevision int64
-	Status           string
+	Status           string `enum:"open"`
 	Version          int64
 	Stages           []StageView
 	Applications     []AllocationView
@@ -599,7 +599,7 @@ type ApplicationView struct {
 	ApplicationID  string
 	FundRecordID   string
 	CreditNoteID   string
-	TargetKind     string
+	TargetKind     string `enum:"order_stage,receivable,payable,charge"`
 	OrderID        string
 	OrderRevision  int64
 	StageID        string
@@ -611,7 +611,7 @@ type ApplicationView struct {
 	Conversion     *ConversionView
 	ChargeID       string              // S5R-D19
 	SettlementRate *SettlementRateView // S5R-D19
-	Status         string
+	Status         string              `enum:"applied,unapplied,moved"`
 	Version        int64
 	AppliedBy      kernel.ActorRef
 	AppliedAt      time.Time
@@ -619,7 +619,7 @@ type ApplicationView struct {
 	UnappliedAt    time.Time
 	UnapplyReason  string
 	// S5R-D21: the payer basis, as on ApplicationReceipt.
-	PayerBasis           string
+	PayerBasis           string `enum:"customer,permitted_payer,verified_payer"`
 	PayerProfileRevision int64
 	CheckedAt            time.Time
 }

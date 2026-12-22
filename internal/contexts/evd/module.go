@@ -28,6 +28,7 @@ var (
 	_ api.Reconciler       = (*Module)(nil)
 	_ api.ActionReconciler = (*Module)(nil)
 	_ api.FormalFiles      = (*Module)(nil)
+	_ api.ListQueries      = (*Module)(nil)
 	_ api.MailCommands     = (*Module)(nil)
 	_ api.MailQueries      = (*Module)(nil)
 	_ api.MailChannel      = (*Module)(nil)

@@ -2,11 +2,14 @@ package postgres
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/stk/api"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -145,4 +148,61 @@ func AllocationsOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// BalanceCursor is the position of the balance key names changed at at: a balance has no ID, so the digest of its key
+// orders those of one instant (balanceDigest).
+func BalanceCursor(key api.BalanceKey, at time.Time) kernel.ListCursor {
+	sum := sha256.Sum256([]byte(key.SkuID + "/" + key.LocationID + "/" + key.BatchID + "/" + key.CustodyKind))
+	return kernel.ListCursor{At: at, ID: hex.EncodeToString(sum[:])}
+}
+
+const balanceDigest = `encode(sha256(convert_to(concat_ws('/', b.sku_id, b.location_id, b.batch_id, b.custody_kind), 'UTF8')), 'hex')`
+
+// ListBalances returns the balances of the scope the caller sees, most recently changed first (index
+// stock_balance_listing, 000004), without locks: those of one SKU through the primary key, those of one batch through
+// stock_balance_of_batch.
+func ListBalances(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q api.BalanceListQuery, s listquery.Sight) ([]api.BalanceSummary, error) {
+	var w listquery.Where
+	w.Scope("b", scope)
+	w.Is("b.sku_id", q.SkuID)
+	w.Is("b.location_id", q.LocationID)
+	w.Is("b.batch_id", q.BatchID)
+	w.Is("b.custody_kind", q.CustodyKind)
+	if q.Available {
+		w.Add("b.on_hand > b.reserved")
+	}
+	w.Contains(q.Search, "b.sku_id", "b.location_id", "b.batch_id")
+	w.Sees(s, "b.owner_actor_id", "b.owner_team_id")
+	return listquery.Rows(ctx, exec, &w, s, `b.sku_id, b.location_id, b.batch_id, b.custody_kind, trim_scale(b.on_hand)::text,
+		trim_scale(b.reserved)::text, trim_scale(b.on_hand - b.reserved)::text, b.unit_id, b.unit_revision, b.currency, b.minor_units,
+		b.row_version, b.owner_actor_id, b.updated_at`, "brant_stk.stock_balance b", "b.updated_at", balanceDigest,
+		func(row pgx.CollectableRow) (api.BalanceSummary, error) {
+			var b api.BalanceSummary
+			err := row.Scan(&b.SkuID, &b.LocationID, &b.BatchID, &b.CustodyKind, &b.OnHand, &b.Reserved, &b.Available, &b.UnitID,
+				&b.UnitRevision, &b.Currency, &b.MinorUnits, &b.RowVersion, &b.OwnerActorID, listquery.At(&b.UpdatedAt))
+			return b, err
+		})
+}
+
+// ListReservations returns the reservations of the scope the caller sees, in (updated_at, reservation_id) descending
+// order (index stock_reservation_listing, 000004), without locks: those of one SKU through stock_reservation_of_sku,
+// those of one order through stock_reservation_of_order.
+func ListReservations(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q api.ReservationListQuery, s listquery.Sight) ([]api.ReservationSummary, error) {
+	var w listquery.Where
+	w.Scope("", scope)
+	w.Is("status", q.Status)
+	w.Is("sku_id", q.SkuID)
+	w.Is("order_id", q.OrderID)
+	w.Contains(q.Search, "reservation_id")
+	w.Sees(s, "owner_actor_id", "owner_team_id")
+	return listquery.Rows(ctx, exec, &w, s, `reservation_id, sku_id, location_id, batch_id, custody_kind, coalesce(order_id, ''),
+		coalesce(order_line_id, ''), trim_scale(quantity)::text, trim_scale(remaining_qty)::text, status, unit_id, unit_revision, row_version,
+		owner_actor_id, updated_at`, "brant_stk.stock_reservation", "updated_at", "reservation_id",
+		func(row pgx.CollectableRow) (api.ReservationSummary, error) {
+			var r api.ReservationSummary
+			err := row.Scan(&r.ReservationID, &r.SkuID, &r.LocationID, &r.BatchID, &r.CustodyKind, &r.OrderID, &r.OrderLineID, &r.Quantity,
+				&r.Remaining, &r.Status, &r.UnitID, &r.UnitRevision, &r.RowVersion, &r.OwnerActorID, listquery.At(&r.UpdatedAt))
+			return r, err
+		})
 }

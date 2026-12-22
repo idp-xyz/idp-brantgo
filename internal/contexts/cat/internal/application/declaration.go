@@ -17,10 +17,7 @@ import (
 )
 
 // Audited reads of declaration profiles; they need PermissionRead.
-const (
-	CommandGetDeclarationProfile   = "declaration_profile.get"
-	CommandListDeclarationProfiles = "declaration_profile.list"
-)
+const CommandGetDeclarationProfile = "declaration_profile.get"
 
 // SaveDeclarationProfile saves the whole draft revision of a profile (CAT-INV-002: a candidate, by a
 // human or an AI agent). The sources its content cites are read through EVD before CAT's
@@ -270,7 +267,7 @@ func (s Service) GetDeclarationProfile(ctx context.Context, id string) (api.Decl
 // ListDeclarationProfiles returns the profiles kept for a SKU, audited.
 func (s Service) ListDeclarationProfiles(ctx context.Context, skuID string) (api.DeclarationProfileList, error) {
 	v := api.DeclarationProfileList{SkuID: skuID, Profiles: []api.DeclarationProfileSummary{}}
-	err := s.Ledger.Read(ctx, CommandListDeclarationProfiles, skuID, func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
+	err := s.Ledger.Read(ctx, api.CommandListDeclarationProfiles, skuID, func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
 		roots, err := postgres.ProfilesOfSku(ctx, exec, scope(ctx), skuID)
 		for _, r := range roots {
 			v.Profiles = append(v.Profiles, summary(r))

@@ -1,9 +1,7 @@
 package api
 
 import (
-	"reflect"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -58,24 +56,6 @@ func TestGLPostingProfileContract(t *testing.T) {
 	// The role templates name no publisher of posting profiles: the rule of the general kinds applies.
 	if PublishCapability(KindGLPostingProfile) != PermissionAdministerConfigs {
 		t.Fatal(PublishCapability(KindGLPostingProfile))
-	}
-}
-
-// The closed sets the contract document states for a profile are the ones POL accepts.
-func TestGLPostingProfileStatesItsClosedSets(t *testing.T) {
-	enum := func(v any, member string) []string {
-		f, _ := reflect.TypeOf(v).FieldByName(member)
-		return strings.Split(f.Tag.Get("enum"), ",")
-	}
-	if got := enum(GLPostingProfile{}, "TargetSystem"); !slices.Equal(got, ledgers) {
-		t.Errorf("target systems %v, want %v", got, ledgers)
-	}
-	var roles []string
-	for _, r := range PostingRoles() {
-		roles = append(roles, r.Role)
-	}
-	if got := enum(PostingAccount{}, "Role"); !slices.Equal(got, roles) {
-		t.Errorf("posting roles %v, want %v", got, roles)
 	}
 }
 

@@ -203,10 +203,10 @@ type QuoteReadiness struct {
 	RootVersion      int64
 	BusinessRevision int64
 	BusinessHash     string
-	Status           string // the judged revision's status
+	Status           string `enum:"working,frozen,pending_approval,active,superseded,withdrawn,cancelled,discarded"` // the judged revision's status
 	ExpiresAt        time.Time
 	ApprovalID       string // the approval its commit evidence names
-	ControlState     string // unbound, bound, stopping or manual
+	ControlState     string `enum:"unbound,bound,stopping,manual"` // unbound, bound, stopping or manual
 	CostSnapshot     *CostQualification
 	Ready            bool
 	Reasons          []Reason
@@ -264,7 +264,7 @@ type CalculationSummary struct {
 // validity, the calculation summary, its formal number and the steps it went through in order.
 type RevisionHistory struct {
 	BusinessRevision int64
-	Status           string
+	Status           string `enum:"working,frozen,pending_approval,active,superseded,withdrawn,cancelled,discarded"`
 	BaseRevision     int64
 	BusinessHash     string // sealed revisions
 	IssuedAt         time.Time
@@ -298,11 +298,11 @@ type ReviewHistory struct {
 	BusinessHash            string
 	TargetCommand           string
 	ExpectedActiveRevision  int64
-	ReviewStatus            string
+	ReviewStatus            string `enum:"open,approved,returned,rejected,cancelled"`
 	MarginExceptionRequired bool
 	ApprovalID              string
 	ApprovalExpiresAt       time.Time
-	Effectivity             string
+	Effectivity             string `enum:"valid,revoked"`
 	EffectivityVersion      int64
 	MarginExceptionApproved bool
 	Events                  []HistoryEvent
@@ -324,7 +324,7 @@ type ApprovalHistoryPage struct {
 type DocumentHistory struct {
 	BusinessRevision int64
 	BusinessHash     string
-	RevisionStatus   string
+	RevisionStatus   string `enum:"working,frozen,discarded,pending_approval,active,superseded,withdrawn,cancelled"`
 	Number           string
 	SequenceRef      ConfigRef
 	BusinessRef      string
@@ -409,7 +409,7 @@ type OutboxEntry struct {
 	ActionID         string
 	OccurredAt       time.Time
 	PayloadSHA256    string
-	RelayStatus      string
+	RelayStatus      string `enum:"pending,leased,published,abandoned"`
 	Attempts         int64
 	PublishedAt      time.Time
 	AbandonedAt      time.Time
@@ -432,7 +432,7 @@ type DispatchPreflight struct {
 	QuoteID           string
 	BusinessRevision  int64
 	BusinessHash      string
-	Status            string
+	Status            string `enum:"working,frozen,discarded,pending_approval,active,superseded,withdrawn,cancelled"`
 	Number            string
 	DocumentSHA256    string
 	ApprovalID        string
@@ -441,7 +441,7 @@ type DispatchPreflight struct {
 	Ready             bool
 	Reasons           []Reason
 	CheckedAt         time.Time
-	ExternalDelivery  string
+	ExternalDelivery  string `enum:"not_started,underway,unknown,sent,returned"`
 }
 
 // RecipientAddress is an address of the recipient snapshot: the bound address role with its role
@@ -469,11 +469,11 @@ type DispatchTarget struct {
 	RecipientSnapshotSHA256 string
 	Emails                  []string
 	PreflightReady          bool
-	ChannelStatus           string
+	ChannelStatus           string `enum:"not_configured,configured"`
 	TargetReady             bool
 	Reasons                 []Reason
 	CheckedAt               time.Time
-	ExternalDelivery        string
+	ExternalDelivery        string `enum:"not_started,underway,unknown,sent,returned"`
 	Mails                   []DispatchMail
 }
 

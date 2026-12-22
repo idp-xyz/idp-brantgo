@@ -76,3 +76,24 @@ func TestTheJobsThatRunNumberedCommandsHoldNumberIssue(t *testing.T) {
 		t.Fatalf("number.issue is held by %v", holders)
 	}
 }
+
+// S7-06: who has an account in the company, what each may do and which roles there are is read by the
+// administrator and by compliance alone (auth.read); every other job reads its own permissions. The
+// dead letters stay the administrator's: their list takes the permission of the replay.
+func TestTheAccountsAreReadByTheAdministratorAndCompliance(t *testing.T) {
+	for permission, want := range map[string][]string{"auth.read": {"administrator", "compliance"}, "dead_letter.replay": {"administrator"}} {
+		var holders []string
+		for _, tpl := range Templates() {
+			if slices.Contains(tpl.Permissions, permission) {
+				holders = append(holders, tpl.Code)
+			}
+			if !slices.IsSorted(tpl.Permissions) {
+				t.Errorf("%s: permissions are not sorted", tpl.Code)
+			}
+		}
+		slices.Sort(holders)
+		if !slices.Equal(holders, want) {
+			t.Errorf("%s is held by %v, want %v", permission, holders, want)
+		}
+	}
+}

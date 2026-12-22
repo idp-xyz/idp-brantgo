@@ -174,7 +174,7 @@ type SupplierRfq struct {
 // Origin is how an offer came: in response to an issued supplier RFQ, which it names, or
 // unsolicited or as an imported price list, which name none and never invent one (T02 §13.8).
 type Origin struct {
-	Kind        string          `json:"kind"`
+	Kind        string          `json:"kind" enum:"in_response_to_rfq,unsolicited,imported_price_list"`
 	SupplierRfq *SupplierRfqRef `json:"supplier_rfq,omitempty"`
 }
 
@@ -199,7 +199,7 @@ type SupplierOffer struct {
 type PurchaseTerms struct {
 	Supplier       *PartyRef           `json:"supplier,omitempty"`
 	SourceOfferRef *SupplyConditionRef `json:"source_offer_ref,omitempty"`
-	ValidityMode   string              `json:"validity_mode,omitempty"`
+	ValidityMode   string              `json:"validity_mode,omitempty" enum:"independent_validity,dependent_validity"`
 	ValidFrom      string              `json:"valid_from,omitempty"`
 	ValidUntil     string              `json:"valid_until,omitempty"`
 	Lines          []ConditionLine     `json:"lines,omitempty"`
@@ -220,7 +220,7 @@ type ConditionLine struct {
 	PriceBasisQuantity    string              `json:"price_basis_quantity,omitempty"`
 	ConversionRefs        []ConfigRef         `json:"conversion_refs,omitempty"`
 	TierUnitRef           *ConfigRef          `json:"tier_unit_ref,omitempty"`
-	PriceTierScope        string              `json:"price_tier_scope,omitempty"`
+	PriceTierScope        string              `json:"price_tier_scope,omitempty" enum:"sku,explicit_group"`
 	PricingMode           string              `json:"pricing_mode,omitempty"` // empty: the offer does not say; stays pending (SUP-INV-002)
 	Tiers                 []Tier              `json:"tiers,omitempty"`
 	MOQ                   *MOQ                `json:"moq,omitempty"`
@@ -248,7 +248,7 @@ type Tier struct {
 type MOQ struct {
 	Quantity      string     `json:"quantity"`
 	UnitRef       *ConfigRef `json:"unit_ref,omitempty"`
-	Scope         string     `json:"scope"`
+	Scope         string     `json:"scope" enum:"sku,explicit_group"`
 	GroupID       string     `json:"group_id,omitempty"`
 	MemberLineIDs []string   `json:"member_line_ids,omitempty"`
 }
@@ -257,13 +257,13 @@ type MOQ struct {
 // (UN/LOCODE) in an IANA time zone, on a fixed Date (YYYY-MM-DD) or Days after AnchorEvent counted
 // on DayBasis in a POL calendar revision. A commitment is not reserved stock.
 type Delivery struct {
-	Kind        string     `json:"kind"`
+	Kind        string     `json:"kind" enum:"fixed,lead_time"`
 	Date        string     `json:"date,omitempty"`
-	AnchorEvent string     `json:"anchor_event,omitempty"`
+	AnchorEvent string     `json:"anchor_event,omitempty" enum:"order_confirmed,deposit_received,technical_approved"`
 	Days        int        `json:"days"`
-	DayBasis    string     `json:"day_basis,omitempty"`
+	DayBasis    string     `json:"day_basis,omitempty" enum:"calendar,working"`
 	CalendarRef *ConfigRef `json:"calendar_ref,omitempty"`
-	Milestone   string     `json:"milestone"`
+	Milestone   string     `json:"milestone" enum:"goods_ready,handover,arrival"`
 	Place       string     `json:"place"`
 	TimeZone    string     `json:"time_zone"`
 }
@@ -274,7 +274,7 @@ type Delivery struct {
 type LogisticsOffer struct {
 	ServiceRoleRef *ServiceRoleRef `json:"service_role_ref,omitempty"`
 	ServiceCode    string          `json:"service_code,omitempty"`
-	Mode           string          `json:"mode,omitempty"`
+	Mode           string          `json:"mode,omitempty" enum:"sea,air,road,rail,courier"`
 	Origin         string          `json:"origin,omitempty"`
 	Destination    string          `json:"destination,omitempty"`
 	ValidFrom      string          `json:"valid_from,omitempty"`
@@ -290,7 +290,7 @@ type Fee struct {
 	ID                     string      `json:"id"`
 	ObligationID           string      `json:"obligation_id,omitempty"`
 	FeeTypeRef             *ConfigRef  `json:"fee_type_ref,omitempty"`
-	ResponsibleParty       string      `json:"responsible_party,omitempty"`
+	ResponsibleParty       string      `json:"responsible_party,omitempty" enum:"seller,buyer"`
 	CurrencyRef            *ConfigRef  `json:"currency_ref,omitempty"`
 	TaxProfileRef          *ConfigRef  `json:"tax_profile_ref,omitempty"`
 	TaxApplicationRef      *ConfigRef  `json:"tax_application_ref,omitempty"`
@@ -322,9 +322,9 @@ type Chargeable struct {
 	Kind             string          `json:"kind"`
 	MeasurementRef   *MeasurementRef `json:"measurement_ref,omitempty"`
 	BillingIncrement string          `json:"billing_increment,omitempty"`
-	RoundingMode     string          `json:"rounding_mode,omitempty"`
-	RoundingScope    string          `json:"rounding_scope,omitempty"`
-	MaxScope         string          `json:"max_scope,omitempty"`
+	RoundingMode     string          `json:"rounding_mode,omitempty" enum:"ceil,half_up"`
+	RoundingScope    string          `json:"rounding_scope,omitempty" enum:"per_package,shipment"`
+	MaxScope         string          `json:"max_scope,omitempty" enum:"per_package,shipment"`
 	DivisorM3PerKG   string          `json:"divisor_m3_per_kg,omitempty"`
 }
 
@@ -332,7 +332,7 @@ type Chargeable struct {
 // volume or amount over TargetLineIDs, or by explicit integer Weights. Weight and volume need the
 // measurement they are taken from.
 type Allocation struct {
-	Basis          string           `json:"basis"`
+	Basis          string           `json:"basis" enum:"quantity,weight,volume,amount,explicit"`
 	TargetLineIDs  []string         `json:"target_line_ids,omitempty"`
 	MeasurementRef *MeasurementRef  `json:"measurement_ref,omitempty"`
 	Weights        []ExplicitWeight `json:"weights,omitempty"`

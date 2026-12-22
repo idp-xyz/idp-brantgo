@@ -141,11 +141,11 @@ type ProposedLine struct {
 	Quantity           string
 	Unit               string
 	Source             string
-	Reason             string
+	Reason             string `enum:"no_adoptable_snapshot,another_currency,no_target_margin,price_out_of_range"`
 	UnitPrice          string
 	PriceBasisQuantity string
 	PriceListRef       *ConfigRef
-	PriceListScope     string
+	PriceListScope     string `enum:"customer,general"`
 	UnitCost           string
 	TargetMargin       string
 	NetMinor           string

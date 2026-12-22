@@ -11,12 +11,13 @@ type STK interface {
 	stkapi.Commands
 	stkapi.Queries
 	stkapi.MovementQueries
+	stkapi.ListQueries
 	stkapi.Reconciler
 	stkapi.Auditor
 }
 
 func stkCommands(c STK) *commandSet {
-	return &commandSet{bc: "stk", contract: stkapi.Contract, auditor: c, audit: c.Audit, reconcile: reconciler(c.Reconcile),
+	return &commandSet{bc: "stk", contract: stkapi.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile),
 		commands: map[string]commandFunc{
 			stkapi.CommandConfigure: reflected("", "", receiptOf[stkapi.Receipt](c.ConfigureModule)),
 			stkapi.CommandReceive:   reflected("", "", receiptOf[stkapi.Receipt](c.ReceiveStock)),

@@ -352,3 +352,30 @@ func TestSBCreditNoteInTheConfirmedResult(t *testing.T) {
 		t.Fatalf("S-B confirmed %+v", c)
 	}
 }
+
+// A total adds up the confirmed figures of closed results exactly and takes its margin from the sums, HALF_UP to 2
+// places, not from the margins of the orders; without revenue it has none.
+func TestTotalOfClosedResults(t *testing.T) {
+	c := kernel.MustCurrency("CNY", 2)
+	sum := NewTotal(c)
+	if sum.Margin() != "" || sum.Orders != 0 || sum.Result.MinorString() != "0" {
+		t.Fatalf("nothing closed %+v", sum)
+	}
+	for _, o := range []Total{
+		{Orders: 1, NetSales: m(c, 700000), Credits: m(c, 0), PurchaseCost: m(c, 400000), WriteOffCost: m(c, 0), DirectCharges: m(c, 65000), Result: m(c, 235000)},
+		{Orders: 1, NetSales: m(c, 100), Credits: m(c, 1), PurchaseCost: m(c, 200), WriteOffCost: m(c, 0), DirectCharges: m(c, 0), Result: m(c, -101)},
+		{Orders: 1, NetSales: m(c, 0), Credits: m(c, 0), PurchaseCost: m(c, 240000), WriteOffCost: m(c, 240000), DirectCharges: m(c, 65000), Result: m(c, -305000)},
+	} {
+		if err := sum.Add(o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sum.Orders != 3 || sum.NetSales.MinorString() != "700100" || sum.Credits.MinorString() != "1" || sum.PurchaseCost.MinorString() != "640200" ||
+		sum.WriteOffCost.MinorString() != "240000" || sum.DirectCharges.MinorString() != "130000" || sum.Result.MinorString() != "-70101" ||
+		sum.Margin() != "-10.01" { // −70,101 ÷ 700,099 = −10.0130 %
+		t.Fatalf("total %+v, margin %s", sum, sum.Margin())
+	}
+	if err := sum.Add(NewTotal(kernel.MustCurrency("USD", 2))); err == nil {
+		t.Fatal("another currency adds up")
+	}
+}

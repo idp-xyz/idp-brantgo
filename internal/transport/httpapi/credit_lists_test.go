@@ -221,7 +221,7 @@ func TestCreditAndResultListsStateTheirClosedFilters(t *testing.T) {
 			}
 		}
 		for f, schema := range params {
-			if _, ok := schema["enum"]; ok && want.enums[f] == nil && f != "request_pending" {
+			if _, ok := schema["enum"]; ok && want.enums[f] == nil && !slices.Contains(l.flags, f) {
 				t.Errorf("%s: %s has an enum %v", path, f, schema["enum"])
 			}
 			if _, ok := schema["pattern"]; ok {

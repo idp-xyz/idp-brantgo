@@ -632,7 +632,7 @@ type Risk struct {
 type OrderView struct {
 	OrderID           string
 	OrderNumber       string
-	DocumentProfile   string
+	DocumentProfile   string `enum:"generic,apparel"`
 	QuoteID           string
 	BusinessRevision  int64
 	BusinessHash      string
@@ -642,7 +642,7 @@ type OrderView struct {
 	AcceptanceID      string
 	AcceptanceVersion int64
 	ArrivalAt         time.Time
-	ArrivalBasis      string
+	ArrivalBasis      string `enum:"channel_server,import_record,verification"`
 	QuoteExpiresAt    time.Time
 	Slot              string
 	OrderRevision     int64
@@ -650,7 +650,7 @@ type OrderView struct {
 	Snapshot          string
 	SnapshotHash      string
 	CurrentRevision   string
-	Status            string
+	Status            string `enum:"draft,active,cancelled,closed_unfulfilled,closed"`
 	RowVersion        int64
 	PreparedBy        kernel.ActorRef
 	PreparedAt        time.Time
@@ -672,7 +672,7 @@ type OrderView struct {
 // ADR-BR-013); OrderRevision and OrderRowVersion are the order as the record found it.
 type OrderRiskRecordView struct {
 	RiskID          string
-	Cause           string
+	Cause           string `enum:"cost_source_denied"`
 	Code            string
 	OrderRevision   int64
 	OrderRowVersion int64
@@ -690,8 +690,8 @@ type OrderReviewView struct {
 	ReviewID      string
 	OrderRevision int64
 	OrderHash     string
-	Status        string
-	DecisionState string
+	Status        string `enum:"open,approved,rejected,revoked"`
+	DecisionState string `enum:"pending,approved,expired,rejected,revoked"`
 	RequestedBy   kernel.ActorRef
 	RequestedAt   time.Time
 	DecidedBy     kernel.ActorRef
@@ -726,7 +726,7 @@ type OrderCommitView struct {
 
 // OrderClosureView is how a draft order ended.
 type OrderClosureView struct {
-	Status     string
+	Status     string `enum:"cancelled,closed_unfulfilled"`
 	ClosedBy   kernel.ActorRef
 	ClosedAt   time.Time
 	Reason     string
@@ -748,7 +748,7 @@ type OrderClosureView struct {
 // caller may run order.activate or issue numbers: those are the command's authorizations.
 type OrderCheck struct {
 	OrderID        string
-	Status         string
+	Status         string `enum:"draft,active,cancelled,closed_unfulfilled,closed"`
 	RowVersion     int64
 	OrderHash      string
 	ReviewID       string

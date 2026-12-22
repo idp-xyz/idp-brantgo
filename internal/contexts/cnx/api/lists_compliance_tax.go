@@ -101,7 +101,7 @@ func (q CheckListQuery) Period() (from, until *time.Time) {
 type CheckEntryEvaluation struct {
 	EvaluationID       string
 	Seq                int
-	Outcome            string
+	Outcome            string `enum:"no_match,match,incomplete"`
 	RegulationID       string
 	RegulationRevision int64
 	ProgrammeLists     []ProgrammeView
@@ -115,7 +115,7 @@ type CheckEntryEvaluation struct {
 type CheckEntryDecision struct {
 	DecisionID      string
 	EvaluationID    string
-	Conclusion      string
+	Conclusion      string `enum:"clear,blocked"`
 	LicenseRequired bool
 	ValidUntil      time.Time
 	DecidedBy       kernel.ActorRef
@@ -125,7 +125,7 @@ type CheckEntryDecision struct {
 // CheckEntryReopening is a check's latest reopening: its cause, who reopened the check and when.
 type CheckEntryReopening struct {
 	ReopeningID string
-	Cause       string
+	Cause       string `enum:"regulation_revised,programme_updated,expired,order_amended"`
 	ReopenedBy  kernel.ActorRef
 	ReopenedAt  time.Time
 }
@@ -141,9 +141,9 @@ type CheckEntry struct {
 	OrderID             string
 	OrderRevision       int64
 	OrderHash           string
-	Status              string
-	State               string
-	Reason              string
+	Status              string `enum:"pending,clear,blocked"`
+	State               string `enum:"pending,clear,blocked,expired"`
+	Reason              string `enum:"not_checked,order_revised,order_changed,not_evaluated,awaiting_decision,list_updated,blocked,blocked_under_review,expired,cleared"`
 	RowVersion          int64
 	CurrentEvaluationID string
 	CurrentDecisionID   string
@@ -213,11 +213,11 @@ type LicenseEntry struct {
 	EndUserName   string
 	ValidFrom     time.Time
 	ValidUntil    time.Time
-	UsageMode     string
+	UsageMode     string `enum:"single_use,multi_use"`
 	CustomsOffice string
 	Currency      LicenseCurrencyView
-	Status        string
-	State         string
+	Status        string `enum:"registered"`
+	State         string `enum:"valid,expired,not_yet_valid"`
 	RowVersion    int64
 	Usage         Usage
 	Allocations   int
@@ -277,10 +277,10 @@ func checkDates(after string, limit int, from, until string, filters ...listFilt
 // when, and when its row last changed.
 type InvoiceEntry struct {
 	PurchaseInvoiceID string
-	Status            string
+	Status            string `enum:"imported,verified,rejected,reversed"`
 	Verified          bool
-	Kind              string
-	Colour            string
+	Kind              string `enum:"special_vat,ordinary_vat,digital_special,digital_ordinary"`
+	Colour            string `enum:"blue,red"`
 	Number            string
 	IssuedOn          string
 	Supplier          InvoiceParty
@@ -296,7 +296,7 @@ type InvoiceEntry struct {
 	RowVersion        int64
 	ImportedBy        kernel.ActorRef
 	ImportedAt        time.Time
-	Decision          string
+	Decision          string `enum:"verify,reject"`
 	DecidedBy         kernel.ActorRef
 	DecidedAt         time.Time
 	UpdatedAt         time.Time
@@ -365,8 +365,8 @@ type TaxCaseEntry struct {
 	Opening        bool
 	PolicyID       string
 	PolicyRevision int64
-	RefundMethod   string
-	Status         string
+	RefundMethod   string `enum:"exempt_credit_refund,exempt_refund,exempt,taxable,not_applicable"`
+	Status         string `enum:"expected,planned,submitted,approved,received,rejected,converted_to_exemption,unknown,not_received"`
 	RowVersion     int64
 	TaxPeriod      string
 	Amounts        TaxCaseStageAmounts
