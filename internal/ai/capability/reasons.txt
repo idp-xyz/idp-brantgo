@@ -714,6 +714,7 @@
 "The draft holds no allocation of the order line"
 "The draft is voided"
 "The draft is voided already"
+"The draft is voided; its commitment can only be rejected"
 "The draft's allocation is missing"
 "The draft's allocation is not effective"
 "The draft's order moved; prepare a new draft"

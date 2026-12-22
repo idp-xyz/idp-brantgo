@@ -311,11 +311,12 @@ func (c *Commitment) intact(d Draft) error {
 // Decidable decides, before anything upstream is asked, whether by may decide the commitment now
 // (purchase.commitment.decide; A47 #2, PUR-INV-009), in this order: the version (VERSION_CONFLICT),
 // a requested commitment (INVALID_STATE: decided once), a decider who is neither the draft's
-// preparer nor the requester (INDEPENDENT_REVIEW_REQUIRED), the draft as bound and not voided
-// (REFERENCE_INVALID, INVALID_STATE), and the draft hash the decider states (REFERENCE_STALE: the
-// decider reviewed another draft). The decider's kind and grant are the ledger's (human only,
-// authorized now).
-func (c *Commitment) Decidable(expected int64, d Draft, by kernel.ActorRef, hash string) error {
+// preparer nor the requester (INDEPENDENT_REVIEW_REQUIRED), the draft as bound (REFERENCE_INVALID)
+// and, to approve it, not voided (INVALID_STATE), and the draft hash the decider states
+// (REFERENCE_STALE: the decider reviewed another draft). A commitment whose draft was voided while it
+// waited is still rejected, or it would wait for good: SM-PUR-COMMITMENT asks a reason of a rejection
+// and nothing of its draft. The decider's kind and grant are the ledger's (human only, authorized now).
+func (c *Commitment) Decidable(expected int64, d Draft, by kernel.ActorRef, hash string, approve bool) error {
 	if err := c.version(expected); err != nil {
 		return err
 	}
@@ -329,8 +330,8 @@ func (c *Commitment) Decidable(expected int64, d Draft, by kernel.ActorRef, hash
 		return err
 	}
 	switch {
-	case d.Voided:
-		return fail(kernel.CodeInvalidState, "/args/commitment_id", "The draft is voided")
+	case approve && d.Voided:
+		return fail(kernel.CodeInvalidState, "/args/commitment_id", "The draft is voided; its commitment can only be rejected")
 	case hash != c.DraftHash:
 		return fail(CodeReferenceStale, "/args/draft_hash", "The commitment binds another draft hash")
 	}

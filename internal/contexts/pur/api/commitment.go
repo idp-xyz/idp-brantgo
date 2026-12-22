@@ -29,7 +29,9 @@ import (
 //	                                       every deviation of the draft (source_differs,
 //	                                       cost_above_costing, cost_not_comparable, overbuy) is
 //	                                       acknowledged with a reason
-//	                                       (PURCHASE_DEVIATION_UNACKNOWLEDGED).
+//	                                       (PURCHASE_DEVIATION_UNACKNOWLEDGED). A commitment whose
+//	                                       draft was voided while it waited is not approved
+//	                                       (INVALID_STATE), only rejected.
 //	purchase.commitment.revoke             human only: revokes an approval before it is issued.
 //	purchase.commitment.issue              human only: issues an approved commitment once, before
 //	                                       its approval expires (APPROVAL_EXPIRED) and while its

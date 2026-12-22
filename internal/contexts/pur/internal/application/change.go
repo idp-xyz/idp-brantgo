@@ -490,22 +490,24 @@ func (h *decideChange) Lock(ctx context.Context, exec bentopg.Executor) error {
 
 // Apply refuses, in this order: a change the decider does not see (NOT_FOUND), a draft not intact
 // (REFERENCE_INVALID), Decidable's refusals (VERSION_CONFLICT, INVALID_STATE,
-// INDEPENDENT_REVIEW_REQUIRED, REFERENCE_STALE, PURCHASE_COMMITMENT_CHANGE_STALE); then a rejection is
-// recorded; an approval goes on with revise's refusals, a proposed revision that is no longer
-// equal (PURCHASE_DRAFT_STALE), Approve's (the acknowledgements), a line below its verified
-// deliveries (SUPPLIER_DELIVERY_EXCEEDED) and the upstream guards'.
+// INDEPENDENT_REVIEW_REQUIRED, REFERENCE_STALE, and for an approval INVALID_STATE of a cancelled
+// commitment and PURCHASE_COMMITMENT_CHANGE_STALE); then a rejection is recorded, also of a change
+// whose commitment moved on without it; an approval goes on with revise's refusals, a proposed
+// revision that is no longer equal (PURCHASE_DRAFT_STALE), Approve's (the acknowledgements), a line
+// below its verified deliveries (SUPPLIER_DELIVERY_EXCEEDED) and the upstream guards'.
 func (h *decideChange) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 	sc := scope(ctx)
 	if err := changeDraft(ctx, d, h.h); err != nil {
 		return action.Outcome{}, err
 	}
 	c, dr, x := h.h.l.c, h.h.l.dr, h.h.x
-	if err := x.Decidable(h.cmd.ExpectedVersion, c, d.Actor, h.cmd.ChangeHash); err != nil {
+	reject := h.cmd.Decision == api.DecisionReject
+	if err := x.Decidable(h.cmd.ExpectedVersion, c, d.Actor, h.cmd.ChangeHash, !reject); err != nil {
 		return action.Outcome{}, err
 	}
 	now := kernel.Instant(h.s.Clock.Now())
 	act := commitment.Act{By: d.Actor, Epoch: d.Epoch, At: now, Reason: h.cmd.Reason}
-	if h.cmd.Decision == api.DecisionReject {
+	if reject {
 		x.Reject(act)
 		if err := postgres.SaveChange(ctx, exec, sc, x, now); err != nil {
 			return action.Outcome{}, err

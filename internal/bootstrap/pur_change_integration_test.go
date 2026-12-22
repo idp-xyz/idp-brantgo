@@ -70,6 +70,11 @@ func (c *purChange) approve(ctx context.Context, id string, version int64, hash 
 	return c.m().DecideCommitmentChange(ctx, c.approveCmd(id, version, hash, acks...))
 }
 
+func (c *purChange) reject(ctx context.Context, id string, version int64, hash string) (purapi.ChangeReceipt, error) {
+	return c.m().DecideCommitmentChange(ctx, purapi.DecideCommitmentChange{IdempotencyKey: c.w.key(), ChangeID: id, ExpectedVersion: version,
+		ChangeHash: hash, Decision: purapi.DecisionReject, Reason: "合成：采购订单已不在这份变更所基于的修订上"})
+}
+
 func (c *purChange) applyCmd(id string, version int64) purapi.ApplyCommitmentChange {
 	return purapi.ApplyCommitmentChange{IdempotencyKey: c.w.key(), ChangeID: id, ExpectedVersion: version}
 }
@@ -326,6 +331,57 @@ func TestCommitmentChangeDecidedByItsPreparerIsRefused(t *testing.T) {
 	}
 	if v := c.view(w.author, "change.1"); v.Decision != purapi.DecisionReject || v.DecisionReason == "" || v.DecidedBy.ID != "reviewer" {
 		t.Fatalf("rejected change %+v", v)
+	}
+}
+
+// SM-PUR-COMMITMENT-CHANGE draft → rejected ("理由必填") asks nothing of the commitment: a change that waits
+// while its commitment moves on without it — another change of the same revision is applied first, or
+// the commitment is cancelled — is not approved any more (PURCHASE_COMMITMENT_CHANGE_STALE,
+// INVALID_STATE), but still rejected, by an independent human only, so that it does not wait for good.
+// The commitment stays as it is.
+func TestCommitmentChangeLeftBehindIsOnlyRejected(t *testing.T) {
+	w := newPurWorld(t)
+	c := newPurChange(w.scenWorld, func() *pur.Module { return w.pur })
+	d, err := w.prepare(w.author, "purchase.a46", "100", "offer.1")
+	w.must(err)
+	c.x.issued("commitment.1", d)
+	buyer := w.other("buyer", kernel.ActorHuman, allPermissions...)
+	waiting := func(id string, revision int64, quantity string) string {
+		t.Helper()
+		r, err := c.prepare(buyer, id, "commitment.1", revision, changeLine(quantity, "offer.1", ""))
+		w.must(err)
+		return r.ChangeHash
+	}
+	onlyRejected := func(id, hash, refusal string) {
+		t.Helper()
+		status, version := c.x.p.state("commitment.1")
+		_, err := c.approve(w.reviewer, id, 1, hash)
+		refusedAt(t, id+" approved", err, refusal, "/args/change_id")
+		_, err = c.reject(buyer, id, 1, hash)
+		refusedAt(t, id+" rejected by its preparer", err, purapi.CodeIndependentReviewRequired, "/args/change_id")
+		_, err = c.reject(w.author, id, 1, hash)
+		refusedAt(t, id+" rejected by the commitment's requester", err, purapi.CodeIndependentReviewRequired, "/args/change_id")
+		r, err := c.reject(w.reviewer, id, 1, hash)
+		w.must(err)
+		if v := c.view(w.author, id); r.Status != purapi.ChangeRejected || r.RowVersion != 2 || v.Status != purapi.ChangeRejected ||
+			v.Decision != purapi.DecisionReject || v.DecidedBy.ID != "reviewer" || v.DecisionReason == "" {
+			t.Fatalf("%s rejected %+v, read %+v", id, r, v)
+		}
+		if s, n := c.x.p.state("commitment.1"); s != status || n != version {
+			t.Fatalf("%s: the commitment moved from %s %d to %s %d", id, status, version, s, n)
+		}
+	}
+	behind := waiting("change.behind", 1, "105")
+	c.changed("change.first", "commitment.1", 1, changeLine("110", "offer.1", ""))
+	onlyRejected("change.behind", behind, purapi.CodePurchaseCommitmentChangeStale)
+	open := waiting("change.open", 2, "115")
+	_, err = c.cancel(w.author, "commitment.1", 4)
+	w.must(err)
+	onlyRejected("change.open", open, kernel.CodeInvalidState)
+	page, err := w.pur.ListChanges(w.reviewer, purapi.ChangeListQuery{Status: purapi.ChangeDraft})
+	w.must(err)
+	if len(page.Changes) != 0 {
+		t.Fatalf("still waiting for a decision: %+v", page.Changes)
 	}
 }
 
