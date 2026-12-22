@@ -72,6 +72,20 @@ const fulDocumentSets = "/api/brant/v1/ful/document_sets"
 // fulReleases is the list of commercial releases across shipments (the page 待我审批, owner 2026-12-22).
 const fulReleases = "/api/brant/v1/ful/commercial_releases"
 
+// The milestone plan of one object and the export lots of one shipment: what the pages 销售订单 and 出运 look up before
+// they plan an object or register a lot (owner 2026-12-22).
+const (
+	fulOrderPlan    = "/api/brant/v1/ful/orders/{id}/milestone_plan"
+	fulShipmentPlan = fulShipments + "/{id}/milestone_plan"
+	fulShipmentLots = fulShipments + "/{id}/export_lots"
+)
+
+// The shipment reviews after an order change, by ID and of one sales order.
+const (
+	fulReview       = "/api/brant/v1/ful/shipment_reviews/{id}"
+	fulOrderReviews = "/api/brant/v1/ful/orders/{id}/shipment_reviews"
+)
+
 // fulReads are FUL's read routes in the OpenAPI document.
 var fulReads = []readRoute{
 	{fulShipments, "ful.shipment.list", "ful",
@@ -84,6 +98,12 @@ var fulReads = []readRoute{
 		"A milestone plan: the order or shipment it follows, the nodes of its current revision with the latest supplier claim, internal verification and accepted fact of each and whether it is overdue now, and every actual in the order recorded", []string{"id"}, false},
 	{"/api/brant/v1/ful/export_lots/{id}", "ful.export_lot.get", "ful",
 		"An export lot (ExportLotRef v1): the shipment and order it is of, its lines with quantities and amounts at the order's prices, its totals, and how it stands against its shipment now (awaiting_confirmation, matched or review_required with the differences)", []string{"id"}, false},
+	{fulOrderPlan, "ful.milestone_plan.order", "ful",
+		"The milestone plan that follows a sales order the caller reads (an order has one at most): the plan as its read by ID shows it, absent when there is none; restricted says that one follows the order and is outside the caller's data scope", []string{"id"}, false},
+	{fulShipmentPlan, "ful.milestone_plan.shipment", "ful",
+		"The milestone plan that follows a shipment the caller sees (a shipment has one at most): the plan as its read by ID shows it, absent when there is none; restricted says that one follows the shipment and is outside the caller's data scope", []string{"id"}, false},
+	{fulShipmentLots, "ful.export_lot.list", "ful",
+		"The export lots of a shipment the caller sees, by lot ID, each as its read by ID shows it; held_outside_scope names the shipment's lines that lots outside the caller's data scope hold (a shipment line goes into one lot)", []string{"id"}, false},
 	{fulReleases, "ful.commercial_release.page", "ful",
 		"A page of the commercial releases of the shipments the caller sees, most recently opened first (a release that is evaluated again, granted or consumed keeps its place), each with its shipment's number and customer, its scope and status, who evaluated it last and when, and the first unmet guard, code and reason of that evaluation when it blocked. payment_blocked keeps the blocked releases whose latest evaluation found the payment condition the first unmet guard, those commercial_release.grant_exception may be about, and payment is then what STL answered: the reason, the first unpaid stage and its shortfall in minor units (the exception judges it anew). caller_involved: the caller recorded an evaluation of the release, so the exception is someone else's (?status=, ?scope=, ?shipment_id=, ?order_id=, ?payment_blocked=true, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/ful/commercial_releases/{id}", "ful.commercial_release.get", "ful",
@@ -100,9 +120,9 @@ var fulReads = []readRoute{
 		"One language of a rendered commercial invoice or packing list version with its bytes in Base64, verified against the stored SHA-256 on every read", []string{"id", "kind", "version", "language"}, false},
 	{"/api/brant/v1/ful/document_sets/{id}/insurance", "ful.insurance.get", "ful",
 		"A document set's insurance: the Incoterm of the commercial invoice it stands on and whether that needs a policy (CIF, CIP), the current policy record and FUL-INV-005 applied to it now (invoice total, percentage, amount required HALF_UP, amount insured, sufficient), and every version with insurer, policy number, clauses, amounts, file, the cover and the premium's comparison with the costing's insurance component (equal, different, not_comparable, no_component, unavailable) found when it was recorded", []string{"id"}, false},
-	{"/api/brant/v1/ful/shipment_reviews/{id}", "ful.shipment_review.get", "ful",
+	{fulReview, "ful.shipment_review.get", "ful",
 		"A shipment review after an order change: the order revision, change and TRD event it follows, its state (open, settled or superseded) and responsible role, every item — a prepared shipment that can no longer be confirmed with its lines set against the amended revision, its current packing plan and actual packing, booking and draft documents, a granted release nothing can consume — with what FUL knew of it then, and each item's disposition with the replacement shipment and counterpart it names; the caller's access to the order is re-checked", []string{"id"}, false},
-	{"/api/brant/v1/ful/orders/{id}/shipment_reviews", "ful.shipment_review.list", "ful",
+	{fulOrderReviews, "ful.shipment_review.list", "ful",
 		"The shipment reviews of a sales order, by order version", []string{"id"}, false},
 }
 
@@ -113,6 +133,9 @@ func (s *server) fulRoutes(mux routeMux) {
 	mux.Handle("GET /api/brant/v1/ful/orders/{id}/fulfilment", s.authenticated(read(s, s.cfg.FUL.GetFulfilment, okView[fulapi.FulfilmentView])))
 	mux.Handle("GET /api/brant/v1/ful/milestone_plans/{id}", s.authenticated(read(s, s.cfg.FUL.GetMilestonePlan, okView[fulapi.MilestonePlanView])))
 	mux.Handle("GET /api/brant/v1/ful/export_lots/{id}", s.authenticated(read(s, s.cfg.FUL.GetExportLot, okView[fulapi.ExportLotView])))
+	mux.Handle("GET "+fulOrderPlan, s.authenticated(read(s, s.cfg.FUL.OrderMilestonePlan, okView[fulapi.SubjectPlanView])))
+	mux.Handle("GET "+fulShipmentPlan, s.authenticated(read(s, s.cfg.FUL.ShipmentMilestonePlan, okView[fulapi.SubjectPlanView])))
+	mux.Handle("GET "+fulShipmentLots, s.authenticated(read(s, s.cfg.FUL.ListShipmentExportLots, okView[fulapi.ShipmentExportLots])))
 	mux.Handle("GET "+fulReleases, s.authenticated(s.listReleases))
 	mux.Handle("GET /api/brant/v1/ful/commercial_releases/{id}", s.authenticated(read(s, s.cfg.FUL.GetRelease, okView[fulapi.ReleaseView])))
 	mux.Handle("GET /api/brant/v1/ful/shipments/{id}/commercial_releases", s.authenticated(read(s, s.cfg.FUL.ShipmentReleases,
@@ -122,9 +145,8 @@ func (s *server) fulRoutes(mux routeMux) {
 	mux.Handle("GET /api/brant/v1/ful/document_sets/{id}", s.authenticated(read(s, s.cfg.FUL.GetDocumentSet, okView[fulapi.DocumentSetView])))
 	mux.Handle("GET /api/brant/v1/ful/document_sets/{id}/documents/{kind}/versions/{version}/{language}", s.authenticated(s.shipmentDocument))
 	mux.Handle("GET /api/brant/v1/ful/document_sets/{id}/insurance", s.authenticated(read(s, s.cfg.FUL.GetInsurance, okView[fulapi.InsuranceView])))
-	mux.Handle("GET /api/brant/v1/ful/shipment_reviews/{id}", s.authenticated(read(s, s.cfg.FUL.GetShipmentReview, okView[fulapi.ShipmentReviewView])))
-	mux.Handle("GET /api/brant/v1/ful/orders/{id}/shipment_reviews", s.authenticated(read(s, s.cfg.FUL.ListShipmentReviews,
-		okView[fulapi.OrderShipmentReviews])))
+	mux.Handle("GET "+fulReview, s.authenticated(read(s, s.cfg.FUL.GetShipmentReview, okView[fulapi.ShipmentReviewView])))
+	mux.Handle("GET "+fulOrderReviews, s.authenticated(read(s, s.cfg.FUL.ListShipmentReviews, okView[fulapi.OrderShipmentReviews])))
 }
 
 // shipmentDocument answers GET /api/brant/v1/ful/document_sets/<id>/documents/<kind>/versions/<version>/<language>:

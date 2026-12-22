@@ -212,6 +212,69 @@ func (s Service) GetMilestonePlan(ctx context.Context, id string) (api.Milestone
 	return v, err
 }
 
+// OrderMilestonePlan returns the plan that follows an order TRD shows the caller (its lookup decides
+// that, before FUL's read transaction), audited as milestone_plan.order (ful.read): NOT_FOUND otherwise.
+func (s Service) OrderMilestonePlan(ctx context.Context, orderID string) (api.SubjectPlanView, error) {
+	if !kernel.ValidIdentifier(orderID) {
+		return api.SubjectPlanView{}, invalidID(s, ctx, api.CommandOrderMilestonePlan)
+	}
+	visible, err := s.orderVisible(ctx, orderID)
+	if err != nil {
+		return api.SubjectPlanView{}, err
+	}
+	return s.subjectPlan(ctx, api.CommandOrderMilestonePlan, milestone.Subject{Kind: milestone.SubjectOrder, ID: orderID},
+		func(context.Context, bentopg.Executor, authorization.Decision) (bool, error) { return visible, nil })
+}
+
+// ShipmentMilestonePlan returns the plan that follows a shipment the caller sees, audited as
+// milestone_plan.shipment (ful.read): NOT_FOUND otherwise.
+func (s Service) ShipmentMilestonePlan(ctx context.Context, shipmentID string) (api.SubjectPlanView, error) {
+	if !kernel.ValidIdentifier(shipmentID) {
+		return api.SubjectPlanView{}, invalidID(s, ctx, api.CommandShipmentMilestonePlan)
+	}
+	return s.subjectPlan(ctx, api.CommandShipmentMilestonePlan, milestone.Subject{Kind: milestone.SubjectShipment, ID: shipmentID},
+		func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (bool, error) {
+			sh, err := postgres.LoadShipment(ctx, exec, scope(ctx), shipmentID, postgres.NoLock)
+			return err == nil && sh != nil && d.Sees(sh.OwnerActor, sh.OwnerTeam), err
+		})
+}
+
+// subjectPlan is the audited read of the plan that follows subject, which the caller sees when seen says
+// so. A plan outside the caller's data scope is said to exist and not shown.
+func (s Service) subjectPlan(ctx context.Context, command string, subject milestone.Subject,
+	seen func(context.Context, bentopg.Executor, authorization.Decision) (bool, error)) (api.SubjectPlanView, error) {
+	var v api.SubjectPlanView
+	err := s.Ledger.Read(ctx, command, subject.ID, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		v = api.SubjectPlanView{Subject: api.MilestoneSubject(subject)}
+		ok, err := seen(ctx, exec, d)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return kernel.Reject(kernel.CodeNotFound, "/id", "")
+		}
+		id, err := postgres.PlanOfSubject(ctx, exec, scope(ctx), subject)
+		if err != nil || id == "" {
+			return err
+		}
+		p, err := postgres.LoadPlan(ctx, exec, scope(ctx), id, postgres.NoLock) // never nil: a plan is not deleted
+		if err != nil {
+			return err
+		}
+		if !d.Sees(p.OwnerActor, p.OwnerTeam) {
+			v.Restricted = true
+			return nil
+		}
+		plan := planView(p, kernel.Instant(s.Clock.Now()))
+		v.Plan = &plan
+		return nil
+	})
+	if err != nil {
+		return api.SubjectPlanView{}, err
+	}
+	return v, nil
+}
+
 func actualView(a *milestone.Actual) api.MilestoneActualView {
 	return api.MilestoneActualView{Seq: a.Seq, NodeID: a.NodeID, NodeType: a.NodeType, EvidenceLevel: a.Level, OccurredAt: a.OccurredAt,
 		EvidenceIDs: slices.Clone(a.Evidence), Note: a.Note, PlanRevision: a.PlanRevision, RecordedBy: a.Recorded.By, RecordedAt: a.Recorded.At,

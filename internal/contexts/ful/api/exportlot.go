@@ -31,8 +31,9 @@ import (
 
 // Export lot commands, reads and events (Context Map FUL commands and facts).
 const (
-	CommandRegisterExportLot = "export_lot.register"
-	CommandGetExportLot      = "export_lot.get"
+	CommandRegisterExportLot      = "export_lot.register"
+	CommandGetExportLot           = "export_lot.get"
+	CommandListShipmentExportLots = "export_lot.list"
 
 	EventExportLotRegistered = "idp-brant.ful.export_lot_registered.v1"
 
@@ -249,6 +250,16 @@ type ExportLotRef struct {
 // ExportLotView is the read's view of a lot.
 type ExportLotView = ExportLotRef
 
+// ShipmentExportLots are the export lots of a shipment the caller sees: those within the caller's data
+// scope by lot ID, each as the read by ID shows it, and HeldOutsideScope, the lines of the shipment, in
+// its order, that lots outside it hold. A shipment line belongs to at most one lot, so a caller who
+// does not see the lot is refused such a line (BUSINESS_KEY_CONFLICT).
+type ShipmentExportLots struct {
+	ShipmentID       string
+	ExportLots       []ExportLotView
+	HeldOutsideScope []string
+}
+
 // ExportLotCommands is FUL's command entry point for export lots. Errors are *kernel.Rejection for
 // refusals.
 type ExportLotCommands interface {
@@ -260,6 +271,9 @@ type ExportLotQueries interface {
 	// GetExportLot returns a lot the caller sees, audited as export_lot.get (ful.read): NOT_FOUND
 	// otherwise.
 	GetExportLot(ctx context.Context, lotID string) (ExportLotView, error)
+	// ListShipmentExportLots returns the lots of a shipment the caller sees, audited as export_lot.list
+	// (ful.read): NOT_FOUND for another shipment.
+	ListShipmentExportLots(ctx context.Context, shipmentID string) (ShipmentExportLots, error)
 }
 
 // ShipmentLineLookups answer ShipmentLineRef v1 for STL (R30). Like the other lookups they need no

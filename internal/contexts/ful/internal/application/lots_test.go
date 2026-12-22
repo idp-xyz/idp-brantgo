@@ -31,7 +31,8 @@ func TestMilestoneAndLotRules(t *testing.T) {
 			t.Errorf("%s: %+v %v", command, r, err)
 		}
 	}
-	for _, command := range []string{api.CommandGetMilestonePlan, api.CommandGetExportLot} {
+	for _, command := range []string{api.CommandGetMilestonePlan, api.CommandOrderMilestonePlan, api.CommandShipmentMilestonePlan,
+		api.CommandGetExportLot, api.CommandListShipmentExportLots} {
 		if r, err := policy.Rule(command); err != nil || r.Permission != api.PermissionRead {
 			t.Errorf("%s: %+v %v", command, r, err)
 		}

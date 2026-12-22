@@ -52810,6 +52810,489 @@
         ]
       }
     },
+    "/api/brant/v1/ful/orders/{id}/milestone_plan": {
+      "get": {
+        "operationId": "ful.milestone_plan.order",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "plan": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "actuals": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "authority_epoch": {
+                                "type": "integer"
+                              },
+                              "evidence_ids": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "evidence_level": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "node_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "node_type": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "note": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "occurred_at": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "plan_revision": {
+                                "type": "integer"
+                              },
+                              "recorded_at": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "recorded_by": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "seq": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "authority_epoch": {
+                          "type": "integer"
+                        },
+                        "checked_at": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "created_by": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "nodes": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "accepted": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "authority_epoch": {
+                                    "type": "integer"
+                                  },
+                                  "evidence_ids": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "evidence_level": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "node_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "node_type": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "note": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "occurred_at": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "plan_revision": {
+                                    "type": "integer"
+                                  },
+                                  "recorded_at": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "recorded_by": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "seq": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "highest_level": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "node_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "node_type": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "overdue": {
+                                "type": "boolean"
+                              },
+                              "planned_on": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "predecessors": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "responsible": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              },
+                              "supplier_claim": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "authority_epoch": {
+                                    "type": "integer"
+                                  },
+                                  "evidence_ids": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "evidence_level": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "node_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "node_type": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "note": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "occurred_at": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "plan_revision": {
+                                    "type": "integer"
+                                  },
+                                  "recorded_at": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "recorded_by": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "seq": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "verified": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "authority_epoch": {
+                                    "type": "integer"
+                                  },
+                                  "evidence_ids": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "evidence_level": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "node_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "node_type": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "note": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "occurred_at": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "plan_revision": {
+                                    "type": "integer"
+                                  },
+                                  "recorded_at": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "recorded_by": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "seq": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "type": "object"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "plan_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "plan_revision": {
+                          "type": "integer"
+                        },
+                        "revised_at": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "revised_by": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "revision_reason": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "row_version": {
+                          "type": "integer"
+                        },
+                        "status": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "subject": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "restricted": {
+                      "type": "boolean"
+                    },
+                    "subject": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "The milestone plan that follows a sales order the caller reads (an order has one at most): the plan as its read by ID shows it, absent when there is none; restricted says that one follows the order and is outside the caller's data scope",
+        "tags": [
+          "ful"
+        ]
+      }
+    },
     "/api/brant/v1/ful/orders/{id}/shipment_reviews": {
       "get": {
         "operationId": "ful.shipment_review.list",
@@ -52825,6 +53308,310 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "order_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "shipment_reviews": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cause": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "event_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "items": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "booking_number": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "booking_version": {
+                                  "type": "integer"
+                                },
+                                "cartons": {
+                                  "type": "integer"
+                                },
+                                "disposition": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "at": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "disposition": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "ref": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "revision": {
+                                      "type": "integer"
+                                    },
+                                    "shipment_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "status": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "document_kind": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "document_number": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "document_set_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "document_version": {
+                                  "type": "integer"
+                                },
+                                "etd": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "facts": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "impact": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "item_no": {
+                                  "type": "integer"
+                                },
+                                "kind": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "lines": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "impact": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "line_id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "order_line_id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "quantity": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "remaining_quantity": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "shipped_quantity": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "sku_id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "spec_revision": {
+                                        "type": "integer"
+                                      },
+                                      "target_quantity": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "unit_id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "packages": {
+                                  "type": "integer"
+                                },
+                                "packing_kind": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "packing_seq": {
+                                  "type": "integer"
+                                },
+                                "release_evaluations": {
+                                  "type": "integer"
+                                },
+                                "release_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "release_scope": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "release_status": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "release_version": {
+                                  "type": "integer"
+                                },
+                                "shipment_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "shipment_revision": {
+                                  "type": "integer"
+                                },
+                                "shipment_status": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "shipment_version": {
+                                  "type": "integer"
+                                },
+                                "vessel": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "voyage": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "open_epoch": {
+                            "type": "integer"
+                          },
+                          "opened_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "opened_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "order_hash": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_revision": {
+                            "type": "integer"
+                          },
+                          "order_version": {
+                            "type": "integer"
+                          },
+                          "responsible_role": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "review_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          },
+                          "settle_epoch": {
+                            "type": "integer"
+                          },
+                          "settle_reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "settled_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "settled_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "superseded_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "superseded_by": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "The object as the caller may see it."
           },
           "401": {
@@ -52899,6 +53686,297 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "cause": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "event_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "booking_number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "booking_version": {
+                            "type": "integer"
+                          },
+                          "cartons": {
+                            "type": "integer"
+                          },
+                          "disposition": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "at": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "disposition": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "reason": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "ref": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              },
+                              "shipment_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "status": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "document_kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "document_number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "document_set_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "document_version": {
+                            "type": "integer"
+                          },
+                          "etd": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "facts": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "impact": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "item_no": {
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "lines": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "impact": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "line_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "order_line_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "remaining_quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "shipped_quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "sku_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "spec_revision": {
+                                  "type": "integer"
+                                },
+                                "target_quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "unit_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "packages": {
+                            "type": "integer"
+                          },
+                          "packing_kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "packing_seq": {
+                            "type": "integer"
+                          },
+                          "release_evaluations": {
+                            "type": "integer"
+                          },
+                          "release_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "release_scope": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "release_status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "release_version": {
+                            "type": "integer"
+                          },
+                          "shipment_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "shipment_revision": {
+                            "type": "integer"
+                          },
+                          "shipment_status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "shipment_version": {
+                            "type": "integer"
+                          },
+                          "vessel": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "voyage": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "open_epoch": {
+                      "type": "integer"
+                    },
+                    "opened_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "opened_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "order_hash": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "order_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "order_revision": {
+                      "type": "integer"
+                    },
+                    "order_version": {
+                      "type": "integer"
+                    },
+                    "responsible_role": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "review_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "row_version": {
+                      "type": "integer"
+                    },
+                    "settle_epoch": {
+                      "type": "integer"
+                    },
+                    "settle_reason": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "settled_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "settled_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "status": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "superseded_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "superseded_by": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "The object as the caller may see it."
           },
           "401": {
@@ -55136,6 +56214,803 @@
           }
         },
         "summary": "The commercial releases of a shipment, shipment scope first",
+        "tags": [
+          "ful"
+        ]
+      }
+    },
+    "/api/brant/v1/ful/shipments/{id}/export_lots": {
+      "get": {
+        "operationId": "ful.export_lot.list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "export_lots": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "authority_epoch": {
+                            "type": "integer"
+                          },
+                          "confirmed_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "currency": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "customer_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "differences": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "confirmed_quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "line_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "lot_quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "shipment_line_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "export_lot_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "lines": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amounts": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "net_minor": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "payable_minor": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "tax_minor": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "confirmed_quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "line_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "order_line_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "shipment_line_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "shipment_line_quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "sku_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "spec_revision": {
+                                  "type": "integer"
+                                },
+                                "unit_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "unit_price": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "unit_revision": {
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "order": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "order_hash": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "order_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "order_revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "reconciliation": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "registered_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "registered_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          },
+                          "shipment_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "shipment_status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "shipment_status_at_registration": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "shipment_version": {
+                            "type": "integer"
+                          },
+                          "shipment_version_at_registration": {
+                            "type": "integer"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "totals": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "net_minor": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "payable_minor": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "tax_minor": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "held_outside_scope": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "shipment_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "The export lots of a shipment the caller sees, by lot ID, each as its read by ID shows it; held_outside_scope names the shipment's lines that lots outside the caller's data scope hold (a shipment line goes into one lot)",
+        "tags": [
+          "ful"
+        ]
+      }
+    },
+    "/api/brant/v1/ful/shipments/{id}/milestone_plan": {
+      "get": {
+        "operationId": "ful.milestone_plan.shipment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "plan": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "actuals": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "authority_epoch": {
+                                "type": "integer"
+                              },
+                              "evidence_ids": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "evidence_level": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "node_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "node_type": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "note": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "occurred_at": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "plan_revision": {
+                                "type": "integer"
+                              },
+                              "recorded_at": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "recorded_by": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "seq": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "authority_epoch": {
+                          "type": "integer"
+                        },
+                        "checked_at": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "created_by": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "nodes": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "accepted": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "authority_epoch": {
+                                    "type": "integer"
+                                  },
+                                  "evidence_ids": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "evidence_level": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "node_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "node_type": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "note": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "occurred_at": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "plan_revision": {
+                                    "type": "integer"
+                                  },
+                                  "recorded_at": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "recorded_by": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "seq": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "highest_level": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "node_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "node_type": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "overdue": {
+                                "type": "boolean"
+                              },
+                              "planned_on": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "predecessors": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "responsible": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              },
+                              "supplier_claim": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "authority_epoch": {
+                                    "type": "integer"
+                                  },
+                                  "evidence_ids": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "evidence_level": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "node_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "node_type": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "note": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "occurred_at": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "plan_revision": {
+                                    "type": "integer"
+                                  },
+                                  "recorded_at": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "recorded_by": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "seq": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "verified": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "authority_epoch": {
+                                    "type": "integer"
+                                  },
+                                  "evidence_ids": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "evidence_level": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "node_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "node_type": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "note": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "occurred_at": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "plan_revision": {
+                                    "type": "integer"
+                                  },
+                                  "recorded_at": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "recorded_by": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "seq": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "type": "object"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "plan_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "plan_revision": {
+                          "type": "integer"
+                        },
+                        "revised_at": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "revised_by": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "revision_reason": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "row_version": {
+                          "type": "integer"
+                        },
+                        "status": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "subject": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "restricted": {
+                      "type": "boolean"
+                    },
+                    "subject": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "The milestone plan that follows a shipment the caller sees (a shipment has one at most): the plan as its read by ID shows it, absent when there is none; restricted says that one follows the shipment and is outside the caller's data scope",
         "tags": [
           "ful"
         ]
@@ -65567,6 +67442,280 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "cause": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "event_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "commitment_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "commitment_revision": {
+                            "type": "integer"
+                          },
+                          "disposition": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "at": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "change_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "commitment_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "disposition": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "draft_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "reason": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "draft_hash": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "draft_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "facts": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "fulfilled": {
+                            "type": "boolean"
+                          },
+                          "holders": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "commitment_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "commitment_revision": {
+                                  "type": "integer"
+                                },
+                                "commitment_status": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "draft_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "item_no": {
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "lines": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "allocated_quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "demand_quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "demand_revision": {
+                                  "type": "integer"
+                                },
+                                "excess_quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "impact": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "order_line_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "overbuy_quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "purchase_quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "target_quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "unit_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "verified_quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "order_line_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "po_number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "supplier_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "open_epoch": {
+                      "type": "integer"
+                    },
+                    "opened_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "opened_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "order_hash": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "order_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "order_revision": {
+                      "type": "integer"
+                    },
+                    "order_version": {
+                      "type": "integer"
+                    },
+                    "responsible_role": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "review_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "row_version": {
+                      "type": "integer"
+                    },
+                    "settle_epoch": {
+                      "type": "integer"
+                    },
+                    "settle_reason": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "settled_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "settled_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "status": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "superseded_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "superseded_by": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "The object as the caller may see it."
           },
           "401": {
@@ -71173,7 +73322,296 @@
         ],
         "responses": {
           "200": {
-            "description": "The object as the caller may see it."
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "allocation_reviews": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cause": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "event_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "items": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "commitment_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "commitment_revision": {
+                                  "type": "integer"
+                                },
+                                "disposition": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "at": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "change_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "commitment_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "disposition": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "draft_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "revision": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "draft_hash": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "draft_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "facts": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "fulfilled": {
+                                  "type": "boolean"
+                                },
+                                "holders": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "commitment_id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "commitment_revision": {
+                                        "type": "integer"
+                                      },
+                                      "commitment_status": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "draft_id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "quantity": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "item_no": {
+                                  "type": "integer"
+                                },
+                                "kind": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "lines": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "allocated_quantity": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "demand_quantity": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "demand_revision": {
+                                        "type": "integer"
+                                      },
+                                      "excess_quantity": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "impact": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "order_line_id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "overbuy_quantity": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "purchase_quantity": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "target_quantity": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "unit_id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "verified_quantity": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "order_line_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "po_number": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "status": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "supplier_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "open_epoch": {
+                            "type": "integer"
+                          },
+                          "opened_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "opened_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "order_hash": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_revision": {
+                            "type": "integer"
+                          },
+                          "order_version": {
+                            "type": "integer"
+                          },
+                          "responsible_role": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "review_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          },
+                          "settle_epoch": {
+                            "type": "integer"
+                          },
+                          "settle_reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "settled_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "settled_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "superseded_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "superseded_by": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "order_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "order_id",
+                    "allocation_reviews"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The list as the caller may see it; empty when there is nothing."
           },
           "401": {
             "content": {

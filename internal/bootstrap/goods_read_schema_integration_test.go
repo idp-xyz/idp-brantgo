@@ -4,6 +4,7 @@ package bootstrap_test
 
 import (
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -151,14 +152,19 @@ func TestGoodsFlowReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		Packages: []fulapi.Package{{Cartons: 1, CartonFrom: 1, Contents: []fulapi.PackageContent{{LineID: "S1", QuantityPerCarton: "5"}},
 			GrossWeightKg: "4.5", NetWeightKg: "4", VolumeCbm: "0.02"}}})
 	w.must(err)
-	plan, err := fl.PlanMilestones(w.merch, w.orderPlan("plan.1"))
-	w.must(err)
 	ago := time.Now().Add(-48 * time.Hour)
-	for i, level := range []string{fulapi.LevelSupplierClaim, fulapi.LevelInternalVerified, fulapi.LevelAccepted} {
-		actual := w.actual("plan.1", plan.RowVersion+int64(i), "prod", level, ago.Add(time.Duration(i)*time.Hour), "evidence")
-		actual.Note = "合成：工厂来电确认"
-		_, err = fl.RecordMilestoneActual(w.merch, actual)
+	for id, subject := range map[string]fulapi.MilestoneSubject{"plan.1": {Kind: fulapi.SubjectOrder, ID: w.order.ObjectID},
+		"plan.2": {Kind: fulapi.SubjectShipment, ID: "sh.a"}} {
+		planned := w.orderPlan(id)
+		planned.Subject = subject
+		plan, err := fl.PlanMilestones(w.merch, planned)
 		w.must(err)
+		for i, level := range []string{fulapi.LevelSupplierClaim, fulapi.LevelInternalVerified, fulapi.LevelAccepted} {
+			actual := w.actual(id, plan.RowVersion+int64(i), "prod", level, ago.Add(time.Duration(i)*time.Hour), "evidence")
+			actual.Note = "合成：工厂来电确认"
+			_, err = fl.RecordMilestoneActual(w.merch, actual)
+			w.must(err)
+		}
 	}
 	correction := fulapi.RecordBooking{IdempotencyKey: w.key(), ShipmentID: "sh.b", ExpectedVersion: 1,
 		ServiceRole: fulapi.ServiceRoleRef{PartyID: "agency.1", ServiceRoleID: "sea", Revision: 1}, BookingNumber: "SHA2611002", Vessel: "SYNTHETIC STAR",
@@ -267,6 +273,9 @@ func TestGoodsFlowReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		api + "/ful/shipments/{id}/commercial_releases": listed,
 		api + "/ful/commercial_releases/{id}":           blocked,
 		api + "/ful/milestone_plans/{id}":               {"revision_reason"},
+		api + "/ful/orders/{id}/milestone_plan":         {"plan.revision_reason"},
+		api + "/ful/shipments/{id}/milestone_plan":      {"plan.revision_reason"},
+		api + "/ful/shipments/{id}/export_lots":         {"held_outside_scope"}, // gf.lead sees every lot
 	}
 	readsAnswerBut(t, p, map[string][]string{
 		api + "/pur/purchase_drafts/{id}": {api + "/pur/purchase_drafts/draft.a", api + "/pur/purchase_drafts/draft.v", api + "/pur/purchase_drafts/draft.c"},
@@ -287,7 +296,25 @@ func TestGoodsFlowReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		api + "/ful/orders/{id}/fulfilment":               {api + "/ful/orders/" + order + "/fulfilment"},
 		api + "/ful/milestone_plans/{id}":                 {api + "/ful/milestone_plans/plan.1"},
 		api + "/ful/export_lots/{id}":                     {api + "/ful/export_lots/lot.a"},
+		api + "/ful/orders/{id}/milestone_plan":           {api + "/ful/orders/" + order + "/milestone_plan"},
+		api + "/ful/shipments/{id}/milestone_plan":        {api + "/ful/shipments/sh.a/milestone_plan", api + "/ful/shipments/sh.x/milestone_plan"},
+		api + "/ful/shipments/{id}/export_lots":           {api + "/ful/shipments/sh.a/export_lots", api + "/ful/shipments/sh.x/export_lots"},
 	}, unreached)
+	// What the buyer's team is told of a plan and a lot of its shipment that the merchandiser owns.
+	_, err = fl.RegisterExportLot(w.merch, fulapi.RegisterExportLot{IdempotencyKey: w.key(), ExportLotID: "lot.b", ShipmentID: "sh.b",
+		Lines: []fulapi.ExportLotLine{lotLine("E1", "S1", "5")}})
+	w.must(err)
+	hidden := w.orderPlan("plan.3")
+	hidden.Subject = fulapi.MilestoneSubject{Kind: fulapi.SubjectShipment, ID: "sh.b"}
+	_, err = fl.PlanMilestones(w.merch, hidden)
+	w.must(err)
+	if v := buyMate.get(api+"/ful/shipments/{id}/milestone_plan", api+"/ful/shipments/sh.b/milestone_plan"); v["restricted"] != true || v["plan"] != nil {
+		t.Errorf("a plan outside the data scope is answered %v", v)
+	}
+	if v := buyMate.get(api+"/ful/shipments/{id}/export_lots", api+"/ful/shipments/sh.b/export_lots"); v["export_lots"] != nil ||
+		!reflect.DeepEqual(v["held_outside_scope"], []any{"S1"}) {
+		t.Errorf("a lot outside the data scope is answered %v", v)
+	}
 	// The commercial releases of the confirmed shipment, each by its ID.
 	var releases []string
 	for _, r := range p.get(api+"/ful/shipments/{id}/commercial_releases", api+"/ful/shipments/sh.a/commercial_releases")["releases"].([]any) {
@@ -322,6 +349,9 @@ func TestGoodsFlowReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		{api + "/ful/orders/" + order + "/fulfilment", api + "/ful/orders/order.none/fulfilment"},
 		{api + "/ful/milestone_plans/plan.1", api + "/ful/milestone_plans/plan.none"},
 		{api + "/ful/export_lots/lot.a", api + "/ful/export_lots/lot.none"},
+		{api + "/ful/orders/" + order + "/milestone_plan", api + "/ful/orders/order.none/milestone_plan"},
+		{api + "/ful/shipments/sh.a/milestone_plan", api + "/ful/shipments/sh.none/milestone_plan"},
+		{api + "/ful/shipments/sh.a/export_lots", api + "/ful/shipments/sh.none/export_lots"},
 		{api + "/pur/purchase_drafts?q=draft.a", api + "/pur/purchase_drafts?q=draft.none"},
 		{api + "/pur/purchase_commitments?draft_id=draft.a", api + "/pur/purchase_commitments?draft_id=draft.none"},
 		{api + "/pur/supplier_deliveries?commitment_id=c.a", api + "/pur/supplier_deliveries?commitment_id=c.none"},

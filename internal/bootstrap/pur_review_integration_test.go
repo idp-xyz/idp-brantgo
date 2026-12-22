@@ -200,6 +200,11 @@ func TestAllocationReviewFollowsAReducedOrderBT10(t *testing.T) {
 	if v := r.reviews(order); len(v) != 0 {
 		t.Fatalf("an activation opens no review: %+v", v)
 	}
+	// Every answer of the two reads over HTTP satisfies the response structure the contract gives it.
+	const one, list = "/api/brant/v1/pur/allocation_reviews/{id}", "/api/brant/v1/pur/orders/{id}/allocation_reviews"
+	at := func(route, id string) string { return strings.Replace(route, "{id}", id, 1) }
+	probe := documentProbe(t, r.platform, r.tenant, "editor")
+	probe.get(list, at(list, order))
 
 	r.amended(order, "amendment.bt10", "80")
 	amended := eventOf(r.relayTRD(), trdapi.EventOrderAmended)
@@ -208,6 +213,7 @@ func TestAllocationReviewFollowsAReducedOrderBT10(t *testing.T) {
 		t.Fatalf("after OrderAmended %s: %d reviews", amended.ID, len(v))
 	}
 	rv := v[0]
+	probe.get(one, at(one, rv.ReviewID))
 	if rv.Status != purapi.ReviewOpen || rv.RowVersion != 1 || rv.Cause != purapi.CauseOrderAmended || rv.OrderRevision != 2 ||
 		rv.EventID != string(amended.ID) || rv.OrderVersion != r.orderVersion(order) || rv.OrderHash != r.getOrder(order).OrderHash ||
 		rv.ResponsibleRole != purapi.ResponsibleRole || rv.OpenedBy != reviewActor ||
@@ -294,6 +300,9 @@ func TestAllocationReviewFollowsAReducedOrderBT10(t *testing.T) {
 	if v := r.reviews(order); len(v) != 1 || v[0].Status != purapi.ReviewSettled {
 		t.Fatalf("after redeliveries %+v", v)
 	}
+	readsAnswerBut(t, probe, map[string][]string{one: {at(one, rv.ReviewID)}, list: {at(list, order)}},
+		map[string][]string{one: {"settle_reason", "superseded_*"},
+			list: {"allocation_reviews[].settle_reason", "allocation_reviews[].superseded_*"}})
 }
 
 // ES-09 steps 4 to 6 with TD-AT02's close_remainder and SIM-02 step 9, on FUL's real shipment (S5
@@ -406,6 +415,11 @@ func TestAllocationReviewOfACancelledOrderSupersedesTheAmendedOne(t *testing.T) 
 		rv.EventID != string(cancelled.ID) || len(rv.Items) != 0 {
 		t.Fatalf("superseded %+v by %+v", old, rv)
 	}
+	probe := documentProbe(t, r.platform, r.tenant, "editor")
+	if v := probe.get("/api/brant/v1/pur/allocation_reviews/{id}", "/api/brant/v1/pur/allocation_reviews/"+old.ReviewID); v["superseded_by"] != rv.ReviewID ||
+		v["superseded_at"] == nil {
+		t.Errorf("a superseded review is answered %v", v)
+	}
 	_, err = r.settle(r.author, old.ReviewID, 2, disposed(1, purapi.DispositionDraftVoided, "purchase.c", "x"),
 		disposed(2, purapi.DispositionDraftVoided, "purchase.c", "x"))
 	refusedAt(t, "a superseded review", err, purapi.CodeReferenceStale, "/args/review_id")
@@ -416,6 +430,9 @@ func TestAllocationReviewOfACancelledOrderSupersedesTheAmendedOne(t *testing.T) 
 	if got, err := r.c.PUR.GetAllocationReview(r.author, rv.ReviewID); err != nil || s.Status != purapi.ReviewSettled || got.Status != purapi.ReviewSettled ||
 		got.SettleReason == "" {
 		t.Fatalf("settled %+v %+v %v", s, got, err)
+	}
+	if v := probe.get("/api/brant/v1/pur/allocation_reviews/{id}", "/api/brant/v1/pur/allocation_reviews/"+rv.ReviewID); v["settle_reason"] == nil {
+		t.Errorf("a review settled with a reason is answered %v", v)
 	}
 	if n := r.count("company.A", "brant_pur.allocation_review"); n != 2 {
 		t.Fatalf("%d reviews", n)

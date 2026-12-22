@@ -129,6 +129,50 @@ func (s Service) GetExportLot(ctx context.Context, id string) (api.ExportLotView
 	return v, err
 }
 
+// ListShipmentExportLots returns the export lots of a shipment the caller sees, by lot ID, audited as
+// export_lot.list (ful.read), each with how it stands against the shipment now, and the shipment's lines
+// that lots outside the caller's data scope hold: NOT_FOUND for another shipment.
+func (s Service) ListShipmentExportLots(ctx context.Context, shipmentID string) (api.ShipmentExportLots, error) {
+	if !kernel.ValidIdentifier(shipmentID) {
+		return api.ShipmentExportLots{}, invalidID(s, ctx, api.CommandListShipmentExportLots)
+	}
+	var v api.ShipmentExportLots
+	err := s.Ledger.Read(ctx, api.CommandListShipmentExportLots, shipmentID, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		v = api.ShipmentExportLots{ShipmentID: shipmentID, ExportLots: []api.ExportLotView{}, HeldOutsideScope: []string{}}
+		sh, err := postgres.LoadShipment(ctx, exec, scope(ctx), shipmentID, postgres.NoLock)
+		if err != nil {
+			return err
+		}
+		if sh == nil || !d.Sees(sh.OwnerActor, sh.OwnerTeam) {
+			return kernel.Reject(kernel.CodeNotFound, "/id", "")
+		}
+		lots, err := postgres.LotsOfShipment(ctx, exec, scope(ctx), shipmentID)
+		if err != nil {
+			return err
+		}
+		held := map[string]bool{}
+		for _, l := range lots {
+			if d.Sees(l.OwnerActor, l.OwnerTeam) {
+				v.ExportLots = append(v.ExportLots, lotRef(l, sh))
+				continue
+			}
+			for _, x := range l.Lines {
+				held[x.ShipmentLineID] = true
+			}
+		}
+		for _, l := range sh.Lines {
+			if held[l.ID] {
+				v.HeldOutsideScope = append(v.HeldOutsideScope, l.ID)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return api.ShipmentExportLots{}, err
+	}
+	return v, nil
+}
+
 func amounts(a shipment.Amounts) api.Amounts {
 	return api.Amounts{NetMinor: postgres.MinorText(a.Net), TaxMinor: postgres.MinorText(a.Tax), PayableMinor: postgres.MinorText(a.Payable)}
 }
