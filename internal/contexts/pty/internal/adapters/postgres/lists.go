@@ -54,6 +54,7 @@ func ListParties(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 // ContactListRow is one contact of a list.
 type ContactListRow struct {
 	ID, PartyID, Name, Status, OwnerActor string
+	Emails                                []string
 	Revision, RowVersion                  int64
 	UpdatedAt                             time.Time
 }
@@ -75,8 +76,8 @@ func ListContacts(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	}
 	w.Sees(s, "owner_actor_id", "owner_team_id")
 	w.After(s, "updated_at", "contact_id")
-	rows, err := exec.Query(ctx, `SELECT contact_id, coalesce(party_id, ''), coalesce(name, ''), status, revision, row_version, owner_actor_id, updated_at
-		FROM brant_pty.contact WHERE `+w.SQL()+` ORDER BY updated_at DESC, contact_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
+	rows, err := exec.Query(ctx, `SELECT contact_id, coalesce(party_id, ''), coalesce(name, ''), emails, status, revision, row_version,
+		owner_actor_id, updated_at FROM brant_pty.contact WHERE `+w.SQL()+` ORDER BY updated_at DESC, contact_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +85,7 @@ func ListContacts(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	var out []ContactListRow
 	for rows.Next() {
 		var r ContactListRow
-		if err := rows.Scan(&r.ID, &r.PartyID, &r.Name, &r.Status, &r.Revision, &r.RowVersion, &r.OwnerActor, &r.UpdatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.PartyID, &r.Name, &r.Emails, &r.Status, &r.Revision, &r.RowVersion, &r.OwnerActor, &r.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

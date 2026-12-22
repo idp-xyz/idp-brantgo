@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"time"
 
 	"go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -98,6 +99,14 @@ func (s Service) formalDocuments() FormalDocuments {
 		return nil
 	}
 	return s.Formal()
+}
+
+// shipmentDocuments is FUL's read, bound when the consumer asks (EVD is composed before FUL).
+func (s Service) shipmentDocuments() ShipmentDocuments {
+	if s.Shipment == nil {
+		return nil
+	}
+	return s.Shipment()
 }
 
 // PrepareFormalFile reads the formal document e announces through TRD's FormalDocument read, as the
@@ -228,21 +237,26 @@ func (s Service) RegisterFormalFile(ctx context.Context, exec bentopg.Executor, 
 	if err != nil {
 		return FormalOutcome{}, err
 	}
-	h := &registerFormal{clock: s.Clock, p: p, fileID: action.NewID("file", s.Clock.Now())}
+	h := &registerFormal{clock: s.Clock, file: postgres.File{ID: action.NewID("file", s.Clock.Now()), Name: sealed.FileName, MimeType: sealed.MimeType,
+		Content: p.Content, SHA256: sealed.SHA256, OwnerActor: p.OwnerActor, OwnerTeam: p.OwnerTeam},
+		record: func(ctx context.Context, exec bentopg.Executor, fileID string, at time.Time) error {
+			return postgres.InsertFormalFile(ctx, exec, sc, postgres.FormalFile{FileID: fileID, Formal: sealed, EventID: p.Event.EventID,
+				EventType: p.Event.EventType, RegisteredAt: at})
+		}}
 	res, err := s.Ledger.Execute(ctx, action.Command{Name: api.CommandRegisterFormalFile, IdempotencyKey: formalKey(p.Event.EventID), RequestHash: hash,
-		ObjectID: h.fileID, Reason: "TRD " + p.Event.EventType + " " + p.Event.EventID}, h)
+		ObjectID: h.file.ID, Reason: "TRD " + p.Event.EventType + " " + p.Event.EventID}, h)
 	if err != nil {
 		return FormalOutcome{}, err
 	}
 	return FormalOutcome{FileID: res.ObjectID, Registered: !res.Replayed}, nil
 }
 
-// registerFormal stores a formal document as a business file owned by the quote root's owner, and
-// records what it holds.
+// registerFormal stores a formal document as a business file owned by its document's owner, and
+// records what it holds (record).
 type registerFormal struct {
 	clock  application.Clock
-	p      PreparedFormal
-	fileID string
+	file   postgres.File
+	record func(ctx context.Context, exec bentopg.Executor, fileID string, at time.Time) error
 }
 
 // Lock locks nothing: business files and formal files are immutable, and a concurrent registration
@@ -251,20 +265,21 @@ func (h *registerFormal) Lock(context.Context, bentopg.Executor) error { return 
 
 func (h *registerFormal) Apply(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) (action.Outcome, error) {
 	sc, _ := bento.ScopeFromContext(ctx)
-	sealed, now := h.p.Event.Sealed, h.clock.Now()
-	f := postgres.File{ID: h.fileID, Name: sealed.FileName, MimeType: sealed.MimeType, Content: h.p.Content, SHA256: sealed.SHA256,
-		OwnerActor: h.p.OwnerActor, OwnerTeam: h.p.OwnerTeam, RegisteredAt: now}
+	f := h.file
+	f.RegisteredAt = h.clock.Now()
 	if err := postgres.InsertFile(ctx, exec, sc, f); err != nil {
 		return action.Outcome{}, err
 	}
-	if err := postgres.InsertFormalFile(ctx, exec, sc, postgres.FormalFile{FileID: f.ID, Formal: sealed, EventID: h.p.Event.EventID,
-		EventType: h.p.Event.EventType, RegisteredAt: now}); err != nil {
+	if err := h.record(ctx, exec, f.ID, f.RegisteredAt); err != nil {
 		return action.Outcome{}, err
 	}
-	return action.Outcome{ObjectID: f.ID, RowVersion: 1, Status: "registered", Events: []action.Event{{
-		Type: api.EventFileRegistered, AggregateType: "BusinessFile", AggregateID: f.ID, AggregateVersion: 1,
-		Fields: map[string]any{"file_id": f.ID, "content_sha256": f.SHA256, "byte_size": len(f.Content), "supersedes_file_id": ""},
-	}}}, nil
+	return action.Outcome{ObjectID: f.ID, RowVersion: 1, Status: "registered", Events: []action.Event{fileRegistered(f)}}, nil
+}
+
+// fileRegistered is the event of a new business file.
+func fileRegistered(f postgres.File) action.Event {
+	return action.Event{Type: api.EventFileRegistered, AggregateType: "BusinessFile", AggregateID: f.ID, AggregateVersion: 1,
+		Fields: map[string]any{"file_id": f.ID, "content_sha256": f.SHA256, "byte_size": len(f.Content), "supersedes_file_id": f.SupersedesFileID}}
 }
 
 // GetFormalFile returns the file EVD registered for TRD's formal document ref, audited

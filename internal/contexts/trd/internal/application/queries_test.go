@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/domain/quote"
@@ -223,5 +224,35 @@ func TestReadinessJudgesTheSalesFXAge(t *testing.T) {
 	}
 	if got := codeOf(salesFXAge(d, facts{}, observed)); got != "REFERENCE_INVALID at /data/sales_fx_ref" {
 		t.Fatalf("a rate POL did not answer: %s", got)
+	}
+}
+
+// WBS S7-07: what the mails with a formal revision's document say of its external delivery. They
+// come the last released first; one that was sent and stayed away settles it, and a mail that never
+// left says nothing.
+func TestExternalDelivery(t *testing.T) {
+	at := time.Date(2026, 12, 22, 8, 0, 0, 0, time.UTC)
+	mail := func(status string) evdapi.DocumentMail { return evdapi.DocumentMail{MailID: status, Status: status} }
+	sent := evdapi.DocumentMail{MailID: "sent", Status: evdapi.MailSent, SentAt: at}
+	returned := sent
+	returned.ReturnedAt = at.Add(time.Minute)
+	for name, c := range map[string]struct {
+		mails []evdapi.DocumentMail
+		want  string
+	}{
+		"never mailed":                      {nil, "not_started"},
+		"released":                          {[]evdapi.DocumentMail{mail(evdapi.MailReleased)}, "underway"},
+		"being sent":                        {[]evdapi.DocumentMail{mail(evdapi.MailSending)}, "underway"},
+		"sent":                              {[]evdapi.DocumentMail{sent}, "sent"},
+		"returned":                          {[]evdapi.DocumentMail{returned}, "returned"},
+		"of unknown result":                 {[]evdapi.DocumentMail{mail(evdapi.MailUnknown)}, "unknown"},
+		"refused":                           {[]evdapi.DocumentMail{mail(evdapi.MailRefused)}, "not_started"},
+		"not sent, after one that returned": {[]evdapi.DocumentMail{mail(evdapi.MailNotSent), returned}, "returned"},
+		"sent again after a return":         {[]evdapi.DocumentMail{mail(evdapi.MailSending), returned}, "underway"},
+		"sent before an unknown one":        {[]evdapi.DocumentMail{mail(evdapi.MailUnknown), sent}, "sent"},
+	} {
+		if got := externalDelivery(c.mails); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
 	}
 }

@@ -27,6 +27,7 @@ import (
 // every S1 permission, SUP's, CST's, TRD's and PUR's, Python's "*".
 var allPermissions = []string{
 	"source.register", "file.register", "evd.read", "evd.audit",
+	"mail.file", "mail.dismiss", "mail.prepare", "mail.send", "mail.reconcile", "mail.cancel", // S7-07
 	"party.save_draft", "party.confirm", "party.revise", "party.deactivate", "contact.save_draft", "contact.confirm", "contact.revise",
 	"service_role.verify", "trading_profile.save_draft", "trading_profile.publish",
 	"pty.read", "pty.audit",

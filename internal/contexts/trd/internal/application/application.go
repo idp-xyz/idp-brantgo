@@ -147,6 +147,8 @@ type Upstream struct {
 	Contexts     cstapi.Lookups         // the costing context a snapshot froze (R11)
 	// Prices is POL's sales price list as the price proposal reads it (R15; owner decision 2026-11-18).
 	Prices polapi.SalesPriceQueries
+	// Mail is EVD's mail channel (QuoteMail v1, R16), which the dispatch queries ask; nil: none.
+	Mail evdapi.MailChannel
 	// Styles reads CAT's confirmed style cells for the validation of an industry quote (WBS S7-03;
 	// R14). Nil in a process that does not wire it: the validator then finds no style for a SKU.
 	Styles catapi.StyleLookups

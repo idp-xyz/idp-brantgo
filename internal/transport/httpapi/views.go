@@ -163,11 +163,13 @@ type contactJSON struct {
 	Status      string   `json:"status"`
 	RowVersion  int64    `json:"row_version"`
 	Name        string   `json:"name,omitempty"`
+	Emails      []string `json:"emails,omitempty"`
 	EvidenceIDs []string `json:"evidence_ids,omitempty"`
 }
 
 func contactView(v ptyapi.ContactView) contactJSON {
-	return contactJSON{OK: true, ContactID: v.ContactID, PartyID: v.PartyID, Status: v.Status, RowVersion: v.RowVersion, Name: v.Name, EvidenceIDs: v.EvidenceIDs}
+	return contactJSON{OK: true, ContactID: v.ContactID, PartyID: v.PartyID, Status: v.Status, RowVersion: v.RowVersion, Name: v.Name, Emails: v.Emails,
+		EvidenceIDs: v.EvidenceIDs}
 }
 
 type skuJSON struct {

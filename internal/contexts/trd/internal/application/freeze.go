@@ -611,7 +611,8 @@ func (s Service) parties(ctx context.Context, d quote.Data, f *quote.Facts) erro
 		}
 		if d.Contact != nil {
 			if c, ok := got.Contacts[d.Contact.ContactID]; ok {
-				f.Contact = &quote.Contact{PartyID: c.PartyID, RowVersion: c.RowVersion, Confirmed: c.Status == ptyapi.StatusConfirmed}
+				f.Contact = &quote.Contact{PartyID: c.PartyID, RowVersion: c.RowVersion, Confirmed: c.Status == ptyapi.StatusConfirmed,
+					Emails: c.Emails}
 			}
 		}
 	}

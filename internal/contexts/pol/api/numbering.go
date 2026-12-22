@@ -434,6 +434,20 @@ type NumberingQueries interface {
 	// CheckNumberIssue returns what a number.issue for businessRef that names documentType and no
 	// sequence would answer now, issuing nothing, audited as number.check.
 	CheckNumberIssue(ctx context.Context, documentType, businessRef string) (NumberIssueCheck, error)
+	// ResolveNumbers returns those of numbers the caller's company issued, by their text, with what each
+	// was issued for; texts that are no number of the company are absent. EVD asks it which document a
+	// message names (Context Map R95). It needs no permission beyond an active grant. Ask before opening
+	// your own transaction.
+	ResolveNumbers(ctx context.Context, numbers []string) (map[string]NumberedDocument, error)
+}
+
+// MaxResolvedNumbers bounds the texts of one ResolveNumbers.
+const MaxResolvedNumbers = 500
+
+// NumberedDocument is what an issued number was issued for: its document type and business reference.
+type NumberedDocument struct {
+	DocumentType string
+	BusinessRef  string
 }
 
 // documentTypeCode reports whether s has the form of a document type code. A filter is not held

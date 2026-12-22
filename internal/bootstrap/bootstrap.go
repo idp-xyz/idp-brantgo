@@ -241,7 +241,14 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 					return nil
 				}
 				return c.TRD
-			}))
+			}),
+			// R96: evd.formal_files also reads FUL's shipment documents. Mail (S7-07) asks PTY, POL, TRD and FUL.
+			evd.WithShipmentDocuments(func() evd.ShipmentDocuments {
+				if c.FUL == nil {
+					return nil
+				}
+				return c.FUL
+			}), evd.WithMail(c.mailUpstream))
 	}
 	if err == nil {
 		db, err = p.newDB()
@@ -317,7 +324,7 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		// runs with its own executor: TRD is composed before STL and CNX, which read its orders.
 		c.TRD, err = trd.New(db, trd.Upstream{Sources: c.EVD, Parties: c.PTY, Profiles: c.PTY, Skus: c.CAT, Configs: c.POL, Numbers: c.POL, NumberChecks: c.POL,
 			Rfqs: c.INQ, Snapshots: c.CST, Contexts: c.CST, Prices: c.POL, Credit: trd.STLCreditGuard(), TradeCompliance: trd.CNXTradeComplianceGuard(),
-			Shipments: trd.FULShipmentFacts(), Commitments: trd.PURDownstreamCommitments()})
+			Shipments: trd.FULShipmentFacts(), Commitments: trd.PURDownstreamCommitments(), Mail: c.EVD})
 		if err == nil {
 			// quote.validate.v1: the quote validator of a quote's document profile, and CAT's style cells.
 			c.TRD.UsePlugins(c.Plugins, c.CAT)

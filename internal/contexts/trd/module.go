@@ -87,6 +87,9 @@ type Upstream struct {
 	// Prices is POL's lookup of the sales price list (polapi.SalesPriceQueries), which the price
 	// proposal reads before TRD's transaction (R15; owner decision 2026-11-18).
 	Prices polapi.SalesPriceQueries
+	// Mail is EVD's mail channel (evdapi.MailChannel, R16; WBS S7-07). The dispatch queries ask it
+	// before TRD's transaction; without it they answer that no channel is configured.
+	Mail evdapi.MailChannel
 	// Credit is STL's CreditGuard v1 (STLCreditGuard) and TradeCompliance CNX's
 	// TradeComplianceGuard v1 (CNXTradeComplianceGuard). Both are guard functions run with TRD's
 	// own executor, so TRD is composed before STL and CNX exist as modules (S5 decision D-2).
@@ -173,7 +176,7 @@ func New(db *bentopg.DB, up Upstream) (*Module, error) {
 		Orders: application.OrderGuards{Credit: up.Credit, TradeCompliance: up.TradeCompliance},
 		Facts:  application.OrderFacts{Shipments: up.Shipments, Commitments: up.Commitments},
 		Upstream: application.Upstream{Sources: up.Sources, Parties: up.Parties, Profiles: up.Profiles, Skus: up.Skus, Configs: up.Configs,
-			Numbers: up.Numbers, NumberChecks: up.NumberChecks, Rfqs: up.Rfqs, Snapshots: up.Snapshots, Contexts: up.Contexts, Prices: up.Prices},
+			Numbers: up.Numbers, NumberChecks: up.NumberChecks, Rfqs: up.Rfqs, Snapshots: up.Snapshots, Contexts: up.Contexts, Prices: up.Prices, Mail: up.Mail},
 		Ledger: &action.Ledger{
 			DB: db, Schema: postgres.Schema, Source: api.Source, Authorizer: authorization.Authorizer{Policy: policy},
 			Outbox: outbox, Clock: clock, ReplayRead: application.CommandGetQuote, Visible: application.Visible,

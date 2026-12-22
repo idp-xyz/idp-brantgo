@@ -8,6 +8,7 @@ import (
 	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/adapters/postgres"
@@ -348,15 +349,47 @@ func (s Service) recipientFacts(ctx context.Context, id string, rev int64) (f *q
 	return f, inputs, nil
 }
 
+// mailed asks EVD, before a dispatch query's transaction, whether the company sends mail and which
+// mails carry the revision's formal document (Context Map R16).
+func (s Service) mailed(ctx context.Context, dq api.DispatchQuery) (evdapi.QuoteMail, error) {
+	if s.Upstream.Mail == nil {
+		return evdapi.QuoteMail{}, nil
+	}
+	return s.Upstream.Mail.QuoteMail(ctx, dq.QuoteID, dq.BusinessRevision)
+}
+
+// externalDelivery is the external delivery status mails give, the last released first.
+func externalDelivery(mails []evdapi.DocumentMail) string {
+	out := api.ExternalDeliveryNotStarted
+	for _, m := range mails {
+		switch {
+		case m.Status == evdapi.MailSent && m.ReturnedAt.IsZero():
+			return api.ExternalDeliverySent
+		case out != api.ExternalDeliveryNotStarted:
+		case m.Status == evdapi.MailSent:
+			out = api.ExternalDeliveryReturned
+		case m.Status == evdapi.MailUnknown:
+			out = api.ExternalDeliveryUnknown
+		case m.Status == evdapi.MailReleased || m.Status == evdapi.MailSending:
+			out = api.ExternalDeliveryUnderway
+		}
+	}
+	return out
+}
+
 // DispatchPreflight says what holds before a formal revision is sent to the customer, audited as
 // quote.dispatch.preflight (api.ReadQueries).
 func (s Service) DispatchPreflight(ctx context.Context, dq api.DispatchQuery) (api.DispatchPreflight, error) {
 	now := s.Clock.Now()
 	var f *quote.Facts
 	var inputs error
+	var mail evdapi.QuoteMail
 	if dq.Validate() == nil {
 		var err error
 		if f, inputs, err = s.recipientFacts(ctx, dq.QuoteID, dq.BusinessRevision); err != nil {
+			return api.DispatchPreflight{}, err
+		}
+		if mail, err = s.mailed(ctx, dq); err != nil {
 			return api.DispatchPreflight{}, err
 		}
 	}
@@ -365,6 +398,7 @@ func (s Service) DispatchPreflight(ctx context.Context, dq api.DispatchQuery) (a
 		func(ctx context.Context, exec bentopg.Executor, d authorization.Decision, q *quote.Quote) error {
 			var err error
 			out, err = s.preflight(ctx, exec, q, dq.BusinessRevision, f, inputs, now)
+			out.ExternalDelivery = externalDelivery(mail.Mails)
 			return err
 		})
 	return out, err
@@ -376,9 +410,13 @@ func (s Service) DispatchTarget(ctx context.Context, dq api.DispatchQuery) (api.
 	now := s.Clock.Now()
 	var f *quote.Facts
 	var inputs error
+	var mail evdapi.QuoteMail
 	if dq.Validate() == nil {
 		var err error
 		if f, inputs, err = s.recipientFacts(ctx, dq.QuoteID, dq.BusinessRevision); err != nil {
+			return api.DispatchTarget{}, err
+		}
+		if mail, err = s.mailed(ctx, dq); err != nil {
 			return api.DispatchTarget{}, err
 		}
 	}
@@ -389,8 +427,15 @@ func (s Service) DispatchTarget(ctx context.Context, dq api.DispatchQuery) (api.
 			if err != nil {
 				return err
 			}
-			out = api.DispatchTarget{QuoteID: q.ID, BusinessRevision: p.BusinessRevision, BusinessHash: p.BusinessHash, Addresses: []api.RecipientAddress{},
-				PreflightReady: p.Ready, ChannelStatus: api.ChannelNotConfigured, CheckedAt: p.CheckedAt, ExternalDelivery: api.ExternalDeliveryNotStarted}
+			out = api.DispatchTarget{QuoteID: q.ID, BusinessRevision: p.BusinessRevision, BusinessHash: p.BusinessHash, Addresses: []api.RecipientAddress{}, Emails: []string{},
+				PreflightReady: p.Ready, ChannelStatus: api.ChannelNotConfigured, CheckedAt: p.CheckedAt, ExternalDelivery: externalDelivery(mail.Mails),
+				Mails: []api.DispatchMail{}}
+			for _, m := range mail.Mails {
+				out.Mails = append(out.Mails, api.DispatchMail(m))
+			}
+			if f != nil && f.Contact != nil {
+				out.Emails = append(out.Emails, f.Contact.Emails...)
+			}
 			r := reasons(p.Reasons)
 			if rev := q.Revision(dq.BusinessRevision); rev.Seal != nil {
 				recipient, sum, err := quote.RecipientOf(rev)
@@ -407,9 +452,19 @@ func (s Service) DispatchTarget(ctx context.Context, dq api.DispatchQuery) (api.
 					}
 				}
 			}
-			// Brant has no dispatch channel (T03 A15): a target is never ready, and nothing is sent.
-			_ = r.add(api.CheckChannel, refusal(api.CodeExternalChannelNotConfigured, "/channel"))
-			out.Reasons = r
+			switch {
+			case !mail.Configured: // T03 A15: such a target is never ready
+				_ = r.add(api.CheckChannel, refusal(api.CodeExternalChannelNotConfigured, "/channel"))
+			case len(out.Emails) == 0: // the channel does not reach this contact
+				_ = r.add(api.CheckChannel, refusal(api.CodeExternalChannelNotConfigured, "/contact_ref"))
+			}
+			if mail.Configured {
+				out.ChannelStatus = api.ChannelConfigured
+			}
+			out.Reasons, out.TargetReady = r, len(r) == 0
+			if out.Reasons == nil {
+				out.Reasons = []api.Reason{}
+			}
 			return nil
 		})
 	return out, err

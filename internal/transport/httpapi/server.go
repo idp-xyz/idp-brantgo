@@ -46,6 +46,8 @@ type (
 		evdapi.Commands
 		evdapi.Queries
 		evdapi.ExtractQueries
+		evdapi.MailCommands
+		evdapi.MailQueries
 		evdapi.Reconciler
 		evdapi.ActionReconciler
 		evdapi.Auditor
@@ -248,6 +250,7 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET /api/brant/v1/evd/sources/{id}", s.authenticated(read(s, cfg.EVD.GetSource, sourceView)))
 	mux.Handle("GET /api/brant/v1/evd/files/{id}", s.authenticated(read(s, cfg.EVD.GetFile, fileView)))
 	mux.Handle("GET /api/brant/v1/evd/sources/{id}/extract", s.authenticated(read(s, cfg.EVD.GetExtract, extractView)))
+	s.mailRoutes(mux)
 	mux.Handle("GET /api/brant/v1/pty/parties", s.authenticated(s.listParties))
 	mux.Handle("GET /api/brant/v1/pty/contacts", s.authenticated(s.listContacts))
 	mux.Handle("GET /api/brant/v1/cat/skus", s.authenticated(s.listSkus))

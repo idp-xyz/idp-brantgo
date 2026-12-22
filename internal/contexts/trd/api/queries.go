@@ -42,8 +42,11 @@ import (
 // in the Outbox) and the recipient still as bound (PTY: the customer at the bound revision, the
 // contact at the bound row version, the address roles in force); the target adds the recipient
 // snapshot the sealed commercial document holds (customer, contact, addresses; immutable and
-// covered by the business hash) and the channel. Brant has no dispatch channel yet, so a target
-// is never ready (EXTERNAL_CHANNEL_NOT_CONFIGURED) and nothing is ever reported as sent.
+// covered by the business hash) and the channel: mail (WBS S7-07; Context Map R16), configured once
+// a mail worker opened an account of the company that sends. Until then a target is never ready
+// (EXTERNAL_CHANNEL_NOT_CONFIGURED). Both say whether the revision's formal document was mailed, as
+// EVD records it. Neither sends anything: a person prepares and releases a mail in EVD (mail.prepare,
+// mail.send), which refuses a formal quotation while its preflight is not ready.
 
 // Audited read names of the queries (trd.read).
 const (
@@ -65,11 +68,18 @@ const (
 
 // Values the dispatch queries report.
 const (
-	// ExternalDeliveryNotStarted is every dispatch answer's external delivery status: nothing is
-	// sent to a customer by Brant yet (Python external_delivery_status).
-	ExternalDeliveryNotStarted = "not_started"
-	// ChannelNotConfigured is the channel status while Brant has no dispatch channel.
+	// The external delivery status of a formal revision (Python external_delivery_status), from the
+	// mails that carry its document: sent when one was sent and did not come back, otherwise the state
+	// of the last one that left, may have left or is about to. Sent says that the company's mail server
+	// took the mail, never that the customer has it.
+	ExternalDeliveryNotStarted = "not_started" // none left, and none is on its way
+	ExternalDeliveryUnderway   = "underway"    // one is released or being sent
+	ExternalDeliveryUnknown    = "unknown"     // whether it left is not known: mail.reconcile
+	ExternalDeliverySent       = "sent"
+	ExternalDeliveryReturned   = "returned" // it was sent, and did not reach a recipient
+	// The channel status: whether an account of the company sends mail.
 	ChannelNotConfigured = "not_configured"
+	ChannelConfigured    = "configured"
 	// DocumentIntact is a formal document's integrity when its stored bytes are its bound ones.
 	DocumentIntact = "intact"
 )
@@ -417,8 +427,7 @@ type OutboxHistoryPage struct {
 
 // DispatchPreflight is what holds before formal revision BusinessRevision is sent to the customer
 // (Python T03 A14 dispatch_preflight): the facts it binds, the activation event's ID, the reasons
-// it may not be sent (Ready when there is none) and the external delivery status, always
-// ExternalDeliveryNotStarted.
+// it may not be sent (Ready when there is none) and the external delivery status.
 type DispatchPreflight struct {
 	QuoteID           string
 	BusinessRevision  int64
@@ -446,8 +455,10 @@ type RecipientAddress struct {
 // DispatchTarget is the recipient of a formal revision (Python T03 A15 dispatch_target and A16
 // recipient snapshot): the customer, contact and addresses its sealed commercial document binds,
 // the SHA-256 of that snapshot (canonical JSON of {customer_ref, contact_ref, addresses}), the
-// preflight's verdict, and the channel. TargetReady needs a ready preflight and a configured
-// channel, so it is false while Brant has none; the reasons are the preflight's and the channel's.
+// preflight's verdict, and the channel. TargetReady needs a ready preflight, a configured channel
+// and a mail address of the contact; the reasons are the preflight's and the channel's. Emails are
+// the contact's mail addresses now, which the snapshot does not hold; Mails are the mails that carry
+// the revision's formal document, the last released first.
 type DispatchTarget struct {
 	QuoteID                 string
 	BusinessRevision        int64
@@ -456,12 +467,23 @@ type DispatchTarget struct {
 	ContactRef              ContactRef
 	Addresses               []RecipientAddress
 	RecipientSnapshotSHA256 string
+	Emails                  []string
 	PreflightReady          bool
 	ChannelStatus           string
 	TargetReady             bool
 	Reasons                 []Reason
 	CheckedAt               time.Time
 	ExternalDelivery        string
+	Mails                   []DispatchMail
+}
+
+// DispatchMail is a mail a person released with the revision's formal document (EVD
+// outgoing_mail.get): its state, when the mail server took it, and when it came back.
+type DispatchMail struct {
+	MailID     string
+	Status     string
+	SentAt     time.Time
+	ReturnedAt time.Time
 }
 
 // ReadQueries are the read side of WBS S3-09, each an audited read under trd.read.
