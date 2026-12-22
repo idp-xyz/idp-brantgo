@@ -28,10 +28,15 @@ type AI interface {
 	GetApprovalGrant(ctx context.Context, id string) (approvalgrant.Grant, error)
 	GetProposal(ctx context.Context, id string) (proposal.Proposal, error)
 	ApprovalGrantsOf(ctx context.Context, delegationID string) ([]approvalgrant.Grant, error)
+	ListDelegations(ctx context.Context, q policy.DelegationListQuery) (policy.DelegationPage, error)
+	ListApprovalGrants(ctx context.Context, q approvalgrant.GrantListQuery) (approvalgrant.GrantPage, error)
+	ListProposals(ctx context.Context, q proposal.ListQuery) (proposal.Page, error)
+	Agents(ctx context.Context) (ai.Agents, error)
+	TaskBudgets(ctx context.Context, taskIDs []string) ([]executionevidence.TaskSpend, error)
 	ModelCalls(ctx context.Context, taskID string) ([]executionevidence.Call, error)
 	ExecutionBundle(ctx context.Context, ref executionevidence.Ref) (executionevidence.Bundle, error)
 	RunStep(ctx context.Context, s execution.Step) (execution.Receipt, error)
-	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 	AuditRejected(ctx context.Context, command, objectID, code string) error
 }
 
@@ -78,7 +83,7 @@ func aiCommands(c AI) *commandSet {
 		ObjectVersion *int64 `json:"object_version"`
 		ExpiresAt     string `json:"expires_at"`
 	}
-	return &commandSet{bc: "ai", contract: ai.Contract, auditor: c, audit: c.Audit, commands: map[string]commandFunc{
+	return &commandSet{bc: "ai", contract: ai.Contract, auditor: c, audit: c.AuditPage, commands: map[string]commandFunc{
 		policy.CommandGrant: handle(func(key string, a grantDelegation) (policy.GrantDelegation, error) {
 			at, err := expiry(a.ExpiresAt)
 			return policy.GrantDelegation{IdempotencyKey: key, DelegationID: a.ID, AgentID: a.AgentID, TaskID: a.TaskID,
@@ -103,34 +108,45 @@ func aiCommands(c AI) *commandSet {
 	}}
 }
 
+// The delegations, approval grants and proposals of the AI layer, each a list and a read by ID, and
+// the lists of the AI accounts and of what tasks have used of their budgets. workbench.go registers
+// the lists.
+const (
+	aiDelegations = "/api/brant/v1/ai/delegations"
+	aiGrants      = "/api/brant/v1/ai/approval_grants"
+	aiProposals   = "/api/brant/v1/ai/proposals"
+	aiAgents      = "/api/brant/v1/ai/agents"
+	aiBudgets     = "/api/brant/v1/ai/task_budgets"
+)
+
 // aiRoutes are the AI layer's audited reads (ai.read): a delegation and its approval grants (seen by
 // its agent or a reader whose data scope covers its initiator), an approval grant, a task's model and
 // tool calls (for a reader who sees the task in TSK), a recorded ExecutionBundle; and the task-step
 // route, a person's step on a task through the execution entry.
 func (s *server) aiRoutes(mux routeMux) {
-	mux.Handle("GET /api/brant/v1/ai/delegations/{id}", s.authenticated(read(s, s.cfg.AI.GetDelegation, okView[policy.Delegation])))
-	mux.Handle("GET /api/brant/v1/ai/delegations/{id}/approval_grants", s.authenticated(listRead(s, s.cfg.AI.ApprovalGrantsOf, "delegation_id",
+	mux.Handle("GET "+aiDelegations+"/{id}", s.authenticated(read(s, s.cfg.AI.GetDelegation, okView[policy.Delegation])))
+	mux.Handle("GET "+aiDelegations+"/{id}/approval_grants", s.authenticated(listRead(s, s.cfg.AI.ApprovalGrantsOf, "delegation_id",
 		"approval_grants")))
-	mux.Handle("GET /api/brant/v1/ai/approval_grants/{id}", s.authenticated(read(s, s.cfg.AI.GetApprovalGrant, okView[approvalgrant.Grant])))
-	mux.Handle("GET /api/brant/v1/ai/proposals/{id}", s.authenticated(read(s, s.cfg.AI.GetProposal, proposalOf)))
+	mux.Handle("GET "+aiGrants+"/{id}", s.authenticated(read(s, s.cfg.AI.GetApprovalGrant, okView[approvalgrant.Grant])))
+	mux.Handle("GET "+aiProposals+"/{id}", s.authenticated(read(s, s.cfg.AI.GetProposal, proposalOf)))
 	mux.Handle("GET /api/brant/v1/ai/tasks/{id}/model_calls", s.authenticated(s.modelCalls))
-	mux.Handle("GET /api/brant/v1/ai/execution_bundles/{id}/{sha256}", s.authenticated(s.executionBundle))
+	mux.Handle("GET "+aiBundlePath, s.authenticated(s.executionBundle))
 	mux.Handle("POST "+StepPath, s.authenticated(s.taskStep))
 }
 
 // aiReads are the AI layer's read routes in the OpenAPI document.
 var aiReads = []readRoute{
-	{"/api/brant/v1/ai/delegations/{id}", "ai.delegation.get", "ai",
+	{aiDelegations + "/{id}", "ai.delegation.get", "ai",
 		"A delegation: initiator, AI agent, task, capabilities, autonomy, expiry, status and revocation (ai.delegation.get)", []string{"id"}, false},
-	{"/api/brant/v1/ai/delegations/{id}/approval_grants", "ai.approval_grant.list", "ai",
+	{aiDelegations + "/{id}/approval_grants", "ai.approval_grant.list", "ai",
 		"The approval grants issued under a delegation, each with the command, request hash, object and version it binds, its expiry and its use (ai.approval_grant.get)", []string{"id"}, false},
-	{"/api/brant/v1/ai/approval_grants/{id}", "ai.approval_grant.get", "ai",
+	{aiGrants + "/{id}", "ai.approval_grant.get", "ai",
 		"An approval grant: the call it binds (command, request hash, object and version), its expiry, issuer, status and the key of the call that used it (ai.approval_grant.get)", []string{"id"}, false},
-	{"/api/brant/v1/ai/proposals/{id}", "ai.proposal.get", "ai",
+	{aiProposals + "/{id}", "ai.proposal.get", "ai",
 		"The request an AI agent proposed and a person is asked to approve with an approval grant: the command, the arguments of the request as the agent made them (without the idempotency key), its hash, the object and version a grant binds, the delegation, the status (pending, sending, sent, refused, void) and, once settled, the refusal's code and path or the TSK action that committed it (ai.proposal.get)", []string{"id"}, false},
 	{"/api/brant/v1/ai/tasks/{id}/model_calls", "ai.model_call.list", "ai",
 		"The model and tool calls of a task in order: reservation, outcome, the model ID as returned, prompt/input/output hashes, tokens, latency, cost, the action a tool call ran and, for a refused tool call, the code, the request path and the refusing context's static reason; a call of unknown outcome has no cost and states its cause, the charge assumed for it (its reservation), the basis, the rule and when; a model call states until when its runner settles it (ai.model_call.list; no prompt or output content)", []string{"id"}, false},
-	{"/api/brant/v1/ai/execution_bundles/{id}/{sha256}", "ai.execution_bundle.get", "ai",
+	{aiBundlePath, "ai.execution_bundle.get", "ai",
 		"A recorded ExecutionBundle by its ID and the SHA-256 of its canonical JSON, with that canonical document (ai.execution_bundle.get)", []string{"id", "sha256"}, false},
 }
 
@@ -150,7 +166,7 @@ type proposalView struct {
 	ObjectID      string          `json:"object_id"`
 	ObjectVersion int64           `json:"object_version"`
 	Arguments     json.RawMessage `json:"arguments"`
-	Status        string          `json:"status"`
+	Status        string          `json:"status" enum:"pending,sending,sent,refused,void"`
 	RowVersion    int64           `json:"row_version"`
 	Attempts      int             `json:"attempts"`
 	Sends         int             `json:"sends"`
@@ -189,6 +205,57 @@ func moneyOf(m kernel.Money) moneyView {
 	return moneyView{Currency: m.Currency().Code(), MinorUnits: m.Currency().MinorUnits(), Amount: m.Amount()}
 }
 
+// taskBudgets is the answer of GET /api/brant/v1/ai/task_budgets.
+type taskBudgets struct {
+	Budgets []taskBudget
+}
+
+// taskBudget is what a task has used of its budget (executionevidence.Spend). Its cost is in three
+// parts that are never mixed: settled, the known cost of the calls whose outcome is known; assumed, the
+// reservations of the unknown_calls, charged by assumption; open, the reservations of the calls not
+// settled yet. total is what counts against max_cost, which is absent when the budget caps no cost.
+type taskBudget struct {
+	TaskID        string
+	Source        string `enum:"task,runner"`
+	MaxModelCalls int
+	MaxRetries    int
+	MaxCost       *moneyView
+	ModelCalls    int
+	ToolCalls     int
+	Retries       int
+	UnknownCalls  int
+	Settled       moneyView
+	Assumed       moneyView
+	Open          moneyView
+	Total         moneyView
+	Tokens        int64
+}
+
+// taskBudgets answers GET /api/brant/v1/ai/task_budgets?task_id=<id>[&task_id=<id>...].
+func (s *server) taskBudgets(w http.ResponseWriter, r *http.Request) {
+	ids, err := repeatedParam(r, "task_id")
+	var spends []executionevidence.TaskSpend
+	if err == nil {
+		spends, err = s.cfg.AI.TaskBudgets(r.Context(), ids)
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var out taskBudgets
+	for _, t := range spends {
+		b := taskBudget{TaskID: t.TaskID, Source: t.Limits.Source, MaxModelCalls: t.Limits.MaxModelCalls, MaxRetries: t.Limits.MaxRetries,
+			ModelCalls: t.ModelCalls, ToolCalls: t.ToolCalls, Retries: t.Retries, UnknownCalls: t.UnknownCalls, Settled: moneyOf(t.Settled),
+			Assumed: moneyOf(t.Assumed), Open: moneyOf(t.Open), Total: moneyOf(t.Total()), Tokens: t.Tokens}
+		if t.Limits.MaxCost != nil {
+			m := moneyOf(*t.Limits.MaxCost)
+			b.MaxCost = &m
+		}
+		out.Budgets = append(out.Budgets, b)
+	}
+	writeJSON(w, http.StatusOK, okView(out))
+}
+
 // callView is one model or tool call of a task (executionevidence.Call).
 //
 // Cost is the call's known cost and is absent for a call of unknown outcome. Such a call (state
@@ -204,9 +271,9 @@ func moneyOf(m kernel.Money) moneyView {
 type callView struct {
 	CallID         string     `json:"call_id"`
 	Seq            int        `json:"seq"`
-	Kind           string     `json:"kind"`
+	Kind           string     `json:"kind" enum:"model,tool"`
 	Retry          bool       `json:"retry"`
-	State          string     `json:"state"`
+	State          string     `json:"state" enum:"reserved,succeeded,failed,unavailable,unknown,waiting"`
 	ActorID        string     `json:"actor_id"`
 	TaskVersion    int64      `json:"task_version"`
 	BundleID       string     `json:"bundle_id"`
@@ -232,7 +299,7 @@ type callView struct {
 	RefusalReason  string     `json:"refusal_reason,omitempty"`
 	Cost           *moneyView `json:"cost,omitempty"`
 	SettledAt      string     `json:"settled_at,omitempty"`
-	UnknownCause   string     `json:"unknown_cause,omitempty"`
+	UnknownCause   string     `json:"unknown_cause,omitempty" enum:"timeout,stop,incomplete_answer,interrupted,not_recorded"`
 	AssumedCharge  *moneyView `json:"assumed_charge,omitempty"`
 	ChargeBasis    string     `json:"charge_basis,omitempty"`
 	ChargeRule     string     `json:"charge_rule,omitempty"`
@@ -277,6 +344,18 @@ func (s *server) modelCalls(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task_id": r.PathValue("id"), "calls": out})
 }
 
+// aiBundlePath is the read of a recorded ExecutionBundle.
+const aiBundlePath = "/api/brant/v1/ai/execution_bundles/{id}/{sha256}"
+
+// bundleView is a recorded ExecutionBundle as its read shows it, members in alphabetical order: bundle
+// is the canonical JSON as it was hashed, never encoded again, so its SHA-256 is sha256.
+type bundleView struct {
+	Bundle   json.RawMessage `json:"bundle"`
+	BundleID string          `json:"bundle_id"`
+	OK       bool            `json:"ok"`
+	SHA256   string          `json:"sha256"`
+}
+
 // executionBundle answers GET /api/brant/v1/ai/execution_bundles/<bundle_id>/<sha256>: the bundle's
 // canonical JSON, whose SHA-256 is the one in the path.
 func (s *server) executionBundle(w http.ResponseWriter, r *http.Request) {
@@ -290,6 +369,5 @@ func (s *server) executionBundle(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "bundle_id": b.BundleID, "sha256": executionevidence.SHA256Hex(doc),
-		"bundle": json.RawMessage(doc)})
+	writeJSON(w, http.StatusOK, bundleView{Bundle: doc, BundleID: b.BundleID, OK: true, SHA256: executionevidence.SHA256Hex(doc)})
 }

@@ -50,6 +50,15 @@ func (m Measurement) Volume() kernel.Decimal {
 	return total
 }
 
+// GrossKG returns the total gross weight in kilograms, exactly.
+func (m Measurement) GrossKG() kernel.Decimal {
+	total := kernel.DecimalFromInt(0)
+	for _, p := range m.Packages {
+		total = total.Add(p.GrossKG.Mul(kernel.DecimalFromInt(p.Count)))
+	}
+	return total
+}
+
 // Check applies the rules of measurement.record_verified and of every later use at instant now: a
 // measurement observed after now is not a verified fact; package IDs and their lines once; counts
 // positive; dimensions and weights positive with at most 6 fractional digits, each axis at most
@@ -72,7 +81,6 @@ func (m Measurement) Check(now time.Time) error {
 		return fail(CodeCalculationLimitExceeded, m.Path+"/packages", "A measurement has at most 1000 package lines")
 	}
 	ids := make([]string, len(m.Packages))
-	weight := kernel.DecimalFromInt(0)
 	for i, p := range m.Packages {
 		ids[i] = p.ID
 		if p.Count < 1 {
@@ -104,13 +112,12 @@ func (m Measurement) Check(now time.Time) error {
 		if err := unique(p.LineIDs, p.Path+"/line_ids"); err != nil {
 			return err
 		}
-		weight = weight.Add(p.GrossKG.Mul(kernel.DecimalFromInt(p.Count)))
 	}
 	if i := repeated(ids); i >= 0 {
 		return fail(kernel.CodeDuplicateLineID, m.Packages[i].Path+"/id", "")
 	}
 	volume := m.Volume()
-	if weight.Cmp(maxMeasureTotal) > 0 || volume.Cmp(maxMeasureTotal) > 0 {
+	if m.GrossKG().Cmp(maxMeasureTotal) > 0 || volume.Cmp(maxMeasureTotal) > 0 {
 		return fail(CodeCalculationLimitExceeded, m.Path+"/packages", "A measurement totals at most 1000000000 kg and m³")
 	}
 	if m.HasDeclaredVolume {

@@ -12,8 +12,9 @@
 //     Gateway.Tools offers the model only what the delegation allows; model.Port is the model;
 //   - the HTTP routes (unit C3): GrantDelegation, RevokeDelegation, IssueApprovalGrant,
 //     RevokeApprovalGrant (human-only), GetDelegation, GetApprovalGrant, ApprovalGrantsOf
-//     (ai.read), GetProposal (ai.read: the request an approval grant is asked for), Audit (ai.audit),
-//     AuditRejected;
+//     (ai.read), GetProposal (ai.read: the request an approval grant is asked for), the lists of
+//     these three, of the AI accounts and of the tasks' budgets (ai.read; lists.go), Audit
+//     (ai.audit), AuditRejected;
 //   - bootstrap: New with its own *bentopg.DB, capability.Q01Registry over the composed contexts and
 //     WithTasks (TSK and the owning contexts' request identities); Runner for brant-worker -agent;
 //   - the task-step route (unit C3): RunStep, the execution entry of a person's step on a task;
@@ -59,6 +60,7 @@ func Rules() []authorization.Rule {
 	rules := append(policy.Rules(), approvalgrant.Rules()...)
 	rules = append(rules, evidenceRules()...)
 	rules = append(rules, proposal.Rules()...)
+	rules = append(rules, listRules()...)
 	return append(rules, authorization.Rule{Command: CommandAudit, Permission: PermissionAudit,
 		ActorKinds: []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI, kernel.ActorSystem}})
 }
@@ -222,6 +224,11 @@ func (l *Layer) ApprovalGrantsOf(ctx context.Context, delegationID string) ([]ap
 // Audit returns the AI layer's audit trail of the caller's scope (ai.audit).
 func (l *Layer) Audit(ctx context.Context) ([]kernel.AuditEntry, error) {
 	return l.ledger.Audit(ctx, CommandAudit)
+}
+
+// AuditPage returns a page of that trail, most recently recorded first.
+func (l *Layer) AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error) {
+	return l.ledger.AuditPage(ctx, CommandAudit, q)
 }
 
 // AuditRejected records a request an inbound adapter refused before it reached the AI layer.

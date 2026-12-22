@@ -206,7 +206,7 @@ type ProgrammeCommands interface {
 // file.
 type ProgrammeListVersion struct {
 	ListCode       string
-	Jurisdiction   string
+	Jurisdiction   string `enum:"CN,UN,foreign"`
 	Version        string
 	SourceName     string
 	SourceURL      string
@@ -228,7 +228,7 @@ type ProgrammeListVersion struct {
 type Programme struct {
 	ProgrammeID string
 	Name        string
-	Measure     string
+	Measure     string `enum:"embargo,arms_embargo,sanctions,export_control"`
 	Countries   []string
 	Scope       string
 	Regions     []string
@@ -252,7 +252,7 @@ func (p Programme) RegionsOf(country string) []string {
 // first.
 type ProgrammeListView struct {
 	ListCode       string
-	Jurisdiction   string
+	Jurisdiction   string `enum:"CN,UN,foreign"`
 	CurrentVersion string
 	RowVersion     int64
 	Versions       []ProgrammeListVersion

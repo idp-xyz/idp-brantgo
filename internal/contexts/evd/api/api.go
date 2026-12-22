@@ -341,6 +341,8 @@ type Queries interface {
 	ResolveSources(ctx context.Context, ids []string) (map[string]SourceRef, error)
 	// Audit returns EVD's audit trail of the caller's scope.
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 func schema(path string) error { return kernel.Reject(kernel.CodeSchemaInvalid, path, "") }

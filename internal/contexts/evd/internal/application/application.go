@@ -51,6 +51,9 @@ func Rules() []authorization.Rule {
 		// The formal-file consumer's command (formal.go): its system actor only (R65, WBS S4-06c).
 		{Command: api.CommandRegisterFormalFile, Permission: api.CommandRegisterFormalFile, ActorKinds: []kernel.ActorKind{kernel.ActorSystem}},
 		{Command: CommandGetFormalFile, Permission: PermissionRead, ActorKinds: anyActor},
+		// The lists (lists.go).
+		{Command: api.CommandListSources, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListFiles, Permission: PermissionRead, ActorKinds: anyActor},
 	}...)
 }
 
@@ -397,6 +400,11 @@ func (s Service) ResolveSources(ctx context.Context, ids []string) (map[string]a
 // Audit returns EVD's audit trail.
 func (s Service) Audit(ctx context.Context) ([]kernel.AuditEntry, error) {
 	return s.Ledger.Audit(ctx, CommandAudit)
+}
+
+// AuditPage returns a page of that trail, most recently recorded first.
+func (s Service) AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error) {
+	return s.Ledger.AuditPage(ctx, CommandAudit, q)
 }
 
 // AuditRejected records a request an inbound adapter refused before it became a command.

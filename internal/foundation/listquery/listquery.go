@@ -34,6 +34,28 @@ func (w *Where) Arg(v any) string {
 // Add adds a clause.
 func (w *Where) Add(clause string) { w.clauses = append(w.clauses, clause) }
 
+// Is adds that column holds value, when the filter is set.
+func (w *Where) Is(column, value string) {
+	if value != "" {
+		w.Add(column + " = " + w.Arg(value))
+	}
+}
+
+// During adds the bounds of a period on column that are set, UTC timestamps the query's contract accepted
+// (kernel.ListPeriod): from is included, until is not. A period that is not valid keeps nothing.
+func (w *Where) During(column, from, until string) {
+	f, u, err := kernel.ListPeriod(from, until)
+	if err != nil {
+		w.Add("false")
+	}
+	if f != nil {
+		w.Add(column + " >= " + w.Arg(*f))
+	}
+	if u != nil {
+		w.Add(column + " < " + w.Arg(*u))
+	}
+}
+
 // SQL returns the clauses joined by AND.
 func (w *Where) SQL() string { return strings.Join(w.clauses, " AND ") }
 
@@ -76,9 +98,12 @@ func (w *Where) After(s Sight, at, id string) {
 	}
 }
 
-// Contains adds a case-insensitive search for text in any of columns. The text is matched
-// literally: its %, _ and \ are escaped.
+// Contains adds a case-insensitive search for text in any of columns, when there is a text to
+// search for. The text is matched literally: its %, _ and \ are escaped.
 func (w *Where) Contains(text string, columns ...string) {
+	if text == "" {
+		return
+	}
 	pattern := w.Arg("%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%")
 	parts := make([]string, len(columns))
 	for i, c := range columns {

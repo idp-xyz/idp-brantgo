@@ -196,7 +196,7 @@ const (
 // SupplyConditionRef is SupplyConditionRef v1: a supply condition and the exact revision a
 // downstream fact adopted.
 type SupplyConditionRef struct {
-	Kind     string `json:"kind"` // supplier_offer, purchase_terms or logistics_offer
+	Kind     string `json:"kind" enum:"supplier_offer,purchase_terms,logistics_offer"` // supplier_offer, purchase_terms or logistics_offer
 	ID       string `json:"id"`
 	Revision int64  `json:"revision"`
 }
@@ -535,7 +535,7 @@ type Act struct {
 type SupplierRfqView struct {
 	SupplierRfqID string
 	Number        string
-	Status        string
+	Status        string `enum:"draft,issued,closed"`
 	RowVersion    int64
 	ContentHash   string
 	Data          SupplierRfq
@@ -550,7 +550,7 @@ type SupplierRfqView struct {
 // is set. Sealed revisions never change their content.
 type RevisionView struct {
 	Revision     int64
-	Status       string
+	Status       string `enum:"draft,active,superseded,withdrawn,retired,discarded"`
 	BaseRevision int64  // the sealed revision a revise copied; 0 for a first draft
 	ContentHash  string // SHA-256 of the revision's canonical content
 	Offer        *SupplierOffer
@@ -566,7 +566,7 @@ type RevisionView struct {
 
 // ConditionView is a supply condition and all its revisions, oldest first.
 type ConditionView struct {
-	Kind            string
+	Kind            string `enum:"supplier_offer,purchase_terms,logistics_offer"`
 	ID              string
 	RootVersion     int64
 	WorkingRevision int64 // 0: no draft
@@ -615,12 +615,16 @@ type Queries interface {
 	ListSupplierRfqs(ctx context.Context, q SupplierRfqQuery) (SupplierRfqPage, error)
 	ListOffers(ctx context.Context, q OfferQuery) (OfferPage, error)
 	ListPurchaseTerms(ctx context.Context, q PurchaseTermsQuery) (PurchaseTermsPage, error)
+	// ListLogisticsOffers does the same for logistics offers, audited as logistics_offer.list.
+	ListLogisticsOffers(ctx context.Context, q LogisticsOfferQuery) (LogisticsOfferPage, error)
 	// ResolveSupplyConditions answers SupplyConditionRef v1 lookups of downstream contexts at
 	// instant at. It needs no permission beyond an active grant; references that do not exist in
 	// the caller's company or data scope, and drafts, are absent. Ask before opening your own
 	// transaction; inside it, use SupplyConditionGuard v1.
 	ResolveSupplyConditions(ctx context.Context, refs []SupplyConditionRef, at time.Time) (map[SupplyConditionRef]ResolvedSupplyCondition, error)
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 // ValidateRefs checks the references of a lookup: at most MaxLookup, each well formed, none twice.

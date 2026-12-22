@@ -32,6 +32,7 @@ var (
 	_ api.SampleCommands      = (*Module)(nil)
 	_ api.SampleQueries       = (*Module)(nil)
 	_ api.StyleLookups        = (*Module)(nil)
+	_ api.ListQueries         = (*Module)(nil)
 	_ api.Auditor             = (*Module)(nil)
 )
 

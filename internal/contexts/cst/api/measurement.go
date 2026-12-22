@@ -31,7 +31,7 @@ type Package struct {
 // ("2026-10-22T08:00:00Z"); DeclaredVolumeM3, when given, must equal the volume derived from the
 // packages at 6 digits HALF_UP. EstimateReason is required for an estimate and refused otherwise.
 type MeasurementData struct {
-	Kind             string
+	Kind             string `enum:"measured,estimated"`
 	ObservedAt       string
 	Packages         []Package
 	DeclaredVolumeM3 string
@@ -153,7 +153,7 @@ func (d MeasurementData) validate(p string) error {
 // MeasurementRevisionView is one revision of a measurement snapshot; its content never changes.
 type MeasurementRevisionView struct {
 	Revision       int64
-	Status         string
+	Status         string `enum:"active,superseded,withdrawn"`
 	ContentHash    string
 	Data           MeasurementData
 	LineIDs        []string // the distinct RFQ lines its packages hold, sorted

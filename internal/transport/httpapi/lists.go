@@ -1,15 +1,21 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"reflect"
 	"slices"
 	"strconv"
 
+	"go.idp.xyz/idp-brant/internal/ai"
+	"go.idp.xyz/idp-brant/internal/ai/approvalgrant"
+	"go.idp.xyz/idp-brant/internal/ai/policy"
+	"go.idp.xyz/idp-brant/internal/ai/proposal"
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
+	crmapi "go.idp.xyz/idp-brant/internal/contexts/crm/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
@@ -24,7 +30,10 @@ import (
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
+	"go.idp.xyz/idp-brant/internal/foundation/accounts"
+	"go.idp.xyz/idp-brant/internal/foundation/messaging"
 	"go.idp.xyz/idp-brant/internal/kernel"
+	refapi "go.idp.xyz/idp-brant/internal/reference/api"
 )
 
 // The list reads (S7-06 read models): GET /api/brant/v1/<bc>/<objects>[?<filter>=][&after=][&limit=].
@@ -85,6 +94,8 @@ type listRoute struct {
 	page     reflect.Type
 	repeated string
 	max      int
+	// unpaged says that the read is one answer, not a page: it takes no after and no limit.
+	unpaged bool
 	// enums names the values of the filters that take one of a closed set, times the filters that
 	// are UTC timestamps and days those that are dates (YYYY-MM-DD): the document states them for a
 	// client's generated types. A route that names none is described as before.
@@ -105,7 +116,7 @@ var listRoutes = map[string]listRoute{
 	"/api/brant/v1/sup/purchase_terms":  {filters: []string{"supplier_id", "status"}, page: reflect.TypeFor[supapi.PurchaseTermsPage]()},
 	"/api/brant/v1/inq/rfqs":            {filters: []string{"status", "customer_id", "number"}, page: reflect.TypeFor[inqapi.RfqPage]()},
 	"/api/brant/v1/trd/quotes":          {filters: []string{"status", "customer_id", "rfq_id"}, flags: []string{"awaiting_response", "active_expired", "awaiting_decision"}, page: reflect.TypeFor[trdapi.QuotePage]()},
-	"/api/brant/v1/trd/orders":          {filters: []string{"status", "quote_id", "order_number"}, flags: []string{"open_review"}, page: reflect.TypeFor[trdapi.OrderPage]()},
+	"/api/brant/v1/trd/orders":          {filters: []string{"status", "quote_id", "customer_id", "order_number"}, flags: []string{"open_review"}, page: reflect.TypeFor[trdapi.OrderPage]()},
 	"/api/brant/v1/trd/customer_responses": {filters: []string{"quote_id", "classification"}, flags: []string{"unverified"},
 		page: reflect.TypeFor[trdapi.ResponsePage]()},
 	"/api/brant/v1/trd/rfq_coverage": {repeated: "rfq_id", max: trdapi.MaxCoverageRfqs, page: reflect.TypeFor[trdapi.RfqCoverage]()},
@@ -230,10 +241,62 @@ var listRoutes = map[string]listRoute{
 		enums: map[string][]string{"status": stlapi.ReservationStatuses}, times: period},
 	stlDecisions: {filters: []string{"party_id", "order_id", "status", "from", "until", "q"}, page: reflect.TypeFor[stlapi.DecisionPage](),
 		enums: map[string][]string{"status": stlapi.DecisionStatuses}, times: period},
-	stlOrderResults: {filters: []string{"order_id", "status", "from", "until", "q"}, page: reflect.TypeFor[stlapi.OrderResultPage](),
-		enums: map[string][]string{"status": stlapi.OrderResultStatuses}, times: period},
+	stlOrderResults: {filters: []string{"order_id", "status", "from", "until", "q"}, flags: []string{"figures"},
+		page: reflect.TypeFor[stlapi.OrderResultPage](), enums: map[string][]string{"status": stlapi.OrderResultStatuses}, times: period},
 	stlGLExports: {filters: []string{"status", "from", "until", "q"}, page: reflect.TypeFor[stlapi.GLExportPage](),
 		enums: map[string][]string{"status": stlapi.GLExportStatuses}, times: period},
+
+	// The reads the web workbench still lacked (S7-06, second half; owner 2026-12-22).
+	auditPath: {filters: []string{"actor_id", "object_id", "command", "outcome", "correlation_id", "from", "until"},
+		page: reflect.TypeFor[auditPage](), enums: map[string][]string{"outcome": kernel.AuditOutcomes}, times: period},
+	crmLeads: {filters: []string{"status", "owner_id", "q"}, page: reflect.TypeFor[crmapi.LeadPage](),
+		enums: map[string][]string{"status": crmapi.LeadStatuses}},
+	crmOpportunities: {filters: []string{"stage", "lead_id", "customer_id", "owner_id", "q"}, page: reflect.TypeFor[crmapi.OpportunityPage](),
+		enums: map[string][]string{"stage": crmapi.Stages}},
+	crmFollowUps: {filters: []string{"lead_id", "opportunity_id"}, page: reflect.TypeFor[crmapi.FollowUpPage]()},
+	evdSources: {filters: []string{"kind", "provider", "file_id", "q", "from", "until"}, page: reflect.TypeFor[evdapi.SourcePage](),
+		enums: map[string][]string{"kind": evdapi.SourceKinds}, times: period},
+	evdFiles: {filters: []string{"mime_type", "origin", "q", "from", "until"}, page: reflect.TypeFor[evdapi.FilePage](),
+		enums: map[string][]string{"mime_type": evdapi.MimeTypes, "origin": evdapi.FileOrigins}, times: period},
+	supLogisticsOffers: {filters: []string{"supplier_id", "status", "q"}, page: reflect.TypeFor[supapi.LogisticsOfferPage](),
+		enums: map[string][]string{"status": supapi.LogisticsOfferStatuses}},
+	cstMeasurements: {filters: []string{"status", "kind", "line_id", "q"}, page: reflect.TypeFor[cstapi.MeasurementPage](),
+		enums: map[string][]string{"status": cstapi.MeasurementStatuses, "kind": cstapi.MeasurementKinds}},
+	cstAttestations: {filters: []string{"source_id", "verdict"}, page: reflect.TypeFor[cstapi.AttestationPage](),
+		enums: map[string][]string{"verdict": cstapi.AttestationVerdicts}},
+	catProfiles: {filters: []string{"sku_id", "status", "q"}, page: reflect.TypeFor[catapi.DeclarationProfilePage](),
+		enums: map[string][]string{"status": catapi.DeclarationProfileStatuses}},
+	catMappings: {filters: []string{"party_id", "sku_id", "status", "q"}, page: reflect.TypeFor[catapi.ItemCodeMappingPage](),
+		enums: map[string][]string{"status": catapi.ItemCodeMappingStatuses}},
+	refScreeningLists: {filters: []string{"q"}, page: reflect.TypeFor[refapi.ListPage]()},
+	refProgrammeLists: {filters: []string{"q"}, page: reflect.TypeFor[refapi.ProgrammeListPage]()},
+	stkModule:         {unpaged: true, page: reflect.TypeFor[stkapi.SettingView]()},
+	stkBalances: {filters: []string{"sku_id", "location_id", "batch_id", "custody_kind", "q"}, flags: []string{"available"},
+		page: reflect.TypeFor[stkapi.BalancePage](), enums: map[string][]string{"custody_kind": stkapi.CustodyKinds}},
+	stkReservations: {filters: []string{"status", "sku_id", "order_id", "q"}, page: reflect.TypeFor[stkapi.ReservationPage](),
+		enums: map[string][]string{"status": stkapi.ReservationStatuses}},
+	mfgModule: {unpaged: true, page: reflect.TypeFor[mfgapi.SettingView]()},
+	mfgPlans: {filters: []string{"status", "order_id", "factory_id", "q"}, page: reflect.TypeFor[mfgapi.PlanPage](),
+		enums: map[string][]string{"status": mfgapi.PlanStatuses}},
+	stlOrderAccounts: {filters: []string{"party_id", "order_id", "status", "q"}, flags: []string{"open"},
+		page: reflect.TypeFor[stlapi.OrderAccountPage](), enums: map[string][]string{"status": stlapi.OrderAccountStatuses}},
+	stlPlanReviews: {filters: []string{"status", "order_id"}, page: reflect.TypeFor[stlapi.PaymentPlanReviewPage](),
+		enums: map[string][]string{"status": stlapi.PaymentPlanReviewStatuses}},
+	stlReceivableAging: {unpaged: true, filters: []string{"as_of", "counterparty_id"}, page: reflect.TypeFor[stlapi.AgingView](), times: []string{"as_of"}},
+	stlPayableAging:    {unpaged: true, filters: []string{"as_of", "counterparty_id"}, page: reflect.TypeFor[stlapi.AgingView](), times: []string{"as_of"}},
+	stlMarginSummary:   {unpaged: true, filters: []string{"from", "until", "customer_id"}, page: reflect.TypeFor[stlapi.MarginSummary](), times: period},
+	aiDelegations: {filters: []string{"task_id", "agent_id", "initiator_id", "state"}, page: reflect.TypeFor[policy.DelegationPage](),
+		enums: map[string][]string{"state": policy.DelegationStates}},
+	aiGrants: {filters: []string{"delegation_id", "task_id", "state"}, page: reflect.TypeFor[approvalgrant.GrantPage](),
+		enums: map[string][]string{"state": approvalgrant.GrantStates}},
+	aiProposals: {filters: []string{"task_id", "delegation_id", "status", "command"}, page: reflect.TypeFor[proposal.Page](),
+		enums: map[string][]string{"status": proposal.Statuses}},
+	aiAgents:  {unpaged: true, page: reflect.TypeFor[ai.Agents]()},
+	aiBudgets: {repeated: "task_id", max: ai.MaxBudgetTasks, page: reflect.TypeFor[taskBudgets]()},
+	authAccounts: {filters: []string{"kind", "active", "role", "q"}, page: reflect.TypeFor[accounts.Page](),
+		enums: map[string][]string{"kind": accounts.Kinds, "active": accounts.Activity}},
+	authRoles:      {unpaged: true, page: reflect.TypeFor[accounts.Roles]()},
+	msgDeadLetters: {filters: []string{"source", "type"}, flags: []string{"replayed"}, page: reflect.TypeFor[messaging.LetterPage]()},
 }
 
 // period are the filters that bound a period, and duePeriod those that bound the due instant of an installment.
@@ -244,7 +307,42 @@ var (
 
 // params is listParams for the route at path, flags included.
 func (l listRoute) params(r *http.Request) (map[string]string, int, error) {
+	if q := r.URL.Query(); l.unpaged {
+		for _, k := range []string{"after", "limit"} {
+			if q.Has(k) {
+				return nil, 0, kernel.Reject(kernel.CodeSchemaInvalid, "/"+k, "unknown query parameter")
+			}
+		}
+	}
 	return listParams(r, append(append([]string{}, l.filters...), l.flags...)...)
+}
+
+// listOf answers the list read at path: ask makes the context's query of the route's parameters — a flag is "true" or
+// empty, any other value of it is refused here — and list asks the context.
+func listOf[Q, P any](s *server, path string, ask func(p map[string]string, limit int) Q, list func(context.Context, Q) (P, error)) http.Handler {
+	route := listRoutes[path]
+	return s.authenticated(func(w http.ResponseWriter, r *http.Request) {
+		p, limit, err := route.params(r)
+		for _, f := range route.flags {
+			if err == nil {
+				_, err = flag(p, f)
+			}
+		}
+		if err == nil {
+			var page P
+			if page, err = list(r.Context(), ask(p, limit)); err == nil {
+				writeJSON(w, http.StatusOK, okView(page))
+				return
+			}
+		}
+		s.fail(w, r, err)
+	})
+}
+
+// one answers the read at path that takes no parameter.
+func one[P any](s *server, path string, get func(context.Context) (P, error)) http.Handler {
+	return listOf(s, path, func(map[string]string, int) struct{} { return struct{}{} },
+		func(ctx context.Context, _ struct{}) (P, error) { return get(ctx) })
 }
 
 func (s *server) listRfqs(w http.ResponseWriter, r *http.Request) {
@@ -369,7 +467,7 @@ func (s *server) listOrders(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil {
 		var page trdapi.OrderPage
-		if page, err = s.cfg.TRD.ListOrders(r.Context(), trdapi.OrderListQuery{Status: p["status"], QuoteID: p["quote_id"], OrderNumber: p["order_number"],
+		if page, err = s.cfg.TRD.ListOrders(r.Context(), trdapi.OrderListQuery{Status: p["status"], QuoteID: p["quote_id"], CustomerID: p["customer_id"], OrderNumber: p["order_number"],
 			OpenReview: open, After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return

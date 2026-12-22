@@ -175,8 +175,8 @@ func (q StatementListQuery) Period() (from, until *time.Time) {
 type StatementSummary struct {
 	StatementID    string
 	Number         string
-	Kind           string
-	Status         string
+	Kind           string `enum:"sales,purchase"`
+	Status         string `enum:"confirmed,reversed"`
 	Version        int64
 	CounterpartyID string
 	OrderID        string
@@ -245,9 +245,9 @@ func (q BalanceListQuery) DuePeriod() (from, until *time.Time) {
 type InstallmentSummary struct {
 	Seq            int
 	StageID        string
-	Trigger        string
+	Trigger        string `enum:"order_confirmed,before_shipment,after_shipment,after_invoice"`
 	Days           int
-	ReleaseControl string
+	ReleaseControl string `enum:"documents"`
 	AmountMinor    string
 	DueAt          time.Time
 }
@@ -260,8 +260,8 @@ type InstallmentSummary struct {
 type ReceivableSummary struct {
 	StatementID    string
 	Number         string
-	Kind           string
-	Status         string
+	Kind           string `enum:"receivable"`
+	Status         string `enum:"confirmed,reversed"`
 	CounterpartyID string
 	OrderID        string
 	OrderRevision  int64
@@ -296,8 +296,8 @@ type PayableInstallmentSummary struct {
 type PayableSummary struct {
 	StatementID    string
 	Number         string
-	Kind           string
-	Status         string
+	Kind           string `enum:"payable"`
+	Status         string `enum:"confirmed,reversed"`
 	CounterpartyID string
 	OrderIDs       []string
 	CommitmentIDs  []string
@@ -362,9 +362,9 @@ func (q FundRecordListQuery) Period() (from, until *time.Time) {
 type FundRecordSummary struct {
 	FundRecordID       string
 	Number             string
-	Kind               string
-	Direction          string
-	Status             string
+	Kind               string `enum:"receipt,non_goods,payment,refund,returned_remittance,fx_conversion"`
+	Direction          string `enum:"in,out"`
+	Status             string `enum:"recorded,difference_resolved,reversed"`
 	Version            int64
 	CounterpartyID     string
 	Currency           string
@@ -433,8 +433,8 @@ func (q CreditNoteListQuery) Period() (from, until *time.Time) {
 type CreditNoteSummary struct {
 	CreditNoteID   string
 	Number         string
-	CreditKind     string `json:"kind"`
-	Status         string
+	CreditKind     string `json:"kind" enum:"price_allowance,return,claim"`
+	Status         string `enum:"requested,confirmed,rejected"`
 	Version        int64
 	StatementID    string
 	OrderID        string
@@ -503,7 +503,7 @@ func (q ChargeListQuery) Period() (from, until *time.Time) {
 type ChargeSummary struct {
 	ChargeID          string
 	Number            string
-	Status            string
+	Status            string `enum:"estimated,pending,confirmed"`
 	Version           int64
 	Source            ChargeSource
 	EstimateReference string
@@ -512,7 +512,7 @@ type ChargeSummary struct {
 	MinorUnits        int
 	EstimateMinor     string
 	AmountMinor       string
-	CostComponent     string
+	CostComponent     string `enum:"pre_carriage,export_clearance,main_carriage,insurance,other"`
 	Recharged         bool
 	OccurredOn        string
 	AnalysisOn        string

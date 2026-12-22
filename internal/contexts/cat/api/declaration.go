@@ -91,7 +91,7 @@ type OriginBasis struct {
 // with ListReference, the control list and entry it falls under (absent when not controlled). It is
 // a classification, not a trade compliance conclusion, which CNX decides.
 type ExportControlClassification struct {
-	Status        string
+	Status        string `enum:"not_controlled,controlled"`
 	ListReference string
 	Basis         string
 	SourceIDs     []string
@@ -402,7 +402,7 @@ func (r ResolvedDeclarationProfile) Check(path string) error {
 // revisions never change.
 type DeclarationProfileRevision struct {
 	Revision    int64
-	Status      string // draft, verified or superseded
+	Status      string `enum:"draft,verified,superseded"`
 	ContentHash string
 	DeclarationProfile
 	SavedBy      kernel.ActorRef // the last editor

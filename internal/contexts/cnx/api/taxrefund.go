@@ -344,7 +344,7 @@ type PolicyBindingView struct {
 	PolicyID     string
 	Revision     int64
 	ContentHash  string
-	RefundMethod string
+	RefundMethod string `enum:"exempt_credit_refund,exempt_refund,exempt,taxable,not_applicable"`
 	ValidFrom    time.Time
 	ValidUntil   time.Time // zero: open-ended
 }
@@ -381,13 +381,13 @@ type TaxAllocationView struct {
 	ExportQuantity    string
 	ExportUnit        string
 	PurchaseInvoiceID string
-	InvoiceKind       string
+	InvoiceKind       string `enum:"special_vat,ordinary_vat,digital_special,digital_ordinary"`
 	InvoiceNumber     string
 	LineNo            int
-	Purpose           string
+	Purpose           string `enum:"export_refund,export_exemption"`
 	Quantity          string
 	Unit              string
-	Status            string
+	Status            string `enum:"standing,review,replaced,released"`
 	Replaces          string
 	ReplacedBy        string
 	AllocatedBy       kernel.ActorRef
@@ -398,8 +398,8 @@ type TaxAllocationView struct {
 // TaxResultView is a recorded stage with what it rests on.
 type TaxResultView struct {
 	ResultID          string
-	Stage             string
-	From              string
+	Stage             string `enum:"expected,planned,submitted,approved,received,rejected,converted_to_exemption,unknown,not_received,evidence_rolled_back"`
+	From              string `enum:"opening,expected,planned,submitted,approved,received,rejected,converted_to_exemption,unknown,not_received"`
 	CurrencyCode      string
 	MinorUnits        *int // of CurrencyCode, the digits of the minor units the result states; absent with it (review of ui-reads-c)
 	AmountMinor       string
@@ -451,10 +451,10 @@ type RebindingView struct {
 	CaseVersion    int64
 	FromRevision   int64
 	FromHash       string
-	FromMethod     string
+	FromMethod     string `enum:"exempt_credit_refund,exempt_refund,exempt,taxable,not_applicable"`
 	ToRevision     int64
 	ToHash         string
-	ToMethod       string
+	ToMethod       string `enum:"exempt_credit_refund,exempt_refund,exempt,taxable,not_applicable"`
 	Reason         string
 	ReboundBy      kernel.ActorRef
 	AuthorityEpoch int64
@@ -476,7 +476,7 @@ type TaxCaseView struct {
 	PolicyAt         *PolicyAtView
 	PolicySuperseded bool
 	Rebindings       []RebindingView
-	Status           string
+	Status           string `enum:"expected,planned,submitted,approved,received,rejected,converted_to_exemption,unknown,not_received"`
 	RowVersion       int64
 	Allocations      []TaxAllocationView
 	Results          []TaxResultView
@@ -493,10 +493,10 @@ type TaxCaseSummary struct {
 	CaseID         string
 	ExportLotID    string
 	Attempt        int
-	Status         string
+	Status         string `enum:"expected,planned,submitted,approved,received,rejected,converted_to_exemption,unknown,not_received"`
 	PolicyID       string
 	PolicyRevision int64
-	RefundMethod   string
+	RefundMethod   string `enum:"exempt_credit_refund,exempt_refund,exempt,taxable,not_applicable"`
 	RowVersion     int64
 	OpenedAt       time.Time
 }

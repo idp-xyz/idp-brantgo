@@ -282,7 +282,7 @@ type DeliveryLineView struct {
 // mean the step has not happened.
 type DeliveryVersionView struct {
 	Version             int64
-	Status              string
+	Status              string `enum:"recorded,verified,rejected,superseded"`
 	HandoverPlace       string
 	HandedOverAt        time.Time
 	SupplierReference   string
@@ -293,7 +293,7 @@ type DeliveryVersionView struct {
 	RecordedBy          kernel.ActorRef
 	RecordedAt          time.Time
 	RecordEpoch         int64
-	Decision            string
+	Decision            string `enum:"verify,reject"`
 	DecidedBy           kernel.ActorRef
 	DecidedAt           time.Time
 	DecideEpoch         int64
@@ -315,7 +315,7 @@ type DeliveryVersionView struct {
 type DeliveryView struct {
 	DeliveryID      string
 	Number          string
-	Status          string
+	Status          string `enum:"recorded,verified,rejected"`
 	RowVersion      int64
 	CommitmentID    string
 	PONumber        string
@@ -345,7 +345,7 @@ type CommitmentLineDeliveries struct {
 // purchase order number, the standing of each of its lines and the deliveries by delivery ID.
 type CommitmentDeliveriesView struct {
 	CommitmentID string
-	Status       string
+	Status       string `enum:"requested,approved,rejected,revoked,issued,confirmed,cancelled"`
 	PONumber     string
 	OrderID      string
 	SupplierID   string

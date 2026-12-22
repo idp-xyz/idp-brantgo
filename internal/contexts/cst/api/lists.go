@@ -51,10 +51,10 @@ type ContextSummary struct {
 	ContextID      string
 	RootVersion    int64
 	LastRevision   int64
-	Status         string
+	Status         string `enum:"working,active,superseded,withdrawn,discarded"`
 	ActiveRevision int64
 	RfqID          string
-	ContextKind    string
+	ContextKind    string `enum:"actual,what_if"`
 	Lines          int
 	OwnerActorID   string
 	UpdatedAt      time.Time
@@ -99,12 +99,12 @@ func (q ScenarioListQuery) Validate() error {
 type ScenarioSummary struct {
 	ScenarioID      string
 	RootVersion     int64
-	Status          string
+	Status          string `enum:"draft,frozen"`
 	ContextID       string
 	ContextRevision int64
 	RfqID           string
 	LastEvaluation  int64
-	SourcingMode    string
+	SourcingMode    string `enum:"full_package,cut_make_trim"`
 	CostBomID       string
 	CostBomRevision int64
 	SnapshotID      string
@@ -170,7 +170,7 @@ type SnapshotSummary struct {
 	ResultHash             string
 	Currency               string
 	TotalMinor             string
-	SourcingMode           string
+	SourcingMode           string `enum:"full_package,cut_make_trim"`
 	CostBomID              string
 	CostBomRevision        *int64
 	SupersedesSnapshotID   string
@@ -219,8 +219,8 @@ func (q CostBOMListQuery) Validate() error {
 // revisions. ActiveRevision is the verified revision, 0 when none is.
 type CostBOMSummary struct {
 	BomID           string
-	Status          string
-	DocumentProfile string
+	Status          string `enum:"draft,verified,withdrawn"`
+	DocumentProfile string `enum:"generic,apparel"`
 	BaseSizeCode    string
 	ItemID          string
 	SkuID           string
@@ -281,6 +281,94 @@ type SubstitutionPage struct {
 	Next          string
 }
 
+// MeasurementStatuses are the statuses the latest revision of a measurement can have: a superseded revision is never
+// the latest.
+var MeasurementStatuses = []string{StatusActive, StatusWithdrawn}
+
+// MeasurementKinds are the kinds of a measurement.
+var MeasurementKinds = []string{MeasurementMeasured, MeasurementEstimated}
+
+// MeasurementListQuery asks for a page of measurements, most recently changed first. Status and Kind are those of the
+// latest revision, and LineID keeps the measurements whose latest revision has packages with goods of the RFQ line: a
+// measurement names lines, not an RFQ and not a SKU. Search keeps those whose ID contains the text.
+type MeasurementListQuery struct {
+	Status string
+	Kind   string
+	LineID string
+	Search string
+	After  string
+	Limit  int
+}
+
+// Validate checks the closed contract.
+func (q MeasurementListQuery) Validate() error {
+	return kernel.CheckList(q.After, q.Limit, kernel.Filter(q.Status, "/status", kernel.OneOf(MeasurementStatuses...)),
+		kernel.Filter(q.Kind, "/kind", kernel.OneOf(MeasurementKinds...)), kernel.Filter(q.LineID, "/line_id", kernel.ValidIdentifier),
+		kernel.Filter(q.Search, "/q", kernel.ValidSearchText))
+}
+
+// MeasurementSummary is one measurement of a list with what its latest revision (LastRevision) states: Packages counts
+// its packages, VolumeM3 and GrossKG are their exact totals, LineIDs the RFQ lines they hold. ActiveRevision is the
+// revision in force, 0 when none is. The packages and the evidence are in measurement.get.
+type MeasurementSummary struct {
+	MeasurementID  string
+	RootVersion    int64
+	LastRevision   int64
+	Status         string `enum:"active,withdrawn"`
+	ActiveRevision int64
+	Kind           string `enum:"measured,estimated"`
+	ObservedAt     time.Time
+	Packages       int64
+	VolumeM3       string
+	GrossKG        string
+	LineIDs        []string
+	RecordedBy     kernel.ActorRef
+	RecordedAt     time.Time
+	OwnerActorID   string
+	UpdatedAt      time.Time
+}
+
+// MeasurementPage is a page of a MeasurementListQuery. Next is the After of the following page, empty on the last.
+type MeasurementPage struct {
+	Measurements []MeasurementSummary
+	Next         string
+}
+
+// AttestationVerdicts are the verdicts of a source attestation.
+var AttestationVerdicts = []string{VerdictAttested, VerdictDenied}
+
+// AttestationListQuery asks for a page of source attestations, most recently recorded first: an attestation never
+// changes. SourceID keeps those of one source.
+type AttestationListQuery struct {
+	SourceID string
+	Verdict  string
+	After    string
+	Limit    int
+}
+
+// Validate checks the closed contract.
+func (q AttestationListQuery) Validate() error {
+	return kernel.CheckList(q.After, q.Limit, kernel.Filter(q.SourceID, "/source_id", kernel.ValidIdentifier),
+		kernel.Filter(q.Verdict, "/verdict", kernel.OneOf(AttestationVerdicts...)))
+}
+
+// AttestationSummary is one attestation of a list: who said what of which source, why and when. Its evidence is in
+// source_attestation.get.
+type AttestationSummary struct {
+	AttestationID string
+	SourceID      string
+	Verdict       string `enum:"attested,denied"`
+	Reason        string
+	AttestedBy    kernel.ActorRef
+	AttestedAt    time.Time
+}
+
+// AttestationPage is a page of an AttestationListQuery. Next is the After of the following page, empty on the last.
+type AttestationPage struct {
+	Attestations []AttestationSummary
+	Next         string
+}
+
 func paging(after string, limit int) error {
 	if _, field := kernel.ListPosition(after, limit); field != "" {
 		return schema("/" + field)
@@ -302,4 +390,8 @@ type ListQueries interface {
 	ListCostBOMs(ctx context.Context, q CostBOMListQuery) (CostBOMPage, error)
 	// ListSubstitutions is audited as cost_bom.substitution.list.
 	ListSubstitutions(ctx context.Context, q SubstitutionListQuery) (SubstitutionPage, error)
+	// ListMeasurements is audited as measurement.list.
+	ListMeasurements(ctx context.Context, q MeasurementListQuery) (MeasurementPage, error)
+	// ListAttestations is audited as source_attestation.list.
+	ListAttestations(ctx context.Context, q AttestationListQuery) (AttestationPage, error)
 }

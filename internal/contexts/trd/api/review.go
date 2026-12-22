@@ -302,7 +302,7 @@ type ReviewView struct {
 	TargetCommand           string
 	ExpectedActiveRevision  int64 // replace only
 	MarginExceptionRequired bool
-	Status                  string
+	Status                  string `enum:"open,approved,returned,rejected,cancelled"`
 	RequestedBy             kernel.ActorRef
 	RequestedAt             time.Time
 	DecidedBy               kernel.ActorRef // zero while open
@@ -327,7 +327,7 @@ type ApprovalView struct {
 	ExpiresAt              time.Time
 	Reason                 string
 	Evidence               []Evidence
-	Effectivity            string
+	Effectivity            string `enum:"valid,revoked"`
 	EffectivityVersion     int64
 	RevokedBy              kernel.ActorRef
 	RevokedAt              time.Time

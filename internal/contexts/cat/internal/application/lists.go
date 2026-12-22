@@ -128,3 +128,25 @@ func (s Service) ListSampleApprovals(ctx context.Context, q api.SampleApprovalQu
 	}
 	return out, nil
 }
+
+// PageDeclarationProfiles returns a page of the company's declaration profiles, audited as declaration_profile.list.
+func (s Service) PageDeclarationProfiles(ctx context.Context, q api.DeclarationProfileQuery) (api.DeclarationProfilePage, error) {
+	rows, next, err := listquery.Page(ctx, s.Ledger, api.CommandListDeclarationProfiles, q.Validate(), q.After, q.Limit,
+		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]api.DeclarationProfileEntry, error) {
+			return postgres.PageDeclarationProfiles(ctx, exec, scope(ctx), q, sight)
+		}, func(p api.DeclarationProfileEntry) kernel.ListCursor {
+			return kernel.ListCursor{At: p.UpdatedAt, ID: p.ProfileID}
+		})
+	return api.DeclarationProfilePage{Profiles: rows, Next: next}, err
+}
+
+// ListItemCodeMappings returns a page of the company's item code mappings, audited as item_code_mapping.list.
+func (s Service) ListItemCodeMappings(ctx context.Context, q api.ItemCodeMappingQuery) (api.ItemCodeMappingPage, error) {
+	rows, next, err := listquery.Page(ctx, s.Ledger, api.CommandListItemCodeMappings, q.Validate(), q.After, q.Limit,
+		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]api.ItemCodeMappingSummary, error) {
+			return postgres.ListItemCodeMappings(ctx, exec, scope(ctx), q, sight)
+		}, func(m api.ItemCodeMappingSummary) kernel.ListCursor {
+			return kernel.ListCursor{At: m.UpdatedAt, ID: m.MappingID}
+		})
+	return api.ItemCodeMappingPage{Mappings: rows, Next: next}, err
+}

@@ -10,10 +10,13 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
-const selectGrant = `SELECT grant_id, delegation_id, agent_id, task_id, command, request_hash, object_type, object_id,
+// grantColumns are the columns scanGrant reads.
+const grantColumns = `grant_id, delegation_id, agent_id, task_id, command, request_hash, object_type, object_id,
 	object_version, expires_at, status, row_version, issuer_id, coalesce(owner_team_id, ''), issued_epoch, issued_at,
 	coalesce(used_key, ''), coalesce(used_by_id, ''), coalesce(used_epoch, 0), used_at, coalesce(revoked_by_id, ''), revoked_at,
-	coalesce(revoke_reason, '')
+	coalesce(revoke_reason, '')`
+
+const selectGrant = `SELECT ` + grantColumns + `
 	FROM brant_ai.approval_grant WHERE tenant_id = $1 AND company_id = $2`
 
 // Load reads grant id of scope through exec; nil when there is none.

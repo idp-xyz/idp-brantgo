@@ -126,10 +126,10 @@ func listPeriod(from, until string) (f, u *time.Time, field string) {
 type ShipmentSummary struct {
 	ShipmentID      string
 	Number          string
-	DocumentProfile string
-	Status          string
+	DocumentProfile string `enum:"generic,apparel"`
+	Status          string `enum:"prepared,confirmed,cancelled"`
 	RowVersion      int64
-	Route           string
+	Route           string `enum:"supplier_direct,stock"`
 	OrderID         string
 	OrderRevision   int64
 	CustomerID      string
@@ -211,9 +211,9 @@ func (q DocumentSetListQuery) Period() (from, until *time.Time) {
 // DocumentSummary is a draft or issued version of a set's document in a list: a kind has at most one
 // of each, and superseded versions are left to the read by ID. IssuedAt is empty for a draft.
 type DocumentSummary struct {
-	DocumentKind string
+	DocumentKind string `enum:"commercial_invoice,packing_list,bill_of_lading,certificate_of_origin,insurance_policy"`
 	Version      int64
-	Status       string
+	Status       string `enum:"draft,issued"`
 	Number       string
 	PreparedAt   time.Time
 	IssuedAt     time.Time
@@ -225,11 +225,11 @@ type DocumentSummary struct {
 // reconciliation: the read by ID judges it. CreatedAt is the order of the list.
 type DocumentSetSummary struct {
 	DocumentSetID  string
-	Status         string
+	Status         string `enum:"draft,issued"`
 	RowVersion     int64
 	ShipmentID     string
 	ShipmentNumber string
-	ShipmentStatus string
+	ShipmentStatus string `enum:"prepared,confirmed,cancelled"`
 	OrderID        string
 	OrderRevision  int64
 	CustomerID     string
@@ -301,8 +301,8 @@ type ReleaseSummary struct {
 	ReleaseID      string
 	ShipmentID     string
 	ShipmentNumber string
-	Scope          string
-	Status         string
+	Scope          string `enum:"shipment,documents"`
+	Status         string `enum:"blocked,granted,consumed"`
 	RowVersion     int64
 	OrderID        string
 	OrderRevision  int64
@@ -380,8 +380,8 @@ type ShipmentReviewSummary struct {
 	ReviewID        string
 	OrderID         string
 	OrderRevision   int64
-	Cause           string
-	Status          string
+	Cause           string `enum:"order_amended,order_cancelled,order_remainder_closed"`
+	Status          string `enum:"open,settled,superseded"`
 	RowVersion      int64
 	ResponsibleRole string
 	ItemCount       int64

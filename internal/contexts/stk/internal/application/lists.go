@@ -104,3 +104,26 @@ func (s Service) ListMovementPage(ctx context.Context, q api.MovementListQuery) 
 	}
 	return out, nil
 }
+
+// ListBalances returns a page of the balances the actor sees, audited as stock.balance.list. Like the other reads it
+// answers whether the company has enabled STK or not.
+func (s Service) ListBalances(ctx context.Context, q api.BalanceListQuery) (api.BalancePage, error) {
+	rows, next, err := listquery.Page(ctx, s.Ledger, api.CommandListBalances, q.Validate(), q.After, q.Limit,
+		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]api.BalanceSummary, error) {
+			return postgres.ListBalances(ctx, exec, scope(ctx), q, sight)
+		}, func(b api.BalanceSummary) kernel.ListCursor {
+			return postgres.BalanceCursor(api.BalanceKey{SkuID: b.SkuID, LocationID: b.LocationID, BatchID: b.BatchID, CustodyKind: b.CustodyKind}, b.UpdatedAt)
+		})
+	return api.BalancePage{Balances: rows, Next: next}, err
+}
+
+// ListReservations returns a page of the reservations the actor sees, audited as reservation.list.
+func (s Service) ListReservations(ctx context.Context, q api.ReservationListQuery) (api.ReservationPage, error) {
+	rows, next, err := listquery.Page(ctx, s.Ledger, api.CommandListReservations, q.Validate(), q.After, q.Limit,
+		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]api.ReservationSummary, error) {
+			return postgres.ListReservations(ctx, exec, scope(ctx), q, sight)
+		}, func(r api.ReservationSummary) kernel.ListCursor {
+			return kernel.ListCursor{At: r.UpdatedAt, ID: r.ReservationID}
+		})
+	return api.ReservationPage{Reservations: rows, Next: next}, err
+}

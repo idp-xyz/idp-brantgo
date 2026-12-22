@@ -154,9 +154,9 @@ type DispositionReceipt struct {
 type DispositionView struct {
 	DispositionID  string
 	OrderLineID    string
-	Status         string
+	Status         string `enum:"requested,approved,rejected"`
 	RowVersion     int64
-	Disposition    string
+	Disposition    string `enum:"return_to_supplier,write_off,hold_for_reuse"`
 	Quantity       string
 	UnitID         string
 	UnitRevision   int64
@@ -165,7 +165,7 @@ type DispositionView struct {
 	RequestedBy    kernel.ActorRef
 	RequestedAt    time.Time
 	RequestEpoch   int64
-	Decision       string
+	Decision       string `enum:"approve,reject"`
 	DecidedBy      kernel.ActorRef
 	DecidedAt      time.Time
 	DecideEpoch    int64

@@ -147,7 +147,7 @@ func TestRdCreditAndResultReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		p := documentProbe(t, w.platform, w.tenant, "treasury.1")
 		route := api + "/stl/order_results"
 		for _, query := range []string{"", "?order_id=" + order + "&status=reviewed&from=" + at(closed) + "&until=" + at(closed.Add(time.Second)) +
-			"&q=" + url.QueryEscape(order[1:]), "?status=settled", "?q=nothing", "?limit=1"} {
+			"&q=" + url.QueryEscape(order[1:]), "?status=settled", "?q=nothing", "?limit=1", "?figures=true"} {
 			out := p.get(route, route+query)
 			if query == "" {
 				e := scEntry(out, "order_results", 0)
@@ -161,8 +161,10 @@ func TestRdCreditAndResultReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			}
 		}
 		// BRC-001's process has one order, so no page of it has a next (paging is checked in process,
-		// TestRdOrderResultListFollowsTheReadByID, and at the transport, TestCreditAndResultListRoutes).
-		if got := p.unmet(route); !slices.Equal(got, []string{"next"}) {
+		// TestRdOrderResultListFollowsTheReadByID, and at the transport, TestCreditAndResultListRoutes); its figures lack
+		// nothing and are not refused.
+		if got := p.unmet(route); !slices.Equal(got, []string{"next", "order_results[].figures.confirmed.gaps", "order_results[].figures.executing.gaps",
+			"order_results[].figures.forecast.gaps", "order_results[].figures_refused"}) {
 			t.Errorf("GET %s: no entry held %q", route, got)
 		}
 		scReadsAnswerBut(t, p, map[string][]string{api + "/stl/orders/{id}/result": {api + "/stl/orders/" + order + "/result"}}, rdResultUnreached)

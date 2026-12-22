@@ -77,6 +77,13 @@ func TestTaskListFollowsTheTaskVisibility(t *testing.T) {
 	if got := ids(list(w.alice, api.TaskQuery{Lifecycle: api.StateRunning})); len(got) != 0 {
 		t.Fatalf("running %v", got)
 	}
+	named := []string{"task.ai", "task.manual", "task.none"}
+	if got := ids(list(w.alice, api.TaskQuery{TaskIDs: named})); !slices.Equal(got, []string{"task.manual", "task.ai"}) {
+		t.Fatalf("of the tasks named %v", got)
+	}
+	if got := ids(list(w.agent, api.TaskQuery{TaskIDs: named})); !slices.Equal(got, []string{"task.ai"}) {
+		t.Fatalf("of the tasks named the agent sees %v", got)
+	}
 
 	// A write moves the task to the front; pages of two cover the list once.
 	w.must(w.m.ScopeTask(w.sys, api.ScopeTask{IdempotencyKey: w.key(), TaskID: "task.ai", ExpectedVersion: 1}))
@@ -90,7 +97,8 @@ func TestTaskListFollowsTheTaskVisibility(t *testing.T) {
 		t.Fatalf("scoped %+v", first.Tasks[0])
 	}
 
-	for _, bad := range []api.TaskQuery{{Lifecycle: "open"}, {ControlMode: "auto"}, {After: "not-a-cursor"}, {Limit: kernel.MaxListPage + 1}} {
+	for _, bad := range []api.TaskQuery{{Lifecycle: "open"}, {ControlMode: "auto"}, {After: "not-a-cursor"}, {Limit: kernel.MaxListPage + 1},
+		{TaskIDs: []string{"task.ai", ""}}, {TaskIDs: make([]string, kernel.MaxListPage+1)}} {
 		if _, err := w.m.ListTasks(w.alice, bad); code(err) != kernel.CodeSchemaInvalid {
 			t.Fatalf("%+v: %v", bad, err)
 		}

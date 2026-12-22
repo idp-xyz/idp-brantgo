@@ -13,6 +13,7 @@ import (
 // the last entry of the previous page, nil for the first.
 type ListFilter struct {
 	Lifecycle, ControlMode, RfqID, QuoteID string
+	TaskIDs                                []string // nil: any task
 	DataScope, ActorID, Team               string
 	After                                  *kernel.ListCursor
 	Limit                                  int
@@ -46,10 +47,11 @@ func List(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f List
 		  AND ($7 = 'company' OR owner_id = $8 OR initiator_id = $8 OR agent_id = $8
 		       OR ($7 = 'team' AND $9 <> '' AND owner_team_id = $9))
 		  AND ($10::timestamptz IS NULL OR (updated_at, task_id) < ($10::timestamptz, $11))
+		  AND ($13::text[] IS NULL OR task_id = ANY($13::text[]))
 		ORDER BY updated_at DESC, task_id DESC
 		LIMIT $12`,
 		string(scope.Tenant), string(scope.Company), f.Lifecycle, f.ControlMode, f.RfqID, f.QuoteID, f.DataScope, f.ActorID, f.Team,
-		afterAt, afterID, f.Limit)
+		afterAt, afterID, f.Limit, f.TaskIDs)
 	if err != nil {
 		return nil, err
 	}

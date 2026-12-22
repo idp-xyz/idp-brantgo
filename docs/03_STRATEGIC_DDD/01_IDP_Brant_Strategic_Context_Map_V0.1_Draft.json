@@ -164,6 +164,12 @@
           "audited": true
         },
         {
+          "name": "cat.item_code_mapping.list",
+          "route": "GET /api/brant/v1/cat/item_code_mappings",
+          "permission": "cat.read",
+          "audited": true
+        },
+        {
           "name": "cat.item.get",
           "route": "GET /api/brant/v1/cat/items/{id}",
           "permission": "cat.read",
@@ -184,6 +190,12 @@
         {
           "name": "cat.declaration_profile.list",
           "route": "GET /api/brant/v1/cat/skus/{id}/declaration_profiles",
+          "permission": "cat.read",
+          "audited": true
+        },
+        {
+          "name": "cat.declaration_profile.page",
+          "route": "GET /api/brant/v1/cat/declaration_profiles",
           "permission": "cat.read",
           "audited": true
         },
@@ -415,8 +427,20 @@
           "audited": true
         },
         {
+          "name": "evd.file.list",
+          "route": "GET /api/brant/v1/evd/files",
+          "permission": "evd.read",
+          "audited": true
+        },
+        {
           "name": "evd.source.get",
           "route": "GET /api/brant/v1/evd/sources/{id}",
+          "permission": "evd.read",
+          "audited": true
+        },
+        {
+          "name": "evd.source.list",
+          "route": "GET /api/brant/v1/evd/sources",
           "permission": "evd.read",
           "audited": true
         },
@@ -537,6 +561,12 @@
         {
           "name": "sup.logistics_offer.get",
           "route": "GET /api/brant/v1/sup/logistics_offers/{id}",
+          "permission": "sup.read",
+          "audited": true
+        },
+        {
+          "name": "sup.logistics_offer.list",
+          "route": "GET /api/brant/v1/sup/logistics_offers",
           "permission": "sup.read",
           "audited": true
         },
@@ -667,8 +697,20 @@
           "audited": true
         },
         {
+          "name": "cst.measurement.list",
+          "route": "GET /api/brant/v1/cst/measurements",
+          "permission": "cst.read",
+          "audited": true
+        },
+        {
           "name": "cst.source_attestation.get",
           "route": "GET /api/brant/v1/cst/source_attestations/{id}",
+          "permission": "cst.read",
+          "audited": true
+        },
+        {
+          "name": "cst.source_attestation.list",
+          "route": "GET /api/brant/v1/cst/source_attestations",
           "permission": "cst.read",
           "audited": true
         },
@@ -1045,6 +1087,12 @@
           "audited": true
         },
         {
+          "name": "pur.allocation_review.page",
+          "route": "GET /api/brant/v1/pur/allocation_reviews",
+          "permission": "pur.read",
+          "audited": true
+        },
+        {
           "name": "pur.allocation_review.list",
           "route": "GET /api/brant/v1/pur/orders/{id}/allocation_reviews",
           "permission": "pur.read",
@@ -1053,6 +1101,12 @@
         {
           "name": "pur.demand_allocation.get",
           "route": "GET /api/brant/v1/pur/orders/{id}/allocations",
+          "permission": "pur.read",
+          "audited": true
+        },
+        {
+          "name": "pur.demand_allocation.coverage",
+          "route": "GET /api/brant/v1/pur/order_coverage",
           "permission": "pur.read",
           "audited": true
         },
@@ -1179,6 +1233,18 @@
         {
           "name": "mfg.collaboration_plan.get",
           "route": "GET /api/brant/v1/mfg/collaboration_plans/{id}",
+          "permission": "mfg.read",
+          "audited": true
+        },
+        {
+          "name": "mfg.collaboration_plan.list",
+          "route": "GET /api/brant/v1/mfg/collaboration_plans",
+          "permission": "mfg.read",
+          "audited": true
+        },
+        {
+          "name": "mfg.setting.get",
+          "route": "GET /api/brant/v1/mfg/module",
           "permission": "mfg.read",
           "audited": true
         }
@@ -1313,6 +1379,30 @@
           "route": "GET /api/brant/v1/stk/balances/{sku_id}/{location_id}/{batch_id}/{custody_kind}",
           "permission": "stk.read",
           "audited": true
+        },
+        {
+          "name": "stk.stock_balance.list",
+          "route": "GET /api/brant/v1/stk/balances",
+          "permission": "stk.read",
+          "audited": true
+        },
+        {
+          "name": "stk.stock_reservation.list",
+          "route": "GET /api/brant/v1/stk/reservations",
+          "permission": "stk.read",
+          "audited": true
+        },
+        {
+          "name": "stk.stock_reservation.get",
+          "route": "GET /api/brant/v1/stk/reservations/{id}",
+          "permission": "stk.read",
+          "audited": true
+        },
+        {
+          "name": "stk.setting.get",
+          "route": "GET /api/brant/v1/stk/module",
+          "permission": "stk.read",
+          "audited": true
         }
       ],
       "invariants": [],
@@ -1416,8 +1506,26 @@
           "audited": true
         },
         {
+          "name": "ful.export_lot.list",
+          "route": "GET /api/brant/v1/ful/shipments/{id}/export_lots",
+          "permission": "ful.read",
+          "audited": true
+        },
+        {
           "name": "ful.milestone_plan.get",
           "route": "GET /api/brant/v1/ful/milestone_plans/{id}",
+          "permission": "ful.read",
+          "audited": true
+        },
+        {
+          "name": "ful.milestone_plan.order",
+          "route": "GET /api/brant/v1/ful/orders/{id}/milestone_plan",
+          "permission": "ful.read",
+          "audited": true
+        },
+        {
+          "name": "ful.milestone_plan.shipment",
+          "route": "GET /api/brant/v1/ful/shipments/{id}/milestone_plan",
           "permission": "ful.read",
           "audited": true
         },
@@ -1436,6 +1544,12 @@
         {
           "name": "ful.shipment_review.get",
           "route": "GET /api/brant/v1/ful/shipment_reviews/{id}",
+          "permission": "ful.read",
+          "audited": true
+        },
+        {
+          "name": "ful.shipment_review.page",
+          "route": "GET /api/brant/v1/ful/shipment_reviews",
           "permission": "ful.read",
           "audited": true
         },
@@ -1628,8 +1742,20 @@
           "audited": true
         },
         {
+          "name": "stl.order_account.list",
+          "route": "GET /api/brant/v1/stl/order_accounts",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
           "name": "stl.payment_plan_review.list",
           "route": "GET /api/brant/v1/stl/order_accounts/{id}/payment_plan_reviews",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.payment_plan_review.page",
+          "route": "GET /api/brant/v1/stl/payment_plan_reviews",
           "permission": "stl.read",
           "audited": true
         },
@@ -1676,8 +1802,20 @@
           "audited": true
         },
         {
+          "name": "stl.receivable.aging",
+          "route": "GET /api/brant/v1/stl/receivable_aging",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
           "name": "stl.payable.list",
           "route": "GET /api/brant/v1/stl/payables",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.payable.aging",
+          "route": "GET /api/brant/v1/stl/payable_aging",
           "permission": "stl.read",
           "audited": true
         },
@@ -1738,6 +1876,12 @@
         {
           "name": "stl.order_result.list",
           "route": "GET /api/brant/v1/stl/order_results",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.order_result.summary",
+          "route": "GET /api/brant/v1/stl/margin_summary",
           "permission": "stl.read",
           "audited": true
         },
@@ -2026,7 +2170,38 @@
       "facts": [
         "OpportunityAdvanced"
       ],
-      "queries": [],
+      "queries": [
+        {
+          "name": "crm.lead.list",
+          "route": "GET /api/brant/v1/crm/leads",
+          "permission": "crm.read",
+          "audited": true
+        },
+        {
+          "name": "crm.lead.get",
+          "route": "GET /api/brant/v1/crm/leads/{id}",
+          "permission": "crm.read",
+          "audited": true
+        },
+        {
+          "name": "crm.opportunity.list",
+          "route": "GET /api/brant/v1/crm/opportunities",
+          "permission": "crm.read",
+          "audited": true
+        },
+        {
+          "name": "crm.opportunity.get",
+          "route": "GET /api/brant/v1/crm/opportunities/{id}",
+          "permission": "crm.read",
+          "audited": true
+        },
+        {
+          "name": "crm.follow_up.list",
+          "route": "GET /api/brant/v1/crm/follow_ups",
+          "permission": "crm.read",
+          "audited": true
+        }
+      ],
       "invariants": [],
       "boundary": "交易只保留来源关联；CRM 跟进任务不是 BusinessTask。",
       "decision": "crm.trade.bridge 只保存来源引用，不反向成为交易依赖。 S6（2026-11-20，S6-D04）：Lead（lead.capture）、Opportunity（阶段 qualified、proposal、negotiation、won、lost、abandoned）与 FollowUp（follow_up.record，挂在 Opportunity，不是 TSK 的 BusinessTask）。R40 OpportunityRef v1 可选挂在询价草稿：opportunity_id 省略时不进入请求哈希，Q01 与既有询价不变；CRM 开启且给出标识时，INQ 在事务前校验。关闭开关是 bootstrap 的 DisableCRM／WithoutCRM，以及 httpapi 与 inq 的可空 CRM；关闭后核心交易链不依赖 CRM（BC-AT24），给出商机标识返回 DEPENDENCY_NOT_SUPPORTED，人工 POST CRM 命令返回 UNSUPPORTED_CONTRACT，未注册的 GET 返回 NOT_FOUND，AI POST 返回 PERMISSION_DENIED。R1 不含客户指派与公海。",
@@ -2581,8 +2756,8 @@
       "frm": "POL",
       "to": "STL",
       "pattern": "OHS / Published Language",
-      "fact": "币种、汇率（credit、settlement 用途）、银行账户、费用分类与信用政策；结算单据的正式编号（S7-12 第 4 批：客户与供应商对账单在确认时、收款单与付款单在登记时、贷项通知、费用单与应付调整在确认时，按公司该类型在用的规则取号，命令不选规则；对账单的类型由对账单的种类定，收付款单的类型由资金的方向定）；总账科目映射与入账汇率（S7-08）",
-      "contract": "ConfigRef v1＋ConfigGuard v1（credit_policy；fx_rate 用途 credit、settlement；S7-08：gl_posting_profile）、ConfigAt v1（S7-08：fx_rate 用途 gl_booking 在导出期间最后一刻适用的修订，事务前读取，不加锁）、NumberIssue v1（sales_statement、purchase_statement、credit_note、fund_receipt、fund_payment、charge、payable_adjustment 编号；number.issue 以执行命令的人的身份、在 STL 事务之前调用，业务引用是单据 ID，不加锁）",
+      "fact": "币种、汇率（credit、settlement 用途）、银行账户、费用分类与信用政策；结算单据的正式编号（S7-12 第 4 批：客户与供应商对账单在确认时、收款单与付款单在登记时、贷项通知、费用单与应付调整在确认时，按公司该类型在用的规则取号，命令不选规则；对账单的类型由对账单的种类定，收付款单的类型由资金的方向定）；总账科目映射与入账汇率（S7-08）；公司档案的时区（S7-06：账龄的日与经营结果汇总的月按公司日历计）",
+      "contract": "ConfigRef v1＋ConfigGuard v1（credit_policy；fx_rate 用途 credit、settlement；S7-08：gl_posting_profile）、ConfigAt v1（S7-08：fx_rate 用途 gl_booking 在导出期间最后一刻适用的修订，事务前读取，不加锁；S7-06：company_profile 读取时在用的公司档案，只取时区，STL 事务之前读取，不加锁；没有在用的档案时账龄与汇总答 REFERENCE_INVALID）、NumberIssue v1（sales_statement、purchase_statement、credit_note、fund_receipt、fund_payment、charge、payable_adjustment 编号；number.issue 以执行命令的人的身份、在 STL 事务之前调用，业务引用是单据 ID，不加锁）",
       "authority": "POL",
       "risk": "报价汇率被用于银行结汇",
       "contractStatus": "DESIGN",
@@ -4330,6 +4505,12 @@
           "audited": true
         },
         {
+          "name": "ref.country_programme_list.list",
+          "route": "GET /api/brant/v1/ref/country_programme_lists",
+          "permission": "ref.read",
+          "audited": true
+        },
+        {
           "name": "ref.country_programme_list_version.get",
           "route": "GET /api/brant/v1/ref/country_programme_lists/{id}/versions/{version}",
           "permission": "ref.read",
@@ -4338,6 +4519,12 @@
         {
           "name": "ref.screening_list.get",
           "route": "GET /api/brant/v1/ref/screening_lists/{id}",
+          "permission": "ref.read",
+          "audited": true
+        },
+        {
+          "name": "ref.screening_list.list",
+          "route": "GET /api/brant/v1/ref/screening_lists",
           "permission": "ref.read",
           "audited": true
         },
@@ -4366,6 +4553,12 @@
           "audited": true
         },
         {
+          "name": "ai.delegation.list",
+          "route": "GET /api/brant/v1/ai/delegations",
+          "permission": "ai.read",
+          "audited": true
+        },
+        {
           "name": "ai.approval_grant.list",
           "route": "GET /api/brant/v1/ai/delegations/{id}/approval_grants",
           "permission": "ai.read",
@@ -4378,8 +4571,20 @@
           "audited": true
         },
         {
+          "name": "ai.approval_grant.page",
+          "route": "GET /api/brant/v1/ai/approval_grants",
+          "permission": "ai.read",
+          "audited": true
+        },
+        {
           "name": "ai.proposal.get",
           "route": "GET /api/brant/v1/ai/proposals/{id}",
+          "permission": "ai.read",
+          "audited": true
+        },
+        {
+          "name": "ai.proposal.list",
+          "route": "GET /api/brant/v1/ai/proposals",
           "permission": "ai.read",
           "audited": true
         },
@@ -4392,6 +4597,18 @@
         {
           "name": "ai.execution_bundle.get",
           "route": "GET /api/brant/v1/ai/execution_bundles/{id}/{sha256}",
+          "permission": "ai.read",
+          "audited": true
+        },
+        {
+          "name": "ai.agent.list",
+          "route": "GET /api/brant/v1/ai/agents",
+          "permission": "ai.read",
+          "audited": true
+        },
+        {
+          "name": "ai.task_budget.list",
+          "route": "GET /api/brant/v1/ai/task_budgets",
           "permission": "ai.read",
           "audited": true
         }
@@ -4430,9 +4647,39 @@
           "route": "GET /api/brant/v1/auth/permissions",
           "permission": "—（任何有效授权，只答调用者本人）",
           "audited": false
+        },
+        {
+          "name": "auth.account.list",
+          "route": "GET /api/brant/v1/auth/accounts",
+          "permission": "auth.read",
+          "audited": true
+        },
+        {
+          "name": "auth.role.list",
+          "route": "GET /api/brant/v1/auth/roles",
+          "permission": "auth.read",
+          "audited": true
         }
       ],
-      "note": "S7-06 登记（档案 V1.36，2026-12-22）：授权底座不是限界上下文，也不是任何关系的上游，不发布事件；在此登记它唯一的读取路由，使读取目录与 OpenAPI 候选一致。读取不收参数，只回答调用者自己的权限、数据范围与团队；不涉及公司的业务记录，所以不记审计；没有有效授权是 PERMISSION_DENIED。"
+      "note": "S7-06 登记（档案 V1.36，2026-12-22）：授权底座不是限界上下文，也不是任何关系的上游，不发布事件；在此登记它唯一的读取路由，使读取目录与 OpenAPI 候选一致。读取不收参数，只回答调用者自己的权限、数据范围与团队；不涉及公司的业务记录，所以不记审计；没有有效授权是 PERMISSION_DENIED。 S7-06 补录（网页工作台的读取）：另有两条读取，公司的账号（auth.account.list）与账号可以担任的岗位（auth.role.list），权限 auth.read，人工专属，记入平台自身的审计 brant_auth.audit_event；这份审计经通用路由 GET /api/brant/v1/{bc}/audit（bc 为 auth，权限 auth.read）读取。"
+    },
+    {
+      "id": "MSG",
+      "name": "消息底座",
+      "package": "internal/foundation/messaging",
+      "schema": "brant_msg",
+      "source": "—",
+      "events": [],
+      "commands": "dead_letter.replay（人工专属；岗位模板 capabilities，不在上下文命令目录中）",
+      "queries": [
+        {
+          "name": "msg.dead_letter.list",
+          "route": "GET /api/brant/v1/msg/dead_letters",
+          "permission": "dead_letter.replay",
+          "audited": true
+        }
+      ],
+      "note": "S7-06 登记（网页工作台的读取）：消息底座（Outbox 投递、死信隔离与人工重放，ADR-BR-015）不是限界上下文，也不是任何关系的上游，自己不发布事件；在此登记它唯一的读取路由，使读取目录与 OpenAPI 候选一致。读取列公司的死信及其重放状态，权限与重放相同（dead_letter.replay），人工专属，记入平台自身的审计 brant_auth.audit_event；不给出事件载荷与错误原文。"
     }
   ],
   "consumers": [

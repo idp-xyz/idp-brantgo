@@ -4,7 +4,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -138,4 +140,64 @@ func ListSamples(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// PageDeclarationProfiles returns the declaration profiles of the scope, in (updated_at, profile_id) descending order
+// (index declaration_profile_listing; those of one SKU through declaration_profile_key), without locks. A profile
+// belongs to the company, so only the sight's page boundary and limit are applied.
+func PageDeclarationProfiles(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q api.DeclarationProfileQuery, s listquery.Sight) ([]api.DeclarationProfileEntry, error) {
+	var w listquery.Where
+	w.Scope("p", scope)
+	w.Is("p.sku_id", q.SkuID)
+	w.Is("v.status", q.Status)
+	w.Contains(q.Search, "p.profile_id", "v.content #>> '{commodity,code}'", "v.content ->> 'declaration_name'")
+	return listquery.Rows(ctx, exec, &w, s, `p.profile_id, p.sku_id, p.spec_revision, p.code_table_version, p.root_version,
+		CASE WHEN v.status = 'draft' THEN v.revision ELSE 0 END,
+		coalesce((SELECT a.revision FROM brant_cat.declaration_profile_revision a WHERE a.tenant_id = p.tenant_id AND a.company_id = p.company_id
+			AND a.profile_id = p.profile_id AND a.status = 'verified'), 0), v.status, v.content #>> '{commodity,code}',
+		v.content ->> 'declaration_name', v.content #>> '{origin,country}', v.content #>> '{export_control,status}', v.saved_by_kind,
+		v.saved_by_id, p.updated_at`,
+		`brant_cat.declaration_profile p JOIN brant_cat.declaration_profile_revision v ON v.tenant_id = p.tenant_id
+			AND v.company_id = p.company_id AND v.profile_id = p.profile_id AND v.revision = p.last_revision`, "p.updated_at", "p.profile_id",
+		func(row pgx.CollectableRow) (api.DeclarationProfileEntry, error) {
+			var p api.DeclarationProfileEntry
+			err := row.Scan(&p.ProfileID, &p.Key.SkuID, &p.Key.SpecRevision, &p.Key.CodeTableVersion, &p.RootVersion, &p.DraftRevision,
+				&p.VerifiedRevision, &p.Status, &p.CommodityCode, &p.DeclarationName, &p.OriginCountry, &p.ExportControlStatus, &p.SavedBy.Kind,
+				&p.SavedBy.ID, listquery.At(&p.UpdatedAt))
+			return p, err
+		})
+}
+
+// ListItemCodeMappings returns the item code mappings of the scope, in (updated_at, mapping_id) descending order (index
+// item_code_mapping_listing; those of one party or SKU through item_code_mapping_of_party and
+// item_code_mapping_revision_of_sku), without locks. A mapping belongs to the company, so only the sight's page
+// boundary and limit are applied.
+func ListItemCodeMappings(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q api.ItemCodeMappingQuery, s listquery.Sight) ([]api.ItemCodeMappingSummary, error) {
+	var w listquery.Where
+	w.Scope("m", scope)
+	w.Is("m.party_id", q.PartyID)
+	w.Is("v.status", q.Status)
+	if q.SkuID != "" {
+		w.Add(`m.mapping_id IN (SELECT r.mapping_id FROM brant_cat.item_code_mapping_revision r WHERE r.tenant_id = m.tenant_id
+			AND r.company_id = m.company_id AND r.sku_id = ` + w.Arg(q.SkuID) + ` AND r.status <> 'superseded')`)
+	}
+	w.Contains(q.Search, "m.mapping_id", "m.external_code")
+	return listquery.Rows(ctx, exec, &w, s, `m.mapping_id, m.party_id, m.party_role, m.external_code, m.root_version,
+		CASE WHEN v.status = 'draft' THEN v.revision ELSE 0 END, coalesce(a.revision, 0), v.status, v.sku_id, v.spec_revision,
+		coalesce(a.sku_id, ''), coalesce(a.spec_revision, 0), v.saved_by_kind, v.saved_by_id, m.updated_at`,
+		`brant_cat.item_code_mapping m JOIN brant_cat.item_code_mapping_revision v ON v.tenant_id = m.tenant_id
+			AND v.company_id = m.company_id AND v.mapping_id = m.mapping_id AND v.revision = m.last_revision
+			LEFT JOIN brant_cat.item_code_mapping_revision a ON a.tenant_id = m.tenant_id AND a.company_id = m.company_id
+			AND a.mapping_id = m.mapping_id AND a.status = 'active'`, "m.updated_at", "m.mapping_id",
+		func(row pgx.CollectableRow) (api.ItemCodeMappingSummary, error) {
+			var m api.ItemCodeMappingSummary
+			var active api.SpecRef
+			err := row.Scan(&m.MappingID, &m.Code.PartyID, &m.Code.PartyRole, &m.Code.ExternalCode, &m.RootVersion, &m.DraftRevision,
+				&m.ActiveRevision, &m.Status, &m.Sku.SkuID, &m.Sku.SpecRevision, &active.SkuID, &active.SpecRevision, &m.SavedBy.Kind,
+				&m.SavedBy.ID, listquery.At(&m.UpdatedAt))
+			if m.ActiveRevision != 0 {
+				m.ActiveSku = &active
+			}
+			return m, err
+		})
 }

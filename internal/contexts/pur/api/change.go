@@ -364,7 +364,7 @@ type RevisionLineView struct {
 // DeviationView is a deviation of a change's proposed revision.
 type DeviationView struct {
 	OrderLineID string
-	Kind        string
+	Kind        string `enum:"source_differs,cost_above_costing,cost_not_comparable,overbuy,delivery_changed,delivery_late,moq_not_met,order_multiple_invalid"`
 }
 
 // ChangeView is a change as the reads show it: what it binds, its state, its proposed revision's
@@ -379,7 +379,7 @@ type ChangeView struct {
 	ChangeID         string
 	Number           string
 	CommitmentID     string
-	Status           string
+	Status           string `enum:"draft,approved,rejected,applied"`
 	RowVersion       int64
 	BaseRevision     int64
 	DraftID          string
@@ -398,7 +398,7 @@ type ChangeView struct {
 	PreparedBy       kernel.ActorRef
 	PreparedAt       time.Time
 	PrepareEpoch     int64
-	Decision         string
+	Decision         string `enum:"approve,reject"`
 	DecidedBy        kernel.ActorRef
 	DecidedAt        time.Time
 	DecideEpoch      int64
@@ -416,7 +416,7 @@ type ChangeView struct {
 // change applied before changes were numbered.
 type RevisionView struct {
 	Revision       int64
-	Kind           string
+	Kind           string `enum:"change,cancel"`
 	ChangeID       string
 	ChangeNumber   string
 	OrderRevision  int64

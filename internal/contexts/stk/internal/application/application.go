@@ -53,6 +53,8 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandGetSetting, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetBalance, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetReservation, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListBalances, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListReservations, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListMovements, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetMovement, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandAudit, Permission: api.PermissionAudit, ActorKinds: anyActor},
@@ -187,6 +189,11 @@ func (s Service) Reconcile(ctx context.Context, cmd api.Command) (api.Reconcilia
 // Audit returns STK's audit trail.
 func (s Service) Audit(ctx context.Context) ([]kernel.AuditEntry, error) {
 	return s.Ledger.Audit(ctx, api.CommandAudit)
+}
+
+// AuditPage returns a page of that trail, most recently recorded first.
+func (s Service) AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error) {
+	return s.Ledger.AuditPage(ctx, api.CommandAudit, q)
 }
 
 // AuditRejected records a refusal an adapter made before the command ran.

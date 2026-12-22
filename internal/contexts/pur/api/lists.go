@@ -138,7 +138,7 @@ func (q DraftListQuery) Period() (from, until *time.Time) {
 type DraftSummary struct {
 	DraftID          string
 	Restricted       bool
-	Status           string
+	Status           string `enum:"prepared,voided"`
 	RowVersion       *int64
 	OrderID          string
 	OrderRevision    *int64
@@ -224,7 +224,7 @@ type CommitmentSummary struct {
 	CommitmentID     string
 	Restricted       bool
 	PONumber         string
-	Status           string
+	Status           string `enum:"requested,approved,rejected,revoked,issued,confirmed,cancelled"`
 	RowVersion       *int64
 	Revision         *int64
 	DraftID          string
@@ -316,7 +316,7 @@ type DeliverySummary struct {
 	DeliveryID        string
 	Restricted        bool
 	Number            string
-	Status            string
+	Status            string `enum:"recorded,verified,rejected"`
 	RowVersion        *int64
 	CommitmentID      string
 	PONumber          string
@@ -400,7 +400,7 @@ type ChangeSummary struct {
 	Number         string
 	CommitmentID   string
 	PONumber       string
-	Status         string
+	Status         string `enum:"draft,approved,rejected,applied"`
 	RowVersion     *int64
 	BaseRevision   *int64
 	OrderID        string
@@ -458,12 +458,12 @@ type DispositionSummary struct {
 	Restricted     bool
 	CommitmentID   string
 	PONumber       string
-	Status         string
+	Status         string `enum:"requested,approved,rejected"`
 	RowVersion     *int64
 	OrderID        string
 	OrderLineID    string
 	SupplierID     string
-	Disposition    string
+	Disposition    string `enum:"return_to_supplier,write_off,hold_for_reuse"`
 	Quantity       string
 	UnitID         string
 	Reason         string
@@ -532,8 +532,8 @@ type AllocationReviewSummary struct {
 	ReviewID        string
 	OrderID         string
 	OrderRevision   int64
-	Cause           string
-	Status          string
+	Cause           string `enum:"order_amended,order_cancelled,order_remainder_closed"`
+	Status          string `enum:"open,settled,superseded"`
 	RowVersion      int64
 	ResponsibleRole string
 	ItemCount       int64

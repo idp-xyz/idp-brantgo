@@ -114,3 +114,13 @@ func TestAnOverAppliedStageCountsItsDueOnly(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 }
+
+// The sums of an account are those of its stages; a stage paid beyond its due (a payment plan review leaves it so) is
+// open below zero, and takes that off the sum.
+func TestTotalsAddUpTheStages(t *testing.T) {
+	a := plan(t)
+	amount, paid, open := a.Totals(map[string]kernel.Money{"P1": money(t, "300.00"), "P2": money(t, "76.01"), "P3": money(t, "0.00")})
+	if amount.Amount() != "960.00" || paid.Amount() != "376.01" || open.Amount() != "583.99" {
+		t.Fatalf("amount %s, paid %s, open %s", amount, paid, open)
+	}
+}

@@ -255,7 +255,7 @@ type Target struct {
 // source, EVD business file or INQ RFQ. One open task serves a goal for a source. TSK records the
 // reference; it does not read EVD or INQ for it (the task's steps do, as their actors).
 type SourceRef struct {
-	Kind string
+	Kind string `enum:"evd_source,evd_file,rfq"`
 	ID   string
 }
 
@@ -802,7 +802,7 @@ type TaskReceipt struct {
 // ControlEpoch the epoch TRD returned for the last control change (TRD is the fence).
 type BindingView struct {
 	QuoteID      string
-	State        string
+	State        string `enum:"bound,released"`
 	ControlEpoch int64
 	BoundAt      time.Time
 	ReleasedAt   time.Time
@@ -812,7 +812,7 @@ type BindingView struct {
 // 条件"): Wait input, approval or external, why, who acts, the missing items, the object awaited and
 // when the wait ends. A task paused or stopping from a wait keeps it and resumes to it.
 type WaitView struct {
-	Wait          string
+	Wait          string `enum:"input,approval,external"`
 	Reason        string
 	ResponsibleID string
 	Items         []string
@@ -823,7 +823,7 @@ type WaitView struct {
 
 // PauseView is why a task was paused (task.pause), who acts and when it may resume.
 type PauseView struct {
-	Cause           string
+	Cause           string `enum:"budget_exhausted,model_unavailable,tool_unavailable,conflict,operator"`
 	Reason          string
 	ResponsibleID   string
 	ResumeCondition string
@@ -832,7 +832,7 @@ type PauseView struct {
 
 // StopView is a stopping task's stop request, kept until the next stop.
 type StopView struct {
-	Purpose     string // take_control, handoff or cancel
+	Purpose     string `enum:"take_control,handoff,cancel"` // take_control, handoff or cancel
 	From        string // the state the task stopped from
 	Reason      string
 	RequestedBy kernel.ActorRef
@@ -842,7 +842,7 @@ type StopView struct {
 // TerminationView is how a task ended: its cause and reason, the person responsible for what
 // follows a failure, who ended it and when.
 type TerminationView struct {
-	Cause         string
+	Cause         string `enum:"customer_declined,quote_expired,superseded,not_pursued,cancelled,failed"`
 	Reason        string
 	ResponsibleID string
 	By            kernel.ActorRef
@@ -860,9 +860,9 @@ type TransitionView struct {
 	Command        string
 	From           string
 	To             string
-	ControlMode    string
+	ControlMode    string `enum:"ai,manual"`
 	ControlEpoch   int64
-	ControlChange  string
+	ControlChange  string `enum:"bind,take_control,handoff,cancel,finish_stop,release"`
 	TaskVersion    int64
 	Actor          kernel.ActorRef
 	AuthorityEpoch int64
@@ -874,10 +874,10 @@ type TransitionView struct {
 // TaskView is a task as the reads show it.
 type TaskView struct {
 	TaskID          string
-	GoalCode        string
+	GoalCode        string `enum:"quote_ready,order_active"`
 	GoalVersion     int64
-	Lifecycle       string
-	ControlMode     string
+	Lifecycle       string `enum:"created,scoping,running,waiting_input,waiting_approval,waiting_external,verifying,paused,stopping,completed,closed_unfulfilled,cancelled,failed"`
+	ControlMode     string `enum:"ai,manual"`
 	ControlEpoch    int64
 	TaskVersion     int64
 	Initiator       kernel.ActorRef
@@ -894,7 +894,7 @@ type TaskView struct {
 	PausedFrom      string
 	Stop            *StopView
 	ScopeSettledAt  time.Time
-	CompletionActor string
+	CompletionActor string `enum:"ai_with_required_review,manual"`
 	Termination     *TerminationView
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
@@ -956,6 +956,8 @@ type Queries interface {
 	Claim(ctx context.Context, taskID string) (Claim, error)
 	// Audit returns TSK's audit trail (tsk.audit).
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 // Auditor records a request an inbound adapter refused before it became a command.

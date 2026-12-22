@@ -63,7 +63,7 @@ type AssortmentSize struct {
 // Assortment is the assortment rule of an apparel packing record.
 type Assortment struct {
 	ItemID               string
-	Mode                 string
+	Mode                 string           `enum:"ratio,solid"`
 	Sizes                []AssortmentSize `json:",omitempty"`
 	UnitsPerCarton       string           `json:",omitempty"`
 	AllowRemainderCarton bool
@@ -227,7 +227,7 @@ type ApparelPackingView struct {
 	ItemRevision      int64
 	LineVariants      []LineVariant
 	CartonSpec        *CartonSpec
-	ContainerType     string
+	ContainerType     string `enum:"20GP,40GP,40HQ,LCL"`
 	ContainerSpec     *ConfigRef
 	ContainerSpecHash string
 }

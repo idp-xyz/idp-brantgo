@@ -28,6 +28,7 @@ var (
 	_ api.Auditor         = (*Module)(nil)
 	_ api.Reconciler      = (*Module)(nil)
 	_ api.MovementQueries = (*Module)(nil)
+	_ api.ListQueries     = (*Module)(nil)
 )
 
 // New wires STK to db, a transaction owner that belongs to STK alone. receipts is PUR's

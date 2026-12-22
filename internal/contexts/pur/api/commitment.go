@@ -392,7 +392,7 @@ type CommitmentReceipt struct {
 // AcknowledgementView is an acknowledged deviation.
 type AcknowledgementView struct {
 	OrderLineID string
-	Kind        string
+	Kind        string `enum:"source_differs,cost_above_costing,cost_not_comparable,overbuy,delivery_changed,delivery_late,moq_not_met,order_multiple_invalid"`
 	Reason      string
 }
 
@@ -401,7 +401,7 @@ type AcknowledgementView struct {
 type ConfirmationView struct {
 	CommitmentVersion  int64
 	CommitmentRevision int64
-	Result             string
+	Result             string `enum:"as_issued,with_deviations"`
 	ReceivedAt         time.Time
 	Deviation          string
 	SupplierReference  string
@@ -418,8 +418,8 @@ type ConfirmationView struct {
 // happened. CheckedAt is when the read decided the state.
 type CommitmentView struct {
 	CommitmentID     string
-	Status           string
-	State            string
+	Status           string `enum:"requested,approved,rejected,revoked,issued,confirmed,cancelled"`
+	State            string `enum:"requested,approved,rejected,revoked,issued,confirmed,cancelled,expired"`
 	RowVersion       int64
 	DraftID          string
 	DraftHash        string
@@ -432,7 +432,7 @@ type CommitmentView struct {
 	RequestedBy      kernel.ActorRef
 	RequestedAt      time.Time
 	RequestEpoch     int64
-	Decision         string
+	Decision         string `enum:"approve,reject"`
 	DecidedBy        kernel.ActorRef
 	DecidedAt        time.Time
 	DecideEpoch      int64

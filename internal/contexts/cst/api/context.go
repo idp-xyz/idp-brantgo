@@ -70,7 +70,7 @@ type ContextLine struct {
 // BusinessRef names a revision of a business object outside POL: a place (kind location) or a
 // delivery anchor (kind delivery_anchor).
 type BusinessRef struct {
-	Kind     string
+	Kind     string `enum:"location,delivery_anchor"`
 	ID       string
 	Revision int64
 }
@@ -79,13 +79,13 @@ type BusinessRef struct {
 // an IANA time zone, on a fixed date (YYYY-MM-DD) or Days calendar or working days after the
 // verification event an anchor names, counted on a POL calendar.
 type Delivery struct {
-	Kind        string
+	Kind        string       `enum:"fixed,lead_time"`
 	Date        string       // fixed
 	AnchorRef   *BusinessRef // lead_time
 	Days        int          // lead_time, 0–3650
-	DayBasis    string       // lead_time
+	DayBasis    string       `enum:"calendar,working"` // lead_time
 	CalendarRef *ConfigRef   // lead_time: a POL calendar
-	Milestone   string
+	Milestone   string       `enum:"goods_ready,handover,arrival"`
 	PlaceRef    BusinessRef
 	TimeZone    string
 }
@@ -99,7 +99,7 @@ type ComparisonBasis struct {
 	RequiredFeeTypeRefs  []ConfigRef
 	TaxBasis             string
 	Delivery             Delivery
-	CostBasis            string
+	CostBasis            string `enum:"nominal_direct_cost"`
 	SalesTradeTermsRef   ConfigRef
 	SalesPaymentTermsRef ConfigRef
 }
@@ -121,7 +121,7 @@ type Assumption struct {
 // requests for idempotency; an empty Lines is refused.
 type ContextData struct {
 	RfqRef                   *RfqRef
-	Kind                     string `json:"context_kind"`
+	Kind                     string `json:"context_kind" enum:"actual,what_if"`
 	Lines                    []ContextLine
 	CalculationCurrencyRef   *ConfigRef
 	PricingPolicyRef         *ConfigRef
@@ -410,8 +410,8 @@ func place(r BusinessRef, p string) error {
 // ContextRevisionView is one revision of a costing context. A sealed revision never changes.
 type ContextRevisionView struct {
 	Revision     int64
-	Status       string
-	BaseRevision int64 // the sealed revision it was revised from, 0 for none
+	Status       string `enum:"working,active,superseded,withdrawn,discarded"`
+	BaseRevision int64  // the sealed revision it was revised from, 0 for none
 	ContentHash  string
 	Data         ContextData
 	Contributors []string // the actors who saved it, in order of their first save

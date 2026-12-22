@@ -63,6 +63,7 @@ func Rules() []authorization.Rule {
 		{Command: CommandListSupplierRfqs, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListOffers, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListPurchaseTerms, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandListLogisticsOffers, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandAudit, Permission: PermissionAudit, ActorKinds: anyActor},
 	}
 	for _, kind := range []string{api.KindSupplierOffer, api.KindPurchaseTerms, api.KindLogisticsOffer} {
@@ -198,4 +199,9 @@ func (s Service) AuditRejected(ctx context.Context, command, objectID, code stri
 // Audit returns SUP's audit trail.
 func (s Service) Audit(ctx context.Context) ([]kernel.AuditEntry, error) {
 	return s.Ledger.Audit(ctx, CommandAudit)
+}
+
+// AuditPage returns a page of that trail, most recently recorded first.
+func (s Service) AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error) {
+	return s.Ledger.AuditPage(ctx, CommandAudit, q)
 }

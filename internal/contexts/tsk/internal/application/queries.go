@@ -132,7 +132,7 @@ func (s Service) ListTasks(ctx context.Context, q api.TaskQuery) (api.TaskPage, 
 	out := api.TaskPage{Tasks: []api.TaskSummary{}}
 	err := s.Ledger.Read(ctx, api.CommandListTasks, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 		rows, err := postgres.List(ctx, exec, scope(ctx), postgres.ListFilter{Lifecycle: q.Lifecycle, ControlMode: q.ControlMode,
-			RfqID: q.RfqID, QuoteID: q.QuoteID, DataScope: string(d.DataScope), ActorID: d.Actor.ID, Team: d.Team, After: after, Limit: size + 1})
+			RfqID: q.RfqID, QuoteID: q.QuoteID, TaskIDs: q.TaskIDs, DataScope: string(d.DataScope), ActorID: d.Actor.ID, Team: d.Team, After: after, Limit: size + 1})
 		if err != nil {
 			return err
 		}

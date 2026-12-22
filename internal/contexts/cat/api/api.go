@@ -206,6 +206,8 @@ type Queries interface {
 	GetItem(ctx context.Context, itemID string) (ItemView, error)
 	GetSampleApproval(ctx context.Context, sampleApprovalID string) (SampleApprovalView, error)
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 func head(key, id string, expected, minVersion int64) error {

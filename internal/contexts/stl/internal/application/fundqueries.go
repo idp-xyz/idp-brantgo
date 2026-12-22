@@ -192,13 +192,8 @@ func (s Service) GetOrderAccount(ctx context.Context, orderID string) (api.Order
 			return err
 		}
 		v = api.OrderAccountView{OrderID: a.OrderID, OrderRevision: a.OrderRevision, OrderHash: a.OrderHash, PartyID: a.PartyID,
-			Currency: a.Currency().Code(), CurrencyRevision: a.CurrencyRevision, Status: a.Status, Version: a.Version, Stages: []api.StageView{},
+			Currency: a.Currency().Code(), CurrencyRevision: a.CurrencyRevision, Status: a.Status, Version: a.Version, Stages: stageViews(a, applied),
 			Applications: []api.AllocationView{}, OpenedBy: a.Opened.By, OpenedAt: a.Opened.At, CheckedAt: now}
-		for _, st := range a.Stages {
-			v.Stages = append(v.Stages, api.StageView{StageID: st.StageID, Seq: st.Seq, Trigger: st.Trigger, Days: st.Days, Percent: st.Percent,
-				AmountMinor: st.Amount.MinorString(), ReleaseControl: st.ReleaseControl, AppliedMinor: applied[st.StageID].MinorString(),
-				OpenMinor: oa.OpenOf(st, applied[st.StageID]).MinorString()})
-		}
 		for i := range apps {
 			if x := &apps[i]; d.Sees(x.OwnerActor, x.OwnerTeam) {
 				v.Applications = append(v.Applications, allocationView(x))

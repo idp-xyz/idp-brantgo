@@ -178,8 +178,8 @@ type PayableAdjustmentReceipt struct {
 type PayableAdjustmentView struct {
 	AdjustmentID      string
 	Number            string
-	AdjustmentKind    string `json:"kind"`
-	Status            string
+	AdjustmentKind    string `json:"kind" enum:"price_allowance,under_invoiced"`
+	Status            string `enum:"requested,confirmed,rejected"`
 	Version           int64
 	Currency          string
 	AmountMinor       string
@@ -206,7 +206,7 @@ type PayableAdjustmentDetail struct {
 	PayableAdjustmentView
 	StatementID     string
 	StatementNumber string
-	StatementStatus string
+	StatementStatus string `enum:"confirmed,reversed"`
 	CounterpartyID  string
 	CheckedAt       time.Time
 }

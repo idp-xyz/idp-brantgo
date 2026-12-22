@@ -80,7 +80,7 @@ func (k ActorKind) Valid() bool { return k == ActorHuman || k == ActorAI || k ==
 
 // ActorRef identifies the actor of a command within its scope.
 type ActorRef struct {
-	Kind ActorKind
+	Kind ActorKind `enum:"human,ai,system"`
 	ID   string
 }
 

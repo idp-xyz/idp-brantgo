@@ -41,8 +41,8 @@ type ClearCheck struct {
 	Programmes         []ProgrammeView
 	LicenseRequired    bool
 	ValidUntil         time.Time
-	State              string
-	Reason             string
+	State              string `enum:"pending,clear,blocked,expired"`
+	Reason             string `enum:"not_checked,order_revised,order_changed,not_evaluated,awaiting_decision,list_updated,blocked,blocked_under_review,expired,cleared"`
 	CheckedAt          time.Time
 }
 

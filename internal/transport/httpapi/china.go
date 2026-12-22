@@ -34,7 +34,7 @@ type CNX interface {
 func cnxCommands(c CNX) *commandSet {
 	// CNX's commands name their objects (check_id, order_id, license_id, allocation_id, release_id),
 	// so no member is renamed to id; the members follow the reflective mapping (S3-D149).
-	return &commandSet{bc: "cnx", contract: cnxapi.Contract, auditor: c, audit: c.Audit, reconcile: reconciler(c.Reconcile),
+	return &commandSet{bc: "cnx", contract: cnxapi.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile),
 		commands: map[string]commandFunc{
 			cnxapi.CommandEvaluate:        reflected("", "", receiptOf[cnxapi.Receipt](c.Evaluate)),
 			cnxapi.CommandDecide:          reflected("", "", receiptOf[cnxapi.Receipt](c.Decide)),

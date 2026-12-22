@@ -140,7 +140,7 @@ const (
 // SubjectRef names an inspection subject. Kind SubjectCommitmentLine is line LineID of purchase
 // commitment ID. Kind SubjectSubcontractOperation is operation LineID of subcontract ID (R25).
 type SubjectRef struct {
-	Kind   string
+	Kind   string `enum:"purchase_commitment_line,mfg_subcontract_operation"`
 	ID     string
 	LineID string
 }
@@ -164,7 +164,7 @@ func (r SubjectRef) Validate(path string) error {
 // Sampling is how the inspected quantity was examined: every unit (full) or a sample of
 // SampleSize units under Plan (such as "AQL 2.5 GII"), which the standard source states.
 type Sampling struct {
-	Method     string
+	Method     string `enum:"full,sample"`
 	SampleSize string
 	Plan       string
 }
@@ -219,7 +219,7 @@ type RecordInspection struct {
 
 // DispositionItem disposes Quantity of the nonconforming quantity by Action.
 type DispositionItem struct {
-	Action   string
+	Action   string `enum:"rework,concession,return,scrap"`
 	Quantity string
 }
 
@@ -546,7 +546,7 @@ type FileBinding struct {
 
 // InspectorView is who inspected: our recorder (ActorID) or an external agency.
 type InspectorView struct {
-	Kind    string
+	Kind    string `enum:"internal,external_agency"`
 	ActorID string
 	Agency  *AgencyRef
 }
@@ -567,7 +567,7 @@ type DispositionView struct {
 type InspectionView struct {
 	InspectionID           string
 	Number                 string
-	Status                 string
+	Status                 string `enum:"recorded,disposed,superseded"`
 	RowVersion             int64
 	Subject                SubjectBinding
 	InspectedQuantity      string
@@ -611,8 +611,8 @@ type RevocationView struct {
 // of Quantity that is conceded goods and Concession its flag (S5R-D18).
 type ReleaseView struct {
 	ReleaseID          string
-	Status             string
-	State              string
+	Status             string `enum:"granted,revoked"`
+	State              string `enum:"granted,not_yet_valid,expired,revoked"`
 	RowVersion         int64
 	Subject            SubjectBinding
 	Quantity           string
@@ -639,7 +639,7 @@ type ReleaseView struct {
 type SubjectInspection struct {
 	InspectionID string
 	Number       string
-	Status       string
+	Status       string `enum:"recorded,disposed,superseded"`
 	Inspected    string
 	Conforming   string
 	Conceded     string
@@ -652,8 +652,8 @@ type SubjectInspection struct {
 // what FUL shipped on it. Frozen is the quantity its revocation froze; Concession its flag.
 type SubjectRelease struct {
 	ReleaseID       string
-	Status          string
-	State           string
+	Status          string `enum:"granted,revoked"`
+	State           string `enum:"granted,not_yet_valid,expired,revoked"`
 	Quantity        string
 	Counted         bool
 	CountedQuantity string
@@ -705,6 +705,8 @@ type Queries interface {
 	GetSubject(ctx context.Context, ref SubjectRef) (SubjectView, error)
 	// Audit returns QLT's audit trail (qlt.audit).
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 // Auditor records a request an inbound adapter refused before it became a command.

@@ -25,7 +25,7 @@ func ContainerTypes() []string { return append([]string(nil), containerTypes...)
 // every kind. A configuration keeps its container type (IMMUTABLE_DEFINITION).
 type ContainerSpec struct {
 	Name          string
-	ContainerType string // 20GP, 40GP or 40HQ
+	ContainerType string `enum:"20GP,40GP,40HQ"`
 	NetVolumeCbm  string // kernel.QuantityFormat, positive
 	PayloadKg     string // kernel.QuantityFormat, positive
 }

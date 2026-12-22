@@ -154,7 +154,7 @@ type SnapshotCommands interface {
 // SourceStanding is CST's standing of one source a snapshot rests on.
 type SourceStanding struct {
 	SourceID string
-	Status   string // undisputed or denied
+	Status   string `enum:"undisputed,denied"` // undisputed or denied
 	DenialID string
 	DeniedAt time.Time
 }
@@ -196,7 +196,7 @@ type SnapshotView struct {
 // (/sources/<id>), the successor (/superseded_by/<id>) or the input
 // (/inputs/<context>/<kind>/<id>/<revision>) that decided it.
 type Adoptability struct {
-	Status    string
+	Status    string `enum:"adoptable,denied,superseded,not_current"`
 	Code      string
 	Input     string
 	CheckedAt time.Time
@@ -218,7 +218,7 @@ type SnapshotQuery struct {
 type AttestationView struct {
 	AttestationID  string
 	SourceID       string
-	Verdict        string
+	Verdict        string `enum:"attested,denied"`
 	Reason         string
 	Evidence       []Evidence
 	AttestedBy     kernel.ActorRef

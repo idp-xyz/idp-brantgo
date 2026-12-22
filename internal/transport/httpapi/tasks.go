@@ -42,7 +42,7 @@ type TSK interface {
 // version, status its lifecycle state (the action's state); the control a task records is read with
 // GET /api/brant/v1/tsk/tasks/<id>.
 func tskCommands(c TSK) *commandSet {
-	return &commandSet{bc: "tsk", contract: tskapi.Contract, auditor: c, audit: c.Audit, reconcile: reconciler(c.Reconcile),
+	return &commandSet{bc: "tsk", contract: tskapi.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile),
 		commands: map[string]commandFunc{
 			tskapi.CommandCreate:           reflected("", "", receiptOf[tskapi.Receipt](c.CreateTask)),
 			tskapi.CommandScope:            reflected("", "", receiptOf[tskapi.Receipt](c.ScopeTask)),

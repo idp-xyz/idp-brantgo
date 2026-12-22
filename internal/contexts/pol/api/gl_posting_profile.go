@@ -118,9 +118,9 @@ type GLPostingProfile struct {
 // PostingAccount is the account of one posting role: its code in the ledger and the auxiliary
 // dimensions it takes, among those of the role.
 type PostingAccount struct {
-	Role       string `enum:"receivable,payable,customer_advances,supplier_advances,revenue,output_tax,purchases,input_tax,sales_allowances,credit_notes,bank_charges,customer_discounts,unverified_receipts,currency_clearing,exchange_difference,charges_payable,charge_expense,recharged_charges"`
-	Code       string // ^[0-9A-Za-z][0-9A-Za-z._-]{0,39}$
-	Dimensions []string
+	Role       string   `enum:"receivable,payable,customer_advances,supplier_advances,revenue,output_tax,purchases,input_tax,sales_allowances,credit_notes,bank_charges,customer_discounts,unverified_receipts,currency_clearing,exchange_difference,charges_payable,charge_expense,recharged_charges"`
+	Code       string   // ^[0-9A-Za-z][0-9A-Za-z._-]{0,39}$
+	Dimensions []string `enum:"customer,supplier,order"`
 }
 
 // ChargeExpenseAccount is the expense account of the charges of one fee category, with the dimensions
@@ -128,7 +128,7 @@ type PostingAccount struct {
 type ChargeExpenseAccount struct {
 	FeeCategoryID string // a fee_category's config_id
 	Code          string
-	Dimensions    []string
+	Dimensions    []string `enum:"customer,supplier,order"`
 }
 
 // LedgerBankAccount is the ledger's account of one of the company's bank accounts.

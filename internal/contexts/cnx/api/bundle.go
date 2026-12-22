@@ -122,7 +122,7 @@ var (
 
 // RequirementOwner is who answers for a requirement.
 type RequirementOwner struct {
-	Kind string
+	Kind string `enum:"actor,party,role"`
 	ID   string
 }
 
@@ -224,7 +224,7 @@ func (c CheckBundle) Validate() error {
 
 // ReconciliationSubject is what a reconciliation concerns.
 type ReconciliationSubject struct {
-	Kind string
+	Kind string `enum:"export_lot,declaration,tax_refund_case,fund_record,document,credit_note"`
 	ID   string
 }
 
@@ -238,14 +238,14 @@ type ReconciledValue struct {
 // Responsibility is who answers for a difference: none, internal, customer, supplier, broker,
 // carrier, authority, bank or other, optionally a PTY party, and a note.
 type Responsibility struct {
-	Kind    string
+	Kind    string `enum:"none,internal,customer,supplier,broker,carrier,authority,bank,other"`
 	PartyID string
 	Note    string
 }
 
 // Adjustment is none, or approved with what was approved.
 type Adjustment struct {
-	Kind string
+	Kind string `enum:"none,approved"`
 	Note string
 }
 
@@ -347,7 +347,7 @@ type BundleCommands interface {
 // the check.
 type DeclarationLink struct {
 	DeclarationID     string
-	Status            string
+	Status            string `enum:"draft,confirmed,submitted,unknown,received,accepted,released,rejected,amended,withdrawn,not_received"`
 	DeclarationNumber string
 	ExportedAt        string
 	CustomsReleased   bool
@@ -370,9 +370,9 @@ type FundLink struct {
 // RequirementView is a requirement as a check stated it.
 type RequirementView struct {
 	RequirementID string
-	Kind          string
+	Kind          string `enum:"commercial_invoice,packing_list,bill_of_lading,customs_declaration,certificate_of_origin,insurance,inspection_certificate,export_license,purchase_invoice,tax_refund,fund_record,other"`
 	Version       string
-	Status        string
+	Status        string `enum:"missing,present,verified"`
 	Owner         RequirementOwner
 	DueOn         string
 	Evidence      []EvidenceView
@@ -387,7 +387,7 @@ type RequirementView struct {
 type BundleCheckView struct {
 	CheckNo        int
 	DocumentSHA256 string
-	Status         string
+	Status         string `enum:"incomplete,complete"`
 	Missing        int
 	Present        int
 	Verified       int
@@ -402,7 +402,7 @@ type ReconciliationView struct {
 	ReconciliationID string
 	ReconciliationNo int
 	Subject          ReconciliationSubject
-	Measure          string
+	Measure          string `enum:"amount,quantity"`
 	Unit             string
 	ExternalValue    string
 	ExternalSource   string
@@ -439,7 +439,7 @@ type BundleView struct {
 	BundleID        string
 	ExportLotID     string
 	OrderID         string
-	Status          string
+	Status          string `enum:"incomplete,complete"`
 	RowVersion      int64
 	Requirements    []RequirementView
 	Checks          []BundleCheckView
@@ -455,7 +455,7 @@ type BundleSummary struct {
 	BundleID        string
 	ExportLotID     string
 	OrderID         string
-	Status          string
+	Status          string `enum:"incomplete,complete"`
 	RowVersion      int64
 	Checks          int
 	Reconciliations int

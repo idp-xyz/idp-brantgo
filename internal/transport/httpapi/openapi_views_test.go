@@ -269,13 +269,17 @@ func TestWireSchemaRequiresNothingOfAStructureWrittenByValue(t *testing.T) {
 // tag, which the tagged copy keeps. The certificate list's not_intact_kind is one.
 func TestWireSchemaStatesAClosedSetOfValues(t *testing.T) {
 	type view struct {
-		Kind  string `enum:"a,b"`
+		Kind  string   `enum:"a,b"`
+		Kinds []string `enum:"a,b"`
 		Other string
 		Count int `enum:"1,2"` // only a text member states a set
 	}
 	props := wireSchemaOf(reflect.TypeFor[view]())["properties"].(map[string]any)
 	if got, _ := props["kind"].(map[string]any)["enum"].([]string); !slices.Equal(got, []string{"a", "b"}) {
 		t.Errorf("kind states %v", props["kind"])
+	}
+	if got, _ := props["kinds"].(map[string]any)["items"].(map[string]any)["enum"].([]string); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("kinds states %v", props["kinds"])
 	}
 	if props["other"].(map[string]any)["enum"] != nil || props["count"].(map[string]any)["enum"] != nil {
 		t.Errorf("other %v, count %v", props["other"], props["count"])

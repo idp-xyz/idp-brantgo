@@ -514,7 +514,7 @@ type RegulationView struct {
 // consignee_address (PartyID, AddressID) or entered (Reason, Evidence); Country "" when unknown.
 type DestinationView struct {
 	Country   string
-	Source    string
+	Source    string `enum:"consignee_address,entered"`
 	PartyID   string
 	AddressID string
 	Reason    string
@@ -529,7 +529,7 @@ type PartyView struct {
 	PartyRevision int64
 	AddressID     string
 	Country       string
-	Source        string
+	Source        string `enum:"pty,entered"`
 	Evidence      []EvidenceView
 }
 
@@ -540,7 +540,7 @@ type LineView struct {
 	LineID           string
 	SkuID            string
 	SpecRevision     int64
-	Classification   string
+	Classification   string `enum:"not_controlled,controlled,unverified,unknown"`
 	ProfileID        string
 	ProfileRevision  int64
 	CodeTableVersion string
@@ -558,7 +558,7 @@ type EndUseView struct {
 // ProgrammeView is a country programme version an evaluation matched against.
 type ProgrammeView struct {
 	Code         string
-	Jurisdiction string
+	Jurisdiction string `enum:"CN,UN,foreign"`
 	Version      string
 	ContentHash  string
 }
@@ -570,16 +570,16 @@ type ProgrammeView struct {
 // whose measure covers these goods, affects only the Regions of Country: compliance judges from the
 // address, Applies false; S5R-D15) or controlled_goods (LineID's goods are on a control list).
 type FindingView struct {
-	Kind          string
+	Kind          string `enum:"programme_match,controlled_goods,region_review"`
 	ListCode      string
-	Jurisdiction  string
+	Jurisdiction  string `enum:"CN,UN,foreign"`
 	Version       string
 	ProgrammeID   string
 	ProgrammeName string
 	ProgrammeHash string
 	Country       string
-	Measure       string
-	Goods         string
+	Measure       string `enum:"embargo,arms_embargo,sanctions,export_control"`
+	Goods         string `enum:"all,controlled"`
 	Scope         string
 	Roles         []string
 	LineID        string
@@ -590,7 +590,7 @@ type FindingView struct {
 
 // GapView is a missing fact: its kind and the address (party/address) or line it concerns.
 type GapView struct {
-	Kind string
+	Kind string `enum:"destination_unknown,destination_ambiguous,country_unknown,classification_unknown,classification_unverified,end_use_missing,programme_list_missing,programmes_missing"`
 	Ref  string
 }
 
@@ -610,7 +610,7 @@ type EvaluationView struct {
 	Programmes       []ProgrammeView
 	Findings         []FindingView
 	Gaps             []GapView
-	Outcome          string
+	Outcome          string `enum:"no_match,match,incomplete"`
 	FactsHash        string
 	EvaluatedBy      kernel.ActorRef
 	EvaluatedAt      time.Time
@@ -622,7 +622,7 @@ type EvaluationView struct {
 type AuthorizationView struct {
 	SourceID      string
 	ContentSHA256 string
-	Kind          string
+	Kind          string `enum:"license,exemption,authority_approval"`
 	ValidUntil    time.Time
 }
 
@@ -630,7 +630,7 @@ type AuthorizationView struct {
 type DecisionView struct {
 	DecisionID      string
 	EvaluationID    string
-	Conclusion      string
+	Conclusion      string `enum:"clear,blocked"`
 	Reason          string
 	LicenseRequired bool
 	Regulation      RegulationView
@@ -646,7 +646,7 @@ type DecisionView struct {
 // regulation revision or the programme lists with a new version that caused it.
 type ReopeningView struct {
 	ReopeningID        string
-	Cause              string
+	Cause              string `enum:"regulation_revised,programme_updated,expired,order_amended"`
 	DecisionID         string
 	RegulationID       string
 	RegulationRevision int64
@@ -665,9 +665,9 @@ type CheckView struct {
 	OrderID             string
 	OrderRevision       int64
 	OrderHash           string
-	Status              string
-	State               string
-	Reason              string
+	Status              string `enum:"pending,clear,blocked"`
+	State               string `enum:"pending,clear,blocked,expired"`
+	Reason              string `enum:"not_checked,order_revised,order_changed,not_evaluated,awaiting_decision,list_updated,blocked,blocked_under_review,expired,cleared"`
 	RowVersion          int64
 	CurrentEvaluationID string
 	CurrentDecisionID   string
@@ -685,9 +685,9 @@ type CheckSummary struct {
 	CheckID         string
 	OrderRevision   int64
 	OrderHash       string
-	Status          string
-	State           string
-	Reason          string
+	Status          string `enum:"pending,clear,blocked"`
+	State           string `enum:"pending,clear,blocked,expired"`
+	Reason          string `enum:"not_checked,order_revised,order_changed,not_evaluated,awaiting_decision,list_updated,blocked,blocked_under_review,expired,cleared"`
 	RowVersion      int64
 	DecisionID      string
 	LicenseRequired bool
@@ -708,6 +708,8 @@ type Queries interface {
 	ListChecks(ctx context.Context, q CheckListQuery) (CheckPage, error)
 	// Audit returns CNX's audit trail (cnx.audit).
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 // Auditor records a request an inbound adapter refused before it became a command.

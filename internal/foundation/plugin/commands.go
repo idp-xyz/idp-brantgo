@@ -51,8 +51,8 @@ type PluginState struct {
 	PluginID        string
 	Version         string
 	ContractVersion string
-	DocumentProfile string
-	Status          string
+	DocumentProfile string `enum:"generic,apparel"`
+	Status          string `enum:"active,draining_readonly,disabled"`
 	ManifestSHA256  string
 	CostProvider    bool
 	RowVersion      int64

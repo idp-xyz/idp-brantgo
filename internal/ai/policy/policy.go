@@ -129,10 +129,10 @@ type Delegation struct {
 	InitiatorID  string
 	AgentID      string
 	TaskID       string
-	Autonomy     capability.SideEffect
+	Autonomy     capability.SideEffect `enum:"read,draft,submit"`
 	Capabilities []string
 	ExpiresAt    time.Time
-	Status       string
+	Status       string `enum:"active,revoked"`
 	RowVersion   int64
 	OwnerTeamID  string
 	GrantedEpoch int64
@@ -169,5 +169,6 @@ func Rules() []authorization.Rule {
 		authorization.HumanOnly(CommandGrant, CommandGrant),
 		authorization.HumanOnly(CommandRevoke, CommandRevoke),
 		{Command: CommandGet, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandList, Permission: PermissionRead, ActorKinds: anyActor},
 	}
 }

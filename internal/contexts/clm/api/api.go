@@ -167,7 +167,7 @@ type ReturnView struct {
 // no money.
 type RemedyView struct {
 	RemedyID    string
-	Kind        string
+	Kind        string `enum:"credit_note,refund,reject,reshipment_ref,rework_ref"`
 	AmountMinor string
 	Currency    string
 	Reason      string
@@ -183,7 +183,7 @@ type RemedyView struct {
 type ClaimView struct {
 	ClaimID         string
 	Number          string
-	Status          string
+	Status          string `enum:"open,closed"`
 	RowVersion      int64
 	OrderID         string
 	CustomerID      string
@@ -251,6 +251,8 @@ type Queries interface {
 	GetClaim(ctx context.Context, claimID string) (ClaimView, error)
 	// Audit returns CLM's audit trail (clm.audit).
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 // CreditLookups answer CreditRequest v1 and the open-claims lookup for STL (R35, STL-INV-011).

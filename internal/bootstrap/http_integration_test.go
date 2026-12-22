@@ -103,6 +103,9 @@ func (c *client) do(method, path string, body any) (int, map[string]any) {
 	if err = json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		c.t.Fatalf("%s %s: %v", method, path, err)
 	}
+	if method == http.MethodGet && resp.StatusCode == http.StatusOK {
+		asDocumented(c.t, path, out)
+	}
 	return resp.StatusCode, out
 }
 

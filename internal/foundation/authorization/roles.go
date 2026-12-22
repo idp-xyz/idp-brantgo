@@ -67,8 +67,8 @@ func CheckSeparation(codes []string) error {
 	return nil
 }
 
-// permissionsOf returns the sorted union of the templates' permissions.
-func permissionsOf(codes []string) ([]string, error) {
+// PermissionsOf returns the sorted union of the permissions of the templates codes name.
+func PermissionsOf(codes []string) ([]string, error) {
 	var out []string
 	for _, c := range codes {
 		t, ok := TemplateByCode(c)
@@ -108,7 +108,7 @@ func (g Grants) DefineRole(ctx context.Context, exec bentopg.Executor, scope ker
 		return 0, fmt.Errorf("%w: role %q is a template code", ErrInvalidPolicy, code)
 	}
 	codes := slices.Compact(slices.Sorted(slices.Values(templateCodes)))
-	if _, err := permissionsOf(codes); err != nil {
+	if _, err := PermissionsOf(codes); err != nil {
 		return 0, err
 	}
 	if err := CheckSeparation(codes); err != nil {
@@ -161,7 +161,7 @@ func (g Grants) AssignRoles(ctx context.Context, exec bentopg.Executor, scope ke
 	if err = CheckSeparation(codes); err != nil {
 		return 0, err
 	}
-	permissions, err := permissionsOf(codes)
+	permissions, err := PermissionsOf(codes)
 	if err != nil {
 		return 0, err
 	}

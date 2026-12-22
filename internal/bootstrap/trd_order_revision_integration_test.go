@@ -105,7 +105,7 @@ func (q *trdWorld) acceptedOn(id string, d trdapi.QuoteData) trdapi.AcceptanceRe
 	_, err = q.c.TRD.RecordResponse(q.author, q.full("response."+id, id, 1, act.BusinessHash))
 	q.must(err)
 	verify := q.verification("response."+id, "acceptance."+id, 1, act.BusinessHash)
-	verify.CustomerRef = *d.CustomerRef
+	verify.CustomerRef, verify.ContactRef = *d.CustomerRef, *d.ContactRef
 	v, err := q.c.TRD.VerifyResponse(q.reviewer, verify)
 	q.must(err)
 	return v

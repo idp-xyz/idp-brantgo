@@ -304,6 +304,12 @@ func (q *trdWorld) ensureMultiBasis(quantity string) {
 // An apparel profile is refused until industry.apparel is active.
 func (q *trdWorld) freezeBasis(suffix, quantity, profile string) (int64, cstapi.SnapshotReceipt) {
 	q.t.Helper()
+	return q.freezeBasisOf("customer.1", "contact.1", suffix, quantity, profile)
+}
+
+// freezeBasisOf is freezeBasis for another customer's inquiry.
+func (q *trdWorld) freezeBasisOf(customer, contact, suffix, quantity, profile string) (int64, cstapi.SnapshotReceipt) {
+	q.t.Helper()
 	rfqID := "rfq." + suffix
 	// A generic document sells sku.1; an apparel one the fixture's apparel SKU, a cell of style ST01,
 	// which exists before the inquiry names it (design 5.1 rule 1).
@@ -314,7 +320,7 @@ func (q *trdWorld) freezeBasis(suffix, quantity, profile string) (int64, cstapi.
 		line.Sku, line.TaxApplicationRef = &supapi.SkuRef{SkuID: sku, SpecRevision: 1}, cref(q.apparelGoods)
 	}
 	saved, err := q.c.INQ.SaveRfq(q.author, inqapi.SaveRfq{IdempotencyKey: q.key(), RfqID: rfqID,
-		CustomerID: "customer.1", ContactID: "contact.1", SourceIDs: []string{"src.1"}, UnresolvedFields: []string{},
+		CustomerID: customer, ContactID: contact, SourceIDs: []string{"src.1"}, UnresolvedFields: []string{},
 		DocumentProfile: profile,
 		Lines:           []inqapi.RfqLine{{LineID: "L1", SkuID: sku, Quantity: quantity, UOM: "PCS", SourceID: "src.1", Locator: "第1段"}}})
 	q.must(err)

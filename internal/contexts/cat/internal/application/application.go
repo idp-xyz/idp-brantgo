@@ -61,7 +61,8 @@ func Rules() []authorization.Rule {
 		{Command: CommandListSamples, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandGetItemCodeMapping, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandGetDeclarationProfile, Permission: PermissionRead, ActorKinds: anyActor},
-		{Command: CommandListDeclarationProfiles, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListDeclarationProfiles, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListItemCodeMappings, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandAudit, Permission: PermissionAudit, ActorKinds: anyActor},
 	}
 }
@@ -276,6 +277,11 @@ func (s Service) ResolveSkus(ctx context.Context, ids []string) (map[string]api.
 // Audit returns CAT's audit trail.
 func (s Service) Audit(ctx context.Context) ([]kernel.AuditEntry, error) {
 	return s.Ledger.Audit(ctx, CommandAudit)
+}
+
+// AuditPage returns a page of that trail, most recently recorded first.
+func (s Service) AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error) {
+	return s.Ledger.AuditPage(ctx, CommandAudit, q)
 }
 
 // AuditRejected records a request an inbound adapter refused before it became a command.

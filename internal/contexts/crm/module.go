@@ -25,6 +25,7 @@ var (
 	_ api.Auditor            = (*Module)(nil)
 	_ api.Reconciler         = (*Module)(nil)
 	_ api.OpportunityLookups = (*Module)(nil)
+	_ api.ListQueries        = (*Module)(nil)
 )
 
 // New wires CRM to db, a transaction owner that belongs to CRM alone.

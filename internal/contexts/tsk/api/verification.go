@@ -67,7 +67,7 @@ type GoalEvidence struct {
 // GoalCheck is one check of an assertion.
 type GoalCheck struct {
 	Check  string
-	Answer string
+	Answer string `enum:"satisfied,unsatisfied,unknown,error"`
 	Code   string
 	Path   string
 }
@@ -75,7 +75,7 @@ type GoalCheck struct {
 // GoalAssertion is the answer for one assertion with its checks and evidence.
 type GoalAssertion struct {
 	Assertion string
-	Answer    string
+	Answer    string `enum:"satisfied,unsatisfied,unknown,error"`
 	Code      string
 	Checks    []GoalCheck
 	Evidence  []GoalEvidence
@@ -83,7 +83,7 @@ type GoalAssertion struct {
 
 // RootControlView is TRD's control of the task's bound root as TRD showed it to the verification.
 type RootControlView struct {
-	State        string
+	State        string `enum:"unbound,bound,stopping,manual"`
 	TaskID       string
 	ControlEpoch int64
 }
@@ -96,11 +96,11 @@ type RootControlView struct {
 type GoalVerification struct {
 	TaskID           string
 	TaskVersion      int64
-	Lifecycle        string
-	GoalCode         string
+	Lifecycle        string `enum:"completed,waiting_input,waiting_external"`
+	GoalCode         string `enum:"quote_ready,order_active"`
 	GoalVersion      int64
 	Assessor         string
-	Outcome          string
+	Outcome          string `enum:"satisfied,unsatisfied,unknown,error"`
 	Code             string
 	Unmet            []string
 	QuoteID          string

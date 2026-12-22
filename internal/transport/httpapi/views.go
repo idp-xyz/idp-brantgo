@@ -13,7 +13,7 @@ import (
 // The read responses. Unknown values are omitted, never null.
 
 type actorView struct {
-	Kind string `json:"kind"`
+	Kind string `json:"kind" enum:"human,ai,system"`
 	ID   string `json:"id"`
 }
 
@@ -22,12 +22,20 @@ type auditView struct {
 	Actor          actorView `json:"actor"`
 	Command        string    `json:"command"`
 	ObjectID       string    `json:"object_id,omitempty"`
-	Outcome        string    `json:"outcome"`
+	Outcome        string    `json:"outcome" enum:"succeeded,replayed,rejected,read"`
 	Code           string    `json:"code,omitempty"`
 	CorrelationID  string    `json:"correlation_id"`
 	RecordedAt     string    `json:"recorded_at"`
 	Reason         string    `json:"reason,omitempty"`
 	AuthorityEpoch int64     `json:"authority_epoch,omitempty"`
+}
+
+// auditPage is a page of a context's audit trail as its read shows it, members in alphabetical order; entries is empty,
+// not absent, when nothing matches.
+type auditPage struct {
+	Entries []auditView `json:"entries"`
+	Next    string      `json:"next,omitempty"`
+	OK      bool        `json:"ok"`
 }
 
 type importView struct {
@@ -39,7 +47,7 @@ type importView struct {
 type sourceJSON struct {
 	OK                bool         `json:"ok"`
 	SourceID          string       `json:"source_id"`
-	SourceKind        string       `json:"source_kind"`
+	SourceKind        string       `json:"source_kind" enum:"manual_text,email_text,file_extract"`
 	Provider          string       `json:"provider,omitempty"`
 	AccountRef        string       `json:"account_ref,omitempty"`
 	ExternalMessageID string       `json:"external_message_id,omitempty"`
@@ -56,7 +64,7 @@ type sourceJSON struct {
 type extractRef struct {
 	FileID     string   `json:"file_id"`
 	FileSHA256 string   `json:"file_sha256"`
-	Kind       string   `json:"kind"`
+	Kind       string   `json:"kind" enum:"text,pdf,xlsx"`
 	Extractor  string   `json:"extractor"`
 	Profile    string   `json:"profile"`
 	Characters int      `json:"characters"`
@@ -117,7 +125,7 @@ func fileView(v evdapi.FileView) fileJSON {
 type revisionView struct {
 	Revision    int64     `json:"revision"`
 	Name        string    `json:"name"`
-	Roles       []string  `json:"roles,omitempty"`
+	Roles       []string  `json:"roles,omitempty" enum:"customer,supplier"`
 	BaseUOM     string    `json:"base_uom,omitempty"`
 	Addresses   any       `json:"addresses,omitempty"`
 	EvidenceIDs []string  `json:"evidence_ids"`
@@ -127,11 +135,11 @@ type revisionView struct {
 type partyJSON struct {
 	OK         bool           `json:"ok"`
 	PartyID    string         `json:"party_id"`
-	Status     string         `json:"status"`
+	Status     string         `json:"status" enum:"draft,confirmed,inactive"`
 	RowVersion int64          `json:"row_version"`
 	Revision   int64          `json:"revision"` // latest confirmed revision; 0: never confirmed
 	Name       string         `json:"name,omitempty"`
-	Roles      []string       `json:"roles"`
+	Roles      []string       `json:"roles" enum:"customer,supplier"`
 	Addresses  any            `json:"addresses"`
 	Revisions  []revisionView `json:"revisions"`
 	// ServiceRoles are every verified revision of the party's service roles.
@@ -160,7 +168,7 @@ type contactJSON struct {
 	OK          bool     `json:"ok"`
 	ContactID   string   `json:"contact_id"`
 	PartyID     string   `json:"party_id,omitempty"`
-	Status      string   `json:"status"`
+	Status      string   `json:"status" enum:"draft,confirmed,inactive"`
 	RowVersion  int64    `json:"row_version"`
 	Name        string   `json:"name,omitempty"`
 	Emails      []string `json:"emails,omitempty"`
@@ -175,7 +183,7 @@ func contactView(v ptyapi.ContactView) contactJSON {
 type skuJSON struct {
 	OK         bool           `json:"ok"`
 	SkuID      string         `json:"sku_id"`
-	Status     string         `json:"status"`
+	Status     string         `json:"status" enum:"draft,confirmed,inactive"`
 	RowVersion int64          `json:"row_version"`
 	Name       string         `json:"name,omitempty"`
 	BaseUOM    string         `json:"base_uom,omitempty"`
@@ -214,7 +222,7 @@ type fieldLocatorJSON struct {
 
 type pendingFieldJSON struct {
 	Field      string   `json:"field"`
-	Reason     string   `json:"reason"`
+	Reason     string   `json:"reason" enum:"ambiguous,conflict,missing,unlocated,noted"`
 	Candidates []string `json:"candidates,omitempty"`
 }
 
@@ -224,7 +232,7 @@ type correctionJSON struct {
 	Command     string     `json:"command"`
 	LineID      string     `json:"line_id"`
 	Field       string     `json:"field,omitempty"`
-	Kind        string     `json:"kind"`
+	Kind        string     `json:"kind" enum:"changed,verified,relocated,removed"`
 	From        string     `json:"from,omitempty"`
 	To          string     `json:"to,omitempty"`
 	Locator     string     `json:"locator,omitempty"`
@@ -247,12 +255,12 @@ type rfqJSON struct {
 	OK               bool              `json:"ok"`
 	RfqID            string            `json:"rfq_id"`
 	Number           string            `json:"number,omitempty"` // the inquiry's formal number, once its scope is confirmed (S7-12)
-	Status           string            `json:"status"`
+	Status           string            `json:"status" enum:"draft,ready,cancelled,closed"`
 	RowVersion       int64             `json:"row_version"`
 	CustomerID       string            `json:"customer_id,omitempty"`
 	ContactID        string            `json:"contact_id,omitempty"`
 	OpportunityID    string            `json:"opportunity_id,omitempty"`
-	DocumentProfile  string            `json:"document_profile,omitempty"`
+	DocumentProfile  string            `json:"document_profile,omitempty" enum:"generic,apparel"`
 	Lines            []lineJSON        `json:"lines"`
 	SourceIDs        []string          `json:"source_ids"`
 	UnresolvedFields []string          `json:"unresolved_fields"`

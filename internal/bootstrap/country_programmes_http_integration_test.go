@@ -5,6 +5,7 @@ package bootstrap_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"go.idp.xyz/idp-brant/internal/bootstrap"
@@ -64,12 +65,12 @@ func TestCountryProgrammesAndAddressCountryOverHTTP(t *testing.T) {
 		out["code"] != "NOT_FOUND" {
 		t.Fatalf("an unknown list: %d %v", status, out)
 	}
-	status, audit := compliance.do("GET", "/api/brant/v1/ref/audit", nil)
+	status, audit := compliance.do("GET", "/api/brant/v1/ref/audit?command=country_programme.import", nil)
 	var commands []string
 	for _, e := range audit["entries"].([]any) {
 		commands = append(commands, e.(map[string]any)["command"].(string)+"/"+e.(map[string]any)["outcome"].(string))
 	}
-	if status != http.StatusOK || len(commands) < 2 || commands[0] != "country_programme.import/rejected" || commands[1] != "country_programme.import/succeeded" {
+	if status != http.StatusOK || !slices.Equal(commands, []string{"country_programme.import/succeeded", "country_programme.import/rejected"}) {
 		t.Fatalf("ref audit %d %v", status, commands)
 	}
 

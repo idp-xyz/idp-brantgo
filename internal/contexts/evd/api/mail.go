@@ -464,7 +464,7 @@ type MailPart struct {
 	Type         string
 	SizeBytes    int64
 	Outcome      string `enum:"archived,refused"`
-	Reason       string
+	Reason       string `enum:"type,size,encrypted,empty,parts,charset,encoding,malformed,conflict"`
 	Detail       string
 	SourceID     string
 	FileID       string
@@ -476,7 +476,7 @@ type MailPart struct {
 type MailFiling struct {
 	Version        int64
 	Status         string `enum:"unfiled,filed,dismissed"`
-	Basis          string
+	Basis          string `enum:"sender,report,person"`
 	CustomerID     string
 	ContactID      string
 	Object         *MailObject
@@ -502,7 +502,7 @@ type MailReport struct {
 	MessageID  string
 	MailID     string
 	Recipient  string
-	Action     string
+	Action     string `enum:"failed,delayed,delivered,relayed,expanded"`
 	StatusCode string
 	Detail     string
 	ReportedAt time.Time
@@ -617,7 +617,7 @@ type OutgoingMailPage struct {
 type OutgoingAttachment struct {
 	FileID    string
 	FileName  string
-	MimeType  string
+	MimeType  string `enum:"text/plain,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"`
 	SHA256    string
 	SizeBytes int64
 }
@@ -650,9 +650,9 @@ type MailAttempt struct {
 	ReleasedAt     time.Time
 	AuthorityEpoch int64
 	StartedAt      time.Time
-	Outcome        string
+	Outcome        string `enum:"sent,refused,not_sent,unknown"`
 	SettledAt      time.Time
-	Stage          string
+	Stage          string `enum:"check,connect,tls,auth,sender,recipient,data,end"`
 	ReplyCode      int
 	StatusCode     string
 	Detail         string
@@ -701,12 +701,12 @@ type MailAccounts struct{ Accounts []MailAccount }
 // holds, and whether it is in force now. Reason says why it is not.
 type MailDocument struct {
 	FileID    string
-	Kind      string
+	Kind      string `enum:"quote,sales_contract,proforma_invoice,commercial_invoice,packing_list"`
 	Number    string
-	Version   int64 // a shipment document's
-	Language  string
+	Version   int64  // a shipment document's
+	Language  string `enum:"en,zh-CN"`
 	FileName  string
-	MimeType  string
+	MimeType  string `enum:"text/plain,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"`
 	SizeBytes int64
 	InForce   bool
 	Reason    string

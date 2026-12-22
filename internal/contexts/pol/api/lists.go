@@ -47,7 +47,7 @@ type ConfigSummary struct {
 	ConfigID       string
 	RootVersion    int64
 	LastRevision   int64
-	Status         string
+	Status         string `enum:"working,active,superseded,retired,discarded"`
 	ActiveRevision int64
 	ValidFrom      time.Time
 	ValidUntil     time.Time

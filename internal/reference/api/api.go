@@ -202,7 +202,7 @@ type Auditor interface {
 // computed over the canonical entries; FileSHA256 the declared hash of the source file.
 type ListVersion struct {
 	ListCode     string
-	Jurisdiction string
+	Jurisdiction string `enum:"CN,UN,foreign"`
 	Version      string
 	SourceName   string
 	SourceURL    string
@@ -228,7 +228,7 @@ type Entry struct {
 	EntryID     string
 	PrimaryName string
 	Aliases     []string // sorted
-	EntityType  string
+	EntityType  string   `enum:"entity,individual,vessel,aircraft,other"`
 	Country     string
 	ContentHash string
 }
@@ -246,7 +246,7 @@ type Hit struct {
 // ListView is a list and every version the company imported, oldest first.
 type ListView struct {
 	ListCode       string
-	Jurisdiction   string
+	Jurisdiction   string `enum:"CN,UN,foreign"`
 	CurrentVersion string
 	RowVersion     int64
 	Versions       []ListVersion
@@ -273,6 +273,8 @@ type Queries interface {
 	// GetListVersion returns one version and its entries, audited as screening_list.get.
 	GetListVersion(ctx context.Context, listCode, version string) (ListVersionView, error)
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 // ObjectID is how receipts, the audit trail and events name a list version.

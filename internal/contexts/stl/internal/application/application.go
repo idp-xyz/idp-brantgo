@@ -133,6 +133,11 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandListGLExports, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetGLExport, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetGLExportFile, Permission: api.PermissionRead, ActorKinds: anyActor},
+		// The reads the workbench still lacked (workbench.go, S7-06).
+		{Command: api.CommandListOrderAccounts, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandReceivableAging, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandPayableAging, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandMarginSummary, Permission: api.PermissionRead, ActorKinds: anyActor},
 	}
 }
 
@@ -430,6 +435,11 @@ func (s Service) Reconcile(ctx context.Context, cmd api.Command) (api.Reconcilia
 // Audit returns STL's audit trail.
 func (s Service) Audit(ctx context.Context) ([]kernel.AuditEntry, error) {
 	return s.Ledger.Audit(ctx, api.CommandAudit)
+}
+
+// AuditPage returns a page of that trail, most recently recorded first.
+func (s Service) AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error) {
+	return s.Ledger.AuditPage(ctx, api.CommandAudit, q)
 }
 
 // AuditRejected records a request an inbound adapter refused before it became a command.

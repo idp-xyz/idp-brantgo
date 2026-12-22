@@ -548,11 +548,11 @@ func (q RfqQuery) Validate() error {
 type RfqSummary struct {
 	RfqID           string
 	Number          string
-	Status          string
+	Status          string `enum:"draft,ready,cancelled,closed"`
 	RowVersion      int64
 	CustomerID      string
 	ContactID       string
-	DocumentProfile string
+	DocumentProfile string `enum:"generic,apparel"`
 	Unresolved      int
 	OwnerActorID    string
 	UpdatedAt       time.Time
@@ -569,6 +569,8 @@ type Queries interface {
 	GetRfq(ctx context.Context, rfqID string) (RfqView, error)
 	ListRfqs(ctx context.Context, q RfqQuery) (RfqPage, error)
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
 
 // RfqLineRef is RfqLineRef v1 (Context Map R04, T02 §13.1): one line of a customer RFQ at the

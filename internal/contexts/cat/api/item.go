@@ -83,7 +83,7 @@ type ConfirmItem struct {
 // ItemRevisionView is one stored revision.
 type ItemRevisionView struct {
 	Revision            int64
-	Status              string
+	Status              string `enum:"draft,confirmed,superseded"`
 	ContentHash         string
 	FabricComposition   string
 	FabricSpec          string
@@ -91,7 +91,7 @@ type ItemRevisionView struct {
 	FabricGSM           MeasuredValue
 	WarpShrinkage       MeasuredValue
 	WeftShrinkage       MeasuredValue
-	DyeLotPolicy        string
+	DyeLotPolicy        string `enum:"none,same_lot_per_color,same_lot_per_order"`
 	SizeChartEvidenceID string
 	Variants            []ItemVariant
 	EvidenceIDs         []string
@@ -102,7 +102,7 @@ type ItemRevisionView struct {
 // ItemView is a style and its revisions, current revision last among the confirmed ones by number.
 type ItemView struct {
 	ItemID          string
-	DocumentProfile string
+	DocumentProfile string `enum:"generic,apparel"`
 	StyleCode       string
 	RootVersion     int64
 	CurrentRevision int64

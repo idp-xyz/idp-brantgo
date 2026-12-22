@@ -379,7 +379,7 @@ type GLVoucherView struct {
 type GLLineView struct {
 	Seq             int
 	Side            string `enum:"debit,credit"`
-	Role            string
+	Role            string `enum:"receivable,payable,customer_advances,supplier_advances,revenue,output_tax,purchases,input_tax,sales_allowances,credit_notes,bank_charges,customer_discounts,unverified_receipts,currency_clearing,exchange_difference,charges_payable,charge_expense,recharged_charges,bank"`
 	Account         string
 	Currency        string
 	MinorUnits      int
@@ -388,7 +388,7 @@ type GLLineView struct {
 	CustomerID      string
 	SupplierID      string
 	OrderID         string
-	Missing         []string
+	Missing         []string `enum:"customer,supplier,order"`
 }
 
 // GLExportFile is a file of a released batch, its bytes the same on every read.

@@ -286,7 +286,7 @@ type Currency struct {
 type Unit struct {
 	Code      string // kernel.UnitCode: 1–32 of A–Z, 0–9 and '-'
 	Name      string
-	Dimension string // count, mass, length or volume
+	Dimension string `enum:"count,mass,length,volume"`
 	Precision int    // fractional digits, 0–6
 }
 
@@ -308,7 +308,7 @@ type FXRate struct {
 	FromCurrency string // currency code
 	ToCurrency   string
 	Rate         string // kernel.FactorFormat, positive
-	Purpose      string // cost_estimate, quotation, credit, settlement or gl_booking
+	Purpose      string `enum:"cost_estimate,quotation,credit,settlement,gl_booking"`
 	SourceName   string
 	ObservedAt   string // UTC timestamp, not after the revision's ValidFrom
 }
@@ -330,7 +330,7 @@ type Calendar struct {
 // is empty, so trade terms saved before it existed keep their content hash and their requests
 // replay unchanged.
 type TradeTerms struct {
-	Incoterm           string // EXW, FCA, CPT, CIP, DAP, DPU, DDP, FAS, FOB, CFR or CIF
+	Incoterm           string `enum:"EXW,FCA,CPT,CIP,DAP,DPU,DDP,FAS,FOB,CFR,CIF"`
 	Edition            string // 2020
 	NamedPlace         string
 	ResponsibilityNote string
@@ -351,11 +351,11 @@ func (t TradeTerms) ContractInsurancePercent() (kernel.Decimal, error) {
 // after AnchorEvent counted on DayBasis in the Calendar revision; the other kind's fields stay
 // empty.
 type Delivery struct {
-	Kind        string     // fixed_date or lead_time
+	Kind        string     `enum:"fixed_date,lead_time"`
 	Date        string     // fixed_date: YYYY-MM-DD
-	AnchorEvent string     // lead_time: order_confirmed, deposit_received or technical_approved
+	AnchorEvent string     `enum:"order_confirmed,deposit_received,technical_approved"` // lead_time
 	Days        int        // lead_time: 0–3650
-	DayBasis    string     // lead_time: calendar or working
+	DayBasis    string     `enum:"calendar,working"` // lead_time
 	Calendar    *ConfigRef // lead_time: a calendar revision in force
 }
 
@@ -365,7 +365,7 @@ type Delivery struct {
 type PaymentTerms struct {
 	Name     string
 	Stages   []PaymentStage
-	DayBasis string     // "", calendar or working
+	DayBasis string     `enum:"calendar,working"` // or ""
 	Calendar *ConfigRef // a calendar revision in force; required for working days
 }
 
@@ -377,7 +377,7 @@ type PaymentTerms struct {
 type PaymentStage struct {
 	StageID        string
 	Percent        string // PercentFormat
-	Trigger        string // order_confirmed, before_shipment, after_shipment or after_invoice
+	Trigger        string `enum:"order_confirmed,before_shipment,after_shipment,after_invoice"`
 	Days           int    // 0–3650
 	ReleaseControl string // "" or documents; documents only with trigger after_shipment
 }
@@ -388,8 +388,8 @@ type PaymentStage struct {
 type TaxProfile struct {
 	Name              string
 	Rate              string // kernel.FactorFormat, 0–1; 0 when PriceBasis is not_applicable
-	PriceBasis        string // inclusive, exclusive or not_applicable
-	RecoveryTreatment string // unknown, recoverable or nonrecoverable
+	PriceBasis        string `enum:"inclusive,exclusive,not_applicable"`
+	RecoveryTreatment string `enum:"unknown,recoverable,nonrecoverable"`
 	PolicyBasis       string
 }
 
@@ -399,8 +399,8 @@ type TaxProfile struct {
 // must be configured and in force.
 type TaxApplication struct {
 	Name         string
-	Side         string    // sales or purchase
-	SubjectKind  string    // sku or fee_category
+	Side         string    `enum:"sales,purchase"`
+	SubjectKind  string    `enum:"sku,fee_category"`
 	SubjectID    string    // identifier: a SKU ID or a fee_category config_id
 	PartyID      string    // "" for every party, or a party ID
 	TaxProfile   ConfigRef // a tax_profile revision in force
@@ -412,10 +412,10 @@ type TaxApplication struct {
 // of a line price or charged separately, and how it is allocated.
 type FeeCategory struct {
 	Name            string
-	Category        string // goods, freight, insurance, packaging, inspection, commission, bank or other
-	Side            string // purchase_cost or sales_charge
-	Inclusion       string // separate or included_in_line
-	AllocationBasis string // document, quantity or value
+	Category        string `enum:"goods,freight,insurance,packaging,inspection,commission,bank,other"`
+	Side            string `enum:"purchase_cost,sales_charge"`
+	Inclusion       string `enum:"separate,included_in_line"`
+	AllocationBasis string `enum:"document,quantity,value"`
 	PolicyBasis     string
 }
 
@@ -458,9 +458,9 @@ const (
 // Unmeasured says the same of a cost BOM parameter that is an estimate (APP-D03). An approval of
 // another specification revision always blocks. Every member is stated: a policy has no half.
 type ApparelPolicy struct {
-	RequiredSampleStage string
-	SampleMissing       string
-	Unmeasured          string
+	RequiredSampleStage string `enum:"proto,fit,pp_sample,shipment,none"`
+	SampleMissing       string `enum:"block,requires_approval"`
+	Unmeasured          string `enum:"block,requires_approval"`
 }
 
 // DefaultApparelPolicy is the policy of a company that published none: a pp_sample approval is
@@ -490,12 +490,12 @@ func (a *ApparelPolicy) valid() bool {
 // without pol.read_sensitive see only its last four characters, and only company-wide readers see
 // the accounts of parties (POL cannot ask PTY who owns a party).
 type BankAccount struct {
-	OwnerKind     string // company or party
+	OwnerKind     string `enum:"company,party"`
 	OwnerID       string // the scope's company, or a party ID stored as given
 	BankName      string
 	AccountNumber string // 4–64 characters
 	Currency      string // currency code, configured and in force
-	Purpose       string // receipt, payment or both
+	Purpose       string `enum:"receipt,payment,both"`
 }
 
 // NumberSequence is how document numbers of one document type are formed, by the numbering of the
@@ -524,13 +524,13 @@ type NumberSequence struct {
 	DocumentType string // a registered document type (DocumentTypes): quote, purchase_order, invoice, ...
 	Prefix       string // ^[A-Z0-9][A-Z0-9-]{0,15}$; not with Template
 	Width        int    // 4–12; not with Template
-	Reset        string // annual; with Template: annual, quarterly, monthly, daily or never, as the template implies
+	Reset        string `enum:"annual,quarterly,monthly,daily,never"` // annual; with Template, what the template implies
 	TimeZone     string // IANA time zone the year and the period are counted in, such as Asia/Shanghai
 	// Template and CheckAlgorithm are left out of the canonical request when empty, so a request of
 	// a prefix and a width hashes as it did before they existed (a retry or an approval grant across
 	// the deployment keeps matching).
-	Template       string `json:",omitempty"` // 1–64 characters of the template DSL; instead of Prefix and Width
-	CheckAlgorithm string `json:",omitempty"` // mod10, luhn or mod11; exactly when Template has {check}
+	Template       string `json:",omitempty"`                         // 1–64 characters of the template DSL; instead of Prefix and Width
+	CheckAlgorithm string `json:",omitempty" enum:"mod10,luhn,mod11"` // exactly when Template has {check}
 }
 
 // DocumentTemplate is a plain-text template: literal text, "{{" and "}}" for braces and
@@ -540,16 +540,16 @@ type DocumentTemplate struct {
 	Name         string
 	DocumentType string   // a NumberSequence document type
 	TemplateText string   // 1–50000 characters
-	FieldNames   []string // 1–7 distinct TemplateFields
+	FieldNames   []string `enum:"company.name,customer.name,document.number,document.date,lines.summary,quote.total,quote.currency"` // 1–7 distinct TemplateFields
 }
 
 // QuoteDocumentTemplate is the layout of a formal quotation for the fixed quote-text renderer.
 type QuoteDocumentTemplate struct {
 	Name            string
-	Language        string   // zh-CN or en
-	RendererVersion string   // quote-text/0.1.0, or quote-text/0.2.0 for quotes with legal terms
+	Language        string   `enum:"zh-CN,en"`
+	RendererVersion string   `enum:"quote-text/0.1.0,quote-text/0.2.0"` // 0.2.0 for quotes with legal terms
 	Title           string   // 1–2000 characters
-	Sections        []string // QuoteSectionsFor(RendererVersion), each once, in rendering order
+	Sections        []string `enum:"issuer,recipient,identity,lines,totals,terms,delivery,payments,validity,notes,legal_terms"` // QuoteSectionsFor(RendererVersion), each once, in rendering order
 	FooterNote      string   // 0–5000 characters
 }
 
@@ -559,11 +559,11 @@ type QuoteDocumentTemplate struct {
 // numbered clauses its clauses section prints, and a footer note.
 type OrderDocumentTemplate struct {
 	Name            string
-	DocumentKind    string   // sales_contract or proforma_invoice
-	Language        string   // zh-CN or en
+	DocumentKind    string   `enum:"sales_contract,proforma_invoice"`
+	Language        string   `enum:"zh-CN,en"`
 	RendererVersion string   // order-text/0.1.0
 	Title           string   // 1–2000 characters
-	Sections        []string // OrderDocumentSections of the kind, in rendering order
+	Sections        []string `enum:"seller,buyer,identity,lines,totals,terms,delivery,payments,clauses,signatures,notes,law"` // OrderDocumentSections of the kind, in rendering order
 	Clauses         []string // 1–50 clauses of 1–2000 characters when the template lists clauses; none otherwise
 	FooterNote      string   // 0–5000 characters
 }
@@ -577,11 +577,11 @@ type OrderDocumentTemplate struct {
 // per language (CN-AT17).
 type ShipmentDocumentTemplate struct {
 	Name            string
-	DocumentKind    string   // commercial_invoice or packing_list
-	Language        string   // zh-CN or en
+	DocumentKind    string   `enum:"commercial_invoice,packing_list"`
+	Language        string   `enum:"zh-CN,en"`
 	RendererVersion string   // shipment-text/0.1.0
 	Title           string   // 1–2000 characters
-	Sections        []string // ShipmentDocumentSections of the kind, in rendering order
+	Sections        []string `enum:"seller,buyer,consignee,notify,identity,shipment,lines,packages,totals,terms,marks,clauses,signatures,notes"` // ShipmentDocumentSections of the kind, in rendering order
 	Clauses         []string // 1–50 clauses of 1–2000 characters when the template lists clauses; none otherwise
 	FooterNote      string   // 0–5000 characters
 }
@@ -605,9 +605,9 @@ type ShipmentDocumentTemplate struct {
 // closed); a new revision must state both validities.
 type CreditPolicy struct {
 	Name                    string
-	Currency                string // currency code, configured and in force
-	DefaultLimit            string // 0 or more
-	LimitSources            []string
+	Currency                string               // currency code, configured and in force
+	DefaultLimit            string               // 0 or more
+	LimitSources            []string             `enum:"internal_assessment,sinosure_buyer_limit"`
 	ApprovalTiers           []CreditApprovalTier // 1–10, amounts strictly ascending
 	OverdueToleranceDays    int                  // 0–3650
 	DocumentsSecured        bool
@@ -632,7 +632,7 @@ type CreditApprovalTier struct {
 // publisher must be able to read it (R63). Brant records the method and computes no tax (CN-E01).
 type ExportTaxPolicy struct {
 	Name                         string
-	RefundMethod                 string // exempt_credit_refund, exempt_refund, exempt or taxable; not_applicable on old revisions only
+	RefundMethod                 string `enum:"exempt_credit_refund,exempt_refund,exempt,taxable,not_applicable"` // not_applicable on old revisions only
 	PolicyBasis                  string // the policy documents the method rests on
 	ProfessionalReviewEvidenceID string // identifier of an EVD source
 }
@@ -661,7 +661,7 @@ type ScreeningRegulation struct {
 // publication must cite among its evidence, so the publisher must be able to read it (R63).
 type ScreeningList struct {
 	ListCode                    string // the list code reference data imports it under
-	Jurisdiction                string // CN, UN or foreign
+	Jurisdiction                string `enum:"CN,UN,foreign"`
 	LegalConfirmationEvidenceID string // required for a foreign list
 }
 
@@ -684,15 +684,15 @@ type ScreeningList struct {
 type LegalTerms struct {
 	Name              string
 	GoverningLaw      string // ISO 3166-1 alpha-2, optionally "-" and an ISO 3166-2 subdivision: CN, DE, GB-ENG, US-NY
-	CISG              string // applies or excluded (CISG Art. 6)
-	FormationRule     string // arrival: an acceptance takes effect when it reaches the offeror; dispatch: when it is sent
+	CISG              string `enum:"applies,excluded"` // CISG Art. 6
+	FormationRule     string `enum:"arrival,dispatch"` // arrival: an acceptance takes effect when it reaches the offeror; dispatch: when it is sent
 	DisputeResolution DisputeResolution
 }
 
 // DisputeResolution is arbitration by Institution seated at Seat and conducted in Language, or
 // litigation before Court; the other method's fields stay empty.
 type DisputeResolution struct {
-	Method      string // arbitration or litigation
+	Method      string `enum:"arbitration,litigation"`
 	Institution string // arbitration: the institution and its rules, such as CIETAC
 	Seat        string // arbitration: the seat, such as Hamburg
 	Language    string // arbitration: the language of the proceedings, a BCP 47 tag such as en, de or zh-CN

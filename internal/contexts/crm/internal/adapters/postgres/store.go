@@ -34,9 +34,9 @@ func LoadLead(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id
 	var l lead.Lead
 	var team *string
 	err := exec.QueryRow(ctx, `SELECT lead_id, source_channel, company_name, contact_name, summary, status, row_version,
-		owner_actor_id, owner_team_id FROM brant_crm.lead WHERE tenant_id = $1 AND company_id = $2 AND lead_id = $3`+lock,
+		owner_actor_id, owner_team_id, created_at FROM brant_crm.lead WHERE tenant_id = $1 AND company_id = $2 AND lead_id = $3`+lock,
 		string(scope.Tenant), string(scope.Company), id).Scan(&l.ID, &l.SourceChannel, &l.CompanyName, &l.ContactName,
-		&l.Summary, &l.Status, &l.RowVersion, &l.OwnerActor, &team)
+		&l.Summary, &l.Status, &l.RowVersion, &l.OwnerActor, &team, &l.CapturedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -46,6 +46,7 @@ func LoadLead(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id
 	if team != nil {
 		l.OwnerTeam = *team
 	}
+	l.CapturedAt = kernel.Instant(l.CapturedAt)
 	return &l, nil
 }
 
@@ -70,10 +71,10 @@ func LoadOpportunity(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	var team, leadID, customerID, currency *string
 	var minor *int64
 	err := exec.QueryRow(ctx, `SELECT opportunity_id, lead_id, customer_id, title, stage, expected_amount_minor, currency,
-		row_version, owner_actor_id, owner_team_id FROM brant_crm.opportunity
+		row_version, owner_actor_id, owner_team_id, created_at, updated_at FROM brant_crm.opportunity
 		WHERE tenant_id = $1 AND company_id = $2 AND opportunity_id = $3`+lock,
 		string(scope.Tenant), string(scope.Company), id).Scan(&o.ID, &leadID, &customerID, &o.Title, &o.Stage, &minor,
-		&currency, &o.RowVersion, &o.OwnerActor, &team)
+		&currency, &o.RowVersion, &o.OwnerActor, &team, &o.CreatedAt, &o.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -95,6 +96,7 @@ func LoadOpportunity(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	if team != nil {
 		o.OwnerTeam = *team
 	}
+	o.CreatedAt, o.UpdatedAt = kernel.Instant(o.CreatedAt), kernel.Instant(o.UpdatedAt)
 	rows, err := exec.Query(ctx, `SELECT follow_up_id, summary, next_step, recorded_at FROM brant_crm.follow_up
 		WHERE tenant_id = $1 AND company_id = $2 AND opportunity_id = $3 ORDER BY recorded_at, follow_up_id`,
 		string(scope.Tenant), string(scope.Company), id)

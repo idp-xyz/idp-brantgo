@@ -124,9 +124,14 @@ func TestSeenBy(t *testing.T) {
 	}
 }
 
-func TestRulesAreTheReadOfAiRead(t *testing.T) {
+func TestRulesAreTheReadsOfAiRead(t *testing.T) {
 	rules := Rules()
-	if len(rules) != 1 || rules[0].Command != CommandGet || rules[0].Permission != policy.PermissionRead || len(rules[0].ActorKinds) != 3 {
+	if len(rules) != 2 || rules[0].Command != CommandGet || rules[1].Command != CommandList {
 		t.Fatalf("rules %+v", rules)
+	}
+	for _, r := range rules {
+		if r.Permission != policy.PermissionRead || len(r.ActorKinds) != 3 {
+			t.Errorf("rule %+v", r)
+		}
 	}
 }

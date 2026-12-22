@@ -45,6 +45,8 @@ type Opportunity struct {
 	RowVersion  int64
 	OwnerActor  string
 	OwnerTeam   string
+	CreatedAt   time.Time // set, as UpdatedAt, on a stored opportunity
+	UpdatedAt   time.Time
 	FollowUps   []FollowUp
 }
 

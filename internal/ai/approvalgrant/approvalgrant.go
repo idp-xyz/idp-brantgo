@@ -127,7 +127,7 @@ type Grant struct {
 	ObjectID      string
 	ObjectVersion int64
 	ExpiresAt     time.Time
-	Status        string
+	Status        string `enum:"issued,used,revoked"`
 	RowVersion    int64
 	IssuerID      string
 	OwnerTeamID   string
@@ -156,5 +156,6 @@ func Rules() []authorization.Rule {
 		authorization.HumanOnly(CommandIssue, CommandIssue),
 		authorization.HumanOnly(CommandRevoke, CommandRevoke),
 		{Command: CommandGet, Permission: policy.PermissionRead, ActorKinds: anyActor},
+		{Command: CommandList, Permission: policy.PermissionRead, ActorKinds: anyActor},
 	}
 }

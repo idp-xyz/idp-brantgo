@@ -242,11 +242,11 @@ type ConversionView struct {
 type CreditNoteRef struct {
 	CreditNoteID    string
 	Number          string
-	CreditKind      string `json:"kind"`
-	Status          string
+	CreditKind      string `json:"kind" enum:"price_allowance,return,claim"`
+	Status          string `enum:"requested,confirmed,rejected"`
 	Version         int64
 	StatementID     string
-	StatementStatus string
+	StatementStatus string                `enum:"confirmed,reversed"`
 	Sources         []SettlementSourceRef // the shipment lines the statement settles (FUL ShipmentLineRef v1)
 	OrderID         string
 	CounterpartyID  string
@@ -284,12 +284,12 @@ type ReversalView struct {
 // FXDifferenceView is a cross-currency application of an order as its settlement position shows it.
 type FXDifferenceView struct {
 	ApplicationID string
-	TargetKind    string
+	TargetKind    string `enum:"order_stage,receivable,payable,charge"`
 	StatementID   string
 	StageID       string
 	Currency      string
 	AmountMinor   string
-	Status        string
+	Status        string `enum:"applied,unapplied,moved"`
 	ConversionView
 }
 

@@ -11,9 +11,13 @@ import (
 	"strings"
 	"time"
 
+	"go.idp.xyz/idp-brant/internal/ai/approvalgrant"
+	"go.idp.xyz/idp-brant/internal/ai/executionevidence"
+	"go.idp.xyz/idp-brant/internal/ai/policy"
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
+	crmapi "go.idp.xyz/idp-brant/internal/contexts/crm/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
@@ -30,6 +34,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/foundation/strictjson"
 	"go.idp.xyz/idp-brant/internal/kernel"
+	refapi "go.idp.xyz/idp-brant/internal/reference/api"
 )
 
 // OpenAPIPath is where the generated candidate OpenAPI 3.1 document is kept.
@@ -112,7 +117,7 @@ func OpenAPI() ([]byte, error) {
 			}
 		}
 	}
-	for _, r := range slices.Concat(reads, mailReads, stlReads, cnxReads, fulReads, stkReads, mfgReads, clmReads, tskReads, aiReads) {
+	for _, r := range slices.Concat(reads, mailReads, stlReads, cnxReads, fulReads, stkReads, mfgReads, clmReads, crmReads, tskReads, aiReads, workbenchReads) {
 		get := map[string]any{"operationId": r.id, "tags": []string{r.tag}, "summary": r.summary, "responses": readResponses()}
 		var params []any
 		for _, p := range r.params {
@@ -125,7 +130,11 @@ func OpenAPI() ([]byte, error) {
 			params = append(params, map[string]any{"name": p, "in": "query", "required": true, "schema": map[string]any{"type": "integer", "minimum": 1}})
 		}
 		for _, p := range readTextQuery[r.path] {
-			params = append(params, map[string]any{"name": p.name, "in": "query", "required": p.required, "schema": map[string]any{"type": "string", "minLength": 1}})
+			schema := map[string]any{"type": "string", "minLength": 1}
+			if p.values != nil {
+				schema["enum"] = p.values
+			}
+			params = append(params, map[string]any{"name": p.name, "in": "query", "required": p.required, "schema": schema})
 		}
 		if l, ok := listRoutes[r.path]; ok {
 			for _, f := range l.filters {
@@ -150,14 +159,18 @@ func OpenAPI() ([]byte, error) {
 			if l.repeated != "" {
 				params = append(params, map[string]any{"name": l.repeated, "in": "query", "required": true, "style": "form", "explode": true,
 					"schema": map[string]any{"type": "array", "minItems": 1, "maxItems": l.max, "items": map[string]any{"type": "string", "minLength": 1}}})
-			} else {
+			} else if !l.unpaged {
 				params = append(params,
 					map[string]any{"name": "after", "in": "query", "required": false, "schema": map[string]any{"type": "string", "minLength": 1},
 						"description": "The next of the previous page"},
 					map[string]any{"name": "limit", "in": "query", "required": false,
 						"schema": map[string]any{"type": "integer", "minimum": 1, "maximum": kernel.MaxListPage, "default": kernel.DefaultListPage}})
 			}
-			get["responses"] = listResponses(l.page)
+			responses := listResponses(l.page)
+			if r.path == auditPath {
+				responses["404"] = readResponses()["404"] // a context this process does not serve
+			}
+			get["responses"] = responses
 		}
 		if view, ok := readViews[r.path]; ok {
 			responses := viewResponses(view)
@@ -165,6 +178,10 @@ func OpenAPI() ([]byte, error) {
 				schema := responses["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
 				revision := schema["properties"].(map[string]any)["revisions"].(map[string]any)["items"].(map[string]any)
 				revision["properties"].(map[string]any)["data"] = polConfigData()
+			}
+			if r.path == aiBundlePath {
+				schema := responses["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+				schema["properties"].(map[string]any)["bundle"] = schemaOf(reflect.TypeFor[executionevidence.Bundle]())
 			}
 			get["responses"] = responses
 		}
@@ -240,7 +257,8 @@ type readRoute struct {
 }
 
 var reads = []readRoute{
-	{"/api/brant/v1/{bc}/audit", "audit", "audit", "The audit trail of one context in the caller's scope", []string{"bc"}, false},
+	{auditPath, "audit", "audit",
+		"A page of the audit trail of one context in the caller's company (bc auth: of the platform's own reads, the accounts, roles and dead letters, for a person who holds auth.read), most recently recorded first: who did what to which object with which outcome, never what a request contained. actor_id, object_id, command and correlation_id keep the entries that name exactly this one; from (included) and until (excluded) bound when the entry was recorded. Reading the trail is not an entry of it (?actor_id=, ?object_id=, ?command=, ?outcome=, ?correlation_id=, ?from=, ?until=, ?after=, ?limit=)", []string{"bc"}, false},
 	{ownPermissions, "auth.permission.list", "auth",
 		"The caller's own permissions in its company, with who the caller is and the part of the company's records it sees (own, team or company); it takes no parameter and answers about nobody else. A client uses it to show the work the caller may do; every command authorizes its caller again", nil, false},
 	{"/api/brant/v1/ext/plugins", "ext.plugins", "ext", "Registered industry plugins and the caller's company activation", nil, false},
@@ -335,7 +353,7 @@ var reads = []readRoute{
 	{"/api/brant/v1/trd/rfq_coverage", "trd.quote.rfq_coverage", "trd",
 		"Which of the named RFQs already have a live quote the caller sees (?rfq_id= once per RFQ, at most 50)", nil, false},
 	{"/api/brant/v1/trd/orders", "trd.order.list", "trd",
-		"A page of the orders the caller sees, most recently changed first; open_review keeps the orders with a review waiting for a decision, and awaiting_decision states who asked for that review and when, with caller_involved when the caller prepared the order or asked for the review, so that the decision is someone else's; order_number keeps the order that has this number of its own. order_number is the order's own formal number, absent until it has one; quote_number is the number of the quote it converts, and number that same value under its earlier name (?status=, ?quote_id=, ?order_number=, ?open_review=true, ?after=, ?limit=)", nil, false},
+		"A page of the orders the caller sees, most recently changed first; open_review keeps the orders with a review waiting for a decision, and awaiting_decision states who asked for that review and when, with caller_involved when the caller prepared the order or asked for the review, so that the decision is someone else's; order_number keeps the order that has this number of its own. order_number is the order's own formal number, absent until it has one; quote_number is the number of the quote it converts, and number that same value under its earlier name; customer_id is that quote's customer (?status=, ?quote_id=, ?customer_id=, ?order_number=, ?open_review=true, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/trd/quotes/{id}", "trd.quote.get", "trd",
 		"A quote: root versions, object control, every revision with its calculation, reviews, approvals, holds and the conversion slot", []string{"id"}, false},
 	{"/api/brant/v1/trd/quotes/{id}/active", "trd.quote.active.get", "trd", "The quote's active formal revision", []string{"id"}, false},
@@ -426,18 +444,23 @@ var reads = []readRoute{
 		"Republish a dead letter with its original event ID (human holding dead_letter.replay; an AI actor is refused at the transport before the replayer runs; enabled with -replay-sink or -replay-dispatch)", []string{"source", "event_id"}, true},
 }
 
-// readTextQuery names the string query parameters of a read.
+// readTextQuery names the string query parameters of a read, each with the values it takes when they are a closed set.
 var readTextQuery = map[string][]struct {
 	name     string
 	required bool
+	values   []string
 }{
-	"/api/brant/v1/trd/quotes/{id}/goal_readiness": {{"goal", true}, {"customer_id", false}, {"rfq_id", false}},
-	"/api/brant/v1/trd/rfqs/{id}/price_proposal": {{"currency", true}, {"pricing_policy_id", true}, {"cost_snapshot_id", false},
-		{"cost_snapshot_result_hash", false}, {"customer_id", false}},
+	"/api/brant/v1/trd/quotes/{id}/goal_readiness": {{"goal", true, []string{trdapi.GoalQuoteReady, trdapi.GoalOrderActive}},
+		{"customer_id", false, nil}, {"rfq_id", false, nil}},
+	"/api/brant/v1/trd/rfqs/{id}/price_proposal": {{"currency", true, nil}, {"pricing_policy_id", true, nil}, {"cost_snapshot_id", false, nil},
+		{"cost_snapshot_result_hash", false, nil}, {"customer_id", false, nil}},
+	"/api/brant/v1/trd/orders/{id}/check": {{"review_id", false, nil}},
+	cnxCertificates + "/{id}/applicability": {{"target_kind", true, []string{cnxapi.TargetShipment, cnxapi.TargetExportLot}},
+		{"target_id", true, nil}},
 	// The version of a country programme list, and the instant the parties whose screening is due are judged at (a UTC
 	// timestamp; now by default).
-	"/api/brant/v1/cnx/programme_lists/{id}/trade_compliance": {{"version", false}},
-	"/api/brant/v1/pty/screenings/due":                        {{"at", false}},
+	"/api/brant/v1/cnx/programme_lists/{id}/trade_compliance": {{"version", false, nil}},
+	"/api/brant/v1/pty/screenings/due":                        {{"at", false, nil}},
 }
 
 // readRequiredQuery names the required positive integer query parameters of a read.
@@ -480,9 +503,9 @@ func reconcileResponses() map[string]any {
 	return out
 }
 
-// readViews are the reads whose 200 response the document describes with a schema: the view
-// structure the handler writes. A read that is not here answers "the object as the caller may
-// see it" without one; add a read when a client is built against it.
+// readViews are the reads that write a view structure of the transport, whose JSON tags name the
+// members. Every read has its answer's structure here, in apiViews, in memberViews or in listRoutes
+// (TestEveryReadStatesItsAnswer): the web workbench's types are generated from the document.
 var readViews = map[string]reflect.Type{
 	"/api/brant/v1/inq/rfqs/{id}":     reflect.TypeFor[rfqJSON](),
 	"/api/brant/v1/evd/sources/{id}":  reflect.TypeFor[sourceJSON](),
@@ -492,7 +515,13 @@ var readViews = map[string]reflect.Type{
 	"/api/brant/v1/cat/skus/{id}":     reflect.TypeFor[skuJSON](),
 	// A configuration of any kind: its revisions' data is one of the pol.<kind> components
 	// (polConfigData), which the document states in place of the object this type has there.
-	polConfigPath: reflect.TypeFor[polConfigJSON](),
+	polConfigPath:                            reflect.TypeFor[polConfigJSON](),
+	"/api/brant/v1/pol/snapshots/{id}":       reflect.TypeFor[snapshotJSON](),
+	"/api/brant/v1/evd/sources/{id}/extract": reflect.TypeFor[extractJSON](),
+	aiProposals + "/{id}":                    reflect.TypeFor[proposalView](),
+	// The bundle is written as its canonical JSON, whose structure the document states in place of the
+	// object this type has there.
+	aiBundlePath: reflect.TypeFor[bundleView](),
 }
 
 // polConfigPath is the read of a configuration and its revisions.
@@ -620,6 +649,34 @@ var apiViews = map[string]reflect.Type{
 	fulDocumentSets + "/{id}":                                                reflect.TypeFor[fulapi.DocumentSetView](),
 	fulDocumentSets + "/{id}/insurance":                                      reflect.TypeFor[fulapi.InsuranceView](),
 	fulDocumentSets + "/{id}/documents/{kind}/versions/{version}/{language}": reflect.TypeFor[fulapi.DocumentFile](),
+	// The reads that stated no structure until S7-06's second half (owner 2026-12-22).
+	aiDelegations + "/{id}":                                               reflect.TypeFor[policy.Delegation](),
+	aiGrants + "/{id}":                                                    reflect.TypeFor[approvalgrant.Grant](),
+	"/api/brant/v1/cat/declaration_profiles/{id}":                         reflect.TypeFor[catapi.DeclarationProfileView](),
+	"/api/brant/v1/cat/item_code_mappings/{id}":                           reflect.TypeFor[catapi.ItemCodeMappingView](),
+	"/api/brant/v1/cat/skus/{id}/declaration_profiles":                    reflect.TypeFor[catapi.DeclarationProfileList](),
+	cnxCertificates + "/{id}/applicability":                               reflect.TypeFor[cnxapi.CertificateApplicabilityView](),
+	"/api/brant/v1/cst/measurements/{id}":                                 reflect.TypeFor[cstapi.MeasurementView](),
+	"/api/brant/v1/cst/source_attestations/{id}":                          reflect.TypeFor[cstapi.AttestationView](),
+	"/api/brant/v1/pty/parties/{id}/trading_profile":                      reflect.TypeFor[ptyapi.TradingProfileView](),
+	"/api/brant/v1/ref/screening_lists/{id}":                              reflect.TypeFor[refapi.ListView](),
+	"/api/brant/v1/ref/screening_lists/{id}/versions/{version}":           reflect.TypeFor[refapi.ListVersionView](),
+	"/api/brant/v1/ref/country_programme_lists/{id}":                      reflect.TypeFor[refapi.ProgrammeListView](),
+	"/api/brant/v1/ref/country_programme_lists/{id}/versions/{version}":   reflect.TypeFor[refapi.ProgrammeListVersionView](),
+	"/api/brant/v1/stl/order_accounts/{id}/payment_plan_reviews":          reflect.TypeFor[stlapi.PaymentPlanReviewsView](),
+	"/api/brant/v1/sup/logistics_offers/{id}":                             reflect.TypeFor[supapi.ConditionView](),
+	"/api/brant/v1/trd/orders/{id}/revisions/{revision}/documents/{kind}": reflect.TypeFor[trdapi.OrderDocument](),
+	"/api/brant/v1/trd/quotes/{id}/active":                                reflect.TypeFor[trdapi.FormalRevision](),
+	"/api/brant/v1/trd/quotes/{id}/commits":                               reflect.TypeFor[trdapi.CommitHistoryPage](),
+	"/api/brant/v1/trd/quotes/{id}/documents":                             reflect.TypeFor[trdapi.DocumentHistoryPage](),
+	"/api/brant/v1/trd/quotes/{id}/goal_readiness":                        reflect.TypeFor[trdapi.GoalAssessment](),
+	"/api/brant/v1/trd/quotes/{id}/outbox":                                reflect.TypeFor[trdapi.OutboxHistoryPage](),
+	"/api/brant/v1/trd/quotes/{id}/revisions/{revision}/document":         reflect.TypeFor[trdapi.FormalDocument](),
+	"/api/brant/v1/tsk/actions/{id}":                                      reflect.TypeFor[tskapi.ActionView](),
+	// The reads by ID that came with their lists (S7-06, second half).
+	crmLeads + "/{id}":         reflect.TypeFor[crmapi.LeadView](),
+	crmOpportunities + "/{id}": reflect.TypeFor[crmapi.OpportunityView](),
+	stkReservations + "/{id}":  reflect.TypeFor[stkapi.ReservationView](),
 }
 
 // memberViews are the reads that answer {"ok", "<owner>": "<id>", "<member>": [...]}: the list of
@@ -634,6 +691,7 @@ var memberViews = map[string]struct {
 	"/api/brant/v1/tsk/tasks/{id}/actions":           {"task_id", "actions", reflect.TypeFor[tskapi.ActionView](), true},
 	"/api/brant/v1/tsk/tasks/{id}/verifications":     {"task_id", "verifications", reflect.TypeFor[tskapi.GoalVerification](), true},
 	"/api/brant/v1/ai/tasks/{id}/model_calls":        {"task_id", "calls", reflect.TypeFor[callView](), false},
+	aiDelegations + "/{id}/approval_grants":          {"delegation_id", "approval_grants", reflect.TypeFor[approvalgrant.Grant](), true},
 	"/api/brant/v1/cnx/orders/{id}/trade_compliance": {"order_id", "checks", reflect.TypeFor[cnxapi.CheckSummary](), true},
 	// The commitments and the demand allocation of a sales order, and the changes of a commitment.
 	"/api/brant/v1/pur/orders/{id}/commitments": {"order_id", "commitments", reflect.TypeFor[purapi.CommitmentView](), true},
@@ -785,9 +843,16 @@ func schemaFor(t reflect.Type, written bool) map[string]any {
 				continue
 			}
 			props[name] = schemaFor(f.Type, written)
-			if values := f.Tag.Get("enum"); values != "" && f.Type.Kind() == reflect.String {
-				// A text member of a closed set (`enum:"a,b"` on the api structure) states the set.
-				props[name].(map[string]any)["enum"] = strings.Split(values, ",")
+			if values := f.Tag.Get("enum"); values != "" {
+				// A text member of a closed set (`enum:"a,b"` on the api structure) states the set, and so does each
+				// element of a list of them.
+				text := props[name].(map[string]any)
+				if text["type"] == "array" {
+					text = text["items"].(map[string]any)
+				}
+				if text["type"] == "string" {
+					text["enum"] = strings.Split(values, ",")
+				}
 			}
 			if written && f.Type.Kind() == reflect.Struct {
 				delete(props[name].(map[string]any), "required")

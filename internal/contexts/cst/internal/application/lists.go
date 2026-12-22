@@ -20,6 +20,8 @@ const (
 	CommandListScenarios     = "cost_scenario.list"
 	CommandListCostBOMs      = "cost_bom.list"
 	CommandListSubstitutions = "cost_bom.substitution.list"
+	CommandListMeasurements  = "measurement.list"
+	CommandListAttestations  = "source_attestation.list"
 )
 
 func listRules() []authorization.Rule {
@@ -28,6 +30,8 @@ func listRules() []authorization.Rule {
 		{Command: CommandListScenarios, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListCostBOMs, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListSubstitutions, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandListMeasurements, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandListAttestations, Permission: PermissionRead, ActorKinds: anyActor},
 	}
 }
 
@@ -240,4 +244,26 @@ func (s Service) ListSubstitutions(ctx context.Context, q api.SubstitutionListQu
 			BomID: r.BomID, ItemID: r.ItemID, SkuID: r.SkuID, CallerInvolved: r.RequestedByID == caller})
 	}
 	return out, nil
+}
+
+// ListMeasurements returns a page of the measurements the caller sees, audited as measurement.list.
+func (s Service) ListMeasurements(ctx context.Context, q api.MeasurementListQuery) (api.MeasurementPage, error) {
+	rows, next, err := listquery.Page(ctx, s.Ledger, CommandListMeasurements, q.Validate(), q.After, q.Limit,
+		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]api.MeasurementSummary, error) {
+			return postgres.ListMeasurements(ctx, exec, scope(ctx), q, sight)
+		}, func(m api.MeasurementSummary) kernel.ListCursor {
+			return kernel.ListCursor{At: m.UpdatedAt, ID: m.MeasurementID}
+		})
+	return api.MeasurementPage{Measurements: rows, Next: next}, err
+}
+
+// ListAttestations returns a page of the source attestations the caller sees, audited as source_attestation.list.
+func (s Service) ListAttestations(ctx context.Context, q api.AttestationListQuery) (api.AttestationPage, error) {
+	rows, next, err := listquery.Page(ctx, s.Ledger, CommandListAttestations, q.Validate(), q.After, q.Limit,
+		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]api.AttestationSummary, error) {
+			return postgres.ListAttestations(ctx, exec, scope(ctx), q, sight)
+		}, func(a api.AttestationSummary) kernel.ListCursor {
+			return kernel.ListCursor{At: a.AttestedAt, ID: a.AttestationID}
+		})
+	return api.AttestationPage{Attestations: rows, Next: next}, err
 }

@@ -54,3 +54,13 @@ func (s Service) ListSubcontracts(ctx context.Context, q api.SubcontractListQuer
 	}
 	return out, nil
 }
+
+// ListPlans returns a page of the collaboration plans the caller sees, audited as collaboration_plan.list. Like
+// collaboration_plan.get, it answers whether the company has enabled manufacturing or not.
+func (s Service) ListPlans(ctx context.Context, q api.PlanListQuery) (api.PlanPage, error) {
+	rows, next, err := listquery.Page(ctx, s.Ledger, api.CommandListPlans, q.Validate(), q.After, q.Limit,
+		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]api.PlanSummary, error) {
+			return postgres.ListPlans(ctx, exec, scopeOf(ctx), q, sight)
+		}, func(p api.PlanSummary) kernel.ListCursor { return kernel.ListCursor{At: p.OpenedAt, ID: p.PlanID} })
+	return api.PlanPage{Plans: rows, Next: next}, err
+}

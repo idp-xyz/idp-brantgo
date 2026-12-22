@@ -110,14 +110,14 @@ func Level(s string) bool {
 // MilestoneSubject is the object a plan follows: an order (Kind SubjectOrder, ID the TRD order) or
 // a shipment (SubjectShipment, a FUL shipment).
 type MilestoneSubject struct {
-	Kind string
+	Kind string `enum:"order,shipment"`
 	ID   string
 }
 
 // MilestoneResponsible is who answers for a node: one of our users (ResponsibleActor) or a PTY
 // party (ResponsibleParty).
 type MilestoneResponsible struct {
-	Kind string
+	Kind string `enum:"actor,party"`
 	ID   string
 }
 
@@ -256,8 +256,8 @@ func (c RecordMilestoneActual) Validate() error {
 type MilestoneActualView struct {
 	Seq            int64
 	NodeID         string
-	NodeType       string
-	EvidenceLevel  string
+	NodeType       string `enum:"material_ready,production_start,production_complete,inspection,packing_complete,supplier_handover,booking_requested,booking_confirmed,cargo_loaded,customs_release,actual_departure,arrival,delivery,customer_acceptance"`
+	EvidenceLevel  string `enum:"supplier_claim,internal_verified,accepted"`
 	OccurredAt     time.Time
 	EvidenceIDs    []string
 	Note           string
@@ -273,11 +273,11 @@ type MilestoneActualView struct {
 // supplier's claim alone never makes a node done.
 type MilestoneNodeView struct {
 	NodeID        string
-	NodeType      string
+	NodeType      string `enum:"material_ready,production_start,production_complete,inspection,packing_complete,supplier_handover,booking_requested,booking_confirmed,cargo_loaded,customs_release,actual_departure,arrival,delivery,customer_acceptance"`
 	PlannedOn     string
 	Responsible   *MilestoneResponsible
 	Predecessors  []string
-	HighestLevel  string
+	HighestLevel  string `enum:"supplier_claim,internal_verified,accepted"`
 	SupplierClaim *MilestoneActualView
 	Verified      *MilestoneActualView
 	Accepted      *MilestoneActualView
@@ -289,7 +289,7 @@ type MilestoneNodeView struct {
 // first and who revised it last, and the instant overdue was judged at.
 type MilestonePlanView struct {
 	PlanID         string
-	Status         string
+	Status         string `enum:"active"`
 	RowVersion     int64
 	PlanRevision   int64
 	Subject        MilestoneSubject

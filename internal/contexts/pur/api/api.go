@@ -95,7 +95,7 @@ const (
 // SourceRef is the condition line a draft line buys under: line ConditionLineID of revision Revision
 // of supply condition ID of kind Kind.
 type SourceRef struct {
-	Kind            string
+	Kind            string `enum:"supplier_offer,purchase_terms"`
 	ID              string
 	Revision        int64
 	ConditionLineID string
@@ -292,10 +292,10 @@ type LineView struct {
 // state.
 type DraftView struct {
 	DraftID          string
-	Status           string
-	State            string
+	Status           string `enum:"prepared,voided"`
+	State            string `enum:"prepared,supply_expired,voided"`
 	RowVersion       int64
-	CommitmentState  string
+	CommitmentState  string `enum:"not_committed,committed"`
 	CommitmentIDs    []string
 	OrderID          string
 	OrderRevision    int64
@@ -368,6 +368,8 @@ type Queries interface {
 	GetAllocations(ctx context.Context, orderID string) ([]AllocationView, error)
 	// Audit returns PUR's audit trail (pur.audit).
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
+	// AuditPage returns a page of that trail, most recently recorded first.
+	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 	CommitmentQueries
 	DeliveryQueries
 	ChangeQueries

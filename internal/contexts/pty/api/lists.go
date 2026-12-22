@@ -46,8 +46,8 @@ func (q PartyQuery) Validate() error {
 type PartySummary struct {
 	PartyID      string
 	Name         string
-	Status       string
-	Roles        []string
+	Status       string   `enum:"draft,confirmed,inactive"`
+	Roles        []string `enum:"customer,supplier"`
 	Revision     int64
 	RowVersion   int64
 	OwnerActorID string
@@ -92,7 +92,7 @@ type ContactSummary struct {
 	PartyID      string
 	Name         string
 	Emails       []string
-	Status       string
+	Status       string `enum:"draft,confirmed,inactive"`
 	Revision     int64
 	RowVersion   int64
 	OwnerActorID string

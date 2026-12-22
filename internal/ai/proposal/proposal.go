@@ -113,8 +113,9 @@ func (p Proposal) Stale(now time.Time) bool {
 
 var anyActor = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI, kernel.ActorSystem}
 
-// Rules are the authorization rules of the proposal read: ai.read, as the delegation's and the
+// Rules are the authorization rules of the proposal reads: ai.read, as the delegation's and the
 // grant's reads are.
 func Rules() []authorization.Rule {
-	return []authorization.Rule{{Command: CommandGet, Permission: policy.PermissionRead, ActorKinds: anyActor}}
+	return []authorization.Rule{{Command: CommandGet, Permission: policy.PermissionRead, ActorKinds: anyActor},
+		{Command: CommandList, Permission: policy.PermissionRead, ActorKinds: anyActor}}
 }
