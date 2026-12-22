@@ -61,7 +61,9 @@
 //	                       beyond its ordered quantity, STL's OverShipmentCreditGuard v1 must cover
 //	                       what the order's lines have then shipped over (after the payment
 //	                       condition, before STK and TRD; COMMERCIAL_RELEASE_BLOCKED otherwise, which
-//	                       no payment-condition exception covers).
+//	                       no payment-condition exception covers). S7-05: a shipment in a standing
+//	                       consolidation is confirmed only when that is loaded and none of its reviews
+//	                       is open (CONSOLIDATION_NOT_READY; consolidation.go).
 //
 // TRD reads what an order shipped through ShipmentFacts v1 (facts.go, R70).
 //
@@ -716,7 +718,8 @@ type CancellationView struct {
 // order it ships (generic or apparel; ADR-BR-EXT-003), stored when the shipment was prepared. Number
 // is the shipment's formal number (S7-12; POL document type shipment), which it took when it was
 // first prepared — booking needs it — and never changes, whatever becomes of the shipment; empty for
-// a shipment prepared before shipments were numbered.
+// a shipment prepared before shipments were numbered. Consolidation is the standing consolidation it is
+// in (consolidation.go), nil for none.
 type ShipmentView struct {
 	ShipmentID      string
 	Number          string
@@ -735,6 +738,7 @@ type ShipmentView struct {
 	AuthorityEpoch  int64
 	Confirmation    *ConfirmationView
 	Cancellation    *CancellationView
+	Consolidation   *ShipmentConsolidation
 }
 
 // FulfilmentLine is an order line's fulfilment now: its quantity at the order's current revision

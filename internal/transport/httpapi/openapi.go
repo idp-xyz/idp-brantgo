@@ -605,6 +605,7 @@ var apiViews = map[string]reflect.Type{
 	fulReview:            reflect.TypeFor[fulapi.ShipmentReviewView](),
 	fulOrderReviews:      reflect.TypeFor[fulapi.OrderShipmentReviews](),
 	purReviews + "/{id}": reflect.TypeFor[purapi.AllocationReviewView](),
+	fulConsolidation:     reflect.TypeFor[fulapi.ConsolidationView](), // S7-05
 	// The reads of the page 出运单证 (owner 2026-12-22).
 	fulDocumentSets + "/{id}":                                                reflect.TypeFor[fulapi.DocumentSetView](),
 	fulDocumentSets + "/{id}/insurance":                                      reflect.TypeFor[fulapi.InsuranceView](),

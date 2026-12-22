@@ -32,6 +32,9 @@ type FUL interface {
 	// S5-09b: shipment reviews after an order change.
 	fulapi.ReviewCommands
 	fulapi.ReviewQueries
+	// S7-05: container consolidations.
+	fulapi.ConsolidationCommands
+	fulapi.ConsolidationQueries
 }
 
 func fulCommands(c FUL) *commandSet {
@@ -60,6 +63,11 @@ func fulCommands(c FUL) *commandSet {
 			// S5-09b: a review names its object review_id; shipment_review.open is the Inbox consumer's
 			// and is not routed.
 			fulapi.CommandSettleShipmentReview: reflected("", "", c.SettleShipmentReview),
+			// S7-05
+			fulapi.CommandPlanConsolidation:         reflected("", "", c.PlanConsolidation),
+			fulapi.CommandRecordConsolidationLoaded: reflected("", "", c.RecordConsolidationLoaded),
+			fulapi.CommandCancelConsolidation:       reflected("", "", c.CancelConsolidation),
+			fulapi.CommandSettleConsolidationReview: reflected("", "", c.SettleConsolidationReview),
 		}}
 }
 
@@ -88,12 +96,18 @@ const (
 	fulOrderReviews = "/api/brant/v1/ful/orders/{id}/shipment_reviews"
 )
 
+// fulConsolidations is the list of the container consolidations (S7-05), and fulConsolidation one of them.
+const (
+	fulConsolidations = "/api/brant/v1/ful/container_consolidations"
+	fulConsolidation  = fulConsolidations + "/{id}"
+)
+
 // fulReads are FUL's read routes in the OpenAPI document.
 var fulReads = []readRoute{
 	{fulShipments, "ful.shipment.list", "ful",
 		"A page of the shipments the caller sees, most recently prepared first (a shipment that is packed, confirmed or cancelled keeps its place), each with its formal number (absent for one prepared before shipments were numbered), document profile, status, route, the sales order and revision it binds, its customer, the number of its lines, who prepared it and when, and when it was confirmed or cancelled; order_id and customer_id keep the shipments of one sales order or customer, commitment_id, delivery_id and quality_release_id those with a line that draws on that purchase commitment, supplier delivery or quality release, number the one that has this number, q those whose ID or number contains the text; from (included) and until (not included) are UTC timestamps that bound the preparation (?status=, ?route=, ?order_id=, ?customer_id=, ?commitment_id=, ?delivery_id=, ?quality_release_id=, ?number=, ?q=, ?from=, ?until=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/ful/shipments/{id}", "ful.shipment.get", "ful",
-		"A shipment: the order revision it binds, its lines with their supplier delivery lines and quality releases, the parties its confirmation screens, its current packing plan and actual packing, and its confirmation with every guard's answer or its cancellation", []string{"id"}, false},
+		"A shipment: the order revision it binds, its lines with their supplier delivery lines and quality releases, the parties its confirmation screens, its current packing plan and actual packing, and its confirmation with every guard's answer or its cancellation; consolidation is the container consolidation it is in now, with its status and whether a review of it is open (absent for a shipment in none)", []string{"id"}, false},
 	{"/api/brant/v1/ful/orders/{id}/fulfilment", "ful.order_fulfilment.get", "ful",
 		"An order's fulfilment: its lines at the current revision with what confirmed shipments shipped of each over every revision, what remains and what prepared shipments plan, and its shipments (those outside the caller's data scope without their IDs)", []string{"id"}, false},
 	{"/api/brant/v1/ful/milestone_plans/{id}", "ful.milestone_plan.get", "ful",
@@ -128,6 +142,10 @@ var fulReads = []readRoute{
 		"A shipment review after an order change: the order revision, change and TRD event it follows, its state (open, settled or superseded) and responsible role, every item — a prepared shipment that can no longer be confirmed with its lines set against the amended revision, its current packing plan and actual packing, booking and draft documents, a granted release nothing can consume — with what FUL knew of it then, and each item's disposition with the replacement shipment and counterpart it names; the caller's access to the order is re-checked", []string{"id"}, false},
 	{fulOrderReviews, "ful.shipment_review.list", "ful",
 		"The shipment reviews of a sales order, by order version", []string{"id"}, false},
+	{fulConsolidations, "ful.container_consolidation.list", "ful",
+		"A page of the container consolidations the caller sees, most recently planned first (one that is planned again, loaded or cancelled keeps its place): a consolidation is seen by whoever sees every shipment that is or was in it. Each with its status (planned, loaded or cancelled), customer, document profile and container type, the container and seal number once it was loaded, the number of its shipments and their sales orders, whether a review of it is open, who planned it and when, and when it was loaded or cancelled; order_id and shipment_id keep those that hold — or, once cancelled, held — a shipment of that sales order, or that shipment, review_open those consolidation.settle_review or a new plan waits for, q those whose ID, container or seal number contains the text (?status=, ?customer_id=, ?order_id=, ?shipment_id=, ?review_open=true, ?q=, ?after=, ?limit=)", nil, false},
+	{fulConsolidation, "ful.container_consolidation.get", "ful",
+		"A container consolidation, seen by whoever sees every shipment that is or was in it: its status, customer, document profile, container type and the capacity of the container specification it was planned with; its shipments with number, status, the order revision each binds, its booking and its volume, weights, cartons and pieces — by the current packing, and once loaded by what was measured then, which does not change; their totals and how much of the volume and the payload they take in percent (absent while a shipment's packing leaves out a weight or a volume); its loading with container and seal number and evidence; every review with the shipment, the cause and the order revision it is about and how it was settled; and who planned, changed, loaded and cancelled it and when", []string{"id"}, false},
 }
 
 // fulRoutes registers FUL's reads.
@@ -152,6 +170,8 @@ func (s *server) fulRoutes(mux routeMux) {
 	mux.Handle("GET "+fulReviews, s.authenticated(s.listShipmentReviews))
 	mux.Handle("GET "+fulReview, s.authenticated(read(s, s.cfg.FUL.GetShipmentReview, okView[fulapi.ShipmentReviewView])))
 	mux.Handle("GET "+fulOrderReviews, s.authenticated(read(s, s.cfg.FUL.ListShipmentReviews, okView[fulapi.OrderShipmentReviews])))
+	mux.Handle("GET "+fulConsolidations, s.authenticated(s.listConsolidations))
+	mux.Handle("GET "+fulConsolidation, s.authenticated(read(s, s.cfg.FUL.GetConsolidation, okView[fulapi.ConsolidationView])))
 }
 
 // shipmentDocument answers GET /api/brant/v1/ful/document_sets/<id>/documents/<kind>/versions/<version>/<language>:
@@ -222,6 +242,23 @@ func (s *server) listDocumentSets(w http.ResponseWriter, r *http.Request) {
 		if page, err = s.cfg.FUL.ListDocumentSets(r.Context(), fulapi.DocumentSetListQuery{Status: p["status"], ShipmentID: p["shipment_id"],
 			OrderID: p["order_id"], CustomerID: p["customer_id"], Number: p["number"], Search: p["q"], From: p["from"], Until: p["until"],
 			After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listConsolidations(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[fulConsolidations].params(r)
+	var open bool
+	if err == nil {
+		open, err = flag(p, "review_open")
+	}
+	if err == nil {
+		var page fulapi.ConsolidationPage
+		if page, err = s.cfg.FUL.ListConsolidations(r.Context(), fulapi.ConsolidationListQuery{Status: p["status"], CustomerID: p["customer_id"],
+			OrderID: p["order_id"], ShipmentID: p["shipment_id"], ReviewOpen: open, Search: p["q"], After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
+	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/charge"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/settlement"
 )
 
@@ -53,8 +54,11 @@ type DeliverySource struct {
 //   - OrderPurchases (PUR, R31 "采购承诺与收货或直发交付证据"): ResolveOrderPurchases answers the order's purchase
 //     commitment lines with what each buys for (the expected purchase cost) and its verified deliveries (which a
 //     closed result needs settled); shown is false when PUR shows the caller nothing of the order.
+//   - ConsolidationLoads (FUL, R30 ConsolidationLoadRef v1; WBS S7-05): ResolveConsolidation answers a loaded
+//     container consolidation the caller sees with what was measured of each of its shipments, nil for any other —
+//     what charge.allocate splits the charge of the container by.
 //
-// adapters/sources implements both on FUL's and PUR's api beside Shipments and Deliveries. A port value that does
+// adapters/sources implements them on FUL's and PUR's api beside Shipments and Deliveries. A port value that does
 // not implement them (a stand-in of an earlier unit's tests) answers nothing: the order result then says FUL or
 // PUR showed nothing, never that there was nothing.
 type (
@@ -63,6 +67,9 @@ type (
 	}
 	OrderPurchases interface {
 		ResolveOrderPurchases(ctx context.Context, orderID string) (lines []OrderPurchaseLine, shown bool, err error)
+	}
+	ConsolidationLoads interface {
+		ResolveConsolidation(ctx context.Context, consolidationID string) (*charge.Consolidation, error)
 	}
 )
 

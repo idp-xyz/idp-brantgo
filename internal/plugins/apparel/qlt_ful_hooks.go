@@ -163,10 +163,8 @@ func (packingValidator) ValidatePacking(in plugin.PackingValidationInput) ([]plu
 		}
 		total := kernel.DecimalFromInt(cartons).Mul(volume)
 		if total.Cmp(k.NetVolumeCbm) > 0 || gross.Cmp(k.PayloadKg) > 0 {
-			reject(rulePackingContainer, codeContainerCapacityExceeded, "/args/container_type", strconv.FormatInt(cartons, 10)+
-				" cartons take "+total.String()+" CBM, "+percent(total, k.NetVolumeCbm)+" % of the "+k.NetVolumeCbm.String()+" CBM a "+
-				k.ContainerType+" takes, and weigh "+gross.String()+" KG gross, "+percent(gross, k.PayloadKg)+" % of its "+
-				k.PayloadKg.String()+" KG payload. Split the load or book a larger container")
+			reject(rulePackingContainer, codeContainerCapacityExceeded, "/args/container_type", k.Load(cartons, total, gross)+
+				". Split the load or book a larger container")
 		}
 	}
 	return out, nil
@@ -186,15 +184,6 @@ func roundsTo(exact, stated kernel.Decimal) bool {
 		}
 	}
 	return false
-}
-
-// percent is part / whole × 100 with two decimals, HALF_UP.
-func percent(part, whole kernel.Decimal) string {
-	q, err := part.Mul(kernel.DecimalFromInt(100)).Quo(whole)
-	if err != nil {
-		return "?"
-	}
-	return q.StringFixed(2)
 }
 
 // variant is a colour and size.

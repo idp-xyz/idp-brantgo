@@ -573,15 +573,16 @@ func (s Service) ConfirmCharge(ctx context.Context, cmd api.ConfirmCharge) (api.
 	return s.chargeReceipt(ctx, res)
 }
 
-// allocateCharge runs charge.allocate (STL-INV-010; human or AI).
+// allocateCharge runs charge.allocate (STL-INV-010, STL-INV-018; human or AI).
 type allocateCharge struct {
-	s         Service
-	cmd       api.AllocateCharge
-	evidence  map[string]bool
-	orderIDs  []string
-	shipments map[string][]OrderShipmentLine
-	charge    *charge.Charge
-	results   map[string]*orderresult.Result
+	s             Service
+	cmd           api.AllocateCharge
+	evidence      map[string]bool
+	orderIDs      []string
+	shipments     map[string][]OrderShipmentLine
+	consolidation *charge.Consolidation
+	charge        *charge.Charge
+	results       map[string]*orderresult.Result
 }
 
 func (h *allocateCharge) Prepare(ctx context.Context) error {
@@ -590,6 +591,12 @@ func (h *allocateCharge) Prepare(ctx context.Context) error {
 		return err
 	}
 	if h.orderIDs, err = h.s.chargeOrders(ctx, h.cmd.ChargeID); err != nil {
+		return err
+	}
+	if x := h.cmd.Consolidation; x != nil {
+		if p, ok := h.s.Upstream.Shipments.(ConsolidationLoads); ok {
+			h.consolidation, err = p.ResolveConsolidation(ctx, x.ConsolidationID)
+		}
 		return err
 	}
 	h.shipments, _, err = h.s.orderShipments(ctx, h.orderIDs)
@@ -620,22 +627,13 @@ func (h *allocateCharge) Apply(ctx context.Context, exec bentopg.Executor, d aut
 	if err := settledAmong(h.results, ch, "/args/charge_id"); err != nil {
 		return action.Outcome{}, err
 	}
-	allowed := map[string]bool{}
-	for _, id := range ch.Orders() {
-		allowed[charge.Target{Kind: charge.TargetOrder, OrderID: id}.Key()] = true
-		for _, l := range h.shipments[id] {
-			if l.Status != "cancelled" {
-				allowed[charge.Target{Kind: charge.TargetShipment, OrderID: id, ShipmentID: l.ShipmentID}.Key()] = true
-			}
-		}
+	in, err := h.input()
+	if err != nil {
+		return action.Outcome{}, err
 	}
-	lines := make([]charge.LineInput, 0, len(c.Lines))
-	for _, l := range c.Lines {
-		lines = append(lines, charge.LineInput{LineID: l.LineID, Target: targetOf(l.Target), Weight: l.Weight})
-	}
+	in.EvidenceIDs, in.By = c.EvidenceIDs, fundAct(d, now, "")
 	from := ch.Version
-	a, err := ch.Allocate(charge.AllocateInput{Basis: c.Basis, DataBasis: c.DataBasis, EvidenceIDs: c.EvidenceIDs, Lines: lines, Allowed: allowed,
-		By: fundAct(d, now, "")})
+	a, err := ch.Allocate(in)
 	if err != nil {
 		return action.Outcome{}, err
 	}
@@ -660,12 +658,41 @@ func (h *allocateCharge) Apply(ctx context.Context, exec bentopg.Executor, d aut
 	ev := action.Event{Type: api.EventChargeAllocated, AggregateType: "Charge", AggregateID: ch.ID, AggregateVersion: ch.Version,
 		Fields: map[string]any{"charge_id": ch.ID, "charge_version": ch.Version, "allocation_seq": a.Seq, "status": ch.Status, "basis": a.Basis,
 			"order_ids": orders, "shipment_ids": nonNilStrings(shipments), "lines": targets}}
+	if m := a.Measured; m != nil {
+		ev.Fields["consolidation_id"], ev.Fields["consolidation_version"], ev.Fields["measure"] = m.ConsolidationID, m.Version, m.Measure
+	}
 	if ch.Number != "" {
 		// The charge's formal number (S7-12 batch 4): charge.confirm publishes no event, so the allocation of a
 		// confirmed charge is where it is named to others with it.
 		ev.Fields["number"] = ch.Number
 	}
 	return action.Outcome{ObjectID: ch.ID, RowVersion: ch.Version, Status: ch.Status, Events: []action.Event{ev}}, nil
+}
+
+// input is the allocation as the rules take it: the stated basis and lines, which may go to the charge's orders and
+// the shipments of them FUL shows, or what the consolidation measured.
+func (h *allocateCharge) input() (charge.AllocateInput, error) {
+	c := h.cmd
+	if x := c.Consolidation; x != nil {
+		if h.consolidation == nil {
+			return charge.AllocateInput{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/consolidation/consolidation_id",
+				"FUL shows no such consolidation, loaded")
+		}
+		return h.charge.ByConsolidation(*h.consolidation, x.Measure)
+	}
+	in := charge.AllocateInput{Basis: c.Basis, DataBasis: c.DataBasis, Lines: make([]charge.LineInput, 0, len(c.Lines)), Allowed: map[string]bool{}}
+	for _, id := range h.charge.Orders() {
+		in.Allowed[charge.Target{Kind: charge.TargetOrder, OrderID: id}.Key()] = true
+		for _, l := range h.shipments[id] {
+			if l.Status != "cancelled" {
+				in.Allowed[charge.Target{Kind: charge.TargetShipment, OrderID: id, ShipmentID: l.ShipmentID}.Key()] = true
+			}
+		}
+	}
+	for _, l := range c.Lines {
+		in.Lines = append(in.Lines, charge.LineInput{LineID: l.LineID, Target: targetOf(l.Target), Weight: l.Weight})
+	}
+	return in, nil
 }
 
 func nonNilStrings(s []string) []string {
@@ -735,9 +762,13 @@ func chargeView(c *charge.Charge) api.ChargeView {
 	}
 	for i := range c.Allocations {
 		a := &c.Allocations[i]
-		v.Allocations = append(v.Allocations, api.ChargeAllocationView{Seq: a.Seq, ChargeVersion: a.ChargeVersion, Basis: a.Basis,
+		av := api.ChargeAllocationView{Seq: a.Seq, ChargeVersion: a.ChargeVersion, Basis: a.Basis,
 			DataBasis: a.DataBasis, EvidenceIDs: a.EvidenceIDs, AmountMinor: a.Amount.MinorString(), Current: a.Seq == c.AllocationSeq,
-			Lines: allocationLines(a), AllocatedBy: a.By.By, AllocatedAt: a.By.At})
+			Lines: allocationLines(a), AllocatedBy: a.By.By, AllocatedAt: a.By.At}
+		if m := a.Measured; m != nil {
+			av.Consolidation = &api.AllocationConsolidationView{ConsolidationID: m.ConsolidationID, Version: m.Version, Measure: m.Measure}
+		}
+		v.Allocations = append(v.Allocations, av)
 	}
 	if b := c.Billed; b != nil {
 		v.BilledBy, v.BilledAt = b.By, b.At

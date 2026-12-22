@@ -255,7 +255,8 @@ func TestGoodsFlowReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 	// The reads by ID. unreached are the members no answer of this test holds: what the generic
 	// fixture does not do — apparel checks and packing (the apparel plugin), the stock route, a
 	// commercial release that was blocked, re-checked or excepted, an export licence, a bill of lading,
-	// an overbuy, a re-planned milestone plan, a guard found not wired.
+	// an overbuy, a re-planned milestone plan, a guard found not wired, a container shared with other
+	// shipments (TestConsolidationsOverHTTP).
 	apparelPacking := []string{"actual_packing.apparel*", "packing_plan.apparel*", "actual_packing.packages[].contents[].dye_lot_no",
 		"packing_plan.packages[].contents[].dye_lot_no"}
 	blocked := []string{"consumption.bill_of_lading*", "consumption.release_kind", "evaluations[].bindings.confirmation*",
@@ -269,7 +270,7 @@ func TestGoodsFlowReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 	unreached := map[string][]string{
 		api + "/pur/purchase_drafts/{id}":               {"lines[].overbuy_reason"},
 		api + "/qlt/inspections/{id}":                   {"apparel*"},
-		api + "/ful/shipments/{id}":                     append([]string{"confirmation.unchecked_guards", "lines[].stock*"}, apparelPacking...),
+		api + "/ful/shipments/{id}":                     append([]string{"confirmation.unchecked_guards", "consolidation*", "lines[].stock*"}, apparelPacking...),
 		api + "/ful/shipments/{id}/commercial_releases": listed,
 		api + "/ful/commercial_releases/{id}":           blocked,
 		api + "/ful/milestone_plans/{id}":               {"revision_reason"},

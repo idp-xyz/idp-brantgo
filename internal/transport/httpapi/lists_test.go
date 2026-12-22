@@ -258,6 +258,8 @@ func TestGoodsFlowListRoutesRefuseMalformedQueries(t *testing.T) {
 		purChanges:      {"draft_id=d.1", "q=x", "from=2026-01-01T00:00:00Z"},
 		purDispositions: {"supplier_id=s.1", "number=PO-1"},
 		fulReleases:     {"number=SH-1", "payment_blocked=yes", "payment_blocked=false"},
+
+		fulConsolidations: {"number=SH-1", "review_open=yes", "review_open=false", "from=2026-01-01T00:00:00Z"},
 	} {
 		if a := call(t, h, "GET", route, "", ""); a.status != 401 || a.body["code"] != "UNAUTHENTICATED" {
 			t.Errorf("%s without a token: %d %v", route, a.status, a.body)

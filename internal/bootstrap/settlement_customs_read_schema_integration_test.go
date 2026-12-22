@@ -327,7 +327,11 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			scUnder("stl/opening_balances items[].balance.adjustments[].", "adjustment_id", "amount_minor", "basis", "currency", "decided_at", "decided_by",
 				"decision_reason", "effective", "evidence_ids", "kind", "net_minor", "number", "purchase_invoice_id", "requested_at", "requested_by",
 				"status", "tax_minor", "version"),
-			scUnder("stl/opening_balances items[].balance.invoices[].", "colour", "number", "purchase_invoice_id", "red_of", "reversal", "reversed_by", "status")))
+			scUnder("stl/opening_balances items[].balance.invoices[].", "colour", "number", "purchase_invoice_id", "red_of", "reversal", "reversed_by", "status"),
+			// An allocation by what a consolidation measured (S7-05) needs FUL's loaded container, which the stand-in
+			// shipments of this world have none of; TestAllocationByAConsolidationOverHTTP reads one.
+			[]string{"stl/charges/{id} allocations[].consolidation"},
+			scUnder("stl/charges/{id} allocations[].consolidation.", "consolidation_id", "measure", "version")))
 
 		// A purchase statement is written with its flags whether or not CNX shows invoices; a reversed fund record and
 		// a moved prepayment are read as such.

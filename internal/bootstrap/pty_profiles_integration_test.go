@@ -40,8 +40,12 @@ func (w *world) settlement(editor, reviewer context.Context) (payment, trade pty
 		plan = p.(*polapi.PaymentTerms)
 	}
 	p := w.configure(editor, reviewer, polapi.KindPaymentTerms, "payment", 0, win.from, time.Time{}, polapi.ConfigData{PaymentTerms: plan}, true)
+	incoterm := "FCA"
+	if v, ok := incoterms.Load(w.t); ok {
+		incoterm = v.(string)
+	}
 	t := w.configure(editor, reviewer, polapi.KindTradeTerms, "FCA", 0, win.from, time.Time{}, polapi.ConfigData{TradeTerms: &polapi.TradeTerms{
-		Incoterm: "FCA", Edition: polapi.IncotermsEdition2020, NamedPlace: "TEST NAMED PLACE", ResponsibilityNote: "synthetic evidence only",
+		Incoterm: incoterm, Edition: polapi.IncotermsEdition2020, NamedPlace: "TEST NAMED PLACE", ResponsibilityNote: "synthetic evidence only",
 		Delivery: polapi.Delivery{Kind: polapi.DeliveryFixedDate, Date: "2027-01-31"}}}, true)
 	return terms(p), terms(t)
 }

@@ -1,18 +1,20 @@
 // Package sources implements STL's ports to the sources of settlement statements on the upstreams'
 // published contracts, before STL's transaction (S5-04b): FUL's ShipmentLineLookups (Context Map
-// R30, ShipmentLineRef v1) and PUR's DeliveryLookups (R31, PurchaseSettlementSource v1). Neither
-// relationship has a guard lock: a confirmed shipment line and a verified delivery version never
-// change, and STL keeps the settlement state itself (STL-INV-001). STL never calls FUL's or PUR's
-// transaction owner.
+// R30, ShipmentLineRef v1; S7-05: ConsolidationLoadLookups, ConsolidationLoadRef v1) and PUR's
+// DeliveryLookups (R31, PurchaseSettlementSource v1). Neither relationship has a guard lock: a confirmed
+// shipment line, what a loaded consolidation measured and a verified delivery version never change, and
+// STL keeps the settlement state itself (STL-INV-001). STL never calls FUL's or PUR's transaction owner.
 package sources
 
 import (
 	"context"
+	"strconv"
 
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/application"
+	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/charge"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/settlement"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -99,8 +101,9 @@ func (p PUR) ResolveDeliverySources(ctx context.Context, refs []api.SettlementSo
 }
 
 var (
-	_ application.OrderShipments = FUL{}
-	_ application.OrderPurchases = PUR{}
+	_ application.OrderShipments     = FUL{}
+	_ application.OrderPurchases     = PUR{}
+	_ application.ConsolidationLoads = FUL{}
 )
 
 // ResolveOrderShipments asks FUL's ResolveOrderShipmentLines (an active grant, FUL's data scope) for the lines of
@@ -127,6 +130,32 @@ func (f FUL) ResolveOrderShipments(ctx context.Context, orderIDs []string) (map[
 			}
 			out[id] = list
 		}
+	}
+	return out, nil
+}
+
+// ResolveConsolidation asks FUL's ResolveConsolidationLoad (ConsolidationLoadRef v1; an active grant, FUL's data
+// scope) for loaded consolidation id.
+func (f FUL) ResolveConsolidation(ctx context.Context, id string) (*charge.Consolidation, error) {
+	if f.Lookups == nil {
+		return nil, nil
+	}
+	lookups, ok := f.Lookups().(fulapi.ConsolidationLoadLookups)
+	if !ok {
+		return nil, nil
+	}
+	r, err := lookups.ResolveConsolidationLoad(ctx, id)
+	if err != nil || r == nil {
+		return nil, err
+	}
+	out := &charge.Consolidation{ID: r.ConsolidationID, Version: r.RowVersion, Container: r.ContainerType + " " + r.ContainerNo, LoadedAt: r.LoadedAt,
+		ReviewOpen: r.ReviewOpen}
+	for _, m := range r.Members {
+		out.Loads = append(out.Loads, charge.Load{
+			Shipment: charge.Target{Kind: charge.TargetShipment, OrderID: m.Order.OrderID, ShipmentID: m.ShipmentID},
+			Figures: map[string]string{charge.MeasureVolume: m.Load.VolumeCbm, charge.MeasureGrossWeight: m.Load.GrossWeightKg,
+				charge.MeasureCartons: strconv.FormatInt(m.Load.CartonCount, 10), charge.MeasurePieces: m.Load.Pieces},
+			UnitID: m.Load.UnitID})
 	}
 	return out, nil
 }

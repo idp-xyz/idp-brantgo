@@ -41,11 +41,14 @@
 // shipment.confirm and shipment.cancel, which lock it FOR UPDATE, commit before or after it — then
 // the authority guard. ShipmentLineRef v1 (R30) and ExportLotRef v1 (R36) are lookups in a FUL
 // transaction of their own, before the caller's.
+//
+// S7-05: a container consolidation is locked last of FUL's own roots (consolidation.go).
 package application
 
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -100,7 +103,7 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandShipmentMilestonePlan, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetExportLot, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListShipmentExportLots, Permission: api.PermissionRead, ActorKinds: anyActor},
-	}, append(documentRules(), reviewRules()...)...) // S5-08: bookings and shipment documents (documents.go); S5-09b: shipment reviews (review.go)
+	}, slices.Concat(documentRules(), reviewRules(), consolidationRules())...) // S5-08 (documents.go), S5-09b (review.go), S7-05 (consolidation.go)
 }
 
 // Upstream are the contexts FUL reads, through its ports.
@@ -160,12 +163,16 @@ func scope(ctx context.Context) kernel.Scope {
 }
 
 // Visible reports whether d's actor sees the object a stored result of command names: a milestone
-// plan, an export lot, a shipment, or the shipment of the release a release command's result names.
+// plan, an export lot, a shipment, or the shipment of the release a release command's result names; a
+// consolidation as seesConsolidation says.
 func Visible(ctx context.Context, exec bentopg.Executor, d authorization.Decision, command, id string) (bool, error) {
 	if ok, handled, err := documentVisible(ctx, exec, d, command, id); handled {
 		return ok, err
 	}
 	if ok, handled, err := reviewVisible(ctx, exec, command, id); handled {
+		return ok, err
+	}
+	if ok, handled, err := consolidationVisible(ctx, exec, d, command, id); handled {
 		return ok, err
 	}
 	switch command {
@@ -244,6 +251,9 @@ func request(cmd api.Command) (name, key string, args any) {
 		return api.CommandRegisterExportLot, key, c
 	}
 	if name, key, args, ok := reviewRequest(cmd); ok {
+		return name, key, args
+	}
+	if name, key, args, ok := consolidationRequest(cmd); ok {
 		return name, key, args
 	}
 	return documentRequest(cmd)

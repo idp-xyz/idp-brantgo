@@ -143,7 +143,7 @@ func CheckContainer(containerType string, spec *ContainerSpec, refused error) (*
 	case spec == nil:
 		return nil, Reject(kernel.CodeReferenceInvalid, at, "No container specification the actor reads")
 	case spec.Type != containerType:
-		return nil, Reject(kernel.CodeReferenceInvalid, at, "The container specification is of a "+spec.Type+", the packing names a "+containerType)
+		return nil, Reject(kernel.CodeReferenceInvalid, at, "The container specification is of a "+spec.Type+", the command names a "+containerType)
 	case spec.NetVolume.Sign() <= 0 || spec.Payload.Sign() <= 0:
 		return nil, Reject(kernel.CodeReferenceInvalid, at, "The container specification states no capacity")
 	}

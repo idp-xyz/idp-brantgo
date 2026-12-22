@@ -1,6 +1,10 @@
 package plugin
 
-import "go.idp.xyz/idp-brant/internal/kernel"
+import (
+	"strconv"
+
+	"go.idp.xyz/idp-brant/internal/kernel"
+)
 
 // DocumentProfile is the industry template of one document. Empty means generic.
 type DocumentProfile string
@@ -237,6 +241,28 @@ type PackingContainer struct {
 	ContainerType string
 	NetVolumeCbm  kernel.Decimal
 	PayloadKg     kernel.Decimal
+}
+
+// Utilisation is how far a load of volume CBM and gross KG fills the container: volume of its net volume
+// and gross of its payload, in percent with two decimals, HALF_UP.
+func (c PackingContainer) Utilisation(volume, gross kernel.Decimal) (volumePct, payloadPct string) {
+	percent := func(part, whole kernel.Decimal) string {
+		q, err := part.Mul(kernel.DecimalFromInt(100)).Quo(whole)
+		if err != nil {
+			return "?"
+		}
+		return q.StringFixed(2)
+	}
+	return percent(volume, c.NetVolumeCbm), percent(gross, c.PayloadKg)
+}
+
+// Load says what a load of cartons, volume CBM and gross KG takes of the container, with both
+// utilisations.
+func (c PackingContainer) Load(cartons int64, volume, gross kernel.Decimal) string {
+	ofVolume, ofPayload := c.Utilisation(volume, gross)
+	return strconv.FormatInt(cartons, 10) + " cartons take " + volume.String() + " CBM, " + ofVolume + " % of the " + c.NetVolumeCbm.String() +
+		" CBM a " + c.ContainerType + " takes, and weigh " + gross.String() + " KG gross, " + ofPayload + " % of its " + c.PayloadKg.String() +
+		" KG payload"
 }
 
 // PackingValidator checks assortment and carton rules.
