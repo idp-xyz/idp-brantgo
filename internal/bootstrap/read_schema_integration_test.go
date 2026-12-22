@@ -21,6 +21,7 @@ import (
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
+	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/kernel"
 	"go.idp.xyz/idp-brant/internal/transport/httpapi"
@@ -366,7 +367,11 @@ func TestCostingAndStyleReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 	// BOMs. Their schemas required an "id" of each of those structures; they no longer do.
 	_, err = q.saveQuote(q.author, "quote.draft", 0, q.data())
 	q.must(err)
+	// Purchase terms in force formed from offer.1, for their list and their read.
+	q.verified(supapi.KindPurchaseTerms, "terms.1", q.terms("offer.1", supapi.ValidityIndependent))
 	for route, path := range map[string]string{
+		api + "/sup/purchase_terms":       "/sup/purchase_terms?supplier_id=supplier.1&status=active",
+		api + "/sup/purchase_terms/{id}":  "/sup/purchase_terms/terms.1",
 		api + "/trd/quotes/{id}":          "/trd/quotes/quote.draft",
 		api + "/sup/supplier_offers/{id}": "/sup/supplier_offers/offer.1",
 		api + "/cst/cost_boms/{id}":       "/cst/cost_boms/bom.sku",
@@ -374,6 +379,10 @@ func TestCostingAndStyleReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		p.get(route, api+path)
 	}
 	p.get(api+"/cst/cost_boms/{id}", api+"/cst/cost_boms/bom.apparel")
+	if got := p.get(api+"/sup/purchase_terms", api+"/sup/purchase_terms")["purchase_terms"].([]any); len(got) != 1 || got[0].(map[string]any)["terms_id"] != "terms.1" ||
+		got[0].(map[string]any)["active_revision"] != float64(1) || got[0].(map[string]any)["source_offer_id"] != "offer.1" {
+		t.Errorf("purchase terms listed: %v", got)
+	}
 	// The case the schemas must allow, met above: a structure written with nothing in it.
 	working := p.get(api+"/cst/costing_contexts/{id}", api+"/cst/costing_contexts/context.1")["revisions"].([]any)[1].(map[string]any)
 	if by, ok := working["verified_by"].(map[string]any); !ok || len(by) != 0 || working["status"] != cstapi.StatusWorking {

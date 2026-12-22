@@ -11,7 +11,8 @@ import (
 )
 
 // The customer RFQ and the supplier a supplier RFQ or an offer revision names, which are members
-// of its stored content. The indexes of 000003 are on exactly these expressions.
+// of its stored content; purchase terms name their supplier as an offer does. The indexes of
+// 000003 are on exactly the RFQ expressions.
 const (
 	requestRfq      = `(data #>> '{rfq,rfq_id}')`
 	requestSupplier = `(data #>> '{supplier,party_id}')`
@@ -114,6 +115,56 @@ func ListOffers(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 		var r OfferListRow
 		if err := rows.Scan(&r.ID, &r.RootVersion, &r.LastRevision, &r.Status, &r.ActiveRevision, &r.RfqID, &r.SupplierID, &r.SupplierRfqID,
 			&r.ValidFrom, &r.ValidUntil, &r.Lines, &r.OwnerActor, &r.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// PurchaseTermsListRow is one set of purchase terms of a list: the root and its latest revision.
+type PurchaseTermsListRow struct {
+	ID, Status, SupplierID, SourceOfferID, ValidityMode, OwnerActor string
+	RootVersion, LastRevision, ActiveRevision, SourceOfferRevision  int64
+	Lines                                                           int
+	ValidFrom, ValidUntil                                           *time.Time
+	UpdatedAt                                                       time.Time
+}
+
+// ListPurchaseTerms returns the purchase terms of the scope the caller sees, in (updated_at,
+// condition_id) descending order (index condition_root_listing), without locks. supplier and
+// status narrow by the latest revision when not empty.
+func ListPurchaseTerms(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, supplier, status string, s listquery.Sight) ([]PurchaseTermsListRow, error) {
+	var w listquery.Where
+	w.Scope("r", scope)
+	w.Add("r.kind = " + w.Arg(api.KindPurchaseTerms))
+	if supplier != "" {
+		w.Add(offerSupplier + " = " + w.Arg(supplier))
+	}
+	if status != "" {
+		w.Add("v.status = " + w.Arg(status))
+	}
+	w.Sees(s, "r.owner_actor_id", "r.owner_team_id")
+	w.After(s, "r.updated_at", "r.condition_id")
+	rows, err := exec.Query(ctx, `SELECT r.condition_id, r.root_version, r.last_revision, v.status,
+		coalesce((SELECT a.revision FROM brant_sup.condition_revision a WHERE a.tenant_id = r.tenant_id AND a.company_id = r.company_id
+			AND a.kind = r.kind AND a.condition_id = r.condition_id AND a.status = 'active'), 0),
+		coalesce(`+offerSupplier+`, ''), coalesce(v.source_offer_id, ''), coalesce(v.source_offer_revision, 0), coalesce(v.validity_mode, ''),
+		v.valid_from, v.valid_until,
+		CASE WHEN jsonb_typeof(v.data -> 'lines') = 'array' THEN jsonb_array_length(v.data -> 'lines') ELSE 0 END, r.owner_actor_id, r.updated_at
+		FROM brant_sup.condition_root r
+		JOIN brant_sup.condition_revision v ON v.tenant_id = r.tenant_id AND v.company_id = r.company_id AND v.kind = r.kind
+			AND v.condition_id = r.condition_id AND v.revision = r.last_revision
+		WHERE `+w.SQL()+` ORDER BY r.updated_at DESC, r.condition_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PurchaseTermsListRow
+	for rows.Next() {
+		var r PurchaseTermsListRow
+		if err := rows.Scan(&r.ID, &r.RootVersion, &r.LastRevision, &r.Status, &r.ActiveRevision, &r.SupplierID, &r.SourceOfferID,
+			&r.SourceOfferRevision, &r.ValidityMode, &r.ValidFrom, &r.ValidUntil, &r.Lines, &r.OwnerActor, &r.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

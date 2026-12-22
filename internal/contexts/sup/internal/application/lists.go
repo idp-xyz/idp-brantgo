@@ -14,8 +14,9 @@ import (
 
 // The list reads (api/lists.go), audited under sup.read.
 const (
-	CommandListSupplierRfqs = "supplier_rfq.list"
-	CommandListOffers       = "supplier_offer.list"
+	CommandListSupplierRfqs  = "supplier_rfq.list"
+	CommandListOffers        = "supplier_offer.list"
+	CommandListPurchaseTerms = "purchase_terms.list"
 )
 
 // listRead runs the audited list read command. fetch returns up to limit+1 rows of the caller's
@@ -93,6 +94,38 @@ func (s Service) ListOffers(ctx context.Context, q api.OfferQuery) (api.OfferPag
 			o.ValidUntil = *r.ValidUntil
 		}
 		out.Offers = append(out.Offers, o)
+	}
+	return out, nil
+}
+
+// ListPurchaseTerms returns a page of the purchase terms the caller sees, audited as purchase_terms.list.
+func (s Service) ListPurchaseTerms(ctx context.Context, q api.PurchaseTermsQuery) (api.PurchaseTermsPage, error) {
+	var rows []postgres.PurchaseTermsListRow
+	size, more, err := s.listRead(ctx, CommandListPurchaseTerms, q.Validate(), q.After, q.Limit,
+		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) (int, error) {
+			var err error
+			rows, err = postgres.ListPurchaseTerms(ctx, exec, scope(ctx), q.SupplierID, q.Status, sight)
+			return len(rows), err
+		})
+	if err != nil {
+		return api.PurchaseTermsPage{}, err
+	}
+	out := api.PurchaseTermsPage{PurchaseTerms: []api.PurchaseTermsSummary{}}
+	if more {
+		rows = rows[:size]
+		out.Next = kernel.ListCursor{At: rows[size-1].UpdatedAt, ID: rows[size-1].ID}.String()
+	}
+	for _, r := range rows {
+		t := api.PurchaseTermsSummary{TermsID: r.ID, RootVersion: r.RootVersion, LastRevision: r.LastRevision, Status: r.Status,
+			ActiveRevision: r.ActiveRevision, SupplierID: r.SupplierID, SourceOfferID: r.SourceOfferID, SourceOfferRevision: r.SourceOfferRevision,
+			ValidityMode: r.ValidityMode, Lines: r.Lines, OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt}
+		if r.ValidFrom != nil {
+			t.ValidFrom = *r.ValidFrom
+		}
+		if r.ValidUntil != nil {
+			t.ValidUntil = *r.ValidUntil
+		}
+		out.PurchaseTerms = append(out.PurchaseTerms, t)
 	}
 	return out, nil
 }

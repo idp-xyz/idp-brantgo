@@ -62,6 +62,7 @@ func Rules() []authorization.Rule {
 		{Command: CommandGetSupplierRfq, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListSupplierRfqs, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListOffers, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandListPurchaseTerms, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandAudit, Permission: PermissionAudit, ActorKinds: anyActor},
 	}
 	for _, kind := range []string{api.KindSupplierOffer, api.KindPurchaseTerms, api.KindLogisticsOffer} {
