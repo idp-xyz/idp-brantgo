@@ -13,6 +13,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"go.idp.xyz/idp-bento-go/application"
@@ -91,6 +92,11 @@ type DeadLetterReplayer interface {
 	Replay(ctx context.Context, source, eventID string) (messaging.ReplayResult, error)
 }
 
+// OwnPermissions answers the grant of the Principal in ctx (authorization.Own).
+type OwnPermissions interface {
+	Permissions(ctx context.Context) (authorization.Holding, error)
+}
+
 // Config wires the transport.
 type Config struct {
 	EVD EVD
@@ -118,6 +124,8 @@ type Config struct {
 	AI       AI  // S4, optional: the AI layer's commands and reads and the task-step route (unit C3)
 	EXT      EXT // S7, optional: the plugin platform. Nil leaves its commands and the plugins read out.
 	Verifier Verifier
+	// Own answers a caller its own permissions; nil leaves the route out.
+	Own OwnPermissions
 	// Replayer replays Outbox dead letters for an authorized human (ADR-BR-015); nil leaves the
 	// route out.
 	Replayer DeadLetterReplayer
@@ -231,6 +239,9 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("POST /api/brant/v1/{bc}/commands/{command}", s.authenticated(s.command))
 	mux.Handle("POST /api/brant/v1/{bc}/commands/{command}/reconcile", s.authenticated(s.reconcile))
 	mux.Handle("GET /api/brant/v1/{bc}/audit", s.authenticated(s.audit))
+	if cfg.Own != nil {
+		mux.Handle("GET "+ownPermissions, s.authenticated(s.permissions))
+	}
 	if cfg.Replayer != nil {
 		mux.Handle("POST /api/brant/v1/msg/dead_letters/{source}/{event_id}/replay", s.authenticated(s.replay))
 	}
@@ -275,6 +286,7 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET /api/brant/v1/cst/cost_scenarios", s.authenticated(s.listCostScenarios))
 	mux.Handle("GET /api/brant/v1/cst/cost_snapshots", s.authenticated(s.listCostSnapshots))
 	mux.Handle("GET /api/brant/v1/cst/cost_boms", s.authenticated(s.listCostBOMs))
+	mux.Handle("GET "+cstSubstitutions, s.authenticated(s.listSubstitutions))
 	mux.Handle("GET /api/brant/v1/cst/costing_contexts/{id}", s.authenticated(read(s, cfg.CST.GetContext, okView[cstapi.ContextView])))
 	mux.Handle("GET /api/brant/v1/cst/measurements/{id}", s.authenticated(read(s, cfg.CST.GetMeasurement, okView[cstapi.MeasurementView])))
 	mux.Handle("GET /api/brant/v1/cst/cost_scenarios/{id}", s.authenticated(read(s, cfg.CST.GetScenario, okView[cstapi.ScenarioView])))
@@ -285,6 +297,7 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET /api/brant/v1/cst/cost_boms/{id}", s.authenticated(read(s, cfg.CST.GetCostBOM, okView[cstapi.CostBOMView])))
 	mux.Handle("GET /api/brant/v1/trd/quotes", s.authenticated(s.listQuotes))
 	mux.Handle("GET /api/brant/v1/trd/orders", s.authenticated(s.listOrders))
+	mux.Handle("GET "+trdAmendments, s.authenticated(s.listAmendments))
 	mux.Handle("GET /api/brant/v1/trd/customer_responses", s.authenticated(s.listResponses))
 	mux.Handle("GET /api/brant/v1/trd/rfq_coverage", s.authenticated(s.rfqCoverage))
 	mux.Handle("GET /api/brant/v1/trd/quotes/{id}", s.authenticated(read(s, cfg.TRD.GetQuote, okView[trdapi.QuoteView])))
@@ -310,6 +323,8 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET "+purDrafts, s.authenticated(s.listPurchaseDrafts))
 	mux.Handle("GET "+purCommitments, s.authenticated(s.listPurchaseCommitments))
 	mux.Handle("GET "+purDeliveries, s.authenticated(s.listSupplierDeliveries))
+	mux.Handle("GET "+purChanges, s.authenticated(s.listCommitmentChanges))
+	mux.Handle("GET "+purDispositions, s.authenticated(s.listDispositions))
 	mux.Handle("GET /api/brant/v1/pur/purchase_drafts/{id}", s.authenticated(read(s, cfg.PUR.GetDraft, okView[purapi.DraftView])))
 	mux.Handle("GET /api/brant/v1/pur/orders/{id}/allocations", s.authenticated(s.allocations))
 	mux.Handle("GET /api/brant/v1/pur/purchase_commitments/{id}", s.authenticated(read(s, cfg.PUR.GetCommitment, okView[purapi.CommitmentView])))
@@ -507,6 +522,33 @@ func read[V any, O any](s *server, get func(context.Context, string) (V, error),
 
 // timestamp formats a stored instant as RFC 3339 UTC with microseconds.
 func timestamp(t time.Time) string { return kernel.Instant(t).Format("2006-01-02T15:04:05.000000Z") }
+
+// ownPermissions is the read of the caller's own permissions.
+const ownPermissions = "/api/brant/v1/auth/permissions"
+
+// ownPermissionsView is its answer: who the caller is in its company, the part of the company's records
+// it sees and the permissions it holds, in alphabetical order (absent when it holds none).
+type ownPermissionsView struct {
+	Actor       kernel.ActorRef
+	DataScope   string
+	Team        string
+	Permissions []string
+}
+
+// permissions answers GET /api/brant/v1/auth/permissions.
+func (s *server) permissions(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" {
+		s.fail(w, r, kernel.Reject(kernel.CodeSchemaInvalid, "/", "the read takes no parameter"))
+		return
+	}
+	h, err := s.cfg.Own.Permissions(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, okView(ownPermissionsView{Actor: h.Actor, DataScope: string(h.DataScope), Team: h.Team,
+		Permissions: slices.Compact(slices.Sorted(slices.Values(h.Permissions)))}))
+}
 
 // replay answers POST /api/brant/v1/msg/dead_letters/<source>/<event_id>/replay. An AI actor is
 // refused before the replayer runs; this route does not audit its transport refusals. The letter

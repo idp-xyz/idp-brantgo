@@ -641,6 +641,12 @@
           "route": "GET /api/brant/v1/cst/cost_boms",
           "permission": "cst.read",
           "audited": true
+        },
+        {
+          "name": "cst.cost_bom_substitution.list",
+          "route": "GET /api/brant/v1/cst/cost_bom_substitutions",
+          "permission": "cst.read",
+          "audited": true
         }
       ],
       "invariants": [
@@ -894,6 +900,12 @@
           "audited": true
         },
         {
+          "name": "trd.order_amendment.list",
+          "route": "GET /api/brant/v1/trd/order_amendments",
+          "permission": "trd.read",
+          "audited": true
+        },
+        {
           "name": "trd.quote.rfq_coverage",
           "route": "GET /api/brant/v1/trd/rfq_coverage",
           "permission": "trd.read",
@@ -1035,6 +1047,18 @@
         {
           "name": "pur.purchase_commitment.page",
           "route": "GET /api/brant/v1/pur/purchase_commitments",
+          "permission": "pur.read",
+          "audited": true
+        },
+        {
+          "name": "pur.purchase_commitment_change.page",
+          "route": "GET /api/brant/v1/pur/purchase_commitment_changes",
+          "permission": "pur.read",
+          "audited": true
+        },
+        {
+          "name": "pur.purchase_commitment_disposition.page",
+          "route": "GET /api/brant/v1/pur/purchase_commitment_dispositions",
           "permission": "pur.read",
           "audited": true
         },
@@ -1365,6 +1389,12 @@
         {
           "name": "ful.shipment_document_set.list",
           "route": "GET /api/brant/v1/ful/document_sets",
+          "permission": "ful.read",
+          "audited": true
+        },
+        {
+          "name": "ful.commercial_release.page",
+          "route": "GET /api/brant/v1/ful/commercial_releases",
           "permission": "ful.read",
           "audited": true
         }
@@ -4238,6 +4268,24 @@
         }
       ],
       "note": "S7 登记（ADR-BR-EXT-001）：行业插件平台扩展底座不是限界上下文，不增加第 19 个上下文。人工专属命令登记在 platformCommands。GET /api/brant/v1/ext/plugins 已在 OpenAPI 登记，权限 ext.read，已审计；ext.read 自 2026-12-02 起由人持有的全部 15 个岗位模板持有（负责人决定；此前只有 administrator），ai_q01_agent 不持有，插件的启用、只读与停用仍只在 administrator。审计读取走通用 GET /api/brant/v1/{bc}/audit（ext.audit），不单列。 S7-03、S7-04 登记（2026-12-01，按已合并的代码补录）：以 EXT 为上游的四条守卫锁关系 R86（INQ）、R87（CST）、R88（TRD）、R89（TSK）。internal/foundation/plugin 属于 foundation 层，任何上下文都可以导入，因此这些关系不产生允许清单行；它们登记的是事务内对激活行的 FOR SHARE。EXT 自身不调用任何上下文的守卫：plugin.disable 在事务前读取各上下文的在途单据与任务，事务内只锁自己的激活行并核对所读的行版本（不一致答 VERSION_CONFLICT），所以这些边不构成环。QLT 与 FUL 不调用本守卫：它们的 PLUGIN_NOT_ENABLED 表示进程没有登记对应的校验器。AI 运行器（internal/ai/execution，不是上下文，不能作关系的下游）在运行行业任务档案的任务之前，以自己的短事务经同一守卫读取公司的激活，不在模型调用期间持锁。"
+    },
+    {
+      "id": "AUTH",
+      "name": "授权底座",
+      "package": "internal/foundation/authorization",
+      "schema": "brant_auth",
+      "source": "—",
+      "events": [],
+      "commands": "没有对外命令；授权与岗位由 brant-admin 写入",
+      "queries": [
+        {
+          "name": "auth.permission.list",
+          "route": "GET /api/brant/v1/auth/permissions",
+          "permission": "—（任何有效授权，只答调用者本人）",
+          "audited": false
+        }
+      ],
+      "note": "S7-06 登记（档案 V1.36，2026-12-22）：授权底座不是限界上下文，也不是任何关系的上游，不发布事件；在此登记它唯一的读取路由，使读取目录与 OpenAPI 候选一致。读取不收参数，只回答调用者自己的权限、数据范围与团队；不涉及公司的业务记录，所以不记审计；没有有效授权是 PERMISSION_DENIED。"
     }
   ],
   "consumers": [

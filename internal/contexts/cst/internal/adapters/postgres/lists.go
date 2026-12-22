@@ -239,3 +239,39 @@ func ListBOMs(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, st
 			&r.LastRevision, &r.OwnerActor, &r.UpdatedAt)
 	})
 }
+
+// SubstitutionListRow is one substitution of a list with its cost BOM's style or SKU.
+type SubstitutionListRow struct {
+	SubstitutionRecord
+	ItemID, SkuID string
+}
+
+// ListSubstitutions returns the substitutions requested of the cost BOMs of the scope the caller sees,
+// in (requested_at, substitution_id) descending order, without locks. status and bom narrow when not
+// empty (the BOM by cost_bom_substitution_bom, 000005).
+func ListSubstitutions(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, status, bom string, s listquery.Sight) ([]SubstitutionListRow, error) {
+	var w listquery.Where
+	w.Scope("x", scope)
+	if status != "" {
+		w.Add("x.status = " + w.Arg(status))
+	}
+	if bom != "" {
+		w.Add("x.bom_id = " + w.Arg(bom))
+	}
+	w.Sees(s, "b.owner_actor_id", "b.owner_team_id")
+	w.After(s, "x.requested_at", "x.substitution_id")
+	rows, err := exec.Query(ctx, `SELECT `+substitutionColumns+`, item_id, sku_id FROM (
+		SELECT x.*, coalesce(b.item_id, '') AS item_id, coalesce(b.sku_id, '') AS sku_id FROM brant_cst.cost_bom_substitution x
+		JOIN brant_cst.cost_bom b ON b.tenant_id = x.tenant_id AND b.company_id = x.company_id AND b.bom_id = x.bom_id
+		WHERE `+w.SQL()+` ORDER BY x.requested_at DESC, x.substitution_id DESC LIMIT `+w.Arg(s.Limit)+`) page
+		ORDER BY requested_at DESC, substitution_id DESC`, w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SubstitutionListRow, error) {
+		var r SubstitutionListRow
+		var err error
+		r.SubstitutionRecord, err = scanSubstitution(row, &r.ItemID, &r.SkuID)
+		return r, err
+	})
+}

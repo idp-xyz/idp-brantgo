@@ -102,7 +102,7 @@ var listRoutes = map[string]listRoute{
 	"/api/brant/v1/sup/supplier_rfqs":   {filters: []string{"rfq_id", "supplier_id", "status", "number"}, page: reflect.TypeFor[supapi.SupplierRfqPage]()},
 	"/api/brant/v1/sup/supplier_offers": {filters: []string{"rfq_id", "supplier_id", "status"}, page: reflect.TypeFor[supapi.OfferPage]()},
 	"/api/brant/v1/inq/rfqs":            {filters: []string{"status", "customer_id", "number"}, page: reflect.TypeFor[inqapi.RfqPage]()},
-	"/api/brant/v1/trd/quotes":          {filters: []string{"status", "customer_id", "rfq_id"}, flags: []string{"awaiting_response", "active_expired"}, page: reflect.TypeFor[trdapi.QuotePage]()},
+	"/api/brant/v1/trd/quotes":          {filters: []string{"status", "customer_id", "rfq_id"}, flags: []string{"awaiting_response", "active_expired", "awaiting_decision"}, page: reflect.TypeFor[trdapi.QuotePage]()},
 	"/api/brant/v1/trd/orders":          {filters: []string{"status", "quote_id", "order_number"}, flags: []string{"open_review"}, page: reflect.TypeFor[trdapi.OrderPage]()},
 	"/api/brant/v1/trd/customer_responses": {filters: []string{"quote_id", "classification"}, flags: []string{"unverified"},
 		page: reflect.TypeFor[trdapi.ResponsePage]()},
@@ -192,6 +192,18 @@ var listRoutes = map[string]listRoute{
 		enums: map[string][]string{"status": fulapi.ShipmentStatuses, "route": fulapi.ShipmentRoutes}, times: period},
 	fulDocumentSets: {filters: []string{"status", "shipment_id", "order_id", "customer_id", "number", "q", "from", "until"},
 		page: reflect.TypeFor[fulapi.DocumentSetPage](), enums: map[string][]string{"status": fulapi.DocumentSetStatuses}, times: period},
+	// What waits for an approval across orders, commitments, shipments and cost BOMs (the page 待我审批; owner 2026-12-22).
+	trdAmendments: {filters: []string{"status", "order_id", "number"}, page: reflect.TypeFor[trdapi.AmendmentPage](),
+		enums: map[string][]string{"status": trdapi.AmendmentStatuses}},
+	purChanges: {filters: []string{"status", "commitment_id", "supplier_id", "order_id", "number"}, page: reflect.TypeFor[purapi.ChangePage](),
+		enums: map[string][]string{"status": purapi.ChangeStatuses}},
+	purDispositions: {filters: []string{"status", "commitment_id", "order_id"}, page: reflect.TypeFor[purapi.DispositionPage](),
+		enums: map[string][]string{"status": purapi.DispositionStatuses}},
+	fulReleases: {filters: []string{"status", "scope", "shipment_id", "order_id"}, flags: []string{"payment_blocked"},
+		page:  reflect.TypeFor[fulapi.ReleasePage](),
+		enums: map[string][]string{"status": fulapi.ReleaseStatuses, "scope": fulapi.ReleaseScopes}},
+	cstSubstitutions: {filters: []string{"status", "bom_id"}, page: reflect.TypeFor[cstapi.SubstitutionPage](),
+		enums: map[string][]string{"status": cstapi.SubstitutionStatuses}},
 	// The credit and order result reads of the pages 客户信用 and 订单损益 (owner 2026-12-21, ui-reads-d).
 	stlCustomerCredits: {filters: []string{"party_id", "limit_status", "q"}, flags: []string{"request_pending"},
 		page: reflect.TypeFor[stlapi.CustomerCreditPage](), enums: map[string][]string{"limit_status": stlapi.LimitStatuses}},
@@ -230,7 +242,7 @@ func (s *server) listRfqs(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) listQuotes(w http.ResponseWriter, r *http.Request) {
 	p, limit, err := listRoutes["/api/brant/v1/trd/quotes"].params(r)
-	var awaiting, expired bool
+	var awaiting, expired, decision bool
 	if err == nil {
 		awaiting, err = flag(p, "awaiting_response")
 	}
@@ -238,9 +250,44 @@ func (s *server) listQuotes(w http.ResponseWriter, r *http.Request) {
 		expired, err = flag(p, "active_expired")
 	}
 	if err == nil {
+		decision, err = flag(p, "awaiting_decision")
+	}
+	if err == nil {
 		var page trdapi.QuotePage
 		if page, err = s.cfg.TRD.ListQuotes(r.Context(), trdapi.QuoteListQuery{Status: p["status"], CustomerID: p["customer_id"],
-			RfqID: p["rfq_id"], AwaitingResponse: awaiting, ActiveExpired: expired, After: p["after"], Limit: limit}); err == nil {
+			RfqID: p["rfq_id"], AwaitingResponse: awaiting, ActiveExpired: expired, AwaitingDecision: decision, After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+// The lists of order amendments and material substitutions (the page 待我审批, owner 2026-12-22).
+const (
+	trdAmendments    = "/api/brant/v1/trd/order_amendments"
+	cstSubstitutions = "/api/brant/v1/cst/cost_bom_substitutions"
+)
+
+func (s *server) listAmendments(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[trdAmendments].params(r)
+	if err == nil {
+		var page trdapi.AmendmentPage
+		if page, err = s.cfg.TRD.ListAmendments(r.Context(), trdapi.AmendmentListQuery{Status: p["status"], OrderID: p["order_id"],
+			Number: p["number"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listSubstitutions(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[cstSubstitutions].params(r)
+	if err == nil {
+		var page cstapi.SubstitutionPage
+		if page, err = s.cfg.CST.ListSubstitutions(r.Context(), cstapi.SubstitutionListQuery{Status: p["status"], BomID: p["bom_id"],
+			After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}

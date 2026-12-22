@@ -69,6 +69,9 @@ const fulShipments = "/api/brant/v1/ful/shipments"
 // fulDocumentSets is the list of the page 出运单证 (owner 2026-12-22): shipment document sets, a page at a time.
 const fulDocumentSets = "/api/brant/v1/ful/document_sets"
 
+// fulReleases is the list of commercial releases across shipments (the page 待我审批, owner 2026-12-22).
+const fulReleases = "/api/brant/v1/ful/commercial_releases"
+
 // fulReads are FUL's read routes in the OpenAPI document.
 var fulReads = []readRoute{
 	{fulShipments, "ful.shipment.list", "ful",
@@ -81,6 +84,8 @@ var fulReads = []readRoute{
 		"A milestone plan: the order or shipment it follows, the nodes of its current revision with the latest supplier claim, internal verification and accepted fact of each and whether it is overdue now, and every actual in the order recorded", []string{"id"}, false},
 	{"/api/brant/v1/ful/export_lots/{id}", "ful.export_lot.get", "ful",
 		"An export lot (ExportLotRef v1): the shipment and order it is of, its lines with quantities and amounts at the order's prices, its totals, and how it stands against its shipment now (awaiting_confirmation, matched or review_required with the differences)", []string{"id"}, false},
+	{fulReleases, "ful.commercial_release.page", "ful",
+		"A page of the commercial releases of the shipments the caller sees, most recently opened first (a release that is evaluated again, granted or consumed keeps its place), each with its shipment's number and customer, its scope and status, who evaluated it last and when, and the first unmet guard, code and reason of that evaluation when it blocked. payment_blocked keeps the blocked releases whose latest evaluation found the payment condition the first unmet guard, those commercial_release.grant_exception may be about, and payment is then what STL answered: the reason, the first unpaid stage and its shortfall in minor units (the exception judges it anew). caller_involved: the caller recorded an evaluation of the release, so the exception is someone else's (?status=, ?scope=, ?shipment_id=, ?order_id=, ?payment_blocked=true, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/ful/commercial_releases/{id}", "ful.commercial_release.get", "ful",
 		"A commercial release of a shipment and scope (shipment or documents): its state, every evaluation with its outcome, the first unmet guard and code when blocked, each guard's answer, its SHA-256 and what each guard bound (trade compliance check, licence allocation, screenings, supplier delivery lines, quality releases, payment condition, order), the payment-condition exceptions, and what consumed it", []string{"id"}, false},
 	{"/api/brant/v1/ful/shipments/{id}/commercial_releases", "ful.commercial_release.list", "ful",
@@ -108,6 +113,7 @@ func (s *server) fulRoutes(mux routeMux) {
 	mux.Handle("GET /api/brant/v1/ful/orders/{id}/fulfilment", s.authenticated(read(s, s.cfg.FUL.GetFulfilment, okView[fulapi.FulfilmentView])))
 	mux.Handle("GET /api/brant/v1/ful/milestone_plans/{id}", s.authenticated(read(s, s.cfg.FUL.GetMilestonePlan, okView[fulapi.MilestonePlanView])))
 	mux.Handle("GET /api/brant/v1/ful/export_lots/{id}", s.authenticated(read(s, s.cfg.FUL.GetExportLot, okView[fulapi.ExportLotView])))
+	mux.Handle("GET "+fulReleases, s.authenticated(s.listReleases))
 	mux.Handle("GET /api/brant/v1/ful/commercial_releases/{id}", s.authenticated(read(s, s.cfg.FUL.GetRelease, okView[fulapi.ReleaseView])))
 	mux.Handle("GET /api/brant/v1/ful/shipments/{id}/commercial_releases", s.authenticated(read(s, s.cfg.FUL.ShipmentReleases,
 		okView[fulapi.ShipmentReleases])))
@@ -145,6 +151,23 @@ func (s *server) listShipments(w http.ResponseWriter, r *http.Request) {
 			CustomerID: p["customer_id"], CommitmentID: p["commitment_id"], DeliveryID: p["delivery_id"],
 			QualityReleaseID: p["quality_release_id"], Number: p["number"], Search: p["q"], From: p["from"], Until: p["until"],
 			After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listReleases(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[fulReleases].params(r)
+	var blocked bool
+	if err == nil {
+		blocked, err = flag(p, "payment_blocked")
+	}
+	if err == nil {
+		var page fulapi.ReleasePage
+		if page, err = s.cfg.FUL.ListReleases(r.Context(), fulapi.ReleaseListQuery{Status: p["status"], Scope: p["scope"], ShipmentID: p["shipment_id"],
+			OrderID: p["order_id"], PaymentBlocked: blocked, After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}

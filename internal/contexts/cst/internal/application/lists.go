@@ -16,9 +16,10 @@ import (
 // The list reads (api/lists.go), audited under cst.read. The page of cost snapshots is audited as
 // cost_snapshot.list (CommandListSnapshots), like the snapshots of one RFQ.
 const (
-	CommandListContexts  = "costing_context.list"
-	CommandListScenarios = "cost_scenario.list"
-	CommandListCostBOMs  = "cost_bom.list"
+	CommandListContexts      = "costing_context.list"
+	CommandListScenarios     = "cost_scenario.list"
+	CommandListCostBOMs      = "cost_bom.list"
+	CommandListSubstitutions = "cost_bom.substitution.list"
 )
 
 func listRules() []authorization.Rule {
@@ -26,6 +27,7 @@ func listRules() []authorization.Rule {
 		{Command: CommandListContexts, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListScenarios, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListCostBOMs, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandListSubstitutions, Permission: PermissionRead, ActorKinds: anyActor},
 	}
 }
 
@@ -209,6 +211,33 @@ func (s Service) ListCostBOMs(ctx context.Context, q api.CostBOMListQuery) (api.
 		out.CostBoms = append(out.CostBoms, api.CostBOMSummary{BomID: r.ID, Status: r.Status, DocumentProfile: r.Profile, BaseSizeCode: r.BaseSize,
 			ItemID: r.ItemID, SkuID: r.SkuID, SpecRevision: r.SpecRevision, RootVersion: r.RootVersion, ActiveRevision: r.ActiveRevision,
 			LastRevision: r.LastRevision, OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt})
+	}
+	return out, nil
+}
+
+// ListSubstitutions returns a page of the substitutions requested of the cost BOMs the caller sees,
+// audited as cost_bom.substitution.list.
+func (s Service) ListSubstitutions(ctx context.Context, q api.SubstitutionListQuery) (api.SubstitutionPage, error) {
+	var rows []postgres.SubstitutionListRow
+	var caller string
+	size, more, err := s.listRead(ctx, CommandListSubstitutions, q.Validate(), q.After, q.Limit,
+		func(ctx context.Context, exec bentopg.Executor, d authorization.Decision, sight listquery.Sight) (int, error) {
+			var err error
+			caller = d.Actor.ID
+			rows, err = postgres.ListSubstitutions(ctx, exec, scope(ctx), q.Status, q.BomID, sight)
+			return len(rows), err
+		})
+	if err != nil {
+		return api.SubstitutionPage{}, err
+	}
+	out := api.SubstitutionPage{Substitutions: []api.SubstitutionSummary{}}
+	if more {
+		rows = rows[:size]
+		out.Next = kernel.ListCursor{At: rows[size-1].RequestedAt, ID: rows[size-1].ID}.String()
+	}
+	for _, r := range rows {
+		out.Substitutions = append(out.Substitutions, api.SubstitutionSummary{SubstitutionView: substitutionView(r.SubstitutionRecord),
+			BomID: r.BomID, ItemID: r.ItemID, SkuID: r.SkuID, CallerInvolved: r.RequestedByID == caller})
 	}
 	return out, nil
 }

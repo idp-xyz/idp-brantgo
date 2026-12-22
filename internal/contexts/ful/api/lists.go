@@ -247,8 +247,98 @@ type DocumentSetPage struct {
 	Next         string
 }
 
+// The page of commercial releases (the page 待我审批, owner 2026-12-22), audited as
+// commercial_release.list, like the releases of one shipment. A release is seen by whoever sees its
+// shipment, as commercial_release.get decides it, in the query. The page is ordered by the release's
+// first evaluation, most recent first, which never changes.
+
+// ReleaseStatuses and ReleaseScopes are the values a ReleaseListQuery may name.
+var (
+	ReleaseStatuses = []string{ReleaseBlocked, ReleaseGranted, ReleaseConsumed}
+	ReleaseScopes   = []string{ScopeShipment, ScopeDocuments}
+)
+
+// ReleaseListQuery asks for a page of commercial releases. ShipmentID and OrderID keep those of one
+// shipment or sales order. PaymentBlocked keeps the blocked releases whose latest evaluation found the
+// payment condition the first unmet guard: those commercial_release.grant_exception may be about. After
+// and Limit are as in a ShipmentListQuery.
+type ReleaseListQuery struct {
+	Status         string
+	Scope          string
+	ShipmentID     string
+	OrderID        string
+	PaymentBlocked bool
+	After          string
+	Limit          int
+}
+
+// Validate checks the closed contract.
+func (q ReleaseListQuery) Validate() error {
+	switch {
+	case q.Status != "" && !slices.Contains(ReleaseStatuses, q.Status):
+		return schema("/status")
+	case q.Scope != "" && !slices.Contains(ReleaseScopes, q.Scope):
+		return schema("/scope")
+	case q.ShipmentID != "" && !kernel.ValidIdentifier(q.ShipmentID):
+		return schema("/shipment_id")
+	case q.OrderID != "" && !kernel.ValidIdentifier(q.OrderID):
+		return schema("/order_id")
+	}
+	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
+		return schema("/" + field)
+	}
+	return nil
+}
+
+// ReleaseSummary is one commercial release of a list, with its shipment's number and customer and what
+// its latest evaluation (EvaluatedBy, EvaluatedAt) found. Guard, Code and Reason are the first unmet
+// guard of that evaluation, empty when it granted the release. PaymentBlocked is as in a
+// ReleaseListQuery; Payment is then what STL answered at that evaluation, which the exception judges
+// anew. CallerInvolved says the caller recorded an evaluation of the release, so
+// commercial_release.grant_exception refuses the caller (INDEPENDENT_REVIEW_REQUIRED). OpenedAt is the
+// order of the list.
+type ReleaseSummary struct {
+	ReleaseID      string
+	ShipmentID     string
+	ShipmentNumber string
+	Scope          string
+	Status         string
+	RowVersion     int64
+	OrderID        string
+	OrderRevision  int64
+	CustomerID     string
+	Guard          string
+	Code           string
+	Reason         string
+	PaymentBlocked bool
+	Payment        *ReleaseShortfall
+	EvaluatedBy    kernel.ActorRef
+	EvaluatedAt    time.Time
+	CallerInvolved bool
+	OwnerActorID   string
+	OpenedAt       time.Time
+}
+
+// ReleaseShortfall is what an evaluation found of the payment condition: STL's reason, the first unpaid
+// stage and what it misses in minor units of the currency.
+type ReleaseShortfall struct {
+	Reason         string
+	StageID        string
+	Currency       string
+	ShortfallMinor string
+}
+
+// ReleasePage is a page of a ReleaseListQuery. Next is the After of the following page, empty on the
+// last.
+type ReleasePage struct {
+	Releases []ReleaseSummary
+	Next     string
+}
+
 // ListQueries are FUL's audited list reads (ful.read).
 type ListQueries interface {
+	// ListReleases is audited as commercial_release.list.
+	ListReleases(ctx context.Context, q ReleaseListQuery) (ReleasePage, error)
 	// ListDocumentSets is audited as shipment_document_set.list.
 	ListDocumentSets(ctx context.Context, q DocumentSetListQuery) (DocumentSetPage, error)
 	// ListShipments is audited as shipment.list.

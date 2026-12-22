@@ -2460,6 +2460,115 @@
         ]
       }
     },
+    "/api/brant/v1/auth/permissions": {
+      "get": {
+        "operationId": "auth.permission.list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "actor": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "data_scope": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "permissions": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "team": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "The caller's own permissions in its company, with who the caller is and the part of the company's records it sees (own, team or company); it takes no parameter and answers about nobody else. A client uses it to show the work the caller may do; every command authorizes its caller again",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/brant/v1/cat/commands/declaration_profile.save_draft": {
       "post": {
         "description": "Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
@@ -34037,6 +34146,247 @@
         ]
       }
     },
+    "/api/brant/v1/cst/cost_bom_substitutions": {
+      "get": {
+        "operationId": "cst.cost_bom_substitution.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "requested",
+                "approved",
+                "rejected"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bom_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "substitutions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "applicable_quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "bom_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "caller_involved": {
+                            "type": "boolean"
+                          },
+                          "cost_delta_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decided_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decided_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "decided_revision": {
+                            "type": "integer"
+                          },
+                          "item_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "lead_days_delta": {
+                            "type": "integer"
+                          },
+                          "minor_units": {
+                            "type": "integer"
+                          },
+                          "original_line_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "original_material_code": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "requested_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "requested_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "sample_impact": {
+                            "type": "boolean"
+                          },
+                          "sku_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "substitute_evidence_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "substitute_material_code": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "substitute_measured": {
+                            "type": "boolean"
+                          },
+                          "substitution_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "target_spec_revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the material substitutions requested of the cost BOMs the caller sees, most recently requested first (a decided one keeps its place), each as the read of its cost BOM states it, with the BOM's ID, style and SKU, and caller_involved when the caller requested it, so that the decision is someone else's; requested is the status of those cost_bom.substitution.decide takes (?status=, ?bom_id=, ?after=, ?limit=)",
+        "tags": [
+          "cst"
+        ]
+      }
+    },
     "/api/brant/v1/cst/cost_boms": {
       "get": {
         "operationId": "cst.cost_bom.list",
@@ -48380,6 +48730,268 @@
           }
         },
         "summary": "What became of shipment_review.settle sent with this idempotency key (动作对账)",
+        "tags": [
+          "ful"
+        ]
+      }
+    },
+    "/api/brant/v1/ful/commercial_releases": {
+      "get": {
+        "operationId": "ful.commercial_release.page",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "blocked",
+                "granted",
+                "consumed"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "enum": [
+                "shipment",
+                "documents"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "shipment_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "payment_blocked",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "releases": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "caller_involved": {
+                            "type": "boolean"
+                          },
+                          "code": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "customer_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "evaluated_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "evaluated_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "guard": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "opened_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_revision": {
+                            "type": "integer"
+                          },
+                          "owner_actor_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "payment": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "currency": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "reason": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "shortfall_minor": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "stage_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "payment_blocked": {
+                            "type": "boolean"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "release_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          },
+                          "scope": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "shipment_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "shipment_number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the commercial releases of the shipments the caller sees, most recently opened first (a release that is evaluated again, granted or consumed keeps its place), each with its shipment's number and customer, its scope and status, who evaluated it last and when, and the first unmet guard, code and reason of that evaluation when it blocked. payment_blocked keeps the blocked releases whose latest evaluation found the payment condition the first unmet guard, those commercial_release.grant_exception may be about, and payment is then what STL answered: the reason, the first unpaid stage and its shortfall in minor units (the exception judges it anew). caller_involved: the caller recorded an evaluation of the release, so the exception is someone else's (?status=, ?scope=, ?shipment_id=, ?order_id=, ?payment_blocked=true, ?after=, ?limit=)",
         "tags": [
           "ful"
         ]
@@ -71453,6 +72065,261 @@
         ]
       }
     },
+    "/api/brant/v1/pur/purchase_commitment_changes": {
+      "get": {
+        "operationId": "pur.purchase_commitment_change.page",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "draft",
+                "approved",
+                "rejected",
+                "applied"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "commitment_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "supplier_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "number",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "changes": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "applied_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "base_revision": {
+                            "type": "integer"
+                          },
+                          "caller_involved": {
+                            "type": "boolean"
+                          },
+                          "change_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "commitment_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decided_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decided_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "owner_actor_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "po_number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "prepared_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "prepared_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "restricted": {
+                            "type": "boolean"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "supplier_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the changes of the purchase commitments the caller sees, most recently prepared first (a change that is decided or applied keeps its place), each with its commitment and purchase order number, its status (draft while it waits for purchase.commitment.change.decide), the commitment revision it is bound to, the sales order, supplier, currency and reason, who prepared and decided it and when it was prepared, decided and applied, and caller_involved when the caller prepared it or asked for the commitment, so that the decision is someone else's; its formal number is absent until it is applied; a change whose read by ID would answer REFERENCE_INVALID (the caller no longer reads the commitment's order) is listed with restricted true and only its ID, the commitment's owner and the preparation time, and with any filter is not listed at all (a page shorter than its limit that has a next means matching rows were left out) (?status=, ?commitment_id=, ?supplier_id=, ?order_id=, ?number=, ?after=, ?limit=)",
+        "tags": [
+          "pur"
+        ]
+      }
+    },
     "/api/brant/v1/pur/purchase_commitment_changes/{id}": {
       "get": {
         "operationId": "pur.purchase_commitment_change.get",
@@ -71762,6 +72629,243 @@
         ]
       }
     },
+    "/api/brant/v1/pur/purchase_commitment_dispositions": {
+      "get": {
+        "operationId": "pur.purchase_commitment_disposition.page",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "requested",
+                "approved",
+                "rejected"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "commitment_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "dispositions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "caller_involved": {
+                            "type": "boolean"
+                          },
+                          "commitment_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decided_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decided_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "disposition": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "disposition_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_line_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "owner_actor_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "po_number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "requested_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "requested_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "restricted": {
+                            "type": "boolean"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "supplier_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the dispositions of delivered goods of the purchase commitments the caller sees, most recently requested first (a decided one keeps its place), each with its commitment and purchase order number, the order line, what is to become of the goods (return_to_supplier, write_off or hold_for_reuse), the quantity and unit, the reason, its status (requested while it waits for purchase.commitment.disposition.decide), who asked for it and who decided and when, and caller_involved when the caller asked for it, so that the decision is someone else's; its evidence is in the read of its commitment; a disposition of a commitment whose read by ID would answer REFERENCE_INVALID is listed with restricted true and only its ID, the commitment's owner and the time of the request, and with any filter is not listed at all (a page shorter than its limit that has a next means matching rows were left out) (?status=, ?commitment_id=, ?order_id=, ?after=, ?limit=)",
+        "tags": [
+          "pur"
+        ]
+      }
+    },
     "/api/brant/v1/pur/purchase_commitments": {
       "get": {
         "operationId": "pur.purchase_commitment.page",
@@ -71882,6 +72986,9 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "caller_involved": {
+                            "type": "boolean"
+                          },
                           "cancelled_at": {
                             "minLength": 1,
                             "type": "string"
@@ -71921,6 +73028,23 @@
                           "requested_at": {
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "requested_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
                           },
                           "restricted": {
                             "type": "boolean"
@@ -72018,7 +73142,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the purchase commitments the caller sees, most recently changed first, each with its purchase order number once issued, its stored status (requested, approved, rejected, revoked, issued, confirmed or cancelled; whether an approval has run out is for the reader to see from valid_until), its revision in force, its draft, the sales order it serves, its supplier and currency, who owns it and when it was requested, decided, issued, sent and cancelled; a commitment the caller sees whose read by ID would answer REFERENCE_INVALID (the caller no longer reads its order) is listed with restricted true and only its ID, owner and time of last change, and with any filter is not listed at all (a page shorter than its limit that has a next means matching rows were left out); supplier_id, order_id and draft_id keep the commitments of one supplier, sales order or draft, number the one issued under this purchase order number, q those whose ID or purchase order number contains the text; from (included) and until (not included) are UTC timestamps that bound the request (?status=, ?supplier_id=, ?order_id=, ?draft_id=, ?number=, ?q=, ?from=, ?until=, ?after=, ?limit=)",
+        "summary": "A page of the purchase commitments the caller sees, most recently changed first, each with its purchase order number once issued, its stored status (requested, approved, rejected, revoked, issued, confirmed or cancelled; whether an approval has run out is for the reader to see from valid_until), its revision in force, its draft, the sales order it serves, its supplier and currency, who owns it, who asked for it and when it was requested, decided, issued, sent and cancelled, with caller_involved when the caller prepared its draft or asked for it, so that the decision is someone else's; a commitment the caller sees whose read by ID would answer REFERENCE_INVALID (the caller no longer reads its order) is listed with restricted true and only its ID, owner and time of last change, and with any filter is not listed at all (a page shorter than its limit that has a next means matching rows were left out); supplier_id, order_id and draft_id keep the commitments of one supplier, sales order or draft, number the one issued under this purchase order number, q those whose ID or purchase order number contains the text; from (included) and until (not included) are UTC timestamps that bound the request (?status=, ?supplier_id=, ?order_id=, ?draft_id=, ?number=, ?q=, ?from=, ?until=, ?after=, ?limit=)",
         "tags": [
           "pur"
         ]
@@ -132114,6 +133238,240 @@
         ]
       }
     },
+    "/api/brant/v1/trd/order_amendments": {
+      "get": {
+        "operationId": "trd.order_amendment.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "draft",
+                "pending_approval",
+                "approved",
+                "applied",
+                "rejected",
+                "withdrawn"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "number",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "amendments": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amendment_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "applied_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "base_revision": {
+                            "type": "integer"
+                          },
+                          "caller_involved": {
+                            "type": "boolean"
+                          },
+                          "created_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decided_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decided_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_revision": {
+                            "type": "integer"
+                          },
+                          "order_status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "stale": {
+                            "type": "boolean"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "submitted_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "submitted_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "updated_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the amendments of the orders the caller sees, most recently created first (an amendment that is submitted, decided or applied keeps its place), each with its order's number, status and current revision, its status (pending_approval while it waits for order.amendment.decide), the revision it binds and whether the order has moved past it (stale), who submitted and decided it and when, and caller_involved when the caller prepared or submitted it, so that the decision is someone else's; its formal number is absent until it is applied; its content and impact assessment are in the read of the order; an amendment ID is unique within its order (?status=, ?order_id=, ?number=, ?after=, ?limit=)",
+        "tags": [
+          "trd"
+        ]
+      }
+    },
     "/api/brant/v1/trd/orders": {
       "get": {
         "operationId": "trd.order.list",
@@ -132196,6 +133554,37 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "awaiting_decision": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "caller_involved": {
+                                "type": "boolean"
+                              },
+                              "requested_at": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "requested_by": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "review_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "document_profile": {
                             "minLength": 1,
                             "type": "string"
@@ -132294,7 +133683,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the orders the caller sees, most recently changed first; open_review keeps the orders with a review waiting for a decision, order_number the order that has this number of its own. order_number is the order's own formal number, absent until it has one; quote_number is the number of the quote it converts, and number that same value under its earlier name (?status=, ?quote_id=, ?order_number=, ?open_review=true, ?after=, ?limit=)",
+        "summary": "A page of the orders the caller sees, most recently changed first; open_review keeps the orders with a review waiting for a decision, and awaiting_decision states who asked for that review and when, with caller_involved when the caller prepared the order or asked for the review, so that the decision is someone else's; order_number keeps the order that has this number of its own. order_number is the order's own formal number, absent until it has one; quote_number is the number of the quote it converts, and number that same value under its earlier name (?status=, ?quote_id=, ?order_number=, ?open_review=true, ?after=, ?limit=)",
         "tags": [
           "trd"
         ]
@@ -133739,6 +135128,17 @@
             }
           },
           {
+            "in": "query",
+            "name": "awaiting_decision",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "The next of the previous page",
             "in": "query",
             "name": "after",
@@ -133791,6 +135191,43 @@
                           },
                           "active_revision": {
                             "type": "integer"
+                          },
+                          "awaiting_decision": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "caller_involved": {
+                                "type": "boolean"
+                              },
+                              "exception_only": {
+                                "type": "boolean"
+                              },
+                              "margin_exception_required": {
+                                "type": "boolean"
+                              },
+                              "requested_at": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "requested_by": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "review_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
                           },
                           "awaiting_response": {
                             "type": "boolean"
@@ -133893,7 +135330,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the quotes the caller sees, most recently changed first; status, customer and RFQ are those of the latest revision; active_expires_at is the validity end of the active revision (absent when none is active) and active_expired whether it had come at checked_at, as quote.ready judges it; awaiting_response keeps the quotes whose active revision has no customer response, active_expired those whose active revision had expired at checked_at (?status=, ?customer_id=, ?rfq_id=, ?awaiting_response=true, ?active_expired=true, ?after=, ?limit=)",
+        "summary": "A page of the quotes the caller sees, most recently changed first; status, customer and RFQ are those of the latest revision; active_expires_at is the validity end of the active revision (absent when none is active) and active_expired whether it had come at checked_at, as quote.ready judges it; awaiting_decision is the review quote.review.decide can still take a decision on: who submitted it and when, whether the margin needs an exception, exception_only when the review is approved and only that exception is missing, and caller_involved when the caller contributed to, froze or submitted the revision, so that the decision is someone else's; awaiting_response keeps the quotes whose active revision has no customer response, active_expired those whose active revision had expired at checked_at, awaiting_decision=true those with an awaiting_decision (?status=, ?customer_id=, ?rfq_id=, ?awaiting_response=true, ?active_expired=true, ?awaiting_decision=true, ?after=, ?limit=)",
         "tags": [
           "trd"
         ]

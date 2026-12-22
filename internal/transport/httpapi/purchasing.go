@@ -107,6 +107,9 @@ const (
 	purDrafts      = "/api/brant/v1/pur/purchase_drafts"
 	purCommitments = "/api/brant/v1/pur/purchase_commitments"
 	purDeliveries  = "/api/brant/v1/pur/supplier_deliveries"
+	// What an order reviewer decides of an issued commitment (the page 待我审批, owner 2026-12-22).
+	purChanges      = "/api/brant/v1/pur/purchase_commitment_changes"
+	purDispositions = "/api/brant/v1/pur/purchase_commitment_dispositions"
 )
 
 func (s *server) listPurchaseDrafts(w http.ResponseWriter, r *http.Request) {
@@ -147,6 +150,32 @@ func (s *server) listSupplierDeliveries(w http.ResponseWriter, r *http.Request) 
 		if page, err = s.cfg.PUR.ListDeliveries(r.Context(), purapi.DeliveryListQuery{Status: p["status"], Pending: pending,
 			CommitmentID: p["commitment_id"], SupplierID: p["supplier_id"], OrderID: p["order_id"], Number: p["number"], Search: p["q"],
 			From: p["from"], Until: p["until"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listCommitmentChanges(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[purChanges].params(r)
+	if err == nil {
+		var page purapi.ChangePage
+		if page, err = s.cfg.PUR.ListChanges(r.Context(), purapi.ChangeListQuery{Status: p["status"], CommitmentID: p["commitment_id"],
+			SupplierID: p["supplier_id"], OrderID: p["order_id"], Number: p["number"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listDispositions(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[purDispositions].params(r)
+	if err == nil {
+		var page purapi.DispositionPage
+		if page, err = s.cfg.PUR.ListDispositions(r.Context(), purapi.DispositionListQuery{Status: p["status"], CommitmentID: p["commitment_id"],
+			OrderID: p["order_id"], After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}

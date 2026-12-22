@@ -238,6 +238,49 @@ type CostBOMPage struct {
 	Next     string
 }
 
+// SubstitutionStatuses are the statuses a SubstitutionListQuery may name; cost_bom.substitution.decide
+// takes the requested ones.
+var SubstitutionStatuses = []string{"requested", "approved", "rejected"}
+
+// SubstitutionListQuery asks for a page of material substitutions across cost BOMs, most recently
+// requested first: a request's time never changes, so a decided one keeps its place. BomID keeps those
+// of one cost BOM.
+type SubstitutionListQuery struct {
+	Status string
+	BomID  string
+	After  string
+	Limit  int
+}
+
+// Validate checks the closed contract.
+func (q SubstitutionListQuery) Validate() error {
+	switch {
+	case q.Status != "" && !slices.Contains(SubstitutionStatuses, q.Status):
+		return schema("/status")
+	case q.BomID != "" && !kernel.ValidIdentifier(q.BomID):
+		return schema("/bom_id")
+	}
+	return paging(q.After, q.Limit)
+}
+
+// SubstitutionSummary is one substitution of a list, as cost_bom.get shows it in the BOM it is
+// requested of, with that BOM's style or SKU; a substitution is seen by whoever sees its BOM.
+// CallerInvolved says the caller requested it, so the decision is someone else's.
+type SubstitutionSummary struct {
+	SubstitutionView
+	BomID          string
+	ItemID         string
+	SkuID          string
+	CallerInvolved bool
+}
+
+// SubstitutionPage is a page of a SubstitutionListQuery. Next is the After of the following page, empty
+// on the last.
+type SubstitutionPage struct {
+	Substitutions []SubstitutionSummary
+	Next          string
+}
+
 func paging(after string, limit int) error {
 	if _, field := kernel.ListPosition(after, limit); field != "" {
 		return schema("/" + field)
@@ -257,4 +300,6 @@ type ListQueries interface {
 	ListSnapshots(ctx context.Context, q SnapshotListQuery) (SnapshotPage, error)
 	// ListCostBOMs is audited as cost_bom.list.
 	ListCostBOMs(ctx context.Context, q CostBOMListQuery) (CostBOMPage, error)
+	// ListSubstitutions is audited as cost_bom.substitution.list.
+	ListSubstitutions(ctx context.Context, q SubstitutionListQuery) (SubstitutionPage, error)
 }

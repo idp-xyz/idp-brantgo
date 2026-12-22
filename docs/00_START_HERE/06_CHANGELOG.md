@@ -1,5 +1,25 @@
 # IDP Brant 主档案变更记录
 
+## V1.36 · 2026-12-22 · 待审批事项的读取（本机分支，不在 main）；出运单证的读取在 main
+
+本机分支 `ui/pending-approvals`：一个代码提交 `ff33eab`（基于 `1b1b7db`）。
+
+### 一、决定
+- 负责人 2026-12-22 同意的方案：“好，先把待审批列表做全，审批按钮下一轮再加”。
+
+### 二、已建成
+- 五个新列表：订单变更 GET /trd/order_amendments、采购订单变更 GET /pur/purchase_commitment_changes、已交货物处置 GET /pur/purchase_commitment_dispositions、商业放行 GET /ful/commercial_releases（payment_blocked=true 只留被付款条件挡住的）、替代料 GET /cst/cost_bom_substitutions；报价和订单列表多了 awaiting_decision（哪次审核在等、谁提交、何时，报价还说是否只差毛利例外），采购承诺列表多了申请人；GET /auth/permissions 只回答调用者本人的权限。
+- caller_involved 说调用者参与过这件事，决定命令会因独立性拒绝；能不能批仍由决定命令当时判定。
+- 可见范围没有放宽，每个列表和它按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。全文在工程契约 7.7；Context Map 的 TRD、PUR、FUL、CST 查询多了五项，授权底座（AUTH）登记为平台提供方，带一项查询；构建检查“读取权限是 <上下文>.read”只对这一项写明例外，因为它不对应任何权限。
+- 门禁：代码 ff33eab 上 make check 0；集成 1095 个 bootstrap 测试（281＋270＋265＋279）与 222 个包退出 0（容器 brant-pg16-approvals，100 个连接，墙钟 12m35s）；没有跑脚本化评测（没有改 AI 的产品代码）；没有独立评审。此前在修正前的代码上跑过一次全量集成（2026-12-22T07:17:24Z—07:31:26Z），1095 个测试中 1 个失败：TestGoodsFlowReadsAnswerWhatTheirSchemasSay，受限的采购承诺条目多给了 caller_involved。已修正，上面是修正后的结果。
+
+### 三、已在 main
+- 档案 V1.35 与出运单证的读取随拉取请求 #45（头提交 7b5b5f0，32 项检查全部成功）于 2026-12-22T06:43:17Z 进入 main（合并提交 1b1b7db，推送运行 50992983848 成功，16 项作业）。
+
+### 四、还开着的（记为未决，不是决定）
+- 审批按钮（下一轮，先做采购订单与采购订单变更）、批量审批与通知不在这一轮。
+- 本版自己的提交写入时没有推送，没有远程运行。G0—G5 仍为 NO-GO。
+
 ## V1.35 · 2026-12-22 · 出运单证的读取（本机分支，不在 main）；报价列表的过滤在 main
 
 本机分支 `ful/document-set-reads`：一个代码提交 `851d9ee`（基于 `d6d16d8`）。

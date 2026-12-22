@@ -1,0 +1,101 @@
+{
+  "recorded_at": "2026-12-22T07:44:39Z",
+  "recorded_by": "The lead, who also wrote the code and ran the gates.",
+  "archive_version": "1.36",
+  "archive_date": "2026-12-22",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20,
+    "go": "go version go1.26.8 linux/amd64"
+  },
+  "git": {
+    "branch": "ui/pending-approvals",
+    "code_commit": "ff33eab72ce134c1334427144a057240fe256972",
+    "code_base": "1b1b7dbad0302418934a17e2cabe7dd4785de62b",
+    "tree": "ff33eab72ce134c1334427144a057240fe256972",
+    "on_main": false,
+    "pushed": false,
+    "repository": "idp-xyz/idp-brantgo"
+  },
+  "decisions": {
+    "owner_2026_12_22": [
+      "好，先把待审批列表做全，审批按钮下一轮再加"
+    ]
+  },
+  "contract": {
+    "sha256": "d118cd8671c5bc74931173d962f00f805d945c4054ecfb2ccbddde55fa00316c",
+    "paths": 634,
+    "changed": "six GET paths added: /auth/permissions, /trd/order_amendments, /pur/purchase_commitment_changes, /pur/purchase_commitment_dispositions, /ful/commercial_releases, /cst/cost_bom_substitutions; awaiting_decision on /trd/quotes and /trd/orders, requested_by and caller_involved on /pur/purchase_commitments"
+  },
+  "migrations": "none",
+  "gates": {
+    "container": "brant-pg16-approvals, PostgreSQL 16, port 55496, max_connections 100",
+    "integration_on": "ff33eab",
+    "integration": {
+      "started": "2026-12-22T07:31:50Z",
+      "ended": "2026-12-22T07:44:25Z",
+      "wall": "12m35s",
+      "bootstrap_tests": 1095,
+      "shards": [
+        281,
+        270,
+        265,
+        279
+      ],
+      "other_packages": 222
+    },
+    "earlier_run": "此前在修正前的代码上跑过一次全量集成（2026-12-22T07:17:24Z—07:31:26Z），1095 个测试中 1 个失败：TestGoodsFlowReadsAnswerWhatTheirSchemasSay，受限的采购承诺条目多给了 caller_involved。已修正，上面是修正后的结果。"
+  },
+  "reviews": "none",
+  "not_executed": [
+    "make ai-eval",
+    "make race",
+    "make ai-eval-live",
+    "make eer-live",
+    "make load",
+    "remote CI of this version's commits"
+  ],
+  "open": [
+    "the lists of credit decisions and limit requests do not say whether the caller's approval tier covers the amount"
+  ],
+  "source_manifest": {
+    "files": 1815,
+    "compared_with": "36 (851d9ee)",
+    "changed": [
+      "internal/bootstrap/bootstrap.go",
+      "internal/contexts/cst/api/lists.go",
+      "internal/contexts/cst/internal/adapters/postgres/costbom.go",
+      "internal/contexts/cst/internal/adapters/postgres/lists.go",
+      "internal/contexts/cst/internal/application/costbom.go",
+      "internal/contexts/cst/internal/application/lists.go",
+      "internal/contexts/ful/api/lists.go",
+      "internal/contexts/ful/internal/adapters/postgres/lists.go",
+      "internal/contexts/ful/internal/application/lists.go",
+      "internal/contexts/pur/api/lists.go",
+      "internal/contexts/pur/internal/adapters/postgres/lists.go",
+      "internal/contexts/pur/internal/application/application.go",
+      "internal/contexts/pur/internal/application/lists.go",
+      "internal/contexts/trd/api/api.go",
+      "internal/contexts/trd/api/lists.go",
+      "internal/contexts/trd/internal/adapters/postgres/lists.go",
+      "internal/contexts/trd/internal/application/lists.go",
+      "internal/contexts/trd/internal/application/queries.go",
+      "internal/foundation/authorization/guard_integration_test.go",
+      "internal/transport/httpapi/fulfilment.go",
+      "internal/transport/httpapi/lists.go",
+      "internal/transport/httpapi/lists_test.go",
+      "internal/transport/httpapi/openapi.go",
+      "internal/transport/httpapi/purchasing.go",
+      "internal/transport/httpapi/server.go",
+      "internal/transport/httpapi/server_test.go"
+    ],
+    "added": [
+      "internal/bootstrap/approval_lists_integration_test.go",
+      "internal/foundation/authorization/own.go"
+    ],
+    "removed": []
+  }
+}

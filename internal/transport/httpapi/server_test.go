@@ -383,3 +383,47 @@ func TestListImportHasItsOwnIngressLimits(t *testing.T) {
 		t.Fatalf("%d %v", a.status, a.body)
 	}
 }
+
+type fakeOwn struct {
+	h   authorization.Holding
+	err error
+}
+
+func (f fakeOwn) Permissions(context.Context) (authorization.Holding, error) { return f.h, f.err }
+
+// GET /auth/permissions answers the caller's own grant in alphabetical order, takes no parameter for
+// another actor, and is routed only when the process composes it.
+func TestOwnPermissionsRoute(t *testing.T) {
+	serve := func(own OwnPermissions) http.Handler {
+		h, err := New(Config{EVD: struct{ EVD }{}, PTY: struct{ PTY }{}, CAT: struct{ CAT }{}, INQ: &fakeINQ{}, POL: struct{ POL }{}, REF: struct{ REF }{},
+			SUP: struct{ SUP }{}, CST: struct{ CST }{}, TRD: struct{ TRD }{}, PUR: struct{ PUR }{}, Own: own,
+			Verifier: tokens{"Bearer good": alice}, Clock: application.Clock(fixedClock{})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	if a := call(t, serve(nil), "GET", ownPermissions, "Bearer good", ""); a.status != 404 {
+		t.Errorf("not composed: %d %v", a.status, a.body)
+	}
+	h := serve(fakeOwn{h: authorization.Holding{Actor: alice.Actor, Active: true, Permissions: []string{"trd.read", "order.review.decide"},
+		DataScope: authorization.DataScopeTeam, Team: "east"}})
+	if a := call(t, h, "GET", ownPermissions, "", ""); a.status != 401 {
+		t.Errorf("without a token: %d %v", a.status, a.body)
+	}
+	a := call(t, h, "GET", ownPermissions, "Bearer good", "")
+	actor, _ := a.body["actor"].(map[string]any)
+	if a.status != 200 || a.body["data_scope"] != "team" || a.body["team"] != "east" || actor["id"] != alice.Actor.ID ||
+		fmt.Sprint(a.body["permissions"]) != "[order.review.decide trd.read]" {
+		t.Errorf("%d %v", a.status, a.body)
+	}
+	if a = call(t, h, "GET", ownPermissions+"?actor_id=bob", "Bearer good", ""); a.status != 422 {
+		t.Errorf("another actor's permissions asked: %d %v", a.status, a.body)
+	}
+	if a = call(t, serve(fakeOwn{h: authorization.Holding{Actor: alice.Actor}}), "GET", ownPermissions, "Bearer good", ""); a.status != 200 || a.body["permissions"] != nil {
+		t.Errorf("none held: %v", a.body)
+	}
+	if a = call(t, serve(fakeOwn{err: kernel.Reject(kernel.CodePermissionDenied, "/", "")}), "GET", ownPermissions, "Bearer good", ""); a.status != 403 {
+		t.Errorf("no grant: %d %v", a.status, a.body)
+	}
+}

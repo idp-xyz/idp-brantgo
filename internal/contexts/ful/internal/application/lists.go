@@ -107,3 +107,48 @@ func (s Service) ListDocumentSets(ctx context.Context, q api.DocumentSetListQuer
 	}
 	return out, nil
 }
+
+// ListReleases returns a page of the commercial releases of the shipments the caller sees, most
+// recently opened first, audited as commercial_release.list (api/lists.go). A query that fails
+// validation is refused and audited.
+func (s Service) ListReleases(ctx context.Context, q api.ReleaseListQuery) (api.ReleasePage, error) {
+	if err := q.Validate(); err != nil {
+		if rej, ok := kernel.AsRejection(err); ok {
+			if aerr := s.Ledger.AuditRejected(ctx, api.CommandListShipmentReleases, "", rej.Code); aerr != nil {
+				return api.ReleasePage{}, errors.Join(err, aerr)
+			}
+		}
+		return api.ReleasePage{}, err
+	}
+	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
+	size := kernel.ListSize(q.Limit)
+	f := postgres.ReleaseFilter{Status: q.Status, Scope: q.Scope, ShipmentID: q.ShipmentID, OrderID: q.OrderID, PaymentBlocked: q.PaymentBlocked}
+	var out api.ReleasePage
+	err := s.Ledger.Read(ctx, api.CommandListShipmentReleases, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		rows, err := postgres.ListReleases(ctx, exec, scope(ctx), f, listquery.SightOf(d, pos, size+1))
+		if err != nil {
+			return err
+		}
+		out = api.ReleasePage{Releases: []api.ReleaseSummary{}}
+		if len(rows) > size {
+			rows = rows[:size]
+			out.Next = kernel.ListCursor{At: rows[size-1].OpenedAt, ID: rows[size-1].ID}.String()
+		}
+		for _, r := range rows {
+			e := api.ReleaseSummary{ReleaseID: r.ID, ShipmentID: r.ShipmentID, ShipmentNumber: r.ShipmentNumber, Scope: r.Scope, Status: r.Status,
+				RowVersion: r.RowVersion, OrderID: r.OrderID, OrderRevision: r.OrderRevision, CustomerID: r.CustomerID, Guard: r.Guard,
+				Code: r.Code, Reason: r.Reason, PaymentBlocked: r.PaymentBlocked,
+				EvaluatedBy: kernel.ActorRef{Kind: kernel.ActorKind(r.EvaluatedKind), ID: r.EvaluatedID}, EvaluatedAt: r.EvaluatedAt,
+				CallerInvolved: r.Involved, OwnerActorID: r.OwnerActor, OpenedAt: r.OpenedAt}
+			if r.PaymentBlocked {
+				e.Payment = &api.ReleaseShortfall{Reason: r.PaymentReason, StageID: r.StageID, Currency: r.Currency, ShortfallMinor: r.ShortfallMinor}
+			}
+			out.Releases = append(out.Releases, e)
+		}
+		return nil
+	})
+	if err != nil {
+		return api.ReleasePage{}, err
+	}
+	return out, nil
+}
