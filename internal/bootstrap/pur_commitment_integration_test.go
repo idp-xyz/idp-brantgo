@@ -677,7 +677,8 @@ func bootstrapGrantTeam(s *supWorld, id string, permissions ...string) bootstrap
 // (the live-commitment index); two decisions of one commitment commit once (the commitment root); a
 // decision and a void, and an issue and a void, serialize on the draft's allocation roots in either
 // commit order: a void after an approval leaves it unissuable, a void after the issue is
-// PURCHASE_DRAFT_COMMITTED (TD-AT06), and a decision or an issue after the void finds the draft voided.
+// PURCHASE_DRAFT_COMMITTED (TD-AT06), an approval or an issue after the void finds the draft voided,
+// and a rejection after the void still ends what waits for a decision.
 func TestCommitmentRacesHaveOneOutcome(t *testing.T) {
 	w := newPurWorld(t)
 	p := newPurCommit(w.scenWorld, func() *pur.Module { return w.pur })
@@ -743,6 +744,42 @@ func TestCommitmentRacesHaveOneOutcome(t *testing.T) {
 			func() error { _, err := p.approve(w.reviewer, "c.void.decide", 1, r.DraftHash); return err })
 		if voided != nil || code(decided) != kernel.CodeInvalidState {
 			t.Fatalf("void %v, decision %s", voided, code(decided))
+		}
+		// It waits on a draft that is gone: only a rejection ends it (SM-PUR-COMMITMENT), once, by an
+		// independent human, and what the void released stays released.
+		if s, v := p.state("c.void.decide"); s != purapi.CommitmentRequested || v != 1 {
+			t.Fatalf("still requested: %s %d", s, v)
+		}
+		_, err := p.reject(w.author, "c.void.decide", 1, r.DraftHash)
+		w.want(err, purapi.CodeIndependentReviewRequired)
+		rejected, err := p.reject(w.reviewer, "c.void.decide", 1, r.DraftHash)
+		w.must(err)
+		if v := p.view(w.author, "c.void.decide"); rejected.Status != purapi.CommitmentRejected || rejected.RowVersion != 2 ||
+			v.Status != purapi.CommitmentRejected || v.Decision != purapi.DecisionReject || v.DecidedBy.ID != "reviewer" || v.DecisionReason == "" {
+			t.Fatalf("rejected %+v, read %+v", rejected, v)
+		}
+		_, err = p.reject(w.reviewer, "c.void.decide", 2, r.DraftHash)
+		w.want(err, kernel.CodeInvalidState)
+		_, err = p.request(w.author, "c.void.decide.again", r.ObjectID, r.DraftHash)
+		w.want(err, kernel.CodeInvalidState)
+		if got := p.downstream("company.A", "order.1"); len(got) != 0 {
+			t.Fatalf("nothing open: %q", got)
+		}
+	})
+	t.Run("void first, then the rejection", func(t *testing.T) {
+		r := next("void.reject")
+		key := w.key()
+		voided, rejected := w.blockedBehind(t, purapi.CommandVoidDraft, key,
+			func() error {
+				_, err := w.pur.VoidDraft(w.author, purapi.VoidDraft{IdempotencyKey: key, DraftID: r.ObjectID, ExpectedVersion: 1, Reason: purVoidReason})
+				return err
+			},
+			func() error { _, err := p.reject(w.reviewer, "c.void.reject", 1, r.DraftHash); return err })
+		if voided != nil || rejected != nil {
+			t.Fatalf("void %v, rejection %v", voided, rejected)
+		}
+		if s, v := p.state("c.void.reject"); s != purapi.CommitmentRejected || v != 2 {
+			t.Fatalf("rejected: %s %d", s, v)
 		}
 	})
 	t.Run("decision first, then the void", func(t *testing.T) {

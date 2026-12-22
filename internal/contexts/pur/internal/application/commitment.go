@@ -432,21 +432,22 @@ func (h *decideCommand) Lock(ctx context.Context, exec bentopg.Executor) error {
 
 // Apply refuses, in this order: a commitment the decider does not see (NOT_FOUND), a draft not
 // intact (REFERENCE_INVALID), Decidable's refusals (VERSION_CONFLICT, INVALID_STATE,
-// INDEPENDENT_REVIEW_REQUIRED, the draft voided, REFERENCE_STALE for another draft hash); then a
-// rejection is recorded; an approval goes on with recompute's refusals, Approve's (the validity,
-// the acknowledgements) and the upstream guards'.
+// INDEPENDENT_REVIEW_REQUIRED, a voided draft for an approval, REFERENCE_STALE for another draft
+// hash); then a rejection is recorded, also of a voided draft; an approval goes on with recompute's
+// refusals, Approve's (the validity, the acknowledgements) and the upstream guards'.
 func (h *decideCommand) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 	cd, err := commitmentDraft(ctx, d, h.l)
 	if err != nil {
 		return action.Outcome{}, err
 	}
 	c := h.l.c
-	if err = c.Decidable(h.cmd.ExpectedVersion, cd, d.Actor, h.cmd.DraftHash); err != nil {
+	reject := h.cmd.Decision == api.DecisionReject
+	if err = c.Decidable(h.cmd.ExpectedVersion, cd, d.Actor, h.cmd.DraftHash, !reject); err != nil {
 		return action.Outcome{}, err
 	}
 	now := kernel.Instant(h.s.Clock.Now())
 	act := commitment.Act{By: d.Actor, Epoch: d.Epoch, At: now, Reason: h.cmd.Reason}
-	if h.cmd.Decision == api.DecisionReject {
+	if reject {
 		c.Reject(act)
 		if err = postgres.SaveCommitment(ctx, exec, scope(ctx), c, now); err != nil {
 			return action.Outcome{}, err

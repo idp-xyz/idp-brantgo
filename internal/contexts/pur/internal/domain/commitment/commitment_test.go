@@ -106,42 +106,51 @@ func TestRequestBindsTheDraft(t *testing.T) {
 }
 
 // A47 #2 (A47 最低验收: 编制人或申请人自审被拒): the draft's preparer and the requester do not decide; a
-// commitment is decided once, at its version, on the draft it binds and not voided, stating the
-// draft hash the decider reviewed.
+// commitment is decided once, at its version, on the draft it binds, stating the draft hash the decider
+// reviewed. A voided draft is not approved, but its commitment is rejected under the same rules
+// (SM-PUR-COMMITMENT requested → rejected asks a reason only), so none waits for good.
 func TestDecisionIsIndependentAndOnce(t *testing.T) {
 	d := fixture()
 	c := requested(t, d)
-	for _, c2 := range []struct {
-		by   kernel.ActorRef
-		want string
-	}{{author, "INDEPENDENT_REVIEW_REQUIRED /args/commitment_id"}, {kernel.ActorRef{Kind: kernel.ActorHuman, ID: "agent"},
-		"INDEPENDENT_REVIEW_REQUIRED /args/commitment_id"}, {reviewer, "OK"}} {
-		if got := code(c.Decidable(1, d, c2.by, hashA)); got != c2.want {
-			t.Errorf("%s: %s", c2.by.ID, got)
-		}
-	}
-	if code(c.Decidable(2, d, reviewer, hashA)) != "VERSION_CONFLICT /args/expected_version" {
-		t.Fatal("version")
-	}
-	if code(c.Decidable(1, d, reviewer, strings.Repeat("c", 64))) != "REFERENCE_STALE /args/draft_hash" {
-		t.Fatal("hash")
-	}
-	voided := d
+	agent := kernel.ActorRef{Kind: kernel.ActorHuman, ID: "agent"}
+	voided, moved := d, d
 	voided.Voided = true
-	if code(c.Decidable(1, voided, reviewer, hashA)) != "INVALID_STATE /args/commitment_id" {
-		t.Fatal("voided")
-	}
-	moved := d
 	moved.OrderRevision = 2
-	if code(c.Decidable(1, moved, reviewer, hashA)) != "REFERENCE_INVALID /args/commitment_id" {
-		t.Fatal("a commitment binds its draft as stored")
+	other := strings.Repeat("c", 64)
+	for _, x := range []struct {
+		name     string
+		expected int64
+		d        Draft
+		by       kernel.ActorRef
+		hash     string
+		approve  string
+		reject   string
+	}{
+		{"an independent decider", 1, d, reviewer, hashA, "OK", "OK"},
+		{"the preparer", 1, d, author, hashA, "INDEPENDENT_REVIEW_REQUIRED /args/commitment_id", "INDEPENDENT_REVIEW_REQUIRED /args/commitment_id"},
+		{"the requester", 1, d, agent, hashA, "INDEPENDENT_REVIEW_REQUIRED /args/commitment_id", "INDEPENDENT_REVIEW_REQUIRED /args/commitment_id"},
+		{"another version", 2, d, reviewer, hashA, "VERSION_CONFLICT /args/expected_version", "VERSION_CONFLICT /args/expected_version"},
+		{"another draft reviewed", 1, d, reviewer, other, "REFERENCE_STALE /args/draft_hash", "REFERENCE_STALE /args/draft_hash"},
+		{"a draft not as bound", 1, moved, reviewer, hashA, "REFERENCE_INVALID /args/commitment_id", "REFERENCE_INVALID /args/commitment_id"},
+		{"a voided draft", 1, voided, reviewer, hashA, "INVALID_STATE /args/commitment_id", "OK"},
+		{"a voided draft, its preparer", 1, voided, author, hashA, "INDEPENDENT_REVIEW_REQUIRED /args/commitment_id", "INDEPENDENT_REVIEW_REQUIRED /args/commitment_id"},
+		{"a voided draft, another reviewed", 1, voided, reviewer, other, "INVALID_STATE /args/commitment_id", "REFERENCE_STALE /args/draft_hash"},
+	} {
+		if got := code(c.Decidable(x.expected, x.d, x.by, x.hash, true)); got != x.approve {
+			t.Errorf("%s, approve: %s", x.name, got)
+		}
+		if got := code(c.Decidable(x.expected, x.d, x.by, x.hash, false)); got != x.reject {
+			t.Errorf("%s, reject: %s", x.name, got)
+		}
 	}
 	c.Reject(Act{By: reviewer, Epoch: 4, At: now, Reason: "Price too high"})
 	if c.Status != StatusRejected || c.RowVersion != 2 || c.Decision.Approve || c.Decision.Reason != "Price too high" {
 		t.Fatalf("rejected %+v", c)
 	}
-	if code(c.Decidable(2, d, reviewer, hashA)) != "INVALID_STATE /args/commitment_id" {
-		t.Fatal("decided once")
+	for _, approve := range []bool{true, false} {
+		if code(c.Decidable(2, d, reviewer, hashA, approve)) != "INVALID_STATE /args/commitment_id" {
+			t.Fatal("decided once")
+		}
 	}
 }
 
