@@ -275,7 +275,7 @@ func TestArchiveContextMapIsReadable(t *testing.T) {
 	if len(doc.Relationships) == 0 {
 		t.Fatal("no relationships decoded from the Context Map")
 	}
-	all := []string{"pty", "cat", "pol", "evd", "inq", "sup", "cst", "trd", "pur", "mfg", "qlt", "stk", "ful", "stl", "clm", "cnx", "crm", "tsk"}
+	all := []string{"pty", "cat", "pol", "evd", "inq", "sup", "cst", "trd", "pur", "mfg", "qlt", "stk", "ful", "stl", "clm", "cnx", "crm", "ico", "tsk"}
 	lines := generate(doc, all, []string{referenceProvider})
 	if len(lines) == 0 || !contains(lines, "trd cst") || contains(lines, "cst trd") {
 		t.Fatalf("allowlist for all contexts = %v", lines)

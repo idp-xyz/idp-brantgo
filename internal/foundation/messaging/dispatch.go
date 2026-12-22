@@ -38,9 +38,12 @@ import (
 // that keeps failing holds up its partition until the delivery is dead-lettered.
 //
 // The relay's publish timeout bounds one Publish, all consumers together.
+//
+// An event a Carrier waits for goes to it after its consumers.
 type Dispatcher struct {
 	subs    []Subscription
 	routes  map[routeKey][]route
+	carrier Carrier
 	metrics *RelayMetrics
 }
 
@@ -106,6 +109,23 @@ func newDispatcher(subs []Subscription, build func(Subscription) (route, error))
 	return d, nil
 }
 
+// Carrier carries what a context wrote for another company from the company it wrote it in to that company, when the
+// context's own event of Source and Type says that something waits (ICO's channel, WBS S8-02). It is no consumer: a
+// consumer works in the event's scope alone and never on its own context's events, and it has no inbox. Carry runs outside
+// any transaction and without a Principal, may run again for an event it carried before, and settles what it did in its
+// own transactions. An error is retried like a consumer's. Name is what the metrics count it as.
+//
+// Events published to an HTTP sink instead of the Dispatcher are carried by nobody.
+type Carrier struct {
+	Name   eventing.InboxConsumer
+	Source string
+	Type   eventing.EventType
+	Carry  func(ctx context.Context, envelope eventing.Envelope) error
+}
+
+// SetCarrier makes d give the events of c's source and type to c. Call it before the first Publish.
+func (d *Dispatcher) SetCarrier(c Carrier) { d.carrier = c }
+
 // SetMetrics makes d count each consumer's outcome and time per delivery in m (S5R-D07); nil
 // counts nothing. Call it before the first Publish.
 func (d *Dispatcher) SetMetrics(m *RelayMetrics) { d.metrics = m }
@@ -144,6 +164,14 @@ func (d *Dispatcher) Publish(ctx context.Context, envelope eventing.Envelope) er
 		default:
 			retry = append(retry, fmt.Errorf("consumer %s: %w", r.sub.Consumer, err))
 		}
+	}
+	if c := d.carrier; c.Carry != nil && c.Source == envelope.Source && c.Type == envelope.Type {
+		start, outcome := time.Now(), InboxProcessed
+		if err := c.Carry(ctx, envelope.Clone()); err != nil {
+			outcome = InboxRetry
+			retry = append(retry, fmt.Errorf("carrier %s: %w", c.Name, err))
+		}
+		d.metrics.consumed(c.Name, outcome, time.Since(start))
 	}
 	switch {
 	case len(retry) > 0:

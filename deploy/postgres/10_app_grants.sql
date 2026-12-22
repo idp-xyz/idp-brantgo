@@ -377,6 +377,9 @@ GRANT EXECUTE ON FUNCTION brant_pur.commitment_line_disposed(text, text, text, t
 -- PUR SupplierDeliveryGuard v2 (S5R R13, S5R-D05; R59 beside v1): FUL's transactions execute it; it holds the
 -- commitment root FOR SHARE as the schema owner.
 GRANT EXECUTE ON FUNCTION brant_pur.guard_supplier_delivery_v2(text, text, bigint) TO brant_app;
+-- PUR PurchaseCommitmentGuard v1 (S8-02, R99): ICO's transactions execute it; it holds the commitment root FOR SHARE as
+-- the schema owner.
+GRANT EXECUTE ON FUNCTION brant_pur.guard_commitment_v1(text) TO brant_app;
 
 -- QLT: an inspection is inserted recorded and changes only by its disposition and its supersession,
 -- once each (trigger); disposition items are written with the disposition and never change; a
@@ -716,6 +719,27 @@ GRANT USAGE ON SCHEMA brant_crm TO brant_app;
 GRANT SELECT, INSERT, UPDATE ON brant_crm.lead, brant_crm.opportunity TO brant_app;
 GRANT SELECT, INSERT ON brant_crm.follow_up, brant_crm.action_result, brant_crm.audit_event TO brant_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA brant_crm TO brant_app;
+
+-- ICO (S8-02): messages, registrations' history and bound documents only grow, but for a message's delivery and whether a
+-- document stands; registrations, agreements, internal orders, bindings and settlements move by the columns named here
+-- and keep what they are of (trigger). The external order's lock row is only inserted and locked. Nothing is deleted.
+GRANT USAGE ON SCHEMA brant_ico TO brant_app;
+GRANT SELECT, INSERT ON brant_ico.counterpart, brant_ico.counterpart_version, brant_ico.outgoing_message, brant_ico.incoming_message,
+    brant_ico.agreement, brant_ico.internal_order, brant_ico.external_order, brant_ico.binding, brant_ico.bound_document,
+    brant_ico.internal_settlement, brant_ico.action_result, brant_ico.audit_event TO brant_app;
+GRANT UPDATE (row_version, version, state, party_id, side, their_state, their_side, sent, received, updated_at)
+    ON brant_ico.counterpart TO brant_app;
+GRANT UPDATE (row_version, state, attempts, refusal_code, refusal_reason, updated_at) ON brant_ico.outgoing_message TO brant_app;
+GRANT UPDATE (row_version, state, version, number, currency, price_rule, valid_from, valid_until, ends_at, updated_at)
+    ON brant_ico.agreement TO brant_app;
+GRANT UPDATE (row_version, state, order_id, total_minor, version, current_version, waiting_version, seller_binding, buyer_binding, updated_at)
+    ON brant_ico.internal_order TO brant_app;
+GRANT UPDATE (lock_token) ON brant_ico.external_order TO brant_app;
+GRANT UPDATE (row_version, party_id, facts, updated_at) ON brant_ico.binding TO brant_app;
+GRANT UPDATE (standing) ON brant_ico.bound_document TO brant_app;
+GRANT UPDATE (state, internal_sale_minor, internal_purchase_minor, differences, accepted_until, revenue_minor, buyer_costs_minor,
+    seller_costs_minor, held_minor, unrealised_minor, margin_minor, open, updated_at) ON brant_ico.internal_settlement TO brant_app;
+GRANT EXECUTE ON FUNCTION brant_ico.guard_mutation() TO brant_app;
 
 -- TSK business tasks (S4-01): a task is inserted created and moves only along SM-TSK-TASK, one version at
 -- a time, never changing what it was created with (trigger); its history only grows (trigger); nothing

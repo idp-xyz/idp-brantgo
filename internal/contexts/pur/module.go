@@ -36,6 +36,7 @@ var (
 
 	_ api.InspectionSubjects = (*Module)(nil)
 	_ api.DeliveryLookups    = (*Module)(nil)
+	_ api.CommitmentRefs     = (*Module)(nil)
 	_ api.ReceiptRequests    = (*Module)(nil)
 	_ api.SubcontractDemands = (*Module)(nil)
 )

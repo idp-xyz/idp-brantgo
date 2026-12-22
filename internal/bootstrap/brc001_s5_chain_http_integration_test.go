@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"go.idp.xyz/idp-bento-go/eventing"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/bootstrap"
@@ -227,7 +226,11 @@ func (c *brcS5) particulars() map[string]any {
 func newBRC001S5(t *testing.T) *brcS5 { return newBRC001S5With(t, bootstrap.PlatformConfig{}) }
 
 func newBRC001S5With(t *testing.T, opt bootstrap.PlatformConfig) *brcS5 {
-	b := newBRC001With(t, opt)
+	return newBRC001With(t, opt).s5()
+}
+
+// s5 adds to the S3 chain's driver what the S5 chain needs.
+func (b *brc001) s5() *brcS5 {
 	b.report = "BRANT_BRC001_S5_REPORT"
 	b.record.WBS = "S5 D1 (S5 plan §5; S5-01..S5-05, S5-07, S5-08, S5-12, S5-13, S5-15, S5-17)"
 	b.record.Parity = "BC-AT01 continued: BRC-001 order → settlement, write-off and China materials"
@@ -267,15 +270,13 @@ func newBRC001S5With(t *testing.T, opt bootstrap.PlatformConfig) *brcS5 {
 	// alone (S5R-D25: the template holds number.issue; S5 granted it besides the template).
 	c := &brcS5{brc001: b, ctx: context.Background()}
 	c.subs = b.w.c.Subscriptions()
-	c.events = newOrderEvents(t, c.subs...)
+	c.events = newOrderEvents(b.t, c.subs...)
 	var err error
-	if c.second, err = messaging.NewDispatcher(c.subs...); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = b.w.platform.ProvisionInbox(c.ctx, b.w.scope("company.A"), c.subs); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { c.record.Dispatches = c.runs })
+	c.second, err = messaging.NewDispatcher(c.subs...)
+	b.w.must(err)
+	_, err = b.w.platform.ProvisionInbox(c.ctx, b.w.scope(b.w.home), c.subs)
+	b.w.must(err)
+	b.t.Cleanup(func() { c.record.Dispatches = c.runs })
 	return c
 }
 
@@ -306,34 +307,7 @@ func (c *brcS5) fileOf(actor, id, name, text string) {
 // tenant and company not copied before, unchanged.
 func (c *brcS5) copyAll() []eventing.Envelope {
 	c.t.Helper()
-	db, err := bentopg.NewDB(pgtest.AppPool(c.t))
-	c.w.must(err)
-	q, err := db.ReadExecutor(c.ctx)
-	c.w.must(err)
-	scope := c.w.scope("company.A")
-	rows, err := q.Query(c.ctx, `SELECT source, event_id, event_type, event_version, spec_version, subject, partition_key, occurred_at,
-		recorded_at, coalesce(correlation_id, ''), coalesce(causation_id, ''), coalesce(traceparent, ''), coalesce(tracestate, ''), content_type, payload
-		FROM bento.outbox WHERE scope = $1 ORDER BY enqueued_seq`, scope.String())
-	c.w.must(err)
-	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (eventing.Envelope, error) {
-		env := eventing.Envelope{Scope: scope.String()}
-		var version int64
-		var payload []byte
-		err := row.Scan(&env.Source, &env.ID, &env.Type, &version, &env.SpecVersion, &env.Subject, &env.PartitionKey, &env.OccurredAt, &env.RecordedAt,
-			&env.CorrelationID, &env.CausationID, &env.TraceParent, &env.TraceState, &env.ContentType, &payload)
-		env.Version, env.Payload = eventing.EventVersion(version), json.RawMessage(payload)
-		return env, err
-	})
-	c.w.must(err)
-	var out []eventing.Envelope
-	for _, env := range all {
-		if !c.events.copied[env.ID] {
-			c.events.copied[env.ID] = true
-			out = append(out, env)
-		}
-	}
-	c.events.enqueue(out...)
-	return out
+	return c.events.copyFrom(c.w.scope(c.w.home), "")
 }
 
 // outboxCount is the number of the chain's events in the platform's Outbox (other tests' events in
@@ -345,7 +319,7 @@ func (c *brcS5) outboxCount() int {
 	q, err := db.ReadExecutor(c.ctx)
 	c.w.must(err)
 	var n int
-	c.w.must(q.QueryRow(c.ctx, `SELECT count(*) FROM bento.outbox WHERE scope = $1`, c.w.scope("company.A").String()).Scan(&n))
+	c.w.must(q.QueryRow(c.ctx, `SELECT count(*) FROM bento.outbox WHERE scope = $1`, c.w.scope(c.w.home).String()).Scan(&n))
 	return n
 }
 
@@ -468,7 +442,7 @@ func (c *brcS5) activationConsumed() {
 // number sequence (the S/C the declaration refers to).
 func (c *brcS5) configurations() {
 	c.step(1, "POL configurations of the S5 steps")
-	c.bank = c.config(polapi.KindBankAccount, "bank.usd", map[string]any{"owner_kind": polapi.OwnerCompany, "owner_id": "company.A",
+	c.bank = c.config(polapi.KindBankAccount, "bank.usd", map[string]any{"owner_kind": polapi.OwnerCompany, "owner_id": c.w.home,
 		"bank_name": "synthetic bank", "account_number": "6222000011112222", "currency": "USD", "purpose": polapi.AccountBoth})
 	c.config("number_sequence", "po.seq", map[string]any{"document_type": polapi.DocumentTypePurchaseOrder, "prefix": "PO-", "width": 5,
 		"reset": polapi.ResetAnnual, "time_zone": "Asia/Shanghai"})

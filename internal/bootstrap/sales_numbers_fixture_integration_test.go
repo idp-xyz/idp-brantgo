@@ -8,7 +8,7 @@ import (
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 )
 
-// salesNumbers gives company.A the number sequences the sales chain numbers its documents from
+// salesNumbers gives the company the number sequences the sales chain numbers its documents from
 // since S7-12 batch 1: one in force for customer inquiries (rfq.seq, INQ-<year>-NNNNN), one for sales
 // orders (order.seq, SC-<year>-NNNNN, the format the order document tests published theirs in) and
 // one for contract amendments (amendment.seq, SCA-<year>-NNNNN), years counted in Asia/Shanghai.
@@ -39,7 +39,7 @@ func (w *world) salesNumbers() {
 	})
 }
 
-// purchaseNumbers gives company.A the number sequences purchasing and production number their
+// purchaseNumbers gives the company the number sequences purchasing and production number their
 // documents from since S7-12 batch 2, stored as salesNumbers stores its own: one in force for
 // supplier RFQs (supplier_rfq.seq, RFQ-<year>-NNNNN), purchase order changes (po_change.seq,
 // POA-<year>-NNNNN), supplier delivery notes (delivery.seq, SDN-<year>-NNNNN) and subcontract orders
@@ -58,7 +58,7 @@ func (w *world) purchaseNumbers() {
 	})
 }
 
-// fulfilmentNumbers gives company.A the number sequences quality, shipping, customs, stock and
+// fulfilmentNumbers gives the company the number sequences quality, shipping, customs, stock and
 // claims number their documents from since S7-12 batch 3, stored as salesNumbers stores its own:
 // one in force for inspection reports (inspection.seq, QC-<year>-NNNNN), shipments (shipment.seq,
 // SH-<year>-NNNNN), export declarations (export_declaration.seq, DEC-<year>-NNNNN), goods receipts
@@ -80,7 +80,7 @@ func (w *world) fulfilmentNumbers() {
 	})
 }
 
-// settlementNumbers gives company.A the number sequences settlement numbers its documents from since
+// settlementNumbers gives the company the number sequences settlement numbers its documents from since
 // S7-12 batch 4, stored as salesNumbers stores its own: one in force for customer statements
 // (sales_statement.seq, ARS-<year>-NNNNN), supplier statements (purchase_statement.seq, APS-<year>-NNNNN),
 // credit notes (credit_note.seq, CN-<year>-NNNNN), receipt vouchers (fund_receipt.seq, RV-<year>-NNNNN),

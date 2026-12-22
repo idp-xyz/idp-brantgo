@@ -3,17 +3,18 @@ package capability
 import "slices"
 
 // humanOnly is the tactical model's humanOnlyCommands (docs/05_TACTICAL_DDD/02_IDP_Brant_Tactical_DDD_
-// Candidate_V0.1.json, 172 entries, sorted), the single source of the commands only a human may issue
+// Candidate_V0.1.json, 187 entries, sorted), the single source of the commands only a human may issue
 // (UL-INV-17, X-INV-002). TestHumanOnlyListIsTheTacticalModels keeps it in step with the archive.
 var humanOnly = []string{
 	"acceptance.invalidate", "acceptance.mark_disputed", "ai.approval_grant.issue", "ai.approval_grant.revoke",
 	"ai.delegation.grant", "ai.delegation.revoke", "allocation_review.settle", "application.apply",
-	"application.unapply", "certificate.register", "charge.confirm", "claim.close",
+	"application.unapply", "certificate.register", "channel_message.resend", "charge.confirm", "claim.close",
 	"commercial_release.grant_exception", "config.discard_draft", "config.publish", "config.retire",
 	"consolidation.cancel", "consolidation.record_loaded", "consolidation.settle_review",
 	"contact.confirm", "cost_bom.substitution.decide", "cost_bom.verify", "cost_bom.withdraw",
 	"cost_snapshot.freeze", "costing.attest_source", "costing_context.verify",
-	"costing_context.withdraw", "credit.confirm", "credit_exception.decide", "credit_insurance.end_buyer_limit",
+	"costing_context.withdraw", "counterpart.close", "counterpart.register",
+	"credit.confirm", "credit_exception.decide", "credit_insurance.end_buyer_limit",
 	"credit_insurance.end_policy", "credit_insurance.record_buyer_limit", "credit_insurance.record_policy", "credit_limit.publish",
 	"declaration_case.confirm", "declaration_case.record_receipt", "declaration_case.record_submission",
 	"declaration_profile.discard_draft", "declaration_profile.verify", "disposition.decide",
@@ -22,6 +23,9 @@ var humanOnly = []string{
 	"fund.verify_payer", "fx_forward.assign_orders", "fx_forward.close_out", "fx_forward.record",
 	"gl_export.discard", "gl_export.prepare", "gl_export.record_posted", "gl_export.release",
 	"insurance_declaration.correct", "insurance_declaration.dismiss", "insurance_declaration.record",
+	"internal_agreement.decline", "internal_agreement.end", "internal_agreement.propose", "internal_agreement.sign",
+	"internal_order.accept", "internal_order.bind_commitments", "internal_order.bind_order", "internal_order.cancel",
+	"internal_order.decline", "internal_order.place", "internal_settlement.accept_difference", "internal_settlement.state",
 	"item.confirm", "item_code_mapping.publish", "letter_of_credit.accept", "letter_of_credit.close",
 	"letter_of_credit.record", "letter_of_credit.record_amendment", "letter_of_credit.reject_amendment",
 	"letter_of_credit.request_amendment", "letter_of_credit.review", "logistics_offer.verify", "logistics_offer.withdraw",

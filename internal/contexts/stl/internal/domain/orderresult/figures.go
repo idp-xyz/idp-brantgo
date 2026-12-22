@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	fa "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/application"
@@ -171,6 +172,7 @@ type Confirmed struct {
 	OrderLevelCharges  kernel.Money
 	UnsoldPurchaseCost kernel.Money
 	WriteOffCost       kernel.Money // S5R-D42: the written-off goods' cost, part of PurchaseCost
+	Lines              []LineResult // S8-02: what of each order line is sold and what it cost, by order line ID
 }
 
 // FXItem is one cross-currency receipt of the order and its business settlement FX difference.
@@ -630,6 +632,8 @@ func (in Input) confirmed(b basis, p purchases, shares []share, chargeGaps []str
 				bt.statements = append(bt.statements, st.ID)
 			}
 			bt.net = add(bt.net, l.Net)
+			lr := out.line(l.OrderLineID, b)
+			lr.Sold = lr.Sold.Add(l.Quantity)
 			if !in.onStock(l.Source.ID, l.Source.LineID) {
 				q := bt.sold[l.OrderLineID]
 				bt.sold[l.OrderLineID] = q.Add(l.Quantity)
@@ -705,6 +709,8 @@ func (in Input) confirmed(b basis, p purchases, shares []share, chargeGaps []str
 			}
 			j := slices.Index(order, id)
 			result[j].CostOfSales = add(result[j].CostOfSales, parts[i])
+			lr := out.line(line, b)
+			lr.CostOfSales = add(lr.CostOfSales, parts[i])
 		}
 		if unsold.Sign() < 0 {
 			out.Gaps = append(out.Gaps, fmt.Sprintf("order line %s: %s sold, only %s with a confirmed purchase cost", line, sold, lc.purchased))
@@ -748,6 +754,7 @@ func (in Input) confirmed(b basis, p purchases, shares []share, chargeGaps []str
 	out.Result = sub(sub(sub(netR, creditsR), out.PurchaseCost), out.DirectCharges)
 	out.Margin = Margin(out.Result, sub(netR, creditsR))
 	out.Batches = result
+	slices.SortFunc(out.Lines, func(a, b LineResult) int { return strings.Compare(a.OrderLineID, b.OrderLineID) })
 	return out
 }
 
@@ -932,6 +939,12 @@ func (in Input) addStockCost(b basis, out *Confirmed, batches []Batch) {
 		}
 		if j := slices.IndexFunc(batches, func(bt Batch) bool { return bt.ShipmentID == c.ShipmentID }); j >= 0 {
 			batches[j].CostOfSales = add(batches[j].CostOfSales, amount)
+			for _, l := range in.Shipments {
+				if l.ShipmentID == c.ShipmentID && l.LineID == c.LineID {
+					lr := out.line(l.OrderLineID, b)
+					lr.CostOfSales = add(lr.CostOfSales, amount)
+				}
+			}
 		} else {
 			out.UnsoldPurchaseCost = add(out.UnsoldPurchaseCost, amount)
 		}

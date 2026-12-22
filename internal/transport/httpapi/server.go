@@ -137,6 +137,7 @@ type Config struct {
 	STK STK // S6, optional: nil leaves stock commands and reads out (the company switch defaults to off)
 	MFG MFG // S6, optional: nil leaves manufacturing commands and reads out (the company switch defaults to off)
 	CLM CLM // S6, optional for a transport that is not the composed process: nil leaves claims out
+	ICO ICO // S8, optional for a transport that is not the composed process: nil leaves intercompany out
 	// CRM is optional (S6-D04, BC-AT24). Nil leaves its commands unregistered.
 	CRM      CRM
 	TSK      TSK // S4, optional as well: TSK's commands and reads
@@ -242,6 +243,9 @@ func New(cfg Config) (http.Handler, error) {
 	}
 	if cfg.CRM != nil {
 		s.contexts["crm"] = crmCommands(cfg.CRM)
+	}
+	if cfg.ICO != nil {
+		s.contexts["ico"] = icoCommands(cfg.ICO)
 	}
 	if cfg.TSK != nil {
 		s.contexts["tsk"] = tskCommands(cfg.TSK)
@@ -393,6 +397,9 @@ func New(cfg Config) (http.Handler, error) {
 	}
 	if cfg.CRM != nil {
 		s.crmRoutes(mux)
+	}
+	if cfg.ICO != nil {
+		s.icoRoutes(mux)
 	}
 	if cfg.TSK != nil {
 		s.tskRoutes(mux)

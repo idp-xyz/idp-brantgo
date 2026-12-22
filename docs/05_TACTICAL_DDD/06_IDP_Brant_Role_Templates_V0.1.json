@@ -2,7 +2,7 @@
  "artifact": "IDP Brant Role Templates and Separation of Duties",
  "version": "0.1",
  "date": "2026-11-10",
- "status": "岗位模板与职责分离规则按模拟评审 SR-32（BC-D02）接受；岗位到命令权限的映射为候选（E0），真实客户开通时由租户确认或合并岗位；2026-11-13 按 S5R 模拟签核（E0，不是真人签核）修订：S5R-D01、D02、D05、D20—D23、D25、D26、D28—D30、D32、D47；2026-11-20 按 S6 负责人决定修订：S6-D01 的 order.prepare_partial 归销售经办且不授予 AI；S6-D02 的模块开关归管理员；S6-D03 将 remedy.decide 移出管理员；2026-12-01 按 S7 已实现的代码补录三条独立性规则（sample.approve、cost_bom.verify、cost_bom.substitution.decide）：岗位、权限、禁止组合与专属权限都没有改，roles_gen.go 不变。服装命令的岗位归属自 S7-01、S7-02 起已在本文件：plugin.* 与 ext.audit 只在 administrator；item.save_draft 不授予 ai_q01_agent；2026-12-02 按负责人决定（S7-06 的工作台页面要在填表之前告诉经办人服装插件是否启用，而读取插件状态的 GET /ext/plugins 需要 ext.read）把 ext.read 加入人持有的全部 15 个岗位模板：此前只有 administrator 持有，本次在其余 14 个模板各加一条，roles_gen.go 随之重新生成。ai_q01_agent 不加，它的模板逐字节未变（原则 7）；plugin.enable、plugin.enter_readonly、plugin.disable 与 ext.audit 仍只在 administrator。已分配岗位的操作者不会自动得到新权限，见原则 9；2026-12-02（S7-11，单据编号设计第 06 章）给跟单、订单审核人、质检、资金、信用经理五个模板增加 number.issue：它们执行的命令将为各自的单据取号（S7-12），此前已分配岗位的操作者要重新分配才拿到（原则第 9 条）；2026-12-22（S7-08）给资金模板增加 gl_export.prepare、gl_export.discard、gl_export.record_posted，给信用经理模板增加 gl_export.release、gl_export.discard，并登记一条独立性规则；此前已分配岗位的操作者要重新分配才拿到（原则第 9 条）；2026-12-22（S7-07）给销售经办、跟单、单证三个模板各增加 mail.file、mail.dismiss、mail.prepare、mail.send、mail.reconcile、mail.cancel；此前已分配岗位的操作者要重新分配才拿到（原则第 9 条）；2026-12-22（S8-01）给信用专员模板增加 credit_insurance.record_policy、credit_insurance.record_buyer_limit、insurance_declaration.record、insurance_declaration.correct，给信用经理模板增加 credit_insurance.end_policy、credit_insurance.end_buyer_limit、insurance_declaration.dismiss，给资金模板增加 fx_forward.record、fx_forward.assign_orders、fx_forward.close_out，并登记两条独立性规则；insurance_declaration.open 只由系统消费方执行，不进任何模板（原则第 5 条）；此前已分配岗位的操作者要重新分配才拿到（原则第 9 条）；2026-12-22（S8-01）信用证与交单：给单证模板增加 letter_of_credit.record、letter_of_credit.review、letter_of_credit.request_amendment、letter_of_credit.record_amendment 与全部 presentation.*，给资金模板增加 presentation.record_response、presentation.record_undertaking，给信用经理模板增加 letter_of_credit.review、letter_of_credit.accept、letter_of_credit.reject_amendment、letter_of_credit.close、presentation.resolve_discrepancy，并登记两条独立性规则；此前已分配岗位的操作者要重新分配才拿到（原则第 9 条）",
+ "status": "岗位模板与职责分离规则按模拟评审 SR-32（BC-D02）接受；岗位到命令权限的映射为候选（E0），真实客户开通时由租户确认或合并岗位；2026-11-13 按 S5R 模拟签核（E0，不是真人签核）修订：S5R-D01、D02、D05、D20—D23、D25、D26、D28—D30、D32、D47；2026-11-20 按 S6 负责人决定修订：S6-D01 的 order.prepare_partial 归销售经办且不授予 AI；S6-D02 的模块开关归管理员；S6-D03 将 remedy.decide 移出管理员；2026-12-01 按 S7 已实现的代码补录三条独立性规则（sample.approve、cost_bom.verify、cost_bom.substitution.decide）：岗位、权限、禁止组合与专属权限都没有改，roles_gen.go 不变。服装命令的岗位归属自 S7-01、S7-02 起已在本文件：plugin.* 与 ext.audit 只在 administrator；item.save_draft 不授予 ai_q01_agent；2026-12-02 按负责人决定（S7-06 的工作台页面要在填表之前告诉经办人服装插件是否启用，而读取插件状态的 GET /ext/plugins 需要 ext.read）把 ext.read 加入人持有的全部 15 个岗位模板：此前只有 administrator 持有，本次在其余 14 个模板各加一条，roles_gen.go 随之重新生成。ai_q01_agent 不加，它的模板逐字节未变（原则 7）；plugin.enable、plugin.enter_readonly、plugin.disable 与 ext.audit 仍只在 administrator。已分配岗位的操作者不会自动得到新权限，见原则 9；2026-12-02（S7-11，单据编号设计第 06 章）给跟单、订单审核人、质检、资金、信用经理五个模板增加 number.issue：它们执行的命令将为各自的单据取号（S7-12），此前已分配岗位的操作者要重新分配才拿到（原则第 9 条）；2026-12-22（S7-08）给资金模板增加 gl_export.prepare、gl_export.discard、gl_export.record_posted，给信用经理模板增加 gl_export.release、gl_export.discard，并登记一条独立性规则；此前已分配岗位的操作者要重新分配才拿到（原则第 9 条）；2026-12-22（S7-07）给销售经办、跟单、单证三个模板各增加 mail.file、mail.dismiss、mail.prepare、mail.send、mail.reconcile、mail.cancel；此前已分配岗位的操作者要重新分配才拿到（原则第 9 条）；2026-12-22（S8-01）给信用专员模板增加 credit_insurance.record_policy、credit_insurance.record_buyer_limit、insurance_declaration.record、insurance_declaration.correct，给信用经理模板增加 credit_insurance.end_policy、credit_insurance.end_buyer_limit、insurance_declaration.dismiss，给资金模板增加 fx_forward.record、fx_forward.assign_orders、fx_forward.close_out，并登记两条独立性规则；insurance_declaration.open 只由系统消费方执行，不进任何模板（原则第 5 条）；此前已分配岗位的操作者要重新分配才拿到（原则第 9 条）；2026-12-22（S8-01）信用证与交单：给单证模板增加 letter_of_credit.record、letter_of_credit.review、letter_of_credit.request_amendment、letter_of_credit.record_amendment 与全部 presentation.*，给资金模板增加 presentation.record_response、presentation.record_undertaking，给信用经理模板增加 letter_of_credit.review、letter_of_credit.accept、letter_of_credit.reject_amendment、letter_of_credit.close、presentation.resolve_discrepancy，并登记两条独立性规则；此前已分配岗位的操作者要重新分配才拿到（原则第 9 条）；2026-12-22（S8-02，集团双主体）：对手公司登记与再次送出归管理员，协议提出归核价、签署与终止归毛利审批人，内部订单下单归采购、接受归订单审核人，绑定外销订单归跟单、绑定采购承诺归采购，结算陈述归资金、差异接受归信用经理；ico.read 给人持有的全部 15 个岗位，ico.group_margin 给销售经办、核价、毛利审批人、信用经理、资金与税务专员（负责人已定销售可见成本与毛利），ico.audit 给合规与管理员；ai_q01_agent 不加。这是任务单元的设计，未经模拟评审与真人签核。已分配岗位的操作者见原则 9",
  "source": "10_M0_ENGINEERING_BASELINE/07_IDP_Brant_Simulated_Review_V0.1.json SR-32",
  "principles": [
   "权限即命令名；读取与审计为 <bc>.read、<bc>.audit；能力权限（如毛利例外）由命令内部检查。",
@@ -47,6 +47,8 @@
     "follow_up.record",
     "ful.read",
     "goal.verify",
+    "ico.group_margin",
+    "ico.read",
     "inq.read",
     "item.save_draft",
     "item_code_mapping.save_draft",
@@ -127,7 +129,7 @@
   {
    "code": "merchandiser",
    "name": "跟单",
-   "duties": "订单履约跟进：里程碑、装箱、订舱、出运确认（货已交承运人的物流事实；商业放行评估、单证签发与放单属单证，S5R-D01）、供应交付登记、生产进度、订单关闭；出运准备与取消、实际装箱、订单变更的出运复核；多订单拼柜的编排、装柜登记、取消与复核（S7-05）；收到邮件的归档与外发邮件的准备、放行、对账（S7-07）",
+   "duties": "订单履约跟进：里程碑、装箱、订舱、出运确认（货已交承运人的物流事实；商业放行评估、单证签发与放单属单证，S5R-D01）、供应交付登记、生产进度、订单关闭；出运准备与取消、实际装箱、订单变更的出运复核；多订单拼柜的编排、装柜登记、取消与复核（S7-05）；收到邮件的归档与外发邮件的准备、放行、对账（S7-07）；卖方公司把外销订单绑定到内部订单（S8-02）",
    "permissions": [
     "action.reconcile",
     "action.record_attempt",
@@ -155,7 +157,9 @@
     "file.register",
     "ful.read",
     "goal.verify",
+    "ico.read",
     "inq.read",
+    "internal_order.bind_order",
     "item.confirm",
     "item.save_draft",
     "mail.cancel",
@@ -223,7 +227,7 @@
   {
    "code": "purchaser",
    "name": "采购",
-   "duties": "供应商询价与报价核实、采购条款、采购草稿与承诺申请、供应商确认与交付、供应商主体与 SKU 草稿；承诺变更编制与应用、承诺取消、订单变更的分配复核；发出采购承诺时取采购订单编号（负责人决定 2026-11-12）；已交付未出运承诺行的处置申请（S5R-D05）",
+   "duties": "供应商询价与报价核实、采购条款、采购草稿与承诺申请、供应商确认与交付、供应商主体与 SKU 草稿；承诺变更编制与应用、承诺取消、订单变更的分配复核；发出采购承诺时取采购订单编号（负责人决定 2026-11-12）；已交付未出运承诺行的处置申请（S5R-D05）；买方公司的内部订单下单、取消与采购承诺绑定（S8-02）",
    "permissions": [
     "action.reconcile",
     "action.record_attempt",
@@ -244,7 +248,11 @@
     "file.register",
     "ful.read",
     "goal.verify",
+    "ico.read",
     "inq.read",
+    "internal_order.bind_commitments",
+    "internal_order.cancel",
+    "internal_order.place",
     "item.confirm",
     "item.save_draft",
     "item_code_mapping.save_draft",
@@ -318,7 +326,7 @@
   {
    "code": "costing",
    "name": "核价",
-   "duties": "核价上下文、实测、成本场景与快照冻结、来源证明；汇率与税价配置草稿",
+   "duties": "核价上下文、实测、成本场景与快照冻结、来源证明；汇率与税价配置草稿；提出关联交易协议的版本（S8-02）",
    "permissions": [
     "action.reconcile",
     "action.record_attempt",
@@ -351,7 +359,10 @@
     "foundation.snapshot",
     "ful.read",
     "goal.verify",
+    "ico.group_margin",
+    "ico.read",
     "inq.read",
+    "internal_agreement.propose",
     "measurement.record_verified",
     "measurement.supersede",
     "measurement.withdraw",
@@ -396,6 +407,7 @@
     "evd.read",
     "ext.read",
     "ful.read",
+    "ico.read",
     "inq.read",
     "mfg.read",
     "pol.read",
@@ -415,7 +427,7 @@
   {
    "code": "order_reviewer",
    "name": "订单审核人",
-   "duties": "订单与订单变更审核、撤销批准、合同成立的否认处理；采购承诺审批与承诺变更裁决（A47）；承诺行获批处置的批准（S5R-D05）；客诉补救决定（独立于开案人，S6-D03）",
+   "duties": "订单与订单变更审核、撤销批准、合同成立的否认处理；采购承诺审批与承诺变更裁决（A47）；承诺行获批处置的批准（S5R-D05）；客诉补救决定（独立于开案人，S6-D03）；卖方公司对内部订单的接受、拒绝与取消请求（S8-02）",
    "permissions": [
     "acceptance.invalidate",
     "cat.read",
@@ -426,7 +438,11 @@
     "evd.read",
     "ext.read",
     "ful.read",
+    "ico.read",
     "inq.read",
+    "internal_order.accept",
+    "internal_order.cancel",
+    "internal_order.decline",
     "mfg.read",
     "number.issue",
     "order.amendment.apply",
@@ -453,7 +469,7 @@
   {
    "code": "margin_approver",
    "name": "毛利审批人",
-   "duties": "最低毛利例外的独立批准（报价审核决定中的毛利例外部分）",
+   "duties": "最低毛利例外的独立批准（报价审核决定中的毛利例外部分）；为本公司签署、拒绝或终止关联交易协议（S8-02）",
    "permissions": [
     "cat.read",
     "clm.read",
@@ -464,7 +480,12 @@
     "evd.read",
     "ext.read",
     "ful.read",
+    "ico.group_margin",
+    "ico.read",
     "inq.read",
+    "internal_agreement.decline",
+    "internal_agreement.end",
+    "internal_agreement.sign",
     "mfg.read",
     "pol.read",
     "pty.read",
@@ -502,6 +523,7 @@
     "ext.read",
     "file.register",
     "ful.read",
+    "ico.read",
     "inq.read",
     "insurance_declaration.correct",
     "insurance_declaration.record",
@@ -522,7 +544,7 @@
   {
    "code": "credit_manager",
    "name": "信用经理",
-   "duties": "信用额度发布、信用例外（最高层级）、贷项确认、结算冲销与资金差额批准、商业放行例外；应付调整确认、临时第三方付款人核实、资金记录冲销（S5R-D20—D22）；信用政策发布（S5R-D30）；登记本岗位决定所依据的证据（S5R-D26）；客诉补救决定（独立于开案人，S6-D03）；放行与作废总账过账指令批次（独立于编制人，S7-08）；登记保单与买方信用限额的终止，决定出运不申报（独立于该限额版本的登记人，S8-01）；接受信用证及其改证、放弃审证不符、拒绝改证与关闭信用证，解决交单不符点（S8-01）",
+   "duties": "信用额度发布、信用例外（最高层级）、贷项确认、结算冲销与资金差额批准、商业放行例外；应付调整确认、临时第三方付款人核实、资金记录冲销（S5R-D20—D22）；信用政策发布（S5R-D30）；登记本岗位决定所依据的证据（S5R-D26）；客诉补救决定（独立于开案人，S6-D03）；放行与作废总账过账指令批次（独立于编制人，S7-08）；登记保单与买方信用限额的终止，决定出运不申报（独立于该限额版本的登记人，S8-01）；接受信用证及其改证、放弃审证不符、拒绝改证与关闭信用证，解决交单不符点（S8-01）；为本公司接受内部结算的差异（S8-02）",
    "permissions": [
     "cat.read",
     "clm.read",
@@ -546,8 +568,11 @@
     "fund.verify_payer",
     "gl_export.discard",
     "gl_export.release",
+    "ico.group_margin",
+    "ico.read",
     "inq.read",
     "insurance_declaration.dismiss",
+    "internal_settlement.accept_difference",
     "letter_of_credit.accept",
     "letter_of_credit.close",
     "letter_of_credit.reject_amendment",
@@ -586,6 +611,7 @@
     "ext.read",
     "file.register",
     "ful.read",
+    "ico.read",
     "inq.read",
     "inspection.record",
     "mfg.read",
@@ -637,6 +663,7 @@
     "ext.read",
     "file.register",
     "ful.read",
+    "ico.read",
     "inq.read",
     "insurance.record",
     "letter_of_credit.record",
@@ -678,7 +705,7 @@
   {
    "code": "treasury",
    "name": "资金",
-   "duties": "收付款登记与核销、结算确认、期初余额、费用确认、付款计划复核、订单经营结果复核、关闭与重新打开；订单账户补建（系统消费方上线前已生效的订单等，S5R-D02）、采购应付调整申请（S5R-D20）；登记本岗位决定所依据的证据（S5R-D26）；编制与作废总账过账指令批次、登记总账凭证号（S7-08）；登记远期结汇合约、指定其对应订单，未交割部分的平仓（独立于合约登记人，S8-01）；登记银行对交单的答复与承付（S8-01）",
+   "duties": "收付款登记与核销、结算确认、期初余额、费用确认、付款计划复核、订单经营结果复核、关闭与重新打开；订单账户补建（系统消费方上线前已生效的订单等，S5R-D02）、采购应付调整申请（S5R-D20）；登记本岗位决定所依据的证据（S5R-D26）；编制与作废总账过账指令批次、登记总账凭证号（S7-08）；登记远期结汇合约、指定其对应订单，未交割部分的平仓（独立于合约登记人，S8-01）；登记银行对交单的答复与承付（S8-01）；陈述本公司在内部订单上的应收或应付（S8-02）",
    "permissions": [
     "application.apply",
     "application.unapply",
@@ -699,7 +726,10 @@
     "gl_export.discard",
     "gl_export.prepare",
     "gl_export.record_posted",
+    "ico.group_margin",
+    "ico.read",
     "inq.read",
+    "internal_settlement.state",
     "mfg.read",
     "number.issue",
     "opening_balance.record",
@@ -755,6 +785,8 @@
     "file.register",
     "ful.audit",
     "ful.read",
+    "ico.audit",
+    "ico.read",
     "inq.audit",
     "inq.read",
     "mfg.audit",
@@ -807,6 +839,8 @@
     "external_reconciliation.resolve",
     "file.register",
     "ful.read",
+    "ico.group_margin",
+    "ico.read",
     "inq.read",
     "mfg.read",
     "pol.read",
@@ -831,13 +865,14 @@
   {
    "code": "administrator",
    "name": "管理员",
-   "duties": "主数据核实与停用、服务方核实、交易档案发布、配置发布与退役、编号、Outbox 死信重放、审计查阅、行业插件启用／只读／停用；不作业务审批与合规结论；STK 与 MFG 的公司启用开关（S6-D02）；查阅公司的账号、岗位与平台审计（S7-06）",
+   "duties": "主数据核实与停用、服务方核实、交易档案发布、配置发布与退役、编号、Outbox 死信重放、审计查阅、行业插件启用／只读／停用；不作业务审批与合规结论；STK 与 MFG 的公司启用开关（S6-D02）；查阅公司的账号、岗位与平台审计（S7-06）；登记与关闭集团内的对手公司，再次送出被拒绝的消息（S8-02）",
    "permissions": [
     "ai.audit",
     "ai.read",
     "auth.read",
     "cat.audit",
     "cat.read",
+    "channel_message.resend",
     "clm.audit",
     "clm.read",
     "cnx.audit",
@@ -847,6 +882,8 @@
     "config.retire",
     "config.save_draft",
     "contact.confirm",
+    "counterpart.close",
+    "counterpart.register",
     "crm.audit",
     "crm.read",
     "cst.audit",
@@ -859,6 +896,8 @@
     "foundation.snapshot",
     "ful.audit",
     "ful.read",
+    "ico.audit",
+    "ico.read",
     "inq.audit",
     "inq.read",
     "item_code_mapping.publish",
@@ -1137,6 +1176,18 @@
   {
    "permission": "config.publish.screening_regulation",
    "meaning": "发布 screening_regulation 修订另需此能力（S5R-D30），合规专属"
+  },
+  {
+   "permission": "ico.read",
+   "meaning": "查阅 ICO：对手公司、关联交易协议、内部订单、内部结算与通道消息（须有公司数据范围）"
+  },
+  {
+   "permission": "ico.group_margin",
+   "meaning": "查阅合并经营毛利：对外收入、两家公司的对外成本、内部抵销与未实现内部利润（S8-02；须有公司数据范围）"
+  },
+  {
+   "permission": "ico.audit",
+   "meaning": "查阅 ICO 的审计记录"
   }
  ],
  "forbiddenCombinations": [
@@ -1439,6 +1490,36 @@
    "command": "presentation.resolve_discrepancy",
    "independentOf": "以 not_a_discrepancy 解决时，该交单的编制人（INDEPENDENT_REVIEW_REQUIRED；S8-01）",
    "context": "STL",
+   "state": "IMPLEMENTED"
+  },
+  {
+   "command": "internal_agreement.sign",
+   "independentOf": "该版本的提出人，以及为另一家公司签署的人（INDEPENDENT_REVIEW_REQUIRED；S8-02）",
+   "context": "ICO",
+   "state": "IMPLEMENTED"
+  },
+  {
+   "command": "internal_order.accept",
+   "independentOf": "该版本的下单人（INDEPENDENT_REVIEW_REQUIRED；S8-02）",
+   "context": "ICO",
+   "state": "IMPLEMENTED"
+  },
+  {
+   "command": "internal_order.decline",
+   "independentOf": "该版本的下单人（INDEPENDENT_REVIEW_REQUIRED；S8-02）",
+   "context": "ICO",
+   "state": "IMPLEMENTED"
+  },
+  {
+   "command": "internal_order.cancel",
+   "independentOf": "在另一家公司请求取消的人（INDEPENDENT_REVIEW_REQUIRED；S8-02）",
+   "context": "ICO",
+   "state": "IMPLEMENTED"
+  },
+  {
+   "command": "internal_settlement.accept_difference",
+   "independentOf": "为另一家公司接受同一差异的人（INDEPENDENT_REVIEW_REQUIRED；S8-02）",
+   "context": "ICO",
    "state": "IMPLEMENTED"
   }
  ]

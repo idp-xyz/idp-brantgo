@@ -161,11 +161,14 @@ const (
 	// credit limit's currency (STL-INV-004), settlement applies a receipt in one currency to a
 	// receivable in another (STL-INV-007) and gl_booking states a posting voucher in the book currency
 	// of the external general ledger (STL-INV-016), all read by STL (Context Map R33).
-	PurposeCostEstimate = "cost_estimate"
-	PurposeQuotation    = "quotation"
-	PurposeCredit       = "credit"
-	PurposeSettlement   = "settlement"
-	PurposeGLBooking    = "gl_booking"
+	// group_consolidation brings a company's figures to the group currency of an intercompany agreement
+	// for the group's margin view (ICO-INV-008, S8-02), read by ICO (R102).
+	PurposeCostEstimate       = "cost_estimate"
+	PurposeQuotation          = "quotation"
+	PurposeCredit             = "credit"
+	PurposeSettlement         = "settlement"
+	PurposeGLBooking          = "gl_booking"
+	PurposeGroupConsolidation = "group_consolidation"
 
 	// ReleaseControlDocuments marks a payment stage due after shipment whose shipping documents (the
 	// original bill of lading, or the telex release) FUL holds until it is paid (S5 D-5, G0 F-04;
@@ -261,8 +264,9 @@ var (
 		KindNumberSequence, KindDocumentTemplate, KindQuoteDocumentTemplate, KindScreeningRegulation, KindCreditPolicy, KindLegalTerms,
 		KindOrderDocumentTemplate, KindShipmentDocumentTemplate, KindExportTaxPolicy, KindSalesPrice, KindContainerSpec,
 		KindGLPostingProfile}
-	implemented      = slices.Clone(kinds)
-	purposes         = []string{PurposeCostEstimate, PurposeQuotation, PurposeCredit, PurposeSettlement, PurposeGLBooking}
+	implemented = slices.Clone(kinds)
+	purposes    = []string{PurposeCostEstimate, PurposeQuotation, PurposeCredit, PurposeSettlement, PurposeGLBooking,
+		PurposeGroupConsolidation}
 	snapshotPurposes = []string{PurposeCostEstimate, PurposeQuotation}
 	releaseControls  = []string{"", ReleaseControlDocuments}
 	instruments      = []string{"", InstrumentLetterOfCredit, InstrumentDocumentsAgainstPayment, InstrumentDocumentsAgainstAcceptance}

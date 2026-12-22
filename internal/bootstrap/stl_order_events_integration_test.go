@@ -75,6 +75,7 @@ type orderEvents struct {
 	store      *bentooutbox.Store
 	dispatcher *messaging.Dispatcher
 	alerts     *deadLetterAlerts
+	outbox     *bentopg.DB // the platform's Outbox
 	copied     map[eventing.EventID]bool
 }
 
@@ -109,11 +110,15 @@ func newOrderEvents(t *testing.T, subs ...messaging.Subscription) *orderEvents {
 	if err != nil {
 		t.Fatal(err)
 	}
+	outbox, err := bentopg.NewDB(app)
+	if err != nil {
+		t.Fatal(err)
+	}
 	d, err := messaging.NewDispatcher(subs...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &orderEvents{t: t, platform: platform, db: db, store: store, dispatcher: d, alerts: &deadLetterAlerts{},
+	return &orderEvents{t: t, platform: platform, db: db, store: store, dispatcher: d, alerts: &deadLetterAlerts{}, outbox: outbox,
 		copied: map[eventing.EventID]bool{}}
 }
 
@@ -202,30 +207,34 @@ func (e *orderEvents) replayer() messaging.Replayer {
 	return r
 }
 
-// copyFrom enqueues into the throwaway outbox, oldest first, the events of source in scope that
-// the platform's Outbox holds and that were not copied before, unchanged: their IDs, partitions
-// and payloads are the ones the producing context wrote.
+// copyFrom enqueues into the throwaway outbox what fresh returns.
 func (e *orderEvents) copyFrom(scope kernel.Scope, source string) []eventing.Envelope {
 	e.t.Helper()
-	db, err := bentopg.NewDB(pgtest.AppPool(e.t))
+	out := e.fresh(scope, source)
+	e.enqueue(out...)
+	return out
+}
+
+// fresh returns, oldest first, the events of source in scope, of every source when it is empty, that
+// the platform's Outbox holds and that were not returned before, unchanged: their IDs, partitions
+// and payloads are the ones the producing context wrote.
+func (e *orderEvents) fresh(scope kernel.Scope, source string) []eventing.Envelope {
+	e.t.Helper()
+	q, err := e.outbox.ReadExecutor(context.Background())
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	q, err := db.ReadExecutor(context.Background())
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	rows, err := q.Query(context.Background(), `SELECT event_id, event_type, event_version, spec_version, subject, partition_key, occurred_at,
+	rows, err := q.Query(context.Background(), `SELECT source, event_id, event_type, event_version, spec_version, subject, partition_key, occurred_at,
 		recorded_at, coalesce(correlation_id, ''), coalesce(causation_id, ''), coalesce(traceparent, ''), coalesce(tracestate, ''), content_type, payload
-		FROM bento.outbox WHERE source = $1 AND scope = $2 ORDER BY enqueued_seq`, source, scope.String())
+		FROM bento.outbox WHERE ($1 = '' OR source = $1) AND scope = $2 ORDER BY enqueued_seq`, source, scope.String())
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (eventing.Envelope, error) {
-		env := eventing.Envelope{Source: source, Scope: scope.String()}
+		env := eventing.Envelope{Scope: scope.String()}
 		var version int64
 		var payload []byte
-		err := row.Scan(&env.ID, &env.Type, &version, &env.SpecVersion, &env.Subject, &env.PartitionKey, &env.OccurredAt, &env.RecordedAt,
+		err := row.Scan(&env.Source, &env.ID, &env.Type, &version, &env.SpecVersion, &env.Subject, &env.PartitionKey, &env.OccurredAt, &env.RecordedAt,
 			&env.CorrelationID, &env.CausationID, &env.TraceParent, &env.TraceState, &env.ContentType, &payload)
 		env.Version, env.Payload = eventing.EventVersion(version), json.RawMessage(payload)
 		return env, err
@@ -240,7 +249,6 @@ func (e *orderEvents) copyFrom(scope kernel.Scope, source string) []eventing.Env
 			out = append(out, env)
 		}
 	}
-	e.enqueue(out...)
 	return out
 }
 

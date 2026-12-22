@@ -8,6 +8,7 @@
 //	brant-admin assign -tenant t -company c -actor alice -kind human -roles trade.clerk -data-scope team -team east
 //	brant-admin inbox -tenant t -company c
 //	brant-admin agent -tenant t -company c
+//	brant-admin channel -tenant t -company c
 //	brant-admin mail -tenant t -company c -team sales
 //
 // Roles and their templates are BC-D02: templates come from the master archive; a forbidden
@@ -27,6 +28,11 @@
 // exactly the permissions it moves tasks with (task.pause, task.wait, task.resume, task.verify,
 // goal.verify, task.bind_object and the reads they need), data scope company. The AI agents
 // themselves get the role template ai_q01_agent with assign -kind ai.
+//
+// channel provisions the system actor system:ico.channel (brant-worker -dispatch), which carries what two
+// companies of one group say to each other, with exactly the permissions it receives messages and
+// settles its own with, data scope company. Each of the two companies runs it for itself: without it
+// a company takes and gives no message, whatever its counterpart registered.
 //
 // mail provisions the mail worker's system actor system:mail.worker (brant-worker -mail) with exactly
 // the permissions it archives and sends with, data scope company. Received messages nobody has filed
@@ -61,13 +67,16 @@ func run(args []string) error {
 		return inbox(args)
 	}
 	if len(args) > 0 && args[0] == "agent" {
-		return agent(args)
+		return worker(args, (*bootstrap.Platform).ProvisionAgentRunnerFor)
+	}
+	if len(args) > 0 && args[0] == "channel" {
+		return worker(args, (*bootstrap.Platform).ProvisionChannelFor)
 	}
 	if len(args) > 0 && args[0] == "mail" {
 		return mail(args)
 	}
 	if len(args) == 0 || args[0] != "grant" {
-		return errors.New("usage: brant-admin grant|role|assign|inbox|agent|mail -tenant ... -company ... (see the package comment)")
+		return errors.New("usage: brant-admin grant|role|assign|inbox|agent|channel|mail -tenant ... -company ... (see the package comment)")
 	}
 	fs := flag.NewFlagSet("grant", flag.ContinueOnError)
 	tenant := fs.String("tenant", "", "tenant ID")
@@ -175,9 +184,10 @@ func inbox(args []string) error {
 	return nil
 }
 
-// agent grants the agent runner's system actor what it moves tasks with.
-func agent(args []string) error {
-	fs := flag.NewFlagSet("agent", flag.ContinueOnError)
+// worker runs `agent` and `channel`: provision grants the worker's system actor what it works with in one
+// company.
+func worker(args []string, provision func(p *bootstrap.Platform, ctx context.Context, tenant, company string) (int64, error)) error {
+	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	tenant := fs.String("tenant", "", "tenant ID")
 	company := fs.String("company", "", "company ID")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -194,11 +204,11 @@ func agent(args []string) error {
 		return err
 	}
 	defer platform.Close()
-	epoch, err := platform.ProvisionAgentRunnerFor(ctx, *tenant, *company)
+	epoch, err := provision(platform, ctx, *tenant, *company)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("DONE agent %s/%s, authority epoch %d\n", *tenant, *company, epoch)
+	fmt.Printf("DONE %s %s/%s, authority epoch %d\n", args[0], *tenant, *company, epoch)
 	return nil
 }
 

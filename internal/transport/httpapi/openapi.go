@@ -21,6 +21,7 @@ import (
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
+	icoapi "go.idp.xyz/idp-brant/internal/contexts/ico/api"
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
@@ -57,6 +58,7 @@ func OpenAPI() ([]byte, error) {
 	sets = append(sets, mfgCommands(struct{ MFG }{}))
 	sets = append(sets, clmCommands(struct{ CLM }{}))
 	sets = append(sets, crmCommands(struct{ CRM }{}))
+	sets = append(sets, icoCommands(struct{ ICO }{}))
 	sets = append(sets, tskCommands(struct{ TSK }{}), aiCommands(struct{ AI }{}), extCommands(struct{ EXT }{}))
 	paths := map[string]any{}
 	for _, set := range sets {
@@ -117,7 +119,7 @@ func OpenAPI() ([]byte, error) {
 			}
 		}
 	}
-	for _, r := range slices.Concat(reads, mailReads, stlReads, cnxReads, fulReads, stkReads, mfgReads, clmReads, crmReads, tskReads, aiReads, workbenchReads) {
+	for _, r := range slices.Concat(reads, mailReads, stlReads, cnxReads, fulReads, stkReads, mfgReads, clmReads, crmReads, icoReads, tskReads, aiReads, workbenchReads) {
 		get := map[string]any{"operationId": r.id, "tags": []string{r.tag}, "summary": r.summary, "responses": readResponses()}
 		var params []any
 		for _, p := range r.params {
@@ -686,6 +688,15 @@ var apiViews = map[string]reflect.Type{
 	crmLeads + "/{id}":         reflect.TypeFor[crmapi.LeadView](),
 	crmOpportunities + "/{id}": reflect.TypeFor[crmapi.OpportunityView](),
 	stkReservations + "/{id}":  reflect.TypeFor[stkapi.ReservationView](),
+
+	// Intercompany (S8-02).
+	icoCounterparts + "/{id}": reflect.TypeFor[icoapi.CounterpartView](),
+	icoAgreements + "/{id}":   reflect.TypeFor[icoapi.AgreementView](),
+	icoOrders + "/{id}":       reflect.TypeFor[icoapi.InternalOrderView](),
+	icoSettlements + "/{id}":  reflect.TypeFor[icoapi.SettlementView](),
+	icoMessages + "/{id}":     reflect.TypeFor[icoapi.MessageView](),
+	icoGroupMargins + "/{id}": reflect.TypeFor[icoapi.GroupMarginView](),
+	icoOrderMargin:            reflect.TypeFor[icoapi.GroupMarginView](),
 }
 
 // memberViews are the reads that answer {"ok", "<owner>": "<id>", "<member>": [...]}: the list of

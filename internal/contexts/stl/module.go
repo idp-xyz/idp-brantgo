@@ -84,6 +84,8 @@ var (
 	_ api.LetterQueries        = (*Module)(nil)
 	_ api.PresentationCommands = (*Module)(nil) // presentations of documents (S8-01)
 	_ api.PresentationQueries  = (*Module)(nil)
+
+	_ api.OrderFigureLookups = (*Module)(nil) // the group's other company and its margin view (S8-02)
 )
 
 // Upstream are the lookups of STL's upstream contexts: TRD's orders through STL's port Orders (R32),

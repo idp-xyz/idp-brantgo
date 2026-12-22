@@ -16,14 +16,14 @@ import (
 	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
 )
 
-// assign gives a human actor of company.A roles with company data scope and returns its context.
+// assign gives a human actor of w's company roles with company data scope and returns its context.
 func (w *world) assign(id string, roles ...string) context.Context {
 	w.t.Helper()
 	actor := kernel.ActorRef{Kind: kernel.ActorHuman, ID: id}
-	if _, err := w.platform.AssignRoles(context.Background(), w.scope("company.A"), actor, roles, authorization.DataScopeCompany, ""); err != nil {
+	if _, err := w.platform.AssignRoles(context.Background(), w.scope(w.home), actor, roles, authorization.DataScopeCompany, ""); err != nil {
 		w.t.Fatal(err)
 	}
-	ctx, err := identity.WithPrincipal(context.Background(), identity.Principal{Actor: actor, Scope: w.scope("company.A")})
+	ctx, err := identity.WithPrincipal(context.Background(), identity.Principal{Actor: actor, Scope: w.scope(w.home)})
 	w.must(err)
 	return ctx
 }
