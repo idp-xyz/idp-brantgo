@@ -12,11 +12,13 @@ import (
 // Sight is the caller's sight and page of a list query (listquery.Sight).
 type Sight = listquery.Sight
 
-// QuoteListRow is one quote of a list: the root and its latest revision.
+// QuoteListRow is one quote of a list: the root, its latest revision, and the number and validity
+// end of its active revision (ActiveExpiresAt is nil when none is active).
 type QuoteListRow struct {
 	ID, Status, OpenReview, CustomerID, RfqID, DocumentProfile, ControlState, OwnerActor string
 	RootVersion, LastRevision, ActiveRevision                                            int64
 	Unanswered                                                                           bool
+	ActiveExpiresAt                                                                      *time.Time
 	UpdatedAt                                                                            time.Time
 }
 
@@ -64,6 +66,8 @@ func ListQuotes(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	rows, err := exec.Query(ctx, `SELECT q.quote_id, q.root_version, q.last_revision, r.status,
 		coalesce((SELECT a.revision FROM brant_trd.quote_revision a WHERE a.tenant_id = q.tenant_id AND a.company_id = q.company_id
 			AND a.quote_id = q.quote_id AND a.status = 'active'), 0),
+		(SELECT a.expires_at FROM brant_trd.quote_revision a WHERE a.tenant_id = q.tenant_id AND a.company_id = q.company_id
+			AND a.quote_id = q.quote_id AND a.status = 'active'),
 		coalesce((SELECT v.review_id FROM brant_trd.quote_review v WHERE v.tenant_id = q.tenant_id AND v.company_id = q.company_id
 			AND v.quote_id = q.quote_id AND v.status = 'open'), ''),
 		coalesce(`+revisionCustomer+`, ''), coalesce(`+revisionRfq+`, ''), `+unanswered+`,
@@ -81,7 +85,7 @@ func ListQuotes(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	var out []QuoteListRow
 	for rows.Next() {
 		var r QuoteListRow
-		if err := rows.Scan(&r.ID, &r.RootVersion, &r.LastRevision, &r.Status, &r.ActiveRevision, &r.OpenReview, &r.CustomerID, &r.RfqID,
+		if err := rows.Scan(&r.ID, &r.RootVersion, &r.LastRevision, &r.Status, &r.ActiveRevision, &r.ActiveExpiresAt, &r.OpenReview, &r.CustomerID, &r.RfqID,
 			&r.Unanswered, &r.DocumentProfile, &r.ControlState, &r.OwnerActor, &r.UpdatedAt); err != nil {
 			return nil, err
 		}

@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/trd/api"
@@ -39,9 +40,11 @@ func (s Service) listRead(ctx context.Context, command string, validation error,
 // ListQuotes returns a page of the quotes the caller sees, audited as quote.list.
 func (s Service) ListQuotes(ctx context.Context, q api.QuoteListQuery) (api.QuotePage, error) {
 	var rows []postgres.QuoteListRow
+	var now time.Time
 	size, more, err := s.listRead(ctx, api.QueryQuoteList, q.Validate(), q.After, q.Limit,
 		func(ctx context.Context, exec bentopg.Executor, sight postgres.Sight) (int, error) {
 			var err error
+			now = kernel.Instant(s.Clock.Now())
 			rows, err = postgres.ListQuotes(ctx, exec, scope(ctx), postgres.QuoteFilter{Status: q.Status, CustomerID: q.CustomerID,
 				RfqID: q.RfqID, Unanswered: q.AwaitingResponse}, sight)
 			return len(rows), err
@@ -49,16 +52,21 @@ func (s Service) ListQuotes(ctx context.Context, q api.QuoteListQuery) (api.Quot
 	if err != nil {
 		return api.QuotePage{}, err
 	}
-	out := api.QuotePage{Quotes: []api.QuoteSummary{}}
+	out := api.QuotePage{Quotes: []api.QuoteSummary{}, CheckedAt: now}
 	if more {
 		rows = rows[:size]
 		out.Next = kernel.ListCursor{At: rows[size-1].UpdatedAt, ID: rows[size-1].ID}.String()
 	}
 	for _, r := range rows {
-		out.Quotes = append(out.Quotes, api.QuoteSummary{QuoteID: r.ID, RootVersion: r.RootVersion, LastRevision: r.LastRevision,
+		sum := api.QuoteSummary{QuoteID: r.ID, RootVersion: r.RootVersion, LastRevision: r.LastRevision,
 			Status: r.Status, ActiveRevision: r.ActiveRevision, OpenReviewID: r.OpenReview, AwaitingResponse: r.Unanswered,
 			CustomerID: r.CustomerID, RfqID: r.RfqID,
-			DocumentProfile: r.DocumentProfile, ControlState: r.ControlState, OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt})
+			DocumentProfile: r.DocumentProfile, ControlState: r.ControlState, OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt}
+		if r.ActiveExpiresAt != nil {
+			sum.ActiveExpiresAt = kernel.Instant(*r.ActiveExpiresAt)
+			sum.ActiveExpired = !now.Before(sum.ActiveExpiresAt) // as readiness judges CheckValidity
+		}
+		out.Quotes = append(out.Quotes, sum)
 	}
 	return out, nil
 }
