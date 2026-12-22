@@ -734,16 +734,12 @@ func TestOnHTTP2AFailedWriteAfterTheRequestIsNotARequestNotSent(t *testing.T) {
 
 	// The connection stops taking writes while the request's body is leaving: the transport says the
 	// request was not written, and the service never has it whole.
-	var connected atomic.Int64
-	c = client(func(written int64) bool { at := connected.Load(); return at > 0 && written > at+(32<<10) })
-	// The test's own trace notes how much the connection had written when the try got it (the
-	// handshake and the protocol's preface), so that the failure falls inside the request.
-	started := make(chan struct{})
-	ctx := httptrace.WithClientTrace(context.Background(), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { close(started) }})
-	go func() {
-		<-started
-		connected.Store(1)
-	}()
+	var connected atomic.Bool
+	c = client(func(written int64) bool { return connected.Load() && written > 32<<10 })
+	// The test's own trace arms the failure when the try gets the connection. The transport calls it
+	// on its way to writing the request, so the failure is armed before the request's first byte
+	// leaves and falls inside the body: more than 32 KiB written, of a request of 256 KiB.
+	ctx := httptrace.WithClientTrace(context.Background(), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }})
 	_, err = c.Complete(ctx, large)
 	select {
 	case got = <-received:
