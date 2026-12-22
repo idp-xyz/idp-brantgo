@@ -46,6 +46,8 @@ const (
 	MaxAddresses = 20
 	// MaxAddressCharacters bounds the text of one address.
 	MaxAddressCharacters = 500
+	// MaxContactEmails bounds the mail addresses of a contact.
+	MaxContactEmails = 10
 )
 
 // Address roles: what an address of a party is for in trade (Python party_profile.addresses[].role,
@@ -125,13 +127,17 @@ type DeactivateParty struct {
 	Reason          string
 }
 
-// SaveContact creates or replaces a draft contact of a customer party.
+// SaveContact creates or replaces a draft contact of a customer party. Emails are the addresses the
+// contact gave for trade mail, each once (tactical model PTY-AGG-Contact, ContactChannel; WBS S7-07):
+// mail from one of them is filed to the customer, and documents are sent to them. They are confirmed
+// with the contact. An address identifies nobody (Context Map MD-05).
 type SaveContact struct {
 	IdempotencyKey  string
 	ContactID       string
 	ExpectedVersion int64
 	Name            string
 	PartyID         string // the customer the contact belongs to
+	Emails          []string
 }
 
 // ConfirmContact verifies a draft contact of a confirmed customer against readable sources.
@@ -233,6 +239,18 @@ func (c SaveContact) Validate() error {
 	if c.PartyID != "" && !kernel.ValidIdentifier(c.PartyID) {
 		return schema("/args/party_id")
 	}
+	if len(c.Emails) > MaxContactEmails {
+		return schema("/args/emails")
+	}
+	for i, e := range c.Emails {
+		path := "/args/emails/" + strconv.Itoa(i)
+		if !kernel.ValidMailAddress(e) {
+			return kernel.Reject(kernel.CodeInvalidKnownValue, path, "Write one address such as name@example.com")
+		}
+		if slices.IndexFunc(c.Emails, func(o string) bool { return strings.EqualFold(o, e) }) != i {
+			return kernel.Reject(kernel.CodeInvalidKnownValue, path, "The address is listed twice")
+		}
+	}
 	return nil
 }
 
@@ -296,6 +314,7 @@ type ContactRef struct {
 	PartyID    string
 	RowVersion int64
 	Status     string
+	Emails     []string
 }
 
 // Resolve asks for the current state of parties and contacts.
@@ -342,7 +361,24 @@ type ContactView struct {
 	Status      string
 	RowVersion  int64
 	Name        string
+	Emails      []string
 	EvidenceIDs []string // of the last confirmation
+}
+
+// FindCustomers asks for customers by ID and by the mail addresses of their contacts.
+type FindCustomers struct {
+	PartyIDs []string
+	Emails   []string
+}
+
+// CustomerMatch is a confirmed customer FindCustomers found, with its owner. ContactID and Email name
+// the confirmed contact and the address it was found by; both are empty for a customer found by ID.
+type CustomerMatch struct {
+	PartyID      string
+	ContactID    string
+	Email        string
+	OwnerActorID string
+	OwnerTeamID  string
 }
 
 // Queries is PTY's read side.
@@ -357,6 +393,11 @@ type Queries interface {
 	// beyond an active grant; records outside the caller's data scope are absent (Python
 	// _master_ref). Ask before opening your own transaction.
 	ResolveParties(ctx context.Context, q Resolve) (Resolved, error)
+	// FindCustomers returns the confirmed customers q names that the caller sees: those with an ID of
+	// q, and those with a confirmed contact that holds one of its addresses, whatever their case. EVD
+	// asks it to file a message (Context Map R94). Like ResolveParties it needs no permission beyond an
+	// active grant; ask before opening your own transaction.
+	FindCustomers(ctx context.Context, q FindCustomers) ([]CustomerMatch, error)
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)
 }
 

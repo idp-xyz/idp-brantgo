@@ -224,7 +224,9 @@ func (s Service) GetShipmentDocument(ctx context.Context, id, kind string, versi
 		if len(content) == 0 || len(content) != r.Size || docs.Hash(content) != r.SHA256 {
 			return docs.Reject(docs.CodeDocumentIntegrityFailure, "/document", "The stored bytes are not the bound document")
 		}
-		v = api.DocumentFile{DocumentSetID: set.ID, Document: versionView(doc), Language: language, Content: content}
+		v = api.DocumentFile{DocumentSetID: set.ID, Document: versionView(doc), Language: language, Content: content, ShipmentID: set.ShipmentID,
+			Order:        api.OrderBinding{OrderID: set.Order.OrderID, OrderRevision: set.Order.OrderRevision, OrderHash: set.Order.OrderHash},
+			OwnerActorID: set.OwnerActor, OwnerTeamID: set.OwnerTeam}
 		return nil
 	})
 	return v, err

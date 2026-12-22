@@ -18,15 +18,17 @@ import (
 // Schema is EVD's schema.
 const Schema = "brant_evd"
 
-const originColumns = `o.origin_id, o.content_id, c.sha256, o.source_kind, coalesce(o.provider, ''), coalesce(o.account_ref, ''),
-	coalesce(o.message_id, ''), coalesce(o.author_claim, ''), o.owner_actor_id, coalesce(o.owner_team_id, ''),
-	coalesce(x.file_id, ''), coalesce(x.sha256, ''), coalesce(f.owner_actor_id, ''), coalesce(f.owner_team_id, '')`
+var originColumns = `o.origin_id, o.content_id, c.sha256, o.source_kind, coalesce(o.provider, ''), coalesce(o.account_ref, ''),
+	coalesce(o.message_id, ''), coalesce(o.author_claim, ''), ` + mailOwner("om", "o") + `,
+	coalesce(x.file_id, ''), coalesce(x.sha256, ''), ` + mailOwner("fm", "f")
 
-// fromOrigin joins an origin's content and, for a file extract, the extract and the file's owner.
-const fromOrigin = ` FROM brant_evd.source_origin o JOIN brant_evd.source_content c
+// fromOrigin joins an origin's content and, for a file extract, the extract and the file's owner;
+// what a received message brought has the message's owner (joinMail).
+var fromOrigin = ` FROM brant_evd.source_origin o JOIN brant_evd.source_content c
 	ON c.tenant_id = o.tenant_id AND c.company_id = o.company_id AND c.content_id = o.content_id
 	LEFT JOIN brant_evd.file_extract x ON x.tenant_id = o.tenant_id AND x.company_id = o.company_id AND x.extract_id = o.extract_id
-	LEFT JOIN brant_evd.business_file f ON f.tenant_id = x.tenant_id AND f.company_id = x.company_id AND f.file_id = x.file_id`
+	LEFT JOIN brant_evd.business_file f ON f.tenant_id = x.tenant_id AND f.company_id = x.company_id AND f.file_id = x.file_id` +
+	joinMail("om", "source_id", "o.tenant_id", "o.company_id", "o.origin_id") + joinMail("fm", "file_id", "f.tenant_id", "f.company_id", "f.file_id")
 
 func originTargets(o *source.Origin, kind *string) []any {
 	return []any{&o.ID, &o.ContentID, &o.ContentHash, kind, &o.Channel.Provider, &o.Channel.AccountRef,
@@ -217,6 +219,7 @@ type File struct {
 	Name             string
 	MimeType         string
 	Content          []byte
+	Size             int // of a stored file, read with or without its content
 	SHA256           string
 	SupersedesFileID string
 	OwnerActor       string
@@ -245,13 +248,13 @@ func HasSuccessor(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 func LoadFile(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string, withContent bool) (*File, error) {
 	content := "NULL::bytea"
 	if withContent {
-		content = "content"
+		content = "f.content"
 	}
 	var f File
-	err := exec.QueryRow(ctx, `SELECT file_id, file_name, mime_type, `+content+`, sha256, coalesce(supersedes_file_id, ''),
-		owner_actor_id, coalesce(owner_team_id, ''), registered_at FROM brant_evd.business_file
-		WHERE tenant_id = $1 AND company_id = $2 AND file_id = $3`, string(scope.Tenant), string(scope.Company), id).
-		Scan(&f.ID, &f.Name, &f.MimeType, &f.Content, &f.SHA256, &f.SupersedesFileID, &f.OwnerActor, &f.OwnerTeam, &f.RegisteredAt)
+	err := exec.QueryRow(ctx, `SELECT f.file_id, f.file_name, f.mime_type, `+content+`, f.byte_size, f.sha256, coalesce(f.supersedes_file_id, ''),
+		`+mailOwner("m", "f")+`, f.registered_at FROM brant_evd.business_file f`+joinMail("m", "file_id", "f.tenant_id", "f.company_id", "f.file_id")+`
+		WHERE f.tenant_id = $1 AND f.company_id = $2 AND f.file_id = $3`, string(scope.Tenant), string(scope.Company), id).
+		Scan(&f.ID, &f.Name, &f.MimeType, &f.Content, &f.Size, &f.SHA256, &f.SupersedesFileID, &f.OwnerActor, &f.OwnerTeam, &f.RegisteredAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

@@ -11,6 +11,7 @@ import (
 	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
+	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
@@ -122,6 +123,12 @@ var listRoutes = map[string]listRoute{
 	"/api/brant/v1/pol/number_counters": {filters: []string{"document_type"}, page: reflect.TypeFor[polapi.CounterPage]()},
 	"/api/brant/v1/pol/issued_numbers": {filters: []string{"number", "document_type", "business_ref", "period", "sequence_id"},
 		page: reflect.TypeFor[polapi.IssuedNumberPage]()},
+
+	// The company's mail (S7-07).
+	mailMessages: {filters: []string{"status", "customer_id", "object_type", "object_id", "sender", "from", "until", "q"},
+		page: reflect.TypeFor[evdapi.MailMessagePage](), enums: map[string][]string{"status": evdapi.MailMessageStatuses}, times: period},
+	outgoingMails: {filters: []string{"status", "object_type", "object_id", "recipient", "q"},
+		page: reflect.TypeFor[evdapi.OutgoingMailPage](), enums: map[string][]string{"status": evdapi.OutgoingMailStatuses}},
 
 	// The documents of MFG, STK and CLM and their formal numbers (S7-12 follow-up, ADR-BR-NUM-007).
 	mfgSubcontracts: {filters: []string{"status", "plan_id", "factory_id", "order_id", "commitment_id", "number", "q"},

@@ -276,10 +276,10 @@ func TestDocumentSetReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		api + "/evd/files/{id}": {api + "/evd/files/file.bl"},
 	}, map[string][]string{
 		// A certificate of origin bound to CNX's result: TestCertificateOfOriginRecordOnAShipmentDocumentSet; a line released on a
-		// concession: S5R-D18's tests.
+		// concession: S5R-D18's tests; an owner with a team: TestIssuedShipmentDocumentsAreFiledAndMailed.
 		set:                     {"documents[].certificate.certificate_ref*", "quality_concessions"},
 		set + "/insurance":      {"current.costing.reason", "versions[].costing.reason"}, // a premium that could not be compared
-		rendition:               {"document.evidence_ids", "document.superseded_at"},
+		rendition:               {"document.evidence_ids", "document.superseded_at", "owner_team_id"},
 		api + "/evd/files/{id}": {"supersedes_file_id"},
 	})
 	unseenAsMissing(t, documentProbe(t, w.platform, w.tenant, "docs.1").client, [][2]string{

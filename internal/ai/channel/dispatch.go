@@ -12,11 +12,11 @@ const ContentQuoteDocument = "quote_document"
 
 // FromDispatch is what may be sent of a formal quote revision, as TRD's dispatch read side answers
 // it (Python T03 A14–A16; TRD quote.dispatch.preflight and quote.dispatch.target, read as the
-// person who authorizes the send): the revision ready to send (preflight), the target's only
-// reason the missing channel (EXTERNAL_CHANNEL_NOT_CONFIGURED — Brant has no dispatch channel), the
-// content the formal document (business revision and the document's SHA-256), the recipient the
-// sealed recipient snapshot and its first address. Anything else is INVALID_STATE with TRD's
-// reasons: nothing is sent that TRD would not send.
+// person who authorizes the send): the revision ready to send (preflight), the target with no other
+// reason than a missing channel (EXTERNAL_CHANNEL_NOT_CONFIGURED: no mail is configured, or none
+// reaches the contact), the content the formal document (business revision and the document's
+// SHA-256), the recipient the sealed recipient snapshot and its first address. Anything else is
+// INVALID_STATE with TRD's reasons: nothing is sent that TRD would not send.
 func FromDispatch(p trdapi.DispatchPreflight, t trdapi.DispatchTarget) (Content, Recipient, error) {
 	switch {
 	case p.QuoteID != t.QuoteID || p.BusinessRevision != t.BusinessRevision || p.BusinessHash != t.BusinessHash:

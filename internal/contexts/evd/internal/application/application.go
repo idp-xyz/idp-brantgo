@@ -40,7 +40,7 @@ var anyActor = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI, kernel.Acto
 
 // Rules is EVD's authorization policy.
 func Rules() []authorization.Rule {
-	return []authorization.Rule{
+	return append(mailRules(), []authorization.Rule{
 		{Command: api.CommandRegisterSource, Permission: api.CommandRegisterSource, ActorKinds: []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI}},
 		{Command: api.CommandRegisterFile, Permission: api.CommandRegisterFile, ActorKinds: []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI}},
 		{Command: CommandGetSource, Permission: PermissionRead, ActorKinds: anyActor},
@@ -51,11 +51,14 @@ func Rules() []authorization.Rule {
 		// The formal-file consumer's command (formal.go): its system actor only (R65, WBS S4-06c).
 		{Command: api.CommandRegisterFormalFile, Permission: api.CommandRegisterFormalFile, ActorKinds: []kernel.ActorKind{kernel.ActorSystem}},
 		{Command: CommandGetFormalFile, Permission: PermissionRead, ActorKinds: anyActor},
-	}
+	}...)
 }
 
-// Visible reports whether d's actor sees the source origin or file a stored result names.
+// Visible reports whether d's actor sees the source origin, file or mail a stored result names.
 func Visible(ctx context.Context, exec bentopg.Executor, d authorization.Decision, command, id string) (bool, error) {
+	if visible, known, err := mailVisible(ctx, exec, d, command, id); known {
+		return visible, err
+	}
 	scope, _ := bento.ScopeFromContext(ctx)
 	if command == api.CommandRegisterFile || command == api.CommandRegisterFormalFile {
 		f, err := postgres.LoadFile(ctx, exec, scope, id, false)
@@ -75,6 +78,12 @@ type Service struct {
 	// Formal returns TRD's FormalDocument read for the formal-file consumer (formal.go; R65), bound
 	// when asked because EVD is composed before TRD; nil without the consumer.
 	Formal func() FormalDocuments
+	// Shipment returns FUL's read of an issued shipment document for the same consumer
+	// (shipment_files.go; R96), bound when asked as Formal is.
+	Shipment func() ShipmentDocuments
+	// Mail returns what mail asks of EVD's upstreams (mail.go), bound when asked as Formal is; nil
+	// without mail.
+	Mail func() MailUpstream
 }
 
 // RegisterSource registers a text source (Python Core._register_source).
@@ -455,10 +464,7 @@ func (h *registerFile) Apply(ctx context.Context, exec bentopg.Executor, d autho
 	if err = postgres.InsertFile(ctx, exec, scope, f); err != nil {
 		return action.Outcome{}, err
 	}
-	return action.Outcome{ObjectID: f.ID, RowVersion: 1, Status: "registered", Events: []action.Event{{
-		Type: api.EventFileRegistered, AggregateType: "BusinessFile", AggregateID: f.ID, AggregateVersion: 1,
-		Fields: map[string]any{"file_id": f.ID, "content_sha256": sum, "byte_size": len(content), "supersedes_file_id": f.SupersedesFileID},
-	}}}, nil
+	return action.Outcome{ObjectID: f.ID, RowVersion: 1, Status: "registered", Events: []action.Event{fileRegistered(f)}}, nil
 }
 
 // GetFile returns a business file the caller sees, audited.
@@ -486,8 +492,8 @@ func (s Service) GetFile(ctx context.Context, id string) (api.FileView, error) {
 }
 
 // RequestOf returns the ledger identity of cmd: its name, its idempotency key and the hash of every
-// other member, as executing it hashes them (api.ActionReconciler; ActionReconciliation v1,
-// Context Map R66).
+// other member but the expected version, as executing it hashes them (api.ActionReconciler;
+// ActionReconciliation v1, Context Map R66).
 func (s Service) RequestOf(cmd api.Command) (kernel.ActionRequest, error) {
 	var name, key string
 	var args any
@@ -497,6 +503,24 @@ func (s Service) RequestOf(cmd api.Command) (kernel.ActionRequest, error) {
 		args = c
 	case api.RegisterFile:
 		name, key, c.IdempotencyKey = api.CommandRegisterFile, c.IdempotencyKey, ""
+		args = c
+	case api.FileMail:
+		name, key, c.IdempotencyKey, c.ExpectedVersion = api.CommandFileMail, c.IdempotencyKey, "", 0
+		args = c
+	case api.DismissMail:
+		name, key, c.IdempotencyKey, c.ExpectedVersion = api.CommandDismissMail, c.IdempotencyKey, "", 0
+		args = c
+	case api.PrepareMail:
+		name, key, c.IdempotencyKey = api.CommandPrepareMail, c.IdempotencyKey, ""
+		args = c
+	case api.SendMail:
+		name, key, c.IdempotencyKey, c.ExpectedVersion = api.CommandSendMail, c.IdempotencyKey, "", 0
+		args = c
+	case api.ReconcileMail:
+		name, key, c.IdempotencyKey, c.ExpectedVersion = api.CommandReconcileMail, c.IdempotencyKey, "", 0
+		args = c
+	case api.CancelMail:
+		name, key, c.IdempotencyKey, c.ExpectedVersion = api.CommandCancelMail, c.IdempotencyKey, "", 0
 		args = c
 	default:
 		return kernel.ActionRequest{}, kernel.Reject(kernel.CodeSchemaInvalid, "/command", "")

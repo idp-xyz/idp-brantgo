@@ -13,11 +13,12 @@ type Contact struct {
 	lifecycle.Record
 	Name    string
 	PartyID string
+	Emails  []string
 }
 
 // ReplaceDraft replaces the whole draft; empty fields are unknown.
-func (c *Contact) ReplaceDraft(name, partyID string) {
-	c.Name, c.PartyID = name, partyID
+func (c *Contact) ReplaceDraft(name, partyID string, emails []string) {
+	c.Name, c.PartyID, c.Emails = name, partyID, emails
 	c.Move(lifecycle.Draft)
 }
 

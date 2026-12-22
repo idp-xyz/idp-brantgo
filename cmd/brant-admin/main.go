@@ -8,6 +8,7 @@
 //	brant-admin assign -tenant t -company c -actor alice -kind human -roles trade.clerk -data-scope team -team east
 //	brant-admin inbox -tenant t -company c
 //	brant-admin agent -tenant t -company c
+//	brant-admin mail -tenant t -company c -team sales
 //
 // Roles and their templates are BC-D02: templates come from the master archive; a forbidden
 // combination (separation of duties) is refused. An actor's permissions are derived from its roles
@@ -26,6 +27,11 @@
 // exactly the permissions it moves tasks with (task.pause, task.wait, task.resume, task.verify,
 // goal.verify, task.bind_object and the reads they need), data scope company. The AI agents
 // themselves get the role template ai_q01_agent with assign -kind ai.
+//
+// mail provisions the mail worker's system actor system:mail.worker (brant-worker -mail) with exactly
+// the permissions it archives and sends with, data scope company. Received messages nobody has filed
+// yet belong to it: with -team the members of that team see and file them, without it only actors
+// with data scope company do.
 package main
 
 import (
@@ -57,8 +63,11 @@ func run(args []string) error {
 	if len(args) > 0 && args[0] == "agent" {
 		return agent(args)
 	}
+	if len(args) > 0 && args[0] == "mail" {
+		return mail(args)
+	}
 	if len(args) == 0 || args[0] != "grant" {
-		return errors.New("usage: brant-admin grant|role|assign|inbox|agent -tenant ... -company ... (see the package comment)")
+		return errors.New("usage: brant-admin grant|role|assign|inbox|agent|mail -tenant ... -company ... (see the package comment)")
 	}
 	fs := flag.NewFlagSet("grant", flag.ContinueOnError)
 	tenant := fs.String("tenant", "", "tenant ID")
@@ -190,6 +199,34 @@ func agent(args []string) error {
 		return err
 	}
 	fmt.Printf("DONE agent %s/%s, authority epoch %d\n", *tenant, *company, epoch)
+	return nil
+}
+
+// mail grants the mail worker's system actor what it archives and sends mail with.
+func mail(args []string) error {
+	fs := flag.NewFlagSet("mail", flag.ContinueOnError)
+	tenant := fs.String("tenant", "", "tenant ID")
+	company := fs.String("company", "", "company ID")
+	team := fs.String("team", "", "team that sees and files the messages nobody has filed yet")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	dsn := os.Getenv("IDP_BRANT_POSTGRES_DSN")
+	if dsn == "" {
+		return errors.New("IDP_BRANT_POSTGRES_DSN is required")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	platform, err := bootstrap.Open(ctx, bootstrap.Config{PostgresDSN: dsn})
+	if err != nil {
+		return err
+	}
+	defer platform.Close()
+	epoch, err := platform.ProvisionMailWorker(ctx, *tenant, *company, *team)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("DONE mail %s/%s, authority epoch %d\n", *tenant, *company, epoch)
 	return nil
 }
 

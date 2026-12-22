@@ -15,6 +15,7 @@ import (
 	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	cnxapi "go.idp.xyz/idp-brant/internal/contexts/cnx/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
+	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
@@ -111,7 +112,7 @@ func OpenAPI() ([]byte, error) {
 			}
 		}
 	}
-	for _, r := range slices.Concat(reads, stlReads, cnxReads, fulReads, stkReads, mfgReads, clmReads, tskReads, aiReads) {
+	for _, r := range slices.Concat(reads, mailReads, stlReads, cnxReads, fulReads, stkReads, mfgReads, clmReads, tskReads, aiReads) {
 		get := map[string]any{"operationId": r.id, "tags": []string{r.tag}, "summary": r.summary, "responses": readResponses()}
 		var params []any
 		for _, p := range r.params {
@@ -355,9 +356,9 @@ var reads = []readRoute{
 	{"/api/brant/v1/trd/quotes/{id}/outbox", "trd.quote.outbox.history", "trd",
 		"A page of the Outbox events of the quote, its responses and acceptances with their relay state; external delivery is not started (?after=, ?limit=)", []string{"id"}, false},
 	{"/api/brant/v1/trd/quotes/{id}/revisions/{revision}/dispatch_preflight", "trd.quote.dispatch.preflight", "trd",
-		"What must hold before the formal document of a revision is sent to the customer, checked now", []string{"id", "revision"}, false},
+		"What must hold before the formal document of a revision is sent to the customer, checked now, and whether it was mailed (external_delivery)", []string{"id", "revision"}, false},
 	{"/api/brant/v1/trd/quotes/{id}/revisions/{revision}/dispatch_target", "trd.quote.dispatch.target", "trd",
-		"The recipient snapshot of a revision and whether a delivery channel serves it (none is configured)", []string{"id", "revision"}, false},
+		"The recipient snapshot of a revision, the contact's mail addresses, whether the company sends mail and may send this revision now, and the mails that carry its formal document with when the mail server took each and whether it came back", []string{"id", "revision"}, false},
 	{"/api/brant/v1/trd/orders/{id}", "trd.order.get", "trd",
 		"A sales order: its binding, the exact snapshot bytes (verified on read), reviews with acknowledged risks, commit evidence and closure. order_number is the order's own formal number, the number of its sales contract, taken when the order is activated or its sales contract generated, whichever is first: absent before, and for an order activated before orders were numbered that has no sales contract. quote_number is the number of the quote it converts; number is that same value under its earlier name. An applied amendment carries its own number", []string{"id"}, false},
 	{"/api/brant/v1/trd/orders/{id}/check", "trd.order.check", "trd",
@@ -453,6 +454,7 @@ var readQuery = map[string][]string{
 	"/api/brant/v1/trd/quotes/{id}/documents":      {"after", "limit"},
 	"/api/brant/v1/trd/quotes/{id}/commits":        {"after", "limit"},
 	"/api/brant/v1/trd/quotes/{id}/outbox":         {"after", "limit"},
+	mailDocuments:                                  {"object_revision"},
 	// A revision of the screening_regulation (0 or absent: every revision).
 	"/api/brant/v1/cnx/regulations/{id}/trade_compliance": {"revision"},
 }
@@ -606,6 +608,14 @@ var apiViews = map[string]reflect.Type{
 	fulOrderReviews:      reflect.TypeFor[fulapi.OrderShipmentReviews](),
 	purReviews + "/{id}": reflect.TypeFor[purapi.AllocationReviewView](),
 	fulConsolidation:     reflect.TypeFor[fulapi.ConsolidationView](), // S7-05
+	// The company's mail, and whether a quotation was mailed (S7-07).
+	mailMessages + "/{id}":     reflect.TypeFor[evdapi.MailMessageView](),
+	mailMessages + "/{id}/raw": reflect.TypeFor[evdapi.RawMail](),
+	outgoingMails + "/{id}":    reflect.TypeFor[evdapi.OutgoingMailView](),
+	mailAccounts:               reflect.TypeFor[evdapi.MailAccounts](),
+	mailDocuments:              reflect.TypeFor[evdapi.MailDocuments](),
+	"/api/brant/v1/trd/quotes/{id}/revisions/{revision}/dispatch_preflight": reflect.TypeFor[trdapi.DispatchPreflight](),
+	"/api/brant/v1/trd/quotes/{id}/revisions/{revision}/dispatch_target":    reflect.TypeFor[trdapi.DispatchTarget](),
 	// The reads of the page 出运单证 (owner 2026-12-22).
 	fulDocumentSets + "/{id}":                                                reflect.TypeFor[fulapi.DocumentSetView](),
 	fulDocumentSets + "/{id}/insurance":                                      reflect.TypeFor[fulapi.InsuranceView](),

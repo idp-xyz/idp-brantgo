@@ -535,3 +535,22 @@ func (s Service) ListIssuedNumbers(ctx context.Context, q api.IssuedNumberQuery)
 	}
 	return out, nil
 }
+
+// ResolveNumbers returns what those of numbers the company issued were issued for.
+func (s Service) ResolveNumbers(ctx context.Context, numbers []string) (map[string]api.NumberedDocument, error) {
+	out := map[string]api.NumberedDocument{}
+	switch {
+	case len(numbers) == 0:
+		return out, nil
+	case len(numbers) > api.MaxResolvedNumbers:
+		return nil, kernel.Reject(kernel.CodeSchemaInvalid, "/numbers", "")
+	}
+	err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
+		found, err := postgres.IssuedNumbers(ctx, exec, scope(ctx), numbers)
+		for number, n := range found {
+			out[number] = api.NumberedDocument{DocumentType: n.DocumentType, BusinessRef: n.BusinessRef}
+		}
+		return err
+	})
+	return out, err
+}

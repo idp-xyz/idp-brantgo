@@ -5,7 +5,7 @@
 //     module;
 //   - CODEOWNERS covering every bounded context and the kernel (AC7);
 //   - no Go code inside the master archive under docs/ (AC10);
-//   - test-support packages (pgtest) imported from test files only;
+//   - test-support packages (pgtest, mailtest) imported from test files only;
 //   - restricted packages (the AI layer's approval-grant proof, foundation/aigrant) imported outside
 //     test files only by the packages named for them;
 //   - confined external modules (the platform library, go.idp.xyz/idp-platform-go) imported by the
@@ -180,7 +180,7 @@ const (
 )
 
 // testSupport lists packages that exist for tests and may be imported from test files only.
-var testSupport = []string{"internal/foundation/database/pgtest"}
+var testSupport = []string{"internal/foundation/database/pgtest", "internal/foundation/mail/mailtest"}
 
 // restricted lists packages that, outside test files, only the named packages may import. The
 // proof that an approval grant was used for an AI actor's call (S4 decision D-7, unit F1) is minted

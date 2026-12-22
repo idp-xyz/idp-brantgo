@@ -301,7 +301,10 @@ func checkEvidence(ids []string, sources map[string]evdapi.SourceRef) error {
 // SaveContact saves a whole draft contact of a customer (Python master.upsert_draft kind=contact).
 func (s Service) SaveContact(ctx context.Context, cmd api.SaveContact) (api.Receipt, error) {
 	return s.run(ctx, action.Command{Name: api.CommandSaveContact, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ContactID},
-		struct{ ID, Name, Party string }{cmd.ContactID, cmd.Name, cmd.PartyID}, cmd.Validate(),
+		struct {
+			ID, Name, Party string
+			Emails          []string `json:",omitempty"`
+		}{cmd.ContactID, cmd.Name, cmd.PartyID, cmd.Emails}, cmd.Validate(),
 		&contactCommand{s: s, id: cmd.ContactID, apply: func(h *contactCommand, ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 			if err := lifecycle.CheckSave(h.record(), h.visible(d), cmd.ExpectedVersion); err != nil {
 				return action.Outcome{}, err
@@ -313,10 +316,10 @@ func (s Service) SaveContact(ctx context.Context, cmd api.SaveContact) (api.Rece
 			}
 			if h.c == nil {
 				h.c = &contact.Contact{Record: lifecycle.New(cmd.ContactID, d.Actor.ID, d.Team)}
-				h.c.ReplaceDraft(cmd.Name, cmd.PartyID)
+				h.c.ReplaceDraft(cmd.Name, cmd.PartyID, cmd.Emails)
 				return h.outcome(false), postgres.InsertContact(ctx, exec, h.scope(ctx), h.c, s.Clock.Now())
 			}
-			h.c.ReplaceDraft(cmd.Name, cmd.PartyID)
+			h.c.ReplaceDraft(cmd.Name, cmd.PartyID, cmd.Emails)
 			return h.save(ctx, exec, false)
 		}})
 }
@@ -495,7 +498,7 @@ func (s Service) GetContact(ctx context.Context, id string) (api.ContactView, er
 		if c == nil || !d.Sees(c.OwnerActor, c.OwnerTeam) {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
-		v = api.ContactView{ContactID: c.ID, PartyID: c.PartyID, Status: string(c.Status), RowVersion: c.RowVersion, Name: c.Name}
+		v = api.ContactView{ContactID: c.ID, PartyID: c.PartyID, Status: string(c.Status), RowVersion: c.RowVersion, Name: c.Name, Emails: c.Emails}
 		v.EvidenceIDs, err = postgres.ContactEvidence(ctx, exec, scope, id)
 		return err
 	})
@@ -523,7 +526,26 @@ func (s Service) ResolveParties(ctx context.Context, q api.Resolve) (api.Resolve
 		contacts, err := postgres.Contacts(ctx, exec, scope, slices.Compact(slices.Sorted(slices.Values(q.ContactIDs))))
 		for _, c := range contacts {
 			if d.Sees(c.OwnerActor, c.OwnerTeam) {
-				out.Contacts[c.ID] = api.ContactRef{ContactID: c.ID, PartyID: c.PartyID, RowVersion: c.RowVersion, Status: string(c.Status)}
+				out.Contacts[c.ID] = api.ContactRef{ContactID: c.ID, PartyID: c.PartyID, RowVersion: c.RowVersion, Status: string(c.Status), Emails: c.Emails}
+			}
+		}
+		return err
+	})
+	return out, err
+}
+
+// FindCustomers returns the confirmed customers q names that the caller sees (Context Map R94).
+func (s Service) FindCustomers(ctx context.Context, q api.FindCustomers) ([]api.CustomerMatch, error) {
+	out := []api.CustomerMatch{}
+	if len(q.PartyIDs) == 0 && len(q.Emails) == 0 {
+		return out, nil
+	}
+	err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		scope, _ := bento.ScopeFromContext(ctx)
+		found, err := postgres.FindCustomers(ctx, exec, scope, q.PartyIDs, q.Emails)
+		for _, m := range found {
+			if d.Sees(m.OwnerActorID, m.OwnerTeamID) {
+				out = append(out, m)
 			}
 		}
 		return err

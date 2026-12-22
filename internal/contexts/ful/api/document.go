@@ -731,6 +731,12 @@ type DocumentFile struct {
 	Document      DocumentVersionView
 	Language      string
 	Content       []byte
+	// Order is the order revision the set is bound to; OwnerActorID and OwnerTeamID are the set's
+	// owner: EVD files the document under them (Context Map R96).
+	ShipmentID   string
+	Order        OrderBinding
+	OwnerActorID string
+	OwnerTeamID  string
 }
 
 // DocumentCommands is FUL's command entry point for shipment documents. Errors are

@@ -83,8 +83,8 @@ func (s Service) ListContacts(ctx context.Context, q api.ContactQuery) (api.Cont
 		out.Next = kernel.ListCursor{At: rows[size-1].UpdatedAt, ID: rows[size-1].ID}.String()
 	}
 	for _, r := range rows {
-		out.Contacts = append(out.Contacts, api.ContactSummary{ContactID: r.ID, PartyID: r.PartyID, Name: r.Name, Status: r.Status,
-			Revision: r.Revision, RowVersion: r.RowVersion, OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt})
+		out.Contacts = append(out.Contacts, api.ContactSummary{ContactID: r.ID, PartyID: r.PartyID, Name: r.Name, Emails: r.Emails,
+			Status: r.Status, Revision: r.Revision, RowVersion: r.RowVersion, OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt})
 	}
 	return out, nil
 }

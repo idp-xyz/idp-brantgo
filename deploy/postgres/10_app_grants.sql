@@ -29,6 +29,20 @@ GRANT SELECT, INSERT ON brant_evd.source_content, brant_evd.source_origin, brant
 GRANT SELECT, INSERT ON brant_evd.file_extract TO brant_app;
 -- TRD's formal documents registered as files (S4 C4, R65) are immutable as well.
 GRANT SELECT, INSERT ON brant_evd.formal_file TO brant_app;
+-- FUL's issued invoices and packing lists registered as files (S7-07, R96) are immutable as well.
+GRANT SELECT, INSERT ON brant_evd.shipment_file TO brant_app;
+-- Mail (S7-07): what was archived or prepared never changes; a message's filing, a mail's state and an
+-- attempt's outcome do, and triggers refuse the rest.
+GRANT SELECT, INSERT ON brant_evd.mail_account, brant_evd.mail_message, brant_evd.mail_filing, brant_evd.mail_message_raw,
+    brant_evd.mail_location, brant_evd.mail_part, brant_evd.mail_report, brant_evd.outgoing_mail, brant_evd.outgoing_mail_attachment,
+    brant_evd.outgoing_mail_attempt TO brant_app;
+GRANT UPDATE (receives, sends, row_version, updated_at) ON brant_evd.mail_account TO brant_app;
+GRANT UPDATE (status, customer_id, object_type, object_id, row_version, owner_actor_id, owner_team_id, updated_at)
+    ON brant_evd.mail_message TO brant_app;
+GRANT UPDATE (status, attempt, sent_at, returned_at, cancelled_by_id, cancel_epoch, cancelled_at, cancel_reason, row_version, updated_at)
+    ON brant_evd.outgoing_mail TO brant_app;
+GRANT UPDATE (started_at, outcome, settled_at, stage, reply_code, status_code, detail, recipient, copy_mailbox, copy_uid, copy_found_at,
+    reconciled_as, evidence, reconciled_by_id, reconciled_epoch, reconciled_at) ON brant_evd.outgoing_mail_attempt TO brant_app;
 
 -- REF: screening list reference data. An import moves a list's current version; versions, entries and
 -- name keys are never updated or deleted; the ledger only grows. The list guard function is executed

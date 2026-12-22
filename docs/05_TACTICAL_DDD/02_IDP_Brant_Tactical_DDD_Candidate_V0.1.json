@@ -540,13 +540,85 @@
           "goPackage": "internal/contexts/evd/internal/domain/file",
           "pythonSource": "foundation.file_register；business_file",
           "notes": "10 MiB 上限、Base64 与哈希校验；正式文档字节由 TRD 在自身 schema 同事务封存，EVD 经 QuoteActivated／OrderDocumentGenerated 事件登记文件引用，不在 TRD 事务内写入。"
+        },
+        {
+          "id": "EVD-AGG-MailMessage",
+          "name": "MailMessage",
+          "cn": "收到的邮件",
+          "root": "MailMessage",
+          "entities": [
+            "MailFiling",
+            "MailPart",
+            "MailLocation",
+            "MailReport"
+          ],
+          "valueObjects": [
+            "MailAddress",
+            "MailAuthentication",
+            "ContentHash"
+          ],
+          "identity": "(tenant, company, message_id)；同一账户内同一内容（所述标头与正文的 SHA-256）只有一条",
+          "concurrency": "归档以账户行 FOR UPDATE 串行；归档后只追加，归档去向按 expected_version",
+          "invariants": [
+            "EVD-INV-002"
+          ],
+          "commands": [
+            "mail.receive",
+            "mail.file",
+            "mail.dismiss"
+          ],
+          "events": [
+            "MailReceived",
+            "MailFiled"
+          ],
+          "goPackage": "internal/contexts/evd/internal/domain/mailmessage",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "正文成为 email_text 来源（作者是自称 author_claim），PDF、XLSX 与文本附件成为业务文件，之后与人工登记的来源、上传的文件走同一条询价草稿路径。来源与文件归邮件的负责人所见：未归档时是邮件工作进程的团队，归到客户后是客户的负责人。退信报告记在它所指的那封外发邮件上，自身仍是一封收到的邮件。mail.receive 只由系统操作者 system:mail.worker 执行，没有 HTTP 路由。"
+        },
+        {
+          "id": "EVD-AGG-OutgoingMail",
+          "name": "OutgoingMail",
+          "cn": "外发邮件",
+          "root": "OutgoingMail",
+          "entities": [
+            "MailAttempt",
+            "OutgoingAttachment"
+          ],
+          "valueObjects": [
+            "MailContentHash",
+            "OperationId",
+            "MailAddress"
+          ],
+          "identity": "(tenant, company, mail_id)；Message-ID 由它推导，每次发送相同",
+          "concurrency": "根行 FOR UPDATE；人员命令按 expected_version；每次放行一个 operation_id，工作进程的命令以它为幂等键",
+          "invariants": [
+            "EVD-INV-003"
+          ],
+          "commands": [
+            "mail.prepare",
+            "mail.send",
+            "mail.begin_sending",
+            "mail.settle_sending",
+            "mail.record_copy",
+            "mail.reconcile",
+            "mail.cancel"
+          ],
+          "events": [
+            "MailSent",
+            "MailReturned"
+          ],
+          "goPackage": "internal/contexts/evd/internal/domain/outgoingmail",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "mail.send 只放行；实际寄出的是工作进程（brant-worker -mail），API 进程不持邮件服务器口令。服务器接收是 sent，不表示客户收到；退信另记 returned_at，状态不变。邮箱账户（mail_account）由工作进程以 mail_account.open 登记标签、地址与收发用途，不含服务器、用户名与口令。"
         }
       ],
       "policies": [
-        "原文不写普通审计日志。"
+        "原文不写普通审计日志。",
+        "邮件服务器的用户名与口令只来自环境变量，不入库、不入日志、不入审计；事件载荷不含邮箱地址、主题与正文。"
       ],
       "crossBoundary": [
-        "向 INQ、SUP、TRD、CNX 发布 SourceRef v1 与 FileRef v1；消费 TRD 正式文档事件登记文件引用。"
+        "向 INQ、SUP、TRD、CNX 发布 SourceRef v1 与 FileRef v1；消费 TRD 正式文档事件登记文件引用。",
+        "消费 FUL 的 ShipmentDocumentIssued 登记商业发票与装箱单（R96）；归档邮件时经 FindCustomers（R94）与 ResolveNumbers（R95）认出客户与单据；向 TRD 发布 QuoteMail v1（R16）。"
       ],
       "consistency": "只追加。",
       "risks": [
@@ -7425,6 +7497,274 @@
           2
         ]
       }
+    },
+    {
+      "id": "SM-EVD-MAIL-MESSAGE",
+      "context": "EVD",
+      "aggregate": "MailMessage",
+      "object": "MailMessage",
+      "states": [
+        "unfiled",
+        "filed",
+        "dismissed"
+      ],
+      "initial": "unfiled",
+      "terminal": [],
+      "transitions": [
+        {
+          "from": "unfiled",
+          "command": "mail.receive",
+          "to": "unfiled",
+          "guard": "发件地址不对应任何已核实客户的联系人，或对应多个客户：由人员归档",
+          "actor": "system"
+        },
+        {
+          "from": "unfiled",
+          "command": "mail.receive",
+          "to": "filed",
+          "guard": "发件地址恰好对应一个已核实客户的联系人；或是对我方某封邮件的退信报告（EVD-INV-002）",
+          "actor": "system"
+        },
+        {
+          "from": "unfiled",
+          "command": "mail.file",
+          "to": "filed",
+          "guard": "仅人工；客户与单据须为归档人看得到的，否则 REFERENCE_INVALID",
+          "actor": "human"
+        },
+        {
+          "from": "filed",
+          "command": "mail.file",
+          "to": "filed",
+          "guard": "仅人工；写明新的归档去向，原归档保留在历史中",
+          "actor": "human"
+        },
+        {
+          "from": "dismissed",
+          "command": "mail.file",
+          "to": "filed",
+          "guard": "仅人工；撤回“与业务无关”的判断",
+          "actor": "human"
+        },
+        {
+          "from": "unfiled",
+          "command": "mail.dismiss",
+          "to": "dismissed",
+          "guard": "仅人工，写明理由",
+          "actor": "human"
+        },
+        {
+          "from": "filed",
+          "command": "mail.dismiss",
+          "to": "dismissed",
+          "guard": "仅人工，写明理由；负责人不变",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "unfiled": [
+          0,
+          0
+        ],
+        "filed": [
+          0,
+          1
+        ],
+        "dismissed": [
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "id": "SM-EVD-OUTGOING-MAIL",
+      "context": "EVD",
+      "aggregate": "OutgoingMail",
+      "object": "OutgoingMail",
+      "states": [
+        "prepared",
+        "released",
+        "sending",
+        "sent",
+        "refused",
+        "not_sent",
+        "unknown",
+        "cancelled"
+      ],
+      "initial": "prepared",
+      "terminal": [
+        "sent",
+        "cancelled"
+      ],
+      "transitions": [
+        {
+          "from": "prepared",
+          "command": "mail.send",
+          "to": "released",
+          "guard": "仅人工；放行绑定内容哈希，所附正式文档须在效，否则 DOCUMENT_NOT_IN_FORCE（EVD-INV-003）",
+          "actor": "human"
+        },
+        {
+          "from": "not_sent",
+          "command": "mail.send",
+          "to": "released",
+          "guard": "仅人工；新的一次发送与新的 operation_id，Message-ID 不变",
+          "actor": "human"
+        },
+        {
+          "from": "refused",
+          "command": "mail.send",
+          "to": "released",
+          "guard": "仅人工；新的一次发送与新的 operation_id，Message-ID 不变",
+          "actor": "human"
+        },
+        {
+          "from": "released",
+          "command": "mail.begin_sending",
+          "to": "sending",
+          "guard": "连接服务器之前提交；同一 operation_id 只交给一个工作进程",
+          "actor": "system"
+        },
+        {
+          "from": "released",
+          "command": "mail.begin_sending",
+          "to": "not_sent",
+          "guard": "寄出前再核对：所附正式文档已失效时不寄出并记原因",
+          "actor": "system"
+        },
+        {
+          "from": "sending",
+          "command": "mail.settle_sending",
+          "to": "sent",
+          "guard": "服务器为全部收件人接收",
+          "actor": "system"
+        },
+        {
+          "from": "sending",
+          "command": "mail.settle_sending",
+          "to": "refused",
+          "guard": "服务器以 5xx 拒绝邮件或某一收件人；没有人收到",
+          "actor": "system"
+        },
+        {
+          "from": "sending",
+          "command": "mail.settle_sending",
+          "to": "not_sent",
+          "guard": "正文结束之前断开，或服务器答 4xx",
+          "actor": "system"
+        },
+        {
+          "from": "sending",
+          "command": "mail.settle_sending",
+          "to": "unknown",
+          "guard": "正文已发完而没有答复；或工作进程中断超过 15 分钟",
+          "actor": "system"
+        },
+        {
+          "from": "unknown",
+          "command": "mail.settle_sending",
+          "to": "sent",
+          "guard": "工作进程的结果晚到，且人员尚未对账",
+          "actor": "system"
+        },
+        {
+          "from": "unknown",
+          "command": "mail.settle_sending",
+          "to": "refused",
+          "guard": "工作进程的结果晚到，且人员尚未对账",
+          "actor": "system"
+        },
+        {
+          "from": "unknown",
+          "command": "mail.settle_sending",
+          "to": "not_sent",
+          "guard": "工作进程的结果晚到，且人员尚未对账",
+          "actor": "system"
+        },
+        {
+          "from": "unknown",
+          "command": "mail.record_copy",
+          "to": "unknown",
+          "guard": "在“已发送”邮箱找到同一 Message-ID 的副本：只是对账依据",
+          "actor": "system"
+        },
+        {
+          "from": "unknown",
+          "command": "mail.reconcile",
+          "to": "sent",
+          "guard": "仅人工，写明依据：服务器已接收",
+          "actor": "human"
+        },
+        {
+          "from": "unknown",
+          "command": "mail.reconcile",
+          "to": "not_sent",
+          "guard": "仅人工，写明依据；已有副本或退信报告时答 INVALID_STATE",
+          "actor": "human"
+        },
+        {
+          "from": "prepared",
+          "command": "mail.cancel",
+          "to": "cancelled",
+          "guard": "仅人工，写明理由",
+          "actor": "human"
+        },
+        {
+          "from": "released",
+          "command": "mail.cancel",
+          "to": "cancelled",
+          "guard": "仅人工；工作进程尚未开始发送",
+          "actor": "human"
+        },
+        {
+          "from": "not_sent",
+          "command": "mail.cancel",
+          "to": "cancelled",
+          "guard": "仅人工，写明理由",
+          "actor": "human"
+        },
+        {
+          "from": "refused",
+          "command": "mail.cancel",
+          "to": "cancelled",
+          "guard": "仅人工，写明理由",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "prepared": [
+          0,
+          0
+        ],
+        "released": [
+          0,
+          1
+        ],
+        "sending": [
+          0,
+          2
+        ],
+        "sent": [
+          1,
+          0
+        ],
+        "refused": [
+          1,
+          1
+        ],
+        "not_sent": [
+          1,
+          2
+        ],
+        "unknown": [
+          2,
+          0
+        ],
+        "cancelled": [
+          2,
+          1
+        ]
+      }
     }
   ],
   "invariantRegister": [
@@ -7581,6 +7921,34 @@
       "pythonEvidence": "tests/test_core.py；tests/test_storage.py",
       "ulRef": "UL-INV-16",
       "status": "ACCEPTED（模拟评审）"
+    },
+    {
+      "id": "EVD-INV-002",
+      "context": "EVD",
+      "aggregate": "MailMessage",
+      "rule": "同一账户的同一封邮件只归档一次：原件、正文来源、附件文件、拒收原因与归档去向在一个事务内写入；收不下的部分写明原因（类型、大小、加密等），不静默丢弃。发件人只是自称：仅当发件地址恰好对应一个已核实客户的联系人时自动归到该客户，其余由人员归档；每次归档追加一条，不覆盖。",
+      "enforcement": "账户行 FOR UPDATE；(账户, 内容哈希) 与 (账户, 邮箱, UIDVALIDITY, UID) 唯一；归档命令以邮件所在位置为幂等键；数据库禁止更新与删除",
+      "positive": "服务器重新编号（UIDVALIDITY 变化）后再次取到同一封邮件，只增加一个位置",
+      "negative": "发件地址对应两个客户时保持 unfiled；加密 PDF、超限附件与不支持的类型记为 refused 并写明原因；同一 Message-ID 而正文不同时另立一条，正文来源按 conflict 拒收",
+      "concurrency": "两个工作进程同取一封邮件只归档一次；归档提交前中断时，下次从同一封开始",
+      "errors": "VERSION_CONFLICT、REFERENCE_INVALID、INVALID_STATE、PERMISSION_DENIED",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S7-07，2026-12-22；进程内 IMAP／SMTP 测试服务器与 PostgreSQL 16 集成测试；真实邮件服务商 NOT VERIFIED；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "EVD-INV-003",
+      "context": "EVD",
+      "aggregate": "OutgoingMail",
+      "rule": "外发邮件只由人员放行：放行绑定内容哈希（账户、收件人、主题、正文、附件哈希与所述单据），内容自 mail.prepare 起不变，要改就取消后另备一封。所附正式文档须属于所述单据，且在准备、放行与寄出前均在效；看得见所述单据的人可附它的正式文档，不论文件归谁（看得见出运的人看得见它的单证，负责人 2026-12-22）。每次放行是一次操作（operation_id）：先提交 sending 再连接服务器，结果为 sent、refused、not_sent 或 unknown；unknown 由人员对账；任何结果都不自动重发。",
+      "enforcement": "authorization.HumanOnly 与传输层拒绝 AI；根行 FOR UPDATE；工作进程命令以 operation_id 为幂等键；数据库触发器限定状态变化、禁止改动内容",
+      "positive": "放行后由工作进程寄出一次，服务器接收后为 sent；断连前正文未发完为 not_sent，人员可再次放行",
+      "negative": "报价在放行后被撤回：不寄出，记 not_sent 与 DOCUMENT_NOT_IN_FORCE；unknown 时 mail.send 与 mail.cancel 答 EXTERNAL_RESULT_UNKNOWN；没有发件账户时 mail.prepare 答 EXTERNAL_CHANNEL_NOT_CONFIGURED",
+      "concurrency": "两个工作进程争同一封放行的邮件只寄出一次；工作进程在 sending 中断，超过 15 分钟由其他工作进程记为 unknown",
+      "errors": "DOCUMENT_NOT_IN_FORCE、EXTERNAL_RESULT_UNKNOWN、EXTERNAL_CHANNEL_NOT_CONFIGURED、REFERENCE_INVALID、INVALID_STATE、VERSION_CONFLICT、PERMISSION_DENIED",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S7-07，2026-12-22；进程内 IMAP／SMTP 测试服务器与 PostgreSQL 16 集成测试；真实邮件服务商 NOT VERIFIED；未经模拟评审与真人签核）"
     },
     {
       "id": "INQ-INV-001",
@@ -10793,13 +11161,20 @@
     "claim.close",
     "plugin.disable",
     "plugin.enable",
-    "plugin.enter_readonly"
+    "plugin.enter_readonly",
+    "mail.file",
+    "mail.dismiss",
+    "mail.prepare",
+    "mail.send",
+    "mail.reconcile",
+    "mail.cancel"
   ],
   "commandActors": {
     "order_account.open": "human|system",
     "task.create": "human|system",
     "quote.risk_hold.register": "system",
     "order.risk.record": "system",
-    "formal_file.register": "system"
+    "formal_file.register": "system",
+    "mail_account.open": "system"
   }
 }

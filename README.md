@@ -21,10 +21,14 @@ cmd/brant-admin/                  operator-only grants and roles: authority row,
 cmd/brant-cli/                    local operations and demo: foundation-demo publishes synthetic POL configurations in a fresh company
 cmd/brant-migrate/                operator-only migrations: Bento schema, framework migration, then each manifest directory in order
 cmd/brant-worker/                 Outbox relay: claim, publish to an HTTP sink or (-dispatch) to the contexts' subscriptions
-                                  in process, settle; at least once; lag alerts and GET /metrics (S5R-D07)
+                                  in process, settle; at least once; lag alerts and GET /metrics (S5R-D07); -mail serves
+                                  one company's mail account (S7-07)
 internal/bootstrap/               composition root: one connection pool, a Bento transaction owner per context and for the relay
 internal/contexts/evd/            EVD: text sources (content, origin, import) and business files, immutable; SourceRef lookup
-                                  and file extracts; consumer of TRD's formal document events, filing them as business files (R65)
+                                  and file extracts; consumer of TRD's formal document events and of FUL's issued invoices and
+                                  packing lists, filing them as business files (R65, R96); mail (S7-07): what arrives is archived
+                                  as sources and files and filed to a customer and a document, delivery reports are tied to the
+                                  mail they are about, and a person releases a mail, which leaves once
 internal/contexts/pty/            PTY: parties with role sets and contacts; confirmed revisions kept; PartyRef lookup;
                                   address roles, service roles, trading profiles; party screening with positive and negative
                                   lists and PartyScreeningGuard v1; TradingProfileGuard v1 and AddressRoleGuard v1 for TRD;
@@ -149,6 +153,7 @@ internal/ai/                      the AI layer (S4; schema brant_ai): delegation
 internal/reference/               reference data, not a context: screening lists and country programme lists imported
                                   under control (brant_ref)
 internal/transport/httpapi/       HTTP transport: command envelope, ingress limits, category-to-status mapping, OpenAPI
+internal/transport/mailworker/    the loop of brant-worker -mail between a mail server and EVD (S7-07)
 internal/kernel/                  value objects shared by every context; standard library only
                                   Decimal (math/big), Money in minor units, largest-remainder allocation, tax splits,
                                   ExchangeRate, Quantity, Ratio, ValidityInterval, timestamps, Scope, ActorRef,
@@ -163,6 +168,8 @@ internal/foundation/authorization/ command rules (human-only commands), authorit
 internal/foundation/messaging/    Outbox relay, HTTP webhook publisher, dead letters with alerts and human replay (ADR-BR-015);
                                   Inbox consumer that deduplicates by event ID; subscriptions the contexts declare and
                                   the Dispatcher that delivers to them in process, each in its context's own transaction
+internal/foundation/mail/         IMAP reader (reads only), SMTP sender (sent, refused, not_sent or unknown), message parser with
+                                  limits and composer (S7-07); mailtest: servers of both in a test's process
 internal/foundation/plugin/       the plugin platform (S7-01; schema brant_ext, not a bounded context): manifest and the tested
                                   version combinations, the registry of extension points (one cost provider and one
                                   validator of each kind per document profile), the company's activation with
@@ -244,6 +251,18 @@ IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-api -oidc-issuer https://issuer.ex
 
 `-replay-sink https://...` adds `POST /api/brant/v1/msg/dead_letters/<source>/<event_id>/replay` for humans holding `dead_letter.replay`; `-replay-dispatch` replays to the contexts' own consumers instead, for a worker that runs `-dispatch`. Request bodies are limited to 1 MiB, except `file.register` (15 MiB, for a 10 MiB file in Base64).
 
+`brant-worker -mail` serves one mail account of one company (S7-07): it archives what arrives in a mailbox and sends, once each, the mails people released. Its system actor `system:mail.worker` needs its grant once per company; with `-team`, that team sees and files what nobody has filed yet. User names and passwords come from the environment only and are in no flag, log or table:
+
+```
+IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-admin mail -tenant t -company c -team sales
+IDP_BRANT_POSTGRES_DSN=... IDP_BRANT_MAIL_IMAP_USERNAME=... IDP_BRANT_MAIL_IMAP_PASSWORD=... \
+IDP_BRANT_MAIL_SMTP_USERNAME=... IDP_BRANT_MAIL_SMTP_PASSWORD=... \
+    go run ./cmd/brant-worker -mail -mail-scope t/c -mail-account office -mail-address sales@company.example \
+    -mail-imap imaps://imap.example -mail-since 2026-12-01 -mail-sent-mailbox Sent -mail-smtp smtps://smtp.example
+```
+
+It was proven against IMAP and SMTP servers in the tests' own process only: with a real provider it is NOT VERIFIED. It logs in with a user name and a password (an app password where the provider asks for one); OAuth is not built.
+
 `scripts/dev-postgres.sh` pulls PostgreSQL 16.12 by the digest CI pins. Set `BRANT_PG_IMAGE` to pull the same digest from another registry and `BRANT_PG_PORT` for another port. A new container starts with `max_connections` 100, CI's (GitHub's service container runs the image's default), so a local gate refuses what CI refuses; a higher local limit (300, from `2da45f9`) hid CI failures twice (S4-D36 in the archive's S4 report, and pull request #32). `BRANT_PG_MAX_CONNECTIONS` sets another limit; an existing container keeps its own until `ALTER SYSTEM SET max_connections` and a restart.
 
 Against another PostgreSQL 16:
@@ -319,6 +338,8 @@ Archive V1.38 (2026-12-22). `GET /sup/purchase_terms` lists the purchase terms t
 
 **Upgrading across migrations `cnx/000013` and `stl/000014`** (the reads of the pages of trade compliance, export licences, tax refunds, customer credit and order results; on the branches `ui/ui-reads-c` and `ui/ui-reads-d`, merged as `9d06d01`, not on `main` when this was written). Both files only create indexes, with plain `CREATE INDEX` (not `CONCURRENTLY`), and `brant-migrate` runs a file in one transaction: `cnx/000013` builds six indexes on trade compliance checks, export licences, purchase invoices, tax refund cases (two) and opening refund material, and `stl/000014` six on credit limit requests, credit reservations (two), credit decisions, order results and order result snapshots; a file's tables stay closed to writes until all its indexes are built and the file commits. Reads go on meanwhile. No column changes and no grant changes. `stl/000014` was edited in place twice in its unit; only that unit's container applied the earlier versions; the demo database (at `d29b41a`) was not migrated to these branches.
 
+**Upgrading across migrations `pty/000009`, `evd/000005` and `evd/000006`** (standard mail, S7-07; on the branch `feat/s7-07-mail`, not on `main` when this was written). (1) Migrate and apply `deploy/postgres/10_app_grants.sql` before the new binaries start: `pty/000009` adds a column with a constant default to `brant_pty.contact` and `brant_pty.contact_revision`, the two EVD files only create tables, and the earlier binaries work on the migrated schema. (2) Run `brant-admin inbox` again for every company: the consumer `evd.formal_files` now also files the commercial invoices and packing lists FUL issues and needs `ful.read`. Without it their events are dead-lettered; provisioned, they can be replayed. Documents issued before the upgrade are not filed; their next issued version is. (3) The role templates `sales_clerk`, `merchandiser` and `documentation` hold `mail.file`, `mail.dismiss`, `mail.prepare`, `mail.send`, `mail.reconcile` and `mail.cancel`; an actor assigned before gets them when its roles are assigned again (`brant-admin assign`, or `brant-admin role` for a tenant role). (4) A company that uses mail runs `brant-admin mail` and `brant-worker -mail` (above); without them nothing else changes. A contact who gets a mail address gets a new row version: a quotation frozen before is bound to the earlier one, and `quote.dispatch.preflight` then answers `REFERENCE_STALE` at the contact until the quotation is revised.
+
 Erratum on the evaluation family `ct14` (archive V1.16, owner decision 2026-12-01): `ct14` pauses its task before any model is asked, so on the live suite it could only pass, whatever the model, also with the model service down. It was listed as applicable, and four archived live runs count its five trials as passed. It is scripted-only now (`tests/ai-evaluation/families.go`): on the live suite NOT APPLICABLE, never a pass and never a failure; of the 17 families 12 run on a live model. The archived `summary.md` and `report.json` files are not edited. Without `ct14` the four runs read 0 of 60 (reported 5 of 65), 10 of 65 (15 of 70), 30 of 40 (35 of 45) and 24 of 25 (29 of 30). No gate and no status depended on those trials. Chapter 14 of the S4 execution report has every figure and how to check it. The change is on this version's branch, not pushed; the scripted suite passes with it (85 of 85); the live suite has not run since.
 
 S6, 2026-11-23 (archive V1.11, branch `s6/business`, tip `9e2502a`, pushed): S6-07, S6-01, S6-02, S6-03, S6-04 and S6-05 are DONE_LOCAL. S6-06 is PARTIAL. The local tip gate on PostgreSQL 16 container `brant-pg16`, port 55471, is db 0 (106 migrations already recorded) and integration 0 (795 tests, SHARDS=4, 208+193+184+210, wall 8m04s) for the regression at `95e011a` merged as `9e2502a`. G5 is a simulated NO-GO: no real customer, no human sign-off, no release metric, and no live Single Window or Golden Tax. A GitHub Actions conclusion for `9e2502a` is not in this archive, so none of S6 is DONE_CI. `make race`, `make ai-eval-live` and `make eer-live` were not run for this version. The report and evidence are `docs/09_IMPLEMENTATION_PLAN/14_IDP_Brant_S6_Execution_Report_V0.1.html` and `15_S6_EVIDENCE/`. This version does not change product behaviour.
@@ -358,4 +379,4 @@ M0, local runs on 2026-11-07 against the dedicated container (PostgreSQL 16.12, 
 
 ## Dependency lock qualification
 
-`go.sum` is the complete module graph from `go mod tidy`; S1 added `github.com/go-jose/go-jose/v4`, so it is no longer identical to IDP-Cargo's. S4 added `github.com/digitorus/pdf` v0.3.0 (BSD-3-Clause, no dependencies of its own) for the PDF object layer of the restricted file extraction; only `internal/ai/ingest/pdftext` imports it (decision E-8, reviewed in the S4 A6 report). CI resolves it with `GOPROXY=direct` and runs `go mod verify` and `go mod tidy -diff`. S7-10 added `go.idp.xyz/idp-platform-go` v0.1.0-rc.1, the company's platform library (it depends on the Bento version Brant already pins and adds no other module to the graph); CI pins its version and its `h1:` sum as it pins Bento's. Promotion to an approved supply-chain baseline still needs review.
+`go.sum` is the complete module graph from `go mod tidy`; S1 added `github.com/go-jose/go-jose/v4`, so it is no longer identical to IDP-Cargo's. S4 added `github.com/digitorus/pdf` v0.3.0 (BSD-3-Clause, no dependencies of its own) for the PDF object layer of the restricted file extraction; only `internal/ai/ingest/pdftext` imports it (decision E-8, reviewed in the S4 A6 report). CI resolves it with `GOPROXY=direct` and runs `go mod verify` and `go mod tidy -diff`. S7-10 added `go.idp.xyz/idp-platform-go` v0.1.0-rc.1, the company's platform library (it depends on the Bento version Brant already pins and adds no other module to the graph); CI pins its version and its `h1:` sum as it pins Bento's. S7-07 added `github.com/emersion/go-imap/v2` v2.0.0-beta.10, `go-message` v0.18.2, `go-smtp` v0.26.0 and `go-sasl` (all MIT) for IMAP, message formats and SMTP, and `golang.org/x/net` v0.45.0 (BSD-3-Clause; the version that needs the `golang.org/x/text` the module already had) for the text of HTML messages; only `internal/foundation/mail` imports them. Promotion to an approved supply-chain baseline still needs review.

@@ -6,6 +6,8 @@
 //	brant-worker -dispatch           deliver to the subscriptions of every context (messaging.Dispatcher)
 //	brant-worker -agent ...          run the AI agent runner (S4: internal/ai/execution), alone or beside
 //	                                 -sink or -dispatch
+//	brant-worker -mail ...           serve one company's mail account (S7-07: internal/transport/mailworker),
+//	                                 alone or beside the others
 //
 // With -dispatch, an event no context subscribes to is settled as delivered; a consumer added later
 // never sees it. Each consumer's system actor system:inbox.<consumer> needs its grant in every
@@ -36,9 +38,22 @@
 // evidence, and it never holds the model service's key (the key travels only in the HTTP
 // Authorization header; a record that would hold its value is written with it replaced).
 //
+// -mail serves the account -mail-account (a label of the company's) with the address -mail-address
+// for the company -mail-scope (tenant/company). With -mail-imap imaps://host[:993] it looks into
+// -mail-mailbox (INBOX) every -mail-poll and archives what the server received from the day
+// -mail-since on, always after the last message archived: an earlier day given later brings no older
+// message. Nothing on the server is marked, moved or deleted. With -mail-smtp smtp://host[:587]
+// (STARTTLS) or smtps://host[:465] it sends, once each, the mails people released (mail.send). A mail
+// whose result stays unknown is looked for in -mail-sent-mailbox when that is named. User names and
+// passwords are read from the environment only: IDP_BRANT_MAIL_IMAP_USERNAME and _PASSWORD,
+// IDP_BRANT_MAIL_SMTP_USERNAME and _PASSWORD. TLS is required unless the server is on this machine.
+// Several workers may serve one account. Its system actor system:mail.worker needs its grant in the
+// company (brant-admin mail).
+//
 // SIGINT or SIGTERM stops the worker: the agent runner begins no new turn, and the turn under way
-// finishes the write in flight, records it and ends within 10 s (a model call under way is cut). A
-// second SIGINT or SIGTERM ends the process at once.
+// finishes the write in flight, records it and ends within 10 s (a model call under way is cut); a
+// mail being sent is finished, within 5 min at most, and its result recorded. A second SIGINT or
+// SIGTERM ends the process at once.
 package main
 
 import (
@@ -87,6 +102,29 @@ func defineAgentFlags() agentFlags {
 		keyEnv:  flag.String("model-key-env", "IDP_BRANT_MODEL_API_KEY", "environment variable holding the service's optional bearer key"),
 		timeout: flag.Duration("model-timeout", 2*time.Minute, "timeout of one model call (a model call this worker reserves and does not settle within it, the stop grace and a minute is taken for interrupted)"),
 	}
+}
+
+// mailFlags are the flags of -mail.
+type mailFlags struct {
+	on   *bool
+	poll *time.Duration
+	cfg  bootstrap.MailConfig
+}
+
+func defineMailFlags() *mailFlags {
+	f := &mailFlags{
+		on:   flag.Bool("mail", false, "serve one mail account of one company: archive what arrives and send what people released"),
+		poll: flag.Duration("mail-poll", time.Minute, "wait between looks into the mailbox"),
+	}
+	flag.StringVar(&f.cfg.Scope, "mail-scope", "", "tenant/company the account belongs to")
+	flag.StringVar(&f.cfg.AccountRef, "mail-account", "", "label the company knows the account by; it stays with this mailbox for good")
+	flag.StringVar(&f.cfg.Address, "mail-address", "", "mail address of the account, which its mail is sent from")
+	flag.StringVar(&f.cfg.IMAP, "mail-imap", "", "IMAP server, imaps://host[:993] or imap://host[:143] with STARTTLS; empty receives nothing")
+	flag.StringVar(&f.cfg.Mailbox, "mail-mailbox", "INBOX", "mailbox whose messages are archived")
+	flag.StringVar(&f.cfg.Since, "mail-since", "", "first day, YYYY-MM-DD, whose messages are archived; required with -mail-imap")
+	flag.StringVar(&f.cfg.SentMailbox, "mail-sent-mailbox", "", "mailbox where the server keeps copies of sent mail, looked into for mails of unknown result")
+	flag.StringVar(&f.cfg.SMTP, "mail-smtp", "", "SMTP server, smtps://host[:465] or smtp://host[:587] with STARTTLS; empty sends nothing")
+	return f
 }
 
 func (f agentFlags) config(logger *slog.Logger) (bootstrap.AgentConfig, error) {
@@ -170,11 +208,15 @@ func run() error {
 	lagAlert := flag.Duration("lag-alert", 60*time.Second, "age of the oldest undelivered event that logs a lag alert (S5R-D07, provisional)")
 	lagIncident := flag.Duration("lag-incident", 300*time.Second, "age of the oldest undelivered event that logs a lag incident (S5R-D07, provisional)")
 	af := defineAgentFlags()
+	mf := defineMailFlags()
 	flag.Parse()
 	dsn := os.Getenv("IDP_BRANT_POSTGRES_DSN")
 	relaying := *sink != "" || *dispatch
-	if dsn == "" || (*sink != "" && *dispatch) || (!relaying && !*af.on) {
-		return errors.New("IDP_BRANT_POSTGRES_DSN and one of -sink and -dispatch, or -agent, are required")
+	if dsn == "" || (*sink != "" && *dispatch) || (!relaying && !*af.on && !*mf.on) {
+		return errors.New("IDP_BRANT_POSTGRES_DSN and one of -sink and -dispatch, or -agent or -mail, are required")
+	}
+	if *mf.on && *mf.poll <= 0 {
+		return errors.New("-mail-poll must be positive")
 	}
 	// A batch is sent one delivery at a time under one lease. If the lease can end before the last
 	// delivery is sent, another worker re-claims deliveries that are still queued here.
@@ -194,13 +236,43 @@ func run() error {
 	}
 	defer platform.Close()
 	var contexts *bootstrap.Contexts
-	if *dispatch || *af.on {
+	if *dispatch || *af.on || *mf.on {
 		if contexts, err = platform.Contexts(); err != nil {
 			return err
 		}
 	}
-	done := make(chan error, 2)
+	done := make(chan error, 3)
 	running := 0
+	// wait returns when everything that runs has ended; the first to end ends the others.
+	wait := func() error {
+		err := <-done
+		stop()
+		for range running - 1 {
+			if e := <-done; err == nil || errors.Is(err, context.Canceled) {
+				err = e
+			}
+		}
+		if err != nil && !errors.Is(err, context.Canceled) {
+			return err
+		}
+		logger.Info("stopped")
+		return nil
+	}
+	// The mail worker starts last: a configuration error of the others never cuts a mail being sent.
+	serveMail := func() {}
+	if *mf.on {
+		mf.cfg.Logger = logger
+		w, err := contexts.MailWorker(mf.cfg, os.Getenv)
+		if err != nil {
+			return err
+		}
+		serveMail = func() {
+			logger.Info("serving mail account", "scope", mf.cfg.Scope, "account", mf.cfg.AccountRef, "imap", mf.cfg.IMAP, "mailbox", mf.cfg.Mailbox, "since", mf.cfg.Since,
+				"sent_mailbox", mf.cfg.SentMailbox, "smtp", mf.cfg.SMTP, "poll", *mf.poll)
+			running++
+			go func() { done <- w.Run(ctx, *mf.poll) }()
+		}
+	}
 	if *af.on {
 		acfg, err := af.config(logger)
 		if err != nil {
@@ -229,11 +301,8 @@ func run() error {
 		go func() { done <- runner.Run(ctx, *af.poll) }()
 	}
 	if !relaying {
-		if err = <-done; err != nil && !errors.Is(err, context.Canceled) {
-			return err
-		}
-		logger.Info("stopped")
-		return nil
+		serveMail()
+		return wait()
 	}
 	metrics := bootstrap.NewRelayMetrics()
 	cfg := bootstrap.RelayConfig{
@@ -300,17 +369,6 @@ func run() error {
 		"probe_interval", *probeInterval, "lag_alert", *lagAlert, "lag_incident", *lagIncident)
 	running++
 	go func() { done <- relay.Run(ctx) }()
-	// The first of the relay and the agent runner to end ends the process.
-	err = <-done
-	stop()
-	for range running - 1 {
-		if e := <-done; err == nil || errors.Is(err, context.Canceled) {
-			err = e
-		}
-	}
-	if err != nil && !errors.Is(err, context.Canceled) {
-		return err
-	}
-	logger.Info("stopped")
-	return nil
+	serveMail()
+	return wait()
 }

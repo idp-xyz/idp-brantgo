@@ -91,6 +91,7 @@ type ContactSummary struct {
 	ContactID    string
 	PartyID      string
 	Name         string
+	Emails       []string
 	Status       string
 	Revision     int64
 	RowVersion   int64

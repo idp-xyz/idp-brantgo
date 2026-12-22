@@ -1,5 +1,5 @@
-// Package events holds EVD's Inbox consumer: the inbound adapter that turns TRD's formal document
-// events into calls on EVD's application (repository structure §07). The Dispatcher runs the handler
+// Package events holds EVD's Inbox consumer: the inbound adapter that turns the formal document
+// events of TRD and FUL into calls on EVD's application (repository structure §07). The Dispatcher runs the handler
 // in a transaction on EVD's own transaction owner, as the consumer's system actor, once per event ID
 // (foundation/messaging).
 //
@@ -9,6 +9,10 @@
 // formal document, OrderDocumentGenerated an order revision's S/C or PI. Prepare reads the document
 // through TRD's FormalDocument read before EVD's transaction and checks its bytes against the SHA-256
 // TRD sealed; the handler registers it once (application.PrepareFormalFile, RegisterFormalFile).
+//
+// The same consumer files the commercial invoices and packing lists FUL issues (Context Map R96
+// FUL→EVD; WBS S7-07): ShipmentDocumentIssued names the versions, Prepare reads every language of
+// them through FUL's read, the handler registers each once (shipment.go).
 package events
 
 import (
@@ -59,11 +63,13 @@ var EventTypes = []eventing.EventType{trdapi.EventQuoteActivated, trdapi.EventQu
 type Files interface {
 	PrepareFormalFile(ctx context.Context, e application.FormalEvent) (application.PreparedFormal, error)
 	RegisterFormalFile(ctx context.Context, exec bentopg.Executor, p application.PreparedFormal) (application.FormalOutcome, error)
+	PrepareShipmentFiles(ctx context.Context, e application.ShipmentIssue) ([]application.PreparedShipmentFile, error)
+	RegisterShipmentFiles(ctx context.Context, exec bentopg.Executor, e application.ShipmentIssue, files []application.PreparedShipmentFile) error
 }
 
-// Subscriptions returns EVD's subscriptions on db, EVD's own transaction owner.
-func Subscriptions(db *bentopg.DB, app Files) []messaging.Subscription {
-	return []messaging.Subscription{{
+// FormalSubscription is evd.formal_files on TRD's events, on db, EVD's own transaction owner.
+func FormalSubscription(db *bentopg.DB, app Files) messaging.Subscription {
+	return messaging.Subscription{
 		Consumer:    FormalFiles,
 		Source:      trdapi.Source,
 		EventTypes:  EventTypes,
@@ -71,7 +77,7 @@ func Subscriptions(db *bentopg.DB, app Files) []messaging.Subscription {
 		Permissions: FormalFilePermissions(),
 		Prepare:     FormalPrepare(app),
 		Handler:     FormalHandler(app),
-	}}
+	}
 }
 
 // FormalPrepare reads and checks, before EVD's transaction, the document the event announces

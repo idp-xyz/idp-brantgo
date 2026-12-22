@@ -182,6 +182,7 @@ type Contact struct {
 	PartyID    string
 	RowVersion int64
 	Confirmed  bool
+	Emails     []string
 }
 
 // Profile is a published trading profile revision as PTY resolved it.

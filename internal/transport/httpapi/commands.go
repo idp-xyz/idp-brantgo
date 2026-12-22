@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"reflect"
 	"sort"
@@ -328,7 +329,7 @@ func evdCommands(c EVD) *commandSet {
 		ContentBase64    string `json:"content_base64"`
 		SupersedesFileID string `json:"supersedes_file_id"`
 	}
-	return &commandSet{bc: "evd", contract: evdapi.Contract, auditor: c, audit: c.Audit, reconcile: hashReconciler(c.Reconcile, c.ReconcileHash),
+	set := &commandSet{bc: "evd", contract: evdapi.Contract, auditor: c, audit: c.Audit, reconcile: hashReconciler(c.Reconcile, c.ReconcileHash),
 		// A 10 MiB file is about 13.4 MiB of Base64 (Python allows 15 MiB for this contract).
 		limits: map[string]strictjson.Limits{evdapi.CommandRegisterFile: {MaxBytes: MaxFileBody}},
 		commands: map[string]commandFunc{
@@ -342,6 +343,8 @@ func evdCommands(c EVD) *commandSet {
 					ContentBase64: a.ContentBase64, SupersedesFileID: a.SupersedesFileID}, nil
 			}, c.RegisterFile),
 		}}
+	maps.Copy(set.commands, mailCommands(c))
+	return set
 }
 
 type evidenced struct {
@@ -371,10 +374,11 @@ func ptyCommands(c PTY) *commandSet {
 		Addresses       []address `json:"addresses"`
 	}
 	type saveContact struct {
-		ID              string `json:"id"`
-		ExpectedVersion *int64 `json:"expected_version"`
-		Name            string `json:"name"`
-		PartyID         string `json:"party_id"`
+		ID              string   `json:"id"`
+		ExpectedVersion *int64   `json:"expected_version"`
+		Name            string   `json:"name"`
+		PartyID         string   `json:"party_id"`
+		Emails          []string `json:"emails"`
 	}
 	return &commandSet{bc: "pty", contract: ptyapi.Contract, auditor: c, audit: c.Audit, commands: map[string]commandFunc{
 		ptyapi.CommandSaveParty: handle(func(key string, a saveParty) (ptyapi.SaveParty, error) {
@@ -399,7 +403,7 @@ func ptyCommands(c PTY) *commandSet {
 		}, c.DeactivateParty),
 		ptyapi.CommandSaveContact: handle(func(key string, a saveContact) (ptyapi.SaveContact, error) {
 			v, err := version(a.ExpectedVersion)
-			return ptyapi.SaveContact{IdempotencyKey: key, ContactID: a.ID, ExpectedVersion: v, Name: a.Name, PartyID: a.PartyID}, err
+			return ptyapi.SaveContact{IdempotencyKey: key, ContactID: a.ID, ExpectedVersion: v, Name: a.Name, PartyID: a.PartyID, Emails: a.Emails}, err
 		}, c.SaveContact),
 		ptyapi.CommandConfirmContact: handle(func(key string, a evidenced) (ptyapi.ConfirmContact, error) {
 			v, err := version(a.ExpectedVersion)

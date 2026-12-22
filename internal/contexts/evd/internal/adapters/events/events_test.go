@@ -31,6 +31,7 @@ var (
 type files struct {
 	prepared    []application.FormalEvent
 	registered  []application.PreparedFormal
+	issues      []application.ShipmentIssue
 	prepareErr  error
 	registerErr error
 }
@@ -43,6 +44,15 @@ func (f *files) PrepareFormalFile(_ context.Context, e application.FormalEvent) 
 func (f *files) RegisterFormalFile(_ context.Context, _ bentopg.Executor, p application.PreparedFormal) (application.FormalOutcome, error) {
 	f.registered = append(f.registered, p)
 	return application.FormalOutcome{FileID: "file-1", Registered: true}, f.registerErr
+}
+
+func (f *files) PrepareShipmentFiles(context.Context, application.ShipmentIssue) ([]application.PreparedShipmentFile, error) {
+	return []application.PreparedShipmentFile{}, f.prepareErr
+}
+
+func (f *files) RegisterShipmentFiles(_ context.Context, _ bentopg.Executor, e application.ShipmentIssue, _ []application.PreparedShipmentFile) error {
+	f.issues = append(f.issues, e)
+	return f.registerErr
 }
 
 // envelope is a TRD event of type typ as TRD's ledger writes it, with fields changed (nil deletes
@@ -88,11 +98,7 @@ func withID(e eventing.Envelope, id string) eventing.Envelope {
 }
 
 func TestSubscription(t *testing.T) {
-	subs := Subscriptions(nil, &files{})
-	if len(subs) != 1 {
-		t.Fatalf("%d subscriptions", len(subs))
-	}
-	s := subs[0]
+	s := FormalSubscription(nil, &files{})
 	if s.Consumer != "evd.formal_files" || s.Source != "idp-brant.trd" || s.Prepare == nil || s.Handler == nil ||
 		!slices.Equal(s.EventTypes, []eventing.EventType{"idp-brant.trd.quote_activated.v1", "idp-brant.trd.quote_replaced.v1",
 			"idp-brant.trd.order_document_generated.v1"}) ||

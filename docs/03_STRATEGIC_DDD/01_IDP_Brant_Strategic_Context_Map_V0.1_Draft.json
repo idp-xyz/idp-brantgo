@@ -336,24 +336,78 @@
       "tier": "Generic",
       "conditional": false,
       "role": "登记不可变的来源内容、来源身份、导入记录与业务用途引用，受控保存附件与系统生成的正式文件字节。",
-      "scope": "SourceContent、SourceOrigin、SourceImport、SourceUse、BusinessFile。",
-      "truth": "来源内容哈希与原文、渠道身份声明、导入事实、用途引用；文件字节、哈希、大小与访问控制。",
+      "scope": "SourceContent、SourceOrigin、SourceImport、SourceUse、BusinessFile、MailMessage、OutgoingMail。",
+      "truth": "来源内容哈希与原文、渠道身份声明、导入事实、用途引用；文件字节、哈希、大小与访问控制；收到邮件的原件、归档结果与归档去向，外发邮件的内容、每次发送的结果与对账。",
       "aggregates": [
         "Source",
-        "BusinessFile"
+        "BusinessFile",
+        "MailMessage",
+        "OutgoingMail"
       ],
       "commands": [
         "source.register",
         "source.use",
         "file.register",
-        "formal_file.register"
+        "formal_file.register",
+        "mail.file",
+        "mail.dismiss",
+        "mail.prepare",
+        "mail.send",
+        "mail.reconcile",
+        "mail.cancel"
       ],
       "facts": [
         "SourceRegistered",
         "SourceUsed",
-        "FileRegistered"
+        "FileRegistered",
+        "MailReceived",
+        "MailFiled",
+        "MailSent",
+        "MailReturned"
       ],
       "queries": [
+        {
+          "name": "evd.mail_message.list",
+          "route": "GET /api/brant/v1/evd/mail_messages",
+          "permission": "evd.read",
+          "audited": true
+        },
+        {
+          "name": "evd.mail_message.get",
+          "route": "GET /api/brant/v1/evd/mail_messages/{id}",
+          "permission": "evd.read",
+          "audited": true
+        },
+        {
+          "name": "evd.mail_message.raw",
+          "route": "GET /api/brant/v1/evd/mail_messages/{id}/raw",
+          "permission": "evd.read",
+          "audited": true
+        },
+        {
+          "name": "evd.outgoing_mail.list",
+          "route": "GET /api/brant/v1/evd/outgoing_mails",
+          "permission": "evd.read",
+          "audited": true
+        },
+        {
+          "name": "evd.outgoing_mail.get",
+          "route": "GET /api/brant/v1/evd/outgoing_mails/{id}",
+          "permission": "evd.read",
+          "audited": true
+        },
+        {
+          "name": "evd.mail_account.list",
+          "route": "GET /api/brant/v1/evd/mail_accounts",
+          "permission": "evd.read",
+          "audited": true
+        },
+        {
+          "name": "evd.mail_document.list",
+          "route": "GET /api/brant/v1/evd/mail_documents/{object_type}/{object_id}",
+          "permission": "evd.read",
+          "audited": true
+        },
         {
           "name": "evd.file.get",
           "route": "GET /api/brant/v1/evd/files/{id}",
@@ -2323,8 +2377,8 @@
       "frm": "EVD",
       "to": "TRD",
       "pattern": "OHS",
-      "fact": "客户回复来源消息与定位；正式文档字节存证",
-      "contract": "SourceRef v1、FileRef v1",
+      "fact": "客户回复来源消息与定位；正式文档字节存证；公司是否发邮件、哪些邮件带有某一正式报价版本（S7-07）",
+      "contract": "SourceRef v1、FileRef v1、QuoteMail v1（TRD 事务之前读取，不加锁）",
       "authority": "EVD",
       "risk": "来源权限撤回后仍返回成功事实",
       "contractStatus": "DESIGN",
@@ -2911,8 +2965,8 @@
       "frm": "TRD",
       "to": "EVD",
       "pattern": "Published Language（事件）",
-      "fact": "正式报价与订单文档的文件登记（QuoteActivated、QuoteReplaced、OrderDocumentGenerated）",
-      "contract": "TRD 集成事件 v1、FormalDocument 读取",
+      "fact": "正式报价与订单文档的文件登记（QuoteActivated、QuoteReplaced、OrderDocumentGenerated）；邮件所述的报价与订单、所附正式文档寄出前是否仍有效（S7-07）",
+      "contract": "TRD 集成事件 v1、FormalDocument 读取、DispatchPreflight 与报价、订单读取（EVD 事务之前读取，不加锁）",
       "authority": "TRD（文档字节与绑定）／EVD（文件登记）",
       "risk": "EVD 登记的文件与 TRD 封存的字节不一致",
       "contractStatus": "DESIGN",
@@ -3253,6 +3307,42 @@
       "risk": "索赔没有正式编号，或无规则时以别的号码顶替",
       "contractStatus": "DESIGN",
       "guardLock": false
+    },
+    {
+      "id": "R94",
+      "frm": "PTY",
+      "to": "EVD",
+      "pattern": "OHS / Published Language",
+      "fact": "收到的邮件按发件地址对应的联系人归到客户；人员归档时核对客户（S7-07）",
+      "contract": "CustomerMatch v1（FindCustomers：按邮箱地址或主体 ID 答调用者看得到的已核实客户、其联系人与负责人；EVD 事务之前读取，不加锁）",
+      "authority": "PTY",
+      "risk": "以邮箱地址作为身份依据（MD-05）：匹配只决定归档去向，不证明发件人是谁",
+      "contractStatus": "DESIGN",
+      "guardLock": false
+    },
+    {
+      "id": "R95",
+      "frm": "POL",
+      "to": "EVD",
+      "pattern": "OHS / Published Language",
+      "fact": "邮件主题与正文里的正式编号是本公司哪一份单据（S7-07）",
+      "contract": "NumberedDocument v1（ResolveNumbers：按编号答单据类型与业务引用；EVD 事务之前读取，不加锁）",
+      "authority": "POL",
+      "risk": "把别的公司的或未取用的编号当作本公司的单据",
+      "contractStatus": "DESIGN",
+      "guardLock": false
+    },
+    {
+      "id": "R96",
+      "frm": "FUL",
+      "to": "EVD",
+      "pattern": "Published Language（事件）",
+      "fact": "已签发商业发票与装箱单的文件登记（ShipmentDocumentIssued）；邮件所附版本寄出前是否仍为已签发（S7-07）",
+      "contract": "FUL 集成事件 v1、ShipmentDocument 与 DocumentSet 读取（EVD 事务之前读取，不加锁）",
+      "authority": "FUL（单证字节与版本）／EVD（文件登记）",
+      "risk": "EVD 登记的文件与 FUL 签发的字节不一致；寄出已被替代的版本",
+      "contractStatus": "DESIGN",
+      "guardLock": false
     }
   ],
   "platformCommands": [
@@ -3319,6 +3409,13 @@
       "pattern": "ACL",
       "rule": "外部回执保存原文及映射版本；unknown 先查证，不盲目重申报。S5 只交付人工路径：授权人员登记提交声明、外部结果原文、映射版本与外部版本或业务顺序，旧回执不覆盖新结果；专业接口在 S6-05（负责人决定 2026-11-12）。 S6-D05（2026-11-20）：通道端口在 internal/foundation/interop，状态为 planned、submitted、succeeded、failed、unknown、not_received，稳定操作标识；超时记 unknown，不得伪装成功。CNX 报关与退税适配器只接合成替身。乱序回执仍拒绝推进（DECLARATION_RECEIPT_STALE），并另存非权威迟到回执。unknown 经查找对成受理、放行、退回或 not_received；not_received 之后允许新的提交尝试，不覆盖未送达记录。",
       "boundary": "专业办理结果是外部权威事实。不编造单一窗口、税务机关或银行的真实端点与凭证。"
+    },
+    {
+      "src": "标准邮件服务器（IMAP／SMTP）",
+      "target": "internal/foundation/mail／EVD",
+      "pattern": "ACL",
+      "rule": "brant-worker -mail 以系统操作者 system:mail.worker 读取一家公司的一个邮箱（只读打开，不标记、不移动、不删除），并寄出人员放行的邮件。每次发送有自己的 operation_id：先提交 sending 再连接服务器，断连记 unknown，由人员对账，不自动重发。用户名与口令只来自环境变量，不入库、不入日志。",
+      "boundary": "服务器接收不等于客户收到；发件人地址与 SPF、DKIM、DMARC 结果只是声明，不是核实。只在进程内测试服务器上验证，真实邮件服务商 NOT VERIFIED。"
     },
     {
       "src": "外部 ERP／总账",
@@ -4485,11 +4582,13 @@
       "subscribes": [
         "idp-brant.trd.quote_activated.v1",
         "idp-brant.trd.quote_replaced.v1",
-        "idp-brant.trd.order_document_generated.v1"
+        "idp-brant.trd.order_document_generated.v1",
+        "idp-brant.ful.shipment_document_issued.v1"
       ],
       "permissions": [
         "formal_file.register",
         "evd.read",
+        "ful.read",
         "trd.read"
       ],
       "failureCodes": [
@@ -4497,7 +4596,7 @@
         "evd.formal_document_mismatch",
         "evd.formal_document_not_fileable"
       ],
-      "policies": "R65；S4 D-8；IG-08：事务前重读 TRD 封存的正式文档，核对 SHA-256 后登记为业务文件"
+      "policies": "R65；S4 D-8；IG-08：事务前重读 TRD 封存的正式文档，核对 SHA-256 后登记为业务文件；R96（S7-07）：FUL 签发的商业发票与装箱单按版本与语言同样登记"
     }
   ]
 }
