@@ -200,6 +200,13 @@ var listRoutes = map[string]listRoute{
 		enums: map[string][]string{"status": purapi.ChangeStatuses}},
 	purDispositions: {filters: []string{"status", "commitment_id", "order_id"}, page: reflect.TypeFor[purapi.DispositionPage](),
 		enums: map[string][]string{"status": purapi.DispositionStatuses}},
+	// What an order change left to settle, and how far orders are allocated (the page 供需分配 and the workbench's queues;
+	// owner 2026-12-22).
+	purReviews: {filters: []string{"status", "cause", "order_id"}, page: reflect.TypeFor[purapi.AllocationReviewPage](),
+		enums: map[string][]string{"status": purapi.AllocationReviewStatuses, "cause": purapi.AllocationReviewCauses}},
+	fulReviews: {filters: []string{"status", "cause", "order_id"}, page: reflect.TypeFor[fulapi.ShipmentReviewPage](),
+		enums: map[string][]string{"status": fulapi.ShipmentReviewStatuses, "cause": fulapi.ShipmentReviewCauses}},
+	purCoverage: {repeated: "order_id", max: purapi.MaxCoverageOrders, page: reflect.TypeFor[purapi.OrderCoverage]()},
 	fulReleases: {filters: []string{"status", "scope", "shipment_id", "order_id"}, flags: []string{"payment_blocked"},
 		page:  reflect.TypeFor[fulapi.ReleasePage](),
 		enums: map[string][]string{"status": fulapi.ReleaseStatuses, "scope": fulapi.ReleaseScopes}},
@@ -313,22 +320,34 @@ func (s *server) listResponses(w http.ResponseWriter, r *http.Request) {
 	s.fail(w, r, err)
 }
 
-// rfqCoverage answers GET /api/brant/v1/trd/rfq_coverage?rfq_id=<id>[&rfq_id=<id>...]: the only
-// parameter is rfq_id, once per RFQ; the context checks the values and their number.
-func (s *server) rfqCoverage(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
+// repeatedParam reads the query of a read that takes one parameter, name, once per value and nothing else;
+// the context bounds how many and what they are. As in listParams, a query string that does not parse is
+// refused: a value that was dropped would be missing from the answer without a word.
+func repeatedParam(r *http.Request, name string) ([]string, error) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, kernel.Reject(kernel.CodeSchemaInvalid, "/", "query string does not parse")
+	}
 	for k := range q {
-		if k != "rfq_id" {
-			s.reject(w, r, kernel.Reject(kernel.CodeSchemaInvalid, "/"+k, "unknown query parameter"))
+		if k != name {
+			return nil, kernel.Reject(kernel.CodeSchemaInvalid, "/"+k, "unknown query parameter")
+		}
+	}
+	return q[name], nil
+}
+
+// rfqCoverage answers GET /api/brant/v1/trd/rfq_coverage?rfq_id=<id>[&rfq_id=<id>...]: the only
+// read here that repeats a parameter, once per RFQ of the page a workbench shows.
+func (s *server) rfqCoverage(w http.ResponseWriter, r *http.Request) {
+	ids, err := repeatedParam(r, "rfq_id")
+	if err == nil {
+		var v trdapi.RfqCoverage
+		if v, err = s.cfg.TRD.RfqCoverage(r.Context(), trdapi.RfqCoverageQuery{RfqIDs: ids}); err == nil {
+			writeJSON(w, http.StatusOK, okView(v))
 			return
 		}
 	}
-	v, err := s.cfg.TRD.RfqCoverage(r.Context(), trdapi.RfqCoverageQuery{RfqIDs: q["rfq_id"]})
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, okView(v))
+	s.fail(w, r, err)
 }
 
 func (s *server) listOrders(w http.ResponseWriter, r *http.Request) {

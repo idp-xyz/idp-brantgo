@@ -482,8 +482,130 @@ type DispositionPage struct {
 	Next         string
 }
 
+// The reads of the page 供需分配 (owner 2026-12-22): the allocation reviews across orders, and how far
+// orders are allocated. What they say rests on the sales order alone: it is shown to whoever TRD shows
+// the order to, as allocation_review.get and demand_allocation.get decide it, and nothing is said of an
+// order the caller does not read — no entry is Restricted. The page of reviews is audited as
+// allocation_review.list, like the reviews of one order.
+
+// CommandOrderCoverage is the audited name of OrderCoverageQuery.
+const CommandOrderCoverage = "demand_allocation.coverage"
+
+// AllocationReviewStatuses and AllocationReviewCauses are the values an AllocationReviewListQuery may
+// name. A review waits for allocation_review.settle while it is open.
+var (
+	AllocationReviewStatuses = []string{ReviewOpen, ReviewSettled, ReviewSuperseded}
+	AllocationReviewCauses   = reviewCauses
+)
+
+// AllocationReviewListQuery asks for a page of allocation reviews, most recently opened first: a
+// review's opening never changes, so one that is settled or superseded keeps its place. OrderID keeps
+// those of one sales order. After and Limit are as in a CommitmentListQuery.
+type AllocationReviewListQuery struct {
+	Status  string
+	Cause   string
+	OrderID string
+	After   string
+	Limit   int
+}
+
+// Validate checks the closed contract.
+func (q AllocationReviewListQuery) Validate() error {
+	switch {
+	case q.Status != "" && !slices.Contains(AllocationReviewStatuses, q.Status):
+		return schema("/status")
+	case q.Cause != "" && !slices.Contains(AllocationReviewCauses, q.Cause):
+		return schema("/cause")
+	case q.OrderID != "" && !kernel.ValidIdentifier(q.OrderID):
+		return schema("/order_id")
+	}
+	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
+		return schema("/" + field)
+	}
+	return nil
+}
+
+// AllocationReviewSummary is one review of a list: the stored row as allocation_review.get shows it,
+// with the number of its items in place of the items. SettledBy and SettledAt are empty unless it was
+// settled, SupersededBy and SupersededAt unless a later order change replaced it.
+type AllocationReviewSummary struct {
+	ReviewID        string
+	OrderID         string
+	OrderRevision   int64
+	Cause           string
+	Status          string
+	RowVersion      int64
+	ResponsibleRole string
+	ItemCount       int64
+	OpenedAt        time.Time
+	SettledBy       *kernel.ActorRef
+	SettledAt       time.Time
+	SupersededBy    string
+	SupersededAt    time.Time
+}
+
+// AllocationReviewPage is a page of an AllocationReviewListQuery. Next is the After of the following
+// page, empty on the last.
+type AllocationReviewPage struct {
+	AllocationReviews []AllocationReviewSummary
+	Next              string
+}
+
+// MaxCoverageOrders is the most orders one OrderCoverageQuery names.
+const MaxCoverageOrders = 50
+
+// OrderCoverageQuery asks how far up to MaxCoverageOrders sales orders are allocated to purchase
+// drafts: what a page of orders needs to show which of them still have something to buy, without
+// reading each.
+type OrderCoverageQuery struct {
+	OrderIDs []string
+}
+
+// Validate checks the closed contract: 1 to MaxCoverageOrders order IDs, each once.
+func (q OrderCoverageQuery) Validate() error {
+	if len(q.OrderIDs) == 0 || len(q.OrderIDs) > MaxCoverageOrders {
+		return schema("/order_id")
+	}
+	for i, id := range q.OrderIDs {
+		if !kernel.ValidIdentifier(id) || slices.Contains(q.OrderIDs[:i], id) {
+			return schema("/order_id")
+		}
+	}
+	return nil
+}
+
+// OrderCoverage is the answer to an OrderCoverageQuery: the asked orders the caller reads in TRD, in
+// ID order. An order that is not in it does not exist or is not shown to the caller.
+type OrderCoverage struct {
+	Orders []CoveredOrder
+}
+
+// CoveredOrder is how the lines of an order at its current revision stand against what is allocated of
+// them now. Every one of LineCount lines is counted once: AllocatedLines are allocated in full,
+// PartlyLines in part, UnallocatedLines not at all, and ExcessLines above what the order now needs (an
+// amendment reduced the line; its allocation review says what holds it). RemovedLines are lines the
+// revision no longer has of which something is still allocated. Quantities allocated are counted as
+// demand_allocation.get counts them, the order's are TRD's, so a line of an order amended since its
+// last allocation is judged on the amended quantity. Code is TRD's reason why the order takes no new
+// purchase work (ORDER_NOT_ACTIVE and its like), empty when purchase.draft.prepare may allocate more.
+type CoveredOrder struct {
+	OrderID          string
+	OrderRevision    int64
+	Code             string
+	LineCount        int64
+	AllocatedLines   int64
+	PartlyLines      int64
+	UnallocatedLines int64
+	ExcessLines      int64
+	RemovedLines     int64
+}
+
 // ListQueries are PUR's audited list reads (pur.read).
 type ListQueries interface {
+	// ListAllocationReviews is audited as allocation_review.list.
+	ListAllocationReviews(ctx context.Context, q AllocationReviewListQuery) (AllocationReviewPage, error)
+	// OrderCoverage is audited as demand_allocation.coverage.
+	OrderCoverage(ctx context.Context, q OrderCoverageQuery) (OrderCoverage, error)
 	// ListDrafts is audited as purchase.draft.list.
 	ListDrafts(ctx context.Context, q DraftListQuery) (DraftPage, error)
 	// ListCommitments is audited as purchase.commitment.list.

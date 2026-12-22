@@ -6,6 +6,7 @@ package orders
 
 import (
 	"context"
+	"errors"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/application"
@@ -18,9 +19,24 @@ type TRD struct {
 }
 
 var (
-	_ application.Orders     = TRD{}
-	_ application.OrderSight = TRD{}
+	_ application.Orders        = TRD{}
+	_ application.OrderSight    = TRD{}
+	_ application.OrderSightSet = TRD{}
 )
+
+// ErrNoOrderSightSet is ReadableOrderSet's answer when the lookups it was given publish no
+// OrderSightSetLookups: nobody decided which orders the caller reads.
+var ErrNoOrderSightSet = errors.New("pur: TRD's lookups publish no readable order set (OrderSightSetLookups)")
+
+// ReadableOrderSet asks TRD's OrderSightSetLookups for every order the caller reads.
+func (t TRD) ReadableOrderSet(ctx context.Context) (application.OrderSet, error) {
+	sets, ok := t.Lookups.(trdapi.OrderSightSetLookups)
+	if !ok {
+		return application.OrderSet{}, ErrNoOrderSightSet
+	}
+	set, err := sets.ReadableOrderSet(ctx)
+	return application.OrderSet{All: set.All, OrderIDs: set.OrderIDs}, err
+}
 
 // ResolveOrders asks TRD's ActiveOrderLookups (an active grant, TRD's data scope) before PUR's
 // transaction and returns what TRD says of each visible order.

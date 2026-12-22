@@ -59,7 +59,8 @@ func TestHumanOnlyCommands(t *testing.T) {
 		}
 	}
 	for _, c := range []string{api.CommandGetDraft, api.CommandGetAllocations, api.CommandGetCommitment, api.CommandGetOrderCommitments,
-		api.CommandGetDelivery, api.CommandGetCommitmentDeliveries, api.CommandGetCommitmentChange, api.CommandGetCommitmentChanges} {
+		api.CommandGetDelivery, api.CommandGetCommitmentDeliveries, api.CommandGetCommitmentChange, api.CommandGetCommitmentChanges,
+		api.CommandGetAllocationReview, api.CommandGetAllocationReviews, api.CommandOrderCoverage} {
 		if r, err := policy.Rule(c); err != nil || r.Permission != api.PermissionRead {
 			t.Errorf("%s: %+v, %v", c, r, err)
 		}

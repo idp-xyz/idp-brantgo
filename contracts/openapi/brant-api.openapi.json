@@ -53671,6 +53671,211 @@
         ]
       }
     },
+    "/api/brant/v1/ful/shipment_reviews": {
+      "get": {
+        "operationId": "ful.shipment_review.page",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "settled",
+                "superseded"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cause",
+            "required": false,
+            "schema": {
+              "enum": [
+                "order_amended",
+                "order_cancelled",
+                "order_remainder_closed"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "shipment_reviews": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cause": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "item_count": {
+                            "type": "integer"
+                          },
+                          "opened_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_revision": {
+                            "type": "integer"
+                          },
+                          "responsible_role": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "review_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          },
+                          "settled_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "settled_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "superseded_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "superseded_by": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the shipment reviews of the sales orders the caller reads, most recently opened first (a review that is settled or superseded keeps its place), each with the order and the revision it follows, what happened to the order (cause), its status (open while it waits for shipment_review.settle), the number of its items, the role that settles it, when it was opened, who settled it and when, and the review of a later order change that superseded it; order_id keeps the reviews of one order (?status=, ?cause=, ?order_id=, ?after=, ?limit=)",
+        "tags": [
+          "ful"
+        ]
+      }
+    },
     "/api/brant/v1/ful/shipment_reviews/{id}": {
       "get": {
         "operationId": "ful.shipment_review.get",
@@ -67427,6 +67632,211 @@
         ]
       }
     },
+    "/api/brant/v1/pur/allocation_reviews": {
+      "get": {
+        "operationId": "pur.allocation_review.page",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "settled",
+                "superseded"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cause",
+            "required": false,
+            "schema": {
+              "enum": [
+                "order_amended",
+                "order_cancelled",
+                "order_remainder_closed"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "allocation_reviews": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cause": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "item_count": {
+                            "type": "integer"
+                          },
+                          "opened_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_revision": {
+                            "type": "integer"
+                          },
+                          "responsible_role": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "review_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          },
+                          "settled_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "settled_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "superseded_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "superseded_by": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the allocation reviews of the sales orders the caller reads, most recently opened first (a review that is settled or superseded keeps its place), each with the order and the revision it follows, what happened to the order (cause), its status (open while it waits for allocation_review.settle), the number of its items, the role that settles it, when it was opened, who settled it and when, and the review of a later order change that superseded it; order_id keeps the reviews of one order (?status=, ?cause=, ?order_id=, ?after=, ?limit=)",
+        "tags": [
+          "pur"
+        ]
+      }
+    },
     "/api/brant/v1/pur/allocation_reviews/{id}": {
       "get": {
         "operationId": "pur.allocation_review.get",
@@ -73302,6 +73712,132 @@
           }
         },
         "summary": "What became of supplier_delivery.verify sent with this idempotency key (动作对账)",
+        "tags": [
+          "pur"
+        ]
+      }
+    },
+    "/api/brant/v1/pur/order_coverage": {
+      "get": {
+        "operationId": "pur.demand_allocation.coverage",
+        "parameters": [
+          {
+            "explode": true,
+            "in": "query",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "orders": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "allocated_lines": {
+                            "type": "integer"
+                          },
+                          "code": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "excess_lines": {
+                            "type": "integer"
+                          },
+                          "line_count": {
+                            "type": "integer"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_revision": {
+                            "type": "integer"
+                          },
+                          "partly_lines": {
+                            "type": "integer"
+                          },
+                          "removed_lines": {
+                            "type": "integer"
+                          },
+                          "unallocated_lines": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "How far up to 50 sales orders are allocated to purchase drafts, each named by a repeated order_id: for every named order the caller reads, the number of lines of its current revision, how many of them are allocated in full, in part, not at all and above what the order needs now, the lines the revision no longer has of which something is still allocated, and TRD's reason when the order takes no new purchase work; an order that is not in the answer does not exist or is not shown to the caller (?order_id=, repeated)",
         "tags": [
           "pur"
         ]
@@ -139063,6 +139599,781 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "acceptance_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "addresses": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "address": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "address_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "country": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "party_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "party_revision": {
+                            "type": "integer"
+                          },
+                          "role": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "analysis_fx": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "comparison_currency_ref": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "fx_rate_ref": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ],
+                          "type": "object"
+                        },
+                        "order_currency": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "rate": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "binding": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "order_hash": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "order_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "order_revision": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "business_hash": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "business_revision": {
+                      "type": "integer"
+                    },
+                    "charges": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "charge_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "fee_category_ref": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "included_line_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "inclusion": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "net_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "obligation_key": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "payable_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "tax_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "code": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "credit_portion_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "currency_ref": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "customer_ref": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "party_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "delivery": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "anchor_ref": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ],
+                          "type": "object"
+                        },
+                        "calendar_ref": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ],
+                          "type": "object"
+                        },
+                        "date": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "day_basis": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "days": {
+                          "type": "integer"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "milestone": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "place_ref": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "time_zone": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "delivery_tolerance": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "over_pct": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "per_line_over_pct": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "per_line_short_pct": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "short_pct": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "document_refs": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "current": {
+                            "type": "boolean"
+                          },
+                          "document_kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "document_sha256": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_hash": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "order_revision": {
+                            "type": "integer"
+                          },
+                          "signatures": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "file_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "file_sha256": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "signature_kind": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "ended": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "lines": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cost_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "cost_unit": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "discount_ratio": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "line_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "net_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "normalized_quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "payable_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "price_basis_quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "rfq_line_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sku": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "sku_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "spec_revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "tax_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_price": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_ref": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "net_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "notify_party": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "address": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "address_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "country": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "party_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "party_revision": {
+                          "type": "integer"
+                        },
+                        "role": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "over_shipment_allowance_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "payable_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "payment_terms": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "proposed": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amendment_hash": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "amendment_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "amendment_status": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "binding": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "order_hash": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "order_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "order_revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "code": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "credit_portion_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "net_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "over_shipment_allowance_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "payable_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "stages": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amount_minor": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "calendar_ref": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "revision": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "day_basis": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "days": {
+                                  "type": "integer"
+                                },
+                                "on_credit": {
+                                  "type": "boolean"
+                                },
+                                "percent": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "release_control": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "stage_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "trigger": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "tax_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "quote_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "row_version": {
+                      "type": "integer"
+                    },
+                    "stages": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "calendar_ref": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "day_basis": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "days": {
+                            "type": "integer"
+                          },
+                          "on_credit": {
+                            "type": "boolean"
+                          },
+                          "percent": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "release_control": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "stage_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "trigger": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "status": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "tax_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "trade_terms": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "edition": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "incoterm": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "named_place": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "ref": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
             "description": "The object as the caller may see it."
           },
           "401": {
@@ -139116,7 +140427,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "What OrderCommercialSnapshot v1 tells STL, CNX and FUL of a draft or active order at its current revision, from what TRD sealed: binding, state, terms with address roles and the payment plan with its credit portion, lines, charges, totals, S/C and PI references and the analysis rate (code REFERENCE_INVALID when the sealed revision is not intact)",
+        "summary": "What OrderCommercialSnapshot v1 tells STL, CNX and FUL of a draft or active order at its current revision, from what TRD sealed: binding, state, terms with address roles and the payment plan with its credit portion, lines, charges, totals, S/C and PI references and the analysis rate (code REFERENCE_INVALID when the sealed revision is not intact); of an active order also what each amendment pending approval or approved would make of it (proposed): the order revision and hash credit.reserve binds before order.amendment.apply when the amendment asks more credit, its stages, credit portion and totals, or the reason (code) why it cannot be applied now",
         "tags": [
           "trd"
         ]

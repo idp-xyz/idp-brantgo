@@ -254,3 +254,59 @@ func ListReleases(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 		return r, err
 	})
 }
+
+// ReviewFilter narrows a list of shipment reviews: Orders are the orders the caller reads (every order
+// with AllOrders), the other members narrow when set.
+type ReviewFilter struct {
+	AllOrders              bool
+	Orders                 []string
+	Status, Cause, OrderID string
+}
+
+// ReviewListRow is one shipment review of a list: the stored row, without its items.
+type ReviewListRow struct {
+	ID, OrderID, Cause, Status, Role, SettledKind, SettledID, SupersededBy string
+	OrderRevision, RowVersion, ItemCount                                   int64
+	OpenedAt, SettledAt, SupersededAt                                      time.Time
+}
+
+// ListReviews returns the shipment reviews of the scope whose orders f names, in (opened_at, review_id)
+// descending order, without locks. An order has one review per revision and cause that touched what FUL
+// holds of it, so the reviews of a company are few and the page is sorted without an index of its own.
+func ListReviews(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f ReviewFilter, s listquery.Sight) ([]ReviewListRow, error) {
+	if !f.AllOrders && len(f.Orders) == 0 {
+		return nil, nil
+	}
+	var w listquery.Where
+	w.Scope("r", scope)
+	if !f.AllOrders {
+		w.Add("r.order_id = ANY(" + w.Arg(f.Orders) + ")")
+	}
+	for _, c := range []struct{ column, value string }{{"r.status", f.Status}, {"r.cause", f.Cause}, {"r.order_id", f.OrderID}} {
+		if c.value != "" {
+			w.Add(c.column + " = " + w.Arg(c.value))
+		}
+	}
+	w.After(s, "r.opened_at", "r.review_id")
+	rows, err := exec.Query(ctx, `SELECT r.review_id, r.order_id, r.order_revision, r.cause, r.status, r.row_version, r.responsible_role,
+		r.item_count, r.opened_at, coalesce(r.settled_by_kind, ''), coalesce(r.settled_by_id, ''), r.settled_at, coalesce(r.superseded_by, ''),
+		r.superseded_at
+		FROM brant_ful.shipment_review r WHERE `+w.SQL()+` ORDER BY r.opened_at DESC, r.review_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ReviewListRow, error) {
+		var r ReviewListRow
+		var settled, superseded *time.Time
+		err := row.Scan(&r.ID, &r.OrderID, &r.OrderRevision, &r.Cause, &r.Status, &r.RowVersion, &r.Role, &r.ItemCount, &r.OpenedAt,
+			&r.SettledKind, &r.SettledID, &settled, &r.SupersededBy, &superseded)
+		r.OpenedAt = kernel.Instant(r.OpenedAt)
+		if settled != nil {
+			r.SettledAt = kernel.Instant(*settled)
+		}
+		if superseded != nil {
+			r.SupersededAt = kernel.Instant(*superseded)
+		}
+		return r, err
+	})
+}

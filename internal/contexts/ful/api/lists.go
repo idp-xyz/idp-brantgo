@@ -335,8 +335,74 @@ type ReleasePage struct {
 	Next     string
 }
 
+// The page of shipment reviews (the workbench's queue 出运复核, owner 2026-12-22), audited as
+// shipment_review.list, like the reviews of one order. A review is seen as shipment_review.get decides
+// it, by whoever TRD shows its order to, and nothing is said of a review of another order. The page is
+// ordered by the review's opening, most recent first, which never changes.
+
+// ShipmentReviewStatuses and ShipmentReviewCauses are the values a ShipmentReviewListQuery may name. A
+// review waits for shipment_review.settle while it is open.
+var (
+	ShipmentReviewStatuses = []string{ReviewOpen, ReviewSettled, ReviewSuperseded}
+	ShipmentReviewCauses   = reviewCauses
+)
+
+// ShipmentReviewListQuery asks for a page of shipment reviews. OrderID keeps those of one sales order.
+// After and Limit are as in a ShipmentListQuery.
+type ShipmentReviewListQuery struct {
+	Status  string
+	Cause   string
+	OrderID string
+	After   string
+	Limit   int
+}
+
+// Validate checks the closed contract.
+func (q ShipmentReviewListQuery) Validate() error {
+	switch {
+	case q.Status != "" && !slices.Contains(ShipmentReviewStatuses, q.Status):
+		return schema("/status")
+	case q.Cause != "" && !slices.Contains(ShipmentReviewCauses, q.Cause):
+		return schema("/cause")
+	case q.OrderID != "" && !kernel.ValidIdentifier(q.OrderID):
+		return schema("/order_id")
+	}
+	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
+		return schema("/" + field)
+	}
+	return nil
+}
+
+// ShipmentReviewSummary is one review of a list: the stored row as shipment_review.get shows it, with the
+// number of its items in place of the items. SettledBy and SettledAt are empty unless it was settled,
+// SupersededBy and SupersededAt unless a later order change replaced it.
+type ShipmentReviewSummary struct {
+	ReviewID        string
+	OrderID         string
+	OrderRevision   int64
+	Cause           string
+	Status          string
+	RowVersion      int64
+	ResponsibleRole string
+	ItemCount       int64
+	OpenedAt        time.Time
+	SettledBy       *kernel.ActorRef
+	SettledAt       time.Time
+	SupersededBy    string
+	SupersededAt    time.Time
+}
+
+// ShipmentReviewPage is a page of a ShipmentReviewListQuery. Next is the After of the following page,
+// empty on the last.
+type ShipmentReviewPage struct {
+	ShipmentReviews []ShipmentReviewSummary
+	Next            string
+}
+
 // ListQueries are FUL's audited list reads (ful.read).
 type ListQueries interface {
+	// ListReviews is audited as shipment_review.list.
+	ListReviews(ctx context.Context, q ShipmentReviewListQuery) (ShipmentReviewPage, error)
 	// ListReleases is audited as commercial_release.list.
 	ListReleases(ctx context.Context, q ReleaseListQuery) (ReleasePage, error)
 	// ListDocumentSets is audited as shipment_document_set.list.

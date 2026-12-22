@@ -225,6 +225,22 @@ func AllocationsOfOrder(ctx context.Context, exec bentopg.Executor, scope kernel
 	return roots, entries(ctx, exec, scope, roots)
 }
 
+// AllocationsOfOrders returns the roots of the lines of orders orderIDs, without their entries, by order.
+func AllocationsOfOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, orderIDs []string) (map[string][]*allocation.Allocation, error) {
+	rows, err := exec.Query(ctx, `SELECT order_id, order_line_id, order_revision, unit_id, unit_revision, demand::text, allocated::text,
+		row_version FROM brant_pur.demand_allocation WHERE tenant_id = $1 AND company_id = $2 AND order_id = ANY($3)
+		ORDER BY order_id, order_line_id`, string(scope.Tenant), string(scope.Company), orderIDs)
+	if err != nil {
+		return nil, err
+	}
+	roots, err := collectRoots(rows)
+	out := map[string][]*allocation.Allocation{}
+	for _, a := range roots {
+		out[a.Key.OrderID] = append(out[a.Key.OrderID], a)
+	}
+	return out, err
+}
+
 func collectRoots(rows pgx.Rows) ([]*allocation.Allocation, error) {
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*allocation.Allocation, error) {
 		a := &allocation.Allocation{}

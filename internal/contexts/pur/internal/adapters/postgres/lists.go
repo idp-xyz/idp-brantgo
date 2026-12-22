@@ -12,8 +12,9 @@ import (
 )
 
 // The list reads (api/lists.go). Each returns the rows of the scope the caller sees — the owner
-// within the caller's data scope, as the read by ID decides it before it asks TRD about the order —
-// without locks; a filter that is not set is not in the statement.
+// within the caller's data scope, as the read by ID decides it before it asks TRD about the order; for
+// an allocation review, which has no owner, the orders TRD shows the caller — without locks; a filter
+// that is not set is not in the statement.
 
 func instant(t *time.Time) time.Time {
 	if t == nil {
@@ -372,5 +373,52 @@ func ListDispositions(ctx context.Context, exec bentopg.Executor, scope kernel.S
 		r.Quantity, _ = q.Exact()
 		r.RequestedAt, r.DecidedAt = kernel.Instant(r.RequestedAt), instant(decided)
 		return r, nil
+	})
+}
+
+// ReviewFilter narrows a list of allocation reviews: Orders are the orders the caller reads (every order
+// with AllOrders), the other members narrow when set.
+type ReviewFilter struct {
+	AllOrders              bool
+	Orders                 []string
+	Status, Cause, OrderID string
+}
+
+// ReviewListRow is one allocation review of a list: the stored row, without its items.
+type ReviewListRow struct {
+	ID, OrderID, Cause, Status, Role, SettledKind, SettledID, SupersededBy string
+	OrderRevision, RowVersion, ItemCount                                   int64
+	OpenedAt, SettledAt, SupersededAt                                      time.Time
+}
+
+// ListReviews returns the allocation reviews of the scope whose orders f names, in (opened_at, review_id)
+// descending order. An order has one review per revision and cause that touched what PUR holds of it, so
+// the reviews of a company are few and the page is sorted without an index of its own; those of one order
+// are found through allocation_review_order (000005).
+func ListReviews(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f ReviewFilter, s listquery.Sight) ([]ReviewListRow, error) {
+	if !f.AllOrders && len(f.Orders) == 0 {
+		return nil, nil
+	}
+	var w listquery.Where
+	w.Scope("r", scope)
+	if !f.AllOrders {
+		w.Add("r.order_id = ANY(" + w.Arg(f.Orders) + ")")
+	}
+	equals(&w, [2]string{"r.status", f.Status}, [2]string{"r.cause", f.Cause}, [2]string{"r.order_id", f.OrderID})
+	w.After(s, "r.opened_at", "r.review_id")
+	rows, err := exec.Query(ctx, `SELECT r.review_id, r.order_id, r.order_revision, r.cause, r.status, r.row_version, r.responsible_role,
+		r.item_count, r.opened_at, coalesce(r.settled_by_kind, ''), coalesce(r.settled_by_id, ''), r.settled_at, coalesce(r.superseded_by, ''),
+		r.superseded_at
+		FROM brant_pur.allocation_review r WHERE `+w.SQL()+` ORDER BY r.opened_at DESC, r.review_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ReviewListRow, error) {
+		var r ReviewListRow
+		var settled, superseded *time.Time
+		err := row.Scan(&r.ID, &r.OrderID, &r.OrderRevision, &r.Cause, &r.Status, &r.RowVersion, &r.Role, &r.ItemCount, &r.OpenedAt,
+			&r.SettledKind, &r.SettledID, &settled, &r.SupersededBy, &superseded)
+		r.OpenedAt, r.SettledAt, r.SupersededAt = kernel.Instant(r.OpenedAt), instant(settled), instant(superseded)
+		return r, err
 	})
 }

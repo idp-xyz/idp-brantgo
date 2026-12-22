@@ -610,6 +610,15 @@ func TestProposedRevisionStatesItsOverShipmentAllowance(t *testing.T) {
 	if p.Binding.OrderRevision != 2 || p.PayableMinor != "80000" || p.CreditPortionMinor != "56000" || p.OverShipmentAllowanceMinor != "4000" {
 		t.Fatalf("the proposed revision: payable %s portion %s allowance %q", p.PayableMinor, p.CreditPortionMinor, p.OverShipmentAllowanceMinor)
 	}
+
+	// Over HTTP: the snapshot, the revision an amendment proposes included, is what its response structure says. A page
+	// that reserves credit for an amendment reads the binding from it (owner 2026-12-22).
+	const route = "/api/brant/v1/trd/orders/{id}/snapshot"
+	probe := documentProbe(t, w.platform, w.tenant, "editor")
+	readsAnswerBut(t, probe, map[string][]string{route: {strings.Replace(route, "{id}", o.ObjectID, 1)}}, map[string][]string{route: {
+		"code", "ended", "document_refs*", "charges*", "notify_party*", "addresses[].country", "analysis_fx.rate", "analysis_fx.fx_rate_ref*",
+		"delivery.anchor_ref*", "delivery.calendar_ref*", "delivery.day_basis", "stages[].calendar_ref*", "stages[].day_basis", "stages[].release_control",
+		"proposed[].code", "proposed[].stages[].calendar_ref*", "proposed[].stages[].day_basis", "proposed[].stages[].release_control"}})
 }
 
 // overShipmentGuard runs STL's OverShipmentCreditGuard v1 for excessMinor of order revision b, as FUL

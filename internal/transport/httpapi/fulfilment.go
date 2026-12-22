@@ -80,9 +80,11 @@ const (
 	fulShipmentLots = fulShipments + "/{id}/export_lots"
 )
 
-// The shipment reviews after an order change, by ID and of one sales order.
+// The shipment reviews after an order change: across orders (the workbench's queue 出运复核, owner 2026-12-22), by ID
+// and of one sales order.
 const (
-	fulReview       = "/api/brant/v1/ful/shipment_reviews/{id}"
+	fulReviews      = "/api/brant/v1/ful/shipment_reviews"
+	fulReview       = fulReviews + "/{id}"
 	fulOrderReviews = "/api/brant/v1/ful/orders/{id}/shipment_reviews"
 )
 
@@ -120,6 +122,8 @@ var fulReads = []readRoute{
 		"One language of a rendered commercial invoice or packing list version with its bytes in Base64, verified against the stored SHA-256 on every read", []string{"id", "kind", "version", "language"}, false},
 	{"/api/brant/v1/ful/document_sets/{id}/insurance", "ful.insurance.get", "ful",
 		"A document set's insurance: the Incoterm of the commercial invoice it stands on and whether that needs a policy (CIF, CIP), the current policy record and FUL-INV-005 applied to it now (invoice total, percentage, amount required HALF_UP, amount insured, sufficient), and every version with insurer, policy number, clauses, amounts, file, the cover and the premium's comparison with the costing's insurance component (equal, different, not_comparable, no_component, unavailable) found when it was recorded", []string{"id"}, false},
+	{fulReviews, "ful.shipment_review.page", "ful",
+		"A page of the shipment reviews of the sales orders the caller reads, most recently opened first (a review that is settled or superseded keeps its place), each with the order and the revision it follows, what happened to the order (cause), its status (open while it waits for shipment_review.settle), the number of its items, the role that settles it, when it was opened, who settled it and when, and the review of a later order change that superseded it; order_id keeps the reviews of one order (?status=, ?cause=, ?order_id=, ?after=, ?limit=)", nil, false},
 	{fulReview, "ful.shipment_review.get", "ful",
 		"A shipment review after an order change: the order revision, change and TRD event it follows, its state (open, settled or superseded) and responsible role, every item — a prepared shipment that can no longer be confirmed with its lines set against the amended revision, its current packing plan and actual packing, booking and draft documents, a granted release nothing can consume — with what FUL knew of it then, and each item's disposition with the replacement shipment and counterpart it names; the caller's access to the order is re-checked", []string{"id"}, false},
 	{fulOrderReviews, "ful.shipment_review.list", "ful",
@@ -145,6 +149,7 @@ func (s *server) fulRoutes(mux routeMux) {
 	mux.Handle("GET /api/brant/v1/ful/document_sets/{id}", s.authenticated(read(s, s.cfg.FUL.GetDocumentSet, okView[fulapi.DocumentSetView])))
 	mux.Handle("GET /api/brant/v1/ful/document_sets/{id}/documents/{kind}/versions/{version}/{language}", s.authenticated(s.shipmentDocument))
 	mux.Handle("GET /api/brant/v1/ful/document_sets/{id}/insurance", s.authenticated(read(s, s.cfg.FUL.GetInsurance, okView[fulapi.InsuranceView])))
+	mux.Handle("GET "+fulReviews, s.authenticated(s.listShipmentReviews))
 	mux.Handle("GET "+fulReview, s.authenticated(read(s, s.cfg.FUL.GetShipmentReview, okView[fulapi.ShipmentReviewView])))
 	mux.Handle("GET "+fulOrderReviews, s.authenticated(read(s, s.cfg.FUL.ListShipmentReviews, okView[fulapi.OrderShipmentReviews])))
 }
@@ -190,6 +195,19 @@ func (s *server) listReleases(w http.ResponseWriter, r *http.Request) {
 		var page fulapi.ReleasePage
 		if page, err = s.cfg.FUL.ListReleases(r.Context(), fulapi.ReleaseListQuery{Status: p["status"], Scope: p["scope"], ShipmentID: p["shipment_id"],
 			OrderID: p["order_id"], PaymentBlocked: blocked, After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listShipmentReviews(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[fulReviews].params(r)
+	if err == nil {
+		var page fulapi.ShipmentReviewPage
+		if page, err = s.cfg.FUL.ListReviews(r.Context(), fulapi.ShipmentReviewListQuery{Status: p["status"], Cause: p["cause"],
+			OrderID: p["order_id"], After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}
