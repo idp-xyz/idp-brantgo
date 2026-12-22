@@ -364,7 +364,27 @@ STL 没有已有的回答改变：两条按 ID 读取只是多了 schema。
 - 还没有 schema 的读取：STL 的付款计划复核、CNX 的证书适用性、PTY 的交易档案。三条按对象的合规与筛查列表（按法规、按名单、到期筛查）仍不分页，一条法规的 clear 结论没有上限。
 - 页面还显示不了的（没有读取给出）：名字（对方、订单、SKU、法规都只给 ID）；跨主体的筛查结论列表（PTY 没有，要做是 PTY 自己的一条新列表）；发票逐个匹配的状态与逐行凭证余额、退税案的两个差额（只在详情）；期初材料只能按确切的截止时刻过滤；合规检查不能按现在的状态（`expired`、`list_updated`）或是否要许可证过滤，许可证不能按持证人或最终用户过滤（持证人用 `q`）；客户的敞口、已用与可用（只在详情，每个客户读一次）、按推出的状态（`expired`）过滤；订单损益的实时数字与关闭条件、没有结果行的订单、订单的客户与按客户过滤、“已重开”的过滤；信用对象与经营结果没有单据号；排序不能选。
 
-门禁与证据见 [33_UI_COMPLIANCE_CREDIT_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/33_UI_COMPLIANCE_CREDIT_READS_EVIDENCE/README.md)。
+门禁与证据见 [33_UI_COMPLIANCE_CREDIT_READS_EVIDENCE](../09_IMPLEMENTATION_PLAN/33_UI_COMPLIANCE_CREDIT_READS_EVIDENCE/README.md)。这些读取随拉取请求 #41 于 2026-12-21T12:46:03Z 进入 `main`（合并提交 `84718eb`）。
+
+### 7.5 报价列表说明生效修订是否过期（2026-12-21，档案 V1.33；本机分支 `ui/quote-list-expiry` 的 `f1bd94e`，写入时不在 `main`）
+
+负责人 2026-12-21 先说“好，给过期报价加上‘已过期’标记”（只改前端的报价详情页，用 quote.ready），再说“好，把报价列表也加上‘已过期’标记”。`quote.get` 只给有效期终点，是否过期原来只有 `quote.ready` 逐份回答；列表里没有有效期。
+
+`GET /trd/quotes`（`trd.quote.list`）多了三个成员，已有的成员、过滤、顺序、翻页、权限与看见的规则都没有变：
+
+| 成员 | 在哪里 | 含义 |
+|---|---|---|
+| `checked_at` | 页 | 判定有效期的时刻（服务端的时钟） |
+| `active_expires_at` | 项 | 生效中的修订（`active_revision`）封存的有效期终点；没有生效修订时不出现 |
+| `active_expired` | 项 | `checked_at` ≥ `active_expires_at`，与 `quote.ready` 给出 `QUOTE_EXPIRED` 的规则相同；没有生效修订时是 `false` |
+
+- 说的是**生效中的**修订，不是最新的：一份报价的 `status` 可以是后来的草稿的 `working`，而生效中的第 1 版已过期。
+- 已转成订单的报价过了有效期同样是 `true`；及时的接受与已成立的订单不受影响（TRD-INV-017）。
+- 过期不是存下的状态，没有状态迁移，也没有命令因此改变。
+- 没有迁移：有效期终点本来就是 `quote_revision` 的列。
+- 测试：`TestQuoteListSaysWhetherTheActiveRevisionExpired`（到期前后、过期后另有草稿、仍有效、没有生效修订，并与 `quote.ready` 对照）。
+
+**仍开着**：不能按是否过期过滤；已冻结、待审核的修订过了有效期，列表与 `quote.ready` 都不说，提交审核与审核决定时才拒绝（`QUOTE_EXPIRED`）。没有独立评审。门禁与证据见 [34_QUOTE_LIST_EXPIRY_EVIDENCE](../09_IMPLEMENTATION_PLAN/34_QUOTE_LIST_EXPIRY_EVIDENCE/README.md)。
 
 {{ec_queries}}
 
