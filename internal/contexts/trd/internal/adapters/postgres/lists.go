@@ -37,10 +37,12 @@ const (
 )
 
 // QuoteFilter narrows a quote list by the latest revision (Status, CustomerID, RfqID) and, with
-// Unanswered, to the roots whose active revision no customer response answers.
+// Unanswered, to the roots whose active revision no customer response answers; with ExpiredAt, to
+// those whose active revision's validity had ended at that instant (zero: no such filter).
 type QuoteFilter struct {
 	Status, CustomerID, RfqID string
 	Unanswered                bool
+	ExpiredAt                 time.Time
 }
 
 // ListQuotes returns the quote roots of the scope the caller sees, in (updated_at, quote_id)
@@ -60,6 +62,10 @@ func ListQuotes(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	}
 	if f.Unanswered {
 		w.Add(unanswered)
+	}
+	if !f.ExpiredAt.IsZero() {
+		w.Add(`EXISTS (SELECT 1 FROM brant_trd.quote_revision a WHERE a.tenant_id = q.tenant_id AND a.company_id = q.company_id
+			AND a.quote_id = q.quote_id AND a.status = 'active' AND a.expires_at <= ` + w.Arg(f.ExpiredAt) + `)`)
 	}
 	w.Sees(s, "q.owner_actor_id", "q.owner_team_id")
 	w.After(s, "q.updated_at", "q.quote_id")

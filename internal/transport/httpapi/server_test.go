@@ -117,6 +117,7 @@ func TestWorklistRoutesRefuseMalformedQueries(t *testing.T) {
 	h := newServer(t, &fakeINQ{})
 	for _, target := range []string{
 		"/api/brant/v1/trd/quotes?awaiting_response=yes",
+		"/api/brant/v1/trd/quotes?active_expired=false",
 		"/api/brant/v1/trd/quotes?awaiting_response=true&awaiting_response=true",
 		"/api/brant/v1/trd/customer_responses?unverified=1",
 		"/api/brant/v1/trd/customer_responses?state=unverified",

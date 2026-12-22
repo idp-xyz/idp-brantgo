@@ -45,8 +45,11 @@ func (s Service) ListQuotes(ctx context.Context, q api.QuoteListQuery) (api.Quot
 		func(ctx context.Context, exec bentopg.Executor, sight postgres.Sight) (int, error) {
 			var err error
 			now = kernel.Instant(s.Clock.Now())
-			rows, err = postgres.ListQuotes(ctx, exec, scope(ctx), postgres.QuoteFilter{Status: q.Status, CustomerID: q.CustomerID,
-				RfqID: q.RfqID, Unanswered: q.AwaitingResponse}, sight)
+			f := postgres.QuoteFilter{Status: q.Status, CustomerID: q.CustomerID, RfqID: q.RfqID, Unanswered: q.AwaitingResponse}
+			if q.ActiveExpired {
+				f.ExpiredAt = now // the instant the entries are judged at, so the filter and they agree
+			}
+			rows, err = postgres.ListQuotes(ctx, exec, scope(ctx), f, sight)
 			return len(rows), err
 		})
 	if err != nil {
