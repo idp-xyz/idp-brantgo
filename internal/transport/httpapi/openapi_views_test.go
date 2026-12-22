@@ -16,8 +16,7 @@ import (
 
 // A read's 200 schema is generated from the structure the handler writes through wire, so the
 // names agree by construction. What can still differ is a shape the generator does not describe
-// as encoding/json writes it: bytes (written as Base64, described as a list), a type that encodes
-// itself, a kind the generator has no schema for, an embedded structure one of whose members has
+// as encoding/json writes it: a type that encodes itself, a kind the generator has no schema for, an embedded structure one of whose members has
 // the name of another member beside it (encoding/json then writes the shallower one or neither;
 // the generator describes an embedded structure's members inline and settles no such contest), and
 // an embedding that is not a structure by value: an embedded pointer to a structure writes nothing
@@ -91,7 +90,7 @@ func unwrittenShapes(t reflect.Type, at string) []string {
 		return unwrittenShapes(t.Elem(), at)
 	case reflect.Slice:
 		if t.Elem().Kind() == reflect.Uint8 {
-			return []string{at + ": bytes are written as Base64"}
+			return nil // Base64 text, described as such
 		}
 		return unwrittenShapes(t.Elem(), at+"[]")
 	case reflect.Map:

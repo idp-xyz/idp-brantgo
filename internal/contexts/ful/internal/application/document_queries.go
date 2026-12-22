@@ -8,6 +8,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/adapters/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipment"
 	docs "go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipmentdocumentset"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -26,6 +27,35 @@ func differenceView(d docs.Difference) api.DifferenceView {
 		Against: d.Against}
 }
 
+func partyView(p *docs.PartyContent) *api.DocumentParty {
+	if p == nil {
+		return nil
+	}
+	return &api.DocumentParty{Name: p.Name, Address: p.Address}
+}
+
+// billOfLadingView and certificateView are what the record of an external document states, as it was recorded.
+func billOfLadingView(b *docs.BillOfLading, file string) *api.BillOfLading {
+	if b == nil {
+		return nil
+	}
+	return &api.BillOfLading{Number: b.Number, FileID: file, Vessel: b.Vessel, Voyage: b.Voyage, PortOfLoading: b.PortOfLoading,
+		PortOfDischarge: b.PortOfDischarge, ShippedOnBoard: b.ShippedOnBoard, Consignee: *partyView(&b.Consignee), Notify: partyView(b.Notify),
+		Marks: b.Marks, Packages: b.Packages, GrossWeightKg: b.GrossWeightKg, VolumeCbm: b.VolumeCbm,
+		ContainerNumbers: slices.Clone(b.ContainerNumbers)}
+}
+
+func certificateView(c *docs.Certificate, file string) *api.CertificateOfOrigin {
+	if c == nil {
+		return nil
+	}
+	v := &api.CertificateOfOrigin{Number: c.Number, FileID: file, Issuer: c.Issuer, IssuedOn: c.IssuedOn}
+	if c.CertificateID != "" {
+		v.CertificateRef = &api.CertificateRef{CertificateID: c.CertificateID, Version: c.CertificateVersion}
+	}
+	return v
+}
+
 func versionView(d *docs.Document) api.DocumentVersionView {
 	v := api.DocumentVersionView{DocumentKind: d.Kind, Version: d.Version, Status: d.Status, Number: d.Number, SetVersion: d.SetVersion,
 		SequenceHash: d.SequenceHash, SellerHash: d.SellerHash, RendererVersion: d.RendererVersion, ContentSHA256: d.ContentSHA256,
@@ -42,6 +72,9 @@ func versionView(d *docs.Document) api.DocumentVersionView {
 	}
 	if f := d.File; f != nil {
 		v.FileID, v.FileSHA256, v.FileMimeType = f.ID, f.SHA256, f.MimeType
+	}
+	if r := d.Record; r != nil {
+		v.BillOfLading, v.Certificate = billOfLadingView(r.BillOfLading, v.FileID), certificateView(r.Certificate, v.FileID)
 	}
 	for _, r := range d.Renditions {
 		v.Renditions = append(v.Renditions, api.RenditionView{Language: r.Language, Template: apiRef(r.Template), TemplateHash: r.TemplateHash,
@@ -70,11 +103,15 @@ func reconciliationView(set *docs.Set, f docs.Facts, now time.Time) api.Reconcil
 }
 
 func setView(set *docs.Set, f docs.Facts, now time.Time) api.DocumentSetView {
-	v := api.DocumentSetView{DocumentSetID: set.ID, ShipmentID: set.ShipmentID, Order: api.OrderBinding{OrderID: set.Order.OrderID,
+	v := api.DocumentSetView{DocumentSetID: set.ID, Status: api.DocumentIssued, ShipmentID: set.ShipmentID, Order: api.OrderBinding{OrderID: set.Order.OrderID,
 		OrderRevision: set.Order.OrderRevision, OrderHash: set.Order.OrderHash}, RowVersion: set.RowVersion, Documents: []api.DocumentVersionView{},
 		Issues: []api.IssueView{}, Reconciliation: reconciliationView(set, f, now), CreatedBy: set.Created.By, CreatedAt: set.Created.At,
 		AuthorityEpoch: set.Created.Epoch, QualityConcessions: []string{}}
+	if len(set.Drafts()) > 0 {
+		v.Status = api.DocumentDraft
+	}
 	if f.Shipment != nil {
+		v.ShipmentNumber, v.ShipmentStatus, v.CustomerID = f.Shipment.Number, f.Shipment.Status, f.Shipment.CustomerID
 		for _, l := range f.Shipment.Lines {
 			if l.QualityConcession { // S5R-D18
 				v.QualityConcessions = append(v.QualityConcessions, l.ID)
@@ -100,7 +137,29 @@ func setView(set *docs.Set, f docs.Facts, now time.Time) api.DocumentSetView {
 	return v
 }
 
-// GetDocumentSet returns a set the caller sees with its reconciliation now, audited as
+// seenSet is document set id with its shipment as the reads show it to d: whoever sees the shipment
+// sees its documents and insurance (owner 2026-12-22), and the set's owner sees the set. Otherwise,
+// and when there is no such set, NOT_FOUND at /id. The commands on a set keep asking for the set's
+// owner within the caller's data scope.
+func seenSet(ctx context.Context, exec bentopg.Executor, d authorization.Decision, id string) (*docs.Set, *shipment.Shipment, error) {
+	set, err := postgres.LoadSet(ctx, exec, scope(ctx), id, postgres.NoLock)
+	if err != nil {
+		return nil, nil, err
+	}
+	if set == nil {
+		return nil, nil, kernel.Reject(kernel.CodeNotFound, "/id", "")
+	}
+	sh, err := postgres.LoadShipment(ctx, exec, scope(ctx), set.ShipmentID, postgres.NoLock)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !d.Sees(set.OwnerActor, set.OwnerTeam) && (sh == nil || !d.Sees(sh.OwnerActor, sh.OwnerTeam)) {
+		return nil, nil, kernel.Reject(kernel.CodeNotFound, "/id", "")
+	}
+	return set, sh, nil
+}
+
+// GetDocumentSet returns a set the caller sees (seenSet) with its reconciliation now, audited as
 // shipment_document_set.get (ful.read): NOT_FOUND otherwise. After its read transaction it asks CNX,
 // as an issue does, whether the certificate result the current certificate of origin draft names
 // still applies (S5R-D12), and states the reconciliation with that answer.
@@ -112,17 +171,11 @@ func (s Service) GetDocumentSet(ctx context.Context, id string) (api.DocumentSet
 	var read *docs.Set
 	var facts docs.Facts
 	err := s.Ledger.Read(ctx, api.CommandGetDocumentSet, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		set, err := postgres.LoadSet(ctx, exec, scope(ctx), id, postgres.NoLock)
+		set, sh, err := seenSet(ctx, exec, d, id)
 		if err != nil {
 			return err
 		}
-		if set == nil || !d.Sees(set.OwnerActor, set.OwnerTeam) {
-			return kernel.Reject(kernel.CodeNotFound, "/id", "")
-		}
-		var f docs.Facts
-		if f.Shipment, err = postgres.LoadShipment(ctx, exec, scope(ctx), set.ShipmentID, postgres.NoLock); err != nil {
-			return err
-		}
+		f := docs.Facts{Shipment: sh}
 		if f.Prices, err = postgres.LoadPrices(ctx, exec, scope(ctx), set.ShipmentID); err != nil {
 			return err
 		}
@@ -155,12 +208,9 @@ func (s Service) GetShipmentDocument(ctx context.Context, id, kind string, versi
 	}
 	var v api.DocumentFile
 	err := s.Ledger.Read(ctx, api.CommandGetShipmentDocument, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		set, err := postgres.LoadSet(ctx, exec, scope(ctx), id, postgres.NoLock)
+		set, _, err := seenSet(ctx, exec, d, id)
 		if err != nil {
 			return err
-		}
-		if set == nil || !d.Sees(set.OwnerActor, set.OwnerTeam) {
-			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
 		doc := set.Document(kind, version)
 		if doc == nil || doc.Rendition(language) == nil {

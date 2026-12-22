@@ -326,6 +326,10 @@ func TestCertificateOfOriginRecordOnAShipmentDocumentSet(t *testing.T) {
 			bound = s.Value
 		}
 	}
+	if c := v.Documents[0].Certificate; c == nil || c.CertificateRef == nil || *c.CertificateRef != (fulapi.CertificateRef{CertificateID: good.CertificateID, Version: 2}) ||
+		c.Number != "SYN-CO-D1" || c.FileID != w.coFile || c.IssuedOn != from.Format(time.DateOnly) {
+		t.Fatalf("the record states %+v", c)
+	}
 	if len(v.Documents) != 1 || v.Documents[0].DocumentKind != fulapi.DocumentCertificateOfOrigin ||
 		bound != good.CertificateID+"/v2/"+corrected.ContentSHA256+"/applicable/DE/"+kernel.FormatTimestamp(until.Add(24*time.Hour)) {
 		t.Fatalf("set %+v (bound %q)", v.Documents, bound)

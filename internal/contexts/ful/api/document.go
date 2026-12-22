@@ -640,6 +640,8 @@ type DocumentVersionView struct {
 	FileID          string
 	FileSHA256      string
 	FileMimeType    string
+	BillOfLading    *BillOfLading        // what a bill of lading record states
+	Certificate     *CertificateOfOrigin // what a certificate of origin record states
 	EvidenceIDs     []string
 	PreparedBy      kernel.ActorRef
 	PreparedAt      time.Time
@@ -700,9 +702,15 @@ type IssueView struct {
 
 // DocumentSetView is a shipment's document set: its shipment and order binding, its row version,
 // every version of every kind (kind order, then version), its issues and its reconciliation now.
+//
+// Status, ShipmentNumber, ShipmentStatus and CustomerID are as in a DocumentSetSummary.
 type DocumentSetView struct {
 	DocumentSetID  string
+	Status         string
 	ShipmentID     string
+	ShipmentNumber string
+	ShipmentStatus string
+	CustomerID     string
 	Order          OrderBinding
 	RowVersion     int64
 	Documents      []DocumentVersionView

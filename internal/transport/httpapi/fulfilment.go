@@ -66,6 +66,9 @@ func fulCommands(c FUL) *commandSet {
 // fulShipments is the list of the page 出运 (owner 2026-12-15): shipments, a page at a time.
 const fulShipments = "/api/brant/v1/ful/shipments"
 
+// fulDocumentSets is the list of the page 出运单证 (owner 2026-12-22): shipment document sets, a page at a time.
+const fulDocumentSets = "/api/brant/v1/ful/document_sets"
+
 // fulReads are FUL's read routes in the OpenAPI document.
 var fulReads = []readRoute{
 	{fulShipments, "ful.shipment.list", "ful",
@@ -84,8 +87,10 @@ var fulReads = []readRoute{
 		"The commercial releases of a shipment, shipment scope first", []string{"id"}, false},
 	{"/api/brant/v1/ful/shipments/{id}/bookings", "ful.booking.get", "ful",
 		"A shipment's booking: the current version and every version with the forwarder's or carrier's service role, booking number, vessel and voyage, ETD, cut-off, containers, ports, evidence and the reason of a correction", []string{"id"}, false},
+	{fulDocumentSets, "ful.shipment_document_set.list", "ful",
+		"A page of the shipment document sets the caller sees, most recently created first (a set keeps its place): a set is seen by whoever sees its shipment, and by its owner. Each with its status (draft while a document of it has a draft version, issued when none has), its shipment with number and status, the sales order and revision, the customer, the draft and issued version of each document (commercial invoice, packing list, bill of lading, certificate of origin, insurance policy) with its number, how many times it was issued, and who created it and when; it does not state the reconciliation, which the read by ID judges. shipment_id keeps the set of one shipment (one at most), number the sets with a document of exactly that number in any version, q those whose ID, shipment, shipment number or a document's number contains the text, from and until bound the creation", nil, false},
 	{"/api/brant/v1/ful/document_sets/{id}", "ful.shipment_document_set.get", "ful",
-		"A shipment document set: every version of its commercial invoice, packing list, bill of lading and certificate of origin records with state, number, POL revisions, sources, renditions, commit evidence and signed copies, its issues with the differences they accepted, and the item-by-item reconciliation now (differences with their paths)", []string{"id"}, false},
+		"A shipment document set, seen by whoever sees its shipment and by its owner: its status, its shipment's number, status and customer, every version of its commercial invoice, packing list, bill of lading and certificate of origin records with state, number, POL revisions, sources, renditions, commit evidence and signed copies, its issues with the differences they accepted, and the item-by-item reconciliation now (differences with their paths)", []string{"id"}, false},
 	{"/api/brant/v1/ful/document_sets/{id}/documents/{kind}/versions/{version}/{language}", "ful.shipment_document.get", "ful",
 		"One language of a rendered commercial invoice or packing list version with its bytes in Base64, verified against the stored SHA-256 on every read", []string{"id", "kind", "version", "language"}, false},
 	{"/api/brant/v1/ful/document_sets/{id}/insurance", "ful.insurance.get", "ful",
@@ -107,6 +112,7 @@ func (s *server) fulRoutes(mux routeMux) {
 	mux.Handle("GET /api/brant/v1/ful/shipments/{id}/commercial_releases", s.authenticated(read(s, s.cfg.FUL.ShipmentReleases,
 		okView[fulapi.ShipmentReleases])))
 	mux.Handle("GET /api/brant/v1/ful/shipments/{id}/bookings", s.authenticated(read(s, s.cfg.FUL.GetBookings, okView[fulapi.ShipmentBookingsView])))
+	mux.Handle("GET "+fulDocumentSets, s.authenticated(s.listDocumentSets))
 	mux.Handle("GET /api/brant/v1/ful/document_sets/{id}", s.authenticated(read(s, s.cfg.FUL.GetDocumentSet, okView[fulapi.DocumentSetView])))
 	mux.Handle("GET /api/brant/v1/ful/document_sets/{id}/documents/{kind}/versions/{version}/{language}", s.authenticated(s.shipmentDocument))
 	mux.Handle("GET /api/brant/v1/ful/document_sets/{id}/insurance", s.authenticated(read(s, s.cfg.FUL.GetInsurance, okView[fulapi.InsuranceView])))
@@ -138,6 +144,20 @@ func (s *server) listShipments(w http.ResponseWriter, r *http.Request) {
 		if page, err = s.cfg.FUL.ListShipments(r.Context(), fulapi.ShipmentListQuery{Status: p["status"], Route: p["route"], OrderID: p["order_id"],
 			CustomerID: p["customer_id"], CommitmentID: p["commitment_id"], DeliveryID: p["delivery_id"],
 			QualityReleaseID: p["quality_release_id"], Number: p["number"], Search: p["q"], From: p["from"], Until: p["until"],
+			After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+func (s *server) listDocumentSets(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[fulDocumentSets].params(r)
+	if err == nil {
+		var page fulapi.DocumentSetPage
+		if page, err = s.cfg.FUL.ListDocumentSets(r.Context(), fulapi.DocumentSetListQuery{Status: p["status"], ShipmentID: p["shipment_id"],
+			OrderID: p["order_id"], CustomerID: p["customer_id"], Number: p["number"], Search: p["q"], From: p["from"], Until: p["until"],
 			After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return

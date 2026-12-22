@@ -2329,7 +2329,7 @@
           ],
           "goPackage": "internal/contexts/ful/internal/domain/shipmentdocumentset",
           "pythonSource": "—（Python 未实现）",
-          "notes": "商业发票与装箱单按 POL shipment_document_template 以 shipment-text/0.1.0 渲染并取号；提单、原产地证与保险单是外部单证记录（EVD 文件）；与订单行、出运行、包装行逐项核对，差异逐项解决或确认后才能签发（BT12）。CIF／CIP 须保险单记录（F-03）。 签署或盖章件以 EVD 文件登记为已签发版本的证据，生成的未签署文件不能作为签署件（CN-AT17，同 TRD order.document.record_signed）。 S5R：签发时再查原产地证适用性，未登记为 CNX 结果的原产地证为可确认差异 co_not_registered（D12）；单证按出运绑定的订单修订打印条款（OrderRevisionRef v1，D35）；打印并核对通知方（D40）；缺保险单是缺少必需单证（SHIPMENT_DOCUMENTS_UNRECONCILED），合同保险比例取 trade_terms，险别按 Incoterm 核对（D06）。",
+          "notes": "商业发票与装箱单按 POL shipment_document_template 以 shipment-text/0.1.0 渲染并取号；提单、原产地证与保险单是外部单证记录（EVD 文件）；与订单行、出运行、包装行逐项核对，差异逐项解决或确认后才能签发（BT12）。CIF／CIP 须保险单记录（F-03）。 签署或盖章件以 EVD 文件登记为已签发版本的证据，生成的未签署文件不能作为签署件（CN-AT17，同 TRD order.document.record_signed）。 S5R：签发时再查原产地证适用性，未登记为 CNX 结果的原产地证为可确认差异 co_not_registered（D12）；单证按出运绑定的订单修订打印条款（OrderRevisionRef v1，D35）；打印并核对通知方（D40）；缺保险单是缺少必需单证（SHIPMENT_DOCUMENTS_UNRECONCILED），合同保险比例取 trade_terms，险别按 Incoterm 核对（D06）。 读取（档案 V1.35，本机分支 ful/document-set-reads，代码 851d9ee，写入时不在 main；负责人 2026-12-22 同意的方案：“好，按方案做，看得到出运单就看得到单证”）：看得到出运单（或单证集）的人都读得到它的单证集、渲染正文与保险；命令的范围没有变，仍是单证集自己的责任人与团队；EVD 文件仍按 EVD 自己的规则；新读取 GET /ful/document_sets（ful.shipment_document_set.list）：每张出运单一个单证集，每项给出各单证的现行版本与号、签发次数；单证集、渲染正文、保险与 EVD 文件四条读取有了 200 响应 schema；单证集的视图多了状态、出运单号与状态、客户，以及提单与产地证登记的内容；列表按建立时间排，不说有没有差异（差异在读单证集时由服务端当场核对）；没有迁移、命令、权限或状态的变化。",
           "eventPayloads": {
             "ShipmentDocumentIssued": [
               "document_set_id",

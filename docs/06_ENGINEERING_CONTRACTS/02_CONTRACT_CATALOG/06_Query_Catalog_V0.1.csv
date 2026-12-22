@@ -116,6 +116,7 @@ FUL,ful.shipment.get,GET /api/brant/v1/ful/shipments/{id},ful.read,是
 FUL,ful.booking.get,GET /api/brant/v1/ful/shipments/{id}/bookings,ful.read,是
 FUL,ful.commercial_release.list,GET /api/brant/v1/ful/shipments/{id}/commercial_releases,ful.read,是
 FUL,ful.shipment.list,GET /api/brant/v1/ful/shipments,ful.read,是
+FUL,ful.shipment_document_set.list,GET /api/brant/v1/ful/document_sets,ful.read,是
 STL,stl.application.get,GET /api/brant/v1/stl/applications/{id},stl.read,是
 STL,stl.charge.get,GET /api/brant/v1/stl/charges/{id},stl.read,是
 STL,stl.credit_decision.get,GET /api/brant/v1/stl/credit_decisions/{id},stl.read,是

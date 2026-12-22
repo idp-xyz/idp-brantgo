@@ -1361,6 +1361,12 @@
           "route": "GET /api/brant/v1/ful/shipments",
           "permission": "ful.read",
           "audited": true
+        },
+        {
+          "name": "ful.shipment_document_set.list",
+          "route": "GET /api/brant/v1/ful/document_sets",
+          "permission": "ful.read",
+          "audited": true
         }
       ],
       "invariants": [

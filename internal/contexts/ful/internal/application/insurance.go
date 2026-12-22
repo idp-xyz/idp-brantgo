@@ -461,12 +461,9 @@ func (s Service) GetInsurance(ctx context.Context, id string) (api.InsuranceView
 	}
 	var v api.InsuranceView
 	err := s.Ledger.Read(ctx, api.CommandGetInsurance, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		set, err := postgres.LoadSet(ctx, exec, scope(ctx), id, postgres.NoLock)
+		set, _, err := seenSet(ctx, exec, d, id)
 		if err != nil {
 			return err
-		}
-		if set == nil || !d.Sees(set.OwnerActor, set.OwnerTeam) {
-			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
 		v = insuranceView(set, kernel.Instant(s.Clock.Now()))
 		return nil

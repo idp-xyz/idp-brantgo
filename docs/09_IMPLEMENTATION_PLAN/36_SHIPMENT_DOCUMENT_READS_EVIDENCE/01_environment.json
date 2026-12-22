@@ -1,0 +1,86 @@
+{
+  "recorded_at": "2026-12-22T06:28:16Z",
+  "recorded_by": "The lead, who also wrote the code and ran the gates.",
+  "archive_version": "1.35",
+  "archive_date": "2026-12-22",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20,
+    "go": "go version go1.26.8 linux/amd64"
+  },
+  "git": {
+    "branch": "ful/document-set-reads",
+    "code_commit": "851d9ee85472028fd32c1144e1018bdd60e7f2f3",
+    "code_base": "d6d16d8f7c7f15d029232b3afe072d4af81b7fa3",
+    "tree": "851d9ee85472028fd32c1144e1018bdd60e7f2f3",
+    "on_main": false,
+    "pushed": false,
+    "repository": "idp-xyz/idp-brantgo"
+  },
+  "decisions": {
+    "owner_2026_12_22": [
+      "好，按方案做，看得到出运单就看得到单证"
+    ]
+  },
+  "contract": {
+    "sha256": "1a51af80d9f6e4d8117c996680631a9e82177e9fcd1086f2c00c5ac4e1a93b17",
+    "paths": 628,
+    "changed": "GET /ful/document_sets added; response schemas of /ful/document_sets/{id}, its insurance and rendered documents, and /evd/files/{id}"
+  },
+  "migrations": "none",
+  "gates": {
+    "container": "brant-pg16-docs, PostgreSQL 16, port 58951, max_connections 100",
+    "integration_on": "851d9ee",
+    "integration": {
+      "started": "2026-12-22T06:11:22Z",
+      "ended": "2026-12-22T06:28:08Z",
+      "wall": "16m46s",
+      "bootstrap_tests": 1090,
+      "shards": [
+        280,
+        268,
+        264,
+        278
+      ],
+      "other_packages": 222
+    }
+  },
+  "reviews": "none",
+  "not_executed": [
+    "make ai-eval",
+    "make race",
+    "make ai-eval-live",
+    "make eer-live",
+    "make load",
+    "remote CI of this version's commits"
+  ],
+  "open": [
+    "a rendered document is plain text, not a PDF"
+  ],
+  "source_manifest": {
+    "files": 1813,
+    "compared_with": "35 (17a7d08)",
+    "changed": [
+      "internal/bootstrap/cnx_certificate_integration_test.go",
+      "internal/contexts/ful/api/document.go",
+      "internal/contexts/ful/api/lists.go",
+      "internal/contexts/ful/internal/adapters/postgres/lists.go",
+      "internal/contexts/ful/internal/application/application.go",
+      "internal/contexts/ful/internal/application/document_queries.go",
+      "internal/contexts/ful/internal/application/insurance.go",
+      "internal/contexts/ful/internal/application/lists.go",
+      "internal/transport/httpapi/fulfilment.go",
+      "internal/transport/httpapi/lists.go",
+      "internal/transport/httpapi/lists_test.go",
+      "internal/transport/httpapi/openapi.go",
+      "internal/transport/httpapi/openapi_views_test.go"
+    ],
+    "added": [
+      "internal/bootstrap/ful_document_list_integration_test.go"
+    ],
+    "removed": []
+  }
+}
