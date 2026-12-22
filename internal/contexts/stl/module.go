@@ -70,6 +70,9 @@ var (
 
 	_ api.CreditListQueries = (*Module)(nil) // the reads of the page 客户信用 (ui-reads-d)
 	_ api.ResultListQueries = (*Module)(nil) // the list of the page 订单损益 (ui-reads-d)
+
+	_ api.GLExportCommands = (*Module)(nil) // posting vouchers for the external ledger (S7-08)
+	_ api.GLExportQueries  = (*Module)(nil)
 )
 
 // Upstream are the lookups of STL's upstream contexts: TRD's orders through STL's port Orders (R32),

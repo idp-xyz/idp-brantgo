@@ -180,6 +180,8 @@
     ["FUND_DIFFERENCE_UNEXPLAINED", "结算与资金", 409, "处理差额后重提", "STL", "资金记录有未解释差额，不能按足额核销或计入付款条件"],
     ["ORDER_RESULT_NOT_SETTLED", "结算与资金", 409, "否", "STL", "订单经营结果的关闭条件未满足（履约、账款、费用、案件与成本结算）"],
     ["OPENING_BALANCE_DUPLICATE", "结算与资金", 409, "否", "STL／CNX", "同一截止时点与来源的期初余额或资料已登记"],
+    ["GL_ACCOUNT_UNMAPPED", "结算与资金", 422, "补全科目映射后重提", "STL", "总账科目映射（gl_posting_profile）没有给批次用到的过账角色、银行账户或费用分类科目；每缺一项一条字段，不猜科目（STL-INV-016，S7-08）"],
+    ["GL_PERIOD_EMPTY", "结算与资金", 409, "否", "STL", "期间内没有待导出的结算事实：都已在有效批次中，或没有发生（STL-INV-017，S7-08）"],
     ["PARTY_ENTITY_MISMATCH", "结算与资金", 409, "否", "STL／CNX", "付款方、受票主体、出口主体或供应商与业务主体不一致（含红票与蓝票主体不一致）；STL 付款方待 S5R-D21 的核实（许可付款人或 fund.verify_payer），CNX 购进发票直接拒绝、由供应商重开"],
     ["INVOICE_DUPLICATE", "中国出口协同", 409, "否", "CNX", "购进发票重复导入（同一票种与唯一标识）"],
     ["PURCHASE_INVOICE_MATCH_EXCEEDED", "结算与资金", 409, "否", "CNX", "发票匹配到承诺行的累计数量超过该行可匹配量（S5R 登记，R10 改用）"],

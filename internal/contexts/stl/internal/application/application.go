@@ -124,6 +124,15 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandListReservations, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListDecisions, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListOrderResults, Permission: api.PermissionRead, ActorKinds: anyActor},
+		// Posting vouchers for the external ledger (glexport.go, S7-08): humanOnlyCommands; treasury prepares and records the
+		// ledger's numbers, the credit manager releases, both discard (role templates).
+		authorization.HumanOnly(api.CommandPrepareGLExport, api.CommandPrepareGLExport),
+		authorization.HumanOnly(api.CommandDiscardGLExport, api.CommandDiscardGLExport),
+		authorization.HumanOnly(api.CommandReleaseGLExport, api.CommandReleaseGLExport),
+		authorization.HumanOnly(api.CommandRecordGLPosted, api.CommandRecordGLPosted),
+		{Command: api.CommandListGLExports, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandGetGLExport, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandGetGLExportFile, Permission: api.PermissionRead, ActorKinds: anyActor},
 	}
 }
 
@@ -193,6 +202,8 @@ func Visible(ctx context.Context, exec bentopg.Executor, d authorization.Decisio
 	case api.CommandRequestPayableAdjustment, api.CommandConfirmPayableAdjustment:
 		a, err := postgres.LoadAdjustment(ctx, exec, scope(ctx), id)
 		return err == nil && a != nil && d.Sees(a.OwnerActor, a.OwnerTeam), err
+	case api.CommandPrepareGLExport, api.CommandDiscardGLExport, api.CommandReleaseGLExport, api.CommandRecordGLPosted:
+		return d.DataScope == authorization.DataScopeCompany, nil // a batch is the whole company's
 	}
 	sc := scope(ctx)
 	var subjects []string
@@ -377,6 +388,18 @@ func request(cmd api.Command) (name, key string, args any) {
 	case api.ReverseFund:
 		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
 		return api.CommandReverseFund, key, c
+	case api.PrepareGLExport:
+		key, c.IdempotencyKey = c.IdempotencyKey, ""
+		return api.CommandPrepareGLExport, key, c
+	case api.DiscardGLExport:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandDiscardGLExport, key, c
+	case api.ReleaseGLExport:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandReleaseGLExport, key, c
+	case api.RecordGLPosted:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandRecordGLPosted, key, c
 	}
 	return "", "", nil
 }

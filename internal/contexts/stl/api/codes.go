@@ -66,6 +66,8 @@ var codes = map[string]kernel.Category{
 	CodeClaimRemedyAlreadySettled:   kernel.CategoryConflict,
 	CodeOpeningBalanceDuplicate:     kernel.CategoryConflict, // C10 (opening.go)
 	CodeFundRecordHasApplications:   kernel.CategoryConflict, // S5R-D22 (payables.go)
+	CodeGLAccountUnmapped:           kernel.CategoryInvalid,  // S7-08 (glexport.go)
+	CodeGLPeriodEmpty:               kernel.CategoryConflict, // S7-08 (glexport.go)
 }
 
 // Category returns the category of a code STL declares.

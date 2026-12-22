@@ -2,7 +2,7 @@
  "artifact": "IDP Brant Role Templates and Separation of Duties",
  "version": "0.1",
  "date": "2026-11-10",
- "status": "岗位模板与职责分离规则按模拟评审 SR-32（BC-D02）接受；岗位到命令权限的映射为候选（E0），真实客户开通时由租户确认或合并岗位；2026-11-13 按 S5R 模拟签核（E0，不是真人签核）修订：S5R-D01、D02、D05、D20—D23、D25、D26、D28—D30、D32、D47；2026-11-20 按 S6 负责人决定修订：S6-D01 的 order.prepare_partial 归销售经办且不授予 AI；S6-D02 的模块开关归管理员；S6-D03 将 remedy.decide 移出管理员；2026-12-01 按 S7 已实现的代码补录三条独立性规则（sample.approve、cost_bom.verify、cost_bom.substitution.decide）：岗位、权限、禁止组合与专属权限都没有改，roles_gen.go 不变。服装命令的岗位归属自 S7-01、S7-02 起已在本文件：plugin.* 与 ext.audit 只在 administrator；item.save_draft 不授予 ai_q01_agent；2026-12-02 按负责人决定（S7-06 的工作台页面要在填表之前告诉经办人服装插件是否启用，而读取插件状态的 GET /ext/plugins 需要 ext.read）把 ext.read 加入人持有的全部 15 个岗位模板：此前只有 administrator 持有，本次在其余 14 个模板各加一条，roles_gen.go 随之重新生成。ai_q01_agent 不加，它的模板逐字节未变（原则 7）；plugin.enable、plugin.enter_readonly、plugin.disable 与 ext.audit 仍只在 administrator。已分配岗位的操作者不会自动得到新权限，见原则 9；2026-12-02（S7-11，单据编号设计第 06 章）给跟单、订单审核人、质检、资金、信用经理五个模板增加 number.issue：它们执行的命令将为各自的单据取号（S7-12），此前已分配岗位的操作者要重新分配才拿到（原则第 9 条）",
+ "status": "岗位模板与职责分离规则按模拟评审 SR-32（BC-D02）接受；岗位到命令权限的映射为候选（E0），真实客户开通时由租户确认或合并岗位；2026-11-13 按 S5R 模拟签核（E0，不是真人签核）修订：S5R-D01、D02、D05、D20—D23、D25、D26、D28—D30、D32、D47；2026-11-20 按 S6 负责人决定修订：S6-D01 的 order.prepare_partial 归销售经办且不授予 AI；S6-D02 的模块开关归管理员；S6-D03 将 remedy.decide 移出管理员；2026-12-01 按 S7 已实现的代码补录三条独立性规则（sample.approve、cost_bom.verify、cost_bom.substitution.decide）：岗位、权限、禁止组合与专属权限都没有改，roles_gen.go 不变。服装命令的岗位归属自 S7-01、S7-02 起已在本文件：plugin.* 与 ext.audit 只在 administrator；item.save_draft 不授予 ai_q01_agent；2026-12-02 按负责人决定（S7-06 的工作台页面要在填表之前告诉经办人服装插件是否启用，而读取插件状态的 GET /ext/plugins 需要 ext.read）把 ext.read 加入人持有的全部 15 个岗位模板：此前只有 administrator 持有，本次在其余 14 个模板各加一条，roles_gen.go 随之重新生成。ai_q01_agent 不加，它的模板逐字节未变（原则 7）；plugin.enable、plugin.enter_readonly、plugin.disable 与 ext.audit 仍只在 administrator。已分配岗位的操作者不会自动得到新权限，见原则 9；2026-12-02（S7-11，单据编号设计第 06 章）给跟单、订单审核人、质检、资金、信用经理五个模板增加 number.issue：它们执行的命令将为各自的单据取号（S7-12），此前已分配岗位的操作者要重新分配才拿到（原则第 9 条）；2026-12-22（S7-08）给资金模板增加 gl_export.prepare、gl_export.discard、gl_export.record_posted，给信用经理模板增加 gl_export.release、gl_export.discard，并登记一条独立性规则；此前已分配岗位的操作者要重新分配才拿到（原则第 9 条）",
  "source": "10_M0_ENGINEERING_BASELINE/07_IDP_Brant_Simulated_Review_V0.1.json SR-32",
  "principles": [
   "权限即命令名；读取与审计为 <bc>.read、<bc>.audit；能力权限（如毛利例外）由命令内部检查。",
@@ -502,7 +502,7 @@
   {
    "code": "credit_manager",
    "name": "信用经理",
-   "duties": "信用额度发布、信用例外（最高层级）、贷项确认、结算冲销与资金差额批准、商业放行例外；应付调整确认、临时第三方付款人核实、资金记录冲销（S5R-D20—D22）；信用政策发布（S5R-D30）；登记本岗位决定所依据的证据（S5R-D26）；客诉补救决定（独立于开案人，S6-D03）",
+   "duties": "信用额度发布、信用例外（最高层级）、贷项确认、结算冲销与资金差额批准、商业放行例外；应付调整确认、临时第三方付款人核实、资金记录冲销（S5R-D20—D22）；信用政策发布（S5R-D30）；登记本岗位决定所依据的证据（S5R-D26）；客诉补救决定（独立于开案人，S6-D03）；放行与作废总账过账指令批次（独立于编制人，S7-08）",
    "permissions": [
     "cat.read",
     "clm.read",
@@ -522,6 +522,8 @@
     "fund.resolve_difference",
     "fund.reverse",
     "fund.verify_payer",
+    "gl_export.discard",
+    "gl_export.release",
     "inq.read",
     "mfg.read",
     "number.issue",
@@ -632,7 +634,7 @@
   {
    "code": "treasury",
    "name": "资金",
-   "duties": "收付款登记与核销、结算确认、期初余额、费用确认、付款计划复核、订单经营结果复核、关闭与重新打开；订单账户补建（系统消费方上线前已生效的订单等，S5R-D02）、采购应付调整申请（S5R-D20）；登记本岗位决定所依据的证据（S5R-D26）",
+   "duties": "收付款登记与核销、结算确认、期初余额、费用确认、付款计划复核、订单经营结果复核、关闭与重新打开；订单账户补建（系统消费方上线前已生效的订单等，S5R-D02）、采购应付调整申请（S5R-D20）；登记本岗位决定所依据的证据（S5R-D26）；编制与作废总账过账指令批次、登记总账凭证号（S7-08）",
    "permissions": [
     "application.apply",
     "application.unapply",
@@ -647,6 +649,9 @@
     "file.register",
     "ful.read",
     "fund.record",
+    "gl_export.discard",
+    "gl_export.prepare",
+    "gl_export.record_posted",
     "inq.read",
     "mfg.read",
     "number.issue",
@@ -1349,6 +1354,12 @@
    "command": "cost_bom.substitution.decide",
    "independentOf": "替代申请人（PERMISSION_DENIED；S7-02）",
    "context": "CST",
+   "state": "IMPLEMENTED"
+  },
+  {
+   "command": "gl_export.release",
+   "independentOf": "该批次的编制人（INDEPENDENT_REVIEW_REQUIRED；S7-08）",
+   "context": "STL",
    "state": "IMPLEMENTED"
   }
  ]

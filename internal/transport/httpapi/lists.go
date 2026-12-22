@@ -223,6 +223,8 @@ var listRoutes = map[string]listRoute{
 		enums: map[string][]string{"status": stlapi.DecisionStatuses}, times: period},
 	stlOrderResults: {filters: []string{"order_id", "status", "from", "until", "q"}, page: reflect.TypeFor[stlapi.OrderResultPage](),
 		enums: map[string][]string{"status": stlapi.OrderResultStatuses}, times: period},
+	stlGLExports: {filters: []string{"status", "from", "until", "q"}, page: reflect.TypeFor[stlapi.GLExportPage](),
+		enums: map[string][]string{"status": stlapi.GLExportStatuses}, times: period},
 }
 
 // period are the filters that bound a period, and duePeriod those that bound the due instant of an installment.
