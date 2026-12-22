@@ -18,6 +18,9 @@
 // the account to the new revision (PL-09, WF-06, SM-STL-PAYMENT-PLAN-REVIEW; unit C4b). It is a
 // consumer of its own: its transaction modifies the OrderAccount alone (D-3), and an account STL
 // cannot open or move never holds up the credit reservation.
+//
+// stl.insurance_declaration opens the declaration of a shipment that left on insured credit, on FUL's ShipmentConfirmed
+// (shipments.go; R30; WBS S8-01).
 package events
 
 import (
@@ -30,6 +33,7 @@ import (
 
 	"go.idp.xyz/idp-bento-go/eventing"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/application"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
@@ -94,6 +98,7 @@ type Accounts interface {
 type Application interface {
 	Credit
 	Accounts
+	Declarations
 }
 
 // Subscriptions returns STL's subscriptions on db, STL's own transaction owner.
@@ -114,6 +119,14 @@ func Subscriptions(db *bentopg.DB, app Application) []messaging.Subscription {
 		Permissions: OrderAccountPermissions(),
 		Prepare:     OrderAccountPrepare(app),
 		Handler:     OrderAccountHandler(app),
+	}, {
+		Consumer:    InsuranceDeclarations,
+		Source:      fulapi.Source,
+		EventTypes:  []eventing.EventType{fulapi.EventShipmentConfirmed},
+		DB:          db,
+		Permissions: InsuranceDeclarationPermissions(),
+		Prepare:     InsuranceDeclarationPrepare(app),
+		Handler:     InsuranceDeclarationHandler(app),
 	}}
 }
 

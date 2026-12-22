@@ -8,12 +8,17 @@
 //	credit_limit.request     human or AI (sales clerk): asks for a limit version of a customer in the
 //	                         credit policy's currency, from one or both accepted sources (internal
 //	                         assessment, Sinosure buyer limit; the lower of both when both), each
-//	                         with its evidence, valid from–until.
+//	                         with its evidence, valid from–until. The Sinosure amount may name the
+//	                         insured buyer limit it rests on (S8-01, creditinsurance.go): one of the
+//	                         customer in the same currency, in force when the credit limit starts, for
+//	                         no more than the insurer approved and no longer than it is valid
+//	                         (REFERENCE_INVALID, FX_SCOPE_MISMATCH, INVALID_STATE, INVALID_KNOWN_VALUE).
 //	credit_limit.publish     human only (credit manager): publishes or rejects a requested limit. The
 //	                         approver's tier — the highest credit_policy tier whose level is one of
 //	                         the approver's role templates (D-6) — covers the requested amount; above
 //	                         the top tier two distinct top-tier approvers publish; the approver is not
-//	                         the requester and not a sales clerk (CREDIT_DECISION_NOT_AUTHORIZED).
+//	                         the requester and not a sales clerk (CREDIT_DECISION_NOT_AUTHORIZED). Each
+//	                         approval checks the insured buyer limit again.
 //	credit.reserve           human, AI or system (sales clerk within the limit, D-7; credit officer):
 //	                         reserves the credit portion of an order revision — the scheduled amounts
 //	                         due after shipment or invoice, except document-controlled stages the
@@ -45,8 +50,8 @@
 //	                         amended revision (S5R-D08, the consumer of OrderAmended).
 //
 // Request members in snake_case: credit_limit.request {request_id, party_id, currency {kind, id,
-// revision}, sources [{source, amount, evidence_ids}], valid_from, valid_until, credit_policy {kind,
-// id, revision}, reason}; credit_limit.publish {request_id, expected_version, decision ("publish" |
+// revision}, sources [{source, amount, evidence_ids, insured_limit_id}], valid_from, valid_until, credit_policy
+// {kind, id, revision}, reason}; credit_limit.publish {request_id, expected_version, decision ("publish" |
 // "reject"), credit_policy, reason}; credit.reserve {reservation_id, order_id, order_revision,
 // order_hash, credit_policy, fx_rate, exposure_fx_rates [fx_rate refs]}; credit_exception.decide
 // {decision_id, expected_version, decision ("release" | "reject"), credit_policy, reason};
@@ -166,11 +171,14 @@ type ConfigRef struct {
 
 // LimitSource is one source of a requested limit: Source (internal_assessment or
 // sinosure_buyer_limit), Amount in the limit currency (a decimal with at most its minor units, as
-// kernel.ParseAmount reads it) and the EVD sources it rests on.
+// kernel.ParseAmount reads it) and the EVD sources it rests on. InsuredLimitID names the insured buyer
+// limit a sinosure_buyer_limit rests on (S8-01), "" for none; left out of the request hash while empty, so
+// earlier requests replay unchanged.
 type LimitSource struct {
-	Source      string
-	Amount      string
-	EvidenceIDs []string
+	Source         string
+	Amount         string
+	EvidenceIDs    []string
+	InsuredLimitID string `json:",omitempty"`
 }
 
 // RequestCreditLimit asks for limit request RequestID of customer PartyID: an amount in Currency (a
@@ -340,6 +348,8 @@ func (c RequestCreditLimit) Validate() error {
 			return schema(p + "/amount")
 		case len(s.EvidenceIDs) < 1 || len(s.EvidenceIDs) > MaxEvidence:
 			return schema(p + "/evidence_ids")
+		case s.InsuredLimitID != "" && (s.Source != SourceSinosureBuyerLimit || !kernel.ValidIdentifier(s.InsuredLimitID)):
+			return schema(p + "/insured_limit_id")
 		}
 		for j, e := range s.EvidenceIDs {
 			if !kernel.ValidIdentifier(e) || indexOf(s.EvidenceIDs, e) != j {
@@ -566,11 +576,12 @@ type ApprovalView struct {
 	ApprovedAt time.Time
 }
 
-// LimitSourceView is one source of a limit request.
+// LimitSourceView is one source of a limit request; InsuredLimitID is the insured buyer limit it names (S8-01).
 type LimitSourceView struct {
-	Source      string `enum:"internal_assessment,sinosure_buyer_limit"`
-	AmountMinor string
-	EvidenceIDs []string
+	Source         string `enum:"internal_assessment,sinosure_buyer_limit"`
+	AmountMinor    string
+	EvidenceIDs    []string
+	InsuredLimitID string
 }
 
 // LimitRequestView is a limit request as the reads show it.
@@ -595,18 +606,20 @@ type LimitRequestView struct {
 	LimitVersion   int64
 }
 
-// LimitVersionView is a published limit version: immutable once published.
+// LimitVersionView is a published limit version: immutable once published. InsuredLimitID is the insured buyer limit it
+// rests on, if any (S8-01).
 type LimitVersionView struct {
-	Version     int64
-	RequestID   string
-	Currency    string
-	AmountMinor string
-	Source      string `enum:"internal_assessment,sinosure_buyer_limit,lower_of_both"`
-	ValidFrom   time.Time
-	ValidUntil  time.Time
-	InForce     bool
-	PublishedBy kernel.ActorRef
-	PublishedAt time.Time
+	Version        int64
+	RequestID      string
+	Currency       string
+	AmountMinor    string
+	Source         string `enum:"internal_assessment,sinosure_buyer_limit,lower_of_both"`
+	InsuredLimitID string
+	ValidFrom      time.Time
+	ValidUntil     time.Time
+	InForce        bool
+	PublishedBy    kernel.ActorRef
+	PublishedAt    time.Time
 }
 
 // ReservationView is a reservation as the reads show it. State is its state now: expired for a
@@ -644,6 +657,9 @@ type ReservationView struct {
 	// OverShipmentAllowanceMinor is the part of PortionMinor reserved for what the order may ship
 	// over its ordered quantities (ADR-BR-EXT-007); empty for a reservation that holds none.
 	OverShipmentAllowanceMinor string
+	// InsuredLimitID is the insured buyer limit of the credit limit it was reserved under (S8-01): with one, each
+	// shipment of the order is judged by CreditInsuranceGuard v1.
+	InsuredLimitID string
 }
 
 // DecisionView is a credit decision as the reads show it. State is its state now: expired for an
@@ -687,11 +703,13 @@ type DecisionView struct {
 // the caller sees, and the exposure of the live reservations now in the limit currency (D-4; open
 // receivables count from B2b). Receivables in another currency convert only at a credit rate
 // (S5R-D22), which a read does not name: when there are some, ExposureMinor is empty and
-// UnconvertedCurrencies says which currencies credit.reserve needs exposure_fx_rates for.
+// UnconvertedCurrencies says which currencies credit.reserve needs exposure_fx_rates for. InsuredLimit is
+// where the insured buyer limit stands that the limit in force rests on, absent when it rests on none (S8-01).
 type CustomerCreditView struct {
 	PartyID               string
 	RowVersion            int64
 	LimitInForce          *LimitVersionView
+	InsuredLimit          *BuyerLimitStandingView
 	Versions              []LimitVersionView
 	Requests              []LimitRequestView
 	Reservations          []ReservationView

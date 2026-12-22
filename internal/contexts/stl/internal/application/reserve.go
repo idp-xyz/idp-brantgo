@@ -182,7 +182,9 @@ func (h *reserveCredit) Apply(ctx context.Context, exec bentopg.Executor, d auth
 	}
 	var fx *cc.ConfigUse
 	var convert func(kernel.Money) (kernel.Money, error)
+	var rate kernel.Decimal
 	if h.rate != nil {
+		rate = h.rate.Value.Rate()
 		rates[h.rate.Value.From().Code()] = h.rate.Value
 		if err := guardConfig(ctx, exec, h.rate.Rate, h.rate.ContentHash, now, "/args/fx_rate"); err != nil {
 			return action.Outcome{}, err
@@ -233,7 +235,7 @@ func (h *reserveCredit) Apply(ctx context.Context, exec bentopg.Executor, d auth
 		return action.Outcome{}, err
 	}
 	h.out, err = cc.Reserve(cc.ReserveInput{ID: c.ReservationID, PartyID: h.root.PartyID, Binding: b, OrderCurrency: h.orderCur, Stages: stages,
-		Allowance: allowance, Convert: convert, FX: fx, Policy: policy, Versions: versions, Reservations: reservations, Decisions: decisions, Receivables: receivables,
+		Allowance: allowance, Convert: convert, FX: fx, CreditRate: rate, Policy: policy, Versions: versions, Reservations: reservations, Decisions: decisions, Receivables: receivables,
 		By: cc.Act{By: d.Actor, Epoch: d.Epoch, At: now}, Team: d.Team, NewDecisionID: action.NewID("cdec", now)})
 	if err != nil {
 		return action.Outcome{}, err

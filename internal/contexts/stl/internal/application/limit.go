@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/adapters/postgres"
 	cc "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/customercredit"
+	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/insurance"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -18,7 +19,8 @@ import (
 
 // requestLimit runs credit_limit.request. Before the transaction it reads the customer (PTY), the
 // evidence (EVD), the credit policy and the currency (POL); inside it, it locks the customer's
-// credit root FOR UPDATE (creating it), re-checks both POL revisions with ConfigGuard and writes
+// credit root FOR UPDATE (creating it), re-checks both POL revisions with ConfigGuard, checks the
+// insured buyer limit the Sinosure amount rests on, if it names one (S8-01, STL-INV-024), and writes
 // the request.
 type requestLimit struct {
 	s        Service
@@ -81,12 +83,14 @@ func (h *requestLimit) Lock(ctx context.Context, exec bentopg.Executor) error {
 
 func (h *requestLimit) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 	sc, c, now := scope(ctx), h.cmd, kernel.Instant(h.s.Clock.Now())
+	insured, source := h.insured()
 	if r := h.existing; r != nil {
 		// The same request by the same requester under another key is answered from the stored one.
 		if !d.Sees(r.OwnerActor, r.OwnerTeam) {
 			return action.Outcome{}, kernel.Reject(kernel.CodeNotFound, "/args/request_id", "")
 		}
-		if r.PartyID != c.PartyID || r.Requested.By != d.Actor || r.Reason != c.Reason || r.Policy.ID != c.CreditPolicy.ConfigID {
+		if r.PartyID != c.PartyID || r.Requested.By != d.Actor || r.Reason != c.Reason || r.Policy.ID != c.CreditPolicy.ConfigID ||
+			r.InsuredLimitID() != insured {
 			return action.Outcome{}, kernel.Reject(kernel.CodeInvalidState, "/args/request_id", "The request ID holds another limit request")
 		}
 		h.replay = true
@@ -141,10 +145,14 @@ func (h *requestLimit) Apply(ctx context.Context, exec bentopg.Executor, d autho
 			return action.Outcome{}, kernel.Reject(kernel.CodeInvalidKnownValue, "/args/sources/"+strconv.Itoa(i)+"/amount",
 				"More fractional digits than "+currency.Code()+" has")
 		}
-		in.Sources[src.Source] = cc.SourceAmount{Amount: m, EvidenceIDs: src.EvidenceIDs}
+		in.Sources[src.Source] = cc.SourceAmount{Amount: m, EvidenceIDs: src.EvidenceIDs, InsuredLimitID: src.InsuredLimitID}
 	}
 	r, err := cc.NewLimitRequest(in, policy)
 	if err != nil {
+		return action.Outcome{}, err
+	}
+	if err = restsOnInsured(ctx, exec, r, now, insurance.Paths{Limit: source + "/insured_limit_id", Amount: source + "/amount",
+		Until: "/args/valid_until"}); err != nil {
 		return action.Outcome{}, err
 	}
 	if err = h.s.bump(ctx, exec, h.root); err != nil {
@@ -155,6 +163,16 @@ func (h *requestLimit) Apply(ctx context.Context, exec bentopg.Executor, d autho
 	}
 	e := event(api.EventCreditLimitRequested, h.root, map[string]any{"request_id": r.ID, "request_version": r.Version})
 	return action.Outcome{ObjectID: r.ID, RowVersion: r.Version, Status: r.Status, Events: []action.Event{e}}, nil
+}
+
+// insured returns the insured buyer limit the command names (S8-01), "" for none, and the path of the source that names it.
+func (h *requestLimit) insured() (id, source string) {
+	for i, src := range h.cmd.Sources {
+		if src.InsuredLimitID != "" {
+			return src.InsuredLimitID, "/args/sources/" + strconv.Itoa(i)
+		}
+	}
+	return "", ""
 }
 
 // RequestCreditLimit asks for a credit limit (credit_limit.request).
@@ -172,7 +190,8 @@ func (s Service) RequestCreditLimit(ctx context.Context, cmd api.RequestCreditLi
 // publishLimit runs credit_limit.publish: before the transaction it reads the credit policy (POL);
 // inside it, it locks the customer's credit root, checks the request's version, re-checks the policy
 // with ConfigGuard, reads the approver's role templates (D-6) and records the approval, publishing
-// the limit version once the approvals the amount needs are in.
+// the limit version once the approvals the amount needs are in. An approval checks again that the
+// request may rest on the insured buyer limit it names (S8-01).
 type publishLimit struct {
 	s        Service
 	cmd      api.PublishCreditLimit
@@ -228,7 +247,8 @@ func (h *publishLimit) Apply(ctx context.Context, exec bentopg.Executor, d autho
 	var version *cc.LimitVersion
 	if c.Decision == api.DecisionReject {
 		err = r.Reject(a, act)
-	} else {
+	} else if err = restsOnInsured(ctx, exec, r, now, insurance.Paths{Limit: "/args/request_id", Amount: "/args/request_id",
+		Until: "/args/request_id"}); err == nil {
 		version, h.required, err = r.Publish(policy, a, act, h.root.LimitVersion+1)
 	}
 	if err != nil {

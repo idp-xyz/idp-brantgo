@@ -38,6 +38,9 @@ type guards struct {
 	screened []string
 	paid     []int64
 	guarded  []trdapi.OrderBinding
+	// STL's answer on the credit insurance (S8-01), and what it was asked
+	insurance stlapi.CreditInsuranceVerdict
+	insured   []stlapi.CreditInsuranceQuery
 }
 
 func (g *guards) ResolveActiveOrders(context.Context, []string) (map[string]trdapi.ActiveOrderFact, error) {
@@ -92,6 +95,18 @@ func (g *guards) GuardExportLicense(context.Context, bentopg.Executor, string, t
 func (g *guards) GuardPaymentCondition(_ context.Context, _ bentopg.Executor, q stlapi.PaymentQuery) (stlapi.PaymentVerdict, error) {
 	g.calls, g.paid = append(g.calls, "stl."+q.Scope), append(g.paid, q.OrderRevision)
 	v := g.payment
+	v.Query = q
+	return v, nil
+}
+
+// GuardCreditInsurance answers insurance, not_insured while it is unset; it is no part of calls: most orders rest on no
+// insured credit.
+func (g *guards) GuardCreditInsurance(_ context.Context, _ bentopg.Executor, q stlapi.CreditInsuranceQuery) (stlapi.CreditInsuranceVerdict, error) {
+	g.insured = append(g.insured, q)
+	v := g.insurance
+	if v.Status == "" {
+		v.Status = stlapi.CreditNotInsured
+	}
 	v.Query = q
 	return v, nil
 }
@@ -234,6 +249,37 @@ func TestJudgeFindsTheFirstUnmetGuard(t *testing.T) {
 	sh.Lines[0].Quantity = kernel.MustDecimal("1001")
 	if j := judged(t, g, sh, release.ScopeShipment, nil); j.guard != shipment.GuardSupplierDelivery {
 		t.Fatalf("more than the delivery line verified: %s", j.guard)
+	}
+}
+
+// WBS S8-01, R45: STL's CreditInsuranceGuard v1 is asked once for scope shipment, without what the goods are worth, and
+// never for the documents. An order on no insured credit leaves nothing in the evidence; a refusal is the guard's own,
+// COMMERCIAL_RELEASE_BLOCKED, which no payment-condition exception covers.
+func TestJudgeAsksTheCreditInsurance(t *testing.T) {
+	named := func(e shipment.Entry) bool { return e.Name == shipment.GuardCreditInsurance }
+	g := clearGuards()
+	sh := shipmentOf(shipment.StatusPrepared)
+	j := judged(t, g, sh, release.ScopeShipment, nil)
+	if j.failure != nil || slices.ContainsFunc(j.entries, named) || len(g.insured) != 1 || g.insured[0].Confirm || g.insured[0].AmountMinor != "" ||
+		g.insured[0].ShipmentID != sh.ID || g.insured[0].OrderID != sh.Order.OrderID || g.insured[0].OrderRevision != sh.Order.OrderRevision {
+		t.Fatalf("not insured: %v %+v %+v", j.failure, j.entries, g.insured)
+	}
+	if judged(t, g, sh, release.ScopeDocuments, nil); len(g.insured) != 1 {
+		t.Fatalf("asked for the documents: %+v", g.insured)
+	}
+
+	g.insurance = stlapi.CreditInsuranceVerdict{Status: stlapi.InsuranceLimitNotInForce, InsuredLimitID: "bl.1", State: "ended",
+		Code: stlapi.CodeCommercialReleaseBlocked}
+	j = judged(t, g, sh, release.ScopeShipment, nil)
+	i := slices.IndexFunc(j.entries, named)
+	if codeOf(j.failure) != api.CodeCommercialReleaseBlocked || j.guard != shipment.GuardCreditInsurance || j.other != j.failure ||
+		!strings.Contains(j.failure.Fields[0].Reason, "bl.1 is ended") || i < 1 || j.entries[i-1].Name != shipment.GuardPaymentCondition ||
+		j.entries[i].Value != "limit_not_in_force/bl.1/ended" {
+		t.Fatalf("revoked: %v %s %+v", j.failure, j.guard, j.entries)
+	}
+	g.insurance = stlapi.CreditInsuranceVerdict{Status: stlapi.CreditOwnRisk, InsuredLimitID: "bl.1"}
+	if j = judged(t, g, sh, release.ScopeShipment, nil); j.failure != nil || !slices.ContainsFunc(j.entries, named) {
+		t.Fatalf("own risk: %v %+v", j.failure, j.entries)
 	}
 }
 

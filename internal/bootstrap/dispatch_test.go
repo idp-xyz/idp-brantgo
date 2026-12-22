@@ -13,6 +13,7 @@ import (
 	"go.idp.xyz/idp-bento-go/eventing"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
+	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	"go.idp.xyz/idp-brant/internal/foundation/messaging"
@@ -117,7 +118,7 @@ func TestContextMapCheckRefusesSubscriptionsAgainstTheMap(t *testing.T) {
 
 // policyConsumers are the event-driven policies that need an Inbox consumer: S5's PL-09, PL-12,
 // PL-13 and PL-14 (event storming; S5 plan S4-06a) and S4's WF-03, PL-04, PL-06 and R18 (S4 plan
-// S4-06b) and R65 (S4-06c).
+// S4-06b) and R65 (S4-06c), and S8-01's R30.
 // Each event type needs a subscription of the consuming context, or the reason it has none yet;
 // a reason that a subscription made stale fails too, so the list shrinks as consumers arrive.
 var policyConsumers = []struct {
@@ -138,6 +139,8 @@ var policyConsumers = []struct {
 		[]eventing.EventType{trdapi.EventOrderAmended, trdapi.EventOrderCancelled, trdapi.EventOrderRemainderClosed}, ""},
 	{"PL-09 OrderAmended → STL reviews the payment plan", "stl", trdapi.Source,
 		[]eventing.EventType{trdapi.EventOrderAmended}, ""},
+	{"R30 ShipmentConfirmed → STL opens the declaration of a shipment on insured credit", "stl", fulapi.Source,
+		[]eventing.EventType{fulapi.EventShipmentConfirmed}, ""},
 	{"PL-14 OrderAmended → CNX re-checks trade compliance", "cnx", trdapi.Source,
 		[]eventing.EventType{trdapi.EventOrderAmended}, ""},
 	{"D-18 screening_regulation published → CNX reopens the clear conclusions of earlier revisions", "cnx", polapi.Source,

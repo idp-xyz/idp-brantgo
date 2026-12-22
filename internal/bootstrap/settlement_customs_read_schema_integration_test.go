@@ -331,7 +331,11 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			// An allocation by what a consolidation measured (S7-05) needs FUL's loaded container, which the stand-in
 			// shipments of this world have none of; TestAllocationByAConsolidationOverHTTP reads one.
 			[]string{"stl/charges/{id} allocations[].consolidation"},
-			scUnder("stl/charges/{id} allocations[].consolidation.", "consolidation_id", "measure", "version")))
+			scUnder("stl/charges/{id} allocations[].consolidation.", "consolidation_id", "measure", "version"),
+			// No forward exchange contract (S8-01) hedges these orders; TestForwardContractOverHTTP reads both of these.
+			[]string{"stl/fund_records/{id} fx.forward_id", "stl/orders/{id}/settlement forwards"},
+			scUnder("stl/orders/{id}/settlement forwards[].", "bought_currency", "contract_number", "deliver_from", "deliver_until", "forward_id",
+				"hedged_minor", "rate", "sold_currency", "sold_minor_units", "state")))
 
 		// A purchase statement is written with its flags whether or not CNX shows invoices; a reversed fund record and
 		// a moved prepayment are read as such.

@@ -138,6 +138,28 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandReceivableAging, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandPayableAging, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandMarginSummary, Permission: api.PermissionRead, ActorKinds: anyActor},
+		// Export credit insurance (insurance.go, declarations.go, S8-01): humanOnlyCommands; the credit officer records, the
+		// credit manager ends and dismisses (role templates). The declaration of an insured shipment is opened by the system.
+		authorization.HumanOnly(api.CommandRecordInsurancePolicy, api.CommandRecordInsurancePolicy),
+		authorization.HumanOnly(api.CommandEndInsurancePolicy, api.CommandEndInsurancePolicy),
+		authorization.HumanOnly(api.CommandRecordBuyerLimit, api.CommandRecordBuyerLimit),
+		authorization.HumanOnly(api.CommandEndBuyerLimit, api.CommandEndBuyerLimit),
+		{Command: api.CommandOpenDeclaration, Permission: api.CommandOpenDeclaration, ActorKinds: []kernel.ActorKind{kernel.ActorSystem}},
+		authorization.HumanOnly(api.CommandRecordDeclaration, api.CommandRecordDeclaration),
+		authorization.HumanOnly(api.CommandCorrectDeclaration, api.CommandCorrectDeclaration),
+		authorization.HumanOnly(api.CommandDismissDeclaration, api.CommandDismissDeclaration),
+		{Command: api.CommandListInsurancePolicies, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandGetInsurancePolicy, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListBuyerLimits, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandGetBuyerLimit, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListDeclarations, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandGetDeclaration, Permission: api.PermissionRead, ActorKinds: anyActor},
+		// Forward exchange contracts (forwards.go, S8-01): humanOnlyCommands of treasury.
+		authorization.HumanOnly(api.CommandRecordFXForward, api.CommandRecordFXForward),
+		authorization.HumanOnly(api.CommandAssignForwardOrders, api.CommandAssignForwardOrders),
+		authorization.HumanOnly(api.CommandCloseOutFXForward, api.CommandCloseOutFXForward),
+		{Command: api.CommandListFXForwards, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandGetFXForward, Permission: api.PermissionRead, ActorKinds: anyActor},
 	}
 }
 
@@ -209,6 +231,14 @@ func Visible(ctx context.Context, exec bentopg.Executor, d authorization.Decisio
 		return err == nil && a != nil && d.Sees(a.OwnerActor, a.OwnerTeam), err
 	case api.CommandPrepareGLExport, api.CommandDiscardGLExport, api.CommandReleaseGLExport, api.CommandRecordGLPosted:
 		return d.DataScope == authorization.DataScopeCompany, nil // a batch is the whole company's
+	case api.CommandRecordInsurancePolicy, api.CommandEndInsurancePolicy, api.CommandRecordBuyerLimit, api.CommandEndBuyerLimit:
+		return true, nil // policies and buyer limits are shown to the whole company
+	case api.CommandOpenDeclaration, api.CommandRecordDeclaration, api.CommandCorrectDeclaration, api.CommandDismissDeclaration:
+		x, err := postgres.LoadDeclaration(ctx, exec, scope(ctx), id, false)
+		return err == nil && x != nil && d.Sees(x.OwnerActor, x.OwnerTeam), err
+	case api.CommandRecordFXForward, api.CommandAssignForwardOrders, api.CommandCloseOutFXForward:
+		x, err := postgres.LoadForward(ctx, exec, scope(ctx), id, false)
+		return err == nil && x != nil && d.Sees(x.Recorded.By.ID, x.OwnerTeam), err
 	}
 	sc := scope(ctx)
 	var subjects []string
@@ -405,6 +435,39 @@ func request(cmd api.Command) (name, key string, args any) {
 	case api.RecordGLPosted:
 		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
 		return api.CommandRecordGLPosted, key, c
+	case api.RecordInsurancePolicy:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandRecordInsurancePolicy, key, c
+	case api.EndInsurancePolicy:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandEndInsurancePolicy, key, c
+	case api.RecordBuyerLimit:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandRecordBuyerLimit, key, c
+	case api.EndBuyerLimit:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandEndBuyerLimit, key, c
+	case api.OpenDeclaration:
+		key, c.IdempotencyKey = c.IdempotencyKey, ""
+		return api.CommandOpenDeclaration, key, c
+	case api.RecordDeclaration:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandRecordDeclaration, key, c
+	case api.CorrectDeclaration:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandCorrectDeclaration, key, c
+	case api.DismissDeclaration:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandDismissDeclaration, key, c
+	case api.RecordFXForward:
+		key, c.IdempotencyKey = c.IdempotencyKey, ""
+		return api.CommandRecordFXForward, key, c
+	case api.AssignForwardOrders:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandAssignForwardOrders, key, c
+	case api.CloseOutFXForward:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandCloseOutFXForward, key, c
 	}
 	return "", "", nil
 }

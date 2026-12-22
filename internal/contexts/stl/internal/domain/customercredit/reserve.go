@@ -8,7 +8,7 @@ import (
 
 // ReserveInput is what credit.reserve decides on: the reservation asked for (ID, the customer, the
 // order binding with its payment stages in the order currency), how the order currency converts
-// into the policy's (nil: the same currency) under which fx_rate revision, the policy, and the
+// into the policy's (nil: the same currency) at CreditRate under which fx_rate revision, the policy, and the
 // customer's root state — limit versions, every reservation, the decisions of this binding and its
 // receivables — at Now.
 type ReserveInput struct {
@@ -22,6 +22,7 @@ type ReserveInput struct {
 	// for none. It is reserved with the credit portion, never without one.
 	Allowance     kernel.Money
 	Convert       func(kernel.Money) (kernel.Money, error)
+	CreditRate    kernel.Decimal
 	FX            *ConfigUse
 	Policy        Policy
 	Versions      []LimitVersion
@@ -120,6 +121,12 @@ func Reserve(in ReserveInput) (ReserveOutcome, error) {
 				v.Currency, in.Policy.Currency))
 		}
 		out.Limit, out.LimitVersion = v.Amount, v.Version
+		if v.InsuredLimitID != "" {
+			res.InsuredLimitID = v.InsuredLimitID
+			if res.FX != nil {
+				res.InsuredRate = in.CreditRate
+			}
+		}
 	}
 	var held []Held
 	for i := range in.Reservations {

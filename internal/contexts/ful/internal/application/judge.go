@@ -106,8 +106,8 @@ func paymentVerdict(v stlapi.PaymentVerdict) release.PaymentVerdict {
 // when its clear conclusion says a licence is required, ExportLicenseGuard v1 on the shipment's
 // lines (R56); PTY PartyScreeningGuard v1 on every party (R44); PUR SupplierDeliveryGuard v2 on
 // every delivery line, then the commitment lines' totals it stated (R59, FUL-INV-003, S5R-D05); QLT QualityReleaseGuard v1 on every release (R26); STL
-// PaymentConditionGuard v1 for the scope (R45), which a live exception of rel may cover; TRD
-// OrderGuard v1 (R27); then FUL-INV-001. The quantities are judged on what FUL's confirmed shipments
+// PaymentConditionGuard v1 for the scope (R45), which a live exception of rel may cover, and for the scope
+// shipment CreditInsuranceGuard v1 (R45, S8-01); TRD OrderGuard v1 (R27); then FUL-INV-001. The quantities are judged on what FUL's confirmed shipments
 // consumed besides this one. Every guard runs; the first refusal in this order decides. rel may be
 // nil. The documents release of a confirmed shipment is judged by judgeDocuments instead
 // (judgeRelease).
@@ -116,7 +116,8 @@ func (s Service) judge(ctx context.Context, exec bentopg.Executor, sh *shipment.
 	return s.judgeAt(ctx, exec, sh, consumed, scope, rel, now, false, authorization.Decision{})
 }
 
-// judgeAt is judge. issue is true only for shipment.confirm of a stock route: it calls
+// judgeAt is judge. issue is true only for shipment.confirm: the goods leave now, which STL's
+// CreditInsuranceGuard v1 then writes for an order on insured credit; for a stock route it calls
 // StockAvailability v1 with this executor after the payment condition and before TRD's order guard.
 // commercial_release.evaluate and judgeDocuments pass issue false.
 func (s Service) judgeAt(ctx context.Context, exec bentopg.Executor, sh *shipment.Shipment, consumed shipment.Consumed, scope string,
@@ -205,6 +206,11 @@ func (s Service) judgeAt(ctx context.Context, exec bentopg.Executor, sh *shipmen
 	if err = s.judgePayment(ctx, exec, j, scope, rel, now); err != nil {
 		return nil, err
 	}
+	if scope == release.ScopeShipment {
+		if err = s.judgeInsurance(ctx, exec, j, sh, issue, now); err != nil {
+			return nil, err
+		}
+	}
 	if issue && sh.Apparel() {
 		// ADR-BR-EXT-007: what the confirmation ships over the ordered quantities is covered by the
 		// credit STL reserved for the order. After STL's payment condition, before STK and TRD.
@@ -255,6 +261,36 @@ func (s Service) judgeAt(ctx context.Context, exec bentopg.Executor, sh *shipmen
 		return nil, err
 	}
 	return j, nil
+}
+
+// judgeInsurance asks STL's CreditInsuranceGuard v1 (R45, S8-01), with FUL's executor, whether what sh leaves on credit is
+// within the limit the export credit insurer approved for the buyer: first without what the goods are worth and, only for
+// an order on insured credit, again with it. confirm: the goods leave now. Of an order on no insured credit nothing is
+// recorded. A refusal is COMMERCIAL_RELEASE_BLOCKED under the guard's own name, so no payment-condition exception stands in
+// for it.
+func (s Service) judgeInsurance(ctx context.Context, exec bentopg.Executor, j *judgement, sh *shipment.Shipment, confirm bool, now time.Time) error {
+	q := stlapi.CreditInsuranceQuery{OrderID: sh.Order.OrderID, OrderRevision: sh.Order.OrderRevision, ShipmentID: sh.ID, Confirm: confirm, At: now}
+	v, err := s.Upstream.Payments.GuardCreditInsurance(ctx, exec, q)
+	if err != nil || !v.Insured() {
+		return err
+	}
+	if v.Status == stlapi.InsuranceAmountsRequired {
+		before, value, priced, err := postgres.LoadShippedValue(ctx, exec, scope(ctx), sh.Order.OrderID, sh.ID)
+		if err != nil {
+			return err
+		}
+		if priced {
+			q.BeforeMinor, q.AmountMinor = before.String(), value.String()
+			if v, err = s.Upstream.Payments.GuardCreditInsurance(ctx, exec, q); err != nil {
+				return err
+			}
+		}
+	}
+	j.entries = append(j.entries, shipment.Entry{Name: shipment.GuardCreditInsurance, Value: v.Evidence()})
+	if v.Satisfied() {
+		return nil
+	}
+	return j.note(shipment.GuardCreditInsurance, shipment.Reject(shipment.CodeCommercialReleaseBlocked, "/args/shipment_id", v.Reason()))
 }
 
 // judgeOverShipment asks, for a confirmation of an apparel shipment that takes an order line beyond

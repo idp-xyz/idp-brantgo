@@ -210,3 +210,18 @@ func TestConversionIsATransferNotAReceipt(t *testing.T) {
 	_, err = Record(same)
 	want(t, err, CodeFXScopeMismatch)
 }
+
+// WBS S8-01: a conversion's sale is recorded as it is stated, the forward contract it delivers under and the bank's fee
+// included.
+func TestConversionKeepsTheForwardItDeliversUnder(t *testing.T) {
+	src, err := Record(receiptInput(t, "fund.4", "800.00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sale := FX{Sold: money(t, usd, "800.00"), Rate: kernel.MustDecimal("6.875"), Fee: money(t, cny, "20.00"), ForwardID: "forward.1"}
+	f, err := Record(Input{ID: "fx.1", Kind: KindFXConversion, Currency: cny, Account: account(cny, PurposeReceipt), Company: "company.A",
+		Received: money(t, cny, "5480.00"), Source: &Source{Record: src, Entries: NoEntries(usd)}, FX: &sale, By: treasury})
+	if err != nil || *f.FX != sale {
+		t.Fatalf("recorded %+v %v, want the sale %+v", f, err, sale)
+	}
+}

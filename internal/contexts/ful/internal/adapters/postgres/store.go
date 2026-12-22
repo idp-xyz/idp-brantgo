@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -350,6 +351,56 @@ func LoadOrderLineAmounts(ctx context.Context, exec bentopg.Executor, scope kern
 		}
 	}
 	return out, currency, rows.Err()
+}
+
+// LoadShippedValue returns what the goods of order orderID's other confirmed shipments are worth (before) and what those of
+// shipment shipmentID are, payable in minor units of the order currency, each line as ShipmentLineRef v1 states it to STL
+// (shipment.Price.Of). priced is false when a line has no price: its shipment was prepared before FUL kept them.
+func LoadShippedValue(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, orderID, shipmentID string) (before, value *big.Int, priced bool,
+	err error) {
+	t, c := scope2(scope)
+	rows, err := exec.Query(ctx, `SELECT s.shipment_id = $4, trim_scale(l.quantity)::text, trim_scale(l.order_line_quantity)::text, p.net_minor::text,
+			p.tax_minor::text
+		FROM brant_ful.shipment_line l
+		JOIN brant_ful.shipment s ON s.tenant_id = l.tenant_id AND s.company_id = l.company_id AND s.shipment_id = l.shipment_id
+		LEFT JOIN brant_ful.shipment_line_price p ON p.tenant_id = l.tenant_id AND p.company_id = l.company_id AND p.shipment_id = l.shipment_id
+			AND p.line_id = l.line_id
+		WHERE l.tenant_id = $1 AND l.company_id = $2 AND s.order_id = $3 AND (s.status = 'confirmed' OR s.shipment_id = $4)`, t, c, orderID, shipmentID)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	defer rows.Close()
+	before, value, priced = new(big.Int), new(big.Int), true
+	for rows.Next() {
+		var this bool
+		var shipped, ordered string
+		var net, tax *string
+		if err = rows.Scan(&this, &shipped, &ordered, &net, &tax); err != nil {
+			return nil, nil, false, err
+		}
+		if net == nil || tax == nil {
+			priced = false
+			continue
+		}
+		q, qerr := quantity(shipped)
+		of, oerr := quantity(ordered)
+		if err = errors.Join(qerr, oerr); err != nil {
+			return nil, nil, false, err
+		}
+		var p shipment.Price
+		var okNet, okTax bool
+		p.Net, okNet = shipment.Minor(*net)
+		p.Tax, okTax = shipment.Minor(*tax)
+		if !okNet || !okTax {
+			return nil, nil, false, fmt.Errorf("ful: stored amounts of a shipment line of order %s", orderID)
+		}
+		sum := before
+		if this {
+			sum = value
+		}
+		sum.Add(sum, p.Of(q, of).Payable)
+	}
+	return before, value, priced, rows.Err()
 }
 
 // InsertShipment stores a new prepared shipment with its number (S7-12; the database refuses one

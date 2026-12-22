@@ -24,6 +24,7 @@ const (
 	GuardSupplierDelivery  = "pur.supplier_delivery_guard.v2"
 	GuardQualityRelease    = "qlt.quality_release_guard.v1"
 	GuardPaymentCondition  = "stl.payment_condition_guard.v1"
+	GuardCreditInsurance   = "stl.credit_insurance_guard.v1" // named only for an order on insured credit (S8-01)
 	GuardStock             = "stk.stock_availability.v1"
 	GuardOrder             = "trd.order_guard.v1"
 	GuardCommercialRelease = "ful.commercial_release.v1"

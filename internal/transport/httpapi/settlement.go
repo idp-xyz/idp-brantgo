@@ -35,6 +35,10 @@ type STL interface {
 	stlapi.GLExportCommands
 	stlapi.GLExportQueries
 	stlapi.WorkbenchQueries
+	stlapi.InsuranceCommands
+	stlapi.InsuranceQueries
+	stlapi.ForwardCommands
+	stlapi.ForwardQueries
 	stlapi.Reconciler
 	stlapi.Auditor
 }
@@ -78,6 +82,18 @@ func stlCommands(c STL) *commandSet {
 			stlapi.CommandDiscardGLExport: reflected("", "", receiptOf[stlapi.Receipt](c.DiscardGLExport)),
 			stlapi.CommandReleaseGLExport: reflected("", "", receiptOf[stlapi.Receipt](c.ReleaseGLExport)),
 			stlapi.CommandRecordGLPosted:  reflected("", "", receiptOf[stlapi.Receipt](c.RecordGLPosted)),
+			// Export credit insurance and forward exchange contracts (S8-01).
+			stlapi.CommandRecordInsurancePolicy: reflected("", "", receiptOf[stlapi.Receipt](c.RecordInsurancePolicy)),
+			stlapi.CommandEndInsurancePolicy:    reflected("", "", receiptOf[stlapi.Receipt](c.EndInsurancePolicy)),
+			stlapi.CommandRecordBuyerLimit:      reflected("", "", receiptOf[stlapi.Receipt](c.RecordBuyerLimit)),
+			stlapi.CommandEndBuyerLimit:         reflected("", "", receiptOf[stlapi.Receipt](c.EndBuyerLimit)),
+			stlapi.CommandOpenDeclaration:       reflected("", "", receiptOf[stlapi.Receipt](c.OpenDeclaration)),
+			stlapi.CommandRecordDeclaration:     reflected("", "", receiptOf[stlapi.Receipt](c.RecordDeclaration)),
+			stlapi.CommandCorrectDeclaration:    reflected("", "", receiptOf[stlapi.Receipt](c.CorrectDeclaration)),
+			stlapi.CommandDismissDeclaration:    reflected("", "", receiptOf[stlapi.Receipt](c.DismissDeclaration)),
+			stlapi.CommandRecordFXForward:       reflected("", "", receiptOf[stlapi.Receipt](c.RecordFXForward)),
+			stlapi.CommandAssignForwardOrders:   reflected("", "", receiptOf[stlapi.Receipt](c.AssignForwardOrders)),
+			stlapi.CommandCloseOutFXForward:     reflected("", "", receiptOf[stlapi.Receipt](c.CloseOutFXForward)),
 		}}
 }
 
@@ -149,6 +165,7 @@ func (s *server) stlRoutes(mux routeMux) {
 	mux.Handle("GET "+stlGLExports, s.authenticated(s.listGLExports))
 	mux.Handle("GET "+stlGLExports+"/{id}", s.authenticated(read(s, s.cfg.STL.GetGLExport, okView[stlapi.GLExportView])))
 	mux.Handle("GET "+stlGLExportFile, s.authenticated(s.glExportFile))
+	s.stlInsuranceRoutes(mux)
 }
 
 func (s *server) listGLExports(w http.ResponseWriter, r *http.Request) {
@@ -411,4 +428,21 @@ var stlReads = []readRoute{
 		"A batch of posting vouchers: what the list states, its rates, what its vouchers debit and credit in each currency and in the book currency, waiting_facts (what STL recorded, from the first period a standing batch covers until this batch's until, that no standing batch holds), its files with their SHA-256, and every voucher: the fact it posts (source, source_id, source_seq, source_number, event), its dates and summary, the voucher it reverses with that one's number in the ledger, its own number in the ledger with who recorded it, and its lines (side, account, posting role, amount in the fact's currency and in the book currency, both below zero on a reverse voucher, and the auxiliary customer, supplier and order; missing names those the account takes that the fact does not state). Brant is not the statutory ledger: a voucher is an instruction the company's accountant posts there", []string{"id"}, false},
 	{stlGLExportFile, "stl.gl_export.file", "stl",
 		"A file of a released batch, as an attachment, the same bytes on every download, their SHA-256 in the header X-Content-SHA256: format json or csv is STL's standard file of any batch, kingdee and yonyou the voucher-import layout of a batch whose posting profile is for that ledger (INVALID_KNOWN_VALUE at /format for another; NOT VERIFIED against a real import: a company tries it with its own software first). INVALID_STATE for a batch that is not released", []string{"id"}, false},
+	// Export credit insurance and forward exchange contracts (S8-01).
+	{stlPolicies, "stl.credit_insurance_policy.list", "stl",
+		"A page of the company's export credit insurance policies (出口信用保险保单), to every holder of stl.read, most recently changed first: each with its number, insurer (a party or a name), currency, its state at the page's checked_at (not_yet_valid, in_force, expired, ended), from when the insurer ended an ended one, and the terms it is judged by then: its period, the insured percentages for commercial and political risk, the maximum liability, within how many days of the shipment a shipment is declared and within how many days of the due date non-payment is reported. state narrows, ending_before keeps those whose cover by these terms ends before it, q those whose ID, number or insurer contains the text (?state=, ?ending_before=, ?q=, ?after=, ?limit=)", nil, false},
+	{stlPolicies + "/{id}", "stl.credit_insurance_policy.get", "stl",
+		"An export credit insurance policy: what the list states, every version (terms, or with none the insurer's end) with from when it applies, its reason, evidence and who recorded it when, and the buyer limits under it with their states", []string{"id"}, false},
+	{stlBuyerLimits, "stl.insured_buyer_limit.list", "stl",
+		"A page of the buyer limits (买方信用限额) the insurer approved under the company's policies, to every holder of stl.read, most recently changed first: each with its policy, customer and currency, its state at the page's checked_at, from when the insurer ended an ended one, and the terms it is judged by then: its period, the approved amount, the longest payment term in days, the payment modes and conditions as the approval states them, and the approval number. policy_id, party_id and state narrow, ending_before keeps those whose cover by these terms ends before it, q those whose ID, customer or approval number contains the text (?policy_id=, ?party_id=, ?state=, ?ending_before=, ?q=, ?after=, ?limit=)", nil, false},
+	{stlBuyerLimits + "/{id}", "stl.insured_buyer_limit.get", "stl",
+		"An insured buyer limit: what the list states, the state of its policy, what its shipments left on credit that no payment has covered yet (open_minor), and what may still leave (remaining_minor, absent when the limit or its policy is not in force); every version, the customer's credit limits that rest on it, and, when the limit's owner (who recorded it) is within the caller's data scope, every shipment that left under it with what it left on credit and what of that is open", []string{"id"}, false},
+	{stlDeclarations, "stl.insurance_declaration.list", "stl",
+		"A page of the shipments to be declared to the credit insurer (出运申报) the caller sees (those of a buyer limit whose owner, who recorded it, is within the caller's data scope), most recently changed first: each with its state at the page's checked_at (open, overdue once the last day to declare is over, declared, dismissed), order, customer, buyer limit and policy, what the shipment left on credit, the day it left, the last day to declare it, and what was declared last. Days are dates in the company's time zone. state, party_id and order_id narrow, due_before keeps those whose last day to declare is before it, q those whose shipment, order or declaration number contains the text (?state=, ?party_id=, ?order_id=, ?due_before=, ?q=, ?after=, ?limit=)", nil, false},
+	{stlDeclarations + "/{id}", "stl.insurance_declaration.get", "stl",
+		"The declaration of a shipment, by the shipment's ID: what the list states, the versions of the buyer limit and the policy the goods left under, every version of what was declared, who dismissed it and why, what of its amount on credit is unpaid, and the installments on credit of the sales statement that settles the shipment that are past due and unpaid, each with the last day to report its non-payment to the insurer (报损; the report itself is made outside Brant)", []string{"id"}, false},
+	{stlForwards, "stl.fx_forward.list", "stl",
+		"A page of the forward exchange contracts (远期结汇合约) the caller sees (those whose owner, who recorded it, is within the caller's data scope), most recently changed first (a delivery does not change a contract): each with its number, bank (a bank account of the company or a name), what it sells and buys, its rate in units of the bought currency for one of the sold, its trade date and delivery window, its state at the page's checked_at (pending, deliverable, lapsed, delivered, closed_out) and what is left of it. state, bank_account_id and sold_currency narrow, deliver_before keeps those whose last day of delivery is before it, q those whose ID, number or bank name contains the text (?state=, ?bank_account_id=, ?sold_currency=, ?deliver_before=, ?q=, ?after=, ?limit=)", nil, false},
+	{stlForwards + "/{id}", "stl.fx_forward.get", "stl",
+		"A forward exchange contract with what it brought: what the list states, every list of the orders it hedged, its deliveries (the conversions that name it, reversed ones included) and close-outs, and for each hedged order and each order whose receipts were delivered under it what was converted, for how much, and the exchange difference against the order's analysis rate, by the rule and to the cent of the order's result; each delivery states its part of these differences. reference_rate_id with reference_rate_revision, a published fx_rate revision from the sold into the bought currency, adds the same against that rate (REFERENCE_INVALID, FX_SCOPE_MISMATCH at /reference_rate_id). gap names why an order states no difference: TRD does not show it to the caller (not_shown), or it is in other currencies (other_currency)", []string{"id"}, false},
 }

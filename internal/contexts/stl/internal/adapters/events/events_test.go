@@ -30,7 +30,19 @@ type credit struct {
 	creditPrepared     []application.OrderEvent // PrepareCredit
 	reviewPrepared     []application.OrderEvent // PrepareReview
 	reviewed           []application.OrderEvent // OpenReviewOnAmendment
+	shipments          []string                 // PrepareDeclaration
+	declared           []string                 // DeclareOnConfirmation: event, shipment and time zone
 	err, prepareErr    error
+}
+
+func (c *credit) PrepareDeclaration(_ context.Context, shipmentID string) (application.DeclarationBasis, error) {
+	c.shipments = append(c.shipments, shipmentID)
+	return application.DeclarationBasis{Zone: time.UTC}, c.prepareErr
+}
+
+func (c *credit) DeclareOnConfirmation(_ context.Context, eventID, shipmentID string, b application.DeclarationBasis) error {
+	c.declared = append(c.declared, eventID+" "+shipmentID+" "+b.Zone.String())
+	return c.err
 }
 
 func (c *credit) ConsumeOnAmendment(_ context.Context, _ bentopg.Executor, e application.OrderEvent, b application.CreditBasis) (application.CreditEffect, error) {
@@ -122,7 +134,7 @@ func activated(fields map[string]any) messaging.Event {
 // payment_plan_review.open and stl.read (Context Map consumers).
 func TestOrderCreditSubscription(t *testing.T) {
 	subs := Subscriptions(nil, &credit{})
-	if len(subs) != 2 {
+	if len(subs) != 3 {
 		t.Fatalf("%d subscriptions", len(subs))
 	}
 	s := subs[0]
@@ -137,7 +149,7 @@ func TestOrderCreditSubscription(t *testing.T) {
 		t.Fatalf("account subscription %+v", a)
 	}
 	grants, err := messaging.InboxGrants(subs)
-	if err != nil || len(grants) != 2 || grants[0].Actor != (kernel.ActorRef{Kind: kernel.ActorSystem, ID: "inbox.stl.order_credit"}) ||
+	if err != nil || len(grants) != 3 || grants[0].Actor != (kernel.ActorRef{Kind: kernel.ActorSystem, ID: "inbox.stl.order_credit"}) ||
 		!slices.Equal(grants[0].Permissions, []string{"credit.consume", "credit.release", "stl.read"}) ||
 		grants[1].Actor != (kernel.ActorRef{Kind: kernel.ActorSystem, ID: "inbox.stl.order_account"}) ||
 		!slices.Equal(grants[1].Permissions, []string{"order_account.open", "payment_plan_review.open", "stl.read"}) {

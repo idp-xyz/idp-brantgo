@@ -27,7 +27,8 @@
     "ActionResult／CommitEvidence／审计／Outbox 追加",
     "上游的撤销、撤权与否认只以 FOR UPDATE 锁自己的守卫行，从不锁下游行；守卫锁边（Context Map relationships.guardLock）必须构成有向无环图，由构建器校验",
     "S7（按代码补录，2026-12-01）：平台插件守卫 brant_ext.guard_plugin_active_v1 与公司授权守卫同属平台守卫，在授权行之后、业务上下文守卫之前以 FOR SHARE 调用（INQ rfq.save_draft、CST cost_scenario.evaluate、TRD 的 apparel 报价与订单命令及 GoalReadiness、TSK task.create），不按上下文代码字母序排入；TRD 对 apparel 报价先调 CAT SampleGuard v1 再调 CAT SkuGuard v1（服装设计 6.2 写的是相反顺序，实现保留 S7-02 合并时的顺序）；FUL 的 STL OverShipmentCreditGuard v1 紧随 STL PaymentConditionGuard v1。EXT 不调用任何上下文的守卫，守卫锁边仍无环。",
-    "S7-05：FUL 自身根的顺序是出运根（多张按 ID）→ 订单履约根与其复核 → 商业条件放行根 → 拼柜装载单根。consolidation.plan 与 consolidation.record_loaded 对成员出运 FOR SHARE、再对装载单 FOR UPDATE；consolidation.cancel 与 consolidation.settle_review 只锁装载单，再无锁读取成员出运；shipment.confirm 对所在装载单 FOR SHARE，shipment.cancel、packing.record_actual 与 shipment_review.open 对它 FOR UPDATE（shipment_review.open 先对失效的成员出运 FOR SHARE）。授权守卫在其后，然后是 POL container_spec 的修订与各订单（按订单 ID），均 FOR SHARE。"
+    "S7-05：FUL 自身根的顺序是出运根（多张按 ID）→ 订单履约根与其复核 → 商业条件放行根 → 拼柜装载单根。consolidation.plan 与 consolidation.record_loaded 对成员出运 FOR SHARE、再对装载单 FOR UPDATE；consolidation.cancel 与 consolidation.settle_review 只锁装载单，再无锁读取成员出运；shipment.confirm 对所在装载单 FOR SHARE，shipment.cancel、packing.record_actual 与 shipment_review.open 对它 FOR UPDATE（shipment_review.open 先对失效的成员出运 FOR SHARE）。授权守卫在其后，然后是 POL container_spec 的修订与各订单（按订单 ID），均 FOR SHARE。",
+    "S8-01：STL 自身根的顺序是客户信用根 → 信用保险保单根 → 买方信用限额根（credit_limit.request 与 credit_limit.publish 对后两者 FOR SHARE，credit_insurance.record_buyer_limit 对两者 FOR UPDATE）；STL CreditInsuranceGuard v1 紧随 STL PaymentConditionGuard v1，在 FUL 的事务里对保单 FOR SHARE、对买方信用限额 FOR NO KEY UPDATE（credit.reserve 引用该限额时不等待出运，不与随后的 OverShipmentCreditGuard v1 死锁）。fund.record 结汇时先锁来源资金记录、再锁远期结汇合约，均 FOR UPDATE。"
   ],
   "contexts": [
     {
@@ -2332,7 +2333,7 @@
           ],
           "goPackage": "internal/contexts/ful/internal/domain/release",
           "pythonSource": "—（Python 未实现）",
-          "notes": "F29／BT13：出运（scope shipment）与正本提单、电放（scope documents）的统一闸门；评估按锁序读取 CNX、PTY、PUR、QLT、STL、TRD 守卫并记录各守卫版本；例外只覆盖付款条件，由授权人工批准并绑定订单、出运、阶段与金额；质量、筛查、合规与许可证不能被例外覆盖。 S5R：commercial_release.evaluate 只接受 human、ai；B0 不设系统重评估，STL 核销或 QLT 放行后由单证员（或其 AI 助手）重新评估（D29）；例外独立于该放行的评估人与订单准备人（D28），有效期不超过订单所绑定公司当时有效的 credit_policy 的 decision_validity_days，FUL 的 90 天硬上限保留为参数异常时的保护（D09）；已确认出运的单证放行细则见 FUL-INV-002（D10）。证据名：bindings.confirmation、bindings.rechecked、confirmation.rechecked、ful.shipment_confirmation、cnx.trade_compliance_guard.v1/current；C4a 改名后的证据常量 ful.shipment_facts.v1、pur.downstream_commitments.v1。 待审批的读取（档案 V1.36，代码 ff33eab，随拉取请求 #46 在 main；负责人 2026-12-22 同意的方案：“好，先把待审批列表做全，审批按钮下一轮再加”）：有了跨出运单的列表 GET /ful/commercial_releases，payment_blocked=true 只留被付款条件挡住的；caller_involved 说调用者参与过这件事，决定命令会因独立性拒绝；能不能批仍由决定命令当时判定；可见范围没有放宽，每个列表和它按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。",
+          "notes": "F29／BT13：出运（scope shipment）与正本提单、电放（scope documents）的统一闸门；评估按锁序读取 CNX、PTY、PUR、QLT、STL、TRD 守卫并记录各守卫版本；例外只覆盖付款条件，由授权人工批准并绑定订单、出运、阶段与金额；质量、筛查、合规与许可证不能被例外覆盖。 S5R：commercial_release.evaluate 只接受 human、ai；B0 不设系统重评估，STL 核销或 QLT 放行后由单证员（或其 AI 助手）重新评估（D29）；例外独立于该放行的评估人与订单准备人（D28），有效期不超过订单所绑定公司当时有效的 credit_policy 的 decision_validity_days，FUL 的 90 天硬上限保留为参数异常时的保护（D09）；已确认出运的单证放行细则见 FUL-INV-002（D10）。证据名：bindings.confirmation、bindings.rechecked、confirmation.rechecked、ful.shipment_confirmation、cnx.trade_compliance_guard.v1/current；C4a 改名后的证据常量 ful.shipment_facts.v1、pur.downstream_commitments.v1。 待审批的读取（档案 V1.36，代码 ff33eab，随拉取请求 #46 在 main；负责人 2026-12-22 同意的方案：“好，先把待审批列表做全，审批按钮下一轮再加”）：有了跨出运单的列表 GET /ful/commercial_releases，payment_blocked=true 只留被付款条件挡住的；caller_involved 说调用者参与过这件事，决定命令会因独立性拒绝；能不能批仍由决定命令当时判定；可见范围没有放宽，每个列表和它按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。 S8-01：shipment 范围的评估、例外的批准与出运确认，在 STL PaymentConditionGuard v1 之后再问 STL CreditInsuranceGuard v1（STL-INV-025）；订单不按买方信用限额赊销时不留证据；付款条件例外不能代替它。",
           "eventPayloads": {
             "CommercialReleaseGranted": [
               "release_id",
@@ -2676,7 +2677,7 @@
           ],
           "goPackage": "internal/contexts/stl/internal/domain/fundrecord",
           "pythonSource": "—（Python 未实现）",
-          "notes": "银行原币入账、客户汇出额与银行费用分别记录；未解释差额待处理，经独立批准登记为我方承担的费用或折让；结汇是资金转换，不新增客户收款（CN-R10、CN-AT09）。 结汇是 fund.record 的 kind=fx_conversion（带 source_fund_record_id、fx {sold_amount, bank_rate, fee}），没有单独命令。S5R：来自交易档案许可付款人的收款不是主体不一致，临时第三方付款由信用经理以 fund.verify_payer 核实（独立于资金登记人，附付款委托书或三方协议，D21）；fund.reverse 冲销任何资金记录（含期初），须无有效核销，原记录保留，冲销后银行流水键可再用（D22）。FundRecordReversed、FundPayerVerified 的载荷为设计，R7、R8 实现。 S7-12 第 4 批（随拉取请求 #33 于 2026-12-10 进入 main，合并提交 9f5984a）：资金记录在 fund.record 时取正式编号，类型由钱的方向定：钱进来（receipt、non_goods、fx_conversion、退回的付款）取 fund_receipt（收款单），钱出去（payment、refund、退回的收款）取 fund_payment（付款单）；六种都编号（主导者在评审轮定：结汇取收款单号）。业务引用是资金记录 ID，随插入写进 fund_record.number（stl/000012），不可改，号随差额处理、付款人核实与冲销保留；fund.reverse 不写新的资金记录。期初预收、预付的资金记录不取号（延迟约束触发器在提交时检查）。补救的匹配与“补救已结清”（CLAIM_REMEDY_ALREADY_SETTLED）在准备阶段判断，为已结清的补救退款不取号。POL 的 ConfigGuard（币种、银行账户）只在事务里。资金记录读取、FundRecordRef v1 与事件 fund_recorded.v1 带号。改动之前的资金记录没有号。没有在用的规则答 CONFIG_NOT_ACTIVE、两条以上答 BUSINESS_KEY_CONFLICT、号用完答 SEQUENCE_EXHAUSTED，执行人缺 number.issue 答 PERMISSION_DENIED（理由写明 number.issue），都在 /args/fund_record_id。准备阶段只判断 STL 自己的行（设计文件 3.8），判断不通过时不取号，由事务照旧判定与拒绝；事务会成功却没有准备好的号时重新准备，最多三次；准备阶段取的号是另一种单据的号时，是不变量被破坏，答内部错误。 列表读取（档案 V1.29，随拉取请求 #38 于 2026-12-16 进入 main，合并提交 30c52be）：GET /stl/fund_records（fund_record.list），按最后改动倒序，可按方向、种类、状态、对方、号码、起息日过滤，q 也匹配银行流水号；所有人是登记的人。列表不给余额（STL 不存余额，S5 计划 D-3；负责人 2026-12-16 知道，没有要求），金额是 *_minor 的最小单位整数文本，带 currency 与 minor_units。",
+          "notes": "银行原币入账、客户汇出额与银行费用分别记录；未解释差额待处理，经独立批准登记为我方承担的费用或折让；结汇是资金转换，不新增客户收款（CN-R10、CN-AT09）。 结汇是 fund.record 的 kind=fx_conversion（带 source_fund_record_id、fx {sold_amount, bank_rate, fee}），没有单独命令。S5R：来自交易档案许可付款人的收款不是主体不一致，临时第三方付款由信用经理以 fund.verify_payer 核实（独立于资金登记人，附付款委托书或三方协议，D21）；fund.reverse 冲销任何资金记录（含期初），须无有效核销，原记录保留，冲销后银行流水键可再用（D22）。FundRecordReversed、FundPayerVerified 的载荷为设计，R7、R8 实现。 S7-12 第 4 批（随拉取请求 #33 于 2026-12-10 进入 main，合并提交 9f5984a）：资金记录在 fund.record 时取正式编号，类型由钱的方向定：钱进来（receipt、non_goods、fx_conversion、退回的付款）取 fund_receipt（收款单），钱出去（payment、refund、退回的收款）取 fund_payment（付款单）；六种都编号（主导者在评审轮定：结汇取收款单号）。业务引用是资金记录 ID，随插入写进 fund_record.number（stl/000012），不可改，号随差额处理、付款人核实与冲销保留；fund.reverse 不写新的资金记录。期初预收、预付的资金记录不取号（延迟约束触发器在提交时检查）。补救的匹配与“补救已结清”（CLAIM_REMEDY_ALREADY_SETTLED）在准备阶段判断，为已结清的补救退款不取号。POL 的 ConfigGuard（币种、银行账户）只在事务里。资金记录读取、FundRecordRef v1 与事件 fund_recorded.v1 带号。改动之前的资金记录没有号。没有在用的规则答 CONFIG_NOT_ACTIVE、两条以上答 BUSINESS_KEY_CONFLICT、号用完答 SEQUENCE_EXHAUSTED，执行人缺 number.issue 答 PERMISSION_DENIED（理由写明 number.issue），都在 /args/fund_record_id。准备阶段只判断 STL 自己的行（设计文件 3.8），判断不通过时不取号，由事务照旧判定与拒绝；事务会成功却没有准备好的号时重新准备，最多三次；准备阶段取的号是另一种单据的号时，是不变量被破坏，答内部错误。 列表读取（档案 V1.29，随拉取请求 #38 于 2026-12-16 进入 main，合并提交 30c52be）：GET /stl/fund_records（fund_record.list），按最后改动倒序，可按方向、种类、状态、对方、号码、起息日过滤，q 也匹配银行流水号；所有人是登记的人。列表不给余额（STL 不存余额，S5 计划 D-3；负责人 2026-12-16 知道，没有要求），金额是 *_minor 的最小单位整数文本，带 currency 与 minor_units。 S8-01：结汇可带 fx.forward_id，指明它交割的远期结汇合约（STL-INV-026）；不带时照旧。",
           "eventPayloads": {
             "FundRecorded": [
               "fund_record_id",
@@ -2801,7 +2802,7 @@
           ],
           "goPackage": "internal/contexts/stl/internal/domain/customercredit",
           "pythonSource": "—（Python 未实现）",
-          "notes": "先占用、后生效。超额或逾期超限时 credit.reserve 不直接失败，而是生成信用决定（CreditDecision，参照 SAP 的 documented credit decision），由具备相应金额权限的信用人员放行或拒绝；额度调整经额度申请按金额分级审批。额度来源记为内部评估或中信保买方信用限额（启用信保时取二者较低）。新客户默认额度为 0；信用政策可把单证控制下的出运后付款（如见提单副本付款、电放前收款）视为有担保。 占用金额：出运后到期且不受单证控制的付款阶段（单证控制的出运后付款在 credit_policy.documents_secured 时视为有担保，S5 D-5）；风险敞口＝未结应收＋各订单 max(0，有效或已使用占用－该订单已形成应收)（S5 D-4）；审批层级取审批人所持岗位模板对应的 credit_policy 层级（S5 D-6）。 S5R-D08：订单修订生效（OrderAmended）时，信用消费方在客户信用根一个事务内使当前修订恰有一个已消耗占用：新修订已有有效占用（含按 B4 预先作的占用与游离占用）则消耗它，游离占用大于需要时按需要量消耗、差额释放；否则把上一修订的已消耗占用按新修订的信用部分承接（来源 carried_over，金额不大于原占用时不再检查额度）；上一修订的已消耗占用以原因 superseded 释放。S5R-D22：敞口中不同币种的应收（含期初）按 POL fx_rate 中用途为 credit 的汇率折算，缺汇率答 FX_SCOPE_MISMATCH；B2b 按占用比例折算的做法改为同一规则。 列表读取（档案 V1.32，本机分支 ui/ui-reads-d，代码 174507e，与 ui/ui-reads-c 由主导者合并为 9d06d01，写入时不在 main；负责人 2026-12-21“做缺读取接口的那几个页面”）：GET /stl/customer_credits（customer_credit.list）向每个持有 stl.read 的人列出公司里每个由命令建出的客户信用根（行版本大于 0，同 customer_credit.get），按最新额度版本的发布时间倒序，没有版本的在后（评审之后：不按根的 updated_at，它随任何人的每一条信用命令改动）；一项给现在生效的额度、有没有调用者看得见的待决申请与 latest_published_at，不给敞口（STL 不存，S5 D-3；只在按 ID 读取里推出）。额度申请 GET /stl/credit_limit_requests 与第一次有的按 ID 读取 GET /stl/credit_limit_requests/{id}（看不见的与不存在的答同样的 NOT_FOUND）、占用 GET /stl/credit_reservations、信用决定 GET /stl/credit_decisions 各按自己的所有人（申请人、占用人、开立它的那次 credit.reserve 的执行人）的数据范围，按最后一次转变的时刻倒序（这些行不存 updated_at；不决定的第一次审批不移动位置），一项就是按 ID 读取的视图，state 在读页时判定（到期未用的是 expired）。credit_decisions/{id} 有了 200 响应 schema。迁移 stl/000014 只建索引。仍开着：客户信用列表每页给公司的全部根排序（2 万个约 10 ms，跨两张表，没有索引能用）。",
+          "notes": "先占用、后生效。超额或逾期超限时 credit.reserve 不直接失败，而是生成信用决定（CreditDecision，参照 SAP 的 documented credit decision），由具备相应金额权限的信用人员放行或拒绝；额度调整经额度申请按金额分级审批。额度来源记为内部评估或中信保买方信用限额（启用信保时取二者较低）。新客户默认额度为 0；信用政策可把单证控制下的出运后付款（如见提单副本付款、电放前收款）视为有担保。 占用金额：出运后到期且不受单证控制的付款阶段（单证控制的出运后付款在 credit_policy.documents_secured 时视为有担保，S5 D-5）；风险敞口＝未结应收＋各订单 max(0，有效或已使用占用－该订单已形成应收)（S5 D-4）；审批层级取审批人所持岗位模板对应的 credit_policy 层级（S5 D-6）。 S5R-D08：订单修订生效（OrderAmended）时，信用消费方在客户信用根一个事务内使当前修订恰有一个已消耗占用：新修订已有有效占用（含按 B4 预先作的占用与游离占用）则消耗它，游离占用大于需要时按需要量消耗、差额释放；否则把上一修订的已消耗占用按新修订的信用部分承接（来源 carried_over，金额不大于原占用时不再检查额度）；上一修订的已消耗占用以原因 superseded 释放。S5R-D22：敞口中不同币种的应收（含期初）按 POL fx_rate 中用途为 credit 的汇率折算，缺汇率答 FX_SCOPE_MISMATCH；B2b 按占用比例折算的做法改为同一规则。 列表读取（档案 V1.32，本机分支 ui/ui-reads-d，代码 174507e，与 ui/ui-reads-c 由主导者合并为 9d06d01，写入时不在 main；负责人 2026-12-21“做缺读取接口的那几个页面”）：GET /stl/customer_credits（customer_credit.list）向每个持有 stl.read 的人列出公司里每个由命令建出的客户信用根（行版本大于 0，同 customer_credit.get），按最新额度版本的发布时间倒序，没有版本的在后（评审之后：不按根的 updated_at，它随任何人的每一条信用命令改动）；一项给现在生效的额度、有没有调用者看得见的待决申请与 latest_published_at，不给敞口（STL 不存，S5 D-3；只在按 ID 读取里推出）。额度申请 GET /stl/credit_limit_requests 与第一次有的按 ID 读取 GET /stl/credit_limit_requests/{id}（看不见的与不存在的答同样的 NOT_FOUND）、占用 GET /stl/credit_reservations、信用决定 GET /stl/credit_decisions 各按自己的所有人（申请人、占用人、开立它的那次 credit.reserve 的执行人）的数据范围，按最后一次转变的时刻倒序（这些行不存 updated_at；不决定的第一次审批不移动位置），一项就是按 ID 读取的视图，state 在读页时判定（到期未用的是 expired）。credit_decisions/{id} 有了 200 响应 schema。迁移 stl/000014 只建索引。仍开着：客户信用列表每页给公司的全部根排序（2 万个约 10 ms，跨两张表，没有索引能用）。 S8-01：credit_limit.request 的来源 sinosure_buyer_limit 可带 insured_limit_id，指明它依据的买方信用限额（STL-INV-024）；在这个额度下的占用记下该限额与折算汇率，结转时照抄；不指明时请求哈希、判定与事件都照旧。",
           "eventPayloads": {
             "CreditLimitPublished": [
               "party_id",
@@ -2996,6 +2997,205 @@
               "vouchers"
             ]
           }
+        },
+        {
+          "id": "STL-AGG-CreditInsurancePolicy",
+          "name": "CreditInsurancePolicy",
+          "cn": "出口信用保险保单",
+          "root": "CreditInsurancePolicy",
+          "entities": [
+            "PolicyVersion"
+          ],
+          "valueObjects": [
+            "Insurer",
+            "PolicyTerms",
+            "InsuredPercent"
+          ],
+          "identity": "(tenant, company, policy_id)",
+          "concurrency": "保单根 FOR UPDATE；根版本等于版本数，版本只追加",
+          "invariants": [
+            "STL-INV-024"
+          ],
+          "commands": [
+            "credit_insurance.record_policy",
+            "credit_insurance.end_policy"
+          ],
+          "events": [
+            "CreditInsurancePolicyRecorded",
+            "CreditInsurancePolicyEnded"
+          ],
+          "goPackage": "internal/contexts/stl/internal/domain/insurance",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "S8-01（CN-M06）：短期出口信用保险的保单。保险人是 PTY 已确认的主体或一个名称；条款是有效期、商业风险与政治风险的赔付比例（0—100）、最高赔偿限额、出运后几天内申报、到期后几天内报损。最高赔偿限额与赔付比例只登记给人看，守卫不按它们判定。保单向公司里每个持有 stl.read 的人显示。保费是一笔费用（charge.record，受益对象是出运单），本聚合不记账。货物运输保险是 FUL 出运单证的事，与此无关。NOT VERIFIED：没有保险人或保单条款确认过这些规则，系统不向保险人发送任何内容。",
+          "eventPayloads": {
+            "CreditInsurancePolicyRecorded": [
+              "policy_id",
+              "policy_version",
+              "effective_from"
+            ],
+            "CreditInsurancePolicyEnded": [
+              "policy_id",
+              "policy_version",
+              "ended_from"
+            ]
+          }
+        },
+        {
+          "id": "STL-AGG-InsuredBuyerLimit",
+          "name": "InsuredBuyerLimit",
+          "cn": "买方信用限额",
+          "root": "InsuredBuyerLimit",
+          "entities": [
+            "BuyerLimitVersion",
+            "InsuredShipment"
+          ],
+          "valueObjects": [
+            "LimitTerms",
+            "PaymentMode",
+            "InsuredShare"
+          ],
+          "identity": "(tenant, company, insured_limit_id)",
+          "concurrency": "登记条款时先锁保单根、再锁限额根，均 FOR UPDATE；额度命令对两者 FOR SHARE；CreditInsuranceGuard v1 对保单 FOR SHARE、对限额 FOR NO KEY UPDATE，两张出运单先后裁决",
+          "invariants": [
+            "STL-INV-024",
+            "STL-INV-025"
+          ],
+          "commands": [
+            "credit_insurance.record_buyer_limit",
+            "credit_insurance.end_buyer_limit"
+          ],
+          "events": [
+            "InsuredBuyerLimitRecorded",
+            "InsuredBuyerLimitEnded"
+          ],
+          "goPackage": "internal/contexts/stl/internal/domain/insurance",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "S8-01：保险人在保单下给一个买方批准的限额：金额与币种、最长账期（天）、付款方式（open_account、documents_against_acceptance、documents_against_payment、letter_of_credit）、有效期、批复号与条件原文。付款方式与条件只登记给人看，守卫不按它们判定。credit_limit.request 的来源 sinosure_buyer_limit 可以指明它（STL-INV-024）；货物离开时 CreditInsuranceGuard v1（R45）按它判定，并由守卫函数写下 InsuredShipment（STL-INV-025）。计入限额的只有在这个限额下离开的货物：未投保的订单、别的限额下的订单与期初应收不计。降低限额不改变已发布的信用额度，由守卫在出运时拦截。所有人是首次登记的人：限额向公司里每个持有 stl.read 的人显示，限额下的出运明细与出运申报按所有人的数据范围显示。",
+          "eventPayloads": {
+            "InsuredBuyerLimitRecorded": [
+              "insured_limit_id",
+              "limit_version",
+              "policy_id",
+              "party_id",
+              "effective_from"
+            ],
+            "InsuredBuyerLimitEnded": [
+              "insured_limit_id",
+              "limit_version",
+              "policy_id",
+              "party_id",
+              "ended_from"
+            ]
+          }
+        },
+        {
+          "id": "STL-AGG-InsuranceDeclaration",
+          "name": "InsuranceDeclaration",
+          "cn": "出运申报（信用保险）",
+          "root": "InsuranceDeclaration",
+          "entities": [
+            "DeclarationVersion"
+          ],
+          "valueObjects": [
+            "DeclareBy",
+            "ReportBy"
+          ],
+          "identity": "(tenant, company, shipment_id)",
+          "concurrency": "申报根 FOR UPDATE；一张出运单一份，主键决定竞争",
+          "invariants": [
+            "STL-INV-025"
+          ],
+          "commands": [
+            "insurance_declaration.open",
+            "insurance_declaration.record",
+            "insurance_declaration.correct",
+            "insurance_declaration.dismiss"
+          ],
+          "events": [
+            "InsuranceDeclarationOpened",
+            "InsuranceDeclarationRecorded",
+            "InsuranceDeclarationCorrected",
+            "InsuranceDeclarationDismissed"
+          ],
+          "goPackage": "internal/contexts/stl/internal/domain/insurance",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "S8-01：每张在保赊销的出运单一份，标识就是出运单 ID，由收件箱消费方 stl.insurance_declaration 在 FUL ShipmentConfirmed 之后开立。登记申报日期（出运日到今天）、申报号、金额与凭据；申报金额不与出运时的赊销额比较，读取同时给出两者；更正是附理由的新版本；不需要申报的，由登记该限额版本以外的人附理由与凭据免除，免除后不变。读取列出对应结算单上已到期未付的赊销分期与每期的最后报损日；报损（可损通知）与索赔不在本聚合。",
+          "eventPayloads": {
+            "InsuranceDeclarationOpened": [
+              "shipment_id",
+              "order_id",
+              "insured_limit_id",
+              "policy_id",
+              "declare_by"
+            ],
+            "InsuranceDeclarationRecorded": [
+              "shipment_id",
+              "order_id",
+              "declaration_number",
+              "declared_on"
+            ],
+            "InsuranceDeclarationCorrected": [
+              "shipment_id",
+              "order_id",
+              "declaration_number",
+              "declared_on"
+            ],
+            "InsuranceDeclarationDismissed": [
+              "shipment_id",
+              "order_id"
+            ]
+          }
+        },
+        {
+          "id": "STL-AGG-FxForward",
+          "name": "FxForward",
+          "cn": "远期结汇合约",
+          "root": "FxForward",
+          "entities": [
+            "ForwardAssignment",
+            "ForwardCloseOut"
+          ],
+          "valueObjects": [
+            "ForwardBank",
+            "ContractRate",
+            "DeliveryWindow",
+            "HedgedOrder"
+          ],
+          "identity": "(tenant, company, forward_id)",
+          "concurrency": "合约根 FOR UPDATE；fund.record 先锁来源资金记录、再锁合约，两次交割争用余额时先后裁决；交割不改合约的根版本",
+          "invariants": [
+            "STL-INV-026",
+            "STL-INV-027"
+          ],
+          "commands": [
+            "fx_forward.record",
+            "fx_forward.assign_orders",
+            "fx_forward.close_out"
+          ],
+          "events": [
+            "FxForwardRecorded",
+            "FxForwardOrdersAssigned",
+            "FxForwardClosedOut"
+          ],
+          "goPackage": "internal/contexts/stl/internal/domain/fxforward",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "S8-01（CN-M06）：银行确认的远期结汇合约：卖出币种与金额、买入币种、合约汇率（一单位卖出币种值多少买入币种，与结汇的 bank_rate 同一格式与方向）、交易日、交割窗口（起止同一天即定日交割）、可选的套保订单与金额。银行是公司自己的银行账户（POL）或一个名称，同一银行的合约号唯一；条款不变。交割是指明合约的结汇（fund.record，kind=fx_conversion，fx.forward_id），冲销后还给合约。平仓的损益只作记录，不自动过账：银行扣收的是费用（charge.record）。读取给出每次交割与每张订单按合约汇率相对订单分析汇率、以及相对读取时指明的 POL fx_rate 修订的汇差（STL-INV-027）。NOT VERIFIED：没有银行确认过这些规则，系统不向银行发送任何内容。",
+          "eventPayloads": {
+            "FxForwardRecorded": [
+              "forward_id",
+              "contract_number",
+              "order_ids"
+            ],
+            "FxForwardOrdersAssigned": [
+              "forward_id",
+              "assignment_version",
+              "order_ids"
+            ],
+            "FxForwardClosedOut": [
+              "forward_id",
+              "seq"
+            ]
+          }
         }
       ],
       "policies": [
@@ -3004,7 +3204,8 @@
       ],
       "crossBoundary": [
         "消费 FUL（ShipmentLineRef v1）、PUR（PurchaseSettlementSource v1）、TRD（OrderCommercialSnapshot v1 与订单事件）、POL（ConfigGuard：credit_policy、汇率 credit／settlement 用途）、PTY、EVD、CNX；向 FUL 发布 PaymentConditionGuard v1，向 TRD 发布 CreditGuard v1，向 CNX 发布 FundRecordRef v1。",
-        "读取 CNX PurchaseInvoiceRef v1 派生应付复核标记 invoice_reversed（R55，S5R-D20）；读取 PTY TradingProfileRef v1 的许可付款人（R43，S5R-D21）。"
+        "读取 CNX PurchaseInvoiceRef v1 派生应付复核标记 invoice_reversed（R55，S5R-D20）；读取 PTY TradingProfileRef v1 的许可付款人（R43，S5R-D21）。",
+        "S8-01：向 FUL 发布 CreditInsuranceGuard v1（R45）；消费 FUL 的 ShipmentConfirmed，为在保赊销的出运单开立出运申报（R30）。"
       ],
       "consistency": "每命令只修改一个聚合：核销在资金记录根与目标根（按 ID 排序）FOR UPDATE 下写入新核销，余额由不可变分录派生；信用占用在信用根 FOR UPDATE 下串行。",
       "risks": [
@@ -6591,6 +6792,331 @@
       }
     },
     {
+      "id": "SM-STL-INSURANCE-POLICY",
+      "context": "STL",
+      "aggregate": "CreditInsurancePolicy",
+      "object": "CreditInsurancePolicy",
+      "states": [
+        "not_yet_valid",
+        "in_force",
+        "expired",
+        "ended"
+      ],
+      "initial": "not_yet_valid",
+      "terminal": [],
+      "transitions": [
+        {
+          "from": "not_yet_valid",
+          "command": "（生效时刻已到）",
+          "to": "in_force",
+          "guard": "按时间推出，不写入",
+          "actor": "system"
+        },
+        {
+          "from": "in_force",
+          "command": "credit_insurance.record_policy",
+          "to": "in_force",
+          "guard": "新条款自登记时刻或以后某一时刻起取代现行条款，附理由；此前离开的货物不重新判定",
+          "actor": "human"
+        },
+        {
+          "from": "in_force",
+          "command": "credit_insurance.end_policy",
+          "to": "ended",
+          "guard": "保险人终止，自通知写明的时刻起，附通知与理由",
+          "actor": "human"
+        },
+        {
+          "from": "in_force",
+          "command": "（有效期届满）",
+          "to": "expired",
+          "guard": "按时间推出，不写入",
+          "actor": "system"
+        },
+        {
+          "from": "expired",
+          "command": "credit_insurance.record_policy",
+          "to": "in_force",
+          "guard": "续期的条款",
+          "actor": "human"
+        },
+        {
+          "from": "ended",
+          "command": "credit_insurance.record_policy",
+          "to": "in_force",
+          "guard": "保险人重新批准的条款",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "not_yet_valid": [
+          0,
+          0
+        ],
+        "in_force": [
+          0,
+          1
+        ],
+        "expired": [
+          0,
+          2
+        ],
+        "ended": [
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": "SM-STL-INSURED-LIMIT",
+      "context": "STL",
+      "aggregate": "InsuredBuyerLimit",
+      "object": "InsuredBuyerLimit",
+      "states": [
+        "not_yet_valid",
+        "in_force",
+        "expired",
+        "ended"
+      ],
+      "initial": "not_yet_valid",
+      "terminal": [],
+      "transitions": [
+        {
+          "from": "not_yet_valid",
+          "command": "（生效时刻已到）",
+          "to": "in_force",
+          "guard": "按时间推出，不写入",
+          "actor": "system"
+        },
+        {
+          "from": "in_force",
+          "command": "credit_insurance.record_buyer_limit",
+          "to": "in_force",
+          "guard": "新条款自登记时刻或以后某一时刻起取代现行条款，附理由；此前离开的货物不重新判定；保单未终止、未到期",
+          "actor": "human"
+        },
+        {
+          "from": "in_force",
+          "command": "credit_insurance.end_buyer_limit",
+          "to": "ended",
+          "guard": "保险人终止，自通知写明的时刻起，附通知与理由",
+          "actor": "human"
+        },
+        {
+          "from": "in_force",
+          "command": "（有效期届满）",
+          "to": "expired",
+          "guard": "按时间推出，不写入",
+          "actor": "system"
+        },
+        {
+          "from": "expired",
+          "command": "credit_insurance.record_buyer_limit",
+          "to": "in_force",
+          "guard": "续期的条款",
+          "actor": "human"
+        },
+        {
+          "from": "ended",
+          "command": "credit_insurance.record_buyer_limit",
+          "to": "in_force",
+          "guard": "保险人重新批准的条款",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "not_yet_valid": [
+          0,
+          0
+        ],
+        "in_force": [
+          0,
+          1
+        ],
+        "expired": [
+          0,
+          2
+        ],
+        "ended": [
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": "SM-STL-INSURANCE-DECLARATION",
+      "context": "STL",
+      "aggregate": "InsuranceDeclaration",
+      "object": "InsuranceDeclaration",
+      "states": [
+        "open",
+        "overdue",
+        "declared",
+        "dismissed"
+      ],
+      "initial": "open",
+      "terminal": [
+        "dismissed"
+      ],
+      "transitions": [
+        {
+          "from": "open",
+          "command": "（最后申报日已过）",
+          "to": "overdue",
+          "guard": "按公司时区的日历日推出，不写入",
+          "actor": "system"
+        },
+        {
+          "from": "open",
+          "command": "insurance_declaration.record",
+          "to": "declared",
+          "guard": "申报日期、申报号、金额与凭据",
+          "actor": "human"
+        },
+        {
+          "from": "overdue",
+          "command": "insurance_declaration.record",
+          "to": "declared",
+          "guard": "同上；逾期仍可登记",
+          "actor": "human"
+        },
+        {
+          "from": "declared",
+          "command": "insurance_declaration.correct",
+          "to": "declared",
+          "guard": "附理由的新版本",
+          "actor": "human"
+        },
+        {
+          "from": "open",
+          "command": "insurance_declaration.dismiss",
+          "to": "dismissed",
+          "guard": "不需要申报：附理由与凭据，独立于登记该限额版本的人",
+          "actor": "human"
+        },
+        {
+          "from": "overdue",
+          "command": "insurance_declaration.dismiss",
+          "to": "dismissed",
+          "guard": "同上",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "open": [
+          0,
+          0
+        ],
+        "overdue": [
+          1,
+          0
+        ],
+        "declared": [
+          0,
+          1
+        ],
+        "dismissed": [
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": "SM-STL-FX-FORWARD",
+      "context": "STL",
+      "aggregate": "FxForward",
+      "object": "FxForward",
+      "states": [
+        "pending",
+        "deliverable",
+        "lapsed",
+        "delivered",
+        "closed_out"
+      ],
+      "initial": "pending",
+      "terminal": [],
+      "transitions": [
+        {
+          "from": "pending",
+          "command": "（交割窗口开始）",
+          "to": "deliverable",
+          "guard": "按公司时区的日历日推出，不写入",
+          "actor": "system"
+        },
+        {
+          "from": "deliverable",
+          "command": "fund.record",
+          "to": "deliverable",
+          "guard": "交割一部分：汇率、币种与起息日合于合约，金额不超过剩余",
+          "actor": "human"
+        },
+        {
+          "from": "deliverable",
+          "command": "fund.record",
+          "to": "delivered",
+          "guard": "交割剩余的全部",
+          "actor": "human"
+        },
+        {
+          "from": "deliverable",
+          "command": "（交割窗口结束）",
+          "to": "lapsed",
+          "guard": "仍有剩余；按时间推出，不写入",
+          "actor": "system"
+        },
+        {
+          "from": "pending",
+          "command": "fx_forward.close_out",
+          "to": "closed_out",
+          "guard": "剩余的全部与银行平仓；独立于登记人",
+          "actor": "human"
+        },
+        {
+          "from": "deliverable",
+          "command": "fx_forward.close_out",
+          "to": "closed_out",
+          "guard": "同上",
+          "actor": "human"
+        },
+        {
+          "from": "lapsed",
+          "command": "fx_forward.close_out",
+          "to": "closed_out",
+          "guard": "同上",
+          "actor": "human"
+        },
+        {
+          "from": "delivered",
+          "command": "fund.reverse",
+          "to": "deliverable",
+          "guard": "冲销的交割还给合约；窗口已过时为 lapsed",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "pending": [
+          0,
+          0
+        ],
+        "deliverable": [
+          0,
+          1
+        ],
+        "delivered": [
+          0,
+          2
+        ],
+        "lapsed": [
+          1,
+          1
+        ],
+        "closed_out": [
+          1,
+          2
+        ]
+      }
+    },
+    {
       "id": "SM-CNX-DECLARATION",
       "context": "CNX",
       "aggregate": "DeclarationCase",
@@ -9589,6 +10115,62 @@
       "status": "IMPLEMENTED（S7-08，2026-12-22；未经模拟评审与真人签核）"
     },
     {
+      "id": "STL-INV-024",
+      "context": "STL",
+      "aggregate": "InsuredBuyerLimit",
+      "rule": "信用保险保单与买方信用限额各由只追加的版本组成：条款自某一时刻起适用，不早于登记时刻，也不早于它的有效期；保险人的终止（撤销或降为零）自通知写明的时刻起，可以早于登记，已登记而未开始的续期条款一并终止。已离开的货物不重新判定。保单号、保险人与币种，限额所属的保单、客户与币种不变；一个客户在一份保单下的一个币种、一种付款方式只有一个限额。信用额度申请的来源 sinosure_buyer_limit 可以指明它依据的买方信用限额：客户与币种相同，额度开始时保单与限额都有效，金额不超过、到期不晚于额度有效期内适用的每一版已登记条款；申请时判定，发布时在裁决的事务里再判定。不指明时照旧。",
+      "enforcement": "领域守卫；credit_limit.request 与 credit_limit.publish 对保单与限额 FOR SHARE；触发器保证版本只追加、根版本等于版本数",
+      "positive": "批准额 100,000.00 USD 的限额支持 100,000.00 USD、同日到期的信用额度",
+      "negative": "多一分返回 INVALID_KNOWN_VALUE，晚一微秒到期返回 INVALID_KNOWN_VALUE，另一币种返回 FX_SCOPE_MISMATCH，另一客户的限额返回 REFERENCE_INVALID；申请之后限额被撤销，发布返回 INVALID_STATE；条款早于登记时刻返回 INVALID_KNOWN_VALUE；同一保单号返回 BUSINESS_KEY_CONFLICT",
+      "concurrency": "撤销与发布并发：撤销先提交则发布被拒；发布先提交则额度成立，出运由 CreditInsuranceGuard v1 拦截",
+      "errors": "REFERENCE_INVALID、FX_SCOPE_MISMATCH、INVALID_KNOWN_VALUE、INVALID_STATE、BUSINESS_KEY_CONFLICT、VERSION_CONFLICT",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-01，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "STL-INV-025",
+      "context": "STL",
+      "aggregate": "InsuredBuyerLimit",
+      "rule": "订单的信用占用按指明了买方信用限额的信用额度成立时，货物离开（shipment 范围的 commercial_release.evaluate 与 shipment.confirm）还须满足：保单与限额在那一时刻有效；订单每个赊销阶段的账期不长于批准的最长账期；在该限额下离开而未付的赊销额加上本次出运的赊销额不超过批准额，正好等于通过，多一分不通过。本次出运的赊销额由货物推出：FUL 给出的本单其他已确认出运与本次出运的应付价值，按付款计划的次序填入各阶段，超出计划的归最后一个阶段，取落在出运后或开票后到期阶段上的部分，减去这些阶段已付而尚未抵用的部分；与 settlement.confirm 给同一批货物排的分期逐分相同。占用视为有担保的单证控制阶段不算赊销。客户现行的信用额度指明另一限额时按那一限额判定，不指明任何限额时由公司自担、不判定。确认出运时在同一事务写下该额，此后只随核销变化。其余订单答 not_insured，一切照旧。付款条件例外不能代替：出路是新的买方信用限额、客户付款或另一个信用额度。每张这样离开的出运单开立一份出运申报，最后申报日是出运日加保单的申报天数，按公司时区的日历日。",
+      "enforcement": "守卫函数 brant_stl.guard_credit_insurance_v1（保单 FOR SHARE、限额 FOR NO KEY UPDATE），insured_shipment 只由它写入；收件箱消费方 stl.insurance_declaration",
+      "positive": "批准额下已有未付出运，再出运到正好等于批准额通过；限额撤销后登记新条款，出运通过；客户付款后同样的出运通过",
+      "negative": "多一分、账期长一天、限额或保单在订单生效与出运之间被终止，都返回 COMMERCIAL_RELEASE_BLOCKED 并写明限额、数字与阶段；登记限额的人免除申报返回 INDEPENDENT_REVIEW_REQUIRED",
+      "concurrency": "两张出运单争用最后的限额，在限额行锁上先后裁决，后到者被拒；同一确认事件投递两次只有一份申报",
+      "errors": "COMMERCIAL_RELEASE_BLOCKED、INDEPENDENT_REVIEW_REQUIRED、INVALID_STATE、INVALID_KNOWN_VALUE",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-01，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "STL-INV-026",
+      "context": "STL",
+      "aggregate": "FxForward",
+      "rule": "一份远期结汇合约的有效交割与平仓之和不超过它卖出的金额。交割是指明合约的结汇：银行汇率与合约汇率逐位相同，卖出与买入的币种相同，起息日按公司时区的日历日在交割窗口内，所得是卖出金额×合约汇率 HALF_UP 一次到买入币种的最小单位；冲销的结汇还给合约。平仓是剩余的全部，由登记人以外的人登记，附理由与凭据。合约条款不变；所套保的订单以卖出的币种成交，各单金额之和不超过合约金额，指明订单不改变订单的任何金额。",
+      "enforcement": "领域守卫；延迟约束触发器 brant_stl.check_fx_forward 与 check_fx_delivery 复核；合约根 FOR UPDATE",
+      "positive": "100,000.00 USD 的合约分两次交割，第二次正好是剩余",
+      "negative": "汇率差最后一位、起息日早一天或晚一天返回 INVALID_KNOWN_VALUE；另一币种返回 FX_SCOPE_MISMATCH；第三次交割或套保超额返回 FX_FORWARD_EXCEEDED；登记人自己平仓返回 INDEPENDENT_REVIEW_REQUIRED",
+      "concurrency": "两次交割争用剩余的金额，一次成功，另一次返回 FX_FORWARD_EXCEEDED",
+      "errors": "FX_FORWARD_EXCEEDED、INVALID_KNOWN_VALUE、FX_SCOPE_MISMATCH、BUSINESS_KEY_CONFLICT、PARTY_ENTITY_MISMATCH、INDEPENDENT_REVIEW_REQUIRED",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-01，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "STL-INV-027",
+      "context": "STL",
+      "aggregate": "FxForward",
+      "rule": "远期合约带来的汇差不另立算法：每张订单的汇差由订单经营结果的同一函数给出（STL-INV-011，S5R-D19），只取这份合约的有效交割，相对订单的分析汇率；收款全部在这份合约下结汇时与经营结果的汇差项逐分相同。读取时指明一个 POL fx_rate 修订的，相对它用同一函数再算一次。每次交割的汇差是它在各订单中的份额之和。订单经营结果取结汇的银行汇率，因此取的就是合约汇率。",
+      "enforcement": "领域函数 orderresult.Realised，读取时派生，不存",
+      "positive": "收款在合约下分两次结汇：合约读取的订单汇差等于订单经营结果的汇差；导出的过账指令以合约汇率的所得入账，借贷相等",
+      "negative": "参考汇率不是已发布的 fx_rate 返回 REFERENCE_INVALID，币种不符返回 FX_SCOPE_MISMATCH",
+      "concurrency": "—",
+      "errors": "REFERENCE_INVALID、FX_SCOPE_MISMATCH",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-01，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
       "id": "TSK-INV-005",
       "context": "TSK",
       "aggregate": "BusinessTask",
@@ -9700,6 +10282,7 @@
         "CNX 贸易合规 clear；需要时 export_license.allocate",
         "FUL commercial_release.evaluate（人工或 AI，S5R-D29）→ CommercialReleaseGranted",
         "FUL shipment.confirm → ShipmentConfirmed",
+        "STL insurance_declaration.open（系统，只为按买方信用限额赊销的出运单，S8-01）→ insurance_declaration.record（人工）",
         "FUL document_release.record（正本提单或电放）→ DocumentsReleased"
       ],
       "failureMode": "任一守卫不满足进入等待；例外须授权人工批准并绑定规则与金额。重新评估中的 blocked 合规结论在新决定前仍阻止（S5R-D10）。",
@@ -11148,6 +11731,16 @@
     "gl_export.discard",
     "gl_export.release",
     "gl_export.record_posted",
+    "credit_insurance.record_policy",
+    "credit_insurance.end_policy",
+    "credit_insurance.record_buyer_limit",
+    "credit_insurance.end_buyer_limit",
+    "insurance_declaration.record",
+    "insurance_declaration.correct",
+    "insurance_declaration.dismiss",
+    "fx_forward.record",
+    "fx_forward.assign_orders",
+    "fx_forward.close_out",
     "declaration_profile.discard_draft",
     "tax_refund_case.rebind_policy",
     "order.prepare_partial",
@@ -11175,6 +11768,7 @@
     "quote.risk_hold.register": "system",
     "order.risk.record": "system",
     "formal_file.register": "system",
-    "mail_account.open": "system"
+    "mail_account.open": "system",
+    "insurance_declaration.open": "system"
   }
 }

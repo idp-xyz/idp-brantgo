@@ -51,33 +51,34 @@ func InsertFund(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, f *
 	t, c := ts(sc)
 	var soldCur *string
 	var soldUnits *int16
-	var sold, rate, fee *string
+	var sold, rate, fee, forward *string
 	if x := f.FX; x != nil {
 		code, units, s, r, e := x.Sold.Currency().Code(), int16(x.Sold.Currency().MinorUnits()), x.Sold.MinorString(), x.Rate.String(), x.Fee.MinorString()
-		soldCur, soldUnits, sold, rate, fee = &code, &units, &s, &r, &e
+		soldCur, soldUnits, sold, rate, fee, forward = &code, &units, &s, &r, &e, nullable(x.ForwardID)
 	}
 	kind, id, epoch, at := fact(f.Recorded)
 	_, err := exec.Exec(ctx, `INSERT INTO brant_stl.fund_record (tenant_id, company_id, fund_record_id, kind, direction, status, version,
 		counterparty_id, currency, minor_units, currency_revision, bank_account_id, bank_account_revision, received_minor, remitted_minor,
 		bank_charges_minor, value_date, bank_reference, evidence_ids, source_fund_record_id, sold_currency, sold_minor_units, sold_minor, bank_rate,
-		fee_minor, owner_actor_id, owner_team_id, recorded_by_kind, recorded_by_id, record_epoch, recorded_at, updated_at, number)
+		fee_minor, owner_actor_id, owner_team_id, recorded_by_kind, recorded_by_id, record_epoch, recorded_at, updated_at, number, fx_forward_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::text::numeric, $15::text::numeric, $16::text::numeric, $17, $18, $19,
-		$20, $21, $22, $23::text::numeric, $24::text::numeric, $25::text::numeric, $26, $27, $28, $29, $30, $31, $31, $32)`,
+		$20, $21, $22, $23::text::numeric, $24::text::numeric, $25::text::numeric, $26, $27, $28, $29, $30, $31, $31, $32, $33)`,
 		t, c, f.ID, f.Kind, f.Direction, f.Status, f.Version, nullable(f.CounterpartyID), f.Currency().Code(), int16(f.Currency().MinorUnits()),
 		f.CurrencyRevision, f.BankAccountID, f.BankAccountRevision, f.Received.MinorString(), f.Remitted.MinorString(), f.BankCharges.MinorString(),
 		kernel.Instant(f.ValueDate), f.BankReference, f.EvidenceIDs, nullable(f.SourceID), soldCur, soldUnits, sold, rate, fee, f.OwnerActor,
-		team(f.OwnerTeam), kind, id, epoch, at, nullable(f.Number))
+		team(f.OwnerTeam), kind, id, epoch, at, nullable(f.Number), forward)
 	return err
 }
 
 const fundColumns = `fund_record_id, kind, direction, status, version, coalesce(counterparty_id, ''), currency, minor_units, currency_revision,
 	bank_account_id, bank_account_revision, received_minor::text, remitted_minor::text, bank_charges_minor::text, value_date, bank_reference,
 	evidence_ids, coalesce(source_fund_record_id, ''), sold_currency, sold_minor_units, sold_minor::text, bank_rate::text, fee_minor::text,
-	owner_actor_id, coalesce(owner_team_id, ''), recorded_by_kind, recorded_by_id, record_epoch, recorded_at, coalesce(number, '')`
+	owner_actor_id, coalesce(owner_team_id, ''), recorded_by_kind, recorded_by_id, record_epoch, recorded_at, coalesce(number, ''),
+	coalesce(fx_forward_id, '')`
 
 func scanFund(row pgx.Row) (*fr.FundRecord, error) {
 	var f fr.FundRecord
-	var code, received, remitted, charges, rKind, rID string
+	var code, received, remitted, charges, rKind, rID, forward string
 	var units int16
 	var soldCur, sold, rate, fee *string
 	var soldUnits *int16
@@ -85,7 +86,7 @@ func scanFund(row pgx.Row) (*fr.FundRecord, error) {
 	var at time.Time
 	err := row.Scan(&f.ID, &f.Kind, &f.Direction, &f.Status, &f.Version, &f.CounterpartyID, &code, &units, &f.CurrencyRevision, &f.BankAccountID,
 		&f.BankAccountRevision, &received, &remitted, &charges, &f.ValueDate, &f.BankReference, &f.EvidenceIDs, &f.SourceID, &soldCur, &soldUnits,
-		&sold, &rate, &fee, &f.OwnerActor, &f.OwnerTeam, &rKind, &rID, &epoch, &at, &f.Number)
+		&sold, &rate, &fee, &f.OwnerActor, &f.OwnerTeam, &rKind, &rID, &epoch, &at, &f.Number, &forward)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -111,7 +112,7 @@ func scanFund(row pgx.Row) (*fr.FundRecord, error) {
 		if err != nil {
 			return nil, err
 		}
-		x := &fr.FX{}
+		x := &fr.FX{ForwardID: forward}
 		if x.Sold, err = money(sc, *sold); err != nil {
 			return nil, err
 		}

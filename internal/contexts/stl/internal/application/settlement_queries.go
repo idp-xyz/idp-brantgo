@@ -414,7 +414,8 @@ func (s Service) GetOrderSettlement(ctx context.Context, orderID string) (api.Or
 			}
 			v.Payables = append(v.Payables, b)
 		}
-		return nil
+		v.Forwards, err = orderForwards(ctx, exec, orderID, d, now)
+		return err
 	})
 	return v, err
 }

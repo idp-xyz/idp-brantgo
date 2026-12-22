@@ -461,6 +461,8 @@ var readTextQuery = map[string][]struct {
 	// timestamp; now by default).
 	"/api/brant/v1/cnx/programme_lists/{id}/trade_compliance": {{"version", false, nil}},
 	"/api/brant/v1/pty/screenings/due":                        {{"at", false, nil}},
+	// The exchange rate revision a forward exchange contract is compared with (S8-01), with reference_rate_revision.
+	stlForwards + "/{id}": {{"reference_rate_id", false, nil}},
 }
 
 // readRequiredQuery names the required positive integer query parameters of a read.
@@ -480,6 +482,7 @@ var readQuery = map[string][]string{
 	mailDocuments:                                  {"object_revision"},
 	// A revision of the screening_regulation (0 or absent: every revision).
 	"/api/brant/v1/cnx/regulations/{id}/trade_compliance": {"revision"},
+	stlForwards + "/{id}": {"reference_rate_revision"},
 }
 
 func commandResponses() map[string]any {
@@ -600,6 +603,10 @@ var apiViews = map[string]reflect.Type{
 	stlLimitRequests + "/{id}":             reflect.TypeFor[stlapi.LimitRequestDetail](),
 	"/api/brant/v1/stl/orders/{id}/result": reflect.TypeFor[stlapi.OrderResultView](),
 	stlGLExports + "/{id}":                 reflect.TypeFor[stlapi.GLExportView](),
+	stlPolicies + "/{id}":                  reflect.TypeFor[stlapi.InsurancePolicyView](), // S8-01
+	stlBuyerLimits + "/{id}":               reflect.TypeFor[stlapi.BuyerLimitView](),
+	stlDeclarations + "/{id}":              reflect.TypeFor[stlapi.DeclarationView](),
+	stlForwards + "/{id}":                  reflect.TypeFor[stlapi.FXForwardView](),
 	// The reads by ID of CNX's page 报关.
 	cnxDeclarations + "/{id}": reflect.TypeFor[cnxapi.DeclarationView](),
 	cnxBundles + "/{id}":      reflect.TypeFor[cnxapi.BundleView](),
