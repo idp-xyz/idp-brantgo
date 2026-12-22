@@ -203,6 +203,10 @@ func (q *trdWorld) orderBinding(id string) trdapi.OrderBinding {
 // due after shipment is made from the start.
 var paymentPlans sync.Map // *testing.T → *polapi.PaymentTerms
 
+// incoterms holds, per test, the Incoterm the trade terms of its worlds state in place of FCA; a test
+// stores it before it builds its world.
+var incoterms sync.Map // *testing.T → string
+
 // newCreditOrderWorld is the order world on payment terms of 30 % on order confirmation and 70 %
 // 30 days after shipment (BRC-001's plan: 288.00 + 672.00 of the world's 960.00), the second stage
 // under release control control ("" or documents, D-5).

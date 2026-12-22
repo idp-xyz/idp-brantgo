@@ -8,6 +8,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/adapters/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/consolidation"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipment"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
@@ -457,6 +458,9 @@ func (s Service) prepareShipment(ctx context.Context, cmd api.PrepareShipment) (
 // them), and every record of an apparel shipment, is judged by the industry plugin's
 // packing.validate.v1 (packing_apparel.go); before the transaction the command then reads the
 // style of the assortment and the container specification (facts).
+//
+// S7-05: the actual packing of a shipment in a loaded consolidation, recorded again, opens a review of the
+// consolidation, which it locks after the shipment (consolidation.go).
 type packCommand struct {
 	s        Service
 	kind     string
@@ -466,6 +470,7 @@ type packCommand struct {
 	evidence []string
 	sources  map[string]bool
 	existing *shipment.Shipment
+	in       *consolidation.Consolidation
 	apparel  api.ApparelPacking
 	stated   []api.Package
 	facts    apparelFacts
@@ -484,8 +489,12 @@ func (h *packCommand) Prepare(ctx context.Context) error {
 }
 
 func (h *packCommand) Lock(ctx context.Context, exec bentopg.Executor) error {
+	h.in = nil
 	var err error
-	h.existing, err = postgres.LoadShipment(ctx, exec, scope(ctx), h.id, postgres.ForUpdate)
+	if h.existing, err = postgres.LoadShipment(ctx, exec, scope(ctx), h.id, postgres.ForUpdate); err != nil || h.kind != shipment.KindActual {
+		return err
+	}
+	h.in, err = postgres.LoadStanding(ctx, exec, scope(ctx), h.id, postgres.ForUpdate)
 	return err
 }
 
@@ -508,6 +517,11 @@ func (h *packCommand) Apply(ctx context.Context, exec bentopg.Executor, d author
 	}
 	if err = postgres.InsertPacking(ctx, exec, scope(ctx), s, rec, from); err != nil {
 		return action.Outcome{}, conflict(err)
+	}
+	if h.in != nil && h.in.Status == consolidation.Loaded {
+		if err = reviewConsolidation(ctx, exec, h.in, s.ID, s.Order.OrderID, s.Order.OrderRevision, consolidation.CausePackingRecordedAgain, act); err != nil {
+			return action.Outcome{}, err
+		}
 	}
 	return action.Outcome{ObjectID: s.ID, RowVersion: s.RowVersion, Status: s.Status}, nil
 }
@@ -562,16 +576,22 @@ func (s Service) RecordPacking(ctx context.Context, cmd api.RecordPacking) (api.
 }
 
 // cancelCommand runs shipment.cancel: it locks the shipment and cancels it (SM-FUL-SHIPMENT
-// prepared → cancelled).
+// prepared → cancelled). S7-05: it then opens a review of the consolidation the shipment is in, which it
+// locks after the shipment.
 type cancelCommand struct {
 	s        Service
 	cmd      api.CancelShipment
 	existing *shipment.Shipment
+	in       *consolidation.Consolidation
 }
 
 func (h *cancelCommand) Lock(ctx context.Context, exec bentopg.Executor) error {
+	h.in = nil
 	var err error
-	h.existing, err = postgres.LoadShipment(ctx, exec, scope(ctx), h.cmd.ShipmentID, postgres.ForUpdate)
+	if h.existing, err = postgres.LoadShipment(ctx, exec, scope(ctx), h.cmd.ShipmentID, postgres.ForUpdate); err != nil {
+		return err
+	}
+	h.in, err = postgres.LoadStanding(ctx, exec, scope(ctx), h.cmd.ShipmentID, postgres.ForUpdate)
 	return err
 }
 
@@ -581,11 +601,17 @@ func (h *cancelCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 		return action.Outcome{}, kernel.Reject(kernel.CodeNotFound, "/args/shipment_id", "")
 	}
 	from := s.RowVersion
-	if err := s.Cancel(h.cmd.ExpectedVersion, h.cmd.Reason, shipment.Act{By: d.Actor, Epoch: d.Epoch, At: h.s.Clock.Now()}); err != nil {
+	act := shipment.Act{By: d.Actor, Epoch: d.Epoch, At: h.s.Clock.Now()}
+	if err := s.Cancel(h.cmd.ExpectedVersion, h.cmd.Reason, act); err != nil {
 		return action.Outcome{}, err
 	}
 	if err := postgres.CancelShipment(ctx, exec, scope(ctx), s, from); err != nil {
 		return action.Outcome{}, conflict(err)
+	}
+	if h.in != nil {
+		if err := reviewConsolidation(ctx, exec, h.in, s.ID, s.Order.OrderID, s.Order.OrderRevision, consolidation.CauseShipmentCancelled, act); err != nil {
+			return action.Outcome{}, err
+		}
 	}
 	return action.Outcome{ObjectID: s.ID, RowVersion: s.RowVersion, Status: s.Status}, nil
 }

@@ -37,7 +37,11 @@ func (s Service) GetShipment(ctx context.Context, id string) (api.ShipmentView, 
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
 		v = shipmentView(sh)
-		return nil
+		c, err := postgres.LoadStanding(ctx, exec, scope(ctx), id, postgres.NoLock)
+		if c != nil {
+			v.Consolidation = &api.ShipmentConsolidation{ConsolidationID: c.ID, Status: c.Status, RowVersion: c.RowVersion, ReviewOpen: c.OpenReview() != nil}
+		}
+		return err
 	})
 	return v, err
 }

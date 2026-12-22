@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"time"
 
@@ -27,7 +28,14 @@ import (
 //	                     orders by amount, quantity or weight — weights with a data basis, none negative, their sum
 //	                     above zero (ALLOCATION_INVALID), by the largest remainder in minor units, ties by line ID, a
 //	                     negative charge on its absolute value then signed (STL-INV-010). The newest allocation
-//	                     counts; allocations are kept.
+//	                     counts; allocations are kept. With consolidation (S7-05, STL-INV-018) nobody states a
+//	                     weight: a charge of a container several shipments shared is split over them by what was
+//	                     measured of each when it was loaded (FUL ConsolidationLoadRef v1) — volume_cbm,
+//	                     gross_weight_kg, cartons or pieces — by the same rule. The charge benefits exactly the
+//	                     shipments of the consolidation: each by itself or through its order, and nothing else
+//	                     (INVALID_KNOWN_VALUE); pieces need one unit in the whole container (INVALID_KNOWN_VALUE);
+//	                     no review of the consolidation is open (INVALID_STATE); FUL shows it to the actor, loaded
+//	                     (REFERENCE_INVALID). The allocation keeps the consolidation, its version and the measure.
 //	order_result.review  human or AI (treasury): open → reviewed, recording the figures and close conditions as they
 //	                     stand (expected_version 0 for an order without a result yet).
 //	order_result.close   human only (treasury): reviewed → settled when every close condition holds (STL-INV-011):
@@ -52,7 +60,8 @@ import (
 // shipment_id}], fee_category {kind, id, revision}, currency {kind, id, revision}, conversion {kind, fx_rate},
 // amount, occurred_on, analysis_on, basis, evidence_ids}; charge.confirm {charge_id, expected_version,
 // evidence_ids, reason}; charge.allocate {charge_id, expected_version, basis, data_basis, evidence_ids, lines
-// [{line_id, target {kind, order_id, shipment_id}, weight}]}; order_result.review {order_id, expected_version,
+// [{line_id, target {kind, order_id, shipment_id}, weight}]}, or {charge_id, expected_version, evidence_ids,
+// consolidation {consolidation_id, measure}}; order_result.review {order_id, expected_version,
 // note}; order_result.close {order_id, expected_version, reason}; order_result.reopen {order_id, expected_version,
 // reason, evidence_ids}.
 const (
@@ -79,6 +88,11 @@ const (
 	AllocationByAmount       = "amount"
 	AllocationByQuantity     = "quantity"
 	AllocationByWeight       = "weight"
+	AllocationByVolume       = "volume" // the basis of an allocation by measured volume; no stated one has it
+	MeasureVolume            = "volume_cbm"
+	MeasureGrossWeight       = "gross_weight_kg"
+	MeasureCartons           = "cartons"
+	MeasurePieces            = "pieces"
 	ConversionSameCurrency   = "same_currency"
 	ConversionOrderAnalysis  = "order_analysis"
 	ConversionFXRate         = "fx_rate"
@@ -109,6 +123,10 @@ const (
 	maxReference       = 128
 	dateLayout         = "2006-01-02"
 )
+
+// AllocationMeasures are what charge.allocate splits the charge of a consolidation by (S7-05), of each of its
+// shipments as it was measured.
+var AllocationMeasures = []string{MeasureVolume, MeasureGrossWeight, MeasureCartons, MeasurePieces}
 
 // ChargeSource is where a charge comes from: Kind supplier_bill or logistics_offer of PartyID (PTY) with its
 // Reference (a bill or offer number, 1–128 characters), or internal (no party; a reference optional).
@@ -176,8 +194,17 @@ type AllocationLine struct {
 	Weight string
 }
 
+// AllocationConsolidation has charge.allocate split a charge over the shipments of loaded consolidation
+// ConsolidationID (FUL) by Measure.
+type AllocationConsolidation struct {
+	ConsolidationID string
+	Measure         string `enum:"volume_cbm,gross_weight_kg,cartons,pieces"`
+}
+
 // AllocateCharge allocates charge ChargeID at ExpectedVersion by Basis (amount, quantity or weight) over Lines (1
-// to 200), the weights resting on DataBasis (1–1000 characters) and EvidenceIDs (0 to 20). Human or AI.
+// to 200), the weights resting on DataBasis (1–1000 characters) and EvidenceIDs (0 to 20) — or by what
+// Consolidation measured, which Basis, DataBasis and Lines follow from: they are absent then. Consolidation is left
+// out of the request hash while absent. Human or AI.
 type AllocateCharge struct {
 	IdempotencyKey  string
 	ChargeID        string
@@ -186,6 +213,7 @@ type AllocateCharge struct {
 	DataBasis       string
 	EvidenceIDs     []string
 	Lines           []AllocationLine
+	Consolidation   *AllocationConsolidation `json:",omitempty"`
 }
 
 // ReviewOrderResult reviews the result of order OrderID at ExpectedVersion (0 when it has none yet) with an
@@ -386,6 +414,11 @@ func (c AllocateCharge) Validate() error {
 		return schema("/args/charge_id")
 	case !versionOK(c.ExpectedVersion):
 		return schema("/args/expected_version")
+	}
+	if x := c.Consolidation; x != nil {
+		return c.validateMeasured(*x)
+	}
+	switch {
 	case c.Basis != AllocationByAmount && c.Basis != AllocationByQuantity && c.Basis != AllocationByWeight:
 		return schema("/args/basis")
 	case !Reason(c.DataBasis):
@@ -409,6 +442,25 @@ func (c AllocateCharge) Validate() error {
 		}
 	}
 	return nil
+}
+
+func (c AllocateCharge) validateMeasured(x AllocationConsolidation) error {
+	derived := func(path string) error {
+		return kernel.Reject(kernel.CodeSchemaInvalid, path, "What the consolidation measured decides it: leave it out, or leave out consolidation")
+	}
+	switch {
+	case !kernel.ValidIdentifier(x.ConsolidationID):
+		return schema("/args/consolidation/consolidation_id")
+	case !slices.Contains(AllocationMeasures, x.Measure):
+		return schema("/args/consolidation/measure")
+	case c.Basis != "":
+		return derived("/args/basis")
+	case c.DataBasis != "":
+		return derived("/args/data_basis")
+	case c.Lines != nil:
+		return derived("/args/lines")
+	}
+	return evidence(c.EvidenceIDs, "/args/evidence_ids", 0)
 }
 
 // Validate checks the closed contract.
@@ -505,13 +557,23 @@ type ChargeConversionView struct {
 	To         string
 }
 
-// ChargeAllocationView is an allocation of a charge: the charge version it moved the charge to, basis, data basis,
-// evidence, amount, whether it is the one that counts, its lines and who allocated it.
+// AllocationConsolidationView is what an allocation by a consolidation was split by: the consolidation at Version
+// and the measure.
+type AllocationConsolidationView struct {
+	ConsolidationID string
+	Version         int64
+	Measure         string `enum:"volume_cbm,gross_weight_kg,cartons,pieces"`
+}
+
+// ChargeAllocationView is an allocation of a charge: the charge version it moved the charge to, basis (amount,
+// quantity, weight, or volume by a consolidation), data basis, the consolidation it was split by (nil when its
+// weights were stated), evidence, amount, whether it is the one that counts, its lines and who allocated it.
 type ChargeAllocationView struct {
 	Seq           int
 	ChargeVersion int64
 	Basis         string
 	DataBasis     string
+	Consolidation *AllocationConsolidationView
 	EvidenceIDs   []string
 	AmountMinor   string
 	Current       bool

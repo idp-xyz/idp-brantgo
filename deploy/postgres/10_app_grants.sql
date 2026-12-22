@@ -629,6 +629,20 @@ GRANT UPDATE (disposition, disposition_shipment_id, disposition_revision, dispos
 -- a packing record are inserted with it and never change (trigger); nothing is deleted.
 GRANT SELECT, INSERT ON brant_ful.packing_assortment_rule TO brant_app;
 
+-- FUL container consolidations (S7-05): a consolidation moves by its plan, loading, reviews and
+-- cancellation, a member by what was measured of it and by leaving, a review by its end, each once
+-- (triggers); nothing is deleted. FOR UPDATE on consolidations needs the column grants.
+GRANT SELECT, INSERT ON brant_ful.container_consolidation, brant_ful.container_consolidation_member,
+    brant_ful.container_consolidation_review TO brant_app;
+GRANT UPDATE (status, row_version, customer_id, document_profile, container_type, container_spec_id, container_spec_revision,
+              container_spec_hash, net_volume_cbm, payload_kg, note, revised_by_kind, revised_by_id, revise_epoch, revised_at, container_no,
+              seal_no, loaded_at, load_evidence_ids, load_recorded_by_kind, load_recorded_by_id, load_record_epoch, load_recorded_at,
+              cancelled_by_kind, cancelled_by_id, cancel_epoch, cancelled_at, cancel_reason) ON brant_ful.container_consolidation TO brant_app;
+GRANT UPDATE (left_version, packing_seq, volume_cbm, gross_weight_kg, net_weight_kg, carton_count, pieces, unit_id)
+    ON brant_ful.container_consolidation_member TO brant_app;
+GRANT UPDATE (status, disposition, reason, settled_by_kind, settled_by_id, settle_epoch, settled_at)
+    ON brant_ful.container_consolidation_review TO brant_app;
+
 -- CLM claims (S6-03): a claim is inserted open and moves only its version, and once to closed
 -- (trigger); returns and remedies are only inserted; the shipment-line lock row is only inserted
 -- and locked FOR UPDATE (the column grant); nothing is deleted. The claim commands call no guard

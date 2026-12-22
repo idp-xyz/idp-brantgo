@@ -8,7 +8,9 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/adapters/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/consolidation"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/fulfilment"
+	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipment"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -28,6 +30,10 @@ import (
 // shipment.prepare, packing.plan, packing.record_actual, booking.record, shipment_document.prepare
 // and commercial_release.evaluate; it locks the fulfilment root, then the review, then the authority
 // guard, and reads the shipments it names without a lock.
+//
+// S7-05: a stale prepared shipment that is in a consolidation opens a review of that as well, in the same
+// transaction. shipment_review.open then locks such shipments FOR SHARE and their consolidations FOR
+// UPDATE, after the reviews and before the authority guard (consolidation.go).
 
 var reviewCmds = []string{api.CommandOpenShipmentReview, api.CommandSettleShipmentReview}
 
@@ -223,16 +229,33 @@ func (s Service) ReviewOrderChange(ctx context.Context, exec bentopg.Executor, e
 }
 
 // openReview runs shipment_review.open with what ReviewOrderChange decided in the same transaction,
-// after it locked the order's fulfilment root and reviews: Lock has nothing left to lock, and Apply
-// writes the review and the supersessions.
+// after it locked the order's fulfilment root and reviews: Lock locks the consolidations the stale
+// shipments are in, and Apply writes the review, the supersessions and the reviews of those
+// consolidations.
 type openReview struct {
-	s          Service
-	change     fulfilment.Change
-	items      []fulfilment.Item
-	superseded []*fulfilment.Review
+	s              Service
+	change         fulfilment.Change
+	items          []fulfilment.Item
+	superseded     []*fulfilment.Review
+	consolidations []*consolidation.Consolidation
 }
 
-func (h *openReview) Lock(context.Context, bentopg.Executor) error { return nil }
+// stale are the shipments the change leaves stale.
+func (h *openReview) stale() []string {
+	var ids []string
+	for _, it := range h.items {
+		if it.Facts.Kind == fulfilment.ItemShipment {
+			ids = append(ids, it.Facts.ShipmentID)
+		}
+	}
+	return ids
+}
+
+func (h *openReview) Lock(ctx context.Context, exec bentopg.Executor) error {
+	var err error
+	h.consolidations, err = lockConsolidationsOf(ctx, exec, h.stale())
+	return err
+}
 
 func (h *openReview) Apply(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 	sc := scope(ctx)
@@ -245,6 +268,17 @@ func (h *openReview) Apply(ctx context.Context, exec bentopg.Executor, d authori
 		old.Supersede(r.ID, now)
 		if err := postgres.SupersedeReview(ctx, exec, sc, old); err != nil {
 			return action.Outcome{}, err
+		}
+	}
+	for _, c := range h.consolidations {
+		for _, id := range h.stale() {
+			if !c.Holds(id) {
+				continue
+			}
+			if err := reviewConsolidation(ctx, exec, c, id, h.change.OrderID, h.change.Revision, h.change.Cause,
+				shipment.Act{By: d.Actor, Epoch: d.Epoch, At: now}); err != nil {
+				return action.Outcome{}, err
+			}
 		}
 	}
 	return action.Outcome{ObjectID: r.ID, RowVersion: r.RowVersion, Status: r.Status}, nil

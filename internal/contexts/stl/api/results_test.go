@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"testing"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -66,7 +67,7 @@ func TestChargeAndOrderResultContracts(t *testing.T) {
 	if err := alloc.Validate(); err != nil {
 		t.Fatalf("a negative weight is the rules' refusal, not the contract's: %v", err)
 	}
-	alloc.Basis = "volume"
+	alloc.Basis = AllocationByVolume
 	want(t, "basis", alloc.Validate(), "/args/basis")
 	if err := (ReviewOrderResult{IdempotencyKey: "k", OrderID: "order.1"}).Validate(); err != nil {
 		t.Fatalf("a first review: %v", err)
@@ -80,5 +81,45 @@ func want(t *testing.T, name string, err error, path string) {
 	rej, ok := kernel.AsRejection(err)
 	if !ok || rej.Code != kernel.CodeSchemaInvalid || rej.Fields[0].Path != path {
 		t.Fatalf("%s: want SCHEMA_INVALID at %s, got %v", name, path, err)
+	}
+}
+
+// charge.allocate by a consolidation (S7-05): it names the consolidation and one of the four measures; the basis, the
+// data basis and the lines follow from them and are refused beside it, even as an empty list. A stated allocation
+// is asked, and hashed, as it was before there were consolidations.
+func TestAllocateByAConsolidationContract(t *testing.T) {
+	measured := func(measure string) AllocateCharge {
+		return AllocateCharge{IdempotencyKey: "k", ChargeID: "freight.sa", ExpectedVersion: 3, EvidenceIDs: []string{"bill.1"},
+			Consolidation: &AllocationConsolidation{ConsolidationID: "ccn.1", Measure: measure}}
+	}
+	for _, m := range []string{"volume_cbm", "gross_weight_kg", "cartons", "pieces"} {
+		if err := measured(m).Validate(); err != nil {
+			t.Errorf("by %s: %v", m, err)
+		}
+	}
+	for name, x := range map[string]struct {
+		mutate func(c *AllocateCharge)
+		path   string
+	}{
+		"key":              {func(c *AllocateCharge) { c.IdempotencyKey = "" }, "/idempotency_key"},
+		"charge":           {func(c *AllocateCharge) { c.ChargeID = "" }, "/args/charge_id"},
+		"version":          {func(c *AllocateCharge) { c.ExpectedVersion = 0 }, "/args/expected_version"},
+		"no consolidation": {func(c *AllocateCharge) { c.Consolidation.ConsolidationID = "" }, "/args/consolidation/consolidation_id"},
+		"no measure":       {func(c *AllocateCharge) { c.Consolidation.Measure = "" }, "/args/consolidation/measure"},
+		"net weight":       {func(c *AllocateCharge) { c.Consolidation.Measure = "net_weight_kg" }, "/args/consolidation/measure"},
+		"a basis too":      {func(c *AllocateCharge) { c.Basis = AllocationByWeight }, "/args/basis"},
+		"a data basis too": {func(c *AllocateCharge) { c.DataBasis = "B/L" }, "/args/data_basis"},
+		"lines too":        {func(c *AllocateCharge) { c.Lines = []AllocationLine{} }, "/args/lines"},
+		"evidence twice":   {func(c *AllocateCharge) { c.EvidenceIDs = []string{"bill.1", "bill.1"} }, "/args/evidence_ids/1"},
+	} {
+		c := measured(MeasureVolume)
+		x.mutate(&c)
+		want(t, name, c.Validate(), x.path)
+	}
+	stated, err := json.Marshal(AllocateCharge{ChargeID: "freight.sa", Basis: AllocationByQuantity, DataBasis: "FUL 60 / 40",
+		Lines: []AllocationLine{{LineID: "A", Target: ChargeTarget{Kind: ChargeTargetOrder, OrderID: "o"}, Weight: "1"}}})
+	if err != nil || string(stated) != `{"IdempotencyKey":"","ChargeID":"freight.sa","ExpectedVersion":0,"Basis":"quantity","DataBasis":"FUL 60 / 40",`+
+		`"EvidenceIDs":null,"Lines":[{"LineID":"A","Target":{"Kind":"order","OrderID":"o","ShipmentID":""},"Weight":"1"}]}` {
+		t.Errorf("the request a stated allocation is hashed by: %s %v", stated, err)
 	}
 }

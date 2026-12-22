@@ -85,8 +85,19 @@ const (
 	// (apparel design 5.4; packing_apparel.go).
 	CodePackingRatioMismatch = "PACKING_RATIO_MISMATCH"
 	// CodeContainerCapacityExceeded (422): the cartons' total volume or gross weight is beyond the
-	// net volume or payload of the container booked (apparel design 5.4, APP-D06).
+	// net volume or payload of the container booked (apparel design 5.4, APP-D06), or those of the
+	// shipments of a consolidation beyond its container's (FUL-INV-008; S7-05).
 	CodeContainerCapacityExceeded = "CONTAINER_CAPACITY_EXCEEDED"
+	// CodeConsolidationCustomerMismatch and CodeConsolidationProfileMismatch (422): a shipment of
+	// another customer, or of another document profile, than the others of its consolidation
+	// (FUL-INV-008; S7-05).
+	CodeConsolidationCustomerMismatch = "CONSOLIDATION_CUSTOMER_MISMATCH"
+	CodeConsolidationProfileMismatch  = "CONSOLIDATION_PROFILE_MISMATCH"
+	// CodeShipmentAlreadyConsolidated (409): the shipment is in another standing consolidation.
+	CodeShipmentAlreadyConsolidated = "SHIPMENT_ALREADY_CONSOLIDATED"
+	// CodeConsolidationNotReady (409): the consolidation is not loaded, has an open review, or holds a
+	// shipment without an actual packing, and the command needs that (FUL-INV-009; S7-05).
+	CodeConsolidationNotReady = "CONSOLIDATION_NOT_READY"
 )
 
 var codes = map[string]kernel.Category{
@@ -120,6 +131,11 @@ var codes = map[string]kernel.Category{
 	// S7-03 packing
 	CodePackingRatioMismatch:      kernel.CategoryInvalid,
 	CodeContainerCapacityExceeded: kernel.CategoryInvalid,
+	// S7-05 consolidation
+	CodeConsolidationCustomerMismatch: kernel.CategoryInvalid,
+	CodeConsolidationProfileMismatch:  kernel.CategoryInvalid,
+	CodeShipmentAlreadyConsolidated:   kernel.CategoryConflict,
+	CodeConsolidationNotReady:         kernel.CategoryConflict,
 }
 
 // Category returns the category of a code FUL declares.

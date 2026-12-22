@@ -154,7 +154,10 @@ func TestCodes(t *testing.T) {
 		CodeCertificateNotApplicable: kernel.CategoryConflict, CodeIndependentReviewRequired: kernel.CategoryInvalid,
 		CodeStockInsufficient: kernel.CategoryConflict, CodeStockReservationConflict: kernel.CategoryConflict,
 		// S7-03 packing (apparel design 5.4): both 422.
-		CodePackingRatioMismatch: kernel.CategoryInvalid, CodeContainerCapacityExceeded: kernel.CategoryInvalid}
+		CodePackingRatioMismatch: kernel.CategoryInvalid, CodeContainerCapacityExceeded: kernel.CategoryInvalid,
+		// S7-05 consolidation.
+		CodeConsolidationCustomerMismatch: kernel.CategoryInvalid, CodeConsolidationProfileMismatch: kernel.CategoryInvalid,
+		CodeShipmentAlreadyConsolidated: kernel.CategoryConflict, CodeConsolidationNotReady: kernel.CategoryConflict}
 	got := Codes()
 	if len(got) != len(want) {
 		t.Fatal(got)

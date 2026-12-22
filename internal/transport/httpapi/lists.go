@@ -193,6 +193,8 @@ var listRoutes = map[string]listRoute{
 		enums: map[string][]string{"status": fulapi.ShipmentStatuses, "route": fulapi.ShipmentRoutes}, times: period},
 	fulDocumentSets: {filters: []string{"status", "shipment_id", "order_id", "customer_id", "number", "q", "from", "until"},
 		page: reflect.TypeFor[fulapi.DocumentSetPage](), enums: map[string][]string{"status": fulapi.DocumentSetStatuses}, times: period},
+	fulConsolidations: {filters: []string{"status", "customer_id", "order_id", "shipment_id", "q"}, flags: []string{"review_open"},
+		page: reflect.TypeFor[fulapi.ConsolidationPage](), enums: map[string][]string{"status": fulapi.ConsolidationStatuses}},
 	// What waits for an approval across orders, commitments, shipments and cost BOMs (the page 待我审批; owner 2026-12-22).
 	trdAmendments: {filters: []string{"status", "order_id", "number"}, page: reflect.TypeFor[trdapi.AmendmentPage](),
 		enums: map[string][]string{"status": trdapi.AmendmentStatuses}},

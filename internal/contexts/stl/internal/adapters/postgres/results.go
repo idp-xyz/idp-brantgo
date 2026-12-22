@@ -113,11 +113,17 @@ func InsertAllocation(ctx context.Context, exec bentopg.Executor, sc kernel.Scop
 	t, co := ts(sc)
 	cur := a.Amount.Currency()
 	kind, id, epoch, at := fact(a.By)
+	var consolidation, measure *string
+	var version *int64
+	if m := a.Measured; m != nil {
+		consolidation, version, measure = &m.ConsolidationID, &m.Version, &m.Measure
+	}
 	if _, err := exec.Exec(ctx, `INSERT INTO brant_stl.charge_allocation (tenant_id, company_id, charge_id, allocation_seq, charge_version, basis,
-		data_basis, evidence_ids, currency, minor_units, amount_minor, allocated_by_kind, allocated_by_id, allocate_epoch, allocated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::numeric, $12, $13, $14, $15)`,
+		data_basis, evidence_ids, currency, minor_units, amount_minor, allocated_by_kind, allocated_by_id, allocate_epoch, allocated_at,
+		consolidation_id, consolidation_version, measure)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::numeric, $12, $13, $14, $15, $16, $17, $18)`,
 		t, co, chargeID, a.Seq, a.ChargeVersion, a.Basis, a.DataBasis, nonNil(a.EvidenceIDs), cur.Code(), int16(cur.MinorUnits()),
-		a.Amount.MinorString(), kind, id, epoch, at); err != nil {
+		a.Amount.MinorString(), kind, id, epoch, at, consolidation, version, measure); err != nil {
 		return err
 	}
 	for _, l := range a.Lines {
@@ -205,8 +211,8 @@ func completeCharge(ctx context.Context, exec bentopg.Executor, sc kernel.Scope,
 		return err
 	}
 	rows, err = exec.Query(ctx, `SELECT allocation_seq, charge_version, basis, data_basis, evidence_ids, amount_minor::text, allocated_by_kind,
-		allocated_by_id, allocate_epoch, allocated_at FROM brant_stl.charge_allocation WHERE tenant_id = $1 AND company_id = $2 AND charge_id = $3
-		ORDER BY allocation_seq`, t, co, c.ID)
+		allocated_by_id, allocate_epoch, allocated_at, consolidation_id, consolidation_version, measure FROM brant_stl.charge_allocation
+		WHERE tenant_id = $1 AND company_id = $2 AND charge_id = $3 ORDER BY allocation_seq`, t, co, c.ID)
 	if err != nil {
 		return err
 	}
@@ -216,10 +222,16 @@ func completeCharge(ctx context.Context, exec bentopg.Executor, sc kernel.Scope,
 		var amount, kind, by string
 		var epoch int64
 		var at time.Time
-		if err := row.Scan(&a.Seq, &a.ChargeVersion, &a.Basis, &a.DataBasis, &a.EvidenceIDs, &amount, &kind, &by, &epoch, &at); err != nil {
+		var consolidation, measure *string
+		var version *int64
+		if err := row.Scan(&a.Seq, &a.ChargeVersion, &a.Basis, &a.DataBasis, &a.EvidenceIDs, &amount, &kind, &by, &epoch, &at, &consolidation,
+			&version, &measure); err != nil {
 			return a, err
 		}
 		a.By = frAct(kind, by, epoch, at, "")
+		if consolidation != nil {
+			a.Measured = &charge.Measured{ConsolidationID: *consolidation, Version: *version, Measure: *measure}
+		}
 		var err error
 		a.Amount, err = money(cur, amount)
 		return a, err

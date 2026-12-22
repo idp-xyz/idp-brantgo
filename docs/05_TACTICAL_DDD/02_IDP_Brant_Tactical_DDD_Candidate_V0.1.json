@@ -15,7 +15,7 @@
     "历史事实可读与当前可用分开：后续变化登记风险或撤销事件，不倒写已提交的合法事实。",
     "合同成立与内部生效分开：客户承诺在报价有效期内到达即合同成立；订单准备、审批与生效是对已成立合同的内部执行授权，报价随后到期不否定合同，上游变化作为风险由审批逐项确认（ADR-BR-013）。",
     "人工核实、审批与正式化命令只接受人工身份；humanOnlyCommands 是这份清单的唯一来源，命令目录与 M0 门禁页由它生成。AI 产生候选并走同一命令路径。",
-    "一个事务只修改一个既有聚合实例；同上下文内允许同时创建由本命令派生的新聚合，限于登记的例外：order.prepare 占用名额并创建订单草稿；order.prepare_partial 在报价根下追加消耗分录并创建部分订单草稿；quote.response.verify 创建 Acceptance；cost_snapshot.freeze 冻结场景并创建快照；purchase.draft.prepare 更新需求分配余额并创建草稿；inspection.record 带 supersedes 时把旧检验标为 superseded 并创建新检验；shipment.confirm 确认出运并消耗同范围放行；settlement.confirm 确认销售结算单时把阶段核销改写为 moved 并在应收上形成替代核销；purchase_invoice.verify 核实红字发票时把被冲蓝票标为 reversed（全额红冲）；purchase.commitment.change.apply 与 purchase.commitment.cancel 同时移动需求分配根（S5R 补录）。需要串行化的余额（资金可用额、订单累计出运、许可证用量、凭证用途余额、报价行剩余可下单数量）锁定所属根 FOR UPDATE 并由不可变分录派生，不另改第二个聚合（S5 D-3）。",
+    "一个事务只修改一个既有聚合实例；同上下文内允许同时创建由本命令派生的新聚合，限于登记的例外：order.prepare 占用名额并创建订单草稿；order.prepare_partial 在报价根下追加消耗分录并创建部分订单草稿；quote.response.verify 创建 Acceptance；cost_snapshot.freeze 冻结场景并创建快照；purchase.draft.prepare 更新需求分配余额并创建草稿；inspection.record 带 supersedes 时把旧检验标为 superseded 并创建新检验；shipment.confirm 确认出运并消耗同范围放行；settlement.confirm 确认销售结算单时把阶段核销改写为 moved 并在应收上形成替代核销；purchase_invoice.verify 核实红字发票时把被冲蓝票标为 reversed（全额红冲）；purchase.commitment.change.apply 与 purchase.commitment.cancel 同时移动需求分配根（S5R 补录）；shipment.cancel、装柜之后的 packing.record_actual 与 shipment_review.open 同时在出运单所在的拼柜装载单上开启复核（S7-05）。需要串行化的余额（资金可用额、订单累计出运、许可证用量、凭证用途余额、报价行剩余可下单数量）锁定所属根 FOR UPDATE 并由不可变分录派生，不另改第二个聚合（S5 D-3）。",
     "不在本上下文事务内写入其他上下文：正式文档字节、哈希与编号绑定封存在 TRD 自身 schema；编号由 POL 在下游事务之前分配（回滚留号段空缺），EVD 经事件登记文件引用。",
     "一次成功写入原子提交业务变化、动作结果、提交证据、审计与 Outbox；失败不留下半份事实。",
     "集成事件载荷含 ID、版本，以及各聚合 eventPayloads 登记的业务值（数量、金额、期限、结论）；不含个人信息、法定标识与文件内容（S5R-D43，取代“载荷只含 ID 与版本”）。"
@@ -26,7 +26,8 @@
     "上游守卫行 FOR SHARE：经上游发布的守卫函数调用，按上下文代码字母序；公司授权守卫（authority_epoch）属于上游守卫",
     "ActionResult／CommitEvidence／审计／Outbox 追加",
     "上游的撤销、撤权与否认只以 FOR UPDATE 锁自己的守卫行，从不锁下游行；守卫锁边（Context Map relationships.guardLock）必须构成有向无环图，由构建器校验",
-    "S7（按代码补录，2026-12-01）：平台插件守卫 brant_ext.guard_plugin_active_v1 与公司授权守卫同属平台守卫，在授权行之后、业务上下文守卫之前以 FOR SHARE 调用（INQ rfq.save_draft、CST cost_scenario.evaluate、TRD 的 apparel 报价与订单命令及 GoalReadiness、TSK task.create），不按上下文代码字母序排入；TRD 对 apparel 报价先调 CAT SampleGuard v1 再调 CAT SkuGuard v1（服装设计 6.2 写的是相反顺序，实现保留 S7-02 合并时的顺序）；FUL 的 STL OverShipmentCreditGuard v1 紧随 STL PaymentConditionGuard v1。EXT 不调用任何上下文的守卫，守卫锁边仍无环。"
+    "S7（按代码补录，2026-12-01）：平台插件守卫 brant_ext.guard_plugin_active_v1 与公司授权守卫同属平台守卫，在授权行之后、业务上下文守卫之前以 FOR SHARE 调用（INQ rfq.save_draft、CST cost_scenario.evaluate、TRD 的 apparel 报价与订单命令及 GoalReadiness、TSK task.create），不按上下文代码字母序排入；TRD 对 apparel 报价先调 CAT SampleGuard v1 再调 CAT SkuGuard v1（服装设计 6.2 写的是相反顺序，实现保留 S7-02 合并时的顺序）；FUL 的 STL OverShipmentCreditGuard v1 紧随 STL PaymentConditionGuard v1。EXT 不调用任何上下文的守卫，守卫锁边仍无环。",
+    "S7-05：FUL 自身根的顺序是出运根（多张按 ID）→ 订单履约根与其复核 → 商业条件放行根 → 拼柜装载单根。consolidation.plan 与 consolidation.record_loaded 对成员出运 FOR SHARE、再对装载单 FOR UPDATE；consolidation.cancel 与 consolidation.settle_review 只锁装载单，再无锁读取成员出运；shipment.confirm 对所在装载单 FOR SHARE，shipment.cancel、packing.record_actual 与 shipment_review.open 对它 FOR UPDATE（shipment_review.open 先对失效的成员出运 FOR SHARE）。授权守卫在其后，然后是 POL container_spec 的修订与各订单（按订单 ID），均 FOR SHARE。"
   ],
   "contexts": [
     {
@@ -2371,6 +2372,37 @@
           "goPackage": "internal/contexts/ful/internal/domain/fulfilment",
           "pythonSource": "—（Python 未实现）",
           "notes": "每订单一个履约根：串行化同一订单的出运确认（FUL-INV-001），保存 OrderAmended 的出运复核（WF-06）；向 TRD 发布 ShipmentFacts v1（R70）。 S5R：OrderAmended、OrderCancelled、OrderRemainderClosed 按（订单、订单修订、原因）开启出运复核；条目种类 shipment、packing、booking、document、release；处置 shipment_cancelled、replaced、reevaluated、no_action，每项须理由；不加改绑命令，已准备的出运作废后重新准备（D39）；复核暂不发布事实（D37）。向 QLT 发布 ReleaseConsumption v1：按放行 ID 的已出运量（R79，D18）。"
+        },
+        {
+          "id": "FUL-AGG-ContainerConsolidation",
+          "name": "ContainerConsolidation",
+          "cn": "拼柜装载单",
+          "root": "ContainerConsolidation",
+          "entities": [
+            "ConsolidationMember",
+            "ConsolidationReview"
+          ],
+          "valueObjects": [
+            "ContainerSpecRef",
+            "ConsolidationLoad",
+            "ContainerLoading"
+          ],
+          "identity": "(tenant, company, consolidation_id)；一张出运单同时只在一份有效（planned、loaded）的装载单里（部分唯一索引）",
+          "concurrency": "成员出运 FOR SHARE（按 ID），再对装载单根 FOR UPDATE 并 CAS；两份装载单争用同一张出运单由唯一索引裁决",
+          "invariants": [
+            "FUL-INV-008",
+            "FUL-INV-009"
+          ],
+          "commands": [
+            "consolidation.plan",
+            "consolidation.record_loaded",
+            "consolidation.cancel",
+            "consolidation.settle_review"
+          ],
+          "events": [],
+          "goPackage": "internal/contexts/ful/internal/domain/consolidation",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "S7-05：同一客户、同一行业模板的 2 至 50 张出运单（通常属于多张订单）装一个整柜。出运单保留自己的订单、装箱、订舱、放行与单证；装载单只说哪些出运单同柜、装不装得下、装柜时实测了多少。编排时成员的重量与体积取当前装箱：有实际装箱取实际，否则取计划；登记装柜时每张都须有实际装箱，按实测再核一次，并逐张留下快照（装箱版本、CBM、毛重、净重、箱数，件数只在同一计量单位时有），此后不变。装柜后成员不再改动，要换须取消后另编一份。复核由造成它的那个事务开启，原因为 order_amended、order_cancelled、order_remainder_closed、shipment_cancelled、packing_recorded_again；一次处置结清全部未结复核。读取 GET /ful/container_consolidations 与 …/{id}：只有看得到它现在与曾经全部成员出运单的人看得到它（与 shipment.get 同一判定），不泄露看不到的订单；出运读取的 consolidation 指出所在的有效装载单。不发布集成事件。已知边界（待负责人决定）：柜内已有出运单确认之后，另一张因订单变更失效或被取消时，复核结不了，装载单也不能取消；余下的出运单取消后在装载单之外重新编制，该柜费用改用人填权重分摊。"
         }
       ],
       "policies": [
@@ -2380,7 +2412,8 @@
       ],
       "crossBoundary": [
         "消费 TRD（ActiveOrderRef v1）、QLT、PUR（直发交付守卫）、STL（付款条件守卫）、PTY（主体筛查守卫）、CNX（贸易合规、许可证与证书）、POL（单证模板与编号）、CST（保险费组件）、EVD；向 STL、CLM、CNX 发布出运、放行与单证事实；向 TRD 发布 ShipmentFacts v1（R70，TRD 事务内无锁读取）。",
-        "向 QLT 发布 ReleaseConsumption v1（R79，QLT 撤回放行时事务内无锁读取；S5R-D18）；按出运绑定的订单修订读取 TRD OrderRevisionRef v1（S5R-D35）。"
+        "向 QLT 发布 ReleaseConsumption v1（R79，QLT 撤回放行时事务内无锁读取；S5R-D18）；按出运绑定的订单修订读取 TRD OrderRevisionRef v1（S5R-D35）。",
+        "向 STL 发布 ConsolidationLoadRef v1（R30，S7-05）：已装柜的拼柜装载单与各出运单的装柜实测，STL 按它把整柜费用分摊到各订单。"
       ],
       "consistency": "出运确认、放行与单证签发在 FUL 单事务内裁决：本出运根与订单履约根 FOR UPDATE，再按上下文代码序以 FOR SHARE 调用 CNX、PTY、PUR、QLT、STL、TRD 守卫。 S7-03：apparel 出运把某行带过订购量时，在 STL PaymentConditionGuard v1 之后另调 STL OverShipmentCreditGuard v1（信用占用行 FOR SHARE）；整柜装箱对 POL container_spec 修订调 ConfigGuard v1。",
       "risks": [
@@ -2793,12 +2826,14 @@
             "FeeCategoryRef",
             "AllocationBasis",
             "Money",
-            "CostComponent"
+            "CostComponent",
+            "ConsolidationMeasure"
           ],
           "identity": "(tenant, company, charge_id)",
           "concurrency": "费用根 CAS；分配只追加",
           "invariants": [
-            "STL-INV-010"
+            "STL-INV-010",
+            "STL-INV-018"
           ],
           "commands": [
             "charge.record",
@@ -2810,7 +2845,7 @@
           ],
           "goPackage": "internal/contexts/stl/internal/domain/charge",
           "pythonSource": "—（Python 未实现）",
-          "notes": "估算、待确认与已确认费用分别记录；按金额、数量或重量分配给订单或出运，按最小币值最大余数法（基线 4.5）。 S5R-D24：charge.record 带 cost_component（pre_carriage、export_clearance、main_carriage、insurance、other）；FCA、FOB、EXW 订单的 main_carriage 被拒，除非标为 recharged（我方代垫、向买方收回，不进经营结果，R1）。S5R-D19：费用的已付状态由核销派生。 S7-12 第 4 批（随拉取请求 #33 于 2026-12-10 进入 main，合并提交 9f5984a）：费用在 charge.confirm 确认时取正式编号（charge），业务引用是费用 ID，存在 charge.number（stl/000012）；开票、确认、分摊每次更新都写这一列，所以需要列授权 UPDATE (number)。charge.confirm 不发事件，事件 charge_allocated.v1 在费用有号时带 number。开票方的号仍是 source.reference。改动之前确认的费用没有号；改动之前登记、之后确认的在确认时取号。没有在用的规则答 CONFIG_NOT_ACTIVE、两条以上答 BUSINESS_KEY_CONFLICT、号用完答 SEQUENCE_EXHAUSTED，执行人缺 number.issue 答 PERMISSION_DENIED（理由写明 number.issue），都在 /args/charge_id。准备阶段只判断 STL 自己的行（设计文件 3.8），判断不通过时不取号，由事务照旧判定与拒绝；事务会成功却没有准备好的号时重新准备，最多三次；准备阶段取的号是另一种单据的号时，是不变量被破坏，答内部错误。 列表读取（档案 V1.29，随拉取请求 #38 于 2026-12-16 进入 main，合并提交 30c52be）：GET /stl/charges（charge.list），按最后改动倒序，发生日的过滤用日期；所有人是登记的人；不给付款状态（由按 ID 的读取推出）。",
+          "notes": "估算、待确认与已确认费用分别记录；按金额、数量或重量分配给订单或出运，按最小币值最大余数法（基线 4.5）。 S5R-D24：charge.record 带 cost_component（pre_carriage、export_clearance、main_carriage、insurance、other）；FCA、FOB、EXW 订单的 main_carriage 被拒，除非标为 recharged（我方代垫、向买方收回，不进经营结果，R1）。S5R-D19：费用的已付状态由核销派生。 S7-12 第 4 批（随拉取请求 #33 于 2026-12-10 进入 main，合并提交 9f5984a）：费用在 charge.confirm 确认时取正式编号（charge），业务引用是费用 ID，存在 charge.number（stl/000012）；开票、确认、分摊每次更新都写这一列，所以需要列授权 UPDATE (number)。charge.confirm 不发事件，事件 charge_allocated.v1 在费用有号时带 number。开票方的号仍是 source.reference。改动之前确认的费用没有号；改动之前登记、之后确认的在确认时取号。没有在用的规则答 CONFIG_NOT_ACTIVE、两条以上答 BUSINESS_KEY_CONFLICT、号用完答 SEQUENCE_EXHAUSTED，执行人缺 number.issue 答 PERMISSION_DENIED（理由写明 number.issue），都在 /args/charge_id。准备阶段只判断 STL 自己的行（设计文件 3.8），判断不通过时不取号，由事务照旧判定与拒绝；事务会成功却没有准备好的号时重新准备，最多三次；准备阶段取的号是另一种单据的号时，是不变量被破坏，答内部错误。 列表读取（档案 V1.29，随拉取请求 #38 于 2026-12-16 进入 main，合并提交 30c52be）：GET /stl/charges（charge.list），按最后改动倒序，发生日的过滤用日期；所有人是登记的人；不给付款状态（由按 ID 的读取推出）。 S7-05：charge.allocate 可以引用已装柜的拼柜装载单与一个口径，按装柜实测分摊到各出运单（STL-INV-018）；分配记录与 GET /stl/charges/{id} 的 allocations[].consolidation 带装载单、版本与口径，basis 随口径定（volume_cbm 为 volume，gross_weight_kg 为 weight，cartons 与 pieces 为 quantity）；事件 charge_allocated.v1 只在这样分摊时带 consolidation_id、consolidation_version、measure（stl/000016）。",
           "eventPayloads": {
             "ChargeAllocated": [
               "charge_id",
@@ -2818,6 +2853,9 @@
               "allocation_seq",
               "status",
               "basis",
+              "consolidation_id",
+              "consolidation_version",
+              "measure",
               "order_ids",
               "shipment_ids",
               "lines"
@@ -5702,7 +5740,7 @@
           "from": "prepared",
           "command": "shipment.confirm",
           "to": "confirmed",
-          "guard": "本范围放行已授予且本事务重查全部守卫；累计不超订单行数量（FUL-INV-001、002、003）；许可证覆盖可来自出运本身或包含该行的出口批次的分配（S5R-D04）",
+          "guard": "本范围放行已授予且本事务重查全部守卫；累计不超订单行数量（FUL-INV-001、002、003）；许可证覆盖可来自出运本身或包含该行的出口批次的分配（S5R-D04）；出运单在有效的拼柜装载单里时，装载单须已装柜且没有未结复核（FUL-INV-009，S7-05）",
           "actor": "human"
         },
         {
@@ -5922,6 +5960,111 @@
           1
         ],
         "superseded": [
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "id": "SM-FUL-CONSOLIDATION",
+      "context": "FUL",
+      "aggregate": "ContainerConsolidation",
+      "object": "ContainerConsolidation",
+      "states": [
+        "planned",
+        "loaded",
+        "cancelled"
+      ],
+      "initial": "planned",
+      "terminal": [
+        "cancelled"
+      ],
+      "transitions": [
+        {
+          "from": "planned",
+          "command": "consolidation.plan",
+          "to": "planned",
+          "guard": "重排：以新的成员、柜型与柜型规格整体取代，核对与首次编排相同（FUL-INV-008）",
+          "actor": "human|ai"
+        },
+        {
+          "from": "planned",
+          "command": "consolidation.record_loaded",
+          "to": "loaded",
+          "guard": "每张成员出运单都有实际装箱，按实测不超净容积与限重，没有未结复核；柜号（ISO 6346 校验位）、封号、装柜时间与证据；逐张留下实测快照",
+          "actor": "human"
+        },
+        {
+          "from": "planned",
+          "command": "consolidation.cancel",
+          "to": "cancelled",
+          "guard": "理由必填；放出全部成员，关闭未结复核",
+          "actor": "human"
+        },
+        {
+          "from": "loaded",
+          "command": "consolidation.cancel",
+          "to": "cancelled",
+          "guard": "没有成员已确认出运；理由必填；放出全部成员，关闭未结复核",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "planned": [
+          0,
+          0
+        ],
+        "loaded": [
+          0,
+          1
+        ],
+        "cancelled": [
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "id": "SM-FUL-CONSOLIDATION-REVIEW",
+      "context": "FUL",
+      "aggregate": "ContainerConsolidation",
+      "object": "ConsolidationReview",
+      "states": [
+        "open",
+        "settled",
+        "closed"
+      ],
+      "initial": "open",
+      "terminal": [
+        "settled",
+        "closed"
+      ],
+      "transitions": [
+        {
+          "from": "open",
+          "command": "consolidation.settle_review",
+          "to": "settled",
+          "guard": "一次结清全部未结复核，附理由；replanned 须复核所指的出运单都已离开装载单；replanned 与 unaffected 都要求没有成员已取消或因订单变更失效；已有成员确认出运（柜子已开走）时，unaffected 不再受此限制，失效或取消的成员自身仍不能确认",
+          "actor": "human"
+        },
+        {
+          "from": "open",
+          "command": "consolidation.cancel",
+          "to": "closed",
+          "guard": "装载单取消时一并关闭",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "open": [
+          0,
+          0
+        ],
+        "settled": [
+          0,
+          1
+        ],
+        "closed": [
           0,
           2
         ]
@@ -8714,6 +8857,20 @@
       "status": "ACCEPTED（S5R 模拟签核 E0，2026-11-13）"
     },
     {
+      "id": "STL-INV-018",
+      "context": "STL",
+      "aggregate": "Charge",
+      "rule": "多张出运单共用的一个柜，其费用（海运费、港杂费等）可按装柜实测分摊：charge.allocate 引用 FUL 的拼柜装载单与一个口径（volume_cbm、gross_weight_kg、cartons、pieces），每张成员出运单一行，权重是它的实测数，按 STL-INV-010 的最大余数法分配，合计与账单逐分相等；没有人填写权重，basis、data_basis 与 lines 不得同时给出。费用的受益对象正好是该柜的全部出运单，各以出运单本身或其订单列出，多一个、漏一个都拒绝；装载单须已装柜、对调用者可见、没有未结复核；按件数分摊要求全柜同一计量单位。分配留下装载单、它的版本与口径。人填权重的分配不变，任何时候都可以用。",
+      "enforcement": "领域守卫；装载单经 ConsolidationLoadRef v1（R30）在事务前读取；表约束 charge_allocation_measured",
+      "positive": "三单一柜：1,234.57 USD 海运费按 24／22／22 CBM 分为 435.73＋399.42＋399.42，3,456.79 CNY 港杂费按 8,000／9,000／9,000 KG 分为 1,063.63＋1,196.58＋1,196.58；三张订单的经营结果各减少正好自己的份额",
+      "negative": "受益对象不在柜里、柜里的出运单没有受益返回 INVALID_KNOWN_VALUE；未装柜或看不到返回 REFERENCE_INVALID；有未结复核返回 INVALID_STATE；同时给出权重返回 SCHEMA_INVALID",
+      "concurrency": "—",
+      "errors": "INVALID_KNOWN_VALUE、REFERENCE_INVALID、INVALID_STATE、SCHEMA_INVALID",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S7-05，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
       "id": "STL-INV-011",
       "context": "STL",
       "aggregate": "OrderResult",
@@ -8992,6 +9149,34 @@
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
       "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
+    },
+    {
+      "id": "FUL-INV-008",
+      "context": "FUL",
+      "aggregate": "ContainerConsolidation",
+      "rule": "一份拼柜装载单装 2 至 50 张 prepared 的出运单，同一客户、同一行业模板（document_profile）；一张出运单同时只在一份有效装载单里。已有订舱的成员，柜型与装载单相同，起运港、目的港彼此相同。全部成员的体积之和不超过净容积、毛重之和不超过限重（取自所引 POL container_spec 的在用修订），正好等于时通过；登记装柜时按实际装箱再核一次。装柜时实测的数据留在装载单里，此后不变。",
+      "enforcement": "成员出运 FOR SHARE → 装载单根 FOR UPDATE → 授权 → POL ConfigGuard v1（container_spec）→ TRD OrderGuard v1（各订单按 ID），均 FOR SHARE；部分唯一索引 container_consolidation_member_standing；提交时触发器 brant_ful.check_container_consolidation 按实际装箱记录复算",
+      "positive": "三张订单各出 100 件：24＋22＋22 CBM、8,000＋9,000＋9,000 KG，正好装满 68 CBM／26,000 KG 的 40HQ",
+      "negative": "多 0.001 CBM 或 0.5 KG 返回 CONTAINER_CAPACITY_EXCEEDED（写明两项利用率与超出多少）；apparel 混入 generic 返回 CONSOLIDATION_PROFILE_MISMATCH；另一客户的返回 CONSOLIDATION_CUSTOMER_MISMATCH；已在别的有效装载单里返回 SHIPMENT_ALREADY_CONSOLIDATED；柜号校验位不符、订舱互相矛盾返回 INVALID_KNOWN_VALUE",
+      "concurrency": "两份装载单同时编排同一张出运单只有一份成功（TestConsolidationsRaceForAShipment）",
+      "errors": "CONTAINER_CAPACITY_EXCEEDED、CONSOLIDATION_PROFILE_MISMATCH、CONSOLIDATION_CUSTOMER_MISMATCH、SHIPMENT_ALREADY_CONSOLIDATED、CONSOLIDATION_NOT_READY、INVALID_KNOWN_VALUE",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S7-05，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "FUL-INV-009",
+      "context": "FUL",
+      "aggregate": "ContainerConsolidation",
+      "rule": "在有效拼柜装载单里的出运单，装载单已装柜且没有未结复核才能确认；不在装载单里的出运单与以前相同。成员因订单变更、取消或短交关闭而失效，成员被取消，或装柜后又登记实际装箱时，同一事务在装载单上开启复核，写明出运单、原因与订单修订；复核未结时也不能登记装柜。结复核只由人工：replanned 须复核所指的出运单都已离开，两种处置都要求没有成员已取消或失效。有成员已确认的装载单不能取消。",
+      "enforcement": "shipment.confirm 对装载单 FOR SHARE，开启复核的命令对它 FOR UPDATE；触发器 brant_ful.guard_consolidated_shipment（确认）与 brant_ful.guard_container_consolidation（取消）复算",
+      "positive": "订单一由 120 件减为 110 件：复核由消费方开启；取消旧出运单，按新修订重新编制并装箱，重排装载单，以 replanned 结复核，装柜后确认",
+      "negative": "未装柜或有未结复核时确认返回 CONSOLIDATION_NOT_READY；失效的出运单还在柜里就结复核、柜已离开后取消装载单返回 INVALID_STATE",
+      "concurrency": "确认与取消装载单并发：后到的取消见到柜已离开，后到的确认见到出运单已放出（TestConsolidationsRaceForAShipment）；同一订单事件投递两次只开一次复核（TestAnAmendedOrderHoldsTheContainerUntilItIsReplanned）",
+      "errors": "CONSOLIDATION_NOT_READY、INVALID_STATE",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S7-05，2026-12-22；未经模拟评审与真人签核）"
     },
     {
       "id": "STL-INV-015",
@@ -10567,6 +10752,9 @@
     "allocation_review.settle",
     "shipment_document.issue",
     "shipment_review.settle",
+    "consolidation.record_loaded",
+    "consolidation.cancel",
+    "consolidation.settle_review",
     "settlement.reverse",
     "fund.record",
     "fund.resolve_difference",

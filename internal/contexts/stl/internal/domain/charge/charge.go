@@ -14,6 +14,10 @@
 // line ID; a negative charge is split on its absolute value and signed back, so no line absorbs rounding against
 // the charge's sign (STL-INV-010, baseline 4.5). Allocations are only appended; the charge names the one that
 // counts. A bill that changes the amount drops the allocation: the charge is allocated again.
+//
+// The charge of a container several shipments shared is split by what was measured of each when it was loaded, not
+// by weights a person states (WBS S7-05, STL-INV-018): ByConsolidation derives the basis, the data basis and one
+// line per shipment from FUL's consolidation, and the same rule splits the amount over them.
 package charge
 
 import (
@@ -42,6 +46,12 @@ const (
 	BasisAmount   = "amount"
 	BasisQuantity = "quantity"
 	BasisWeight   = "weight"
+	BasisVolume   = "volume" // by measured volume; no stated basis
+
+	MeasureVolume      = "volume_cbm"
+	MeasureGrossWeight = "gross_weight_kg"
+	MeasureCartons     = "cartons"
+	MeasurePieces      = "pieces"
 
 	ConversionSameCurrency  = "same_currency"
 	ConversionOrderAnalysis = "order_analysis"
@@ -188,12 +198,14 @@ type Charge struct {
 }
 
 // Allocation is one allocation of a charge (entity ChargeAllocation): its amount at the charge version it moved
-// the charge to, the basis and data basis of its weights, and its lines.
+// the charge to, the basis and data basis of its weights, what measured them (nil: a person stated them), and its
+// lines.
 type Allocation struct {
 	Seq           int
 	ChargeVersion int64
 	Basis         string
 	DataBasis     string
+	Measured      *Measured
 	EvidenceIDs   []string
 	Amount        kernel.Money
 	Lines         []Line
@@ -348,10 +360,12 @@ type LineInput struct {
 }
 
 // AllocateInput is charge.allocate as the rules see it: Allowed are the targets the charge may go to — its
-// beneficiaries' orders and the shipments of them FUL shows.
+// beneficiaries' orders and the shipments of them FUL shows. Measured says what measured the weights (nil: they
+// are stated).
 type AllocateInput struct {
 	Basis       string
 	DataBasis   string
+	Measured    *Measured
 	EvidenceIDs []string
 	Lines       []LineInput
 	Allowed     map[string]bool
@@ -396,8 +410,8 @@ func (c *Charge) Allocate(in AllocateInput) (*Allocation, error) {
 		lines[i].Amount = shares[i]
 	}
 	c.Version++
-	a := Allocation{Seq: len(c.Allocations) + 1, ChargeVersion: c.Version, Basis: in.Basis, DataBasis: in.DataBasis, EvidenceIDs: in.EvidenceIDs,
-		Amount: c.Amount, Lines: lines, By: in.By}
+	a := Allocation{Seq: len(c.Allocations) + 1, ChargeVersion: c.Version, Basis: in.Basis, DataBasis: in.DataBasis, Measured: in.Measured,
+		EvidenceIDs: in.EvidenceIDs, Amount: c.Amount, Lines: lines, By: in.By}
 	c.Allocations = append(c.Allocations, a)
 	c.AllocationSeq = a.Seq
 	return &c.Allocations[len(c.Allocations)-1], nil

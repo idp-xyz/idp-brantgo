@@ -121,7 +121,7 @@
   {
    "code": "merchandiser",
    "name": "跟单",
-   "duties": "订单履约跟进：里程碑、装箱、订舱、出运确认（货已交承运人的物流事实；商业放行评估、单证签发与放单属单证，S5R-D01）、供应交付登记、生产进度、订单关闭；出运准备与取消、实际装箱、订单变更的出运复核",
+   "duties": "订单履约跟进：里程碑、装箱、订舱、出运确认（货已交承运人的物流事实；商业放行评估、单证签发与放单属单证，S5R-D01）、供应交付登记、生产进度、订单关闭；出运准备与取消、实际装箱、订单变更的出运复核；多订单拼柜的编排、装柜登记、取消与复核（S7-05）",
    "permissions": [
     "action.reconcile",
     "action.record_attempt",
@@ -135,6 +135,10 @@
     "clm.read",
     "cnx.read",
     "collaboration_plan.publish",
+    "consolidation.cancel",
+    "consolidation.plan",
+    "consolidation.record_loaded",
+    "consolidation.settle_review",
     "cost_bom.save_draft",
     "cost_bom.substitution.request",
     "crm.read",

@@ -90,3 +90,21 @@ func TestAChargeConvertsIntoTheOrdersAnalysisCurrency(t *testing.T) {
 		}
 	}
 }
+
+// The measures and the basis of an allocation by a consolidation are the contract's (S7-05).
+func TestMeasuresOfAConsolidation(t *testing.T) {
+	order := charge.Target{Kind: charge.TargetOrder, OrderID: "order.1"}
+	c := &charge.Charge{Beneficiaries: []charge.Target{order}}
+	k := charge.Consolidation{ID: "ccn.1", Version: 2, Loads: []charge.Load{{Shipment: charge.Target{Kind: charge.TargetShipment, OrderID: "order.1",
+		ShipmentID: "sh.1"}, UnitID: "PCS", Figures: map[string]string{api.MeasureVolume: "1.5", api.MeasureGrossWeight: "300", api.MeasureCartons: "10",
+		api.MeasurePieces: "100"}}}}
+	for measure, x := range map[string][2]string{api.MeasureVolume: {api.AllocationByVolume, "1.5"}, api.MeasureGrossWeight: {api.AllocationByWeight, "300"},
+		api.MeasureCartons: {api.AllocationByQuantity, "10"}, api.MeasurePieces: {api.AllocationByQuantity, "100"}} {
+		if in, err := c.ByConsolidation(k, measure); err != nil || in.Basis != x[0] || in.Lines[0].Weight != x[1] {
+			t.Errorf("%s: %+v %v", measure, in, err)
+		}
+	}
+	if len(api.AllocationMeasures) != 4 {
+		t.Errorf("the contract has %v", api.AllocationMeasures)
+	}
+}

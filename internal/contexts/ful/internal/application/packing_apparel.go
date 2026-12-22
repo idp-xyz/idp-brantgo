@@ -67,25 +67,55 @@ func (s Service) readApparel(ctx context.Context, a api.ApparelPacking) (apparel
 		}
 	}
 	if r := a.ContainerSpecRef; r != nil {
-		ref := polRef(*r)
-		got, err := s.Upstream.Documents.Configs.ResolveConfigs(ctx, []polapi.ConfigRef{ref}, s.Clock.Now())
-		if err != nil {
+		var err error
+		if f.container, f.refused, err = s.readContainer(ctx, *r); err != nil {
 			return f, err
-		}
-		if rc, ok := got[ref]; ok {
-			const at = "/args/container_spec_ref"
-			f.refused = rc.Check(at)
-			if d := rc.Data.ContainerSpec; d != nil {
-				volume, okV := api.Quantity(d.NetVolumeCbm)
-				payload, okP := api.Quantity(d.PayloadKg)
-				if okV && okP {
-					f.container = &shipment.ContainerSpec{ID: rc.Ref.ConfigID, Revision: rc.Ref.Revision, Hash: rc.ContentHash, Type: d.ContainerType,
-						NetVolume: volume, Payload: payload}
-				}
-			}
 		}
 	}
 	return f, nil
+}
+
+const atContainerSpec = "/args/container_spec_ref"
+
+// readContainer reads the POL container_spec revision r names (nil for one the actor does not read or
+// that states no capacity) and POL's refusal of it now, before the transaction (ConfigRef v1, R49).
+func (s Service) readContainer(ctx context.Context, r api.ConfigRef) (spec *shipment.ContainerSpec, refused, err error) {
+	ref := polRef(r)
+	got, err := s.Upstream.Documents.Configs.ResolveConfigs(ctx, []polapi.ConfigRef{ref}, s.Clock.Now())
+	if err != nil {
+		return nil, nil, err
+	}
+	rc, ok := got[ref]
+	if !ok {
+		return nil, nil, nil
+	}
+	if d := rc.Data.ContainerSpec; d != nil {
+		volume, okV := api.Quantity(d.NetVolumeCbm)
+		payload, okP := api.Quantity(d.PayloadKg)
+		if okV && okP {
+			spec = &shipment.ContainerSpec{ID: rc.Ref.ConfigID, Revision: rc.Ref.Revision, Hash: rc.ContentHash, Type: d.ContainerType,
+				NetVolume: volume, Payload: payload}
+		}
+	}
+	return spec, rc.Check(atContainerSpec), nil
+}
+
+// guardContainer refuses, at path at, container specification spec when it is no longer in force or no
+// longer the one read (ConfigGuard v1 with FUL's executor, which keeps the revision FOR SHARE until FUL
+// commits; another content hash is REFERENCE_STALE).
+func (s Service) guardContainer(ctx context.Context, exec bentopg.Executor, spec shipment.ContainerSpec, at string) error {
+	v, err := s.Upstream.Documents.Configs.GuardConfig(ctx, exec, polRef(api.ConfigRef{Kind: api.KindContainerSpec, ID: spec.ID, Revision: spec.Revision}),
+		s.Clock.Now())
+	if err != nil {
+		return err
+	}
+	if err = v.Check(at); err != nil {
+		return err
+	}
+	if v.ContentHash != spec.Hash {
+		return shipment.Reject(shipment.CodeReferenceStale, at, "The container specification's content hash is not the one read")
+	}
+	return nil
 }
 
 // profileMismatch refuses the first apparel member a generic shipment's packing states.
@@ -121,8 +151,7 @@ func profileMismatch(a api.ApparelPacking, ps []api.Package) error {
 
 // apparelPacking builds what the record keeps of the apparel members a, judging the facts read
 // before the transaction: the style gives every line its colour and size (shipment.Variants), and a
-// full container's POL revision is the one read, in force now (ConfigGuard v1 with FUL's executor,
-// which keeps the revision FOR SHARE until FUL commits; another content hash is REFERENCE_STALE).
+// full container's POL revision is the one read, in force now (guardContainer).
 func (h *packCommand) apparelPacking(ctx context.Context, exec bentopg.Executor, s *shipment.Shipment, validator plugin.PackingValidator) (*shipment.ApparelPacking,
 	error) {
 	a := h.apparel
@@ -151,21 +180,12 @@ func (h *packCommand) apparelPacking(ctx context.Context, exec bentopg.Executor,
 			Net: decimal(c.NetWeightKg), Gross: decimal(c.GrossWeightKg)}
 	}
 	if api.FullContainer(a.ContainerType) {
-		const at = "/args/container_spec_ref"
 		spec, err := shipment.CheckContainer(a.ContainerType, h.facts.container, h.facts.refused)
 		if err != nil {
 			return nil, err
 		}
-		ref := polRef(*a.ContainerSpecRef)
-		v, err := h.s.Upstream.Documents.Configs.GuardConfig(ctx, exec, ref, h.s.Clock.Now())
-		if err != nil {
+		if err = h.s.guardContainer(ctx, exec, *spec, atContainerSpec); err != nil {
 			return nil, err
-		}
-		if err = v.Check(at); err != nil {
-			return nil, err
-		}
-		if v.ContentHash != spec.Hash {
-			return nil, shipment.Reject(shipment.CodeReferenceStale, at, "The container specification's content hash is not the one read")
 		}
 		out.Container = spec
 	}

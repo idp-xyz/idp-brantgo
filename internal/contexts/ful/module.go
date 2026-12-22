@@ -2,7 +2,8 @@
 // packing records and confirmations, the order fulfilment root, ShipmentFacts v1 for TRD; WBS
 // S5-03a; milestone plans, export lots, ShipmentLineRef v1 for STL and ExportLotRef v1 for CNX; WBS
 // S5-03b; the commercial release of a shipment and its documents; WBS S5-07; bookings and the
-// shipment document set; WBS S5-08; the shipment reviews that follow an order change; WBS S5-09b).
+// shipment document set; WBS S5-08; the shipment reviews that follow an order change; WBS S5-09b;
+// container consolidations and ConsolidationLoadRef v1 for STL; WBS S7-05).
 // Code outside FUL uses it through package api; everything under internal/ is private to FUL.
 package ful
 
@@ -65,6 +66,11 @@ var (
 	// S5-09b: shipment reviews after an order change.
 	_ api.ReviewCommands = (*Module)(nil)
 	_ api.ReviewQueries  = (*Module)(nil)
+
+	// S7-05: container consolidations and ConsolidationLoadRef v1 (R30).
+	_ api.ConsolidationCommands    = (*Module)(nil)
+	_ api.ConsolidationQueries     = (*Module)(nil)
+	_ api.ConsolidationLoadLookups = (*Module)(nil)
 )
 
 // Upstream are the lookups and guards of FUL's upstream contexts: TRD's orders (R27), QLT's quality

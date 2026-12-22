@@ -1275,15 +1275,16 @@
       "tier": "Supporting",
       "conditional": false,
       "role": "维护交期节点计划与实际、订舱、包装计划与实际装箱、商业条件放行、出运确认、单证放行、出口批次与出运单证明细。",
-      "scope": "MilestonePlan／MilestoneActual、BookingRecord、PackingPlan、ActualPackage、CommercialRelease（质量、付款条件与主体筛查的放行闸门及例外）、Shipment（出运确认）、ExportLot、ShipmentDocumentSet（商业发票、装箱单、提单记录、原产地证引用、CIF／CIP 保险单记录）、OrderFulfilment（订单履约根：累计出运与订单变更复核）。",
-      "truth": "实际出运数量与明细、订舱与装箱、商业条件放行与单证放行决定、出运单证版本、节点实际日期及证据。",
+      "scope": "MilestonePlan／MilestoneActual、BookingRecord、PackingPlan、ActualPackage、CommercialRelease（质量、付款条件与主体筛查的放行闸门及例外）、Shipment（出运确认）、ExportLot、ShipmentDocumentSet（商业发票、装箱单、提单记录、原产地证引用、CIF／CIP 保险单记录）、OrderFulfilment（订单履约根：累计出运与订单变更复核）、ContainerConsolidation（拼柜装载单：同一客户、同一行业模板的多张出运单装一个整柜，S7-05）。",
+      "truth": "实际出运数量与明细、订舱与装箱、拼柜与装柜实测、商业条件放行与单证放行决定、出运单证版本、节点实际日期及证据。",
       "aggregates": [
         "MilestonePlan",
         "Shipment",
         "ExportLot",
         "CommercialRelease",
         "ShipmentDocumentSet",
-        "OrderFulfilment"
+        "OrderFulfilment",
+        "ContainerConsolidation"
       ],
       "commands": [
         "milestone.plan",
@@ -1303,7 +1304,11 @@
         "insurance.record",
         "shipment_review.open",
         "shipment_review.settle",
-        "shipment_document.record_signed"
+        "shipment_document.record_signed",
+        "consolidation.plan",
+        "consolidation.record_loaded",
+        "consolidation.cancel",
+        "consolidation.settle_review"
       ],
       "facts": [
         "MilestoneActualRecorded",
@@ -1317,6 +1322,18 @@
         {
           "name": "ful.commercial_release.get",
           "route": "GET /api/brant/v1/ful/commercial_releases/{id}",
+          "permission": "ful.read",
+          "audited": true
+        },
+        {
+          "name": "ful.container_consolidation.list",
+          "route": "GET /api/brant/v1/ful/container_consolidations",
+          "permission": "ful.read",
+          "audited": true
+        },
+        {
+          "name": "ful.container_consolidation.get",
+          "route": "GET /api/brant/v1/ful/container_consolidations/{id}",
           "permission": "ful.read",
           "audited": true
         },
@@ -2474,8 +2491,8 @@
       "frm": "FUL",
       "to": "STL",
       "pattern": "Customer / Supplier",
-      "fact": "已确认出运明细（销售结算来源）",
-      "contract": "ShipmentLineRef v1",
+      "fact": "已确认出运明细（销售结算来源）；已装柜的拼柜装载单及各出运单的装柜实测（整柜费用的分摊依据，S7-05）",
+      "contract": "ShipmentLineRef v1、ConsolidationLoadRef v1（S7-05：一份已装柜的拼柜装载单及其版本、柜型与柜号、装柜时间、是否有未结复核，以及每张成员出运单与其订单修订、实测 CBM、毛重、净重、箱数，件数只在同一计量单位时给出；charge.allocate 按装载单分摊时在 STL 的事务之前读取，调用者看不到或未装柜的不作答；实测数据装柜后不再改变，不需守卫锁）",
       "authority": "FUL",
       "risk": "同一出运明细重复结算",
       "contractStatus": "DESIGN",
@@ -2703,7 +2720,7 @@
       "to": "FUL",
       "pattern": "OHS / Published Language",
       "fact": "单证模板、编号规则与贸易条件配置；合同保险比例（trade_terms.insurance_percent）与付款条件例外的有效期（credit_policy.decision_validity_days）；整柜装箱的柜型净容积与限重 container_spec（S7-03，pol/000009）；出运单的正式编号（S7-12 第 3 批：出运单第一次编制时按公司 shipment 类型在用的规则取号，命令不选规则）",
-      "contract": "ConfigRef v1、ConfigGuard v1、NumberIssue v1（shipment_document_template；商业发票与装箱单编号；出运单编号按单据类型取号，在 FUL 事务之前，业务引用是出运单 ID）；trade_terms 与 credit_policy 经 ConfigRef v1 在事务前读取，不需守卫锁（S5R-D06、D09）；invoice 单据类型专指商业发票（S5R-D16）；container_spec 的修订在 packing.plan 与 packing.record_actual 指定整柜时经 ConfigGuard v1 以 FOR SHARE 持有（S7-03）",
+      "contract": "ConfigRef v1、ConfigGuard v1、NumberIssue v1（shipment_document_template；商业发票与装箱单编号；出运单编号按单据类型取号，在 FUL 事务之前，业务引用是出运单 ID）；trade_terms 与 credit_policy 经 ConfigRef v1 在事务前读取，不需守卫锁（S5R-D06、D09）；invoice 单据类型专指商业发票（S5R-D16）；container_spec 的修订在 packing.plan 与 packing.record_actual 指定整柜时经 ConfigGuard v1 以 FOR SHARE 持有（S7-03），在 consolidation.plan 与 consolidation.record_loaded 时同样持有（S7-05）",
       "authority": "POL",
       "risk": "单证套用错误模板版本",
       "contractStatus": "DESIGN",

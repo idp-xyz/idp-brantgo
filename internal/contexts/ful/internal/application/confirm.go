@@ -7,6 +7,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/adapters/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/consolidation"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/release"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipment"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
@@ -21,7 +22,9 @@ import (
 // FUL's executor (judge: CNX, PTY, PUR, QLT, STL for scope shipment, TRD, FUL-INV-001), each keeping
 // its rows FOR SHARE until FUL commits. It then needs the release granted (D-11) and consumes it
 // with the confirmation; a refusal leaves both as they were. The confirmation records each guard's
-// answer as evidence with its SHA-256 and publishes ShipmentConfirmed.
+// answer as evidence with its SHA-256 and publishes ShipmentConfirmed. S7-05: a shipment in a
+// consolidation is confirmed only once that is loaded and has no open review (FUL-INV-009); the
+// consolidation is locked FOR SHARE after the release.
 type confirmCommand struct {
 	s        Service
 	cmd      api.ConfirmShipment
@@ -29,6 +32,7 @@ type confirmCommand struct {
 	existing *shipment.Shipment
 	consumed shipment.Consumed
 	release  *release.Release
+	in       *consolidation.Consolidation
 }
 
 func (h *confirmCommand) Prepare(ctx context.Context) error {
@@ -38,13 +42,16 @@ func (h *confirmCommand) Prepare(ctx context.Context) error {
 }
 
 func (h *confirmCommand) Lock(ctx context.Context, exec bentopg.Executor) error {
-	h.existing, h.consumed, h.release = nil, shipment.Consumed{}, nil
+	h.existing, h.consumed, h.release, h.in = nil, shipment.Consumed{}, nil, nil
 	s, err := postgres.LoadShipment(ctx, exec, scope(ctx), h.cmd.ShipmentID, postgres.ForUpdate)
 	h.existing = s
 	if err != nil || s == nil || s.Status != shipment.StatusPrepared {
 		return err
 	}
-	h.consumed, h.release, err = releaseRoots(ctx, exec, s, release.ScopeShipment)
+	if h.consumed, h.release, err = releaseRoots(ctx, exec, s, release.ScopeShipment); err != nil {
+		return err
+	}
+	h.in, err = postgres.LoadStanding(ctx, exec, scope(ctx), s.ID, postgres.ForShare)
 	return err
 }
 
@@ -58,6 +65,11 @@ func (h *confirmCommand) Apply(ctx context.Context, exec bentopg.Executor, d aut
 	}
 	if err := shipment.Readable(h.cmd.EvidenceIDs, h.sources, "/args/evidence_ids"); err != nil {
 		return action.Outcome{}, err
+	}
+	if h.in != nil {
+		if err := h.in.Ready(); err != nil {
+			return action.Outcome{}, err
+		}
 	}
 	now := kernel.Instant(h.s.Clock.Now())
 	j, err := h.s.judgeAt(ctx, exec, s, h.consumed, release.ScopeShipment, h.release, now, true, d)
