@@ -38,34 +38,44 @@ func changeOf(t *testing.T, c *Commitment, by kernel.ActorRef, lines ...LineQuan
 
 // SM-PUR-COMMITMENT-CHANGE draft → approved | rejected: decided once, by a human who neither prepared
 // the change nor requested the commitment (independence row of purchase.commitment.change.decide), on
-// the change hash reviewed, while the commitment is issued or confirmed at the revision the change is
-// bound to (PURCHASE_COMMITMENT_CHANGE_STALE); every deviation acknowledged with a reason.
+// the change hash reviewed; approved while the commitment is issued or confirmed at the revision the
+// change is bound to (PURCHASE_COMMITMENT_CHANGE_STALE), every deviation acknowledged with a reason;
+// rejected ("理由必填") wherever the commitment went meanwhile, so none waits for good.
 func TestChangeDecisionIsIndependentAndBound(t *testing.T) {
 	c := issued(t, fixture())
 	x := changeOf(t, c, buyer, lineQ("110", "0"))
 	if x.Status != ChangeDraft || x.RowVersion != 1 || x.BaseRevision != 1 || len(x.Request) == 0 || x.RequestHash != draft.Hash(x.Request) {
 		t.Fatalf("change %+v", x)
 	}
+	moved, cancelled := *c, *c
+	moved.Revision = 2
+	cancelled.Status = StatusCancelled
+	const independent = "INDEPENDENT_REVIEW_REQUIRED /args/change_id"
 	for _, tc := range []struct {
+		name    string
 		version int64
+		c       *Commitment
 		by      kernel.ActorRef
 		hash    string
-		want    string
+		approve string
+		reject  string
 	}{
-		{2, reviewer, hashA, "VERSION_CONFLICT /args/expected_version"},
-		{1, buyer, hashA, "INDEPENDENT_REVIEW_REQUIRED /args/change_id"},
-		{1, requester, hashA, "INDEPENDENT_REVIEW_REQUIRED /args/change_id"},
-		{1, reviewer, strings.Repeat("c", 64), "REFERENCE_STALE /args/change_hash"},
-		{1, reviewer, hashA, "OK"},
+		{"an independent decider", 1, c, reviewer, hashA, "OK", "OK"},
+		{"another version", 2, c, reviewer, hashA, "VERSION_CONFLICT /args/expected_version", "VERSION_CONFLICT /args/expected_version"},
+		{"the preparer", 1, c, buyer, hashA, independent, independent},
+		{"the commitment's requester", 1, c, requester, hashA, independent, independent},
+		{"another change reviewed", 1, c, reviewer, strings.Repeat("c", 64), "REFERENCE_STALE /args/change_hash", "REFERENCE_STALE /args/change_hash"},
+		{"another change applied first", 1, &moved, reviewer, hashA, "PURCHASE_COMMITMENT_CHANGE_STALE /args/change_id", "OK"},
+		{"another change applied first, the preparer", 1, &moved, buyer, hashA, independent, independent},
+		{"the commitment cancelled", 1, &cancelled, reviewer, hashA, "INVALID_STATE /args/change_id", "OK"},
+		{"the commitment cancelled, its requester", 1, &cancelled, requester, hashA, independent, independent},
 	} {
-		if got := code(x.Decidable(tc.version, c, tc.by, tc.hash)); got != tc.want {
-			t.Errorf("%+v: %s", tc, got)
+		if got := code(x.Decidable(tc.version, tc.c, tc.by, tc.hash, true)); got != tc.approve {
+			t.Errorf("%s, approve: %s", tc.name, got)
 		}
-	}
-	moved := *c
-	moved.Revision = 2
-	if got := code(x.Decidable(1, &moved, reviewer, hashA)); got != "PURCHASE_COMMITMENT_CHANGE_STALE /args/change_id" {
-		t.Fatal(got)
+		if got := code(x.Decidable(tc.version, tc.c, tc.by, tc.hash, false)); got != tc.reject {
+			t.Errorf("%s, reject: %s", tc.name, got)
+		}
 	}
 	devs := []Deviation{{OrderLineID: "L1", Kind: DeviationDeliveryChanged}}
 	if got := code(x.Approve(devs, nil, Act{By: reviewer, Epoch: 7, At: now.Add(2 * time.Hour)})); got != "PURCHASE_DEVIATION_UNACKNOWLEDGED /args/acknowledgements" {
@@ -78,8 +88,10 @@ func TestChangeDecisionIsIndependentAndBound(t *testing.T) {
 		Act{By: reviewer, Epoch: 7, At: now.Add(2 * time.Hour)}); err != nil || x.Status != ChangeApproved || x.RowVersion != 2 {
 		t.Fatalf("approve %v %+v", err, x)
 	}
-	if got := code(x.Decidable(2, c, reviewer, hashA)); got != "INVALID_STATE /args/change_id" {
-		t.Fatal(got)
+	for _, approve := range []bool{true, false} {
+		if got := code(x.Decidable(2, c, reviewer, hashA, approve)); got != "INVALID_STATE /args/change_id" {
+			t.Fatal("decided once", got)
+		}
 	}
 	y := changeOf(t, c, buyer, lineQ("110", "0"))
 	y.Reject(Act{By: reviewer, Epoch: 7, At: now, Reason: "no"})

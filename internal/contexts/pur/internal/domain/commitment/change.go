@@ -520,9 +520,12 @@ func (x *Change) Decode() (draft.Document, error) { return draft.DecodeRevision(
 // (VERSION_CONFLICT), a change still a draft (INVALID_STATE: decided once), a decider who is neither
 // the change's preparer nor the commitment's requester (INDEPENDENT_REVIEW_REQUIRED, role templates'
 // independence of purchase.commitment.change.decide from 变更的编制人与申请人), the change hash the
-// decider states (REFERENCE_STALE: another change was reviewed), an issued or confirmed commitment
-// (INVALID_STATE) still at the revision the change is bound to (PURCHASE_COMMITMENT_CHANGE_STALE).
-func (x *Change) Decidable(expected int64, c *Commitment, by kernel.ActorRef, hash string) error {
+// decider states (REFERENCE_STALE: another change was reviewed) and, to approve it, an issued or
+// confirmed commitment (INVALID_STATE) still at the revision the change is bound to
+// (PURCHASE_COMMITMENT_CHANGE_STALE). A change whose commitment was cancelled, or moved on by another
+// change, while it waited is still rejected, or it would wait for good: SM-PUR-COMMITMENT-CHANGE asks a
+// reason of a rejection and nothing of the commitment.
+func (x *Change) Decidable(expected int64, c *Commitment, by kernel.ActorRef, hash string, approve bool) error {
 	switch {
 	case x.RowVersion != expected:
 		return fail(kernel.CodeVersionConflict, "/args/expected_version", "")
@@ -532,6 +535,9 @@ func (x *Change) Decidable(expected int64, c *Commitment, by kernel.ActorRef, ha
 		return fail(CodeIndependentReviewRequired, "/args/change_id", "The decider prepared the change or requested the commitment")
 	case hash != x.Hash:
 		return fail(CodeReferenceStale, "/args/change_hash", "The change has another hash")
+	}
+	if !approve {
+		return nil
 	}
 	return x.bound(c)
 }

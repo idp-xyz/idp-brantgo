@@ -39,7 +39,10 @@ import (
 //	                                    acknowledged with a reason — a draft's (source_differs,
 //	                                    cost_above_costing, cost_not_comparable, overbuy) and a
 //	                                    change's (delivery_changed, delivery_late, moq_not_met,
-//	                                    order_multiple_invalid).
+//	                                    order_multiple_invalid). A change whose commitment was
+//	                                    cancelled (INVALID_STATE), or moved on by another change
+//	                                    (PURCHASE_COMMITMENT_CHANGE_STALE), is not approved, only
+//	                                    rejected.
 //	purchase.commitment.change.apply    human only (purchaser): the approved change becomes the
 //	                                    commitment's next revision while the commitment is still at
 //	                                    the revision it is bound to (PURCHASE_COMMITMENT_CHANGE_STALE:
