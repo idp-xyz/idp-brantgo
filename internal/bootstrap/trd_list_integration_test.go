@@ -259,3 +259,62 @@ func TestWorklistQueriesOfQuotesResponsesAndRfqs(t *testing.T) {
 	_, err = q.c.TRD.ListResponses(lead, trdapi.ResponseListQuery{Classification: "yes"})
 	q.want(err, kernel.CodeSchemaInvalid)
 }
+
+// quote.list says of each quote until when its active revision holds and whether that instant had
+// come at the page's CheckedAt, with the answer quote.ready gives (QUOTE_EXPIRED); a quote with no
+// revision in force has neither, and a later draft does not change what is said of the revision in
+// force.
+func TestQuoteListSaysWhetherTheActiveRevisionExpired(t *testing.T) {
+	q := newOrderWorld(t)
+	lead := q.provision(bootstrap.Grant{Scope: q.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "expiry.lead"},
+		Permissions: allPermissions, DataScope: authorization.DataScopeCompany})
+	q.frozenQuote("quote.frozen")
+	q.activated("quote.long")
+	a, expires := q.shortlyActivated("quote.short", 10*time.Second)
+
+	list := func() (trdapi.QuotePage, map[string]trdapi.QuoteSummary) {
+		t.Helper()
+		p, err := q.c.TRD.ListQuotes(lead, trdapi.QuoteListQuery{})
+		q.must(err)
+		byID := map[string]trdapi.QuoteSummary{}
+		for _, r := range p.Quotes {
+			byID[r.QuoteID] = r
+		}
+		return p, byID
+	}
+	agrees := func(id string, expired bool) {
+		t.Helper()
+		ready, err := q.c.TRD.QuoteReady(lead, trdapi.ReadyQuery{QuoteID: id})
+		q.must(err)
+		if got := slices.ContainsFunc(ready.Reasons, func(r trdapi.Reason) bool { return r.Code == trdapi.CodeQuoteExpired }); got != expired {
+			t.Fatalf("quote.ready of %s says expired %v, want %v", id, got, expired)
+		}
+	}
+
+	page, before := list()
+	if r := before["quote.short"]; !r.ActiveExpiresAt.Equal(expires) || r.ActiveExpired != !page.CheckedAt.Before(expires) {
+		t.Fatalf("before the expiry (checked at %v) %+v", page.CheckedAt, r)
+	}
+
+	// A draft of the next revision leaves the first in force.
+	_, err := q.c.TRD.Revise(q.author, trdapi.Revise{IdempotencyKey: "revise.short", QuoteID: "quote.short",
+		ExpectedVersion: a.RowVersion, BaseRevision: 1})
+	q.must(err)
+	time.Sleep(time.Until(expires) + 100*time.Millisecond)
+
+	page, after := list()
+	if page.CheckedAt.Before(expires) {
+		t.Fatalf("checked at %v, before %v", page.CheckedAt, expires)
+	}
+	if r := after["quote.short"]; r.Status != "working" || r.LastRevision != 2 || r.ActiveRevision != 1 || !r.ActiveExpiresAt.Equal(expires) || !r.ActiveExpired {
+		t.Fatalf("after the expiry %+v", r)
+	}
+	if r := after["quote.long"]; r.ActiveRevision != 1 || !r.ActiveExpiresAt.After(page.CheckedAt) || r.ActiveExpired {
+		t.Fatalf("a quote still valid %+v", r)
+	}
+	if r := after["quote.frozen"]; r.ActiveRevision != 0 || !r.ActiveExpiresAt.IsZero() || r.ActiveExpired {
+		t.Fatalf("a quote with no revision in force %+v", r)
+	}
+	agrees("quote.short", true)
+	agrees("quote.long", false)
+}

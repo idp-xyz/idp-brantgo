@@ -315,7 +315,7 @@ var reads = []readRoute{
 	{"/api/brant/v1/cst/cost_boms/{id}", "cst.cost_bom.get", "cst",
 		"A cost BOM with every revision — its lines, size grades and surcharges, the hash verification froze, and from when a sample approval must date — and the substitutions requested of it", []string{"id"}, false},
 	{"/api/brant/v1/trd/quotes", "trd.quote.list", "trd",
-		"A page of the quotes the caller sees, most recently changed first; status, customer and RFQ are those of the latest revision; awaiting_response keeps the quotes whose active revision has no customer response (?status=, ?customer_id=, ?rfq_id=, ?awaiting_response=true, ?after=, ?limit=)", nil, false},
+		"A page of the quotes the caller sees, most recently changed first; status, customer and RFQ are those of the latest revision; active_expires_at is the validity end of the active revision (absent when none is active) and active_expired whether it had come at checked_at, as quote.ready judges it; awaiting_response keeps the quotes whose active revision has no customer response (?status=, ?customer_id=, ?rfq_id=, ?awaiting_response=true, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/trd/customer_responses", "trd.customer_response.list", "trd",
 		"A page of the recorded customer responses the caller sees, most recently recorded first, without what the customer wrote (?quote_id=, ?classification=, ?unverified=true, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/trd/rfq_coverage", "trd.quote.rfq_coverage", "trd",

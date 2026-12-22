@@ -60,7 +60,10 @@ func (q QuoteListQuery) Validate() error {
 // QuoteSummary is one quote of a list: what a worklist shows before the quote is opened. Status,
 // CustomerID and RfqID are those of the latest revision (LastRevision); ActiveRevision is the
 // revision in force, 0 when none is; OpenReviewID is the review waiting for a decision, empty when
-// none is. AwaitingResponse says the active revision has no customer response yet.
+// none is. AwaitingResponse says the active revision has no customer response yet. ActiveExpiresAt
+// is the validity end of the active revision, zero when none is in force, and ActiveExpired says
+// that end had come at the page's CheckedAt (CheckedAt >= ActiveExpiresAt), as quote.ready judges it
+// (QUOTE_EXPIRED); neither says anything of a later revision that is not in force.
 type QuoteSummary struct {
 	QuoteID          string
 	RootVersion      int64
@@ -68,6 +71,8 @@ type QuoteSummary struct {
 	Status           string
 	ActiveRevision   int64
 	OpenReviewID     string
+	ActiveExpiresAt  time.Time
+	ActiveExpired    bool
 	AwaitingResponse bool
 	CustomerID       string
 	RfqID            string
@@ -77,10 +82,12 @@ type QuoteSummary struct {
 	UpdatedAt        time.Time
 }
 
-// QuotePage is a page of a QuoteListQuery. Next is the After of the following page, empty on the last.
+// QuotePage is a page of a QuoteListQuery. Next is the After of the following page, empty on the
+// last. CheckedAt is the instant the validity of the active revisions was judged at.
 type QuotePage struct {
-	Quotes []QuoteSummary
-	Next   string
+	Quotes    []QuoteSummary
+	Next      string
+	CheckedAt time.Time
 }
 
 // OrderListQuery asks for a page of orders. QuoteID narrows the list to the orders one quote was

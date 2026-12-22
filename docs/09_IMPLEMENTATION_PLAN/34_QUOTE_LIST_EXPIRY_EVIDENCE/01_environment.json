@@ -1,0 +1,77 @@
+{
+  "recorded_at": "2026-12-22T04:44:23Z",
+  "recorded_by": "The lead, who also wrote the code and ran the gates.",
+  "archive_version": "1.33",
+  "archive_date": "2026-12-21",
+  "dates": "Times are UTC. The gates ran after midnight UTC (2026-12-22); the archive date is the host's local date.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20,
+    "go": "go version go1.26.8 linux/amd64"
+  },
+  "git": {
+    "branch": "ui/quote-list-expiry",
+    "code_commit": "f1bd94e2056c076a4b377ee1d7360e7cc9a19430",
+    "base": "84718eb47cb41a06a20ac2b20cee6233ae7d100a",
+    "base_is": "main, the merge of pull request #41 (archive V1.32)",
+    "on_main": false,
+    "pushed": false,
+    "repository": "idp-xyz/idp-brantgo"
+  },
+  "decisions": {
+    "owner_2026_12_21": [
+      "好，给过期报价加上“已过期”标记",
+      "好，把报价列表也加上“已过期”标记"
+    ]
+  },
+  "contract": {
+    "sha256": "4751622820ab231cb947ff8003882cad0001c9cc361ee2c1b0220925888123a3",
+    "paths": 627,
+    "changed": "GET /api/brant/v1/trd/quotes only: checked_at on the page, active_expires_at and active_expired on an entry, the summary"
+  },
+  "migrations": "none",
+  "gates": {
+    "container": "brant-pg16-qle, PostgreSQL 16.12, port 58931, max_connections 100",
+    "integration": {
+      "started": "2026-12-22T04:32:58Z",
+      "ended": "2026-12-22T04:44:13Z",
+      "wall": "11 分 15 秒",
+      "bootstrap_tests": 1088,
+      "shards": [
+        280,
+        268,
+        262,
+        278
+      ],
+      "other_packages": 222
+    }
+  },
+  "reviews": "none",
+  "not_executed": [
+    "make ai-eval (no AI package touched)",
+    "make race",
+    "make ai-eval-live",
+    "make eer-live",
+    "make load",
+    "remote CI of this version's commits"
+  ],
+  "open": [
+    "no filter by expiry",
+    "a frozen or pending revision past its validity is not said to be so by any read"
+  ],
+  "source_manifest": {
+    "files": 1812,
+    "compared_with": "33 (9d06d01)",
+    "changed": [
+      "internal/bootstrap/trd_list_integration_test.go",
+      "internal/contexts/trd/api/lists.go",
+      "internal/contexts/trd/internal/adapters/postgres/lists.go",
+      "internal/contexts/trd/internal/application/lists.go",
+      "internal/transport/httpapi/openapi.go"
+    ],
+    "added": [],
+    "removed": []
+  }
+}
