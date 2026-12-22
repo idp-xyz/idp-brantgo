@@ -384,7 +384,11 @@ STL 没有已有的回答改变：两条按 ID 读取只是多了 schema。
 - 没有迁移：有效期终点本来就是 `quote_revision` 的列。
 - 测试：`TestQuoteListSaysWhetherTheActiveRevisionExpired`（到期前后、过期后另有草稿、仍有效、没有生效修订，并与 `quote.ready` 对照）。
 
-**仍开着**：不能按是否过期过滤；已冻结、待审核的修订过了有效期，列表与 `quote.ready` 都不说，提交审核与审核决定时才拒绝（`QUOTE_EXPIRED`）。没有独立评审。门禁与证据见 [34_QUOTE_LIST_EXPIRY_EVIDENCE](../09_IMPLEMENTATION_PLAN/34_QUOTE_LIST_EXPIRY_EVIDENCE/README.md)。
+**只看已过期**（2026-12-22，档案 V1.34；本机分支 `ui/quote-list-expired-filter` 的 `af23e91`，写入时不在 `main`）。负责人 2026-12-22：“给报价列表加上只看已过期的筛选”。`?active_expired=true` 只留 `active_expired` 为真的报价，在查询里按同一个 `checked_at` 判定，所以过滤与每一项说的一致，翻页也不会因过滤而出现短页。它与状态（最新修订的）、客户、询价、awaiting_response 和看见的规则同时起作用；true 以外的值答 422；每一页按自己的时刻判定；没有迁移、命令、权限或状态的变化。`status` 是最新修订的：`status=working&active_expired=true` 是生效修订已过期、又另有草稿的报价。上面的测试同时覆盖它（翻页、与状态和 `awaiting_response` 合用、看不见的不出现）。
+
+上面的有效期三个成员已随拉取请求 #42 于 2026-12-22T05:05:06Z 进入 `main`（合并提交 `093df72`）。
+
+**仍开着**：已冻结、待审核的修订过了有效期，列表与 `quote.ready` 都不说，提交审核与审核决定时才拒绝（`QUOTE_EXPIRED`）。没有独立评审。门禁与证据见 [34_QUOTE_LIST_EXPIRY_EVIDENCE](../09_IMPLEMENTATION_PLAN/34_QUOTE_LIST_EXPIRY_EVIDENCE/README.md) 与 [35_QUOTE_LIST_EXPIRED_FILTER_EVIDENCE](../09_IMPLEMENTATION_PLAN/35_QUOTE_LIST_EXPIRED_FILTER_EVIDENCE/README.md)。
 
 {{ec_queries}}
 
