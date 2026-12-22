@@ -1422,7 +1422,7 @@
       "tier": "Core",
       "conditional": false,
       "role": "维护销售／采购结算单、业务应收应付、实际收付款、预收预付、核销与撤销核销、贷项、费用分配、订单经营结果，以及银行流水与结汇等资金记录。",
-      "scope": "SettlementStatement、Receivable、Payable、FundRecord、Application（核销）、CreditNote、ChargeAllocation、OrderResult、BankTransaction、FxConversion、OrderAccount（订单付款阶段与付款条件）、Charge（费用与费用分配）、期初余额。 S5R：资金冲销（fund.reverse）、第三方付款人核实（fund.verify_payer）、应付调整（payable_adjustment.request／confirm）与订单账户补建（order_account.open）。",
+      "scope": "SettlementStatement、Receivable、Payable、FundRecord、Application（核销）、CreditNote、ChargeAllocation、OrderResult、BankTransaction、FxConversion、OrderAccount（订单付款阶段与付款条件）、Charge（费用与费用分配）、期初余额。 S5R：资金冲销（fund.reverse）、第三方付款人核实（fund.verify_payer）、应付调整（payable_adjustment.request／confirm）与订单账户补建（order_account.open）。 S7-08：总账过账指令导出批次（gl_export.*）。",
       "truth": "业务结算台账与核销关系；资金记录与银行核实状态；订单经营结果；合同付款条件满足状态（以守卫函数向 FUL 发布）；客户信用额度、信用占用与信用例外。",
       "aggregates": [
         "SettlementStatement",
@@ -1431,7 +1431,8 @@
         "OrderResult",
         "CustomerCredit",
         "OrderAccount",
-        "Charge"
+        "Charge",
+        "GLExportBatch"
       ],
       "commands": [
         "settlement.confirm",
@@ -1461,7 +1462,11 @@
         "fund.reverse",
         "fund.verify_payer",
         "payable_adjustment.request",
-        "payable_adjustment.confirm"
+        "payable_adjustment.confirm",
+        "gl_export.prepare",
+        "gl_export.discard",
+        "gl_export.release",
+        "gl_export.record_posted"
       ],
       "facts": [
         "SettlementConfirmed",
@@ -1484,7 +1489,11 @@
         "OpeningBalanceRecorded",
         "FundRecordReversed",
         "FundPayerVerified",
-        "PayableAdjustmentConfirmed"
+        "PayableAdjustmentConfirmed",
+        "GlExportPrepared",
+        "GlExportDiscarded",
+        "GlExportReleased",
+        "GlExportNumbered"
       ],
       "queries": [
         {
@@ -1658,6 +1667,24 @@
         {
           "name": "stl.order_result.list",
           "route": "GET /api/brant/v1/stl/order_results",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.gl_export.list",
+          "route": "GET /api/brant/v1/stl/gl_exports",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.gl_export.get",
+          "route": "GET /api/brant/v1/stl/gl_exports/{id}",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.gl_export.file",
+          "route": "GET /api/brant/v1/stl/gl_exports/{id}/file",
           "permission": "stl.read",
           "audited": true
         }
@@ -2483,8 +2510,8 @@
       "frm": "POL",
       "to": "STL",
       "pattern": "OHS / Published Language",
-      "fact": "币种、汇率（credit、settlement 用途）、银行账户、费用分类与信用政策；结算单据的正式编号（S7-12 第 4 批：客户与供应商对账单在确认时、收款单与付款单在登记时、贷项通知、费用单与应付调整在确认时，按公司该类型在用的规则取号，命令不选规则；对账单的类型由对账单的种类定，收付款单的类型由资金的方向定）",
-      "contract": "ConfigRef v1＋ConfigGuard v1（credit_policy；fx_rate 用途 credit、settlement）、NumberIssue v1（sales_statement、purchase_statement、credit_note、fund_receipt、fund_payment、charge、payable_adjustment 编号；number.issue 以执行命令的人的身份、在 STL 事务之前调用，业务引用是单据 ID，不加锁）",
+      "fact": "币种、汇率（credit、settlement 用途）、银行账户、费用分类与信用政策；结算单据的正式编号（S7-12 第 4 批：客户与供应商对账单在确认时、收款单与付款单在登记时、贷项通知、费用单与应付调整在确认时，按公司该类型在用的规则取号，命令不选规则；对账单的类型由对账单的种类定，收付款单的类型由资金的方向定）；总账科目映射与入账汇率（S7-08）",
+      "contract": "ConfigRef v1＋ConfigGuard v1（credit_policy；fx_rate 用途 credit、settlement；S7-08：gl_posting_profile）、ConfigAt v1（S7-08：fx_rate 用途 gl_booking 在导出期间最后一刻适用的修订，事务前读取，不加锁）、NumberIssue v1（sales_statement、purchase_statement、credit_note、fund_receipt、fund_payment、charge、payable_adjustment 编号；number.issue 以执行命令的人的身份、在 STL 事务之前调用，业务引用是单据 ID，不加锁）",
       "authority": "POL",
       "risk": "报价汇率被用于银行结汇",
       "contractStatus": "DESIGN",
@@ -3280,7 +3307,7 @@
       "src": "外部 ERP／总账",
       "target": "STL",
       "pattern": "ACL",
-      "rule": "业务台账可导出过账指令；ERP 回执是外部事实。",
+      "rule": "业务台账可导出过账指令；ERP 回执是外部事实。 S7-08：过账指令按批次导出为文件（标准 JSON、CSV 与金蝶、用友的列版式），由会计引入；总账的凭证号由有权人员登记回来，登记后不变。没有与总账系统的直接连接，金蝶、用友版式未经真实导入验证（NOT VERIFIED）。",
       "boundary": "Brant 不是法定总账。"
     },
     {

@@ -424,7 +424,10 @@ func q01Schema(t *testing.T, command string) (Capability, json.RawMessage) {
 func TestSchemaEnumerationsAreTheApisConstants(t *testing.T) {
 	// container_spec (S7-03, apparel design 5.4) is not offered to the Q01 agent: config.lookup's
 	// enumeration is part of the q01.agent bundle, which S7-03 must not change (S7-04 does, on purpose).
-	lookupKinds := slices.DeleteFunc(polapi.Kinds(), func(k string) bool { return k == polapi.KindBankAccount || k == polapi.KindContainerSpec })
+	// gl_posting_profile (S7-08) is the treasury's: the agent has no use for it, and the bundle stays.
+	lookupKinds := slices.DeleteFunc(polapi.Kinds(), func(k string) bool {
+		return k == polapi.KindBankAccount || k == polapi.KindContainerSpec || k == polapi.KindGLPostingProfile
+	})
 	for _, c := range []struct {
 		command string
 		path    []string
@@ -576,8 +579,8 @@ func TestMemberOfARejectionsPath(t *testing.T) {
 		t.Errorf("source.register /args/id resolves to %q", m.Path)
 	}
 	lookup, _ := q01Schema(t, ReadConfig)
-	// Every kind but bank_account and, until S7-04 changes the bundle, container_spec (S7-03).
-	if m, ok := lookup.Member("/args/Kind"); !ok || len(m.Rule.Allowed()) != len(polapi.Kinds())-2 {
+	// Every kind but bank_account, gl_posting_profile (S7-08) and, until S7-04 changes the bundle, container_spec (S7-03).
+	if m, ok := lookup.Member("/args/Kind"); !ok || len(m.Rule.Allowed()) != len(polapi.Kinds())-3 {
 		t.Errorf("config.lookup Kind allows %v", m.Rule.Allowed())
 	}
 }

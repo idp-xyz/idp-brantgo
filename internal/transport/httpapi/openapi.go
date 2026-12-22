@@ -190,6 +190,11 @@ func OpenAPI() ([]byte, error) {
 				schema["properties"].(map[string]any)[m.owner] = map[string]any{"type": "string", "format": format}
 			}
 		}
+		if r.path == stlGLExportFile {
+			params = append(params, map[string]any{"name": "format", "in": "query", "required": true,
+				"schema": map[string]any{"type": "string", "enum": stlapi.GLFormats}})
+			get["responses"] = fileResponses("application/json", "text/csv")
+		}
 		if params != nil {
 			get["parameters"] = params
 		}
@@ -563,6 +568,7 @@ var apiViews = map[string]reflect.Type{
 	stlDecisions + "/{id}":                 reflect.TypeFor[stlapi.DecisionView](),
 	stlLimitRequests + "/{id}":             reflect.TypeFor[stlapi.LimitRequestDetail](),
 	"/api/brant/v1/stl/orders/{id}/result": reflect.TypeFor[stlapi.OrderResultView](),
+	stlGLExports + "/{id}":                 reflect.TypeFor[stlapi.GLExportView](),
 	// The reads by ID of CNX's page 报关.
 	cnxDeclarations + "/{id}": reflect.TypeFor[cnxapi.DeclarationView](),
 	cnxBundles + "/{id}":      reflect.TypeFor[cnxapi.BundleView](),
@@ -681,6 +687,22 @@ func listResponses(page reflect.Type) map[string]any {
 	delete(out, "404")
 	out["200"] = map[string]any{"description": "A page of the objects the caller sees; next is absent on the last page.",
 		"content": map[string]any{"application/json": map[string]any{"schema": schema}}}
+	return out
+}
+
+// fileResponses are the responses of a read that answers a file's bytes, of one of mediaTypes, in place of a view.
+func fileResponses(mediaTypes ...string) map[string]any {
+	header := func(desc string, schema map[string]any) map[string]any {
+		return map[string]any{"description": desc, "required": true, "schema": schema}
+	}
+	content := map[string]any{}
+	for _, t := range mediaTypes {
+		content[t] = map[string]any{"schema": map[string]any{"type": "string", "format": "binary"}}
+	}
+	out := readResponses()
+	out["200"] = map[string]any{"description": "The bytes of the file.", "content": content, "headers": map[string]any{
+		"Content-Disposition": header("attachment, with the file's name", map[string]any{"type": "string"}),
+		"X-Content-SHA256":    header("The SHA-256 of the bytes, in hexadecimal", map[string]any{"type": "string", "pattern": "^[0-9a-f]{64}$"})}}
 	return out
 }
 

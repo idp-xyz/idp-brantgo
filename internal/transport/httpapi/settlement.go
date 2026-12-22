@@ -2,8 +2,11 @@ package httpapi
 
 import (
 	"net/http"
+	"net/url"
+	"strconv"
 
 	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
+	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
 // STL is what the transport needs from the settlement context (S5: customer credit, then funds,
@@ -29,6 +32,8 @@ type STL interface {
 	stlapi.ListQueries
 	stlapi.CreditListQueries
 	stlapi.ResultListQueries
+	stlapi.GLExportCommands
+	stlapi.GLExportQueries
 	stlapi.Reconciler
 	stlapi.Auditor
 }
@@ -67,6 +72,11 @@ func stlCommands(c STL) *commandSet {
 			stlapi.CommandRequestPayableAdjustment: reflected("", "", receiptOf[stlapi.Receipt](c.RequestPayableAdjustment)),
 			stlapi.CommandConfirmPayableAdjustment: reflected("", "", receiptOf[stlapi.Receipt](c.ConfirmPayableAdjustment)),
 			stlapi.CommandReverseFund:              reflected("", "", receiptOf[stlapi.Receipt](c.ReverseFund)),
+			// Posting vouchers for the external ledger (S7-08).
+			stlapi.CommandPrepareGLExport: reflected("", "", receiptOf[stlapi.Receipt](c.PrepareGLExport)),
+			stlapi.CommandDiscardGLExport: reflected("", "", receiptOf[stlapi.Receipt](c.DiscardGLExport)),
+			stlapi.CommandReleaseGLExport: reflected("", "", receiptOf[stlapi.Receipt](c.ReleaseGLExport)),
+			stlapi.CommandRecordGLPosted:  reflected("", "", receiptOf[stlapi.Receipt](c.RecordGLPosted)),
 		}}
 }
 
@@ -88,6 +98,12 @@ const (
 	stlReservations    = "/api/brant/v1/stl/credit_reservations"
 	stlDecisions       = "/api/brant/v1/stl/credit_decisions"
 	stlOrderResults    = "/api/brant/v1/stl/order_results"
+)
+
+// The batches of posting vouchers for the external ledger (S7-08), and the file of one.
+const (
+	stlGLExports    = "/api/brant/v1/stl/gl_exports"
+	stlGLExportFile = stlGLExports + "/{id}/file"
 )
 
 // stlRoutes registers STL's audited reads.
@@ -125,6 +141,44 @@ func (s *server) stlRoutes(mux routeMux) {
 	mux.Handle("GET "+stlReservations, s.authenticated(s.listReservations))
 	mux.Handle("GET "+stlDecisions, s.authenticated(s.listDecisions))
 	mux.Handle("GET "+stlOrderResults, s.authenticated(s.listOrderResults))
+	// Posting vouchers for the external ledger (S7-08).
+	mux.Handle("GET "+stlGLExports, s.authenticated(s.listGLExports))
+	mux.Handle("GET "+stlGLExports+"/{id}", s.authenticated(read(s, s.cfg.STL.GetGLExport, okView[stlapi.GLExportView])))
+	mux.Handle("GET "+stlGLExportFile, s.authenticated(s.glExportFile))
+}
+
+func (s *server) listGLExports(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[stlGLExports].params(r)
+	if err == nil {
+		var page stlapi.GLExportPage
+		if page, err = s.cfg.STL.ListGLExports(r.Context(), stlapi.GLExportListQuery{Status: p["status"], From: p["from"], Until: p["until"],
+			Search: p["q"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
+
+// glExportFile answers GET /api/brant/v1/stl/gl_exports/{id}/file?format= with the bytes of the file, their SHA-256 in
+// the header X-Content-SHA256; a refusal is JSON as everywhere.
+func (s *server) glExportFile(w http.ResponseWriter, r *http.Request) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(q) != 1 || len(q["format"]) != 1 {
+		s.fail(w, r, kernel.Reject(kernel.CodeSchemaInvalid, "/format", "the read takes one parameter, format"))
+		return
+	}
+	f, err := s.cfg.STL.GetGLExportFile(r.Context(), r.PathValue("id"), q.Get("format"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", f.MediaType)
+	h.Set("Content-Length", strconv.Itoa(len(f.Content)))
+	h.Set("Content-Disposition", `attachment; filename="`+f.FileName+`"`)
+	h.Set("X-Content-SHA256", f.SHA256)
+	_, _ = w.Write(f.Content) // the status is sent; a broken connection is the client's to retry
 }
 
 func (s *server) listCustomerCredits(w http.ResponseWriter, r *http.Request) {
@@ -359,4 +413,11 @@ var stlReads = []readRoute{
 		"A page of the credit decisions — the credit exceptions — the caller sees, those whose owner (who reserved the credit that opened it) is within the caller's data scope, most recently decided or opened first (an approval that does not yet decide it, the first of two above the top tier, moves its version and approvals but not its place), each as GET /stl/credit_decisions/{id} answers it with its approvals and the reservation it allowed, its state judged at its checked_at (an open or released decision no reservation used is expired at or after its expiry). party_id, order_id (every revision of the order) and status (the stored one: open, released, rejected) narrow, from (included) and until (excluded) bound when it was opened, q keeps those whose ID contains the text (?party_id=, ?order_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
 	{stlOrderResults, "stl.order_result.list", "stl",
 		"A page of the order results whose orders TRD shows the caller — exactly the results GET /stl/orders/{id}/result answers it: TRD's sight of the order (its quote's owner within the caller's data scope), not STL's data scope. The orders the caller reads are asked of TRD first and only their results are read: no other result is read, counted or named in a cursor. Most recently reviewed, closed or reopened first, then the results never reviewed (made open, at version 0, by a charge of their order), each by order ID descending. Each entry holds its state (open, reviewed, settled; a reopened result is open with a last closing that is reopened), version, when it was last reviewed, closed or reopened (absent for a result never reviewed), last review, and last closing with the confirmed figures its snapshot stores in the result currency (net sales, credits, purchase cost, direct charges, result, margin), whether it closed a cancelled order's result, who closed it, when and why; not the live figures and close conditions, which the read by ID derives from TRD, FUL, PUR and STL, and not the order's customer. order_id and status narrow, from (included) and until (excluded) bound the last closing (a result never closed is then left out), q keeps those whose order ID contains the text (?order_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
+	// Posting vouchers for the external ledger (S7-08).
+	{stlGLExports, "stl.gl_export.list", "stl",
+		"A page of the batches of posting vouchers for the company's external general ledger, most recently prepared first, for a caller with company data scope (another caller's page is empty): each with its state (prepared, released, posted, discarded), version, posting profile and that profile's target system and book currency, its period, how many vouchers it holds and how many have their number in the ledger, and who prepared, discarded and released it and when. status narrows, from (included) and until (excluded) keep the batches whose period overlaps theirs, q those whose ID contains the text, or with a voucher whose source ID, document number or number in the ledger does (?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
+	{stlGLExports + "/{id}", "stl.gl_export.get", "stl",
+		"A batch of posting vouchers: what the list states, its rates, what its vouchers debit and credit in each currency and in the book currency, waiting_facts (what STL recorded, from the first period a standing batch covers until this batch's until, that no standing batch holds), its files with their SHA-256, and every voucher: the fact it posts (source, source_id, source_seq, source_number, event), its dates and summary, the voucher it reverses with that one's number in the ledger, its own number in the ledger with who recorded it, and its lines (side, account, posting role, amount in the fact's currency and in the book currency, both below zero on a reverse voucher, and the auxiliary customer, supplier and order; missing names those the account takes that the fact does not state). Brant is not the statutory ledger: a voucher is an instruction the company's accountant posts there", []string{"id"}, false},
+	{stlGLExportFile, "stl.gl_export.file", "stl",
+		"A file of a released batch, as an attachment, the same bytes on every download, their SHA-256 in the header X-Content-SHA256: format json or csv is STL's standard file of any batch, kingdee and yonyou the voucher-import layout of a batch whose posting profile is for that ledger (INVALID_KNOWN_VALUE at /format for another; NOT VERIFIED against a real import: a company tries it with its own software first). INVALID_STATE for a batch that is not released", []string{"id"}, false},
 }

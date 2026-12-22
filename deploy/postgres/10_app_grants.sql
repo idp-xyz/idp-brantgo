@@ -472,6 +472,15 @@ GRANT UPDATE (status, version, decided_by_kind, decided_by_id, decide_epoch, dec
 -- theirs in the insert, granted above.
 GRANT UPDATE (number) ON brant_stl.credit_note, brant_stl.payable_adjustment, brant_stl.charge TO brant_app;
 
+-- STL posting vouchers for the external ledger (S7-08): a batch moves prepared → discarded, or released → posted, and its
+-- vouchers stop standing with a discarded one (triggers); its rates, voucher lines and files and the ledger's numbers are
+-- only inserted; nothing is deleted. FOR SHARE on a batch whose voucher another reverses needs the column grant.
+GRANT SELECT, INSERT ON brant_stl.gl_export_batch, brant_stl.gl_export_rate, brant_stl.gl_voucher, brant_stl.gl_voucher_line,
+    brant_stl.gl_voucher_number, brant_stl.gl_export_file TO brant_app;
+GRANT UPDATE (status, version, discarded_by_kind, discarded_by_id, discard_epoch, discarded_at, discard_reason, released_by_kind, released_by_id,
+              release_epoch, released_at, posted_by_kind, posted_by_id, post_epoch, posted_at) ON brant_stl.gl_export_batch TO brant_app;
+GRANT UPDATE (standing) ON brant_stl.gl_voucher TO brant_app;
+
 -- CNX: a trade compliance check moves its state, current evaluation and decision and its version
 -- along SM-CNX-COMPLIANCE (trigger: binding, owner and opening fixed); evaluations, decisions and
 -- reopenings are only inserted (triggers); nothing is deleted; the ledger only grows. FOR UPDATE on

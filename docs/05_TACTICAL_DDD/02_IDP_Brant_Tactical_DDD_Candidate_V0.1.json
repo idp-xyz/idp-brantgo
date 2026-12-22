@@ -412,7 +412,7 @@
           ],
           "goPackage": "internal/contexts/pol/internal/domain/config",
           "pythonSource": "foundation.py save／publish／retire；t03_config.py",
-          "notes": "kind 封闭枚举：company_profile、currency、unit、unit_conversion、fx_rate、calendar、trade_terms、payment_terms、tax_profile、tax_application、fee_category、pricing_policy、bank_account、number_sequence、document_template、quote_document_template、screening_regulation（启用的筛查名单与合规法规、复筛频率）、credit_policy（默认额度、额度来源、审批层级与金额阈值、逾期容忍天数）、legal_terms（适用法律、CISG 适用或排除、合同成立规则、争议解决；公司档案可指定租户默认；WBS S3-17，F-02）、order_document_template（外销合同／形式发票版式；WBS S3-15）。 S5（负责人决定 2026-11-12）：fx_rate 用途增加 credit 与 settlement；payment_terms 阶段增加 release_control（documents：凭单证控制付款）；credit_policy 增加 documents_secured、占用与决定有效天数及最高层级以上两人审批；新增 shipment_document_template 与 export_tax_policy；编号单据类型增加 packing_list。 S5R（2026-11-13，模拟签核 E0）：trade_terms 加可选 insurance_percent（默认 110，下限 110，D06）；export_tax_policy 的 refund_method 取 exempt_credit_refund、exempt_refund、exempt、taxable，not_applicable 只保留给旧修订读取（D14）；screening_regulation 加可选 programmes（D38）；新修订的国别严格校验（D15）；credit_policy 的 approval_tiers[].level 须是已知岗位模板代码（D30）；credit_policy、export_tax_policy、screening_regulation 的发布另需 config.publish.<kind> 能力（D30）；发布 ConfigAt v1（D23）。新字段一律 omitempty，旧修订哈希不变。 S7-10（2026-12-02；随拉取请求 #28 在 main）：number_sequence 有两种写法。原有的 document_type、prefix、width（4—12）、reset = annual、time_zone 不变，等于模板 prefix{yyyy}-{seq:width}；新的写 document_type、template（1—64 个字符）、reset（annual、quarterly、monthly、daily、never，须等于平台库从模板推出的周期）、time_zone，模板含 {check} 时另写 check_algorithm（mod10、luhn、mod11）。模板接受的令牌：{yyyy} {yy} {mm} {dd} {q} {seq:N} {seq36:N} {check}；不接受财年、加扰流水、时刻、{rand} 与上下文令牌。被拒的模板答 TEMPLATE_INVALID（/args/data/template）。 S7-11 第二轮（随拉取请求 #29 于 2026-12-02 进入 main，合并提交 fecde75）：config.get 对每一种配置给出经过 history[]（保存、发布、退役、丢弃的人、时刻与理由）与每个修订的 publish_reason、ended_by、end_reason，取自 POL 的审计记录，没有新表；迁移 pol/000012 加一个部分索引。发布、退役、丢弃配置时填写的理由，原先只有持 pol.audit 的人读得到；现在随配置一起向每一个持有 pol.read 的人显示。config.publish 的各项判定收在一个函数里，预览用同一个函数回答“发布会不会被拒”。"
+          "notes": "kind 封闭枚举：company_profile、currency、unit、unit_conversion、fx_rate、calendar、trade_terms、payment_terms、tax_profile、tax_application、fee_category、pricing_policy、bank_account、number_sequence、document_template、quote_document_template、screening_regulation（启用的筛查名单与合规法规、复筛频率）、credit_policy（默认额度、额度来源、审批层级与金额阈值、逾期容忍天数）、legal_terms（适用法律、CISG 适用或排除、合同成立规则、争议解决；公司档案可指定租户默认；WBS S3-17，F-02）、order_document_template（外销合同／形式发票版式；WBS S3-15）。 S5（负责人决定 2026-11-12）：fx_rate 用途增加 credit 与 settlement；payment_terms 阶段增加 release_control（documents：凭单证控制付款）；credit_policy 增加 documents_secured、占用与决定有效天数及最高层级以上两人审批；新增 shipment_document_template 与 export_tax_policy；编号单据类型增加 packing_list。 S5R（2026-11-13，模拟签核 E0）：trade_terms 加可选 insurance_percent（默认 110，下限 110，D06）；export_tax_policy 的 refund_method 取 exempt_credit_refund、exempt_refund、exempt、taxable，not_applicable 只保留给旧修订读取（D14）；screening_regulation 加可选 programmes（D38）；新修订的国别严格校验（D15）；credit_policy 的 approval_tiers[].level 须是已知岗位模板代码（D30）；credit_policy、export_tax_policy、screening_regulation 的发布另需 config.publish.<kind> 能力（D30）；发布 ConfigAt v1（D23）。新字段一律 omitempty，旧修订哈希不变。 S7-10（2026-12-02；随拉取请求 #28 在 main）：number_sequence 有两种写法。原有的 document_type、prefix、width（4—12）、reset = annual、time_zone 不变，等于模板 prefix{yyyy}-{seq:width}；新的写 document_type、template（1—64 个字符）、reset（annual、quarterly、monthly、daily、never，须等于平台库从模板推出的周期）、time_zone，模板含 {check} 时另写 check_algorithm（mod10、luhn、mod11）。模板接受的令牌：{yyyy} {yy} {mm} {dd} {q} {seq:N} {seq36:N} {check}；不接受财年、加扰流水、时刻、{rand} 与上下文令牌。被拒的模板答 TEMPLATE_INVALID（/args/data/template）。 S7-11 第二轮（随拉取请求 #29 于 2026-12-02 进入 main，合并提交 fecde75）：config.get 对每一种配置给出经过 history[]（保存、发布、退役、丢弃的人、时刻与理由）与每个修订的 publish_reason、ended_by、end_reason，取自 POL 的审计记录，没有新表；迁移 pol/000012 加一个部分索引。发布、退役、丢弃配置时填写的理由，原先只有持 pol.audit 的人读得到；现在随配置一起向每一个持有 pol.read 的人显示。config.publish 的各项判定收在一个函数里，预览用同一个函数回答“发布会不会被拒”。 S7-08：新增 kind gl_posting_profile（科目映射：目标系统 standard、kingdee 或 yonyou，记账本位币，时区，凭证字，各过账角色的科目与辅助核算，费用分类与银行账户的科目；目标系统与本位币是定义，不可改）；fx_rate 用途增加 gl_booking（入账汇率）。"
         },
         {
           "id": "POL-AGG-FoundationSnapshot",
@@ -2821,6 +2821,69 @@
               "order_ids",
               "shipment_ids",
               "lines"
+            ]
+          }
+        },
+        {
+          "id": "STL-AGG-GLExportBatch",
+          "name": "GLExportBatch",
+          "cn": "总账过账指令导出批次",
+          "root": "GLExportBatch",
+          "entities": [
+            "PostingVoucher",
+            "ExportFile",
+            "LedgerNumber"
+          ],
+          "valueObjects": [
+            "PostingKey",
+            "VoucherLine",
+            "BookingRate",
+            "PostingProfileRef"
+          ],
+          "identity": "(tenant, company, batch_id)",
+          "concurrency": "批次根 CAS；凭证、分录、文件与总账凭证号只追加；同一事实的同一过账事件在有效批次中唯一（唯一索引），两个批次同时编制时后到者重新收集，只得到余下的事实；被冲销凭证所在的批次以 FOR SHARE 锁定",
+          "invariants": [
+            "STL-INV-016",
+            "STL-INV-017"
+          ],
+          "commands": [
+            "gl_export.prepare",
+            "gl_export.discard",
+            "gl_export.release",
+            "gl_export.record_posted"
+          ],
+          "events": [
+            "GlExportPrepared",
+            "GlExportDiscarded",
+            "GlExportReleased",
+            "GlExportNumbered"
+          ],
+          "goPackage": "internal/contexts/stl/internal/domain/glexport",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "S7-08：Brant 不是法定总账。一个批次把 STL 在一段时间 [from, until) 内记录、尚不在任何有效批次里的事实各做成一张过账指令（凭证），会计把文件引入公司自己的总账，再把总账的凭证号登记回来。过账规则（借贷按过账角色）写在 Go 包 glexport 的包注释里；POL 的 gl_posting_profile（科目映射）给每个角色一个科目与辅助核算，没有映射的角色、银行账户或费用分类被拒绝，绝不猜。每行同时给原币与记账本位币金额，外币按 POL fx_rate 用途 gl_booking、在期间最后一刻适用的修订折算。撤销核销、结算冲销与资金冲销在其发生的期间出红字凭证，指向原凭证；期初余额、付款阶段核销与内部费用不过账。批次是整个公司的，编制与读取都要公司数据范围。文件在放行时生成并保存：json 与 csv 总有，kingdee 或 yonyou 只给对应目标系统的映射；金蝶、用友的列版式没有经过真实导入验证（NOT VERIFIED）。凭证不取 Brant 单据编号。",
+          "eventPayloads": {
+            "GlExportPrepared": [
+              "batch_id",
+              "target_system",
+              "from",
+              "until",
+              "vouchers",
+              "content_sha256"
+            ],
+            "GlExportDiscarded": [
+              "batch_id",
+              "reason"
+            ],
+            "GlExportReleased": [
+              "batch_id",
+              "target_system",
+              "vouchers",
+              "content_sha256"
+            ],
+            "GlExportNumbered": [
+              "batch_id",
+              "status",
+              "vouchers"
             ]
           }
         }
@@ -6248,6 +6311,71 @@
       }
     },
     {
+      "id": "SM-STL-GL-EXPORT",
+      "context": "STL",
+      "aggregate": "GLExportBatch",
+      "object": "GLExportBatch",
+      "states": [
+        "prepared",
+        "released",
+        "posted",
+        "discarded"
+      ],
+      "initial": "prepared",
+      "terminal": [
+        "posted",
+        "discarded"
+      ],
+      "transitions": [
+        {
+          "from": "prepared",
+          "command": "gl_export.discard",
+          "to": "discarded",
+          "guard": "附理由；没有有效批次的凭证冲销本批次的凭证；其事实回到待导出",
+          "actor": "human"
+        },
+        {
+          "from": "prepared",
+          "command": "gl_export.release",
+          "to": "released",
+          "guard": "独立于编制人；所冲销的凭证不在仍为 prepared 的其他批次里；生成并保存文件，此后不可作废",
+          "actor": "human"
+        },
+        {
+          "from": "released",
+          "command": "gl_export.record_posted",
+          "to": "released",
+          "guard": "登记部分凭证在总账中的凭证号与日期；已登记的不变，相同的再报是重放",
+          "actor": "human"
+        },
+        {
+          "from": "released",
+          "command": "gl_export.record_posted",
+          "to": "posted",
+          "guard": "每张凭证都有总账凭证号",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "prepared": [
+          0,
+          0
+        ],
+        "released": [
+          0,
+          1
+        ],
+        "posted": [
+          0,
+          2
+        ],
+        "discarded": [
+          1,
+          0
+        ]
+      }
+    },
+    {
       "id": "SM-CNX-DECLARATION",
       "context": "CNX",
       "aggregate": "DeclarationCase",
@@ -8880,6 +9008,34 @@
       "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     },
     {
+      "id": "STL-INV-016",
+      "context": "STL",
+      "aggregate": "GLExportBatch",
+      "rule": "每张过账指令在它涉及的每种币种上借贷相等，记账本位币上也借贷相等。每种币种的合计按入账汇率折算一次（HALF_UP），再按最大余数法分到借贷两方各行。汇率是 POL fx_rate 用途 gl_booking、在期间最后一刻适用的修订；没有汇率的币种、没有科目的过账角色、银行账户或费用分类都使整个批次被拒绝，不猜、不留空。",
+      "enforcement": "领域构建函数；提交时的延迟约束触发器 brant_stl.check_gl_export_batch 复核",
+      "positive": "欧元销售结算单（含税）、美元收款及其银行费用、跨币种核销与结汇各出一张凭证，每种币种与本位币都平",
+      "negative": "科目映射缺 output_tax 返回 GL_ACCOUNT_UNMAPPED 并逐一列出缺的角色；没有美元入账汇率返回 FX_SCOPE_MISMATCH；汇率不是期间最后一刻适用的修订返回 REFERENCE_STALE",
+      "concurrency": "POL ConfigGuard v1 在事务内以 FOR SHARE 复核科目映射修订",
+      "errors": "GL_ACCOUNT_UNMAPPED、FX_SCOPE_MISMATCH、REFERENCE_STALE",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S7-08，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
+      "id": "STL-INV-017",
+      "context": "STL",
+      "aggregate": "GLExportBatch",
+      "rule": "一个事实的一次过账事件（记录或撤销）至多在一个有效批次里有一张凭证；作废的批次把它的事实还给下一个批次，放行的批次不再作废。已导出的事实只由它的红字凭证抵消，红字凭证在撤销发生的期间，指向原凭证。一张凭证的总账凭证号登记一次，不再改变。",
+      "enforcement": "唯一索引 gl_voucher_fact（standing）；批次根 FOR UPDATE，被冲销凭证的批次 FOR SHARE；触发器保证凭证、分录、文件与凭证号只追加",
+      "positive": "同一批次标识与相同成员再次编制按原样回答；上期核销在本期撤销，红字凭证带原凭证的总账号",
+      "negative": "期间里没有待导出的事实返回 GL_PERIOD_EMPTY；同一标识换成员、作废已放行的批次、给已登记的凭证另一个号返回 INVALID_STATE；编制人自己放行返回 INDEPENDENT_REVIEW_REQUIRED",
+      "concurrency": "两个批次同时编制同一期间，一个得到全部事实，另一个返回 GL_PERIOD_EMPTY",
+      "errors": "GL_PERIOD_EMPTY、INVALID_STATE、INDEPENDENT_REVIEW_REQUIRED、VERSION_CONFLICT",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S7-08，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
       "id": "TSK-INV-005",
       "context": "TSK",
       "aggregate": "BusinessTask",
@@ -10432,6 +10588,10 @@
     "purchase.commitment.disposition.decide",
     "payable_adjustment.request",
     "payable_adjustment.confirm",
+    "gl_export.prepare",
+    "gl_export.discard",
+    "gl_export.release",
+    "gl_export.record_posted",
     "declaration_profile.discard_draft",
     "tax_refund_case.rebind_policy",
     "order.prepare_partial",

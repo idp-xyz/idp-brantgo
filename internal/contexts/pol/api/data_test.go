@@ -73,6 +73,12 @@ func valid() map[string]ConfigData {
 		KindSalesPrice: {SalesPrice: &SalesPrice{SkuID: "ST01.red.S", Currency: "USD", Unit: "PCS", UnitPrice: "8.00", PriceBasisQuantity: "1"}},
 		KindContainerSpec: {ContainerSpec: &ContainerSpec{Name: "40HQ planning", ContainerType: Container40HQ, NetVolumeCbm: "68",
 			PayloadKg: "26000"}},
+		KindGLPostingProfile: {GLPostingProfile: &GLPostingProfile{Name: "Kingdee mapping", TargetSystem: LedgerKingdee, BookCurrency: "CNY",
+			TimeZone: "Asia/Shanghai", VoucherWord: "记",
+			Accounts: []PostingAccount{{Role: PostingReceivable, Code: "1122", Dimensions: []string{AuxiliaryCustomer, AuxiliaryOrder}},
+				{Role: PostingRevenue, Code: "6001.01"}, {Role: PostingChargeExpense, Code: "6601.99", Dimensions: []string{AuxiliaryOrder}}},
+			ChargeExpenses: []ChargeExpenseAccount{{FeeCategoryID: "fee.freight", Code: "6601.05", Dimensions: []string{AuxiliarySupplier}}},
+			BankAccounts:   []LedgerBankAccount{{BankAccountID: "bank.usd", Code: "1002.02"}}}},
 	}
 }
 

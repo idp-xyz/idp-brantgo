@@ -249,6 +249,9 @@ type ConfigData struct {
 	// ContainerSpec (container_spec.go) is left out of a command's request hash when it is not the
 	// member set, like SalesPrice.
 	ContainerSpec *ContainerSpec `json:",omitempty"`
+	// GLPostingProfile (gl_posting_profile.go) is left out of a command's request hash when it is not
+	// the member set, like SalesPrice.
+	GLPostingProfile *GLPostingProfile `json:",omitempty"`
 }
 
 // CompanyProfile is the company of the scope; its config_id is the company's ID (at most
@@ -305,7 +308,7 @@ type FXRate struct {
 	FromCurrency string // currency code
 	ToCurrency   string
 	Rate         string // kernel.FactorFormat, positive
-	Purpose      string // cost_estimate, quotation, credit or settlement
+	Purpose      string // cost_estimate, quotation, credit, settlement or gl_booking
 	SourceName   string
 	ObservedAt   string // UTC timestamp, not after the revision's ValidFrom
 }
@@ -767,7 +770,7 @@ func (d ConfigData) validate(kind string) error {
 		KindScreeningRegulation: d.ScreeningRegulation != nil, KindLegalTerms: d.LegalTerms != nil,
 		KindOrderDocumentTemplate: d.OrderDocumentTemplate != nil, KindShipmentDocumentTemplate: d.ShipmentDocumentTemplate != nil,
 		KindExportTaxPolicy: d.ExportTaxPolicy != nil, KindSalesPrice: d.SalesPrice != nil,
-		KindContainerSpec: d.ContainerSpec != nil,
+		KindContainerSpec: d.ContainerSpec != nil, KindGLPostingProfile: d.GLPostingProfile != nil,
 	}
 	for k, present := range members {
 		if present != (k == kind) {
@@ -823,6 +826,8 @@ func (d ConfigData) validate(kind string) error {
 		return d.SalesPrice.validate()
 	case KindContainerSpec:
 		return d.ContainerSpec.validate()
+	case KindGLPostingProfile:
+		return d.GLPostingProfile.validate()
 	}
 	return schema("/args/kind")
 }

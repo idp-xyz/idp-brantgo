@@ -68,6 +68,20 @@ func content(cmd api.SaveDraft) config.Content {
 		c.SalesPrice = ptr(config.SalesPrice(*d.SalesPrice))
 	case d.ContainerSpec != nil:
 		c.ContainerSpec = ptr(config.ContainerSpec(*d.ContainerSpec))
+	case d.GLPostingProfile != nil:
+		p := d.GLPostingProfile
+		v := config.GLPostingProfile{Name: p.Name, TargetSystem: p.TargetSystem, BookCurrency: p.BookCurrency, TimeZone: p.TimeZone,
+			VoucherWord: p.VoucherWord}
+		for _, a := range p.Accounts {
+			v.Accounts = append(v.Accounts, config.PostingAccount(a))
+		}
+		for _, a := range p.ChargeExpenses {
+			v.ChargeExpenses = append(v.ChargeExpenses, config.ChargeExpenseAccount(a))
+		}
+		for _, a := range p.BankAccounts {
+			v.BankAccounts = append(v.BankAccounts, config.LedgerBankAccount(a))
+		}
+		c.GLPostingProfile = &v
 	case d.BankAccount != nil:
 		c.BankAccount = ptr(config.BankAccount(*d.BankAccount))
 	case d.NumberSequence != nil:
@@ -199,6 +213,20 @@ func data(c config.Content) api.ConfigData {
 		d.SalesPrice = ptr(api.SalesPrice(*c.SalesPrice))
 	case c.ContainerSpec != nil:
 		d.ContainerSpec = ptr(api.ContainerSpec(*c.ContainerSpec))
+	case c.GLPostingProfile != nil:
+		p := c.GLPostingProfile
+		v := api.GLPostingProfile{Name: p.Name, TargetSystem: p.TargetSystem, BookCurrency: p.BookCurrency, TimeZone: p.TimeZone,
+			VoucherWord: p.VoucherWord}
+		for _, a := range p.Accounts {
+			v.Accounts = append(v.Accounts, api.PostingAccount(a))
+		}
+		for _, a := range p.ChargeExpenses {
+			v.ChargeExpenses = append(v.ChargeExpenses, api.ChargeExpenseAccount(a))
+		}
+		for _, a := range p.BankAccounts {
+			v.BankAccounts = append(v.BankAccounts, api.LedgerBankAccount(a))
+		}
+		d.GLPostingProfile = &v
 	case c.BankAccount != nil:
 		d.BankAccount = ptr(api.BankAccount(*c.BankAccount))
 	case c.NumberSequence != nil:

@@ -41,6 +41,8 @@ const (
 	KindSalesPrice Kind = "sales_price"
 	// The usable volume and payload of one container type (apparel design 5.4, APP-D06).
 	KindContainerSpec Kind = "container_spec"
+	// The accounts of the company's external general ledger (科目映射, WBS S7-08).
+	KindGLPostingProfile Kind = "gl_posting_profile"
 )
 
 // Closed values the rules below compare.
@@ -520,6 +522,8 @@ func Validate(id string, c Content) error {
 		return checkSalesPrice(c.SalesPrice)
 	case KindContainerSpec:
 		return checkContainerSpec(c.ContainerSpec)
+	case KindGLPostingProfile:
+		return checkPostingProfile(c.GLPostingProfile)
 	case KindNumberSequence:
 		if !zone(c.NumberSequence.TimeZone) {
 			return invalid("/args/data/time_zone")
@@ -599,6 +603,75 @@ func checkContainerSpec(p *ContainerSpec) error {
 	}
 	if v, err := kernel.ParseDecimal(p.PayloadKg, kernel.QuantityFormat); err != nil || v.Sign() <= 0 {
 		return kernel.Reject(kernel.CodeInvalidKnownValue, "/args/data/payload_kg", "A container's payload is positive")
+	}
+	return nil
+}
+
+// GLPostingProfile maps STL's facts to the accounts of the company's external general ledger (WBS
+// S7-08): the account of each posting role, the expense accounts of fee categories and the ledger's
+// accounts of the company's bank accounts. TargetSystem and BookCurrency are fixed by the first
+// publication.
+type GLPostingProfile struct {
+	Name           string                 `json:"name"`
+	TargetSystem   string                 `json:"target_system"`
+	BookCurrency   string                 `json:"book_currency"`
+	TimeZone       string                 `json:"time_zone"`
+	VoucherWord    string                 `json:"voucher_word"`
+	Accounts       []PostingAccount       `json:"accounts"`
+	ChargeExpenses []ChargeExpenseAccount `json:"charge_expenses,omitempty"`
+	BankAccounts   []LedgerBankAccount    `json:"bank_accounts,omitempty"`
+}
+
+// PostingAccount is the account of one posting role and the auxiliary dimensions it takes.
+type PostingAccount struct {
+	Role       string   `json:"role"`
+	Code       string   `json:"code"`
+	Dimensions []string `json:"dimensions,omitempty"`
+}
+
+// ChargeExpenseAccount is the expense account of the charges of one fee category.
+type ChargeExpenseAccount struct {
+	FeeCategoryID string   `json:"fee_category_id"`
+	Code          string   `json:"code"`
+	Dimensions    []string `json:"dimensions,omitempty"`
+}
+
+// LedgerBankAccount is the ledger's account of one of the company's bank accounts.
+type LedgerBankAccount struct {
+	BankAccountID string `json:"bank_account_id"`
+	Code          string `json:"code"`
+}
+
+// checkPostingProfile requires a time zone that exists and one set of dimensions for each account
+// code: the dimensions belong to the ledger's account, so a code named for two roles takes the same
+// ones in both.
+func checkPostingProfile(p *GLPostingProfile) error {
+	if !zone(p.TimeZone) {
+		return kernel.Reject(kernel.CodeInvalidKnownValue, "/args/data/time_zone", "Not an IANA time zone")
+	}
+	taken := map[string][]string{}
+	same := func(path, code string, dimensions []string) error {
+		d := slices.Sorted(slices.Values(dimensions))
+		if other, ok := taken[code]; ok && !slices.Equal(other, d) {
+			return kernel.Reject(kernel.CodeInvalidKnownValue, path, "Account "+code+" takes other dimensions where the profile names it before")
+		}
+		taken[code] = d
+		return nil
+	}
+	for i, a := range p.Accounts {
+		if err := same("/args/data/accounts/"+strconv.Itoa(i)+"/dimensions", a.Code, a.Dimensions); err != nil {
+			return err
+		}
+	}
+	for i, a := range p.ChargeExpenses {
+		if err := same("/args/data/charge_expenses/"+strconv.Itoa(i)+"/dimensions", a.Code, a.Dimensions); err != nil {
+			return err
+		}
+	}
+	for i, a := range p.BankAccounts {
+		if err := same("/args/data/bank_accounts/"+strconv.Itoa(i)+"/code", a.Code, nil); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -797,8 +870,9 @@ type Reference struct {
 
 // References returns what c refers to. Currencies and units are named by code: their meaning never
 // changes (POL-INV-002). Tax profiles, calendars and a company's default legal terms are named by
-// exact revision. A fee category a tax application applies to is named by ID; a SKU, a party or a
-// company is not a configuration.
+// exact revision. A fee category a tax application applies to is named by ID, and so are the fee
+// categories and bank accounts a posting profile maps; a SKU, a party or a company is not a
+// configuration.
 func (c Content) References() []Reference {
 	var out []Reference
 	byID := func(path string, kind Kind, id string) {
@@ -839,8 +913,22 @@ func (c Content) References() []Reference {
 	case KindSalesPrice:
 		byID("/args/data/currency", KindCurrency, c.SalesPrice.Currency)
 		byID("/args/data/unit", KindUnit, c.SalesPrice.Unit)
+	case KindGLPostingProfile:
+		p := c.GLPostingProfile
+		byID("/args/data/book_currency", KindCurrency, p.BookCurrency)
+		for i, a := range p.ChargeExpenses {
+			byID("/args/data/charge_expenses/"+strconv.Itoa(i)+"/fee_category_id", KindFeeCategory, a.FeeCategoryID)
+		}
+		for i, a := range p.BankAccounts {
+			byID(ledgerBankPath(i), KindBankAccount, a.BankAccountID)
+		}
 	}
 	return out
+}
+
+// ledgerBankPath is where a posting profile names its bank account i.
+func ledgerBankPath(i int) string {
+	return "/args/data/bank_accounts/" + strconv.Itoa(i) + "/bank_account_id"
 }
 
 // Target names a referenced configuration: by ID when Revision is 0, otherwise exactly.
@@ -872,7 +960,7 @@ type Facts struct {
 // is active at save and publication). A company profile is the profile of the scope's company; a
 // company's bank account belongs to the scope's company; every reference is configured and in force;
 // the units of a conversion measure the same dimension; credit amounts fit their currency's minor
-// units.
+// units; a posting profile maps the company's own bank accounts.
 func CheckReferences(id string, c Content, f Facts) error {
 	switch c.Kind {
 	case KindCompanyProfile:
@@ -922,6 +1010,12 @@ func CheckReferences(id string, c Content, f Facts) error {
 		unit := f.Configs[Target{Kind: KindUnit, ID: p.Unit}].Rev.Content.Unit
 		if basis, err := kernel.ParseDecimal(p.PriceBasisQuantity, kernel.QuantityFormat); err != nil || !basis.RoundHalfUp(unit.Precision).Equal(basis) {
 			return kernel.Reject(kernel.CodeInvalidKnownValue, "/args/data/price_basis_quantity", "More digits than the unit's precision")
+		}
+	case KindGLPostingProfile:
+		for i, a := range c.GLPostingProfile.BankAccounts {
+			if b := f.Configs[Target{Kind: KindBankAccount, ID: a.BankAccountID}].Rev.Content.BankAccount; b.OwnerKind != OwnerCompany {
+				return kernel.Reject(kernel.CodeReferenceInvalid, ledgerBankPath(i), "Not a bank account of the company")
+			}
 		}
 	}
 	return nil

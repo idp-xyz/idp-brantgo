@@ -134,6 +134,9 @@ const (
 	// KindContainerSpec is the usable volume and payload of one container type as the company plans
 	// loads with it (apparel design 5.4, APP-D06; container_spec.go). FUL's packing check reads it.
 	KindContainerSpec = "container_spec"
+	// KindGLPostingProfile maps STL's facts to the accounts of the company's external general ledger
+	// (科目映射, WBS S7-08; gl_posting_profile.go). STL's posting vouchers read it.
+	KindGLPostingProfile = "gl_posting_profile"
 )
 
 // Closed values of configuration data.
@@ -155,12 +158,14 @@ const (
 
 	// Purposes of an exchange rate (POL-INV-003). A FoundationSnapshot is captured for a calculation,
 	// so only cost_estimate and quotation are snapshot purposes; credit converts an amount into a
-	// credit limit's currency (STL-INV-004) and settlement applies a receipt in one currency to a
-	// receivable in another (STL-INV-007), both read by STL (Context Map R33).
+	// credit limit's currency (STL-INV-004), settlement applies a receipt in one currency to a
+	// receivable in another (STL-INV-007) and gl_booking states a posting voucher in the book currency
+	// of the external general ledger (STL-INV-016), all read by STL (Context Map R33).
 	PurposeCostEstimate = "cost_estimate"
 	PurposeQuotation    = "quotation"
 	PurposeCredit       = "credit"
 	PurposeSettlement   = "settlement"
+	PurposeGLBooking    = "gl_booking"
 
 	// ReleaseControlDocuments marks a payment stage due after shipment whose shipping documents (the
 	// original bill of lading, or the telex release) FUL holds until it is paid (S5 D-5, G0 F-04;
@@ -245,9 +250,10 @@ var (
 	kinds = []string{KindCompanyProfile, KindCurrency, KindUnit, KindUnitConversion, KindFXRate, KindCalendar, KindTradeTerms,
 		KindPaymentTerms, KindTaxProfile, KindTaxApplication, KindFeeCategory, KindPricingPolicy, KindBankAccount,
 		KindNumberSequence, KindDocumentTemplate, KindQuoteDocumentTemplate, KindScreeningRegulation, KindCreditPolicy, KindLegalTerms,
-		KindOrderDocumentTemplate, KindShipmentDocumentTemplate, KindExportTaxPolicy, KindSalesPrice, KindContainerSpec}
+		KindOrderDocumentTemplate, KindShipmentDocumentTemplate, KindExportTaxPolicy, KindSalesPrice, KindContainerSpec,
+		KindGLPostingProfile}
 	implemented      = slices.Clone(kinds)
-	purposes         = []string{PurposeCostEstimate, PurposeQuotation, PurposeCredit, PurposeSettlement}
+	purposes         = []string{PurposeCostEstimate, PurposeQuotation, PurposeCredit, PurposeSettlement, PurposeGLBooking}
 	snapshotPurposes = []string{PurposeCostEstimate, PurposeQuotation}
 	releaseControls  = []string{"", ReleaseControlDocuments}
 	dimensions       = []string{DimensionCount, DimensionMass, DimensionLength, DimensionVolume}

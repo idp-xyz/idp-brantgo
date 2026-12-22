@@ -113,6 +113,7 @@ type Content struct {
 	ExportTaxPolicy          *ExportTaxPolicy
 	SalesPrice               *SalesPrice
 	ContainerSpec            *ContainerSpec
+	GLPostingProfile         *GLPostingProfile
 }
 
 // Validity returns the revision's validity interval.
@@ -179,6 +180,8 @@ func (c Content) Data() any {
 		return present(c.SalesPrice)
 	case KindContainerSpec:
 		return present(c.ContainerSpec)
+	case KindGLPostingProfile:
+		return present(c.GLPostingProfile)
 	}
 	return nil
 }
@@ -276,6 +279,8 @@ func (c *Content) DecodeData(raw []byte) error {
 		return decode(raw, &c.SalesPrice)
 	case KindContainerSpec:
 		return decode(raw, &c.ContainerSpec)
+	case KindGLPostingProfile:
+		return decode(raw, &c.GLPostingProfile)
 	}
 	return fmt.Errorf("pol: no data of kind %q", c.Kind)
 }
@@ -436,7 +441,8 @@ func (r *Root) Publishable(number int64, f Facts, at time.Time) error {
 
 // sameDefinition reports whether b keeps the meaning of a (POL-INV-002), and whether a sales price
 // keeps its subject — its SKU, customer and currency — so a configuration of the price list stays
-// one price with its history (owner decision 2026-11-18); other kinds have no immutable definition.
+// one price with its history (owner decision 2026-11-18), a container specification its type and a
+// posting profile its ledger; other kinds have no immutable definition.
 func sameDefinition(a, b Content) bool {
 	switch a.Kind {
 	case KindCurrency:
@@ -451,6 +457,10 @@ func sameDefinition(a, b Content) bool {
 	case KindContainerSpec:
 		// A configuration stays the specification of one container type (APP-D06).
 		return a.ContainerSpec.ContainerType == b.ContainerSpec.ContainerType
+	case KindGLPostingProfile:
+		// A configuration stays the mapping of one ledger in one book currency (S7-08).
+		x, y := a.GLPostingProfile, b.GLPostingProfile
+		return x.TargetSystem == y.TargetSystem && x.BookCurrency == y.BookCurrency
 	}
 	return true
 }
