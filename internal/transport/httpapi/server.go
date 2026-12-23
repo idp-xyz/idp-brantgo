@@ -62,6 +62,7 @@ type (
 		ptyapi.ScreeningQueries
 		ptyapi.ProfileCommands
 		GetTradingProfile(ctx context.Context, partyID string) (ptyapi.TradingProfileView, error)
+		ptyapi.Reconciler
 		ptyapi.Auditor
 	}
 	CAT interface {
@@ -74,6 +75,7 @@ type (
 		catapi.SampleCommands
 		catapi.SampleQueries
 		catapi.ListQueries
+		catapi.Reconciler
 		catapi.Auditor
 	}
 	INQ interface {
@@ -85,6 +87,7 @@ type (
 	}
 	REF interface {
 		refapi.Commands
+		refapi.Reconciler
 		refapi.Auditor
 		refapi.ListQueries
 		REFProgrammes
@@ -215,6 +218,53 @@ func RegisteredPatterns(handler http.Handler) []string {
 	return append([]string(nil), h.patterns...)
 }
 
+// registry is the command registry of the contexts cfg serves, by context: the commands the command
+// and reconcile routes know. A context that is nil has no commands.
+func registry(cfg Config) map[string]*commandSet {
+	contexts := map[string]*commandSet{}
+	for _, set := range []*commandSet{evdCommands(cfg.EVD), ptyCommands(cfg.PTY), catCommands(cfg.CAT), inqCommands(cfg.INQ), polCommands(cfg.POL),
+		refCommands(cfg.REF), supCommands(cfg.SUP), cstCommands(cfg.CST), trdCommands(cfg.TRD), purCommands(cfg.PUR)} {
+		contexts[set.bc] = set
+	}
+	if cfg.QLT != nil {
+		contexts["qlt"] = qltCommands(cfg.QLT)
+	}
+	if cfg.STL != nil {
+		contexts["stl"] = stlCommands(cfg.STL)
+	}
+	if cfg.CNX != nil {
+		contexts["cnx"] = cnxCommands(cfg.CNX)
+	}
+	if cfg.FUL != nil {
+		contexts["ful"] = fulCommands(cfg.FUL)
+	}
+	if cfg.STK != nil {
+		contexts["stk"] = stkCommands(cfg.STK)
+	}
+	if cfg.MFG != nil {
+		contexts["mfg"] = mfgCommands(cfg.MFG)
+	}
+	if cfg.CLM != nil {
+		contexts["clm"] = clmCommands(cfg.CLM)
+	}
+	if cfg.CRM != nil {
+		contexts["crm"] = crmCommands(cfg.CRM)
+	}
+	if cfg.ICO != nil {
+		contexts["ico"] = icoCommands(cfg.ICO)
+	}
+	if cfg.TSK != nil {
+		contexts["tsk"] = tskCommands(cfg.TSK)
+	}
+	if cfg.AI != nil {
+		contexts["ai"] = aiCommands(cfg.AI)
+	}
+	if cfg.EXT != nil {
+		contexts["ext"] = extCommands(cfg.EXT)
+	}
+	return contexts
+}
+
 // New returns the transport's handler.
 func New(cfg Config) (http.Handler, error) {
 	if cfg.EVD == nil || cfg.PTY == nil || cfg.CAT == nil || cfg.INQ == nil || cfg.POL == nil || cfg.REF == nil || cfg.SUP == nil || cfg.CST == nil || cfg.TRD == nil || cfg.PUR == nil || cfg.Verifier == nil ||
@@ -227,47 +277,7 @@ func New(cfg Config) (http.Handler, error) {
 	if cfg.MaxBodyBytes <= 0 {
 		cfg.MaxBodyBytes = MaxBody
 	}
-	s := &server{cfg: cfg, contexts: map[string]*commandSet{}}
-	for _, set := range []*commandSet{evdCommands(cfg.EVD), ptyCommands(cfg.PTY), catCommands(cfg.CAT), inqCommands(cfg.INQ), polCommands(cfg.POL),
-		refCommands(cfg.REF), supCommands(cfg.SUP), cstCommands(cfg.CST), trdCommands(cfg.TRD), purCommands(cfg.PUR)} {
-		s.contexts[set.bc] = set
-	}
-	if cfg.QLT != nil {
-		s.contexts["qlt"] = qltCommands(cfg.QLT)
-	}
-	if cfg.STL != nil {
-		s.contexts["stl"] = stlCommands(cfg.STL)
-	}
-	if cfg.CNX != nil {
-		s.contexts["cnx"] = cnxCommands(cfg.CNX)
-	}
-	if cfg.FUL != nil {
-		s.contexts["ful"] = fulCommands(cfg.FUL)
-	}
-	if cfg.STK != nil {
-		s.contexts["stk"] = stkCommands(cfg.STK)
-	}
-	if cfg.MFG != nil {
-		s.contexts["mfg"] = mfgCommands(cfg.MFG)
-	}
-	if cfg.CLM != nil {
-		s.contexts["clm"] = clmCommands(cfg.CLM)
-	}
-	if cfg.CRM != nil {
-		s.contexts["crm"] = crmCommands(cfg.CRM)
-	}
-	if cfg.ICO != nil {
-		s.contexts["ico"] = icoCommands(cfg.ICO)
-	}
-	if cfg.TSK != nil {
-		s.contexts["tsk"] = tskCommands(cfg.TSK)
-	}
-	if cfg.AI != nil {
-		s.contexts["ai"] = aiCommands(cfg.AI)
-	}
-	if cfg.EXT != nil {
-		s.contexts["ext"] = extCommands(cfg.EXT)
-	}
+	s := &server{cfg: cfg, contexts: registry(cfg)}
 	mux := &patternMux{ServeMux: http.NewServeMux()}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.reject(w, r, kernel.Reject(kernel.CodeNotFound, "/", "no such route"))

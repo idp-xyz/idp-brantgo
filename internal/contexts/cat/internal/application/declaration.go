@@ -24,8 +24,6 @@ const CommandGetDeclarationProfile = "declaration_profile.get"
 // transaction (Context Map R62); in the transaction the profile's root is locked FOR UPDATE and the
 // SKU read, whose confirmed revisions and owner never change.
 func (s Service) SaveDeclarationProfile(ctx context.Context, cmd api.SaveDeclarationProfile) (api.Receipt, error) {
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
 	key := declaration.Key{SkuID: cmd.SkuID, SpecRevision: cmd.SpecRevision, CodeTableVersion: cmd.CodeTableVersion}
 	content := toContent(cmd.Profile())
 	var readable map[string]evdapi.SourceRef
@@ -71,8 +69,7 @@ func (s Service) SaveDeclarationProfile(ctx context.Context, cmd api.SaveDeclara
 		// A draft has no consumer: saving publishes nothing (S3-D09).
 		return h.outcome(rev), err
 	}
-	return s.run(ctx, action.Command{Name: api.CommandSaveDeclarationProfile, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ProfileID},
-		args, cmd.Validate(), &preparedProfile{h})
+	return s.run(ctx, cmd, cmd.ProfileID, "", cmd.Validate(), &preparedProfile{h})
 }
 
 // VerifyDeclarationProfile makes the draft revision the verified one and supersedes the verified
@@ -81,8 +78,6 @@ func (s Service) SaveDeclarationProfile(ctx context.Context, cmd api.SaveDeclara
 // draft's sources as it stood then, which is what the transaction verifies, since any save in
 // between changes the root version the command names.
 func (s Service) VerifyDeclarationProfile(ctx context.Context, cmd api.VerifyDeclarationProfile) (api.Receipt, error) {
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
 	var readable map[string]evdapi.SourceRef
 	h := &profileCommand{id: cmd.ProfileID}
 	h.prepare = func(ctx context.Context) error {
@@ -145,8 +140,7 @@ func (s Service) VerifyDeclarationProfile(ctx context.Context, cmd api.VerifyDec
 		return h.outcome(verified, action.Event{Type: api.EventDeclarationProfileVerified, AggregateType: "DeclarationProfile",
 			AggregateID: h.root.ID, AggregateVersion: h.root.Version, Fields: fields}), err
 	}
-	return s.run(ctx, action.Command{Name: api.CommandVerifyDeclarationProfile, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ProfileID,
-		Reason: cmd.Reason}, args, cmd.Validate(), &preparedProfile{h})
+	return s.run(ctx, cmd, cmd.ProfileID, cmd.Reason, cmd.Validate(), &preparedProfile{h})
 }
 
 // readable returns the sources among ids the caller may read; none are asked for when there are

@@ -36,6 +36,7 @@ type AI interface {
 	ModelCalls(ctx context.Context, taskID string) ([]executionevidence.Call, error)
 	ExecutionBundle(ctx context.Context, ref executionevidence.Ref) (executionevidence.Bundle, error)
 	RunStep(ctx context.Context, s execution.Step) (execution.Receipt, error)
+	Reconcile(ctx context.Context, cmd ai.Command) (ai.Reconciliation, error)
 	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 	AuditRejected(ctx context.Context, command, objectID, code string) error
 }
@@ -83,7 +84,7 @@ func aiCommands(c AI) *commandSet {
 		ObjectVersion *int64 `json:"object_version"`
 		ExpiresAt     string `json:"expires_at"`
 	}
-	return &commandSet{bc: "ai", contract: ai.Contract, auditor: c, audit: c.AuditPage, commands: map[string]commandFunc{
+	return &commandSet{bc: "ai", contract: ai.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile), commands: map[string]commandFunc{
 		policy.CommandGrant: handle(func(key string, a grantDelegation) (policy.GrantDelegation, error) {
 			at, err := expiry(a.ExpiresAt)
 			return policy.GrantDelegation{IdempotencyKey: key, DelegationID: a.ID, AgentID: a.AgentID, TaskID: a.TaskID,

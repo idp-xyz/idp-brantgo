@@ -148,9 +148,43 @@ type Commands interface {
 	PublishItemCodeMapping(ctx context.Context, cmd PublishItemCodeMapping) (Receipt, error)
 	SaveItem(ctx context.Context, cmd SaveItem) (Receipt, error)
 	ConfirmItem(ctx context.Context, cmd ConfirmItem) (Receipt, error)
+	RetireItem(ctx context.Context, cmd RetireItem) (Receipt, error)
 	SaveSample(ctx context.Context, cmd SaveSample) (Receipt, error)
 	ApproveSample(ctx context.Context, cmd ApproveSample) (Receipt, error)
 	RevokeSample(ctx context.Context, cmd RevokeSample) (Receipt, error)
+}
+
+// Command is one of CAT's commands.
+type Command interface{ catCommand() }
+
+func (SaveSku) catCommand()                  {}
+func (ConfirmSku) catCommand()               {}
+func (ReviseSpec) catCommand()               {}
+func (DeactivateSku) catCommand()            {}
+func (SaveItemCodeMapping) catCommand()      {}
+func (PublishItemCodeMapping) catCommand()   {}
+func (SaveDeclarationProfile) catCommand()   {}
+func (VerifyDeclarationProfile) catCommand() {}
+func (SaveItem) catCommand()                 {}
+func (ConfirmItem) catCommand()              {}
+func (RetireItem) catCommand()               {}
+func (SaveSample) catCommand()               {}
+func (ApproveSample) catCommand()            {}
+func (RevokeSample) catCommand()             {}
+
+// Reconciliation is what became of a command whose answer the caller lost.
+type Reconciliation struct {
+	State    kernel.ReconcileState
+	ActionID string
+	ObjectID string
+	Receipt  *Receipt
+}
+
+// Reconciler recovers from an unknown outcome without executing anything (contract 06, 动作对账).
+// The command is the one that was sent, idempotency key included. Reconciling needs cat.read, not
+// the command's own permission, and a SKU outside the caller's data scope is NOT_FOUND.
+type Reconciler interface {
+	Reconcile(ctx context.Context, cmd Command) (Reconciliation, error)
 }
 
 // SkuRef is SkuRef v1: a SKU, its specification revision (0 before the first confirmation) and

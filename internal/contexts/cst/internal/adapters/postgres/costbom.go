@@ -384,11 +384,12 @@ func LoadSubstitution(ctx context.Context, exec bentopg.Executor, scope kernel.S
 	var row SubstitutionRow
 	err := exec.QueryRow(ctx, `SELECT substitution_id, bom_id, original_line_id, original_material_code, substitute_material_code,
 		applicable_quantity, target_spec_revision, cost_delta_minor, currency, minor_units, lead_days_delta, sample_impact, reason,
-		status, requested_by_kind, requested_by_id, substitute_measured, coalesce(substitute_evidence_id, '')
+		status, requested_by_kind, requested_by_id, substitute_measured, coalesce(substitute_evidence_id, ''),
+		coalesce(substitute_supply_kind, ''), coalesce(substitute_supply_id, ''), coalesce(substitute_supply_revision, 0)
 		FROM brant_cst.cost_bom_substitution WHERE tenant_id = $1 AND company_id = $2 AND substitution_id = $3`, t, c, id).
 		Scan(&row.ID, &row.BomID, &row.LineID, &row.FromCode, &row.ToCode, &row.Quantity, &row.SpecRevision, &row.CostDeltaMinor,
 			&row.Currency, &row.MinorUnits, &row.LeadDays, &row.SampleImpact, &row.Reason, &row.Status, &row.RequestedByKind, &row.RequestedByID,
-			&row.Measured, &row.EvidenceID)
+			&row.Measured, &row.EvidenceID, &row.Supply.Kind, &row.Supply.ID, &row.Supply.Revision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -408,7 +409,8 @@ type SubstitutionRecord struct {
 // substitutionColumns are the columns scanSubstitution reads; no other table of a query may have them.
 const substitutionColumns = `substitution_id, bom_id, original_line_id, original_material_code, substitute_material_code,
 		applicable_quantity, target_spec_revision, cost_delta_minor, currency, minor_units, lead_days_delta, sample_impact, reason,
-		status, requested_by_kind, requested_by_id, substitute_measured, coalesce(substitute_evidence_id, ''), requested_at,
+		status, requested_by_kind, requested_by_id, substitute_measured, coalesce(substitute_evidence_id, ''),
+		coalesce(substitute_supply_kind, ''), coalesce(substitute_supply_id, ''), coalesce(substitute_supply_revision, 0), requested_at,
 		coalesce(decided_by_id, ''), decided_at, coalesce(decided_revision, 0)`
 
 // more are the destinations of the columns that follow.
@@ -417,7 +419,7 @@ func scanSubstitution(row pgx.CollectableRow, more ...any) (SubstitutionRecord, 
 	var decidedAt *time.Time
 	err := row.Scan(append([]any{&r.ID, &r.BomID, &r.LineID, &r.FromCode, &r.ToCode, &r.Quantity, &r.SpecRevision, &r.CostDeltaMinor, &r.Currency,
 		&r.MinorUnits, &r.LeadDays, &r.SampleImpact, &r.Reason, &r.Status, &r.RequestedByKind, &r.RequestedByID, &r.Measured, &r.EvidenceID,
-		&r.RequestedAt, &r.DecidedByID, &decidedAt, &r.DecidedRevision}, more...)...)
+		&r.Supply.Kind, &r.Supply.ID, &r.Supply.Revision, &r.RequestedAt, &r.DecidedByID, &decidedAt, &r.DecidedRevision}, more...)...)
 	if decidedAt != nil {
 		r.DecidedAt = *decidedAt
 	}
@@ -443,9 +445,20 @@ type SubstitutionRow struct {
 	MinorUnits                                                                                              int
 	LeadDays                                                                                                int
 	SampleImpact                                                                                            bool
-	// Measured and EvidenceID are what the request says of the substitute's parameters.
+	// Measured and EvidenceID are what the request says of the substitute's parameters; Supply is the
+	// supply condition that prices it, zero when the request names none.
 	Measured   bool
 	EvidenceID string
+	Supply     costbom.SupplyRef
+}
+
+// Substitution is the row as the domain applies it.
+func (r SubstitutionRow) Substitution() costbom.Substitution {
+	s := costbom.Substitution{LineID: r.LineID, FromCode: r.FromCode, ToCode: r.ToCode, Requester: r.RequestedByID, Measured: r.Measured}
+	if r.Supply != (costbom.SupplyRef{}) {
+		s.Supply = &r.Supply
+	}
+	return s
 }
 
 // InsertSubstitution inserts a requested row.
@@ -453,11 +466,12 @@ func InsertSubstitution(ctx context.Context, exec bentopg.Executor, scope kernel
 	_, err := exec.Exec(ctx, `INSERT INTO brant_cst.cost_bom_substitution (tenant_id, company_id, substitution_id, bom_id, original_line_id,
 		original_material_code, substitute_material_code, applicable_quantity, target_spec_revision, cost_delta_minor, currency, minor_units,
 		lead_days_delta, sample_impact, reason, status, requested_by_kind, requested_by_id, requested_at, substitute_measured,
-		substitute_evidence_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'requested',$16,$17,$18,$19, nullif($20,''))`,
+		substitute_evidence_id, substitute_supply_kind, substitute_supply_id, substitute_supply_revision)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'requested',$16,$17,$18,$19, nullif($20,''), nullif($21,''), nullif($22,''),
+			nullif($23::bigint,0))`,
 		string(scope.Tenant), string(scope.Company), row.ID, row.BomID, row.LineID, row.FromCode, row.ToCode, row.Quantity, row.SpecRevision,
 		minorArg(strconv.FormatInt(row.CostDeltaMinor, 10)), row.Currency, row.MinorUnits, row.LeadDays, row.SampleImpact, row.Reason, string(by.Kind), by.ID, at,
-		row.Measured, row.EvidenceID)
+		row.Measured, row.EvidenceID, row.Supply.Kind, row.Supply.ID, row.Supply.Revision)
 	return err
 }
 

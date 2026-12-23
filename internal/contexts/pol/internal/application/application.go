@@ -95,10 +95,13 @@ type Service struct {
 	NumberSkips int
 }
 
-func (s Service) run(ctx context.Context, cmd action.Command, args any, validation error, h action.Handler) (api.Receipt, error) {
+// run executes cmd on the object objectID, for reason when it states one. Its name, key and hashed
+// arguments are request's, so a command that ran is one that can be reconciled.
+func (s Service) run(ctx context.Context, cmd api.Command, objectID, reason string, validation error, h action.Handler) (api.Receipt, error) {
+	name, key, args := request(cmd)
 	if validation != nil {
 		if rej, ok := kernel.AsRejection(validation); ok {
-			if err := s.Ledger.AuditRejected(ctx, cmd.Name, cmd.ObjectID, rej.Code); err != nil {
+			if err := s.Ledger.AuditRejected(ctx, name, objectID, rej.Code); err != nil {
 				return api.Receipt{}, errors.Join(validation, err)
 			}
 		}
@@ -108,8 +111,7 @@ func (s Service) run(ctx context.Context, cmd action.Command, args any, validati
 	if err != nil {
 		return api.Receipt{}, err
 	}
-	cmd.RequestHash = hash
-	res, err := s.Ledger.Execute(ctx, cmd, h)
+	res, err := s.Ledger.Execute(ctx, action.Command{Name: name, IdempotencyKey: key, RequestHash: hash, ObjectID: objectID, Reason: reason}, h)
 	return api.Receipt(res), err
 }
 
@@ -125,7 +127,6 @@ func (s Service) SaveDraft(ctx context.Context, cmd api.SaveDraft) (api.Receipt,
 	if validation == nil {
 		c = content(cmd)
 	}
-	args := draftArgs(cmd)
 	h := &configCommand{kind: cmd.Kind, id: cmd.ConfigID}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 		if err := config.CheckSave(h.root, cmd.ExpectedVersion); err != nil {
@@ -169,8 +170,7 @@ func (s Service) SaveDraft(ctx context.Context, cmd api.SaveDraft) (api.Receipt,
 		}
 		return h.outcome(rev), err
 	}
-	return s.run(ctx, action.Command{Name: api.CommandSaveDraft, IdempotencyKey: cmd.IdempotencyKey, ObjectID: api.ObjectID(cmd.Kind, cmd.ConfigID)},
-		args, validation, h)
+	return s.run(ctx, cmd, api.ObjectID(cmd.Kind, cmd.ConfigID), "", validation, h)
 }
 
 // draftArgs is what a config.save_draft request is hashed as: the command without its key and its
@@ -184,8 +184,6 @@ func draftArgs(cmd api.SaveDraft) api.SaveDraft {
 // Publish makes the working revision active and supersedes the active one (Python
 // foundation.publish).
 func (s Service) Publish(ctx context.Context, cmd api.Publish) (api.Receipt, error) {
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
 	var evidence map[string]evdapi.SourceRef
 	h := &configCommand{kind: cmd.Kind, id: cmd.ConfigID, prepare: func(ctx context.Context) (err error) {
 		evidence, err = s.Sources.ResolveSources(ctx, cmd.EvidenceIDs)
@@ -235,8 +233,7 @@ func (s Service) Publish(ctx context.Context, cmd api.Publish) (api.Receipt, err
 		}
 		return h.outcome(active, events...), err
 	}
-	return s.run(ctx, action.Command{Name: api.CommandPublish, IdempotencyKey: cmd.IdempotencyKey, ObjectID: api.ObjectID(cmd.Kind, cmd.ConfigID),
-		Reason: cmd.Reason}, args, cmd.Validate(), &preparedConfig{h})
+	return s.run(ctx, cmd, api.ObjectID(cmd.Kind, cmd.ConfigID), cmd.Reason, cmd.Validate(), &preparedConfig{h})
 }
 
 // workingFacts reads what the references of root's working revision resolve to at now, for the
@@ -272,17 +269,17 @@ func (p *preparedConfig) Prepare(ctx context.Context) error { return p.prepare(c
 
 // Retire ends the active revision (Python foundation.retire).
 func (s Service) Retire(ctx context.Context, cmd api.Retire) (api.Receipt, error) {
-	return s.end(ctx, api.CommandRetire, cmd.IdempotencyKey, cmd.Kind, cmd.ConfigID, cmd.ExpectedVersion, cmd.Reason, cmd.Validate(),
+	return s.end(ctx, cmd, cmd.Kind, cmd.ConfigID, cmd.ExpectedVersion, cmd.Reason, cmd.Validate(),
 		api.EventConfigRetired, (*config.Root).Retire)
 }
 
 // DiscardDraft ends the working revision.
 func (s Service) DiscardDraft(ctx context.Context, cmd api.DiscardDraft) (api.Receipt, error) {
-	return s.end(ctx, api.CommandDiscardDraft, cmd.IdempotencyKey, cmd.Kind, cmd.ConfigID, cmd.ExpectedVersion, cmd.Reason, cmd.Validate(),
+	return s.end(ctx, cmd, cmd.Kind, cmd.ConfigID, cmd.ExpectedVersion, cmd.Reason, cmd.Validate(),
 		"", (*config.Root).Discard)
 }
 
-func (s Service) end(ctx context.Context, command, key, kind, id string, expected int64, reason string, validation error, event string,
+func (s Service) end(ctx context.Context, cmd api.Command, kind, id string, expected int64, reason string, validation error, event string,
 	move func(*config.Root, time.Time) (*config.Revision, error)) (api.Receipt, error) {
 	h := &configCommand{kind: kind, id: id}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
@@ -304,8 +301,7 @@ func (s Service) end(ctx context.Context, command, key, kind, id string, expecte
 		}
 		return h.outcome(rev, events...), err
 	}
-	return s.run(ctx, action.Command{Name: command, IdempotencyKey: key, ObjectID: api.ObjectID(kind, id), Reason: reason},
-		struct{ Kind, ID, Reason string }{kind, id, reason}, validation, h)
+	return s.run(ctx, cmd, api.ObjectID(kind, id), reason, validation, h)
 }
 
 // configCommand locks a configuration root and applies one command.
@@ -349,10 +345,7 @@ func (h *configCommand) event(typ string, rev *config.Revision, fields map[strin
 // number: for a number the business reference already had, the revision that issued it then,
 // whatever the request names now.
 func (s Service) IssueNumber(ctx context.Context, cmd api.IssueNumber) (api.NumberReceipt, error) {
-	args := cmd
-	args.IdempotencyKey = ""
-	r, err := s.run(ctx, action.Command{Name: api.CommandIssueNumber, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.BusinessRef},
-		args, cmd.Validate(), &numberCommand{s: s, cmd: cmd})
+	r, err := s.run(ctx, cmd, cmd.BusinessRef, "", cmd.Validate(), &numberCommand{s: s, cmd: cmd})
 	if err != nil {
 		return api.NumberReceipt{}, err
 	}
@@ -775,10 +768,7 @@ func collision(published []postgres.Stored, candidate *config.NumberSequence, id
 
 // CaptureSnapshot records the exact revisions a calculation adopts (Python foundation.snapshot).
 func (s Service) CaptureSnapshot(ctx context.Context, cmd api.CaptureSnapshot) (api.Receipt, error) {
-	args := cmd
-	args.IdempotencyKey = ""
-	return s.run(ctx, action.Command{Name: api.CommandCaptureSnapshot, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.SnapshotID},
-		args, cmd.Validate(), &snapshotCommand{s: s, cmd: cmd})
+	return s.run(ctx, cmd, cmd.SnapshotID, "", cmd.Validate(), &snapshotCommand{s: s, cmd: cmd})
 }
 
 // snapshotCommand creates a new FoundationSnapshot; there is no root to lock, and two captures of

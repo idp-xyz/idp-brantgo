@@ -63,14 +63,14 @@ type SkuPage struct {
 
 // Statuses an ItemQuery or a SampleApprovalQuery may name.
 var (
-	ItemStatuses           = []string{"draft", "confirmed"}
+	ItemStatuses           = []string{"draft", "confirmed", StatusRetired}
 	SampleApprovalStatuses = []string{"draft", "approved", "revoked"}
 )
 
-// ItemQuery asks for a page of styles. Status is the status of the style's latest revision;
-// Search keeps the styles whose style code or ID contains the text, whatever its case (a style
-// has no name). After is the Next of the previous page, empty for the first. Limit is 0
-// (kernel.DefaultListPage) to kernel.MaxListPage.
+// ItemQuery asks for a page of styles. Status is retired for a retired style and otherwise the
+// status of the style's latest revision; Search keeps the styles whose style code or ID contains
+// the text, whatever its case (a style has no name). After is the Next of the previous page, empty
+// for the first. Limit is 0 (kernel.DefaultListPage) to kernel.MaxListPage.
 type ItemQuery struct {
 	Status          string
 	DocumentProfile string
@@ -95,13 +95,14 @@ func (q ItemQuery) Validate() error {
 	return nil
 }
 
-// ItemSummary is one style of a list. Status and FabricComposition are those of the latest
-// revision (LastRevision); CurrentRevision is the confirmed revision, 0 when none is.
+// ItemSummary is one style of a list. Status is retired for a retired style and otherwise, like
+// FabricComposition always, that of the latest revision (LastRevision); CurrentRevision is the
+// confirmed revision, 0 when none is.
 type ItemSummary struct {
 	ItemID            string
 	DocumentProfile   string `enum:"generic,apparel"`
 	StyleCode         string
-	Status            string `enum:"draft,confirmed"`
+	Status            string `enum:"draft,confirmed,retired"`
 	RootVersion       int64
 	LastRevision      int64
 	CurrentRevision   int64
@@ -292,9 +293,10 @@ type SkuName struct {
 	Status string `enum:"draft,confirmed,inactive"`
 }
 
-// ItemName is a style's code (a style has no name) and the status of its latest revision.
+// ItemName is a style's code (a style has no name) and its status, as ListItems shows it: retired, or that of its latest
+// revision.
 type ItemName struct {
 	ItemID    string
 	StyleCode string
-	Status    string `enum:"draft,confirmed"`
+	Status    string `enum:"draft,confirmed,retired"`
 }

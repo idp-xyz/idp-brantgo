@@ -34,6 +34,7 @@ var (
 	_ api.StyleLookups        = (*Module)(nil)
 	_ api.ListQueries         = (*Module)(nil)
 	_ api.Auditor             = (*Module)(nil)
+	_ api.Reconciler          = (*Module)(nil)
 )
 
 // New wires CAT to db, a transaction owner that belongs to CAT alone, and to EVD's queries for the

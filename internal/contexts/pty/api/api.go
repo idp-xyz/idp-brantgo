@@ -297,6 +297,38 @@ type Commands interface {
 	ReviseContact(ctx context.Context, cmd ReviseContact) (Receipt, error)
 }
 
+// Command is one of PTY's commands.
+type Command interface{ ptyCommand() }
+
+func (SaveParty) ptyCommand()             {}
+func (ConfirmParty) ptyCommand()          {}
+func (ReviseParty) ptyCommand()           {}
+func (DeactivateParty) ptyCommand()       {}
+func (SaveContact) ptyCommand()           {}
+func (ConfirmContact) ptyCommand()        {}
+func (ReviseContact) ptyCommand()         {}
+func (VerifyServiceRole) ptyCommand()     {}
+func (SaveTradingProfile) ptyCommand()    {}
+func (PublishTradingProfile) ptyCommand() {}
+func (RecordScreening) ptyCommand()       {}
+func (DecideScreening) ptyCommand()       {}
+func (BlockParty) ptyCommand()            {}
+
+// Reconciliation is what became of a command whose answer the caller lost.
+type Reconciliation struct {
+	State    kernel.ReconcileState
+	ActionID string
+	ObjectID string
+	Receipt  *Receipt
+}
+
+// Reconciler recovers from an unknown outcome without executing anything (contract 06, 动作对账).
+// The command is the one that was sent, idempotency key included. Reconciling needs pty.read, not
+// the command's own permission, and a party or contact outside the caller's data scope is NOT_FOUND.
+type Reconciler interface {
+	Reconcile(ctx context.Context, cmd Command) (Reconciliation, error)
+}
+
 // PartyRef is PartyRef v1: a party at a row version, with the status and roles it had then.
 // Revision is its latest confirmed revision (0: never confirmed), the revision an AddressRoleRef
 // names while the party is confirmed.

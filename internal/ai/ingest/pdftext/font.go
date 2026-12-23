@@ -103,12 +103,45 @@ func (d *document) loadFont(v pdf.Value) (*font, error) {
 	default:
 		d.loadSimple(f, v)
 	}
+	if len(f.space) > maxSpaces {
+		return nil, &Error{Reason: ReasonStructure}
+	}
+	if !d.file.spend(0, f.values()) {
+		return nil, d.file.refused
+	}
 	return f, nil
+}
+
+// maxSpaces is the most code space ranges of a font: each code shown is compared with all of them.
+const maxSpaces = 1 << 10
+
+// values is what a font holds, in objects as the file counts them: its table of 256 texts, and its other entries.
+func (f *font) values() int {
+	n := 40 + len(f.widths)
+	if m := f.toUnicode; m != nil {
+		n += len(m.space) + len(m.ranges)
+		for _, t := range m.chars {
+			n += 1 + len(t)/64
+		}
+		for _, r := range m.ranges {
+			n += len(r.head) / 64
+			for _, t := range r.arr {
+				n += 1 + len(t)/64
+			}
+		}
+	}
+	return n
+}
+
+// name returns a name a font uses, which counts by its length each time: many fonts can share one of a megabyte.
+func (d *document) name(v pdf.Value) string {
+	d.file.spend(0, len(v.Name())/64)
+	return v.Name()
 }
 
 func (d *document) loadComposite(f *font, v pdf.Value) {
 	enc := v.Key("Encoding")
-	name := enc.Name()
+	name := d.name(enc)
 	switch {
 	case enc.Kind() == pdf.Stream:
 		if data, err := d.stream(enc, d.lim.MaxCMapBytes); err == nil {
@@ -142,12 +175,18 @@ func (d *document) loadComposite(f *font, v pdf.Value) {
 	if dw := desc.Key("DW"); dw.Kind() == pdf.Integer || dw.Kind() == pdf.Real {
 		f.dw = dw.Float64()
 	}
-	f.widths = cidWidths(desc.Key("W"))
+	f.widths = d.cidWidths(desc.Key("W"))
 }
 
-// cidWidths reads a CIDFont's W array: c [w1 w2 ...] or c_first c_last w, at most 65,536 widths.
-func cidWidths(w pdf.Value) map[uint32]float64 {
+// cidWidths reads a CIDFont's W array: c [w1 w2 ...] or c_first c_last w, at most 65,536 widths. A code that is given
+// its width again counts again.
+func (d *document) cidWidths(w pdf.Value) map[uint32]float64 {
 	out := map[uint32]float64{}
+	set := func(c uint32, width float64) bool {
+		before := len(out)
+		out[c] = width
+		return len(out) > before || d.file.spend(0, 1)
+	}
 	n := w.Len()
 	for i := 0; i < n && len(out) < 1<<16; {
 		first := w.Index(i)
@@ -157,7 +196,9 @@ func cidWidths(w pdf.Value) map[uint32]float64 {
 		next := w.Index(i + 1)
 		if next.Kind() == pdf.Array {
 			for j := 0; j < next.Len() && len(out) < 1<<16; j++ {
-				out[uint32(first.Int64())+uint32(j)] = next.Index(j).Float64()
+				if !set(uint32(first.Int64())+uint32(j), next.Index(j).Float64()) {
+					return nil
+				}
 			}
 			i += 2
 			continue
@@ -167,7 +208,9 @@ func cidWidths(w pdf.Value) map[uint32]float64 {
 		}
 		lo, hi, width := first.Int64(), next.Int64(), w.Index(i+2).Float64()
 		for c := lo; c <= hi && c >= 0 && len(out) < 1<<16; c++ {
-			out[uint32(c)] = width
+			if !set(uint32(c), width) {
+				return nil
+			}
 		}
 		i += 3
 	}
@@ -175,7 +218,7 @@ func cidWidths(w pdf.Value) map[uint32]float64 {
 }
 
 func (d *document) loadSimple(f *font, v pdf.Value) {
-	base := v.Key("BaseFont").Name()
+	base := d.name(v.Key("BaseFont"))
 	if v.Key("Subtype").Name() == "Type3" {
 		if m := v.Key("FontMatrix"); m.Len() == 6 && m.Index(0).Float64() != 0 {
 			f.scale = m.Index(0).Float64()
@@ -214,14 +257,16 @@ func (d *document) loadSimple(f *font, v pdf.Value) {
 	if enc.Kind() == pdf.Dict {
 		diff := enc.Key("Differences")
 		code := -1
-		for i := 0; i < diff.Len() && i < 4096; i++ {
+		n := min(diff.Len(), 4096)
+		d.file.spend(0, n)
+		for i := 0; i < n && d.file.refused == nil; i++ {
 			x := diff.Index(i)
 			switch x.Kind() {
 			case pdf.Integer:
 				code = int(x.Int64())
 			case pdf.Name:
 				if code >= 0 && code < 256 {
-					t, _ := glyphText(x.Name())
+					t, _ := glyphText(d.name(x))
 					f.simple[code] = t
 				}
 				code++
@@ -231,10 +276,8 @@ func (d *document) loadSimple(f *font, v pdf.Value) {
 	f.widths = map[uint32]float64{}
 	first := int(v.Key("FirstChar").Int64())
 	ws := v.Key("Widths")
-	for i := 0; i < ws.Len() && first+i < 256; i++ {
-		if first+i >= 0 {
-			f.widths[uint32(first+i)] = ws.Index(i).Float64()
-		}
+	for i := max(0, -first); first+ws.Len() > 0 && i < ws.Len() && first+i < 256; i++ {
+		f.widths[uint32(first+i)] = ws.Index(i).Float64()
 	}
 	f.missing = v.Key("FontDescriptor").Key("MissingWidth").Float64()
 	if f.missing <= 0 {
@@ -333,7 +376,8 @@ type cmap struct {
 type bfRange struct {
 	n      int
 	lo, hi uint32
-	dst    []rune   // base text: its last rune increases with the code
+	head   string   // the text but for its last character, which increases with the code
+	last   rune     // the last character for lo, -1 when no code of the range has a text
 	arr    []string // or one text per code
 }
 
@@ -361,12 +405,14 @@ func (m *cmap) lookup(c string) (string, bool) {
 		}
 		return "", false
 	}
-	if len(r.dst) == 0 {
+	if r.last < 0 {
 		return "", false
 	}
-	t := append([]rune(nil), r.dst...)
-	t[len(t)-1] += rune(off)
-	return clean(string(t))
+	t, ok := clean(string(r.last + rune(off)))
+	if !ok {
+		return "", false
+	}
+	return r.head + t, true
 }
 
 // clean refuses text that is no glyph's: empty, control characters or invalid code points.
@@ -394,11 +440,14 @@ func unicodeText(o obj) string {
 	return ""
 }
 
+// maxCMapValues is the most values before one operator of a CMap: twice the two-byte codes.
+const maxCMapValues = 1 << 17
+
 // parseCMap reads the code space ranges and the bfchar and bfrange mappings of a CMap; other
 // operators are passed over, and a CMap that stops halfway keeps what it read.
 func parseCMap(data []byte) *cmap {
 	m := &cmap{chars: map[string]string{}}
-	l := &lexer{b: data}
+	l := &lexer{b: data, max: maxCMapValues}
 	var operands []obj
 	for {
 		o, ok, err := l.next()
@@ -432,13 +481,18 @@ func parseCMap(data []byte) *cmap {
 				if lo.k != kStr || hi.k != kStr || len(lo.s) != len(hi.s) || len(lo.s) < 1 || len(lo.s) > 4 || len(m.ranges) >= 1<<16 {
 					continue
 				}
-				r := bfRange{n: len(lo.s), lo: beUint(lo.s), hi: beUint(hi.s)}
+				r := bfRange{n: len(lo.s), lo: beUint(lo.s), hi: beUint(hi.s), last: -1}
 				if r.hi < r.lo {
 					continue
 				}
 				switch dst.k {
 				case kStr:
-					r.dst = []rune(utf16Text([]byte(dst.s)))
+					t := utf16Text([]byte(dst.s))
+					last, size := utf8.DecodeLastRuneInString(t)
+					head := t[:len(t)-size]
+					if _, ok := clean(head); size > 0 && (ok || head == "") {
+						r.head, r.last = head, last
+					}
 				case kArray:
 					for j := 0; j < len(dst.arr) && j < 1<<16; j++ {
 						t, _ := clean(unicodeText(dst.arr[j]))
@@ -450,7 +504,8 @@ func parseCMap(data []byte) *cmap {
 				m.ranges = append(m.ranges, r)
 			}
 		}
-		operands = operands[:0]
+		clear(operands)
+		operands, l.held = operands[:0], 0
 	}
 	sort.SliceStable(m.ranges, func(i, j int) bool {
 		a, b := m.ranges[i], m.ranges[j]

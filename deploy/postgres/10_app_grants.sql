@@ -114,14 +114,17 @@ GRANT UPDATE (status, content, content_hash, saved_by_kind, saved_by_id, saved_e
               verify_epoch, verified_at, evidence_ids, superseded_at)
     ON brant_cat.declaration_profile_revision TO brant_app;
 -- CAT styles: the root version grows; a draft revision and its matrix change; confirming and
--- superseding are the only writes to a revision that is no longer a draft.
+-- superseding are the only writes to a revision that is no longer a draft. Retiring a style is the
+-- last write to its root (trigger).
 GRANT SELECT, INSERT ON brant_cat.item, brant_cat.item_revision, brant_cat.item_sku_variant TO brant_app;
-GRANT UPDATE (root_version, last_revision, current_revision, updated_at) ON brant_cat.item TO brant_app;
+GRANT UPDATE (root_version, last_revision, current_revision, updated_at, retired_by_kind, retired_by_id, retire_epoch, retired_at,
+              retire_reason, retire_evidence_ids) ON brant_cat.item TO brant_app;
 GRANT UPDATE (status, content_hash, fabric_composition, fabric_spec, fabric_width_cm, fabric_width_unit, fabric_width_measured,
               fabric_width_source, fabric_gsm, fabric_gsm_unit, fabric_gsm_measured, fabric_gsm_source, warp_shrinkage_pct,
               warp_shrinkage_unit, warp_shrinkage_measured, warp_shrinkage_source, weft_shrinkage_pct, weft_shrinkage_unit,
-              weft_shrinkage_measured, weft_shrinkage_source, dye_lot_policy, size_chart_evidence_id, saved_by_kind, saved_by_id,
-              saved_epoch, saved_at, confirmed_by_kind, confirmed_by_id, confirm_epoch, confirmed_at, evidence_ids, superseded_at)
+              weft_shrinkage_measured, weft_shrinkage_source, dye_lot_policy, color_fastness_grade_min, size_chart_evidence_id,
+              saved_by_kind, saved_by_id, saved_epoch, saved_at, confirmed_by_kind, confirmed_by_id, confirm_epoch, confirmed_at,
+              evidence_ids, superseded_at)
     ON brant_cat.item_revision TO brant_app;
 GRANT DELETE ON brant_cat.item_sku_variant TO brant_app;
 -- CAT sample approvals: the root version and status change; a draft revision is edited; approving,
@@ -134,7 +137,8 @@ GRANT UPDATE (status, spec_revision, tech_pack_sha256, evidence_ids, saved_by_ki
     ON brant_cat.sample_approval_revision TO brant_app;
 GRANT EXECUTE ON FUNCTION brant_cat.guard_sample_approved_v1(text, bigint, text) TO brant_app;
 -- SkuStyleProfile v1 (S7-03, design 5.1 rule 1): INQ and TRD ask it with their own executor.
-GRANT EXECUTE ON FUNCTION brant_cat.sku_style_profile_v1(text[]) TO brant_app;
+-- StyleRetired v1: CST asks it with its own executor.
+GRANT EXECUTE ON FUNCTION brant_cat.sku_style_profile_v1(text[]), brant_cat.style_retired_v1(text) TO brant_app;
 
 -- POL: a root's version and a working revision change; a published revision changes only its status and
 -- end (trigger); counters count up; issued numbers, snapshots and the ledger only grow.

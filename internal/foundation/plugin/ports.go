@@ -291,25 +291,27 @@ type InspectionValidationInput struct {
 
 // ApparelInspection is one valid inspection with apparel checks, and the style cell and
 // specification it bound when it was recorded: the order, the style revision, the colour and size
-// of the inspected SKU, the style's dye lot policy and its warp and weft shrinkage specification in
-// percent. Concession says that the inspection's disposition accepts goods by concession, on the
-// customer's consent: it covers the dye lots the inspection states and nothing else. Unchecked says
-// that the inspection states no apparel checks: nothing was measured, its dye lot is unknown and it
-// bound no style cell (ItemID, the colour, the size, the policy and the specification are empty).
+// of the inspected SKU, the style's dye lot policy, its warp and weft shrinkage specification in
+// percent and the lowest colour fastness grade it accepts (empty when it asks for none). Concession
+// says that the inspection's disposition accepts goods by concession, on the customer's consent: it
+// covers the dye lots the inspection states and nothing else. Unchecked says that the inspection
+// states no apparel checks: nothing was measured, its dye lot is unknown and it bound no style cell
+// (ItemID, the colour, the size, the policy and the specification are empty).
 type ApparelInspection struct {
-	InspectionID         string
-	Own                  bool
-	OrderID              string
-	ItemID               string
-	ItemRevision         int64
-	ColorCode            string
-	SizeCode             string
-	DyeLotPolicy         string
-	SpecWarpShrinkagePct kernel.Decimal
-	SpecWeftShrinkagePct kernel.Decimal
-	Concession           bool
-	Checks               []ApparelCheck
-	Unchecked            bool
+	InspectionID              string
+	Own                       bool
+	OrderID                   string
+	ItemID                    string
+	ItemRevision              int64
+	ColorCode                 string
+	SizeCode                  string
+	DyeLotPolicy              string
+	SpecWarpShrinkagePct      kernel.Decimal
+	SpecWeftShrinkagePct      kernel.Decimal
+	SpecColorFastnessGradeMin string
+	Concession                bool
+	Checks                    []ApparelCheck
+	Unchecked                 bool
 }
 
 // ApparelCheck is what an inspection recorded of one dye lot. A value that was not measured is

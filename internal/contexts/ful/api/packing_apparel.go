@@ -231,3 +231,35 @@ type ApparelPackingView struct {
 	ContainerSpec     *ConfigRef
 	ContainerSpecHash string
 }
+
+// PackedCarton names a carton of an actual packing: its shipment, the version of the packing and the
+// number of the package's first carton.
+type PackedCarton struct {
+	ShipmentID     string
+	PackingVersion int64
+	CartonFrom     int64
+}
+
+// CartonMeasurement is a package of the actual packing of a confirmed shipment as a costing measures
+// a package (CST's measurement.record_verified; apparel design 5.4 point 4), so a person who costs
+// the same carton takes the figures instead of typing them again: the outer dimensions in metres and
+// the net and gross weight of one carton in kilograms, exact, never rounded. A full carton is the
+// carton specification's; a remainder carton has its dimensions and the weights the package states.
+// PackedCarton is the reference the measurement carries. UnitsPerCarton of UnitID is what one carton
+// holds, absent when its contents are in different units.
+//
+// Only a confirmed shipment has them — until then its packing may be recorded again — and only one
+// whose actual packing states a carton specification with dimensions of at most 4 decimals in
+// centimetres: metres of more than the 6 decimals a measurement takes would have to be rounded.
+type CartonMeasurement struct {
+	PackedCarton   PackedCarton
+	Cartons        int64
+	Remainder      bool
+	UnitsPerCarton string
+	UnitID         string
+	LengthM        string
+	WidthM         string
+	HeightM        string
+	NetKG          string
+	GrossKG        string
+}

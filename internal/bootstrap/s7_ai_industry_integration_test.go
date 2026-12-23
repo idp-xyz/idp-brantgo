@@ -200,6 +200,10 @@ func (w *tskWorld) usePlugins(wrap func(plugin.OutcomeChecker) plugin.OutcomeChe
 // timeoutStyles is CAT's style lookup out of reach: every read ends on a deadline.
 type timeoutStyles struct{}
 
+func (timeoutStyles) ResolveRetiredStyleCells(context.Context, []string) (map[string][]catapi.StyleCell, error) {
+	return nil, context.DeadlineExceeded
+}
+
 func (timeoutStyles) ResolveStyleCells(context.Context, []string) (map[string][]catapi.StyleCell, error) {
 	return nil, context.DeadlineExceeded
 }

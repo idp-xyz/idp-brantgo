@@ -66,26 +66,29 @@ func scope(ctx context.Context) kernel.Scope {
 // ImportScreeningList imports one version of a screening list and makes it the list's current
 // version. Its entries never change afterwards.
 func (s Service) ImportScreeningList(ctx context.Context, cmd api.ImportScreeningList) (api.Receipt, error) {
-	objectID := api.ObjectID(cmd.ListCode, cmd.Version)
+	return s.run(ctx, cmd, api.ObjectID(cmd.ListCode, cmd.Version), cmd.Validate(), &importCommand{s: s, cmd: cmd})
+}
+
+// run executes cmd on the list version objectID. Its name, key and hashed arguments are request's,
+// so an import that ran is one that can be reconciled.
+func (s Service) run(ctx context.Context, cmd api.Command, objectID string, validation error, h action.Handler) (api.Receipt, error) {
+	name, key, args := request(cmd)
 	if !kernel.ValidIdentifier(objectID) {
 		objectID = ""
 	}
-	if err := cmd.Validate(); err != nil {
-		if rej, ok := kernel.AsRejection(err); ok {
-			if auditErr := s.Ledger.AuditRejected(ctx, api.CommandImportScreeningList, objectID, rej.Code); auditErr != nil {
-				return api.Receipt{}, errors.Join(err, auditErr)
+	if validation != nil {
+		if rej, ok := kernel.AsRejection(validation); ok {
+			if err := s.Ledger.AuditRejected(ctx, name, objectID, rej.Code); err != nil {
+				return api.Receipt{}, errors.Join(validation, err)
 			}
 		}
-		return api.Receipt{}, err
+		return api.Receipt{}, validation
 	}
-	args := cmd
-	args.IdempotencyKey = ""
 	hash, err := action.RequestHash(args)
 	if err != nil {
 		return api.Receipt{}, err
 	}
-	res, err := s.Ledger.Execute(ctx, action.Command{Name: api.CommandImportScreeningList, IdempotencyKey: cmd.IdempotencyKey,
-		RequestHash: hash, ObjectID: objectID}, &importCommand{s: s, cmd: cmd})
+	res, err := s.Ledger.Execute(ctx, action.Command{Name: name, IdempotencyKey: key, RequestHash: hash, ObjectID: objectID}, h)
 	return api.Receipt(res), err
 }
 

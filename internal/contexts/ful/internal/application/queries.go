@@ -61,6 +61,7 @@ func shipmentView(s *shipment.Shipment) api.ShipmentView {
 		v.Parties = append(v.Parties, api.ShipmentParty(p))
 	}
 	v.PackingPlan, v.ActualPacking = packingView(s.Plan), packingView(s.Actual)
+	v.CartonMeasurements = cartonMeasurements(s)
 	if c := s.Confirmation; c != nil {
 		cv := &api.ConfirmationView{ConfirmedBy: c.Confirmed.By, ConfirmedAt: c.Confirmed.At, AuthorityEpoch: c.Confirmed.Epoch,
 			EvidenceIDs: slices.Clone(c.Evidence), Guards: []api.GuardEvidence{}, GuardsSHA256: c.EntriesSHA256, UncheckedGuards: slices.Clone(c.Unchecked)}
@@ -107,6 +108,53 @@ func packingView(p *shipment.Packing) *api.PackingView {
 	}
 	v.Apparel = apparelPackingView(p.Apparel)
 	return v
+}
+
+// cartonMeasurements are the packages of the actual packing of a confirmed shipment as a costing
+// measures them (api.CartonMeasurement): none before the confirmation, without a carton specification,
+// or when metres would need more decimals than a quantity has.
+func cartonMeasurements(s *shipment.Shipment) []api.CartonMeasurement {
+	p := s.Actual
+	if s.Status != shipment.StatusConfirmed || p == nil || p.Apparel == nil || p.Apparel.Carton == nil {
+		return nil
+	}
+	spec := *p.Apparel.Carton
+	var metres [3]string
+	for i, cm := range []kernel.Decimal{spec.Length, spec.Width, spec.Height} {
+		metres[i] = postgres.Text(cm.Mul(kernel.MustDecimal("0.01")))
+		if _, ok := api.Quantity(metres[i]); !ok {
+			return nil
+		}
+	}
+	units := make(map[string]string, len(s.Lines))
+	for _, l := range s.Lines {
+		units[l.ID] = l.UnitID
+	}
+	var out []api.CartonMeasurement
+	for _, k := range p.Packages {
+		m := api.CartonMeasurement{PackedCarton: api.PackedCarton{ShipmentID: s.ID, PackingVersion: p.Seq, CartonFrom: k.CartonFrom}, Cartons: k.Cartons,
+			Remainder: k.Remainder, LengthM: metres[0], WidthM: metres[1], HeightM: metres[2], NetKG: postgres.Text(spec.Net), GrossKG: postgres.Text(spec.Gross)}
+		if k.Remainder {
+			if k.Net == nil || k.Gross == nil {
+				return nil
+			}
+			m.NetKG, m.GrossKG = postgres.Text(*k.Net), postgres.Text(*k.Gross)
+		}
+		held := kernel.DecimalFromInt(0)
+		for i, c := range k.Contents {
+			unit := units[c.LineID]
+			if i > 0 && unit != m.UnitID {
+				m.UnitID = ""
+				break
+			}
+			m.UnitID, held = unit, held.Add(c.PerCarton)
+		}
+		if m.UnitID != "" {
+			m.UnitsPerCarton = postgres.Text(held)
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // apparelPackingView is what an apparel packing record stated and was validated on (S7-03); nil for a

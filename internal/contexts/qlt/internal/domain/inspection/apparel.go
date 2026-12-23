@@ -26,8 +26,8 @@ type ApparelCheck struct {
 }
 
 // ApparelItem is a style cell: the CAT style at its confirmed revision, the colour and size of one
-// SKU specification in it, the style's dye lot policy and its warp and weft shrinkage specification
-// in percent.
+// SKU specification in it, the style's dye lot policy, its warp and weft shrinkage specification in
+// percent and the lowest colour fastness grade it accepts ("" when it asks for none).
 type ApparelItem struct {
 	ItemID       string
 	Revision     int64
@@ -36,6 +36,7 @@ type ApparelItem struct {
 	DyeLotPolicy string
 	SpecWarp     kernel.Decimal
 	SpecWeft     kernel.Decimal
+	SpecGradeMin string
 }
 
 // Apparel is the apparel part of an inspection: the style cell it binds and its checks, in the

@@ -339,13 +339,32 @@ func (b *BOM) Withdraw(n int64, by kernel.ActorRef, epoch int64, now time.Time, 
 	return r, nil
 }
 
-// ApproveSubstitution appends a verified revision with line's material changed from fromCode to
-// toCode, and supersedes the active revision. by is the decider and must not be the requester,
-// who is recorded as the drafter of the new revision. measured is what the request said, on
-// evidence, of the substitute's parameters: the new line is measured only then, never because the
-// material it replaces was (WBS S7-03).
-func (b *BOM) ApproveSubstitution(lineID, fromCode, toCode, requester string, measured bool, by kernel.ActorRef, epoch int64, now time.Time) (*Revision, error) {
-	if by.Kind != kernel.ActorHuman || by.ID == requester {
+// Substitution is a requested change of one line's material from FromCode to ToCode. Measured is
+// what the request says, on evidence, of the substitute's parameters. Supply is the supply
+// condition that prices the substitute, nil when the request names none.
+type Substitution struct {
+	LineID, FromCode, ToCode, Requester string
+	Measured                            bool
+	Supply                              *SupplyRef
+}
+
+// Apply returns l made of the substitute: measured only when the request says so, never because the
+// material it replaces was (WBS S7-03), and priced from the substitute's condition when it names one.
+func (s Substitution) Apply(l Line) Line {
+	l.MaterialCode, l.Measured, l.Grades = s.ToCode, s.Measured, slices.Clone(l.Grades)
+	if s.Supply != nil {
+		l.Supply = s.Supply
+	}
+	return l
+}
+
+// ApproveSubstitution appends a verified revision with s applied to its line, and supersedes the
+// active revision, which keeps its content. by is the decider and must not be the requester, who is
+// recorded as the drafter of the new revision. With a supply condition the surcharges of the
+// replaced material become the substitute's, unless another line still uses that material: a
+// surcharge counts the usage of the material it names.
+func (b *BOM) ApproveSubstitution(s Substitution, by kernel.ActorRef, epoch int64, now time.Time) (*Revision, error) {
+	if by.Kind != kernel.ActorHuman || by.ID == s.Requester {
 		return nil, kernel.Reject(kernel.CodePermissionDenied, "/", "")
 	}
 	active := b.Active()
@@ -355,19 +374,25 @@ func (b *BOM) ApproveSubstitution(lineID, fromCode, toCode, requester string, me
 	lines := slices.Clone(active.Lines)
 	found := false
 	for i := range lines {
-		if lines[i].LineID != lineID {
+		if lines[i].LineID != s.LineID {
 			continue
 		}
-		if lines[i].MaterialCode != fromCode {
+		if lines[i].MaterialCode != s.FromCode {
 			return nil, kernel.Reject(kernel.CodeInvalidState, "/args/original_material_code", "")
 		}
-		lines[i].MaterialCode = toCode
-		lines[i].Measured = measured
-		lines[i].Grades = slices.Clone(lines[i].Grades)
+		lines[i] = s.Apply(lines[i])
 		found = true
 	}
 	if !found {
 		return nil, kernel.Reject(kernel.CodeInvalidState, "/args/original_line_id", "")
+	}
+	surcharges := slices.Clone(active.Surcharges)
+	if s.Supply != nil && !slices.ContainsFunc(lines, func(l Line) bool { return l.MaterialCode == s.FromCode }) {
+		for i := range surcharges {
+			if surcharges[i].MaterialCode == s.FromCode {
+				surcharges[i].MaterialCode = s.ToCode
+			}
+		}
 	}
 	now = kernel.Instant(now)
 	active.Status = StatusSuperseded
@@ -375,8 +400,8 @@ func (b *BOM) ApproveSubstitution(lineID, fromCode, toCode, requester string, me
 	active.Changed = true
 	b.LastRevision++
 	b.RootVersion++
-	r := &Revision{Number: b.LastRevision, Status: StatusVerified, Lines: lines, Surcharges: slices.Clone(active.Surcharges),
-		Contributors: []string{requester}, SavedBy: by, SavedEpoch: epoch, SavedAt: now,
+	r := &Revision{Number: b.LastRevision, Status: StatusVerified, Lines: lines, Surcharges: surcharges,
+		Contributors: []string{s.Requester}, SavedBy: by, SavedEpoch: epoch, SavedAt: now,
 		VerifiedBy: by, VerifyEpoch: epoch, VerifiedAt: now, Fresh: true, LinesReplaced: true}
 	r.Hash = b.content(r).Hash()
 	b.ActiveRevision = r.Number

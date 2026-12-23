@@ -19,10 +19,7 @@ const CommandCheckCounterAdvance = "number_counter.check"
 
 // AdvanceCounter moves a document type's counter on without issuing (api.AdvanceCounter).
 func (s Service) AdvanceCounter(ctx context.Context, cmd api.AdvanceCounter) (api.Receipt, error) {
-	args := cmd
-	args.IdempotencyKey = ""
-	return s.run(ctx, action.Command{Name: api.CommandAdvanceCounter, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.DocumentType, Reason: cmd.Reason},
-		args, cmd.Validate(), &counterCommand{clock: s.Clock.Now, cmd: cmd})
+	return s.run(ctx, cmd, cmd.DocumentType, cmd.Reason, cmd.Validate(), &counterCommand{clock: s.Clock.Now, cmd: cmd})
 }
 
 // counterCommand locks the counter number.issue counts on now, then moves it.

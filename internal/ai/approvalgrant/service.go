@@ -37,13 +37,11 @@ func (s Service) IssueGrant(ctx context.Context, cmd IssueGrant) (Receipt, error
 	if err := cmd.Validate(); err != nil {
 		return Receipt{}, s.rejectEarly(ctx, CommandIssue, cmd.GrantID, err)
 	}
-	args := cmd
-	args.IdempotencyKey = ""
-	hash, err := action.RequestHash(args)
+	r, err := cmd.Request()
 	if err != nil {
 		return Receipt{}, err
 	}
-	res, err := s.Ledger.Execute(ctx, action.Command{Name: CommandIssue, IdempotencyKey: cmd.IdempotencyKey, RequestHash: hash,
+	res, err := s.Ledger.Execute(ctx, action.Command{Name: r.Command, IdempotencyKey: r.IdempotencyKey, RequestHash: r.RequestHash,
 		ObjectID: cmd.GrantID}, &issueHandler{s: s, cmd: cmd})
 	return Receipt(res), err
 }
@@ -54,15 +52,34 @@ func (s Service) RevokeGrant(ctx context.Context, cmd RevokeGrant) (Receipt, err
 	if err := cmd.Validate(); err != nil {
 		return Receipt{}, s.rejectEarly(ctx, CommandRevoke, cmd.GrantID, err)
 	}
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
-	hash, err := action.RequestHash(args)
+	r, err := cmd.Request()
 	if err != nil {
 		return Receipt{}, err
 	}
-	res, err := s.Ledger.Execute(ctx, action.Command{Name: CommandRevoke, IdempotencyKey: cmd.IdempotencyKey, RequestHash: hash,
+	res, err := s.Ledger.Execute(ctx, action.Command{Name: r.Command, IdempotencyKey: r.IdempotencyKey, RequestHash: r.RequestHash,
 		ObjectID: cmd.GrantID, Reason: cmd.Reason}, &revokeHandler{s: s, cmd: cmd})
 	return Receipt(res), err
+}
+
+// Request is the ledger identity of c: its name, its idempotency key and the hash of its business
+// arguments, the expiry at the precision it is stored with. Issuing and reconciling an issue both
+// take it from here. RequestHash, a member of c, is the hash of the call the grant approves.
+func (c IssueGrant) Request() (kernel.ActionRequest, error) {
+	args := c
+	args.IdempotencyKey, args.ExpiresAt = "", kernel.Instant(c.ExpiresAt)
+	return requestOf(CommandIssue, c.IdempotencyKey, args)
+}
+
+// Request is the ledger identity of c; the expected version is not part of what it asks.
+func (c RevokeGrant) Request() (kernel.ActionRequest, error) {
+	args := c
+	args.IdempotencyKey, args.ExpectedVersion = "", 0
+	return requestOf(CommandRevoke, c.IdempotencyKey, args)
+}
+
+func requestOf(name, key string, args any) (kernel.ActionRequest, error) {
+	hash, err := action.RequestHash(args)
+	return kernel.ActionRequest{Command: name, IdempotencyKey: key, RequestHash: hash}, err
 }
 
 // GetGrant returns a grant the caller sees (its agent, or a reader whose data scope covers the

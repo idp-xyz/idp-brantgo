@@ -6,9 +6,11 @@ import (
 	"strconv"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	"go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	"go.idp.xyz/idp-brant/internal/contexts/cst/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/cst/internal/domain/costbom"
+	"go.idp.xyz/idp-brant/internal/contexts/cst/internal/domain/scenario"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -100,6 +102,23 @@ func bomConflict(err error) error {
 	return err
 }
 
+// styleInUse refuses a cost BOM draft of a retired style, which takes no new one: REFERENCE_INVALID at
+// path. It asks CAT's StyleRetired v1 inside the command's transaction, after the BOM's root. A BOM
+// of one SKU specification names no style, and a style CAT does not have is the estimate's to refuse.
+func styleInUse(ctx context.Context, exec bentopg.Executor, itemID, path string) error {
+	if itemID == "" {
+		return nil
+	}
+	var retired *bool
+	if err := exec.QueryRow(ctx, catapi.StyleRetiredSQL, itemID).Scan(&retired); err != nil {
+		return err
+	}
+	if retired != nil && *retired {
+		return kernel.Reject(kernel.CodeReferenceInvalid, path, "The style is retired and takes no new cost BOM")
+	}
+	return nil
+}
+
 // SaveCostBOM saves the draft. The apparel plugin does not have to be active.
 func (s Service) SaveCostBOM(ctx context.Context, cmd api.SaveCostBOM) (api.Receipt, error) {
 	content, err := bomContent(cmd.Data)
@@ -117,6 +136,9 @@ func (s Service) SaveCostBOM(ctx context.Context, cmd api.SaveCostBOM) (api.Rece
 		} else if err := costbom.Check(h.bom, h.visible(d), cmd.ExpectedVersion); err != nil {
 			return action.Outcome{}, err
 		}
+		if err := styleInUse(ctx, exec, content.ItemID, "/args/data/item_id"); err != nil {
+			return action.Outcome{}, err
+		}
 		r, err := h.bom.Save(content, d.Actor, d.Epoch, s.Clock.Now())
 		if err != nil {
 			return action.Outcome{}, err
@@ -132,6 +154,9 @@ func (s Service) VerifyCostBOM(ctx context.Context, cmd api.VerifyCostBOM) (api.
 	h := &bomCommand{s: s, id: cmd.BomID}
 	h.run = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 		if err := costbom.Check(h.bom, h.visible(d), cmd.ExpectedVersion); err != nil {
+			return action.Outcome{}, err
+		}
+		if err := styleInUse(ctx, exec, h.bom.ItemID, "/args/id"); err != nil {
 			return action.Outcome{}, err
 		}
 		r, err := h.bom.Verify(cmd.Revision, d.Actor, d.Epoch, s.Clock.Now())
@@ -179,14 +204,26 @@ func (s Service) RequestSubstitution(ctx context.Context, cmd api.RequestSubstit
 	if err != nil {
 		return api.Receipt{}, kernel.Reject(kernel.CodeSchemaInvalid, "/args/cost_delta_minor", "")
 	}
+	row := postgres.SubstitutionRow{ID: cmd.SubstitutionID, BomID: cmd.BomID, LineID: cmd.OriginalLineID, FromCode: cmd.OriginalMaterialCode,
+		ToCode: cmd.SubstituteMaterialCode, Quantity: qty, SpecRevision: cmd.TargetSpecRevision, CostDeltaMinor: delta,
+		Currency: cmd.Currency, MinorUnits: cmd.MinorUnits, LeadDays: cmd.LeadDaysDelta, SampleImpact: cmd.SampleImpact, Reason: cmd.Reason,
+		Measured: cmd.SubstituteMeasured, EvidenceID: cmd.SubstituteEvidenceID}
+	if r := cmd.SubstituteSupply; r != nil {
+		row.Supply = costbom.SupplyRef{Kind: r.Kind, ID: r.ID, Revision: r.Revision}
+	}
 	h := &bomCommand{s: s, id: cmd.BomID}
-	// The evidence a measured substitute rests on is read in EVD before the transaction: the
-	// requester reads it, or the measurement is not stated (REFERENCE_INVALID).
+	// The evidence a measured substitute rests on and the condition that prices it are read in EVD
+	// and SUP before the transaction: the requester reads them, or the request does not name them
+	// (REFERENCE_INVALID).
 	var readable map[string]bool
+	var price substitutePrice
 	prepare := func(ctx context.Context) (err error) {
 		if cmd.SubstituteEvidenceID != "" {
-			readable, err = s.sources(ctx, []string{cmd.SubstituteEvidenceID})
+			if readable, err = s.sources(ctx, []string{cmd.SubstituteEvidenceID}); err != nil {
+				return err
+			}
 		}
+		price, err = s.substitutePrice(ctx, row.Substitution())
 		return err
 	}
 	h.run = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
@@ -200,14 +237,13 @@ func (s Service) RequestSubstitution(ctx context.Context, cmd api.RequestSubstit
 		if active == nil || active.Status != costbom.StatusVerified || !lineMatches(active, cmd.OriginalLineID, cmd.OriginalMaterialCode) {
 			return action.Outcome{}, kernel.Reject(kernel.CodeInvalidState, "/args/bom_id", "")
 		}
+		if err := price.check(active, "/args/substitute_supply"); err != nil {
+			return action.Outcome{}, err
+		}
 		h.bom.RootVersion++
 		if err := postgres.SaveBOM(ctx, exec, scope(ctx), h.bom, false, h.from, s.Clock.Now()); err != nil {
 			return action.Outcome{}, bomConflict(err)
 		}
-		row := postgres.SubstitutionRow{ID: cmd.SubstitutionID, BomID: cmd.BomID, LineID: cmd.OriginalLineID, FromCode: cmd.OriginalMaterialCode,
-			ToCode: cmd.SubstituteMaterialCode, Quantity: qty, SpecRevision: cmd.TargetSpecRevision, CostDeltaMinor: delta,
-			Currency: cmd.Currency, MinorUnits: cmd.MinorUnits, LeadDays: cmd.LeadDaysDelta, SampleImpact: cmd.SampleImpact, Reason: cmd.Reason,
-			Measured: cmd.SubstituteMeasured, EvidenceID: cmd.SubstituteEvidenceID}
 		if err := postgres.InsertSubstitution(ctx, exec, scope(ctx), row, d.Actor, kernel.Instant(s.Clock.Now())); err != nil {
 			return action.Outcome{}, err
 		}
@@ -217,9 +253,72 @@ func (s Service) RequestSubstitution(ctx context.Context, cmd api.RequestSubstit
 		cmd, cmd.Validate(), &preparedBOM{bomCommand: h, prepare: prepare})
 }
 
+// substitutePrice is what the supply condition a substitution names answers, read before the
+// transaction; without a condition it is empty and check admits the substitution as it is.
+type substitutePrice struct {
+	of      costbom.Substitution
+	supply  map[scenario.Ref]scenario.Supply
+	configs map[scenario.Ref]scenario.Config
+}
+
+func (s Service) substitutePrice(ctx context.Context, of costbom.Substitution) (substitutePrice, error) {
+	p := substitutePrice{of: of}
+	if of.Supply == nil {
+		return p, nil
+	}
+	now := s.Clock.Now()
+	var err error
+	if p.supply, err = s.resolveSupply(ctx, []scenario.Ref{{Kind: of.Supply.Kind, ID: of.Supply.ID, Revision: of.Supply.Revision}}, now); err != nil {
+		return p, err
+	}
+	p.configs, err = s.priceConfigs(ctx, p.supply, now)
+	return p, err
+}
+
+// check requires the condition to be in force (SUP's code) and to price the substitute as an
+// estimate will read it on the line of r: one flat line for the material, in the line's unit.
+func (p substitutePrice) check(r *costbom.Revision, path string) error {
+	if p.of.Supply == nil {
+		return nil
+	}
+	if sc, ok := p.supply[scenario.Ref{Kind: p.of.Supply.Kind, ID: p.of.Supply.ID, Revision: p.of.Supply.Revision}]; ok {
+		if err := sc.Check(path); err != nil {
+			if rej, ok := kernel.AsRejection(err); ok {
+				err = kernel.RejectAs(rej.Code, rej.Category, path, "The supply condition that prices the substitute is not in force; name one that is")
+			}
+			return err
+		}
+	}
+	for _, l := range r.Lines {
+		if l.LineID == p.of.LineID {
+			_, err := conditionLine(p.of.Apply(l), p.supply, p.configs, path)
+			return err
+		}
+	}
+	return nil
+}
+
 // DecideSubstitution approves or rejects. Approval appends a verified revision and does not rewrite the old one.
+// The supply condition the request names is read again before the transaction: it must still price
+// the substitute when the approval adopts it.
 func (s Service) DecideSubstitution(ctx context.Context, cmd api.DecideSubstitution) (api.Receipt, error) {
 	h := &bomCommand{s: s, id: cmd.BomID}
+	var price substitutePrice
+	prepare := func(ctx context.Context) error {
+		if cmd.Decision != api.DecisionApprove {
+			return nil
+		}
+		var row *postgres.SubstitutionRow
+		err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) (err error) {
+			row, err = postgres.LoadSubstitution(ctx, exec, scope(ctx), cmd.SubstitutionID)
+			return err
+		})
+		if err != nil || row == nil {
+			return err // the command refuses the missing request itself
+		}
+		price, err = s.substitutePrice(ctx, row.Substitution())
+		return err
+	}
 	h.run = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 		if err := costbom.Check(h.bom, h.visible(d), cmd.ExpectedVersion); err != nil {
 			return action.Outcome{}, err
@@ -237,7 +336,12 @@ func (s Service) DecideSubstitution(ctx context.Context, cmd api.DecideSubstitut
 		var decided int64
 		status := "rejected"
 		if cmd.Decision == api.DecisionApprove {
-			rev, err := h.bom.ApproveSubstitution(row.LineID, row.FromCode, row.ToCode, row.RequestedByID, row.Measured, d.Actor, d.Epoch, s.Clock.Now())
+			if active := h.bom.Active(); active != nil {
+				if err := price.check(active, "/args/substitution_id"); err != nil {
+					return action.Outcome{}, err
+				}
+			}
+			rev, err := h.bom.ApproveSubstitution(row.Substitution(), d.Actor, d.Epoch, s.Clock.Now())
 			if err != nil {
 				return action.Outcome{}, err
 			}
@@ -257,7 +361,7 @@ func (s Service) DecideSubstitution(ctx context.Context, cmd api.DecideSubstitut
 		return action.Outcome{ObjectID: h.bom.ID, RowVersion: h.bom.RootVersion, Status: status, Events: []action.Event{event}}, nil
 	}
 	return s.run(ctx, action.Command{Name: api.CommandDecideSubstitution, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.BomID},
-		cmd, cmd.Validate(), h)
+		cmd, cmd.Validate(), &preparedBOM{bomCommand: h, prepare: prepare})
 }
 
 // preparedBOM is a cost BOM command that reads another context before its transaction.
@@ -446,6 +550,9 @@ func substitutionView(x postgres.SubstitutionRecord) api.SubstitutionView {
 		DecidedAt: x.DecidedAt, DecidedRevision: x.DecidedRevision}
 	if x.DecidedByID != "" {
 		sub.DecidedBy = &kernel.ActorRef{Kind: kernel.ActorHuman, ID: x.DecidedByID}
+	}
+	if r := x.Substitution().Supply; r != nil {
+		sub.SubstituteSupply = &api.SupplyRef{Kind: r.Kind, ID: r.ID, Revision: r.Revision}
 	}
 	return sub
 }

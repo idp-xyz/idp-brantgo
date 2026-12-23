@@ -145,6 +145,17 @@ func TestMeasurementCommandsValidate(t *testing.T) {
 		{"count", func(d *MeasurementData) { d.Packages[0].Count = 0 }, "SCHEMA_INVALID /args/data/packages/0/count"},
 		{"zero weight", func(d *MeasurementData) { d.Packages[0].NetKG = "0.0" }, "SCHEMA_INVALID /args/data/packages/0/net_kg"},
 		{"no lines", func(d *MeasurementData) { d.Packages[0].LineIDs = nil }, "SCHEMA_INVALID /args/data/packages/0/line_ids"},
+		{"a packed carton", func(d *MeasurementData) {
+			d.Packages[0].PackedCarton = &PackedCarton{ShipmentID: "s.1", PackingVersion: 1, CartonFrom: 5}
+		}, "OK"},
+		{"a packed carton of no shipment", func(d *MeasurementData) { d.Packages[0].PackedCarton = &PackedCarton{PackingVersion: 1, CartonFrom: 1} },
+			"SCHEMA_INVALID /args/data/packages/0/packed_carton/shipment_id"},
+		{"a packed carton of no packing", func(d *MeasurementData) { d.Packages[0].PackedCarton = &PackedCarton{ShipmentID: "s.1", CartonFrom: 1} },
+			"SCHEMA_INVALID /args/data/packages/0/packed_carton/packing_version"},
+		{"a packed carton without its number", func(d *MeasurementData) {
+			d.Packages[0].PackedCarton = &PackedCarton{ShipmentID: "s.1", PackingVersion: 1}
+		},
+			"SCHEMA_INVALID /args/data/packages/0/packed_carton/carton_from"},
 		{"declared volume", func(d *MeasurementData) { d.DeclaredVolumeM3 = "-1" }, "SCHEMA_INVALID /args/data/declared_volume_m3"},
 		{"evidence", func(d *MeasurementData) { d.Evidence = nil }, "SCHEMA_INVALID /args/data/evidence"},
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"go.idp.xyz/idp-brant/internal/ai/ingest/ingesttest"
+	"go.idp.xyz/idp-brant/internal/ai/ingest/pdftext"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -163,6 +164,8 @@ func TestRefusalsShowTheLimit(t *testing.T) {
 		{"scan page", evdapi.MimePDF, scan.Bytes(), "/file/2", `limit=text_layer where="2"`},
 		{"encrypted", evdapi.MimePDF, ingesttest.PDF{Pages: pages[:1], Encrypt: true, Permissions: -20}.Bytes(), "/file", "limit=encrypted"},
 		{"not a PDF", evdapi.MimePDF, []byte("%PDF-1.7 broken"), "/file", "limit=type"},
+		{"values without end", evdapi.MimePDF, ingesttest.PDF{Pages: []ingesttest.PDFPage{{Raw: "[" + strings.Repeat("/", 600000) + "]"}}, Compress: true}.Bytes(),
+			"/file/1", `limit=objects where="1" actual>=500001 max=500000`},
 		{"501 rows", evdapi.MimeXLSX, ingesttest.Workbook{Sheets: []ingesttest.Sheet{{Name: "a/b", Cells: rows}}}.Bytes(),
 			"/file/'a~1b'", `limit=rows where="'a/b'" actual>=501 max=500`},
 		{"formula", evdapi.MimeXLSX, formula.Bytes(), "/file/'Sheet 1'!C7", `limit=formula where="'Sheet 1'!C7"`},
@@ -179,6 +182,22 @@ func TestRefusalsShowTheLimit(t *testing.T) {
 				t.Fatalf("extract %v, rejection %+v", e, r)
 			}
 		})
+	}
+}
+
+// Each reason of the PDF reader has a limit of its own to show, with how much it was where that says something.
+func TestThePDFReadersBoundsAreShown(t *testing.T) {
+	for reason, want := range map[pdftext.Reason]string{
+		pdftext.ReasonType: "limit=type", pdftext.ReasonEncrypted: "limit=encrypted", pdftext.ReasonStructure: "limit=structure",
+		pdftext.ReasonTextLayer: "limit=text_layer", pdftext.ReasonEncoding: "limit=encoding",
+		pdftext.ReasonPages: "limit=pages actual>=9 max=20", pdftext.ReasonCharacters: "limit=characters actual>=9 max=50000",
+		pdftext.ReasonObjects: "limit=objects actual>=9 max=8", pdftext.ReasonObjectStreams: "limit=object_stream_bytes actual>=9 max=8",
+		pdftext.ReasonBytes: "limit=read_bytes actual>=9 max=8",
+	} {
+		r, ok := kernel.AsRejection(Q01Upload.pdfRefusal(&pdftext.Error{Reason: reason, Actual: 9, Max: 8, AtLeast: true}))
+		if !ok || r.Code != "INPUT_PROFILE_UNSUPPORTED" || r.Fields[0].Path != "/file" || r.Fields[0].Reason != want {
+			t.Errorf("%s: %+v", reason, r)
+		}
 	}
 }
 

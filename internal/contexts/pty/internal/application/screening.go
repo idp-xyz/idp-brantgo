@@ -227,11 +227,7 @@ func (s Service) RecordScreening(ctx context.Context, cmd api.RecordScreening) (
 			"outcome": string(res.Outcome), "regulation_id": reg.ID, "regulation_revision": reg.Revision, "lists": lists,
 			"missing_lists": res.Missing, "hits": len(res.Hits), "valid_until": kernel.FormatTimestamp(res.ValidUntil)})
 	}
-	return s.screeningRun(ctx, api.CommandRecordScreening, cmd.IdempotencyKey, cmd.PartyID, "",
-		struct {
-			ID, Regulation string
-			Revision       int64
-		}{cmd.PartyID, cmd.RegulationID, cmd.RegulationRevision}, cmd.Validate(), &preparedScreening{h})
+	return s.run(ctx, cmd, cmd.PartyID, "", cmd.Validate(), &preparedScreening{h})
 }
 
 // listsStillCurrent holds every enabled list FOR SHARE through reference data's guard, in list-code
@@ -294,11 +290,7 @@ func (s Service) DecideScreening(ctx context.Context, cmd api.DecideScreening) (
 		return h.save(ctx, exec, from, api.EventPartyScreeningDecided, map[string]any{"screening_id": res.ID, "decision": cmd.Decision,
 			"party_revision": res.PartyRevision, "positive_ids": ids})
 	}
-	return s.screeningRun(ctx, api.CommandDecideScreening, cmd.IdempotencyKey, cmd.PartyID, cmd.Reason,
-		struct {
-			ID, Screening, Decision, Reason string
-			Register                        bool
-		}{cmd.PartyID, cmd.ScreeningID, cmd.Decision, cmd.Reason, cmd.RegisterPositive}, cmd.Validate(), h)
+	return s.run(ctx, cmd, cmd.PartyID, cmd.Reason, cmd.Validate(), h)
 }
 
 // BlockParty puts a party on the negative list for good (human only).
@@ -327,12 +319,7 @@ func (s Service) BlockParty(ctx context.Context, cmd api.BlockParty) (api.Receip
 		}
 		return h.save(ctx, exec, from, api.EventPartyScreeningBlocked, map[string]any{})
 	}
-	return s.screeningRun(ctx, api.CommandBlockParty, cmd.IdempotencyKey, cmd.PartyID, cmd.Reason,
-		struct{ ID, Reason string }{cmd.PartyID, cmd.Reason}, cmd.Validate(), h)
-}
-
-func (s Service) screeningRun(ctx context.Context, command, key, partyID, reason string, args any, validation error, h action.Handler) (api.Receipt, error) {
-	return s.run(ctx, action.Command{Name: command, IdempotencyKey: key, ObjectID: partyID, Reason: reason}, args, validation, h)
+	return s.run(ctx, cmd, cmd.PartyID, cmd.Reason, cmd.Validate(), h)
 }
 
 // GetScreening returns a party's screening, audited.

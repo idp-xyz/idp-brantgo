@@ -59,6 +59,16 @@ func (s *styleCells) put(item, sku, color, size, policy string) {
 	s.cells[cellKey(item, sku)] = style
 }
 
+// asks makes every cell of style item ask for colour fastness grade least or better ("" for none).
+func (s *styleCells) asks(item, least string) {
+	for k, c := range s.cells {
+		if c.ItemID == item {
+			c.ColorFastnessGradeMin = least
+			s.cells[k] = c
+		}
+	}
+}
+
 type apparelQlt struct {
 	*qltWorld
 	cells *styleCells
@@ -430,6 +440,104 @@ func TestShrinkageOutsideTheSpecificationRefusesTheRelease(t *testing.T) {
 	}
 }
 
+// NB-09: a style that states the lowest colour fastness grade it accepts has it bound with the style
+// cell when the inspection is recorded, and a quality release is refused for a dye lot below it or
+// not measured, with a concession as without one. A style that asked for none when the inspection was
+// recorded is judged as before, whatever it asks for later; the re-inspection binds what it asks for
+// then.
+func TestColourFastnessBelowWhatTheStyleAsksForRefusesTheRelease(t *testing.T) {
+	a := newApparelQlt(t)
+	graded := func(lot, grade string) qltapi.ApparelCheck {
+		c := washed(lot)
+		c.ColorFastnessGrade = grade
+		return c
+	}
+	bound := func(inspection string) string {
+		return a.scalar("company.A", `SELECT coalesce(string_agg(coalesce(spec_color_fastness_grade_min, 'NULL'), ' ' ORDER BY check_seq), '')
+			FROM brant_qlt.inspection_apparel_check WHERE inspection_id = '`+inspection+`'`)
+	}
+	// Recorded while the style asks for none: the worst grade, and no grade, release.
+	a.subjects.put(apparelLine("commitment.before", "120", "sku.1"))
+	_, err := a.inspect(a.qc, "insp.before", subjectOf("commitment.before"), "120", "120", checks(graded("LOT-A", "1")))
+	a.must(err)
+
+	a.cells.asks("style.1", "4")
+	a.subjects.put(apparelLine("commitment.1", "120", "sku.1"))
+	_, err = a.inspect(a.qc, "insp.1", subjectOf("commitment.1"), "120", "100", checks(graded("LOT-A", "3-4")))
+	a.must(err)
+	if got := bound("insp.1"); got != "4" {
+		t.Fatalf("bound %s", got)
+	}
+	v, err := a.q.GetInspection(a.qc, "insp.1")
+	a.must(err)
+	if v.Apparel == nil || v.Apparel.Item.SpecColorFastnessGradeMin != "4" || v.Apparel.Checks[0].ColorFastnessGrade != "3-4" {
+		t.Fatalf("view %+v", v.Apparel)
+	}
+	const below = "/inspections/insp.1/apparel_checks/0/color_fastness_grade"
+	_, err = a.grant(a.qc, "rel.1", subjectOf("commitment.1"), "100")
+	a.refused(err, qltapi.CodeQualityReleaseExceedsConforming, below)
+	if reasonOf(err) != "The colour fastness of dye lot LOT-A of inspection insp.1 is grade 3-4, below the style's 4" {
+		t.Fatalf("reason %q", reasonOf(err))
+	}
+	// Twenty pieces conceded: the customer's consent waives no value (design 5.4).
+	a.concede("insp.1", "20")
+	for _, quantity := range []string{"120", "100", "1"} {
+		_, err = a.grant(a.qc, "rel.1", subjectOf("commitment.1"), quantity)
+		a.refused(err, qltapi.CodeQualityReleaseExceedsConforming, below)
+	}
+	// Not measured is no pass. (Two lots, on another order: one colour of an order comes from one lot.)
+	two := apparelLine("commitment.2", "120", "sku.1")
+	two.OrderID = "order.two"
+	a.subjects.put(two)
+	_, err = a.inspect(a.qc, "insp.2", subjectOf("commitment.2"), "120", "120", checks(graded("LOT-A", "4-5"), graded("LOT-B", "")))
+	a.must(err)
+	_, err = a.grant(a.qc, "rel.2", subjectOf("commitment.2"), "120")
+	a.refused(err, qltapi.CodeQualityReleaseExceedsConforming, "/inspections/insp.2/apparel_checks/1/color_fastness_grade")
+	if !strings.Contains(reasonOf(err), "was not measured; the style asks for grade 4 or better") {
+		t.Fatalf("reason %q", reasonOf(err))
+	}
+	if n := a.count("company.A", "brant_qlt.quality_release"); n != 0 {
+		t.Fatalf("%d releases", n)
+	}
+	// The inspection recorded before the style asked for a grade is judged on what it bound.
+	if got := bound("insp.before"); got != "NULL" {
+		t.Fatalf("bound before %s", got)
+	}
+	_, err = a.grant(a.qc, "rel.before", subjectOf("commitment.before"), "120")
+	a.must(err)
+
+	// The style asks for less from now on: what insp.1 bound still decides, the re-inspection binds
+	// the new grade and releases.
+	a.cells.asks("style.1", "3-4")
+	_, err = a.grant(a.qc, "rel.1", subjectOf("commitment.1"), "120")
+	a.refused(err, qltapi.CodeQualityReleaseExceedsConforming, below)
+	_, err = a.inspect(a.qc, "insp.1b", subjectOf("commitment.1"), "120", "120", supersedes("insp.1"), checks(graded("LOT-A", "3-4")))
+	a.must(err)
+	rel, err := a.grant(a.qc, "rel.1", subjectOf("commitment.1"), "120")
+	a.must(err)
+	if rel.Status != qltapi.StatusGranted || rel.Concession || bound("insp.1b") != "3-4" {
+		t.Fatalf("%+v, bound %s", rel, bound("insp.1b"))
+	}
+
+	// Every grade of the scale is stored as asked for and as measured, and no other.
+	for n, grade := range qltapi.ColorFastnessGrades() {
+		id := "grade." + string(rune('a'+n))
+		a.cells.asks("style.1", grade)
+		a.subjects.put(apparelLine("commitment."+id, "120", "sku.1"))
+		_, err = a.inspect(a.qc, "insp."+id, subjectOf("commitment."+id), "120", "120", checks(graded("LOT-A", grade)))
+		a.must(err)
+		if got := bound("insp." + id); got != grade {
+			t.Errorf("grade %s bound as %s", grade, got)
+		}
+		_, err = a.grant(a.qc, "rel."+id, subjectOf("commitment."+id), "120")
+		a.must(err)
+	}
+	a.cells.asks("style.1", "4.5") // CAT states none of these; a grade QLT cannot read is no style cell
+	a.subjects.put(apparelLine("commitment.odd", "120", "sku.1"))
+	_, err = a.inspect(a.qc, "insp.odd", subjectOf("commitment.odd"), "120", "120", checks(washed("LOT-A")))
+	a.refused(err, kernel.CodeReferenceInvalid, "/args/apparel_item_id")
+}
+
 // APP-D02 and design 5.4 "若 dye_lot_policy = same_lot_per_color 且同色出现混缸且无让步处置，拒绝放行": two
 // dye lots of colour RED refuse the release — within one inspection, and over another size of the
 // colour on another commitment line of the order — unless a concession disposition covers the
@@ -562,6 +670,13 @@ func TestApparelChecksAreImmutableAndScoped(t *testing.T) {
 	if err := a.exec("company.A", other); err == nil || !strings.Contains(err.Error(), "one style cell") {
 		t.Errorf("another cell: %v", err)
 	}
+	// The colour fastness grade the style asks for is part of the cell (qlt/000008), and a grade of the scale.
+	if err := a.exec("company.A", strings.Replace(copyRow, "%s", measured+", '4'", 1)); err == nil || !strings.Contains(err.Error(), "one style cell") {
+		t.Errorf("another grade asked for: %v", err)
+	}
+	if err := a.exec("company.A", strings.Replace(copyRow, "%s", measured+", '4.5'", 1)); err == nil || sqlCode(err) != "23514" && !strings.Contains(err.Error(), "one style cell") {
+		t.Errorf("a grade off the scale: %v", err)
+	}
 	_, err = a.q.DecideDisposition(a.qc, qltapi.DecideDisposition{IdempotencyKey: a.key(), InspectionID: "insp.1", ExpectedVersion: 1,
 		Reason: "返工", Items: []qltapi.DispositionItem{{Action: qltapi.DispositionRework, Quantity: "20"}}})
 	a.must(err)
@@ -612,6 +727,7 @@ func TestApparelInspectionOnTheComposedProcess(t *testing.T) {
 	style.StyleCode = "ST01Q"
 	style.IdempotencyKey, style.ItemID = q.key(), "style.st01"
 	style.Variants[0].SpecRevision = sku.SpecRevision
+	style.ColorFastnessGradeMin = "4"
 	saved, err := q.c.CAT.SaveItem(q.author, style)
 	q.must(err)
 	_, err = q.c.CAT.ConfirmItem(q.author, catapi.ConfirmItem{IdempotencyKey: q.key(), ItemID: "style.st01", ExpectedVersion: saved.RowVersion,
@@ -665,17 +781,30 @@ func TestApparelInspectionOnTheComposedProcess(t *testing.T) {
 	v, err := q.c.QLT.GetInspection(qc, "insp.apparel")
 	q.must(err)
 	if v.Apparel == nil || v.Apparel.Item != (qltapi.ApparelItemBinding{ItemID: "style.st01", ItemRevision: 1, ColorCode: "RED", SizeCode: "M",
-		DyeLotPolicy: catapi.DyeLotSameColor, SpecWarpShrinkagePct: "3.25", SpecWeftShrinkagePct: "2"}) || len(v.Apparel.Checks) != 2 {
+		DyeLotPolicy: catapi.DyeLotSameColor, SpecWarpShrinkagePct: "3.25", SpecWeftShrinkagePct: "2", SpecColorFastnessGradeMin: "4"}) ||
+		len(v.Apparel.Checks) != 2 {
 		t.Fatalf("bound %+v", v.Apparel)
 	}
 	_, err = grant("rel.apparel", "commitment.apparel")
 	if code(err) != qltapi.CodeQualityReleaseExceedsConforming || path(err) != "/inspections/insp.apparel/apparel_checks/0/measured_warp_shrinkage_pct" {
 		t.Fatalf("shrunk lot: %s at %s", code(err), path(err))
 	}
-	// The correction measures 3.25 % (at the specification) on one lot; the release is granted.
+	// The correction measures 3.25 % (at the specification) on one lot, whose colour fastness is below
+	// the grade 4 the CAT style asks for; the next one measured grade 4, and the release is granted.
+	at := washed("LOT-A")
+	at.MeasuredWarpShrinkagePct, at.ColorFastnessGrade = "3.25", "3-4"
 	_, err = record("insp.apparel.2", "commitment.apparel", func(c *qltapi.RecordInspection) {
 		c.SupersedesInspectionID, c.Reason = "insp.apparel", "复测后更正"
-	}, st01(func() qltapi.ApparelCheck { c := washed("LOT-A"); c.MeasuredWarpShrinkagePct = "3.25"; return c }()))
+	}, st01(at))
+	q.must(err)
+	_, err = grant("rel.apparel", "commitment.apparel")
+	if code(err) != qltapi.CodeQualityReleaseExceedsConforming || path(err) != "/inspections/insp.apparel.2/apparel_checks/0/color_fastness_grade" {
+		t.Fatalf("pale lot: %s at %s", code(err), path(err))
+	}
+	at.ColorFastnessGrade = "4"
+	_, err = record("insp.apparel.3", "commitment.apparel", func(c *qltapi.RecordInspection) {
+		c.SupersedesInspectionID, c.Reason = "insp.apparel.2", "复测后更正"
+	}, st01(at))
 	q.must(err)
 	rel, err := grant("rel.apparel", "commitment.apparel")
 	q.must(err)
@@ -690,6 +819,7 @@ func TestApparelInspectionOnTheComposedProcess(t *testing.T) {
 // one with QLT on the in-memory ports.
 func TestApparelChecksOverHTTP(t *testing.T) {
 	a := newApparelQlt(t)
+	a.cells.asks("style.1", "3-4")
 	a.subjects.put(apparelLine("commitment.1", "120", "sku.1"))
 	is := newIssuer(t)
 	verifier, err := oidc.New(oidc.Config{Issuer: is.srv.URL, Audience: "brant-api", AllowInsecureHTTP: true})
@@ -729,7 +859,7 @@ func TestApparelChecksOverHTTP(t *testing.T) {
 	item, _ := apparel["item"].(map[string]any)
 	list, _ := apparel["checks"].([]any)
 	if status != http.StatusOK || item["item_id"] != "style.1" || item["color_code"] != "RED" || item["dye_lot_policy"] != "same_lot_per_color" ||
-		item["spec_warp_shrinkage_pct"] != "3" || len(list) != 1 {
+		item["spec_warp_shrinkage_pct"] != "3" || item["spec_color_fastness_grade_min"] != "3-4" || len(list) != 1 {
 		t.Fatalf("inspection %d %v", status, insp)
 	}
 	check := list[0].(map[string]any)

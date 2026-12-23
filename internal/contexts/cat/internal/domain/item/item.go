@@ -1,6 +1,7 @@
 // Package item is the Item aggregate (CAT-AGG-Item). A style does not replace the SKU. A draft
 // revision is saved whole; a human confirms it and publishes that revision and its matrix. A later
-// save opens the next draft, and confirming that draft supersedes the published revision.
+// save opens the next draft, and confirming that draft supersedes the published revision. A retired
+// style is final: its revisions stay as they are and it takes no other.
 package item
 
 import (
@@ -41,17 +42,20 @@ type Variant struct {
 	SpecRevision int64  `json:"spec_revision"`
 }
 
-// Tech is the body of a revision.
+// Tech is the body of a revision, and its JSON is what the content hash covers.
+// ColorFastnessGradeMin is the lowest colour fastness grade the style accepts, "" when it asks for
+// none: a body without it encodes, and hashes, as it did before the member existed.
 type Tech struct {
-	FabricComposition   string    `json:"fabric_composition"`
-	FabricSpec          string    `json:"fabric_spec,omitempty"`
-	FabricWidth         Param     `json:"fabric_width"`
-	FabricGSM           Param     `json:"fabric_gsm"`
-	WarpShrinkage       Param     `json:"warp_shrinkage"`
-	WeftShrinkage       Param     `json:"weft_shrinkage"`
-	DyeLotPolicy        string    `json:"dye_lot_policy"`
-	SizeChartEvidenceID string    `json:"size_chart_evidence_id,omitempty"`
-	Variants            []Variant `json:"variants"`
+	FabricComposition     string    `json:"fabric_composition"`
+	FabricSpec            string    `json:"fabric_spec,omitempty"`
+	FabricWidth           Param     `json:"fabric_width"`
+	FabricGSM             Param     `json:"fabric_gsm"`
+	WarpShrinkage         Param     `json:"warp_shrinkage"`
+	WeftShrinkage         Param     `json:"weft_shrinkage"`
+	DyeLotPolicy          string    `json:"dye_lot_policy"`
+	ColorFastnessGradeMin string    `json:"color_fastness_grade_min,omitempty"`
+	SizeChartEvidenceID   string    `json:"size_chart_evidence_id,omitempty"`
+	Variants              []Variant `json:"variants"`
 }
 
 // Revision is one saved body.
@@ -70,7 +74,16 @@ type Revision struct {
 	SupersededAt time.Time
 }
 
-// Item is the style root.
+// Retirement is the end of a style.
+type Retirement struct {
+	By          kernel.ActorRef
+	Epoch       int64
+	At          time.Time
+	Reason      string
+	EvidenceIDs []string
+}
+
+// Item is the style root. Retired is nil while the style is in use.
 type Item struct {
 	ID         string
 	Profile    string
@@ -82,6 +95,7 @@ type Item struct {
 	OwnerTeam  string
 	Draft      *Revision
 	Confirmed  *Revision
+	Retired    *Retirement
 }
 
 // New returns an unsaved style.
@@ -105,11 +119,22 @@ func CheckSave(it *Item, expected int64, profile, style string) error {
 		}
 		return nil
 	}
-	if it.Version != expected {
-		return kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
+	if err := it.inUse(expected); err != nil {
+		return err
 	}
 	if it.Profile != profile || it.StyleCode != style {
 		return kernel.Reject(kernel.CodeInvalidKnownValue, "/args/style_code", "A style keeps the profile and style code of its first save")
+	}
+	return nil
+}
+
+// inUse admits a command on the style at its current version while it is not retired.
+func (it *Item) inUse(expected int64) error {
+	switch {
+	case it.Version != expected:
+		return kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
+	case it.Retired != nil:
+		return kernel.Reject(kernel.CodeInvalidState, "/args/id", "The style is retired")
 	}
 	return nil
 }
@@ -176,10 +201,11 @@ func (it *Item) CheckConfirm(expected, number int64) (*Revision, error) {
 	if it == nil {
 		return nil, kernel.Reject(kernel.CodeNotFound, "/args/id", "")
 	}
+	if err := it.inUse(expected); err != nil {
+		return nil, err
+	}
 	d := it.Draft
 	switch {
-	case it.Version != expected:
-		return nil, kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
 	case number > it.Last:
 		return nil, kernel.Reject(kernel.CodeNotFound, "/args/revision", "")
 	case d == nil || d.Number != number:
@@ -202,4 +228,18 @@ func (it *Item) Confirm(by kernel.ActorRef, epoch int64, evidence []string, at t
 	it.Current = d.Number
 	it.Version++
 	return superseded
+}
+
+// CheckRetire admits retiring the style, confirmed or still a draft, once.
+func (it *Item) CheckRetire(expected int64) error {
+	if it == nil {
+		return kernel.Reject(kernel.CodeNotFound, "/args/id", "")
+	}
+	return it.inUse(expected)
+}
+
+// Retire closes the style. Its revisions stay as they are.
+func (it *Item) Retire(by kernel.ActorRef, epoch int64, reason string, evidence []string, at time.Time) {
+	it.Retired = &Retirement{By: by, Epoch: epoch, At: at, Reason: reason, EvidenceIDs: slices.Clone(evidence)}
+	it.Version++
 }

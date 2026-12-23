@@ -272,18 +272,21 @@
           "identity": "(tenant, company, item_id)；style_code 公司内唯一",
           "concurrency": "root_version CAS；修订号单调递增，已确认修订不可改",
           "invariants": [
-            "CAT-INV-003"
+            "CAT-INV-003",
+            "CAT-INV-005"
           ],
           "commands": [
             "item.save_draft",
-            "item.confirm"
+            "item.confirm",
+            "item.retire"
           ],
           "events": [
-            "ItemConfirmed"
+            "ItemConfirmed",
+            "ItemRetired"
           ],
           "goPackage": "internal/contexts/cat/internal/domain/item",
           "pythonSource": "—（Python 未实现）",
-          "notes": "S7-02 实现（cat/000005，已在 main）：款式携带不可变的 document_profile（generic｜apparel）；每个修订把（颜色、尺码）映射到一个已确认的 SKU 规格修订，并保存幅宽、克重、经纬向缩水率（各带 measured 与来源）、色批策略 dye_lot_policy 与尺码表证据。item.confirm 为人工专属。读取 item.get 与分页列表 item.list（GET /cat/items；拉取请求 #25，2026-12-02）；款式属于公司，两者都不按数据范围收窄。S7-03（cat/000009）：SkuStyleProfile v1 按 SKU 答它是否为某个当前已确认服装款式的格子，供 INQ 与 TRD 判定行与单据模板是否一致。未建：没有退役款式的命令，新修订至少保留一个格子。"
+          "notes": "S7-02 实现（cat/000005，已在 main）：款式携带不可变的 document_profile（generic｜apparel）；每个修订把（颜色、尺码）映射到一个已确认的 SKU 规格修订，并保存幅宽、克重、经纬向缩水率（各带 measured 与来源）、色批策略 dye_lot_policy 与尺码表证据。item.confirm 为人工专属。读取 item.get 与分页列表 item.list（GET /cat/items；拉取请求 #25，2026-12-02）；款式属于公司，两者都不按数据范围收窄。S7-03（cat/000009）：SkuStyleProfile v1 按 SKU 答它是否为某个当前已确认服装款式的格子，供 INQ 与 TRD 判定行与单据模板是否一致。款式修订可写明所接受的最低色牢度等级 color_fastness_grade_min（灰卡等级，cat/000013；2026-12-22）：只在写明时进入内容哈希，已有款式的哈希不变。退役（cat/000012）：item.retire 为人工专属，使用 item.confirm 的权限，载明理由与证据，不可逆；此后款式不再持有 SKU，已冻结或在途的单据保留原绑定并可办完（CAT-INV-005、SM-CAT-ITEM）。新修订至少保留一个格子。"
         },
         {
           "id": "CAT-AGG-SampleApproval",
@@ -367,7 +370,8 @@
       ],
       "crossBoundary": [
         "向 INQ、SUP、CST、TRD、PUR、CNX 发布 SkuRef v1；向 CNX 发布 DeclarationProfileRef v1。",
-        "S7：向 TRD 发布 SampleGuard v1（R14）；向 INQ、TRD 发布 SkuStyleProfile v1（R02、R14）；款式读取供 CST（R51）、QLT（R84）、FUL（R85）在事务前使用。"
+        "S7：向 TRD 发布 SampleGuard v1（R14）；向 INQ、TRD 发布 SkuStyleProfile v1（R02、R14）；款式读取供 CST（R51）、QLT（R84）、FUL（R85）在事务前使用。",
+        "向 CST 发布 StyleRetired v1（R51）；向 TRD 另发布已退役款式的格子读取，供已冻结报价按原绑定生效（R14）。"
       ],
       "consistency": "单聚合 CAS。",
       "risks": [
@@ -895,7 +899,7 @@
           ],
           "goPackage": "internal/contexts/cst/internal/domain/measurement",
           "pythonSource": "T02 规格 13.1、13.8",
-          "notes": "先按包装数量汇总，父子层级不重复计入。"
+          "notes": "先按包装数量汇总，父子层级不重复计入。包装可附 packed_carton（出运单、实际装箱的版本、首箱号）：核价人从已确认出运的读取取用该箱的长宽高与毛净重，不重新录入（服装设计 5.4 第 4 点）；它属于内容并计入哈希，不附时文档与哈希不变。CST 不读取 FUL（Context Map 中 FUL 在 CST 下游），引用供复核人查对，数值以登记人所录为准。IMPLEMENTED（2026-12-22，未经模拟评审与真人签核）。"
         },
         {
           "id": "CST-AGG-CostScenario",
@@ -1001,7 +1005,7 @@
           "events": [],
           "goPackage": "internal/contexts/cst/internal/domain/costbom",
           "pythonSource": "—（Python 未实现）",
-          "notes": "S7-02 实现（cst/000004、000005，已在 main），S7-03 修订（cst/000006、000007，随拉取请求 #23 进入 main）：版本化的面辅料成本结构，绑定款式或 SKU 规格修订，含按尺码分档单耗、起染量与版费附加、替代申请。cost_bom.verify、cost_bom.withdraw、cost_bom.substitution.decide 为人工专属。CostBOMGuard v1（brant_cst.guard_cost_bom_current_v1）的判定顺序：已核实、内容哈希、尺码分档、阻断的替代申请，最后是未实测；自 cst/000007 起另答 sample_required_from（获批且影响样衣的替代决定时点）。读取 cost_bom.get（S7-03）。不发布集成事件。已知限制：获批替代只改物料代码，保留原 supply_ref，替代后的修订在另存并核实一个指向替代物料供应条件的新修订之前不能估算（失败时答 REFERENCE_INVALID，不放行）。 分页列表 cost_bom.list（GET /cst/cost_boms；拉取请求 #25，2026-12-02）只列调用方看得见的成本 BOM，条目不含金额。 待审批的读取（档案 V1.36，代码 ff33eab，随拉取请求 #46 在 main；负责人 2026-12-22 同意的方案：“好，先把待审批列表做全，审批按钮下一轮再加”）：替代料有了跨成本 BOM 的列表 GET /cst/cost_bom_substitutions；caller_involved 说调用者参与过这件事，决定命令会因独立性拒绝；能不能批仍由决定命令当时判定；可见范围没有放宽，每个列表和它按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。"
+          "notes": "S7-02 实现（cst/000004、000005，已在 main），S7-03 修订（cst/000006、000007，随拉取请求 #23 进入 main）：版本化的面辅料成本结构，绑定款式或 SKU 规格修订，含按尺码分档单耗、起染量与版费附加、替代申请。cost_bom.verify、cost_bom.withdraw、cost_bom.substitution.decide 为人工专属。CostBOMGuard v1（brant_cst.guard_cost_bom_current_v1）的判定顺序：已核实、内容哈希、尺码分档、阻断的替代申请，最后是未实测；自 cst/000007 起另答 sample_required_from（获批且影响样衣的替代决定时点）。读取 cost_bom.get（S7-03）。不发布集成事件。替代与计价（cst/000010）：申请可附替代物料的已核实供应条件 substitute_supply（供应报价或采购条件的确切修订），获批的新修订同时绑定替代物料、该条件与附加费的物料，可直接估算；没有附条件的申请获批后只改物料代码、保留原 supply_ref，该修订不能按材料计价（答 REFERENCE_INVALID，不放行）。 分页列表 cost_bom.list（GET /cst/cost_boms；拉取请求 #25，2026-12-02）只列调用方看得见的成本 BOM，条目不含金额。 待审批的读取（档案 V1.36，代码 ff33eab，随拉取请求 #46 在 main；负责人 2026-12-22 同意的方案：“好，先把待审批列表做全，审批按钮下一轮再加”）：替代料有了跨成本 BOM 的列表 GET /cst/cost_bom_substitutions；caller_involved 说调用者参与过这件事，决定命令会因独立性拒绝；能不能批仍由决定命令当时判定；可见范围没有放宽，每个列表和它按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。"
         }
       ],
       "policies": [
@@ -1893,7 +1897,7 @@
           ],
           "goPackage": "internal/contexts/qlt/internal/domain/inspection",
           "pythonSource": "—（Python 未实现）",
-          "notes": "受检对象为 PUR 承诺行或已核实交付行（InspectionSubject v1，R24）；检验人可为我方人员或外部检验机构（PTY service role inspection，R73），报告为 EVD 文件（R72，F-06）。 S5R-D18：disposition.decide 的 concession（让步接收）须附客户同意证据。S5R-D36：检验机构按 PTY 服务角色 inspection_agency 解析，只需已核实，不要求航线。 S7-03（qlt/000004）：inspection.record 可带 apparel_item_id 与 apparel_checks（每个色批一条：色牢度等级、经纬向水洗缩水实测、尺寸公差判定、缸号与证据），只对所属订单为 apparel 的受检对象接受；没有给出的值按未测保存。色牢度只保存、不判定（款式没有等级要求）。 S7-12 第 3 批（随拉取请求 #32 于 2026-12-09 进入 main，合并提交 d0be7dd）：检验报告在每一次 inspection.record 时取正式编号（POL 单据类型 inspection，Context Map R91 POL → QLT），业务引用是检验 ID，随插入写进 inspection.number（qlt/000005），不可改；复检或更正是一份新的检验（新 ID），取自己的号，被取代的保留它的号。检验读取、受检对象读取的 inspections[].number（只对读者看得见的检验）与事件 inspection_recorded.v1 带它。改动之前的检验没有号。没有在用的规则答 CONFIG_NOT_ACTIVE、两条以上答 BUSINESS_KEY_CONFLICT、号用完答 SEQUENCE_EXHAUSTED，执行人缺 number.issue 答 PERMISSION_DENIED（理由写明 number.issue），都在 /args/inspection_id。准备阶段只判断本上下文的行（设计文件 3.8），判断不通过时不取号，由事务照旧判定与拒绝（改动之前就在准备阶段回答的拒绝仍在那里回答）；事务会成功却没有准备好的号时重新准备，最多三次。 S7-12 第 4 批的门禁发现（范围之外，随拉取请求 #33 于 2026-12-10 进入 main，合并提交 9f5984a）：同一份新检验的两次记录（同一请求、两个键）同时到达时，第一份提交而第二份在等受检对象的锁，第二份在锁住受检对象之后会再找一次这份检验并由它回答，不再被判 INSPECTION_QUANTITY_EXCEEDED；锁的顺序是受检对象在前、检验在后。V1.23 记下的这一未决项因此关闭。 列表读取（档案 V1.28，随拉取请求 #37 于 2026-12-16 进入 main，合并提交 2723c8a）：GET /qlt/inspections（qlt.inspection.list，审计名 inspection.list），按记录时间倒序；受检对象（PUR 或 MFG）、标准与证据来源（EVD）按页去问，读不到的列为受限；没有 evd.read 的人看到的检验都是受限的。inspection.get 改为先判定看不看得见：看不见的检验答 NOT_FOUND，不论受检对象的所有人或 EVD 怎样回答，上游的拒绝在审计的读取里返回。列表的规则见工程契约 7.1：受限的行只有 ID、所有人与时间，不匹配任何过滤条件（有过滤时不出现，页由继续扫描补满，最多约 1,000 行）；上游问不到时整个读取答 UNAVAILABLE。仍开着：PUR 的 InspectionSubject v1 每份承诺 4 条语句，列表在界限上约 4,000 条语句、1.2—1.3 秒。迁移 qlt/000006 只建索引。",
+          "notes": "受检对象为 PUR 承诺行或已核实交付行（InspectionSubject v1，R24）；检验人可为我方人员或外部检验机构（PTY service role inspection，R73），报告为 EVD 文件（R72，F-06）。 S5R-D18：disposition.decide 的 concession（让步接收）须附客户同意证据。S5R-D36：检验机构按 PTY 服务角色 inspection_agency 解析，只需已核实，不要求航线。 S7-03（qlt/000004）：inspection.record 可带 apparel_item_id 与 apparel_checks（每个色批一条：色牢度等级、经纬向水洗缩水实测、尺寸公差判定、缸号与证据），只对所属订单为 apparel 的受检对象接受；没有给出的值按未测保存。款式写明最低色牢度等级时，检验记录时随款式格子固定它（qlt/000008，2026-12-22），放行时按它判定（QLT-INV-003）；款式没有写明的，色牢度只保存、不判定。 S7-12 第 3 批（随拉取请求 #32 于 2026-12-09 进入 main，合并提交 d0be7dd）：检验报告在每一次 inspection.record 时取正式编号（POL 单据类型 inspection，Context Map R91 POL → QLT），业务引用是检验 ID，随插入写进 inspection.number（qlt/000005），不可改；复检或更正是一份新的检验（新 ID），取自己的号，被取代的保留它的号。检验读取、受检对象读取的 inspections[].number（只对读者看得见的检验）与事件 inspection_recorded.v1 带它。改动之前的检验没有号。没有在用的规则答 CONFIG_NOT_ACTIVE、两条以上答 BUSINESS_KEY_CONFLICT、号用完答 SEQUENCE_EXHAUSTED，执行人缺 number.issue 答 PERMISSION_DENIED（理由写明 number.issue），都在 /args/inspection_id。准备阶段只判断本上下文的行（设计文件 3.8），判断不通过时不取号，由事务照旧判定与拒绝（改动之前就在准备阶段回答的拒绝仍在那里回答）；事务会成功却没有准备好的号时重新准备，最多三次。 S7-12 第 4 批的门禁发现（范围之外，随拉取请求 #33 于 2026-12-10 进入 main，合并提交 9f5984a）：同一份新检验的两次记录（同一请求、两个键）同时到达时，第一份提交而第二份在等受检对象的锁，第二份在锁住受检对象之后会再找一次这份检验并由它回答，不再被判 INSPECTION_QUANTITY_EXCEEDED；锁的顺序是受检对象在前、检验在后。V1.23 记下的这一未决项因此关闭。 列表读取（档案 V1.28，随拉取请求 #37 于 2026-12-16 进入 main，合并提交 2723c8a）：GET /qlt/inspections（qlt.inspection.list，审计名 inspection.list），按记录时间倒序；受检对象（PUR 或 MFG）、标准与证据来源（EVD）按页去问，读不到的列为受限；没有 evd.read 的人看到的检验都是受限的。inspection.get 改为先判定看不看得见：看不见的检验答 NOT_FOUND，不论受检对象的所有人或 EVD 怎样回答，上游的拒绝在审计的读取里返回。列表的规则见工程契约 7.1：受限的行只有 ID、所有人与时间，不匹配任何过滤条件（有过滤时不出现，页由继续扫描补满，最多约 1,000 行）；上游问不到时整个读取答 UNAVAILABLE。仍开着：PUR 的 InspectionSubject v1 每份承诺 4 条语句，列表在界限上约 4,000 条语句、1.2—1.3 秒。迁移 qlt/000006 只建索引。",
           "eventPayloads": {
             "InspectionRecorded": [
               "inspection_id",
@@ -2215,7 +2219,7 @@
           ],
           "goPackage": "internal/contexts/ful/internal/domain/shipment",
           "pythonSource": "—（Python 未实现）",
-          "notes": "出运准备绑定一张生效订单的修订与哈希及其行、直发交付行与质量放行；确认须本范围的有效商业条件放行并在本事务重查全部守卫（S5 D-11）；只支持供应商直发路线（D-10）。 shipment.prepare 创建 prepared（初始状态）；packing.plan、packing.record_actual、booking.record 是同状态下的版本记录，不改状态。S5R：出运可选陈述最终用户 end_user_party（PTY 引用；缺省按收货人、再按客户推导），CNX 的许可证分配与报关核对使用它（D40）；出运准备按绑定修订经 TRD OrderRevisionRef v1 读取行价与条款，FUL 自存的行价保留为核对值（D35）。 S7：出运携带不可变的 document_profile（ful/000012），取自订单；apparel 出运保存两个溢装比例与订单总量（ful/000014）；装箱可带配比、箱规、柜型与柜型规格引用（ful/000013，表 packing_assortment_rule）。读取 shipment.get 显示 document_profile。 S7-12 第 3 批（随拉取请求 #32 于 2026-12-09 进入 main，合并提交 d0be7dd）：出运单在一个出运 ID 第一次 shipment.prepare 时取正式编号（POL 单据类型 shipment，R49），业务引用是出运 ID，随插入写进 shipment.number（ful/000015），不可改；同一 ID 再次编制由已存的出运回答，不再问 POL；号随装箱、确认、取消保留，取消的出运留下空号。出运读取、订单履约读取的 shipments[].number 与事件 shipment_confirmed.v1 带它。TRD 的 OrderGuard 只在事务里；号在它之后检查。出运确认时经 StockAvailability v1 写的出库流水不单独取号。改动之前的出运没有号。没有在用的规则答 CONFIG_NOT_ACTIVE、两条以上答 BUSINESS_KEY_CONFLICT、号用完答 SEQUENCE_EXHAUSTED，执行人缺 number.issue 答 PERMISSION_DENIED（理由写明 number.issue），都在 /args/shipment_id。准备阶段只判断本上下文的行（设计文件 3.8），判断不通过时不取号，由事务照旧判定与拒绝（改动之前就在准备阶段回答的拒绝仍在那里回答）；事务会成功却没有准备好的号时重新准备，最多三次。 列表读取（档案 V1.28，随拉取请求 #37 于 2026-12-16 进入 main，合并提交 2723c8a）：GET /ful/shipments（ful.shipment.list，审计名 shipment.list），按编制时间倒序，可按路线、客户与引用的承诺、交付、质量放行过滤；出运只按所有人判定，不问上游，所以没有受限的行。出运、订舱、商业放行、里程碑计划、出口批次与订单履约的按 ID 读取有了 200 响应 schema；单证套、保险与出运复核还没有。迁移 ful/000016 只建索引。",
+          "notes": "出运准备绑定一张生效订单的修订与哈希及其行、直发交付行与质量放行；确认须本范围的有效商业条件放行并在本事务重查全部守卫（S5 D-11）；只支持供应商直发路线（D-10）。 shipment.prepare 创建 prepared（初始状态）；packing.plan、packing.record_actual、booking.record 是同状态下的版本记录，不改状态。S5R：出运可选陈述最终用户 end_user_party（PTY 引用；缺省按收货人、再按客户推导），CNX 的许可证分配与报关核对使用它（D40）；出运准备按绑定修订经 TRD OrderRevisionRef v1 读取行价与条款，FUL 自存的行价保留为核对值（D35）。 S7：出运携带不可变的 document_profile（ful/000012），取自订单；apparel 出运保存两个溢装比例与订单总量（ful/000014）；装箱可带配比、箱规、柜型与柜型规格引用（ful/000013，表 packing_assortment_rule）。读取 shipment.get 显示 document_profile。 S7-12 第 3 批（随拉取请求 #32 于 2026-12-09 进入 main，合并提交 d0be7dd）：出运单在一个出运 ID 第一次 shipment.prepare 时取正式编号（POL 单据类型 shipment，R49），业务引用是出运 ID，随插入写进 shipment.number（ful/000015），不可改；同一 ID 再次编制由已存的出运回答，不再问 POL；号随装箱、确认、取消保留，取消的出运留下空号。出运读取、订单履约读取的 shipments[].number 与事件 shipment_confirmed.v1 带它。TRD 的 OrderGuard 只在事务里；号在它之后检查。出运确认时经 StockAvailability v1 写的出库流水不单独取号。改动之前的出运没有号。没有在用的规则答 CONFIG_NOT_ACTIVE、两条以上答 BUSINESS_KEY_CONFLICT、号用完答 SEQUENCE_EXHAUSTED，执行人缺 number.issue 答 PERMISSION_DENIED（理由写明 number.issue），都在 /args/shipment_id。准备阶段只判断本上下文的行（设计文件 3.8），判断不通过时不取号，由事务照旧判定与拒绝（改动之前就在准备阶段回答的拒绝仍在那里回答）；事务会成功却没有准备好的号时重新准备，最多三次。 列表读取（档案 V1.28，随拉取请求 #37 于 2026-12-16 进入 main，合并提交 2723c8a）：GET /ful/shipments（ful.shipment.list，审计名 shipment.list），按编制时间倒序，可按路线、客户与引用的承诺、交付、质量放行过滤；出运只按所有人判定，不问上游，所以没有受限的行。出运、订舱、商业放行、里程碑计划、出口批次与订单履约的按 ID 读取有了 200 响应 schema；单证套、保险与出运复核还没有。迁移 ful/000016 只建索引。shipment.get 对已确认、实际装箱带箱规的出运给出 carton_measurements：每个包装的长宽高（米，由厘米精确换算）、毛净重（千克；尾箱取其自报重量）、每箱件数与 packed_carton 引用，供 CST measurement.record_verified 直接取用；确认前、没有箱规或换算须舍入时不给出（2026-12-22）。",
           "eventPayloads": {
             "ShipmentConfirmed": [
               "shipment_id",
@@ -8207,6 +8211,72 @@
       }
     },
     {
+      "id": "SM-CAT-ITEM",
+      "context": "CAT",
+      "aggregate": "Item",
+      "object": "Item",
+      "states": [
+        "draft",
+        "confirmed",
+        "retired"
+      ],
+      "initial": "draft",
+      "terminal": [
+        "retired"
+      ],
+      "transitions": [
+        {
+          "from": "draft",
+          "command": "item.save_draft",
+          "to": "draft",
+          "guard": "CAS；整份保存草稿修订",
+          "actor": "human|ai"
+        },
+        {
+          "from": "draft",
+          "command": "item.confirm",
+          "to": "confirmed",
+          "guard": "每个格子的 SKU 为当前已确认的规格修订；证据可读（CAT-INV-003）",
+          "actor": "human"
+        },
+        {
+          "from": "confirmed",
+          "command": "item.save_draft",
+          "to": "draft",
+          "guard": "开出下一修订的草稿；已确认修订继续有效，直到草稿确认",
+          "actor": "human|ai"
+        },
+        {
+          "from": "draft",
+          "command": "item.retire",
+          "to": "retired",
+          "guard": "可确认款式的人；理由与证据；草稿不再能确认，此前已确认的修订保留（CAT-INV-005）",
+          "actor": "human"
+        },
+        {
+          "from": "confirmed",
+          "command": "item.retire",
+          "to": "retired",
+          "guard": "可确认款式的人；理由与证据；已冻结或在途的单据保留原绑定（CAT-INV-005）",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "draft": [
+          0,
+          0
+        ],
+        "confirmed": [
+          1,
+          0
+        ],
+        "retired": [
+          2,
+          0
+        ]
+      }
+    },
+    {
       "id": "SM-STK-RESERVATION",
       "context": "STK",
       "aggregate": "Reservation",
@@ -11073,6 +11143,20 @@
       "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     },
     {
+      "id": "CAT-INV-005",
+      "context": "CAT",
+      "aggregate": "Item",
+      "rule": "款式退役不可逆。退役后不接受新修订；其 SKU 不再是任何款式的格子（另一在用款式持有的除外），不能进入新的同模板单据，可以回到 generic 单据；不为其新估算、新建或核实成本 BOM、新登记样衣批准。退役前已冻结的报价及其订单、检验、装箱与出运保留所绑修订并可办完，已存在的样衣批准仍可完成或重做。",
+      "enforcement": "领域守卫＋根表触发器；SkuStyleProfile v1、StyleRetired v1 与 StyleLookups 按在用款式作答（cat/000012）",
+      "positive": "已冻结的 apparel 报价在款式退役后仍可审批、生效；同一 SKU 随后可进入 generic 询价",
+      "negative": "退役后保存或确认修订返回 INVALID_STATE；新建该款式的成本 BOM、为其 SKU 新登记样衣批准、按该款式估算或冻结报价返回 REFERENCE_INVALID；apparel 询价行引用其 SKU 返回 DOCUMENT_PROFILE_MISMATCH",
+      "concurrency": "退役与确认修订争用款式根行 FOR UPDATE，只有一个成功，另一个返回 VERSION_CONFLICT；读取退役状态的函数不加锁：与退役同时提交的草稿等同于退役之前保存，不会被估算",
+      "errors": "INVALID_STATE、REFERENCE_INVALID、DOCUMENT_PROFILE_MISMATCH、VERSION_CONFLICT",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（2026-12-22，未经模拟评审与真人签核）"
+    },
+    {
       "id": "INQ-INV-003",
       "context": "INQ",
       "aggregate": "CustomerRfq",
@@ -11090,12 +11174,12 @@
       "id": "CST-INV-008",
       "context": "CST",
       "aggregate": "CostBOM",
-      "rule": "成本 BOM 修订经独立于编制人的核价人工核实后冻结内容哈希，已核实修订不可改，撤回后不可采纳。替代申请由独立于申请人的人工决定；批准原子地生成新修订，原修订保留；替代物料是否实测以申请陈述并附证据为准，不继承原物料的实测标记。CostBOMGuard v1 对所问修订答：未核实或已撤回、含未实测参数为 BOM_UNVERIFIED，所问尺码没有分档为 BOM_SIZE_GRADE_MISSING，所问修订的行上有待决且影响样衣或成本差额不为零的替代申请为 BOM_SUBSTITUTION_UNAPPROVED。",
-      "enforcement": "领域守卫＋守卫函数 FOR SHARE（cst/000004—000007）＋不可变触发器",
-      "positive": "编制人保存、另一人核实后守卫答 verified；带证据且陈述实测的替代获批后生成修订 2",
-      "negative": "编制人自己核实、申请人自己决定返回 PERMISSION_DENIED；陈述实测而无证据返回 SCHEMA_INVALID；修订没有 3XL 分档时问 3XL 返回 BOM_SIZE_GRADE_MISSING；替代申请待决时返回 BOM_SUBSTITUTION_UNAPPROVED",
+      "rule": "成本 BOM 修订经独立于编制人的核价人工核实后冻结内容哈希，已核实修订不可改，撤回后不可采纳。替代申请由独立于申请人的人工决定；批准原子地生成新修订，原修订保留；替代物料是否实测以申请陈述并附证据为准，不继承原物料的实测标记。申请可附替代物料的已核实供应条件：申请与批准时都须有效，并按成本 BOM 行的单位为替代物料给出唯一一条固定单价；批准时新修订的行绑定该条件，附加费中的原物料改为替代物料（另有行仍用原物料时保留）。CostBOMGuard v1 对所问修订答：未核实或已撤回、含未实测参数为 BOM_UNVERIFIED，所问尺码没有分档为 BOM_SIZE_GRADE_MISSING，所问修订的行上有待决且影响样衣或成本差额不为零的替代申请为 BOM_SUBSTITUTION_UNAPPROVED。",
+      "enforcement": "领域守卫＋守卫函数 FOR SHARE（cst/000004—000007、000010）＋不可变触发器",
+      "positive": "编制人保存、另一人核实后守卫答 verified；带证据且陈述实测的替代获批后生成修订 2；附 2.50 USD 供应报价的替代获批后，320 件（480 米面料）的估算由 2940.00 变为 3180.00，此前冻结的成本不变",
+      "negative": "编制人自己核实、申请人自己决定返回 PERMISSION_DENIED；陈述实测而无证据返回 SCHEMA_INVALID；修订没有 3XL 分档时问 3XL 返回 BOM_SIZE_GRADE_MISSING；替代申请待决时返回 BOM_SUBSTITUTION_UNAPPROVED；所附供应条件不可见或没有替代物料的行返回 REFERENCE_INVALID，单位不同返回 DEPENDENCY_NOT_SUPPORTED，批准前已撤回返回 SUPPLY_CONDITION_NOT_CURRENT，申请保持待决",
       "concurrency": "两次并发核实只有一次成功（TestTwoConcurrentCostBOMVerifiesHaveOneWinner）；替代决定取根行 FOR UPDATE，与持有守卫的下游事务以行锁裁决先后",
-      "errors": "PERMISSION_DENIED、BOM_UNVERIFIED、BOM_SIZE_GRADE_MISSING、BOM_SUBSTITUTION_UNAPPROVED、SCHEMA_INVALID",
+      "errors": "PERMISSION_DENIED、BOM_UNVERIFIED、BOM_SIZE_GRADE_MISSING、BOM_SUBSTITUTION_UNAPPROVED、SCHEMA_INVALID、REFERENCE_INVALID、DEPENDENCY_NOT_SUPPORTED、SUPPLY_CONDITION_NOT_CURRENT、SUPPLY_CONDITION_EXPIRED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
       "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
@@ -11146,11 +11230,11 @@
       "id": "QLT-INV-003",
       "context": "QLT",
       "aggregate": "QualityRelease",
-      "rule": "受检对象所属订单为 apparel 时（PUR 承诺行与 MFG 委外工序都由各自的 InspectionSubject v1 说明），quality_release.grant 在 QLT-INV-001 通过之后，把该对象的每一条有效检验交给该模板唯一的 inspection.validate.v1 校验器判定：没有 apparel 检验项的检验、未测或超出规格的缩水、未判定或不合格的尺寸公差、同色混缸而无让步，都拒绝放行；让步只覆盖混缸。校验器只增加拒绝，不替代 QualityReleaseGuard v1。apparel 检验项只对 apparel 受检对象接受；受检对象所指订单在 TRD 不存在时不放行。",
+      "rule": "受检对象所属订单为 apparel 时（PUR 承诺行与 MFG 委外工序都由各自的 InspectionSubject v1 说明），quality_release.grant 在 QLT-INV-001 通过之后，把该对象的每一条有效检验交给该模板唯一的 inspection.validate.v1 校验器判定：没有 apparel 检验项的检验、未测或超出规格的缩水、未判定或不合格的尺寸公差、同色混缸而无让步，都拒绝放行；检验所固定的款式写明最低色牢度等级时，色牢度未测或低于该等级同样拒绝放行，没有写明的不判定色牢度（2026-12-22）；让步只覆盖混缸。校验器只增加拒绝，不替代 QualityReleaseGuard v1。apparel 检验项只对 apparel 受检对象接受；受检对象所指订单在 TRD 不存在时不放行。",
       "enforcement": "领域守卫＋纯函数校验器；款式格子经 R84 在事务前读取并随检验项固定",
-      "positive": "缩水实测在规格之内、尺寸公差合格、同色同缸的检验获得放行",
-      "negative": "不带 apparel 检验项的检验、超规格缩水、同色出现两个缸号且无让步，放行返回 QUALITY_RELEASE_EXCEEDS_CONFORMING；generic 受检对象带 apparel 检验项返回 DOCUMENT_PROFILE_MISMATCH；进程没有登记校验器返回 PLUGIN_NOT_ENABLED；委外单所指订单 TRD 没有时返回 REFERENCE_INVALID",
-      "concurrency": "没有两条兄弟尺码检验同时记录不同缸号的并发测试",
+      "positive": "缩水实测在规格之内、尺寸公差合格、同色同缸的检验获得放行；款式要求 4 级时，实测 4 级或更好的检验获得放行",
+      "negative": "不带 apparel 检验项的检验、超规格缩水、同色出现两个缸号且无让步，放行返回 QUALITY_RELEASE_EXCEEDS_CONFORMING；款式要求 4 级而实测 3-4 级或未测，放行返回同一错误码，让步也不免除；generic 受检对象带 apparel 检验项返回 DOCUMENT_PROFILE_MISMATCH；进程没有登记校验器返回 PLUGIN_NOT_ENABLED；委外单所指订单 TRD 没有时返回 REFERENCE_INVALID",
+      "concurrency": "两条兄弟尺码检验各锁自己的受检对象，互不等待；放行读取同单、同款、同色其他对象上已提交的检验，不加锁。后提交的一条在放行时必然看到先提交的，所以没有让步时两个缸号至多放行一个（TestSiblingSizesInspectedAtOnceWithDifferentDyeLots，两种提交次序与同时发出，2026-12-22）",
       "errors": "QUALITY_RELEASE_EXCEEDS_CONFORMING、DOCUMENT_PROFILE_MISMATCH、PLUGIN_NOT_ENABLED、REFERENCE_INVALID、DEPENDENCY_NOT_SUPPORTED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
@@ -11374,7 +11458,7 @@
       "enforcement": "TSK 事务内 EXT PluginGuard v1（FOR SHARE）；internal/ai/execution 在运行前以自己的短事务读取激活；ai/000006 把 plugins_json 与执行包内容绑定",
       "positive": "插件 active 时创建 q01.agent.apparel 任务并运行；排空期间在途任务继续运行",
       "negative": "插件未激活或排空时创建返回 PLUGIN_NOT_ENABLED（路径 /args/execution_bundle/bundle_id）；进程的插件为 0.2.0 而任务记录 0.1.0 的执行包时暂停并答 EXECUTION_BUNDLE_INCOMPATIBLE，模型调用为 0；通用任务指向 apparel 询价时暂停并答 DOCUMENT_PROFILE_MISMATCH（/target/rfq_id）；有未终态行业任务时 plugin.disable 返回 PLUGIN_IN_USE；样衣被撤销后 Q01.industry 的 apparel.sample 为 unsatisfied，任务停在 waiting_input",
-      "concurrency": "plugin.disable 在事务内只停用它读取在途情况时看到的那个行版本，否则返回 VERSION_CONFLICT（单元测试；未在数据库上并发复现）",
+      "concurrency": "plugin.disable 在事务内只停用它读取在途情况时看到的那个行版本，否则返回 VERSION_CONFLICT；新建 apparel 单据的命令自守卫至提交以 FOR SHARE 持有激活行，先提交的单据使 plugin.disable 返回 PLUGIN_IN_USE，插件先转入排空或停用时该命令返回 PLUGIN_NOT_ENABLED（TestDisablingThePluginRacesACommandThatOpensADocument，两种提交次序与同时发出，2026-12-22）",
       "errors": "PLUGIN_NOT_ENABLED、EXECUTION_BUNDLE_INCOMPATIBLE、DOCUMENT_PROFILE_MISMATCH、PLUGIN_IN_USE、VERSION_CONFLICT、REQUIRED_CHECK_UNKNOWN、SAMPLE_APPROVAL_REQUIRED",
       "pythonEvidence": "—（Python 未实现）",
       "ulRef": "",
@@ -12933,6 +13017,7 @@
     "sku.confirm",
     "sku.deactivate",
     "item.confirm",
+    "item.retire",
     "item_code_mapping.publish",
     "sample.approve",
     "sample.revoke",

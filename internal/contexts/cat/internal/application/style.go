@@ -10,10 +10,19 @@ import (
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 )
 
-// ResolveStyleCells answers api.StyleLookups: the cells of the confirmed current style revisions
-// that hold skuIDs, for styles the caller sees. It is a lock-free read in a CAT transaction of its
-// own; a downstream context asks before it opens its transaction.
+// ResolveStyleCells answers api.StyleLookups: the cells of the confirmed current revisions, of the
+// styles in use, that hold skuIDs, for styles the caller sees. It is a lock-free read in a CAT
+// transaction of its own; a downstream context asks before it opens its transaction.
 func (s Service) ResolveStyleCells(ctx context.Context, skuIDs []string) (map[string][]api.StyleCell, error) {
+	return s.styleCells(ctx, skuIDs, false)
+}
+
+// ResolveRetiredStyleCells answers the same of the retired styles.
+func (s Service) ResolveRetiredStyleCells(ctx context.Context, skuIDs []string) (map[string][]api.StyleCell, error) {
+	return s.styleCells(ctx, skuIDs, true)
+}
+
+func (s Service) styleCells(ctx context.Context, skuIDs []string, retired bool) (map[string][]api.StyleCell, error) {
 	if err := api.ValidateStyleLookup(skuIDs); err != nil {
 		return nil, err
 	}
@@ -23,7 +32,7 @@ func (s Service) ResolveStyleCells(ctx context.Context, skuIDs []string) (map[st
 	}
 	ids := slices.Compact(slices.Sorted(slices.Values(skuIDs)))
 	err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
-		rows, err := postgres.StyleCells(ctx, exec, scope(ctx), ids)
+		rows, err := postgres.StyleCells(ctx, exec, scope(ctx), ids, retired)
 		if err != nil {
 			return err
 		}

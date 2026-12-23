@@ -52,6 +52,7 @@ func TestAnAIActorIsRefusedOnTheApparelHumanOnlyRoutesAPPT10(t *testing.T) {
 	}
 	routes := []struct{ bc, contract, command string }{
 		{"cat", catapi.Contract, "sample.approve"}, {"cat", catapi.Contract, "sample.revoke"}, {"cat", catapi.Contract, "item.confirm"},
+		{"cat", catapi.Contract, catapi.CommandRetireItem},
 		{"cst", cstapi.Contract, cstapi.CommandVerifyCostBOM}, {"cst", cstapi.Contract, cstapi.CommandWithdrawCostBOM},
 		{"cst", cstapi.Contract, cstapi.CommandDecideSubstitution},
 		{"ext", plugin.Contract, plugin.CommandEnable}, {"ext", plugin.Contract, plugin.CommandEnterReadOnly}, {"ext", plugin.Contract, plugin.CommandDisable},

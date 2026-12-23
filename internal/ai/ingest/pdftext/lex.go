@@ -3,12 +3,14 @@ package pdftext
 import (
 	"bytes"
 	"errors"
+	"math"
 	"strconv"
 )
 
 // The lexer reads content streams and CMaps (ISO 32000-1 7.2, 7.3, 8.9.7, 9.10.3) from bytes the
-// adapter has already decompressed within its bounds. It is ours rather than the library's so that
-// nesting, inline image data and malformed input are handled within known limits.
+// adapter has already decompressed within its bounds, and the cross-reference data of the file. It
+// is ours rather than the library's so that nesting, the number of values held, inline image data
+// and malformed input are handled within known limits.
 
 type kind uint8
 
@@ -20,7 +22,8 @@ const (
 	kName // name without the slash
 	kArray
 	kDict
-	kOp // operator or other keyword
+	kOp  // operator or other keyword
+	kRef // reference to an object, as written: "5 0 R"
 )
 
 type obj struct {
@@ -32,13 +35,27 @@ type obj struct {
 	dict map[string]obj
 }
 
+// is reports whether o is the keyword word.
+func (o obj) is(word string) bool { return o.k == kOp && o.s == word }
+
+// integer returns the value of a number without a fraction that a float64 holds exactly.
+func (o obj) integer() (int64, bool) {
+	return int64(o.num), o.k == kNum && math.Abs(o.num) < 1<<53 && o.num == math.Trunc(o.num)
+}
+
 const maxNesting = 32
 
-var errSyntax = errors.New("pdftext: content syntax")
+var (
+	errSyntax = errors.New("pdftext: content syntax")
+	errHeld   = errors.New("pdftext: more values held than allowed")
+)
 
 type lexer struct {
-	b   []byte
-	pos int
+	b    []byte
+	pos  int
+	file bool // the syntax of the file: it has references, and an end of line in a string stays as it is
+	max  int  // the most values held at once, 0 for any number; the caller sets held back when it lets them go
+	held int
 }
 
 func isWhite(c byte) bool {
@@ -92,6 +109,9 @@ func (l *lexer) object(depth int) (obj, error) {
 	if depth > maxNesting {
 		return obj{}, errSyntax
 	}
+	if l.held++; l.max > 0 && l.held > l.max {
+		return obj{}, errHeld
+	}
 	l.skip()
 	if l.pos >= len(l.b) {
 		return obj{}, errSyntax
@@ -115,7 +135,36 @@ func (l *lexer) object(depth int) (obj, error) {
 		l.pos++
 		return obj{}, errSyntax
 	}
-	return l.regular(), nil
+	o := l.regular()
+	if id, ok := o.integer(); ok && l.file {
+		back := l.pos
+		if gen, ok := l.integer(); ok {
+			if l.skip(); l.pos < len(l.b) && l.b[l.pos] == 'R' && l.regular().is("R") {
+				return obj{k: kRef, s: strconv.FormatInt(id, 10) + " " + strconv.FormatInt(gen, 10) + " R"}, nil
+			}
+		}
+		l.pos = back
+	}
+	return o, nil
+}
+
+// integer reads the next token as an integer.
+func (l *lexer) integer() (int64, bool) {
+	if l.skip(); l.pos == len(l.b) || isDelim(l.b[l.pos]) {
+		return 0, false
+	}
+	return l.regular().integer()
+}
+
+// endOfLine passes the end of line after the keyword stream.
+func (l *lexer) endOfLine() bool {
+	for _, eol := range []string{"\r\n", "\n", "\r"} {
+		if bytes.HasPrefix(l.b[l.pos:], []byte(eol)) {
+			l.pos += len(eol)
+			return true
+		}
+	}
+	return false
 }
 
 func (l *lexer) array(depth int) (obj, error) {
@@ -228,6 +277,9 @@ func (l *lexer) literal() (obj, error) {
 			}
 		case '\r':
 			// an end of line in a string is read as LF
+			if l.file {
+				break
+			}
 			if l.pos < len(l.b) && l.b[l.pos] == '\n' {
 				l.pos++
 			}

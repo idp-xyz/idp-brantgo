@@ -46,7 +46,16 @@ type Evidence struct {
 	Locator  string `json:"locator"`
 }
 
-// Package is a leaf package line.
+// PackedCarton is the carton of an actual packing the dimensions and weights of a package were taken
+// from: a reference, which no rule judges.
+type PackedCarton struct {
+	ShipmentID     string `json:"shipment_id"`
+	PackingVersion int64  `json:"packing_version"`
+	CartonFrom     int64  `json:"carton_from"`
+}
+
+// Package is a leaf package line. PackedCarton is omitted when absent, so the content hash of a
+// measurement without one is what it was.
 type Package struct {
 	ID      string   `json:"id"`
 	Count   int64    `json:"count"`
@@ -56,6 +65,8 @@ type Package struct {
 	NetKG   string   `json:"net_kg"`
 	GrossKG string   `json:"gross_kg"`
 	LineIDs []string `json:"line_ids"`
+
+	PackedCarton *PackedCarton `json:"packed_carton,omitempty"`
 }
 
 // Data is the content of a revision, stored as this JSON document.

@@ -6,7 +6,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
-// StyleCell is one cell of the confirmed current revision of a style: the colour and size SkuID
+// StyleCell is one cell of the confirmed revision of a style: the colour and size SkuID
 // stands for at SpecRevision, the style it belongs to with its document profile, and the fabric
 // parameters of that revision with their measured flags (WBS S7-03). A downstream context reads
 // cells before its own transaction to learn the size and colour of a line's SKU; it never copies
@@ -31,7 +31,12 @@ type StyleCell struct {
 // absent from the answer; a SKU in several styles has several cells and the caller decides. At
 // most MaxLookup SKUs are asked at once (SCHEMA_INVALID otherwise).
 type StyleLookups interface {
+	// ResolveStyleCells answers of the styles in use.
 	ResolveStyleCells(ctx context.Context, skuIDs []string) (map[string][]StyleCell, error)
+	// ResolveRetiredStyleCells answers of the retired styles, with the revision each was retired
+	// with. Such a cell admits no new document: a document that bound the revision while the style
+	// was in use is finished with it, and a refusal names the style with it.
+	ResolveRetiredStyleCells(ctx context.Context, skuIDs []string) (map[string][]StyleCell, error)
 }
 
 // ValidateStyleLookup checks the SKUs of a StyleLookups call.

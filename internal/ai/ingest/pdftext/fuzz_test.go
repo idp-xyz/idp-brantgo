@@ -2,6 +2,7 @@ package pdftext
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,6 +19,14 @@ func FuzzRead(f *testing.F) {
 	p.Compress, p.ObjectStreams = true, true
 	f.Add(p.Bytes())
 	f.Add(ingesttest.PDF{Pages: []ingesttest.PDFPage{{Image: true}}, Encrypt: true}.Bytes())
+	p.Encrypt = true
+	f.Add(p.Bytes())
+	parts := objects(catalog, tree, onePage(), simple, flate("", shown+"/X Do"), fmt.Sprintf(wide, "/Identity-H", "0 9 500 12 [1 2]"),
+		rawStream("/Subtype /Form /Filter [/ASCIIHexDecode /FlateDecode] /DecodeParms [null << /Predictor 12 /Columns 9 >>]", fmt.Appendf(nil, "%x>", deflated([]byte("\x02BT ET n n")))),
+		flate("", "1 beginbfrange <0000> <00FF> <00420042> endbfrange"))
+	f.Add(revised(false, parts, revision{4: "", 5: flate("", "BT /F2 9 Tf <0001> Tj ET")}))
+	f.Add(revised(true, parts, revision{8: ""}))
+	f.Add(compact([]int{4, 6}, simple, catalog, tree, onePage(), "null", flate("", shown)))
 	f.Add([]byte("%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		check(t, data)
@@ -49,6 +58,7 @@ func check(t *testing.T, data []byte) {
 	t.Helper()
 	lim := DefaultLimits(20, 5000)
 	lim.MaxStreamBytes, lim.MaxPageBytes, lim.MaxCMapBytes = 1<<20, 2<<20, 64<<10
+	lim.MaxObjects, lim.MaxObjectStreamBytes, lim.MaxBytes = 5000, 256<<10, 4<<20
 	doc, err := Read(data, lim)
 	again, err2 := Read(data, lim)
 	if !reflect.DeepEqual(doc, again) || !reflect.DeepEqual(err, err2) {

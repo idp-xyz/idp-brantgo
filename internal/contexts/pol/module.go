@@ -27,6 +27,7 @@ var (
 	_ api.Queries        = (*Module)(nil)
 	_ api.InForceQueries = (*Module)(nil)
 	_ api.Auditor        = (*Module)(nil)
+	_ api.Reconciler     = (*Module)(nil)
 
 	_ api.SalesPriceQueries = (*Module)(nil)
 	_ api.NumberingQueries  = (*Module)(nil)

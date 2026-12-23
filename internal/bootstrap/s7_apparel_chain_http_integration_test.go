@@ -38,8 +38,8 @@ import (
 //   - EXT: admin enables industry.apparel for the company (design 7.1).
 //   - INQ: rfq.1 is an apparel inquiry (design 5.1).
 //   - CAT: sales drafts style ST01 with the four cells red/blue × S/M of the RFQ's SKUs, fabric width,
-//     weight and shrinkage measured on the technical pack, dye lots same_lot_per_color; merchandiser
-//     confirms it (design 3.1). qc approves the pp_sample of each SKU's specification revision
+//     weight and shrinkage measured on the technical pack, dye lots same_lot_per_color, colour
+//     fastness grade 4 or better; merchandiser confirms it (design 3.1). qc approves the pp_sample of each SKU's specification revision
 //     (design 3.2; the default company policy requires it of every line, APP-D01); before that the
 //     quote does not freeze (SAMPLE_APPROVAL_REQUIRED).
 //   - CST: buyer drafts the cost BOM of the style — shell fabric by size (S 1.10 M, M 1.20 M a piece:
@@ -51,8 +51,8 @@ import (
 //     sealed cost basis (design 5.2, 7.1).
 //   - QLT: qc records each line's inspection with apparel checks (dye lot, colour fastness, measured
 //     shrinkage, measurement tolerance) against the style cell; a release on an inspection without
-//     them is refused, and so is the release of a size whose dye lot differs from its colour's other
-//     size (design 5.4, APP-D02).
+//     them is refused, and so are the release of a size whose dye lot differs from its colour's other
+//     size and that of a lot below the style's colour fastness (design 5.4, APP-D02, NB-09).
 //   - FUL: merchandiser packs the shipment by size ratio — 12 cartons of 3 S and 7 M, 60 × 40 × 30 cm,
 //     in a 40HQ of the company's container specification; a carton that breaks the ratio and a
 //     volume with a slipped decimal point are PACKING_RATIO_MISMATCH (design 5.4).
@@ -294,7 +294,7 @@ func (a *apparelChain) pluginState() map[string]any {
 // style is design 3.1: style ST01 with the four cells of the RFQ's SKUs, confirmed.
 func (a *apparelChain) style() {
 	a.phase = "CAT style ST01"
-	a.source(brcSales, "tech.pack", "合成技术资料 TECH-01-r1：ST01 棉针织 T 恤，幅宽 150 cm，克重 180 g/m²，经向缩水 3 %，纬向缩水 2 %，同色同缸。")
+	a.source(brcSales, "tech.pack", "合成技术资料 TECH-01-r1：ST01 棉针织 T 恤，幅宽 150 cm，克重 180 g/m²，经向缩水 3 %，纬向缩水 2 %，同色同缸，色牢度不低于 4 级。")
 	measured := func(value, unit string) map[string]any {
 		return map[string]any{"value": value, "unit": unit, "measured": true, "source_evidence_id": "tech.pack"}
 	}
@@ -307,18 +307,20 @@ func (a *apparelChain) style() {
 		"document_profile": catapi.ProfileApparel, "style_code": "ST01", "fabric_composition": "100% cotton jersey",
 		"fabric_width": measured("150", catapi.UnitCentimetre), "fabric_gsm": measured("180", catapi.UnitGSM),
 		"warp_shrinkage": measured("3", catapi.UnitPercent), "weft_shrinkage": measured("2", catapi.UnitPercent),
-		"dye_lot_policy": catapi.DyeLotSameColor, "size_chart_evidence_id": "tech.pack", "variants": cells})
+		"dye_lot_policy": catapi.DyeLotSameColor, "color_fastness_grade_min": "4", "size_chart_evidence_id": "tech.pack", "variants": cells})
 	r := a.cmd(brcMerchandiser, "cat", catapi.Contract, "item.confirm", map[string]any{"id": apparelStyle, "expected_version": 1, "revision": 1,
 		"evidence_ids": []string{"tech.pack"}})
 	if r["status"] != catapi.StatusConfirmed {
 		a.t.Fatalf("item.confirm %v", r)
 	}
 	v := a.get(brcSales, "/api/brant/v1/cat/items/"+apparelStyle)
-	if v["document_profile"] != catapi.ProfileApparel || v["current_revision"] != float64(1) || len(brcList(brcDig(v, "revisions", 0, "variants"))) != len(brcLines) {
+	if v["document_profile"] != catapi.ProfileApparel || v["current_revision"] != float64(1) || len(brcList(brcDig(v, "revisions", 0, "variants"))) != len(brcLines) ||
+		brcDig(v, "revisions", 0, "color_fastness_grade_min") != "4" {
 		a.t.Fatalf("style %v", v)
 	}
 	a.fact("style_code", v["style_code"], "current_revision", v["current_revision"], "cells", len(brcLines),
-		"dye_lot_policy", brcDig(v, "revisions", 0, "dye_lot_policy"))
+		"dye_lot_policy", brcDig(v, "revisions", 0, "dye_lot_policy"),
+		"color_fastness_grade_min", brcDig(v, "revisions", 0, "color_fastness_grade_min"))
 }
 
 // materials is what cut_make_trim needs besides: the company buys the fabric and the labels itself,
@@ -701,6 +703,15 @@ func (a *apparelChain) quality() {
 			refusedRelease(l, "red M of another dye lot than red S", "/inspections/insp.L2.lot/apparel_checks",
 				"Colour red of style "+apparelStyle+" comes from the dye lots LOT-R01, LOT-R02")
 			args = supersede(args, "insp.L2.lot", "缸号录入更正：与红色 S 码同缸")
+		case "L3":
+			// The style asks for colour fastness grade 4 or better.
+			pale := inspection("insp.L3.pale", l, cell.lot)
+			pale["apparel_checks"].([]any)[0].(map[string]any)["color_fastness_grade"] = "3-4"
+			a.cmd(brcQC, "qlt", qltapi.Contract, qltapi.CommandRecordInspection, pale)
+			// APP-INSP-COLOR-FASTNESS.
+			refusedRelease(l, "a lot below the colour fastness the style asks for", "/inspections/insp.L3.pale/apparel_checks/0/color_fastness_grade",
+				"is grade 3-4, below the style's 4")
+			args = supersede(args, "insp.L3.pale", "色牢度复测：4-5 级")
 		}
 		a.cmd(brcQC, "qlt", qltapi.Contract, qltapi.CommandRecordInspection, args)
 		r := a.cmd(brcQC, "qlt", qltapi.Contract, qltapi.CommandGrantRelease, release(l))
@@ -710,7 +721,8 @@ func (a *apparelChain) quality() {
 		v := a.get(brcQC, "/api/brant/v1/qlt/inspections/insp."+l.id)
 		item := brcMap(brcDig(v, "apparel", "item"))
 		if item["item_id"] != apparelStyle || item["item_revision"] != float64(1) || item["color_code"] != cell.color || item["size_code"] != cell.size ||
-			item["dye_lot_policy"] != catapi.DyeLotSameColor || brcDig(v, "apparel", "checks", 0, "dye_lot_no") != cell.lot {
+			item["dye_lot_policy"] != catapi.DyeLotSameColor || item["spec_color_fastness_grade_min"] != "4" ||
+			brcDig(v, "apparel", "checks", 0, "dye_lot_no") != cell.lot {
 			a.t.Fatalf("inspection of %s binds %v", l.id, v["apparel"])
 		}
 		released += kernel.MustDecimal(l.qty).Floor().Int64()
@@ -866,6 +878,10 @@ func (a *apparelChain) stored() {
 // in flight goes on to the end of the chain: purchase, apparel inspection, ratio packing, shipment,
 // settlement and close. With the order closed and the inquiry closed, plugin.disable succeeds, and
 // the finished quote and order still read with their profile and plugin snapshots.
+//
+// The style is retired at the same moment (CAT item.retire, NB-08): everything the order still needs
+// of it — the matrix, the technical parameters and the dye lot policy of the revision it bound — is
+// read to the end.
 func TestApparelPluginDrainsAroundAnOrderInFlightAPPT09(t *testing.T) {
 	a := newApparelChain(t, cstapi.SourcingFullPackage, bootstrap.PlatformConfig{})
 	a.drain = true
@@ -912,6 +928,12 @@ func (a *apparelChain) draining() {
 	}
 	a.fact("from", plugin.StatusDraining, "code", out["code"], "in_flight", "order.1 active")
 	a.newApparelWork("draining, order.1 active")
+	r := a.cmd(brcMerchandiser, "cat", catapi.Contract, catapi.CommandRetireItem, map[string]any{"id": apparelStyle, "expected_version": 2,
+		"reason": "本季停产", "evidence_ids": []string{"tech.pack"}})
+	if r["status"] != catapi.StatusRetired {
+		a.t.Fatalf("item.retire %v", r)
+	}
+	a.fact("style", r["status"])
 }
 
 // disabled is the end of APP-T09: the order is closed; the inquiry is the last apparel document
@@ -940,6 +962,10 @@ func (a *apparelChain) disabled() {
 	// The history reads as before: the quote with both plugin snapshots, the order, the inquiry, an
 	// inspection with its apparel checks and the shipment with its ratio packing.
 	a.stored()
+	if v := a.get(brcSales, "/api/brant/v1/cat/items/"+apparelStyle); brcDig(v, "retirement", "retired_by", "id") != brcMerchandiser ||
+		brcDig(v, "revisions", 0, "status") != catapi.StatusConfirmed {
+		a.t.Fatalf("the retired style %v", v)
+	}
 	insp := a.get(brcQC, "/api/brant/v1/qlt/inspections/insp.L4")
 	ship := a.get(brcMerchandiser, "/api/brant/v1/ful/shipments/"+a.shipmentID)
 	if brcDig(insp, "apparel", "item", "item_id") != apparelStyle || brcDig(ship, "actual_packing", "apparel", "plugin_id") != plugin.ApparelPluginID ||

@@ -191,18 +191,7 @@ func (s Service) estimate(ctx context.Context, in *scenario.Inputs, d scenario.D
 	if err = s.evidenceOf(ctx, in); err != nil {
 		return nil, err
 	}
-	var priced []scenario.Ref
-	for _, sc := range supply {
-		for _, l := range lines(sc) {
-			if l.PriceUnit != nil {
-				priced = append(priced, *l.PriceUnit)
-			}
-			if l.Currency != nil {
-				priced = append(priced, *l.Currency)
-			}
-		}
-	}
-	configs, err := s.resolveConfigs(ctx, priced, now)
+	configs, err := s.priceConfigs(ctx, supply, now)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +299,8 @@ func (s Service) estimateBasis(ctx context.Context, c costing.Data, now time.Tim
 
 // demandLines returns the costing context's lines as the provider costs them: pieces, and for a
 // BOM bound to a style the colour and size of each SKU in the style's confirmed matrix. A SKU that
-// is no cell of the BOM's style, or is not the SKU a SKU-bound BOM names, is REFERENCE_INVALID.
+// is no cell of the BOM's style, or is not the SKU a SKU-bound BOM names, is REFERENCE_INVALID; so
+// is every SKU of a retired style, which takes no new estimate.
 // It also returns the style cell of the first line (the style's fabric width), nil for none.
 func (s Service) demandLines(ctx context.Context, in *scenario.Inputs, bom *costbom.BOM, est *scenario.Estimate) ([]plugin.CostDemandLine, *catapi.StyleCell, error) {
 	lines := in.Context.Revision.Data.Lines
@@ -353,7 +343,15 @@ func (s Service) demandLines(ctx context.Context, in *scenario.Inputs, bom *cost
 		case bom.ItemID != "":
 			c, ok := cells[l.SkuID]
 			if !ok {
-				return nil, nil, kernel.Reject(kernel.CodeReferenceInvalid, bomRefPath, "The SKU of demand line "+l.LineID+" is no cell of the cost BOM's confirmed style")
+				reason := "The SKU of demand line " + l.LineID + " is no cell of the cost BOM's confirmed style"
+				retired, err := s.Upstream.Styles.ResolveRetiredStyleCells(ctx, []string{l.SkuID})
+				if err != nil {
+					return nil, nil, err
+				}
+				if slices.ContainsFunc(retired[l.SkuID], func(c catapi.StyleCell) bool { return c.ItemID == bom.ItemID }) {
+					reason = "The cost BOM's style is retired and takes no new estimate"
+				}
+				return nil, nil, kernel.Reject(kernel.CodeReferenceInvalid, bomRefPath, reason)
 			}
 			line.ColorCode, line.SizeCode = c.ColorCode, c.SizeCode
 			if first == nil {
@@ -454,12 +452,27 @@ func usesStyleWidth(l costbom.Line, cell *catapi.StyleCell) bool {
 	return cell != nil && l.MaterialKind == api.MaterialShell && l.FormulaBasis == api.FormulaWidth
 }
 
-// supplyPrice reads the price of BOM line l from the supply condition revision it names: the one
-// condition line whose SKU is the line's material code, priced flat (one tier) in the BOM line's
-// unit and the calculation currency. Tiers, another unit or another currency are not converted:
-// they are refused (DEPENDENCY_NOT_SUPPORTED) rather than priced by a rule nobody verified.
-func supplyPrice(l costbom.Line, supply map[scenario.Ref]scenario.Supply, configs map[scenario.Ref]scenario.Config, currency kernel.Currency,
-	path string) (*plugin.SupplyPrice, error) {
+// priceConfigs reads from POL the units and currencies the lines of supply are priced in.
+func (s Service) priceConfigs(ctx context.Context, supply map[scenario.Ref]scenario.Supply, now time.Time) (map[scenario.Ref]scenario.Config, error) {
+	var priced []scenario.Ref
+	for _, sc := range supply {
+		for _, l := range lines(sc) {
+			if l.PriceUnit != nil {
+				priced = append(priced, *l.PriceUnit)
+			}
+			if l.Currency != nil {
+				priced = append(priced, *l.Currency)
+			}
+		}
+	}
+	return s.resolveConfigs(ctx, priced, now)
+}
+
+// conditionLine is the line of the supply condition revision BOM line l names that prices it: the
+// one condition line whose SKU is the line's material code, priced flat (one tier) in the BOM line's
+// unit. Tiers and another unit are not converted: they are refused (DEPENDENCY_NOT_SUPPORTED) rather
+// than priced by a rule nobody verified.
+func conditionLine(l costbom.Line, supply map[scenario.Ref]scenario.Supply, configs map[scenario.Ref]scenario.Config, path string) (*scenario.ConditionLine, error) {
 	sc, ok := supply[scenario.Ref{Kind: l.Supply.Kind, ID: l.Supply.ID, Revision: l.Supply.Revision}]
 	if !ok || (sc.Offer == nil && sc.Terms == nil) {
 		return nil, kernel.Reject(kernel.CodeReferenceInvalid, path, "No verified supplier offer or purchase terms revision of this kind is visible")
@@ -479,6 +492,17 @@ func supplyPrice(l costbom.Line, supply map[scenario.Ref]scenario.Supply, config
 	}
 	if cl.PriceUnit == nil || configs[*cl.PriceUnit].Unit == nil || configs[*cl.PriceUnit].Unit.Code != l.Unit {
 		return nil, unsupported(path, "The price unit of the supply condition is not the cost BOM line's unit "+l.Unit)
+	}
+	return &cl, nil
+}
+
+// supplyPrice reads the price of BOM line l from its condition line, which is stated in the
+// calculation currency: another currency is not converted either.
+func supplyPrice(l costbom.Line, supply map[scenario.Ref]scenario.Supply, configs map[scenario.Ref]scenario.Config, currency kernel.Currency,
+	path string) (*plugin.SupplyPrice, error) {
+	cl, err := conditionLine(l, supply, configs, path)
+	if err != nil {
+		return nil, err
 	}
 	if cl.Currency == nil || configs[*cl.Currency].Currency == nil || configs[*cl.Currency].Currency.Code != currency.Code() {
 		return nil, unsupported(path, "The supply condition is not priced in the calculation currency "+currency.Code())

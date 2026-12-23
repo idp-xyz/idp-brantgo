@@ -72,10 +72,7 @@ func (s Service) SaveItem(ctx context.Context, cmd api.SaveItem) (api.Receipt, e
 		}
 		return h.outcome(string(rev.Status)), stored(err)
 	}
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
-	return s.run(ctx, action.Command{Name: api.CommandSaveItem, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ItemID},
-		args, cmd.Validate(), &preparedItem{h})
+	return s.run(ctx, cmd, cmd.ItemID, "", cmd.Validate(), &preparedItem{h})
 }
 
 // ConfirmItem publishes the draft revision. Human only. SkuGuard runs again, after the style root
@@ -116,10 +113,35 @@ func (s Service) ConfirmItem(ctx context.Context, cmd api.ConfirmItem) (api.Rece
 				"item_id": h.item.ID, "revision": h.item.Current, "style_code": h.item.StyleCode,
 				"document_profile": h.item.Profile, "root_version": h.item.Version, "content_hash": h.item.Confirmed.Hash}}), nil
 	}
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
-	return s.run(ctx, action.Command{Name: api.CommandConfirmItem, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ItemID},
-		args, cmd.Validate(), &preparedItem{h})
+	return s.run(ctx, cmd, cmd.ItemID, "", cmd.Validate(), &preparedItem{h})
+}
+
+// RetireItem closes the style for new business. Human only, for who may confirm styles. It reads
+// nothing of the documents that name the style: CAT is upstream of all of them, and each keeps what
+// it bound.
+func (s Service) RetireItem(ctx context.Context, cmd api.RetireItem) (api.Receipt, error) {
+	var readable map[string]evdapi.SourceRef
+	h := &itemCommand{id: cmd.ItemID, prepare: func(ctx context.Context) (err error) {
+		readable, err = s.readable(ctx, cmd.EvidenceIDs)
+		return err
+	}}
+	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
+		if err := h.item.CheckRetire(cmd.ExpectedVersion); err != nil {
+			return action.Outcome{}, err
+		}
+		if err := knownIDs(cmd.EvidenceIDs, readable, "/args/evidence_ids/"); err != nil {
+			return action.Outcome{}, err
+		}
+		h.item.Retire(d.Actor, d.Epoch, cmd.Reason, cmd.EvidenceIDs, s.Clock.Now())
+		if err := postgres.RetireItem(ctx, exec, scope(ctx), h.item, h.from); err != nil {
+			return action.Outcome{}, stored(err)
+		}
+		return h.outcome(api.StatusRetired, action.Event{Type: api.EventItemRetired, AggregateType: "Item",
+			AggregateID: h.item.ID, AggregateVersion: h.item.Version, Fields: map[string]any{
+				"item_id": h.item.ID, "style_code": h.item.StyleCode, "document_profile": h.item.Profile,
+				"root_version": h.item.Version, "revision": h.item.Current}}), nil
+	}
+	return s.run(ctx, cmd, cmd.ItemID, cmd.Reason, cmd.Validate(), &preparedItem{h})
 }
 
 // GetItem returns a style and its revisions, audited.
@@ -136,6 +158,9 @@ func (s Service) GetItem(ctx context.Context, id string) (api.ItemView, error) {
 		v = api.ItemView{ItemID: it.ID, DocumentProfile: it.Profile, StyleCode: it.StyleCode, RootVersion: it.Version, CurrentRevision: it.Current}
 		for _, rev := range revs {
 			v.Revisions = append(v.Revisions, revisionView(rev))
+		}
+		if e := it.Retired; e != nil {
+			v.Retirement = &api.ItemRetirement{RetiredBy: e.By, RetiredAt: e.At, Reason: e.Reason, EvidenceIDs: e.EvidenceIDs}
 		}
 		return nil
 	})
@@ -179,7 +204,8 @@ func techOf(cmd api.SaveItem) item.Tech {
 	}
 	return item.Tech{FabricComposition: cmd.FabricComposition, FabricSpec: cmd.FabricSpec, FabricWidth: paramOf(cmd.FabricWidth),
 		FabricGSM: paramOf(cmd.FabricGSM), WarpShrinkage: paramOf(cmd.WarpShrinkage), WeftShrinkage: paramOf(cmd.WeftShrinkage),
-		DyeLotPolicy: cmd.DyeLotPolicy, SizeChartEvidenceID: cmd.SizeChartEvidenceID, Variants: variants}
+		DyeLotPolicy: cmd.DyeLotPolicy, ColorFastnessGradeMin: cmd.ColorFastnessGradeMin, SizeChartEvidenceID: cmd.SizeChartEvidenceID,
+		Variants: variants}
 }
 
 func paramOf(v api.MeasuredValue) item.Param {
@@ -191,7 +217,7 @@ func revisionView(rev item.Revision) api.ItemRevisionView {
 		FabricComposition: rev.Tech.FabricComposition, FabricSpec: rev.Tech.FabricSpec,
 		FabricWidth: valueOf(rev.Tech.FabricWidth), FabricGSM: valueOf(rev.Tech.FabricGSM),
 		WarpShrinkage: valueOf(rev.Tech.WarpShrinkage), WeftShrinkage: valueOf(rev.Tech.WeftShrinkage),
-		DyeLotPolicy: rev.Tech.DyeLotPolicy, SizeChartEvidenceID: rev.Tech.SizeChartEvidenceID,
+		DyeLotPolicy: rev.Tech.DyeLotPolicy, ColorFastnessGradeMin: rev.Tech.ColorFastnessGradeMin, SizeChartEvidenceID: rev.Tech.SizeChartEvidenceID,
 		Variants: variantsOf(rev.Tech.Variants), EvidenceIDs: rev.EvidenceIDs, SavedBy: rev.SavedBy, ConfirmedBy: rev.ConfirmedBy}
 }
 

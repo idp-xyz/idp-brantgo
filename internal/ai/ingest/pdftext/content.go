@@ -1,7 +1,9 @@
 package pdftext
 
 import (
+	"errors"
 	"math"
+	"unicode/utf8"
 
 	"github.com/digitorus/pdf"
 )
@@ -132,12 +134,15 @@ const maxOperands = 64
 
 // interpret runs a content stream with its resources from the graphics state gs.
 func (r *pageRun) interpret(data []byte, res pdf.Value, gs gstate, depth int) error {
-	l := &lexer{b: data}
+	l := &lexer{b: data, max: r.d.lim.MaxObjects}
 	var ops []obj
 	var stack []gstate
 	tm, tlm := identity, identity
 	for {
 		o, ok, err := l.next()
+		if errors.Is(err, errHeld) {
+			return &Error{Reason: ReasonObjects, Page: r.number, Actual: int64(l.held), Max: int64(l.max), AtLeast: true}
+		}
 		if err != nil {
 			return r.fail(ReasonStructure)
 		}
@@ -254,7 +259,8 @@ func (r *pageRun) interpret(data []byte, res pdf.Value, gs gstate, depth int) er
 				return r.fail(ReasonStructure)
 			}
 		}
-		ops = ops[:0]
+		clear(ops)
+		ops, l.held = ops[:0], 0
 	}
 }
 
@@ -312,7 +318,7 @@ func (r *pageRun) show(tm *matrix, gs gstate, s string) error {
 		}
 		code := s[i : i+n]
 		i += n
-		if r.d.glyphs++; r.d.glyphs > r.d.lim.MaxGlyphs {
+		if r.d.glyphs += max(1, utf8.RuneCountInString(text)); r.d.glyphs > r.d.lim.MaxGlyphs {
 			return &Error{Reason: ReasonCharacters, Page: r.number, Actual: int64(r.d.glyphs), Max: int64(r.d.lim.MaxGlyphs), AtLeast: true}
 		}
 		m := tm.mul(gs.ctm)

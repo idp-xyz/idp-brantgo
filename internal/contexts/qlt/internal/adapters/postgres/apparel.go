@@ -9,9 +9,9 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
-// The apparel checks of inspections (brant_qlt.inspection_apparel_check, migrations/qlt/000004,
-// S7-03): written with their inspection and never changed. A value that was not measured is stored
-// with its flag false and no value.
+// The apparel checks of inspections (brant_qlt.inspection_apparel_check, migrations/qlt/000004 and
+// 000008, S7-03): written with their inspection and never changed. A value that was not measured is
+// stored with its flag false and no value; a style that asks for no colour fastness is bound with none.
 
 // insertApparel stores the apparel part of new inspection i, one row per check in the order stated.
 func insertApparel(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, i *inspection.Inspection) error {
@@ -31,12 +31,12 @@ func insertApparel(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 		if _, err := exec.Exec(ctx, `INSERT INTO brant_qlt.inspection_apparel_check (tenant_id, company_id, inspection_id, check_seq, item_id,
 			item_revision, color_code, size_code, dye_lot_policy, spec_warp_shrinkage_pct, spec_weft_shrinkage_pct, dye_lot_no,
 			color_fastness_measured, color_fastness_grade, warp_shrinkage_measured, warp_shrinkage_pct, weft_shrinkage_measured,
-			weft_shrinkage_pct, measurement_tolerance_measured, measurement_tolerance_pass, evidence_ids)
+			weft_shrinkage_pct, measurement_tolerance_measured, measurement_tolerance_pass, evidence_ids, spec_color_fastness_grade_min)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::numeric, $11::numeric, $12, $13, $14, $15, $16::numeric, $17, $18::numeric,
-			$19, $20, $21)`,
+			$19, $20, $21, $22)`,
 			t, c, i.ID, n+1, a.Item.ItemID, a.Item.Revision, a.Item.ColorCode, a.Item.SizeCode, a.Item.DyeLotPolicy, Text(a.Item.SpecWarp),
 			Text(a.Item.SpecWeft), k.DyeLotNo, k.Grade != "", nullable(k.Grade), k.Warp != nil, text(k.Warp), k.Weft != nil, text(k.Weft),
-			k.Pass != nil, k.Pass, k.Evidence); err != nil {
+			k.Pass != nil, k.Pass, k.Evidence, nullable(a.Item.SpecGradeMin)); err != nil {
 			return err
 		}
 	}
@@ -57,7 +57,7 @@ func loadApparel(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	t, c := scope2(scope)
 	rows, err := exec.Query(ctx, `SELECT inspection_id, item_id, item_revision, color_code, size_code, dye_lot_policy,
 		spec_warp_shrinkage_pct::text, spec_weft_shrinkage_pct::text, dye_lot_no, color_fastness_grade, warp_shrinkage_pct::text,
-		weft_shrinkage_pct::text, measurement_tolerance_pass, evidence_ids
+		weft_shrinkage_pct::text, measurement_tolerance_pass, evidence_ids, coalesce(spec_color_fastness_grade_min, '')
 		FROM brant_qlt.inspection_apparel_check WHERE tenant_id = $1 AND company_id = $2 AND inspection_id = ANY ($3)
 		ORDER BY inspection_id COLLATE "C", check_seq`, t, c, ids)
 	if err != nil {
@@ -70,7 +70,7 @@ func loadApparel(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 		var k inspection.ApparelCheck
 		var grade, warp, weft *string
 		if err = rows.Scan(&id, &item.ItemID, &item.Revision, &item.ColorCode, &item.SizeCode, &item.DyeLotPolicy, &specWarp, &specWeft,
-			&k.DyeLotNo, &grade, &warp, &weft, &k.Pass, &k.Evidence); err != nil {
+			&k.DyeLotNo, &grade, &warp, &weft, &k.Pass, &k.Evidence, &item.SpecGradeMin); err != nil {
 			return err
 		}
 		if item.SpecWarp, err = quantity(specWarp); err != nil {

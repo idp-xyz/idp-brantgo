@@ -1,23 +1,25 @@
 // Package pdftext reads the text layer of a PDF as lines per page (decision E-8: one vetted
 // pure-Go library behind an adapter). It is the only package that imports the PDF library,
 // github.com/digitorus/pdf (BSD-3-Clause, no dependencies), and uses it for the object layer only:
-// cross-reference tables and streams, objects, object streams and stream filters, each within the
-// library's own bounds. The text layer is read here: content streams and form XObjects with our
-// lexer, fonts and their ToUnicode CMaps, predefined Unicode and Chinese CMaps and simple encodings,
-// glyph positions, and visual lines.
+// objects, encryption and stream filters. What the library does not bound is read here and given to
+// it (file.go): cross-reference tables and streams, and the place of an object in an object stream.
+// The text layer is read here: content streams and form XObjects with our lexer, fonts and their
+// ToUnicode CMaps, predefined Unicode and Chinese CMaps and simple encodings, glyph positions, and
+// visual lines.
 //
-// Everything read is bounded (pages, decompressed bytes per stream and per page, CMap bytes, form
-// nesting, glyphs). Documents that need a password or forbid extracting their text, pages without a
+// Everything read is bounded: the pages, the characters, the decompressed bytes of a stream, a page,
+// a CMap and all object streams, the nesting of forms, the values held, and all bytes gone through,
+// which bound the time. The bounds are counts, not a clock, so that a file is read or refused the
+// same everywhere. Documents that need a password or forbid extracting their text, pages without a
 // text layer (scans: images and no text) and text without a Unicode mapping are refused; nothing is
-// cut. A document encrypted with an empty user password that allows extraction is read. Lines are deterministic for one
-// version (Version) of this package on one architecture.
+// cut. A document encrypted with an empty user password that allows extraction is read. Lines are
+// deterministic for one version (Version) of this package on one architecture.
 package pdftext
 
 import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 
 	"github.com/digitorus/pdf"
 )
@@ -27,20 +29,24 @@ const Version = "1"
 
 // Limits bound a read.
 type Limits struct {
-	MaxPages       int   // pages of the document
-	MaxGlyphs      int   // glyphs shown in all pages
-	MaxStreamBytes int64 // decompressed bytes of one content stream or form
-	MaxPageBytes   int64 // decompressed bytes of one page's content streams and forms
-	MaxCMapBytes   int64 // decompressed bytes of one CMap
-	MaxFormDepth   int   // form XObjects within form XObjects
+	MaxPages             int   // pages of the document
+	MaxGlyphs            int   // glyphs shown in all pages, one that stands for several characters as many times
+	MaxStreamBytes       int64 // decompressed bytes of one content stream or form
+	MaxPageBytes         int64 // decompressed bytes of one page's content streams and forms
+	MaxCMapBytes         int64 // decompressed bytes of one CMap
+	MaxFormDepth         int   // form XObjects within form XObjects
+	MaxObjects           int   // object numbers; and values held of the objects and fonts read, or before one operator
+	MaxObjectStreamBytes int64 // decompressed bytes of all object streams read
+	MaxBytes             int64 // bytes gone through: of the file, each time they are read (a deflated one is four), and decompressed
 }
 
 // DefaultLimits are the reader's bounds for a profile of pages and characters: four glyphs per
-// character, 8 MiB per stream, 16 MiB per page, 1 MiB per CMap, forms eight deep.
+// character, 8 MiB per stream, 16 MiB per page, 1 MiB per CMap, forms eight deep, 500,000 values of
+// at most 128 bytes, 16 MiB of object streams, 128 MiB in all.
 func DefaultLimits(pages, characters int) Limits {
 	return Limits{
 		MaxPages: pages, MaxGlyphs: 4*characters + 10000, MaxStreamBytes: 8 << 20, MaxPageBytes: 16 << 20,
-		MaxCMapBytes: 1 << 20, MaxFormDepth: 8,
+		MaxCMapBytes: 1 << 20, MaxFormDepth: 8, MaxObjects: 500000, MaxObjectStreamBytes: 16 << 20, MaxBytes: 128 << 20,
 	}
 }
 
@@ -48,13 +54,16 @@ func DefaultLimits(pages, characters int) Limits {
 type Reason string
 
 const (
-	ReasonType       Reason = "type"       // not a PDF the library opens
-	ReasonEncrypted  Reason = "encrypted"  // needs a password, or forbids extracting its text
-	ReasonPages      Reason = "pages"      // more pages than MaxPages
-	ReasonTextLayer  Reason = "text_layer" // a page with images and no text, or a document without text
-	ReasonEncoding   Reason = "encoding"   // a page whose text has no Unicode mapping
-	ReasonCharacters Reason = "characters" // more glyphs than MaxGlyphs
-	ReasonStructure  Reason = "structure"  // malformed, or beyond the byte, nesting or node bounds
+	ReasonType          Reason = "type"                // not a PDF the library opens
+	ReasonEncrypted     Reason = "encrypted"           // needs a password, or forbids extracting its text
+	ReasonPages         Reason = "pages"               // more pages than MaxPages
+	ReasonTextLayer     Reason = "text_layer"          // a page with images and no text, or a document without text
+	ReasonEncoding      Reason = "encoding"            // a page whose text has no Unicode mapping
+	ReasonCharacters    Reason = "characters"          // more glyphs than MaxGlyphs
+	ReasonObjects       Reason = "objects"             // more objects or values than MaxObjects
+	ReasonObjectStreams Reason = "object_stream_bytes" // object streams of more than MaxObjectStreamBytes
+	ReasonBytes         Reason = "read_bytes"          // more to go through than MaxBytes
+	ReasonStructure     Reason = "structure"           // malformed, or beyond the byte bound of a stream, page or CMap, or the nesting or node bounds
 )
 
 // Error is a refusal. Page is 1-based when the refusal concerns one page.
@@ -101,6 +110,7 @@ var strictPanics = false
 
 // Read reads the text layer of the PDF in data within the limits.
 func Read(data []byte, lim Limits) (doc *Document, err error) {
+	f := newFile(data, lim)
 	defer func() {
 		if p := recover(); p != nil {
 			if strictPanics {
@@ -108,11 +118,14 @@ func Read(data []byte, lim Limits) (doc *Document, err error) {
 			}
 			doc, err = nil, &Error{Reason: ReasonStructure}
 		}
+		if f.refused != nil {
+			doc, err = nil, f.refused
+		}
 	}()
 	if !bytes.HasPrefix(data, []byte("%PDF-")) {
 		return nil, &Error{Reason: ReasonType}
 	}
-	r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
+	r, err := f.open()
 	switch {
 	case errors.Is(err, pdf.ErrInvalidPassword):
 		return nil, &Error{Reason: ReasonEncrypted}
@@ -126,7 +139,7 @@ func Read(data []byte, lim Limits) (doc *Document, err error) {
 			return nil, &Error{Reason: ReasonEncrypted}
 		}
 	}
-	d := &document{lim: lim, fonts: map[fontKey]*font{}}
+	d := &document{file: f, lim: lim, fonts: map[fontKey]*font{}}
 	pages, err := d.pageTree(r.Trailer().Key("Root").Key("Pages"))
 	if err != nil {
 		return nil, err
@@ -148,6 +161,7 @@ func Read(data []byte, lim Limits) (doc *Document, err error) {
 }
 
 type document struct {
+	file   *file
 	lim    Limits
 	fonts  map[fontKey]*font
 	glyphs int
@@ -222,9 +236,7 @@ func (d *document) stream(v pdf.Value, max int64) ([]byte, error) {
 	if v.Kind() != pdf.Stream {
 		return nil, &Error{Reason: ReasonStructure}
 	}
-	rc := v.Reader()
-	defer func() { _ = rc.Close() }()
-	data, err := io.ReadAll(io.LimitReader(rc, max+1))
+	data, err := d.file.unpack(v, max)
 	if err != nil || int64(len(data)) > max {
 		return nil, &Error{Reason: ReasonStructure}
 	}

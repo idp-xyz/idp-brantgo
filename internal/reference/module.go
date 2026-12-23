@@ -27,6 +27,7 @@ var (
 	_ api.ProgrammeQueries  = (*Module)(nil)
 	_ api.ListQueries       = (*Module)(nil)
 	_ api.Auditor           = (*Module)(nil)
+	_ api.Reconciler        = (*Module)(nil)
 )
 
 // New wires reference data to db, a transaction owner that belongs to it alone.

@@ -20,9 +20,10 @@ import (
 // operation of an apparel order takes the checks like a purchase commitment line (design 5.4); one
 // that names an order TRD does not have is REFERENCE_INVALID like a PUR line. With the checks the request names apparel_item_id, the CAT style whose confirmed
 // revision holds the subject's SKU specification; the inspection binds that style cell — colour,
-// size, dye lot policy and the warp and weft shrinkage specification — as CAT shows it then
-// (REFERENCE_INVALID at /args/apparel_item_id for a style the recorder does not read, that is not
-// apparel or does not hold the SKU specification).
+// size, dye lot policy, the warp and weft shrinkage specification and the lowest colour fastness
+// grade the style accepts, when it states one — as CAT shows it then (REFERENCE_INVALID at
+// /args/apparel_item_id for a style the recorder does not read, that is not apparel or does not hold
+// the SKU specification).
 //
 // A value that was not measured is left out of the request and stored as not measured. It is never
 // zero and never a pass: quality_release.grant refuses a release that rests on it. The checks are
@@ -32,9 +33,11 @@ import (
 // validator (inspection.validate.v1), which only adds refusals to QLT-INV-001, each
 // QUALITY_RELEASE_EXCEEDS_CONFORMING: an inspection that states no apparel checks (nothing was
 // measured, its dye lot is unknown), a dye lot whose shrinkage or measurement tolerance was not
-// measured or is outside the style's specification, and mixed dye lots of one colour under a
-// same-lot policy. A concession on an inspection covers the dye lots it states and nothing else:
-// it waives no value. Without the validator nothing of an apparel subject is released
+// measured or is outside the style's specification, a dye lot whose colour fastness was not measured
+// or is below the lowest grade the style accepts (only when the bound style states one: otherwise the
+// grade is recorded and decides nothing), and mixed dye lots of one colour under a same-lot policy.
+// A concession on an inspection covers the dye lots it states and nothing else: it waives no value.
+// Without the validator nothing of an apparel subject is released
 // (PLUGIN_NOT_ENABLED at /args/subject), and a subject whose profile was not readable — a PUR line
 // or an MFG subcontract operation that names an order TRD does not have — is not released on the
 // assumption that its order is generic (REFERENCE_INVALID at /args/subject).
@@ -55,7 +58,8 @@ func DyeLotNo(s string) bool {
 	return n >= 1 && n <= MaxDyeLotNo && utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0 && s == strings.TrimSpace(s)
 }
 
-// ColorFastnessGrades are the grey scale grades a colour fastness check may state, worst first.
+// ColorFastnessGrades are the grey scale grades a colour fastness check may state, worst first. A
+// style asks for one of the same grades (catapi.ColorFastnessGrades).
 func ColorFastnessGrades() []string {
 	return []string{"1", "1-2", "2", "2-3", "3", "3-4", "4", "4-5", "5"}
 }
@@ -150,15 +154,17 @@ func contains(list []string, s string) bool {
 
 // ApparelItemBinding is the style cell an inspection with apparel checks bound when it was recorded:
 // the CAT style and its confirmed revision, the colour and size of the inspected SKU, the style's
-// dye lot policy and its warp and weft shrinkage specification in percent.
+// dye lot policy, its warp and weft shrinkage specification in percent and the lowest colour fastness
+// grade it accepts (absent when it asked for none).
 type ApparelItemBinding struct {
-	ItemID               string
-	ItemRevision         int64
-	ColorCode            string
-	SizeCode             string
-	DyeLotPolicy         string `enum:"none,same_lot_per_color,same_lot_per_order"`
-	SpecWarpShrinkagePct string
-	SpecWeftShrinkagePct string
+	ItemID                    string
+	ItemRevision              int64
+	ColorCode                 string
+	SizeCode                  string
+	DyeLotPolicy              string `enum:"none,same_lot_per_color,same_lot_per_order"`
+	SpecWarpShrinkagePct      string
+	SpecWeftShrinkagePct      string
+	SpecColorFastnessGradeMin string `enum:"1,1-2,2,2-3,3,3-4,4,4-5,5"`
 }
 
 // ApparelCheckView is one apparel check as the reads show it. Each value states whether it was

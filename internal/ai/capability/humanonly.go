@@ -26,7 +26,7 @@ var humanOnly = []string{
 	"internal_agreement.decline", "internal_agreement.end", "internal_agreement.propose", "internal_agreement.sign",
 	"internal_order.accept", "internal_order.bind_commitments", "internal_order.bind_order", "internal_order.cancel",
 	"internal_order.decline", "internal_order.place", "internal_settlement.accept_difference", "internal_settlement.state",
-	"item.confirm", "item_code_mapping.publish", "letter_of_credit.accept", "letter_of_credit.close",
+	"item.confirm", "item.retire", "item_code_mapping.publish", "letter_of_credit.accept", "letter_of_credit.close",
 	"letter_of_credit.record", "letter_of_credit.record_amendment", "letter_of_credit.reject_amendment",
 	"letter_of_credit.request_amendment", "letter_of_credit.review", "logistics_offer.verify", "logistics_offer.withdraw",
 	"mail.cancel", "mail.dismiss", "mail.file", "mail.prepare", "mail.reconcile", "mail.send", "material.handover",

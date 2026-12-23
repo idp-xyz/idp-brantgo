@@ -707,7 +707,8 @@ func (s Service) AuditRejected(ctx context.Context, command, objectID, code stri
 // names a SKU that is a cell of a confirmed apparel style, and a line of a generic inquiry names no
 // such SKU — an apparel style's SKU on a generic document would be sold without the sample approval,
 // the cost BOM and the validation its style requires. The first line that does not fit is 422
-// DOCUMENT_PROFILE_MISMATCH at its sku_id, with the instruction to split the documents by profile.
+// DOCUMENT_PROFILE_MISMATCH at its sku_id, with the instruction to split the documents by profile,
+// or, when the SKU's styles were retired, with that reason: it fits a generic document again.
 // A line that names no SKU yet is not judged; rfq.confirm_scope requires every line's SKU.
 //
 // It runs CAT's SkuStyleProfile v1 (brant_cat.sku_style_profile_v1) with INQ's executor inside
@@ -730,21 +731,27 @@ func lineProfiles(ctx context.Context, exec bentopg.Executor, profile plugin.Doc
 		return err
 	}
 	defer rows.Close()
-	fits := map[string]bool{}
+	styles := map[string]catapi.SkuStyleProfile{}
 	for rows.Next() {
 		p, err := catapi.ScanStyleProfile(rows.Scan)
 		if err != nil {
 			return err
 		}
-		fits[p.SkuID] = p.Fits(string(profile))
+		styles[p.SkuID] = p
 	}
 	if err = rows.Err(); err != nil {
 		return err
 	}
 	for i, l := range lines {
-		if l.SkuID != "" && !fits[l.SkuID] {
-			return plugin.ProfileMismatch("/args/lines/" + strconv.Itoa(i) + "/sku_id")
+		if l.SkuID == "" || styles[l.SkuID].Fits(string(profile)) {
+			continue
 		}
+		at := "/args/lines/" + strconv.Itoa(i) + "/sku_id"
+		if styles[l.SkuID].Retired() {
+			return kernel.RejectAs(plugin.CodeDocumentProfileMismatch, kernel.CategoryInvalid, at,
+				"The style of this SKU is retired; name a SKU of a style in use, or inquire for this one on a generic document")
+		}
+		return plugin.ProfileMismatch(at)
 	}
 	return nil
 }

@@ -45,8 +45,6 @@ func repath(err error, path string) error {
 // SaveItemCodeMapping saves the whole draft revision of a mapping (Python foundation.save, kind
 // code_mapping). The SKU is read in CAT's transaction and held FOR SHARE after the mapping's root.
 func (s Service) SaveItemCodeMapping(ctx context.Context, cmd api.SaveItemCodeMapping) (api.Receipt, error) {
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
 	key := mapping.Key{PartyID: cmd.PartyID, PartyRole: mapping.Role(cmd.PartyRole), ExternalCode: cmd.ExternalCode}
 	h := &mappingCommand{id: cmd.MappingID, skuID: cmd.SkuID}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
@@ -76,16 +74,13 @@ func (s Service) SaveItemCodeMapping(ctx context.Context, cmd api.SaveItemCodeMa
 		}
 		return h.outcome(rev), err
 	}
-	return s.run(ctx, action.Command{Name: api.CommandSaveItemCodeMapping, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.MappingID},
-		args, cmd.Validate(), h)
+	return s.run(ctx, cmd, cmd.MappingID, "", cmd.Validate(), h)
 }
 
 // PublishItemCodeMapping makes the draft revision active and supersedes the active one (Python
 // foundation.publish, kind code_mapping). The evidence is read through EVD before CAT's
 // transaction (Context Map R62).
 func (s Service) PublishItemCodeMapping(ctx context.Context, cmd api.PublishItemCodeMapping) (api.Receipt, error) {
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
 	var evidence map[string]evdapi.SourceRef
 	h := &mappingCommand{id: cmd.MappingID, prepare: func(ctx context.Context) (err error) {
 		evidence, err = s.Sources.ResolveSources(ctx, cmd.EvidenceIDs)
@@ -137,8 +132,7 @@ func (s Service) PublishItemCodeMapping(ctx context.Context, cmd api.PublishItem
 		return h.outcome(active, action.Event{Type: api.EventItemCodeMappingPublished, AggregateType: "ItemCodeMapping",
 			AggregateID: h.root.ID, AggregateVersion: h.root.Version, Fields: fields}), err
 	}
-	return s.run(ctx, action.Command{Name: api.CommandPublishItemCodeMapping, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.MappingID,
-		Reason: cmd.Reason}, args, cmd.Validate(), &preparedMapping{h})
+	return s.run(ctx, cmd, cmd.MappingID, cmd.Reason, cmd.Validate(), &preparedMapping{h})
 }
 
 // mappingCommand locks a mapping's root FOR UPDATE, then the SKU its command references FOR SHARE,

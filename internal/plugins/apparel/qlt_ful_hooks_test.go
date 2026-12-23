@@ -1,10 +1,12 @@
 package apparel
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
@@ -448,8 +450,8 @@ func TestInspectionValidatorRefusesValuesOutsideTheSpecification(t *testing.T) {
 }
 
 // APP-T10 "未测缩水率冒充实测值": a value that was not measured is absent, never zero and never a
-// pass — each one refuses the release. The colour fastness grade is evidence only: the style states
-// no grade, so an unmeasured grade refuses nothing.
+// pass — each one refuses the release. This style asks for no colour fastness, so an unmeasured
+// grade refuses nothing.
 func TestInspectionValidatorNeverReadsUnmeasuredAsMeasured(t *testing.T) {
 	bare := plugin.ApparelCheck{DyeLotNo: "A", EvidenceIDs: []string{"report.A"}}
 	got := validateInspections(t, inspected("insp.1", plugin.DyeLotNone, bare))
@@ -469,6 +471,84 @@ func TestInspectionValidatorNeverReadsUnmeasuredAsMeasured(t *testing.T) {
 	zero.WarpShrinkagePct, zero.WeftShrinkagePct, zero.ColorFastnessGrade = pct("0"), pct("0"), ""
 	if got = validateInspections(t, inspected("insp.1", plugin.DyeLotNone, zero)); len(got) != 0 {
 		t.Fatal(rules(got))
+	}
+}
+
+// NB-09: a style that states the lowest colour fastness grade it accepts has it judged like the
+// shrinkage: a lot below it on the grey scale and a lot whose grade was not measured refuse the
+// release, with a concession as without one. A style that states none asks for none.
+func TestInspectionValidatorJudgesTheColourFastnessAStyleAsksFor(t *testing.T) {
+	asks := func(least string, checks ...plugin.ApparelCheck) plugin.ApparelInspection {
+		i := inspected("insp.1", plugin.DyeLotNone, checks...)
+		i.SpecColorFastnessGradeMin = least
+		return i
+	}
+	graded := func(no, grade string) plugin.ApparelCheck {
+		c := lot(no)
+		c.ColorFastnessGrade = grade
+		return c
+	}
+	const refused = "APP-INSP-COLOR-FASTNESS /inspections/insp.1/apparel_checks/0/color_fastness_grade"
+	grades := qltapi.ColorFastnessGrades()
+	for need, least := range grades {
+		for have, grade := range grades {
+			want := ""
+			if have < need {
+				want = refused
+			}
+			if got := rules(validateInspections(t, asks(least, graded("A", grade)))); got != want {
+				t.Errorf("the style asks for %s, the lot is %s: %q, want %q", least, grade, got, want)
+			}
+		}
+	}
+	for _, c := range []struct{ name, grade, message string }{
+		{"below", "3-4", "The colour fastness of dye lot A of inspection insp.1 is grade 3-4, below the style's 4"},
+		{"not measured", "", "The colour fastness of dye lot A of inspection insp.1 was not measured; the style asks for grade 4 or better"},
+	} {
+		for _, conceded := range []bool{false, true} {
+			i := asks("4", graded("A", c.grade), graded("B", "5"))
+			i.Concession = conceded
+			got := validateInspections(t, i)
+			if rules(got) != refused || got[0].Verdict != plugin.VerdictReject || got[0].Code != qltapi.CodeQualityReleaseExceedsConforming ||
+				got[0].Waivable || got[0].Message != c.message || !slices.Equal(got[0].EvidenceIDs, []string{"report.A"}) {
+				t.Errorf("%s, concession %v: %s %+v", c.name, conceded, rules(got), got)
+			}
+		}
+	}
+	// It comes after the other values of its lot, and the inspections of another subject are not judged.
+	bad := graded("A", "1")
+	bad.WeftShrinkagePct, bad.MeasurementTolerancePass = nil, nil
+	if got := rules(validateInspections(t, asks("4", bad))); got != "APP-INSP-SHRINKAGE /inspections/insp.1/apparel_checks/0/measured_weft_shrinkage_pct\n"+
+		"APP-INSP-MEASUREMENT /inspections/insp.1/apparel_checks/0/measurement_tolerance_pass\n"+refused {
+		t.Errorf("order of the findings: %s", got)
+	}
+	other := asks("4", graded("A", "1"))
+	other.Own = false
+	if got := validateInspections(t, other); len(got) != 0 {
+		t.Errorf("another subject: %s", rules(got))
+	}
+	// No requirement: the worst grade, and none, decide nothing.
+	if got := validateInspections(t, asks("", graded("A", "1"), graded("B", ""))); len(got) != 0 {
+		t.Errorf("no requirement: %s", rules(got))
+	}
+}
+
+// A style asks for a grade of the scale an inspection states (CAT is no downstream of QLT, so each
+// states the scale), and the contracts name the same grades.
+func TestAStyleAsksForAGradeAnInspectionStates(t *testing.T) {
+	grades := qltapi.ColorFastnessGrades()
+	if !slices.Equal(grades, catapi.ColorFastnessGrades()) {
+		t.Fatalf("QLT %v, CAT %v", grades, catapi.ColorFastnessGrades())
+	}
+	for _, c := range []struct {
+		of     reflect.Type
+		member string
+	}{{reflect.TypeFor[catapi.SaveItem](), "ColorFastnessGradeMin"}, {reflect.TypeFor[catapi.ItemRevisionView](), "ColorFastnessGradeMin"},
+		{reflect.TypeFor[qltapi.ApparelItemBinding](), "SpecColorFastnessGradeMin"}} {
+		f, ok := c.of.FieldByName(c.member)
+		if got := f.Tag.Get("enum"); !ok || got != strings.Join(grades, ",") {
+			t.Errorf("%s.%s states %q", c.of, c.member, got)
+		}
 	}
 }
 
@@ -585,6 +665,7 @@ func TestAnInspectionWithoutApparelChecksRefusesTheRelease(t *testing.T) {
 		"with checks":   func(i *plugin.ApparelInspection) { i.Checks = []plugin.ApparelCheck{lot("A")} },
 		"with a style":  func(i *plugin.ApparelInspection) { i.ItemID = "style.1" },
 		"with a policy": func(i *plugin.ApparelInspection) { i.DyeLotPolicy = plugin.DyeLotNone },
+		"with a grade":  func(i *plugin.ApparelInspection) { i.SpecColorFastnessGradeMin = "4" },
 	} {
 		in := unchecked("insp.1")
 		mod(&in)
@@ -615,6 +696,18 @@ func TestInspectionValidatorIsDeterministicAndFailsClosed(t *testing.T) {
 		"negative spec": func() plugin.ApparelInspection {
 			i := inspected("insp.1", plugin.DyeLotNone, lot("A"))
 			i.SpecWarpShrinkagePct = kernel.MustDecimal("-1")
+			return i
+		}(),
+		"unknown grade asked for": func() plugin.ApparelInspection {
+			i := inspected("insp.1", plugin.DyeLotNone, lot("A"))
+			i.SpecColorFastnessGradeMin = "4.5"
+			return i
+		}(),
+		"unknown grade measured": func() plugin.ApparelInspection {
+			c := lot("A")
+			c.ColorFastnessGrade = "good"
+			i := inspected("insp.1", plugin.DyeLotNone, c)
+			i.SpecColorFastnessGradeMin = "4"
 			return i
 		}(),
 	} {

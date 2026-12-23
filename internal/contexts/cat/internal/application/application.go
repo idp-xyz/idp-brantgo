@@ -50,6 +50,7 @@ func Rules() []authorization.Rule {
 		authorization.HumanOnly(api.CommandVerifyDeclarationProfile, api.CommandVerifyDeclarationProfile),
 		{Command: api.CommandSaveItem, Permission: api.CommandSaveItem, ActorKinds: humanOrAgent},
 		authorization.HumanOnly(api.CommandConfirmItem, api.CommandConfirmItem),
+		authorization.HumanOnly(api.CommandRetireItem, api.CommandConfirmItem),
 		{Command: api.CommandSaveSample, Permission: api.CommandSaveSample, ActorKinds: humanOrAgent},
 		authorization.HumanOnly(api.CommandApproveSample, api.CommandApproveSample),
 		authorization.HumanOnly(api.CommandRevokeSample, api.CommandRevokeSample),
@@ -74,7 +75,7 @@ func Rules() []authorization.Rule {
 func Visible(ctx context.Context, exec bentopg.Executor, d authorization.Decision, command, id string) (bool, error) {
 	switch command {
 	case api.CommandSaveItemCodeMapping, api.CommandPublishItemCodeMapping, api.CommandSaveDeclarationProfile, api.CommandVerifyDeclarationProfile,
-		api.CommandSaveItem, api.CommandConfirmItem, api.CommandSaveSample, api.CommandApproveSample, api.CommandRevokeSample:
+		api.CommandSaveItem, api.CommandConfirmItem, api.CommandRetireItem, api.CommandSaveSample, api.CommandApproveSample, api.CommandRevokeSample:
 		return true, nil
 	}
 	scope, _ := bento.ScopeFromContext(ctx)
@@ -89,10 +90,13 @@ type Service struct {
 	Sources evdapi.Queries
 }
 
-func (s Service) run(ctx context.Context, cmd action.Command, args any, validation error, h action.Handler) (api.Receipt, error) {
+// run executes cmd on the object objectID, for reason when it states one. Its name, key and hashed
+// arguments are request's, so a command that ran is one that can be reconciled.
+func (s Service) run(ctx context.Context, cmd api.Command, objectID, reason string, validation error, h action.Handler) (api.Receipt, error) {
+	name, key, args := request(cmd)
 	if validation != nil {
 		if rej, ok := kernel.AsRejection(validation); ok {
-			if err := s.Ledger.AuditRejected(ctx, cmd.Name, cmd.ObjectID, rej.Code); err != nil {
+			if err := s.Ledger.AuditRejected(ctx, name, objectID, rej.Code); err != nil {
 				return api.Receipt{}, errors.Join(validation, err)
 			}
 		}
@@ -102,8 +106,7 @@ func (s Service) run(ctx context.Context, cmd action.Command, args any, validati
 	if err != nil {
 		return api.Receipt{}, err
 	}
-	cmd.RequestHash = hash
-	res, err := s.Ledger.Execute(ctx, cmd, h)
+	res, err := s.Ledger.Execute(ctx, action.Command{Name: name, IdempotencyKey: key, RequestHash: hash, ObjectID: objectID, Reason: reason}, h)
 	return api.Receipt(res), err
 }
 
@@ -111,8 +114,7 @@ type applyFunc func(h *skuCommand, ctx context.Context, exec bentopg.Executor, d
 
 // SaveSku saves a whole draft SKU (Python master.upsert_draft kind=sku).
 func (s Service) SaveSku(ctx context.Context, cmd api.SaveSku) (api.Receipt, error) {
-	return s.run(ctx, action.Command{Name: api.CommandSaveSku, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.SkuID},
-		struct{ ID, Name, BaseUnit string }{cmd.SkuID, cmd.Name, cmd.BaseUnit}, cmd.Validate(),
+	return s.run(ctx, cmd, cmd.SkuID, "", cmd.Validate(),
 		&skuCommand{s: s, id: cmd.SkuID, apply: func(h *skuCommand, ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 			if err := sku.CheckSave(h.sku, h.visible(d), cmd.ExpectedVersion); err != nil {
 				return action.Outcome{}, err
@@ -147,28 +149,23 @@ func (s Service) ConfirmSku(ctx context.Context, cmd api.ConfirmSku) (api.Receip
 		}
 		return h.save(ctx, exec, api.EventSkuConfirmed)
 	}
-	return s.run(ctx, action.Command{Name: api.CommandConfirmSku, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.SkuID},
-		struct {
-			ID       string
-			Evidence []string
-		}{cmd.SkuID, cmd.EvidenceIDs}, cmd.Validate(), &preparedSku{h})
+	return s.run(ctx, cmd, cmd.SkuID, "", cmd.Validate(), &preparedSku{h})
 }
 
 // ReviseSpec reopens a confirmed SKU as a draft; confirmed revisions stay.
 func (s Service) ReviseSpec(ctx context.Context, cmd api.ReviseSpec) (api.Receipt, error) {
-	return s.lifecycle(ctx, api.CommandReviseSpec, cmd.IdempotencyKey, cmd.SkuID, cmd.ExpectedVersion, cmd.Reason, cmd.Validate(),
+	return s.lifecycle(ctx, cmd, cmd.SkuID, cmd.ExpectedVersion, cmd.Reason, cmd.Validate(),
 		api.EventSpecificationRevised, (*sku.Sku).Reopen)
 }
 
 // DeactivateSku stops a confirmed SKU for new business (Python master.deactivate).
 func (s Service) DeactivateSku(ctx context.Context, cmd api.DeactivateSku) (api.Receipt, error) {
-	return s.lifecycle(ctx, api.CommandDeactivateSku, cmd.IdempotencyKey, cmd.SkuID, cmd.ExpectedVersion, cmd.Reason, cmd.Validate(),
+	return s.lifecycle(ctx, cmd, cmd.SkuID, cmd.ExpectedVersion, cmd.Reason, cmd.Validate(),
 		api.EventSkuDeactivated, (*sku.Sku).Deactivate)
 }
 
-func (s Service) lifecycle(ctx context.Context, command, key, id string, expected int64, reason string, validation error, event string, move func(*sku.Sku)) (api.Receipt, error) {
-	return s.run(ctx, action.Command{Name: command, IdempotencyKey: key, ObjectID: id, Reason: reason},
-		struct{ ID, Reason string }{id, reason}, validation,
+func (s Service) lifecycle(ctx context.Context, cmd api.Command, id string, expected int64, reason string, validation error, event string, move func(*sku.Sku)) (api.Receipt, error) {
+	return s.run(ctx, cmd, id, reason, validation,
 		&skuCommand{s: s, id: id, apply: func(h *skuCommand, ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 			if err := sku.Check(h.sku, h.visible(d), expected, sku.Confirmed); err != nil {
 				return action.Outcome{}, err

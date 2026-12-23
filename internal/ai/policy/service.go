@@ -36,13 +36,11 @@ func (s Service) GrantDelegation(ctx context.Context, cmd GrantDelegation) (Rece
 	if err := cmd.Validate(); err != nil {
 		return Receipt{}, s.rejectEarly(ctx, CommandGrant, cmd.DelegationID, err)
 	}
-	args := cmd
-	args.IdempotencyKey = ""
-	hash, err := action.RequestHash(args)
+	r, err := cmd.Request()
 	if err != nil {
 		return Receipt{}, err
 	}
-	res, err := s.Ledger.Execute(ctx, action.Command{Name: CommandGrant, IdempotencyKey: cmd.IdempotencyKey, RequestHash: hash,
+	res, err := s.Ledger.Execute(ctx, action.Command{Name: r.Command, IdempotencyKey: r.IdempotencyKey, RequestHash: r.RequestHash,
 		ObjectID: cmd.DelegationID}, &grantHandler{s: s, cmd: cmd})
 	return Receipt(res), err
 }
@@ -52,15 +50,34 @@ func (s Service) RevokeDelegation(ctx context.Context, cmd RevokeDelegation) (Re
 	if err := cmd.Validate(); err != nil {
 		return Receipt{}, s.rejectEarly(ctx, CommandRevoke, cmd.DelegationID, err)
 	}
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
-	hash, err := action.RequestHash(args)
+	r, err := cmd.Request()
 	if err != nil {
 		return Receipt{}, err
 	}
-	res, err := s.Ledger.Execute(ctx, action.Command{Name: CommandRevoke, IdempotencyKey: cmd.IdempotencyKey, RequestHash: hash,
+	res, err := s.Ledger.Execute(ctx, action.Command{Name: r.Command, IdempotencyKey: r.IdempotencyKey, RequestHash: r.RequestHash,
 		ObjectID: cmd.DelegationID, Reason: cmd.Reason}, &revokeHandler{s: s, cmd: cmd})
 	return Receipt(res), err
+}
+
+// Request is the ledger identity of c: its name, its idempotency key and the hash of its business
+// arguments, the expiry at the precision it is stored with. Granting and reconciling a grant both
+// take it from here.
+func (c GrantDelegation) Request() (kernel.ActionRequest, error) {
+	args := c
+	args.IdempotencyKey, args.ExpiresAt = "", kernel.Instant(c.ExpiresAt)
+	return requestOf(CommandGrant, c.IdempotencyKey, args)
+}
+
+// Request is the ledger identity of c; the expected version is not part of what it asks.
+func (c RevokeDelegation) Request() (kernel.ActionRequest, error) {
+	args := c
+	args.IdempotencyKey, args.ExpectedVersion = "", 0
+	return requestOf(CommandRevoke, c.IdempotencyKey, args)
+}
+
+func requestOf(name, key string, args any) (kernel.ActionRequest, error) {
+	hash, err := action.RequestHash(args)
+	return kernel.ActionRequest{Command: name, IdempotencyKey: key, RequestHash: hash}, err
 }
 
 // GetDelegation returns a delegation the caller sees (its agent, or a reader whose data scope

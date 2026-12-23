@@ -38,6 +38,7 @@ func (q qltItems) ResolveApparelItem(ctx context.Context, itemID, skuID string, 
 	rev := v.Revisions[at]
 	out.Confirmed, out.Revision, out.DyeLotPolicy = true, rev.Revision, rev.DyeLotPolicy
 	out.WarpShrinkagePct, out.WeftShrinkagePct = rev.WarpShrinkage.Value, rev.WeftShrinkage.Value
+	out.ColorFastnessGradeMin = rev.ColorFastnessGradeMin
 	cell := slices.IndexFunc(rev.Variants, func(c catapi.ItemVariant) bool { return c.SkuID == skuID && c.SpecRevision == specRevision })
 	if cell < 0 {
 		return out, nil
