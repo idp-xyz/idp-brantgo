@@ -345,11 +345,15 @@ type WaitTask struct {
 	DueAt           string
 }
 
-// VerifyTask moves a running task to verifying (task.verify). System.
+// VerifyTask moves a running task to verifying (task.verify). Note is recorded with the transition: what
+// the agent said when it ended its turn, for the person who reads why the task then waits. It is told
+// beside the request and is no part of it: the same turn that ends twice asks for one verification.
+// System.
 type VerifyTask struct {
 	IdempotencyKey  string
 	TaskID          string
 	ExpectedVersion int64
+	Note            string `json:",omitempty"`
 }
 
 // VerifyGoal verifies a verifying task's goal against the authoritative records (goal.verify).
@@ -724,7 +728,9 @@ func (c WaitTask) Validate() error {
 }
 
 // Validate checks the closed contract.
-func (c VerifyTask) Validate() error { return head(c.IdempotencyKey, c.TaskID, c.ExpectedVersion) }
+func (c VerifyTask) Validate() error {
+	return ScopeTask{IdempotencyKey: c.IdempotencyKey, TaskID: c.TaskID, ExpectedVersion: c.ExpectedVersion, Note: c.Note}.Validate()
+}
 
 // Validate checks the closed contract.
 func (c VerifyGoal) Validate() error { return head(c.IdempotencyKey, c.TaskID, c.ExpectedVersion) }

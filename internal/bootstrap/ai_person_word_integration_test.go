@@ -75,7 +75,7 @@ func TestAPersonsWordChangesAnApprovedQuote(t *testing.T) {
 	w.source(w.clerk, "mail.word", "合成客户邮件：请将单价改为 8.88 USD。")
 	m := &repricer{}
 	r := w.runner(m)
-	rc := w.aiTask("task.word", tskapi.GoalQuoteReady, tskapi.Target{QuoteID: "quote.word", CustomerID: "customer.1"}, nil, bundleRef(r),
+	rc := w.aiTask("task.word", tskapi.GoalOrderActive, tskapi.Target{QuoteID: "quote.word", CustomerID: "customer.1"}, nil, bundleRef(r),
 		trdapi.CommandRevise, trdapi.CommandSaveDraft, capability.ReadQuote)
 	wait, err := w.c.TSK.WaitTask(w.sys, tskapi.WaitTask{IdempotencyKey: w.key(), TaskID: "task.word", ExpectedVersion: rc.RowVersion,
 		Wait: tskapi.WaitInput, Reason: "等待客户回复", ResponsibleID: "clerk.ai", Items: []string{"客户对报价的回复"}})
@@ -90,6 +90,13 @@ func TestAPersonsWordChangesAnApprovedQuote(t *testing.T) {
 	if fmt.Sprint(res.Refusals) != "[quote.save_draft "+kernel.CodeReferenceInvalid+"]" || len(res.Receipts) != 2 ||
 		!strings.Contains(m.refused, `"/args/data/legal_terms_ref"`) || !strings.Contains(m.refused, "config.lookup") {
 		t.Fatalf("the turn %+v, refused: %s", res, m.refused)
+	}
+	// What the agent said when it ended its turn stands in the task's history, for the person it waits for.
+	view, err := w.c.TSK.GetTask(w.clerk, "task.word")
+	w.must(err)
+	i := slices.IndexFunc(view.History, func(h tskapi.TransitionView) bool { return h.Command == tskapi.CommandVerify })
+	if i < 0 || view.History[i].Reason != "The draft waits for a person." || view.Lifecycle != tskapi.StateWaitingInput {
+		t.Fatalf("the task after the agent's turn: %+v", view)
 	}
 	q := w.getQuote("quote.word")
 	if len(q.Revisions) != 2 || q.WorkingRevision != 2 {

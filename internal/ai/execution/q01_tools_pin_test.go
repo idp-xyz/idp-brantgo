@@ -47,17 +47,17 @@ func TestQ01ToolListIsPinned(t *testing.T) {
 // hash by writing no plugins member for a bundle that names no plugin; the apparel task profile
 // has a bundle of its own beside it (apparel.go).
 //
-// Q01LIVE moved it on purpose, by the prompt (a person's instruction, a change after a freeze) and the
+// Q01LIVE moved it on purpose, by the prompt (a person's instruction, a change after a freeze, who reads its last words) and the
 // tool list above. A task recorded under q01BundleBeforeQ01Live pauses, unless the operator names that
 // hash in brant-worker -agent-accept-bundles.
-const q01BundleSHA256 = "4b3c48538d925b8ada1a0ab2dde79db6cf46cb20d4a2906e9cbdeca8f61851dd"
+const q01BundleSHA256 = "a5ba05211c88bf0296e77421fe93d506ab523442273e6e47c23d5878404f0513"
 
 const q01BundleBeforeQ01Live = "145cf2ae0bfa319c568745adfdb43f49fd849f56432ee307da32dc5776251c21"
 
 // q01BundleStrataSHA256 is the same bundle with the profile of the local model service,
 // StrataProfile("qwen3.8-flash-next-iq3_xxs"): the hash a task of the owner's live runs records. Up to
 // Q01LIVE it was 6cc7ec7757aafda44a942d4d66cdd623e5d1f460f39fb9850a6f41d9e9d5fd78.
-const q01BundleStrataSHA256 = "a7d16ef066e8e4cfb5295c30bd925066e5c7ac68c37e3bf46058b3f6ec4e33d0"
+const q01BundleStrataSHA256 = "9b8d7f16fdd69e6d695ae39c9fb8239300e2463564b2f44bd43fbf7a6d888d4a"
 
 func TestGenericQ01BundleHashOfTheLiveProfileIsPinned(t *testing.T) {
 	reg, err := capability.Q01Registry(capability.Q01Targets{})

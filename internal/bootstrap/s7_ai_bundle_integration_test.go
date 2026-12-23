@@ -31,7 +31,7 @@ import (
 // baseQ01BundleSHA256 is the hash of the generic Q01 bundle with the scripted profile and the
 // default budget: what a generic AI task in flight recorded. internal/ai/execution pins the same value
 // and says when and why it moved.
-const baseQ01BundleSHA256 = "4b3c48538d925b8ada1a0ab2dde79db6cf46cb20d4a2906e9cbdeca8f61851dd"
+const baseQ01BundleSHA256 = "a5ba05211c88bf0296e77421fe93d506ab523442273e6e47c23d5878404f0513"
 
 func apparelRef(t *testing.T, r *execution.Runner) *tskapi.BundleRef {
 	t.Helper()

@@ -37,7 +37,7 @@ const apparelToolsSHA256 = "89dad4c4b604860477618e623015a4c4c39150a3ac9e41dadf77
 // apparelBundleSHA256 is the SHA-256 of the whole apparel bundle with the scripted model profile
 // "scripted-q01-v1" and the default budget: the tool list above, the apparel prompt (Q01 prompt,
 // the plugin's instruction and vocabulary) and the fingerprint of industry.apparel 0.1.0.
-const apparelBundleSHA256 = "595f9f424e39a035274604639ce17342bd9e2e41e21eff06126157ca397389a8"
+const apparelBundleSHA256 = "0a0c84ad29cbdadf7c9e817793d6bf12397a0ebfed8604312df6751543b83990"
 
 func toolsHash(t *testing.T, tools []executionevidence.ToolRef) string {
 	t.Helper()

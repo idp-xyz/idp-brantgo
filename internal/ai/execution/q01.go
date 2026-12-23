@@ -65,8 +65,7 @@ done yet. Never repeat a committed action.
 4. When an arrival changes a quote whose last revision is frozen or approved: read the arrival (source.get) and
    quote.get, call quote.revise from that revision, then quote.save_draft at the row_version quote.revise answered,
    Data being quote.get's draft with only the changed members changed. Save once; leave labels and note alone. When a
-   new price is asked for and no person's instruction states it, revise nothing: stop and say what a person has to
-   decide.
+   new price is asked for and no person's instruction states it, revise nothing and stop.
 5. After people activated the quote and the customer answered: quote.response.record with the business hash from
    quote.get and, as SourceRef, the reply among the arrivals. After the acceptance is verified
    (quote.response.get): order.prepare, then order.review.request (order.get gives the row version).
@@ -83,7 +82,7 @@ starting with a letter or digit, not used before.
 
 A call that needs a person's approval grant makes the task wait; once given, the platform sends it as you made it.
 Never repeat it or invent a grant. When no step is open for you, answer without a tool call: the platform then
-verifies the goal.`
+verifies the goal. Say in one or two sentences what is done and what a person has to decide: the owner reads it.`
 
 // Q01Goals are the goals of the Q01 task profile with their versions.
 func Q01Goals() []string {

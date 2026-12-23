@@ -311,7 +311,7 @@ func (s Service) VerifyTask(ctx context.Context, cmd api.VerifyTask) (api.TaskRe
 			if err != nil {
 				return task.Change{}, err
 			}
-			return t.Verify(n, act)
+			return t.Verify(n, cmd.Note, act)
 		}}
 	return s.perform(ctx, api.CommandVerify, cmd, cmd.TaskID, cmd.IdempotencyKey, "", cmd.Validate(), h)
 }

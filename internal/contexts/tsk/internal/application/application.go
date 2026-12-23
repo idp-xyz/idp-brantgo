@@ -243,7 +243,7 @@ func request(cmd api.Command) (name, key string, args any) {
 		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
 		return api.CommandWait, key, c
 	case api.VerifyTask:
-		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		key, c.IdempotencyKey, c.ExpectedVersion, c.Note = c.IdempotencyKey, "", 0, ""
 		return api.CommandVerify, key, c
 	case api.VerifyGoal:
 		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0

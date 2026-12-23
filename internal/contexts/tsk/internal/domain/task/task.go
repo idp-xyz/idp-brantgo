@@ -509,15 +509,16 @@ func (t *Task) Resume(reason string, arrival *Ref, unsettled int, act Act) (Chan
 }
 
 // Verify moves a running task to verifying (task.verify; system): its required actions have
-// reliable results, so no action may be submitted or unknown (TSK-INV-003).
-func (t *Task) Verify(unsettled int, act Act) (Change, error) {
+// reliable results, so no action may be submitted or unknown (TSK-INV-003). note is what its agent said
+// when it ended its turn.
+func (t *Task) Verify(unsettled int, note string, act Act) (Change, error) {
 	if err := t.admit(CmdVerify, Verifying, act); err != nil {
 		return Change{}, err
 	}
 	if unsettled > 0 {
 		return Change{}, fail(CodeExternalResultUnknown, "/args/task_id", "An action of the task is submitted or unknown")
 	}
-	return t.move(CmdVerify, Verifying, act, "", ""), nil
+	return t.move(CmdVerify, Verifying, act, note, ""), nil
 }
 
 // Verdict is what goal verification found: Outcome satisfied, unsatisfied, unknown or error, and

@@ -153,7 +153,7 @@ func invoke(tk *Task, command Command, s setup, a Act) (Change, error) {
 	case CmdResume:
 		return tk.Resume("handled", &Ref{Kind: SourceEVD, ID: "x"}, 0, a)
 	case CmdVerify:
-		return tk.Verify(0, a)
+		return tk.Verify(0, "", a)
 	case CmdVerifyGoal:
 		v := []string{Satisfied, Unsatisfied, Unknown, Error}[s.variant%4]
 		return tk.VerifyGoal(Verdict{Outcome: v}, 0, a)
@@ -384,7 +384,7 @@ func completed(t *testing.T, mode Mode) *Task {
 	t.Helper()
 	tk := running(t, mode)
 	sys := Act{By: tskSys, Epoch: 1, At: t0}
-	ch, err := tk.Verify(0, sys)
+	ch, err := tk.Verify(0, "", sys)
 	must(t, ch, err)
 	ch, err = tk.VerifyGoal(Verdict{Outcome: Satisfied}, 0, sys)
 	must(t, ch, err)
@@ -407,7 +407,7 @@ func TestNoCommandSetsCompletedButASatisfiedGoalVerification(t *testing.T) {
 		{Outcome: Satisfied, Unmet: []string{"Q01.document"}}} {
 		tk := running(t, ModeAI)
 		sys := Act{By: tskSys, Epoch: 1, At: t0}
-		ch, err := tk.Verify(0, sys)
+		ch, err := tk.Verify(0, "", sys)
 		must(t, ch, err)
 		if _, err = tk.VerifyGoal(v, 0, sys); err != nil || tk.State == Completed || tk.CompletionActor != "" || tk.WaitCond == nil {
 			t.Fatalf("%+v: %v %+v", v, err, tk)
@@ -420,14 +420,14 @@ func TestNoCommandSetsCompletedButASatisfiedGoalVerification(t *testing.T) {
 	// (TSK-INV-003).
 	tk := running(t, ModeAI)
 	sys := Act{By: tskSys, Epoch: 1, At: t0}
-	ch, err := tk.Verify(0, sys)
+	ch, err := tk.Verify(0, "", sys)
 	must(t, ch, err)
 	if _, err = tk.VerifyGoal(Verdict{Outcome: Satisfied}, 1, sys); err != nil || tk.State != WaitingExternal {
 		t.Fatalf("%v %+v", err, tk)
 	}
 	// An unknown outcome is not a pass.
 	tk = running(t, ModeAI)
-	ok(t)(tk.Verify(0, sys))
+	ok(t)(tk.Verify(0, "", sys))
 	if _, err = tk.VerifyGoal(Verdict{Outcome: "done"}, 0, sys); code(err) != kernel.CodeInvalidKnownValue || tk.State != Verifying {
 		t.Fatalf("%v %+v", err, tk)
 	}

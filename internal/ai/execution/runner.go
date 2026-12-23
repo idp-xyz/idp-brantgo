@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"go.idp.xyz/idp-bento-go/application"
@@ -842,7 +843,7 @@ func (t *turn) converse(actions []tskapi.ActionView) error {
 			return err
 		}
 		if len(resp.Message.ToolCalls) == 0 {
-			return t.finish()
+			return t.finish(resp.Message.Content)
 		}
 		messages = append(messages, resp.Message)
 		for _, call := range resp.Message.ToolCalls {
@@ -1352,8 +1353,9 @@ func (t *turn) waitForGrant(c gateway.Call) error {
 
 // finish moves a running task whose model answered without a tool call to verification and has its
 // goal verified against the authoritative records (TSK-INV-001; the model's word completes
-// nothing).
-func (t *turn) finish() error {
+// nothing). What the model said is kept with the transition: when the goal is not reached, the person
+// the task waits for reads there what the agent wants decided.
+func (t *turn) finish(said string) error {
 	if t.view.Lifecycle != tskapi.StateRunning {
 		return nil
 	}
@@ -1361,7 +1363,7 @@ func (t *turn) finish() error {
 		return err
 	}
 	_, err := t.r.Tasks.VerifyTask(t.system, tskapi.VerifyTask{IdempotencyKey: commandKey(t.view, "verify"), TaskID: t.view.TaskID,
-		ExpectedVersion: t.view.TaskVersion})
+		ExpectedVersion: t.view.TaskVersion, Note: note(said)})
 	if rej, ok := kernel.AsRejection(err); ok && rej.Code == tskapi.CodeExternalResultUnknown {
 		t.res.Skipped = "an action is still open; the next turn reconciles it"
 		return nil
@@ -1754,6 +1756,13 @@ func hashJSON(v any) string {
 		return ""
 	}
 	return executionevidence.SHA256Hex(raw)
+}
+
+// note is what an agent said as a transition of the task keeps it: one line of at most MaxReason
+// characters, "" for an answer without words.
+func note(said string) string {
+	words := strings.FieldsFunc(strings.ToValidUTF8(said, ""), func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
+	return bounded(strings.Join(words, " "), tskapi.MaxReason)
 }
 
 func bounded(s string, max int) string {
