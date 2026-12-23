@@ -411,10 +411,14 @@ type IssuedNumberPage struct {
 // references, each once, written <document type>:<business reference>: a code of the catalogue, and everything after
 // the first colon as the context that took the number named the document — its ID (a sales order's and its proforma
 // invoice's the order's, an invoice's and a packing list's their document set's), <quote ID>:<business revision> for a
-// quote, and what TRD makes of both IDs for an order amendment.
+// quote, and what TRD makes of both IDs for an order amendment. A quote named by its ID alone is asked for the number of
+// its newest numbered revision, of the first LastAskedRevision of them: what a page shows of it that knows no revision.
 type DocumentNumberQuery struct {
 	Refs []string
 }
+
+// LastAskedRevision is the last business revision of a quote whose number a DocumentNumberQuery finds by the quote's ID.
+const LastAskedRevision = 99
 
 // Documents returns the documents the query names, in its order, or refuses it: SCHEMA_INVALID at /ref for references
 // that are none, too many, repeated or not of the form, INVALID_KNOWN_VALUE at the reference whose document type the
@@ -441,7 +445,8 @@ func (q DocumentNumberQuery) Documents() ([]NumberedDocument, error) {
 }
 
 // DocumentNumbers is the answer to a DocumentNumberQuery: the numbers the company issued for the asked documents, in the
-// order of document type and business reference. A document that is not in it has no number.
+// order of document type and business reference, each as it was asked: that of a quote named by its ID is the ID. A
+// document that is not in it has no number.
 type DocumentNumbers struct {
 	Numbers []DocumentNumber
 }
