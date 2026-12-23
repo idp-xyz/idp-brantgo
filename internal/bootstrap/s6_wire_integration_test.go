@@ -331,4 +331,15 @@ func TestClaimCreditRefundAndOpenClaimBlocksClose(t *testing.T) {
 			t.Fatalf("%s is settled by %v, want %v", claim, ids, want)
 		}
 	}
+	// Over HTTP both say it as their schemas do, and the lists take the claim.
+	p := documentProbe(t, w.platform, w.tenant, "treasury.1")
+	const at = "/api/brant/v1/stl/"
+	for path, want := range map[[2]string]string{{"credit_notes", "cn.wire"}: "claim.wire", {"fund_records", "refund.wire"}: "claim.refund"} {
+		one := p.get(at+path[0]+"/{id}", at+path[0]+"/"+path[1])
+		remedy, _ := one["remedy"].(map[string]any)
+		page := p.get(at+path[0], at+path[0]+"?claim_id="+want)
+		if rows, _ := page[path[0]].([]any); remedy["claim_id"] != want || len(rows) != 1 {
+			t.Errorf("%s over HTTP settles %v, and the list by the claim has %d", path[1], one["remedy"], len(rows))
+		}
+	}
 }
