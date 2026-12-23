@@ -45,9 +45,9 @@ status; keep the whole output, not the last line.
 **A result that is not "passed" is one of three things**, and each needs a name and a date beside it: repaired and run
 again; accepted, with the reason and until when; or the release waits.
 
-Known on 2026-12-22: step 10 fails. 23 published vulnerabilities are in reach of the processes, most of them in the
-standard library of Go 1.26.5. Go 1.26.12, `golang.org/x/net` v0.64.0, `golang.org/x/text` v0.41.0 and
-`go.opentelemetry.io/otel/trace` v1.47.0 repair all of them; the locked versions were not changed here.
+On 2026-12-22 step 10 found 23 published vulnerabilities in reach of the processes, most of them in the standard library
+of Go 1.26.5. Go 1.26.12, `golang.org/x/net` v0.64.0, `golang.org/x/text` v0.44.0 and `go.opentelemetry.io/otel` v1.47.0
+repaired all of them the same day: the step passes since. New ones are published every month, so it is run for each release.
 
 ## 3. Where the results go
 

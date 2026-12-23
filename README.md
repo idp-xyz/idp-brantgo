@@ -5,7 +5,7 @@
 - Product module: `go.idp.xyz/idp-brant` (candidate; the `go.idp.xyz` vanity host serves `idp-bento-go` and `idp-platform-go`, not this module).
 - Framework module: `go.idp.xyz/idp-bento-go@v0.1.0-rc.2` (release candidate), resolved from its public repository.
 - Platform library: `go.idp.xyz/idp-platform-go@v0.1.0-rc.1` (release candidate), resolved from its public repository. Its `numbering` package forms every document number (owner decision 2026-12-02, unit S7-10); only `internal/contexts/pol/internal/adapters/docnumber` imports it.
-- Go `1.26.5` (`toolchain` directive); PostgreSQL 16.
+- Go `1.26.12` (`toolchain` directive); PostgreSQL 16.
 - Repository: `github.com/idp-xyz/idp-brantgo`, public (moved from the personal account `idpxyz` to the `idp-xyz` organization on 2026-11-11; links under the old name redirect).
 - The master archive (DDD, contracts, plans, gates, ADRs) lives in `docs/` and is published with the repository. `docs/00_START_HERE/00_INDEX.html` is its entry page.
 
