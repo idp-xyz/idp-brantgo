@@ -100,7 +100,9 @@ func (s stopExecutor) TaskActions(ctx context.Context, taskID string) ([]tskapi.
 }
 
 // stopModel is a model service whose answer comes after the runner was told to stop: it stops the
-// runner, then answers as its port does (a reply, or the error err).
+// runner, then answers as its port does (a reply, or the error err). The stop also cuts the call, on a
+// goroutine of its own; this answer was on its way already, so the port does not see the cut. A call
+// the stop does cut is TestAgentRunnerStoppedDuringAModelCallCutsItAndEndsTheTurn.
 type stopModel struct {
 	model.Port
 	stop context.CancelFunc
@@ -112,7 +114,7 @@ func (m stopModel) Complete(ctx context.Context, req model.Request) (model.Respo
 	if m.err != nil {
 		return model.Response{}, m.err
 	}
-	return m.Port.Complete(ctx, req)
+	return m.Port.Complete(context.WithoutCancel(ctx), req)
 }
 
 // stoppedTurn takes one turn of r on task with a context the injected stop ends.
