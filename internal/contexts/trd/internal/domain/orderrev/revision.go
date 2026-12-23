@@ -23,6 +23,10 @@ const (
 	// SlotMultiOrder is the conversion slot of order.prepare_partial (TRD-INV-024). It is not a
 	// quote_conversion_slot row.
 	SlotMultiOrder = "multi_order"
+	// OpeningContract is revision 1 of an opening order (order.opening.record; opening.go), which
+	// converts no quote, and SlotOpening what stands in its place of a conversion slot.
+	OpeningContract = "brant.opening-order-snapshot/0.1.0"
+	SlotOpening     = "opening"
 )
 
 // Scope is the tenant and company an order belongs to.
@@ -117,9 +121,10 @@ type Amounts struct {
 }
 
 // Revision is an order revision (UL TRD-OrderRevision) as the rules see it, the same for revision 1
-// (FromSnapshot) and every later one (Parse, Next). Hash is the order hash, the SHA-256 of Document,
-// the bytes stored for the revision: the snapshot for revision 1, the canonical
-// brant.order-revision/0.1.0 document for the others. Contract says which.
+// (FromSnapshot; Open and ParseOpening of an opening order) and every later one (Parse, Next). Hash is
+// the order hash, the SHA-256 of Document, the bytes stored for the revision: the snapshot for
+// revision 1, the canonical brant.order-revision/0.1.0 document for the others. Contract says which.
+// A revision names either its Source or, of an opening order, its Opening, never both.
 type Revision struct {
 	Contract  string               `json:"revision_contract"`
 	Scope     Scope                `json:"scope"`
@@ -127,7 +132,8 @@ type Revision struct {
 	Number    int64                `json:"order_revision"`
 	Previous  *Link                `json:"previous,omitempty"`
 	Amendment *AmendmentRef        `json:"amendment,omitempty"`
-	Source    Source               `json:"source"`
+	Source    Source               `json:"source,omitzero"`
+	Opening   *Opening             `json:"opening,omitempty"`
 	Parties   quote.PartySnapshots `json:"parties"`
 	Customer  quote.PartyRef       `json:"customer_ref"`
 	Contact   quote.ContactRef     `json:"contact_ref"`
@@ -339,6 +345,9 @@ func Parse(doc []byte, hash string) (*Revision, error) {
 	if r.Contract != RevisionContract || r.Number < 2 || r.Previous == nil || r.Previous.Revision != r.Number-1 || r.Amendment == nil {
 		return unfit("The order revision is not a later revision of an order")
 	}
+	if (r.Source == Source{}) != (r.Opening != nil) {
+		return unfit("The order revision names a source or an opening order, one of them")
+	}
 	if why := checkSeal(&r); why != "" {
 		return unfit("The order revision " + why)
 	}
@@ -350,7 +359,8 @@ func Parse(doc []byte, hash string) (*Revision, error) {
 	return &r, nil
 }
 
-// encode returns the canonical document of revision r (a later revision) and its SHA-256.
+// encode returns the canonical document of revision r (a later revision, or an opening order's first) and
+// its SHA-256.
 func encode(r *Revision) ([]byte, string, error) {
 	tree, err := quote.TreeOf(r)
 	if err != nil {

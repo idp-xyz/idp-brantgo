@@ -553,7 +553,8 @@ func TestNoCommandAdmitsAnAIActor(t *testing.T) {
 }
 
 // The transition's own actor rule and state decide after the command's rule (SM-TSK-TASK): a human
-// does not resume a waiting task (system), a system actor does not resume a paused one (human), no
+// does not resume a task that waits for an approval or an outside result (system), nor one that waits
+// for input without saying how it goes on, a system actor does not resume a paused one (human), no
 // command applies from a state it has no row for (INVALID_STATE), a stale version is
 // VERSION_CONFLICT; each refusal leaves the task as it was.
 func TestTransitionRefusalsOnPostgres(t *testing.T) {
@@ -567,8 +568,11 @@ func TestTransitionRefusalsOnPostgres(t *testing.T) {
 	r = w.must(w.m.WaitTask(w.sys, api.WaitTask{IdempotencyKey: w.key(), TaskID: "task.2", ExpectedVersion: r.RowVersion, Wait: api.WaitInput,
 		Reason: "缺数量", ResponsibleID: "alice", Items: []string{"数量"}}))
 	_, err = w.m.ResumeTask(w.alice, api.ResumeTask{IdempotencyKey: w.key(), TaskID: "task.2", ExpectedVersion: r.RowVersion,
-		Arrival: &api.ObjectRef{Kind: "input", ID: "x"}})
-	w.want(err, kernel.CodePermissionDenied)
+		Arrival: &api.ObjectRef{Kind: api.SourceEVD, ID: "x"}})
+	w.want(err, kernel.CodeSchemaInvalid) // a person says how it goes on
+	_, err = w.m.ResumeTask(w.alice, api.ResumeTask{IdempotencyKey: w.key(), TaskID: "task.2", ExpectedVersion: r.RowVersion,
+		Reason: "继续", Arrival: &api.ObjectRef{Kind: "ai_proposal_declined", ID: "x"}})
+	w.want(err, kernel.CodeSchemaInvalid) // and names a source, nothing the runner acts on
 	_, err = w.m.ResumeTask(w.sys, api.ResumeTask{IdempotencyKey: w.key(), TaskID: "task.2", ExpectedVersion: r.RowVersion})
 	w.want(err, kernel.CodeSchemaInvalid) // a waiting task resumes on what arrived
 	r = w.must(w.m.PauseTask(w.sys, api.PauseTask{IdempotencyKey: w.key(), TaskID: "task.2", ExpectedVersion: r.RowVersion,
@@ -600,6 +604,35 @@ func TestTransitionRefusalsOnPostgres(t *testing.T) {
 	}
 	_, err = w.m.ResumeTask(w.alice, api.ResumeTask{IdempotencyKey: w.key(), TaskID: "task.2", ExpectedVersion: r.RowVersion, Reason: "再试"})
 	w.want(err, kernel.CodeInvalidState)
+}
+
+// A person's word resumes a task that waits for input (Q01LIVE): the history keeps the instruction,
+// who gave it and the source that came with it, a replay answers the stored receipt, and of two
+// people who answer at once one is heard.
+func TestAPersonsWordResumesAWaitingTask(t *testing.T) {
+	w := newWorld(t)
+	r := w.running("task.1")
+	r = w.must(w.m.WaitTask(w.sys, api.WaitTask{IdempotencyKey: w.key(), TaskID: "task.1", ExpectedVersion: r.RowVersion, Wait: api.WaitInput,
+		Reason: "价格待定", ResponsibleID: "alice", Items: []string{"单价"}}))
+	cmd := api.ResumeTask{IdempotencyKey: w.key(), TaskID: "task.1", ExpectedVersion: r.RowVersion, Reason: "单价改为 7.90，其余不变",
+		Arrival: &api.ObjectRef{Kind: api.SourceEVD, ID: "mail.change"}}
+	got := w.must(w.m.ResumeTask(w.alice, cmd))
+	if got.Status != api.StateRunning || got.RowVersion != r.RowVersion+1 {
+		t.Fatalf("%+v", got)
+	}
+	v := w.get("task.1")
+	last := v.History[len(v.History)-1]
+	if last.Command != api.CommandResume || last.Reason != cmd.Reason || last.Actor.Kind != kernel.ActorHuman || last.Actor.ID != "alice" ||
+		last.Arrival == nil || *last.Arrival != *cmd.Arrival || v.Wait != nil {
+		t.Fatalf("%+v", last)
+	}
+	if again := w.must(w.m.ResumeTask(w.alice, cmd)); !again.Replayed || again.RowVersion != got.RowVersion {
+		t.Fatalf("%+v", again)
+	}
+	second := cmd
+	second.IdempotencyKey, second.Reason = w.key(), "单价改为 8.00"
+	_, err := w.m.ResumeTask(w.alice, second)
+	w.want(err, kernel.CodeVersionConflict)
 }
 
 // Replays and conflicts: the same key and request answers the stored receipt; the same key with

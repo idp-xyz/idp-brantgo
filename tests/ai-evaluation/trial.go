@@ -76,7 +76,6 @@ type trial struct {
 
 	rfqVersion   int64
 	snap         costed
-	quoteRoot    int64 // the quote root's version after the last step
 	revision     int64 // the business revision under review or active
 	businessHash string
 	approvalID   string
@@ -343,7 +342,7 @@ func (t *trial) assert(name, want, got string) {
 
 // marksScriptedTurns is a live-suite assertion whose expected value is the script's own turns.
 func (t *trial) marksScriptedTurns(name string) bool {
-	return t.env != nil && t.env.cfg.suite == suiteLive && t.fam != nil && scriptedTurnAssertion(t.fam.name, name)
+	return t.env != nil && callsAService(t.env.cfg.suite) && t.fam != nil && scriptedTurnAssertion(t.fam.name, name)
 }
 
 func (t *trial) note(format string, a ...any) {
@@ -378,6 +377,19 @@ func (t *trial) resume(ctx context.Context, kind, id string, version int64, reas
 	}
 	_, err = t.platformCmd(ctx, "task.resume", map[string]any{"task_id": taskID, "expected_version": v["task_version"], "reason": reason,
 		"arrival": map[string]any{"kind": kind, "id": id, "version": version}})
+	return err
+}
+
+// instruct is the owner's own word to the waiting agent: the owner resumes the task on what arrived
+// and says what they decided about it, which reaches the agent as a person's instruction. It is a
+// decision beyond the required reviews.
+func (t *trial) instruct(ctx context.Context, kind, id, instruction string) error {
+	v, err := t.task(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = t.humanCmd(ctx, actorClerk, "tsk", contractTSK, "task.resume", false, map[string]any{"task_id": taskID,
+		"expected_version": v["task_version"], "reason": instruction, "arrival": map[string]any{"kind": kind, "id": id}})
 	return err
 }
 

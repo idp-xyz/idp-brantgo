@@ -291,6 +291,7 @@ func New(cfg Config) (http.Handler, error) {
 	}
 	mux.Handle("POST /api/brant/v1/{bc}/commands/{command}", s.authenticated(s.command))
 	mux.Handle("POST /api/brant/v1/{bc}/commands/{command}/reconcile", s.authenticated(s.reconcile))
+	mux.Handle("POST /api/brant/v1/{bc}/commands/{command}/check", s.authenticated(s.check))
 	mux.Handle("GET "+auditPath, s.authenticated(s.audit))
 	mux.Handle("GET "+companyAuditPath, s.authenticated(s.companyAudit))
 	if cfg.Own != nil {

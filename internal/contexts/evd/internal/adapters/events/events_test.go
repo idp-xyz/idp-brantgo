@@ -127,6 +127,8 @@ func TestFormalEventsNameTheSealedDocument(t *testing.T) {
 		Size: 120}
 	pi := order
 	pi.Kind = file.FormalProformaInvoice
+	opening := order // brought in from an old system: no quote
+	opening.QuoteID, opening.BusinessRevision, opening.BusinessHash = "", 0, ""
 	for _, c := range []struct {
 		env  eventing.Envelope
 		want file.Formal
@@ -135,6 +137,8 @@ func TestFormalEventsNameTheSealedDocument(t *testing.T) {
 		{envelope(trdapi.EventQuoteReplaced, nil), replaced},
 		{envelope(trdapi.EventOrderDocumentGenerated, nil), order},
 		{envelope(trdapi.EventOrderDocumentGenerated, map[string]any{"document_kind": "proforma_invoice"}), pi},
+		{envelope(trdapi.EventOrderDocumentGenerated, map[string]any{"origin": "opening", "old_number": "SO-17", "quote_id": nil, "business_revision": nil,
+			"business_hash": nil}), opening},
 	} {
 		got, err := FormalEventOf(c.env)
 		if err != nil || got != (application.FormalEvent{EventID: "evt-1", EventType: string(c.env.Type), Sealed: c.want}) {
@@ -167,6 +171,7 @@ func TestMalformedFormalEventsAreRefused(t *testing.T) {
 		"order of another root":     envelope(trdapi.EventOrderDocumentGenerated, map[string]any{"order_id": "order.2"}),
 		"order event of a quote":    envelope(trdapi.EventOrderDocumentGenerated, map[string]any{"aggregate_type": "QuoteRoot"}),
 		"order without quote":       envelope(trdapi.EventOrderDocumentGenerated, map[string]any{"quote_id": nil}),
+		"opening order of a quote":  envelope(trdapi.EventOrderDocumentGenerated, map[string]any{"origin": "opening"}),
 		"unknown document kind":     envelope(trdapi.EventOrderDocumentGenerated, map[string]any{"document_kind": "invoice"}),
 		"no document revision":      envelope(trdapi.EventOrderDocumentGenerated, map[string]any{"document_order_revision": nil}),
 		"document hash malformed":   envelope(trdapi.EventOrderDocumentGenerated, map[string]any{"document_order_hash": "x"}),

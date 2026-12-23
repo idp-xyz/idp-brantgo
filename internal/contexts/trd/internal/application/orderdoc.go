@@ -34,7 +34,8 @@ import (
 //  2. reads what the document prints that the order revision names by reference only
 //     (orderDocumentFacts: PTY's customer and contact names, CAT's item names, POL's currency and
 //     trade terms at the revisions the order binds) and the POL template and number sequence the
-//     command names, which must be in force;
+//     command names, which must be in force, and for a document that says where to pay the company's
+//     account in the order's currency (POL ReceivingAccount v1: the one the template names);
 //  3. prepares the document (orderdoc.Prepare: everything but the number, the size included), with
 //     the legal terms the order revision carries from its source quote (never POL's current ones);
 //  4. has POL issue the number for the order (number.issue as the acting actor, NumberIssue v1,
@@ -46,7 +47,8 @@ import (
 // In the transaction: the quote root FOR UPDATE, the order FOR UPDATE (orderCommand), the authority
 // guard row FOR SHARE (the ledger's Authorize); visibility, the object control and CheckDocument on
 // the locked order (ORDER_DOCUMENT_STALE when an amendment moved it since); POL's ConfigGuard of the
-// template and the sequence at the content hashes read before (REFERENCE_STALE when they moved);
+// template, the sequence and the bank account printed at the content hashes read before
+// (REFERENCE_STALE when they moved);
 // the document rendered with the number (Plan.Generate); the binding, bytes and commit evidence
 // (Order.AddDocument), then the ledger's action result, audit entry and OrderDocumentGenerated. The
 // order's row version does not move.
@@ -68,7 +70,7 @@ func documentNumberKey(key string) string {
 type documentInputs struct {
 	plan   *orderdoc.Plan
 	number string
-	guards amendmentInputs // the template and the sequence, for ConfigGuard in the transaction
+	guards amendmentInputs // the template, the sequence and the bank account, for ConfigGuard in the transaction
 }
 
 // GenerateOrderDocument renders and binds an S/C or PI of the order's current revision
@@ -88,7 +90,7 @@ func (s Service) GenerateOrderDocument(ctx context.Context, cmd api.GenerateOrde
 			if x.o == nil {
 				return kernel.Reject(kernel.CodeNotFound, "/args/order_id", "")
 			}
-			if x.q, err = postgres.LoadQuote(ctx, exec, scope(ctx), x.o.Source.QuoteID, postgres.NoLock); err != nil {
+			if x.q, err = postgres.LoadOrderRoot(ctx, exec, scope(ctx), x.o.RootID(), postgres.NoLock); err != nil {
 				return err
 			}
 			if err = x.admit(ctx, exec, d, "/args/order_id"); err != nil {
@@ -185,7 +187,8 @@ func (s Service) GenerateOrderDocument(ctx context.Context, cmd api.GenerateOrde
 // and the contact's at the bound row version (audited reads, pty.read), from CAT each SKU's name at
 // the bound specification revision (audited, cat.read), from POL the currency and the trade terms at
 // the revisions r binds, whatever their state now — and the template and number sequence cmd names,
-// which must be in force at instant at; those two go into guards for ConfigGuard in the transaction.
+// which must be in force at instant at; those two go into guards for ConfigGuard in the transaction,
+// with the receiving account of a document that prints one.
 // Unknown or hidden records are REFERENCE_INVALID, a contact moved on REFERENCE_STALE, at the order's
 // path; the template's and sequence's refusals at the command's.
 func (s Service) orderDocumentFacts(ctx context.Context, r *orderrev.Revision, cmd api.GenerateOrderDocument, guards *amendmentInputs,
@@ -262,6 +265,16 @@ func (s Service) orderDocumentFacts(ctx context.Context, r *orderrev.Revision, c
 	}
 	f.TradeTerms = orderdoc.TradeTerms{Ref: r.Terms.TradeTerms, Incoterm: tt.Incoterm, Edition: tt.Edition, ResponsibilityNote: tt.ResponsibilityNote,
 		NamedPlace: tt.NamedPlace}
+	if orderdoc.PrintsAccount(r, t) {
+		a, err := s.Upstream.Configs.ReceivingAccount(ctx, polapi.ReceivingAccountQuery{Template: polRef(template), Currency: r.Currency.ID, At: at})
+		if err != nil {
+			return t, f, moved(err, "/template", "/args/template_ref")
+		}
+		guards.configs = append(guards.configs, adopted{ref: a.Ref, hash: a.ContentHash, path: "/args/template_ref/bank_account"})
+		f.Bank = &orderdoc.BankAccount{Ref: quote.Ref{Kind: a.Ref.Kind, ID: a.Ref.ConfigID, Revision: a.Ref.Revision}, HolderName: a.HolderName,
+			BankName: a.BankName, BankAddress: a.BankAddress, BIC: a.BIC, AccountNumber: a.AccountNumber, Currency: a.Currency,
+			IntermediaryBankName: a.IntermediaryBankName, IntermediaryBIC: a.IntermediaryBIC}
+	}
 	return t, f, nil
 }
 
@@ -386,7 +399,7 @@ func (s Service) GetOrderDocument(ctx context.Context, orderID string, rev int64
 		if o == nil {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
-		root, err := postgres.LoadRoot(ctx, exec, scope(ctx), o.Source.QuoteID)
+		root, err := postgres.LoadRoot(ctx, exec, scope(ctx), o.RootID())
 		if err != nil {
 			return err
 		}

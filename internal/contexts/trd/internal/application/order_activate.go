@@ -232,7 +232,7 @@ func (s Service) orderUpstream(ctx context.Context, exec bentopg.Executor, h *or
 		o := OrderRevisionRef{OrderID: h.o.ID, OrderRevision: h.o.OrderRevision, OrderHash: h.o.OrderHash}
 		g.afterCAT = func() error { return found.record(s.compliance(ctx, exec, o, now, path)) }
 		g.afterPTY = func() error {
-			if err := s.screen(ctx, exec, g.data, now, &found); err != nil {
+			if err := s.screen(ctx, exec, g.data, "/data", now, &found); err != nil {
 				return err
 			}
 			return found.record(s.credit(ctx, exec, o, need, nil, rev.Currency.ID, now, path))
@@ -288,16 +288,16 @@ func (s Service) orderUpstream(ctx context.Context, exec bentopg.Executor, h *or
 // screen runs PTY's PartyScreeningGuard v1 at now on every party revision data binds — the customer
 // and the parties of its addresses (buyer, payer, consignee; TRD-INV-021) — in party ID order,
 // keeping the first party not screened clear in found.refusal (PARTY_SCREENING_NOT_CLEAR, unless
-// trade compliance refused before it) and the conclusions in its entries. A refusal is never a
-// risk: no order approval overrides it.
-func (s Service) screen(ctx context.Context, exec bentopg.Executor, d quote.Data, now time.Time, found *upstreamFound) error {
+// trade compliance refused before it) and the conclusions in its entries. prefix is where data is in
+// the order's document. A refusal is never a risk: no order approval overrides it.
+func (s Service) screen(ctx context.Context, exec bentopg.Executor, d quote.Data, prefix string, now time.Time, found *upstreamFound) error {
 	parties := map[string]string{}
 	if d.Customer != nil {
-		parties[d.Customer.PartyID] = "/data/customer_ref"
+		parties[d.Customer.PartyID] = prefix + "/customer_ref"
 	}
 	for i, a := range d.Addresses {
 		if _, ok := parties[a.PartyID]; !ok {
-			parties[a.PartyID] = index("/data/customer_address_refs", i)
+			parties[a.PartyID] = index(prefix+"/customer_address_refs", i)
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(parties)) {
@@ -334,6 +334,9 @@ type activation struct {
 func (s Service) admitActivation(ctx context.Context, exec bentopg.Executor, h *orderCommand, expected int64, reviewID string, fx salesFX,
 	now time.Time, upstream bool) (activation, error) {
 	var in activation
+	if err := h.o.ConvertsQuote(); err != nil {
+		return in, err
+	}
 	if err := h.o.CheckDraft(); err != nil {
 		return in, err
 	}
@@ -423,7 +426,7 @@ func (s Service) ActivateOrder(ctx context.Context, cmd api.ActivateOrder) (api.
 				return err
 			}
 			if quoteID != "" {
-				if x.q, err = postgres.LoadQuote(ctx, exec, scope(ctx), quoteID, postgres.NoLock); err != nil {
+				if x.q, err = postgres.LoadOrderRoot(ctx, exec, scope(ctx), quoteID, postgres.NoLock); err != nil {
 					return err
 				}
 				if x.o, err = postgres.LoadOrder(ctx, exec, scope(ctx), cmd.OrderID, postgres.NoLock); err != nil {
@@ -481,12 +484,18 @@ func (s Service) ActivateOrder(ctx context.Context, cmd api.ActivateOrder) (api.
 // in force for orders, several, the rule exhausted — is then the check's answer. If POL does not
 // let the caller ask, that rejection is the answer: the check never calls an order activatable it
 // could not ask about.
+//
+// Of an opening order it says what order.opening.decide would find on approving it (checkOpening).
 func (s Service) CheckOrder(ctx context.Context, orderID, reviewID string) (api.OrderCheck, error) {
 	fx, err := s.orderFX(ctx, orderID)
 	if _, refused := kernel.AsRejection(err); err != nil && !refused {
 		return api.OrderCheck{}, err
 	}
 	industry, err := s.orderIndustryOf(ctx, orderID)
+	if _, refused := kernel.AsRejection(err); err != nil && !refused {
+		return api.OrderCheck{}, err
+	}
+	contact, err := s.openingContact(ctx, orderID)
 	if _, refused := kernel.AsRejection(err); err != nil && !refused {
 		return api.OrderCheck{}, err
 	}
@@ -497,7 +506,7 @@ func (s Service) CheckOrder(ctx context.Context, orderID, reviewID string) (api.
 		if err != nil {
 			return err
 		}
-		if h.q, err = postgres.LoadQuote(ctx, exec, scope(ctx), quoteID, postgres.NoLock); err != nil {
+		if h.q, err = postgres.LoadOrderRoot(ctx, exec, scope(ctx), quoteID, postgres.NoLock); err != nil {
 			return err
 		}
 		if h.o, err = postgres.LoadOrder(ctx, exec, scope(ctx), orderID, postgres.NoLock); err != nil {
@@ -509,6 +518,9 @@ func (s Service) CheckOrder(ctx context.Context, orderID, reviewID string) (api.
 		now := kernel.Instant(s.Clock.Now())
 		v = api.OrderCheck{OrderID: h.o.ID, Status: string(h.o.Status), RowVersion: h.o.RowVersion, OrderHash: h.o.OrderHash, ReviewID: reviewID,
 			CheckedAt: now}
+		if h.o.Old != nil {
+			return s.checkOpening(ctx, exec, h, reviewID, contact, now, &v)
+		}
 		in, err := s.admitActivation(ctx, exec, h, 0, reviewID, fx, now, true)
 		v.Risks, v.Unchecked = apiRisks(in.upstream.risks), in.upstream.unchecked
 		if err == nil && in.review != nil {

@@ -6,8 +6,8 @@
 // replacement), its withdrawal and cancellation, risk holds and the conversion slot; then the
 // customer's responses to an active formal revision, their verification into acceptances that form
 // the contract when they arrived in time, and the acceptances' effectivity ledger; then the sales
-// order an accepted revision converts into, its review and activation (ActiveOrderRef v1 for PUR),
-// its amendments and end, and the S/C and PI of its revisions with their signed copies; and, for
+// order an accepted revision converts into, or an open order of an old system brought in as an opening
+// order (F11), its review and activation (ActiveOrderRef v1 for PUR), its amendments and end, and the S/C and PI of its revisions with their signed copies; and, for
 // STL, CNX and FUL, OrderCommercialSnapshot v1 of drafts and active orders (OrderSnapshotLookups)
 // and, since S5R-D35, OrderRevisionRef v1 of any committed revision (OrderRevisionLookups).
 // Since S5 an order activates only on a clear trade compliance conclusion of CNX and, when its
@@ -63,6 +63,7 @@ var (
 	_ api.GoalQueries           = (*Module)(nil)
 	_ api.PriceProposalQueries  = (*Module)(nil)
 	_ api.OrderRequestChecks    = (*Module)(nil)
+	_ api.OpeningOrderChecks    = (*Module)(nil)
 )
 
 // Upstream are the lookups of TRD's upstream contexts: EVD (SourceRef v1, R16), PTY (PartyRef,

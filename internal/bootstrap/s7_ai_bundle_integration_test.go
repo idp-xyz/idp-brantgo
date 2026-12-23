@@ -29,9 +29,9 @@ import (
 // unit s7-04-ai; ADR-BR-EXT-006; apparel design 7.1, 7.2; CT14).
 
 // baseQ01BundleSHA256 is the hash of the generic Q01 bundle with the scripted profile and the
-// default budget as it was on the tree before S7-04 (base 8005df9): what a generic AI task in
-// flight recorded. internal/ai/execution pins the same value.
-const baseQ01BundleSHA256 = "145cf2ae0bfa319c568745adfdb43f49fd849f56432ee307da32dc5776251c21"
+// default budget: what a generic AI task in flight recorded. internal/ai/execution pins the same value
+// and says when and why it moved.
+const baseQ01BundleSHA256 = "a5ba05211c88bf0296e77421fe93d506ab523442273e6e47c23d5878404f0513"
 
 func apparelRef(t *testing.T, r *execution.Runner) *tskapi.BundleRef {
 	t.Helper()
@@ -77,7 +77,7 @@ func TestAnApparelTaskStopsWhenThePluginIsNotTheOneItStartedUnderAPPT09(t *testi
 	m := model.NewScripted("scripted-q01-v1", done("一"), done("二"), done("三"))
 	r := w.runner(m)
 	if got := r.Ref(); got.BundleID != "q01.agent" || got.SHA256 != baseQ01BundleSHA256 {
-		t.Fatalf("the generic bundle is %s %s, the tree before S7-04 had %s", got.BundleID, got.SHA256, baseQ01BundleSHA256)
+		t.Fatalf("the generic bundle is %s %s, pinned %s", got.BundleID, got.SHA256, baseQ01BundleSHA256)
 	}
 	old := apparelRef(t, r)
 	if old.BundleID != "q01.agent.apparel" || old.SHA256 == baseQ01BundleSHA256 {

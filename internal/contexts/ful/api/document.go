@@ -18,7 +18,8 @@ import (
 //
 //	shipment_document.prepare        human or AI (documentation): a new draft version of one kind.
 //	                                 expected_version is the set's row version (0 creates the set,
-//	                                 one per shipment). A CI or PL is rendered by shipment-text/0.1.0
+//	                                 one per shipment). A CI or PL is rendered by its templates' renderer,
+//	                                 shipment-text/0.1.0 or, for a CI that says where to pay, 0.2.0,
 //	                                 from 1–2 POL shipment_document_template revisions of its kind in
 //	                                 distinct languages (en, zh-CN: one language-neutral content, so
 //	                                 amounts, currency, names and terms correspond, CN-AT17), the
@@ -30,8 +31,14 @@ import (
 //	                                 (TRD OrderRevisionRef v1, S5R-D35): its trade and payment terms
 //	                                 and its lines' prices — with the price basis quantity and discount
 //	                                 ratio when they are not 1 and 0 — while the prices the shipment
-//	                                 keeps stay the reconciliation value; the PL's packages are the
-//	                                 shipment's actual packing unless stated (the factory's list,
+//	                                 keeps stay the reconciliation value. One of shipment-text/0.2.0
+//	                                 prints the company's bank account in the order's currency, of those its
+//	                                 templates name, whole and as it is in force now, unless every payment
+//	                                 stage is a letter of credit or a collection, when it says that no
+//	                                 transfer is asked for; no such account in force, or two for the two
+//	                                 languages, is REFERENCE_INVALID at /args/templates/<i> before a number
+//	                                 is issued, and a later revision of the account changes no version. The PL's
+//	                                 packages are the shipment's actual packing unless stated (the factory's list,
 //	                                 say). The particulars — consignee (default: the order's consignee
 //	                                 address, else the buyer), notify (default: the notify party the
 //	                                 order revision binds, S5R-D40), marks, ports (default: the booking's)
@@ -44,8 +51,9 @@ import (
 //	                                 or acknowledged with a reason (SHIPMENT_DOCUMENTS_UNRECONCILED,
 //	                                 BT12) — an earlier issue's acknowledgement of the very same
 //	                                 difference is carried; the templates, number sequences and seller profiles of the
-//	                                 drafts are re-checked in force by POL's ConfigGuard at the content
-//	                                 hashes they were rendered from. Before its transaction CNX is asked
+//	                                 drafts, and the bank accounts they print, are re-checked in force by
+//	                                 POL's ConfigGuard at the content hashes they were rendered from. Before
+//	                                 its transaction CNX is asked
 //	                                 again whether the certificate result a CO draft names applies to
 //	                                 the shipment now (S5R-D12): expired, no longer covering or
 //	                                 superseded is a required difference (never acknowledged). The
@@ -97,8 +105,10 @@ const (
 	DocumentSuperseded = "superseded"
 	StatusSigned       = "signed"
 
-	// The renderer of CIs and PLs, its languages and the POL kinds a rendering names.
+	// The renderers of CIs and PLs, their languages and the POL kinds a rendering names. 0.2.0 renders
+	// a CI that says where to pay.
 	ShipmentRendererVersion      = "shipment-text/0.1.0"
+	ShipmentRendererVersion020   = "shipment-text/0.2.0"
 	LanguageEn                   = "en"
 	LanguageZhCN                 = "zh-CN"
 	KindShipmentDocumentTemplate = "shipment_document_template"
@@ -131,7 +141,7 @@ func DocumentKind(s string) bool {
 // Rendered reports whether FUL renders documents of kind s (a CI or a PL).
 func Rendered(s string) bool { return s == DocumentCommercialInvoice || s == DocumentPackingList }
 
-// Language reports whether s is a language shipment-text/0.1.0 has a layout for.
+// Language reports whether s is a language the renderers of CIs and PLs have a layout for.
 func Language(s string) bool { return s == LanguageEn || s == LanguageZhCN }
 
 // ConfigRef names a POL configuration revision (ConfigRef v1): {kind, id, revision}.

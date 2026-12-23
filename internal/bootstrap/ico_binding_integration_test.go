@@ -222,7 +222,7 @@ func TestDocumentsAreBoundAsTheInternalOrderSaysAndWatched(t *testing.T) {
 			[]string{"counterparty: the internal order says customer.1, the document customer.2"}},
 		{"another SKU", func(f *trdapi.OrderSnapshotFact) { f.Lines[0].Sku.SkuID = "ST01.blue.S" },
 			[]string{"line L1, sku: the internal order says ST01.red.S, the document ST01.blue.S"}},
-		{"another currency", func(f *trdapi.OrderSnapshotFact) { f.AnalysisFX.OrderCurrency = "EUR" }, []string{"currency: the internal order says USD, the document EUR"}},
+		{"another currency", func(f *trdapi.OrderSnapshotFact) { f.CurrencyRef.ID = "EUR" }, []string{"currency: the internal order says USD, the document EUR"}},
 		{"a discount", func(f *trdapi.OrderSnapshotFact) { f.Lines[0].DiscountRatio = "0.5" }, []string{"line L1, unit_price: the internal order says 6.843, the document 3.4215"}},
 	} {
 		orders.change = c.change

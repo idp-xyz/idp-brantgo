@@ -91,7 +91,7 @@ func orderOf(f trdapi.OrderSnapshotFact) application.Order {
 	o := application.Order{Binding: application.OrderBinding{OrderID: f.Binding.OrderID, OrderRevision: f.Binding.OrderRevision,
 		OrderHash: f.Binding.OrderHash}, Status: f.Status, Code: f.Code, CustomerID: f.CustomerRef.PartyID,
 		Currency: application.CurrencyRef{ID: f.CurrencyRef.ID, Revision: f.CurrencyRef.Revision}, CreditPortionMinor: f.CreditPortionMinor,
-		OverShipmentAllowanceMinor: f.OverShipmentAllowanceMinor, Ended: f.Ended, NetMinor: f.NetMinor, Incoterm: f.TradeTerms.Incoterm,
+		OverShipmentAllowanceMinor: f.OverShipmentAllowanceMinor, Ended: f.Ended, NetMinor: f.NetMinor, Incoterm: f.TradeTerms.Incoterm, OldNumber: f.OldNumber,
 		NamedPlace: f.TradeTerms.NamedPlace.ID, Delivery: application.OrderDelivery{Milestone: f.Delivery.Milestone, Date: f.Delivery.Date,
 			Days: f.Delivery.Days, DayBasis: f.Delivery.DayBasis}}
 	o.Stages = stagesOf(f.Stages)

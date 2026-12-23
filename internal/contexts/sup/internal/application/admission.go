@@ -402,10 +402,12 @@ func (j judge) offer(o *api.SupplierOffer, w own) error {
 }
 
 // terms judges purchase terms (T02 §5 可复用条件, §13.8; A46): formed from a verified offer revision
-// of the same supplier; of dependent validity only while that revision is in force.
+// of the same supplier; of dependent validity only while that revision is in force. Terms of
+// independent validity may state no offer: they are the agreement their evidence is (sup/000006), and
+// answer no RFQ line, so an MOQ of theirs is per SKU.
 func (j judge) terms(t *api.PurchaseTerms, w own) error {
 	if j.seal {
-		if err := complete(field{t.Supplier == nil, data + "/supplier"}, field{t.SourceOfferRef == nil, data + "/source_offer_ref"},
+		if err := complete(field{t.Supplier == nil, data + "/supplier"}, field{t.SourceOfferRef == nil && t.ValidityMode != api.ValidityIndependent, data + "/source_offer_ref"},
 			field{t.ValidityMode == "", data + "/validity_mode"}, field{t.ValidFrom == "", data + "/valid_from"},
 			field{t.ValidUntil == "", data + "/valid_until"}, field{len(t.Lines) == 0, data + "/lines"},
 			field{len(t.Evidence) == 0, data + "/evidence"}); err != nil {
@@ -451,7 +453,11 @@ func (j judge) terms(t *api.PurchaseTerms, w own) error {
 	if !j.seal {
 		return nil
 	}
-	return j.conditions(t.Lines, data+"/lines", w.sourceContent.RfqLineIDs, t.Supplier.PartyID)
+	var answered []string
+	if w.sourceContent != nil {
+		answered = w.sourceContent.RfqLineIDs
+	}
+	return j.conditions(t.Lines, data+"/lines", answered, t.Supplier.PartyID)
 }
 
 // logistics judges a logistics offer (T02 §6, §13.1): exactly the verified service role's service,

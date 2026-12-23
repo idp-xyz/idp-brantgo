@@ -200,6 +200,7 @@ var orderCodes = map[string]kernel.Category{
 	CodeReviewerNotIndependent:   kernel.CategoryInvalid,
 	CodeOrderRiskUnacknowledged:  kernel.CategoryConflict,
 	CodeOrderNotActive:           kernel.CategoryInvalid,
+	CodeOpeningOrderDuplicate:    kernel.CategoryConflict,
 }
 
 // PrepareOrder converts formal revision BusinessRevision of quote QuoteID, at BusinessHash, accepted
@@ -392,7 +393,7 @@ func (c PreparePartialOrder) Validate() error {
 			return schema(p + "/amount_minor")
 		}
 	}
-	if len(c.PaymentPlan) > 20 {
+	if len(c.PaymentPlan) > maxPaymentStages {
 		return schema("/args/payment_plan")
 	}
 	seenStage := map[string]bool{}
@@ -497,11 +498,22 @@ func (c DecideOrderReview) Validate() error {
 	default:
 		return schema("/args/decision")
 	}
-	if len(c.RiskAcknowledgements) > maxRiskAcknowledgements {
+	if err := acknowledgements(c.RiskAcknowledgements); err != nil {
+		return err
+	}
+	if len(c.Evidence) > 0 {
+		return evidence(c.Evidence, "/args/evidence")
+	}
+	return nil
+}
+
+// acknowledgements checks an approval's risk acknowledgements: at most 200, each once.
+func acknowledgements(rs []RiskAcknowledgement) error {
+	if len(rs) > maxRiskAcknowledgements {
 		return schema("/args/risk_acknowledgements")
 	}
 	seen := map[RiskAcknowledgement]bool{}
-	for i, r := range c.RiskAcknowledgements {
+	for i, r := range rs {
 		p := index("/args/risk_acknowledgements", i)
 		switch {
 		case !text(r.Path, maxRiskText) || r.Path[0] != '/':
@@ -514,9 +526,6 @@ func (c DecideOrderReview) Validate() error {
 			return schema(p)
 		}
 		seen[r] = true
-	}
-	if len(c.Evidence) > 0 {
-		return evidence(c.Evidence, "/args/evidence")
 	}
 	return nil
 }
@@ -629,18 +638,24 @@ type Risk struct {
 //     converted from one quote share it. Number is the same value under the name it had before the
 //     order had a number of its own; it stays for the readers that have it, and a new reader takes
 //     QuoteNumber.
+//
+// An opening order (opening.go) has Origin OriginOpening and says in Opening what it is the remainder of;
+// it converts no quote, so QuoteID and every member of the quote and the acceptance are absent. Any other
+// order has neither.
 type OrderView struct {
 	OrderID           string
 	OrderNumber       string
+	Origin            string `enum:"opening"`
+	Opening           *OpeningView
 	DocumentProfile   string `enum:"generic,apparel"`
 	QuoteID           string
-	BusinessRevision  int64
+	BusinessRevision  int64 `json:",omitzero"`
 	BusinessHash      string
 	QuoteNumber       string
 	Number            string
 	DocumentSHA256    string
 	AcceptanceID      string
-	AcceptanceVersion int64
+	AcceptanceVersion int64 `json:",omitzero"`
 	ArrivalAt         time.Time
 	ArrivalBasis      string `enum:"channel_server,import_record,verification"`
 	QuoteExpiresAt    time.Time
@@ -766,6 +781,8 @@ type OrderCheck struct {
 type OrderCommands interface {
 	PrepareOrder(ctx context.Context, cmd PrepareOrder) (OrderReceipt, error)
 	PreparePartialOrder(ctx context.Context, cmd PreparePartialOrder) (OrderReceipt, error)
+	RecordOpeningOrder(ctx context.Context, cmd RecordOpeningOrder) (OrderReceipt, error)
+	DecideOpeningOrder(ctx context.Context, cmd DecideOpeningOrder) (OrderReceipt, error)
 	RequestOrderReview(ctx context.Context, cmd RequestOrderReview) (OrderReceipt, error)
 	DecideOrderReview(ctx context.Context, cmd DecideOrderReview) (OrderReceipt, error)
 	ActivateOrder(ctx context.Context, cmd ActivateOrder) (OrderReceipt, error)

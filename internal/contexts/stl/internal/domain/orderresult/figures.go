@@ -34,6 +34,9 @@ type Order struct {
 	Currency kernel.Currency
 	Net      kernel.Money
 	Analysis *Analysis
+	// OldNumber is the number an opening order had in the old system it was brought in from ("" for any
+	// other order): its net sales are those of the quantities still open at the cutoff.
+	OldNumber string
 }
 
 // Analysis is the order's analysis basis (TRD AnalysisFX, fixed when the order took effect): one unit of the
@@ -499,6 +502,12 @@ func Compute(in Input) (Figures, []Dimension) {
 	in = in.counted() // S5R-D24: a recharged charge is not in the result
 	orderSource := Source{Kind: "order", ID: in.Order.ID, Version: in.Order.Revision,
 		Detail: "net sales of the current revision " + in.Order.Net.String()}
+	if in.Order.OldNumber != "" {
+		orderSource.Detail += "; brought in from an old system as " + in.Order.OldNumber + ": what was still open at the cutoff, without a cost estimate"
+		if in.Order.Analysis == nil {
+			orderSource.Detail += " or an analysis exchange rate"
+		}
+	}
 	net, _ := b.of(in.Order.Net)
 	if f.Cancelled {
 		// S5R-D42: a cancelled order sells nothing.

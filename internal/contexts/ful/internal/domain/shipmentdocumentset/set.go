@@ -2,7 +2,7 @@
 // FUL-AGG-ShipmentDocumentSet "单证套根 CAS；版本只追加，签发后不可变"; SM-FUL-DOCUMENT; FUL-INV-004; UL
 // FUL-ShipmentDocumentSet "单证草稿不等于已签发；附件存在不等于真实性已核实"; MD-39; baseline BT12, CN-AT17,
 // INT-05; WBS S5-08): the versions of a shipment's commercial invoice and packing list, which FUL
-// renders with shipment-text/0.1.0, and of the records of its external bill of lading and
+// renders with shipment-text/0.1.0 or 0.2.0, and of the records of its external bill of lading and
 // certificate of origin; the item-by-item reconciliation of the current versions with the shipment's
 // facts and with each other; their issue; and the signed copies of issued versions. The package knows
 // no database: the application gives it what FUL stores and what POL, TRD, PTY and EVD said.
@@ -28,10 +28,11 @@ const (
 	Issued     = "issued"
 	Superseded = "superseded"
 
-	RendererVersion = "shipment-text/0.1.0"
-	LanguageEn      = "en"
-	LanguageZhCN    = "zh-CN"
-	MimeText        = "text/plain"
+	RendererVersion    = "shipment-text/0.1.0"
+	RendererVersion020 = "shipment-text/0.2.0" // a commercial invoice that says where to pay (bank.go)
+	LanguageEn         = "en"
+	LanguageZhCN       = "zh-CN"
+	MimeText           = "text/plain"
 
 	// The POL number sequence document types of the rendered kinds and the POL kinds a rendering
 	// names.

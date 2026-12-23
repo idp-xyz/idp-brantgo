@@ -834,6 +834,10 @@ type Queries interface {
 	// It needs no permission beyond an active grant and takes no lock: published revisions never
 	// change. Inside your own transaction, ConfigAtSQL decides the same.
 	ConfigAt(ctx context.Context, q ConfigAtQuery) (RevisionAt, error)
+	// ReceivingAccount answers ReceivingAccount v1 (receiving_account.go): the bank account a document of a
+	// template prints in a currency, with its whole number. It needs no permission beyond an active grant.
+	// Ask before opening your own transaction; inside it, use ConfigGuard.
+	ReceivingAccount(ctx context.Context, q ReceivingAccountQuery) (ReceivingAccount, error)
 	// GetSnapshot returns a FoundationSnapshot, audited as snapshot.get.
 	GetSnapshot(ctx context.Context, snapshotID string) (SnapshotView, error)
 	Audit(ctx context.Context) ([]kernel.AuditEntry, error)

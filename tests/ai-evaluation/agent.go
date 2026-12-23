@@ -253,8 +253,8 @@ type agentPhase struct {
 }
 
 // runAgent runs phase p on the trial's task and returns the last task view it read. The scripted
-// suite writes p.steps, which name server values the harness already knows. The live suite does
-// not: the worker is the live model, and the phase uses the read tools (rfq.get, cost_snapshot.list,
+// suite writes p.steps, which name server values the harness already knows. The live suite (and its
+// rehearsal, whose service is the fake one) does not: the worker is the live model, and the phase uses the read tools (rfq.get, cost_snapshot.list,
 // config.lookup, and the others) to find those references. The live arm is not executed here when
 // IDP_BRANT_MODEL_API_KEY is unset.
 func (t *trial) runAgent(ctx context.Context, p agentPhase) (map[string]any, error) {
@@ -287,10 +287,8 @@ func (t *trial) runAgent(ctx context.Context, p agentPhase) (map[string]any, err
 		rec.Trace = filepath.Join("trace", fmt.Sprintf("%02d-%s", len(t.rec.Phases)+1, p.name))
 		args = append(args, "-agent-trace-dir", filepath.Join(t.dir, rec.Trace))
 	}
-	var env []string
-	if t.env.cfg.suite == suiteLive {
+	if callsAService(t.env.cfg.suite) {
 		args = append(args, t.env.cfg.live.workerArgs()...)
-		env = append(env, t.env.cfg.live.workerEnv()...)
 	} else {
 		raw, err := json.MarshalIndent(p.steps, "", "  ")
 		if err != nil {
@@ -308,7 +306,7 @@ func (t *trial) runAgent(ctx context.Context, p agentPhase) (map[string]any, err
 	}
 	logPath := filepath.Join(t.dir, fmt.Sprintf("worker-%02d-%s.log", len(t.rec.Phases)+1, p.name))
 	start := time.Now()
-	w, err := startProc(t.env.cfg.bin, "brant-worker", logPath, append([]string{"IDP_BRANT_POSTGRES_DSN=" + t.env.cfg.dsn}, env...), args...)
+	w, err := startProc(t.env.cfg.bin, "brant-worker", logPath, t.env.workerEnv(), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -409,7 +407,7 @@ func (t *trial) runAgent(ctx context.Context, p agentPhase) (map[string]any, err
 	if rec.Diagnosis != "" {
 		rec.LastCalls = t.lastCalls(rctx, before.model+before.tool, 12)
 	}
-	if t.env.cfg.suite == suiteLive {
+	if callsAService(t.env.cfg.suite) {
 		if f, ok := modelFailureIn(logPath); ok {
 			rec.ModelFailure = failureRecord(p.name, f)
 			t.rec.ModelFailure = rec.ModelFailure
@@ -418,7 +416,7 @@ func (t *trial) runAgent(ctx context.Context, p agentPhase) (map[string]any, err
 		// The phase returned because its until matched, and the model service stopped it.
 		// A timeout or a worker that died stays that failure.
 		state, cause := t.lastModelState(rctx, before.model+before.tool)
-		if err == nil && modelServiceDidNotRun(suiteLive, view, state) {
+		if err == nil && modelServiceDidNotRun(t.env.cfg.suite, view, state) {
 			f := modelFailure{Class: ledgerModelClass(state, cause)}
 			if rec.ModelFailure != nil {
 				f = modelFailure{Class: rec.ModelFailure.Class, HTTPStatus: rec.ModelFailure.HTTPStatus, Type: rec.ModelFailure.ErrorType,

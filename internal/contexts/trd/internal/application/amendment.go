@@ -87,7 +87,12 @@ func proposalOf(cmd api.PrepareAmendment) orderrev.Proposal {
 	for _, c := range cmd.Charges {
 		p.Charges = append(p.Charges, orderrev.ProposedCharge{ChargeID: c.ChargeID, Amount: c.Amount})
 	}
-	t := cmd.Terms
+	p.Terms = termsOf(cmd.Terms)
+	return p
+}
+
+// termsOf are the terms a command states of an order revision.
+func termsOf(t api.AmendmentTerms) orderrev.Terms {
 	d := t.Delivery
 	delivery := quote.Delivery{Kind: d.Kind, Date: d.Date, Days: d.Days, DayBasis: d.DayBasis, Calendar: optRef(d.CalendarRef),
 		Milestone: d.Milestone, Place: business(d.PlaceRef), TimeZone: d.TimeZone}
@@ -95,12 +100,12 @@ func proposalOf(cmd api.PrepareAmendment) orderrev.Proposal {
 		a := business(*d.AnchorRef)
 		delivery.Anchor = &a
 	}
-	p.Terms = orderrev.Terms{TradeTerms: ref(t.TradeTermsRef), NamedPlace: business(t.NamedPlaceRef), PaymentTerms: ref(t.PaymentTermsRef),
+	out := orderrev.Terms{TradeTerms: ref(t.TradeTermsRef), NamedPlace: business(t.NamedPlaceRef), PaymentTerms: ref(t.PaymentTermsRef),
 		Delivery: delivery}
 	if n := t.NotifyPartyRef; n != nil {
-		p.Terms.NotifyParty = &quote.AddressRef{PartyID: n.PartyID, PartyRevision: n.PartyRevision, AddressID: n.AddressID}
+		out.NotifyParty = &quote.AddressRef{PartyID: n.PartyID, PartyRevision: n.PartyRevision, AddressID: n.AddressID}
 	}
-	return p
+	return out
 }
 
 func polRef(r quote.Ref) polapi.ConfigRef {
@@ -220,28 +225,13 @@ func (s Service) amendmentInputs(ctx context.Context, id string, p orderrev.Prop
 		if t == nil {
 			continue // Next refuses the line: the application's profile is needed
 		}
-		pd := gotProfiles[t.TaxProfile].Data.TaxProfile
-		if pd == nil {
-			continue
+		if fact := taxFact(pl.TaxApplication, t, gotProfiles[t.TaxProfile].Data.TaxProfile); fact != nil {
+			in.facts.Taxes[pl.TaxApplication] = fact
 		}
-		rate, err := kernel.ParseDecimal(pd.Rate, kernel.FactorFormat)
-		if err != nil {
-			continue
-		}
-		in.facts.Taxes[pl.TaxApplication] = &calc.TaxApplication{Ref: quote.CalcRef(pl.TaxApplication), Side: t.Side, SubjectKind: t.SubjectKind,
-			SubjectID: t.SubjectID, PartyID: t.PartyID, Profile: calc.TaxProfile{Ref: calc.Ref{Kind: t.TaxProfile.Kind, ID: t.TaxProfile.ConfigID,
-				Revision: t.TaxProfile.Revision}, Rate: rate, PriceBasis: calc.PriceBasis(pd.PriceBasis), Recovery: pd.RecoveryTreatment}}
 	}
 	if p.Terms.PaymentTerms != r.Terms.PaymentTerms {
 		if pt := got[polRef(p.Terms.PaymentTerms)].Data.PaymentTerms; pt != nil {
-			var calendar *quote.Ref
-			if c := pt.Calendar; c != nil {
-				calendar = &quote.Ref{Kind: c.Kind, ID: c.ConfigID, Revision: c.Revision}
-			}
-			for _, st := range pt.Stages {
-				in.facts.Stages = append(in.facts.Stages, orderrev.Stage{StageID: st.StageID, Percent: st.Percent, Trigger: st.Trigger, Days: st.Days,
-					DayBasis: pt.DayBasis, Calendar: calendar, ReleaseControl: st.ReleaseControl, Instrument: st.Instrument})
-			}
+			in.facts.Stages = stageFacts(pt)
 		}
 	}
 	// Conversions: POL's own lookup, in force, with the cost unit's precision.
@@ -255,12 +245,45 @@ func (s Service) amendmentInputs(ctx context.Context, id string, p orderrev.Prop
 		in.facts.Units[to] = calc.Unit{Code: to, Precision: x.ToPrecision}
 		in.configs = append(in.configs, adopted{ref: polRef(c.conversion), hash: x.ContentHash, path: c.path})
 		if c.measure {
-			in.facts.Measures[orderrev.Measure{Sku: c.pl.Sku, Unit: c.pl.Unit.ID}] = orderrev.Measurement{CostUnit: to,
-				Conversion: &calc.Conversion{Ref: quote.CalcRef(c.conversion), SkuID: c.pl.Sku.SkuID, SpecRevision: c.pl.Sku.SpecRevision,
-					From: string(x.From), To: to, Factor: x.Factor}}
+			in.facts.Measures[orderrev.Measure{Sku: c.pl.Sku, Unit: c.pl.Unit.ID}] = conversionFact(c.conversion, c.pl.Sku, x)
 		}
 	}
 	return in, nil
+}
+
+// taxFact is POL's tax application t, of revision r, with its profile p; nil when the profile is not known
+// or states no rate.
+func taxFact(r quote.Ref, t *polapi.TaxApplication, p *polapi.TaxProfile) *calc.TaxApplication {
+	if p == nil {
+		return nil
+	}
+	rate, err := kernel.ParseDecimal(p.Rate, kernel.FactorFormat)
+	if err != nil {
+		return nil
+	}
+	return &calc.TaxApplication{Ref: quote.CalcRef(r), Side: t.Side, SubjectKind: t.SubjectKind, SubjectID: t.SubjectID, PartyID: t.PartyID,
+		Profile: calc.TaxProfile{Ref: calc.Ref{Kind: t.TaxProfile.Kind, ID: t.TaxProfile.ConfigID, Revision: t.TaxProfile.Revision}, Rate: rate,
+			PriceBasis: calc.PriceBasis(p.PriceBasis), Recovery: p.RecoveryTreatment}}
+}
+
+// conversionFact is what POL's conversion x, of revision r, measures sku in.
+func conversionFact(r quote.Ref, sku quote.SkuRef, x polapi.QuantityConversion) orderrev.Measurement {
+	return orderrev.Measurement{CostUnit: string(x.To), Conversion: &calc.Conversion{Ref: quote.CalcRef(r), SkuID: sku.SkuID,
+		SpecRevision: sku.SpecRevision, From: string(x.From), To: string(x.To), Factor: x.Factor}}
+}
+
+// stageFacts are the stages of POL's payment terms t.
+func stageFacts(t *polapi.PaymentTerms) []orderrev.Stage {
+	var calendar *quote.Ref
+	if c := t.Calendar; c != nil {
+		calendar = &quote.Ref{Kind: c.Kind, ID: c.ConfigID, Revision: c.Revision}
+	}
+	out := make([]orderrev.Stage, 0, len(t.Stages))
+	for _, st := range t.Stages {
+		out = append(out, orderrev.Stage{StageID: st.StageID, Percent: st.Percent, Trigger: st.Trigger, Days: st.Days, DayBasis: t.DayBasis,
+			Calendar: calendar, ReleaseControl: st.ReleaseControl, Instrument: st.Instrument})
+	}
+	return out
 }
 
 // wideDecimal reads stored quantities.
@@ -440,6 +463,10 @@ func (s Service) PrepareAmendment(ctx context.Context, cmd api.PrepareAmendment)
 			}
 		}
 		if src.Kind == amendment.SourceCustomerResponse {
+			if h.o.Old != nil {
+				return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/source/kind", "The order was brought in from an old system and has "+
+					"no quote a customer responded to; name the customer's PO revision or the confirmed proposal as evidence")
+			}
 			r, err := postgres.LoadResponse(ctx, exec, scope(ctx), src.ResponseID)
 			if err != nil {
 				return action.Outcome{}, err
@@ -654,7 +681,7 @@ func (s Service) ApplyAmendment(ctx context.Context, cmd api.ApplyAmendment) (ap
 		if err != nil || quoteID == "" {
 			return x, err
 		}
-		if x.q, err = postgres.LoadQuote(ctx, exec, scope(ctx), quoteID, postgres.NoLock); err != nil {
+		if x.q, err = postgres.LoadOrderRoot(ctx, exec, scope(ctx), quoteID, postgres.NoLock); err != nil {
 			return x, err
 		}
 		x.o, err = postgres.LoadOrder(ctx, exec, scope(ctx), cmd.OrderID, postgres.NoLock)

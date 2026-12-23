@@ -112,10 +112,20 @@ func (e *env) startAPI(ctx context.Context, logPath string) (*proc, string, erro
 
 // agentModelArgs are brant-worker's model flags of the suite, without the script.
 func (e *env) agentModelArgs() []string {
-	if e.cfg.suite == suiteLive {
+	if callsAService(e.cfg.suite) {
 		return e.cfg.live.workerArgs()
 	}
 	return []string{"-model", "scripted"}
+}
+
+// workerEnv is the agent workers' environment beside the harness's own: the database and, in the
+// rehearsal, the fake service's key.
+func (e *env) workerEnv() []string {
+	env := []string{"IDP_BRANT_POSTGRES_DSN=" + e.cfg.dsn}
+	if e.cfg.suite == suiteRehearsal {
+		env = append(env, fakeKeyEnv+"="+fakeKey)
+	}
+	return env
 }
 
 var bundleLog = regexp.MustCompile(`bundle=(\S+) bundle_sha256=([0-9a-f]{64})`)
@@ -149,7 +159,7 @@ func (e *env) learnBundle(ctx context.Context) error {
 		args = append(args, "-model-script", script)
 	}
 	logPath := filepath.Join(e.cfg.out, "brant-worker-probe.log")
-	p, err := startProc(e.cfg.bin, "brant-worker", logPath, []string{"IDP_BRANT_POSTGRES_DSN=" + e.cfg.dsn}, args...)
+	p, err := startProc(e.cfg.bin, "brant-worker", logPath, e.workerEnv(), args...)
 	if err != nil {
 		return err
 	}

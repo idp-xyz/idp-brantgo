@@ -200,12 +200,13 @@ func From(d *draft.Draft) (Draft, error) {
 // Deviations returns the deviations of a draft's document from its costing comparison, line by line
 // in order line order (A47 #5, PUR-INV-009): another source than the costing's single one, a cost of
 // the allocated quantity above the costing's share, a cost that cannot be compared (another
-// currency: no exchange rate is inferred; or no costing cost for the line), and an overbuy (D-14).
+// currency: no exchange rate is inferred; or no costing cost for the line), and an overbuy (D-14). The
+// lines of an opening order, which was never costed here, cannot be compared and differ from nothing.
 func Deviations(doc draft.Document) []Deviation {
 	var out []Deviation
 	for _, l := range doc.Lines {
 		c := l.CostingReference
-		if !c.SameSource {
+		if !c.SameSource && doc.Order.Origin != draft.OriginOpening {
 			out = append(out, Deviation{OrderLineID: l.OrderLineID, Kind: DeviationSourceDiffers})
 		}
 		switch v := c.CostVarianceMinor; {

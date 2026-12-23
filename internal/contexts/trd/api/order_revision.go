@@ -67,11 +67,13 @@ func ValidateOrderRevisionKeys(keys []OrderRevisionKey) error {
 // and Derived: true when the revision was written before S5R-D35 and the Incoterm, edition and
 // address countries were derived from the bound POL and PTY revisions rather than read from its
 // seal. Code is "" when the revision is intact and TRD could state its terms, REFERENCE_INVALID
-// otherwise — then only Binding, Current and Status are set and nothing else may be relied on.
+// otherwise — then only Binding, Current and Status are set and nothing else may be relied on. Origin is
+// OriginOpening for a revision of an opening order, "" for any other.
 type OrderRevisionFact struct {
 	Binding     OrderBinding
 	Current     bool
 	Status      string
+	Origin      string
 	Previous    *OrderBinding
 	AmendmentID string
 	CustomerRef PartyRef

@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/domain/order"
 	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/domain/quote"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -64,8 +65,18 @@ func loadRoot(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id
 	return q, nil
 }
 
-// LoadQuote returns the quote id with all its revisions, or nil, locking the root as lock says.
+// LoadQuote returns the quote id with all its revisions, or nil, locking the root as lock says. The root
+// of an opening order is no quote: LoadOrderRoot loads it.
 func LoadQuote(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string, lock Lock) (*quote.Quote, error) {
+	if order.IsOpeningRoot(id) {
+		return nil, nil
+	}
+	return LoadOrderRoot(ctx, exec, scope, id, lock)
+}
+
+// LoadOrderRoot returns the root an order's commands lock first (order.Order's RootID): the quote it
+// converts, as LoadQuote, or the opening order's own.
+func LoadOrderRoot(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string, lock Lock) (*quote.Quote, error) {
 	q, err := loadRoot(ctx, exec, scope, id, lock)
 	if err != nil || q == nil {
 		return nil, err
@@ -154,13 +165,17 @@ func SaveQuote(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q
 		labels = []string{}
 	}
 	if created {
+		kind := "quote"
+		if order.IsOpeningRoot(q.ID) {
+			kind = "opening_order"
+		}
 		_, err := exec.Exec(ctx, `INSERT INTO brant_trd.quote_root (tenant_id, company_id, quote_id, root_version, last_revision,
 			owner_actor_id, owner_team_id, labels, internal_note, control_state, control_epoch, control_task_id, control_authority_epoch,
 			control_by_kind, control_by_id, control_changed_at, created_at, updated_at, control_initiator_id, control_initiator_epoch,
-			control_agent_id, control_agent_epoch, document_profile)
-			VALUES ($1, $2, $3, $4, $5, $6, nullif($7, ''), $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18, $19, $20, $21, $22)`,
+			control_agent_id, control_agent_epoch, document_profile, kind)
+			VALUES ($1, $2, $3, $4, $5, $6, nullif($7, ''), $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18, $19, $20, $21, $22, $23)`,
 			t, c, q.ID, q.RootVersion, q.LastRevision, q.OwnerActor, q.OwnerTeam, labels, q.InternalNote, string(ctl.State), ctl.Epoch,
-			task, authority, byKind, byID, changed, at, initiator, initiatorEpoch, agent, agentEpoch, profileOrGeneric(q.DocumentProfile))
+			task, authority, byKind, byID, changed, at, initiator, initiatorEpoch, agent, agentEpoch, profileOrGeneric(q.DocumentProfile), kind)
 		if err != nil {
 			return err
 		}

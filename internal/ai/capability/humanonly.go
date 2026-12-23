@@ -35,7 +35,7 @@ var humanOnly = []string{
 	"object_control.release", "object_control.stop", "opening_balance.record", "order.activate",
 	"order.amendment.apply", "order.amendment.decide", "order.amendment.submit", "order.amendment.withdraw",
 	"order.approval.revoke", "order.cancel", "order.close", "order.close_remainder", "order.close_unfulfilled",
-	"order.document.record_signed", "order.prepare_partial", "order.review.decide", "order_result.close",
+	"order.document.record_signed", "order.opening.decide", "order.opening.record", "order.prepare_partial", "order.review.decide", "order_result.close",
 	"order_result.reopen", "party.confirm", "party.deactivate", "party_screening.block",
 	"party_screening.decide", "payable_adjustment.confirm", "payable_adjustment.request",
 	"payment_plan_review.settle", "plugin.disable", "plugin.enable", "plugin.enter_readonly",

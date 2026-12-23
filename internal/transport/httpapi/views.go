@@ -209,6 +209,7 @@ type confirmationJSON struct {
 	CustomerRowVersion int64     `json:"customer_row_version"`
 	ContactRowVersion  int64     `json:"contact_row_version"`
 	EvidenceIDs        []string  `json:"evidence_ids"`
+	SettledQuestions   []string  `json:"settled_questions,omitempty"` // open questions of the draft confirmed_by settled
 	ConfirmedBy        actorView `json:"confirmed_by"`
 	AuthorityEpoch     int64     `json:"authority_epoch"`
 }
@@ -264,7 +265,7 @@ func rfqView(v inqapi.RfqView) rfqJSON {
 			RecordedAt: timestamp(c.RecordedAt)})
 	}
 	if c := v.Confirmation; c != nil {
-		out.Confirmation = &confirmationJSON{CustomerRowVersion: c.CustomerRowVersion, ContactRowVersion: c.ContactRowVersion, EvidenceIDs: c.EvidenceIDs,
+		out.Confirmation = &confirmationJSON{CustomerRowVersion: c.CustomerRowVersion, ContactRowVersion: c.ContactRowVersion, EvidenceIDs: c.EvidenceIDs, SettledQuestions: c.SettledQuestions,
 			ConfirmedBy: actorView{string(c.ConfirmedBy.Kind), c.ConfirmedBy.ID}, AuthorityEpoch: c.AuthorityEpoch}
 	}
 	return out

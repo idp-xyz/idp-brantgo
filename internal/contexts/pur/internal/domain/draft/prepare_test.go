@@ -290,6 +290,50 @@ func TestPurchaseTermsRecordTheirOrigin(t *testing.T) {
 	}
 }
 
+// An order brought in from an old system (F11) has no quote, RFQ or cost snapshot: its draft names where
+// the order comes from in their place, compares its lines with nothing and is prepared again to the same
+// document. A supplier offer answers an RFQ, so it is not what such an order is bought under. An order of a
+// quote without its cost snapshot stays refused.
+func TestAnOpeningOrderIsBoughtUnderPurchaseTerms(t *testing.T) {
+	opening := func() *world {
+		w := fixture()
+		o := w.in.Order
+		o.Origin, o.OldNumber, o.QuoteID, o.QuoteRevision, o.QuoteHash, o.Rfq, o.Snapshot = OriginOpening, "SO-2025-017", "", 0, "", nil, nil
+		o.Lines["L1"] = line("L1", "", "sku.1", "120")
+		w.in.Costing = nil
+		return w
+	}
+	opening().refused(t, "SUPPLY_SCOPE_MISMATCH /args/lines/0/source")
+
+	terms := Ref{Kind: KindPurchaseTerms, ID: "terms.1", Revision: 1}
+	prepare := func() *Prepared {
+		w := opening()
+		s := offer(terms, "supplier.1", condition("OL1", "sku.1"))
+		s.Rfq, s.RfqLineIDs = nil, nil
+		w.in.Supply[terms] = s
+		return w.with(Source{Ref: terms, ConditionLineID: "OL1"}).prepare(t)
+	}
+	d, err := prepare().Seal("", "", "", "trade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, absent := range []string{"quote_id", "quote_revision", "quote_hash", `"rfq"`, "costing_snapshot", "costing_reference"} {
+		if strings.Contains(string(d.Document), absent) {
+			t.Errorf("the draft states %s of an order without one: %s", absent, d.Document)
+		}
+	}
+	if doc := decodeDoc(t, d); doc.Order.Origin != OriginOpening || doc.Order.OldNumber != "SO-2025-017" || doc.Totals.NetMinor != "60000" {
+		t.Fatalf("order %+v totals %+v", doc.Order, doc.Totals)
+	}
+	if err = d.Recompute(prepare(), "/x"); err != nil {
+		t.Fatalf("the same facts again: %v", err)
+	}
+
+	w := fixture()
+	w.in.Order.Snapshot = nil
+	w.refused(t, "COST_SNAPSHOT_MISSING /args/order_id")
+}
+
 // multiLine is Python MultiLinePurchaseDraftTests' order: lines L1 and L2 of 60 PCS each, both of
 // sku.1 at revision 1 answered by OL1, costed 300.00 each.
 func multiLine() *world {

@@ -496,8 +496,8 @@ func (s *s5sc) commit(d *s5scDeal, draftID string) {
 	d.draftHash, d.commitment = brcStr(v["draft_hash"]), "commitment."+d.id
 	s.cmd(brcPurchaser, "pur", purapi.Contract, purapi.CommandRequestCommitment, map[string]any{"commitment_id": d.commitment, "draft_id": draftID,
 		"draft_hash": d.draftHash})
-	s.cmd(brcOrderReviewer, "pur", purapi.Contract, purapi.CommandDecideCommitment, map[string]any{"commitment_id": d.commitment,
-		"expected_version": 1, "draft_hash": d.draftHash, "decision": purapi.DecisionApprove, "valid_until": kernel.FormatTimestamp(s.until)})
+	s.cmd(brcOrderReviewer, "pur", purapi.Contract, purapi.CommandDecideCommitment, s.acknowledging(map[string]any{"commitment_id": d.commitment,
+		"expected_version": 1, "draft_hash": d.draftHash, "decision": purapi.DecisionApprove, "valid_until": kernel.FormatTimestamp(s.until)}))
 	s.source(brcPurchaser, "po.sent."+d.id, "合成采购订单发送记录："+d.commitment+" 经邮件发给 "+d.supplierID()+"。")
 	s.cmd(brcPurchaser, "pur", purapi.Contract, purapi.CommandIssueCommitment, map[string]any{"commitment_id": d.commitment, "expected_version": 2,
 		"sequence_ref": map[string]any{"id": "po.seq", "revision": 1}, "sent_at": now(),

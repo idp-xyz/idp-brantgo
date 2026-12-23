@@ -54,6 +54,7 @@ const (
 	SubjectFeeCategory      = "fee_category"
 	OwnerCompany            = "company"
 	OwnerParty              = "party"
+	AccountPayment          = "payment"
 	DayBasisWorking         = "working"
 
 	// JurisdictionForeign is the jurisdiction of a screening list a tenant enables only with its
@@ -279,14 +280,20 @@ type SalesPrice struct {
 func (p SalesPrice) Subject() (sku, party, currency string) { return p.SkuID, p.PartyID, p.Currency }
 
 // BankAccount is an account of the company or of a party (PTY's, stored as given). The account
-// number is sensitive.
+// number is sensitive. What a payer abroad needs besides (the holder's name on) is omitted when
+// empty, so a revision published before keeps its content hash.
 type BankAccount struct {
-	OwnerKind     string `json:"owner_kind"`
-	OwnerID       string `json:"owner_id"`
-	BankName      string `json:"bank_name"`
-	AccountNumber string `json:"account_number"`
-	Currency      string `json:"currency"`
-	Purpose       string `json:"purpose"`
+	OwnerKind            string `json:"owner_kind"`
+	OwnerID              string `json:"owner_id"`
+	BankName             string `json:"bank_name"`
+	AccountNumber        string `json:"account_number"`
+	Currency             string `json:"currency"`
+	Purpose              string `json:"purpose"`
+	HolderName           string `json:"holder_name,omitempty"`
+	BankAddress          string `json:"bank_address,omitempty"`
+	BIC                  string `json:"bic,omitempty"`
+	IntermediaryBankName string `json:"intermediary_bank_name,omitempty"`
+	IntermediaryBIC      string `json:"intermediary_bic,omitempty"`
 }
 
 // NumberSequence is how document numbers of one document type are formed, in one of two shapes: a
@@ -325,8 +332,9 @@ type QuoteDocumentTemplate struct {
 }
 
 // OrderDocumentTemplate is the layout of an export sales contract or a proforma invoice for the fixed
-// order-text renderer: its kind, language, title, the order of its sections, its clauses and a
-// footer note.
+// order-text renderer: its kind, language, title, the order of its sections, its clauses, a footer
+// note and, from order-text/0.2.0, the company's receiving accounts it prints, one per currency
+// (receiving_account.go; omitted when none, so earlier templates keep their content hash).
 type OrderDocumentTemplate struct {
 	Name            string   `json:"name"`
 	DocumentKind    string   `json:"document_kind"`
@@ -336,11 +344,13 @@ type OrderDocumentTemplate struct {
 	Sections        []string `json:"sections"`
 	Clauses         []string `json:"clauses"`
 	FooterNote      string   `json:"footer_note"`
+	BankAccounts    []string `json:"bank_accounts,omitempty"`
 }
 
 // ShipmentDocumentTemplate is the layout of a commercial invoice or a packing list for the fixed
 // shipment-text renderer (WBS S5-08, D-12): its kind, language, title, the order of its sections,
-// its clauses and a footer note.
+// its clauses, a footer note and, from shipment-text/0.2.0, the receiving accounts of a commercial
+// invoice, as an OrderDocumentTemplate has them.
 type ShipmentDocumentTemplate struct {
 	Name            string   `json:"name"`
 	DocumentKind    string   `json:"document_kind"`
@@ -350,6 +360,7 @@ type ShipmentDocumentTemplate struct {
 	Sections        []string `json:"sections"`
 	Clauses         []string `json:"clauses"`
 	FooterNote      string   `json:"footer_note"`
+	BankAccounts    []string `json:"bank_accounts,omitempty"`
 }
 
 // CreditPolicy is how customer credit is limited: the default limit of a new customer, the
@@ -973,8 +984,8 @@ type Reference struct {
 // References returns what c refers to. Currencies and units are named by code: their meaning never
 // changes (POL-INV-002). Tax profiles, calendars and a company's default legal terms are named by
 // exact revision. A fee category a tax application applies to is named by ID, and so are the fee
-// categories and bank accounts a posting profile maps; a SKU, a party or a company is not a
-// configuration.
+// categories and bank accounts a posting profile maps and the bank accounts a document template
+// prints; a SKU, a party or a company is not a configuration.
 func (c Content) References() []Reference {
 	var out []Reference
 	byID := func(path string, kind Kind, id string) {
@@ -1025,6 +1036,9 @@ func (c Content) References() []Reference {
 			byID(ledgerBankPath(i), KindBankAccount, a.BankAccountID)
 		}
 	}
+	for i, id := range c.ReceivingAccounts() {
+		byID(receivingPath(i), KindBankAccount, id)
+	}
 	return out
 }
 
@@ -1062,7 +1076,8 @@ type Facts struct {
 // is active at save and publication). A company profile is the profile of the scope's company; a
 // company's bank account belongs to the scope's company; every reference is configured and in force;
 // the units of a conversion measure the same dimension; credit amounts fit their currency's minor
-// units; a posting profile maps the company's own bank accounts.
+// units; a posting profile maps the company's own bank accounts; a document template prints accounts a
+// customer can pay to, one per currency (checkReceiving).
 func CheckReferences(id string, c Content, f Facts) error {
 	switch c.Kind {
 	case KindCompanyProfile:
@@ -1119,6 +1134,8 @@ func CheckReferences(id string, c Content, f Facts) error {
 				return kernel.Reject(kernel.CodeReferenceInvalid, ledgerBankPath(i), "Not a bank account of the company")
 			}
 		}
+	case KindOrderDocumentTemplate, KindShipmentDocumentTemplate:
+		return checkReceiving(c.ReceivingAccounts(), f)
 	}
 	return nil
 }

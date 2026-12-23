@@ -118,6 +118,18 @@ func OpenAPI() ([]byte, error) {
 					"responses":   reconcileResponses(),
 				}}
 			}
+			if c, ok := set.checks[n]; ok {
+				responses := apiViewResponses(c.view)
+				responses["200"].(map[string]any)["description"] = "What the command would answer; its problems are the answer, not an error."
+				paths["/api/brant/v1/"+set.bc+"/commands/"+n+"/check"] = map[string]any{"post": map[string]any{
+					"operationId": set.bc + "." + n + ".check",
+					"tags":        []string{set.bc},
+					"summary":     "What " + n + " would answer to this body now (预检)",
+					"description": "Nothing is executed and the idempotency key is not used up; the command's permission is needed. " + ingress,
+					"requestBody": body,
+					"responses":   responses,
+				}}
+			}
 		}
 	}
 	for _, r := range slices.Concat(reads, mailReads, stlReads, cnxReads, fulReads, stkReads, mfgReads, clmReads, crmReads, icoReads, tskReads, aiReads, workbenchReads) {
@@ -379,7 +391,7 @@ var reads = []readRoute{
 	{"/api/brant/v1/trd/rfq_coverage", "trd.quote.rfq_coverage", "trd",
 		"Which of the named RFQs already have a live quote the caller sees (?rfq_id= once per RFQ, at most 50)", nil, false},
 	{"/api/brant/v1/trd/orders", "trd.order.list", "trd",
-		"A page of the orders the caller sees, most recently changed first; open_review keeps the orders with a review waiting for a decision, and awaiting_decision states who asked for that review and when, with caller_involved when the caller prepared the order or asked for the review, so that the decision is someone else's; order_number keeps the order that has this number of its own. order_number is the order's own formal number, absent until it has one; quote_number is the number of the quote it converts, and number that same value under its earlier name; customer_id is that quote's customer; currency, payable_minor and minor_units are the payable total of the current revision in minor units of the currency, minor_units of them after the decimal point; activated_at is when the order became active, absent when it never did (?status=, ?quote_id=, ?customer_id=, ?order_number=, ?open_review=true, ?after=, ?limit=)", nil, false},
+		"A page of the orders the caller sees, most recently changed first; open_review keeps the orders with a review waiting for a decision, and awaiting_decision states who asked for that review and when, with caller_involved when the caller prepared the order or asked for the review, so that the decision is someone else's; order_number keeps the order that has this number of its own, old_number the opening orders that had this one in the old system (its case aside). order_number is the order's own formal number, absent until it has one; quote_number is the number of the quote it converts, and number that same value under its earlier name; customer_id is that quote's customer; currency, payable_minor and minor_units are the payable total of the current revision in minor units of the currency, minor_units of them after the decimal point; activated_at is when the order became active, absent when it never did. An order brought in from an old system has origin opening, old_number and cutoff_at and no quote member (?status=, ?quote_id=, ?customer_id=, ?order_number=, ?old_number=, ?open_review=true, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/trd/quotes/{id}", "trd.quote.get", "trd",
 		"A quote: root versions, object control, every revision with its calculation, reviews, approvals, holds and the conversion slot", []string{"id"}, false},
 	{"/api/brant/v1/trd/quotes/{id}/active", "trd.quote.active.get", "trd", "The quote's active formal revision", []string{"id"}, false},
@@ -404,7 +416,7 @@ var reads = []readRoute{
 	{"/api/brant/v1/trd/quotes/{id}/revisions/{revision}/dispatch_target", "trd.quote.dispatch.target", "trd",
 		"The recipient snapshot of a revision, the contact's mail addresses, whether the company sends mail and may send this revision now, and the mails that carry its formal document with when the mail server took each and whether it came back", []string{"id", "revision"}, false},
 	{"/api/brant/v1/trd/orders/{id}", "trd.order.get", "trd",
-		"A sales order: its binding, the exact snapshot bytes (verified on read), reviews with acknowledged risks, commit evidence and closure. order_number is the order's own formal number, the number of its sales contract, taken when the order is activated or its sales contract generated, whichever is first: absent before, and for an order activated before orders were numbered that has no sales contract. quote_number is the number of the quote it converts; number is that same value under its earlier name. An applied amendment carries its own number", []string{"id"}, false},
+		"A sales order: its binding, the exact snapshot bytes (verified on read), reviews with acknowledged risks, commit evidence and closure. order_number is the order's own formal number, the number of its sales contract, taken when the order is activated or its sales contract generated, whichever is first: absent before, and for an order activated before orders were numbered that has no sales contract. quote_number is the number of the quote it converts; number is that same value under its earlier name. An applied amendment carries its own number. An order brought in from an old system has origin opening, and opening says what it is the remainder of: its old number, contract date, cutoff, evidence and, line by line, what was contracted and shipped before; every member of a quote or an acceptance is absent", []string{"id"}, false},
 	{"/api/brant/v1/trd/orders/{id}/check", "trd.order.check", "trd",
 		"The checks order.activate would make now on ?review_id= (none: the source and upstream risks only); a refusal is the answer", []string{"id"}, false},
 	{"/api/brant/v1/trd/orders/{id}/snapshot", "trd.order.snapshot.get", "trd",

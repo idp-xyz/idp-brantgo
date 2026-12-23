@@ -135,6 +135,11 @@ func TestFactsReachTheApplication(t *testing.T) {
 	if !api.Reason(application.ArrivalReason(x.facts[0].Answers[0], x.origins[0])) {
 		t.Fatal("the resume reason is not a reason TSK's contract takes")
 	}
+	// An order brought in from an old system has no quote: no task works towards one.
+	opening := with(order, map[string]any{"origin": "opening", "old_number": "SO-17", "quote_id": nil, "business_revision": nil, "business_hash": nil})
+	if err := h(context.Background(), fact(trdapi.EventOrderActivated, "SalesOrder", "order.1", opening)); err != nil || len(x.facts) != 1 {
+		t.Fatalf("an opening order: %v, facts %+v", err, x.facts)
+	}
 	for name, e := range map[string]messaging.Event{
 		"another aggregate":            fact(trdapi.EventQuoteActivated, "SalesOrder", "quote.1", nil),
 		"another aggregate ID":         fact(trdapi.EventQuoteActivated, "QuoteRoot", "quote.2", nil),

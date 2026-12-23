@@ -414,17 +414,11 @@ func references(d Data, f Facts) error {
 	if d.Issuer.ID != f.Company {
 		return kernel.Reject(kernel.CodeReferenceInvalid, p+"/issuer_ref/id", "The issuer is the company of the scope")
 	}
-	switch party := f.Party; {
-	case party == nil || !party.Customer:
-		return kernel.Reject(kernel.CodeReferenceInvalid, p+"/customer_ref", "")
-	case !party.Confirmed || party.Revision != d.Customer.Revision:
-		return fail(CodeReferenceStale, p+"/customer_ref", "The customer is not confirmed in the bound revision")
+	if err := f.CheckCustomer(*d.Customer, p+"/customer_ref"); err != nil {
+		return err
 	}
-	switch c := f.Contact; {
-	case c == nil || c.PartyID != d.Customer.PartyID:
-		return kernel.Reject(kernel.CodeReferenceInvalid, p+"/contact_ref", "")
-	case !c.Confirmed || c.RowVersion != d.Contact.RowVersion:
-		return fail(CodeReferenceStale, p+"/contact_ref", "The contact is not confirmed at the bound row version")
+	if err := f.CheckContact(*d.Contact, *d.Customer, p+"/contact_ref"); err != nil {
+		return err
 	}
 	pr := f.Profile
 	if pr == nil || d.Profile.PartyID != d.Customer.PartyID {
@@ -439,23 +433,8 @@ func references(d Data, f Facts) error {
 	if !slices.Contains(pr.Contacts, *d.Contact) {
 		return kernel.Reject(kernel.CodeReferenceInvalid, p+"/contact_ref", "The trading profile does not pin the contact")
 	}
-	roles := map[string]bool{}
-	for i, a := range d.Addresses {
-		path := fmt.Sprintf("%s/customer_address_refs/%d", p, i)
-		r, ok := f.Addresses[a]
-		if !ok || a.PartyID != d.Customer.PartyID || a.PartyRevision != d.Customer.Revision {
-			return kernel.Reject(kernel.CodeReferenceInvalid, path, "")
-		}
-		if err := r.Check.at(path); err != nil {
-			return err
-		}
-		if roles[r.Role] {
-			return kernel.Reject(kernel.CodeInvalidKnownValue, path, "One address per role")
-		}
-		roles[r.Role] = true
-	}
-	if !slices.ContainsFunc(customerAddressRoles, func(r string) bool { return roles[r] }) {
-		return kernel.Reject(kernel.CodeReferenceInvalid, p+"/customer_address_refs", "A buyer or billing address addresses the quote")
+	if errs := f.CheckAddresses(d.Addresses, *d.Customer, p+"/customer_address_refs"); len(errs) > 0 {
+		return errs[0]
 	}
 	switch r := f.Rfq; {
 	case r == nil:
@@ -473,27 +452,8 @@ func references(d Data, f Facts) error {
 			return err
 		}
 	}
-	configured := func(r Ref, path, what string) error {
-		c, ok := f.Configs[r]
-		if !ok {
-			return kernel.Reject(kernel.CodeReferenceInvalid, path, what)
-		}
-		if err := c.Check.at(path); err != nil {
-			return err
-		}
-		for _, n := range c.Nested {
-			nc, ok := f.Configs[n]
-			if !ok {
-				return kernel.Reject(kernel.CodeReferenceInvalid, path, "A configuration it names is unknown")
-			}
-			if err := nc.Check.at(path); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
 	for _, field := range d.Fields() {
-		if err := configured(field.Ref, field.Path, ""); err != nil {
+		if err := f.CheckConfig(field.Ref, field.Path, ""); err != nil {
 			return err
 		}
 	}
@@ -504,7 +464,78 @@ func references(d Data, f Facts) error {
 		return err
 	}
 	for _, r := range f.Adopted {
-		if err := configured(r, p+"/cost_snapshot_ref", "A configuration the costing adopted is unknown"); err != nil {
+		if err := f.CheckConfig(r, p+"/cost_snapshot_ref", "A configuration the costing adopted is unknown"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CheckCustomer refuses customer c at path unless it is a confirmed customer at its latest revision.
+func (f Facts) CheckCustomer(c PartyRef, path string) error {
+	switch party := f.Party; {
+	case party == nil || !party.Customer:
+		return kernel.Reject(kernel.CodeReferenceInvalid, path, "")
+	case !party.Confirmed || party.Revision != c.Revision:
+		return fail(CodeReferenceStale, path, "The customer is not confirmed in the bound revision")
+	}
+	return nil
+}
+
+// CheckContact refuses contact c at path unless it is a confirmed contact of customer at its row version.
+func (f Facts) CheckContact(c ContactRef, customer PartyRef, path string) error {
+	switch x := f.Contact; {
+	case x == nil || x.PartyID != customer.PartyID:
+		return kernel.Reject(kernel.CodeReferenceInvalid, path, "")
+	case !x.Confirmed || x.RowVersion != c.RowVersion:
+		return fail(CodeReferenceStale, path, "The contact is not confirmed at the bound row version")
+	}
+	return nil
+}
+
+// CheckAddresses returns what is wrong with the customer addresses as at path: each is a current address
+// of customer at its bound revision, one per role, and one of them is a buyer or billing address.
+func (f Facts) CheckAddresses(as []AddressRef, customer PartyRef, path string) []error {
+	var problems []error
+	roles := map[string]bool{}
+	for i, a := range as {
+		at := fmt.Sprintf("%s/%d", path, i)
+		r, ok := f.Addresses[a]
+		if !ok || a.PartyID != customer.PartyID || a.PartyRevision != customer.Revision {
+			problems = append(problems, kernel.Reject(kernel.CodeReferenceInvalid, at, ""))
+			continue
+		}
+		if err := r.Check.at(at); err != nil {
+			problems = append(problems, err)
+			continue
+		}
+		if roles[r.Role] {
+			problems = append(problems, kernel.Reject(kernel.CodeInvalidKnownValue, at, "One address per role"))
+		}
+		roles[r.Role] = true
+	}
+	if len(problems) == 0 && !slices.ContainsFunc(customerAddressRoles, func(r string) bool { return roles[r] }) {
+		problems = append(problems, kernel.Reject(kernel.CodeReferenceInvalid, path, "A buyer or billing address addresses the document"))
+	}
+	return problems
+}
+
+// CheckConfig refuses POL revision r at path unless it and the revisions it names are in force; unknown is
+// the reason for one POL does not know.
+func (f Facts) CheckConfig(r Ref, path, unknown string) error {
+	c, ok := f.Configs[r]
+	if !ok {
+		return kernel.Reject(kernel.CodeReferenceInvalid, path, unknown)
+	}
+	if err := c.Check.at(path); err != nil {
+		return err
+	}
+	for _, n := range c.Nested {
+		nc, ok := f.Configs[n]
+		if !ok {
+			return kernel.Reject(kernel.CodeReferenceInvalid, path, "A configuration it names is unknown")
+		}
+		if err := nc.Check.at(path); err != nil {
 			return err
 		}
 	}

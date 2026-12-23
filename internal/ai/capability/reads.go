@@ -1,7 +1,12 @@
 package capability
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"reflect"
+	"slices"
+	"time"
 	"unicode/utf8"
 
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
@@ -46,6 +51,9 @@ type (
 	}
 	configReads interface {
 		ConfigsInForce(ctx context.Context, kind string) (polapi.ConfigsInForce, error)
+	}
+	configRefs interface {
+		ResolveConfigs(ctx context.Context, refs []polapi.ConfigRef, at time.Time) (map[polapi.ConfigRef]polapi.ResolvedConfig, error)
 	}
 	skuReads interface {
 		GetSku(ctx context.Context, skuID string) (catapi.SkuView, error)
@@ -202,7 +210,7 @@ func readProposal(t Q01Targets) (Capability, error) {
 		PricingPolicyRef trdapi.ConfigRef        `contract:"required,kind=pricing_policy"`
 	}
 	return defineRead(Spec{Command: ReadProposal, Context: "trd", Contract: trdapi.Contract, Perm: "trd.read",
-		Summary: "The unit price to draft for each line of a ready RFQ (the sales price in force, otherwise unit cost over one minus the target margin) and ExpiresAtLatest, the latest ExpiresAt the pricing policy lets the quote have. Copy UnitPrice and PriceBasisQuantity into the quote line with DiscountRatio 0. Source none has no price: stop, do not invent one. UnderFloor is still that price; a person reviews it."},
+		Summary: "The unit price to draft for each line of a ready RFQ (the sales price in force, else unit cost over one minus the target margin) and ExpiresAtLatest, the latest ExpiresAt the pricing policy allows. Copy UnitPrice and PriceBasisQuantity into the quote line with DiscountRatio 0. Source none has no price: stop, do not invent one. UnderFloor is still that price; a person reviews it."},
 		func(c in) ObjectRef { return ObjectRef{Type: "inq.rfq", ID: c.RfqID} },
 		func(ctx context.Context, c in) (readReceipt, error) {
 			if t.TRDPrices == nil {
@@ -292,7 +300,7 @@ func readQuote(t Q01Targets) (Capability, error) {
 		QuoteID        string `contract:"required,id"`
 	}
 	return defineRead(Spec{Command: ReadQuote, Context: "trd", Contract: trdapi.Contract, Perm: "trd.read",
-		Summary: "Read a quote: root version, each revision's status and business hash, the references a revision names, its lines, and whether the active revision is ready now."},
+		Summary: "Read a quote: root version, each revision's status, business hash, references and lines, whether the active one is ready; draft is the working, else the last frozen revision as quote.save_draft's Data."},
 		func(c in) ObjectRef { return ObjectRef{Type: trdapi.ObjectQuote, ID: c.QuoteID} },
 		func(ctx context.Context, c in) (readReceipt, error) {
 			if t.TRDReads == nil {
@@ -361,7 +369,7 @@ func readSource(t Q01Targets) (Capability, error) {
 		SourceID       string `contract:"required,id"`
 	}
 	return defineRead(Spec{Command: ReadSource, Context: "evd", Contract: evdapi.Contract, Perm: "evd.read",
-		Summary: "Read a source's text (at most 3000 characters) and, for a file extract, its locator form (at most 1500 characters), with the content SHA-256 and the full length."},
+		Summary: "Read a source's text (up to 3000 characters), a file extract's locator form (up to 1500), content SHA-256 and full length."},
 		func(c in) ObjectRef { return ObjectRef{Type: "evd.source", ID: c.SourceID} },
 		func(ctx context.Context, c in) (readReceipt, error) {
 			if t.EVDReads == nil {
@@ -804,11 +812,91 @@ func projectQuote(v trdapi.QuoteView, ready trdapi.QuoteReadiness, readyCode str
 		ReadyHash       string   `json:"ready_business_hash,omitempty"`
 		ReadyReasons    []string `json:"ready_reasons,omitempty"`
 		ReadinessCode   string   `json:"readiness_code,omitempty"`
+		DraftRevision   int64    `json:"draft_revision,omitempty"`
+		Draft           any      `json:"draft,omitempty"`
+		DraftNote       string   `json:"draft_note,omitempty"`
 	}{QuoteID: v.QuoteID, RootVersion: v.RootVersion, WorkingRevision: v.WorkingRevision, ActiveRevision: v.ActiveRevision,
 		Revisions: revs, Ready: ready.Ready, ReadyRevision: ready.BusinessRevision, ReadyHash: ready.BusinessHash,
 		ReadyReasons: reasons, ReadinessCode: readyCode}
-	return readReceipt{ObjectID: v.QuoteID, RowVersion: v.RootVersion, Status: statusOf(v.ActiveRevision, v.WorkingRevision),
-		Truncated: truncated, Omitted: "commercial document bytes, internal note, review reasons and evidence", Body: body}
+	answer := func() readReceipt {
+		return readReceipt{ObjectID: v.QuoteID, RowVersion: v.RootVersion, Status: statusOf(v.ActiveRevision, v.WorkingRevision),
+			Truncated: truncated, Omitted: "commercial document bytes, internal note and review reasons", Body: body}
+	}
+	for _, r := range slices.Backward(v.Revisions) {
+		if r.Revision != v.WorkingRevision && (v.WorkingRevision != 0 || r.BusinessHash == "") {
+			continue // the working revision, or else the latest frozen one
+		}
+		body.DraftRevision = r.Revision
+		if body.Draft = draftForm(r.Data); body.Draft == nil {
+			body.DraftNote = "This revision has members quote.save_draft does not offer: saving it again would lose them, a person changes it"
+		} else if raw, err := json.Marshal(answer()); err != nil || len(raw) > MaxReadBytes-readFrame {
+			body.Draft, body.DraftNote = nil, "The draft is too large for this answer: a person changes it"
+		}
+		break
+	}
+	return answer()
+}
+
+// readFrame is what the runner's envelope of a read adds to the answer, at most.
+const readFrame = 256
+
+// draftForm is the revision content d in the form quote.save_draft takes it as Data, without the
+// members that have no value: what an agent sends again when one member of a frozen revision changes
+// and the rest stays (Q01LIVE). It is nil when d has a member the tool does not offer, such as a
+// conversion mode, a line's order cap or an apparel waiver: a draft replaces the revision whole. The
+// document profile is the platform's to state and is left out.
+func draftForm(d trdapi.QuoteData) any {
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var m map[string]any
+	if dec.Decode(&m) != nil {
+		return nil
+	}
+	delete(m, "DocumentProfile")
+	lines, _ := m["Lines"].([]any)
+	if unoffered(m, reflect.TypeFor[trdapi.QuoteData]()) ||
+		slices.ContainsFunc(lines, func(l any) bool { return unoffered(l.(map[string]any), reflect.TypeFor[trdapi.Line]()) }) {
+		return nil
+	}
+	return withValues(m)
+}
+
+// unoffered reports whether m, the JSON of an api type rt, has a member rt keeps out of the tool
+// schema (json:"-"; the type's own MarshalJSON adds one that is set).
+func unoffered(m map[string]any, rt reflect.Type) bool {
+	for i := range rt.NumField() {
+		if f := rt.Field(i); f.Tag.Get("json") == "-" && m[f.Name] != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// withValues returns v without the members of its objects that have no value: null, "", 0, an empty
+// list.
+func withValues(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			if e = withValues(e); e == nil || e == "" || e == json.Number("0") {
+				delete(x, k)
+			} else {
+				x[k] = e
+			}
+		}
+	case []any:
+		if len(x) == 0 {
+			return nil
+		}
+		for i := range x {
+			x[i] = withValues(x[i])
+		}
+	}
+	return v
 }
 
 func trdRef(r *trdapi.ConfigRef) *refView {
@@ -876,8 +964,13 @@ func projectOrder(v trdapi.OrderView) readReceipt {
 		BusinessHash string `json:"business_hash,omitempty"`
 		AcceptanceID string `json:"acceptance_id,omitempty"`
 		Number       string `json:"number,omitempty"`
+		Origin       string `json:"origin,omitempty"` // opening: brought in from an old system, without a quote
+		OldNumber    string `json:"old_number,omitempty"`
 	}{OrderID: v.OrderID, Status: v.Status, RowVersion: v.RowVersion, OrderHash: v.OrderHash, QuoteID: v.QuoteID,
-		Revision: v.BusinessRevision, BusinessHash: v.BusinessHash, AcceptanceID: v.AcceptanceID, Number: v.Number}
+		Revision: v.BusinessRevision, BusinessHash: v.BusinessHash, AcceptanceID: v.AcceptanceID, Number: v.Number, Origin: v.Origin}
+	if v.Opening != nil {
+		body.OldNumber = v.Opening.OldNumber
+	}
 	return readReceipt{ObjectID: v.OrderID, RowVersion: v.RowVersion, Status: v.Status,
 		Omitted: "document bytes, the commercial snapshot, reviews and amendments", Body: body}
 }

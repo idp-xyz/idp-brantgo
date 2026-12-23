@@ -49,7 +49,7 @@ func (s Service) ResolveOrderSnapshots(ctx context.Context, ids []string) (map[s
 			if o == nil {
 				continue
 			}
-			ok, err := sees(o.Source.QuoteID)
+			ok, err := sees(o.RootID())
 			if err != nil {
 				return err
 			}
@@ -149,7 +149,7 @@ func (s Service) GetOrderSnapshot(ctx context.Context, id string) (api.OrderSnap
 		if o == nil {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
-		root, err := postgres.LoadRoot(ctx, exec, scope(ctx), o.Source.QuoteID)
+		root, err := postgres.LoadRoot(ctx, exec, scope(ctx), o.RootID())
 		if err != nil {
 			return err
 		}
@@ -257,6 +257,9 @@ func orderSnapshotFact(o *order.Order, sc kernel.Scope) api.OrderSnapshotFact {
 	head := api.OrderSnapshotFact{Binding: api.OrderBinding{OrderID: o.ID, OrderRevision: o.OrderRevision, OrderHash: o.OrderHash},
 		Status: string(o.Status), Ended: o.Ended(), RowVersion: o.RowVersion, QuoteID: o.Source.QuoteID, BusinessRevision: o.Source.Revision,
 		BusinessHash: o.Source.BusinessHash, AcceptanceID: o.Source.AcceptanceID}
+	if o.Old != nil {
+		head.Origin, head.OldNumber = api.OriginOpening, o.Old.Number
+	}
 	invalid := head
 	invalid.Code = kernel.CodeReferenceInvalid
 	snap, err := o.Verify(sc, "/order_ids")
@@ -297,7 +300,7 @@ func orderSnapshotFact(o *order.Order, sc kernel.Scope) api.OrderSnapshotFact {
 		return cmp.Or(cmp.Compare(a.OrderRevision, b.OrderRevision), strings.Compare(a.DocumentKind, b.DocumentKind))
 	})
 	f.AnalysisFX = api.AnalysisFX{OrderCurrency: fx.OrderCurrency, ComparisonCurrencyRef: apiRef(fx.Comparison), FXRateRef: optAPIRef(fx.FX),
-		Rate: fx.Rate}
+		Rate: fx.Rate} // the zero value for an opening order without one
 	return f
 }
 

@@ -39,6 +39,9 @@
 //	            Order: <order_id> r<order_revision>
 //	            Order SHA-256: <order hash>
 //	            Quote: <quote number> (<quote_id> r<business_revision>) | Acceptance: <acceptance_id>
+//	            (an opening order, brought in from an old system, has in its place
+//	            Original order: <old number> of <contract date>
+//	            Quantities and amounts: what was still open of it at <cutoff>, or as amended since)
 //	            Amendment: <amendment_id> of r<previous revision>          (a revision after the first)
 //	            Date: <generation instant, UTC>
 //	            Not a commercial invoice or a tax invoice.               (a PI)
@@ -53,6 +56,7 @@
 //	            (a lead time: <days> <day basis> days after <anchor id> r<revision> | calendar <id> r<revision> | <milestone> | <time zone>)
 //	payments    Payment plan (planned amounts, not receipts):
 //	            <stage_id> | <percent>% | <amount> | <trigger> | <days> <day basis> days[ | calendar <id> r<revision>][ | <instrument>]
+//	            (of an opening order whose plan was stated stage by stage: <percent>% of the original order)
 //	clauses     Clauses:
 //	            1. <clause>
 //	law         Legal terms: <id> r<revision>
@@ -81,6 +85,33 @@
 // (document.LegalLines, quote-text/0.2.0). A template prints the law section exactly when the
 // revision carries legal terms (REFERENCE_INVALID at /template/sections otherwise): a contract never
 // leaves out the legal terms its order binds, and never prints terms it does not bind.
+//
+// # order-text/0.2.0
+//
+// order-text/0.1.0 with one more section, bank, which every template of it lists: where the customer pays
+// (bank.go). The template names the company's receiving accounts, one per currency (POL
+// OrderDocumentTemplate.BankAccounts); the document prints the one in the order's currency as it is in force
+// when the document is prepared, and names its revision. The printed bytes are the document: a later
+// revision of the account changes none of them.
+//
+//	bank        Bank details for payment by bank transfer:
+//	            Beneficiary: <the account holder's name as the bank writes it>
+//	            Bank: <bank name>
+//	            Bank address: <address>                                   (when the account states one)
+//	            SWIFT/BIC: <BIC>
+//	            Account number: <account number>
+//	            Currency: <code>
+//	            Intermediary bank: <bank name> | SWIFT/BIC: <BIC>         (when the account states one)
+//	            Bank account record: <id> r<revision>
+//	            Paid to this account: <stage_id> (<percent>%)[; ...]              (when other stages are not)
+//	            Not paid to this account: <stage_id> (<percent>%, <instrument>)[; ...]
+//
+// A payment stage says what the customer pays it by. One by a letter of credit or a collection (D/P, D/A) is
+// paid through the banks, on the documents; money for it sent to the account is a payment nobody expects. An
+// order whose stages are all of that kind asks for no transfer, so its documents print no account and say so:
+//
+//	bank        Bank details: this document asks for no bank transfer.
+//	            Paid through the banks: <stage_id> (<percent>%, <instrument>)[; ...]
 //
 // Only language en (DEPENDENCY_NOT_SUPPORTED otherwise), as quote-text/0.1.0. Refusals point into the
 // inputs: the revision at /revision, the template at /template/<member>, the facts at

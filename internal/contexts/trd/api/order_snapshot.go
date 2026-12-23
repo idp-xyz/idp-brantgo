@@ -71,13 +71,19 @@ const (
 // close — or order.close of an active order; "" while it is a draft or active). Code is "" when the
 // order's sealed revision is intact, REFERENCE_INVALID otherwise — then only Binding, Status,
 // RowVersion, Ended and the source are set and nothing else may be relied on.
+//
+// An opening order (opening.go) has Origin OriginOpening and OldNumber, the number of the order it is the
+// remainder of; it has no quote, no acceptance, no line cost and, unless a person stated one, no analysis
+// rate: AnalysisFX is then the zero value, which is no rate and not a rate of 1.
 type OrderSnapshotFact struct {
 	Binding          OrderBinding
 	Status           string `enum:"draft,active,cancelled,closed_unfulfilled,closed"` // OrderDraft, OrderActive, OrderCancelled, OrderClosedUnfulfilled or OrderClosed (SM-TRD-ORDER)
 	Ended            string
 	RowVersion       int64
+	Origin           string `enum:"opening"`
+	OldNumber        string
 	QuoteID          string
-	BusinessRevision int64
+	BusinessRevision int64 `json:",omitzero"`
 	BusinessHash     string
 	AcceptanceID     string
 	CustomerRef      PartyRef
@@ -90,7 +96,7 @@ type OrderSnapshotFact struct {
 	TaxMinor     string
 	PayableMinor string
 	DocumentRefs []OrderDocumentRef // every S/C and PI of the order, oldest revision first
-	AnalysisFX   AnalysisFX
+	AnalysisFX   AnalysisFX         `json:",omitzero"`
 	Proposed     []ProposedRevision // what the open amendments of an active order propose; none for a draft or an ended order
 	Code         string
 }
@@ -268,10 +274,14 @@ type SignedCopyRef struct {
 // calculation currency at its POL revision (ComparisonCurrencyRef; its ID is the code), and, when
 // the two differ, the POL fx_rate revision it used and the rate (one unit of the order currency in
 // the comparison currency, an exact decimal string). The same currency names no rate: FXRateRef is
-// nil and Rate "" (a factor of exactly 1). No amendment changes it.
+// nil and Rate "" (a factor of exactly 1). No amendment changes it. The analysis rate of an opening order
+// is the one a person stated (OpeningAnalysisRef); one without has none, the zero value (Stated).
 type AnalysisFX struct {
 	OrderCurrency         string
 	ComparisonCurrencyRef ConfigRef
 	FXRateRef             *ConfigRef
 	Rate                  string
 }
+
+// Stated reports whether the order has an analysis rate.
+func (a AnalysisFX) Stated() bool { return a != (AnalysisFX{}) }

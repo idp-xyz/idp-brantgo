@@ -111,6 +111,10 @@ func Rules() []authorization.Rule {
 		authorization.HumanOnly(api.CommandRevokeOrderApproval, api.CommandRevokeOrderApproval),
 		authorization.HumanOnly(api.CommandCancelOrder, api.CommandCancelOrder),
 		authorization.HumanOnly(api.CommandCloseOrderUnfulfilled, api.CommandCloseOrderUnfulfilled),
+		// Opening orders (F11): two persons, never an AI agent.
+		authorization.HumanOnly(api.CommandRecordOpeningOrder, api.CommandRecordOpeningOrder),
+		authorization.HumanOnly(api.CommandDecideOpeningOrder, api.CommandDecideOpeningOrder),
+		authorization.HumanOnly(CommandCheckOpeningOrder, api.CommandRecordOpeningOrder),
 		// Active orders (S3-15): the command catalog's 人工或 AI（同一守卫） for the amendment's
 		// preparation, the tactical model's humanOnlyCommands for the rest.
 		{Command: api.CommandPrepareAmendment, Permission: api.CommandPrepareAmendment, ActorKinds: humanOrAgent},
@@ -309,6 +313,12 @@ func request(cmd api.Command) (name, key string, args any) {
 	case api.CloseOrderUnfulfilled:
 		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
 		return api.CommandCloseOrderUnfulfilled, key, c
+	case api.RecordOpeningOrder:
+		key, c.IdempotencyKey = c.IdempotencyKey, ""
+		return api.CommandRecordOpeningOrder, key, c
+	case api.DecideOpeningOrder:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandDecideOpeningOrder, key, c
 	case api.PrepareAmendment:
 		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
 		return api.CommandPrepareAmendment, key, c

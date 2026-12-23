@@ -132,7 +132,8 @@ type QuotePage struct {
 
 // OrderListQuery asks for a page of orders. QuoteID narrows the list to the orders one quote was
 // converted into, CustomerID to one customer's, and OrderNumber to the order that has this number of
-// its own. After and Limit are QuoteListQuery's.
+// its own. OldNumber narrows it to the opening orders that had this number in the old system, its case
+// aside. After and Limit are QuoteListQuery's.
 //
 // OpenReview narrows to the orders that have a review waiting for a decision.
 type OrderListQuery struct {
@@ -140,6 +141,7 @@ type OrderListQuery struct {
 	QuoteID     string
 	CustomerID  string
 	OrderNumber string
+	OldNumber   string
 	OpenReview  bool
 	After       string
 	Limit       int
@@ -156,6 +158,8 @@ func (q OrderListQuery) Validate() error {
 		return schema("/customer_id")
 	case q.OrderNumber != "" && !documentNumber.MatchString(q.OrderNumber):
 		return schema("/order_number")
+	case q.OldNumber != "" && !OldNumber(q.OldNumber):
+		return schema("/old_number")
 	}
 	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
 		return schema("/" + field)
@@ -175,9 +179,15 @@ var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
 // Currency, PayableMinor and MinorUnits are the payable total of revision OrderRevision in the minor
 // units of the order's currency, MinorUnits of them after the decimal point. ActivatedAt is when the
 // order became active, zero for one that never was.
+//
+// An opening order (opening.go) has Origin OriginOpening, the number of the old system (OldNumber) and
+// the cutoff it was brought in at (CutoffAt), and no quote; its CustomerID is the old order's customer.
 type OrderSummary struct {
 	OrderID          string
 	OrderNumber      string
+	Origin           string `enum:"opening"`
+	OldNumber        string
+	CutoffAt         time.Time
 	QuoteID          string
 	QuoteNumber      string
 	CustomerID       string

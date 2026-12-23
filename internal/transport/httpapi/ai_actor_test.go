@@ -388,8 +388,8 @@ func TestEveryWritingRouteRefusesAnAIActor(t *testing.T) {
 	if fallback != 1 {
 		t.Fatalf("%d method-less patterns, want the one fallback /", fallback)
 	}
-	if writing != 4 {
-		t.Fatalf("%d writing patterns, want the command, reconcile, replay and task-step routes", writing)
+	if writing != 5 {
+		t.Fatalf("%d writing patterns, want the command, reconcile, check, replay and task-step routes", writing)
 	}
 	doc, err := OpenAPI()
 	if err != nil {

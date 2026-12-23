@@ -29,6 +29,9 @@ type Facts struct {
 	TradeTerms TradeTerms
 	// Sequence is the POL number_sequence revision the number is issued from and its document type.
 	Sequence Sequence
+	// Bank is the company's account the customer pays to (POL ReceivingAccount v1), for a document that
+	// prints one (PrintsAccount); nil otherwise.
+	Bank *BankAccount
 }
 
 // Party is a party at a confirmed revision and its name.
@@ -70,7 +73,7 @@ type Sequence struct {
 	DocumentType string
 }
 
-// sheet is an order document as order-text/0.1.0 prints it: every value in its printed form.
+// sheet is an order document as it is printed: every value in its printed form.
 type sheet struct {
 	kind                                 string
 	sellerName, sellerAddress, sellerReg string
@@ -78,14 +81,15 @@ type sheet struct {
 	buyerName, buyerAddress, contact     string
 	number, orderID, orderHash           string
 	orderRevision                        int64
-	quote, amendment, date               string
+	source                               []string // the quote it converts, or the order of an old system it is the remainder of
+	amendment, date                      string
 	lines, charges                       []string
 	currency, net, tax, total            string
 	incoterm, edition, responsibility    string
 	namedPlace, tradeTerms               string
 	delivery                             []string
 	payments                             []string
-	clauses, legal                       []string
+	clauses, legal, bank                 []string
 	note                                 string
 }
 
@@ -112,8 +116,8 @@ func block(s sheet, name string) string {
 	case SectionBuyer:
 		return "Buyer: " + s.buyerName + "\n" + s.buyerAddress + "\nContact: " + s.contact
 	case SectionIdentity:
-		out := []string{"Number: " + s.number, "Order: " + s.orderID + " r" + strconv.FormatInt(s.orderRevision, 10), "Order SHA-256: " + s.orderHash,
-			"Quote: " + s.quote}
+		out := append([]string{"Number: " + s.number, "Order: " + s.orderID + " r" + strconv.FormatInt(s.orderRevision, 10), "Order SHA-256: " + s.orderHash},
+			s.source...)
 		if s.amendment != "" {
 			out = append(out, "Amendment: "+s.amendment)
 		}
@@ -144,6 +148,8 @@ func block(s sheet, name string) string {
 		return "Signatures (this generated copy is unsigned; signed copies are recorded as evidence):\nSeller: " + s.sellerName + "\nBuyer: " + s.buyerName
 	case SectionNotes:
 		return s.note
+	case SectionBank:
+		return strings.Join(s.bank, "\n")
 	}
 	panic("orderdoc: unchecked section " + name) // Supported admits the known sections only
 }
@@ -153,8 +159,14 @@ func compose(r *orderrev.Revision, t Template, f Facts, at time.Time) (sheet, er
 	issuer := r.Parties.Issuer
 	s := sheet{kind: t.DocumentKind, sellerName: issuer.LegalName, sellerAddress: issuer.Address, sellerReg: issuer.RegistrationNo,
 		sellerCountry: issuer.Country, orderID: r.OrderID, orderRevision: r.Number, orderHash: r.Hash,
-		quote: r.Source.Number + " (" + r.Source.QuoteID + " r" + strconv.FormatInt(r.Source.Revision, 10) + ") | Acceptance: " + r.Source.AcceptanceID,
-		date:  kernel.FormatTimestamp(at), clauses: t.Clauses, note: t.FooterNote}
+		date: kernel.FormatTimestamp(at), clauses: t.Clauses, note: t.FooterNote}
+	if o := r.Opening; o != nil {
+		s.source = []string{"Original order: " + o.Number + " of " + o.ContractDate,
+			"Quantities and amounts: what was still open of it at " + o.CutoffAt + ", or as amended since"}
+	} else {
+		s.source = []string{"Quote: " + r.Source.Number + " (" + r.Source.QuoteID + " r" + strconv.FormatInt(r.Source.Revision, 10) +
+			") | Acceptance: " + r.Source.AcceptanceID}
+	}
 	if blank(issuer.LegalName) || blank(issuer.Address) {
 		return sheet{}, fail(kernel.CodeReferenceInvalid, "/revision/parties/issuer", "The seller's legal name and address are needed")
 	}
@@ -256,7 +268,11 @@ func compose(r *orderrev.Revision, t Template, f Facts, at time.Time) (sheet, er
 		if basis == "" {
 			basis = "calendar" // POL: days without a day basis are calendar days
 		}
-		parts := []string{p.StageID, p.Percent + "%", v, p.Trigger, strconv.Itoa(p.Days) + " " + basis + " days"}
+		share := p.Percent + "%"
+		if r.Opening != nil && r.Opening.PaymentPlan == orderrev.PlanStated {
+			share += " of the original order" // a stated amount is what is open of the stage, not this share of the total
+		}
+		parts := []string{p.StageID, share, v, p.Trigger, strconv.Itoa(p.Days) + " " + basis + " days"}
 		if p.Calendar != nil {
 			parts = append(parts, "calendar "+p.Calendar.ID+" r"+strconv.FormatInt(p.Calendar.Revision, 10))
 		}
@@ -267,6 +283,11 @@ func compose(r *orderrev.Revision, t Template, f Facts, at time.Time) (sheet, er
 	}
 	if r.LegalTerms != nil && r.LegalTermsRef != nil {
 		if s.legal, err = document.LegalLines(*r.LegalTermsRef, *r.LegalTerms, "/revision/legal_terms"); err != nil {
+			return sheet{}, err
+		}
+	}
+	if t.RendererVersion == RendererVersion020 {
+		if s.bank, err = bankLines(r, t, f.Bank); err != nil {
 			return sheet{}, err
 		}
 	}

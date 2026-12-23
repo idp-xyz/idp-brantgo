@@ -51,7 +51,7 @@ func (s Service) ResolveOrderRevisions(ctx context.Context, keys []api.OrderRevi
 					return err
 				}
 				if o != nil {
-					ok, err := sees(o.Source.QuoteID)
+					ok, err := sees(o.RootID())
 					if err != nil {
 						return err
 					}
@@ -95,6 +95,9 @@ func (s Service) readRevision(ctx context.Context, exec bentopg.Executor, o *ord
 	revisionRead, error) {
 	head := api.OrderRevisionFact{Binding: api.OrderBinding{OrderID: o.ID, OrderRevision: n}, Current: n == o.OrderRevision,
 		Status: string(o.Status)}
+	if o.Old != nil {
+		head.Origin = api.OriginOpening
+	}
 	if n == 1 {
 		head.Binding.OrderHash = o.SnapshotHash
 	}
@@ -112,7 +115,7 @@ func (s Service) readRevision(ctx context.Context, exec bentopg.Executor, o *ord
 	case o.OrderRevision:
 		r, err = o.Revision()
 	case 1:
-		r, err = orderrev.FromSnapshot(o.Snapshot, o.SnapshotHash)
+		r, err = o.First()
 	default:
 		r, err = postgres.LoadRevision(ctx, exec, scope(ctx), o.ID, n)
 	}
@@ -237,7 +240,7 @@ func (s Service) countriesOf(ctx context.Context, addresses []ptyapi.AddressRole
 // lineCosts is the costing cost of the lines of every revision read (S5R-D33; order.LineCosts), by
 // line ID: the cost snapshots their source revisions adopted are asked of CST once, after TRD's read
 // transaction (CostSnapshotRef v1 at its result hash, R11; frozen, never changed). A snapshot CST
-// does not show the caller gives no line a cost.
+// does not show the caller gives no line a cost, and an opening order adopted none.
 func lineCosts[K comparable](ctx context.Context, s Service, read map[K]revisionRead) (map[K]map[string]string, error) {
 	out := map[K]map[string]string{}
 	if len(read) == 0 || s.Upstream.Snapshots == nil {
@@ -249,7 +252,9 @@ func lineCosts[K comparable](ctx context.Context, s Service, read map[K]revision
 	}
 	var refs []cstapi.CostSnapshotRef
 	for _, x := range read {
-		refs = append(refs, snapshotOf(x))
+		if x.snap.Opening == nil {
+			refs = append(refs, snapshotOf(x))
+		}
 	}
 	refs = slices.Compact(slices.SortedFunc(slices.Values(refs), func(a, b cstapi.CostSnapshotRef) int {
 		return cmp.Or(cmp.Compare(a.SnapshotID, b.SnapshotID), cmp.Compare(a.ResultHash, b.ResultHash))

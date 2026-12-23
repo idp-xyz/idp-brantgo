@@ -184,7 +184,7 @@ func Next(base *Revision, by AmendmentRef, p Proposal, f Fulfilment, facts Facts
 		return nil, nil, err
 	}
 	next := &Revision{Contract: RevisionContract, Scope: base.Scope, OrderID: base.OrderID, Number: base.Number + 1,
-		Previous: &Link{Revision: base.Number, Hash: base.Hash}, Amendment: &by, Source: base.Source, Parties: base.Parties,
+		Previous: &Link{Revision: base.Number, Hash: base.Hash}, Amendment: &by, Source: base.Source, Opening: base.Opening, Parties: base.Parties,
 		Customer: base.Customer, Contact: base.Contact, Currency: base.Currency, LegalTermsRef: base.LegalTermsRef, LegalTerms: base.LegalTerms,
 		Lines: []Line{}, Charges: []Charge{},
 		Amounts: Amounts{Lines: []quote.AmountLine{}, Charges: []quote.AmountLine{}, Payments: []quote.Payment{}}}
@@ -254,33 +254,20 @@ func Next(base *Revision, by AmendmentRef, p Proposal, f Fulfilment, facts Facts
 	if err != nil {
 		return nil, nil, err
 	}
-	shares := make([]calc.Stage, len(stages))
-	for i, s := range stages {
-		pct, err := kernel.ParseDecimal(s.Percent, wide)
-		if err != nil {
-			return nil, nil, kernel.Reject(kernel.CodeReferenceInvalid, path+"/terms/payment_terms_ref", "A stage percentage is a decimal")
+	var plan []calc.Payment
+	if o := base.Opening; o != nil && o.PaymentPlan == PlanStated && p.Terms.PaymentTerms == base.Terms.PaymentTerms {
+		plan, err = proportional(base, totals.Payable, path+"/terms/payment_terms_ref")
+	} else {
+		if o != nil && o.PaymentPlan == PlanStated {
+			next.Opening = o.byTerms()
 		}
-		shares[i] = calc.Stage{StageID: s.StageID, Percent: pct}
+		plan, err = allocate(stages, totals.Payable, path+"/terms")
 	}
-	plan, err := calc.AllocatePayments(path+"/terms", totals.Payable, shares)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, l := range lines {
-		next.Amounts.Lines = append(next.Amounts.Lines, quote.AmountLine{ID: l.ID, NetMinor: l.Net.MinorString(), TaxMinor: l.Tax.MinorString(),
-			PayableMinor: l.Payable.MinorString()})
-	}
-	for _, c := range charges {
-		next.Amounts.Charges = append(next.Amounts.Charges, quote.AmountLine{ID: c.ID, ObligationKey: c.ObligationKey, NetMinor: c.Net.MinorString(),
-			TaxMinor: c.Tax.MinorString(), PayableMinor: c.Payable.MinorString()})
-	}
-	next.Amounts.Net, next.Amounts.Tax, next.Amounts.Payable = totals.Net.MinorString(), totals.Tax.MinorString(), totals.Payable.MinorString()
-	for i, pay := range plan {
-		s := stages[i]
-		next.Amounts.Payments = append(next.Amounts.Payments, quote.Payment{StageID: s.StageID, Percent: exact(pay.Percent), Trigger: s.Trigger,
-			Days: s.Days, DayBasis: s.DayBasis, Calendar: s.Calendar, AmountMinor: pay.Amount.MinorString(), ReleaseControl: s.ReleaseControl,
-			Instrument: s.Instrument})
-	}
+	next.Amounts.state(lines, charges, totals)
+	next.Amounts.Payments = payments(stages, plan)
 	sortRevision(next)
 	doc, hash, err := encode(next)
 	if err != nil {
@@ -288,6 +275,43 @@ func Next(base *Revision, by AmendmentRef, p Proposal, f Fulfilment, facts Facts
 	}
 	next.Document, next.Hash = doc, hash
 	return next, diff(base, next), nil
+}
+
+// state sets the amounts of the lines and charges and their totals.
+func (a *Amounts) state(lines []calc.Amounts, charges []calc.ChargeAmounts, totals calc.Totals) {
+	for _, l := range lines {
+		a.Lines = append(a.Lines, quote.AmountLine{ID: l.ID, NetMinor: l.Net.MinorString(), TaxMinor: l.Tax.MinorString(),
+			PayableMinor: l.Payable.MinorString()})
+	}
+	for _, c := range charges {
+		a.Charges = append(a.Charges, quote.AmountLine{ID: c.ID, ObligationKey: c.ObligationKey, NetMinor: c.Net.MinorString(),
+			TaxMinor: c.Tax.MinorString(), PayableMinor: c.Payable.MinorString()})
+	}
+	a.Net, a.Tax, a.Payable = totals.Net.MinorString(), totals.Tax.MinorString(), totals.Payable.MinorString()
+}
+
+// allocate splits payable over the stages by their percentages (TRD-INV-008).
+func allocate(stages []Stage, payable kernel.Money, path string) ([]calc.Payment, error) {
+	shares := make([]calc.Stage, len(stages))
+	for i, s := range stages {
+		pct, err := kernel.ParseDecimal(s.Percent, wide)
+		if err != nil {
+			return nil, kernel.Reject(kernel.CodeReferenceInvalid, path+"/payment_terms_ref", "A stage percentage is a decimal")
+		}
+		shares[i] = calc.Stage{StageID: s.StageID, Percent: pct}
+	}
+	return calc.AllocatePayments(path, payable, shares)
+}
+
+// payments is the payment plan as a revision holds it: each stage with the amount plan gives it.
+func payments(stages []Stage, plan []calc.Payment) []quote.Payment {
+	out := make([]quote.Payment, len(plan))
+	for i, pay := range plan {
+		s := stages[i]
+		out[i] = quote.Payment{StageID: s.StageID, Percent: exact(pay.Percent), Trigger: s.Trigger, Days: s.Days, DayBasis: s.DayBasis,
+			Calendar: s.Calendar, AmountMinor: pay.Amount.MinorString(), ReleaseControl: s.ReleaseControl, Instrument: s.Instrument}
+	}
+	return out
 }
 
 // wide parses decimals a stored revision holds (normalized quantities may have up to 18

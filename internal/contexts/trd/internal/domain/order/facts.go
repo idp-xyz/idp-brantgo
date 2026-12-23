@@ -45,8 +45,16 @@ type Analysis struct {
 }
 
 // Analysis returns the analysis rate of the source revision's sealed calculation, REFERENCE_INVALID
-// at path for a snapshot without one or with a rate that is not stated with its revision.
+// at path for a snapshot without one or with a rate that is not stated with its revision. An opening
+// order has the one a person stated, or none: the zero Analysis.
 func (s Snapshot) Analysis(path string) (Analysis, error) {
+	if s.Opening != nil {
+		a := s.Opening.Opening.Analysis
+		if a == nil {
+			return Analysis{}, nil
+		}
+		return Analysis{OrderCurrency: s.Opening.Currency.ID, Comparison: a.ComparisonCurrency, FX: a.FXRate, Rate: a.Rate}, nil
+	}
 	c := s.Commercial.Calculation
 	switch {
 	case c == nil:

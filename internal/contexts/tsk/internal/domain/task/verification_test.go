@@ -29,7 +29,7 @@ func verifying(t *testing.T, goal string, mode Mode, bound bool) *Task {
 	if bound {
 		ok(t)(tk.BindObject("quote.1", false, 1, sys))
 	}
-	ok(t)(tk.Verify(0, sys))
+	ok(t)(tk.Verify(0, "", sys))
 	return tk
 }
 
@@ -243,7 +243,7 @@ func TestAnAssessmentOfAnotherGoalIsRefused(t *testing.T) {
 // a root TRD does not show the verifying actor (Q01.scope with TRD's refusal) go to waiting_input.
 func TestLocalAssessmentsNeverPass(t *testing.T) {
 	tk := running(t, ModeManual)
-	ok(t)(tk.Verify(0, sysAct()))
+	ok(t)(tk.Verify(0, "", sysAct()))
 	ch, v, err := tk.RecordVerification(tk.LocalAssessment("", t0), 0, sysAct())
 	must(t, ch, err)
 	if tk.State != WaitingInput || v.Assessor != AssessorTSK || !slices.Equal(v.Unmet, []string{AssertionQuote}) ||

@@ -308,6 +308,30 @@ func TestBRC001ConfirmedResult(t *testing.T) {
 	}
 }
 
+// The result of an order brought in from an old system says so at the order it counts, and what it does not
+// have; nothing else about it differs, and the source of any other order says what it always said.
+func TestAnOpeningOrdersResultSaysWhereItComesFrom(t *testing.T) {
+	order := Order{ID: "order.1", Revision: 1, Status: "active", Currency: usd, Net: m(usd, 96000)}
+	detail := func(o Order) string {
+		f, _ := Compute(Input{At: at, Order: o})
+		is(t, "net sales", f.Executing.NetSales, "960.00 USD")
+		return f.Executing.Sources[0].Detail
+	}
+	want := func(o Order, want string) {
+		t.Helper()
+		if got := detail(o); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	want(order, "net sales of the current revision 960.00 USD")
+	order.OldNumber = "SO-17"
+	want(order, "net sales of the current revision 960.00 USD; brought in from an old system as SO-17: "+
+		"what was still open at the cutoff, without a cost estimate or an analysis exchange rate")
+	order.Analysis = &Analysis{Currency: usd, Rate: dec("1")}
+	want(order, "net sales of the current revision 960.00 USD; brought in from an old system as SO-17: "+
+		"what was still open at the cutoff, without a cost estimate")
+}
+
 // Baseline 4.7 S-B as far as STL goes (C8's credit notes in the confirmed result): 100 PCS at USD 10.00 settled,
 // a confirmed price allowance of USD 100.00 → net sales 900.00 (1,000.00 − 100.00, the credit on the statement's
 // batch); cost USD 4.00 × 100 = 400.00 (S-B's return of 10 PCS to stock, cost 40.00, is STK's — S6 — so the cost

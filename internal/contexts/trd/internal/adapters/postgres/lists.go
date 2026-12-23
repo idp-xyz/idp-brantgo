@@ -283,6 +283,8 @@ func ListResponses(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 type OrderListRow struct {
 	ID, QuoteID, Status, Number, OpenReview, DocumentProfile string
 	OrderNumber                                              string // the order's own number; Number is the quote's
+	OldNumber                                                string // an opening order's number in the old system
+	CutoffAt                                                 time.Time
 	CustomerID                                               string
 	RowVersion, OrderRevision                                int64
 	ActivatedAt, UpdatedAt                                   time.Time
@@ -294,13 +296,16 @@ type OrderListRow struct {
 // order_id) descending order (index sales_order_listing), without locks. status and quote narrow
 // when not empty, openReview to the orders with a review waiting for a decision.
 //
-// number narrows to the order that has this number of its own (index sales_order_order_number). A
-// row's Number is the number of the quote the order converts and OrderNumber the order's own.
+// number narrows to the order that has this number of its own (index sales_order_order_number), old to
+// the opening orders that had this one in the old system. A row's Number is the number of the quote the
+// order converts and OrderNumber the order's own; an opening order's row has OldNumber and CutoffAt and no
+// quote.
 //
 // The customer is read from the acceptance the order was prepared from, which verification made name
-// the quote revision's customer; customer narrows to its orders (indexes acceptance_of_customer and
-// sales_order_of_acceptance).
-func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, status, quote, customer, number string, openReview bool, s Sight) ([]OrderListRow, error) {
+// the quote revision's customer, or from the opening order; customer narrows to its orders (indexes
+// acceptance_of_customer and sales_order_of_acceptance).
+func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, status, quote, customer, number, old string, openReview bool,
+	s Sight) ([]OrderListRow, error) {
 	var w listquery.Where
 	w.Add("o.tenant_id = " + w.Arg(string(scope.Tenant)))
 	w.Add("o.company_id = " + w.Arg(string(scope.Company)))
@@ -311,10 +316,18 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 		w.Add("o.quote_id = " + w.Arg(quote))
 	}
 	if customer != "" {
-		w.Add("c.customer_party_id = " + w.Arg(customer))
+		// Each arm has an index of its own (acceptance_of_customer, sales_order_opening).
+		n, scoped := w.Arg(customer), ` AND s.tenant_id = $1 AND s.company_id = $2`
+		w.Add(`o.order_id IN (SELECT s.order_id FROM brant_trd.sales_order s
+			JOIN brant_trd.acceptance x ON x.tenant_id = s.tenant_id AND x.company_id = s.company_id AND x.acceptance_id = s.acceptance_id
+			WHERE x.customer_party_id = ` + n + scoped + `
+			UNION ALL SELECT s.order_id FROM brant_trd.sales_order s WHERE s.slot = 'opening' AND s.opening_customer_id = ` + n + scoped + `)`)
 	}
 	if number != "" {
 		w.Add("o.order_number = " + w.Arg(number))
+	}
+	if old != "" {
+		w.Add("o.slot = 'opening' AND upper(o.opening_number) = upper(" + w.Arg(old) + ")")
 	}
 	if openReview {
 		w.Add(`EXISTS (SELECT 1 FROM brant_trd.sales_order_review v WHERE v.tenant_id = o.tenant_id AND v.company_id = o.company_id
@@ -323,14 +336,15 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	w.Sees(s, "q.owner_actor_id", "q.owner_team_id")
 	w.After(s, "o.updated_at", "o.order_id")
 	me := w.Arg(s.ActorID)
-	rows, err := exec.Query(ctx, `SELECT o.order_id, o.quote_id, o.status, o.row_version, o.order_revision, coalesce(o.number, ''),
+	rows, err := exec.Query(ctx, `SELECT o.order_id, CASE o.slot WHEN 'opening' THEN '' ELSE o.quote_id END, o.status, o.row_version,
+		o.order_revision, coalesce(o.number, ''),
 		coalesce(v.review_id, ''), o.document_profile, o.updated_at, coalesce(o.order_number, ''), coalesce(v.requested_by_kind, ''),
 		coalesce(v.requested_by_id, ''), v.requested_at, coalesce(v.requested_by_id = `+me+` OR o.prepared_by_id = `+me+`, false),
-		c.customer_party_id, (SELECT min(e.committed_at) FROM brant_trd.sales_order_commit_evidence e WHERE e.tenant_id = o.tenant_id
+		coalesce(c.customer_party_id, o.opening_customer_id), coalesce(o.opening_number, ''), o.opening_cutoff_at, (SELECT min(e.committed_at) FROM brant_trd.sales_order_commit_evidence e WHERE e.tenant_id = o.tenant_id
 			AND e.company_id = o.company_id AND e.order_id = o.order_id), `+orderAmount+`
 		FROM brant_trd.sales_order o
 		JOIN brant_trd.quote_root q ON q.tenant_id = o.tenant_id AND q.company_id = o.company_id AND q.quote_id = o.quote_id
-		JOIN brant_trd.acceptance c ON c.tenant_id = o.tenant_id AND c.company_id = o.company_id AND c.acceptance_id = o.acceptance_id
+		LEFT JOIN brant_trd.acceptance c ON c.tenant_id = o.tenant_id AND c.company_id = o.company_id AND c.acceptance_id = o.acceptance_id
 		LEFT JOIN LATERAL (SELECT v.review_id, v.requested_by_kind, v.requested_by_id, v.requested_at FROM brant_trd.sales_order_review v
 			WHERE v.tenant_id = o.tenant_id AND v.company_id = o.company_id AND v.order_id = o.order_id AND v.status = 'open'
 			ORDER BY v.requested_at DESC, v.review_id DESC LIMIT 1) v ON true
@@ -344,12 +358,13 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	var out []OrderListRow
 	for rows.Next() {
 		var r OrderListRow
-		var requested, activated *time.Time
+		var requested, activated, cutoff *time.Time
 		if err := rows.Scan(&r.ID, &r.QuoteID, &r.Status, &r.RowVersion, &r.OrderRevision, &r.Number, &r.OpenReview, &r.DocumentProfile,
 			&r.UpdatedAt, &r.OrderNumber, &r.Due.RequestedKind, &r.Due.RequestedID, &requested, &r.Due.Involved, &r.CustomerID,
-			&activated, &r.Amount); err != nil {
+			&r.OldNumber, &cutoff, &activated, &r.Amount); err != nil {
 			return nil, err
 		}
+		r.CutoffAt = instant(cutoff)
 		r.Due.ReviewID, r.Due.RequestedAt, r.ActivatedAt = r.OpenReview, instant(requested), instant(activated)
 		out = append(out, r)
 	}

@@ -1,6 +1,7 @@
 package rfq
 
 import (
+	"slices"
 	"testing"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -30,8 +31,47 @@ func ready() *Rfq {
 
 // confirm confirms r without line verifications and returns only the error.
 func confirm(r *Rfq, evidence []string, by kernel.ActorRef, epoch int64) error {
-	_, err := r.Confirm(evidence, nil, facts, by, epoch)
+	_, err := r.Confirm(evidence, nil, nil, facts, by, epoch)
 	return err
+}
+
+// The confirming human settles the draft's open questions by their exact texts (Q01LIVE): one left out
+// keeps the refusal, one the draft does not have is refused, and the ready RFQ has none open and keeps
+// what was settled.
+func TestAConfirmationSettlesTheOpenQuestions(t *testing.T) {
+	open := func() *Rfq {
+		r := ready()
+		r.Unresolved = []string{"交期未给出", "Which port?"}
+		return r
+	}
+	for _, c := range []struct {
+		settled []string
+		want    string
+	}{
+		{nil, "DRAFT_NOT_READY /args/unresolved_fields"},
+		{[]string{"交期未给出"}, "DRAFT_NOT_READY /args/unresolved_fields"},
+		{[]string{"交期未给出", "which port?"}, "REFERENCE_INVALID /args/settled_questions/1"},
+		{[]string{"Which port?", "交期未给出", "Payment?"}, "REFERENCE_INVALID /args/settled_questions/2"},
+	} {
+		r := open()
+		_, err := r.Confirm([]string{"src.1"}, nil, c.settled, facts, clerk, 1)
+		rej, ok := kernel.AsRejection(err)
+		if !ok || rej.Code+" "+rej.Fields[0].Path != c.want || r.Status != Draft || len(r.Unresolved) != 2 {
+			t.Errorf("settled %q: %v, want %s", c.settled, err, c.want)
+		}
+	}
+	r := open()
+	settled := []string{"Which port?", "交期未给出"}
+	if _, err := r.Confirm([]string{"src.1"}, nil, settled, facts, clerk, 1); err != nil {
+		t.Fatal(err)
+	}
+	if r.Status != Ready || len(r.Unresolved) != 0 || !slices.Equal(r.Confirmation.Settled, settled) || r.Confirmation.By != clerk {
+		t.Fatalf("%+v %+v", r, r.Confirmation)
+	}
+	none := ready()
+	if _, err := none.Confirm([]string{"src.1"}, nil, []string{"Which port?"}, facts, clerk, 1); err == nil {
+		t.Fatal("a question of a draft without questions was settled")
+	}
 }
 
 // Python test_duplicate_line_and_zero_quantity_have_exact_codes and

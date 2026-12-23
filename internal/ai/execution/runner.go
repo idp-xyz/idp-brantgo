@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"go.idp.xyz/idp-bento-go/application"
@@ -842,7 +843,7 @@ func (t *turn) converse(actions []tskapi.ActionView) error {
 			return err
 		}
 		if len(resp.Message.ToolCalls) == 0 {
-			return t.finish()
+			return t.finish(resp.Message.Content)
 		}
 		messages = append(messages, resp.Message)
 		for _, call := range resp.Message.ToolCalls {
@@ -1352,8 +1353,9 @@ func (t *turn) waitForGrant(c gateway.Call) error {
 
 // finish moves a running task whose model answered without a tool call to verification and has its
 // goal verified against the authoritative records (TSK-INV-001; the model's word completes
-// nothing).
-func (t *turn) finish() error {
+// nothing). What the model said is kept with the transition: when the goal is not reached, the person
+// the task waits for reads there what the agent wants decided.
+func (t *turn) finish(said string) error {
 	if t.view.Lifecycle != tskapi.StateRunning {
 		return nil
 	}
@@ -1361,7 +1363,7 @@ func (t *turn) finish() error {
 		return err
 	}
 	_, err := t.r.Tasks.VerifyTask(t.system, tskapi.VerifyTask{IdempotencyKey: commandKey(t.view, "verify"), TaskID: t.view.TaskID,
-		ExpectedVersion: t.view.TaskVersion})
+		ExpectedVersion: t.view.TaskVersion, Note: note(said)})
 	if rej, ok := kernel.AsRejection(err); ok && rej.Code == tskapi.CodeExternalResultUnknown {
 		t.res.Skipped = "an action is still open; the next turn reconciles it"
 		return nil
@@ -1508,8 +1510,8 @@ func (t *turn) pause(cause, why, condition string) error {
 //   - now, the platform's clock, so an instant a draft states (a quote's ExpiresAt) is one after it;
 //   - arrivals, what the task was resumed with, oldest first, as TSK recorded each on the history
 //     row of its task.resume (kind, id, version): the ready RFQ, the source of the customer's
-//     reply, the verified acceptance. The last maxArrivalFacts, without the runner's own resumes
-//     on an approval grant or a declined request;
+//     reply, the verified acceptance; and what a person said on resuming it, marked as a person's,
+//     alone or beside the source that arrived (arrivalFacts). A system's reason is never one;
 //   - declined_requests, what a person declined of what the agent asked for (ai.proposal.decline), the
 //     last maxDeclinedFacts, with the request as the agent made it, the person's reason and when; the
 //     rules then say that none of them is asked again;
@@ -1541,11 +1543,6 @@ func (t *turn) facts(actions []tskapi.ActionView) (string, error) {
 		Reason     string          `json:"reason"`
 		DeclinedAt string          `json:"declined_at"`
 	}
-	type arrivalFact struct {
-		Kind    string `json:"kind"`
-		ID      string `json:"id"`
-		Version int64  `json:"version,omitempty"`
-	}
 	f := struct {
 		TaskID             string            `json:"task_id"`
 		Goal               string            `json:"goal"`
@@ -1566,22 +1563,12 @@ func (t *turn) facts(actions []tskapi.ActionView) (string, error) {
 		Industry           any               `json:"industry,omitempty"`
 		Rules              string            `json:"rules"`
 	}{TaskID: v.TaskID, Goal: v.GoalCode, Now: kernel.FormatTimestamp(t.r.Clock.Now()), Target: v.Target, Source: v.Source,
+		Arrivals: arrivalFacts(v.History),
 		Rules: "Use only the tools offered; their arguments are the members the tool's schema names, an unknown one left out. " +
 			"Scope, actor, task, epoch and grants are the platform's. " +
 			"Drafts are reviewed and made effective by people. Answer without a tool call when nothing is left for you to do; the platform then verifies the goal."}
 	if v.Binding != nil && v.Binding.State == tskapi.BindingBound {
 		f.BoundQuote = v.Binding.QuoteID
-	}
-	for _, h := range v.History {
-		// The runner's own resume on an approval grant or a decline is not news to the agent: the grant
-		// is listed among the approval grants while it is issued, the decline among the declined requests.
-		if h.Command == tskapi.CommandResume && h.Arrival != nil && h.Arrival.Kind != ArrivalApprovalGrant &&
-			h.Arrival.Kind != ArrivalProposalDeclined {
-			f.Arrivals = append(f.Arrivals, arrivalFact{Kind: h.Arrival.Kind, ID: h.Arrival.ID, Version: h.Arrival.Version})
-		}
-	}
-	if len(f.Arrivals) > maxArrivalFacts {
-		f.Arrivals = f.Arrivals[len(f.Arrivals)-maxArrivalFacts:]
 	}
 	for _, a := range actions {
 		if a.State == tskapi.ActionRejected {
@@ -1656,10 +1643,52 @@ func (t *turn) facts(actions []tskapi.ActionView) (string, error) {
 	return string(raw), err
 }
 
-// maxArrivalFacts bounds the arrivals a turn's facts carry: the last five. A Q01 task is resumed
-// on the ready RFQ, the activated quote, the customer's reply and the verified acceptance; five
-// keeps the reply and the acceptance in sight until the order is prepared.
+// maxArrivalFacts bounds the arrivals a turn's facts carry: the last five objects, and beside them
+// the last five words of people that came with none. A Q01 task is resumed on the ready RFQ, the
+// activated quote, the customer's reply and the verified acceptance; five keeps the reply and the
+// acceptance in sight until the order is prepared, however often people spoke.
 const maxArrivalFacts = 5
+
+// arrivalFact is one resume of the task as the agent is told it. Instruction is what the person who
+// resumed the task said, From then "person".
+type arrivalFact struct {
+	Kind        string `json:"kind,omitempty"`
+	ID          string `json:"id,omitempty"`
+	Version     int64  `json:"version,omitempty"`
+	From        string `json:"from,omitempty"`
+	Instruction string `json:"instruction,omitempty"`
+}
+
+// arrivalFacts lists the resumes of history the agent is told, oldest first. The runner's own resume
+// on an approval grant or a decline is not news to the agent: the grant is listed among the approval
+// grants while it is issued, the decline among the declined requests.
+func arrivalFacts(history []tskapi.TransitionView) []arrivalFact {
+	var out []arrivalFact
+	objects, words := 0, 0
+	for _, h := range slices.Backward(history) {
+		if h.Command != tskapi.CommandResume {
+			continue
+		}
+		var a arrivalFact
+		if h.Arrival != nil && h.Arrival.Kind != ArrivalApprovalGrant && h.Arrival.Kind != ArrivalProposalDeclined {
+			a.Kind, a.ID, a.Version = h.Arrival.Kind, h.Arrival.ID, h.Arrival.Version
+		}
+		if h.Actor.Kind == kernel.ActorHuman {
+			a.From, a.Instruction = "person", h.Reason
+		}
+		n := &objects
+		if a.Kind == "" {
+			n = &words
+		}
+		if a == (arrivalFact{}) || *n == maxArrivalFacts {
+			continue
+		}
+		*n++
+		out = append(out, a)
+	}
+	slices.Reverse(out)
+	return out
+}
 
 // maxDeclinedFacts bounds the declined requests a turn's facts carry. A request a person declines
 // pauses the task each time, so five are more than an owner lets an agent collect.
@@ -1727,6 +1756,13 @@ func hashJSON(v any) string {
 		return ""
 	}
 	return executionevidence.SHA256Hex(raw)
+}
+
+// note is what an agent said as a transition of the task keeps it: one line of at most MaxReason
+// characters, "" for an answer without words.
+func note(said string) string {
+	words := strings.FieldsFunc(strings.ToValidUTF8(said, ""), func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
+	return bounded(strings.Join(words, " "), tskapi.MaxReason)
 }
 
 func bounded(s string, max int) string {

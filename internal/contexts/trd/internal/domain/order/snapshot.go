@@ -125,6 +125,10 @@ type Snapshot struct {
 		NotifyParty *quote.AddressRef `json:"notify_party_ref"`
 	} `json:"terms"`
 	Seal *orderrev.Seal `json:"seal"`
+	// Opening is an opening order's revision 1, nil for an order that converts a quote. Of Commercial
+	// only what the opening order states itself is then set: the parties, with the customer, contact,
+	// addresses and currency they are bound at.
+	Opening *orderrev.Revision `json:"-"`
 }
 
 // Sealing is what the snapshot sealed beyond the copy of its source (S5R-D35, D40).
@@ -140,6 +144,9 @@ func (o *Order) Verify(scope kernel.Scope, path string) (Snapshot, error) {
 	}
 	if quote.Hash(o.Snapshot) != o.SnapshotHash || (o.OrderRevision == 1 && o.OrderHash != o.SnapshotHash) {
 		return bad("does not hash to its order hash")
+	}
+	if o.Slot == orderrev.SlotOpening {
+		return o.verifyOpening(scope, bad)
 	}
 	var s Snapshot
 	if err := json.Unmarshal(o.Snapshot, &s); err != nil {

@@ -23,6 +23,8 @@
 #                     its credentials come from the environment (internal/ai/adapters/eer/eerlive)
 #   make ai-eval      the Q01 evaluation suite with the scripted model (tests/ai-evaluation; WBS S4-07a, BC-AT28)
 #                     against its own database AI_EVAL_DB in the container on PG_PORT; report in bin/ai-eval/
+#   make ai-eval-rehearsal the live suite's code against a fake service inside the harness, one trial a family:
+#                     no model is asked, and it is never evidence about a model
 #   make ai-eval-live the same with the live model service (build tag aievallive; never in CI): the key comes from
 #                     IDP_BRANT_MODEL_API_KEY; without it the run is reported NOT EXECUTED (exit 3). A trial the
 #                     model service did not let run is NOT EXECUTED, and a scripted-only family is NOT
@@ -46,7 +48,7 @@ DB_ENV = CI=true \
 	IDP_BRANT_MIGRATOR_DSN='postgres://brant_migrator:dev-migrator-only@127.0.0.1:$(PG_PORT)/brant?sslmode=disable' \
 	IDP_BRANT_POSTGRES_DSN='postgres://brant_app:dev-app-only@127.0.0.1:$(PG_PORT)/brant?sslmode=disable'
 
-.PHONY: check fmt fmt-check vet lint test deps allowlist roles words modules db integration race spike build ci load drill oidc-drill eer-live ai-eval ai-eval-live release
+.PHONY: check fmt fmt-check vet lint test deps allowlist roles words modules db integration race spike build ci load drill oidc-drill eer-live ai-eval ai-eval-rehearsal ai-eval-live release
 
 check: modules fmt-check vet lint test deps
 
@@ -159,6 +161,13 @@ ai-eval: build
 	$(GO) build -o bin/ai-evaluation ./tests/ai-evaluation
 	$(AI_EVAL_PREPARE)
 	$(AI_EVAL_ENV) bin/ai-evaluation -suite scripted -bin bin -out bin/ai-eval/$$(date -u +%Y%m%dT%H%M%SZ) $(AI_EVAL_ARGS)
+
+# The live suite's own code against a fake model service inside the harness, one trial a family: no model
+# is asked, its report says so, and it is never evidence about a model. CI runs it.
+ai-eval-rehearsal: build
+	$(GO) build -o bin/ai-evaluation ./tests/ai-evaluation
+	$(AI_EVAL_PREPARE)
+	$(AI_EVAL_ENV) bin/ai-evaluation -suite rehearsal -trials 1 -bin bin -out bin/ai-eval/rehearsal-$$(date -u +%Y%m%dT%H%M%SZ) $(AI_EVAL_ARGS)
 
 ai-eval-live: build
 	@if [ "$$CI" = "true" ]; then echo "make ai-eval-live never runs under CI=true"; exit 2; fi

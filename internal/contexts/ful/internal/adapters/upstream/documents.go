@@ -21,6 +21,10 @@ func (p POLConfig) ResolveConfigs(ctx context.Context, refs []polapi.ConfigRef, 
 	return p.Queries.ResolveConfigs(ctx, refs, at)
 }
 
+func (p POLConfig) ReceivingAccount(ctx context.Context, q polapi.ReceivingAccountQuery) (polapi.ReceivingAccount, error) {
+	return p.Queries.ReceivingAccount(ctx, q)
+}
+
 // GuardConfig runs ConfigGuard v1, which locks the revision row FOR SHARE until FUL's transaction
 // ends.
 func (POLConfig) GuardConfig(ctx context.Context, exec bentopg.Executor, ref polapi.ConfigRef, at time.Time) (polapi.ConfigGuardVerdict, error) {

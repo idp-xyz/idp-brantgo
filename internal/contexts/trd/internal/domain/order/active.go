@@ -64,11 +64,19 @@ type End struct {
 // SetCurrent gives the loader's current revision to o (a later revision read from its document).
 func (o *Order) SetCurrent(r *orderrev.Revision) { o.current = r }
 
+// First returns the order's revision 1, read from its snapshot.
+func (o *Order) First() (*orderrev.Revision, error) {
+	if o.Slot == orderrev.SlotOpening {
+		return orderrev.ParseOpening(o.Snapshot, o.SnapshotHash)
+	}
+	return orderrev.FromSnapshot(o.Snapshot, o.SnapshotHash)
+}
+
 // Revision returns the order's current revision: revision 1 read from the snapshot, or the later
 // revision the loader set (REFERENCE_INVALID at /order when it does not match the order's columns).
 func (o *Order) Revision() (*orderrev.Revision, error) {
 	if o.current == nil && o.OrderRevision == 1 {
-		r, err := orderrev.FromSnapshot(o.Snapshot, o.SnapshotHash)
+		r, err := o.First()
 		if err != nil {
 			return nil, err
 		}

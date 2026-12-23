@@ -158,7 +158,7 @@ func (s Service) CheckRequestOrderReview(ctx context.Context, cmd api.RequestOrd
 		if quoteID == "" {
 			return kernel.Reject(kernel.CodeNotFound, "/args/order_id", "")
 		}
-		q, err := postgres.LoadQuote(ctx, exec, scope(ctx), quoteID, postgres.NoLock)
+		q, err := postgres.LoadOrderRoot(ctx, exec, scope(ctx), quoteID, postgres.NoLock)
 		if err != nil {
 			return err
 		}

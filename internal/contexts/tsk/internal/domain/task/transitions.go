@@ -94,7 +94,7 @@ var transitions = []Transition{
 	{Verifying, CmdWait, WaitingApproval, system},
 	{Running, CmdWait, WaitingExternal, system},
 
-	{WaitingInput, CmdResume, Running, system},
+	{WaitingInput, CmdResume, Running, humanSystem},
 	{WaitingApproval, CmdResume, Running, system},
 	{WaitingExternal, CmdResume, Running, system},
 

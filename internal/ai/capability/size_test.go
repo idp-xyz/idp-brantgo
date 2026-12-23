@@ -25,7 +25,9 @@ var clerkTools = []string{"source.register", "file.register", "rfq.save_draft", 
 // frozen its own (19,897). S4 G7a (the unit's place in the row the agent names) and S4 G7b (which
 // address fits order.prepare's notify party, and that the platform sends an approved call) each
 // fitted alone (19,966 and 19,986) and together did not (20,055): at their merge the sentences
-// about the row and about the approval were shortened (19,992). The ceiling keeps a later member
+// about the row and about the approval were shortened (19,992). Q01LIVE adds the draft of quote.get, the
+// configurations of quote.save_draft and what belongs into an RFQ's UnresolvedFields, and shortened
+// the texts of quote.price_proposal and source.get for them (19,996). The ceiling keeps a later member
 // or word from growing the list unnoticed.
 const toolListCeiling = 20000
 

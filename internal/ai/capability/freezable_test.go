@@ -1,10 +1,18 @@
 package capability
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -76,7 +84,7 @@ var freezeAnswers = []struct {
 // first missing one when several are, and the refusal's reason is a static text the model is
 // allowed to be told. A complete draft passes through unchanged (S4 G6).
 func TestQ01SaveDraftIsRefusedWhenAFreezeWouldBeRefused(t *testing.T) {
-	reg, err := Q01Registry(Q01Targets{})
+	reg, err := Q01Registry(Q01Targets{POLRefs: configBook{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,6 +132,196 @@ func TestQ01SaveDraftIsRefusedWhenAFreezeWouldBeRefused(t *testing.T) {
 	d.ExpiresAt, d.Lines[0].UnitPrice = "not an instant", "not a price"
 	if got, err := prepare(d); err != nil || !reflect.DeepEqual(got, any(trdapi.SaveDraft{QuoteID: "quote.1", Data: d})) {
 		t.Fatalf("a draft with every member needed and others optional left out or invalid: %+v %v", got, err)
+	}
+}
+
+// configBook is POL's ConfigRef v1 lookup: every reference is in force but the ones it lists, by
+// "kind/id": with a code they are not in force, with "" they do not exist.
+type configBook map[string]string
+
+func (b configBook) ResolveConfigs(_ context.Context, refs []polapi.ConfigRef, at time.Time) (map[polapi.ConfigRef]polapi.ResolvedConfig, error) {
+	out := map[polapi.ConfigRef]polapi.ResolvedConfig{}
+	if err := polapi.ValidateRefs(refs); err != nil || at.IsZero() {
+		return out, kernel.Reject(kernel.CodeSchemaInvalid, "/refs", "")
+	}
+	for _, r := range refs {
+		if code, listed := b[r.Kind+"/"+r.ConfigID]; !listed || code != "" {
+			out[r] = polapi.ResolvedConfig{Ref: r, Code: code}
+		}
+	}
+	return out, nil
+}
+
+// draftWithEveryConfig is completeDraft with every configuration a draft can name, each with an ID of
+// its own: the member's path.
+func draftWithEveryConfig() trdapi.QuoteData {
+	d := completeDraft()
+	cfg := func(kind, id string) trdapi.ConfigRef { return trdapi.ConfigRef{Kind: kind, ID: id, Revision: 1} }
+	at := func(kind, id string) *trdapi.ConfigRef { r := cfg(kind, id); return &r }
+	d.IssuerRef, d.CurrencyRef, d.PricingPolicyRef = at("company_profile", "issuer_ref"), at("currency", "currency_ref"), at("pricing_policy", "pricing_policy_ref")
+	d.SalesFXRef, d.TradeTermsRef, d.PaymentTermsRef = at("fx_rate", "sales_fx_ref"), at("trade_terms", "trade_terms_ref"), at("payment_terms", "payment_terms_ref")
+	d.DocumentTemplateRef, d.SequenceRef = at("quote_document_template", "document_template_ref"), at("number_sequence", "sequence_ref")
+	d.LegalTermsRef = at("legal_terms", "legal_terms_ref")
+	d.Delivery.CalendarRef = at("calendar", "delivery.calendar_ref")
+	d.Lines[0].UnitRef, d.Lines[0].TaxApplicationRef = cfg("unit", "lines.0.unit_ref"), cfg("tax_application", "lines.0.tax_application_ref")
+	d.Lines[0].ConversionRef = at("unit_conversion", "lines.0.conversion_ref")
+	d.Charges = []trdapi.Charge{{ChargeID: "C1", FeeCategoryRef: cfg("fee_category", "charges.0.fee_category_ref"),
+		TaxApplicationRef: cfg("tax_application", "charges.0.tax_application_ref")}}
+	return d
+}
+
+// configMembers counts the members of a type of the contract that name a configuration, by kind.
+func configMembers(rt reflect.Type, out map[string]int) map[string]int {
+	for rt.Kind() == reflect.Pointer || rt.Kind() == reflect.Slice {
+		rt = rt.Elem()
+	}
+	if rt.Kind() != reflect.Struct {
+		return out
+	}
+	for i := range rt.NumField() {
+		f := rt.Field(i)
+		ft := f.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if ft == reflect.TypeFor[trdapi.ConfigRef]() {
+			for _, rule := range strings.Split(f.Tag.Get("contract"), ",") {
+				if kind, ok := strings.CutPrefix(rule, "kind="); ok {
+					out[kind]++
+				}
+			}
+			continue
+		}
+		configMembers(f.Type, out)
+	}
+	return out
+}
+
+// An agent's complete draft that names a configuration the company does not have, or no longer uses,
+// is refused at that member before TRD is asked, with what to read (Q01LIVE: a live trial named legal
+// terms that do not exist and only the person's freeze said so). It covers every member of the
+// contract that takes a configuration.
+func TestQ01SaveDraftIsRefusedWhenAConfigurationIsNotInForce(t *testing.T) {
+	d := draftWithEveryConfig()
+	named := map[string]int{}
+	for _, c := range draftConfigs(d) {
+		if want := "/args/data/" + strings.ReplaceAll(c.ref.ConfigID, ".", "/"); c.path != want {
+			t.Errorf("%s is said to stand at %s", want, c.path)
+		}
+		named[c.ref.Kind]++
+	}
+	if want := configMembers(reflect.TypeFor[trdapi.QuoteData](), map[string]int{}); !reflect.DeepEqual(named, want) {
+		t.Fatalf("the draft's configurations by kind: %v, the contract has %v", named, want)
+	}
+	prepare := func(b configRefs, d trdapi.QuoteData) error {
+		_, err := freezableDraft(b)(context.Background(), trdapi.SaveDraft{QuoteID: "quote.1", Data: d})
+		return err
+	}
+	if err := prepare(configBook{}, d); err != nil {
+		t.Fatalf("every configuration in force: %v", err)
+	}
+	reg, err := Q01Registry(Q01Targets{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := reg.Lookup("tenant.1", trdapi.CommandSaveDraft, "/command")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range draftConfigs(d) {
+		for _, state := range []string{"", polapi.CodeConfigNotActive, polapi.CodeConfigExpired} {
+			err := prepare(configBook{n.ref.Kind + "/" + n.ref.ConfigID: state}, d)
+			rej, ok := kernel.AsRejection(err)
+			if !ok || rej.Code != kernel.CodeReferenceInvalid || path(err) != n.path || StatedReason(rej.Code, rej.Fields[0].Reason) != notInForce {
+				t.Errorf("%s in state %q: %v", n.path, state, err)
+			}
+		}
+		if m, ok := c.Member(n.path); !ok || !strings.Contains(m.Rule.Needs(), n.ref.Kind) {
+			t.Errorf("%s: the model is not told the kind %s: %+v %v", n.path, n.ref.Kind, m, ok)
+		}
+	}
+	// A reference of another kind than its member takes, or a malformed one, is TRD's to refuse.
+	wrong := draftWithEveryConfig()
+	wrong.LegalTermsRef.Kind, wrong.SequenceRef.ID, wrong.CurrencyRef.Revision = "currency", "no such id!", 0
+	if got := draftConfigs(wrong); len(got) != len(draftConfigs(d))-3 ||
+		slices.ContainsFunc(got, func(c draftConfig) bool { return c.path == "/args/data/legal_terms_ref" }) {
+		t.Fatalf("%+v", got)
+	}
+	if err := prepare(nil, d); !errors.Is(err, errNoTarget) {
+		t.Fatalf("without POL the draft is not saved unchecked: %v", err)
+	}
+}
+
+// What quote.get shows of the last revision is quote.save_draft's Data (Q01LIVE): an agent that
+// changes one member of a frozen revision sends the rest as it was. The draft decodes, strictly, to
+// the revision's content and keeps the contract; one with a member the tool does not offer is not
+// shown, for the save would lose it, and one too large is left out with the rest of the answer kept.
+func TestQuoteGetShowsTheDraftAsTheToolTakesIt(t *testing.T) {
+	d := draftWithEveryConfig()
+	d.CostSnapshotRef.ResultHash = strings.Repeat("0", 64)
+	d.Lines[0].LineID, d.Charges[0].ObligationKey, d.Charges[0].Amount, d.Charges[0].Inclusion = "L1", "duty", "12.00", "separate"
+	d.Charges[0].Evidence = d.Evidence
+	show := func(d trdapi.QuoteData, working int64) (map[string]any, readReceipt) {
+		t.Helper()
+		v := trdapi.QuoteView{QuoteID: "quote.1", RootVersion: 5, WorkingRevision: working, Revisions: []trdapi.RevisionView{
+			{Revision: 1, Status: "superseded", BusinessHash: strings.Repeat("a", 64)},
+			{Revision: 2, Status: "approved", BusinessHash: strings.Repeat("b", 64), Data: d}, {Revision: 3, Status: "discarded"}}}
+		if working != 0 {
+			v.Revisions[2] = trdapi.RevisionView{Revision: working, Status: "working", Data: d}
+			v.Revisions[1].Data = trdapi.QuoteData{}
+		}
+		r := projectQuote(v, trdapi.QuoteReadiness{}, "")
+		raw, err := json.Marshal(r)
+		if err != nil || len(raw) > MaxReadBytes {
+			t.Fatalf("%d bytes, %v", len(raw), err)
+		}
+		var out struct {
+			Result map[string]any `json:"result"`
+		}
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		if err := dec.Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Result, r
+	}
+	for working, revision := range map[int64]string{0: "2", 3: "3"} {
+		body, _ := show(d, working)
+		raw, err := json.Marshal(body["draft"])
+		if err != nil || body["draft_revision"] != json.Number(revision) {
+			t.Fatalf("%v %v", body["draft_revision"], err)
+		}
+		if strings.Contains(string(raw), "null") || strings.Contains(string(raw), `""`) {
+			t.Fatalf("the draft has a member without a value, which the tool refuses: %s", raw)
+		}
+		var got trdapi.QuoteData
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&got); err != nil || !reflect.DeepEqual(got, d) {
+			t.Fatalf("%v\n got %+v\nwant %+v", err, got, d)
+		}
+	}
+	yes := true
+	for name, edit := range map[string]func(*trdapi.QuoteData){
+		"a conversion mode": func(d *trdapi.QuoteData) { d.ConversionMode = "multi_order" },
+		"a tolerance":       func(d *trdapi.QuoteData) { d.DeliveryTolerance = &trdapi.DeliveryTolerance{OverPct: "0.03"} },
+		"a waiver": func(d *trdapi.QuoteData) {
+			d.ApparelWaivers = []trdapi.ApparelWaiver{{Kind: "size_surcharge", Reason: "r"}}
+		},
+		"a line's cap":   func(d *trdapi.QuoteData) { d.Lines[0].Uncapped = &yes },
+		"a sample stage": func(d *trdapi.QuoteData) { d.Lines[0].SampleStage = "pp_sample" },
+		"too many lines": func(d *trdapi.QuoteData) { d.Lines = slices.Repeat(d.Lines, 60) },
+	} {
+		held := draftWithEveryConfig()
+		edit(&held)
+		if body, _ := show(held, 0); body["draft"] != nil || body["draft_note"] == nil || body["revisions"] == nil {
+			t.Errorf("%s: %v %v", name, body["draft"], body["draft_note"])
+		}
+	}
+	apparel := draftWithEveryConfig()
+	apparel.DocumentProfile = "apparel" // the platform states it on every draft of the profile
+	if body, _ := show(apparel, 0); body["draft"] == nil || strings.Contains(fmt.Sprint(body["draft"]), "apparel") {
+		t.Errorf("an apparel draft: %v", body["draft"])
 	}
 }
 

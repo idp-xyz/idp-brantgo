@@ -172,6 +172,7 @@ type Confirmation struct {
 	CustomerVersion int64
 	ContactVersion  int64
 	Evidence        []string
+	Settled         []string // the draft's open questions By settled
 	By              kernel.ActorRef
 	Epoch           int64
 }
@@ -423,6 +424,10 @@ type VerifiedField struct {
 // versions and the evidence it was confirmed against. The evidence must be readable and cover every
 // source the RFQ uses; it is added to the RFQ's sources.
 //
+// settled are the draft's open questions the human has had answered, by their exact texts: one the
+// draft does not have is REFERENCE_INVALID, and an open question not among them DRAFT_NOT_READY. A ready
+// RFQ has none left; its confirmation keeps them.
+//
 // The human's line-by-line verification (WBS S4-04b) is applied once the lines are known to exist:
 // a verification names a draft line (REFERENCE_INVALID) and a locator of the field when it names
 // one (REFERENCE_INVALID); a field placed in several places that is pending as ambiguous needs the
@@ -430,8 +435,8 @@ type VerifiedField struct {
 // verified (DRAFT_NOT_READY). Then no field may be left pending: SOURCE_AMBIGUOUS for an ambiguous
 // one, DRAFT_NOT_READY for any other (BC-AT05: a contradiction waits, never smoothed over). Every
 // verified field is returned as a correction (changed or verified).
-func (r *Rfq) Confirm(evidence []string, verified []Verification, f Facts, by kernel.ActorRef, epoch int64) ([]Correction, error) {
-	out, err := r.confirm(evidence, verified, f, by, epoch)
+func (r *Rfq) Confirm(evidence []string, verified []Verification, settled []string, f Facts, by kernel.ActorRef, epoch int64) ([]Correction, error) {
+	out, err := r.confirm(evidence, verified, settled, f, by, epoch)
 	if err != nil {
 		return nil, err
 	}
@@ -441,7 +446,7 @@ func (r *Rfq) Confirm(evidence []string, verified []Verification, f Facts, by ke
 	return out, nil
 }
 
-func (r *Rfq) confirm(evidence []string, verified []Verification, f Facts, by kernel.ActorRef, epoch int64) ([]Correction, error) {
+func (r *Rfq) confirm(evidence []string, verified []Verification, settled []string, f Facts, by kernel.ActorRef, epoch int64) ([]Correction, error) {
 	for i, s := range evidence {
 		if !f.Sources[s] {
 			return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/evidence_ids/"+strconv.Itoa(i), "Source is not accessible")
@@ -458,8 +463,16 @@ func (r *Rfq) confirm(evidence []string, verified []Verification, f Facts, by ke
 	if !ok || !contact.Confirmed || contact.PartyID != r.CustomerID {
 		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/contact_id", "")
 	}
-	if len(r.Unresolved) > 0 {
-		return nil, kernel.Reject(kernel.CodeDraftNotReady, "/args/unresolved_fields", "")
+	for i, q := range settled {
+		if !slices.Contains(r.Unresolved, q) {
+			return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/settled_questions/"+strconv.Itoa(i), "No such open question in the draft")
+		}
+	}
+	for _, q := range r.Unresolved {
+		if !slices.Contains(settled, q) {
+			return nil, kernel.Reject(kernel.CodeDraftNotReady, "/args/unresolved_fields",
+				"A question of the draft is open: settle it in settled_questions, by its exact text, or save the draft without it")
+		}
 	}
 	if len(r.Lines) == 0 {
 		return nil, kernel.Reject(kernel.CodeDraftNotReady, "/args/lines", "")
@@ -503,7 +516,8 @@ func (r *Rfq) confirm(evidence []string, verified []Verification, f Facts, by ke
 	slices.Sort(r.Sources)
 	r.Sources = slices.Compact(r.Sources)
 	r.Confirmation = &Confirmation{CustomerVersion: customer.RowVersion, ContactVersion: contact.RowVersion,
-		Evidence: slices.Clone(evidence), By: by, Epoch: epoch}
+		Evidence: slices.Clone(evidence), Settled: slices.Clone(settled), By: by, Epoch: epoch}
+	r.Unresolved = nil
 	r.move(Ready)
 	return out, nil
 }

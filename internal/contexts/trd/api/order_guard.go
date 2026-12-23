@@ -170,10 +170,16 @@ type OrderLine struct {
 // codes). Terms are the current revision's trade terms, customer addresses with their roles, payment
 // terms and payment plan with its credit portion (Context Map R27 for FUL; OrderTerms, read from what
 // TRD sealed as OrderSnapshotLookups describes).
+//
+// An opening order (opening.go) has Origin OriginOpening and OldNumber, the number of the order it is the
+// remainder of. It converted no quote, so RfqRef and CostSnapshotRef are the zero value as the quote and
+// the acceptance are: nothing of it was asked for or costed here.
 type ActiveOrderFact struct {
 	Binding          OrderBinding
 	Status           string
 	RowVersion       int64
+	Origin           string
+	OldNumber        string
 	QuoteID          string
 	BusinessRevision int64
 	BusinessHash     string

@@ -102,14 +102,14 @@ func content(cmd api.SaveDraft) config.Content {
 		c.QuoteDocumentTemplate = &v
 	case d.OrderDocumentTemplate != nil:
 		v := config.OrderDocumentTemplate(*d.OrderDocumentTemplate)
-		v.Sections, v.Clauses = slices.Clone(v.Sections), slices.Clone(v.Clauses)
+		v.Sections, v.Clauses, v.BankAccounts = slices.Clone(v.Sections), slices.Clone(v.Clauses), slices.Clone(v.BankAccounts)
 		if v.Clauses == nil {
 			v.Clauses = []string{}
 		}
 		c.OrderDocumentTemplate = &v
 	case d.ShipmentDocumentTemplate != nil:
 		v := config.ShipmentDocumentTemplate(*d.ShipmentDocumentTemplate)
-		v.Sections, v.Clauses = slices.Clone(v.Sections), slices.Clone(v.Clauses)
+		v.Sections, v.Clauses, v.BankAccounts = slices.Clone(v.Sections), slices.Clone(v.Clauses), slices.Clone(v.BankAccounts)
 		if v.Clauses == nil {
 			v.Clauses = []string{}
 		}
@@ -252,11 +252,11 @@ func data(c config.Content) api.ConfigData {
 		d.QuoteDocumentTemplate = &v
 	case c.OrderDocumentTemplate != nil:
 		v := api.OrderDocumentTemplate(*c.OrderDocumentTemplate)
-		v.Sections, v.Clauses = slices.Clone(v.Sections), slices.Clone(v.Clauses)
+		v.Sections, v.Clauses, v.BankAccounts = slices.Clone(v.Sections), slices.Clone(v.Clauses), slices.Clone(v.BankAccounts)
 		d.OrderDocumentTemplate = &v
 	case c.ShipmentDocumentTemplate != nil:
 		v := api.ShipmentDocumentTemplate(*c.ShipmentDocumentTemplate)
-		v.Sections, v.Clauses = slices.Clone(v.Sections), slices.Clone(v.Clauses)
+		v.Sections, v.Clauses, v.BankAccounts = slices.Clone(v.Sections), slices.Clone(v.Clauses), slices.Clone(v.BankAccounts)
 		d.ShipmentDocumentTemplate = &v
 	case c.ExportTaxPolicy != nil:
 		d.ExportTaxPolicy = ptr(api.ExportTaxPolicy(*c.ExportTaxPolicy))

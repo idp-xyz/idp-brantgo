@@ -69,7 +69,9 @@ func TestFormalNamesADocumentOfItsKind(t *testing.T) {
 	activation.ReplacedRevision = 0
 	o := Formal{Kind: FormalProformaInvoice, QuoteID: "quote.1", BusinessRevision: 1, BusinessHash: hashA, OrderID: "order.1", OrderRevision: 1,
 		OrderHash: hashB, Number: "PI-2026-00001", FileName: "PI-2026-00001-r1.txt", MimeType: "text/plain", SHA256: hashA, Size: 1}
-	for _, f := range []Formal{q, activation, o} {
+	opening := o // an order brought in from an old system converts no quote
+	opening.QuoteID, opening.BusinessRevision, opening.BusinessHash = "", 0, ""
+	for _, f := range []Formal{q, activation, o, opening} {
 		if !f.Valid() {
 			t.Errorf("%+v is not valid", f)
 		}
@@ -103,6 +105,7 @@ func TestFormalNamesADocumentOfItsKind(t *testing.T) {
 		"without order revision":       func(f *Formal) { f.OrderRevision = 0 },
 		"without order hash":           func(f *Formal) { f.OrderHash = "" },
 		"replacing a revision":         func(f *Formal) { f.ReplacedRevision = 1 },
+		"half a quote":                 func(f *Formal) { f.QuoteID = "" },
 	} {
 		f := o
 		edit(&f)

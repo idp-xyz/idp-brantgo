@@ -80,7 +80,7 @@ func (s Service) shipped(ctx context.Context, id string) (map[string]kernel.Deci
 // sold is what the order says as the seller's document. lineOf names the internal order's line of each of its own.
 func (o *exportOrder) sold(lineOf map[string]string) (internalorder.Facts, error) {
 	id := o.Binding.OrderID
-	f := internalorder.Facts{Counterparty: o.CustomerRef.PartyID, Currency: o.AnalysisFX.OrderCurrency, TotalMinor: o.PayableMinor,
+	f := internalorder.Facts{Counterparty: o.CustomerRef.PartyID, Currency: o.CurrencyRef.ID, TotalMinor: o.PayableMinor,
 		Documents: []internalorder.DocumentFact{{DocumentRef: internalorder.DocumentRef{Kind: internalorder.DocumentOrder, ID: id}, Version: o.RowVersion,
 			State: o.Status, Stands: o.stands()}}}
 	if o.short() {
@@ -106,7 +106,7 @@ func (o *exportOrder) source() *internalorder.Source {
 	s := &internalorder.Source{OrderID: o.Binding.OrderID, Version: o.RowVersion, Revision: o.Binding.OrderRevision, State: o.Status, Stands: o.stands()}
 	for _, l := range o.Lines {
 		e := internalorder.SourceLine{LineID: l.LineID, SkuID: l.Sku.SkuID, SpecRevision: l.Sku.SpecRevision, UnitID: l.UnitRef.ID, Quantity: l.Quantity,
-			NetMinor: l.NetMinor, Price: agreement.External{Currency: o.AnalysisFX.OrderCurrency, UnitPrice: l.UnitPrice,
+			NetMinor: l.NetMinor, Price: agreement.External{Currency: o.CurrencyRef.ID, UnitPrice: l.UnitPrice,
 				PriceBasisQuantity: l.PriceBasisQuantity, DiscountRatio: l.DiscountRatio}}
 		if o.short() {
 			e.Quantity = o.shipped[l.LineID].String()

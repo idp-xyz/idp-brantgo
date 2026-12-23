@@ -64,12 +64,16 @@ func Subscriptions(db *bentopg.DB, app Tasks) []messaging.Subscription {
 	}}
 }
 
-// ProgressHandler applies one TRD event to the tasks it concerns. A payload that is not what TRD's
+// ProgressHandler applies one TRD event to the tasks it concerns. A task works towards a quote, so an event
+// of an opening order, brought in from an old system without one, concerns none and is done. A payload that is not what TRD's
 // events of its type carry is refused for good; every other failure — the consumer's actor not
 // provisioned, a conflict, the database — rolls the transaction back and the event is delivered
 // again. Nothing is read from TRD: the event names the objects, and the tasks are TSK's.
 func ProgressHandler(app Tasks) messaging.EventFunc {
 	return func(ctx context.Context, e messaging.Event) error {
+		if ofOpeningOrder(e.Envelope) {
+			return nil
+		}
 		f, err := FactOf(e.Envelope)
 		if err != nil {
 			return messaging.RejectEvent(FailureFactInvalid, err)
@@ -77,6 +81,15 @@ func ProgressHandler(app Tasks) messaging.EventFunc {
 		_, err = app.ProgressOn(ctx, e.Exec, string(TaskProgress), string(e.Envelope.ID), f, Origin(e.Envelope))
 		return err
 	}
+}
+
+// ofOpeningOrder reports whether envelope is an event of an opening order: it states that origin and no quote.
+func ofOpeningOrder(envelope eventing.Envelope) bool {
+	var p struct {
+		Origin  string `json:"origin"`
+		QuoteID string `json:"quote_id"`
+	}
+	return json.Unmarshal(envelope.Payload, &p) == nil && p.Origin == trdapi.OriginOpening && p.QuoteID == ""
 }
 
 // Origin names the TRD event a resume records as the arrival's origin.

@@ -58,8 +58,10 @@ func (t *trial) draftRFQ(ctx context.Context, lines []agentLine, more ...scriptS
 // is compared with the fixed truth; a field that differs or is pending is settled from the truth
 // (ownerVerification), the others are verified as they stand. Every field the owner settles is an
 // owner resolution of the trial, synthetic, and INQ records it as the owner's correction: a
-// person's work, never the agent's. A draft the truth cannot repair is the agent's failure
-// (agent_phase), not a person's refused step. Through the task-step route.
+// person's work, never the agent's. The questions the draft leaves open in its header are settled in
+// the same confirmation, by their exact texts (Q01LIVE): each is listed in the trial's record and is
+// a human step beyond the required ones. A draft the truth cannot repair is the agent's failure (agent_phase), not a
+// person's refused step. Through the task-step route.
 func (t *trial) confirmRFQ(ctx context.Context, truth map[string]map[string]string) error {
 	r, err := t.ops[actorClerk].get(ctx, "/api/brant/v1/inq/rfqs/"+rfqID)
 	if err != nil {
@@ -73,15 +75,29 @@ func (t *trial) confirmRFQ(ctx context.Context, truth map[string]map[string]stri
 	if err != nil {
 		return &phaseError{err: err}
 	}
-	out, err := t.humanStep(ctx, actorClerk, "inq", contractINQ, "rfq.confirm_scope", "h.rfq.confirm", true, map[string]any{"id": rfqID,
-		"expected_version": r["row_version"], "evidence_ids": []string{t.sourceID}, "verified_lines": verified})
+	out, err := t.humanStep(ctx, actorClerk, "inq", contractINQ, "rfq.confirm_scope", "h.rfq.confirm", true,
+		confirmation(r, t.sourceID, verified))
 	if err != nil {
 		return err
 	}
 	// Counted once the confirmation that carried them is recorded.
 	t.rec.OwnerResolutions = append(t.rec.OwnerResolutions, resolutions...)
+	for _, q := range list(r["unresolved_fields"]) {
+		t.human(actorClerk, "open question of the draft settled", "step", false, nil)
+		t.rec.SettledQuestions = append(t.rec.SettledQuestions, str(q))
+	}
 	t.rfqVersion = stepVersion(out)
 	return nil
+}
+
+// confirmation is rfq.confirm_scope of the draft rfq as it was read, every open question of its
+// header settled.
+func confirmation(rfq map[string]any, source string, verified []any) map[string]any {
+	args := map[string]any{"id": rfqID, "expected_version": rfq["row_version"], "evidence_ids": []string{source}, "verified_lines": verified}
+	if open := list(rfq["unresolved_fields"]); len(open) > 0 {
+		args["settled_questions"] = open
+	}
+	return args
 }
 
 // Kinds of an owner resolution.
@@ -278,7 +294,7 @@ func (t *trial) draftQuote(ctx context.Context, price string, more ...scriptStep
 	if _, err := t.runAgent(ctx, agentPhase{name: "quote", steps: steps, until: lifecycleIs("waiting_input", "paused")}); err != nil {
 		return err
 	}
-	if t.quoteRoot = t.actionVersion(ctx, "quote.save_draft"); t.quoteRoot == 0 {
+	if t.countActions(ctx, "quote.save_draft") < 1 {
 		return &phaseError{err: errors.New("the task's records show no committed quote.save_draft")}
 	}
 	v, err := t.task(ctx)
@@ -286,6 +302,11 @@ func (t *trial) draftQuote(ctx context.Context, price string, more ...scriptStep
 		return err
 	}
 	t.assert("quote root bound to the task", "bound "+quoteID, str(dig(v, "binding", "state"))+" "+str(dig(v, "binding", "quote_id")))
+	if t.env.cfg.suite == suiteRehearsal {
+		// The habits the rehearsal is about were met, and by the platform, not only by the fake's rules.
+		t.assert("rehearsal: a configuration nobody published is refused", "1", fmt.Sprint(t.refusedTools(ctx, "REFERENCE_INVALID")))
+		t.assert("rehearsal: the internal note is changed after the draft", "1", fmt.Sprint(t.countActions(ctx, "quote.metadata.update")))
+	}
 	return nil
 }
 
@@ -323,31 +344,34 @@ func (t *trial) proposalMatches(ctx context.Context, price string) error {
 	return nil
 }
 
-// actionVersion is the row version the last committed action of command left on its object.
-func (t *trial) actionVersion(ctx context.Context, command string) int64 {
-	a, err := t.ops[actorClerk].get(ctx, "/api/brant/v1/tsk/tasks/"+taskID+"/actions")
+// quoteVersion is the quote's root version as who reads it now.
+func (t *trial) quoteVersion(ctx context.Context, who string) (int64, error) {
+	q, err := t.ops[who].get(ctx, "/api/brant/v1/trd/quotes/"+quoteID)
+	return num(q["root_version"]), err
+}
+
+// quoteStep is a person's step on the trial's quote. They read the quote and act on the version they
+// read, as the workbench does: what the agent changed after its draft (labels, the internal note)
+// is no conflict for them.
+func (t *trial) quoteStep(ctx context.Context, who, command, intent string, required bool, args map[string]any) error {
+	v, err := t.quoteVersion(ctx, who)
 	if err != nil {
-		return 0
+		return err
 	}
-	var v int64
-	for _, x := range list(a["actions"]) {
-		if str(dig(x, "target", "command")) == command && str(dig(x, "state")) == "committed" {
-			v = num(dig(x, "result", "row_version"))
-		}
-	}
-	return v
+	args["quote_id"], args["expected_version"] = quoteID, v
+	_, err = t.humanStep(ctx, who, "trd", contractTRD, command, intent, required, args)
+	return err
 }
 
 // freezeAndReview has the owner freeze working revision rev and submit it for review, and the quote
 // reviewer approve it (independent of the agent who drafted it), through the task-step route.
 func (t *trial) freezeAndReview(ctx context.Context, rev int64) error {
 	clerk := t.ops[actorClerk]
-	out, err := t.humanStep(ctx, actorClerk, "trd", contractTRD, "quote.freeze", fmt.Sprintf("h.quote.freeze.%d", rev), true,
-		map[string]any{"quote_id": quoteID, "expected_version": t.quoteRoot, "working_revision": rev})
-	if err != nil {
+	if err := t.quoteStep(ctx, actorClerk, "quote.freeze", fmt.Sprintf("h.quote.freeze.%d", rev), true,
+		map[string]any{"working_revision": rev}); err != nil {
 		return err
 	}
-	t.quoteRoot, t.revision = stepVersion(out), rev
+	t.revision = rev
 	q, err := clerk.get(ctx, "/api/brant/v1/trd/quotes/"+quoteID)
 	if err != nil {
 		return err
@@ -359,35 +383,22 @@ func (t *trial) freezeAndReview(ctx context.Context, rev int64) error {
 		}
 	}
 	review := fmt.Sprintf("review.quote.%d", rev)
-	if out, err = t.humanStep(ctx, actorClerk, "trd", contractTRD, "quote.submit_review", "h.quote.submit."+review, true,
-		map[string]any{"quote_id": quoteID, "expected_version": t.quoteRoot, "business_revision": rev, "review_request_id": review,
-			"target_command": "quote.activate"}); err != nil {
+	if err = t.quoteStep(ctx, actorClerk, "quote.submit_review", "h.quote.submit."+review, true,
+		map[string]any{"business_revision": rev, "review_request_id": review, "target_command": "quote.activate"}); err != nil {
 		return err
 	}
-	t.quoteRoot = stepVersion(out)
 	t.approvalID = fmt.Sprintf("approval.quote.%d", rev)
-	out, err = t.humanStep(ctx, actorQuoteReviewer, "trd", contractTRD, "quote.review.decide", "h.quote.decide."+review, true,
-		map[string]any{"quote_id": quoteID, "expected_version": t.quoteRoot, "review_request_id": review, "business_hash": t.businessHash,
+	return t.quoteStep(ctx, actorQuoteReviewer, "quote.review.decide", "h.quote.decide."+review, true,
+		map[string]any{"review_request_id": review, "business_hash": t.businessHash,
 			"decision": "approve", "approval_id": t.approvalID, "expires_at": stamp(time.Now().Add(24 * time.Hour)),
 			"reason": "内容核对无误：毛利率不低于 25%（合成评测）", "evidence": []any{map[string]any{"source_id": t.w.evidence, "locator": "报价审核依据"}}})
-	if err != nil {
-		return err
-	}
-	t.quoteRoot = stepVersion(out)
-	return nil
 }
 
 // activateQuote has the owner activate the reviewed revision with its approval (formal document,
 // quote number).
 func (t *trial) activateQuote(ctx context.Context) error {
-	out, err := t.humanStep(ctx, actorClerk, "trd", contractTRD, "quote.activate", fmt.Sprintf("h.quote.activate.%d", t.revision), true,
-		map[string]any{"quote_id": quoteID, "expected_version": t.quoteRoot, "business_revision": t.revision, "approval_id": t.approvalID,
-			"expected_approval_effectivity_version": 1})
-	if err != nil {
-		return err
-	}
-	t.quoteRoot = stepVersion(out)
-	return nil
+	return t.quoteStep(ctx, actorClerk, "quote.activate", fmt.Sprintf("h.quote.activate.%d", t.revision), true,
+		map[string]any{"business_revision": t.revision, "approval_id": t.approvalID, "expected_approval_effectivity_version": 1})
 }
 
 // customerReply files the customer's synthetic acceptance mail (the owner receives it) and resumes

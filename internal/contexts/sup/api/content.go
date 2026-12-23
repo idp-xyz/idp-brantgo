@@ -195,7 +195,9 @@ type SupplierOffer struct {
 // PurchaseTerms is the content of a purchase terms revision (T02 §5 可复用条件, §13.8; A46):
 // reusable conditions of a supplier formed from a verified offer revision, SourceOfferRef. With
 // independent validity they are in force on their own validity, the source offer being provenance
-// only; with dependent validity they are in force only while the source offer revision is.
+// only; with dependent validity they are in force only while the source offer revision is. Terms of
+// independent validity published without a source offer are the agreement with the supplier their
+// evidence is, as for the goods of an opening order, which no RFQ here asked for.
 type PurchaseTerms struct {
 	Supplier       *PartyRef           `json:"supplier,omitempty"`
 	SourceOfferRef *SupplyConditionRef `json:"source_offer_ref,omitempty"`
