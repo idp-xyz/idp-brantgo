@@ -15,6 +15,9 @@ const (
 	CodeDependencyNotSupported = "DEPENDENCY_NOT_SUPPORTED"
 	// CodeBusinessKeyConflict (409): the movement or reservation id already holds another request.
 	CodeBusinessKeyConflict = "BUSINESS_KEY_CONFLICT"
+	// CodeSupplierDeliveryExceeded (409): the receipts of a purchase line together would take in more
+	// than PUR allows for it (PUR-INV-008, as PUR refuses its supplier deliveries).
+	CodeSupplierDeliveryExceeded = "SUPPLIER_DELIVERY_EXCEEDED"
 )
 
 var codes = map[string]kernel.Category{
@@ -22,6 +25,7 @@ var codes = map[string]kernel.Category{
 	CodeStockReservationConflict: kernel.CategoryConflict,
 	CodeDependencyNotSupported:   kernel.CategoryInvalid,
 	CodeBusinessKeyConflict:      kernel.CategoryConflict,
+	CodeSupplierDeliveryExceeded: kernel.CategoryConflict,
 }
 
 // Category returns the category of a code STK declares.

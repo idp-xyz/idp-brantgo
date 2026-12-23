@@ -263,9 +263,9 @@ var reads = []readRoute{
 		"A page of the audit trail of one context in the caller's company (bc auth: of the platform's own reads, the accounts, roles and dead letters, for a person who holds auth.read), most recently recorded first: who did what to which object with which outcome, never what a request contained. actor_id, object_id, command and correlation_id keep the entries that name exactly this one; from (included) and until (excluded) bound when the entry was recorded. Reading the trail is not an entry of it (?actor_id=, ?object_id=, ?command=, ?outcome=, ?correlation_id=, ?from=, ?until=, ?after=, ?limit=)", []string{"bc"}, false},
 	{ownPermissions, "auth.permission.list", "auth",
 		"The caller's own permissions in its company, with who the caller is and the part of the company's records it sees (own, team or company); it takes no parameter and answers about nobody else. A client uses it to show the work the caller may do; every command authorizes its caller again", nil, false},
-	{"/api/brant/v1/ext/plugins", "ext.plugins", "ext", "Registered industry plugins and the caller's company activation", nil, false},
+	{"/api/brant/v1/ext/plugins", "ext.plugins", "ext", "Registered industry plugins and the caller's company activation, with who last changed its status and when", nil, false},
 	{"/api/brant/v1/evd/sources/{id}", "evd.source.get", "evd", "A source with its content and imports", []string{"id"}, false},
-	{"/api/brant/v1/evd/files/{id}", "evd.file.get", "evd", "A business file with its bytes in Base64", []string{"id"}, false},
+	{"/api/brant/v1/evd/files/{id}", "evd.file.get", "evd", "A business file with its bytes in Base64, and what the list of files says of it", []string{"id"}, false},
 	{"/api/brant/v1/evd/sources/{id}/extract", "evd.source.extract.get", "evd",
 		"The located form of a file_extract source (brant-extract/1) with the file and the reader that read it; the caller's access to the source and to the file is re-checked (CT16)", []string{"id"}, false},
 	{"/api/brant/v1/pty/parties", "pty.party.list", "pty",
@@ -302,7 +302,7 @@ var reads = []readRoute{
 	{"/api/brant/v1/inq/rfqs/{id}", "inq.rfq.get", "inq",
 		"A customer RFQ. number is its formal number, taken when its scope is confirmed: absent for a draft, and for an inquiry confirmed before inquiries were numbered", []string{"id"}, false},
 	{"/api/brant/v1/pol/configs/{kind}", "pol.config.list", "pol",
-		"A page of the configurations of a kind, most recently changed first, each with its active revision and no body; bank_account is refused (?q=, ?active=, ?after=, ?limit=)", []string{"kind"}, false},
+		"A page of the configurations of a kind, most recently changed first, each with its active revision and no body; a bank account also states what it is (bank_account: whose it is, the bank, the number, masked but for the last four characters for a caller without pol.read_sensitive, the currency and the purpose, of the revision it names), and a caller whose data scope is narrower than the company finds the company's own accounts only (?q=, ?active=, ?after=, ?limit=)", []string{"kind"}, false},
 	{"/api/brant/v1/pol/configs/{kind}/{id}", "pol.config.get", "pol",
 		"A configuration and its revisions, oldest first, each with its data (the structure of the kind), who saved it last and when, who published it when with which evidence and reason, when it ended and, for a retired or discarded revision, who ended it and why; and history, the commands that changed the configuration as POL's audit trail recorded them (config.save_draft, config.publish, config.retire, config.discard_draft: actor, at, authority_epoch, the reason given, and the revision the command touched, absent when the trail does not account for the configuration's revisions). Bank accounts follow their own read rules", []string{"kind", "id"}, false},
 	{"/api/brant/v1/pol/snapshots/{id}", "pol.snapshot.get", "pol", "A foundation snapshot", []string{"id"}, false},
@@ -514,7 +514,6 @@ func reconcileResponses() map[string]any {
 var readViews = map[string]reflect.Type{
 	"/api/brant/v1/inq/rfqs/{id}":     reflect.TypeFor[rfqJSON](),
 	"/api/brant/v1/evd/sources/{id}":  reflect.TypeFor[sourceJSON](),
-	"/api/brant/v1/evd/files/{id}":    reflect.TypeFor[fileJSON](),
 	"/api/brant/v1/pty/parties/{id}":  reflect.TypeFor[partyJSON](),
 	"/api/brant/v1/pty/contacts/{id}": reflect.TypeFor[contactJSON](),
 	"/api/brant/v1/cat/skus/{id}":     reflect.TypeFor[skuJSON](),
@@ -551,6 +550,7 @@ func polConfigData() map[string]any {
 // apiViews are the reads that write an api structure through okView: its tagged form with "ok".
 var apiViews = map[string]reflect.Type{
 	ownPermissions:                                                         reflect.TypeFor[ownPermissionsView](),
+	"/api/brant/v1/evd/files/{id}":                                         reflect.TypeFor[evdapi.FileView](),
 	"/api/brant/v1/trd/quotes/{id}":                                        reflect.TypeFor[trdapi.QuoteView](),
 	"/api/brant/v1/trd/quotes/{id}/ready":                                  reflect.TypeFor[trdapi.QuoteReadiness](),
 	"/api/brant/v1/trd/quotes/{id}/history":                                reflect.TypeFor[trdapi.QuoteHistoryPage](),

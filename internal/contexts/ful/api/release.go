@@ -26,7 +26,8 @@ import (
 //	                                  OrderGuard; then FUL's
 //	                                  own quantity rules — and records granted, binding what each guard
 //	                                  answered, or blocked with the first unmet guard, its code and why.
-//	                                  Both are committed outcomes. A consumed release is INVALID_STATE.
+//	                                  Both are committed outcomes, and both say how every guard answered
+//	                                  (EvaluationView.Gates). A consumed release is INVALID_STATE.
 //	commercial_release.grant_exception human only (credit manager, exclusive): grants a blocked release
 //	                                  whose only unmet guard is the payment condition, in this
 //	                                  transaction, for one unpaid stage: bound to the order revision,
@@ -108,6 +109,11 @@ const (
 	ReleaseBlocked  = "blocked"
 	ReleaseGranted  = "granted"
 	ReleaseConsumed = "consumed"
+
+	// Verdicts of a release gate (ReleaseGate).
+	GatePassed   = "passed"
+	GateRefused  = "refused"
+	GateNotAsked = "not_asked"
 
 	// How the documents were released.
 	ReleaseOriginalBL   = "original_bl"
@@ -398,7 +404,22 @@ type ReleaseBindings struct {
 	Rechecked       *RecheckBinding      `json:"rechecked,omitempty"`
 }
 
-// EvaluationView is one evaluation of a release.
+// ReleaseGate is how one guard answered an evaluation: passed, refused with the code and the reason of
+// its first refusal, or not_asked, because it does not apply: the compliance conclusion asks for no
+// export licence, the order rests on no insured credit, the guard is asked at the confirmation only
+// (stock, the credit for what is shipped over), or the documents of a confirmed shipment keep what the
+// confirmation judged of the goods. A payment condition an exception covers is passed; the evaluation's
+// ExceptionSeq names the exception.
+type ReleaseGate struct {
+	Guard   string
+	Verdict string `enum:"passed,refused,not_asked"`
+	Code    string
+	Reason  string
+}
+
+// EvaluationView is one evaluation of a release. Guard, Code and Reason are the first unmet guard's;
+// Gates are every guard in the order they are judged (absent for an evaluation recorded before they
+// were kept), Guards the evidence of what was asked.
 type EvaluationView struct {
 	Seq            int64
 	ReleaseVersion int64
@@ -407,6 +428,7 @@ type EvaluationView struct {
 	Code           string
 	Reason         string
 	ExceptionSeq   int64
+	Gates          []ReleaseGate
 	Guards         []GuardEvidence
 	GuardsSHA256   string
 	Bindings       ReleaseBindings

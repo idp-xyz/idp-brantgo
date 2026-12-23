@@ -12,7 +12,7 @@ import (
 // STL-AGG-InsuredBuyerLimit, STL-AGG-InsuranceDeclaration, SM-STL-INSURANCE-DECLARATION; STL-INV-024, STL-INV-025; Context
 // Map R30, R45; humanOnlyCommands; role templates credit_officer and credit_manager): the company's policy with an
 // insurer, the limit the insurer approved for a buyer under it, and whether what left under that limit was declared. A
-// credit limit rests on a buyer limit when credit_limit.request names it (api.go), and CreditInsuranceGuard v1
+// credit limit rests on a buyer limit when credit_limit.request names it (api.go), and CreditInsuranceGuard v2
 // (insuranceguard.go) judges each shipment that leaves on such credit. The insurance of the cargo is FUL's, not this.
 //
 //	credit_insurance.record_policy       human only (credit officer): the terms of policy PolicyID. At expected_version 0
@@ -29,7 +29,7 @@ import (
 //	                                     (INVALID_STATE). The policy, the customer and the currency never change. One
 //	                                     limit of a customer, policy and currency is for a payment mode
 //	                                     (BUSINESS_KEY_CONFLICT names it). A lower amount changes no credit limit:
-//	                                     CreditInsuranceGuard v1 judges by it when goods leave.
+//	                                     CreditInsuranceGuard v2 judges by it when goods leave.
 //	credit_insurance.end_buyer_limit     human only (credit manager): the insurer revoked the limit, or reduced it to
 //	                                     nothing, from ended_from on, with its notice as evidence.
 //	insurance_declaration.open           system only (the consumer of FUL's ShipmentConfirmed): the shipment left on
@@ -52,9 +52,10 @@ import (
 // declaration belongs to whom its buyer limit belongs, who recorded that first.
 //
 // The premium is a charge (charge.record). Reporting that a buyer did not pay (报损) and claiming (索赔) are not part of
-// this: a declaration only shows by when non-payment is reported. Payment modes, conditions and the maximum liability are
-// for people to read; nothing is judged by them. NOT VERIFIED: no insurer and no policy wording has confirmed these
-// rules, and nothing is sent to an insurer.
+// this: a declaration only shows by when non-payment is reported. When goods leave, the periods of the policy and the
+// limit, the longest term, the payment modes and the amount are judged (CreditInsuranceGuard v2); the conditions and the
+// maximum liability are for people to read, and nothing is judged by them. NOT VERIFIED: no insurer and no policy wording
+// has confirmed these rules, and nothing is sent to an insurer.
 //
 // Request members: credit_insurance.record_policy {policy_id, expected_version, policy_number, insurer {party_id | name},
 // currency {kind, id, revision}, valid_from, valid_until, commercial_percent, political_percent, maximum_liability,

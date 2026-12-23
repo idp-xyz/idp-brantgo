@@ -1210,6 +1210,7 @@
         "collaboration_plan.publish",
         "subcontract_order.issue",
         "operation.record_progress",
+        "material.handover",
         "mfg.module.configure"
       ],
       "facts": [
@@ -1353,6 +1354,12 @@
         {
           "name": "stk.stock_availability.v1",
           "route": "—（进程内查询，STK api，StockAvailability v1）",
+          "permission": "—",
+          "audited": false
+        },
+        {
+          "name": "stk.stock_availability.v2",
+          "route": "—（进程内查询，STK api，StockAvailability v2）",
           "permission": "—",
           "audited": false
         },
@@ -2960,7 +2967,7 @@
       "to": "FUL",
       "pattern": "OHS（条件）",
       "fact": "可用库存与出库",
-      "contract": "StockAvailability v1（仅 FUL shipment.confirm 且路线 stock：锁定自身根与授权后，按上下文代码序在 STL 之后、TRD 之前原子扣减可用量或消耗匹配占用，幂等键为出运与出运行；evaluate、judgeDocuments 与 supplier_direct 不写库存；S6-D02）",
+      "contract": "StockAvailability v1（仅 FUL shipment.confirm 且路线 stock：锁定自身根与授权后，按上下文代码序在 STL 之后、TRD 之前原子扣减可用量或消耗匹配占用，幂等键为出运与出运行；evaluate、judgeDocuments 与 supplier_direct 不写库存；S6-D02）、StockAvailability v2（2026-12-22，brant_stk.stock_availability_issue_v2，stk/000005：参数比 v1 多订单与订单行；所名占用是为别的订单行所作时答 STOCK_RESERVATION_CONFLICT，不写库存；没有指明订单的占用可供任何出运；其余回答与 v1 相同。FUL 自此调用 v2，v1 保留）",
       "authority": "STK",
       "risk": "占用与可用量重复计入",
       "contractStatus": "DESIGN",
@@ -3152,7 +3159,7 @@
       "to": "FUL",
       "pattern": "Customer／Supplier（守卫函数）",
       "fact": "合同付款条件满足状态（如出运前尾款已到账并核销）；apparel 出运把某行带过订购量时，该溢装增量是否被订单的信用占用覆盖（S7-03，ADR-BR-EXT-007）；按买方信用限额赊销的订单，出运时保单与限额是否有效、账期是否过长、在保未付是否超出批准额（S8-01，CN-M06）；按信用证或付款交单付款的阶段对一张出运单是否满足（S8-01）",
-      "contract": "PaymentConditionGuard v2（S8-01，brant_stl.guard_payment_condition_v2，stl/000020：参数比 v1 多出运单，回答比 v1 多付款方式、由信用证或交单担保的金额、它们的 ID 与交单所用提单的版本；没有这类阶段的订单与 v1 的回答相同。shipment 范围要求已接受、当日未过期的信用证覆盖未付部分，documents 范围要求该出运单有效且没有未解决不符点的交单，尚未交给银行的不得过最后交单日，FUL 放出的提单须是所答的版本；依次对订单账户、覆盖该订单的信用证与该出运单的交单 FOR SHARE；FUL 自 S8-01 起调用 v2）、PaymentConditionGuard v1（保留）、OverShipmentCreditGuard v1（brant_stl.guard_over_shipment_credit_v1：订单的信用占用行 FOR SHARE，答 covered／missing／expired／insufficient；仅 shipment.confirm 在确认量超过订购量时调用，排在 PaymentConditionGuard 之后，未覆盖答 COMMERCIAL_RELEASE_BLOCKED；commercial_release.evaluate 不调用；S7-03，stl/000011）、CreditInsuranceGuard v1（brant_stl.guard_credit_insurance_v1：保单行 FOR SHARE、买方信用限额行 FOR NO KEY UPDATE；shipment 范围的 commercial_release.evaluate、付款条件例外的批准与 shipment.confirm 都在 PaymentConditionGuard 之后调用，documents 范围不调用；FUL 给出本单其他已确认出运与本次出运的应付价值，口径与 ShipmentLineRef v1 相同；订单不按买方信用限额赊销时答 not_insured，不留证据、不改变行为；不满足答 COMMERCIAL_RELEASE_BLOCKED，付款条件例外不能代替；确认时由该函数写下本次出运在限额下的赊销额；S8-01，stl/000018）",
+      "contract": "PaymentConditionGuard v2（S8-01，brant_stl.guard_payment_condition_v2，stl/000020：参数比 v1 多出运单，回答比 v1 多付款方式、由信用证或交单担保的金额、它们的 ID 与交单所用提单的版本；没有这类阶段的订单与 v1 的回答相同。shipment 范围要求已接受、当日未过期的信用证覆盖未付部分，documents 范围要求该出运单有效且没有未解决不符点的交单，尚未交给银行的不得过最后交单日，FUL 放出的提单须是所答的版本；依次对订单账户、覆盖该订单的信用证与该出运单的交单 FOR SHARE；FUL 自 S8-01 起调用 v2）、PaymentConditionGuard v1（保留）、OverShipmentCreditGuard v1（brant_stl.guard_over_shipment_credit_v1：订单的信用占用行 FOR SHARE，答 covered／missing／expired／insufficient；仅 shipment.confirm 在确认量超过订购量时调用，排在 PaymentConditionGuard 之后，未覆盖答 COMMERCIAL_RELEASE_BLOCKED；commercial_release.evaluate 不调用；S7-03，stl/000011）、CreditInsuranceGuard v1（brant_stl.guard_credit_insurance_v1：保单行 FOR SHARE、买方信用限额行 FOR NO KEY UPDATE；shipment 范围的 commercial_release.evaluate、付款条件例外的批准与 shipment.confirm 都在 PaymentConditionGuard 之后调用，documents 范围不调用；FUL 给出本单其他已确认出运与本次出运的应付价值，口径与 ShipmentLineRef v1 相同；订单不按买方信用限额赊销时答 not_insured，不留证据、不改变行为；不满足答 COMMERCIAL_RELEASE_BLOCKED，付款条件例外不能代替；确认时由该函数写下本次出运在限额下的赊销额；S8-01，stl/000018）、CreditInsuranceGuard v2（brant_stl.guard_credit_insurance_v2，stl/000021，参数与 v1 相同，v1 保留：v1 答 within_limit 时再比对订单每个未付清的赊销阶段的付款方式与限额批准的付款方式，未写付款方式的是 open_account；没有批准的答 mode_not_approved 与 COMMERCIAL_RELEASE_BLOCKED，不写出运；信用证与付款交单的阶段不比对；多答该阶段的付款方式、比对过的方式与批准的方式；FUL 自 S8 补缺（2026-12-22）起调用 v2）",
       "authority": "STL",
       "risk": "撤销核销或退汇后仍放单；借溢装绕过信用控制；预付订单没有信用占用，不能溢装出运；买方信用限额被撤销、降低或用尽后仍按赊销出运；信用证的不符点未解决仍放单（S8-01）",
       "contractStatus": "DESIGN",

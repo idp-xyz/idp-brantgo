@@ -1072,9 +1072,9 @@ func collection(instrument string, days int) stlapi.PresentedUnder {
 }
 
 // What FUL asks one after the other of a shipment of an order on insured credit (PaymentConditionGuard v2, CreditInsuranceGuard
-// v1; stl_credit_insurance_integration_test.go has the insurer's side): USD 700.00 is paid by letter of credit and 300.00
+// v2; stl_credit_insurance_integration_test.go has the insurer's side): USD 700.00 is paid by letter of credit and 300.00
 // against acceptance (D/A) in 30 days. The letter of credit holds the goods and takes nothing of the insurer's limit; what the
-// customer only accepts leaves on credit and takes it, to the cent.
+// customer only accepts leaves on credit, by a way the insurer has to approve, and takes it, to the cent.
 func TestAnInsurersLimitIsTakenByWhatIsAcceptedNotByALetterOfCredit(t *testing.T) {
 	w := newInsuredWorld(t)
 	w.insured("300.00")
@@ -1090,11 +1090,20 @@ func TestAnInsurersLimitIsTakenByWhatIsAcceptedNotByALetterOfCredit(t *testing.T
 	if v := w.guard(asks(o, "s.1", "0", "70000")); v.Status != stlapi.CreditNothingOnCredit {
 		t.Fatalf("goods the letter of credit pays: %+v", v)
 	}
-	if v := w.guard(asks(o, "s.1", "0", "100000")); v.Status != stlapi.CreditWithinInsuredLimit || v.OnCredit.String() != "300.00 USD" || v.Share.String() != "300.00 USD" {
+	whole := func() stlapi.CreditInsuranceVerdict { return w.guard(asks(o, "s.1", "0", "100000")) }
+	blocked(t, "a limit for open account", whole(), stlapi.InsuranceModeNotApproved, "stage P2 is on documents against acceptance", "covers open account:")
+	approve := func(version int64, amount string) {
+		t.Helper()
+		c := w.buyerLimitCmd("buyer.1", version, amount)
+		c.PaymentModes = []string{stlapi.ModeDocumentsAgainstAcceptance}
+		w.must2(w.stl.RecordBuyerLimit(w.officer, c))
+	}
+	approve(1, "300.00")
+	if v := whole(); v.Status != stlapi.CreditWithinInsuredLimit || v.OnCredit.String() != "300.00 USD" || v.Share.String() != "300.00 USD" {
 		t.Fatalf("the whole order: %+v", v)
 	}
-	w.must2(w.stl.RecordBuyerLimit(w.officer, w.buyerLimitCmd("buyer.1", 1, "299.99")))
-	blocked(t, "a cent less approved", w.guard(asks(o, "s.1", "0", "100000")), stlapi.InsuranceLimitUsedUp)
+	approve(2, "299.99")
+	blocked(t, "a cent less approved", whole(), stlapi.InsuranceLimitUsedUp)
 }
 
 // Collections (托收). The documents of a shipment to be paid against documents (D/P) go to the bank once a presentation is

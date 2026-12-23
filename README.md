@@ -72,7 +72,8 @@ internal/contexts/trd/            TRD (S3; S5 wiring): QuoteRoot working drafts,
                                   (calc), its commercial document and business hash (Python protocol.py, golden vectors),
                                   internal metadata, the root's object control and control epoch fence; review requests,
                                   approvals with revocation and margin exceptions; activation and replacement with the
-                                  quote-text/0.1.0 formal document, POL number and commit evidence in one transaction,
+                                  quote-text formal document (0.3.0 and 0.4.0 state amounts in the currency's units,
+                                  0.1.0 and 0.2.0 in minor units), POL number and commit evidence in one transaction,
                                   withdrawal, cancellation, risk holds, the conversion slot; QuoteRevisionGuard v1;
                                   customer responses, their verification into acceptances that form the contract when
                                   they arrived before expiry, the acceptance effectivity ledger; AcceptanceGuard v1;

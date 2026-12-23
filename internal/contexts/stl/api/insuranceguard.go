@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -54,6 +55,23 @@ import (
 // first without amounts, then, only when the answer is amounts_required, with them. Nothing but a new or higher buyer
 // limit, a payment, or another credit limit lifts it: no exception of FUL's covers what the insurer does not.
 //
+// CreditInsuranceGuard v2 (migrations/stl/000021_stl_credit_insurance_guard_v2.sql) stands next to v1, which stays as it is,
+// with the same parameters. FUL calls it instead of v1:
+//
+//	brant_stl.guard_credit_insurance_v2(the parameters of v1)
+//	    RETURNS TABLE (the columns of v1, stage_mode text, credit_modes text[], approved_modes text[])
+//
+// It answers what v1 answers, but where v1 answers within_limit it also compares how the customer pays with the payment
+// modes the insurer approved the buyer for: of each of the order's stages on credit that is not paid in full, whichever of
+// them the shipment fills, open_account for a stage without an instrument or documents_against_acceptance. credit_modes are
+// those it compared, approved_modes the buyer limit's, and one that is not among them is
+//
+//	mode_not_approved    stage StageID is paid on StageMode, which the insurer did not approve
+//
+// with COMMERCIAL_RELEASE_BLOCKED, and nothing is written. A stage paid by letter of credit or by documents against payment
+// is not compared: its documents hold it, which PaymentConditionGuard v2 judges. Where the order's reservation did not take
+// it for secured by them, its amount and its term count here all the same, as in v1.
+//
 // NOT VERIFIED: no insurer and no policy wording has confirmed these rules.
 const (
 	CreditInsuranceGuardFunction = "brant_stl.guard_credit_insurance_v1"
@@ -61,6 +79,12 @@ const (
 		max_term_days, currency, minor_units, on_credit_minor::text, limit_currency, limit_minor_units, approved_minor::text, open_minor::text,
 		share_minor::text, code
 		FROM brant_stl.guard_credit_insurance_v1($1, $2, $3, $4::text::numeric, $5::text::numeric, $6, $7)`
+
+	CreditInsuranceGuardFunctionV2 = "brant_stl.guard_credit_insurance_v2"
+	CreditInsuranceGuardSQLV2      = `SELECT status, insured_limit_id, limit_version, policy_id, policy_version, state, stage_id, stage_days,
+		max_term_days, currency, minor_units, on_credit_minor::text, limit_currency, limit_minor_units, approved_minor::text, open_minor::text,
+		share_minor::text, code, stage_mode, credit_modes, approved_modes
+		FROM brant_stl.guard_credit_insurance_v2($1, $2, $3, $4::text::numeric, $5::text::numeric, $6, $7)`
 
 	CreditNotInsured          = "not_insured"
 	CreditOwnRisk             = "own_risk"
@@ -73,6 +97,7 @@ const (
 	InsuranceTermTooLong      = "term_too_long"
 	InsuranceNoRate           = "no_rate"
 	InsuranceLimitUsedUp      = "limit_used_up"
+	InsuranceModeNotApproved  = "mode_not_approved" // v2 only
 )
 
 // CreditInsuranceQuery asks whether shipment ShipmentID of order OrderID's revision OrderRevision may leave at At as far as
@@ -89,7 +114,7 @@ type CreditInsuranceQuery struct {
 	At            time.Time
 }
 
-// CreditInsuranceArgs returns the arguments of CreditInsuranceGuardSQL for q.
+// CreditInsuranceArgs returns the arguments of CreditInsuranceGuardSQL, and of its v2, for q.
 func CreditInsuranceArgs(q CreditInsuranceQuery) []any {
 	var before, amount *string
 	if q.AmountMinor != "" {
@@ -99,7 +124,8 @@ func CreditInsuranceArgs(q CreditInsuranceQuery) []any {
 }
 
 // CreditInsuranceVerdict is the guard's answer for Query (see CreditInsuranceGuardSQL). OnCredit is in the order's
-// currency; Approved, Open and Share are in the limit's; those the guard did not come to are the zero Money.
+// currency; Approved, Open and Share are in the limit's; those the guard did not come to are the zero Money. StageMode,
+// CreditModes and ApprovedModes are v2's.
 type CreditInsuranceVerdict struct {
 	Query          CreditInsuranceQuery
 	Status         string
@@ -116,6 +142,9 @@ type CreditInsuranceVerdict struct {
 	Open           kernel.Money
 	Share          kernel.Money
 	Code           string
+	StageMode      string
+	CreditModes    []string
+	ApprovedModes  []string
 }
 
 // ScanCreditInsurance reads the row of CreditInsuranceGuardSQL for q through scan.
@@ -166,6 +195,21 @@ func ScanCreditInsurance(q CreditInsuranceQuery, scan func(dest ...any) error) (
 	return v, nil
 }
 
+// ScanCreditInsuranceV2 reads the row of CreditInsuranceGuardSQLV2 for q through scan.
+func ScanCreditInsuranceV2(q CreditInsuranceQuery, scan func(dest ...any) error) (CreditInsuranceVerdict, error) {
+	var mode *string
+	var onCredit, approved []string
+	v, err := ScanCreditInsurance(q, func(dest ...any) error { return scan(append(dest, &mode, &onCredit, &approved)...) })
+	if err != nil {
+		return v, err
+	}
+	if mode != nil {
+		v.StageMode = *mode
+	}
+	v.CreditModes, v.ApprovedModes = onCredit, approved
+	return v, nil
+}
+
 // Insured reports whether the order rests on an insured buyer limit; a verdict on one that does not has nothing to record.
 func (v CreditInsuranceVerdict) Insured() bool { return v.Status != CreditNotInsured }
 
@@ -183,8 +227,14 @@ func (v CreditInsuranceVerdict) Evidence() string {
 	s := v.Status + "/" + v.InsuredLimitID
 	switch v.Status {
 	case CreditWithinInsuredLimit, InsuranceLimitUsedUp:
-		return fmt.Sprintf("%s@%d/%s@%d/open=%s/share=%s/approved=%s/%s", s, v.LimitVersion, v.PolicyID, v.PolicyVersion, v.Open.MinorString(),
+		modes := ""
+		if len(v.CreditModes) > 0 {
+			modes = "modes=" + strings.Join(v.CreditModes, ",") + "/"
+		}
+		return fmt.Sprintf("%s@%d/%s@%d/%sopen=%s/share=%s/approved=%s/%s", s, v.LimitVersion, v.PolicyID, v.PolicyVersion, modes, v.Open.MinorString(),
 			v.Share.MinorString(), v.Approved.MinorString(), v.Approved.Currency().Code())
+	case InsuranceModeNotApproved:
+		return fmt.Sprintf("%s@%d/%s/mode=%s/approved=%s", s, v.LimitVersion, v.StageID, v.StageMode, strings.Join(v.ApprovedModes, ","))
 	case InsurancePolicyNotInForce, InsuranceLimitNotInForce:
 		return s + "/" + v.State
 	case InsuranceTermTooLong:
@@ -207,6 +257,9 @@ func (v CreditInsuranceVerdict) Reason() string {
 		return fmt.Sprintf("%s is %s: record its new terms, or another credit limit for the customer", limit, v.State)
 	case InsuranceTermTooLong:
 		return fmt.Sprintf("Payment stage %s gives %d days; %s covers terms up to %d", v.StageID, v.StageDays, limit, v.MaxTermDays)
+	case InsuranceModeNotApproved:
+		return fmt.Sprintf("Payment stage %s is on %s; %s covers %s: record its new terms, or another credit limit for the customer", v.StageID,
+			strings.ReplaceAll(v.StageMode, "_", " "), limit, strings.ReplaceAll(strings.Join(v.ApprovedModes, ", "), "_", " "))
 	case InsuranceNoRate:
 		return limit + " is in another currency than the order's credit was reserved in: reserve it again"
 	case InsuranceLimitUsedUp:

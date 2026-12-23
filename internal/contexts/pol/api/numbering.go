@@ -249,13 +249,14 @@ type Refusal struct {
 // state alone, from the judgement the command itself makes — the draft's content as today's rules
 // judge it (TEMPLATE_INVALID, INVALID_KNOWN_VALUE), its validity not containing At (CONFIG_EXPIRED
 // at /args/revision: a draft is published only while it is valid, so one that is valid from a later
-// day is published from that day on), its references, and a format that can form another format's
-// numbers (BUSINESS_KEY_CONFLICT at the template or the prefix). It cannot state what only a
-// publication knows: whether the publisher may publish this kind (PERMISSION_DENIED), whether the
-// publisher is the draft's last editor (INDEPENDENT_REVIEW_REQUIRED), the expected version, and the
-// evidence cited and whether the publisher reads it. CollidesWith is the sequence revision whose
-// numbers the draft's format can form, stated whenever there is one, also when PublicationRefusal
-// is an earlier rejection: it is what the publication will answer once that one is gone.
+// day is published from that day on, which the reason then names), its references, and a format
+// that can form another format's numbers (BUSINESS_KEY_CONFLICT at the template or the prefix). It
+// cannot state what only a publication knows: whether the publisher may publish this kind
+// (PERMISSION_DENIED), whether the publisher is the draft's last editor
+// (INDEPENDENT_REVIEW_REQUIRED), the expected version, and the evidence cited and whether the
+// publisher reads it. CollidesWith is the sequence revision whose numbers the draft's format can
+// form, stated whenever there is one, also when PublicationRefusal is an earlier rejection: it is
+// what the publication will answer once that one is gone.
 type NumberPreview struct {
 	Sequence           ConfigRef
 	Status             string `enum:"working,active,superseded,retired,discarded"`

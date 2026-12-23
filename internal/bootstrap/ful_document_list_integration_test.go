@@ -260,6 +260,8 @@ func TestDocumentSetReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 	w.shipment("shipment.1", "commitment.1", "50")
 	_, err = w.ful.PrepareShipmentDocument(w.docs, w.ciCmd("docs.1", "shipment.1", 0))
 	w.must(err)
+	_, err = w.evaluateRelease(w.ful, "shipment.b2", fulapi.ScopeDocuments)
+	w.must(err)
 
 	list := api + "/ful/document_sets"
 	listsAnswer(t, p, map[string][]string{list: {"", "?limit=1", "?status=draft", "?status=issued&shipment_id=shipment.b2&number=COSU0001&q=cosu",
@@ -277,10 +279,11 @@ func TestDocumentSetReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 	}, map[string][]string{
 		// A certificate of origin bound to CNX's result: TestCertificateOfOriginRecordOnAShipmentDocumentSet; a line released on a
 		// concession: S5R-D18's tests; an owner with a team: TestIssuedShipmentDocumentsAreFiledAndMailed.
-		set:                     {"documents[].certificate.certificate_ref*", "quality_concessions"},
-		set + "/insurance":      {"current.costing.reason", "versions[].costing.reason"}, // a premium that could not be compared
-		rendition:               {"document.evidence_ids", "document.superseded_at", "owner_team_id"},
-		api + "/evd/files/{id}": {"supersedes_file_id"},
+		set:                {"documents[].certificate.certificate_ref*", "quality_concessions"},
+		set + "/insurance": {"current.costing.reason", "versions[].costing.reason"}, // a premium that could not be compared
+		rendition:          {"document.evidence_ids", "document.superseded_at", "owner_team_id"},
+		// Of a formal file and of versions of a file: TestEVDLists and TestIssuedShipmentDocumentsAreListedAsFormalFiles.
+		api + "/evd/files/{id}": {"formal*", "supersedes_file_id", "superseded_by_file_id"},
 	})
 	unseenAsMissing(t, documentProbe(t, w.platform, w.tenant, "docs.1").client, [][2]string{
 		{list + "/docs.none", list + "/docs.none2"}, {list + "/docs.none/insurance", list + "/docs.none2/insurance"}})

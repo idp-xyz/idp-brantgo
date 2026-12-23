@@ -60,6 +60,11 @@ const (
 	// QuoteRendererVersion020 is quote-text/0.1.0 with an eleventh section, legal_terms, that prints
 	// the legal terms a quote seals (WBS S3-17). A quote with legal terms needs a template of it.
 	QuoteRendererVersion020 = "quote-text/0.2.0"
+	// QuoteRendererVersion030 and QuoteRendererVersion040 print what 0.1.0 and 0.2.0 print with the
+	// amounts in the currency's units ("27360.00"), where those two print minor units ("2736000"):
+	// what a customer is sent. 0.3.0 is for a quote without legal terms, 0.4.0 for one with.
+	QuoteRendererVersion030 = "quote-text/0.3.0"
+	QuoteRendererVersion040 = "quote-text/0.4.0"
 	QuoteSectionLegalTerms  = "legal_terms"
 	OrderRendererVersion    = "order-text/0.1.0"
 
@@ -186,16 +191,17 @@ var AmountFormat = kernel.DecimalFormat{IntDigits: kernel.MaxMinorDigits - 4, Sc
 // TemplateFields returns the fields a plain-text document template may name.
 func TemplateFields() []string { return slices.Clone(templateFields) }
 
-// QuoteSections returns the ten sections of a quote document template of quote-text/0.1.0.
+// QuoteSections returns the ten sections of a quote document template of quote-text/0.1.0 and 0.3.0.
 func QuoteSections() []string { return slices.Clone(quoteSections) }
 
 // QuoteSectionsFor returns the sections a quote document template of renderer version lists: the
-// ten of quote-text/0.1.0, and those and legal_terms for quote-text/0.2.0; nil for another version.
+// ten of quote-text/0.1.0 and 0.3.0, and those and legal_terms for quote-text/0.2.0 and 0.4.0; nil
+// for another version.
 func QuoteSectionsFor(version string) []string {
 	switch version {
-	case QuoteRendererVersion:
+	case QuoteRendererVersion, QuoteRendererVersion030:
 		return QuoteSections()
-	case QuoteRendererVersion020:
+	case QuoteRendererVersion020, QuoteRendererVersion040:
 		return append(QuoteSections(), QuoteSectionLegalTerms)
 	}
 	return nil
@@ -313,11 +319,15 @@ type FXRate struct {
 	ObservedAt   string // UTC timestamp, not after the revision's ValidFrom
 }
 
-// Calendar is a working calendar. POL stores weekdays and holidays in ascending order.
+// Calendar is a working calendar: a day is worked when its weekday is and it is no holiday, or when it is one of
+// WorkingDates, the weekend days that are worked (调休). POL stores weekdays and dates in ascending order, and leaves
+// WorkingDates out of the stored data and of the request hash when there are none, so a calendar saved before they
+// existed keeps both.
 type Calendar struct {
 	TimeZone        string   // IANA time zone
 	WorkingWeekdays []int    // ISO weekdays 1 (Monday) – 7 (Sunday), 1–7 distinct
 	Holidays        []string // dates YYYY-MM-DD, 0–3660 distinct
+	WorkingDates    []string `json:",omitempty"` // dates YYYY-MM-DD, 0–3660 distinct, none of them a holiday
 }
 
 // TradeTerms are an Incoterms 2020 rule with its named place and how delivery is dated.
@@ -556,7 +566,7 @@ type DocumentTemplate struct {
 type QuoteDocumentTemplate struct {
 	Name            string
 	Language        string   `enum:"zh-CN,en"`
-	RendererVersion string   `enum:"quote-text/0.1.0,quote-text/0.2.0"` // 0.2.0 for quotes with legal terms
+	RendererVersion string   `enum:"quote-text/0.1.0,quote-text/0.2.0,quote-text/0.3.0,quote-text/0.4.0"` // 0.3.0 and 0.4.0 print amounts in the currency's units; 0.2.0 and 0.4.0 are for quotes with legal terms
 	Title           string   // 1–2000 characters
 	Sections        []string `enum:"issuer,recipient,identity,lines,totals,terms,delivery,payments,validity,notes,legal_terms"` // QuoteSectionsFor(RendererVersion), each once, in rendering order
 	FooterNote      string   // 0–5000 characters
@@ -901,12 +911,28 @@ func (c *Calendar) validate() error {
 			return schema("/args/data/working_weekdays/" + strconv.Itoa(i))
 		}
 	}
-	if len(c.Holidays) > MaxHolidays {
-		return schema("/args/data/holidays")
+	if err := dates(c.Holidays, "/args/data/holidays"); err != nil {
+		return err
 	}
-	for i, h := range c.Holidays {
-		if !date(h) || slices.Index(c.Holidays, h) != i {
-			return schema("/args/data/holidays/" + strconv.Itoa(i))
+	if err := dates(c.WorkingDates, "/args/data/working_dates"); err != nil {
+		return err
+	}
+	for i, d := range c.WorkingDates {
+		if slices.Contains(c.Holidays, d) {
+			return kernel.Reject(kernel.CodeSchemaInvalid, "/args/data/working_dates/"+strconv.Itoa(i), "The date is a holiday of the calendar too")
+		}
+	}
+	return nil
+}
+
+// dates checks a calendar's list of days: at most MaxHolidays, each a date and named once.
+func dates(days []string, path string) error {
+	if len(days) > MaxHolidays {
+		return schema(path)
+	}
+	for i, d := range days {
+		if !date(d) || slices.Index(days, d) != i {
+			return schema(path + "/" + strconv.Itoa(i))
 		}
 	}
 	return nil

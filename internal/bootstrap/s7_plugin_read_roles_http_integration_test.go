@@ -46,23 +46,28 @@ func TestEveryHumanTemplateReadsThePluginStateAndOnlyTheAdministratorChangesIt(t
 	if len(humans) != 15 {
 		t.Fatalf("%d templates a person holds: %v", len(humans), humans)
 	}
-	// Every person reads the same state.
-	read := func(want string) {
+	// Every person reads the same state, and that the administrator brought the plugin into it just now; before the first
+	// plugin.enable nobody did.
+	last := ""
+	read := func(want string, changed bool) {
 		t.Helper()
+		before := last
 		for _, code := range humans {
 			status, out := clients[code].do(http.MethodGet, "/api/brant/v1/ext/plugins", nil)
 			if status != http.StatusOK || out["ok"] != true {
 				t.Errorf("%s reads /ext/plugins: %d %v", code, status, out)
 				continue
 			}
-			var got any
+			var got map[string]any
 			for _, p := range brcList(out["plugins"]) {
 				if brcDig(p, "plugin_id") == plugin.ApparelPluginID {
-					got = brcDig(p, "status")
+					got = brcMap(p)
 				}
 			}
-			if got != want {
-				t.Errorf("%s reads industry.apparel as %v, want %s", code, got, want)
+			by, _ := brcDig(got, "updated_by", "id").(string)
+			last, _ = got["updated_at"].(string)
+			if got["status"] != want || (last > before) != changed || (by == "holder.administrator") != (last != "") {
+				t.Errorf("%s reads industry.apparel as %v, want %s, changed since %q: %v", code, got, want, before, changed)
 			}
 		}
 	}
@@ -85,25 +90,25 @@ func TestEveryHumanTemplateReadsThePluginStateAndOnlyTheAdministratorChangesIt(t
 	}
 	admin := clients["administrator"]
 
-	read(plugin.StatusDisabled)
+	read(plugin.StatusDisabled, false)
 	refused(plugin.CommandEnable)
-	read(plugin.StatusDisabled)
+	read(plugin.StatusDisabled, false)
 	if out := admin.command("ext", plugin.Contract, plugin.CommandEnable, map[string]any{"plugin_id": plugin.ApparelPluginID}); out["status"] != plugin.StatusActive {
 		t.Fatalf("the administrator's plugin.enable: %v", out)
 	}
-	read(plugin.StatusActive)
+	read(plugin.StatusActive, true)
 	refused(plugin.CommandEnterReadOnly)
-	read(plugin.StatusActive)
+	read(plugin.StatusActive, false)
 	if out := admin.command("ext", plugin.Contract, plugin.CommandEnterReadOnly, map[string]any{"plugin_id": plugin.ApparelPluginID}); out["status"] != plugin.StatusDraining {
 		t.Fatalf("the administrator's plugin.enter_readonly: %v", out)
 	}
-	read(plugin.StatusDraining)
+	read(plugin.StatusDraining, true)
 	refused(plugin.CommandDisable)
-	read(plugin.StatusDraining)
+	read(plugin.StatusDraining, false)
 	if out := admin.command("ext", plugin.Contract, plugin.CommandDisable, map[string]any{"plugin_id": plugin.ApparelPluginID}); out["status"] != plugin.StatusDisabled {
 		t.Fatalf("the administrator's plugin.disable: %v", out)
 	}
-	read(plugin.StatusDisabled)
+	read(plugin.StatusDisabled, true)
 
 	// The agent's template is not a job a person holds: it reads no plugin state.
 	status, out := clients["ai_q01_agent"].do(http.MethodGet, "/api/brant/v1/ext/plugins", nil)

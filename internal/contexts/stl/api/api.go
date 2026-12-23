@@ -658,7 +658,7 @@ type ReservationView struct {
 	// over its ordered quantities (ADR-BR-EXT-007); empty for a reservation that holds none.
 	OverShipmentAllowanceMinor string
 	// InsuredLimitID is the insured buyer limit of the credit limit it was reserved under (S8-01): with one, each
-	// shipment of the order is judged by CreditInsuranceGuard v1.
+	// shipment of the order is judged by CreditInsuranceGuard v2.
 	InsuredLimitID string
 }
 

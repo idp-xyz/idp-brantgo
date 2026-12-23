@@ -20,7 +20,8 @@ func (s Service) GetSetting(ctx context.Context) (api.SettingView, error) {
 		if err != nil || st == nil {
 			return err
 		}
-		view = api.SettingView{Enabled: st.Enabled, RowVersion: st.RowVersion, UpdatedAt: st.UpdatedAt}
+		view = api.SettingView{Enabled: st.Enabled, RowVersion: st.RowVersion,
+			UpdatedBy: &kernel.ActorRef{Kind: kernel.ActorKind(st.ActorKind), ID: st.ActorID}, UpdatedAt: st.UpdatedAt}
 		return nil
 	})
 	return view, err
@@ -60,7 +61,21 @@ func (s Service) GetSubcontract(ctx context.Context, id string) (api.Subcontract
 		if row == nil || !d.Sees(row.Order.OwnerActor, row.OwnerTeam) {
 			return kernel.Reject(kernel.CodeNotFound, "/subcontract_id", "")
 		}
+		handovers, err := postgres.Handovers(ctx, exec, scopeOf(ctx), id)
+		if err != nil {
+			return err
+		}
 		view = subcontractView(row)
+		for _, h := range handovers {
+			if !d.Sees(h.OwnerActor, h.OwnerTeam) {
+				view.HandoversWithheld = true
+				continue
+			}
+			view.Handovers = append(view.Handovers, api.HandoverView{MovementID: h.MovementID, CounterMovementID: h.CounterMovementID, Kind: h.Kind,
+				SkuID: h.SKU, LocationID: h.Location, BatchID: h.Batch, CustodyKind: h.Custody, ToLocationID: h.ToLocation, ToBatchID: h.ToBatch,
+				ToCustodyKind: h.ToCustody, Quantity: h.Quantity, UnitID: h.UnitID, UnitRevision: h.UnitRevision, Reason: h.Reason,
+				OwnerActorID: h.OwnerActor, RecordedAt: h.RecordedAt})
+		}
 		return nil
 	})
 	return view, err
@@ -152,7 +167,7 @@ func subcontractView(row *postgres.Subcontract) api.SubcontractView {
 		ProcessingFeeMinor: row.FeeMinor, CommitmentID: row.CommitmentID, OrderID: row.OrderID, OrderLineID: row.OrderLineID,
 		FactoryPartyID: row.FactoryID, SkuID: row.SkuID, SpecRevision: row.SpecRevision, OrderRevision: row.OrderRevision,
 		IssuedBy: kernel.ActorRef{Kind: kernel.ActorKind(row.OpenedByKind), ID: row.OpenedByID}, IssuedAt: row.OpenedAt,
-		Progress: []api.ProgressView{}}
+		Progress: []api.ProgressView{}, Handovers: []api.HandoverView{}}
 	for _, p := range row.Order.Claims {
 		v.Progress = append(v.Progress, api.ProgressView{ProgressID: p.ID, OperationID: p.Operation, Kind: p.Kind, Quantity: postgres.Text(p.Quantity),
 			UnitID: p.UnitID, ReportedAt: p.ReportedAt, RecordedBy: kernel.ActorRef{Kind: kernel.ActorKind(p.ActorKind), ID: p.ActorID}})

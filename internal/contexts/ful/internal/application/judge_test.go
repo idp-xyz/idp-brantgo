@@ -253,6 +253,99 @@ func TestJudgeFindsTheFirstUnmetGuard(t *testing.T) {
 	}
 }
 
+// gatesOf is j's gates that are not not_asked, "guard=verdict" with the code of a refusal, and how many were not asked.
+func gatesOf(t *testing.T, j *judgement) (asked []string, notAsked int) {
+	t.Helper()
+	for _, g := range j.gates {
+		switch g.Verdict {
+		case release.GateNotAsked:
+			notAsked++
+			if g.Code != "" || g.Reason != "" {
+				t.Errorf("not asked, and still %+v", g)
+			}
+			continue
+		case release.GateRefused:
+			if g.Code == "" || g.Reason == "" {
+				t.Errorf("refused without a reason: %+v", g)
+			}
+			asked = append(asked, g.Guard+"=refused/"+g.Code)
+		default:
+			asked = append(asked, g.Guard+"="+g.Verdict)
+		}
+	}
+	return asked, notAsked
+}
+
+// S8, 2026-12-22: a release says of every guard, in the order they are judged, whether it passed, refused — with its own
+// code and reason, whichever refused first — or was not asked because it does not apply.
+func TestJudgeSaysHowEveryGuardAnswered(t *testing.T) {
+	const compliance, licence, screening, delivery, quality, payment, insurance, order, quantity = shipment.GuardTradeCompliance,
+		shipment.GuardExportLicense, shipment.GuardPartyScreening, shipment.GuardSupplierDelivery, shipment.GuardQualityRelease,
+		shipment.GuardPaymentCondition, shipment.GuardCreditInsurance, shipment.GuardOrder, release.GuardFulfilment
+	all := release.NewGates()
+	if len(all) != 11 || all[7].Guard != shipment.GuardCredit || all[8].Guard != shipment.GuardStock {
+		t.Fatalf("%+v", all)
+	}
+	unpaid := func(g *guards) {
+		g.payment.Status, g.payment.Reason, g.payment.AppliedMinor, g.payment.StageID, g.payment.ShortfallMinor, g.payment.Code =
+			stlapi.PaymentBlocked, stlapi.PaymentStageUnpaid, "95800", "P2", "200", stlapi.CodeCommercialReleaseBlocked
+	}
+	apparel := func() *shipment.Shipment {
+		sh := shipmentOf(shipment.StatusPrepared)
+		sh.DocumentProfile = shipment.ProfileApparel
+		return sh
+	}
+	for _, c := range []struct {
+		name string
+		edit func(*guards)
+		sh   *shipment.Shipment
+		want []string
+	}{
+		{"all met", func(*guards) {}, shipmentOf(shipment.StatusPrepared), []string{compliance + "=passed", screening + "=passed", delivery + "=passed",
+			quality + "=passed", payment + "=passed", order + "=passed", quantity + "=passed"}},
+		{"several refused", func(g *guards) {
+			unpaid(g)
+			g.quality.Status, g.quality.Code = "revoked", "QUALITY_RELEASE_REQUIRED"
+			g.order.Code = trdapi.CodeOrderApprovalRevoked
+			g.insurance = stlapi.CreditInsuranceVerdict{Status: stlapi.InsuranceLimitNotInForce, InsuredLimitID: "bl.1", State: "ended",
+				Code: stlapi.CodeCommercialReleaseBlocked}
+		}, shipmentOf(shipment.StatusPrepared), []string{compliance + "=passed", screening + "=passed", delivery + "=passed",
+			quality + "=refused/" + api.CodeQualityReleaseRequired, payment + "=refused/" + api.CodeCommercialReleaseBlocked,
+			insurance + "=refused/" + api.CodeCommercialReleaseBlocked, order + "=refused/" + api.CodeOrderApprovalRevoked, quantity + "=passed"}},
+		{"a licence is required", func(g *guards) {
+			g.compliance.LicenseRequired = true
+			g.license = cnxapi.ExportLicenseVerdict{Status: cnxapi.LicenseStatusRequired, Reason: cnxapi.LicenseReasonNotAllocated,
+				Code: cnxapi.CodeExportLicenseRequired}
+			g.insurance = stlapi.CreditInsuranceVerdict{Status: stlapi.CreditOwnRisk, InsuredLimitID: "bl.1"}
+		}, shipmentOf(shipment.StatusPrepared), []string{compliance + "=passed", licence + "=refused/" + api.CodeExportLicenseRequired,
+			screening + "=passed", delivery + "=passed", quality + "=passed", payment + "=passed", insurance + "=passed", order + "=passed",
+			quantity + "=passed"}},
+		{"the tolerance of an order TRD does not know", func(g *guards) {
+			g.order = trdapi.OrderVerdict{Code: kernel.CodeReferenceInvalid}
+		}, apparel(), []string{compliance + "=passed", screening + "=passed", delivery + "=passed", quality + "=passed", payment + "=passed",
+			order + "=refused/" + kernel.CodeReferenceInvalid}},
+	} {
+		g := clearGuards()
+		c.edit(g)
+		j := judged(t, g, c.sh, release.ScopeShipment, nil)
+		if asked, not := gatesOf(t, j); !slices.Equal(asked, c.want) || len(asked)+not != len(all) {
+			t.Errorf("%s: %v, %d not asked", c.name, asked, not)
+		}
+		if i := slices.IndexFunc(j.gates, func(x release.Gate) bool { return x.Verdict == release.GateRefused }); j.failure != nil &&
+			(j.gates[i].Guard != j.guard || j.gates[i].Code != j.failure.Code || len(j.failure.Fields) > 0 && j.gates[i].Reason != j.failure.Fields[0].Reason) {
+			t.Errorf("%s: the first refusal is %+v, the outcome %s %v", c.name, j.gates[i], j.guard, j.failure)
+		}
+	}
+
+	g := amendedGuards()
+	unpaid(g)
+	j := judgedRelease(t, g, &releaseRootsOf{existing: shipmentOf(shipment.StatusConfirmed), confirmation: consumedShipmentRelease(t)}, release.ScopeDocuments)
+	if asked, not := gatesOf(t, j); not != 7 || !slices.Equal(asked, []string{compliance + "=passed", screening + "=passed",
+		payment + "=refused/" + api.CodeCommercialReleaseBlocked, order + "=passed"}) {
+		t.Fatalf("the documents of a confirmed shipment: %v, %d not asked", asked, not)
+	}
+}
+
 // WBS S8-01, R45: STL's CreditInsuranceGuard v1 is asked once for scope shipment, without what the goods are worth, and
 // never for the documents. An order on no insured credit leaves nothing in the evidence; a refusal is the guard's own,
 // COMMERCIAL_RELEASE_BLOCKED, which no payment-condition exception covers.

@@ -3,15 +3,18 @@
 package bootstrap_test
 
 import (
+	"context"
 	"net/http/httptest"
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"go.idp.xyz/idp-brant/internal/bootstrap"
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
 	stkapi "go.idp.xyz/idp-brant/internal/contexts/stk/api"
+	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/bento"
 	"go.idp.xyz/idp-brant/internal/foundation/identity/oidc"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -95,6 +98,18 @@ func TestS6ManufacturingSubcontractAndHandover(t *testing.T) {
 	if draft.Status != mfgapi.StatusDraft || draft.RowVersion != 1 {
 		t.Fatalf("draft %+v", draft)
 	}
+	// A draft saved again keeps its new note, and its old one when none is given.
+	for i, note := range []struct{ given, kept string }{{"交期待定", "交期待定"}, {"面料周三到厂", "面料周三到厂"}, {"", "面料周三到厂"}} {
+		saved, err := mfg.PublishPlan(admin, mfgapi.PublishPlan{IdempotencyKey: w.key(), PlanID: "plan.note", ExpectedVersion: int64(i),
+			Target: mfgapi.StatusDraft, FactoryPartyID: "factory.1", Note: note.given})
+		w.must(err)
+		kept, err := mfg.GetPlan(admin, "plan.note")
+		w.must(err)
+		if saved.RowVersion != int64(i)+1 || kept.Note != note.kept || kept.Status != mfgapi.StatusDraft {
+			t.Fatalf("the draft saved with the note %q: %+v, note %q", note.given, saved, kept.Note)
+		}
+	}
+
 	walk, err := mfg.PublishPlan(admin, mfgapi.PublishPlan{IdempotencyKey: w.key(), PlanID: "plan.walk", ExpectedVersion: 1, Target: mfgapi.StatusPublished,
 		FactoryPartyID: "factory.1", Operations: ops, Materials: mats})
 	w.must(err)
@@ -226,17 +241,61 @@ func TestS6ManufacturingSubcontractAndHandover(t *testing.T) {
 	if w.count("company.A", "brant_mfg.material_handover") != 0 || w.count("company.A", "brant_stk.stock_movement") != moves {
 		t.Fatal("a sku that is not a material was handed over")
 	}
-	for _, h := range []mfgapi.RecordMaterialHandover{
+	// MFG refuses before STK records anything: no stock moves for a handover it does not store.
+	buyer := func(kind, id string, ds authorization.DataScope) context.Context {
+		return w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: actorRef(kind, id), DataScope: ds, Team: "make",
+			Permissions: []string{mfgapi.CommandIssue, mfgapi.PermissionRead, stkapi.CommandIssue}})
+	}
+	for who, ctx := range map[string]context.Context{"a person who does not see the subcontract": buyer("human", "mfg.outsider", "own"),
+		"an AI agent": buyer("ai", "mfg.agent", "company"), "a system actor": buyer("system", "mfg.system", "company")} {
+		_, err = mfg.RecordMaterialHandover(ctx, mfgHandover("sc.1", "mv.refused", "mv.refused.in", mfgapi.HandoverTransfer, "loc.1", "loc.factory", "1"))
+		if who == "a person who does not see the subcontract" {
+			if code(err) != kernel.CodeNotFound || path(err) != "/args/subcontract_id" {
+				t.Fatalf("%s: %s at %s", who, code(err), path(err))
+			}
+		} else {
+			w.want(err, kernel.CodePermissionDenied)
+		}
+	}
+	arrives := mfgHandover("sc.1", "mv.refused", "", mfgapi.HandoverConsume, "loc.factory", "", "1")
+	arrives.ToLocationID = "loc.1"
+	_, err = mfg.RecordMaterialHandover(admin, arrives)
+	if code(err) != kernel.CodeSchemaInvalid || path(err) != "/args/to_location_id" {
+		t.Fatalf("material used that arrives somewhere: %s at %s", code(err), path(err))
+	}
+	if w.count("company.A", "brant_mfg.material_handover") != 0 || w.count("company.A", "brant_stk.stock_movement") != moves {
+		t.Fatal("a refused handover moved stock")
+	}
+	handovers := []mfgapi.RecordMaterialHandover{
 		mfgHandover("sc.1", "mv.xfer", "mv.xfer.in", mfgapi.HandoverTransfer, "loc.1", "loc.factory", "20"),
 		mfgHandover("sc.1", "mv.consume", "", mfgapi.HandoverConsume, "loc.1", "", "5"),
 		mfgHandover("sc.1", "mv.return", "mv.return.in", mfgapi.HandoverReturn, "loc.factory", "loc.1", "4"),
 		mfgHandover("sc.1", "mv.scrap", "", mfgapi.HandoverScrap, "loc.factory", "", "1"),
-	} {
+	}
+	shown := []mfgapi.HandoverView{}
+	for _, h := range handovers {
 		got, err := mfg.RecordMaterialHandover(admin, h)
 		w.must(err)
-		if got.ObjectID != h.MovementID || got.Status != h.Kind || got.Replayed {
-			t.Fatalf("handover %s %+v", h.Kind, got)
+		if got.ObjectID != h.MovementID || got.Status != h.HandoverKind || got.Replayed {
+			t.Fatalf("handover %s %+v", h.HandoverKind, got)
 		}
+		if got, err = mfg.RecordMaterialHandover(admin, h); err != nil || !got.Replayed {
+			t.Fatalf("the handover %s sent again: %+v %v", h.HandoverKind, got, err)
+		}
+		shown = append(shown, mfgapi.HandoverView{MovementID: h.MovementID, CounterMovementID: h.CounterMovementID, Kind: h.HandoverKind, SkuID: h.SkuID,
+			LocationID: h.LocationID, BatchID: h.BatchID, CustodyKind: h.CustodyKind, ToLocationID: h.ToLocationID, ToBatchID: h.ToBatchID,
+			ToCustodyKind: h.ToCustodyKind, Quantity: h.Quantity, UnitID: h.UnitID, UnitRevision: h.UnitRevision, Reason: h.Reason, OwnerActorID: "mfg.admin"})
+	}
+	handed, err := mfg.GetSubcontract(admin, "sc.1")
+	w.must(err)
+	for i := range handed.Handovers {
+		if handed.Handovers[i].RecordedAt.IsZero() {
+			t.Errorf("the handover %s was recorded at no time", handed.Handovers[i].MovementID)
+		}
+		handed.Handovers[i].RecordedAt = time.Time{}
+	}
+	if !slices.Equal(handed.Handovers, shown) || handed.HandoversWithheld {
+		t.Errorf("the subcontract shows the handovers %+v (others: %t), want %+v", handed.Handovers, handed.HandoversWithheld, shown)
 	}
 	if w.count("company.A", "brant_mfg.material_handover") != 4 || w.count("company.A", "brant_stk.stock_movement") != 7 {
 		t.Fatalf("handover rows mfg %d stk %d", w.count("company.A", "brant_mfg.material_handover"), w.count("company.A", "brant_stk.stock_movement"))
@@ -359,7 +418,7 @@ func mfgHandover(subcontractID, movementID, counter, kind, from, to, qty string)
 		custody = stkapi.CustodyExternalFactoryMaterial
 	}
 	cmd := mfgapi.RecordMaterialHandover{IdempotencyKey: "handover." + movementID, SubcontractID: subcontractID, MovementID: movementID,
-		CounterMovementID: counter, Kind: kind, SkuID: "sku.cloth", LocationID: from, BatchID: "batch.1", CustodyKind: custody,
+		CounterMovementID: counter, HandoverKind: kind, SkuID: "sku.cloth", LocationID: from, BatchID: "batch.1", CustodyKind: custody,
 		Quantity: qty, UnitID: "PCS", UnitRevision: 1, Reason: "material " + kind}
 	if kind == mfgapi.HandoverTransfer || kind == mfgapi.HandoverReturn {
 		cmd.ToLocationID, cmd.ToBatchID, cmd.ToCustodyKind = to, "batch.1", stkapi.CustodyExternalFactoryMaterial

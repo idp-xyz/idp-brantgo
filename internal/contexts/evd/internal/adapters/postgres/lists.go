@@ -46,8 +46,7 @@ func ListSources(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 }
 
 // ListFiles returns the business files of the scope the caller sees, in (registered_at, file_id) descending order,
-// without locks and without their bytes. A successor the caller does not see is not named; its owner is its own, because a
-// message brings no new version of a file.
+// without locks and without their bytes.
 func ListFiles(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q api.FileListQuery, s listquery.Sight) ([]api.FileSummary, error) {
 	var w listquery.Where
 	w.Scope("f", scope)
@@ -60,16 +59,37 @@ func ListFiles(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q
 	}
 	w.During("f.registered_at", q.From, q.Until)
 	w.Contains(q.Search, "f.file_id", "f.file_name", "ff.number", "sf.number")
+	return files(ctx, exec, &w, s, "")
+}
+
+// FileByID returns the business file id with its bytes, as ListFiles lists it, or nil when the caller sees none.
+func FileByID(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string, s listquery.Sight) (*api.FileView, error) {
+	var w listquery.Where
+	w.Scope("f", scope)
+	w.Add("f.file_id = " + w.Arg(id))
+	var v api.FileView
+	rows, err := files(ctx, exec, &w, s, ", f.content", &v.Content)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	v.FileSummary = rows[0]
+	return &v, nil
+}
+
+// files returns the rows of business_file f that w keeps and the caller sees, and reads the columns more names into dest.
+// A successor the caller does not see is not named; its owner is its own, because a message brings no new version of a
+// file.
+func files(ctx context.Context, exec bentopg.Executor, w *listquery.Where, s listquery.Sight, more string, dest ...any) ([]api.FileSummary, error) {
 	w.Sees(s, fileActor, fileTeam)
 	successor := w.SeesClause(s, "n.owner_actor_id", "n.owner_team_id")
 	if successor == "" {
 		successor = "true"
 	}
-	return listquery.Rows(ctx, exec, &w, s, `f.file_id, f.file_name, f.mime_type, f.byte_size, f.sha256, coalesce(f.supersedes_file_id, ''),
+	return listquery.Rows(ctx, exec, w, s, `f.file_id, f.file_name, f.mime_type, f.byte_size, f.sha256, coalesce(f.supersedes_file_id, ''),
 		n.file_id IS NOT NULL, coalesce(CASE WHEN `+successor+` THEN n.file_id END, ''), `+fileActor+`, f.registered_at,
 		coalesce(ff.document_kind, sf.document_kind), coalesce(ff.number, sf.number, ''), coalesce(ff.quote_id, ''),
 		coalesce(ff.business_revision, 0), coalesce(ff.order_id, sf.order_id, ''), coalesce(ff.order_revision, sf.order_revision, 0),
-		coalesce(sf.document_set_id, ''), coalesce(sf.version, 0), coalesce(sf.language, ''), coalesce(sf.shipment_id, '')`, `brant_evd.business_file f
+		coalesce(sf.document_set_id, ''), coalesce(sf.version, 0), coalesce(sf.language, ''), coalesce(sf.shipment_id, '')`+more, `brant_evd.business_file f
 		LEFT JOIN brant_evd.business_file n ON n.tenant_id = f.tenant_id AND n.company_id = f.company_id AND n.supersedes_file_id = f.file_id
 		LEFT JOIN brant_evd.formal_file ff ON ff.tenant_id = f.tenant_id AND ff.company_id = f.company_id AND ff.file_id = f.file_id
 		LEFT JOIN brant_evd.shipment_file sf ON sf.tenant_id = f.tenant_id AND sf.company_id = f.company_id AND sf.file_id = f.file_id`+
@@ -78,9 +98,9 @@ func ListFiles(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q
 			x := api.FileSummary{Origin: api.FileOriginRegistered}
 			var kind *string
 			var d api.FormalDocument
-			err := row.Scan(&x.FileID, &x.FileName, &x.MimeType, &x.SizeBytes, &x.ContentSHA256, &x.SupersedesFileID, &x.Superseded,
+			err := row.Scan(append([]any{&x.FileID, &x.FileName, &x.MimeType, &x.SizeBytes, &x.ContentSHA256, &x.SupersedesFileID, &x.Superseded,
 				&x.SupersededByFileID, &x.OwnerActorID, listquery.At(&x.RegisteredAt), &kind, &d.Number, &d.QuoteID, &d.BusinessRevision, &d.OrderID,
-				&d.OrderRevision, &d.DocumentSetID, &d.Version, &d.Language, &d.ShipmentID)
+				&d.OrderRevision, &d.DocumentSetID, &d.Version, &d.Language, &d.ShipmentID}, dest...)...)
 			if kind != nil {
 				d.Kind = *kind
 				x.Origin, x.Formal = api.FileOriginFormal, &d

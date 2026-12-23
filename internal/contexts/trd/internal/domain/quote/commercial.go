@@ -35,11 +35,9 @@ const (
 	CostBasisNominalDirect = "nominal_direct_cost"
 )
 
-// Policy values the freeze judges itself; the server calculation (package calc) judges the rest.
-const (
-	DocumentTypeQuote = "quote"
-	QuoteRendererV010 = "quote-text/0.1.0"
-)
+// DocumentTypeQuote is the document type of the number sequence a quote names. The freeze judges it
+// and the template's renderer itself; the server calculation (package calc) judges the rest.
+const DocumentTypeQuote = "quote"
 
 // Terms is the commercial data of a frozen revision: the draft complete, with every member the
 // commercial document requires present (charges and customer notes possibly empty), the customer
@@ -522,7 +520,7 @@ func content(d Data, f Facts) error {
 	if f.Configs[*d.Issuer].Company == nil {
 		return kernel.Reject(kernel.CodeReferenceInvalid, p+"/issuer_ref", "")
 	}
-	if r := f.Configs[*d.DocumentTemplate].Renderer; r != QuoteRendererV010 && r != QuoteRendererV020 {
+	if _, known := PrintsLegalTerms(f.Configs[*d.DocumentTemplate].Renderer); !known {
 		return fail(CodeDependencyNotSupported, p+"/document_template_ref", "The template's renderer is not supported")
 	}
 	if f.Configs[*d.Sequence].SequenceType != DocumentTypeQuote {

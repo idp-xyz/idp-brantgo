@@ -9,28 +9,31 @@ import (
 
 // The renderers this package implements and the one language they have a layout for (Python
 // document.py and t03_config.py require both of a template they render): quote-text/0.1.0, Python's,
-// and quote-text/0.2.0, the same with the legal_terms section (WBS S3-17).
+// quote-text/0.2.0, the same with the legal_terms section (WBS S3-17), and quote-text/0.3.0 and
+// 0.4.0, those two with the amounts in the currency's units.
 const (
-	RendererVersion    = "quote-text/0.1.0"
-	RendererVersion020 = "quote-text/0.2.0"
+	RendererVersion    = quote.QuoteRendererV010
+	RendererVersion020 = quote.QuoteRendererV020
+	RendererVersion030 = quote.QuoteRendererV030
+	RendererVersion040 = quote.QuoteRendererV040
 	LanguageEn         = "en"
 	SectionLegalTerms  = "legal_terms"
 )
 
-// Sections are the ten sections of a quote document template of quote-text/0.1.0 (POL
+// Sections are the ten sections of a quote document template of quote-text/0.1.0 and 0.3.0 (POL
 // QuoteSections); a template lists each once, in the order the document prints them.
 func Sections() []string { return slices.Clone(sections) }
 
-// SectionsFor returns the sections of a template of renderer version: the ten of quote-text/0.1.0,
-// those and legal_terms for quote-text/0.2.0 (POL QuoteSectionsFor), nil for another version.
+// SectionsFor returns the sections of a template of renderer version (POL QuoteSectionsFor): the
+// ten, and legal_terms for a renderer that prints them; nil for another version.
 func SectionsFor(version string) []string {
-	switch version {
-	case RendererVersion:
-		return Sections()
-	case RendererVersion020:
+	switch prints, known := quote.PrintsLegalTerms(version); {
+	case !known:
+		return nil
+	case prints:
 		return append(Sections(), SectionLegalTerms)
 	}
-	return nil
+	return Sections()
 }
 
 var sections = []string{"issuer", "recipient", "identity", "lines", "totals", "terms", "delivery", "payments", "validity", "notes"}
@@ -48,14 +51,19 @@ type Template struct {
 	FooterNote      string
 }
 
-// Supported refuses a template neither renderer can render, in Python's order: another renderer
+// inUnits reports whether the template's renderer prints amounts in the currency's units.
+func (t Template) inUnits() bool {
+	return t.RendererVersion == RendererVersion030 || t.RendererVersion == RendererVersion040
+}
+
+// Supported refuses a template no renderer can render, in Python's order: another renderer
 // version (DEPENDENCY_NOT_SUPPORTED), sections that are not its version's each once
 // (REFERENCE_INVALID, at the first unknown or repeated one), another language than en
 // (DEPENDENCY_NOT_SUPPORTED).
 func (t Template) Supported() error {
 	want := SectionsFor(t.RendererVersion)
 	if want == nil {
-		return fail(CodeDependencyNotSupported, "/template/renderer_version", "Only the quote-text/0.1.0 and 0.2.0 renderers are supported")
+		return fail(CodeDependencyNotSupported, "/template/renderer_version", "Only the quote-text renderers 0.1.0 to 0.4.0 are supported")
 	}
 	if len(t.Sections) != len(want) {
 		return fail(refInvalid, "/template/sections", "A quote template lists its renderer's sections once each")

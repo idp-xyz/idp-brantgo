@@ -22,6 +22,15 @@ func guardViews(entries []shipment.Entry) []api.GuardEvidence {
 	return out
 }
 
+// gateViews is the published form of g, nil for an evaluation without gates.
+func gateViews(g release.Gates) []api.ReleaseGate {
+	var out []api.ReleaseGate
+	for _, x := range g {
+		out = append(out, api.ReleaseGate(x))
+	}
+	return out
+}
+
 // bindingsView is the published form of b: the same JSON members (api.ReleaseBindings).
 func bindingsView(b release.Bindings) api.ReleaseBindings {
 	var out api.ReleaseBindings
@@ -36,8 +45,9 @@ func releaseView(r *release.Release) api.ReleaseView {
 		Evaluations: []api.EvaluationView{}, Exceptions: []api.ExceptionView{}}
 	for _, e := range r.Evaluations {
 		v.Evaluations = append(v.Evaluations, api.EvaluationView{Seq: e.Seq, ReleaseVersion: e.ReleaseVersion, Outcome: e.Outcome, Guard: e.Guard,
-			Code: e.Code, Reason: e.Reason, ExceptionSeq: e.ExceptionSeq, Guards: guardViews(e.Entries), GuardsSHA256: e.EntriesSHA256,
-			Bindings: bindingsView(e.Bindings), EvaluatedBy: e.Evaluated.By, EvaluatedAt: e.Evaluated.At, AuthorityEpoch: e.Evaluated.Epoch})
+			Code: e.Code, Reason: e.Reason, ExceptionSeq: e.ExceptionSeq, Gates: gateViews(e.Gates), Guards: guardViews(e.Entries),
+			GuardsSHA256: e.EntriesSHA256, Bindings: bindingsView(e.Bindings), EvaluatedBy: e.Evaluated.By, EvaluatedAt: e.Evaluated.At,
+			AuthorityEpoch: e.Evaluated.Epoch})
 	}
 	for _, x := range r.Exceptions {
 		xv := api.ExceptionView{Seq: x.Seq, ReleaseVersion: x.ReleaseVersion,

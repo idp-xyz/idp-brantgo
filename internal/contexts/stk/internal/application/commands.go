@@ -212,7 +212,33 @@ func (h *receiveCmd) prepareFacts(ctx context.Context) error {
 func (h *receiveCmd) Lock(ctx context.Context, exec bentopg.Executor) error {
 	b, err := postgres.LoadBalance(ctx, exec, scope(ctx), keyOf(h.cmd.SkuID, h.cmd.LocationID, h.cmd.BatchID, h.cmd.CustodyKind), postgres.ForUpdate)
 	h.bal = b
-	return err
+	if err != nil || h.fact == nil {
+		return err
+	}
+	return postgres.LockReceiptsOfLine(ctx, exec, scope(ctx), h.cmd.SourceKind, h.cmd.SourceID, h.cmd.SourceLineID)
+}
+
+// withinLine refuses a receipt of qty that, with the other receipts of the purchase line it cites,
+// takes in more than PUR allows for it: what the line buys, the limit of its supplier deliveries too
+// (PUR-INV-008), or what of it was approved to be held for reuse.
+func (h *receiveCmd) withinLine(ctx context.Context, exec bentopg.Executor, qty kernel.Decimal) error {
+	allows, limit := " buys ", h.fact.OrderedQuantity
+	if h.cmd.SourceKind == api.SourceHoldForReuse {
+		allows, limit = " holds for reuse ", h.fact.HoldForReuseQuantity
+	}
+	most, err := qtyOf(limit)
+	if err != nil {
+		return err
+	}
+	received, err := postgres.ReceivedOfLine(ctx, exec, scope(ctx), h.cmd.SourceKind, h.cmd.SourceID, h.cmd.SourceLineID)
+	if err != nil {
+		return err
+	}
+	if received.Add(qty).Cmp(most) > 0 {
+		return api.Reject(api.CodeSupplierDeliveryExceeded, "/args/quantity",
+			"Line "+h.cmd.SourceLineID+allows+textDec(most)+"; its other receipts took in "+textDec(received))
+	}
+	return nil
 }
 
 // judge judges the receipt into bal — the balance as read, or as locked — every check of the command
@@ -232,13 +258,8 @@ func (h *receiveCmd) judge(ctx context.Context, exec bentopg.Executor, d authori
 		return inPlan{}, err
 	}
 	if h.fact != nil {
-		capQty := h.fact.OrderedQuantity
-		if h.cmd.SourceKind == api.SourceHoldForReuse {
-			capQty = h.fact.HoldForReuseQuantity
-		}
-		limit, err := qtyOf(capQty)
-		if err != nil || qty.Cmp(limit) > 0 {
-			return inPlan{}, kernel.Reject(kernel.CodeInvalidKnownValue, "/args/quantity", "")
+		if err = h.withinLine(ctx, exec, qty); err != nil {
+			return inPlan{}, err
 		}
 	}
 	return h.s.judgeIn(ctx, exec, d, inbound{

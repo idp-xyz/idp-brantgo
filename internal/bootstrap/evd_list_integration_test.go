@@ -5,6 +5,9 @@ package bootstrap_test
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
+	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -95,6 +98,29 @@ func TestEVDLists(t *testing.T) {
 		contract["owner_actor_id"] != "editor" {
 		t.Errorf("the sales contract is listed %v", contract)
 	}
+	// The read by ID says of a file all that the list says of it to the same caller, and whom a source belongs to.
+	for who, c := range map[string]*client{"the reader": l.reader, "the owner": l.others["own"], "the team": l.others["team"]} {
+		_, page := c.do(http.MethodGet, files, nil)
+		for _, v := range page["files"].([]any) {
+			listed := v.(row)
+			_, read := c.do(http.MethodGet, files+"/"+listed["file_id"].(string), nil)
+			if b, err := base64.StdEncoding.DecodeString(fmt.Sprint(read["content_base64"])); err != nil || float64(len(b)) != listed["size_bytes"] {
+				t.Errorf("%s reads %d bytes of %v: %v", who, len(b), listed, err)
+			}
+			delete(read, "ok")
+			delete(read, "content_base64")
+			if !reflect.DeepEqual(read, listed) {
+				t.Errorf("%s reads the file %v, listed %v", who, read, listed)
+			}
+		}
+		_, page = c.do(http.MethodGet, sources, nil)
+		for _, v := range page["sources"].([]any) {
+			listed := v.(row)
+			if _, read := c.do(http.MethodGet, sources+"/"+listed["source_id"].(string), nil); read["owner_actor_id"] != listed["owner_actor_id"] {
+				t.Errorf("%s reads the source of %v, listed of %v", who, read["owner_actor_id"], listed["owner_actor_id"])
+			}
+		}
+	}
 	// Who sees a file learns that a newer version exists, and its ID only when it sees that file too.
 	if r := oneOf(l.reader, files, "files", is("file_id", "file.mate.1")); r["superseded"] != true || r["superseded_by_file_id"] != "file.lead.1" {
 		t.Errorf("a superseded file is listed %v", r)
@@ -138,12 +164,12 @@ func TestEVDListsFollowAMessagesOwner(t *testing.T) {
 				owners[x.FileID] = x.OwnerActorID
 			}
 			for _, id := range []string{"src.1", "src.x", text} {
-				if _, err = w.c.EVD.GetSource(ctx, id); (owners[id] != "") != (err == nil) {
-					t.Errorf("%s: %s finds source %s of %q, and reads it: %v", step, who, id, owners[id], err)
+				if v, err := w.c.EVD.GetSource(ctx, id); (owners[id] != "") != (err == nil) || v.OwnerActorID != owners[id] {
+					t.Errorf("%s: %s finds source %s of %q, and reads it of %q: %v", step, who, id, owners[id], v.OwnerActorID, err)
 				}
 			}
-			if _, err = w.c.EVD.GetFile(ctx, file); (owners[file] != "") != (err == nil) {
-				t.Errorf("%s: %s finds the file of %q, and reads it: %v", step, who, owners[file], err)
+			if v, err := w.c.EVD.GetFile(ctx, file); (owners[file] != "") != (err == nil) || v.OwnerActorID != owners[file] {
+				t.Errorf("%s: %s finds the file of %q, and reads it of %q: %v", step, who, owners[file], v.OwnerActorID, err)
 			}
 			want := ""
 			if slices.Contains(seenBy, who) {
@@ -194,5 +220,10 @@ func TestIssuedShipmentDocumentsAreListedAsFormalFiles(t *testing.T) {
 	w.must(err)
 	if len(all.Files) != 4 || len(registered.Files) != 0 {
 		t.Errorf("%d formal files, %d of them registered by a person", len(all.Files), len(registered.Files))
+	}
+	for _, x := range all.Files {
+		if got, err := w.c.EVD.GetFile(w.docs, x.FileID); err != nil || !reflect.DeepEqual(got.FileSummary, x) || len(got.Content) != x.SizeBytes {
+			t.Errorf("the file is listed %+v %+v and read %+v %+v: %v", x, x.Formal, got.FileSummary, got.Formal, err)
+		}
 	}
 }

@@ -47,7 +47,7 @@
 //	                       guard is re-checked in context code order — PTY PartyScreeningGuard on the
 //	                       order's parties (R44), PUR SupplierDeliveryGuard (R59), QLT
 //	                       QualityReleaseGuard (R26), STL's payment condition, then on route stock
-//	                       only STK StockAvailability v1 (R29), then TRD OrderGuard (R27) — and the quantities are
+//	                       only STK StockAvailability v2 (R29), then TRD OrderGuard (R27) — and the quantities are
 //	                       judged on what FUL's confirmed shipments consumed before: of each supplier
 //	                       delivery line (FUL-INV-003, SUPPLIER_DELIVERY_INSUFFICIENT), of each
 //	                       quality release (QUALITY_RELEASE_INSUFFICIENT) and of each order line
@@ -136,7 +136,7 @@ const (
 	GuardTradeCompliance   = "cnx.trade_compliance_guard.v1"
 	GuardExportLicense     = "cnx.export_license_guard.v1"
 	GuardPaymentCondition  = "stl.payment_condition_guard.v1"
-	GuardCreditInsurance   = "stl.credit_insurance_guard.v1" // named only for an order on insured credit (S8-01)
+	GuardCreditInsurance   = "stl.credit_insurance_guard.v2" // named only for an order on insured credit (S8-01)
 	GuardPartyScreening    = "pty.party_screening_guard.v1"
 	GuardSupplierDelivery  = "pur.supplier_delivery_guard.v2"
 	GuardQualityRelease    = "qlt.quality_release_guard.v1"
@@ -174,7 +174,8 @@ type DeliveryLineRef struct {
 }
 
 // StockLine is the balance a stock-route line ships from (R29). ReservationID empty issues
-// unreserved quantity. custody_kind is one of STK's four kinds.
+// unreserved quantity; a reservation named is one made for the line's order line, or for no order.
+// custody_kind is one of STK's four kinds.
 type StockLine struct {
 	LocationID    string
 	BatchID       string

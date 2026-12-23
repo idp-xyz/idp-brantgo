@@ -156,14 +156,14 @@ func TestSettlementAndCustomsListRoutes(t *testing.T) {
 		{api + "/stl/settlement_statements", "kind=sales&status=confirmed&counterparty_id=c.1&order_id=o.1&commitment_id=m.1&number=ARS-1&from=f&until=u&q=x",
 			"due_from=f", stlapi.StatementListQuery{Kind: "sales", Status: "confirmed", CounterpartyID: "c.1", OrderID: "o.1", CommitmentID: "m.1",
 				Number: "ARS-1", From: "f", Until: "u", Search: "x", After: "a", Limit: 7}},
-		{api + "/stl/receivables", "status=confirmed&counterparty_id=c.1&order_id=o.1&number=ARS-1&due_from=f&due_until=u&q=x", "commitment_id=m.1",
-			stlapi.BalanceListQuery{Status: "confirmed", CounterpartyID: "c.1", OrderID: "o.1", Number: "ARS-1", DueFrom: "f", DueUntil: "u",
-				Search: "x", After: "a", Limit: 7}},
-		{api + "/stl/payables", "status=confirmed&counterparty_id=c.1&order_id=o.1&commitment_id=m.1&number=APS-1&due_from=f&due_until=u&q=x", "kind=purchase",
-			stlapi.BalanceListQuery{Status: "confirmed", CounterpartyID: "c.1", OrderID: "o.1", CommitmentID: "m.1", Number: "APS-1", DueFrom: "f",
+		{api + "/stl/receivables", "status=confirmed&counterparty_id=c.1&order_id=o.1&number=ARS-1&currency=USD&open=true&due_from=f&due_until=u&q=x", "commitment_id=m.1",
+			stlapi.BalanceListQuery{Status: "confirmed", Currency: "USD", Open: true, CounterpartyID: "c.1", OrderID: "o.1", Number: "ARS-1", DueFrom: "f",
 				DueUntil: "u", Search: "x", After: "a", Limit: 7}},
-		{api + "/stl/fund_records", "direction=in&kind=receipt&status=recorded&counterparty_id=c.1&number=RV-1&from=f&until=u&q=x", "order_id=o.1",
-			stlapi.FundRecordListQuery{Direction: "in", Kind: "receipt", Status: "recorded", CounterpartyID: "c.1", Number: "RV-1", From: "f",
+		{api + "/stl/payables", "status=confirmed&counterparty_id=c.1&order_id=o.1&commitment_id=m.1&number=APS-1&currency=CNY&open=true&due_from=f&due_until=u&q=x", "open=yes",
+			stlapi.BalanceListQuery{Status: "confirmed", Currency: "CNY", Open: true, CounterpartyID: "c.1", OrderID: "o.1", CommitmentID: "m.1",
+				Number: "APS-1", DueFrom: "f", DueUntil: "u", Search: "x", After: "a", Limit: 7}},
+		{api + "/stl/fund_records", "direction=in&kind=receipt&status=recorded&counterparty_id=c.1&currency=USD&number=RV-1&from=f&until=u&q=x", "open=true",
+			stlapi.FundRecordListQuery{Direction: "in", Kind: "receipt", Status: "recorded", Currency: "USD", CounterpartyID: "c.1", Number: "RV-1", From: "f",
 				Until: "u", Search: "x", After: "a", Limit: 7}},
 		{api + "/stl/credit_notes", "kind=return&status=requested&statement_id=s.1&order_id=o.1&counterparty_id=c.1&number=CN-1&from=f&until=u&q=x",
 			"direction=in", stlapi.CreditNoteListQuery{Kind: "return", Status: "requested", StatementID: "s.1", OrderID: "o.1", CounterpartyID: "c.1",
@@ -292,9 +292,8 @@ type validated interface{ Validate() error }
 // The closed filters of the lists of settlement and customs carry their values in the contract, and their periods the
 // form they take (stl-read-followups): each value the document names is one the context's query accepts when the
 // transport hands it on, a value it does not name is refused at its member, a period of timestamps takes a UTC
-// timestamp and refuses a day, a period of days (charges) the reverse, and the certificate list's market takes its
-// pattern's form and refuses others. Every enum, pattern, timestamp and day of every list route names a filter of the
-// route.
+// timestamp and refuses a day, a period of days (charges) the reverse, and a market and a currency take their pattern's
+// form and refuse others. Every enum, pattern, timestamp and day of every list route names a filter of the route.
 func TestSettlementAndCustomsListsStateTheirClosedFilters(t *testing.T) {
 	for path, l := range listRoutes {
 		for f, values := range l.enums {
@@ -363,6 +362,14 @@ func TestSettlementAndCustomsListsStateTheirClosedFilters(t *testing.T) {
 	if err := json.Unmarshal(doc, &contract); err != nil {
 		t.Fatal(err)
 	}
+	// The filters of a form: the pattern the contract states, a value of the form and values outside it.
+	patterns := map[string]struct {
+		pattern, value string
+		outside        []string
+	}{
+		"market":   {cnxapi.MarketPattern, "DE", []string{"de", "DEU", "D1"}},
+		"currency": {"^[A-Z]{3}$", "EUR", []string{"eur", "EU", "EURO", "E1R"}},
+	}
 	for path, want := range routes {
 		l := listRoutes[path]
 		if !maps.EqualFunc(l.enums, want.enums, slices.Equal) || !slices.Equal(l.times, want.times) || !slices.Equal(l.days, want.days) {
@@ -413,25 +420,21 @@ func TestSettlementAndCustomsListsStateTheirClosedFilters(t *testing.T) {
 				t.Errorf("%s?%s=<timestamp> is not refused: %v", path, f, err)
 			}
 		}
-		// The certificate list's market is a pattern: a value of the form is handed on and accepted, others refused.
-		if path == api+"/cnx/certificates" {
-			if params["market"]["pattern"] != cnxapi.MarketPattern {
-				t.Errorf("%s: the contract says market is %v", path, params["market"])
-			}
-			if err := asked(path, "market=DE"); err != nil {
-				t.Errorf("%s?market=DE is refused: %v", path, err)
-			}
-			for _, outside := range []string{"de", "DEU", "D1"} {
-				if err := asked(path, "market="+outside); !refusedAt(err, "/market") {
-					t.Errorf("%s?market=%s is not refused at /market: %v", path, outside, err)
+		for f, schema := range params {
+			if p := patterns[f]; schema["pattern"] != nil || p.pattern != "" {
+				if schema["pattern"] != p.pattern {
+					t.Errorf("%s: %s has the pattern %v, want %q", path, f, schema["pattern"], p.pattern)
+				}
+				if err := asked(path, f+"="+p.value); err != nil {
+					t.Errorf("%s?%s=%s is refused: %v", path, f, p.value, err)
+				}
+				for _, outside := range p.outside {
+					if err := asked(path, f+"="+outside); !refusedAt(err, "/"+f) {
+						t.Errorf("%s?%s=%s is not refused at /%s: %v", path, f, outside, f, err)
+					}
 				}
 			}
-		}
-		for f, schema := range params {
-			if _, ok := schema["pattern"]; ok && (path != api+"/cnx/certificates" || f != "market") {
-				t.Errorf("%s: %s has the pattern %v", path, f, schema["pattern"])
-			}
-			if _, ok := schema["enum"]; ok && want.enums[f] == nil {
+			if _, ok := schema["enum"]; ok && want.enums[f] == nil && !slices.Contains(l.flags, f) {
 				t.Errorf("%s: %s has an enum %v", path, f, schema["enum"])
 			}
 			if format, ok := schema["format"]; ok && !slices.Contains(slices.Concat(want.times, want.days), f) {

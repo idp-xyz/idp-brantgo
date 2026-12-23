@@ -156,3 +156,19 @@ func TestARemittedStageIsTheRequestItWas(t *testing.T) {
 		}
 	}
 }
+
+// A calendar without worked weekend days is, for the request hash, the calendar it was before it could name them.
+func TestACalendarWithoutWorkingDatesIsTheRequestItWas(t *testing.T) {
+	cal := Calendar{TimeZone: "Asia/Shanghai", WorkingWeekdays: []int{1, 2, 3, 4, 5}, Holidays: []string{"2026-10-01"}}
+	const before = `{"TimeZone":"Asia/Shanghai","WorkingWeekdays":[1,2,3,4,5],"Holidays":["2026-10-01"]}`
+	for _, none := range [][]string{nil, {}} {
+		cal.WorkingDates = none
+		if raw, err := json.Marshal(cal); err != nil || string(raw) != before {
+			t.Errorf("%s %v, want %s", raw, err, before)
+		}
+	}
+	cal.WorkingDates = []string{"2026-10-10"}
+	if raw, err := json.Marshal(cal); err != nil || string(raw) == before {
+		t.Errorf("a worked weekend day is part of the request: %s %v", raw, err)
+	}
+}

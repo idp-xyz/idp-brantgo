@@ -138,6 +138,9 @@ func (h *publishCmd) Apply(ctx context.Context, exec bentopg.Executor, d authori
 		return action.Outcome{}, kernel.Reject(kernel.CodeVersionConflict, "/args/expected_version", "")
 	}
 	from := h.cur.Version
+	if h.cmd.Note != "" && h.cur.Status == plan.StatusDraft {
+		h.cur.Note = h.cmd.Note
+	}
 	if h.cmd.Target == plan.StatusDraft {
 		if err := fillBody(h.cur, h.cmd); err != nil {
 			return action.Outcome{}, err
@@ -161,9 +164,6 @@ func (h *publishCmd) Apply(ctx context.Context, exec bentopg.Executor, d authori
 		if err := postgres.ReplaceChildren(ctx, exec, sc, h.cur); err != nil {
 			return action.Outcome{}, err
 		}
-	}
-	if h.cmd.Note != "" && h.cur.Status == plan.StatusDraft {
-		h.cur.Note = h.cmd.Note
 	}
 	if err := h.cur.Transition(h.cmd.Target); err != nil {
 		return action.Outcome{}, err
@@ -544,6 +544,7 @@ func (h *progressCmd) Apply(ctx context.Context, exec bentopg.Executor, d author
 	return done(h.cur.Order.ID, h.cur.Order.Version, h.cur.Order.Status, ev), nil
 }
 
+// RecordMaterialHandover records material handed over under a subcontract (material.handover).
 func (s Service) RecordMaterialHandover(ctx context.Context, cmd api.RecordMaterialHandover) (api.Receipt, error) {
 	h := &handoverCmd{s: s, cmd: cmd}
 	res, err := s.run(ctx, action.Command{Name: api.CommandHandover, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.MovementID, Reason: cmd.Reason}, cmd, cmd.Validate(), h)
@@ -562,6 +563,9 @@ type handoverCmd struct {
 	replay bool
 }
 
+// Prepare refuses whatever MFG would refuse — a subcontract the caller does not see before all — and
+// then has STK record the movement in its own transaction (R42), so no stock moves for a handover
+// that MFG does not store.
 func (h *handoverCmd) Prepare(ctx context.Context) error {
 	on, err := h.s.moduleOn(ctx)
 	if err != nil || !on {
@@ -571,15 +575,18 @@ func (h *handoverCmd) Prepare(ctx context.Context) error {
 		return api.Reject(api.CodeDependencyNotSupported, "/", "Manufacturing is not enabled")
 	}
 	var existing *postgres.Handover
-	err = h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
-		s, err := postgres.LoadSubcontract(ctx, exec, scopeOf(ctx), h.cmd.SubcontractID, postgres.NoLock)
-		if err != nil || s == nil {
-			h.cur = s
+	err = h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		var err error
+		if h.cur, err = postgres.LoadSubcontract(ctx, exec, scopeOf(ctx), h.cmd.SubcontractID, postgres.NoLock); err != nil {
 			return err
 		}
-		h.cur = s
-		h.plan, err = postgres.LoadPlan(ctx, exec, scopeOf(ctx), s.Order.PlanID, postgres.NoLock)
-		if err != nil {
+		if h.cur == nil {
+			return kernel.Reject(kernel.CodeNotFound, "/args/subcontract_id", "")
+		}
+		if err = seen(d, h.cur.Order.OwnerActor, h.cur.OwnerTeam, "/args/subcontract_id"); err != nil {
+			return err
+		}
+		if h.plan, err = postgres.LoadPlan(ctx, exec, scopeOf(ctx), h.cur.Order.PlanID, postgres.NoLock); err != nil {
 			return err
 		}
 		existing, err = postgres.LoadHandover(ctx, exec, scopeOf(ctx), h.cmd.MovementID)
@@ -587,9 +594,6 @@ func (h *handoverCmd) Prepare(ctx context.Context) error {
 	})
 	if err != nil {
 		return err
-	}
-	if h.cur == nil {
-		return kernel.Reject(kernel.CodeNotFound, "/args/subcontract_id", "")
 	}
 	if h.cur.Order.Status == subcontract.StatusCancelled {
 		return kernel.Reject(kernel.CodeInvalidState, "/args/subcontract_id", "The subcontract is cancelled")
@@ -599,7 +603,7 @@ func (h *handoverCmd) Prepare(ctx context.Context) error {
 	}
 	hash := requestHash(h.cmd)
 	if existing != nil {
-		if existing.Hash == hash && existing.Kind == h.cmd.Kind {
+		if existing.Hash == hash && existing.Kind == h.cmd.HandoverKind {
 			return nil
 		}
 		return api.Reject(api.CodeBusinessKeyConflict, "/args/movement_id", "The movement ID holds another handover")
@@ -618,7 +622,7 @@ func (h *handoverCmd) Prepare(ctx context.Context) error {
 		return api.Reject(api.CodeDependencyNotSupported, "/args/kind", "Stock is not enabled")
 	}
 	_, err = h.s.Handovers.Record(ctx, api.HandoverRequest{IdempotencyKey: h.cmd.IdempotencyKey, MovementID: h.cmd.MovementID,
-		CounterMovementID: h.cmd.CounterMovementID, Kind: h.cmd.Kind, SkuID: h.cmd.SkuID, LocationID: h.cmd.LocationID,
+		CounterMovementID: h.cmd.CounterMovementID, Kind: h.cmd.HandoverKind, SkuID: h.cmd.SkuID, LocationID: h.cmd.LocationID,
 		BatchID: h.cmd.BatchID, CustodyKind: h.cmd.CustodyKind, ToLocationID: h.cmd.ToLocationID, ToBatchID: h.cmd.ToBatchID,
 		ToCustodyKind: h.cmd.ToCustodyKind, Quantity: h.cmd.Quantity, UnitID: h.cmd.UnitID, UnitRevision: h.cmd.UnitRevision,
 		Reason: h.cmd.Reason})
@@ -645,25 +649,26 @@ func (h *handoverCmd) Apply(ctx context.Context, exec bentopg.Executor, d author
 		return action.Outcome{}, err
 	}
 	if existing != nil {
-		if existing.Hash == hash && existing.Kind == h.cmd.Kind {
+		if existing.Hash == hash && existing.Kind == h.cmd.HandoverKind {
 			h.replay = true
-			return done(h.cmd.MovementID, h.cur.Order.Version, h.cmd.Kind), nil
+			return done(h.cmd.MovementID, h.cur.Order.Version, h.cmd.HandoverKind), nil
 		}
 		return action.Outcome{}, api.Reject(api.CodeBusinessKeyConflict, "/args/movement_id", "The movement ID holds another handover")
 	}
 	if err = h.materialSKU(); err != nil {
 		return action.Outcome{}, err
 	}
-	row := postgres.Handover{MovementID: h.cmd.MovementID, Kind: h.cmd.Kind, Hash: hash, OwnerActor: d.Actor.ID, OwnerTeam: d.Team}
-	if err = postgres.InsertHandover(ctx, exec, scopeOf(ctx), h.cur.Order.ID, row, h.cmd.Kind, h.cmd.CounterMovementID, h.cmd.SkuID,
-		h.cmd.LocationID, h.cmd.BatchID, h.cmd.CustodyKind, h.cmd.ToLocationID, h.cmd.ToBatchID, h.cmd.ToCustodyKind, h.cmd.Quantity,
-		h.cmd.UnitID, h.cmd.UnitRevision, h.cmd.Reason, kernel.Instant(h.s.Clock.Now())); err != nil {
+	row := postgres.Handover{MovementID: h.cmd.MovementID, CounterMovementID: h.cmd.CounterMovementID, Kind: h.cmd.HandoverKind, SKU: h.cmd.SkuID,
+		Location: h.cmd.LocationID, Batch: h.cmd.BatchID, Custody: h.cmd.CustodyKind, ToLocation: h.cmd.ToLocationID, ToBatch: h.cmd.ToBatchID,
+		ToCustody: h.cmd.ToCustodyKind, Quantity: h.cmd.Quantity, UnitID: h.cmd.UnitID, UnitRevision: h.cmd.UnitRevision, Reason: h.cmd.Reason,
+		Hash: hash, OwnerActor: d.Actor.ID, OwnerTeam: d.Team, RecordedAt: kernel.Instant(h.s.Clock.Now())}
+	if err = postgres.InsertHandover(ctx, exec, scopeOf(ctx), h.cur.Order.ID, row); err != nil {
 		if postgres.UniqueViolation(err) {
 			return action.Outcome{}, api.Reject(api.CodeBusinessKeyConflict, "/args/movement_id", "The movement ID holds another handover")
 		}
 		return action.Outcome{}, err
 	}
-	return done(h.cmd.MovementID, h.cur.Order.Version, h.cmd.Kind), nil
+	return done(h.cmd.MovementID, h.cur.Order.Version, h.cmd.HandoverKind), nil
 }
 
 func (h *handoverCmd) materialSKU() error {

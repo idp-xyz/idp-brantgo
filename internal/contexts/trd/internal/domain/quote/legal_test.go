@@ -156,13 +156,18 @@ func TestFormationUnderTheGoverningLaw(t *testing.T) {
 
 // The freeze's refusals of legal terms, each at its path: the terms the draft names or its issuer's
 // default must be known and in force, of a law and rule Brant forms contracts under, and printed by
-// the template — quote-text/0.1.0 prints none, quote-text/0.2.0 needs them.
+// the template — quote-text/0.1.0 and 0.3.0 print none, quote-text/0.2.0 and 0.4.0 need them.
 func TestFreezeRefusesLegalTermsItCannotFormContractsUnder(t *testing.T) {
 	notActive := func(p string) error { return kernel.RejectAs("CONFIG_NOT_ACTIVE", kernel.CategoryInvalid, p, "") }
 	england := Legal{GoverningLaw: "GB-ENG", CISG: CISGExcluded, FormationRule: FormationDispatch,
 		DisputeResolution: DisputeResolution{Method: DisputeLitigation, Court: "High Court of Justice of England and Wales"}}
 	germany := hamburgTerms
 	germany.CISG = CISGExcluded
+	renderedBy := func(renderer string) func(*Data, *Facts) {
+		return func(_ *Data, f *Facts) {
+			f.Configs[legalLayout] = Config{ContentHash: hashOf("legal layout"), Renderer: renderer}
+		}
+	}
 	for _, c := range []struct {
 		name     string
 		own, def bool
@@ -179,7 +184,11 @@ func TestFreezeRefusesLegalTermsItCannotFormContractsUnder(t *testing.T) {
 		{"not legal terms", true, false, func(d *Data, _ *Facts) { d.LegalTerms = &trade }, "REFERENCE_INVALID at /args/data/legal_terms_ref/kind"},
 		{"printed by quote-text/0.1.0", true, false, func(d *Data, _ *Facts) { d.DocumentTemplate = &template },
 			"DEPENDENCY_NOT_SUPPORTED at /args/data/document_template_ref"},
+		{"printed by quote-text/0.3.0", true, false, renderedBy(QuoteRendererV030), "DEPENDENCY_NOT_SUPPORTED at /args/data/document_template_ref"},
+		{"printed by quote-text/0.4.0", true, false, renderedBy(QuoteRendererV040), "OK"},
 		{"quote-text/0.2.0 without legal terms", false, false, nil, "DRAFT_NOT_READY at /args/data/legal_terms_ref"},
+		{"quote-text/0.4.0 without legal terms", false, false, renderedBy(QuoteRendererV040), "DRAFT_NOT_READY at /args/data/legal_terms_ref"},
+		{"quote-text/0.3.0 without legal terms", false, false, renderedBy(QuoteRendererV030), "OK"},
 		{"the issuer's default under English law", false, true, func(_ *Data, f *Facts) {
 			f.Configs[prcDefault] = Config{ContentHash: "h", Legal: &england}
 		}, "DEPENDENCY_NOT_SUPPORTED at /args/data/issuer_ref"},

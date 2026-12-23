@@ -29,7 +29,7 @@ func (s Service) ListShipments(ctx context.Context, q api.ShipmentListQuery) (ap
 	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
 	size := kernel.ListSize(q.Limit)
 	f := postgres.ShipmentFilter{Status: q.Status, Route: q.Route, OrderID: q.OrderID, CustomerID: q.CustomerID, CommitmentID: q.CommitmentID,
-		DeliveryID: q.DeliveryID, ReleaseID: q.QualityReleaseID, Number: q.Number, Search: q.Search}
+		DeliveryID: q.DeliveryID, ReleaseID: q.QualityReleaseID, Number: q.Number, Search: q.Search, Awaiting: q.AwaitingRelease}
 	f.From, f.Until = q.Period()
 	var out api.ShipmentPage
 	err := s.Ledger.Read(ctx, api.CommandListShipments, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
@@ -46,7 +46,8 @@ func (s Service) ListShipments(ctx context.Context, q api.ShipmentListQuery) (ap
 		for _, r := range rows {
 			out.Shipments = append(out.Shipments, api.ShipmentSummary{ShipmentID: r.ID, Number: r.Number, DocumentProfile: r.Profile, Status: r.Status,
 				RowVersion: r.RowVersion, Route: r.Route, OrderID: r.OrderID, OrderRevision: r.OrderRevision, CustomerID: r.CustomerID,
-				LineCount: r.LineCount, OwnerActorID: r.OwnerActor, PreparedBy: kernel.ActorRef{Kind: kernel.ActorKind(r.PreparedKind), ID: r.PreparedID},
+				LineCount: r.LineCount, Packing: r.Packing, ShipmentRelease: r.ShipmentRelease, DocumentsRelease: r.DocumentsRelease,
+				OwnerActorID: r.OwnerActor, PreparedBy: kernel.ActorRef{Kind: kernel.ActorKind(r.PreparedKind), ID: r.PreparedID},
 				PreparedAt: r.PreparedAt, ConfirmedAt: r.ConfirmedAt, CancelledAt: r.CancelledAt})
 		}
 		return nil
@@ -73,7 +74,7 @@ func (s Service) ListDocumentSets(ctx context.Context, q api.DocumentSetListQuer
 	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
 	size := kernel.ListSize(q.Limit)
 	f := postgres.DocumentSetFilter{Status: q.Status, ShipmentID: q.ShipmentID, OrderID: q.OrderID, CustomerID: q.CustomerID, Number: q.Number,
-		Search: q.Search}
+		Search: q.Search, Awaiting: q.AwaitingHandover}
 	f.From, f.Until = q.Period()
 	var out api.DocumentSetPage
 	err := s.Ledger.Read(ctx, api.CommandListDocumentSets, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
@@ -90,7 +91,7 @@ func (s Service) ListDocumentSets(ctx context.Context, q api.DocumentSetListQuer
 		for _, r := range rows {
 			e := api.DocumentSetSummary{DocumentSetID: r.ID, Status: api.DocumentIssued, RowVersion: r.RowVersion, ShipmentID: r.ShipmentID,
 				ShipmentNumber: r.ShipmentNumber, ShipmentStatus: r.ShipmentStatus, OrderID: r.OrderID, OrderRevision: r.OrderRevision,
-				CustomerID: r.CustomerID, IssueCount: r.IssueCount, OwnerActorID: r.OwnerActor,
+				CustomerID: r.CustomerID, DocumentsRelease: r.DocumentsRelease, IssueCount: r.IssueCount, OwnerActorID: r.OwnerActor,
 				CreatedBy: kernel.ActorRef{Kind: kernel.ActorKind(r.CreatedKind), ID: r.CreatedID}, CreatedAt: r.CreatedAt}
 			for _, d := range r.Documents {
 				if d.Status == api.DocumentDraft {
@@ -136,9 +137,9 @@ func (s Service) ListReleases(ctx context.Context, q api.ReleaseListQuery) (api.
 			out.Next = kernel.ListCursor{At: rows[size-1].OpenedAt, ID: rows[size-1].ID}.String()
 		}
 		for _, r := range rows {
-			e := api.ReleaseSummary{ReleaseID: r.ID, ShipmentID: r.ShipmentID, ShipmentNumber: r.ShipmentNumber, Scope: r.Scope, Status: r.Status,
-				RowVersion: r.RowVersion, OrderID: r.OrderID, OrderRevision: r.OrderRevision, CustomerID: r.CustomerID, Guard: r.Guard,
-				Code: r.Code, Reason: r.Reason, PaymentBlocked: r.PaymentBlocked,
+			e := api.ReleaseSummary{ReleaseID: r.ID, ShipmentID: r.ShipmentID, ShipmentNumber: r.ShipmentNumber, ShipmentStatus: r.ShipmentStatus,
+				Scope: r.Scope, Status: r.Status, RowVersion: r.RowVersion, OrderID: r.OrderID, OrderRevision: r.OrderRevision, CustomerID: r.CustomerID, Guard: r.Guard,
+				Code: r.Code, Reason: r.Reason, Gates: gateViews(r.Gates), PaymentBlocked: r.PaymentBlocked,
 				EvaluatedBy: kernel.ActorRef{Kind: kernel.ActorKind(r.EvaluatedKind), ID: r.EvaluatedID}, EvaluatedAt: r.EvaluatedAt,
 				CallerInvolved: r.Involved, OwnerActorID: r.OwnerActor, OpenedAt: r.OpenedAt}
 			if r.PaymentBlocked {

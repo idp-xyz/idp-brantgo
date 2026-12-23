@@ -47,6 +47,12 @@ func (w *world) formalFile(ctx context.Context, ref evdapi.FormalDocumentRef) ev
 	return f
 }
 
+// documentIn is the document of TRD formal file f holds, as the reads of files state it.
+func documentIn(f evdapi.FormalFile) evdapi.FormalDocument {
+	return evdapi.FormalDocument{Kind: f.Document.Kind, Number: f.Number, QuoteID: f.QuoteID, BusinessRevision: f.BusinessRevision,
+		OrderID: f.Document.OrderID, OrderRevision: f.Document.OrderRevision}
+}
+
 // fileRegistrations are EVD's FileRegistered events in company.A of actor, as "file_id sha256".
 func (w *world) fileRegistrations(actor kernel.ActorRef) []string {
 	out := []string{}
@@ -143,8 +149,8 @@ func TestFormalQuoteDocumentsAreFiledOncePerEvent(t *testing.T) {
 		got, err := q.c.EVD.GetFile(q.author, f.FileID)
 		q.must(err)
 		if string(got.Content) != string(doc.Content) || got.ContentSHA256 != rc.DocumentSHA256 || got.FileName != rc.FileName ||
-			got.MimeType != evdapi.MimeText || got.SupersedesFileID != "" || got.Formal == nil || *got.Formal != f ||
-			doc.OwnerActorID != "editor" || doc.OwnerTeamID != "trade" {
+			got.MimeType != evdapi.MimeText || got.SupersedesFileID != "" || got.Formal == nil || *got.Formal != documentIn(f) ||
+			got.OwnerActorID != "editor" || doc.OwnerActorID != "editor" || doc.OwnerTeamID != "trade" {
 			t.Fatalf("EVD's file %s: %+v, TRD's document owned by %s/%s", f.FileID, got.Formal, doc.OwnerActorID, doc.OwnerTeamID)
 		}
 	}
@@ -282,7 +288,7 @@ func TestOrderDocumentsAreFiledPerOrderRevision(t *testing.T) {
 		got, err := d.c.EVD.GetFile(ed, f.FileID)
 		d.must(err)
 		if string(got.Content) != string(doc.Content) || got.ContentSHA256 != doc.Document.DocumentSHA256 || got.Formal == nil ||
-			*got.Formal != f || doc.OwnerActorID != "editor" {
+			*got.Formal != documentIn(f) || got.OwnerActorID != "editor" || doc.OwnerActorID != "editor" {
 			t.Fatalf("EVD's file %s holds other bytes than TRD's %s r%d", f.FileID, c.ref.Kind, c.ref.OrderRevision)
 		}
 	}

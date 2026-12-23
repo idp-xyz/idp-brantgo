@@ -277,6 +277,13 @@
             "minLength": 1,
             "type": "string"
           },
+          "working_dates": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
           "working_weekdays": {
             "items": {
               "type": "integer"
@@ -1084,7 +1091,9 @@
           "renderer_version": {
             "enum": [
               "quote-text/0.1.0",
-              "quote-text/0.2.0"
+              "quote-text/0.2.0",
+              "quote-text/0.3.0",
+              "quote-text/0.4.0"
             ],
             "minLength": 1,
             "type": "string"
@@ -49816,6 +49825,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "content_base64": {
+                      "contentEncoding": "base64",
                       "minLength": 1,
                       "type": "string"
                     },
@@ -49831,14 +49841,95 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "formal": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "business_revision": {
+                          "type": "integer"
+                        },
+                        "document_set_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "quote",
+                            "sales_contract",
+                            "proforma_invoice",
+                            "commercial_invoice",
+                            "packing_list"
+                          ],
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "language": {
+                          "enum": [
+                            "en",
+                            "zh-CN"
+                          ],
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "number": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "order_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "order_revision": {
+                          "type": "integer"
+                        },
+                        "quote_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "shipment_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
                     "mime_type": {
+                      "enum": [
+                        "text/plain",
+                        "application/pdf",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      ],
                       "minLength": 1,
                       "type": "string"
                     },
                     "ok": {
                       "type": "boolean"
                     },
+                    "origin": {
+                      "enum": [
+                        "registered",
+                        "formal"
+                      ],
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "owner_actor_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "registered_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "size_bytes": {
+                      "type": "integer"
+                    },
+                    "superseded": {
+                      "type": "boolean"
+                    },
+                    "superseded_by_file_id": {
                       "minLength": 1,
                       "type": "string"
                     },
@@ -49907,7 +49998,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A business file with its bytes in Base64",
+        "summary": "A business file with its bytes in Base64, and what the list of files says of it",
         "tags": [
           "evd"
         ]
@@ -52225,6 +52316,10 @@
                     "ok": {
                       "type": "boolean"
                     },
+                    "owner_actor_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "provider": {
                       "minLength": 1,
                       "type": "string"
@@ -53331,6 +53426,32 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "updated_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "updated_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "human",
+                                  "ai",
+                                  "system"
+                                ],
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
                           "version": {
                             "minLength": 1,
                             "type": "string"
@@ -53401,7 +53522,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "Registered industry plugins and the caller's company activation",
+        "summary": "Registered industry plugins and the caller's company activation, with who last changed its status and when",
         "tags": [
           "ext"
         ]
@@ -61877,6 +61998,36 @@
                             },
                             "type": "object"
                           },
+                          "gates": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "code": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "guard": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "verdict": {
+                                  "enum": [
+                                    "passed",
+                                    "refused",
+                                    "not_asked"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "guard": {
                             "minLength": 1,
                             "type": "string"
@@ -61948,6 +62099,15 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "shipment_status": {
+                            "enum": [
+                              "prepared",
+                              "confirmed",
+                              "cancelled"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "status": {
                             "enum": [
                               "blocked",
@@ -62013,7 +62173,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the commercial releases of the shipments the caller sees, most recently opened first (a release that is evaluated again, granted or consumed keeps its place), each with its shipment's number and customer, its scope and status, who evaluated it last and when, and the first unmet guard, code and reason of that evaluation when it blocked. payment_blocked keeps the blocked releases whose latest evaluation found the payment condition the first unmet guard, those commercial_release.grant_exception may be about, and payment is then what STL answered: the reason, the first unpaid stage and its shortfall in minor units (the exception judges it anew). caller_involved: the caller recorded an evaluation of the release, so the exception is someone else's (?status=, ?scope=, ?shipment_id=, ?order_id=, ?payment_blocked=true, ?after=, ?limit=)",
+        "summary": "A page of the commercial releases of the shipments the caller sees, most recently opened first (a release that is evaluated again, granted or consumed keeps its place), each with its shipment's number, status and customer, its scope and status, who evaluated it last and when, the first unmet guard, code and reason of that evaluation when it blocked, and its gates: how every guard answered, in the order they are judged (passed, refused with its code and reason, or not_asked because it does not apply; absent for an evaluation recorded before they were kept). payment_blocked keeps the blocked releases whose latest evaluation found the payment condition the first unmet guard, those commercial_release.grant_exception may be about, and payment is then what STL answered: the reason, the first unpaid stage and its shortfall in minor units (the exception judges it anew). caller_involved: the caller recorded an evaluation of the release, so the exception is someone else's (?status=, ?scope=, ?shipment_id=, ?order_id=, ?payment_blocked=true, ?after=, ?limit=)",
         "tags": [
           "ful"
         ]
@@ -62532,6 +62692,36 @@
                           "exception_seq": {
                             "type": "integer"
                           },
+                          "gates": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "code": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "guard": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "verdict": {
+                                  "enum": [
+                                    "passed",
+                                    "refused",
+                                    "not_asked"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "guard": {
                             "minLength": 1,
                             "type": "string"
@@ -62822,7 +63012,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A commercial release of a shipment and scope (shipment or documents): its state, every evaluation with its outcome, the first unmet guard and code when blocked, each guard's answer, its SHA-256 and what each guard bound (trade compliance check, licence allocation, screenings, supplier delivery lines, quality releases, payment condition, order), the payment-condition exceptions, and what consumed it",
+        "summary": "A commercial release of a shipment and scope (shipment or documents): its state, every evaluation with its outcome, the first unmet guard and code when blocked, its gates — how every guard answered, in the order they are judged: passed, refused with its code and reason, or not_asked because it does not apply (absent for an evaluation recorded before they were kept) —, the evidence of each guard's answer, its SHA-256 and what each guard bound (trade compliance check, licence allocation, screenings, supplier delivery lines, quality releases, payment condition, order), the payment-condition exceptions, and what consumed it",
         "tags": [
           "ful"
         ]
@@ -63789,6 +63979,17 @@
             }
           },
           {
+            "in": "query",
+            "name": "awaiting_handover",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "The next of the previous page",
             "in": "query",
             "name": "after",
@@ -63895,6 +64096,15 @@
                             },
                             "type": "array"
                           },
+                          "documents_release": {
+                            "enum": [
+                              "blocked",
+                              "granted",
+                              "consumed"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "issue_count": {
                             "type": "integer"
                           },
@@ -64000,7 +64210,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the shipment document sets the caller sees, most recently created first (a set keeps its place): a set is seen by whoever sees its shipment, and by its owner. Each with its status (draft while a document of it has a draft version, issued when none has), its shipment with number and status, the sales order and revision, the customer, the draft and issued version of each document (commercial invoice, packing list, bill of lading, certificate of origin, insurance policy) with its number, how many times it was issued, and who created it and when; it does not state the reconciliation, which the read by ID judges. shipment_id keeps the set of one shipment (one at most), number the sets with a document of exactly that number in any version, q those whose ID, shipment, shipment number or a document's number contains the text, from and until bound the creation",
+        "summary": "A page of the shipment document sets the caller sees, most recently created first (a set keeps its place): a set is seen by whoever sees its shipment, and by its owner. Each with its status (draft while a document of it has a draft version, issued when none has), its shipment with number and status, the sales order and revision, the customer, the draft and issued version of each document (commercial invoice, packing list, bill of lading, certificate of origin, insurance policy) with its number, the status of its shipment's documents release (documents_release: blocked, granted or consumed, absent when it was never evaluated), how many times it was issued, and who created it and when; it does not state the reconciliation, which the read by ID judges. awaiting_handover keeps the sets whose bill of lading waits to be handed over: it is issued, the shipment is not cancelled and the documents release is not consumed. shipment_id keeps the set of one shipment (one at most), number the sets with a document of exactly that number in any version, q those whose ID, shipment, shipment number or a document's number contains the text, from and until bound the creation",
         "tags": [
           "ful"
         ]
@@ -68970,6 +69180,17 @@
             }
           },
           {
+            "in": "query",
+            "name": "awaiting_release",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "The next of the previous page",
             "in": "query",
             "name": "after",
@@ -69029,6 +69250,15 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "documents_release": {
+                            "enum": [
+                              "blocked",
+                              "granted",
+                              "consumed"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "line_count": {
                             "type": "integer"
                           },
@@ -69044,6 +69274,15 @@
                             "type": "integer"
                           },
                           "owner_actor_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "packing": {
+                            "enum": [
+                              "none",
+                              "planned",
+                              "actual"
+                            ],
                             "minLength": 1,
                             "type": "string"
                           },
@@ -69082,6 +69321,15 @@
                             "type": "integer"
                           },
                           "shipment_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "shipment_release": {
+                            "enum": [
+                              "blocked",
+                              "granted",
+                              "consumed"
+                            ],
                             "minLength": 1,
                             "type": "string"
                           },
@@ -69150,7 +69398,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the shipments the caller sees, most recently prepared first (a shipment that is packed, confirmed or cancelled keeps its place), each with its formal number (absent for one prepared before shipments were numbered), document profile, status, route, the sales order and revision it binds, its customer, the number of its lines, who prepared it and when, and when it was confirmed or cancelled; order_id and customer_id keep the shipments of one sales order or customer, commitment_id, delivery_id and quality_release_id those with a line that draws on that purchase commitment, supplier delivery or quality release, number the one that has this number, q those whose ID or number contains the text; from (included) and until (not included) are UTC timestamps that bound the preparation (?status=, ?route=, ?order_id=, ?customer_id=, ?commitment_id=, ?delivery_id=, ?quality_release_id=, ?number=, ?q=, ?from=, ?until=, ?after=, ?limit=)",
+        "summary": "A page of the shipments the caller sees, most recently prepared first (a shipment that is packed, confirmed or cancelled keeps its place), each with its formal number (absent for one prepared before shipments were numbered), document profile, status, route, the sales order and revision it binds, its customer, the number of its lines, how far it is packed (packing: none, planned or actual), the status of its commercial release for the goods and for the documents (shipment_release and documents_release: blocked, granted or consumed, absent for one that was never evaluated), who prepared it and when, and when it was confirmed or cancelled; awaiting_release keeps those that wait to leave: prepared, and their shipment release not granted; order_id and customer_id keep the shipments of one sales order or customer, commitment_id, delivery_id and quality_release_id those with a line that draws on that purchase commitment, supplier delivery or quality release, number the one that has this number, q those whose ID or number contains the text; from (included) and until (not included) are UTC timestamps that bound the preparation (?status=, ?route=, ?order_id=, ?customer_id=, ?commitment_id=, ?delivery_id=, ?quality_release_id=, ?number=, ?q=, ?from=, ?until=, ?awaiting_release=true, ?after=, ?limit=)",
         "tags": [
           "ful"
         ]
@@ -70926,6 +71174,36 @@
                                 },
                                 "exception_seq": {
                                   "type": "integer"
+                                },
+                                "gates": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "code": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "guard": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "verdict": {
+                                        "enum": [
+                                          "passed",
+                                          "refused",
+                                          "not_asked"
+                                        ],
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
                                 },
                                 "guard": {
                                   "minLength": 1,
@@ -84040,6 +84318,424 @@
         ]
       }
     },
+    "/api/brant/v1/mfg/commands/material.handover": {
+      "post": {
+        "description": "Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "mfg.material.handover",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "batch_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "counter_movement_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "custody_kind": {
+                        "enum": [
+                          "own_warehouse",
+                          "external_factory_material",
+                          "external_factory_wip",
+                          "in_transit"
+                        ],
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "handover_transfer",
+                          "handover_consume",
+                          "handover_return",
+                          "handover_scrap"
+                        ],
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "location_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "movement_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "quantity": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "sku_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "subcontract_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "to_batch_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "to_custody_kind": {
+                        "enum": [
+                          "own_warehouse",
+                          "external_factory_material",
+                          "external_factory_wip",
+                          "in_transit"
+                        ],
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "to_location_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "unit_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "unit_revision": {
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "material.handover"
+                  },
+                  "contract": {
+                    "const": "brant.manufacturing/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            },
+            "description": "Committed, or the stored result of the same idempotency key (replayed: true)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "VERSION_CONFLICT, IDEMPOTENCY_PAYLOAD_CONFLICT or a context's conflict code"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "material.handover",
+        "tags": [
+          "mfg"
+        ]
+      }
+    },
+    "/api/brant/v1/mfg/commands/material.handover/reconcile": {
+      "post": {
+        "description": "The body is the request exactly as it was sent. Nothing is executed; the context's read permission and the caller's data scope are checked now. Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "mfg.material.handover.reconcile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "batch_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "counter_movement_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "custody_kind": {
+                        "enum": [
+                          "own_warehouse",
+                          "external_factory_material",
+                          "external_factory_wip",
+                          "in_transit"
+                        ],
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "handover_transfer",
+                          "handover_consume",
+                          "handover_return",
+                          "handover_scrap"
+                        ],
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "location_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "movement_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "quantity": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "sku_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "subcontract_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "to_batch_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "to_custody_kind": {
+                        "enum": [
+                          "own_warehouse",
+                          "external_factory_material",
+                          "external_factory_wip",
+                          "in_transit"
+                        ],
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "to_location_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "unit_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "unit_revision": {
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "material.handover"
+                  },
+                  "contract": {
+                    "const": "brant.manufacturing/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation"
+                }
+              }
+            },
+            "description": "committed (with the stored receipt), payload_conflict (the key committed another request) or not_committed (the caller may send the command again with the same key)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What became of material.handover sent with this idempotency key (动作对账)",
+        "tags": [
+          "mfg"
+        ]
+      }
+    },
     "/api/brant/v1/mfg/commands/mfg.module.configure": {
       "post": {
         "description": "Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
@@ -85032,6 +85728,28 @@
                     "updated_at": {
                       "minLength": 1,
                       "type": "string"
+                    },
+                    "updated_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "human",
+                            "ai",
+                            "system"
+                          ],
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -85084,7 +85802,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "Whether the company has the optional manufacturing module on, when that was last set and the row_version the next mfg.module.configure expects (false and 0 for a company that never set it)",
+        "summary": "Whether the company has the optional manufacturing module on, who last set that and when, and the row_version the next mfg.module.configure expects (false and 0 for a company that never set it)",
         "tags": [
           "mfg"
         ]
@@ -85373,6 +86091,99 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "handovers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "batch_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "counter_movement_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "custody_kind": {
+                            "enum": [
+                              "own_warehouse",
+                              "external_factory_material",
+                              "external_factory_wip",
+                              "in_transit"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "handover_transfer",
+                              "handover_consume",
+                              "handover_return",
+                              "handover_scrap"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "location_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "movement_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "owner_actor_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "recorded_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sku_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "to_batch_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "to_custody_kind": {
+                            "enum": [
+                              "own_warehouse",
+                              "external_factory_material",
+                              "external_factory_wip",
+                              "in_transit"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "to_location_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "handovers_withheld": {
+                      "type": "boolean"
+                    },
                     "issued_at": {
                       "minLength": 1,
                       "type": "string"
@@ -85582,7 +86393,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A subcontract order: its formal number (absent for one issued before subcontract orders were numbered), status, what its issue bound — plan and operation, factory, SKU specification, quantity, processing fee, the sales order line and revision it serves, the purchase commitment it cites — who issued it and when, and the factory's progress claims recorded on it, oldest first (a claim is not a stock receipt or a quality release)",
+        "summary": "A subcontract order: its formal number (absent for one issued before subcontract orders were numbered), status, what its issue bound — plan and operation, factory, SKU specification, quantity, processing fee, the sales order line and revision it serves, the purchase commitment it cites — who issued it and when, the factory's progress claims recorded on it, oldest first (a claim is not a stock receipt or a quality release), and the material handed over under it, oldest first: handovers holds those whose recorder the caller sees, handovers_withheld says that there are others",
         "tags": [
           "mfg"
         ]
@@ -87026,6 +87837,48 @@
                           "active_revision": {
                             "type": "integer"
                           },
+                          "bank_account": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "account_number": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "bank_name": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "currency": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "owner_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "owner_kind": {
+                                "enum": [
+                                  "company",
+                                  "party"
+                                ],
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "purpose": {
+                                "enum": [
+                                  "receipt",
+                                  "payment",
+                                  "both"
+                                ],
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "id": {
                             "minLength": 1,
                             "type": "string"
@@ -87129,7 +87982,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the configurations of a kind, most recently changed first, each with its active revision and no body; bank_account is refused (?q=, ?active=, ?after=, ?limit=)",
+        "summary": "A page of the configurations of a kind, most recently changed first, each with its active revision and no body; a bank account also states what it is (bank_account: whose it is, the bank, the number, masked but for the last four characters for a caller without pol.read_sensitive, the currency and the purpose, of the revision it names), and a caller whose data scope is narrower than the company finds the company's own accounts only (?q=, ?active=, ?after=, ?limit=)",
         "tags": [
           "pol"
         ]
@@ -111453,6 +112306,28 @@
                     "updated_at": {
                       "minLength": 1,
                       "type": "string"
+                    },
+                    "updated_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "human",
+                            "ai",
+                            "system"
+                          ],
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -111505,7 +112380,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "Whether the company has the optional stock module on, when that was last set and the row_version the next stk.module.configure expects (false and 0 for a company that never set it)",
+        "summary": "Whether the company has the optional stock module on, who last set that and when, and the row_version the next stk.module.configure expects (false and 0 for a company that never set it)",
         "tags": [
           "stk"
         ]
@@ -138618,6 +139493,16 @@
           },
           {
             "in": "query",
+            "name": "currency",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "from",
             "required": false,
             "schema": {
@@ -138860,7 +139745,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the fund records the caller sees — those whose owner (who recorded it) is within the caller's data scope — most recently changed first (a record changes when a difference is resolved, its payer verified or it is reversed), each with its formal number (a receipt voucher's when direction is in, a payment voucher's when out; absent for an opening prepayment's record and one from before fund records were numbered), kind, direction, status, counterparty, currency, the amount on the bank account with what was remitted and the stated bank charges, bank account, the bank's reference, value date, who recorded it and when; not what is applied, drawn and available, which the read by ID derives. direction (in, out), kind, status and counterparty_id narrow, number keeps the record with this number, from (included) and until (excluded) bound the value date, q keeps those whose ID, number or bank reference contains the text (?direction=, ?kind=, ?status=, ?counterparty_id=, ?number=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the fund records the caller sees — those whose owner (who recorded it) is within the caller's data scope — most recently changed first (a record changes when a difference is resolved, its payer verified or it is reversed), each with its formal number (a receipt voucher's when direction is in, a payment voucher's when out; absent for an opening prepayment's record and one from before fund records were numbered), kind, direction, status, counterparty, currency, the amount on the bank account with what was remitted and the stated bank charges, bank account, the bank's reference, value date, who recorded it and when; not what is applied, drawn and available, which the read by ID derives. direction (in, out), kind, status, counterparty_id and currency (an ISO code) narrow, number keeps the record with this number, from (included) and until (excluded) bound the value date, q keeps those whose ID, number or bank reference contains the text (?direction=, ?kind=, ?status=, ?counterparty_id=, ?currency=, ?number=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
         "tags": [
           "stl"
         ]
@@ -147389,6 +148274,15 @@
           },
           {
             "in": "query",
+            "name": "customer_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "status",
             "required": false,
             "schema": {
@@ -147481,6 +148375,10 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "customer_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "figures": {
                             "additionalProperties": false,
                             "properties": {
@@ -147811,7 +148709,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the order results whose orders TRD shows the caller — exactly the results GET /stl/orders/{id}/result answers it: TRD's sight of the order (its quote's owner within the caller's data scope), not STL's data scope. The orders the caller reads are asked of TRD first and only their results are read: no other result is read, counted or named in a cursor. Most recently reviewed, closed or reopened first, then the results never reviewed (made open, at version 0, by a charge of their order), each by order ID descending. Each entry holds its state (open, reviewed, settled; a reopened result is open with a last closing that is reopened), version, when it was last reviewed, closed or reopened (absent for a result never reviewed), last review, and last closing with the confirmed figures its snapshot stores in the result currency (net sales, credits, purchase cost, direct charges, result, margin), whether it closed a cancelled order's result, who closed it, when and why; not the live close conditions, which the read by ID derives from TRD, FUL, PUR and STL, and not the order's customer. figures=true adds the live figures of each result as the read by ID derives them now (forecast, executing, confirmed: net sales, credits, purchase cost, direct charges, result, margin and gaps, without what each counts), or figures_refused with the code the read by ID refuses with now; a page then holds at most 50 results. order_id and status narrow, from (included) and until (excluded) bound the last closing (a result never closed is then left out), q keeps those whose order ID contains the text (?order_id=, ?status=, ?from=, ?until=, ?q=, ?figures=true, ?after=, ?limit=)",
+        "summary": "A page of the order results whose orders TRD shows the caller — exactly the results GET /stl/orders/{id}/result answers it: TRD's sight of the order (its quote's owner within the caller's data scope), not STL's data scope. The orders the caller reads are asked of TRD first and only their results are read: no other result is read, counted or named in a cursor. Most recently reviewed, closed or reopened first, then the results never reviewed (made open, at version 0, by a charge of their order), each by order ID descending. Each entry holds the customer the order's account names (absent for an order without an account), its state (open, reviewed, settled; a reopened result is open with a last closing that is reopened), version, when it was last reviewed, closed or reopened (absent for a result never reviewed), last review, and last closing with the confirmed figures its snapshot stores in the result currency (net sales, credits, purchase cost, direct charges, result, margin), whether it closed a cancelled order's result, who closed it, when and why; not the live close conditions, which the read by ID derives from TRD, FUL, PUR and STL. figures=true adds the live figures of each result as the read by ID derives them now (forecast, executing, confirmed: net sales, credits, purchase cost, direct charges, result, margin and gaps, without what each counts), or figures_refused with the code the read by ID refuses with now; a page then holds at most 50 results. order_id, customer_id (the customer the order's account names, as in GET /stl/margin_summary) and status narrow, from (included) and until (excluded) bound the last closing (a result never closed is then left out), q keeps those whose order ID contains the text (?order_id=, ?customer_id=, ?status=, ?from=, ?until=, ?q=, ?figures=true, ?after=, ?limit=)",
         "tags": [
           "stl"
         ]
@@ -150975,6 +151873,16 @@
           },
           {
             "in": "query",
+            "name": "currency",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "due_from",
             "required": false,
             "schema": {
@@ -150999,6 +151907,17 @@
             "required": false,
             "schema": {
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "open",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true"
+              ],
               "type": "string"
             }
           },
@@ -151182,7 +152101,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the payables — the purchase statements — the caller sees, most recently changed first, each with its statement's formal number, status (confirmed, or reversed: nothing is due), supplier, the orders and purchase commitments of its lines, currency, amount and its installment as stored (amount, due instant); not what is applied, adjusted and open, which the read by ID derives. status, counterparty_id and number narrow, order_id and commitment_id keep those with a line of the order or the commitment, due_from (included) and due_until (excluded) those with an installment due in the period, paid or not, q those whose ID or number contains the text (?status=, ?counterparty_id=, ?order_id=, ?commitment_id=, ?number=, ?due_from=, ?due_until=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the payables — the purchase statements — the caller sees, most recently changed first, each with its statement's formal number, status (confirmed, or reversed: nothing is due), supplier, the orders and purchase commitments of its lines, currency, amount and its installment as stored (amount, due instant); not what is applied, adjusted and open, which the read by ID derives. status, counterparty_id, number and currency (an ISO code) narrow, open=true keeps those on which something is still unpaid (the read by ID answers an open amount above zero), order_id and commitment_id keep those with a line of the order or the commitment, due_from (included) and due_until (excluded) those with an installment due in the period, paid or not, q those whose ID or number contains the text (?status=, ?counterparty_id=, ?order_id=, ?commitment_id=, ?number=, ?currency=, ?open=true, ?due_from=, ?due_until=, ?q=, ?after=, ?limit=)",
         "tags": [
           "stl"
         ]
@@ -153188,6 +154107,16 @@
           },
           {
             "in": "query",
+            "name": "currency",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "due_from",
             "required": false,
             "schema": {
@@ -153212,6 +154141,17 @@
             "required": false,
             "schema": {
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "open",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true"
+              ],
               "type": "string"
             }
           },
@@ -153412,7 +154352,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the receivables — the sales statements — the caller sees, most recently changed first, each with its statement's formal number, status (confirmed, or reversed: nothing is due), customer, order, currency, amount and its installments as stored (payment stage, amount, due instant); not what is applied and open, which the read by ID derives. status, counterparty_id, order_id and number narrow, due_from (included) and due_until (excluded) keep those with an installment due in the period, paid or not, q keeps those whose ID or number contains the text (?status=, ?counterparty_id=, ?order_id=, ?number=, ?due_from=, ?due_until=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the receivables — the sales statements — the caller sees, most recently changed first, each with its statement's formal number, status (confirmed, or reversed: nothing is due), customer, order, currency, amount and its installments as stored (payment stage, amount, due instant); not what is applied and open, which the read by ID derives. status, counterparty_id, order_id, number and currency (an ISO code) narrow, open=true keeps those on which something is still unpaid (the read by ID answers an open amount above zero), due_from (included) and due_until (excluded) keep those with an installment due in the period, paid or not, q keeps those whose ID or number contains the text (?status=, ?counterparty_id=, ?order_id=, ?number=, ?currency=, ?open=true, ?due_from=, ?due_until=, ?q=, ?after=, ?limit=)",
         "tags": [
           "stl"
         ]

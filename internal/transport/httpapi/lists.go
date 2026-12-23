@@ -153,13 +153,13 @@ var listRoutes = map[string]listRoute{
 	stlStatements: {filters: []string{"kind", "status", "counterparty_id", "order_id", "commitment_id", "number", "from", "until", "q"},
 		page:  reflect.TypeFor[stlapi.StatementPage](),
 		enums: map[string][]string{"kind": stlapi.StatementKinds, "status": stlapi.StatementStatuses}, times: period},
-	stlReceivables: {filters: []string{"status", "counterparty_id", "order_id", "number", "due_from", "due_until", "q"},
-		page: reflect.TypeFor[stlapi.ReceivablePage](), enums: map[string][]string{"status": stlapi.StatementStatuses}, times: duePeriod},
-	stlPayables: {filters: []string{"status", "counterparty_id", "order_id", "commitment_id", "number", "due_from", "due_until", "q"},
-		page: reflect.TypeFor[stlapi.PayablePage](), enums: map[string][]string{"status": stlapi.StatementStatuses}, times: duePeriod},
-	stlFundRecords: {filters: []string{"direction", "kind", "status", "counterparty_id", "number", "from", "until", "q"},
+	stlReceivables: {filters: []string{"status", "counterparty_id", "order_id", "number", "currency", "due_from", "due_until", "q"}, flags: []string{"open"},
+		page: reflect.TypeFor[stlapi.ReceivablePage](), enums: map[string][]string{"status": stlapi.StatementStatuses}, times: duePeriod, patterns: currencyFilter},
+	stlPayables: {filters: []string{"status", "counterparty_id", "order_id", "commitment_id", "number", "currency", "due_from", "due_until", "q"}, flags: []string{"open"},
+		page: reflect.TypeFor[stlapi.PayablePage](), enums: map[string][]string{"status": stlapi.StatementStatuses}, times: duePeriod, patterns: currencyFilter},
+	stlFundRecords: {filters: []string{"direction", "kind", "status", "counterparty_id", "number", "currency", "from", "until", "q"},
 		page: reflect.TypeFor[stlapi.FundRecordPage](), enums: map[string][]string{"direction": stlapi.FundDirections, "kind": stlapi.FundKinds,
-			"status": stlapi.FundStatuses}, times: period},
+			"status": stlapi.FundStatuses}, times: period, patterns: currencyFilter},
 	stlCreditNotes: {filters: []string{"kind", "status", "statement_id", "order_id", "counterparty_id", "number", "from", "until", "q"},
 		page:  reflect.TypeFor[stlapi.CreditNotePage](),
 		enums: map[string][]string{"kind": stlapi.CreditNoteKinds, "status": stlapi.CreditNoteStatuses}, times: period},
@@ -208,10 +208,10 @@ var listRoutes = map[string]listRoute{
 		page:  reflect.TypeFor[qltapi.ReleasePage](),
 		enums: map[string][]string{"status": qltapi.ReleaseStatuses, "subject_kind": qltapi.SubjectKinds}},
 	fulShipments: {filters: []string{"status", "route", "order_id", "customer_id", "commitment_id", "delivery_id", "quality_release_id",
-		"number", "q", "from", "until"}, page: reflect.TypeFor[fulapi.ShipmentPage](),
+		"number", "q", "from", "until"}, flags: []string{"awaiting_release"}, page: reflect.TypeFor[fulapi.ShipmentPage](),
 		enums: map[string][]string{"status": fulapi.ShipmentStatuses, "route": fulapi.ShipmentRoutes}, times: period},
 	fulDocumentSets: {filters: []string{"status", "shipment_id", "order_id", "customer_id", "number", "q", "from", "until"},
-		page: reflect.TypeFor[fulapi.DocumentSetPage](), enums: map[string][]string{"status": fulapi.DocumentSetStatuses}, times: period},
+		flags: []string{"awaiting_handover"}, page: reflect.TypeFor[fulapi.DocumentSetPage](), enums: map[string][]string{"status": fulapi.DocumentSetStatuses}, times: period},
 	fulConsolidations: {filters: []string{"status", "customer_id", "order_id", "shipment_id", "q"}, flags: []string{"review_open"},
 		page: reflect.TypeFor[fulapi.ConsolidationPage](), enums: map[string][]string{"status": fulapi.ConsolidationStatuses}},
 	// What waits for an approval across orders, commitments, shipments and cost BOMs (the page 待我审批; owner 2026-12-22).
@@ -242,7 +242,7 @@ var listRoutes = map[string]listRoute{
 		enums: map[string][]string{"status": stlapi.ReservationStatuses}, times: period},
 	stlDecisions: {filters: []string{"party_id", "order_id", "status", "from", "until", "q"}, page: reflect.TypeFor[stlapi.DecisionPage](),
 		enums: map[string][]string{"status": stlapi.DecisionStatuses}, times: period},
-	stlOrderResults: {filters: []string{"order_id", "status", "from", "until", "q"}, flags: []string{"figures"},
+	stlOrderResults: {filters: []string{"order_id", "customer_id", "status", "from", "until", "q"}, flags: []string{"figures"},
 		page: reflect.TypeFor[stlapi.OrderResultPage](), enums: map[string][]string{"status": stlapi.OrderResultStatuses}, times: period},
 	stlGLExports: {filters: []string{"status", "from", "until", "q"}, page: reflect.TypeFor[stlapi.GLExportPage](),
 		enums: map[string][]string{"status": stlapi.GLExportStatuses}, times: period},
@@ -328,10 +328,12 @@ var listRoutes = map[string]listRoute{
 	icoGroupMargins: {filters: []string{"counterpart_company_id", "from", "until"}, page: reflect.TypeFor[icoapi.GroupMarginPage](), times: period},
 }
 
-// period are the filters that bound a period, and duePeriod those that bound the due instant of an installment.
+// period are the filters that bound a period, and duePeriod those that bound the due instant of an installment;
+// currencyFilter is the form of a filter by currency.
 var (
-	period    = []string{"from", "until"}
-	duePeriod = []string{"due_from", "due_until"}
+	period         = []string{"from", "until"}
+	duePeriod      = []string{"due_from", "due_until"}
+	currencyFilter = map[string]string{"currency": "^[A-Z]{3}$"}
 )
 
 // params is listParams for the route at path, flags included.

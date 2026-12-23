@@ -123,6 +123,10 @@ func copyValue(dst, src reflect.Value) {
 		if src.IsNil() {
 			return
 		}
+		if src.Type() == dst.Type() { // no structure in it, such as the bytes of a file
+			dst.Set(src)
+			return
+		}
 		dst.Set(reflect.MakeSlice(dst.Type(), src.Len(), src.Len()))
 		for i := range src.Len() {
 			copyValue(dst.Index(i), src.Index(i))

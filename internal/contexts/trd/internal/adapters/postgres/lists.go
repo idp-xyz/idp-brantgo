@@ -32,11 +32,7 @@ type Due struct {
 	Margin, ExceptionOnly, Involved      bool
 }
 
-// The two values of a quote's latest revision a list filters on. Index quote_revision_customer and
-// quote_revision_rfq are on exactly these expressions.
 const (
-	revisionCustomer = `(r.data::jsonb #>> '{customer_ref,party_id}')`
-	revisionRfq      = `(r.data::jsonb #>> '{rfq_ref,rfq_id}')`
 	// liveStatuses are the revision statuses of a quote that is still in play.
 	liveStatuses = `('working', 'frozen', 'pending_approval', 'active')`
 	// unanswered holds for a quote root q whose active revision no customer response answers.
@@ -76,7 +72,8 @@ func quoteDue(me, now string) string {
 }
 
 // ListQuotes returns the quote roots of the scope the caller sees, in (updated_at, quote_id)
-// descending order (index quote_root_listing), without locks.
+// descending order (index quote_root_listing; by customer or RFQ quote_revision_of_customer and
+// quote_revision_of_rfq), without locks.
 func ListQuotes(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f QuoteFilter, s Sight) ([]QuoteListRow, error) {
 	var w listquery.Where
 	w.Add("q.tenant_id = " + w.Arg(string(scope.Tenant)))
@@ -85,10 +82,10 @@ func ListQuotes(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 		w.Add("r.status = " + w.Arg(f.Status))
 	}
 	if f.CustomerID != "" {
-		w.Add(revisionCustomer + " = " + w.Arg(f.CustomerID))
+		w.Add("r.customer_party_id = " + w.Arg(f.CustomerID))
 	}
 	if f.RfqID != "" {
-		w.Add(revisionRfq + " = " + w.Arg(f.RfqID))
+		w.Add("r.rfq_id = " + w.Arg(f.RfqID))
 	}
 	if f.Unanswered {
 		w.Add(unanswered)
@@ -110,7 +107,7 @@ func ListQuotes(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 			AND a.quote_id = q.quote_id AND a.status = 'active'),
 		coalesce((SELECT v.review_id FROM brant_trd.quote_review v WHERE v.tenant_id = q.tenant_id AND v.company_id = q.company_id
 			AND v.quote_id = q.quote_id AND v.status = 'open'), ''),
-		coalesce(`+revisionCustomer+`, ''), coalesce(`+revisionRfq+`, ''), `+unanswered+`,
+		coalesce(r.customer_party_id, ''), coalesce(r.rfq_id, ''), `+unanswered+`,
 		q.document_profile, q.control_state, q.owner_actor_id, q.updated_at, coalesce(w.review_id, ''), coalesce(w.requested_by_kind, ''),
 		coalesce(w.requested_by_id, ''), w.requested_at, coalesce(w.margin_exception_required, false), coalesce(w.exception_only, false),
 		coalesce(w.involved, false)
@@ -148,15 +145,15 @@ type RfqCoverageRow struct {
 
 // RfqCoverage returns, for each of rfqs that has one, the live quotes of the scope the caller sees
 // whose latest revision cites it: a quote whose latest revision is working, frozen, pending
-// approval or active (index quote_revision_rfq).
+// approval or active (index quote_revision_of_rfq).
 func RfqCoverage(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, rfqs []string, s Sight) ([]RfqCoverageRow, error) {
 	var w listquery.Where
 	w.Add("q.tenant_id = " + w.Arg(string(scope.Tenant)))
 	w.Add("q.company_id = " + w.Arg(string(scope.Company)))
-	w.Add(revisionRfq + " = ANY(" + w.Arg(rfqs) + "::text[])")
+	w.Add("r.rfq_id = ANY(" + w.Arg(rfqs) + "::text[])")
 	w.Add("r.status IN " + liveStatuses)
 	w.Sees(s, "q.owner_actor_id", "q.owner_team_id")
-	rows, err := exec.Query(ctx, `SELECT `+revisionRfq+` AS rfq_id, count(*),
+	rows, err := exec.Query(ctx, `SELECT r.rfq_id, count(*),
 		(array_agg(q.quote_id ORDER BY q.updated_at DESC, q.quote_id DESC))[1]
 		FROM brant_trd.quote_root q
 		JOIN brant_trd.quote_revision r ON r.tenant_id = q.tenant_id AND r.company_id = q.company_id AND r.quote_id = q.quote_id

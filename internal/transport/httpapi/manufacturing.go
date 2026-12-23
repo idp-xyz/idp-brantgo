@@ -7,7 +7,7 @@ import (
 )
 
 // MFG is what the transport needs from the manufacturing context. Nil leaves its commands and reads
-// out. material.handover is in process only and is not registered.
+// out.
 type MFG interface {
 	mfgapi.Commands
 	mfgapi.Queries
@@ -23,6 +23,7 @@ func mfgCommands(c MFG) *commandSet {
 			mfgapi.CommandPublish:   reflected("", "", receiptOf[mfgapi.Receipt](c.PublishPlan)),
 			mfgapi.CommandIssue:     reflected("", "", receiptOf[mfgapi.Receipt](c.IssueSubcontract)),
 			mfgapi.CommandProgress:  reflected("", "", receiptOf[mfgapi.Receipt](c.RecordProgress)),
+			mfgapi.CommandHandover:  reflected("", "", receiptOf[mfgapi.Receipt](c.RecordMaterialHandover)),
 		}}
 }
 
@@ -35,7 +36,7 @@ var mfgReads = []readRoute{
 	{mfgSubcontracts, "mfg.subcontract_order.list", "mfg",
 		"A page of the subcontract orders the caller sees, most recently issued first, each with its formal number (absent for one issued before subcontract orders were numbered) and what its issue bound: plan and operation, factory, SKU, quantity, processing fee, the sales order line it serves and the purchase commitment it cites; plan_id, factory_id, order_id and commitment_id keep the subcontracts that name them, number the one that has this number, q those whose ID or number contains the text (?status=, ?plan_id=, ?factory_id=, ?order_id=, ?commitment_id=, ?number=, ?q=, ?after=, ?limit=)", nil, false},
 	{mfgSubcontracts + "/{id}", "mfg.subcontract_order.get", "mfg",
-		"A subcontract order: its formal number (absent for one issued before subcontract orders were numbered), status, what its issue bound — plan and operation, factory, SKU specification, quantity, processing fee, the sales order line and revision it serves, the purchase commitment it cites — who issued it and when, and the factory's progress claims recorded on it, oldest first (a claim is not a stock receipt or a quality release)", []string{"id"}, false},
+		"A subcontract order: its formal number (absent for one issued before subcontract orders were numbered), status, what its issue bound — plan and operation, factory, SKU specification, quantity, processing fee, the sales order line and revision it serves, the purchase commitment it cites — who issued it and when, the factory's progress claims recorded on it, oldest first (a claim is not a stock receipt or a quality release), and the material handed over under it, oldest first: handovers holds those whose recorder the caller sees, handovers_withheld says that there are others", []string{"id"}, false},
 	{"/api/brant/v1/mfg/collaboration_plans/{id}", "mfg.collaboration_plan.get", "mfg",
 		"A collaboration plan: its status, factory, note, operations and material responsibilities", []string{"id"}, false},
 }

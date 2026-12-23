@@ -3,7 +3,7 @@ package capability
 import "slices"
 
 // humanOnly is the tactical model's humanOnlyCommands (docs/05_TACTICAL_DDD/02_IDP_Brant_Tactical_DDD_
-// Candidate_V0.1.json, 187 entries, sorted), the single source of the commands only a human may issue
+// Candidate_V0.1.json, 188 entries, sorted), the single source of the commands only a human may issue
 // (UL-INV-17, X-INV-002). TestHumanOnlyListIsTheTacticalModels keeps it in step with the archive.
 var humanOnly = []string{
 	"acceptance.invalidate", "acceptance.mark_disputed", "ai.approval_grant.issue", "ai.approval_grant.revoke",
@@ -29,7 +29,7 @@ var humanOnly = []string{
 	"item.confirm", "item_code_mapping.publish", "letter_of_credit.accept", "letter_of_credit.close",
 	"letter_of_credit.record", "letter_of_credit.record_amendment", "letter_of_credit.reject_amendment",
 	"letter_of_credit.request_amendment", "letter_of_credit.review", "logistics_offer.verify", "logistics_offer.withdraw",
-	"mail.cancel", "mail.dismiss", "mail.file", "mail.prepare", "mail.reconcile", "mail.send",
+	"mail.cancel", "mail.dismiss", "mail.file", "mail.prepare", "mail.reconcile", "mail.send", "material.handover",
 	"measurement.record_verified", "measurement.supersede", "measurement.withdraw", "mfg.module.configure",
 	"object_control.release", "object_control.stop", "opening_balance.record", "order.activate",
 	"order.amendment.apply", "order.amendment.decide", "order.amendment.submit", "order.amendment.withdraw",

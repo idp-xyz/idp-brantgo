@@ -17,8 +17,8 @@ const (
 )
 
 // LimitTerms are what the insurer approved for a buyer: the amount it covers at any time, the longest payment term in
-// days, the payment modes, its approval number and its conditions as text. The amount and the term decide whether goods
-// may leave; the modes and conditions are recorded for people to read.
+// days, the payment modes, its approval number and its conditions as text. The amount, the term and the modes decide
+// whether goods may leave; the conditions are recorded for people to read.
 type LimitTerms struct {
 	Approved       kernel.Money
 	MaxTermDays    int

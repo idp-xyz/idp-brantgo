@@ -448,9 +448,11 @@ func (d *demo) configurations(sku catapi.SkuRef) (demoRefs, error) {
 				TaxProfile: r.tax, Jurisdiction: "synthetic CN", BasisNote: "synthetic arithmetic only; not a tax determination"}}, nil)
 		},
 		func() error {
+			// The company names default legal terms, which 0.4.0 prints, in the one language it has a layout for.
 			return d.publish(polapi.KindQuoteDocumentTemplate, "formal.quote", false, polapi.ConfigData{QuoteDocumentTemplate: &polapi.QuoteDocumentTemplate{
-				Name: "synthetic formal quote", Language: polapi.LanguageZhCN, RendererVersion: polapi.QuoteRendererVersion, Title: "报价单（合成样例）",
-				Sections: polapi.QuoteSections(), FooterNote: "SYNTHETIC ONLY: not an offer"}}, nil)
+				Name: "synthetic formal quote", Language: polapi.LanguageEn, RendererVersion: polapi.QuoteRendererVersion040,
+				Title: "QUOTATION (synthetic sample)", Sections: polapi.QuoteSectionsFor(polapi.QuoteRendererVersion040),
+				FooterNote: "SYNTHETIC ONLY: not an offer"}}, nil)
 		},
 		func() error {
 			p := SyntheticCreditPolicy()

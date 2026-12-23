@@ -78,11 +78,11 @@ func TestScenarioDifferentPaymentScheduleIsNotImputedFinancing(t *testing.T) {
 }
 
 // leadContext verifies a costing context whose delivery requirement is days working days after the
-// verification of the revision anchor names, on a Monday–Friday calendar of Asia/Shanghai.
-func (w *scenWorld) leadContext(anchor string, days int) string {
+// verification of the revision anchor names, on a Monday–Friday calendar of Asia/Shanghai that also works the days worked.
+func (w *scenWorld) leadContext(anchor string, days int, worked ...string) string {
 	w.t.Helper()
 	cal := w.configure(w.author, w.reviewer, polapi.KindCalendar, w.next("cal"), 0, w.win.from, time.Time{}, polapi.ConfigData{
-		Calendar: &polapi.Calendar{TimeZone: "Asia/Shanghai", WorkingWeekdays: []int{1, 2, 3, 4, 5}}}, true)
+		Calendar: &polapi.Calendar{TimeZone: "Asia/Shanghai", WorkingWeekdays: []int{1, 2, 3, 4, 5}, WorkingDates: worked}}, true)
 	d := w.contextData()
 	d.ComparisonBasis.Delivery = cstapi.Delivery{Kind: cstapi.DeliveryLeadTime, AnchorRef: &cstapi.BusinessRef{Kind: cstapi.AnchorKind, ID: anchor,
 		Revision: 1}, Days: days, DayBasis: cstapi.DayBasisWorking, CalendarRef: cfgPtr(cal), Milestone: cstapi.MilestoneHandover,
@@ -93,18 +93,31 @@ func (w *scenWorld) leadContext(anchor string, days int) string {
 }
 
 // workingDays is the independent oracle: the anchor's local date in Asia/Shanghai, then days
-// Monday–Friday days counted after it.
-func workingDays(at time.Time, days int) string {
+// Monday–Friday days counted after it, and the days worked with them.
+func workingDays(at time.Time, days int, worked ...string) string {
 	loc, _ := time.LoadLocation("Asia/Shanghai")
 	y, m, d := at.In(loc).Date()
 	day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	for days > 0 {
 		day = day.AddDate(0, 0, 1)
-		if wd := day.Weekday(); wd != time.Saturday && wd != time.Sunday {
+		if wd := day.Weekday(); wd != time.Saturday && wd != time.Sunday || slices.Contains(worked, day.Format(time.DateOnly)) {
 			days--
 		}
 	}
 	return day.Format(time.DateOnly)
+}
+
+// weekendAfter is the first Sunday and the first Saturday after at's local date in Asia/Shanghai.
+func weekendAfter(at time.Time) []string {
+	loc, _ := time.LoadLocation("Asia/Shanghai")
+	var out []string
+	for day := at.In(loc).AddDate(0, 0, 1); len(out) < 2; day = day.AddDate(0, 0, 1) {
+		if wd := day.Weekday(); wd == time.Saturday || wd == time.Sunday {
+			out = append(out, day.Format(time.DateOnly))
+		}
+	}
+	slices.Reverse(out)
+	return out
 }
 
 func requirement(v cstapi.EvaluationView) cstapi.DeliveryCheck {
@@ -122,7 +135,8 @@ func requirement(v cstapi.EvaluationView) cstapi.DeliveryCheck {
 // test_zero_lead_days_resolves_to_anchor_local_date and
 // test_anchor_history_does_not_reactivate_old_commercial_role. A lead time counts from the real
 // verification event of the revision its anchor names, on the POL calendar's working weekdays; 0
-// days is the anchor's local date. Brant's supplier offers count lead times from POL order events,
+// days is the anchor's local date; the weekend days the calendar works count too. Brant's supplier offers count lead times
+// from POL order events,
 // which have not occurred while costing, so the anchored rule here is the customer's requirement.
 // An anchor on a logistics offer counts from its verification whatever its service role became.
 func TestScenarioLeadTimeCountsFromTheVerificationEvent(t *testing.T) {
@@ -130,25 +144,30 @@ func TestScenarioLeadTimeCountsFromTheVerificationEvent(t *testing.T) {
 	offer := w.condition(supapi.KindSupplierOffer, "offer.1")
 	verified := offer.Revisions[0].Verification.At
 	early := w.variant(func(l *supapi.ConditionLine) { l.Delivery.Date = workingDays(verified, 0) })
+	if workingDays(verified, 7, weekendAfter(verified)...) == workingDays(verified, 7) {
+		t.Fatal("a worked weekend among seven working days brings the date forward")
+	}
 	for _, c := range []struct {
 		name, anchor string
 		days         int
 		at           time.Time
+		worked       []string
 	}{
-		{"three working days after offer.1's verification", "supplier_offer:offer.1", 3, verified},
-		{"zero days is the anchor's local date", "supplier_offer:offer.1", 0, verified},
-		{"a logistics offer's verification", "logistics_offer:log.1", 3, w.condition(supapi.KindLogisticsOffer, "log.1").Revisions[0].Verification.At},
+		{"three working days after offer.1's verification", "supplier_offer:offer.1", 3, verified, nil},
+		{"seven working days, the next weekend worked", "supplier_offer:offer.1", 7, verified, weekendAfter(verified)},
+		{"zero days is the anchor's local date", "supplier_offer:offer.1", 0, verified, nil},
+		{"a logistics offer's verification", "logistics_offer:log.1", 3, w.condition(supapi.KindLogisticsOffer, "log.1").Revisions[0].Verification.At, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := w.leadContext(c.anchor, c.days)
+			ctx := w.leadContext(c.anchor, c.days, c.worked...)
 			d := w.scenario(early, "log.1")
 			d.ContextRef = &cstapi.ContextRef{ContextID: ctx, Revision: 1}
 			r, err := w.evaluated(d)
 			w.must(err)
 			got := requirement(w.evaluation(r.EvaluationID))
-			if got.Status != "resolved" || got.Date != workingDays(c.at, c.days) || r.TotalMinor != "66000" ||
+			if want := workingDays(c.at, c.days, c.worked...); got.Status != "resolved" || got.Date != want || r.TotalMinor != "66000" ||
 				r.VerificationStatus != cstapi.VerificationVerified || r.ComparisonStatus != cstapi.ComparisonComparable {
-				t.Fatalf("requirement %+v, receipt %+v; want %s", got, r, workingDays(c.at, c.days))
+				t.Fatalf("requirement %+v, receipt %+v; want %s", got, r, want)
 			}
 		})
 	}

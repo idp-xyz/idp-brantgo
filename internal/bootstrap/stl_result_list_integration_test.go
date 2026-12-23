@@ -218,6 +218,9 @@ func TestRdOrderResultListFollowsTheReadByID(t *testing.T) {
 		{w.treasury, stlapi.OrderResultListQuery{Status: stlapi.ResultSettled}, []string{}},
 		{w.treasury, stlapi.OrderResultListQuery{OrderID: "order.sb"}, []string{"order.sb"}},
 		{w.treasury, stlapi.OrderResultListQuery{OrderID: "order.sd"}, []string{}},
+		{w.treasury, stlapi.OrderResultListQuery{CustomerID: "customer.1", Status: stlapi.ResultOpen}, []string{"order.sa", "order.sb"}},
+		{w.treasury, stlapi.OrderResultListQuery{CustomerID: "customer.2"}, []string{}},
+		{w.east, stlapi.OrderResultListQuery{CustomerID: "customer.1"}, []string{"order.sa", "order.sb"}},
 		{w.treasury, stlapi.OrderResultListQuery{Search: "S"}, []string{"order.sa", "order.sc", "order.sb"}},
 		{w.treasury, stlapi.OrderResultListQuery{Search: "order_"}, []string{}},
 		{w.east, stlapi.OrderResultListQuery{OrderID: "order.sc"}, []string{}},
@@ -260,7 +263,7 @@ func TestRdOrderResultListFollowsTheReadByID(t *testing.T) {
 		for _, r := range v.Reopenings {
 			shown = rdLater(shown, r.ReopenedAt)
 		}
-		if e.Status != v.Status || e.Version != v.Version || !e.UpdatedAt.Equal(shown) {
+		if e.CustomerID != "customer.1" || e.Status != v.Status || e.Version != v.Version || !e.UpdatedAt.Equal(shown) {
 			t.Errorf("%s is listed %+v; the read by ID answers %s version %d, last shown at %v", e.OrderID, e, v.Status, v.Version, shown)
 		}
 		switch n := len(v.Reviews); {
@@ -356,7 +359,7 @@ func TestRdOrderResultListFollowsTheReadByID(t *testing.T) {
 	if w.sight.asked != asked {
 		t.Errorf("TRD was asked about the orders of a caller without stl.read")
 	}
-	bad := []stlapi.OrderResultListQuery{{OrderID: "o/1"}, {Status: "closed"}, {From: "2026-12-01"}, {From: kernel.FormatTimestamp(closed),
+	bad := []stlapi.OrderResultListQuery{{OrderID: "o/1"}, {CustomerID: "c 1"}, {Status: "closed"}, {From: "2026-12-01"}, {From: kernel.FormatTimestamp(closed),
 		Until: kernel.FormatTimestamp(closed)}, {Search: "\t"}, {After: "x"}, {Limit: kernel.MaxListPage + 1}}
 	for _, q := range bad {
 		if _, err := w.withSight.ListOrderResults(w.treasury, q); code(err) != kernel.CodeSchemaInvalid {

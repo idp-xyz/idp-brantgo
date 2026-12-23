@@ -88,7 +88,7 @@ func hasPath(err error, want string) bool {
 	return false
 }
 
-// StockAvailability v1 runs only on shipment.confirm of route stock, inside that FUL transaction,
+// StockAvailability v2 runs only on shipment.confirm of route stock, inside that FUL transaction,
 // after the commercial release and not during evaluate. FIFO of 40 at 10.00 and 60 at 25.00,
 // issuing 50, costs 650.00 once. The command replay does not issue again. A named reservation is
 // judged on on-hand, and a direct shipment leaves the balance where confirm put it.
@@ -122,7 +122,7 @@ func TestStockRouteConfirmDeductsOnce(t *testing.T) {
 	if bal := w.stockBalance(admin); !sameQty(t, bal.OnHand, "50") || !sameQty(t, bal.Available, "50") {
 		t.Fatalf("after confirm %+v", bal)
 	}
-	evidence := guardValue(w.shipment("shipment.stock"), "stk.stock_availability.v1:S1")
+	evidence := guardValue(w.shipment("shipment.stock"), "stk.stock_availability.v2:S1")
 	if evidence == "" || !strings.Contains(evidence, "65000") {
 		t.Fatalf("stock evidence %q", evidence)
 	}
@@ -160,7 +160,7 @@ func TestStockRouteConfirmDeductsOnce(t *testing.T) {
 	if bal := w.stockBalance(admin); !sameQty(t, bal.OnHand, "20") {
 		t.Fatalf("direct ship touched stock %+v", bal)
 	}
-	if guardValue(w.shipment("shipment.direct"), "stk.stock_availability.v1:S1") != "" {
+	if guardValue(w.shipment("shipment.direct"), "stk.stock_availability.v2:S1") != "" {
 		t.Fatalf("direct ship recorded a stock guard")
 	}
 }

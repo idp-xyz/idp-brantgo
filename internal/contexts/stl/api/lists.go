@@ -205,11 +205,14 @@ type StatementPage struct {
 // Status is the statement's: confirmed or reversed (nothing is due on a reversed one). CounterpartyID narrows to one
 // customer's receivables or one supplier's payables; OrderID to the receivables of one order, or the payables with a
 // line of it; CommitmentID (payables only) to the payables with a line of one purchase commitment; Number to the one
-// whose statement has this formal number. DueFrom (included) and DueUntil (excluded) keep those with an installment
-// due in the period (UTC timestamps), whether or not it is paid. Search keeps those whose ID or number contains the
-// text. After and Limit page as on every list.
+// whose statement has this formal number; Currency to those in one currency. Open keeps those on which something is
+// still unpaid: the read by ID answers an open amount above zero. DueFrom (included) and DueUntil (excluded) keep those
+// with an installment due in the period (UTC timestamps), whether or not it is paid. Search keeps those whose ID or
+// number contains the text. After and Limit page as on every list.
 type BalanceListQuery struct {
 	Status         string
+	Currency       string
+	Open           bool
 	CounterpartyID string
 	OrderID        string
 	CommitmentID   string
@@ -223,7 +226,7 @@ type BalanceListQuery struct {
 
 // Validate checks the closed contract.
 func (q BalanceListQuery) Validate() error {
-	if err := checkList(q.After, q.Limit, listFilter{q.Status, "/status", oneOf(StatementStatuses)},
+	if err := checkList(q.After, q.Limit, listFilter{q.Status, "/status", oneOf(StatementStatuses)}, listFilter{q.Currency, "/currency", isCurrencyCode},
 		listFilter{q.CounterpartyID, "/counterparty_id", kernel.ValidIdentifier}, listFilter{q.OrderID, "/order_id", kernel.ValidIdentifier},
 		listFilter{q.CommitmentID, "/commitment_id", kernel.ValidIdentifier}, listFilter{q.Number, "/number", documentNumber.MatchString},
 		listFilter{q.Search, "/q", kernel.ValidSearchText}); err != nil {
@@ -318,13 +321,14 @@ type PayablePage struct {
 
 // FundRecordListQuery asks for a page of fund records. Direction is in (收款单) or out (付款单); Kind and Status are a
 // fund record's (reversed included). CounterpartyID narrows to the records of one payer or payee (a conversion has
-// none); Number to the record that has this formal number. From (included) and Until (excluded) bound the value date
-// (UTC timestamps). Search keeps those whose ID, number or bank reference contains the text. After and Limit page as
-// on every list.
+// none); Currency to those of accounts in one currency; Number to the record that has this formal number. From
+// (included) and Until (excluded) bound the value date (UTC timestamps). Search keeps those whose ID, number or bank
+// reference contains the text. After and Limit page as on every list.
 type FundRecordListQuery struct {
 	Direction      string
 	Kind           string
 	Status         string
+	Currency       string
 	CounterpartyID string
 	Number         string
 	From           string
@@ -337,7 +341,7 @@ type FundRecordListQuery struct {
 // Validate checks the closed contract.
 func (q FundRecordListQuery) Validate() error {
 	if err := checkList(q.After, q.Limit, listFilter{q.Direction, "/direction", oneOf(FundDirections)},
-		listFilter{q.Kind, "/kind", oneOf(FundKinds)}, listFilter{q.Status, "/status", oneOf(FundStatuses)},
+		listFilter{q.Kind, "/kind", oneOf(FundKinds)}, listFilter{q.Status, "/status", oneOf(FundStatuses)}, listFilter{q.Currency, "/currency", isCurrencyCode},
 		listFilter{q.CounterpartyID, "/counterparty_id", kernel.ValidIdentifier}, listFilter{q.Number, "/number", documentNumber.MatchString},
 		listFilter{q.Search, "/q", kernel.ValidSearchText}); err != nil {
 		return err

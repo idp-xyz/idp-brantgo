@@ -53,11 +53,11 @@ type Plan struct {
 // (BUSINESS_HASH_MISMATCH), it has a server calculation that fits it (REFERENCE_INVALID, then
 // Calculation.Check), the template is the revision the document names and pins
 // (REFERENCE_INVALID, REFERENCE_STALE), one the renderer supports (Template.Supported) and one
-// that prints the legal terms exactly when the document seals them (quote-text/0.2.0;
-// DEPENDENCY_NOT_SUPPORTED for 0.1.0 with legal terms, REFERENCE_INVALID for 0.2.0 without), the
-// facts are those of the references the document binds, the text is UTF-8 (REFERENCE_INVALID) and
-// the document fits MaxDocumentBytes with the longest number (CALCULATION_LIMIT_EXCEEDED). Nothing
-// is rendered for good yet: the number is still to be issued.
+// that prints the legal terms exactly when the document seals them (quote-text/0.2.0 and 0.4.0;
+// DEPENDENCY_NOT_SUPPORTED for 0.1.0 and 0.3.0 with legal terms, REFERENCE_INVALID for 0.2.0 and
+// 0.4.0 without), the facts are those of the references the document binds, the text is UTF-8
+// (REFERENCE_INVALID) and the document fits MaxDocumentBytes with the longest number
+// (CALCULATION_LIMIT_EXCEEDED). Nothing is rendered for good yet: the number is still to be issued.
 func Prepare(r Revision, t Template, f Facts) (*Plan, error) {
 	c, err := quote.ParseCommercial(r.Commercial, r.BusinessHash)
 	if err != nil {
@@ -81,13 +81,13 @@ func Prepare(r Revision, t Template, f Facts) (*Plan, error) {
 	if err = t.Supported(); err != nil {
 		return nil, err
 	}
-	switch {
-	case c.LegalTerms != nil && t.RendererVersion == RendererVersion:
-		return nil, fail(CodeDependencyNotSupported, "/template/renderer_version", "quote-text/0.1.0 prints no legal terms; the document seals them")
-	case c.LegalTerms == nil && t.RendererVersion == RendererVersion020:
-		return nil, fail(refInvalid, "/legal_terms", "quote-text/0.2.0 prints the legal terms of a document that seals them")
+	switch prints, _ := quote.PrintsLegalTerms(t.RendererVersion); {
+	case c.LegalTerms != nil && !prints:
+		return nil, fail(CodeDependencyNotSupported, "/template/renderer_version", "The template's renderer prints no legal terms; the document seals them")
+	case c.LegalTerms == nil && prints:
+		return nil, fail(refInvalid, "/legal_terms", "The template's renderer prints legal terms; the document seals none")
 	}
-	s, err := compose(c, r.BusinessHash, f)
+	s, err := compose(c, r.BusinessHash, t, f)
 	if err != nil {
 		return nil, err
 	}

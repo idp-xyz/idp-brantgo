@@ -107,6 +107,7 @@ func (s Service) balances(ctx context.Context, command, kind string, q api.Balan
 		valid = kernel.Reject(kernel.CodeSchemaInvalid, "/commitment_id", "")
 	}
 	f := statementFilter(kind, q.Status, q.CounterpartyID, q.OrderID, q.CommitmentID, q.Number, q.Search)
+	f.Currency, f.Open = q.Currency, q.Open
 	f.DueFrom, f.DueUntil = q.DuePeriod()
 	return listed(ctx, s, command, valid, q.After, q.Limit,
 		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]postgres.StatementListRow, error) {
@@ -175,7 +176,7 @@ func (s Service) ListPayables(ctx context.Context, q api.BalanceListQuery) (api.
 func (s Service) ListFundRecords(ctx context.Context, q api.FundRecordListQuery) (api.FundRecordPage, error) {
 	out := api.FundRecordPage{}
 	f := postgres.FundFilter{Direction: q.Direction, Kind: q.Kind, Status: q.Status, CounterpartyID: q.CounterpartyID, Number: q.Number,
-		Search: q.Search}
+		Currency: q.Currency, Search: q.Search}
 	f.From, f.Until = q.Period()
 	next, err := listed(ctx, s, api.CommandListFundRecords, q.Validate(), q.After, q.Limit,
 		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]postgres.FundListRow, error) {

@@ -191,7 +191,7 @@ var errNoOrderSightSet = errors.New("stl: order_result.list needs TRD's readable
 // an order the caller does not read is read, counted, or named in a cursor; the page is an ordinary keyset page.
 func (s Service) ListOrderResults(ctx context.Context, q api.OrderResultListQuery) (api.OrderResultPage, error) {
 	valid := q.Validate()
-	f := postgres.ResultFilter{OrderID: q.OrderID, Status: q.Status, Search: q.Search}
+	f := postgres.ResultFilter{OrderID: q.OrderID, CustomerID: q.CustomerID, Status: q.Status, Search: q.Search}
 	f.ClosedFrom, f.ClosedUntil = q.Period()
 	if valid == nil {
 		permitted, err := s.may(ctx, api.CommandListOrderResults)
@@ -242,7 +242,7 @@ func (s Service) ListOrderResults(ctx context.Context, q api.OrderResultListQuer
 // resultSummary is r as an entry: its last review as order_result.get shows its reviews, its last closing with the
 // confirmed figures its snapshot's content holds, as order_result.get shows its snapshots.
 func resultSummary(r postgres.ResultListRow) (api.OrderResultSummary, error) {
-	e := api.OrderResultSummary{OrderID: r.OrderID, Status: r.Status, Version: r.Version, UpdatedAt: r.UpdatedAt}
+	e := api.OrderResultSummary{OrderID: r.OrderID, CustomerID: r.CustomerID, Status: r.Status, Version: r.Version, UpdatedAt: r.UpdatedAt}
 	if rv := r.LastReview; rv != nil {
 		e.LastReview = &api.ReviewView{Seq: rv.Seq, OrderRevision: rv.OrderRevision, SummarySHA256: rv.SummarySHA256, Note: rv.Note,
 			ReviewedBy: actorRef(rv.ReviewedKind, rv.Reviewer), ReviewedAt: rv.ReviewedAt}

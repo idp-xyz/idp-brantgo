@@ -12,10 +12,12 @@
 //	                           commitment is read from PUR before the transaction (R23).
 //	operation.record_progress  human or AI, merchandiser: a source claim on the subcontract.
 //	                           It does not move the plan, write stock or release quality.
+//	material.handover          human only, purchaser: material of the plan handed to the factory of a
+//	                           subcontract, used there, returned or scrapped (MFG-INV-002). The stock
+//	                           movement is STK's, recorded in STK's own transaction before MFG
+//	                           associates it with the subcontract (MaterialHandover v1, R42).
 //
-// RecordMaterialHandover is in process (R42). It is not an HTTP command. The composition root
-// calls STK outside MFG's transaction. HTTP writing routes refuse an AI actor before the body
-// is read.
+// HTTP writing routes refuse an AI actor before the body is read.
 //
 // Request members in snake_case. Scope, actor and tenant come from the principal.
 package api
@@ -39,7 +41,7 @@ const (
 	CommandPublish   = "collaboration_plan.publish"
 	CommandIssue     = "subcontract_order.issue"
 	CommandProgress  = "operation.record_progress"
-	CommandHandover  = "material.handover" // in process only (R42); not an HTTP route
+	CommandHandover  = "material.handover"
 
 	CommandGetSetting       = "mfg.setting.get"
 	CommandGetPlan          = "collaboration_plan.get"
@@ -132,7 +134,10 @@ type MaterialInput struct {
 
 // PublishPlan creates a plan or moves it. Target is the resulting state. ExpectedVersion 0
 // creates it: target draft saves a draft, target published or cancelled applies that edge from
-// draft in the same command. A later command sends the stored version. Human or AI.
+// draft in the same command. A later command sends the stored version. While the plan is a draft a
+// note, and operations and materials, given replace those stored, and what is not given stays; a
+// plan that left draft keeps what it was published with, whatever a later command states of them.
+// Human or AI.
 type PublishPlan struct {
 	IdempotencyKey  string
 	PlanID          string
@@ -190,21 +195,27 @@ type RecordProgress struct {
 	ReportedAt      string
 }
 
-// RecordMaterialHandover associates a subcontract with one STK handover (R42). It is not an
-// HTTP command. CounterMovementID and the destination are set only for a transfer or a return.
+// RecordMaterialHandover records material handed over under a subcontract (material.handover). It
+// takes subcontract_order.issue here and stock.issue and stk.read in STK, which records the movement of
+// MovementID out of the balance named and, for a transfer to the factory or a return from it, the
+// arrival CounterMovementID in the balance of the destination; material used or scrapped at the
+// factory names neither (MFG-INV-002). The SKU is one of the plan's materials, the unit the
+// subcontract's. The subcontract is one the caller sees and is not cancelled. Both modules are on.
+// STK's movement stands before MFG stores the association: a command whose answer was lost is sent
+// again with its key, which records nothing twice. Human only.
 type RecordMaterialHandover struct {
 	IdempotencyKey    string
 	SubcontractID     string
 	MovementID        string
 	CounterMovementID string
-	Kind              string
+	HandoverKind      string `json:"kind" enum:"handover_transfer,handover_consume,handover_return,handover_scrap"`
 	SkuID             string
 	LocationID        string
 	BatchID           string
-	CustodyKind       string
+	CustodyKind       string `enum:"own_warehouse,external_factory_material,external_factory_wip,in_transit"`
 	ToLocationID      string
 	ToBatchID         string
-	ToCustodyKind     string
+	ToCustodyKind     string `enum:"own_warehouse,external_factory_material,external_factory_wip,in_transit"`
 	Quantity          string
 	UnitID            string
 	UnitRevision      int64
@@ -220,7 +231,7 @@ func (IssueSubcontract) mfgCommand()       {}
 func (RecordProgress) mfgCommand()         {}
 func (RecordMaterialHandover) mfgCommand() {}
 
-// Commands is MFG's command entry point. RecordMaterialHandover is in process only.
+// Commands is MFG's command entry point.
 type Commands interface {
 	ConfigureModule(ctx context.Context, cmd ConfigureModule) (Receipt, error)
 	PublishPlan(ctx context.Context, cmd PublishPlan) (Receipt, error)
@@ -232,8 +243,9 @@ type Commands interface {
 // SettingView is the company switch. A company that was never configured is disabled at version 0.
 type SettingView struct {
 	Enabled    bool
-	RowVersion int64     // what module.configure expects
-	UpdatedAt  time.Time // when it was last set; zero when it never was
+	RowVersion int64            // what module.configure expects
+	UpdatedBy  *kernel.ActorRef // who last set it; nil when nobody ever did
+	UpdatedAt  time.Time        // when; zero when nobody ever did
 }
 
 // OperationView is one operation of a plan.
@@ -278,6 +290,10 @@ type PlanView struct {
 // the issue bound besides: the factory, the SKU specification revision and the order revision, who
 // issued it and when, and Progress, the factory's source claims recorded on it, oldest first (by the
 // time reported, then ID). A claim is not a stock receipt or a quality release (MFG-INV-001).
+//
+// Handovers are the material handovers recorded under it, oldest first (material.handover). A
+// handover is seen as its stock movement is, by who sees whoever recorded it: HandoversWithheld says
+// that there are others the caller does not see, so what is listed is not all that was handed over.
 type SubcontractView struct {
 	SubcontractID      string
 	Number             string
@@ -301,6 +317,29 @@ type SubcontractView struct {
 	IssuedBy           kernel.ActorRef
 	IssuedAt           time.Time
 	Progress           []ProgressView
+	Handovers          []HandoverView
+	HandoversWithheld  bool
+}
+
+// HandoverView is material handed over under a subcontract, as material.handover recorded it.
+// CounterMovementID and the destination are set for a transfer and a return.
+type HandoverView struct {
+	MovementID        string
+	CounterMovementID string
+	Kind              string `enum:"handover_transfer,handover_consume,handover_return,handover_scrap"`
+	SkuID             string
+	LocationID        string
+	BatchID           string
+	CustodyKind       string `enum:"own_warehouse,external_factory_material,external_factory_wip,in_transit"`
+	ToLocationID      string
+	ToBatchID         string
+	ToCustodyKind     string `enum:"own_warehouse,external_factory_material,external_factory_wip,in_transit"`
+	Quantity          string
+	UnitID            string
+	UnitRevision      int64
+	Reason            string
+	OwnerActorID      string
+	RecordedAt        time.Time
 }
 
 // ProgressView is one source claim of a subcontract (operation.record_progress): the kind the
@@ -376,8 +415,8 @@ type Reconciler interface {
 }
 
 // HandoverRequest is one material handover the composition root records in STK (MaterialHandover
-// v1, R42) before MFG stores the association. It is not an HTTP body. MFG does not import STK;
-// the composition root implements Handovers.
+// v1, R42) before MFG stores the association. MFG does not import STK; the composition root
+// implements Handovers.
 type HandoverRequest struct {
 	IdempotencyKey    string
 	MovementID        string

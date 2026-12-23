@@ -262,6 +262,28 @@ func InsertMovement(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 	return err
 }
 
+// LockReceiptsOfLine makes the receipts that cite one purchase line wait for each other until the
+// transaction ends, so that what ReceivedOfLine reads after it is what the commit keeps. The receipts
+// of a line may go to different balances and share no row: it is an advisory lock named by the line.
+func LockReceiptsOfLine(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, sourceKind, sourceID, lineID string) error {
+	tenant, company := scope2(scope)
+	_, err := exec.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(
+		'brant_stk.receipts_of_line/' || $1 || '/' || $2 || '/' || $3 || '/' || $4 || '/' || $5, 0))`, tenant, company, sourceKind, sourceID, lineID)
+	return err
+}
+
+// ReceivedOfLine is what the receipts that cite a purchase line took in together.
+func ReceivedOfLine(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, sourceKind, sourceID, lineID string) (kernel.Decimal, error) {
+	tenant, company := scope2(scope)
+	var sum string
+	if err := exec.QueryRow(ctx, `SELECT trim_scale(coalesce(sum(quantity), 0))::text FROM brant_stk.stock_movement
+		WHERE tenant_id = $1 AND company_id = $2 AND kind = 'receive' AND source_kind = $3 AND source_id = $4 AND source_line_id = $5`,
+		tenant, company, sourceKind, sourceID, lineID).Scan(&sum); err != nil {
+		return kernel.Decimal{}, err
+	}
+	return parseQty(sum)
+}
+
 // LoadMovement returns the movement, or nil.
 func LoadMovement(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string) (*Movement, error) {
 	tenant, company := scope2(scope)

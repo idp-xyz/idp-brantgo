@@ -300,8 +300,9 @@ func TestThePreviewOfADraftSaysWhatItsPublicationAnswers(t *testing.T) {
 	w.at(today)
 	claim, version := draftOf("number.claim", march, time.Time{}, templateSequence(polapi.DocumentTypeClaim, "CLM-{yyyy}-{seq:5}", polapi.ResetAnnual, "Asia/Shanghai"))
 	p, err := judged(claim, version)
-	if code(err) != polapi.CodeConfigExpired || path(err) != "/args/revision" || p.CollidesWith != nil {
-		t.Fatalf("a draft valid from March, published in December: %v", err)
+	if code(err) != polapi.CodeConfigExpired || path(err) != "/args/revision" || p.CollidesWith != nil ||
+		reason(err) != "The revision is not valid yet: its validity begins at 2027-02-28T16:00:00.000000Z" {
+		t.Fatalf("a draft valid from March, published in December: %v (%s)", err, reason(err))
 	}
 	// Today it is a draft (CONFIG_NOT_ACTIVE to number.issue), and its numbers are those of March 2027.
 	if p.SequenceRefusal == nil || p.SequenceRefusal.Code != polapi.CodeConfigNotActive || !p.At.Equal(today) || !p.NumbersAt.Equal(march) || p.Period != "2027" ||
@@ -359,7 +360,7 @@ func TestThePreviewOfADraftSaysWhatItsPublicationAnswers(t *testing.T) {
 	}
 	// A draft whose validity has ended is refused alike and is shown no number.
 	ended, endedVersion := draftOf("number.inspection", longAgo, today, templateSequence(polapi.DocumentTypeInspection, "QC-{yyyy}-{seq:6}", polapi.ResetAnnual, "UTC"))
-	if q, err = judged(ended, endedVersion); code(err) != polapi.CodeConfigExpired || !q.NumbersAt.IsZero() || q.Next != nil || q.NextPeriod != nil ||
+	if q, err = judged(ended, endedVersion); code(err) != polapi.CodeConfigExpired || reason(err) != polapi.CodeConfigExpired || !q.NumbersAt.IsZero() || q.Next != nil || q.NextPeriod != nil ||
 		q.Template != "QC-{yyyy}-{seq:6}" || q.Reset != polapi.ResetAnnual {
 		t.Fatalf("a draft whose validity ended: %v, %+v", err, q)
 	}

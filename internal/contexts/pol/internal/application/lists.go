@@ -7,6 +7,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/adapters/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/domain/config"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -16,7 +17,7 @@ import (
 const CommandListConfigs = "config.list"
 
 // ListConfigs returns a page of the configurations of a kind, audited as config.list. A query
-// that fails validation is refused and audited. bank_account is refused as in ConfigsInForce.
+// that fails validation is refused and audited. Bank accounts follow the read rules of GetConfig.
 func (s Service) ListConfigs(ctx context.Context, q api.ConfigQuery) (api.ConfigPage, error) {
 	if err := q.Validate(); err != nil {
 		if rej, ok := kernel.AsRejection(err); ok {
@@ -28,33 +29,40 @@ func (s Service) ListConfigs(ctx context.Context, q api.ConfigQuery) (api.Config
 	}
 	pos, _ := kernel.ListPosition(q.After, q.Limit) // Validate accepted it
 	size := kernel.ListSize(q.Limit)
-	var rows []postgres.ConfigListRow
-	err := s.Ledger.Read(ctx, CommandListConfigs, q.Kind, func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
-		if q.Kind == api.KindBankAccount {
-			return kernel.Reject(kernel.CodePermissionDenied, "/kind", "which bank accounts exist follows the bank account read rules, which this list does not apply")
+	var out api.ConfigPage
+	err := s.Ledger.Read(ctx, CommandListConfigs, q.Kind, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		reader := accounts{s: s, d: d}
+		rows, err := postgres.ListConfigs(ctx, exec, scope(ctx), q.Kind, q.Search, q.Active, reader.parties(), listquery.Sight{After: pos, Limit: size + 1})
+		if err != nil {
+			return err
 		}
-		var err error
-		rows, err = postgres.ListConfigs(ctx, exec, scope(ctx), q.Kind, q.Search, q.Active, listquery.Sight{After: pos, Limit: size + 1})
-		return err
+		out = api.ConfigPage{Kind: q.Kind, Configs: []api.ConfigSummary{}}
+		if len(rows) > size {
+			rows = rows[:size]
+			out.Next = kernel.ListCursor{At: rows[size-1].UpdatedAt, ID: rows[size-1].ID}.String()
+		}
+		for _, r := range rows {
+			c := api.ConfigSummary{ConfigID: r.ID, RootVersion: r.RootVersion, LastRevision: r.LastRevision, Status: r.Status,
+				ActiveRevision: r.ActiveRev, UpdatedAt: r.UpdatedAt}
+			if r.Account != nil {
+				account := data(config.Content{Kind: config.KindBankAccount, BankAccount: r.Account})
+				if _, err := reader.show(ctx, exec, &account); err != nil {
+					return err
+				}
+				c.BankAccount = &api.ListedAccount{Revision: r.AccountRevision, BankAccount: *account.BankAccount}
+				if r.AccountRevision != r.ActiveRev {
+					r.ValidFrom, r.ValidUntil = nil, nil // of an active revision the reader does not see
+				}
+			}
+			if r.ValidFrom != nil {
+				c.ValidFrom = *r.ValidFrom
+			}
+			if r.ValidUntil != nil {
+				c.ValidUntil = *r.ValidUntil
+			}
+			out.Configs = append(out.Configs, c)
+		}
+		return nil
 	})
-	if err != nil {
-		return api.ConfigPage{}, err
-	}
-	out := api.ConfigPage{Kind: q.Kind, Configs: []api.ConfigSummary{}}
-	if len(rows) > size {
-		rows = rows[:size]
-		out.Next = kernel.ListCursor{At: rows[size-1].UpdatedAt, ID: rows[size-1].ID}.String()
-	}
-	for _, r := range rows {
-		c := api.ConfigSummary{ConfigID: r.ID, RootVersion: r.RootVersion, LastRevision: r.LastRevision, Status: r.Status,
-			ActiveRevision: r.ActiveRev, UpdatedAt: r.UpdatedAt}
-		if r.ValidFrom != nil {
-			c.ValidFrom = *r.ValidFrom
-		}
-		if r.ValidUntil != nil {
-			c.ValidUntil = *r.ValidUntil
-		}
-		out.Configs = append(out.Configs, c)
-	}
-	return out, nil
+	return out, err
 }

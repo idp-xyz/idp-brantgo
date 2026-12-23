@@ -254,6 +254,7 @@ type SourceView struct {
 	AuthorClaim       string
 	ContentSHA256     string
 	ContentText       string
+	OwnerActorID      string // who registered it, or whom the message that brought it belongs to
 	RegisteredAt      time.Time
 	Imports           []SourceImport
 	// Extract describes a file_extract: the file and how its text was read; nil for other kinds.
@@ -313,18 +314,11 @@ type ExtractQueries interface {
 	GetExtract(ctx context.Context, sourceID string) (ExtractView, error)
 }
 
-// FileView is a business file with its bytes, for a reader allowed to see it.
+// FileView is a business file as ListFiles lists it, with its bytes, for a reader allowed to see it.
+// How TRD sealed the formal document a file holds is GetFormalFile's answer.
 type FileView struct {
-	FileID           string
-	FileName         string
-	MimeType         string
-	Content          []byte
-	ContentSHA256    string
-	SupersedesFileID string
-	RegisteredAt     time.Time
-	// Formal is the formal document of TRD the file holds, for a file EVD registered from TRD's
-	// events (formal.go); nil for other files.
-	Formal *FormalFile
+	FileSummary
+	Content []byte `json:"content_base64"`
 }
 
 // Queries is EVD's read side.

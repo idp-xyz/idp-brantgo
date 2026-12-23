@@ -38,6 +38,11 @@ const (
 	// GuardFulfilment names FUL's own quantity rules among the guards.
 	GuardFulfilment = "ful.fulfilment"
 
+	// The verdicts of a Gate.
+	GatePassed   = "passed"
+	GateRefused  = "refused"
+	GateNotAsked = "not_asked"
+
 	// PaymentStageUnpaid is STL's reason for a stage that is not fully applied.
 	PaymentStageUnpaid = "stage_unpaid"
 
@@ -238,9 +243,47 @@ type (
 	}
 )
 
+// Gate is how one guard answered an evaluation: passed, refused with the code and the reason of its first refusal, or
+// not_asked, because it does not apply to what was judged. A payment condition an exception covers is passed.
+type Gate struct {
+	Guard   string `json:"guard"`
+	Verdict string `json:"verdict"`
+	Code    string `json:"code,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// Gates are every gate of a release in the order the guards are judged.
+type Gates []Gate
+
+// NewGates returns every gate, none asked yet.
+func NewGates() Gates {
+	guards := []string{shipment.GuardTradeCompliance, shipment.GuardExportLicense, shipment.GuardPartyScreening, shipment.GuardSupplierDelivery,
+		shipment.GuardQualityRelease, shipment.GuardPaymentCondition, shipment.GuardCreditInsurance, shipment.GuardCredit, shipment.GuardStock,
+		shipment.GuardOrder, GuardFulfilment}
+	out := make(Gates, len(guards))
+	for i, g := range guards {
+		out[i] = Gate{Guard: g, Verdict: GateNotAsked}
+	}
+	return out
+}
+
+// Answer records one answer of guard: nil is met. A guard asked more than once, for every party or line, passed when it
+// refused none of them.
+func (g Gates) Answer(guard string, refused *kernel.Rejection) {
+	i := slices.IndexFunc(g, func(x Gate) bool { return x.Guard == guard })
+	switch x := &g[i]; {
+	case x.Verdict == GateRefused:
+	case refused == nil:
+		x.Verdict = GatePassed
+	default:
+		x.Verdict, x.Code, x.Reason = GateRefused, refused.Code, reasonOf(refused)
+	}
+}
+
 // Evaluation is one commercial_release.evaluate: its outcome, the first unmet guard with its code
-// and why (blocked), the exception that covered the payment condition (granted), the guard evidence
-// sealed with its SHA-256, and the bindings.
+// and why (blocked), the exception that covered the payment condition (granted), how every guard
+// answered (Gates; nil before ful 000019), the guard evidence sealed with its SHA-256, and the
+// bindings.
 type Evaluation struct {
 	Seq            int64
 	ReleaseVersion int64
@@ -249,6 +292,7 @@ type Evaluation struct {
 	Code           string
 	Reason         string
 	ExceptionSeq   int64
+	Gates          Gates
 	Entries        []Entry
 	EntriesJSON    string
 	EntriesSHA256  string
@@ -374,12 +418,13 @@ func (r *Release) CheckPayment(p PaymentVerdict, now time.Time, path string) (En
 	return e, 0, Reject(shipment.CodeCommercialReleaseBlocked, path, p.refusal())
 }
 
-// Verdict is what the guards of one evaluation answered: the evidence entries and bindings, the
-// first unmet guard's refusal and name (nil: every guard satisfied) and the exception that covered
-// the payment condition.
+// Verdict is what the guards of one evaluation answered: the evidence entries, bindings and gates,
+// the first unmet guard's refusal and name (nil: every guard satisfied) and the exception that
+// covered the payment condition.
 type Verdict struct {
 	Entries      []Entry
 	Bindings     Bindings
+	Gates        Gates
 	Failure      *kernel.Rejection
 	Guard        string
 	ExceptionSeq int64
@@ -399,7 +444,7 @@ func (r *Release) Evaluate(v Verdict, act Act) bool {
 	act.At = kernel.Instant(act.At)
 	doc, sum := shipment.Seal(v.Entries)
 	e := Evaluation{Seq: int64(len(r.Evaluations)) + 1, ReleaseVersion: r.RowVersion + 1, Outcome: OutcomeGranted, ExceptionSeq: v.ExceptionSeq,
-		Entries: v.Entries, EntriesJSON: doc, EntriesSHA256: sum, Bindings: v.Bindings, Evaluated: act}
+		Gates: v.Gates, Entries: v.Entries, EntriesJSON: doc, EntriesSHA256: sum, Bindings: v.Bindings, Evaluated: act}
 	was := r.Status
 	r.Status = StatusGranted
 	if v.Failure != nil {

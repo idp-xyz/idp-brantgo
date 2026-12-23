@@ -105,7 +105,7 @@ const (
 // fulReads are FUL's read routes in the OpenAPI document.
 var fulReads = []readRoute{
 	{fulShipments, "ful.shipment.list", "ful",
-		"A page of the shipments the caller sees, most recently prepared first (a shipment that is packed, confirmed or cancelled keeps its place), each with its formal number (absent for one prepared before shipments were numbered), document profile, status, route, the sales order and revision it binds, its customer, the number of its lines, who prepared it and when, and when it was confirmed or cancelled; order_id and customer_id keep the shipments of one sales order or customer, commitment_id, delivery_id and quality_release_id those with a line that draws on that purchase commitment, supplier delivery or quality release, number the one that has this number, q those whose ID or number contains the text; from (included) and until (not included) are UTC timestamps that bound the preparation (?status=, ?route=, ?order_id=, ?customer_id=, ?commitment_id=, ?delivery_id=, ?quality_release_id=, ?number=, ?q=, ?from=, ?until=, ?after=, ?limit=)", nil, false},
+		"A page of the shipments the caller sees, most recently prepared first (a shipment that is packed, confirmed or cancelled keeps its place), each with its formal number (absent for one prepared before shipments were numbered), document profile, status, route, the sales order and revision it binds, its customer, the number of its lines, how far it is packed (packing: none, planned or actual), the status of its commercial release for the goods and for the documents (shipment_release and documents_release: blocked, granted or consumed, absent for one that was never evaluated), who prepared it and when, and when it was confirmed or cancelled; awaiting_release keeps those that wait to leave: prepared, and their shipment release not granted; order_id and customer_id keep the shipments of one sales order or customer, commitment_id, delivery_id and quality_release_id those with a line that draws on that purchase commitment, supplier delivery or quality release, number the one that has this number, q those whose ID or number contains the text; from (included) and until (not included) are UTC timestamps that bound the preparation (?status=, ?route=, ?order_id=, ?customer_id=, ?commitment_id=, ?delivery_id=, ?quality_release_id=, ?number=, ?q=, ?from=, ?until=, ?awaiting_release=true, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/ful/shipments/{id}", "ful.shipment.get", "ful",
 		"A shipment: the order revision it binds, its lines with their supplier delivery lines and quality releases, the parties its confirmation screens, its current packing plan and actual packing, and its confirmation with every guard's answer or its cancellation; consolidation is the container consolidation it is in now, with its status and whether a review of it is open (absent for a shipment in none)", []string{"id"}, false},
 	{"/api/brant/v1/ful/orders/{id}/fulfilment", "ful.order_fulfilment.get", "ful",
@@ -121,15 +121,15 @@ var fulReads = []readRoute{
 	{fulShipmentLots, "ful.export_lot.list", "ful",
 		"The export lots of a shipment the caller sees, by lot ID, each as its read by ID shows it; held_outside_scope names the shipment's lines that lots outside the caller's data scope hold (a shipment line goes into one lot)", []string{"id"}, false},
 	{fulReleases, "ful.commercial_release.page", "ful",
-		"A page of the commercial releases of the shipments the caller sees, most recently opened first (a release that is evaluated again, granted or consumed keeps its place), each with its shipment's number and customer, its scope and status, who evaluated it last and when, and the first unmet guard, code and reason of that evaluation when it blocked. payment_blocked keeps the blocked releases whose latest evaluation found the payment condition the first unmet guard, those commercial_release.grant_exception may be about, and payment is then what STL answered: the reason, the first unpaid stage and its shortfall in minor units (the exception judges it anew). caller_involved: the caller recorded an evaluation of the release, so the exception is someone else's (?status=, ?scope=, ?shipment_id=, ?order_id=, ?payment_blocked=true, ?after=, ?limit=)", nil, false},
+		"A page of the commercial releases of the shipments the caller sees, most recently opened first (a release that is evaluated again, granted or consumed keeps its place), each with its shipment's number, status and customer, its scope and status, who evaluated it last and when, the first unmet guard, code and reason of that evaluation when it blocked, and its gates: how every guard answered, in the order they are judged (passed, refused with its code and reason, or not_asked because it does not apply; absent for an evaluation recorded before they were kept). payment_blocked keeps the blocked releases whose latest evaluation found the payment condition the first unmet guard, those commercial_release.grant_exception may be about, and payment is then what STL answered: the reason, the first unpaid stage and its shortfall in minor units (the exception judges it anew). caller_involved: the caller recorded an evaluation of the release, so the exception is someone else's (?status=, ?scope=, ?shipment_id=, ?order_id=, ?payment_blocked=true, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/ful/commercial_releases/{id}", "ful.commercial_release.get", "ful",
-		"A commercial release of a shipment and scope (shipment or documents): its state, every evaluation with its outcome, the first unmet guard and code when blocked, each guard's answer, its SHA-256 and what each guard bound (trade compliance check, licence allocation, screenings, supplier delivery lines, quality releases, payment condition, order), the payment-condition exceptions, and what consumed it", []string{"id"}, false},
+		"A commercial release of a shipment and scope (shipment or documents): its state, every evaluation with its outcome, the first unmet guard and code when blocked, its gates — how every guard answered, in the order they are judged: passed, refused with its code and reason, or not_asked because it does not apply (absent for an evaluation recorded before they were kept) —, the evidence of each guard's answer, its SHA-256 and what each guard bound (trade compliance check, licence allocation, screenings, supplier delivery lines, quality releases, payment condition, order), the payment-condition exceptions, and what consumed it", []string{"id"}, false},
 	{"/api/brant/v1/ful/shipments/{id}/commercial_releases", "ful.commercial_release.list", "ful",
 		"The commercial releases of a shipment, shipment scope first", []string{"id"}, false},
 	{"/api/brant/v1/ful/shipments/{id}/bookings", "ful.booking.get", "ful",
 		"A shipment's booking: the current version and every version with the forwarder's or carrier's service role, booking number, vessel and voyage, ETD, cut-off, containers, ports, evidence and the reason of a correction", []string{"id"}, false},
 	{fulDocumentSets, "ful.shipment_document_set.list", "ful",
-		"A page of the shipment document sets the caller sees, most recently created first (a set keeps its place): a set is seen by whoever sees its shipment, and by its owner. Each with its status (draft while a document of it has a draft version, issued when none has), its shipment with number and status, the sales order and revision, the customer, the draft and issued version of each document (commercial invoice, packing list, bill of lading, certificate of origin, insurance policy) with its number, how many times it was issued, and who created it and when; it does not state the reconciliation, which the read by ID judges. shipment_id keeps the set of one shipment (one at most), number the sets with a document of exactly that number in any version, q those whose ID, shipment, shipment number or a document's number contains the text, from and until bound the creation", nil, false},
+		"A page of the shipment document sets the caller sees, most recently created first (a set keeps its place): a set is seen by whoever sees its shipment, and by its owner. Each with its status (draft while a document of it has a draft version, issued when none has), its shipment with number and status, the sales order and revision, the customer, the draft and issued version of each document (commercial invoice, packing list, bill of lading, certificate of origin, insurance policy) with its number, the status of its shipment's documents release (documents_release: blocked, granted or consumed, absent when it was never evaluated), how many times it was issued, and who created it and when; it does not state the reconciliation, which the read by ID judges. awaiting_handover keeps the sets whose bill of lading waits to be handed over: it is issued, the shipment is not cancelled and the documents release is not consumed. shipment_id keeps the set of one shipment (one at most), number the sets with a document of exactly that number in any version, q those whose ID, shipment, shipment number or a document's number contains the text, from and until bound the creation", nil, false},
 	{"/api/brant/v1/ful/document_sets/{id}", "ful.shipment_document_set.get", "ful",
 		"A shipment document set, seen by whoever sees its shipment and by its owner: its status, its shipment's number, status and customer, every version of its commercial invoice, packing list, bill of lading and certificate of origin records with state, number, POL revisions, sources, renditions, commit evidence and signed copies, its issues with the differences they accepted, and the item-by-item reconciliation now (differences with their paths)", []string{"id"}, false},
 	{"/api/brant/v1/ful/document_sets/{id}/documents/{kind}/versions/{version}/{language}", "ful.shipment_document.get", "ful",
@@ -150,7 +150,11 @@ var fulReads = []readRoute{
 
 // fulRoutes registers FUL's reads.
 func (s *server) fulRoutes(mux routeMux) {
-	mux.Handle("GET "+fulShipments, s.authenticated(s.listShipments))
+	mux.Handle("GET "+fulShipments, listOf(s, fulShipments, func(p map[string]string, limit int) fulapi.ShipmentListQuery {
+		return fulapi.ShipmentListQuery{Status: p["status"], Route: p["route"], OrderID: p["order_id"], CustomerID: p["customer_id"],
+			CommitmentID: p["commitment_id"], DeliveryID: p["delivery_id"], QualityReleaseID: p["quality_release_id"], Number: p["number"],
+			Search: p["q"], From: p["from"], Until: p["until"], AwaitingRelease: p["awaiting_release"] != "", After: p["after"], Limit: limit}
+	}, s.cfg.FUL.ListShipments))
 	mux.Handle("GET /api/brant/v1/ful/shipments/{id}", s.authenticated(read(s, s.cfg.FUL.GetShipment, okView[fulapi.ShipmentView])))
 	mux.Handle("GET /api/brant/v1/ful/orders/{id}/fulfilment", s.authenticated(read(s, s.cfg.FUL.GetFulfilment, okView[fulapi.FulfilmentView])))
 	mux.Handle("GET /api/brant/v1/ful/milestone_plans/{id}", s.authenticated(read(s, s.cfg.FUL.GetMilestonePlan, okView[fulapi.MilestonePlanView])))
@@ -163,7 +167,11 @@ func (s *server) fulRoutes(mux routeMux) {
 	mux.Handle("GET /api/brant/v1/ful/shipments/{id}/commercial_releases", s.authenticated(read(s, s.cfg.FUL.ShipmentReleases,
 		okView[fulapi.ShipmentReleases])))
 	mux.Handle("GET /api/brant/v1/ful/shipments/{id}/bookings", s.authenticated(read(s, s.cfg.FUL.GetBookings, okView[fulapi.ShipmentBookingsView])))
-	mux.Handle("GET "+fulDocumentSets, s.authenticated(s.listDocumentSets))
+	mux.Handle("GET "+fulDocumentSets, listOf(s, fulDocumentSets, func(p map[string]string, limit int) fulapi.DocumentSetListQuery {
+		return fulapi.DocumentSetListQuery{Status: p["status"], ShipmentID: p["shipment_id"], OrderID: p["order_id"], CustomerID: p["customer_id"],
+			Number: p["number"], Search: p["q"], From: p["from"], Until: p["until"], AwaitingHandover: p["awaiting_handover"] != "",
+			After: p["after"], Limit: limit}
+	}, s.cfg.FUL.ListDocumentSets))
 	mux.Handle("GET /api/brant/v1/ful/document_sets/{id}", s.authenticated(read(s, s.cfg.FUL.GetDocumentSet, okView[fulapi.DocumentSetView])))
 	mux.Handle("GET /api/brant/v1/ful/document_sets/{id}/documents/{kind}/versions/{version}/{language}", s.authenticated(s.shipmentDocument))
 	mux.Handle("GET /api/brant/v1/ful/document_sets/{id}/insurance", s.authenticated(read(s, s.cfg.FUL.GetInsurance, okView[fulapi.InsuranceView])))
@@ -190,21 +198,6 @@ func (s *server) shipmentDocument(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, okView(v))
 }
 
-func (s *server) listShipments(w http.ResponseWriter, r *http.Request) {
-	p, limit, err := listRoutes[fulShipments].params(r)
-	if err == nil {
-		var page fulapi.ShipmentPage
-		if page, err = s.cfg.FUL.ListShipments(r.Context(), fulapi.ShipmentListQuery{Status: p["status"], Route: p["route"], OrderID: p["order_id"],
-			CustomerID: p["customer_id"], CommitmentID: p["commitment_id"], DeliveryID: p["delivery_id"],
-			QualityReleaseID: p["quality_release_id"], Number: p["number"], Search: p["q"], From: p["from"], Until: p["until"],
-			After: p["after"], Limit: limit}); err == nil {
-			writeJSON(w, http.StatusOK, okView(page))
-			return
-		}
-	}
-	s.fail(w, r, err)
-}
-
 func (s *server) listReleases(w http.ResponseWriter, r *http.Request) {
 	p, limit, err := listRoutes[fulReleases].params(r)
 	var blocked bool
@@ -228,20 +221,6 @@ func (s *server) listShipmentReviews(w http.ResponseWriter, r *http.Request) {
 		var page fulapi.ShipmentReviewPage
 		if page, err = s.cfg.FUL.ListReviews(r.Context(), fulapi.ShipmentReviewListQuery{Status: p["status"], Cause: p["cause"],
 			OrderID: p["order_id"], After: p["after"], Limit: limit}); err == nil {
-			writeJSON(w, http.StatusOK, okView(page))
-			return
-		}
-	}
-	s.fail(w, r, err)
-}
-
-func (s *server) listDocumentSets(w http.ResponseWriter, r *http.Request) {
-	p, limit, err := listRoutes[fulDocumentSets].params(r)
-	if err == nil {
-		var page fulapi.DocumentSetPage
-		if page, err = s.cfg.FUL.ListDocumentSets(r.Context(), fulapi.DocumentSetListQuery{Status: p["status"], ShipmentID: p["shipment_id"],
-			OrderID: p["order_id"], CustomerID: p["customer_id"], Number: p["number"], Search: p["q"], From: p["from"], Until: p["until"],
-			After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}

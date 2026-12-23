@@ -206,6 +206,7 @@ type Calendar struct {
 	TimeZone        string
 	WorkingWeekdays []int
 	Holidays        []string
+	WorkingDates    []string
 }
 
 // TradeTerms are POL trade terms.

@@ -1,0 +1,36 @@
+SYNTHETIC QUOTATION — CONTRACT EXAMPLE ONLY
+
+Issuer: SYNTHETIC Exporter — no actual trade
+Synthetic Shanghai address
+
+Customer: Synthetic Buyer Ltd
+Synthetic buyer address
+上海
+Contact: Synthetic Contact 联系人
+
+Number: SYN-Q-2026-00001
+Quote: quote.1 r1
+Business SHA-256: 6ba5a53523ea32ea19d00ae46b88672bfcb58eb76cb21d80b741ed8d77d2f60c
+Date: 2026-10-22T09:00:00Z
+
+Lines (amounts in JPY):
+L1 | 合成商品 | SPEC-1 | 120 PCS | price 1100 per 1 PCS | discount 0 | net 132000 | tax 0 | total 132000
+charge C1 | freight.export | separate | net 7575 | tax 0 | total 7575
+
+Currency: JPY
+Net: 139575 | Tax: 0 | Total: 139575
+
+Terms: FCA 2020 | Synthetic negotiated terms; not legal guidance
+Named place: 合成地点 | Scope: terms.test r1
+
+Delivery: 2027-01-31 | handover | Asia/Shanghai
+
+Payment plan (planned amounts, not receipts):
+P1 | 30% | 41873 | order_confirmed | 0 calendar days
+P2 | 70% | 97702 | after_shipment | 30 working days | calendar payment.calendar r1
+
+Valid until: 2026-10-28T08:00:00Z (exclusive)
+
+客户可见说明：合成样例
+Keep this line break.
+Synthetic data. Not an actual offer or customer acceptance.

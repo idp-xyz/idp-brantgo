@@ -6,22 +6,33 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/release"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipment"
 	docs "go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipmentdocumentset"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
+// releaseOf reads, as r, the commercial release of scope of the shipment the table with alias of names: one at most.
+func releaseOf(of, scope string) string {
+	return " FROM brant_ful.commercial_release r WHERE r.tenant_id = " + of + ".tenant_id AND r.company_id = " + of +
+		".company_id AND r.shipment_id = " + of + ".shipment_id AND r.scope = '" + scope + "'"
+}
+
 // ShipmentFilter narrows a list of shipments; an empty member does not narrow. CommitmentID,
-// DeliveryID and ReleaseID keep the shipments with a line that names them.
+// DeliveryID and ReleaseID keep the shipments with a line that names them, Awaiting the prepared ones
+// whose shipment release is not granted.
 type ShipmentFilter struct {
 	Status, Route, OrderID, CustomerID, CommitmentID, DeliveryID, ReleaseID, Number, Search string
 	From, Until                                                                             *time.Time
+	Awaiting                                                                                bool
 }
 
-// ShipmentListRow is one shipment of a list: the stored row, without its lines, parties and packing.
+// ShipmentListRow is one shipment of a list: the stored row, without its lines, parties and packages,
+// how far it is packed and the status of its releases (empty: never evaluated).
 type ShipmentListRow struct {
 	ID, Number, Profile, Status, Route, OrderID, CustomerID, OwnerActor, PreparedKind, PreparedID string
+	Packing, ShipmentRelease, DocumentsRelease                                                    string
 	RowVersion, OrderRevision, LineCount                                                          int64
 	PreparedAt, ConfirmedAt, CancelledAt                                                          time.Time
 }
@@ -32,7 +43,7 @@ type ShipmentListRow struct {
 // shipment_order (000001), the number by shipment_number (000015), the customer by
 // shipment_of_customer (000016); a line's commitment, delivery and quality release by
 // shipment_line_commitment (000010), shipment_line_delivery and shipment_line_release (000001);
-// search matches the ID or the number.
+// what waits for its release by shipment_prepared (000019); search matches the ID or the number.
 func ListShipments(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f ShipmentFilter, s listquery.Sight) ([]ShipmentListRow, error) {
 	var w listquery.Where
 	w.Scope("s", scope)
@@ -49,6 +60,9 @@ func ListShipments(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 				AND l.shipment_id = s.shipment_id AND l.` + c.column + " = " + w.Arg(c.value) + ")")
 		}
 	}
+	if f.Awaiting {
+		w.Add("s.status = 'prepared' AND NOT EXISTS (SELECT 1" + releaseOf("s", release.ScopeShipment) + " AND r.status = 'granted')")
+	}
 	if f.Search != "" {
 		w.Contains(f.Search, "s.shipment_id", "s.number")
 	}
@@ -62,7 +76,11 @@ func ListShipments(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 	w.After(s, "s.prepared_at", "s.shipment_id")
 	rows, err := exec.Query(ctx, `SELECT s.shipment_id, coalesce(s.number, ''), s.document_profile, s.status, s.row_version, s.route, s.order_id,
 		s.order_revision, s.customer_id, s.line_count, s.owner_actor_id, s.prepared_by_kind, s.prepared_by_id, s.prepared_at, s.confirmed_at,
-		s.cancelled_at
+		s.cancelled_at, CASE WHEN s.packing_records = 0 THEN 'none' WHEN EXISTS (SELECT 1 FROM brant_ful.shipment_packing p
+			WHERE p.tenant_id = s.tenant_id AND p.company_id = s.company_id AND p.shipment_id = s.shipment_id AND p.kind = 'actual')
+			THEN 'actual' ELSE 'planned' END,
+		coalesce((SELECT r.status`+releaseOf("s", release.ScopeShipment)+`), ''),
+		coalesce((SELECT r.status`+releaseOf("s", release.ScopeDocuments)+`), '')
 		FROM brant_ful.shipment s WHERE `+w.SQL()+` ORDER BY s.prepared_at DESC, s.shipment_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
 	if err != nil {
 		return nil, err
@@ -71,7 +89,7 @@ func ListShipments(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 		var r ShipmentListRow
 		var confirmed, cancelled *time.Time
 		err := row.Scan(&r.ID, &r.Number, &r.Profile, &r.Status, &r.RowVersion, &r.Route, &r.OrderID, &r.OrderRevision, &r.CustomerID, &r.LineCount,
-			&r.OwnerActor, &r.PreparedKind, &r.PreparedID, &r.PreparedAt, &confirmed, &cancelled)
+			&r.OwnerActor, &r.PreparedKind, &r.PreparedID, &r.PreparedAt, &confirmed, &cancelled, &r.Packing, &r.ShipmentRelease, &r.DocumentsRelease)
 		r.PreparedAt = kernel.Instant(r.PreparedAt)
 		if confirmed != nil {
 			r.ConfirmedAt = kernel.Instant(*confirmed)
@@ -83,10 +101,12 @@ func ListShipments(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 	})
 }
 
-// DocumentSetFilter narrows a list of document sets; an empty member does not narrow.
+// DocumentSetFilter narrows a list of document sets; an empty member does not narrow. Awaiting keeps
+// those whose issued bill of lading waits to be handed over.
 type DocumentSetFilter struct {
 	Status, ShipmentID, OrderID, CustomerID, Number, Search string
 	From, Until                                             *time.Time
+	Awaiting                                                bool
 }
 
 // DocumentListRow is a draft or issued document version of a listed set.
@@ -96,9 +116,11 @@ type DocumentListRow struct {
 	PreparedAt, IssuedAt time.Time
 }
 
-// DocumentSetListRow is one document set of a list with its shipment's number, status and customer.
+// DocumentSetListRow is one document set of a list with its shipment's number, status, customer and
+// documents release (empty: never evaluated).
 type DocumentSetListRow struct {
 	ID, ShipmentID, ShipmentNumber, ShipmentStatus, OrderID, CustomerID, OwnerActor, CreatedKind, CreatedID string
+	DocumentsRelease                                                                                        string
 	RowVersion, OrderRevision, IssueCount                                                                   int64
 	CreatedAt                                                                                               time.Time
 	Documents                                                                                               []DocumentListRow
@@ -124,6 +146,10 @@ func ListDocumentSets(ctx context.Context, exec bentopg.Executor, scope kernel.S
 	case docs.Issued:
 		w.Add("NOT EXISTS (" + documentsOf + "d.status = 'draft')")
 	}
+	if f.Awaiting {
+		w.Add("sh.status <> 'cancelled' AND EXISTS (" + documentsOf + "d.document_kind = 'bill_of_lading' AND d.status = 'issued')" +
+			" AND NOT EXISTS (SELECT 1" + releaseOf("s", release.ScopeDocuments) + " AND r.status = 'consumed')")
+	}
 	if f.Number != "" {
 		w.Add("EXISTS (" + documentsOf + "d.number = " + w.Arg(f.Number) + ")")
 	}
@@ -143,7 +169,8 @@ func ListDocumentSets(ctx context.Context, exec bentopg.Executor, scope kernel.S
 	}
 	w.After(s, "s.created_at", "s.document_set_id")
 	rows, err := exec.Query(ctx, `SELECT s.document_set_id, s.shipment_id, coalesce(sh.number, ''), sh.status, s.order_id, sh.customer_id,
-		s.owner_actor_id, s.created_by_kind, s.created_by_id, s.row_version, s.order_revision, s.issue_count, s.created_at
+		s.owner_actor_id, s.created_by_kind, s.created_by_id, s.row_version, s.order_revision, s.issue_count, s.created_at,
+		coalesce((SELECT r.status`+releaseOf("s", release.ScopeDocuments)+`), '')
 		FROM brant_ful.shipment_document_set s JOIN brant_ful.shipment sh ON sh.tenant_id = s.tenant_id AND sh.company_id = s.company_id
 			AND sh.shipment_id = s.shipment_id
 		WHERE `+w.SQL()+` ORDER BY s.created_at DESC, s.document_set_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
@@ -153,7 +180,7 @@ func ListDocumentSets(ctx context.Context, exec bentopg.Executor, scope kernel.S
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (DocumentSetListRow, error) {
 		var r DocumentSetListRow
 		err := row.Scan(&r.ID, &r.ShipmentID, &r.ShipmentNumber, &r.ShipmentStatus, &r.OrderID, &r.CustomerID, &r.OwnerActor, &r.CreatedKind,
-			&r.CreatedID, &r.RowVersion, &r.OrderRevision, &r.IssueCount, &r.CreatedAt)
+			&r.CreatedID, &r.RowVersion, &r.OrderRevision, &r.IssueCount, &r.CreatedAt, &r.DocumentsRelease)
 		r.CreatedAt = kernel.Instant(r.CreatedAt)
 		return r, err
 	})
@@ -200,15 +227,18 @@ type ReleaseFilter struct {
 	PaymentBlocked                     bool
 }
 
-// ReleaseListRow is one commercial release of a list, with its shipment's number, customer and owner
-// and its latest evaluation. Involved says the caller recorded one of its evaluations.
+// ReleaseListRow is one commercial release of a list, with its shipment's number, status, customer and
+// owner and its latest evaluation (Gates nil for one recorded before 000019). Involved says the caller
+// recorded one of its evaluations.
 type ReleaseListRow struct {
-	ID, ShipmentID, ShipmentNumber, Scope, Status, OrderID, CustomerID, OwnerActor string
-	Guard, Code, Reason, EvaluatedKind, EvaluatedID                                string
-	PaymentReason, StageID, Currency, ShortfallMinor                               string
-	RowVersion, OrderRevision                                                      int64
-	PaymentBlocked, Involved                                                       bool
-	EvaluatedAt, OpenedAt                                                          time.Time
+	ID, ShipmentID, ShipmentNumber, ShipmentStatus   string
+	Scope, Status, OrderID, CustomerID, OwnerActor   string
+	Guard, Code, Reason, EvaluatedKind, EvaluatedID  string
+	PaymentReason, StageID, Currency, ShortfallMinor string
+	RowVersion, OrderRevision                        int64
+	PaymentBlocked, Involved                         bool
+	EvaluatedAt, OpenedAt                            time.Time
+	Gates                                            release.Gates
 }
 
 // ListReleases returns the commercial releases of the shipments of the scope the caller sees, in
@@ -230,13 +260,13 @@ func ListReleases(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	w.Sees(s, "s.owner_actor_id", "s.owner_team_id")
 	w.After(s, "r.opened_at", "r.release_id")
 	me := w.Arg(s.ActorID)
-	rows, err := exec.Query(ctx, `SELECT r.release_id, r.shipment_id, coalesce(s.number, ''), r.scope, r.status, r.row_version, r.order_id,
+	rows, err := exec.Query(ctx, `SELECT r.release_id, r.shipment_id, coalesce(s.number, ''), s.status, r.scope, r.status, r.row_version, r.order_id,
 		r.order_revision, s.customer_id, s.owner_actor_id, coalesce(e.guard, ''), coalesce(e.code, ''), coalesce(e.reason, ''),
 		coalesce(`+blocked+`, false), coalesce(e.bindings #>> '{payment_condition,reason}', ''),
 		coalesce(e.bindings #>> '{payment_condition,stage_id}', ''), coalesce(e.bindings #>> '{payment_condition,currency}', ''),
 		coalesce(e.bindings #>> '{payment_condition,shortfall_minor}', ''), e.evaluated_by_kind, e.evaluated_by_id, e.evaluated_at,
 		EXISTS (SELECT 1 FROM brant_ful.commercial_release_evaluation m WHERE m.tenant_id = r.tenant_id AND m.company_id = r.company_id
-			AND m.release_id = r.release_id AND m.evaluated_by_id = `+me+`), r.opened_at
+			AND m.release_id = r.release_id AND m.evaluated_by_id = `+me+`), r.opened_at, e.gates::text
 		FROM brant_ful.commercial_release r
 		JOIN brant_ful.shipment s ON s.tenant_id = r.tenant_id AND s.company_id = r.company_id AND s.shipment_id = r.shipment_id
 		JOIN brant_ful.commercial_release_evaluation e ON e.tenant_id = r.tenant_id AND e.company_id = r.company_id
@@ -247,10 +277,14 @@ func ListReleases(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ReleaseListRow, error) {
 		var r ReleaseListRow
-		err := row.Scan(&r.ID, &r.ShipmentID, &r.ShipmentNumber, &r.Scope, &r.Status, &r.RowVersion, &r.OrderID, &r.OrderRevision, &r.CustomerID,
-			&r.OwnerActor, &r.Guard, &r.Code, &r.Reason, &r.PaymentBlocked, &r.PaymentReason, &r.StageID, &r.Currency, &r.ShortfallMinor,
-			&r.EvaluatedKind, &r.EvaluatedID, &r.EvaluatedAt, &r.Involved, &r.OpenedAt)
+		var stored *string
+		err := row.Scan(&r.ID, &r.ShipmentID, &r.ShipmentNumber, &r.ShipmentStatus, &r.Scope, &r.Status, &r.RowVersion, &r.OrderID, &r.OrderRevision,
+			&r.CustomerID, &r.OwnerActor, &r.Guard, &r.Code, &r.Reason, &r.PaymentBlocked, &r.PaymentReason, &r.StageID, &r.Currency, &r.ShortfallMinor,
+			&r.EvaluatedKind, &r.EvaluatedID, &r.EvaluatedAt, &r.Involved, &r.OpenedAt, &stored)
 		r.EvaluatedAt, r.OpenedAt = kernel.Instant(r.EvaluatedAt), kernel.Instant(r.OpenedAt)
+		if err == nil {
+			r.Gates, err = gates(stored)
+		}
 		return r, err
 	})
 }

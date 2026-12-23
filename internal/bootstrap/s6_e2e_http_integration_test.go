@@ -26,8 +26,7 @@ import (
 // S6-06 on the merged tip (SIM-03, S6-D01..S6-D05). Each story is the place the wave-2
 // contracts meet. Commands that have a route are HTTP on the composed process. The five CNX
 // channel commands are on that route too (S6-05); this story still drives them in process.
-// Material handover stays in process. Fixture setup is the existing worlds; these tests do
-// not repeat a unit suite under another name.
+// Fixture setup is the existing worlds; these tests do not repeat a unit suite under another name.
 
 // SIM-03: a multi_order quote takes two orders inside the cap and refuses a third.
 // An AI actor cannot call order.prepare_partial.
@@ -123,7 +122,7 @@ func TestS6E2EStockAndDirectShip(t *testing.T) {
 	}
 	stocked, err := w.c.FUL.GetShipment(w.merch, "shipment.e2e")
 	w.must(err)
-	if evidence := guardValue(stocked, "stk.stock_availability.v1:S1"); !strings.Contains(evidence, "65000") {
+	if evidence := guardValue(stocked, "stk.stock_availability.v2:S1"); !strings.Contains(evidence, "65000") {
 		t.Fatalf("stock evidence %q", evidence)
 	}
 	result, err := w.c.STL.GetOrderResult(w.treasury, w.order.ObjectID)
@@ -157,13 +156,14 @@ func TestS6E2EStockAndDirectShip(t *testing.T) {
 	}
 	directView, err := w.c.FUL.GetShipment(w.merch, "shipment.direct")
 	w.must(err)
-	if guardValue(directView, "stk.stock_availability.v1:S1") != "" {
+	if guardValue(directView, "stk.stock_availability.v2:S1") != "" {
 		t.Fatal("direct ship recorded a stock guard")
 	}
 }
 
 // Manufacturing on the composed process: a plan, a subcontract that cites the world's
-// commitment, a QLT subject of kind mfg_subcontract_operation, and one material handover.
+// commitment, a QLT subject of kind mfg_subcontract_operation, and one material handover, which the
+// purchaser records over HTTP.
 // Progress creates neither qualified stock nor a customer shipment.
 func TestS6E2EManufacturingSubcontract(t *testing.T) {
 	w := newFulPurWorld(t)
@@ -248,14 +248,32 @@ func TestS6E2EManufacturingSubcontract(t *testing.T) {
 	if w.count("company.A", "brant_mfg.material_handover") != 0 || w.count("company.A", "brant_stk.stock_movement") != moves {
 		t.Fatal("a sku that is not a material was handed over")
 	}
-	h := mfgHandover("sc.e2e", "mv.e2e", "mv.e2e.in", mfgapi.HandoverTransfer, "loc.1", "loc.factory", "20")
-	h.UnitID, h.UnitRevision = unit, unitRev
-	handed, err := w.c.MFG.RecordMaterialHandover(buyerCtx, h)
-	w.must(err)
-	if handed.ObjectID != "mv.e2e" || handed.Status != mfgapi.HandoverTransfer {
-		t.Fatalf("handover %+v", handed)
+	handover := map[string]any{"contract": mfgapi.Contract, "command": mfgapi.CommandHandover, "idempotency_key": "e2e.handover", "args": map[string]any{
+		"subcontract_id": "sc.e2e", "movement_id": "mv.e2e", "counter_movement_id": "mv.e2e.in", "kind": "handover_transfer", "sku_id": "sku.cloth",
+		"location_id": "loc.1", "batch_id": "batch.1", "custody_kind": "own_warehouse", "to_location_id": "loc.factory", "to_batch_id": "batch.1",
+		"to_custody_kind": "external_factory_material", "quantity": "20", "unit_id": unit, "unit_revision": unitRev, "reason": "委外发料"}}
+	at := "/api/brant/v1/mfg/commands/" + mfgapi.CommandHandover
+	agent := e2eWho(t, base, w.tenant, is, "ai.mfg", "ai", 80)
+	if status, out := agent.do("POST", at, handover); status != http.StatusForbidden || out["code"] != kernel.CodePermissionDenied {
+		t.Fatalf("an AI agent hands material over: %d %v", status, out)
 	}
-	if w.count("company.A", "brant_mfg.material_handover") != 1 || w.count("company.A", "brant_stk.stock_movement") <= moves ||
+	if status, out := buyer.do("POST", at+"/reconcile", handover); status != http.StatusOK || out["state"] != "not_committed" {
+		t.Fatalf("a handover not sent yet: %d %v", status, out)
+	}
+	for _, replayed := range []bool{false, true} {
+		status, out := buyer.do("POST", at, handover)
+		if status != http.StatusOK || out["object_id"] != "mv.e2e" || out["status"] != mfgapi.HandoverTransfer || out["replayed"] != replayed {
+			t.Fatalf("handover: %d %v", status, out)
+		}
+	}
+	if status, out := buyer.do("POST", at+"/reconcile", handover); status != http.StatusOK || out["state"] != "committed" {
+		t.Fatalf("the handover sent: %d %v", status, out)
+	}
+	if status, out := buyer.do("GET", "/api/brant/v1/mfg/subcontracts/sc.e2e", nil); status != http.StatusOK || len(out["handovers"].([]any)) != 1 ||
+		out["handovers"].([]any)[0].(map[string]any)["to_custody_kind"] != "external_factory_material" || out["handovers_withheld"] != false {
+		t.Fatalf("the subcontract after the handover: %d %v", status, out)
+	}
+	if w.count("company.A", "brant_mfg.material_handover") != 1 || w.count("company.A", "brant_stk.stock_movement") != moves+2 ||
 		w.count("company.A", "brant_qlt.quality_release") != releases || w.count("company.A", "brant_ful.shipment") != shipments {
 		t.Fatal("handover did not stay a stock movement")
 	}

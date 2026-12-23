@@ -30,13 +30,21 @@ var (
 	ShipmentRoutes   = []string{RouteSupplierDirect, RouteStock}
 )
 
+// How far a shipment of a list is packed: PackingActual once an actual packing is recorded.
+const (
+	PackingNone    = "none"
+	PackingPlanned = "planned"
+)
+
 // ShipmentListQuery asks for a page of shipments. Status is prepared, confirmed or cancelled, Route
 // supplier_direct or stock. OrderID keeps the shipments of one sales order, CustomerID one
 // customer's; CommitmentID, DeliveryID and QualityReleaseID those with a line that draws on that
 // purchase commitment, supplier delivery or quality release; Number the one that has this formal
 // number. Search keeps those whose ID or number contains the text, whatever its case. From and
-// Until bound the preparation, From included and Until not (UTC timestamps). After is the Next of
-// the previous page, empty for the first. Limit is 0 (kernel.DefaultListPage) to kernel.MaxListPage.
+// Until bound the preparation, From included and Until not (UTC timestamps). AwaitingRelease keeps
+// those that wait to leave: prepared, and their shipment release not granted (never evaluated, or
+// blocked). After is the Next of the previous page, empty for the first. Limit is 0
+// (kernel.DefaultListPage) to kernel.MaxListPage.
 type ShipmentListQuery struct {
 	Status           string
 	Route            string
@@ -49,6 +57,7 @@ type ShipmentListQuery struct {
 	Search           string
 	From             string
 	Until            string
+	AwaitingRelease  bool
 	After            string
 	Limit            int
 }
@@ -119,26 +128,30 @@ func listPeriod(from, until string) (f, u *time.Time, field string) {
 }
 
 // ShipmentSummary is one shipment of a list: the stored row as shipment.get shows it, without its
-// lines, parties, packing and the guards of its confirmation. Number is its formal number, empty
+// lines, parties, packages and the guards of its confirmation. Number is its formal number, empty
 // for a shipment prepared before shipments were numbered. OrderRevision is the order revision it
-// binds. ConfirmedAt and CancelledAt are empty unless it was confirmed or cancelled. PreparedAt is
-// the order of the list.
+// binds. Packing says how far it is packed. ShipmentRelease and DocumentsRelease are the status of
+// its commercial release for each scope, empty for one that was never evaluated. ConfirmedAt and
+// CancelledAt are empty unless it was confirmed or cancelled. PreparedAt is the order of the list.
 type ShipmentSummary struct {
-	ShipmentID      string
-	Number          string
-	DocumentProfile string `enum:"generic,apparel"`
-	Status          string `enum:"prepared,confirmed,cancelled"`
-	RowVersion      int64
-	Route           string `enum:"supplier_direct,stock"`
-	OrderID         string
-	OrderRevision   int64
-	CustomerID      string
-	LineCount       int64
-	OwnerActorID    string
-	PreparedBy      kernel.ActorRef
-	PreparedAt      time.Time
-	ConfirmedAt     time.Time
-	CancelledAt     time.Time
+	ShipmentID       string
+	Number           string
+	DocumentProfile  string `enum:"generic,apparel"`
+	Status           string `enum:"prepared,confirmed,cancelled"`
+	RowVersion       int64
+	Route            string `enum:"supplier_direct,stock"`
+	OrderID          string
+	OrderRevision    int64
+	CustomerID       string
+	LineCount        int64
+	Packing          string `enum:"none,planned,actual"`
+	ShipmentRelease  string `enum:"blocked,granted,consumed"`
+	DocumentsRelease string `enum:"blocked,granted,consumed"`
+	OwnerActorID     string
+	PreparedBy       kernel.ActorRef
+	PreparedAt       time.Time
+	ConfirmedAt      time.Time
+	CancelledAt      time.Time
 }
 
 // ShipmentPage is a page of a ShipmentListQuery. Next is the After of the following page, empty on
@@ -162,19 +175,22 @@ var DocumentSetStatuses = []string{DocumentDraft, DocumentIssued}
 // has one at most), OrderID the sets of one sales order, CustomerID one customer's. Number keeps the
 // sets with a document version of exactly this number, whatever its kind and state. Search keeps those
 // whose ID, shipment, shipment number or a document's number contains the text, whatever its case. From
-// and Until bound the creation, From included and Until not (UTC timestamps). After and Limit are as in
-// a ShipmentListQuery.
+// and Until bound the creation, From included and Until not (UTC timestamps). AwaitingHandover keeps the
+// sets whose document of title waits to be handed over: the bill of lading is issued, the shipment is not
+// cancelled and no document_release.record consumed its documents release. After and Limit are as in a
+// ShipmentListQuery.
 type DocumentSetListQuery struct {
-	Status     string
-	ShipmentID string
-	OrderID    string
-	CustomerID string
-	Number     string
-	Search     string
-	From       string
-	Until      string
-	After      string
-	Limit      int
+	Status           string
+	ShipmentID       string
+	OrderID          string
+	CustomerID       string
+	Number           string
+	Search           string
+	From             string
+	Until            string
+	AwaitingHandover bool
+	After            string
+	Limit            int
 }
 
 // Validate checks the closed contract.
@@ -221,23 +237,25 @@ type DocumentSummary struct {
 
 // DocumentSetSummary is one document set of a list, with its shipment's number, status and customer.
 // Status is one of DocumentSetStatuses, IssueCount how many times documents of the set were issued.
+// DocumentsRelease is the status of its shipment's documents release, empty when it was never evaluated.
 // Documents are in kind order, a kind's issued version before its draft. An entry does not state the
 // reconciliation: the read by ID judges it. CreatedAt is the order of the list.
 type DocumentSetSummary struct {
-	DocumentSetID  string
-	Status         string `enum:"draft,issued"`
-	RowVersion     int64
-	ShipmentID     string
-	ShipmentNumber string
-	ShipmentStatus string `enum:"prepared,confirmed,cancelled"`
-	OrderID        string
-	OrderRevision  int64
-	CustomerID     string
-	Documents      []DocumentSummary
-	IssueCount     int64
-	OwnerActorID   string
-	CreatedBy      kernel.ActorRef
-	CreatedAt      time.Time
+	DocumentSetID    string
+	Status           string `enum:"draft,issued"`
+	RowVersion       int64
+	ShipmentID       string
+	ShipmentNumber   string
+	ShipmentStatus   string `enum:"prepared,confirmed,cancelled"`
+	OrderID          string
+	OrderRevision    int64
+	CustomerID       string
+	Documents        []DocumentSummary
+	DocumentsRelease string `enum:"blocked,granted,consumed"`
+	IssueCount       int64
+	OwnerActorID     string
+	CreatedBy        kernel.ActorRef
+	CreatedAt        time.Time
 }
 
 // DocumentSetPage is a page of a DocumentSetListQuery. Next is the After of the following page, empty
@@ -290,17 +308,18 @@ func (q ReleaseListQuery) Validate() error {
 	return nil
 }
 
-// ReleaseSummary is one commercial release of a list, with its shipment's number and customer and what
-// its latest evaluation (EvaluatedBy, EvaluatedAt) found. Guard, Code and Reason are the first unmet
-// guard of that evaluation, empty when it granted the release. PaymentBlocked is as in a
-// ReleaseListQuery; Payment is then what STL answered at that evaluation, which the exception judges
-// anew. CallerInvolved says the caller recorded an evaluation of the release, so
-// commercial_release.grant_exception refuses the caller (INDEPENDENT_REVIEW_REQUIRED). OpenedAt is the
-// order of the list.
+// ReleaseSummary is one commercial release of a list, with its shipment's number, status and customer
+// and what its latest evaluation (EvaluatedBy, EvaluatedAt) found. Guard, Code and Reason are the first
+// unmet guard of that evaluation, empty when it granted the release; Gates is as in an EvaluationView.
+// PaymentBlocked is as in a ReleaseListQuery; Payment is then what STL answered at that evaluation,
+// which the exception judges anew. CallerInvolved says the caller recorded an evaluation of the
+// release, so commercial_release.grant_exception refuses the caller (INDEPENDENT_REVIEW_REQUIRED).
+// OpenedAt is the order of the list.
 type ReleaseSummary struct {
 	ReleaseID      string
 	ShipmentID     string
 	ShipmentNumber string
+	ShipmentStatus string `enum:"prepared,confirmed,cancelled"`
 	Scope          string `enum:"shipment,documents"`
 	Status         string `enum:"blocked,granted,consumed"`
 	RowVersion     int64
@@ -310,6 +329,7 @@ type ReleaseSummary struct {
 	Guard          string
 	Code           string
 	Reason         string
+	Gates          []ReleaseGate
 	PaymentBlocked bool
 	Payment        *ReleaseShortfall
 	EvaluatedBy    kernel.ActorRef

@@ -10,6 +10,7 @@ import (
 
 	"go.idp.xyz/idp-brant/internal/bootstrap"
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
+	stkapi "go.idp.xyz/idp-brant/internal/contexts/stk/api"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -26,6 +27,9 @@ var mfgReaders = []string{mfgapi.CommandConfigure, mfgapi.CommandPublish, mfgapi
 //	sc.lead  plan.a op.1, factory.1   10 PCS, fee 125.00, cites commitment.1   the lead (make)   in progress
 //	sc.eve   plan.a op.1, factory.1   20.5 PCS, names order.other              eve (east)        cancelled
 //	sc.solo  plan.solo op.1, factory.2  5 PCS                                  solo (own)        issued
+//
+// The lead handed 20 of cloth to factory.1 under sc.lead (mv.lead) and eve recorded 3 of it used there
+// (mv.eve).
 type mfgFixture struct {
 	*fulPurWorld
 	lead, eve, ann, mate, solo, outside, none, noTeam context.Context
@@ -37,8 +41,9 @@ func newMfgFixture(t *testing.T) *mfgFixture {
 		return w.provision(bootstrap.Grant{Scope: w.scope(company), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: id},
 			Permissions: permissions, DataScope: ds, Team: team})
 	}
-	w.lead = human("company.A", "mfg.lead", authorization.DataScopeCompany, "make", mfgReaders)
-	w.eve = human("company.A", "mfg.eve", authorization.DataScopeCompany, "east", mfgReaders)
+	stock := append(slices.Clone(mfgReaders), stkapi.CommandConfigure, stkapi.CommandReceive, stkapi.CommandIssue, stkapi.PermissionRead)
+	w.lead = human("company.A", "mfg.lead", authorization.DataScopeCompany, "make", stock)
+	w.eve = human("company.A", "mfg.eve", authorization.DataScopeCompany, "east", stock)
 	w.ann = human("company.A", "mfg.ann", authorization.DataScopeTeam, "east", mfgReaders)
 	w.mate = human("company.A", "mfg.mate", authorization.DataScopeTeam, "make", mfgReaders)
 	w.solo = human("company.A", "mfg.solo", "own", "west", mfgReaders)
@@ -84,6 +89,20 @@ func newMfgFixture(t *testing.T) *mfgFixture {
 	issue(eve, "sc.eve", "plan.a", "20.5", "0", "", "order.other")
 	progress(eve, "sc.eve", 1, mfgapi.StatusCancelled, "1")
 	issue(solo, "sc.solo", "plan.solo", "5", "300", "", w.order.ObjectID)
+	w.must(enable(w.world, lead))
+	cloth := receive("mv.cloth", "sku.cloth", "100", "100", "1", "2026-01-01T00:00:00.000000Z")
+	cloth.UnitID, cloth.UnitRevision = unit.ID, unit.Revision
+	_, err = w.c.STK.ReceiveStock(lead, cloth)
+	w.must(err)
+	for _, h := range []struct {
+		by  context.Context
+		cmd mfgapi.RecordMaterialHandover
+	}{{lead, mfgHandover("sc.lead", "mv.lead", "mv.lead.in", mfgapi.HandoverTransfer, "loc.1", "loc.factory", "20")},
+		{eve, mfgHandover("sc.lead", "mv.eve", "", mfgapi.HandoverConsume, "loc.factory", "", "3")}} {
+		h.cmd.UnitID, h.cmd.UnitRevision = unit.ID, unit.Revision
+		_, err = w.c.MFG.RecordMaterialHandover(h.by, h.cmd)
+		w.must(err)
+	}
 	return w
 }
 

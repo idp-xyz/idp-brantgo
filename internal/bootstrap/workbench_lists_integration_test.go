@@ -299,7 +299,7 @@ func TestStockBalanceAndReservationLists(t *testing.T) {
 			}
 		}
 	}
-	moduleRead(t, l, apiRoot+"/stk/module", "stk/stk.setting.get")
+	moduleRead(t, l, apiRoot+"/stk/module", "stk/stk.setting.get", "stk.keeper")
 }
 
 func TestCollaborationPlanList(t *testing.T) {
@@ -333,22 +333,24 @@ func TestCollaborationPlanList(t *testing.T) {
 	if _, body := l.others["team"].do(http.MethodGet, plans+"?order_id=order.other", nil); body["plans"] != nil {
 		t.Errorf("the team finds a plan by an order of a subcontract it does not see: %v", body)
 	}
-	moduleRead(t, l, apiRoot+"/mfg/module", "mfg/mfg.setting.get")
+	moduleRead(t, l, apiRoot+"/mfg/module", "mfg/mfg.setting.get", "mfg.lead")
 }
 
-// moduleRead proves the read of a company's module switch: the reader's company has it on, another company never set it.
-func moduleRead(t *testing.T, l *listProof, path, command string) {
+// moduleRead proves the read of a company's module switch: by turned it on in the reader's company, another company never
+// set it.
+func moduleRead(t *testing.T, l *listProof, path, command, by string) {
 	t.Helper()
 	before := l.recorded(command, "read")
 	status, body := l.reader.do(http.MethodGet, path, nil)
-	if status != http.StatusOK || body["enabled"] != true || body["row_version"] != 1.0 || body["updated_at"] == nil {
+	if status != http.StatusOK || body["enabled"] != true || body["row_version"] != 1.0 || body["updated_at"] == nil ||
+		!reflect.DeepEqual(body["updated_by"], row{"kind": "human", "id": by}) {
 		t.Errorf("GET %s: %d %v", path, status, body)
 	}
 	if n := l.recorded(command, "read") - before; n != 1 {
 		t.Errorf("GET %s left %d entries in the audit trail", path, n)
 	}
 	if status, body = l.others["another company"].do(http.MethodGet, path, nil); status != http.StatusOK || body["enabled"] != false || body["row_version"] != 0.0 ||
-		body["updated_at"] != nil {
+		body["updated_at"] != nil || body["updated_by"] != nil {
 		t.Errorf("GET %s of a company that never set it: %d %v", path, status, body)
 	}
 	for _, parameter := range []string{"limit", "nonsense"} {

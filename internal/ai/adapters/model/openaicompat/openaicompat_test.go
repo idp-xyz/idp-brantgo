@@ -264,7 +264,7 @@ func TestARequestSentAndNotAnsweredWholeIsAnIncompleteAnswer(t *testing.T) {
 		case "200-then-stalled":
 			w.WriteHeader(http.StatusOK)
 			w.(http.Flusher).Flush()
-			time.Sleep(400 * time.Millisecond)
+			<-r.Context().Done()
 		case "caller-gives-up":
 			received <- struct{}{}
 			<-r.Context().Done()
@@ -279,25 +279,31 @@ func TestARequestSentAndNotAnsweredWholeIsAnIncompleteAnswer(t *testing.T) {
 		return c
 	}
 	req := model.Request{Messages: []model.Message{{Role: model.RoleUser, Content: "x"}}}
-	for _, tc := range []struct {
-		mode       string
-		incomplete bool
-		deadline   bool
-	}{
-		{"closed-without-an-answer", true, false},
-		{"200-cut-mid-body", true, false},
-		{"500-cut-mid-body", false, false},
-		{"200-then-stalled", false, true},
-	} {
-		_, err := client(tc.mode, 150*time.Millisecond).Complete(context.Background(), req)
-		if !errors.Is(err, model.ErrUnavailable) || errors.Is(err, model.ErrIncompleteAnswer) != tc.incomplete ||
-			errors.Is(err, context.DeadlineExceeded) != tc.deadline {
-			t.Errorf("%s: %v (incomplete %t, deadline %t)", tc.mode, err, errors.Is(err, model.ErrIncompleteAnswer), errors.Is(err, context.DeadlineExceeded))
+	ends := func(mode string, err error, incomplete, deadline bool) {
+		t.Helper()
+		if !errors.Is(err, model.ErrUnavailable) || errors.Is(err, model.ErrIncompleteAnswer) != incomplete ||
+			errors.Is(err, context.DeadlineExceeded) != deadline {
+			t.Errorf("%s: %v (incomplete %t, deadline %t)", mode, err, errors.Is(err, model.ErrIncompleteAnswer), errors.Is(err, context.DeadlineExceeded))
 		}
-		if strings.Contains(err.Error(), "chat/completions") {
-			t.Errorf("%s: the error names the endpoint: %v", tc.mode, err)
+		if strings.Contains(fmt.Sprint(err), "chat/completions") {
+			t.Errorf("%s: the error names the endpoint: %v", mode, err)
 		}
 	}
+	// These end by what the service does: the client's timeout leaves a busy machine all the time it may need.
+	for mode, incomplete := range map[string]bool{"closed-without-an-answer": true, "200-cut-mid-body": true, "500-cut-mid-body": false} {
+		_, err := client(mode, 30*time.Second).Complete(context.Background(), req)
+		ends(mode, err, incomplete, false)
+	}
+	// The stalled body ends by the client's timeout. A timeout that passes before the client reads that body, on a busy
+	// machine, is the end of another call than this one: the client asks again with twice the time.
+	var stalled error
+	for timeout := 150 * time.Millisecond; !strings.Contains(fmt.Sprint(stalled), "reading the answer"); timeout *= 2 {
+		if timeout > time.Minute {
+			t.Fatalf("200-then-stalled: the client never read the body: %v", stalled)
+		}
+		_, stalled = client("200-then-stalled", timeout).Complete(context.Background(), req)
+	}
+	ends("200-then-stalled", stalled, false, true)
 	// The caller's context ends while the service holds the request it received: the request was
 	// sent, so the outcome is not known. (The runner's stop is such a caller; it records the call
 	// as cut by the stop.)
