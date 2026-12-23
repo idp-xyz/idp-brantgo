@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,8 +30,26 @@ type Querier interface {
 }
 
 // Open connects with dsn and returns the pool once CheckServer and CheckApplicationRole pass.
-func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
-	pool, err := pgxpool.New(ctx, dsn)
+func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) { return OpenSized(ctx, dsn, 0) }
+
+// ErrPoolTooSmall reports a DSN whose pool_max_conns is below what the process needs.
+var ErrPoolTooSmall = errors.New("database: pool_max_conns is too small")
+
+// OpenSized is Open for a process that uses need connections at the same time. pgxpool's default
+// size follows the number of CPUs (at least 4), so without pool_max_conns in the DSN the pool is
+// raised to need; a DSN that states fewer is refused with ErrPoolTooSmall.
+func OpenSized(ctx context.Context, dsn string, need int) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if int(cfg.MaxConns) < need {
+		if strings.Contains(dsn, "pool_max_conns") {
+			return nil, fmt.Errorf("%w: it is %d and the process needs %d", ErrPoolTooSmall, cfg.MaxConns, need)
+		}
+		cfg.MaxConns = int32(need)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}

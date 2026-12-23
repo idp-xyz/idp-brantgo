@@ -28,10 +28,12 @@ Operations runbook for `brant-worker`, the Outbox relay. It covers the relay lat
 - **Undelivered** means `PENDING` or `LEASED` in `bento.outbox`. Abandoned deliveries are dead letters and are counted
   apart.
 - **What is shown so far (local evidence only):**
-  - With one worker the backlog grows from 8 + 8 users: P95 20 s at 8 + 8 and 45 s at 16 + 16 (S5 C7).
-  - Two workers kept P95 at 7.5 s at 8 + 8 and 9.7 s at 16 + 16 (C7 run 3).
-  - The 5 s target at 16 + 16 with two workers has **not** been demonstrated. A third worker or tuning may be needed
-    (section 5).
+  - Until 2026-12-22 a worker published one event at a time. With one worker the backlog grew from 8 + 8 users: P95
+    20 s at 8 + 8 and 45 s at 16 + 16 (S5 C7). Two workers kept P95 at 7.5 s at 8 + 8 and 9.7 s at 16 + 16 (C7 run 3).
+  - Since then a worker publishes `-lanes` events at a time (S7-09). On the same kind of host, at the reference load with
+    two workers and the default 8 lanes, P95 fell from 9.5 s to 0.9 s (measured the same evening, old binary against new,
+    with other work running on the host); the lanes were busy for less than a fifth of the time.
+  - No production host has been measured.
 - **Business impact of lag.** While events are undelivered, downstream facts trail the commands: STL credit
   consumption and order accounts, reviews, CNX re-evaluation, FUL and PUR reactions. The latency target bounds that
   window (S5R-D46 (3)).
@@ -45,8 +47,13 @@ IDP_BRANT_POSTGRES_DSN=... brant-worker -dispatch -metrics-listen 10.0.0.6:9464 
 
 - Run **at least two** `-dispatch` workers. Leases and partitions let them share the Outbox: each partition (one
   aggregate's events) goes to one worker at a time, in order.
-- Add a third worker when the P95 target is missed at the reference load. Under load one worker moved about
-  85–94 events/s on the C7 host, while the peak load produces about 175 events/s.
+- Each worker publishes `-lanes` events at the same time (8), each of another aggregate. Raise it, or add a third worker,
+  when the lanes are busy most of the time (section 4) and the P95 target is missed.
+- **Connections.** Each lane needs one database connection, and the worker 4 more. The pool's default size is the number
+  of CPUs (at least 4); the worker raises it when the DSN does not state `pool_max_conns`, and refuses to start on a DSN
+  that states fewer than `-lanes` + 4. Count the pools of all workers and API instances against `max_connections`.
+- **Stopping or replacing a worker.** On SIGTERM it claims nothing more and finishes the events it has in hand, for at most
+  `-sink-timeout`. Only what is cut off after that waits for its lease (1 min) before another worker takes it.
 - Each consumer's system actor `system:inbox.<consumer>` needs its grant in every company it serves:
   `brant-admin inbox -tenant <t> -company <c>`. Run it again when a consumer's permissions change.
 
@@ -57,7 +64,9 @@ Worker flags this runbook refers to:
 | `-metrics-listen` | empty (none) | Address for `GET /metrics` (Prometheus text format 0.0.4). It has no authentication: bind it to loopback or a private interface only. |
 | `-probe-interval` | 15 s | How often the worker reads the Outbox backlog and the oldest undelivered event. 0 turns the probe and its lag alerts off. |
 | `-lag-alert` / `-lag-incident` | 60 s / 300 s | Age of the oldest undelivered event that logs the alert (WARN) and the incident (ERROR). |
-| `-batch`, `-lease`, `-sink-timeout` | 10, 1 min, 5 s | `-lease` must be longer than `-batch` × `-sink-timeout`. |
+| `-lanes` | 8 | Events published at the same time, 1 to 64, each of another aggregate. The events of one aggregate always go one after another, whatever the number of lanes and workers. |
+| `-batch` | 10 | Events one claim takes at most; never more than there are free lanes. |
+| `-lease`, `-sink-timeout` | 1 min, 5 s | An event is published as soon as it is claimed. `-lease` must be longer than `-sink-timeout`. |
 | `-poll` | 1 s | Wait between claims while the Outbox is idle. It sets most of the latency at low load: C7 measured P95 ≈ 1 s there. |
 | `-max-failures`, `-retry-base`, `-retry-max` | 10, 1 s, 5 min | A failing head event is retried after 1, 2, 4, … 256 s and dead-lettered at the 10th failure, about 8.5 minutes later. Its partition waits until then. |
 
@@ -83,6 +92,8 @@ over workers. The backlog gauges describe the single Outbox that all workers sha
 | `brant_outbox_relay_lease_lost_total` | counter | Settlements whose lease another worker had taken over: the delivery outlived its lease. |
 | `brant_outbox_relay_round_errors_total` | counter | Claim rounds that ended with an error (database, settlement). |
 | `brant_outbox_relay_last_round_timestamp_seconds` | gauge | Last claim round without an error, idle rounds included. It stops moving when the relay stalls. |
+| `brant_outbox_relay_lanes` | gauge | Events this worker publishes at the same time (`-lanes`). |
+| `brant_outbox_relay_lane_busy_seconds_total` | counter | Seconds the lanes spent on events, all lanes together. `rate(…) / brant_outbox_relay_lanes` is the share of the lanes that is busy. |
 | `brant_dispatch_consumer_deliveries_total{consumer,outcome}` | counter | With `-dispatch`: each consumer's outcome per delivery (`processed`, `duplicate`, `retry`, `rejected`). |
 | `brant_dispatch_consumer_duration_seconds{consumer}` | histogram | With `-dispatch`: one consumer's time on one delivery, its transaction included. |
 | `brant_outbox_backlog_events{state}` | gauge | Undelivered events by state (see the next table). |
@@ -125,7 +136,11 @@ groups:
       - alert: BrantOutboxDeadLetter          # ADR-BR-015, separate from the latency
         expr: sum by (failure_code, critical, stored) (increase(brant_outbox_relay_dead_letters_total[10m])) > 0
         labels: {severity: critical}
-      - alert: BrantOutboxRelayStalled        # a worker completes no round (one round can take Batch x sink-timeout)
+      - alert: BrantOutboxRelayLanesFull      # little is left for a peak: raise -lanes or add a worker
+        expr: sum(rate(brant_outbox_relay_lane_busy_seconds_total[5m])) / sum(brant_outbox_relay_lanes) > 0.8
+        for: 10m
+        labels: {severity: warning}
+      - alert: BrantOutboxRelayStalled        # a worker completes no round (with every lane taken, one can wait -sink-timeout)
         expr: time() - brant_outbox_relay_last_round_timestamp_seconds > 120
         labels: {severity: critical}
       - alert: BrantOutboxDispatchWorkers     # the reference deployment runs at least 2
@@ -165,7 +180,10 @@ Work through these in order. Read-only SQL can run as `brant_app` or the DBA: `b
        rate at which commands write events.
      - Check `brant_dispatch_consumer_duration_seconds` for a slow consumer, and
        `brant_outbox_relay_settle_duration_seconds` and the database's waits (C7: WAL flush dominates).
-     - Add a worker, up to 3 under load.
+     - Look at the share of busy lanes, `sum(rate(brant_outbox_relay_lane_busy_seconds_total[1m])) /
+       sum(brant_outbox_relay_lanes)`. Near 1, every lane is taken: raise `-lanes` (mind the connections, section 2) or
+       add a worker. Far below 1 while events wait, few aggregates have many events each: they go one after another by
+       design, and more lanes do not help.
    - **`retrying` > 0 and `brant_outbox_relay_publish_failures_total` rises → a consumer (or the sink) fails.**
      - Find the consumer in `brant_dispatch_consumer_deliveries_total{outcome="retry"}` and the log lines
        `outbox publish failed` (event ID and error).
@@ -210,6 +228,7 @@ Work through these in order. Read-only SQL can run as `brant_app` or the DBA: `b
 BRANT_PG_CONTAINER=brant-pg16-load BRANT_PG_PORT=<p> scripts/dev-postgres.sh      # a database of its own
 make load PG_PORT=<p> LOAD_STAGES=1,2,4,8,16 LOAD_ARGS="-assert -label d07"        # 2 workers by default
 make load PG_PORT=<p> LOAD_STAGES=4,8,16 LOAD_ARGS="-workers 3 -label d07-3w"     # scaled out
+make load PG_PORT=<p> LOAD_STAGES=16 LOAD_ARGS="-lanes 16 -label d07-16l"          # more events at a time per worker
 ```
 
 The run's dispatch workers relay every tenant's pending events, so give it a database of its own.
@@ -230,8 +249,8 @@ The run's dispatch workers relay every tenant's pending events, so give it a dat
   loads, or with fewer workers, a check is reported as `not_asserted`. With `-assert`, a failed check makes the run
   exit 1.
 - **Cross-check.** Each stage also reports what the workers' own metrics counted (`worker_relay_metrics`: published,
-  share within each target, failures, dead letters, mean settlement). It should match the observer's count for the
-  window.
+  share within each target, failures, dead letters, mean settlement, and the share of the lanes that was busy). It
+  should match the observer's count for the window.
 - **Evidence.** Record the date, the host (the report's `environment` and load averages), each window's wall-clock
   step, and what was not executed (`not_executed` in the report). These numbers are host evidence only, never a
   production or commercial commitment.

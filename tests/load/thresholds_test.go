@@ -129,6 +129,8 @@ brant_outbox_backlog_events{state="pending"} 7
 brant_outbox_relay_settle_duration_seconds_bucket{le="+Inf"} 110
 brant_outbox_relay_settle_duration_seconds_sum 2.2
 brant_outbox_relay_settle_duration_seconds_count 110
+brant_outbox_relay_lanes 8
+brant_outbox_relay_lane_busy_seconds_total 12.5
 `
 
 // The workers' metrics (S5R-D07) are summed over sources and workers; a window's share within a
@@ -138,21 +140,23 @@ func TestWorkerMetricsWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before.published != 110 || before.buckets[5] != 100 || before.buckets[math.Inf(1)] != 110 || before.failures != 3 || before.deadLetters != 1 {
+	if before.published != 110 || before.buckets[5] != 100 || before.buckets[math.Inf(1)] != 110 || before.failures != 3 || before.deadLetters != 1 ||
+		before.lanes != 8 || before.laneBusy != 12.5 {
 		t.Fatalf("parsed %+v", before)
 	}
 	two := workerCounters{buckets: map[float64]float64{}}
 	two.add(before)
 	two.add(before) // two workers' scrapes add up
-	if two.published != 220 || two.buckets[30] != 218 || two.failures != 6 {
+	if two.published != 220 || two.buckets[30] != 218 || two.failures != 6 || two.lanes != 16 || two.laneBusy != 25 {
 		t.Fatalf("sum %+v", two)
 	}
 	// 210 deliveries in the window: 180 within 5 s, 209 within 30 s.
 	after := workerCounters{buckets: map[float64]float64{1: 160, 5: 280, 30: 318, math.Inf(1): 320}, published: 320, failures: 5, deadLetters: 1,
-		settleSum: 2.2 + 21, settleCount: 320}
-	w := workerWindow(before, after, 2, 1, defaultThresholds())
+		settleSum: 2.2 + 21, settleCount: 320, lanes: 8, laneBusy: 12.5 + 200}
+	w := workerWindow(before, after, 2, 1, 50, defaultThresholds())
 	if w.Workers != 2 || w.Published != 210 || w.ShareP95 != round(180.0/210, 4) || w.ShareP99 != round(209.0/210, 4) ||
-		w.P95Met || !w.P99Met || w.Failures != 2 || w.DeadLetters != 0 || w.ScrapeErrors != 1 || w.SettleMeanS != 0.1 {
+		w.P95Met || !w.P99Met || w.Failures != 2 || w.DeadLetters != 0 || w.ScrapeErrors != 1 || w.SettleMeanS != 0.1 ||
+		w.Lanes != 8 || w.LanesBusy != 0.5 || w.Seconds != 50 {
 		t.Fatalf("window %+v", w)
 	}
 	if _, err := parseWorkerMetrics(strings.NewReader("brant_outbox_relay_claimed_total x\n")); err == nil {
@@ -180,7 +184,7 @@ func TestWorkerAndThresholdFlags(t *testing.T) {
 		t.Fatalf("-workers 0 -assert: %+v, %v", cfg, err)
 	}
 	for _, bad := range [][]string{
-		{"-assert"}, {"-workers", "-1"}, {"-relay-p95", "0s"}, {"-relay-p95", "10s", "-relay-p99", "5s"}, {"-reference-users", "0"},
+		{"-assert"}, {"-workers", "-1"}, {"-lanes", "-1"}, {"-relay-p95", "0s"}, {"-relay-p95", "10s", "-relay-p99", "5s"}, {"-reference-users", "0"},
 	} {
 		if _, err = parseFlags(append([]string{"-dsn", "postgres://x@127.0.0.1/brant"}, bad...)); err == nil {
 			t.Fatalf("%v accepted", bad)

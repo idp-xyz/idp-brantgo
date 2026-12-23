@@ -5,6 +5,7 @@ package database_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -24,6 +25,36 @@ func TestApplicationRoleIsUnprivileged(t *testing.T) {
 	}
 	if err := database.CheckApplicationRole(ctx, migrator); !errors.Is(err, database.ErrPrivilegedRole) {
 		t.Fatalf("the migrator owns the schemas and must be refused as the application role: %v", err)
+	}
+}
+
+// A process that needs more connections at the same time than the pool would hold gets them, unless
+// the DSN fixes a smaller pool: that is refused before anything runs.
+func TestOpenSizedGivesTheConnectionsAProcessNeeds(t *testing.T) {
+	ctx := context.Background()
+	dsn := pgtest.AppPool(t).Config().ConnString()
+	pool, err := database.OpenSized(ctx, dsn, 77)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if n := pool.Config().MaxConns; n != 77 {
+		t.Fatalf("the pool holds %d connections, want 77", n)
+	}
+	sep := "&"
+	if !strings.Contains(dsn, "?") {
+		sep = "?"
+	}
+	if _, err = database.OpenSized(ctx, dsn+sep+"pool_max_conns=3", 4); !errors.Is(err, database.ErrPoolTooSmall) {
+		t.Fatalf("a DSN with too few connections: %v", err)
+	}
+	enough, err := database.OpenSized(ctx, dsn+sep+"pool_max_conns=4", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer enough.Close()
+	if n := enough.Config().MaxConns; n != 4 {
+		t.Fatalf("the pool holds %d connections, want the DSN's 4", n)
 	}
 }
 

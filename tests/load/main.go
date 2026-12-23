@@ -57,7 +57,7 @@ type config struct {
 	pause, timeout     time.Duration
 	prime              int
 	drain              time.Duration
-	workers            int
+	workers, lanes     int
 	poolMax            int
 	vus                int
 	duration           time.Duration
@@ -119,6 +119,7 @@ func parseFlags(args []string) (config, error) {
 		"processes stop (needs the worker and the observer); 0 skips the drain")
 	worker := fs.Bool("worker", true, "run brant-worker -dispatch beside the API; false runs none, whatever -workers says")
 	fs.IntVar(&cfg.workers, "workers", referenceWorkers, "brant-worker -dispatch processes beside the API (S5R-D07: the reference deployment runs 2, scaled to 3)")
+	fs.IntVar(&cfg.lanes, "lanes", 0, "deliveries each worker publishes at the same time (brant-worker -lanes); 0 keeps the worker's default")
 	fs.BoolVar(&cfg.th.assert, "assert", false, "fail the run when a stage misses a target it applies to (thresholds.go)")
 	fs.DurationVar(&cfg.th.relayP95, "relay-p95", defaultRelayP95, "S5R-D07 relay latency P95 target, up to the reference load")
 	fs.DurationVar(&cfg.th.relayP99, "relay-p99", defaultRelayP99, "S5R-D07 relay latency P99 target, up to the reference load")
@@ -154,8 +155,8 @@ func parseFlags(args []string) (config, error) {
 		return cfg, fmt.Errorf("%s mode needs -ack-log", cfg.mode)
 	case cfg.mode == "acks" && cfg.tenant == "":
 		return cfg, errors.New("acks mode needs the -tenant of the writes run")
-	case cfg.workers < 0:
-		return cfg, errors.New("-workers must not be negative")
+	case cfg.workers < 0 || cfg.lanes < 0:
+		return cfg, errors.New("-workers and -lanes must not be negative")
 	case cfg.th.assert && cfg.workers > 0 && cfg.observer == "":
 		return cfg, errors.New("-assert needs -observer-dsn to measure the relay")
 	case cfg.th.relayP95 <= 0 || cfg.th.relayP99 < cfg.th.relayP95 || cfg.th.alert <= 0 || cfg.th.readP95 <= 0 || cfg.th.commandP95 <= 0 ||
@@ -278,8 +279,12 @@ func (e *env) start(ctx context.Context, rep *Report) error {
 				return err
 			}
 			addr := "127.0.0.1:" + strconv.Itoa(mport)
+			args := []string{"-dispatch", "-metrics-listen", addr}
+			if cfg.lanes > 0 {
+				args = append(args, "-lanes", strconv.Itoa(cfg.lanes))
+			}
 			w, err := startProc(cfg.bin, "brant-worker", filepath.Join(cfg.out, fmt.Sprintf("brant-worker-%d.log", k)),
-				[]string{"IDP_BRANT_POSTGRES_DSN=" + workerDSN}, "-dispatch", "-metrics-listen", addr)
+				[]string{"IDP_BRANT_POSTGRES_DSN=" + workerDSN}, args...)
 			if err != nil {
 				return err
 			}
@@ -446,8 +451,7 @@ func (e *env) stage(ctx context.Context, index, users int) (StageReport, error) 
 	scrapedTo := time.Now()
 	after, apiCPU2, workerCPU2 := e.counters(ctx), e.api.cpuSeconds(), e.workerCPU()
 	if len(e.metrics) > 0 {
-		st.WorkerRelay = workerWindow(relayBefore, relayAfter, len(e.metrics), scrapeErrs+scrapeErrs2, e.cfg.th)
-		st.WorkerRelay.Seconds = round(scrapedTo.Sub(scrapedFrom).Seconds(), 3)
+		st.WorkerRelay = workerWindow(relayBefore, relayAfter, len(e.metrics), scrapeErrs+scrapeErrs2, scrapedTo.Sub(scrapedFrom).Seconds(), e.cfg.th)
 	}
 	st.HostAfter = hostState()
 	cancel()

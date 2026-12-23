@@ -208,8 +208,8 @@ func (r *Report) summary() string {
 				s.Window.ClockStepS)
 			if w := s.WorkerRelay; w != nil {
 				fmt.Fprintf(&b, "; workers' metrics: %d workers published %.0f, %.2f %% within the P95 target, %.2f %% within the P99 target, "+
-					"%.0f failures, %.0f dead letters, settlement mean %.4f s", w.Workers, w.Published, w.ShareP95*100, w.ShareP99*100, w.Failures,
-					w.DeadLetters, w.SettleMeanS)
+					"%.0f failures, %.0f dead letters, settlement mean %.4f s, %.0f lanes %.1f %% busy", w.Workers, w.Published, w.ShareP95*100, w.ShareP99*100,
+					w.Failures, w.DeadLetters, w.SettleMeanS, w.Lanes, w.LanesBusy*100)
 				if w.ScrapeErrors > 0 {
 					fmt.Fprintf(&b, " (%d scrapes failed)", w.ScrapeErrors)
 				}

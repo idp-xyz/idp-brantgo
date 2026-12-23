@@ -161,6 +161,8 @@ const (
 	workerFailuresMetric    = "brant_outbox_relay_publish_failures_total"
 	workerDeadLettersMetric = "brant_outbox_relay_dead_letters_total"
 	workerSettleMetric      = "brant_outbox_relay_settle_duration_seconds"
+	workerLanesMetric       = "brant_outbox_relay_lanes"
+	workerLaneBusyMetric    = "brant_outbox_relay_lane_busy_seconds_total"
 )
 
 // workerCounters are the relay counters of one or more workers, summed over event sources: the
@@ -172,6 +174,8 @@ type workerCounters struct {
 	deadLetters float64
 	settleSum   float64
 	settleCount float64
+	lanes       float64
+	laneBusy    float64
 }
 
 // parseWorkerMetrics reads the relay counters from a Prometheus text exposition.
@@ -217,6 +221,10 @@ func parseWorkerMetrics(r io.Reader) (workerCounters, error) {
 			c.settleSum += v
 		case workerSettleMetric + "_count":
 			c.settleCount += v
+		case workerLanesMetric:
+			c.lanes += v
+		case workerLaneBusyMetric:
+			c.laneBusy += v
 		}
 	}
 	return c, sc.Err()
@@ -246,6 +254,8 @@ func (c *workerCounters) add(o workerCounters) {
 	c.deadLetters += o.deadLetters
 	c.settleSum += o.settleSum
 	c.settleCount += o.settleCount
+	c.lanes += o.lanes
+	c.laneBusy += o.laneBusy
 }
 
 // WorkerRelayStats is what the workers' own metrics counted in a stage window (S5R-D07): the
@@ -267,12 +277,19 @@ type WorkerRelayStats struct {
 	// published_at stamped before it, so the two counts of a window differ at its edges by the
 	// deliveries settling there; the latency of each delivery is the same in both.
 	SettleMeanS float64 `json:"settle_mean_s"`
+	// Lanes is how many deliveries the workers together publish at the same time, and LanesBusy the
+	// share of that they were busy with in the window (0 to 1): near 1 the lanes are the limit.
+	Lanes     float64 `json:"lanes"`
+	LanesBusy float64 `json:"lanes_busy_share"`
 }
 
-// workerWindow is the difference of two scrapes of every worker.
-func workerWindow(before, after workerCounters, workers, scrapeErrors int, th thresholds) *WorkerRelayStats {
-	w := &WorkerRelayStats{Workers: workers, ScrapeErrors: scrapeErrors, Published: after.published - before.published,
-		Failures: after.failures - before.failures, DeadLetters: after.deadLetters - before.deadLetters}
+// workerWindow is the difference of two scrapes of every worker, seconds apart.
+func workerWindow(before, after workerCounters, workers, scrapeErrors int, seconds float64, th thresholds) *WorkerRelayStats {
+	w := &WorkerRelayStats{Workers: workers, ScrapeErrors: scrapeErrors, Seconds: round(seconds, 3), Published: after.published - before.published,
+		Failures: after.failures - before.failures, DeadLetters: after.deadLetters - before.deadLetters, Lanes: after.lanes}
+	if after.lanes > 0 && seconds > 0 {
+		w.LanesBusy = round((after.laneBusy-before.laneBusy)/(after.lanes*seconds), 4)
+	}
 	if n := after.settleCount - before.settleCount; n > 0 {
 		w.SettleMeanS = round((after.settleSum-before.settleSum)/n, 4)
 	}

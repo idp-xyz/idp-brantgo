@@ -60,6 +60,9 @@ import (
 type Config struct {
 	PostgresDSN string
 	BentoSchema string // empty means bentopg.DefaultSchema
+	// Connections is how many connections the process needs at the same time. The pool gets at least
+	// that many unless the DSN states pool_max_conns; a DSN that states fewer is refused.
+	Connections int
 }
 
 // PlatformConfig is how a process composes optional contexts. The zero value composes every
@@ -86,7 +89,7 @@ func Open(ctx context.Context, cfg Config) (*Platform, error) {
 	if schema == "" {
 		schema = bentopg.DefaultSchema
 	}
-	pool, err := database.Open(ctx, cfg.PostgresDSN)
+	pool, err := database.OpenSized(ctx, cfg.PostgresDSN, cfg.Connections)
 	if err != nil {
 		return nil, err
 	}
@@ -112,6 +115,7 @@ type RelayConfig struct {
 	// contexts (brant-worker -dispatch); SinkURL is empty then.
 	Publisher      eventing.Publisher
 	Batch          int
+	Lanes          int // deliveries published at the same time (messaging.Relay.Run); 0 means 1
 	LeaseFor       time.Duration
 	PublishTimeout time.Duration
 	MaxAttempts    uint32
@@ -148,7 +152,7 @@ func (p *Platform) Relay(cfg RelayConfig) (messaging.Relay, error) {
 	return messaging.Relay{
 		Outbox: store, DeadLetters: messaging.DeadLetterStore{DB: db}, Alerter: cfg.Alerter, Critical: cfg.Critical,
 		Publisher: publisher, Clock: bento.SystemClock{},
-		Batch: cfg.Batch, LeaseFor: cfg.LeaseFor, PublishTimeout: cfg.PublishTimeout,
+		Batch: cfg.Batch, Lanes: cfg.Lanes, LeaseFor: cfg.LeaseFor, PublishTimeout: cfg.PublishTimeout,
 		MaxAttempts: cfg.MaxAttempts, MaxFailures: cfg.MaxFailures,
 		RetryBase: cfg.RetryBase, RetryMax: cfg.RetryMax, IdleWait: cfg.IdleWait, Logger: cfg.Logger, Metrics: cfg.Metrics,
 	}, nil
