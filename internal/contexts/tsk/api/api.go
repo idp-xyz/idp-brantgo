@@ -729,7 +729,7 @@ func (c WaitTask) Validate() error {
 
 // Validate checks the closed contract.
 func (c VerifyTask) Validate() error {
-	return ScopeTask{IdempotencyKey: c.IdempotencyKey, TaskID: c.TaskID, ExpectedVersion: c.ExpectedVersion, Note: c.Note}.Validate()
+	return ScopeTask(c).Validate() // the same members, held to the same rules
 }
 
 // Validate checks the closed contract.
