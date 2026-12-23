@@ -200,6 +200,11 @@ var goldenSHA256 = map[string]string{
 	"ci-zh-CN.txt": "eac09177f34480d8276b547ff9d3b08761440068bb5fb5002c640953ad1beee9",
 	"pl-en.txt":    "bb38c558f3bbbf24e0777048fefce56b9fb4f72c973441bd4e098243f880f6f0",
 	"pl-zh-CN.txt": "a3ca15359bb020eb80bd269169601f2d0f10e2f8a052fb83c8621f49b79234db",
+
+	"words-ci-en.txt":    "6c68e02276ecc524bb17d43def9154cdb9b1f67baf0cc17045904f05c66ea472",
+	"words-ci-zh-CN.txt": "7739a0659349071a51c12f59f558898791bc1c050c7a3d64d8b8a6aae200edd6",
+	"words-pl-en.txt":    "5fac712eca024cb51529c3a1f1441120508dec99bd1b15f4e4e689cbaf1d0f7c",
+	"words-pl-zh-CN.txt": "bffe6ac46d4840213d6a8b5595eb790a36543f07ef0a49b4422a5fd998428a59",
 }
 
 // Prepare's refusals in their order, and what no number is spent on (CheckLayout).

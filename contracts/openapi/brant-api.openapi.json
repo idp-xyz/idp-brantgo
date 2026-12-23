@@ -1026,7 +1026,8 @@
           "renderer_version": {
             "enum": [
               "order-text/0.1.0",
-              "order-text/0.2.0"
+              "order-text/0.2.0",
+              "order-text/0.3.0"
             ],
             "minLength": 1,
             "type": "string"
@@ -1246,7 +1247,9 @@
               "quote-text/0.1.0",
               "quote-text/0.2.0",
               "quote-text/0.3.0",
-              "quote-text/0.4.0"
+              "quote-text/0.4.0",
+              "quote-text/0.5.0",
+              "quote-text/0.6.0"
             ],
             "minLength": 1,
             "type": "string"
@@ -1413,7 +1416,8 @@
           "renderer_version": {
             "enum": [
               "shipment-text/0.1.0",
-              "shipment-text/0.2.0"
+              "shipment-text/0.2.0",
+              "shipment-text/0.3.0"
             ],
             "minLength": 1,
             "type": "string"
@@ -69600,6 +69604,26 @@
                           "authority_epoch": {
                             "type": "integer"
                           },
+                          "bank_account_ref": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
                           "bill_of_lading": {
                             "additionalProperties": false,
                             "properties": {
@@ -70403,6 +70427,26 @@
                       "properties": {
                         "authority_epoch": {
                           "type": "integer"
+                        },
+                        "bank_account_ref": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ],
+                          "type": "object"
                         },
                         "content_sha256": {
                           "minLength": 1,
@@ -205046,6 +205090,26 @@
                           "authority_epoch": {
                             "type": "integer"
                           },
+                          "bank_account_ref": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
                           "business_ref": {
                             "minLength": 1,
                             "type": "string"
@@ -206125,6 +206189,26 @@
                       "properties": {
                         "authority_epoch": {
                           "type": "integer"
+                        },
+                        "bank_account_ref": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ],
+                          "type": "object"
                         },
                         "business_ref": {
                           "minLength": 1,

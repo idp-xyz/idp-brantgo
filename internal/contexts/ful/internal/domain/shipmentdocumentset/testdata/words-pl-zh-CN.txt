@@ -1,0 +1,41 @@
+装箱单
+
+卖方：SYNTHETIC Exporter Co., Ltd.
+Synthetic Road 1
+Shanghai
+注册号：SYNTHETIC-NOT-REAL | 国家：中国
+
+买方：Synthetic Buyer GmbH
+Synthetic buyer address
+Hamburg
+
+收货人：Synthetic Logistics KG
+Synthetic warehouse
+Hamburg port
+
+编号：PL-2026-00001
+日期：2026-12-19
+销售合同：SC-2026-00017（2026-11-02）
+买方订单号：PO-7781
+
+订舱号：SHA2611001 | 船名：SYNTHETIC STAR | 航次：026E | 预计开航：2026-12-20
+装运港：CNSHA | 目的港：DEHAM
+
+包装（每箱的重量和体积）：
+箱号 | 箱数 | 每箱内容 | 净重（千克） | 毛重（千克） | 体积（立方米）
+1-5 | 5 | sku.1 红色棉质衬衫，10 PCS | 9.5 | 10.5 | 0.06
+6-7 | 2 | sku.2 礼品套装，12 SET | 7.25 | 8 | 0.05
+
+箱数：7
+数量：50 PCS；24 SET
+净重：62 kg | 毛重：68.5 kg | 体积：0.4 立方米
+
+唛头：
+SYNTHETIC BUYER
+HAMBURG
+C/NO. 1-7
+
+签署：
+卖方：SYNTHETIC Exporter Co., Ltd.
+
+Synthetic data. Not an actual trade. 合成数据。

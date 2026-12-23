@@ -65,11 +65,19 @@ const (
 	// what a customer is sent. 0.3.0 is for a quote without legal terms, 0.4.0 for one with.
 	QuoteRendererVersion030 = "quote-text/0.3.0"
 	QuoteRendererVersion040 = "quote-text/0.4.0"
+	// QuoteRendererVersion050 and QuoteRendererVersion060 print a quote in the words a customer reads: numbered
+	// lines, amounts with thousands separators, days, the validity in a named time zone and the payment plan in
+	// words, and none of our IDs, revisions and hashes. 0.5.0 is for a quote without legal terms, 0.6.0 for one with.
+	QuoteRendererVersion050 = "quote-text/0.5.0"
+	QuoteRendererVersion060 = "quote-text/0.6.0"
 	QuoteSectionLegalTerms  = "legal_terms"
 	OrderRendererVersion    = "order-text/0.1.0"
 	// OrderRendererVersion020 is order-text/0.1.0 with one more section, bank, that says where to pay: the
 	// template's receiving account in the order's currency (BankAccounts).
 	OrderRendererVersion020 = "order-text/0.2.0"
+	// OrderRendererVersion030 has the sections of order-text/0.2.0, in the words a customer reads (as
+	// QuoteRendererVersion050); which revision of the account it prints is in the document's record.
+	OrderRendererVersion030 = "order-text/0.3.0"
 
 	// Document kinds of an order document template.
 	OrderDocumentSalesContract   = "sales_contract"
@@ -81,7 +89,11 @@ const (
 	// ShipmentRendererVersion020 is shipment-text/0.1.0 with the section bank of OrderRendererVersion020, for
 	// a commercial invoice only: a packing list asks for no money.
 	ShipmentRendererVersion020 = "shipment-text/0.2.0"
-	// DocumentSectionBank is the section of the two renderers 0.2.0 that prints where to pay.
+	// ShipmentRendererVersion030 prints both kinds in the words a customer reads, in en and zh-CN (as
+	// OrderRendererVersion030): a commercial invoice with the section bank, a packing list without.
+	ShipmentRendererVersion030 = "shipment-text/0.3.0"
+	// DocumentSectionBank is the section that prints where to pay: of order-text and of a commercial invoice's
+	// shipment-text, from 0.2.0.
 	DocumentSectionBank = "bank"
 	// Document kinds of a shipment document template. A commercial invoice is numbered as an
 	// invoice (DocumentTypeInvoice), a packing list as a packing list (DocumentTypePackingList).
@@ -203,17 +215,17 @@ var AmountFormat = kernel.DecimalFormat{IntDigits: kernel.MaxMinorDigits - 4, Sc
 // TemplateFields returns the fields a plain-text document template may name.
 func TemplateFields() []string { return slices.Clone(templateFields) }
 
-// QuoteSections returns the ten sections of a quote document template of quote-text/0.1.0 and 0.3.0.
+// QuoteSections returns the ten sections of a quote document template of quote-text/0.1.0, 0.3.0 and 0.5.0.
 func QuoteSections() []string { return slices.Clone(quoteSections) }
 
 // QuoteSectionsFor returns the sections a quote document template of renderer version lists: the
-// ten of quote-text/0.1.0 and 0.3.0, and those and legal_terms for quote-text/0.2.0 and 0.4.0; nil
-// for another version.
+// ten of quote-text/0.1.0, 0.3.0 and 0.5.0, and those and legal_terms for quote-text/0.2.0, 0.4.0 and
+// 0.6.0; nil for another version.
 func QuoteSectionsFor(version string) []string {
 	switch version {
-	case QuoteRendererVersion, QuoteRendererVersion030:
+	case QuoteRendererVersion, QuoteRendererVersion030, QuoteRendererVersion050:
 		return QuoteSections()
-	case QuoteRendererVersion020, QuoteRendererVersion040:
+	case QuoteRendererVersion020, QuoteRendererVersion040, QuoteRendererVersion060:
 		return append(QuoteSections(), QuoteSectionLegalTerms)
 	}
 	return nil
@@ -228,7 +240,7 @@ func OrderDocumentSections(kind string) (required, optional []string) {
 }
 
 // OrderDocumentSectionsFor returns the sections of a template of renderer version and document kind kind:
-// those of OrderDocumentSections, and for order-text/0.2.0 the required section bank besides (nil for an
+// those of OrderDocumentSections, and from order-text/0.2.0 the required section bank besides (nil for an
 // unknown version or kind).
 func OrderDocumentSectionsFor(version, kind string) (required, optional []string) {
 	required = slices.Clone(orderRequired[kind])
@@ -236,7 +248,7 @@ func OrderDocumentSectionsFor(version, kind string) (required, optional []string
 	case required == nil:
 	case version == OrderRendererVersion:
 		return required, slices.Clone(orderOptional[kind])
-	case version == OrderRendererVersion020:
+	case version == OrderRendererVersion020 || version == OrderRendererVersion030:
 		return append(required, DocumentSectionBank), slices.Clone(orderOptional[kind])
 	}
 	return nil, nil
@@ -249,15 +261,15 @@ func ShipmentDocumentSections(kind string) (required, optional []string) {
 }
 
 // ShipmentDocumentSectionsFor returns the sections of a template of renderer version and document kind
-// kind: those of ShipmentDocumentSections, and for a commercial invoice of shipment-text/0.2.0 the required
-// section bank besides (nil for an unknown version or kind, and for a packing list of 0.2.0).
+// kind: those of ShipmentDocumentSections, and for a commercial invoice from shipment-text/0.2.0 the
+// required section bank besides (nil for an unknown version or kind, and for a packing list of 0.2.0).
 func ShipmentDocumentSectionsFor(version, kind string) (required, optional []string) {
 	required = slices.Clone(shipmentRequired[kind])
 	switch {
 	case required == nil:
-	case version == ShipmentRendererVersion:
+	case version == ShipmentRendererVersion || version == ShipmentRendererVersion030 && kind == ShipmentDocumentPackingList:
 		return required, slices.Clone(shipmentOptional[kind])
-	case version == ShipmentRendererVersion020 && kind == ShipmentDocumentCommercialInvoice:
+	case (version == ShipmentRendererVersion020 || version == ShipmentRendererVersion030) && kind == ShipmentDocumentCommercialInvoice:
 		return append(required, DocumentSectionBank), slices.Clone(shipmentOptional[kind])
 	}
 	return nil, nil
@@ -622,7 +634,7 @@ type DocumentTemplate struct {
 type QuoteDocumentTemplate struct {
 	Name            string
 	Language        string   `enum:"zh-CN,en"`
-	RendererVersion string   `enum:"quote-text/0.1.0,quote-text/0.2.0,quote-text/0.3.0,quote-text/0.4.0"` // 0.3.0 and 0.4.0 print amounts in the currency's units; 0.2.0 and 0.4.0 are for quotes with legal terms
+	RendererVersion string   `enum:"quote-text/0.1.0,quote-text/0.2.0,quote-text/0.3.0,quote-text/0.4.0,quote-text/0.5.0,quote-text/0.6.0"` // from 0.5.0 in the words a customer reads; 0.3.0 and 0.4.0 print amounts in the currency's units; 0.2.0, 0.4.0 and 0.6.0 are for quotes with legal terms
 	Title           string   // 1–2000 characters
 	Sections        []string `enum:"issuer,recipient,identity,lines,totals,terms,delivery,payments,validity,notes,legal_terms"` // QuoteSectionsFor(RendererVersion), each once, in rendering order
 	FooterNote      string   // 0–5000 characters
@@ -633,7 +645,7 @@ type QuoteDocumentTemplate struct {
 // order of its sections (the kind's required ones once each, its optional ones at most once), the
 // numbered clauses its clauses section prints, and a footer note.
 //
-// A template of order-text/0.2.0 lists the section bank besides and names in BankAccounts the company's
+// A template from order-text/0.2.0 lists the section bank besides and names in BankAccounts the company's
 // receiving accounts it prints there, by ID, one per currency: a document prints the one in the order's
 // currency as it is in force when the document is prepared (ReceivingAccount). Each is an account of the
 // company for receipts (or both) that states its holder's name and its BIC. A template of 0.1.0 has
@@ -642,12 +654,12 @@ type OrderDocumentTemplate struct {
 	Name            string
 	DocumentKind    string   `enum:"sales_contract,proforma_invoice"`
 	Language        string   `enum:"zh-CN,en"`
-	RendererVersion string   `enum:"order-text/0.1.0,order-text/0.2.0"` // 0.2.0 says where to pay
+	RendererVersion string   `enum:"order-text/0.1.0,order-text/0.2.0,order-text/0.3.0"` // from 0.2.0 it says where to pay; 0.3.0 in the words a customer reads
 	Title           string   // 1–2000 characters
 	Sections        []string `enum:"seller,buyer,identity,lines,totals,terms,delivery,payments,clauses,signatures,notes,law,bank"` // OrderDocumentSectionsFor the version and kind, in rendering order
 	Clauses         []string // 1–50 clauses of 1–2000 characters when the template lists clauses; none otherwise
 	FooterNote      string   // 0–5000 characters
-	BankAccounts    []string `json:",omitempty"` // 0.2.0: 1–10 bank_account IDs, one per currency; 0.1.0: none
+	BankAccounts    []string `json:",omitempty"` // exactly with the section bank: 1–10 bank_account IDs, one per currency
 }
 
 // ShipmentDocumentTemplate is the layout of a shipment document — a commercial invoice (CI) or a
@@ -656,19 +668,19 @@ type OrderDocumentTemplate struct {
 // its optional ones at most once), the numbered clauses (declarations) its clauses section prints,
 // and a footer note. It has no references of its own: the command that renders names the number
 // sequence (document type invoice for a CI, packing_list for a PL). A bilingual set is one template
-// per language (CN-AT17). A commercial invoice's template of shipment-text/0.2.0 lists the section bank
-// and names BankAccounts as an OrderDocumentTemplate of order-text/0.2.0 does; the templates of its
+// per language (CN-AT17). A commercial invoice's template from shipment-text/0.2.0 lists the section bank
+// and names BankAccounts as an OrderDocumentTemplate from order-text/0.2.0 does; the templates of its
 // languages name the same account of a currency.
 type ShipmentDocumentTemplate struct {
 	Name            string
 	DocumentKind    string   `enum:"commercial_invoice,packing_list"`
 	Language        string   `enum:"zh-CN,en"`
-	RendererVersion string   `enum:"shipment-text/0.1.0,shipment-text/0.2.0"` // 0.2.0, a commercial invoice's, says where to pay
+	RendererVersion string   `enum:"shipment-text/0.1.0,shipment-text/0.2.0,shipment-text/0.3.0"` // a commercial invoice's says where to pay from 0.2.0, which a packing list has none of; 0.3.0 in the words a customer reads
 	Title           string   // 1–2000 characters
 	Sections        []string `enum:"seller,buyer,consignee,notify,identity,shipment,lines,packages,totals,terms,marks,clauses,signatures,notes,bank"` // ShipmentDocumentSectionsFor the version and kind, in rendering order
 	Clauses         []string // 1–50 clauses of 1–2000 characters when the template lists clauses; none otherwise
 	FooterNote      string   // 0–5000 characters
-	BankAccounts    []string `json:",omitempty"` // 0.2.0: 1–10 bank_account IDs, one per currency; 0.1.0: none
+	BankAccounts    []string `json:",omitempty"` // exactly with the section bank: 1–10 bank_account IDs, one per currency
 }
 
 // CreditPolicy is how customer credit is limited (ADR-BR-016, STL-INV-004, STL-INV-005): the default

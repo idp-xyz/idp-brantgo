@@ -32,6 +32,28 @@ type Facts struct {
 	// Bank is the company's account the customer pays to (POL ReceivingAccount v1), for a document that
 	// prints one (PrintsAccount); nil otherwise.
 	Bank *BankAccount
+	// The rest is what order-text/0.3.0 prints besides, and no other. Contract is the order's sales contract as
+	// a customer knows it, for the proforma invoice; CustomerOrder the number of the customer's own order, as
+	// their acceptance states it; Amendment what made the revision, when an amendment did; Fees name the
+	// charges' fee categories (POL fee_category).
+	Contract      Paper
+	CustomerOrder string
+	Amendment     Amendment
+	Fees          map[quote.Ref]string
+}
+
+// Paper is what a customer knows a document by: its number ("" for none) and the day it prints ("" when it
+// was not rendered).
+type Paper struct {
+	Number string
+	Day    string
+}
+
+// Amendment is an applied order amendment: its formal number ("" when it was applied before amendments had
+// one) and the instant it was applied.
+type Amendment struct {
+	Number string
+	At     time.Time
 }
 
 // Party is a party at a confirmed revision and its name.
@@ -67,10 +89,12 @@ type TradeTerms struct {
 	NamedPlace         string
 }
 
-// Sequence is a POL number_sequence revision and its document type.
+// Sequence is a POL number_sequence revision, its document type and the time zone it counts its years in,
+// which is the zone the days of order-text/0.3.0 are counted in.
 type Sequence struct {
 	Ref          quote.Ref
 	DocumentType string
+	TimeZone     string
 }
 
 // sheet is an order document as it is printed: every value in its printed form.
@@ -91,6 +115,10 @@ type sheet struct {
 	payments                             []string
 	clauses, legal, bank                 []string
 	note                                 string
+	// day and words are the document's day and its sections, printed but for the number, in order-text/0.3.0
+	// (words.go); "" and nil in the others.
+	day   string
+	words map[string][]string
 }
 
 // text renders s with t: the title, a blank line, the sections in t's order separated by blank
@@ -99,17 +127,29 @@ func text(t Template, s sheet) []byte {
 	var b strings.Builder
 	b.WriteString(t.Title)
 	b.WriteString("\n\n")
-	for i, name := range t.Sections {
-		if i > 0 {
+	first := true
+	for _, name := range t.Sections {
+		if s.words != nil && len(s.words[name]) == 0 {
+			continue // a template without a footer note
+		}
+		if !first {
 			b.WriteString("\n\n")
 		}
 		b.WriteString(block(s, name))
+		first = false
 	}
 	b.WriteString("\n")
 	return []byte(b.String())
 }
 
 func block(s sheet, name string) string {
+	if s.words != nil {
+		lines := s.words[name]
+		if name == SectionIdentity {
+			lines = append([]string{"Number: " + s.number}, lines...)
+		}
+		return strings.Join(lines, "\n")
+	}
 	switch name {
 	case SectionSeller:
 		return "Seller: " + s.sellerName + "\n" + s.sellerAddress + "\nRegistration: " + s.sellerReg + " | Country: " + s.sellerCountry
@@ -286,8 +326,13 @@ func compose(r *orderrev.Revision, t Template, f Facts, at time.Time) (sheet, er
 			return sheet{}, err
 		}
 	}
-	if t.RendererVersion == RendererVersion020 {
+	if saysWhereToPay(t.RendererVersion) {
 		if s.bank, err = bankLines(r, t, f.Bank); err != nil {
+			return sheet{}, err
+		}
+	}
+	if t.RendererVersion == RendererVersion030 {
+		if s.day, s.words, err = words(r, t, f, s, at); err != nil {
 			return sheet{}, err
 		}
 	}

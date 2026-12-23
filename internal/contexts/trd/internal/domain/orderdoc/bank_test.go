@@ -98,7 +98,7 @@ func TestBankSectionRefusals(t *testing.T) {
 		"an account of nobody":      {bank: func(b *BankAccount) *BankAccount { b.HolderName = " "; return b }, want: "REFERENCE_INVALID at /facts/bank"},
 		"the section left out":      {tpl: func(t *Template) { t.Sections = RequiredSections(t.DocumentKind) }, want: "REFERENCE_INVALID at /template/sections/9"},
 		"the section in 0.1.0":      {tpl: func(t *Template) { t.RendererVersion = RendererVersion }, want: "REFERENCE_INVALID at /template/sections/8"},
-		"a renderer nobody has yet": {tpl: func(t *Template) { t.RendererVersion = "order-text/0.3.0" }, want: "DEPENDENCY_NOT_SUPPORTED at /template/renderer_version"},
+		"a renderer nobody has yet": {tpl: func(t *Template) { t.RendererVersion = "order-text/0.4.0" }, want: "DEPENDENCY_NOT_SUPPORTED at /template/renderer_version"},
 	} {
 		tpl, f := paid(invoiceTemplate()), facts(KindProformaInvoice)
 		f.Bank = account()

@@ -1,0 +1,63 @@
+COMMERCIAL INVOICE
+
+Seller: SYNTHETIC Exporter Co., Ltd.
+Synthetic Road 1
+Shanghai
+Registration: SYNTHETIC-NOT-REAL | Country: China
+
+Buyer: Synthetic Buyer GmbH
+Synthetic buyer address
+Hamburg
+
+Consignee: Synthetic Logistics KG
+Synthetic warehouse
+Hamburg port
+
+Notify: Synthetic Buyer GmbH
+Synthetic buyer address
+Hamburg
+
+Number: CI-2026-00001
+Date: 2026-12-19
+Sales contract: SC-2026-00017 of 2026-11-02
+Buyer's order number: PO-7781
+
+Booking: SHA2611001 | Vessel: SYNTHETIC STAR | Voyage: 026E | ETD: 2026-12-20
+Port of loading: CNSHA | Port of discharge: DEHAM
+
+Goods (amounts in USD):
+No. | Item | Description | Quantity | Unit price | Net | Tax | Total
+1 | sku.1 | Cotton shirt, red | 50 PCS | 8.00 | 400.00 | 0.00 | 400.00
+2 | sku.2 | Gift set | 24 SET | 12.50 | 300.00 | 39.00 | 339.00
+
+Quantity: 50 PCS; 24 SET
+Net: USD 700.00
+Tax: USD 39.00
+Total: USD 739.00
+
+Terms: FCA Shanghai, China (Incoterms 2020)
+Payment terms:
+30% on confirmation of the order
+70% within 30 calendar days after shipment
+
+Bank details for payment by bank transfer:
+Beneficiary: SYNTHETIC EXPORTER CO., LTD.
+Bank: SYNTHETIC BANK, SHANGHAI BRANCH
+Bank address: 1 Synthetic Road, Shanghai, China
+SWIFT/BIC: SYNTCNSHXXX
+Account number: TEST 1234 5678 90
+Currency: USD
+Intermediary bank: SYNTHETIC BANK, NEW YORK | SWIFT/BIC: SYNTUS33
+
+Marks:
+SYNTHETIC BUYER
+HAMBURG
+C/NO. 1-7
+
+Clauses:
+1. We certify the goods are of Chinese origin.
+
+Signature:
+Seller: SYNTHETIC Exporter Co., Ltd.
+
+Synthetic data. Not an actual trade. 合成数据。

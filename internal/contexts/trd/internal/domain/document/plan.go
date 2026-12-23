@@ -53,9 +53,9 @@ type Plan struct {
 // (BUSINESS_HASH_MISMATCH), it has a server calculation that fits it (REFERENCE_INVALID, then
 // Calculation.Check), the template is the revision the document names and pins
 // (REFERENCE_INVALID, REFERENCE_STALE), one the renderer supports (Template.Supported) and one
-// that prints the legal terms exactly when the document seals them (quote-text/0.2.0 and 0.4.0;
-// DEPENDENCY_NOT_SUPPORTED for 0.1.0 and 0.3.0 with legal terms, REFERENCE_INVALID for 0.2.0 and
-// 0.4.0 without), the facts are those of the references the document binds, the text is UTF-8
+// that prints the legal terms exactly when the document seals them (quote-text/0.2.0, 0.4.0
+// and 0.6.0; DEPENDENCY_NOT_SUPPORTED for the others with legal terms, REFERENCE_INVALID for these three
+// without), the facts are those of the references the document binds, the text is UTF-8
 // (REFERENCE_INVALID) and the document fits MaxDocumentBytes with the longest number
 // (CALCULATION_LIMIT_EXCEEDED). Nothing is rendered for good yet: the number is still to be issued.
 func Prepare(r Revision, t Template, f Facts) (*Plan, error) {

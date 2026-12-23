@@ -38,6 +38,9 @@ type sheet struct {
 	payments                                 []paymentRow
 	issuedAt, expiresAt, customerNotes       string
 	legal                                    []string // the legal_terms section's lines (quote-text/0.2.0 and 0.4.0)
+	// words are the sections of quote-text/0.5.0 and 0.6.0, printed but for the number (words.go); nil for
+	// every other renderer.
+	words map[string][]string
 }
 
 type lineRow struct {
@@ -58,17 +61,29 @@ func text(t Template, s sheet) []byte {
 	var b strings.Builder
 	b.WriteString(t.Title)
 	b.WriteString("\n\n")
-	for i, name := range t.Sections {
-		if i > 0 {
+	first := true
+	for _, name := range t.Sections {
+		if s.words != nil && len(s.words[name]) == 0 {
+			continue // a quote without notes
+		}
+		if !first {
 			b.WriteString("\n\n")
 		}
 		b.WriteString(block(t, s, name))
+		first = false
 	}
 	b.WriteString("\n")
 	return []byte(b.String())
 }
 
 func block(t Template, s sheet, name string) string {
+	if s.words != nil {
+		lines := s.words[name]
+		if name == "identity" {
+			lines = append([]string{"Number: " + s.number}, lines...)
+		}
+		return strings.Join(lines, "\n")
+	}
 	units := t.inUnits()
 	switch name {
 	case "issuer":
@@ -225,6 +240,11 @@ func compose(c quote.Commercial, hash string, t Template, f Facts) (sheet, error
 	}
 	if t.inUnits() {
 		if err = s.toUnits(); err != nil {
+			return sheet{}, err
+		}
+	}
+	if t.inWords() {
+		if s.words, err = words(c, t, f, s); err != nil {
 			return sheet{}, err
 		}
 	}

@@ -10,9 +10,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipment"
 	"go.idp.xyz/idp-brant/internal/kernel"
+	"go.idp.xyz/idp-brant/internal/kernel/paper"
 )
 
 // Content is what a rendered version states, in no language (INT-05: the explicit snapshot of one
@@ -43,11 +45,25 @@ type Content struct {
 	Booking         *BookingContent  `json:"booking,omitempty"`
 	Terms           *TermsContent    `json:"terms,omitempty"`    // CI
 	Currency        *CurrencyContent `json:"currency,omitempty"` // CI
-	Bank            *BankContent     `json:"bank,omitempty"`     // CI of shipment-text/0.2.0: where to pay; none when nothing is paid by transfer
+	Bank            *BankContent     `json:"bank,omitempty"`     // CI from shipment-text/0.2.0: where to pay; none when nothing is paid by transfer
 	Lines           []LineContent    `json:"lines"`
 	Packages        []PackageContent `json:"packages,omitempty"`       // PL
 	PackingSource   string           `json:"packing_source,omitempty"` // PL: actual:<seq> or stated
 	Totals          TotalsContent    `json:"totals"`
+	// What shipment-text/0.3.0 prints besides (words.go); absent from a version of an older renderer.
+	Day        string             `json:"document_date,omitempty"` // the day the version prints: Date's in its number sequence's time zone
+	References *ReferencesContent `json:"references,omitempty"`
+}
+
+// ReferencesContent are the numbers and days the customer knows the order by, as TRD's OrderRevisionRef v1
+// states them of the revision the shipment binds; a number that does not exist is absent.
+type ReferencesContent struct {
+	ContractNumber      string `json:"contract_number,omitempty"`
+	ContractDate        string `json:"contract_date,omitempty"`
+	QuotationNumber     string `json:"quotation_number,omitempty"`
+	CustomerOrderNumber string `json:"customer_order_number,omitempty"`
+	OriginalNumber      string `json:"original_number,omitempty"` // an opening order: the order it is the remainder of
+	OriginalDate        string `json:"original_date,omitempty"`
 }
 
 // OrderContent is the order the shipment binds.
@@ -94,10 +110,15 @@ type TermsContent struct {
 	Edition       string         `json:"edition"`
 	NamedPlace    string         `json:"named_place"`
 	Payments      []StageContent `json:"payments"`
+	// PlaceName is the named place as POL's trade_terms revision words it, and OriginalShares says that the
+	// stages' percentages are those of the order an opening order is the remainder of (shipment-text/0.3.0).
+	PlaceName      string `json:"place_name,omitempty"`
+	OriginalShares bool   `json:"original_shares,omitempty"`
 }
 
 // StageContent is one payment stage; Instrument is what the customer pays it by when it is not a
-// remittance (S8-01), omitted otherwise.
+// remittance (S8-01), omitted otherwise. Settled says that nothing is open of the stage of an opening order
+// (shipment-text/0.3.0).
 type StageContent struct {
 	StageID    string `json:"stage_id"`
 	Percent    string `json:"percent"`
@@ -105,6 +126,7 @@ type StageContent struct {
 	Days       int    `json:"days"`
 	DayBasis   string `json:"day_basis"`
 	Instrument string `json:"instrument,omitempty"`
+	Settled    bool   `json:"settled,omitempty"`
 }
 
 // CurrencyContent is the order currency: its code (the POL currency's ID), revision and minor units.
@@ -250,11 +272,13 @@ type Seller struct {
 	Address        string
 }
 
-// Sequence is a POL number_sequence revision with its content hash and document type.
+// Sequence is a POL number_sequence revision with its content hash, its document type and the time zone it
+// counts its years in.
 type Sequence struct {
 	Ref          Ref
 	Hash         string
 	DocumentType string
+	TimeZone     string
 }
 
 // Currency is the order currency's POL revision and its minor units.
@@ -273,7 +297,8 @@ type Address struct {
 	Text          string
 }
 
-// Stage is a payment stage of the order's current revision.
+// Stage is a payment stage of the order's current revision; Settled: nothing is open of it (an opening order
+// whose plan was stated stage by stage).
 type Stage struct {
 	StageID    string
 	Percent    string
@@ -281,6 +306,7 @@ type Stage struct {
 	Days       int
 	DayBasis   string
 	Instrument string
+	Settled    bool
 }
 
 // OrderFacts is what TRD shows of the order revision the shipment binds (OrderRevisionRef v1,
@@ -296,6 +322,11 @@ type OrderFacts struct {
 	Notify     *Address
 	Lines      map[string]LinePrice
 	NetMinor   string // the revision's net total, minor units of the order currency
+	// PlaceName is the named place as POL's trade terms word it, References what the customer knows the order
+	// by, and OriginalShares whether the stages' percentages are those of an original order.
+	PlaceName      string
+	References     ReferencesContent
+	OriginalShares bool
 }
 
 // LinePrice is an order line's price as the bound revision states it: the unit price, its price
@@ -510,7 +541,8 @@ func Numbered(req Request) bool { return CheckLayout(req) == nil }
 
 // CheckLayout refuses templates that are not of the kind, of another renderer version or language,
 // of two renderer versions (one language would say where to pay and the other not) or two of one
-// language, a number sequence of another document type and a seller without a legal name and address.
+// language, a number sequence of another document type and a seller without a legal name and address, and
+// for shipment-text/0.3.0 a sequence without a time zone.
 // The command checks it before it has POL issue a number.
 func CheckLayout(req Request) error {
 	seen := map[string]bool{}
@@ -519,8 +551,9 @@ func CheckLayout(req Request) error {
 		switch {
 		case t.Ref.Kind != KindShipmentDocumentTemplate || t.DocumentKind != req.Kind:
 			return Reject(kernel.CodeReferenceInvalid, at, "The template lays out a "+t.DocumentKind+", not a "+req.Kind)
-		case t.RendererVersion != RendererVersion && (t.RendererVersion != RendererVersion020 || req.Kind != KindCommercialInvoice):
-			return Reject(CodeDependencyNotSupported, at, "Only the renderers shipment-text/0.1.0 and, for a commercial invoice, 0.2.0 are supported")
+		case t.RendererVersion != RendererVersion && t.RendererVersion != RendererVersion030 &&
+			(t.RendererVersion != RendererVersion020 || req.Kind != KindCommercialInvoice):
+			return Reject(CodeDependencyNotSupported, at, "Only the renderers shipment-text/0.1.0, 0.3.0 and, for a commercial invoice, 0.2.0 are supported")
 		case t.RendererVersion != req.Templates[0].RendererVersion:
 			return Reject(kernel.CodeReferenceInvalid, at, "The templates of a document's languages are of one renderer version")
 		case t.Language != LanguageEn && t.Language != LanguageZhCN:
@@ -538,6 +571,11 @@ func CheckLayout(req Request) error {
 	if req.Sequence == nil || req.Sequence.Ref.Kind != KindNumberSequence || req.Sequence.DocumentType != DocumentType(req.Kind) {
 		return Reject(kernel.CodeReferenceInvalid, "/args/sequence_ref", "A "+req.Kind+" is numbered from a sequence of document type "+
 			DocumentType(req.Kind))
+	}
+	if InWords(req) {
+		if _, err := paper.Day(time.Unix(0, 0), req.Sequence.TimeZone); err != nil {
+			return Reject(kernel.CodeReferenceInvalid, "/args/sequence_ref", "The number sequence counts its days in a named time zone")
+		}
 	}
 	if req.Seller == nil || req.Seller.Ref.Kind != KindCompanyProfile || strings.TrimSpace(req.Seller.LegalName) == "" ||
 		strings.TrimSpace(req.Seller.Address) == "" {
@@ -580,9 +618,22 @@ func compose(s *Set, d *Document, req Request, f Facts, up Upstream) (*Content, 
 	if err != nil {
 		return nil, err
 	}
+	if InWords(req) {
+		if c.Day, err = paper.Day(d.Prepared.At, req.Sequence.TimeZone); err != nil {
+			return nil, Reject(kernel.CodeReferenceInvalid, "/args/sequence_ref", "The number sequence counts its days in a named time zone")
+		}
+		refs := o.References
+		c.References = &refs
+	}
 	if req.Kind == KindCommercialInvoice {
 		if err = invoice(c, sh, o, f.Prices, up.Currency, names); err == nil {
 			c.Bank, err = PayTo(req, up)
+		}
+		if err == nil && InWords(req) {
+			c.Terms.PlaceName, c.Terms.OriginalShares = o.PlaceName, o.OriginalShares
+			for i, st := range o.Stages {
+				c.Terms.Payments[i].Settled = st.Settled
+			}
 		}
 		return c, err
 	}
@@ -689,6 +740,7 @@ func invoice(c *Content, sh *shipment.Shipment, o *OrderFacts, prices map[string
 		return Reject(kernel.CodeReferenceInvalid, "/args/shipment_id", "The order states no Incoterm")
 	}
 	for _, st := range o.Stages {
+		st.Settled = false // shipment-text/0.3.0 alone says so (compose)
 		c.Terms.Payments = append(c.Terms.Payments, StageContent(st))
 	}
 	total := shipment.Amounts{}

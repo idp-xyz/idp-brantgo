@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/domain/orderdoc"
+	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/domain/orderrev"
 	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/domain/quote"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -60,6 +61,30 @@ func (o *Order) Document(rev int64, kind string) *Document {
 		}
 	}
 	return nil
+}
+
+// ContractPaper is what a customer knows the contract of order revision rev by: the order's own number and
+// the day its newest sales contract up to that revision prints; no day while there is none, and no number
+// before the order has one.
+func (o *Order) ContractPaper(rev int64) orderdoc.Paper {
+	p := orderdoc.Paper{Number: o.Number}
+	newest := int64(0)
+	for _, d := range o.Documents {
+		if b := d.Binding; b.DocumentKind == orderdoc.KindSalesContract && b.OrderRevision <= rev && b.OrderRevision > newest {
+			newest, p = b.OrderRevision, b.Printed()
+		}
+	}
+	return p
+}
+
+// AmendmentOf is the amendment that made revision r, as a document names it; zero for a revision none made.
+func (o *Order) AmendmentOf(r *orderrev.Revision) orderdoc.Amendment {
+	if r.Amendment != nil {
+		if a := o.Amendment(r.Amendment.ID); a != nil && a.Applied != nil {
+			return orderdoc.Amendment{Number: a.Number, At: a.Applied.Act.At}
+		}
+	}
+	return orderdoc.Amendment{}
 }
 
 // Generation is what order.document.generate brings once its transaction holds the order: the

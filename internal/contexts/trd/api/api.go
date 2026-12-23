@@ -43,7 +43,7 @@
 // law, configured by the tenant). The freeze binds them like every POL revision and seals their
 // content into the commercial document (member legal_terms: source, governing_law, cisg,
 // dispute_resolution, and formation {rule, basis}); the formal document prints them (renderer
-// quote-text/0.4.0 or 0.2.0, one of which a quote with legal terms needs: DEPENDENCY_NOT_SUPPORTED at
+// quote-text/0.6.0, 0.4.0 or 0.2.0, one of which a quote with legal terms needs: DEPENDENCY_NOT_SUPPORTED at
 // document_template_ref otherwise). The contract forms by the rule the terms imply: arrival under
 // the CISG (Art. 18(2), 23) and under PRC law (Civil Code Art. 137, 483, 484), the only rule Brant
 // implements; terms under another law without the CISG, or stating another rule, are refused at the

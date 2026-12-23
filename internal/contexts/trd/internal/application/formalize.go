@@ -323,8 +323,8 @@ func (fx salesFX) check(at time.Time) error {
 // documentFacts reads, before the transaction, what the formal document of commercial document c
 // prints: from PTY the customer's name at the bound party revision and the contact's at the bound
 // row version (audited reads, pty.read), from CAT each SKU's name at the bound specification
-// revision (audited, cat.read), from POL the template, the currency and the trade terms at instant
-// at; and, for a revision with a sales exchange rate, the rate's observation instant and the pricing
+// revision (audited, cat.read), from POL the template, the currency, the trade terms, the number
+// sequence and the charges' fee categories at instant at; and, for a revision with a sales exchange rate, the rate's observation instant and the pricing
 // policy's maximum age into fx. Unknown or hidden records are REFERENCE_INVALID, a contact moved on
 // REFERENCE_STALE, at the commercial document's path.
 func (s Service) documentFacts(ctx context.Context, c quote.Commercial, fx *salesFX, at time.Time) (document.Template, document.Facts, error) {
@@ -367,7 +367,10 @@ func (s Service) documentFacts(ctx context.Context, c quote.Commercial, fx *sale
 		}
 		f.Items[l.Sku] = document.Item{Name: sku.Revisions[i].Name, Specification: fmt.Sprintf("%s r%d", l.Sku.SkuID, l.Sku.SpecRevision)}
 	}
-	refs := []quote.Ref{d.DocumentTemplate, d.Currency, d.TradeTerms}
+	refs := []quote.Ref{d.DocumentTemplate, d.Currency, d.TradeTerms, d.Sequence}
+	for _, x := range d.Charges {
+		refs = append(refs, x.FeeCategory)
+	}
 	if d.SalesFX != nil {
 		refs = append(refs, *d.SalesFX, d.PricingPolicy)
 	}
@@ -400,6 +403,17 @@ func (s Service) documentFacts(ctx context.Context, c quote.Commercial, fx *sale
 	tt := rc.Data.TradeTerms
 	f.TradeTerms = document.TradeTerms{Ref: d.TradeTerms, ContentHash: rc.ContentHash, Incoterm: tt.Incoterm, Edition: tt.Edition,
 		ResponsibilityNote: tt.ResponsibilityNote, NamedPlace: tt.NamedPlace}
+	if rc = data(d.Sequence); rc.Data.NumberSequence == nil {
+		return t, f, unknown("/data/sequence_ref")
+	}
+	f.Sequence = document.Sequence{Ref: d.Sequence, ContentHash: rc.ContentHash, TimeZone: rc.Data.NumberSequence.TimeZone}
+	f.Fees = map[quote.Ref]document.Fee{}
+	for i, x := range d.Charges {
+		if rc = data(x.FeeCategory); rc.Data.FeeCategory == nil {
+			return t, f, unknown(fmt.Sprintf("/data/charges/%d/fee_category_ref", i))
+		}
+		f.Fees[x.FeeCategory] = document.Fee{ContentHash: rc.ContentHash, Name: rc.Data.FeeCategory.Name}
+	}
 	if d.SalesFX != nil {
 		rate, policy := data(*d.SalesFX).Data.FXRate, data(d.PricingPolicy).Data.PricingPolicy
 		switch {

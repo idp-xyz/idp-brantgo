@@ -1,0 +1,63 @@
+商业发票
+
+卖方：SYNTHETIC Exporter Co., Ltd.
+Synthetic Road 1
+Shanghai
+注册号：SYNTHETIC-NOT-REAL | 国家：中国
+
+买方：Synthetic Buyer GmbH
+Synthetic buyer address
+Hamburg
+
+收货人：Synthetic Logistics KG
+Synthetic warehouse
+Hamburg port
+
+通知方：Synthetic Buyer GmbH
+Synthetic buyer address
+Hamburg
+
+编号：CI-2026-00001
+日期：2026-12-19
+销售合同：SC-2026-00017（2026-11-02）
+买方订单号：PO-7781
+
+订舱号：SHA2611001 | 船名：SYNTHETIC STAR | 航次：026E | 预计开航：2026-12-20
+装运港：CNSHA | 目的港：DEHAM
+
+货物（金额币种 USD）：
+序号 | 货号 | 品名 | 数量 | 单价 | 净额 | 税额 | 合计
+1 | sku.1 | 红色棉质衬衫 | 50 PCS | 8.00 | 400.00 | 0.00 | 400.00
+2 | sku.2 | 礼品套装 | 24 SET | 12.50 | 300.00 | 39.00 | 339.00
+
+数量：50 PCS；24 SET
+净额：USD 700.00
+税额：USD 39.00
+合计：USD 739.00
+
+贸易术语：FCA Shanghai, China (Incoterms 2020)
+付款条件：
+30% 订单确认时
+70% 出运后 30 个日历日内
+
+汇款收款账户：
+收款人：SYNTHETIC EXPORTER CO., LTD.
+开户行：SYNTHETIC BANK, SHANGHAI BRANCH
+开户行地址：1 Synthetic Road, Shanghai, China
+SWIFT/BIC：SYNTCNSHXXX
+账号：TEST 1234 5678 90
+币种：USD
+中间行：SYNTHETIC BANK, NEW YORK | SWIFT/BIC：SYNTUS33
+
+唛头：
+SYNTHETIC BUYER
+HAMBURG
+C/NO. 1-7
+
+条款：
+1. 兹证明货物原产于中国。
+
+签署：
+卖方：SYNTHETIC Exporter Co., Ltd.
+
+Synthetic data. Not an actual trade. 合成数据。

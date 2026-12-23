@@ -183,6 +183,8 @@ func facts() Facts {
 		Currency: Currency{Ref: usd, ContentHash: hashOf("usd"), MinorUnits: 2},
 		TradeTerms: TradeTerms{Ref: trade, ContentHash: hashOf("trade"), Incoterm: "FCA", Edition: "2020",
 			ResponsibilityNote: "Synthetic negotiated terms; not legal guidance", NamedPlace: "合成地点"},
+		Sequence: Sequence{Ref: sequence, ContentHash: hashOf("sequence"), TimeZone: "Asia/Shanghai"},
+		Fees:     map[quote.Ref]Fee{freight: {ContentHash: hashOf("freight"), Name: "Ocean freight"}},
 	}
 }
 

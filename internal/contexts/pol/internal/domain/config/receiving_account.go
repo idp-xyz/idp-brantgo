@@ -8,7 +8,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
-// The receiving accounts of a document template (order-text/0.2.0, shipment-text/0.2.0): the
+// The receiving accounts of a document template (order-text and shipment-text from 0.2.0): the
 // company's accounts its section bank prints, one per currency. They are judged when the template is
 // saved and published (checkReceiving), and the one in a document's currency again when the document
 // is prepared (Receiving), because an account is named by ID and has revisions of its own.

@@ -90,7 +90,7 @@ func valid() map[string]ConfigData {
 // WBS S3-17 (G0 F-02): legal terms name a jurisdiction whose law governs, whether the CISG applies,
 // the formation rule and either arbitration (institution, seat, language) or litigation (court); a
 // company profile may name its default legal terms by exact revision; a quote template of
-// quote-text/0.2.0 or 0.4.0 lists the legal_terms section besides the ten.
+// quote-text/0.2.0, 0.4.0 or 0.6.0 lists the legal_terms section besides the ten.
 func TestLegalTermsContract(t *testing.T) {
 	court := func(d *ConfigData) {
 		d.LegalTerms.DisputeResolution = DisputeResolution{Method: DisputeLitigation, Court: "Shanghai International Commercial Court"}
@@ -148,7 +148,14 @@ func TestLegalTermsContract(t *testing.T) {
 			d.QuoteDocumentTemplate.RendererVersion = QuoteRendererVersion040
 			d.QuoteDocumentTemplate.Sections = QuoteSectionsFor(QuoteRendererVersion040)
 		}, "OK"},
-		{KindQuoteDocumentTemplate, func(d *ConfigData) { d.QuoteDocumentTemplate.RendererVersion = "quote-text/0.5.0" },
+		{KindQuoteDocumentTemplate, func(d *ConfigData) { d.QuoteDocumentTemplate.RendererVersion = QuoteRendererVersion050 }, "OK"},
+		{KindQuoteDocumentTemplate, func(d *ConfigData) { d.QuoteDocumentTemplate.RendererVersion = QuoteRendererVersion060 },
+			"SCHEMA_INVALID /args/data/sections"},
+		{KindQuoteDocumentTemplate, func(d *ConfigData) {
+			d.QuoteDocumentTemplate.RendererVersion = QuoteRendererVersion060
+			d.QuoteDocumentTemplate.Sections = QuoteSectionsFor(QuoteRendererVersion060)
+		}, "OK"},
+		{KindQuoteDocumentTemplate, func(d *ConfigData) { d.QuoteDocumentTemplate.RendererVersion = "quote-text/0.7.0" },
 			"SCHEMA_INVALID /args/data/renderer_version"},
 	} {
 		d := valid()[c.kind]
@@ -235,15 +242,15 @@ func TestConfigDataStatesItsClosedSets(t *testing.T) {
 		{DocumentTemplate{}, "FieldNames", templateFields},
 		{QuoteDocumentTemplate{}, "Language", languages},
 		{QuoteDocumentTemplate{}, "RendererVersion", []string{QuoteRendererVersion, QuoteRendererVersion020, QuoteRendererVersion030,
-			QuoteRendererVersion040}},
+			QuoteRendererVersion040, QuoteRendererVersion050, QuoteRendererVersion060}},
 		{QuoteDocumentTemplate{}, "Sections", QuoteSectionsFor(QuoteRendererVersion020)},
 		{OrderDocumentTemplate{}, "DocumentKind", []string{OrderDocumentSalesContract, OrderDocumentProformaInvoice}},
 		{OrderDocumentTemplate{}, "Language", languages},
-		{OrderDocumentTemplate{}, "RendererVersion", []string{OrderRendererVersion, OrderRendererVersion020}},
+		{OrderDocumentTemplate{}, "RendererVersion", []string{OrderRendererVersion, OrderRendererVersion020, OrderRendererVersion030}},
 		{OrderDocumentTemplate{}, "Sections", append(order, DocumentSectionBank)},
 		{ShipmentDocumentTemplate{}, "DocumentKind", []string{ShipmentDocumentCommercialInvoice, ShipmentDocumentPackingList}},
 		{ShipmentDocumentTemplate{}, "Language", languages},
-		{ShipmentDocumentTemplate{}, "RendererVersion", []string{ShipmentRendererVersion, ShipmentRendererVersion020}},
+		{ShipmentDocumentTemplate{}, "RendererVersion", []string{ShipmentRendererVersion, ShipmentRendererVersion020, ShipmentRendererVersion030}},
 		{ShipmentDocumentTemplate{}, "Sections", append(shipment, DocumentSectionBank)},
 		{CreditPolicy{}, "LimitSources", limitSources},
 		{ExportTaxPolicy{}, "RefundMethod", refundMethods},

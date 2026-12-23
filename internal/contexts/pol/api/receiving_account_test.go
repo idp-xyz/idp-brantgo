@@ -82,16 +82,24 @@ func TestTemplatesThatPrintBankAccounts(t *testing.T) {
 	check("SCHEMA_INVALID /args/data/bank_accounts")(order(func(x *OrderDocumentTemplate) { // the accounts of a template that prints none
 		x.RendererVersion, x.Sections = OrderRendererVersion, x.Sections[:len(x.Sections)-1]
 	}))
-	check("SCHEMA_INVALID /args/data/renderer_version")(order(func(x *OrderDocumentTemplate) { x.RendererVersion = "order-text/0.3.0" }))
+	check("SCHEMA_INVALID /args/data/renderer_version")(order(func(x *OrderDocumentTemplate) { x.RendererVersion = "order-text/0.4.0" }))
 	check("SCHEMA_INVALID /args/data/renderer_version")(invoice(func(x *ShipmentDocumentTemplate) { x.DocumentKind = ShipmentDocumentPackingList }))
 	check("SCHEMA_INVALID /args/data/document_kind")(invoice(func(x *ShipmentDocumentTemplate) { x.DocumentKind = "bill_of_lading" }))
 
-	need, may := ShipmentDocumentSectionsFor(ShipmentRendererVersion020, ShipmentDocumentCommercialInvoice)
+	// From 0.3.0 a packing list has a version of its own, without the bank.
+	check("OK")(order(func(x *OrderDocumentTemplate) { x.RendererVersion = OrderRendererVersion030 }))
+	check("OK")(invoice(func(x *ShipmentDocumentTemplate) { x.RendererVersion = ShipmentRendererVersion030 }))
+	need, may := ShipmentDocumentSectionsFor(ShipmentRendererVersion030, ShipmentDocumentPackingList)
+	if old, oldMay := ShipmentDocumentSections(ShipmentDocumentPackingList); !slices.Equal(need, old) || !slices.Equal(may, oldMay) {
+		t.Fatal(need, may)
+	}
+
+	need, may = ShipmentDocumentSectionsFor(ShipmentRendererVersion020, ShipmentDocumentCommercialInvoice)
 	old, oldMay := ShipmentDocumentSections(ShipmentDocumentCommercialInvoice)
 	if !slices.Equal(need, append(old, DocumentSectionBank)) || !slices.Equal(may, oldMay) {
 		t.Fatal(need, may)
 	}
-	if need, _ = OrderDocumentSectionsFor("order-text/0.3.0", OrderDocumentSalesContract); need != nil {
+	if need, _ = OrderDocumentSectionsFor("order-text/0.4.0", OrderDocumentSalesContract); need != nil {
 		t.Fatal("sections of an unknown renderer")
 	}
 }
