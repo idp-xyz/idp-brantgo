@@ -288,6 +288,19 @@ func TestOpeningOrderNamesEveryProblemAtOnce(t *testing.T) {
 	}
 	t.Logf("problems: %+v", check.Problems)
 
+	// What stands in the way of recording but not of computing leaves the amounts: a contract that is
+	// not registered yet does not keep the person from comparing them with the old system.
+	cmd = q.openingCmd("bad", "SO-9")
+	whole, err := q.c.TRD.CheckOpeningOrder(q.author, cmd)
+	q.must(err)
+	cmd.Evidence = []trdapi.Evidence{{SourceID: "src.not.there", Locator: "p. 1"}}
+	check, err = q.c.TRD.CheckOpeningOrder(q.author, cmd)
+	q.must(err)
+	if check.Recordable || len(check.Problems) != 1 || !strings.HasPrefix(check.Problems[0].Path, "/args/evidence/0") || whole.PayableMinor == "" ||
+		check.PayableMinor != whole.PayableMinor || len(check.Lines) != len(whole.Lines) || len(check.PaymentPlan) != len(whole.PaymentPlan) {
+		t.Fatalf("without the source: %+v, with it: %+v", check, whole)
+	}
+
 	// What breaks the form is said at once too, by the check as a problem.
 	cmd = q.openingCmd("bad", "")
 	cmd.ContractDate, cmd.Lines[0].DiscountRatio = "03.08.2026", "1"

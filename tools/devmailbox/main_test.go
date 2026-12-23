@@ -63,7 +63,13 @@ func TestTheAccountAsTheMailWorkerMeetsIt(t *testing.T) {
 		for end := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 			raws = nil
 			err := reader.Fetch(ctx, mail.Query{Mailbox: mailbox, After: func(uint32) (uint32, error) { return 0, nil }, Since: time.Now().AddDate(0, 0, -2),
-				Limit: 20, MaxBytes: 1 << 20}, func(f mail.Fetched) error { raws = append(raws, string(f.Raw)); return nil })
+				Limit: 20, MaxBytes: 1 << 20}, func(f mail.Fetched) error {
+				if f.UIDValidity <= a.start || a.start == 0 {
+					t.Errorf("mailbox %s states UIDVALIDITY %d: the same after a restart", mailbox, f.UIDValidity)
+				}
+				raws = append(raws, string(f.Raw))
+				return nil
+			})
 			if err != nil {
 				t.Fatal(err)
 			}

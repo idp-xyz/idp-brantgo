@@ -173,12 +173,48 @@ type account struct {
 	mem  *imapmemserver.Server
 	user *imapmemserver.User
 
-	mu      sync.Mutex
+	mu sync.Mutex
+	// start is what this start of the program adds to the UIDVALIDITY of every mailbox: the seconds since
+	// 2026. The mailboxes are in memory and number their letters from 1 again; a client that remembers how
+	// far it read would take the new letters for ones it has.
+	start uint32
+
 	reports int
 }
 
+// generation is a session whose mailboxes state the UIDVALIDITY of this start of the program.
+type generation struct {
+	imapserver.SessionIMAP4rev2
+	start uint32
+}
+
+func (g generation) Select(mailbox string, options *imap.SelectOptions) (*imap.SelectData, error) {
+	d, err := g.SessionIMAP4rev2.Select(mailbox, options)
+	if err == nil {
+		d.UIDValidity += g.start
+	}
+	return d, err
+}
+
+func (g generation) Append(mailbox string, r imap.LiteralReader, options *imap.AppendOptions) (*imap.AppendData, error) {
+	d, err := g.SessionIMAP4rev2.Append(mailbox, r, options)
+	if err == nil {
+		d.UIDValidity += g.start
+	}
+	return d, err
+}
+
+func (g generation) Status(mailbox string, options *imap.StatusOptions) (*imap.StatusData, error) {
+	d, err := g.SessionIMAP4rev2.Status(mailbox, options)
+	if err == nil && options.UIDValidity {
+		d.UIDValidity += g.start
+	}
+	return d, err
+}
+
 func newAccount(address, name, password string) (*account, error) {
-	a := &account{address: address, name: name, password: password, mem: imapmemserver.New(), user: imapmemserver.NewUser(name, password)}
+	a := &account{address: address, name: name, password: password, mem: imapmemserver.New(), user: imapmemserver.NewUser(name, password),
+		start: uint32(time.Since(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)) / time.Second)} //nolint:gosec // fits until 2162
 	a.mem.AddUser(a.user)
 	for _, box := range []string{inbox, sent} {
 		if err := a.user.Create(box, nil); err != nil {
@@ -229,7 +265,7 @@ func (a *account) deliverFiles(dir string, delivered map[string]bool) error {
 func (a *account) imapServer() *imapserver.Server {
 	return imapserver.New(&imapserver.Options{
 		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
-			return a.mem.NewSession(), nil, nil
+			return generation{a.mem.NewSession().(imapserver.SessionIMAP4rev2), a.start}, nil, nil
 		},
 		InsecureAuth: true, // the listener speaks TLS
 		Logger:       log.New(io.Discard, "", 0),

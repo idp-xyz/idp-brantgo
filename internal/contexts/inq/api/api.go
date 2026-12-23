@@ -501,6 +501,7 @@ type Confirmation struct {
 	EvidenceIDs        []string
 	SettledQuestions   []string
 	ConfirmedBy        kernel.ActorRef
+	ConfirmedAt        time.Time
 	AuthorityEpoch     int64
 }
 

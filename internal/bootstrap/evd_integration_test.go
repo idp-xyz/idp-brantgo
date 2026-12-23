@@ -308,6 +308,14 @@ func TestFileSignatureAndBranchingAreExplicit(t *testing.T) {
 	ctx := w.actor("editor", allPermissions...)
 	_, err := w.file(ctx, "pdf", "x.pdf", evdapi.MimePDF, "not a pdf", "")
 	w.want(err, evdapi.CodeFileInvalid)
+	if path(err) != "/args/content_base64" || reason(err) != "the file is not a PDF" {
+		t.Fatalf("%s at %s", reason(err), path(err))
+	}
+	_, err = w.file(ctx, "pdf", "x.txt", evdapi.MimePDF, "%PDF-1.7", "")
+	w.want(err, evdapi.CodeFileInvalid)
+	if path(err) != "/args/file_name" {
+		t.Fatalf("a name that does not fit the type: %s at %s", reason(err), path(err))
+	}
 	_, err = w.file(ctx, "root", "a.txt", evdapi.MimeText, "original", "")
 	w.must(err)
 	_, err = w.file(ctx, "version2", "a.txt", evdapi.MimeText, "original", "root")

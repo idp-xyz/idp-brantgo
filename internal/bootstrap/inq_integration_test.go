@@ -388,7 +388,7 @@ func TestConfirmationSettlesOpenQuestions(t *testing.T) {
 	v, err := w.c.INQ.GetRfq(ctx, "rfq.1")
 	w.must(err)
 	if v.Status != inqapi.StatusReady || len(v.UnresolvedFields) != 0 || !slices.Equal(v.Confirmation.SettledQuestions, cmd.SettledQuestions) ||
-		v.Confirmation.ConfirmedBy.ID != "human.1" {
+		v.Confirmation.ConfirmedBy.ID != "human.1" || v.Confirmation.ConfirmedAt.IsZero() || v.Confirmation.ConfirmedAt.After(time.Now()) {
 		t.Fatalf("%+v %+v", v, v.Confirmation)
 	}
 	cmd.SettledQuestions = nil

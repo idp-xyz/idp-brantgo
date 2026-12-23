@@ -88898,6 +88898,10 @@
                         "authority_epoch": {
                           "type": "integer"
                         },
+                        "confirmed_at": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
                         "confirmed_by": {
                           "additionalProperties": false,
                           "properties": {

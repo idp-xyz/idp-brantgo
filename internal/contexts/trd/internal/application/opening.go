@@ -67,9 +67,11 @@ func openingOrderOf(cmd api.RecordOpeningOrder, sc kernel.Scope) orderrev.Openin
 }
 
 // opened is what a record command was judged to be before its transaction: revision 1 of the order, or
-// the problems that stand in its way, and the document profile.
+// the problems that stand in its way, and the document profile. computed is the revision as far as it
+// could be formed, also when something else stands in the way: a source nobody registered yet.
 type opened struct {
 	revision *orderrev.Revision
+	computed *orderrev.Revision
 	problems []error
 	profile  plugin.DocumentProfile
 }
@@ -115,7 +117,7 @@ func (s Service) open(ctx context.Context, cmd api.RecordOpeningOrder) (opened, 
 		return opened{}, err
 	}
 	revision, found := orderrev.Open(o, facts, "/args")
-	out.problems = orderrev.Problems(append(problems, more...), found)
+	out.problems, out.computed = orderrev.Problems(append(problems, more...), found), revision
 	if len(out.problems) == 0 {
 		out.revision = revision
 	}
@@ -398,7 +400,7 @@ func (s Service) CheckOpeningOrder(ctx context.Context, cmd api.RecordOpeningOrd
 		}
 	}
 	out.Recordable = len(out.Problems) == 0
-	r := in.revision
+	r := in.computed
 	if r == nil {
 		return out, nil
 	}
