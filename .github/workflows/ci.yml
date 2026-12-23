@@ -64,7 +64,7 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     services:
       postgres:
-        image: postgres:16.12-alpine@sha256:97ff59a4e30e08d1c11bdcd9455e7832368c0572b576c9092cde2df4ae5552a3
+        image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci-superuser-only
@@ -107,7 +107,7 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     services:
       postgres:
-        image: postgres:16.12-alpine@sha256:97ff59a4e30e08d1c11bdcd9455e7832368c0572b576c9092cde2df4ae5552a3
+        image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci-superuser-only
@@ -146,7 +146,7 @@ jobs:
     timeout-minutes: 75
     services:
       postgres:
-        image: postgres:16.12-alpine@sha256:97ff59a4e30e08d1c11bdcd9455e7832368c0572b576c9092cde2df4ae5552a3
+        image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci-superuser-only
@@ -192,7 +192,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16.12-alpine@sha256:97ff59a4e30e08d1c11bdcd9455e7832368c0572b576c9092cde2df4ae5552a3
+        image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci-superuser-only

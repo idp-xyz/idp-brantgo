@@ -4,7 +4,7 @@
 # application grants). The passwords are for this local container only. Prints the DSNs the tests
 # and processes read.
 #
-# The image is PostgreSQL 16.12 by the digest CI pins (postgres:16.12-alpine on Docker Hub); the
+# The image is PostgreSQL 16.16 by the digest CI pins (postgres:16.16-alpine on Docker Hub); the
 # default pulls the same digest from the ECR Public mirror. Set BRANT_PG_IMAGE to use another source.
 #
 # BRANT_PG_WAL_ARCHIVE=1 creates the container with continuous WAL archiving for the recovery drill
@@ -14,7 +14,7 @@
 # settings apply when the container is created; an existing container keeps its own.
 set -euo pipefail
 
-IMAGE="${BRANT_PG_IMAGE:-public.ecr.aws/docker/library/postgres@sha256:97ff59a4e30e08d1c11bdcd9455e7832368c0572b576c9092cde2df4ae5552a3}"
+IMAGE="${BRANT_PG_IMAGE:-public.ecr.aws/docker/library/postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93}"
 NAME="${BRANT_PG_CONTAINER:-brant-pg16}"
 PORT="${BRANT_PG_PORT:-55471}"
 WAL_ARCHIVE="${BRANT_PG_WAL_ARCHIVE:-0}"

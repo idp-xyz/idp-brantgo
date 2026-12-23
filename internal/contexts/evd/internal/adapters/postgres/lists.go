@@ -33,7 +33,9 @@ func ListSources(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	if file := w.SeesClause(s, fileActor, fileTeam); file != "" {
 		w.Add("(o.extract_id IS NULL OR " + file + ")")
 	}
-	return listquery.Rows(ctx, exec, &w, s, `o.origin_id, o.source_kind, left(c.content_text, `+strconv.Itoa(api.ExcerptCharacters)+`),
+	// left(x || '', n): of a long text left(x, n) reads only a part, and PostgreSQL 16.12 refuses a part that ends inside a
+	// character (its release notes for 16.13).
+	return listquery.Rows(ctx, exec, &w, s, `o.origin_id, o.source_kind, left(c.content_text || '', `+strconv.Itoa(api.ExcerptCharacters)+`),
 		coalesce(o.provider, ''), coalesce(o.account_ref, ''), coalesce(o.message_id, ''), coalesce(o.author_claim, ''), c.sha256,
 		coalesce(f.file_id, ''), coalesce(f.file_name, ''), (SELECT count(*) FROM brant_evd.source_import i
 			WHERE i.tenant_id = o.tenant_id AND i.company_id = o.company_id AND i.origin_id = o.origin_id), `+sourceActor+`, o.registered_at`,

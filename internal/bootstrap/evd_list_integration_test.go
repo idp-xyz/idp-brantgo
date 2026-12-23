@@ -56,7 +56,8 @@ func TestEVDLists(t *testing.T) {
 		ExternalMessageID: "msg-77", AuthorClaim: "Ada of Northwind", ContentText: "We need 120 shirts."}
 	source(own, mail)
 	source(own, mail) // registered again: one source, two imports
-	source(mate, evdapi.RegisterSource{SourceID: "src.long", SourceKind: evdapi.KindManualText, ContentText: strings.Repeat("布", 300)})
+	// Long enough to be stored compressed, and one byte off, so that what PostgreSQL reads of it for the excerpt ends inside a character.
+	source(mate, evdapi.RegisterSource{SourceID: "src.long", SourceKind: evdapi.KindManualText, ContentText: "A" + strings.Repeat("布", 3000)})
 	source(lead, evdapi.RegisterSource{SourceID: "src.lead", SourceKind: evdapi.KindManualText, ContentText: "a call"})
 	source(mate, evdapi.RegisterSource{SourceID: "src.x.own", SourceKind: evdapi.KindFileExtract, FileID: "file.own.2"})
 	// An extract evd.own registered while it saw its team's files: it no longer sees the file, so not the extract.
@@ -84,7 +85,7 @@ func TestEVDLists(t *testing.T) {
 	if r := oneOf(l.reader, sources, "sources", is("source_id", "src.mail")); r["import_count"] != 2.0 || r["excerpt"] != mail.ContentText || r["owner_actor_id"] != "evd.own" {
 		t.Errorf("the e-mail is listed %v", r)
 	}
-	if r := oneOf(l.reader, sources, "sources", is("source_id", "src.long")); r["excerpt"] != strings.Repeat("布", evdapi.ExcerptCharacters) {
+	if r := oneOf(l.reader, sources, "sources", is("source_id", "src.long")); r["excerpt"] != "A"+strings.Repeat("布", evdapi.ExcerptCharacters-1) {
 		t.Errorf("a long text is listed %v", r)
 	}
 	if r := oneOf(l.reader, sources, "sources", is("source_id", "src.x.mate")); r["file_id"] != "file.mate.1" || r["file_name"] != "mate.txt" {
