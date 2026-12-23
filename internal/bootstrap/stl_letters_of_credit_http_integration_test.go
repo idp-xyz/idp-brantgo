@@ -319,6 +319,12 @@ func TestAnOrderPaidByLetterOfCreditOverHTTP(t *testing.T) {
 		fulapi.CodeCommercialReleaseBlocked)
 	s.want("documents_with_a_discrepancy", s.judged(fulapi.ScopeDocuments),
 		"blocked: applied 30000 and secured 0 of 100000, discrepancy_open, 70000 short [lc.1] [pres.1]")
+	// The queue of open discrepancies holds this presentation and not pres.0, which was cancelled with one.
+	var disputed []string
+	for _, x := range brcList(p.get(presentations, presentations+"?discrepancy=open")["presentations"]) {
+		disputed = append(disputed, brcStr(brcDig(x, "presentation_id")))
+	}
+	s.want("listed_with_a_discrepancy", disputed, "[pres.1]")
 	s.refused(brcCreditManager1, "ful", fulapi.Contract, fulapi.CommandGrantReleaseException, map[string]any{"shipment_id": s.shipmentID,
 		"scope": fulapi.ScopeDocuments, "expected_version": s.releaseOf("")["expected_version"], "stage_id": "P2", "currency": "USD", "shortfall_minor": "70000",
 		"valid_until": kernel.FormatTimestamp(time.Now().Add(24 * time.Hour)), "reason": "放单例外（合成）", "evidence_ids": []string{"mt734"},
@@ -350,7 +356,7 @@ func TestAnOrderPaidByLetterOfCreditOverHTTP(t *testing.T) {
 		"P2 applied 70000 open 0")
 	entries := func(route, query, member string) int { return len(brcList(p.get(route, route+query)[member])) }
 	s.want("listed", fmt.Sprint(entries(letters, "?status=closed&order_id="+d.order(), "letters_of_credit"), entries(letters, "?expires_before="+expires, "letters_of_credit"),
-		entries(presentations, "?letter_of_credit_id=lc.1&status=honoured", "presentations"), entries(presentations, "?discrepancy=open", "presentations")), "1 0 1 1")
+		entries(presentations, "?letter_of_credit_id=lc.1&status=honoured", "presentations"), entries(presentations, "?discrepancy=open", "presentations")), "1 0 1 0")
 	events := map[string]int{}
 	for _, e := range s.delivered {
 		events[string(e.Type)]++

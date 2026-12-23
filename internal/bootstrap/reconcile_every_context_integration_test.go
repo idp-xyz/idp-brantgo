@@ -38,12 +38,13 @@ func TestReconcileInTheContextsThatHadNoRoute(t *testing.T) {
 	w.currency(editor, reviewer, "CNY", newWindow())
 	company := w.scope("company.A")
 	reads := []string{"cat.read", "pty.read", "pol.read", "ai.read", "ref.read"}
-	w.provision(bootstrap.Grant{Scope: company, Actor: actorRef("human", "clerk"), Team: "trade", DataScope: "company",
-		Permissions: append([]string{"ai.delegation.grant", "ai.read", "country_programme.import"}, allPermissions...)})
+	sender := w.provision(bootstrap.Grant{Scope: company, Actor: actorRef("human", "clerk"), Team: "trade", DataScope: "company",
+		Permissions: append([]string{"ai.delegation.grant", "ai.read", "country_programme.import", "tsk.read", "task.create"}, allPermissions...)})
 	w.provision(bootstrap.Grant{Scope: company, Actor: actorRef("human", "reader"), Permissions: reads, DataScope: "company"})
 	w.provision(bootstrap.Grant{Scope: company, Actor: actorRef("human", "newcomer"), Permissions: reads, DataScope: "own"})
 	w.provision(bootstrap.Grant{Scope: company, Actor: actorRef("human", "visitor"), DataScope: "company"})
 	w.provision(bootstrap.Grant{Scope: company, Actor: actorRef("ai", "agent"), Permissions: append([]string{"ai.read"}, allPermissions...), DataScope: "company"})
+	agentTask(t, w.c, sender, "task.rec", "agent") // what the delegation below is granted for
 	is := newIssuer(t)
 	handler, err := w.platform.API(bootstrap.APIConfig{Issuer: is.srv.URL, Audience: "brant-api", AllowInsecureHTTP: true})
 	w.must(err)

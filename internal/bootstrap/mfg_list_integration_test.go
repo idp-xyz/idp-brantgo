@@ -90,6 +90,7 @@ func newMfgFixture(t *testing.T) *mfgFixture {
 	progress(eve, "sc.eve", 1, mfgapi.StatusCancelled, "1")
 	issue(solo, "sc.solo", "plan.solo", "5", "300", "", w.order.ObjectID)
 	w.must(enable(w.world, lead))
+	w.knownSkus("sku.cloth")
 	cloth := receive("mv.cloth", "sku.cloth", "100", "100", "1", "2026-01-01T00:00:00.000000Z")
 	cloth.UnitID, cloth.UnitRevision = unit.ID, unit.Revision
 	_, err = w.c.STK.ReceiveStock(lead, cloth)

@@ -173,9 +173,10 @@ func newStlSchemaFixture(t *testing.T) *stlListFixture {
 	w.must(err)
 
 	// order.sc: a prepayment on its first stage, moved to the receivable when its shipment is settled; its second
-	// stage releases the documents. The statement is then reversed with evidence.
+	// stage releases the documents against payment. The statement is then reversed with evidence.
 	sc := w.activeOrder("order.sc", "customer.1", w.usd, payStage("P1", "order_confirmed", "10000"),
-		stl.OrderStage{StageID: "P2", Trigger: "after_shipment", Days: 30, Percent: "80", AmountMinor: "40000", ReleaseControl: "documents"})
+		stl.OrderStage{StageID: "P2", Trigger: "after_shipment", Days: 30, Percent: "80", AmountMinor: "40000", ReleaseControl: "documents",
+			Instrument: stlapi.InstrumentDocumentsAgainstPayment})
 	sc.Analysis = &stl.OrderAnalysis{OrderCurrency: "USD", Currency: "CNY", Rate: "7.0", CurrencyRevision: w.cny.Revision}
 	sc.NetMinor = "50000"
 	w.orders.put(sc)
@@ -341,10 +342,11 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			// No fund record of this world is made from a line of a bank statement (S8-03); TestBankStatementsOverHTTP reads one.
 			[]string{"stl/fund_records/{id} statement_line", "stl/fund_records/{id} statement_lines"},
 			scUnder("stl/fund_records/{id} statement_line.", "file_id", "line", "side", "statement_id"),
-			// The orders of this world are paid by remittance; TestAnOrderPaidByLetterOfCreditOverHTTP reads one paid by letter of
-			// credit (S8-01).
-			[]string{"stl/order_accounts/{id} stages[].instrument", "stl/orders/{id}/settlement stages[].instrument",
-				"stl/orders/{id}/settlement letters_of_credit", "stl/orders/{id}/settlement presentations"},
+			// The orders of this world are paid by remittance, one against its documents; TestAnOrderPaidByLetterOfCreditOverHTTP reads
+			// one paid by letter of credit (S8-01). What we owe a supplier is paid by remittance only: a payable's installment
+			// never names an instrument.
+			[]string{"stl/orders/{id}/settlement letters_of_credit", "stl/orders/{id}/settlement presentations",
+				"stl/orders/{id}/settlement payables[].installments[].instrument"},
 			scUnder("stl/order_accounts/{id} conditions[].", "letter_of_credit_ids", "secured_minor"),
 			scUnder("stl/orders/{id}/settlement letters_of_credit[].", "covered_minor", "currency", "drawn_minor", "expires_on", "latest_shipment_on",
 				"letter_of_credit_id", "number", "status"),
