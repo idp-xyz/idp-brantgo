@@ -43,6 +43,8 @@ type STL interface {
 	stlapi.LetterQueries
 	stlapi.PresentationCommands
 	stlapi.PresentationQueries
+	stlapi.BankCommands
+	stlapi.BankQueries
 	stlapi.Reconciler
 	stlapi.Auditor
 }
@@ -112,6 +114,12 @@ func stlCommands(c STL) *commandSet {
 			stlapi.CommandResolveDiscrepancy:     reflected("", "", receiptOf[stlapi.Receipt](c.ResolveDiscrepancy)),
 			stlapi.CommandRecordUndertaking:      reflected("", "", receiptOf[stlapi.Receipt](c.RecordUndertaking)),
 			stlapi.CommandCancelPresentation:     reflected("", "", receiptOf[stlapi.Receipt](c.CancelPresentation)),
+			// Bank statements (S8-03).
+			stlapi.CommandImportBankStatement:  reflected("", "", receiptOf[stlapi.Receipt](c.ImportBankStatement)),
+			stlapi.CommandMatchBankLine:        reflected("", "", receiptOf[stlapi.Receipt](c.MatchBankLine)),
+			stlapi.CommandSetAsideBankLine:     reflected("", "", receiptOf[stlapi.Receipt](c.SetAsideBankLine)),
+			stlapi.CommandReopenBankLine:       reflected("", "", receiptOf[stlapi.Receipt](c.ReopenBankLine)),
+			stlapi.CommandDiscardBankStatement: reflected("", "", receiptOf[stlapi.Receipt](c.DiscardBankStatement)),
 		}}
 }
 
@@ -193,6 +201,7 @@ func (s *server) stlRoutes(mux routeMux) {
 	mux.Handle("GET "+stlGLExports+"/{id}", s.authenticated(read(s, s.cfg.STL.GetGLExport, okView[stlapi.GLExportView])))
 	mux.Handle("GET "+stlGLExportFile, s.authenticated(s.glExportFile))
 	s.stlInsuranceRoutes(mux)
+	s.stlBankRoutes(mux)
 	// Letters of credit and presentations (S8-01).
 	mux.Handle("GET "+stlLetters, listOf(s, stlLetters, func(p map[string]string, limit int) stlapi.LetterListQuery {
 		return stlapi.LetterListQuery{Status: p["status"], CustomerID: p["customer_id"], OrderID: p["order_id"], ExpiresBefore: p["expires_before"],
@@ -381,7 +390,7 @@ var stlReads = []readRoute{
 	{"/api/brant/v1/stl/credit_decisions/{id}", "stl.credit_decision.get", "stl",
 		"A credit decision: its state now (open, released, rejected or expired), reasons, amounts, approvals and the reservation it allowed", []string{"id"}, false},
 	{"/api/brant/v1/stl/fund_records/{id}", "stl.fund_record.get", "stl",
-		"A fund record (FundRecordRef v1): kind, bank account, reference and evidence, remitted, received, stated charges, the difference resolved and unexplained, what is applied, drawn and still available, and its commercial allocations (not 出口收汇核销)", []string{"id"}, false},
+		"A fund record (FundRecordRef v1): kind, bank account, reference and evidence, remitted, received, stated charges, the difference resolved and unexplained, what is applied, drawn and still available, its commercial allocations (not 出口收汇核销), the line of a bank statement it was made from, whose file is evidence of it (statement_line), and the lines it is matched with now (statement_lines)", []string{"id"}, false},
 	{"/api/brant/v1/stl/order_accounts/{id}", "stl.order_account.get", "stl",
 		"An order's account: the payment stages of the revision it holds with what is applied and open on each, the applications, and the payment condition per scope (shipment, documents) now", []string{"id"}, false},
 	{"/api/brant/v1/stl/applications/{id}", "stl.application.get", "stl",
@@ -454,4 +463,13 @@ var stlReads = []readRoute{
 		"A page of the presentations of documents the caller sees — those whose preparer is within the caller's data scope, and those of which the caller sees the order's account — the last changed first: each with its state (prepared, presented, honoured, accepted, deferred, refused, cancelled), version, instrument (letter_of_credit, documents_against_payment, documents_against_acceptance), letter of credit, order, shipment, the amount it draws, the last day to present (a calendar day: UCP 600 article 29 is not applied), when it was presented and the bank's reference, when an accepted draft or a deferred payment falls due, and how many of its discrepancies are open. status, order_id, shipment_id and letter_of_credit_id narrow, last_day_before (a date, excluded) keeps the prepared ones that have to be presented before the day, discrepancy=open those that stand, neither refused nor cancelled, with one that is not settled, q those whose ID or bank reference contains the text (?status=, ?order_id=, ?shipment_id=, ?letter_of_credit_id=, ?last_day_before=, ?discrepancy=, ?q=, ?after=, ?limit=)", nil, false},
 	{stlPresentations + "/{id}", "stl.presentation.get", "stl",
 		"A presentation of a shipment's documents under a letter of credit or as a collection: what the list states, the revision of the terms it was prepared under, the bill of lading's on-board date and the days it counts from, its documents (a version the shipment's document set issued, with the version issued now, or an EVD source), its discrepancies with who raised each and how it was settled, checks (what data cannot prove, for a person to compare, and a drawing that is less or more than the order's payment stages leave for it: never said to comply), the bank's answers, its undertaking, and the order's payment stages it is to be paid under with what is applied to them. A presentation moves no money: what the bank pays is a fund record applied to the stage or the receivable. Notices: bank_holidays_not_applied under a letter of credit, as its own read states it; a collection has no last day. NOT VERIFIED: no bank and no expert on UCP 600 or URC 522 has checked these rules", []string{"id"}, false},
+	// Bank statements (S8-03).
+	{stlBankStatements, "stl.bank_statement.list", "stl",
+		"A page of the company's bank statements (银行对账单), to a caller with company data scope and to nobody else, the last changed first (a decision on a line changes its statement): each with its state (open while a line of it is open, done when none is, discarded), bank account, currency, format, file (EVD), number (absent for a table), first and last day, opening and closing balance (absent when the file states none), how many lines it has and how many are open, who imported it and when. previous_statement_id is the statement of the account before it, gap_minor its opening balance less the closing balance of that one: 0 when it begins where that one ends, absent when nothing compares. A gap is a fact, not an error: a statement between them is missing. bank_account_id and state narrow, gap=found keeps those with a gap, from and until (dates, included) those with a day in that period, q those whose ID or number contains the text (?bank_account_id=, ?state=, ?gap=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
+	{stlBankStatements + "/{id}", "stl.bank_statement.get", "stl",
+		"A bank statement with its lines in the order of the file: what the list states, the layout a table was read with, whether the file names its account (account_stated), the file's SHA-256, the closing balance of the statement before, who discarded it and why, and every line as the list of lines states it with every decision on it. NOT VERIFIED: no bank's own file was at hand", []string{"id"}, false},
+	{stlBankLines, "stl.bank_statement_line.list", "stl",
+		"A page of the lines of the company's bank statements, to a caller with company data scope and to nobody else, the last changed first; state=open is the worklist. Each states what the bank says — booking and value date, direction, amount, the balance after it, the bank's and the owner's reference, the other party with the last characters of its account, the text — and where it stands (open, matched, set_aside, discarded with its statement): the fund records it is matched with, or the category and the note it is set aside with, or, for an open line, up to five proposals of fund records that may have recorded it, those with its bank reference first, then those of its amount valued within five days. Nothing is matched without a person. record_reference is the bank reference a fund record made from the line has to state, absent when the person states one. row_version is the version a command on the line expects. bank_account_id, statement_id, state and direction narrow, from and until (dates, included) bound the value date, q keeps those whose statement ID, references, counterparty or text contains the text (?bank_account_id=, ?statement_id=, ?state=, ?direction=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
+	{stlBankReconciliation, "stl.bank_reconciliation.get", "stl",
+		"What of a bank account agrees in a period of at most 366 days, each side by its value date (a fund record's is its day in the company's time zone), to a caller with company data scope: open_lines are on the account and not recorded, open_records are standing fund records no line is matched with (a conversion counts on each of its two accounts), at most 500 of either (lines_cut, records_cut: there are more), and totals, for each currency and direction, count and add up all lines with what of them is matched, set aside and open, and all fund records with what of them no line is matched with. All three parameters are required (?bank_account_id=, ?from=, ?until=, dates, included)", nil, false},
 }

@@ -8,15 +8,20 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
-// Types a business file may declare, with the extension its name must end in.
-var extensions = map[string]string{
-	"text/plain":      ".txt",
-	"application/pdf": ".pdf",
-	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+// Types a business file may declare, with the extensions its name may end in. A bank's text statement (MT940) is
+// text/plain; a table a bank exports is text/csv, whose encoding EVD does not check: Chinese banks write GB18030, and who
+// reads the table states it.
+var extensions = map[string][]string{
+	"text/plain":      {".txt", ".sta", ".940", ".mt940"},
+	"text/csv":        {".csv", ".tsv", ".txt"},
+	"application/xml": {".xml"},
+	"application/pdf": {".pdf"},
+	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {".xlsx"},
 }
 
 // Invalid is returned for bytes that are not valid Base64, empty, too large or not of the declared
@@ -52,6 +57,10 @@ func Check(name, mimeType string, content []byte, maxBytes int) ([]byte, string,
 		return nil, "", Invalid{"empty or too large"}
 	case mimeType == "text/plain" && !utf8.Valid(content):
 		return nil, "", Invalid{"text is not UTF-8"}
+	case mimeType == "text/csv" && bytes.IndexByte(content, 0) >= 0:
+		return nil, "", Invalid{"not a text: it holds a zero byte"}
+	case mimeType == "application/xml" && !bytes.HasPrefix(bytes.TrimLeft(bytes.TrimPrefix(content, []byte("\ufeff")), " \t\r\n"), []byte("<")):
+		return nil, "", Invalid{"not an XML document"}
 	case mimeType == "application/pdf" && !bytes.HasPrefix(content, []byte("%PDF-")):
 		return nil, "", Invalid{"not a PDF"}
 	case strings.HasSuffix(mimeType, "sheet") && !bytes.HasPrefix(content, []byte("PK\x03\x04")):
@@ -63,14 +72,14 @@ func Check(name, mimeType string, content []byte, maxBytes int) ([]byte, string,
 // checkName checks the declared type and that the name fits it (the database refuses names of
 // more than 255 characters).
 func checkName(name, mimeType string) error {
-	ext, ok := extensions[mimeType]
+	ends, ok := extensions[mimeType]
 	switch {
 	case !ok:
 		return Invalid{"type"}
 	case strings.ContainsAny(name, "/\\\x00"):
 		return Invalid{"name holds a path separator"}
-	case !strings.HasSuffix(strings.ToLower(name), ext):
-		return Invalid{"name does not end in " + ext}
+	case !slices.ContainsFunc(ends, func(ext string) bool { return strings.HasSuffix(strings.ToLower(name), ext) }):
+		return Invalid{"name does not end in " + strings.Join(ends, ", ")}
 	case utf8.RuneCountInString(name) > 255 || !utf8.ValidString(name):
 		return Invalid{"name is longer than 255 characters"}
 	}

@@ -25,7 +25,11 @@ import (
 //	                         receipt keeps the remitted amount, the bank's credit and the stated bank
 //	                         charges apart; the difference stays unexplained. A bank account that is
 //	                         not the company's is PARTY_ENTITY_MISMATCH (CN-AT15); a bank reference
-//	                         recorded on the account before is BUSINESS_KEY_CONFLICT.
+//	                         recorded on the account before is BUSINESS_KEY_CONFLICT. A record made from a
+//	                         line of a bank statement (S8-03, bankstatements.go) names it as statement_line:
+//	                         its account, way, currency, amount, value date and bank reference are then the
+//	                         line's (BANK_LINE_MISMATCH), the statement's file is evidence of it, so that it
+//	                         needs no evidence_ids, and the line is matched with it.
 //	fund.resolve_difference  human only (credit manager), independent of the recorder: resolves part
 //	                         or all of a receipt's unexplained difference as a bank charge or a
 //	                         discount borne by us, with its basis.
@@ -46,7 +50,8 @@ import (
 //
 // Request members: fund.record {fund_record_id, kind, counterparty_id, currency {kind, id, revision},
 // bank_account {kind, id, revision}, received_amount, remitted_amount, bank_charges, value_date,
-// bank_reference, evidence_ids, source_fund_record_id, fx {sold_amount, bank_rate, fee, forward_id}};
+// bank_reference, evidence_ids, source_fund_record_id, fx {sold_amount, bank_rate, fee, forward_id},
+// statement_line {statement_id, line}};
 // fund.resolve_difference {fund_record_id, expected_version, resolution, amount, evidence_ids,
 // reason}; order_account.open {order_id, order_revision, order_hash}; application.apply
 // {application_id, fund_record_id, target {kind, order_id, stage_id}, amount}; application.unapply
@@ -121,7 +126,8 @@ type FXSale struct {
 // bank_account it moved on; ReceivedAmount is what the bank credited or debited in that currency.
 // A receipt may state RemittedAmount (default the received amount) and the BankCharges the advice
 // states. ValueDate is the bank's value date, BankReference the bank's reference of the movement,
-// EvidenceIDs the EVD sources of the bank evidence. A conversion states FX.
+// EvidenceIDs the EVD sources of the bank evidence. A conversion states FX. StatementLine is the line of a
+// bank statement the record is made from, whose file is evidence of it.
 type RecordFund struct {
 	IdempotencyKey     string
 	FundRecordID       string
@@ -139,9 +145,10 @@ type RecordFund struct {
 	FX                 *FXSale
 	// ClaimID, RemedyID and OrderID cite an approved refund remedy (R35). All three or none.
 	// Empty values are omitted from the request hash.
-	ClaimID  string `json:",omitempty"`
-	RemedyID string `json:",omitempty"`
-	OrderID  string `json:",omitempty"`
+	ClaimID       string            `json:",omitempty"`
+	RemedyID      string            `json:",omitempty"`
+	OrderID       string            `json:",omitempty"`
+	StatementLine *StatementLineRef `json:",omitempty"`
 }
 
 // ResolveFundDifference resolves Amount of fund record FundRecordID's unexplained difference at
@@ -288,6 +295,12 @@ func (c RecordFund) Validate() error {
 	}
 	if (c.ClaimID != "" || c.RemedyID != "") && c.FundKind != FundRefund {
 		return schema("/args/claim_id")
+	}
+	if c.StatementLine != nil {
+		if err := c.StatementLine.validate("/args/statement_line"); err != nil {
+			return err
+		}
+		return evidence(c.EvidenceIDs, "/args/evidence_ids", 0)
 	}
 	return evidence(c.EvidenceIDs, "/args/evidence_ids", 1)
 }
@@ -545,6 +558,8 @@ type FundRecordRef struct {
 	PayerVerifications []PayerVerificationView
 	// Reversal is the reversal of a reversed fund record (S5R-D22; Status reversed).
 	Reversal *FundReversalView
+	// StatementLine is the line of a bank statement the record was made from (S8-03): its file is evidence of the record.
+	StatementLine *FundStatementLineView
 }
 
 // Reversed reports whether fund.reverse reversed the record (S5R-D22): it is no evidence of money
@@ -554,7 +569,10 @@ func (f FundRecordRef) Reversed() bool { return f.Status == FundReversed }
 // FundRecordView is a fund record as fund_record.get shows it, as of CheckedAt.
 type FundRecordView struct {
 	FundRecordRef
-	CheckedAt time.Time
+	// StatementLines are the lines of bank statements matched with the record now (S8-03): one on its own account and, for
+	// a conversion, one on the account it sold from.
+	StatementLines []FundStatementLineView
+	CheckedAt      time.Time
 }
 
 // StageView is one payment stage of an order account with what stands applied and is open on it. Instrument is what the

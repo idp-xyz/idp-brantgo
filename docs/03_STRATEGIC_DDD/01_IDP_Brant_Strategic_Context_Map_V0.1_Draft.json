@@ -1634,8 +1634,8 @@
       "tier": "Core",
       "conditional": false,
       "role": "维护销售／采购结算单、业务应收应付、实际收付款、预收预付、核销与撤销核销、贷项、费用分配、订单经营结果，以及银行流水与结汇等资金记录。",
-      "scope": "SettlementStatement、Receivable、Payable、FundRecord、Application（核销）、CreditNote、ChargeAllocation、OrderResult、BankTransaction、FxConversion、OrderAccount（订单付款阶段与付款条件）、Charge（费用与费用分配）、期初余额。 S5R：资金冲销（fund.reverse）、第三方付款人核实（fund.verify_payer）、应付调整（payable_adjustment.request／confirm）与订单账户补建（order_account.open）。 S7-08：总账过账指令导出批次（gl_export.*）。 S8-01：短期出口信用保险的保单、买方信用限额与出运申报（credit_insurance.*、insurance_declaration.*），远期结汇合约（fx_forward.*）。 S8-01：信用证的审证、改证与接受（letter_of_credit.*），信用证与托收下的交单、不符点与银行答复（presentation.*）。",
-      "truth": "业务结算台账与核销关系；资金记录与银行核实状态；订单经营结果；合同付款条件满足状态（以守卫函数向 FUL 发布）；客户信用额度、信用占用与信用例外；登记的信用保险保单、买方信用限额、在保赊销与出运申报，登记的远期结汇合约及其余额（S8-01）。",
+      "scope": "SettlementStatement、Receivable、Payable、FundRecord、Application（核销）、CreditNote、ChargeAllocation、OrderResult、BankTransaction、FxConversion、OrderAccount（订单付款阶段与付款条件）、Charge（费用与费用分配）、期初余额。 S5R：资金冲销（fund.reverse）、第三方付款人核实（fund.verify_payer）、应付调整（payable_adjustment.request／confirm）与订单账户补建（order_account.open）。 S7-08：总账过账指令导出批次（gl_export.*）。 S8-01：短期出口信用保险的保单、买方信用限额与出运申报（credit_insurance.*、insurance_declaration.*），远期结汇合约（fx_forward.*）。 S8-01：信用证的审证、改证与接受（letter_of_credit.*），信用证与托收下的交单、不符点与银行答复（presentation.*）。 S8-03：银行对账单（bank_statement.*）：导入银行给出的文件，由人把每一行与资金记录对应，或注明不登记的缘由。",
+      "truth": "业务结算台账与核销关系；资金记录与银行核实状态；订单经营结果；合同付款条件满足状态（以守卫函数向 FUL 发布）；客户信用额度、信用占用与信用例外；登记的信用保险保单、买方信用限额、在保赊销与出运申报，登记的远期结汇合约及其余额（S8-01）。导入的银行对账单与其每一行的去向（S8-03）。",
       "aggregates": [
         "SettlementStatement",
         "FundRecord",
@@ -1649,6 +1649,7 @@
         "InsuredBuyerLimit",
         "InsuranceDeclaration",
         "FxForward",
+        "BankStatement",
         "LetterOfCredit",
         "Presentation"
       ],
@@ -1696,6 +1697,11 @@
         "fx_forward.record",
         "fx_forward.assign_orders",
         "fx_forward.close_out",
+        "bank_statement.import",
+        "bank_statement.match_line",
+        "bank_statement.set_aside_line",
+        "bank_statement.reopen_line",
+        "bank_statement.discard",
         "letter_of_credit.record",
         "letter_of_credit.review",
         "letter_of_credit.request_amendment",
@@ -2029,6 +2035,30 @@
         {
           "name": "stl.fx_forward.get",
           "route": "GET /api/brant/v1/stl/fx_forwards/{id}",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.bank_statement.list",
+          "route": "GET /api/brant/v1/stl/bank_statements",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.bank_statement.get",
+          "route": "GET /api/brant/v1/stl/bank_statements/{id}",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.bank_statement_line.list",
+          "route": "GET /api/brant/v1/stl/bank_statement_lines",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.bank_reconciliation.get",
+          "route": "GET /api/brant/v1/stl/bank_reconciliation",
           "permission": "stl.read",
           "audited": true
         },
@@ -3041,8 +3071,8 @@
       "frm": "POL",
       "to": "STL",
       "pattern": "OHS / Published Language",
-      "fact": "币种、汇率（credit、settlement 用途）、银行账户、费用分类与信用政策；结算单据的正式编号（S7-12 第 4 批：客户与供应商对账单在确认时、收款单与付款单在登记时、贷项通知、费用单与应付调整在确认时，按公司该类型在用的规则取号，命令不选规则；对账单的类型由对账单的种类定，收付款单的类型由资金的方向定）；总账科目映射与入账汇率（S7-08）；公司档案的时区（S7-06：账龄的日与经营结果汇总的月按公司日历计；S8-01：出运申报与远期合约按公司的日历日）",
-      "contract": "ConfigRef v1＋ConfigGuard v1（credit_policy；fx_rate 用途 credit、settlement；S7-08：gl_posting_profile）、ConfigAt v1（S7-08：fx_rate 用途 gl_booking 在导出期间最后一刻适用的修订，事务前读取，不加锁；S7-06：company_profile 读取时在用的公司档案，只取时区，STL 事务之前读取，不加锁；没有在用的档案时账龄与汇总答 REFERENCE_INVALID）、NumberIssue v1（sales_statement、purchase_statement、credit_note、fund_receipt、fund_payment、charge、payable_adjustment 编号；number.issue 以执行命令的人的身份、在 STL 事务之前调用，业务引用是单据 ID，不加锁）；S8-01：ConfigAt v1 也取 company_profile 在命令时刻适用的修订（出运申报与远期合约按公司的日历日），远期合约的币种与银行账户经 ConfigRef v1＋ConfigGuard v1",
+      "fact": "币种、汇率（credit、settlement 用途）、银行账户、费用分类与信用政策；结算单据的正式编号（S7-12 第 4 批：客户与供应商对账单在确认时、收款单与付款单在登记时、贷项通知、费用单与应付调整在确认时，按公司该类型在用的规则取号，命令不选规则；对账单的类型由对账单的种类定，收付款单的类型由资金的方向定）；总账科目映射与入账汇率（S7-08）；公司档案的时区（S7-06：账龄的日与经营结果汇总的月按公司日历计；S8-01：出运申报与远期合约按公司的日历日）；银行对账单表格的版式（S8-03）",
+      "contract": "ConfigRef v1＋ConfigGuard v1（credit_policy；fx_rate 用途 credit、settlement；S7-08：gl_posting_profile）、ConfigAt v1（S7-08：fx_rate 用途 gl_booking 在导出期间最后一刻适用的修订，事务前读取，不加锁；S7-06：company_profile 读取时在用的公司档案，只取时区，STL 事务之前读取，不加锁；没有在用的档案时账龄与汇总答 REFERENCE_INVALID）、NumberIssue v1（sales_statement、purchase_statement、credit_note、fund_receipt、fund_payment、charge、payable_adjustment 编号；number.issue 以执行命令的人的身份、在 STL 事务之前调用，业务引用是单据 ID，不加锁）；S8-01：ConfigAt v1 也取 company_profile 在命令时刻适用的修订（出运申报与远期合约按公司的日历日），远期合约的币种与银行账户经 ConfigRef v1＋ConfigGuard v1；S8-03：bank_statement.import 经 ConfigRef v1＋ConfigGuard v1 取公司的银行账户与 bank_statement_layout（银行账户的账号只用来与文件里的比对，须有 pol.read_sensitive），时区取 company_profile（ConfigAt v1）",
       "authority": "POL",
       "risk": "报价汇率被用于银行结汇",
       "contractStatus": "DESIGN",
@@ -3545,8 +3575,8 @@
       "frm": "EVD",
       "to": "STL",
       "pattern": "OHS / Published Language",
-      "fact": "银行流水、水单、差额依据与期初来源；保单、限额批复、申报回执与远期合约的凭据（S8-01）",
-      "contract": "SourceRef v1、FileRef v1",
+      "fact": "银行流水、水单、差额依据与期初来源；保单、限额批复、申报回执与远期合约的凭据（S8-01）；银行对账单文件（S8-03）",
+      "contract": "SourceRef v1、FileRef v1（S8-03：bank_statement.import 在 STL 的事务之前读取文件的字节、类型与 SHA-256，不加锁：已登记的文件不再改变）",
       "authority": "EVD",
       "risk": "凭截图认定到账",
       "contractStatus": "DESIGN",

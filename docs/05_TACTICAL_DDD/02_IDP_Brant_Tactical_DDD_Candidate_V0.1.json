@@ -30,6 +30,7 @@
     "S7-05：FUL 自身根的顺序是出运根（多张按 ID）→ 订单履约根与其复核 → 商业条件放行根 → 拼柜装载单根。consolidation.plan 与 consolidation.record_loaded 对成员出运 FOR SHARE、再对装载单 FOR UPDATE；consolidation.cancel 与 consolidation.settle_review 只锁装载单，再无锁读取成员出运；shipment.confirm 对所在装载单 FOR SHARE，shipment.cancel、packing.record_actual 与 shipment_review.open 对它 FOR UPDATE（shipment_review.open 先对失效的成员出运 FOR SHARE）。授权守卫在其后，然后是 POL container_spec 的修订与各订单（按订单 ID），均 FOR SHARE。",
     "S8-01：STL 自身根的顺序是客户信用根 → 信用保险保单根 → 买方信用限额根（credit_limit.request 与 credit_limit.publish 对后两者 FOR SHARE，credit_insurance.record_buyer_limit 对两者 FOR UPDATE）；STL CreditInsuranceGuard v2（S8 补缺，2026-12-22；锁与 v1 相同）紧随 STL PaymentConditionGuard v2，在 FUL 的事务里对保单 FOR SHARE、对买方信用限额 FOR NO KEY UPDATE（credit.reserve 引用该限额时不等待出运，不与随后的 OverShipmentCreditGuard v1 死锁）。fund.record 结汇时先锁来源资金记录、再锁远期结汇合约，均 FOR UPDATE。",
     "S8-01：STL 的信用证根 → 交单根，均 FOR UPDATE。FUL 自此调用 PaymentConditionGuard v2（上文 S7 写的 v1 由它先行调用）：在订单账户（v1 的 FOR SHARE）之后，按 ID 顺序对覆盖该订单的信用证、documents 范围再对该出运单的交单 FOR SHARE。",
+    "S8-03：STL 的资金记录根（多笔按 ID）→ 远期结汇合约 → 银行对账单根，均 FOR UPDATE：fund.record 指明对账单的一行、fund.reverse 与 bank_statement.match_line 按这个顺序；对账单的行、处理与对应只在锁住对账单根时写。导入对账单只加自己的行，不锁别的根，随后是 POL ConfigGuard v1（FOR SHARE）。",
     "S8-02：ICO 自身根的顺序是买方外销订单行（external_order，同一外销订单的内部订单合计占用数量）→ 所涉对手公司登记行（counterpart，多行按公司 ID，FOR UPDATE；它是与该公司共享的一切的锁）→ 公司授权守卫 → PTY PartyGuard v1、PUR CommitmentGuard v1、TRD OrderGuard v1（FOR SHARE，按上下文代码字母序）。通道的一步是两个先后的事务，各在一家公司里，从不同时持有两家公司的锁。"
   ],
   "contexts": [
@@ -420,7 +421,7 @@
           ],
           "goPackage": "internal/contexts/pol/internal/domain/config",
           "pythonSource": "foundation.py save／publish／retire；t03_config.py",
-          "notes": "kind 封闭枚举：company_profile、currency、unit、unit_conversion、fx_rate、calendar、trade_terms、payment_terms、tax_profile、tax_application、fee_category、pricing_policy、bank_account、number_sequence、document_template、quote_document_template、screening_regulation（启用的筛查名单与合规法规、复筛频率）、credit_policy（默认额度、额度来源、审批层级与金额阈值、逾期容忍天数）、legal_terms（适用法律、CISG 适用或排除、合同成立规则、争议解决；公司档案可指定租户默认；WBS S3-17，F-02）、order_document_template（外销合同／形式发票版式；WBS S3-15）。 S5（负责人决定 2026-11-12）：fx_rate 用途增加 credit 与 settlement；payment_terms 阶段增加 release_control（documents：凭单证控制付款）；credit_policy 增加 documents_secured、占用与决定有效天数及最高层级以上两人审批；新增 shipment_document_template 与 export_tax_policy；编号单据类型增加 packing_list。 S5R（2026-11-13，模拟签核 E0）：trade_terms 加可选 insurance_percent（默认 110，下限 110，D06）；export_tax_policy 的 refund_method 取 exempt_credit_refund、exempt_refund、exempt、taxable，not_applicable 只保留给旧修订读取（D14）；screening_regulation 加可选 programmes（D38）；新修订的国别严格校验（D15）；credit_policy 的 approval_tiers[].level 须是已知岗位模板代码（D30）；credit_policy、export_tax_policy、screening_regulation 的发布另需 config.publish.<kind> 能力（D30）；发布 ConfigAt v1（D23）。新字段一律 omitempty，旧修订哈希不变。 S7-10（2026-12-02；随拉取请求 #28 在 main）：number_sequence 有两种写法。原有的 document_type、prefix、width（4—12）、reset = annual、time_zone 不变，等于模板 prefix{yyyy}-{seq:width}；新的写 document_type、template（1—64 个字符）、reset（annual、quarterly、monthly、daily、never，须等于平台库从模板推出的周期）、time_zone，模板含 {check} 时另写 check_algorithm（mod10、luhn、mod11）。模板接受的令牌：{yyyy} {yy} {mm} {dd} {q} {seq:N} {seq36:N} {check}；不接受财年、加扰流水、时刻、{rand} 与上下文令牌。被拒的模板答 TEMPLATE_INVALID（/args/data/template）。 S7-11 第二轮（随拉取请求 #29 于 2026-12-02 进入 main，合并提交 fecde75）：config.get 对每一种配置给出经过 history[]（保存、发布、退役、丢弃的人、时刻与理由）与每个修订的 publish_reason、ended_by、end_reason，取自 POL 的审计记录，没有新表；迁移 pol/000012 加一个部分索引。发布、退役、丢弃配置时填写的理由，原先只有持 pol.audit 的人读得到；现在随配置一起向每一个持有 pol.read 的人显示。config.publish 的各项判定收在一个函数里，预览用同一个函数回答“发布会不会被拒”。 S7-08：新增 kind gl_posting_profile（科目映射：目标系统 standard、kingdee 或 yonyou，记账本位币，时区，凭证字，各过账角色的科目与辅助核算，费用分类与银行账户的科目；目标系统与本位币是定义，不可改）；fx_rate 用途增加 gl_booking（入账汇率）。 S8-01：payment_terms 阶段加可选 instrument（letter_of_credit、documents_against_payment、documents_against_acceptance；没有写就是电汇 T/T），阶段须在出运后到期，前两种须 release_control = documents，承兑交单不得写；旧修订哈希不变。 S8 补缺（2026-12-22）：calendar 加可选 working_dates（调休：照常上班的周末日期，0—3660 个，不得同时是节假日），CST 按工作日推算交期时计入；quote_document_template 的 renderer_version 增加 quote-text/0.3.0（无法律条款，十节）与 0.4.0（有法律条款，十一节），金额按币种自己的小数位印，0.1.0 与 0.2.0 逐字节不变；旧修订哈希不变。 config.list 对 bank_account 适用与 config.get 相同的规则：数据范围不到全公司的人只看到公司自己的账户，没有 pol.read_sensitive 的人只看到账号末四位，列表项 bank_account 写明取自哪一个修订。"
+          "notes": "kind 封闭枚举：company_profile、currency、unit、unit_conversion、fx_rate、calendar、trade_terms、payment_terms、tax_profile、tax_application、fee_category、pricing_policy、bank_account、number_sequence、document_template、quote_document_template、screening_regulation（启用的筛查名单与合规法规、复筛频率）、credit_policy（默认额度、额度来源、审批层级与金额阈值、逾期容忍天数）、legal_terms（适用法律、CISG 适用或排除、合同成立规则、争议解决；公司档案可指定租户默认；WBS S3-17，F-02）、order_document_template（外销合同／形式发票版式；WBS S3-15）。 S5（负责人决定 2026-11-12）：fx_rate 用途增加 credit 与 settlement；payment_terms 阶段增加 release_control（documents：凭单证控制付款）；credit_policy 增加 documents_secured、占用与决定有效天数及最高层级以上两人审批；新增 shipment_document_template 与 export_tax_policy；编号单据类型增加 packing_list。 S5R（2026-11-13，模拟签核 E0）：trade_terms 加可选 insurance_percent（默认 110，下限 110，D06）；export_tax_policy 的 refund_method 取 exempt_credit_refund、exempt_refund、exempt、taxable，not_applicable 只保留给旧修订读取（D14）；screening_regulation 加可选 programmes（D38）；新修订的国别严格校验（D15）；credit_policy 的 approval_tiers[].level 须是已知岗位模板代码（D30）；credit_policy、export_tax_policy、screening_regulation 的发布另需 config.publish.<kind> 能力（D30）；发布 ConfigAt v1（D23）。新字段一律 omitempty，旧修订哈希不变。 S7-10（2026-12-02；随拉取请求 #28 在 main）：number_sequence 有两种写法。原有的 document_type、prefix、width（4—12）、reset = annual、time_zone 不变，等于模板 prefix{yyyy}-{seq:width}；新的写 document_type、template（1—64 个字符）、reset（annual、quarterly、monthly、daily、never，须等于平台库从模板推出的周期）、time_zone，模板含 {check} 时另写 check_algorithm（mod10、luhn、mod11）。模板接受的令牌：{yyyy} {yy} {mm} {dd} {q} {seq:N} {seq36:N} {check}；不接受财年、加扰流水、时刻、{rand} 与上下文令牌。被拒的模板答 TEMPLATE_INVALID（/args/data/template）。 S7-11 第二轮（随拉取请求 #29 于 2026-12-02 进入 main，合并提交 fecde75）：config.get 对每一种配置给出经过 history[]（保存、发布、退役、丢弃的人、时刻与理由）与每个修订的 publish_reason、ended_by、end_reason，取自 POL 的审计记录，没有新表；迁移 pol/000012 加一个部分索引。发布、退役、丢弃配置时填写的理由，原先只有持 pol.audit 的人读得到；现在随配置一起向每一个持有 pol.read 的人显示。config.publish 的各项判定收在一个函数里，预览用同一个函数回答“发布会不会被拒”。 S7-08：新增 kind gl_posting_profile（科目映射：目标系统 standard、kingdee 或 yonyou，记账本位币，时区，凭证字，各过账角色的科目与辅助核算，费用分类与银行账户的科目；目标系统与本位币是定义，不可改）；fx_rate 用途增加 gl_booking（入账汇率）。 S8-01：payment_terms 阶段加可选 instrument（letter_of_credit、documents_against_payment、documents_against_acceptance；没有写就是电汇 T/T），阶段须在出运后到期，前两种须 release_control = documents，承兑交单不得写；旧修订哈希不变。 S8 补缺（2026-12-22）：calendar 加可选 working_dates（调休：照常上班的周末日期，0—3660 个，不得同时是节假日），CST 按工作日推算交期时计入；quote_document_template 的 renderer_version 增加 quote-text/0.3.0（无法律条款，十节）与 0.4.0（有法律条款，十一节），金额按币种自己的小数位印，0.1.0 与 0.2.0 逐字节不变；旧修订哈希不变。 config.list 对 bank_account 适用与 config.get 相同的规则：数据范围不到全公司的人只看到公司自己的账户，没有 pol.read_sensitive 的人只看到账号末四位，列表项 bank_account 写明取自哪一个修订。 S8-03：新增 bank_statement_layout（银行对账单的表格怎样读：编码 utf-8 或 gb18030，标题行之前与末尾跳过的行数，各列的标题文字，日期格式，千分位与小数点符号，方向怎样表示）；读者 STL（R33）。"
         },
         {
           "id": "POL-AGG-FoundationSnapshot",
@@ -548,7 +549,7 @@
           ],
           "goPackage": "internal/contexts/evd/internal/domain/file",
           "pythonSource": "foundation.file_register；business_file",
-          "notes": "10 MiB 上限、Base64 与哈希校验；正式文档字节由 TRD 在自身 schema 同事务封存，EVD 经 QuoteActivated／OrderDocumentGenerated 事件登记文件引用，不在 TRD 事务内写入。"
+          "notes": "10 MiB 上限、Base64 与哈希校验；正式文档字节由 TRD 在自身 schema 同事务封存，EVD 经 QuoteActivated／OrderDocumentGenerated 事件登记文件引用，不在 TRD 事务内写入。 S8-03：另接受银行给出的文件：text/plain（MT940）、application/xml（camt.053）、text/csv（CSV、TSV，编码不检查，由读它的版式说明）。"
         },
         {
           "id": "EVD-AGG-MailMessage",
@@ -2687,7 +2688,7 @@
           ],
           "goPackage": "internal/contexts/stl/internal/domain/fundrecord",
           "pythonSource": "—（Python 未实现）",
-          "notes": "银行原币入账、客户汇出额与银行费用分别记录；未解释差额待处理，经独立批准登记为我方承担的费用或折让；结汇是资金转换，不新增客户收款（CN-R10、CN-AT09）。 结汇是 fund.record 的 kind=fx_conversion（带 source_fund_record_id、fx {sold_amount, bank_rate, fee}），没有单独命令。S5R：来自交易档案许可付款人的收款不是主体不一致，临时第三方付款由信用经理以 fund.verify_payer 核实（独立于资金登记人，附付款委托书或三方协议，D21）；fund.reverse 冲销任何资金记录（含期初），须无有效核销，原记录保留，冲销后银行流水键可再用（D22）。FundRecordReversed、FundPayerVerified 的载荷为设计，R7、R8 实现。 S7-12 第 4 批（随拉取请求 #33 于 2026-12-10 进入 main，合并提交 9f5984a）：资金记录在 fund.record 时取正式编号，类型由钱的方向定：钱进来（receipt、non_goods、fx_conversion、退回的付款）取 fund_receipt（收款单），钱出去（payment、refund、退回的收款）取 fund_payment（付款单）；六种都编号（主导者在评审轮定：结汇取收款单号）。业务引用是资金记录 ID，随插入写进 fund_record.number（stl/000012），不可改，号随差额处理、付款人核实与冲销保留；fund.reverse 不写新的资金记录。期初预收、预付的资金记录不取号（延迟约束触发器在提交时检查）。补救的匹配与“补救已结清”（CLAIM_REMEDY_ALREADY_SETTLED）在准备阶段判断，为已结清的补救退款不取号。POL 的 ConfigGuard（币种、银行账户）只在事务里。资金记录读取、FundRecordRef v1 与事件 fund_recorded.v1 带号。改动之前的资金记录没有号。没有在用的规则答 CONFIG_NOT_ACTIVE、两条以上答 BUSINESS_KEY_CONFLICT、号用完答 SEQUENCE_EXHAUSTED，执行人缺 number.issue 答 PERMISSION_DENIED（理由写明 number.issue），都在 /args/fund_record_id。准备阶段只判断 STL 自己的行（设计文件 3.8），判断不通过时不取号，由事务照旧判定与拒绝；事务会成功却没有准备好的号时重新准备，最多三次；准备阶段取的号是另一种单据的号时，是不变量被破坏，答内部错误。 列表读取（档案 V1.29，随拉取请求 #38 于 2026-12-16 进入 main，合并提交 30c52be）：GET /stl/fund_records（fund_record.list），按最后改动倒序，可按方向、种类、状态、对方、号码、起息日过滤，q 也匹配银行流水号；所有人是登记的人。列表不给余额（STL 不存余额，S5 计划 D-3；负责人 2026-12-16 知道，没有要求），金额是 *_minor 的最小单位整数文本，带 currency 与 minor_units。 S8-01：结汇可带 fx.forward_id，指明它交割的远期结汇合约（STL-INV-026）；不带时照旧。",
+          "notes": "银行原币入账、客户汇出额与银行费用分别记录；未解释差额待处理，经独立批准登记为我方承担的费用或折让；结汇是资金转换，不新增客户收款（CN-R10、CN-AT09）。 结汇是 fund.record 的 kind=fx_conversion（带 source_fund_record_id、fx {sold_amount, bank_rate, fee}），没有单独命令。S5R：来自交易档案许可付款人的收款不是主体不一致，临时第三方付款由信用经理以 fund.verify_payer 核实（独立于资金登记人，附付款委托书或三方协议，D21）；fund.reverse 冲销任何资金记录（含期初），须无有效核销，原记录保留，冲销后银行流水键可再用（D22）。FundRecordReversed、FundPayerVerified 的载荷为设计，R7、R8 实现。 S7-12 第 4 批（随拉取请求 #33 于 2026-12-10 进入 main，合并提交 9f5984a）：资金记录在 fund.record 时取正式编号，类型由钱的方向定：钱进来（receipt、non_goods、fx_conversion、退回的付款）取 fund_receipt（收款单），钱出去（payment、refund、退回的收款）取 fund_payment（付款单）；六种都编号（主导者在评审轮定：结汇取收款单号）。业务引用是资金记录 ID，随插入写进 fund_record.number（stl/000012），不可改，号随差额处理、付款人核实与冲销保留；fund.reverse 不写新的资金记录。期初预收、预付的资金记录不取号（延迟约束触发器在提交时检查）。补救的匹配与“补救已结清”（CLAIM_REMEDY_ALREADY_SETTLED）在准备阶段判断，为已结清的补救退款不取号。POL 的 ConfigGuard（币种、银行账户）只在事务里。资金记录读取、FundRecordRef v1 与事件 fund_recorded.v1 带号。改动之前的资金记录没有号。没有在用的规则答 CONFIG_NOT_ACTIVE、两条以上答 BUSINESS_KEY_CONFLICT、号用完答 SEQUENCE_EXHAUSTED，执行人缺 number.issue 答 PERMISSION_DENIED（理由写明 number.issue），都在 /args/fund_record_id。准备阶段只判断 STL 自己的行（设计文件 3.8），判断不通过时不取号，由事务照旧判定与拒绝；事务会成功却没有准备好的号时重新准备，最多三次；准备阶段取的号是另一种单据的号时，是不变量被破坏，答内部错误。 列表读取（档案 V1.29，随拉取请求 #38 于 2026-12-16 进入 main，合并提交 30c52be）：GET /stl/fund_records（fund_record.list），按最后改动倒序，可按方向、种类、状态、对方、号码、起息日过滤，q 也匹配银行流水号；所有人是登记的人。列表不给余额（STL 不存余额，S5 计划 D-3；负责人 2026-12-16 知道，没有要求），金额是 *_minor 的最小单位整数文本，带 currency 与 minor_units。 S8-01：结汇可带 fx.forward_id，指明它交割的远期结汇合约（STL-INV-026）；不带时照旧。 S8-03：fund.record 可以指明银行对账单的一行（statement_line {statement_id, line}）：金额、起息日与银行流水号是那一行写明的，对账单的文件成为凭据（此时 evidence_ids 可以不写），同一事务里这一行与它对应；fund.reverse 使它的行重新未处理（STL-INV-029）。",
           "eventPayloads": {
             "FundRecorded": [
               "fund_record_id",
@@ -3206,6 +3207,41 @@
               "seq"
             ]
           }
+        },
+        {
+          "id": "STL-AGG-BankStatement",
+          "name": "BankStatement",
+          "cn": "银行对账单",
+          "root": "BankStatement",
+          "entities": [
+            "StatementLine",
+            "LineDecision",
+            "LineMatch"
+          ],
+          "valueObjects": [
+            "StatedAccount",
+            "StatementPeriod",
+            "Balance",
+            "LineIdentity",
+            "Layout"
+          ],
+          "identity": "(tenant, company, statement_id)；行是 (statement_id, line)",
+          "concurrency": "先按 ID 顺序锁资金记录，再锁对账单根，均 FOR UPDATE；行有自己的版本，每次处理加一；同一文件、同一期对账单、同一行同时导入两次由唯一索引裁决",
+          "invariants": [
+            "STL-INV-028",
+            "STL-INV-029"
+          ],
+          "commands": [
+            "bank_statement.import",
+            "bank_statement.match_line",
+            "bank_statement.set_aside_line",
+            "bank_statement.reopen_line",
+            "bank_statement.discard"
+          ],
+          "events": [],
+          "goPackage": "internal/contexts/stl/internal/domain/bankstatement",
+          "pythonSource": "—（Python 未实现）",
+          "notes": "S8-03：银行说一个账户上动过什么，由银行给出的文件说明：MT940、camt.053，或表格（CSV、TSV、XLSX 的第一张工作表，按 POL 的 bank_statement_layout 读）。文件是凭据（EVD），读出来的内容不再改变。每一行由人处理成两种去向之一：与登记它的一笔或几笔资金记录对应，或注明不登记的缘由（银行费用、利息、本公司账户之间的划转、其他）；否则仍是未处理。系统只提议（银行流水号相同的在先，其次是五天之内金额相同的），不自行对应。读取给出一个账户一段时间里没有资金记录的行、没有对应行的资金记录与两边的合计；期初余额与上一份的期末余额不同时照样导入，标为缺口。结算不等待未处理的行。账号只显示末四位。没有事件。NOT VERIFIED：手边没有任何银行的真实文件，也没有与银行的连接。"
         },
         {
           "id": "STL-AGG-LetterOfCredit",
@@ -7492,6 +7528,178 @@
       }
     },
     {
+      "id": "SM-STL-BANK-STATEMENT",
+      "context": "STL",
+      "aggregate": "BankStatement",
+      "object": "BankStatement",
+      "states": [
+        "open",
+        "done",
+        "discarded"
+      ],
+      "initial": "open",
+      "terminal": [
+        "discarded"
+      ],
+      "transitions": [
+        {
+          "from": "open",
+          "command": "bank_statement.import",
+          "to": "open",
+          "guard": "导入即未处理完；没有行的对账单一导入就是 done。open 与 done 由各行推出，不写入",
+          "actor": "human"
+        },
+        {
+          "from": "open",
+          "command": "bank_statement.match_line",
+          "to": "done",
+          "guard": "最后一个未处理的行与资金记录对应",
+          "actor": "human"
+        },
+        {
+          "from": "open",
+          "command": "bank_statement.set_aside_line",
+          "to": "done",
+          "guard": "最后一个未处理的行注明不登记",
+          "actor": "human"
+        },
+        {
+          "from": "open",
+          "command": "fund.record",
+          "to": "done",
+          "guard": "由最后一个未处理的行登记资金记录",
+          "actor": "human"
+        },
+        {
+          "from": "done",
+          "command": "bank_statement.reopen_line",
+          "to": "open",
+          "guard": "一行重新未处理，附理由",
+          "actor": "human"
+        },
+        {
+          "from": "done",
+          "command": "fund.reverse",
+          "to": "open",
+          "guard": "与一行对应的资金记录被冲销",
+          "actor": "human"
+        },
+        {
+          "from": "open",
+          "command": "bank_statement.discard",
+          "to": "discarded",
+          "guard": "没有一行已对应或已注明；附理由；文件与各行可以再次导入",
+          "actor": "human"
+        },
+        {
+          "from": "done",
+          "command": "bank_statement.discard",
+          "to": "discarded",
+          "guard": "没有行的对账单",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "open": [
+          0,
+          0
+        ],
+        "done": [
+          0,
+          1
+        ],
+        "discarded": [
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "id": "SM-STL-BANK-LINE",
+      "context": "STL",
+      "aggregate": "BankStatement",
+      "object": "StatementLine",
+      "states": [
+        "open",
+        "matched",
+        "set_aside",
+        "discarded"
+      ],
+      "initial": "open",
+      "terminal": [
+        "discarded"
+      ],
+      "transitions": [
+        {
+          "from": "open",
+          "command": "bank_statement.match_line",
+          "to": "matched",
+          "guard": "一笔或几笔资金记录：同一账户、方向与币种，金额之和正好等于这一行；每笔资金记录只属于一行，结汇在两个账户上各有一行",
+          "actor": "human"
+        },
+        {
+          "from": "open",
+          "command": "fund.record",
+          "to": "matched",
+          "guard": "资金记录由这一行登记：金额、起息日与银行流水号是这一行的",
+          "actor": "human"
+        },
+        {
+          "from": "open",
+          "command": "bank_statement.set_aside_line",
+          "to": "set_aside",
+          "guard": "缘由（bank_charge、interest、own_transfer、other）与说明",
+          "actor": "human"
+        },
+        {
+          "from": "matched",
+          "command": "bank_statement.reopen_line",
+          "to": "open",
+          "guard": "附理由；资金记录不变",
+          "actor": "human"
+        },
+        {
+          "from": "set_aside",
+          "command": "bank_statement.reopen_line",
+          "to": "open",
+          "guard": "附理由",
+          "actor": "human"
+        },
+        {
+          "from": "matched",
+          "command": "fund.reverse",
+          "to": "open",
+          "guard": "所对应的一笔资金记录被冲销：整个对应解除",
+          "actor": "human"
+        },
+        {
+          "from": "open",
+          "command": "bank_statement.discard",
+          "to": "discarded",
+          "guard": "随对账单作废",
+          "actor": "human"
+        }
+      ],
+      "layout": {
+        "open": [
+          0,
+          0
+        ],
+        "matched": [
+          0,
+          1
+        ],
+        "set_aside": [
+          1,
+          1
+        ],
+        "discarded": [
+          1,
+          0
+        ]
+      }
+    },
+    {
       "id": "SM-STL-LETTER-OF-CREDIT",
       "context": "STL",
       "aggregate": "LetterOfCredit",
@@ -11424,6 +11632,34 @@
       "status": "IMPLEMENTED（S8-01，2026-12-22；未经模拟评审与真人签核）"
     },
     {
+      "id": "STL-INV-028",
+      "context": "STL",
+      "aggregate": "BankStatement",
+      "rule": "导入的对账单是文件所说的：文件里的账号（写明时）与币种是所指银行账户的；期初余额加全部行等于期末余额，分毫不差；有余额列的表格，每一行的余额都从上一行推出。没有一行出现两次：同一账户、入账日、方向、金额与银行流水号（没有流水号时是这一行所说的全部）相同即同一行，也不在先前导入的对账单里；没有流水号而说得一样的两行，在余额证明两笔都有时是两行，没有余额证明时不收。同一文件，或同一账户同一号码与期间的对账单只导入一次；作废的不算。读出来的内容不再改变，也不再增加行。期初余额与前一份的期末余额不同是事实，照样导入，读取时标为缺口。",
+      "enforcement": "领域读取与守卫；唯一索引 bank_statement_file、bank_statement_number、bank_statement_line_once；延迟约束触发器 brant_stl.check_bank_statement 与守卫触发器复核；应用角色没有修改读出内容的列权限",
+      "positive": "同一个月的对账单以 MT940、camt.053、CSV 与 XLSX 给出，读出相同的行、期初与期末；缺一份时导入下一份，标出缺口的金额",
+      "negative": "另一账户或币种的文件返回 BANK_STATEMENT_ACCOUNT_MISMATCH（只写末四位）；差一分返回 BANK_STATEMENT_NOT_BALANCED；重复的行返回 BANK_LINE_DUPLICATE 并写明行号；同一文件返回 BUSINESS_KEY_CONFLICT；读不出的文件返回 BANK_STATEMENT_UNREADABLE 并写明哪一行为什么",
+      "concurrency": "同一文件或有同一行的两个文件同时导入：一份成立，另一份返回 BUSINESS_KEY_CONFLICT 或 BANK_LINE_DUPLICATE",
+      "errors": "BANK_STATEMENT_UNREADABLE、BANK_STATEMENT_ACCOUNT_MISMATCH、BANK_STATEMENT_NOT_BALANCED、BANK_LINE_DUPLICATE、BUSINESS_KEY_CONFLICT、PARTY_ENTITY_MISMATCH",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-03，2026-12-22；未经模拟评审与真人签核；手边没有任何银行的真实文件，NOT VERIFIED）"
+    },
+    {
+      "id": "STL-INV-029",
+      "context": "STL",
+      "aggregate": "BankStatement",
+      "rule": "一行只由人处理：与资金记录对应，或注明不登记的缘由，都可以附理由收回。对应的资金记录在同一账户上、方向与币种相同，它们在这个账户上动的金额之和正好等于这一行；一笔资金记录在一个账户上只属于一行，结汇在卖出与买入的账户上各有一行；冲销的资金记录不与任何行对应，冲销使它的行重新未处理。由一行登记的资金记录，金额、起息日（按公司时区的日历日）与银行流水号是这一行的，对账单的文件是它的凭据。",
+      "enforcement": "领域守卫；唯一索引 bank_statement_match_once；延迟约束触发器 brant_stl.check_bank_statement_line 与 check_fund_record_line 复核；资金记录先于对账单 FOR UPDATE",
+      "positive": "一行对应两笔合计相等的收款；由一行登记收款，这一行同时对应；冲销后这一行重新未处理，可以再登记",
+      "negative": "合计差一分、另一方向、另一账户或币种返回 BANK_LINE_MISMATCH；已对应的资金记录、已冲销的资金记录或已处理的行返回 INVALID_STATE；过时的行版本返回 VERSION_CONFLICT；AI 身份返回 PERMISSION_DENIED",
+      "concurrency": "两行争用一笔资金记录、对应与冲销并发、由一行登记与对应并发：先提交的成立，另一方按已提交的事实被拒或把行释放",
+      "errors": "BANK_LINE_MISMATCH、INVALID_STATE、VERSION_CONFLICT、REFERENCE_INVALID、PERMISSION_DENIED",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-03，2026-12-22；未经模拟评审与真人签核；手边没有任何银行的真实文件，NOT VERIFIED）"
+    },
+    {
       "id": "STL-INV-019",
       "context": "STL",
       "aggregate": "LetterOfCredit",
@@ -13180,6 +13416,11 @@
     "fx_forward.record",
     "fx_forward.assign_orders",
     "fx_forward.close_out",
+    "bank_statement.import",
+    "bank_statement.match_line",
+    "bank_statement.set_aside_line",
+    "bank_statement.reopen_line",
+    "bank_statement.discard",
     "letter_of_credit.record",
     "letter_of_credit.review",
     "letter_of_credit.request_amendment",

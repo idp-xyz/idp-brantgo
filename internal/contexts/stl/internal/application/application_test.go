@@ -6,6 +6,7 @@ import (
 
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
+	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/bankstatement"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/charge"
 	cc "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/customercredit"
 	fr "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/fundrecord"
@@ -27,7 +28,7 @@ func TestAPICodesAreTheRulesCodes(t *testing.T) {
 		rules[c] = cat
 	}
 	for _, codes := range []map[string]kernel.Category{charge.Codes, orderresult.Codes, glexport.Codes, fxforward.Codes, lettercredit.Codes,
-		presentation.Codes} {
+		presentation.Codes, bankstatement.Codes} {
 		for c, cat := range codes {
 			rules[c] = cat
 		}

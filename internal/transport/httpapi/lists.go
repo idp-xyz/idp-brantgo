@@ -309,6 +309,14 @@ var listRoutes = map[string]listRoute{
 		enums: map[string][]string{"kind": accounts.Kinds, "active": accounts.Activity}},
 	authRoles:      {unpaged: true, page: reflect.TypeFor[accounts.Roles]()},
 	msgDeadLetters: {filters: []string{"source", "type"}, flags: []string{"replayed"}, page: reflect.TypeFor[messaging.LetterPage]()},
+	// Bank statements (S8-03).
+	stlBankStatements: {filters: []string{"bank_account_id", "state", "gap", "from", "until", "q"}, page: reflect.TypeFor[stlapi.BankStatementPage](),
+		enums: map[string][]string{"state": stlapi.BankStatementStates, "gap": {stlapi.BankGapFound}}, days: []string{"from", "until"}},
+	stlBankLines: {filters: []string{"bank_account_id", "statement_id", "state", "direction", "from", "until", "q"},
+		page: reflect.TypeFor[stlapi.BankLinePage](), enums: map[string][]string{"state": stlapi.BankLineStates, "direction": stlapi.FundDirections},
+		days: []string{"from", "until"}},
+	stlBankReconciliation: {unpaged: true, filters: []string{"bank_account_id", "from", "until"}, page: reflect.TypeFor[stlapi.BankReconciliationView](),
+		days: []string{"from", "until"}},
 	// Export credit insurance and forward exchange contracts (S8-01).
 	stlPolicies: {filters: []string{"state", "ending_before", "q"}, page: reflect.TypeFor[stlapi.InsurancePolicyPage](),
 		enums: map[string][]string{"state": stlapi.InsuranceStates}, times: []string{"ending_before"}},

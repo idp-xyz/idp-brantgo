@@ -310,6 +310,7 @@ type reverseFund struct {
 	evidence map[string]bool
 	fund     *fr.FundRecord
 	opening  *settlement.Opening
+	lines    []postgres.BankLine // the lines of bank statements it is matched with (S8-03)
 }
 
 func (h *reverseFund) Prepare(ctx context.Context) error {
@@ -322,7 +323,7 @@ func (h *reverseFund) Prepare(ctx context.Context) error {
 }
 
 func (h *reverseFund) Lock(ctx context.Context, exec bentopg.Executor) error {
-	h.fund, h.opening = nil, nil
+	h.fund, h.opening, h.lines = nil, nil, nil
 	sc := scope(ctx)
 	var err error
 	if h.fund, err = postgres.LoadFund(ctx, exec, sc, h.cmd.FundRecordID, true); err != nil || h.fund == nil {
@@ -333,6 +334,10 @@ func (h *reverseFund) Lock(ctx context.Context, exec bentopg.Executor) error {
 	if h.opening != nil && h.opening.FundRecordID != h.fund.ID {
 		h.opening = nil
 	}
+	if err != nil {
+		return err
+	}
+	h.lines, err = linesOfFund(ctx, exec, h.fund.ID)
 	return err
 }
 
@@ -373,6 +378,12 @@ func (h *reverseFund) Apply(ctx context.Context, exec bentopg.Executor, d author
 			return action.Outcome{}, err
 		}
 		if err = postgres.SaveOpeningReversed(ctx, exec, sc, o); err != nil {
+			return action.Outcome{}, err
+		}
+	}
+	for i := range h.lines {
+		l := &h.lines[i]
+		if err = postgres.SaveBankDecision(ctx, exec, sc, l.Statement.ID, &l.Line, l.Release(f.ID, f.Reversal.By)); err != nil {
 			return action.Outcome{}, err
 		}
 	}

@@ -114,6 +114,7 @@ type Content struct {
 	SalesPrice               *SalesPrice
 	ContainerSpec            *ContainerSpec
 	GLPostingProfile         *GLPostingProfile
+	BankStatementLayout      *BankStatementLayout
 }
 
 // Validity returns the revision's validity interval.
@@ -182,6 +183,8 @@ func (c Content) Data() any {
 		return present(c.ContainerSpec)
 	case KindGLPostingProfile:
 		return present(c.GLPostingProfile)
+	case KindBankStatementLayout:
+		return present(c.BankStatementLayout)
 	}
 	return nil
 }
@@ -281,6 +284,8 @@ func (c *Content) DecodeData(raw []byte) error {
 		return decode(raw, &c.ContainerSpec)
 	case KindGLPostingProfile:
 		return decode(raw, &c.GLPostingProfile)
+	case KindBankStatementLayout:
+		return decode(raw, &c.BankStatementLayout)
 	}
 	return fmt.Errorf("pol: no data of kind %q", c.Kind)
 }

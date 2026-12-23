@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -32,6 +33,8 @@ const (
 	CodeBusinessKeyConflict = "BUSINESS_KEY_CONFLICT"
 
 	MimeText = "text/plain"
+	MimeCSV  = "text/csv"        // a table a bank or a system exports, in the encoding it was written in (S8-03)
+	MimeXML  = "application/xml" // such as a camt.053 bank statement (S8-03)
 	MimePDF  = "application/pdf"
 	MimeXLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -144,8 +147,8 @@ type Auditor interface {
 // RegisterFile registers an immutable business file. A new version names the file it supersedes;
 // a file has at most one successor, so versions never branch.
 //
-// FileID is args.id; MimeType is text/plain, application/pdf or the XLSX type; ContentBase64 is the
-// standard Base64 of at most MaxFileBytes bytes.
+// FileID is args.id; MimeType is one of MimeTypes (the contract of an AI actor names the three an extractor
+// reads); ContentBase64 is the standard Base64 of at most MaxFileBytes bytes.
 type RegisterFile struct {
 	IdempotencyKey   string
 	FileID           string `contract:"required,id,wire=id"`
@@ -165,7 +168,7 @@ func (c RegisterFile) Validate() error {
 		return schema("/args/id")
 	case !text(c.FileName, 255):
 		return schema("/args/file_name")
-	case c.MimeType != MimeText && c.MimeType != MimePDF && c.MimeType != MimeXLSX:
+	case !slices.Contains(MimeTypes, c.MimeType):
 		return schema("/args/mime_type")
 	case c.ContentBase64 == "":
 		return schema("/args/content_base64")

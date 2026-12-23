@@ -137,6 +137,9 @@ const (
 	// KindGLPostingProfile maps STL's facts to the accounts of the company's external general ledger
 	// (科目映射, WBS S7-08; gl_posting_profile.go). STL's posting vouchers read it.
 	KindGLPostingProfile = "gl_posting_profile"
+	// KindBankStatementLayout is how the table a bank exports of an account is read (对账单版式, WBS S8-03;
+	// bank_statement_layout.go). STL's bank_statement.import reads it.
+	KindBankStatementLayout = "bank_statement_layout"
 )
 
 // Closed values of configuration data.
@@ -263,7 +266,7 @@ var (
 		KindPaymentTerms, KindTaxProfile, KindTaxApplication, KindFeeCategory, KindPricingPolicy, KindBankAccount,
 		KindNumberSequence, KindDocumentTemplate, KindQuoteDocumentTemplate, KindScreeningRegulation, KindCreditPolicy, KindLegalTerms,
 		KindOrderDocumentTemplate, KindShipmentDocumentTemplate, KindExportTaxPolicy, KindSalesPrice, KindContainerSpec,
-		KindGLPostingProfile}
+		KindGLPostingProfile, KindBankStatementLayout}
 	implemented = slices.Clone(kinds)
 	purposes    = []string{PurposeCostEstimate, PurposeQuotation, PurposeCredit, PurposeSettlement, PurposeGLBooking,
 		PurposeGroupConsolidation}

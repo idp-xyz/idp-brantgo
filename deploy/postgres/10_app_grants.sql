@@ -522,6 +522,15 @@ GRANT EXECUTE ON FUNCTION brant_stl.guard_credit_insurance_v2(text, bigint, text
 GRANT SELECT, INSERT ON brant_stl.fx_forward, brant_stl.fx_forward_assignment, brant_stl.fx_forward_order, brant_stl.fx_forward_close_out TO brant_app;
 GRANT UPDATE (row_version, updated_at) ON brant_stl.fx_forward TO brant_app;
 
+-- STL bank statements (S8-03): what was read is only inserted; a statement is discarded once, a line moves by one version
+-- per decision, and a match only ends (triggers); nothing is deleted. FOR UPDATE on a statement needs the column grant.
+GRANT SELECT, INSERT ON brant_stl.bank_statement, brant_stl.bank_statement_line, brant_stl.bank_statement_decision,
+    brant_stl.bank_statement_match TO brant_app;
+GRANT UPDATE (status, version, updated_at, discarded_by_kind, discarded_by_id, discard_epoch, discarded_at, discard_reason)
+    ON brant_stl.bank_statement TO brant_app;
+GRANT UPDATE (state, version, updated_at) ON brant_stl.bank_statement_line TO brant_app;
+GRANT UPDATE (released_version) ON brant_stl.bank_statement_match TO brant_app;
+
 -- STL letters of credit and presentations (S8-01): each root moves one version at a time along its state machine; a revision
 -- of the terms, a finding, a request, a presented document and a discrepancy are inserted undecided and decided once; covered
 -- orders, reviews and the bank's answers are only inserted (triggers); nothing is deleted. STL publishes

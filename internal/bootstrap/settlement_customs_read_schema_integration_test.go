@@ -25,16 +25,18 @@ import (
 // reads share structures: an application is written under a statement, a receivable, a fund record, a credit note, a
 // charge and an order account, a receivable under an order's settlement position and an opening item. A structure is
 // known by the names of its members, wherever it is written, so a member is met when any answer held it in any place
-// of that structure — the generator describes a structure the same way in every place. A read's own "ok" and the
-// "checked_at" a view adds to the reference it embeds (a fund record's view to FundRecordRef v1) do not make another
-// structure. named keeps, for each member of each structure, the first place (by route, then path) a schema names it.
+// of that structure — the generator describes a structure the same way in every place. A read's own "ok" and what a view
+// adds to the reference it embeds (a fund record's view "checked_at" and "statement_lines" to FundRecordRef v1) do not
+// make another structure. named keeps, for each member of each structure, the first place (by route, then path) a schema names it.
 type scStructures struct {
 	named map[string]string
 	met   map[string]bool
 }
 
 func scStructureOf(props map[string]any) string {
-	names := slices.DeleteFunc(slices.Sorted(maps.Keys(props)), func(k string) bool { return k == "ok" || k == "checked_at" })
+	names := slices.DeleteFunc(slices.Sorted(maps.Keys(props)), func(k string) bool {
+		return k == "ok" || k == "checked_at" || k == "statement_lines"
+	})
 	return strings.Join(names, ",")
 }
 
@@ -336,6 +338,9 @@ func TestSettlementAndCustomsReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			[]string{"stl/fund_records/{id} fx.forward_id", "stl/orders/{id}/settlement forwards"},
 			scUnder("stl/orders/{id}/settlement forwards[].", "bought_currency", "contract_number", "deliver_from", "deliver_until", "forward_id",
 				"hedged_minor", "rate", "sold_currency", "sold_minor_units", "state"),
+			// No fund record of this world is made from a line of a bank statement (S8-03); TestBankStatementsOverHTTP reads one.
+			[]string{"stl/fund_records/{id} statement_line", "stl/fund_records/{id} statement_lines"},
+			scUnder("stl/fund_records/{id} statement_line.", "file_id", "line", "side", "statement_id"),
 			// The orders of this world are paid by remittance; TestAnOrderPaidByLetterOfCreditOverHTTP reads one paid by letter of
 			// credit (S8-01).
 			[]string{"stl/order_accounts/{id} stages[].instrument", "stl/orders/{id}/settlement stages[].instrument",

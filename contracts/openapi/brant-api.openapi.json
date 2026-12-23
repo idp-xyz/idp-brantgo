@@ -263,6 +263,127 @@
         },
         "type": "object"
       },
+      "pol.bank_statement_layout": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "additionalProperties": false,
+            "properties": {
+              "account": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "amount": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "balance": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "booking_date": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "counterparty_account": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "counterparty_name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "credit": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "currency": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "debit": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "reference": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "text": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "value_date": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "date_format": {
+            "enum": [
+              "YYYY-MM-DD",
+              "YYYY/MM/DD",
+              "YYYY.MM.DD",
+              "YYYYMMDD",
+              "YYYY年MM月DD日",
+              "DD/MM/YYYY",
+              "DD.MM.YYYY",
+              "DD-MM-YYYY",
+              "MM/DD/YYYY"
+            ],
+            "minLength": 1,
+            "type": "string"
+          },
+          "decimal_mark": {
+            "enum": [
+              "point",
+              "comma"
+            ],
+            "minLength": 1,
+            "type": "string"
+          },
+          "encoding": {
+            "enum": [
+              "utf-8",
+              "gb18030"
+            ],
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "sign": {
+            "enum": [
+              "credit_positive",
+              "debit_positive",
+              "by_column"
+            ],
+            "minLength": 1,
+            "type": "string"
+          },
+          "skip_last_rows": {
+            "type": "integer"
+          },
+          "skip_rows": {
+            "type": "integer"
+          },
+          "thousands_mark": {
+            "enum": [
+              "none",
+              "comma",
+              "point",
+              "space",
+              "apostrophe"
+            ],
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "pol.calendar": {
         "additionalProperties": false,
         "properties": {
@@ -54668,6 +54789,8 @@
             "schema": {
               "enum": [
                 "text/plain",
+                "text/csv",
+                "application/xml",
                 "application/pdf",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               ],
@@ -54819,6 +54942,8 @@
                           "mime_type": {
                             "enum": [
                               "text/plain",
+                              "text/csv",
+                              "application/xml",
                               "application/pdf",
                               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                             ],
@@ -55018,6 +55143,8 @@
                     "mime_type": {
                       "enum": [
                         "text/plain",
+                        "text/csv",
+                        "application/xml",
                         "application/pdf",
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                       ],
@@ -56642,6 +56769,8 @@
                           "mime_type": {
                             "enum": [
                               "text/plain",
+                              "text/csv",
+                              "application/xml",
                               "application/pdf",
                               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                             ],
@@ -93333,6 +93462,10 @@
                             "title": "bank_account"
                           },
                           {
+                            "$ref": "#/components/schemas/pol.bank_statement_layout",
+                            "title": "bank_statement_layout"
+                          },
+                          {
                             "$ref": "#/components/schemas/pol.calendar",
                             "title": "calendar"
                           },
@@ -93596,6 +93729,10 @@
                           {
                             "$ref": "#/components/schemas/pol.bank_account",
                             "title": "bank_account"
+                          },
+                          {
+                            "$ref": "#/components/schemas/pol.bank_statement_layout",
+                            "title": "bank_statement_layout"
                           },
                           {
                             "$ref": "#/components/schemas/pol.calendar",
@@ -94808,6 +94945,10 @@
                               {
                                 "$ref": "#/components/schemas/pol.bank_account",
                                 "title": "bank_account"
+                              },
+                              {
+                                "$ref": "#/components/schemas/pol.bank_statement_layout",
+                                "title": "bank_statement_layout"
                               },
                               {
                                 "$ref": "#/components/schemas/pol.calendar",
@@ -123073,6 +123214,1722 @@
         ]
       }
     },
+    "/api/brant/v1/stl/bank_reconciliation": {
+      "get": {
+        "operationId": "stl.bank_reconciliation.get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "bank_account_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "bank_account_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "checked_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "from": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "lines_cut": {
+                      "type": "boolean"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "open_lines": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "balance_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "bank_account_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "bank_reference": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "booking_date": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "category": {
+                            "enum": [
+                              "bank_charge",
+                              "interest",
+                              "own_transfer",
+                              "other"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "counterparty": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "counterparty_account_end": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "direction": {
+                            "enum": [
+                              "in",
+                              "out"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "integer"
+                          },
+                          "line_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "minor_units": {
+                            "type": "integer"
+                          },
+                          "note": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "owner_reference": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "proposals": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amount_minor": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "bank_reference": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "basis": {
+                                  "enum": [
+                                    "bank_reference",
+                                    "amount"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "counterparty_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "currency": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "direction": {
+                                  "enum": [
+                                    "in",
+                                    "out"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "fund_record_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "receipt",
+                                    "non_goods",
+                                    "payment",
+                                    "refund",
+                                    "returned_remittance",
+                                    "fx_conversion"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "minor_units": {
+                                  "type": "integer"
+                                },
+                                "number": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "side": {
+                                  "enum": [
+                                    "account",
+                                    "sold"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "value_date": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "record_reference": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "records": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amount_minor": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "fund_record_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "side": {
+                                  "enum": [
+                                    "account",
+                                    "sold"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          },
+                          "state": {
+                            "enum": [
+                              "open",
+                              "matched",
+                              "set_aside",
+                              "discarded"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "statement_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "text": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "value_date": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "open_records": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "bank_reference": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "counterparty_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "direction": {
+                            "enum": [
+                              "in",
+                              "out"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "fund_record_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "receipt",
+                              "non_goods",
+                              "payment",
+                              "refund",
+                              "returned_remittance",
+                              "fx_conversion"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "minor_units": {
+                            "type": "integer"
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "side": {
+                            "enum": [
+                              "account",
+                              "sold"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "value_date": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "records_cut": {
+                      "type": "boolean"
+                    },
+                    "time_zone": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "totals": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "direction": {
+                            "enum": [
+                              "in",
+                              "out"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "line_count": {
+                            "type": "integer"
+                          },
+                          "lines_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "matched_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "minor_units": {
+                            "type": "integer"
+                          },
+                          "open_line_count": {
+                            "type": "integer"
+                          },
+                          "open_lines_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "open_record_count": {
+                            "type": "integer"
+                          },
+                          "open_records_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "record_count": {
+                            "type": "integer"
+                          },
+                          "records_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "set_aside_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "until": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What of a bank account agrees in a period of at most 366 days, each side by its value date (a fund record's is its day in the company's time zone), to a caller with company data scope: open_lines are on the account and not recorded, open_records are standing fund records no line is matched with (a conversion counts on each of its two accounts), at most 500 of either (lines_cut, records_cut: there are more), and totals, for each currency and direction, count and add up all lines with what of them is matched, set aside and open, and all fund records with what of them no line is matched with. All three parameters are required (?bank_account_id=, ?from=, ?until=, dates, included)",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/bank_statement_lines": {
+      "get": {
+        "operationId": "stl.bank_statement_line.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "bank_account_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "statement_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "matched",
+                "set_aside",
+                "discarded"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "enum": [
+                "in",
+                "out"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "checked_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "lines": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "balance_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "bank_account_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "bank_reference": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "booking_date": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "category": {
+                            "enum": [
+                              "bank_charge",
+                              "interest",
+                              "own_transfer",
+                              "other"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "counterparty": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "counterparty_account_end": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "direction": {
+                            "enum": [
+                              "in",
+                              "out"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "integer"
+                          },
+                          "line_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "minor_units": {
+                            "type": "integer"
+                          },
+                          "note": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "owner_reference": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "proposals": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amount_minor": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "bank_reference": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "basis": {
+                                  "enum": [
+                                    "bank_reference",
+                                    "amount"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "counterparty_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "currency": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "direction": {
+                                  "enum": [
+                                    "in",
+                                    "out"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "fund_record_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "receipt",
+                                    "non_goods",
+                                    "payment",
+                                    "refund",
+                                    "returned_remittance",
+                                    "fx_conversion"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "minor_units": {
+                                  "type": "integer"
+                                },
+                                "number": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "side": {
+                                  "enum": [
+                                    "account",
+                                    "sold"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "value_date": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "record_reference": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "records": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amount_minor": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "fund_record_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "side": {
+                                  "enum": [
+                                    "account",
+                                    "sold"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          },
+                          "state": {
+                            "enum": [
+                              "open",
+                              "matched",
+                              "set_aside",
+                              "discarded"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "statement_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "text": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "value_date": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the lines of the company's bank statements, to a caller with company data scope and to nobody else, the last changed first; state=open is the worklist. Each states what the bank says — booking and value date, direction, amount, the balance after it, the bank's and the owner's reference, the other party with the last characters of its account, the text — and where it stands (open, matched, set_aside, discarded with its statement): the fund records it is matched with, or the category and the note it is set aside with, or, for an open line, up to five proposals of fund records that may have recorded it, those with its bank reference first, then those of its amount valued within five days. Nothing is matched without a person. record_reference is the bank reference a fund record made from the line has to state, absent when the person states one. row_version is the version a command on the line expects. bank_account_id, statement_id, state and direction narrow, from and until (dates, included) bound the value date, q keeps those whose statement ID, references, counterparty or text contains the text (?bank_account_id=, ?statement_id=, ?state=, ?direction=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/bank_statements": {
+      "get": {
+        "operationId": "stl.bank_statement.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "bank_account_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "done",
+                "discarded"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "gap",
+            "required": false,
+            "schema": {
+              "enum": [
+                "found"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "checked_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "statements": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "bank_account": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "closing_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "file_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "format": {
+                            "enum": [
+                              "mt940",
+                              "camt053",
+                              "table"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "from": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "gap_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "imported_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "imported_by": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "human",
+                                  "ai",
+                                  "system"
+                                ],
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "line_count": {
+                            "type": "integer"
+                          },
+                          "minor_units": {
+                            "type": "integer"
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "open_line_count": {
+                            "type": "integer"
+                          },
+                          "opening_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "previous_statement_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          },
+                          "state": {
+                            "enum": [
+                              "open",
+                              "done",
+                              "discarded"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "statement_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "until": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the company's bank statements (银行对账单), to a caller with company data scope and to nobody else, the last changed first (a decision on a line changes its statement): each with its state (open while a line of it is open, done when none is, discarded), bank account, currency, format, file (EVD), number (absent for a table), first and last day, opening and closing balance (absent when the file states none), how many lines it has and how many are open, who imported it and when. previous_statement_id is the statement of the account before it, gap_minor its opening balance less the closing balance of that one: 0 when it begins where that one ends, absent when nothing compares. A gap is a fact, not an error: a statement between them is missing. bank_account_id and state narrow, gap=found keeps those with a gap, from and until (dates, included) those with a day in that period, q those whose ID or number contains the text (?bank_account_id=, ?state=, ?gap=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/bank_statements/{id}": {
+      "get": {
+        "operationId": "stl.bank_statement.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "account_stated": {
+                      "type": "boolean"
+                    },
+                    "bank_account": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "checked_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "closing_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "currency": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "discarded": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "discarded_at": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "discarded_by": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "enum": [
+                                "human",
+                                "ai",
+                                "system"
+                              ],
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "reason": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "file_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "file_sha256": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "format": {
+                      "enum": [
+                        "mt940",
+                        "camt053",
+                        "table"
+                      ],
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "from": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "gap_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "imported_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "imported_by": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "human",
+                            "ai",
+                            "system"
+                          ],
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "layout": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "type": "object"
+                    },
+                    "line_count": {
+                      "type": "integer"
+                    },
+                    "lines": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "balance_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "bank_account_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "bank_reference": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "booking_date": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "category": {
+                            "enum": [
+                              "bank_charge",
+                              "interest",
+                              "own_transfer",
+                              "other"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "counterparty": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "counterparty_account_end": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "decisions": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "category": {
+                                  "enum": [
+                                    "bank_charge",
+                                    "interest",
+                                    "own_transfer",
+                                    "other"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "decided_at": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "decided_by": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "human",
+                                        "ai",
+                                        "system"
+                                      ],
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "decision": {
+                                  "enum": [
+                                    "matched",
+                                    "set_aside",
+                                    "reopened",
+                                    "released"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "note": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "records": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "amount_minor": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "fund_record_id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "side": {
+                                        "enum": [
+                                          "account",
+                                          "sold"
+                                        ],
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "reversed_fund_record_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "version": {
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "direction": {
+                            "enum": [
+                              "in",
+                              "out"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "integer"
+                          },
+                          "line_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "minor_units": {
+                            "type": "integer"
+                          },
+                          "note": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "owner_reference": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "proposals": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amount_minor": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "bank_reference": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "basis": {
+                                  "enum": [
+                                    "bank_reference",
+                                    "amount"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "counterparty_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "currency": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "direction": {
+                                  "enum": [
+                                    "in",
+                                    "out"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "fund_record_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "receipt",
+                                    "non_goods",
+                                    "payment",
+                                    "refund",
+                                    "returned_remittance",
+                                    "fx_conversion"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "minor_units": {
+                                  "type": "integer"
+                                },
+                                "number": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "side": {
+                                  "enum": [
+                                    "account",
+                                    "sold"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "value_date": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "record_reference": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "records": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amount_minor": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "fund_record_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "side": {
+                                  "enum": [
+                                    "account",
+                                    "sold"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "row_version": {
+                            "type": "integer"
+                          },
+                          "state": {
+                            "enum": [
+                              "open",
+                              "matched",
+                              "set_aside",
+                              "discarded"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "statement_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "text": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "value_date": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "minor_units": {
+                      "type": "integer"
+                    },
+                    "number": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "open_line_count": {
+                      "type": "integer"
+                    },
+                    "opening_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "previous_closing_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "previous_statement_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "row_version": {
+                      "type": "integer"
+                    },
+                    "state": {
+                      "enum": [
+                        "open",
+                        "done",
+                        "discarded"
+                      ],
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "statement_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "time_zone": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "until": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A bank statement with its lines in the order of the file: what the list states, the layout a table was read with, whether the file names its account (account_stated), the file's SHA-256, the closing balance of the statement before, who discarded it and why, and every line as the list of lines states it with every decision on it. NOT VERIFIED: no bank's own file was at hand",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
     "/api/brant/v1/stl/charges": {
       "get": {
         "operationId": "stl.charge.list",
@@ -124874,6 +126731,1604 @@
           }
         },
         "summary": "What became of application.unapply sent with this idempotency key (动作对账)",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/commands/bank_statement.discard": {
+      "post": {
+        "description": "Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "stl.bank_statement.discard",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "expected_version": {
+                        "type": "integer"
+                      },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "statement_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expected_version"
+                    ],
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "bank_statement.discard"
+                  },
+                  "contract": {
+                    "const": "brant.settlement/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            },
+            "description": "Committed, or the stored result of the same idempotency key (replayed: true)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "VERSION_CONFLICT, IDEMPOTENCY_PAYLOAD_CONFLICT or a context's conflict code"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "bank_statement.discard",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/commands/bank_statement.discard/reconcile": {
+      "post": {
+        "description": "The body is the request exactly as it was sent. Nothing is executed; the context's read permission and the caller's data scope are checked now. Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "stl.bank_statement.discard.reconcile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "expected_version": {
+                        "type": "integer"
+                      },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "statement_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expected_version"
+                    ],
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "bank_statement.discard"
+                  },
+                  "contract": {
+                    "const": "brant.settlement/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation"
+                }
+              }
+            },
+            "description": "committed (with the stored receipt), payload_conflict (the key committed another request) or not_committed (the caller may send the command again with the same key)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What became of bank_statement.discard sent with this idempotency key (动作对账)",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/commands/bank_statement.import": {
+      "post": {
+        "description": "Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "stl.bank_statement.import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "bank_account": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "type": "object"
+                      },
+                      "file_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "format": {
+                        "enum": [
+                          "mt940",
+                          "camt053",
+                          "table"
+                        ],
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "layout": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "type": "object"
+                      },
+                      "statement_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "statement_number": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "bank_statement.import"
+                  },
+                  "contract": {
+                    "const": "brant.settlement/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            },
+            "description": "Committed, or the stored result of the same idempotency key (replayed: true)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "VERSION_CONFLICT, IDEMPOTENCY_PAYLOAD_CONFLICT or a context's conflict code"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "bank_statement.import",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/commands/bank_statement.import/reconcile": {
+      "post": {
+        "description": "The body is the request exactly as it was sent. Nothing is executed; the context's read permission and the caller's data scope are checked now. Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "stl.bank_statement.import.reconcile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "bank_account": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "type": "object"
+                      },
+                      "file_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "format": {
+                        "enum": [
+                          "mt940",
+                          "camt053",
+                          "table"
+                        ],
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "layout": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "type": "object"
+                      },
+                      "statement_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "statement_number": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "bank_statement.import"
+                  },
+                  "contract": {
+                    "const": "brant.settlement/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation"
+                }
+              }
+            },
+            "description": "committed (with the stored receipt), payload_conflict (the key committed another request) or not_committed (the caller may send the command again with the same key)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What became of bank_statement.import sent with this idempotency key (动作对账)",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/commands/bank_statement.match_line": {
+      "post": {
+        "description": "Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "stl.bank_statement.match_line",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "expected_version": {
+                        "type": "integer"
+                      },
+                      "fund_record_ids": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "line": {
+                        "type": "integer"
+                      },
+                      "statement_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expected_version"
+                    ],
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "bank_statement.match_line"
+                  },
+                  "contract": {
+                    "const": "brant.settlement/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            },
+            "description": "Committed, or the stored result of the same idempotency key (replayed: true)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "VERSION_CONFLICT, IDEMPOTENCY_PAYLOAD_CONFLICT or a context's conflict code"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "bank_statement.match_line",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/commands/bank_statement.match_line/reconcile": {
+      "post": {
+        "description": "The body is the request exactly as it was sent. Nothing is executed; the context's read permission and the caller's data scope are checked now. Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "stl.bank_statement.match_line.reconcile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "expected_version": {
+                        "type": "integer"
+                      },
+                      "fund_record_ids": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "line": {
+                        "type": "integer"
+                      },
+                      "statement_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expected_version"
+                    ],
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "bank_statement.match_line"
+                  },
+                  "contract": {
+                    "const": "brant.settlement/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation"
+                }
+              }
+            },
+            "description": "committed (with the stored receipt), payload_conflict (the key committed another request) or not_committed (the caller may send the command again with the same key)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What became of bank_statement.match_line sent with this idempotency key (动作对账)",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/commands/bank_statement.reopen_line": {
+      "post": {
+        "description": "Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "stl.bank_statement.reopen_line",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "expected_version": {
+                        "type": "integer"
+                      },
+                      "line": {
+                        "type": "integer"
+                      },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "statement_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expected_version"
+                    ],
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "bank_statement.reopen_line"
+                  },
+                  "contract": {
+                    "const": "brant.settlement/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            },
+            "description": "Committed, or the stored result of the same idempotency key (replayed: true)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "VERSION_CONFLICT, IDEMPOTENCY_PAYLOAD_CONFLICT or a context's conflict code"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "bank_statement.reopen_line",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/commands/bank_statement.reopen_line/reconcile": {
+      "post": {
+        "description": "The body is the request exactly as it was sent. Nothing is executed; the context's read permission and the caller's data scope are checked now. Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "stl.bank_statement.reopen_line.reconcile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "expected_version": {
+                        "type": "integer"
+                      },
+                      "line": {
+                        "type": "integer"
+                      },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "statement_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expected_version"
+                    ],
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "bank_statement.reopen_line"
+                  },
+                  "contract": {
+                    "const": "brant.settlement/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation"
+                }
+              }
+            },
+            "description": "committed (with the stored receipt), payload_conflict (the key committed another request) or not_committed (the caller may send the command again with the same key)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What became of bank_statement.reopen_line sent with this idempotency key (动作对账)",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/commands/bank_statement.set_aside_line": {
+      "post": {
+        "description": "Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "stl.bank_statement.set_aside_line",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "category": {
+                        "enum": [
+                          "bank_charge",
+                          "interest",
+                          "own_transfer",
+                          "other"
+                        ],
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "expected_version": {
+                        "type": "integer"
+                      },
+                      "line": {
+                        "type": "integer"
+                      },
+                      "note": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "statement_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expected_version"
+                    ],
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "bank_statement.set_aside_line"
+                  },
+                  "contract": {
+                    "const": "brant.settlement/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            },
+            "description": "Committed, or the stored result of the same idempotency key (replayed: true)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "VERSION_CONFLICT, IDEMPOTENCY_PAYLOAD_CONFLICT or a context's conflict code"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "bank_statement.set_aside_line",
+        "tags": [
+          "stl"
+        ]
+      }
+    },
+    "/api/brant/v1/stl/commands/bank_statement.set_aside_line/reconcile": {
+      "post": {
+        "description": "The body is the request exactly as it was sent. Nothing is executed; the context's read permission and the caller's data scope are checked now. Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "stl.bank_statement.set_aside_line.reconcile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "category": {
+                        "enum": [
+                          "bank_charge",
+                          "interest",
+                          "own_transfer",
+                          "other"
+                        ],
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "expected_version": {
+                        "type": "integer"
+                      },
+                      "line": {
+                        "type": "integer"
+                      },
+                      "note": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "statement_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expected_version"
+                    ],
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "bank_statement.set_aside_line"
+                  },
+                  "contract": {
+                    "const": "brant.settlement/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation"
+                }
+              }
+            },
+            "description": "committed (with the stored receipt), payload_conflict (the key committed another request) or not_committed (the caller may send the command again with the same key)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What became of bank_statement.set_aside_line sent with this idempotency key (动作对账)",
         "tags": [
           "stl"
         ]
@@ -130635,6 +134090,19 @@
                         "minLength": 1,
                         "type": "string"
                       },
+                      "statement_line": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "line": {
+                            "type": "integer"
+                          },
+                          "statement_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
                       "value_date": {
                         "minLength": 1,
                         "type": "string"
@@ -130888,6 +134356,19 @@
                       "source_fund_record_id": {
                         "minLength": 1,
                         "type": "string"
+                      },
+                      "statement_line": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "line": {
+                            "type": "integer"
+                          },
+                          "statement_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
                       },
                       "value_date": {
                         "minLength": 1,
@@ -149722,6 +153203,59 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "statement_line": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "file_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "line": {
+                          "type": "integer"
+                        },
+                        "side": {
+                          "enum": [
+                            "account",
+                            "sold"
+                          ],
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "statement_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "statement_lines": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "file_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "integer"
+                          },
+                          "side": {
+                            "enum": [
+                              "account",
+                              "sold"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "statement_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "status": {
                       "enum": [
                         "recorded",
@@ -149803,7 +153337,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A fund record (FundRecordRef v1): kind, bank account, reference and evidence, remitted, received, stated charges, the difference resolved and unexplained, what is applied, drawn and still available, and its commercial allocations (not 出口收汇核销)",
+        "summary": "A fund record (FundRecordRef v1): kind, bank account, reference and evidence, remitted, received, stated charges, the difference resolved and unexplained, what is applied, drawn and still available, its commercial allocations (not 出口收汇核销), the line of a bank statement it was made from, whose file is evidence of it (statement_line), and the lines it is matched with now (statement_lines)",
         "tags": [
           "stl"
         ]
@@ -155398,6 +158932,31 @@
                                 "minLength": 1,
                                 "type": "string"
                               },
+                              "statement_line": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "file_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "line": {
+                                    "type": "integer"
+                                  },
+                                  "side": {
+                                    "enum": [
+                                      "account",
+                                      "sold"
+                                    ],
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "statement_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
                               "status": {
                                 "enum": [
                                   "recorded",
@@ -156643,6 +160202,31 @@
                         "source_fund_record_id": {
                           "minLength": 1,
                           "type": "string"
+                        },
+                        "statement_line": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "file_id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "line": {
+                              "type": "integer"
+                            },
+                            "side": {
+                              "enum": [
+                                "account",
+                                "sold"
+                              ],
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "statement_id": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
                         },
                         "status": {
                           "enum": [

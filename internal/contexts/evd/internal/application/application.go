@@ -450,7 +450,7 @@ func (h *registerFile) Apply(ctx context.Context, exec bentopg.Executor, d autho
 	}
 	content, sum, err := file.Decode(h.cmd.FileName, h.cmd.MimeType, h.cmd.ContentBase64, api.MaxFileBytes)
 	if err != nil {
-		return action.Outcome{}, kernel.RejectAs(api.CodeFileInvalid, kernel.CategoryInvalid, "/args/content_base64", "")
+		return action.Outcome{}, kernel.RejectAs(api.CodeFileInvalid, kernel.CategoryInvalid, "/args/content_base64", err.Error())
 	}
 	if prev := h.cmd.SupersedesFileID; prev != "" {
 		f, err := postgres.LoadFile(ctx, exec, scope, prev, false)

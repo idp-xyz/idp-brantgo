@@ -43,6 +43,8 @@ const (
 	KindContainerSpec Kind = "container_spec"
 	// The accounts of the company's external general ledger (科目映射, WBS S7-08).
 	KindGLPostingProfile Kind = "gl_posting_profile"
+	// How the table a bank exports of an account is read (对账单版式, WBS S8-03).
+	KindBankStatementLayout Kind = "bank_statement_layout"
 )
 
 // Closed values the rules below compare.
@@ -535,6 +537,8 @@ func Validate(id string, c Content) error {
 		return checkContainerSpec(c.ContainerSpec)
 	case KindGLPostingProfile:
 		return checkPostingProfile(c.GLPostingProfile)
+	case KindBankStatementLayout:
+		return checkStatementLayout(c.BankStatementLayout)
 	case KindNumberSequence:
 		if !zone(c.NumberSequence.TimeZone) {
 			return invalid("/args/data/time_zone")
@@ -683,6 +687,67 @@ func checkPostingProfile(p *GLPostingProfile) error {
 		if err := same("/args/data/bank_accounts/"+strconv.Itoa(i)+"/code", a.Code, nil); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// BankStatementLayout is how the table a bank exports of an account is read (WBS S8-03): its encoding, the rows around
+// the lines, the headings of its columns and how it writes dates, amounts and their sign.
+type BankStatementLayout struct {
+	Name          string           `json:"name"`
+	Encoding      string           `json:"encoding"`
+	SkipRows      int              `json:"skip_rows,omitempty"`
+	SkipLastRows  int              `json:"skip_last_rows,omitempty"`
+	Columns       StatementColumns `json:"columns"`
+	DateFormat    string           `json:"date_format"`
+	ThousandsMark string           `json:"thousands_mark"`
+	DecimalMark   string           `json:"decimal_mark"`
+	Sign          string           `json:"sign"`
+}
+
+// StatementColumns are the headings of a table's columns, "" for one the table does not have.
+type StatementColumns struct {
+	BookingDate         string `json:"booking_date"`
+	ValueDate           string `json:"value_date,omitempty"`
+	Amount              string `json:"amount,omitempty"`
+	Debit               string `json:"debit,omitempty"`
+	Credit              string `json:"credit,omitempty"`
+	Balance             string `json:"balance,omitempty"`
+	Reference           string `json:"reference,omitempty"`
+	CounterpartyName    string `json:"counterparty_name,omitempty"`
+	CounterpartyAccount string `json:"counterparty_account,omitempty"`
+	Text                string `json:"text,omitempty"`
+	Account             string `json:"account,omitempty"`
+	Currency            string `json:"currency,omitempty"`
+}
+
+// checkStatementLayout requires the amount once — in one column, or in a debit and a credit column — each heading for one
+// column, marks that differ, and a sign that says of these columns which money came in.
+func checkStatementLayout(l *BankStatementLayout) error {
+	refuse := func(member, reason string) error {
+		return kernel.Reject(kernel.CodeInvalidKnownValue, "/args/data/"+member, reason)
+	}
+	c := l.Columns
+	split := c.Debit != "" && c.Credit != ""
+	if (c.Amount != "") == split || (c.Debit != "") != (c.Credit != "") {
+		return refuse("columns", "Name the column of the amount, or the debit and the credit column")
+	}
+	seen := map[string]bool{"": true}
+	for _, h := range []struct{ member, heading string }{{"booking_date", c.BookingDate}, {"value_date", c.ValueDate}, {"amount", c.Amount},
+		{"debit", c.Debit}, {"credit", c.Credit}, {"balance", c.Balance}, {"reference", c.Reference}, {"counterparty_name", c.CounterpartyName},
+		{"counterparty_account", c.CounterpartyAccount}, {"text", c.Text}, {"account", c.Account}, {"currency", c.Currency}} {
+		if seen[h.heading] && h.heading != "" {
+			return refuse("columns/"+h.member, "The heading stands for another column already")
+		}
+		seen[h.heading] = true
+	}
+	switch {
+	case l.ThousandsMark == l.DecimalMark:
+		return refuse("thousands_mark", "The thousands mark is not the decimal mark")
+	case !split && l.Sign == "by_column":
+		return refuse("sign", "One amount column says money in and money out by its sign: credit_positive or debit_positive")
+	case split && l.Sign == "debit_positive":
+		return refuse("sign", "A debit and a credit column take by_column, or credit_positive when money out is written with a minus")
 	}
 	return nil
 }

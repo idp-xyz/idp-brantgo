@@ -121,6 +121,14 @@ type FundRecord struct {
 	// fund_receipt when the money came in (Direction in), fund_payment when it went out. An opening
 	// prepayment's record (opening_balance.record) and a record from before S7-12 have none.
 	Number string
+	Line   *Line // the line of a bank statement it was made from
+}
+
+// Line names a line of a bank statement (S8-03, package bankstatement): the statement's file is evidence of a fund record
+// made from it.
+type Line struct {
+	StatementID string
+	No          int
 }
 
 // Reversal is a fund record's reversal (S5R-D22, STL-INV-014): who reversed it, why (By.Reason) and on which evidence.
@@ -228,6 +236,7 @@ type Input struct {
 	EvidenceIDs      []string
 	Source           *Source
 	FX               *FX
+	Line             *Line
 	By               Act
 	Team             string
 }
@@ -247,7 +256,7 @@ func Record(in Input) (*FundRecord, error) {
 		CounterpartyID: in.CounterpartyID, CurrencyRevision: in.CurrencyRevision, BankAccountID: in.Account.ID,
 		BankAccountRevision: in.Account.Revision, Received: in.Received, Remitted: in.Received, BankCharges: must(kernel.NewMoney(in.Currency, 0)),
 		ValueDate: in.ValueDate, BankReference: in.BankReference, EvidenceIDs: in.EvidenceIDs, OwnerActor: in.By.By.ID, OwnerTeam: in.Team,
-		Recorded: in.By}
+		Recorded: in.By, Line: in.Line}
 	drawn := in.Kind == KindRefund || in.Kind == KindReturnedRemittance || in.Kind == KindFXConversion
 	switch {
 	case drawn != (in.Source != nil):

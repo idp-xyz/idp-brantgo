@@ -8,7 +8,8 @@ import "slices"
 var humanOnly = []string{
 	"acceptance.invalidate", "acceptance.mark_disputed", "ai.approval_grant.issue", "ai.approval_grant.revoke",
 	"ai.delegation.grant", "ai.delegation.revoke", "ai.model_call.correct", "ai.proposal.decline", "allocation_review.settle", "application.apply",
-	"application.unapply", "certificate.register", "channel_message.resend", "charge.confirm", "claim.close",
+	"application.unapply", "bank_statement.discard", "bank_statement.import", "bank_statement.match_line",
+	"bank_statement.reopen_line", "bank_statement.set_aside_line", "certificate.register", "channel_message.resend", "charge.confirm", "claim.close",
 	"commercial_release.grant_exception", "config.discard_draft", "config.publish", "config.retire",
 	"consolidation.cancel", "consolidation.record_loaded", "consolidation.settle_review",
 	"contact.confirm", "cost_bom.substitution.decide", "cost_bom.verify", "cost_bom.withdraw",

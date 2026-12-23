@@ -26,7 +26,7 @@ const (
 // The closed sets the lists filter by.
 var (
 	SourceKinds = []string{KindManualText, KindEmailText, KindFileExtract}
-	MimeTypes   = []string{MimeText, MimePDF, MimeXLSX}
+	MimeTypes   = []string{MimeText, MimeCSV, MimeXML, MimePDF, MimeXLSX}
 	FileOrigins = []string{FileOriginRegistered, FileOriginFormal}
 )
 
@@ -132,7 +132,7 @@ type FormalDocument struct {
 type FileSummary struct {
 	FileID             string
 	FileName           string
-	MimeType           string `enum:"text/plain,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"`
+	MimeType           string `enum:"text/plain,text/csv,application/xml,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"`
 	SizeBytes          int
 	ContentSHA256      string
 	Origin             string `enum:"registered,formal"`
