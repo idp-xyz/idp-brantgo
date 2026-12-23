@@ -106,6 +106,9 @@ func (c *client) do(method, path string, body any) (int, map[string]any) {
 	if method == http.MethodGet && resp.StatusCode == http.StatusOK {
 		asDocumented(c.t, path, out)
 	}
+	if resp.StatusCode >= http.StatusBadRequest {
+		asPublished(c.t, method+" "+path, out)
+	}
 	return resp.StatusCode, out
 }
 

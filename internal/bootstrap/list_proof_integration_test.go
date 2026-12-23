@@ -9,11 +9,15 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"go.idp.xyz/idp-brant/internal/bootstrap"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
@@ -81,6 +85,65 @@ func asDocumented(t *testing.T, target string, out map[string]any) {
 	p := &schemaProbe{t: t, paths: contractPaths()}
 	for _, problem := range conform(p.schema(route), out, "", map[string]bool{}) {
 		t.Errorf("GET %s answers what the schema of %s does not say: %s", target, route, problem)
+	}
+}
+
+// publishedReasons is contracts/reasons/brant-api.reasons.json: what the reason of a refusal can say.
+type publishedReasons struct {
+	fixed            map[string]bool
+	composed, listed []*regexp.Regexp
+}
+
+var published = sync.OnceValue(func() publishedReasons {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "contracts", "reasons", "brant-api.reasons.json"))
+	if err != nil {
+		panic(err)
+	}
+	var list struct{ Fixed, Composed, Listed []string }
+	if err = json.Unmarshal(raw, &list); err != nil {
+		panic(err)
+	}
+	p := publishedReasons{fixed: map[string]bool{}}
+	for _, text := range list.Fixed {
+		p.fixed[text] = true
+	}
+	forms := func(texts []string) (out []*regexp.Regexp) {
+		for _, form := range texts {
+			out = append(out, regexp.MustCompile("(?s)^"+strings.ReplaceAll(regexp.QuoteMeta(form), `\{\}`, ".*")+"$"))
+		}
+		return out
+	}
+	p.composed, p.listed = forms(list.Composed), forms(list.Listed)
+	return p
+})
+
+// condition is what the refusal to close an order result says of one condition: its name and the items open in it.
+var condition = regexp.MustCompile(`(?s)^[a-z_]+: (.*)$`)
+
+func (p publishedReasons) knows(reason string) bool {
+	if utf8.RuneCountInString(reason) >= 200 {
+		return true // cut there: how it would have ended is not in it
+	}
+	said := func(forms []*regexp.Regexp, text string) bool {
+		return slices.ContainsFunc(forms, func(form *regexp.Regexp) bool { return form.MatchString(text) })
+	}
+	if p.fixed[reason] || said(p.composed, reason) {
+		return true
+	}
+	m := condition.FindStringSubmatch(reason)
+	return m != nil && !slices.ContainsFunc(strings.Split(m[1], "; "), func(item string) bool { return !said(p.listed, item) })
+}
+
+// asPublished fails when a refusal gives a reason the published list does not know: a client that says the reasons in
+// another language would be silent there. A refusal that states no reason repeats its code.
+func asPublished(t *testing.T, target string, out map[string]any) {
+	t.Helper()
+	fields, _ := out["field_errors"].([]any)
+	for _, x := range fields {
+		field, _ := x.(map[string]any)
+		if reason, _ := field["reason"].(string); reason != "" && reason != out["code"] && !published().knows(reason) {
+			t.Errorf("%s refuses with a reason that contracts/reasons does not publish: %v %q", target, out["code"], reason)
+		}
 	}
 }
 

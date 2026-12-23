@@ -50,10 +50,15 @@ type reasonScan struct {
 
 func scanReasons(t *testing.T) *reasonScan {
 	t.Helper()
+	return scanReasonsOf(t, reasonRoots)
+}
+
+func scanReasonsOf(t *testing.T, roots []string) *reasonScan {
+	t.Helper()
 	root := filepath.Join("..", "..", "..")
 	s := &reasonScan{fset: token.NewFileSet(), consts: map[string]string{}, flows: map[token.Pos]bool{},
 		ctors: map[string]map[int]bool{"internal/kernel.Reject": {2: true}, "internal/kernel.RejectAs": {3: true}}}
-	for _, r := range reasonRoots {
+	for _, r := range roots {
 		err := filepath.WalkDir(filepath.Join(root, filepath.FromSlash(r)), func(path string, d os.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return err
@@ -85,7 +90,13 @@ func scanReasons(t *testing.T) *reasonScan {
 	for _, f := range s.files {
 		s.declare(f)
 	}
-	// A function that hands a parameter on as a reason is itself a place where reasons are given.
+	s.handOn()
+	return s
+}
+
+// handOn finds the functions that hand a parameter on as a reason: each is itself a place where
+// reasons are given.
+func (s *reasonScan) handOn() {
 	for changed := true; changed; {
 		changed = false
 		for _, fn := range s.funcs {
@@ -116,7 +127,6 @@ func scanReasons(t *testing.T) *reasonScan {
 			})
 		}
 	}
-	return s
 }
 
 // declare records the functions of a file (declarations, and function literals bound to a name)
@@ -311,6 +321,7 @@ func TestStatedReasonsAreTheSourcesLiterals(t *testing.T) {
 	}
 	t.Logf("%d literal reasons; %d places build a reason at run time (never passed to a model); %d functions hand a reason on",
 		len(literals), len(dynamic), len(s.ctors))
+	publishReasons(t, literals, os.Getenv("BRANT_UPDATE_REASONS") == "1")
 	if os.Getenv("BRANT_SHOW_REASONS") == "1" {
 		t.Logf("run-time reasons at:\n%s", strings.Join(dynamic, "\n"))
 	}
