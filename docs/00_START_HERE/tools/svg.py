@@ -468,7 +468,7 @@ def r1_deployment_topology() -> str:
     body.append(_box(30, 410, 1080, 198, "#ffffff", NAVY, 10, 'stroke-width="1.6"'))
     body.append(_box(30, 410, 1080, 36, NAVY, NAVY, 10))
     body.append(f'<rect x="30" y="436" width="1080" height="10" fill="{NAVY}"/>')
-    body.append(_text(48, 433, "PostgreSQL 16.16 · 25 个 Brant Schema ＋ bento ＋ brant_migrations · 229 个迁移 · 348 张 FORCE RLS 表（app.tenant_id / app.company_id）", 12, "#ffffff", "700", "start"))
+    body.append(_text(48, 433, "PostgreSQL 16.16 · 25 个 Brant Schema ＋ bento ＋ brant_migrations · 232 个迁移 · 349 张 FORCE RLS 表（app.tenant_id / app.company_id）", 12, "#ffffff", "700", "start"))
 
     pg_blocks = [
         (48, 460, 248, 88, "#f3eadb", "#cfb997", "平台与治理 Schema", [
@@ -548,7 +548,7 @@ def r1_service_boundaries() -> str:
             ("进程内 AI 能力网关", "校验 ExecutionBundle SHA-256、委托、内容绑定批准授权与预算"),
         ]),
         (390, 104, "#e8eff3", "#8fa9b2", NAVY, "ZONE 3 · 持久隔离、事件异步边界与权威核验闭环（PostgreSQL 16 ＋ Outbox／Inbox ＋ TSK）", [
-            ("FORCE RLS 与角色分离", "348 张表强制按 tenant/company 隔离；brant_app 无特权"),
+            ("FORCE RLS 与角色分离", "349 张表强制按 tenant/company 隔离；brant_app 无特权"),
             ("原子 Outbox 与 10 消费方", "174 种集成事件同事务落库；事件 ID 幂等；死信人工重放"),
             ("权威记录完成判定", "TSK 仅依据权威上下文记录核验目标，绝不采信模型自述"),
         ]),
@@ -657,8 +657,8 @@ def pm_trade_panorama() -> str:
     bases = [
         ("PTY · 交易主体与筛查", "客户／供应商／地址角色", "PartyScreeningGuard v1"),
         ("CAT · 商品与规格修订", "款色码 SKU ／ 货号映射", "SkuGuard v1 失效阻断"),
-        ("POL · 26 种商业政策", "汇率／税价／毛利／模板", "ConfigGuard v1 版本守卫"),
-        ("Foundation & PG16", "kernel.Money 精确算术", "348 表 FORCE RLS · Outbox"),
+        ("POL · 27 种商业政策", "汇率／税价／毛利／模板", "ConfigGuard v1 版本守卫"),
+        ("Foundation & PG16", "kernel.Money 精确算术", "349 表 FORCE RLS · Outbox"),
     ]
     bw, bgap = 257, 18
     for idx, (bt, b1, b2) in enumerate(bases):
@@ -982,15 +982,15 @@ def pm_evidence_dashboard() -> str:
 
     # Left Panel: 5-Tier Verification Pyramid
     body.append(_box(28, 18, 464, 498, "#ffffff", "#c2d4d9", 10))
-    body.append(_text(46, 44, "五层可证伪验证金字塔（代码 1a49e26，2026-12-23）", 12.2, NAVY, "700", "start"))
+    body.append(_text(46, 44, "五层可证伪验证金字塔（代码 084e22f，2026-12-23）", 12.2, NAVY, "700", "start"))
     body.append(_text(46, 63, "下层自动化通过绝不替代上层生产与客户证据", 10.4, MUTED, "400", "start"))
 
     tiers = [
         ("L5 生产环境与真实客户", "G0–G5 NO-GO", "#b6463a", "#ffffff", "缺真实客户、真人签核、生产主机与真实单一窗口／金税", 268),
         ("L4 参照负载与现场模型", "部分未达标", "#ba743e", "#ffffff", "脚本 Q01 85/85 过；中继 2w P95 0.845s（本机）；真实模型未重跑", 316),
-        ("L3 PG16 集成与竞态", "CI 17/17 过", "#0b7b7c", "#ffffff", "1,406 集成 · 229 迁移 · 348 FORCE RLS · 3,447 项全量", 364),
-        ("L2 单元与算术等价", "PASS", "#1f4a63", "#ffffff", "2,035 单元 ＋ 13 模糊目标 · Python V0.50 455 项逐分一致", 404),
-        ("L1 静态规则与架构红线", "0 违规", NAVY, "#ffffff", "256 Go 包 · 100 白名单 · 33 无环守卫 · golangci-lint 0", 430),
+        ("L3 PG16 集成与竞态", "CI 17/17 过", "#0b7b7c", "#ffffff", "1,414 集成 · 232 迁移 · 349 FORCE RLS · 3,466 项全量", 364),
+        ("L2 单元与算术等价", "PASS", "#1f4a63", "#ffffff", "2,046 单元 ＋ 13 模糊目标 · Python V0.50 455 项逐分一致", 404),
+        ("L1 静态规则与架构红线", "0 违规", NAVY, "#ffffff", "258 Go 包 · 100 白名单 · 33 无环守卫 · golangci-lint 0", 430),
     ]
     cx_p = 260
     for idx, (tt, st, fill, ink, desc, tw) in enumerate(tiers):

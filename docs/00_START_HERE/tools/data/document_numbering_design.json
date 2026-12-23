@@ -215,12 +215,13 @@
     "purchaser"
    ],
    "lackNumberIssue": [],
-   "today": "已取号：采购承诺下达时取，业务引用是承诺 ID。列表：GET /pur/purchase_commitments 的 po_number，?number= 精确过滤（档案 V1.28，随拉取请求 #37 在 main）",
+   "today": "已取号：下达（purchase.commitment.issue）或生成采购订单单证（purchase.commitment.document.generate，S8 第二轮），哪个先就由哪个取，业务引用都是承诺 ID，所以两者同号。列表：GET /pur/purchase_commitments 的 po_number，?number= 精确过滤（档案 V1.28，随拉取请求 #37 在 main）；单证做好、还没有登记下达的，也有号，也找得到",
    "toBuild": "无",
    "note": "",
    "template": "PO-{yyyy}-{seq:6}",
    "numberedBy": [
-    "purchase.commitment.issue"
+    "purchase.commitment.issue",
+    "purchase.commitment.document.generate"
    ]
   },
   {
