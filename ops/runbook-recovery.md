@@ -72,6 +72,9 @@ two sites that take orders are two truths.
 
    It says what would happen; with `-apply` it happens. The counter never goes back, the numbers that were passed over
    are never issued, and POL's audit trail keeps who (`system:pol.counter`), when and the reason.
+
+   **Erase again every tenant that had left:** for each record in the folder of erased tenants whose `erased_at` is later
+   than the restored moment, `ops/runbook-tenant-exit.md`, section 5. Nobody is let in, and no relay starts, before.
 8. **Open the doors:** point the address to the new host, `site up -d --wait`, open `https://…/readyz` and sign in.
    Tell everybody what is missing: "everything after 19:03; your own last step was …" (question 11).
 9. **Work through the rest of the list** (section 5). When questions 4 and 5 are answered, put `mail` and `agent` back

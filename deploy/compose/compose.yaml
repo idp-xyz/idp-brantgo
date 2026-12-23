@@ -6,7 +6,8 @@
 #             agent       the AI agent runner (site.env, section agent)
 #             tasks       what moves the tasks of people on (site.env, section tasks)
 #             monitoring  Prometheus with the rules of deploy/monitoring, on this host's loopback
-#             tools       brant-admin, for one command at a time: site.sh <site> run --rm admin ...
+#             tools       brant-admin, for one command at a time: site.sh <site> run --rm admin ..., and what
+#                         takes a tenant out: site.sh <site> run --rm -v /secure/T:/export tenant ...
 #             restore     the database from the store into an empty volume: site.sh <site> run --rm restore
 #
 # A secret is a file of the installation's directory and is read by the process that needs it: none is
@@ -77,6 +78,8 @@ services:
       - archive_command=pgbackrest --stanza=brant archive-push %p
       - -c
       - archive_timeout=120 # the backup agent ends a segment every minute
+      - -c
+      - log_error_verbosity=terse # otherwise a refused row is in the log whole, with what it holds of people
     secrets: [db_superuser_password, *store-secret]
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -284,6 +287,17 @@ services:
     entrypoint: [/opt/brant/with-secrets.sh, brant-admin]
     environment: *application
     secrets: [db_app_password]
+    networks: [back]
+
+  # brant-admin tenant ... (ops/runbook-tenant-exit.md) connects as the owner of the schemas, which admin does not.
+  tenant:
+    <<: [*once, *processes]
+    profiles: [tools]
+    entrypoint: [/opt/brant/with-secrets.sh, brant-admin, tenant]
+    environment:
+      IDP_BRANT_MIGRATOR_DSN: postgres://brant_migrator@db:5432/brant?sslmode=disable
+      SECRET_PGPASSWORD: /run/secrets/db_migrator_password
+    secrets: [db_migrator_password]
     networks: [back]
 
   prometheus:

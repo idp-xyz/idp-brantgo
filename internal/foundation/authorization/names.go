@@ -26,10 +26,14 @@ const (
 // SetName gives an actor's account the name its colleagues know it by; an empty name takes it away. An
 // account that is closed can be named too: its records stay. The name is no authority, so the epoch
 // stays as it is. It is a person's data: records, events, audit entries, logs and documents name a person
-// by the actor ID, and the name goes into none of them.
+// by the actor ID, and the name goes into none of them. In a tenant that is leaving it stays as it was exported
+// (ErrTenantExit).
 func (Grants) SetName(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, actorID, name string) error {
 	if name != "" && !validDisplayName(name) {
 		return fmt.Errorf("%w: a name is 1 to %d characters without control characters or space at its ends", ErrInvalidPolicy, MaxDisplayName)
+	}
+	if err := refuseExit(ctx, exec, scope); err != nil {
+		return err
 	}
 	tag, err := exec.Exec(ctx, setDisplayName, string(scope.Tenant), string(scope.Company), actorID, name)
 	if err != nil {

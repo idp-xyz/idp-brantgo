@@ -318,8 +318,11 @@ func run() error {
 		if err != nil {
 			return err
 		}
+		if clerk.Scopes, err = platform.Served(ctx, "-task-scope", clerk.Scopes, logger); err != nil {
+			return err
+		}
 		serveTasks = func() {
-			logger.Info("serving tasks", "scopes", *taskScope, "poll", *taskPoll)
+			logger.Info("serving tasks", "scopes", clerk.Scopes, "poll", *taskPoll)
 			running++
 			go func() { done <- clerk.Run(ctx, *taskPoll) }()
 		}
@@ -327,6 +330,9 @@ func run() error {
 	if *af.on {
 		acfg, err := af.config(logger)
 		if err != nil {
+			return err
+		}
+		if acfg.Scopes, err = platform.Served(ctx, "-agent-scope", acfg.Scopes, logger); err != nil {
 			return err
 		}
 		runner, err := contexts.Agent(acfg)

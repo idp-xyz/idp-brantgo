@@ -3,6 +3,7 @@ package policy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"time"
@@ -317,14 +318,22 @@ func CheckIn(ctx context.Context, exec bentopg.Executor, p identity.Principal, s
 	return Authority{Delegation: *d, Epoch: own.Epoch}, nil
 }
 
-// WithinScope runs fn in a transaction of db in scope, with db's executor.
+// WithinScope runs fn in a transaction of db in scope, with db's executor. The AI layer writes and reads its own records
+// in it without an authorized command, so it refuses a tenant that has left (authorization.Exited) as a missing grant would.
 func WithinScope(ctx context.Context, db *bentopg.DB, scope kernel.Scope, fn func(context.Context, bentopg.Executor) error) error {
 	return bento.ScopeTransactor{DB: db, Scope: scope}.WithinTransaction(ctx, func(ctx context.Context) error {
 		exec, err := db.RequireExecutor(ctx)
 		if err != nil {
 			return err
 		}
-		return fn(ctx, exec)
+		if err = fn(ctx, exec); err != nil {
+			return err
+		}
+		left, err := authorization.Exited(ctx, exec, scope)
+		if err == nil && left {
+			err = fmt.Errorf("%w: tenant %s has left", authorization.ErrForbidden, scope.Tenant)
+		}
+		return err
 	})
 }
 

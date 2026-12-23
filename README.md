@@ -188,6 +188,8 @@ internal/foundation/plugin/       the plugin platform (S7-01; schema brant_ext, 
                                   validator of each kind per document profile), the company's activation with
                                   plugin.enable, plugin.enter_readonly and plugin.disable, PluginGuard v1, and the ports of
                                   the five AI industry contracts (S7-04)
+internal/foundation/tenantexit/   the exit of a tenant (S8-04): close, reopen, export, check of an export, erasure; every table comes
+                                  from the database's catalogue, so what a migration adds is exported and erased by itself
 internal/foundation/strictjson/   closed-structure request decoding (C7): 1 MiB, 64 levels, 100,000 values; no duplicate keys, null, floats, unknown fields
 migrations/manifest/contexts.txt  order of migration directories
 migrations/auth/                  brant_auth: authority guard row per scope, local authorization projection (FORCE RLS)
@@ -220,6 +222,8 @@ tests/oidc-drill/                 signing in rehearsed with a real Keycloak in 3
                                   refused, key rotation, outage, a person who leaves; black box, never in CI
 ops/runbook-identity-provider.md  operations runbook: what a company's identity provider must deliver, Keycloak step by step, who does
                                   what first when a person joins or leaves, key rotation, outage, other products (NOT VERIFIED)
+ops/runbook-tenant-exit.md        operations runbook: a tenant leaves (S8-04): who asks and approves, closing, export, hand-over,
+                                  erasure, what an erasure does not reach, the receipt; NOT EXECUTED with a real tenant
 ops/runbook-outbox-relay.md       operations runbook: relay latency targets and alerts (S5R-D07), metrics, lag, dead letters
 ops/runbook-deploy.md             install, upgrade and look after an installation
 ops/runbook-recovery.md           the host is lost, or the data goes back in time: steps, times, what the outside still knows
@@ -229,6 +233,8 @@ contracts/reasons/                every reason a refusal can state (field_errors
                                   (BRANT_UPDATE_REASONS=1 go test ./internal/ai/capability -run TestStatedReasonsAreTheSourcesLiterals)
 tools/dependency-check/           package rules; cross-context allowlist generated from the Context Map
 tools/rolegen/ tools/openapigen/  generators: role templates from the archive, OpenAPI from the transport
+tools/wordgen/                    generator: the Chinese words of the design data for the tables and columns of an export (make words
+                                  after a change of the Context Map, the ubiquitous language or the tactical design)
 tools/spikes/consistency/         M0-10 spikes for ADR-BR-004 and ADR-BR-011 (integration tests)
 tools/devmailbox/                 a mailbox on loopback (IMAP and SMTP over TLS, in memory) for brant-worker -mail in development
 tools/testshard/                  splits a package's tests into shards by a hash of their names; proves partition and coverage
@@ -382,6 +388,8 @@ Archive V1.36 (2026-12-22). What waits for a decision is listed for every kind: 
 Archive V1.37 (2026-12-22). The reads of what waits for a decision are on `main` (pull request #46, merge `5a22e53`). `main`'s push run after it, 51007399380, failed: 14 of 16 jobs succeeded, the race job failed in `TestOnHTTP2AFailedWriteAfterTheRequestIsNotARequestNotSent`, which #46 does not touch. The test's service counted a request body cut off by the broken connection as read whole, depending on timing; pull request #47 (merge `31d0cd3`) corrects the test, not the model adapter. Push run 51016602796: success, 16/16 jobs. No code of this version's own. Evidence in `docs/09_IMPLEMENTATION_PLAN/38_PENDING_APPROVAL_READS_MAIN_EVIDENCE/`.
 
 Archive V1.38 (2026-12-22). `GET /sup/purchase_terms` lists the purchase terms the caller sees, most recently changed first, narrowed by supplier and by the latest revision's status, each with its source offer, validity and revision in force; the read by ID has a response schema. Sight is unchanged; no migration, command or permission. On `main` with pull request #49 (merge `234b62b`; push run 51034181209: success, 16 jobs). Archive V1.37 came with #48 (merge `caeee13`). Evidence in `docs/09_IMPLEMENTATION_PLAN/39_PURCHASE_TERMS_LIST_EVIDENCE/`.
+
+**Upgrading across migration `auth/000006`** (S8-04, the exit of a tenant). It creates `brant_auth.tenant_exit` and changes no table there is. The new programs read it with every change of a grant, every refused command that leaves an audit entry and every record of the AI layer, so the order is: `brant-migrate`, then `deploy/postgres/10_app_grants.sql`, then the new programs. Old programs run on beside it, but know nothing of a closed tenant: close a tenant only when none of them runs any more.
 
 **Upgrading to a relay with lanes** (S7-09, no migration). `brant-worker -sink` and `-dispatch` publish `-lanes` events at a time (8), each of another aggregate; the events of one aggregate still go one after another. (1) Each lane needs a database connection: with `pool_max_conns` in the worker's DSN it must be at least `-lanes` + 4, or the worker refuses to start; without it the worker makes its pool large enough. Count the pools against `max_connections`. (2) An HTTP sink receives up to `-lanes` requests at the same time from each worker; one that needs a single one at a time takes `-lanes 1`. (3) Old and new workers may run side by side. The runbook `ops/runbook-outbox-relay.md` has the metrics and what was measured.
 

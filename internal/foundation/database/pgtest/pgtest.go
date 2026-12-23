@@ -39,6 +39,12 @@ func AppDSN(t testing.TB) string {
 	return dsn(t, AppDSNEnv)
 }
 
+// MigratorDSN returns the DSN of the migrator role, for tests of an operator's tools that connect themselves.
+func MigratorDSN(t testing.TB) string {
+	t.Helper()
+	return dsn(t, MigratorDSNEnv)
+}
+
 // AppPool returns a pool for the application role after database.Open's server and role checks.
 func AppPool(t testing.TB) *pgxpool.Pool {
 	t.Helper()

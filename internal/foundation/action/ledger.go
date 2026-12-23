@@ -643,12 +643,16 @@ func (l *Ledger) audit(ctx context.Context, exec bentopg.Executor, p identity.Pr
 }
 
 // auditRejected records a rejection in a transaction of its own, after the command's transaction
-// rolled back.
+// rolled back. A tenant that has left gets no entry: a token that outlives its closing would change
+// what was exported, or bring rows back after the erasure.
 func (l *Ledger) auditRejected(ctx context.Context, p identity.Principal, command, objectID, code string) error {
 	if !kernel.ValidIdentifier(objectID) {
 		objectID = "" // never echo malformed request content into the audit trail
 	}
 	return l.inScope(ctx, p, func(ctx context.Context, exec bentopg.Executor) error {
+		if left, err := authorization.Exited(ctx, exec, p.Scope); err != nil || left {
+			return err
+		}
 		return l.audit(ctx, exec, p, command, objectID, "rejected", code, "", 0)
 	})
 }

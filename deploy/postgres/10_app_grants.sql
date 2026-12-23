@@ -16,6 +16,8 @@ GRANT SELECT, INSERT ON brant_auth.actor_role TO brant_app;
 GRANT UPDATE (removed_epoch, removed_at) ON brant_auth.actor_role TO brant_app;
 -- foundation/accounts: the platform's own audit trail only grows.
 GRANT SELECT, INSERT ON brant_auth.audit_event TO brant_app;
+-- foundation/tenantexit: the application learns that its tenant has left; the record is the owner role's (brant-admin tenant).
+GRANT SELECT (tenant, state) ON brant_auth.tenant_exit TO brant_app;
 
 -- foundation/messaging: dead letters are replayed, never deleted, and their envelope never changes.
 GRANT USAGE ON SCHEMA brant_msg TO brant_app;

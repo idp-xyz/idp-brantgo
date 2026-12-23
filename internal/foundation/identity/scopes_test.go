@@ -14,7 +14,8 @@ import (
 // switch to another scope is refused), row level security shows it that scope's rows, and a context gets its transactions in
 // the scope of the Principal of its caller. So the code that could work in two companies is the code that names a Principal
 // or a transaction's scope, and that is all listed here with the one scope it names. Only ICO's channel names two, one
-// after the other (ICO-INV-001, WBS S8-02); CN-M01 holds because nothing else does. Add a line only with its one scope.
+// after the other (ICO-INV-001, WBS S8-02); CN-M01 holds because nothing else does. The exit of a tenant (WBS S8-04) goes
+// through the tenant's companies one by one, on an operator's word and never on a caller's. Add a line only with its one scope.
 func TestOnlyTheChannelOfICOWorksInTwoCompanies(t *testing.T) {
 	const root = "../../.."
 	for call, want := range map[string]map[string]string{
@@ -37,7 +38,10 @@ func TestOnlyTheChannelOfICOWorksInTwoCompanies(t *testing.T) {
 			"internal/ai/policy/service.go":               "the scope of the run",
 			"internal/bootstrap/bootstrap.go":             "the scope the administrator's command names",
 		},
-		"set_config('app.": {"internal/foundation/bento/bento.go": "the ScopeTransactor's"},
+		"set_config('app.": {
+			"internal/foundation/bento/bento.go":     "the ScopeTransactor's",
+			"internal/foundation/tenantexit/exit.go": "the company of the leaving tenant that enter names",
+		},
 	} {
 		var got []string
 		for _, dir := range []string{"internal", "cmd", "tools"} {

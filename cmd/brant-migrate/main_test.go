@@ -79,7 +79,7 @@ func TestRepositoryManifestLoads(t *testing.T) {
 	}
 	want := []string{
 		"brant:000001_auth_authority_guard", "brant:000002_auth_data_scope", "brant:000003_auth_roles",
-		"brant:000004_auth_platform_audit", "brant:000005_auth_display_name",
+		"brant:000004_auth_platform_audit", "brant:000005_auth_display_name", "brant:000006_auth_tenant_exit",
 		"brant:000001_msg_dead_letter",
 		"brant:000002_msg_dead_letter_listing",
 		"brant:000001_ref_screening_lists", "brant:000002_ref_country_programmes", "brant:000003_ref_programme_regions",

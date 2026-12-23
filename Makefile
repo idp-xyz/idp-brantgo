@@ -46,7 +46,7 @@ DB_ENV = CI=true \
 	IDP_BRANT_MIGRATOR_DSN='postgres://brant_migrator:dev-migrator-only@127.0.0.1:$(PG_PORT)/brant?sslmode=disable' \
 	IDP_BRANT_POSTGRES_DSN='postgres://brant_app:dev-app-only@127.0.0.1:$(PG_PORT)/brant?sslmode=disable'
 
-.PHONY: check fmt fmt-check vet lint test deps allowlist roles modules db integration race spike build ci load drill oidc-drill eer-live ai-eval ai-eval-live release
+.PHONY: check fmt fmt-check vet lint test deps allowlist roles words modules db integration race spike build ci load drill oidc-drill eer-live ai-eval ai-eval-live release
 
 check: modules fmt-check vet lint test deps
 
@@ -74,6 +74,9 @@ allowlist:
 
 roles:
 	$(GO) run ./tools/rolegen
+
+words:
+	$(GO) run ./tools/wordgen
 
 modules:
 	$(GO) mod verify
