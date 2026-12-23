@@ -300,8 +300,7 @@ func (s Service) ListPlugins(ctx context.Context) (PluginList, error) {
 				DocumentProfile: string(reg.Manifest.Profile()), Status: StatusDisabled, ManifestSHA256: reg.Manifest.SHA256(),
 				CostProvider: reg.Manifest.ProvidesCost()}
 			if row, ok := byID[reg.Manifest.ID]; ok {
-				st.Status, st.Version, st.ContractVersion = row.Status, row.Version, row.ContractVersion
-				st.DocumentProfile, st.ManifestSHA256, st.CostProvider, st.RowVersion = row.DocumentProfile, row.ManifestSHA256, row.CostProvider, row.RowVersion
+				st = stateOf(row)
 			}
 			list.Plugins = append(list.Plugins, st)
 		}
@@ -309,9 +308,7 @@ func (s Service) ListPlugins(ctx context.Context) (PluginList, error) {
 			if seen[row.PluginID] {
 				continue
 			}
-			list.Plugins = append(list.Plugins, PluginState{PluginID: row.PluginID, Version: row.Version, ContractVersion: row.ContractVersion,
-				DocumentProfile: row.DocumentProfile, Status: row.Status, ManifestSHA256: row.ManifestSHA256,
-				CostProvider: row.CostProvider, RowVersion: row.RowVersion})
+			list.Plugins = append(list.Plugins, stateOf(row))
 		}
 		slices.SortFunc(list.Plugins, func(a, b PluginState) int {
 			if a.PluginID < b.PluginID {
@@ -328,6 +325,13 @@ func (s Service) ListPlugins(ctx context.Context) (PluginList, error) {
 		return nil
 	})
 	return list, err
+}
+
+// stateOf is the company's activation row as its state is read. Every change of the row is a change of its status.
+func stateOf(row postgres.Activation) PluginState {
+	return PluginState{PluginID: row.PluginID, Version: row.Version, ContractVersion: row.ContractVersion, DocumentProfile: row.DocumentProfile,
+		Status: row.Status, ManifestSHA256: row.ManifestSHA256, CostProvider: row.CostProvider, RowVersion: row.RowVersion,
+		UpdatedBy: &kernel.ActorRef{Kind: kernel.ActorKind(row.ActorKind), ID: row.ActorID}, UpdatedAt: row.UpdatedAt}
 }
 
 // Audit returns the platform audit trail.

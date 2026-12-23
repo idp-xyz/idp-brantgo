@@ -206,7 +206,8 @@ func TestPaymentStageTotalAndDeclaredCalendar(t *testing.T) {
 	editor, reviewer := w.polActors()
 	win := newWindow()
 	cal := w.configure(editor, reviewer, polapi.KindCalendar, "calendar", 0, win.from, time.Time{}, polapi.ConfigData{Calendar: &polapi.Calendar{
-		TimeZone: "Asia/Shanghai", WorkingWeekdays: []int{1, 2, 3, 4, 5}, Holidays: []string{"2026-10-01"}}}, true)
+		TimeZone: "Asia/Shanghai", WorkingWeekdays: []int{1, 2, 3, 4, 5}, Holidays: []string{"2026-10-01"},
+		WorkingDates: []string{"2026-10-10", "2026-09-27"}}}, true)
 	stage := polapi.PaymentStage{StageID: "deposit", Percent: "30", Trigger: polapi.TriggerOrderConfirmed}
 	_, err := w.saveConfig(editor, polapi.KindPaymentTerms, "payment", 0, win.from, time.Time{},
 		polapi.ConfigData{PaymentTerms: &polapi.PaymentTerms{Name: "test", Stages: []polapi.PaymentStage{stage}, DayBasis: polapi.DayBasisCalendar,
@@ -225,7 +226,8 @@ func TestPaymentStageTotalAndDeclaredCalendar(t *testing.T) {
 	}
 	c, err := w.c.POL.GetConfig(editor, polapi.KindCalendar, "calendar")
 	w.must(err)
-	if d := c.Revisions[0].Data.Calendar; !slices.Equal(d.WorkingWeekdays, []int{1, 2, 3, 4, 5}) || !slices.Equal(d.Holidays, []string{"2026-10-01"}) {
+	if d := c.Revisions[0].Data.Calendar; !slices.Equal(d.WorkingWeekdays, []int{1, 2, 3, 4, 5}) || !slices.Equal(d.Holidays, []string{"2026-10-01"}) ||
+		!slices.Equal(d.WorkingDates, []string{"2026-09-27", "2026-10-10"}) {
 		t.Fatalf("calendar %+v", d)
 	}
 	// A declared calendar must be in force: a calendar draft that nobody published is not.
@@ -426,6 +428,13 @@ func TestExpiredAndFuturePublicationCannotReplaceActiveRate(t *testing.T) {
 			fxData("7.2", polapi.PurposeCostEstimate, from), false)
 		_, err := w.publish(reviewer, polapi.KindFXRate, fx.ConfigID, expected+1, draft.Revision)
 		w.want(err, polapi.CodeConfigExpired)
+		says := polapi.CodeConfigExpired
+		if shift > 0 {
+			says = "The revision is not valid yet: its validity begins at " + kernel.FormatTimestamp(from)
+		}
+		if reason(err) != says {
+			t.Fatalf("%v: %q", shift, reason(err))
+		}
 		v, err := w.c.POL.GetConfig(editor, polapi.KindFXRate, fx.ConfigID)
 		w.must(err)
 		if v.ActiveRevision != 1 || v.WorkingRevision != 2 {

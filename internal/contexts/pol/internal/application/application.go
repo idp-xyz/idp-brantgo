@@ -67,6 +67,7 @@ func Rules() []authorization.Rule {
 		{Command: CommandPreviewNumber, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListCounters, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListIssuedNumbers, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandListDocumentNumbers, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandCheckNumberIssue, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandGetSnapshot, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandAudit, Permission: PermissionAudit, ActorKinds: anyActor},

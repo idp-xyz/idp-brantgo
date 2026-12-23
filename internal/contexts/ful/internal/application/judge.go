@@ -20,12 +20,13 @@ import (
 )
 
 // judgement is what every guard answered in one FUL transaction for a shipment and a release
-// scope: the evidence entries and bindings, the order binding the payment condition was judged on,
-// STL's payment verdict, the first unmet guard with its refusal, the first unmet guard other than
-// the payment condition, and the exception that covered the payment condition.
+// scope: the evidence entries, bindings and gates, the order binding the payment condition was
+// judged on, STL's payment verdict, the first unmet guard with its refusal, the first unmet guard
+// other than the payment condition, and the exception that covered the payment condition.
 type judgement struct {
 	entries   []shipment.Entry
 	bindings  release.Bindings
+	gates     release.Gates
 	order     shipment.OrderBinding
 	payment   release.PaymentVerdict
 	failure   *kernel.Rejection
@@ -34,16 +35,17 @@ type judgement struct {
 	exception int64
 }
 
-// note records the refusal of guard, if any: the first one decides the outcome, the first one
-// that is not the payment condition decides an exception. An error that is not a refusal is
-// returned.
+// note records an answer of guard, nil when it is met: the first refusal decides the outcome, the
+// first one that is not the payment condition's decides an exception. An error that is not a
+// refusal is returned.
 func (j *judgement) note(guard string, err error) error {
-	if err == nil {
-		return nil
-	}
 	rej, ok := kernel.AsRejection(err)
-	if !ok {
+	if err != nil && !ok {
 		return err
+	}
+	j.gates.Answer(guard, rej)
+	if rej == nil {
+		return nil
 	}
 	if j.failure == nil {
 		j.failure, j.guard = rej, guard
@@ -110,7 +112,7 @@ func paymentVerdict(v stlapi.PaymentVerdict) release.PaymentVerdict {
 // every delivery line, then the commitment lines' totals it stated (R59, FUL-INV-003, S5R-D05); QLT
 // QualityReleaseGuard v1 on every release (R26); STL PaymentConditionGuard v2 for the scope and the
 // shipment (R45), which a live exception of rel may cover, and for the scope shipment
-// CreditInsuranceGuard v1 (R45, S8-01); TRD OrderGuard v1 (R27); then FUL-INV-001. The quantities are
+// CreditInsuranceGuard v2 (R45, S8-01); TRD OrderGuard v1 (R27); then FUL-INV-001. The quantities are
 // judged on what FUL's confirmed shipments consumed besides this one. Every guard runs; the first
 // refusal in this order decides. rel may be nil. The documents release of a confirmed shipment is
 // judged by judgeDocuments instead (judgeRelease).
@@ -120,13 +122,13 @@ func (s Service) judge(ctx context.Context, exec bentopg.Executor, sh *shipment.
 }
 
 // judgeAt is judge. issue is true only for shipment.confirm: the goods leave now, which STL's
-// CreditInsuranceGuard v1 then writes for an order on insured credit; for a stock route it calls
-// StockAvailability v1 with this executor after the payment condition and before TRD's order guard.
+// CreditInsuranceGuard v2 then writes for an order on insured credit; for a stock route it calls
+// StockAvailability v2 with this executor after the payment condition and before TRD's order guard.
 // commercial_release.evaluate and judgeDocuments pass issue false.
 func (s Service) judgeAt(ctx context.Context, exec bentopg.Executor, sh *shipment.Shipment, consumed shipment.Consumed, scope string,
 	rel *release.Release, now time.Time, issue bool, d authorization.Decision) (*judgement, error) {
 	const at = "/args/shipment_id"
-	j := &judgement{entries: []shipment.Entry{{Name: "guards_checked_at", Value: kernel.FormatTimestamp(now)}},
+	j := &judgement{entries: []shipment.Entry{{Name: "guards_checked_at", Value: kernel.FormatTimestamp(now)}}, gates: release.NewGates(),
 		bindings: release.Bindings{Screenings: []release.ScreeningBinding{}, Deliveries: []release.DeliveryBinding{},
 			QualityReleases: []release.QualityBinding{}}, order: sh.Order}
 	b := cnxapi.OrderBinding{OrderID: sh.Order.OrderID, OrderRevision: sh.Order.OrderRevision, OrderHash: sh.Order.OrderHash}
@@ -254,7 +256,7 @@ func (s Service) judgeAt(ctx context.Context, exec bentopg.Executor, sh *shipmen
 	var over error
 	switch {
 	case !ov.Known:
-		// CheckOrder refused the unknown order above; no tolerance is judged on it.
+		return j, nil // CheckOrder refused the unknown order above; no tolerance is judged on it
 	case !ok:
 		over = shipment.Reject(kernel.CodeReferenceInvalid, at, "The order's delivery tolerance is not readable")
 	default:
@@ -266,7 +268,7 @@ func (s Service) judgeAt(ctx context.Context, exec bentopg.Executor, sh *shipmen
 	return j, nil
 }
 
-// judgeInsurance asks STL's CreditInsuranceGuard v1 (R45, S8-01), with FUL's executor, whether what sh leaves on credit is
+// judgeInsurance asks STL's CreditInsuranceGuard v2 (R45, S8-01), with FUL's executor, whether what sh leaves on credit is
 // within the limit the export credit insurer approved for the buyer: first without what the goods are worth and, only for
 // an order on insured credit, again with it. confirm: the goods leave now. Of an order on no insured credit nothing is
 // recorded. A refusal is COMMERCIAL_RELEASE_BLOCKED under the guard's own name, so no payment-condition exception stands in
@@ -291,7 +293,7 @@ func (s Service) judgeInsurance(ctx context.Context, exec bentopg.Executor, j *j
 	}
 	j.entries = append(j.entries, shipment.Entry{Name: shipment.GuardCreditInsurance, Value: v.Evidence()})
 	if v.Satisfied() {
-		return nil
+		return j.note(shipment.GuardCreditInsurance, nil)
 	}
 	return j.note(shipment.GuardCreditInsurance, shipment.Reject(shipment.CodeCommercialReleaseBlocked, "/args/shipment_id", v.Reason()))
 }
@@ -328,7 +330,7 @@ func (s Service) judgeOverShipment(ctx context.Context, exec bentopg.Executor, j
 	}
 	j.entries = append(j.entries, shipment.Entry{Name: shipment.GuardCredit, Value: v.Evidence()})
 	if v.Satisfied() {
-		return nil
+		return j.note(shipment.GuardCredit, nil)
 	}
 	return j.note(shipment.GuardCredit, shipment.Reject(shipment.CodeCommercialReleaseBlocked, at, v.Reason()))
 }
@@ -377,7 +379,7 @@ func (s Service) judgePayment(ctx context.Context, exec bentopg.Executor, j *jud
 	return j.note(shipment.GuardPaymentCondition, refused)
 }
 
-// issueStock calls StockAvailability v1 once per stock line, in balance-key order so two shipments
+// issueStock calls StockAvailability v2 once per stock line, in balance-key order so two shipments
 // lock the same balances in the same order. The arguments other than actor, epoch and the instant
 // are the stored line, so a retry of the same line passes the same business arguments. A status
 // other than ok writes nothing. An ok write lives in this transaction and rolls back with it.
@@ -393,31 +395,39 @@ func (s Service) issueStock(ctx context.Context, exec bentopg.Executor, j *judge
 	})
 	for _, i := range order {
 		l := sh.Lines[i]
-		in := stkapi.StockIssue{ShipmentID: sh.ID, ShipmentLineID: l.ID, SkuID: l.SkuID, LocationID: l.LocationID, BatchID: l.BatchID,
-			CustodyKind: l.CustodyKind, ReservationID: l.ReservationID, Quantity: postgres.Text(l.Quantity), UnitID: l.UnitID,
+		in := stkapi.StockIssue{ShipmentID: sh.ID, ShipmentLineID: l.ID, OrderID: sh.Order.OrderID, OrderLineID: l.OrderLineID, SkuID: l.SkuID,
+			LocationID: l.LocationID, BatchID: l.BatchID, CustodyKind: l.CustodyKind, ReservationID: l.ReservationID, Quantity: postgres.Text(l.Quantity), UnitID: l.UnitID,
 			UnitRevision: l.UnitRevision, ActorKind: string(d.Actor.Kind), ActorID: d.Actor.ID, Epoch: d.Epoch, At: now}
-		v, err := stkapi.ScanStockAvailability(exec.QueryRow(ctx, stkapi.StockAvailabilitySQL, stkapi.StockAvailabilityArgs(in)...).Scan)
+		v, err := stkapi.ScanStockAvailability(exec.QueryRow(ctx, stkapi.StockAvailabilityV2SQL, stkapi.StockAvailabilityV2Args(in)...).Scan)
 		if err != nil {
 			return err
 		}
 		if !v.OK() {
-			if err = j.note(shipment.GuardStock, stockRefusal(v, shipment.StoredLinePath(i, "quantity"))); err != nil {
+			if err = j.note(shipment.GuardStock, stockRefusal(v, i)); err != nil {
 				return err
 			}
 			continue
 		}
 		j.entries = append(j.entries, shipment.Entry{Name: shipment.GuardStock + ":" + l.ID, Value: "ok/" + v.MovementID + "/" +
 			strconv.FormatInt(v.TotalCostMinor, 10) + "/" + v.Currency + "/replayed=" + strconv.FormatBool(v.Replayed)})
+		if err = j.note(shipment.GuardStock, nil); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func stockRefusal(v stkapi.StockAvailabilityVerdict, path string) error {
+// stockRefusal is why StockAvailability v2 did not issue the shipment's line i.
+func stockRefusal(v stkapi.StockAvailabilityVerdict, i int) error {
+	path := shipment.StoredLinePath(i, "quantity")
 	switch v.Status {
 	case stkapi.AvailabilityInsufficient, stkapi.AvailabilityCostShort:
 		return shipment.Reject(shipment.CodeStockInsufficient, path, "The stock on hand does not cover the shipment line")
 	case stkapi.AvailabilityConflict:
 		return shipment.Reject(shipment.CodeStockReservationConflict, path, "The reservation does not cover the shipment line")
+	case stkapi.AvailabilityOtherOrder:
+		return shipment.Reject(shipment.CodeStockReservationConflict, shipment.StoredLinePath(i, "reservation_id"),
+			"The reservation holds the goods for another order line: name one of this order line, one made for no order, or none")
 	case stkapi.AvailabilityDisabled:
 		return shipment.Reject(shipment.CodeDependencyNotSupported, path, "STK is not enabled for the company")
 	case stkapi.AvailabilityUnitMismatch:
@@ -442,7 +452,8 @@ func stockRefusal(v stkapi.StockAvailabilityVerdict, path string) error {
 func (s Service) judgeDocuments(ctx context.Context, exec bentopg.Executor, sh *shipment.Shipment, goods release.Bindings, entry shipment.Entry,
 	rel *release.Release, now time.Time) (*judgement, error) {
 	const at = "/args/shipment_id"
-	j := &judgement{entries: []shipment.Entry{{Name: "guards_checked_at", Value: kernel.FormatTimestamp(now)}, entry}, bindings: goods}
+	j := &judgement{entries: []shipment.Entry{{Name: "guards_checked_at", Value: kernel.FormatTimestamp(now)}, entry}, bindings: goods,
+		gates: release.NewGates()}
 	st, err := s.Upstream.Orders.OrderState(ctx, exec, sh.Order.OrderID)
 	if err != nil {
 		return nil, err

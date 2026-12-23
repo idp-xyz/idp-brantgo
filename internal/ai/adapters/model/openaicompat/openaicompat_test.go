@@ -127,9 +127,12 @@ func TestCompleteWithoutKey(t *testing.T) {
 // model.ErrInvalidRequest. No error carries the key or the service's message text.
 func TestFailuresMapToThePortsErrors(t *testing.T) {
 	status, body := 0, ""
+	var held atomic.Bool // the service has a request it does not answer
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if status == -1 {
-			time.Sleep(300 * time.Millisecond)
+			_, _ = io.Copy(io.Discard, r.Body)
+			held.Store(true)
+			<-r.Context().Done()
 			return
 		}
 		w.WriteHeader(status)
@@ -164,15 +167,32 @@ func TestFailuresMapToThePortsErrors(t *testing.T) {
 		{200, `{"choices":[{"message":{"role":"assistant","content":"` + strings.Repeat("x", 2048) + `"}}]}`, []error{ErrMalformed}, 200, "", "", "", true},
 		// An error status with an answer longer than the client reads is still an error status.
 		{500, `{"error":{"type":"server_error","message":"` + strings.Repeat("x", 2048) + `"}}`, []error{model.ErrUnavailable}, 500, "", "", "", false},
+		// Held without an answer until the client's timeout.
 		{-1, ``, []error{model.ErrUnavailable, context.DeadlineExceeded}, 0, "", "", model.TransportTimeout, false},
 	}
-	c, err := New(Config{BaseURL: srv.URL, Model: "m", APIKey: secret, Timeout: 100 * time.Millisecond, MaxResponseBytes: 1024})
-	if err != nil {
-		t.Fatal(err)
+	client := func(timeout time.Duration) *Client {
+		c, err := New(Config{BaseURL: srv.URL, Model: "m", APIKey: secret, Timeout: timeout, MaxResponseBytes: 1024})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
 	}
+	// An answer ends by what the service does: the client's timeout leaves a busy machine all the time it may need.
+	c := client(30 * time.Second)
 	for _, tc := range cases {
 		status, body = tc.status, tc.body
-		_, err := c.Complete(context.Background(), req)
+		var err error
+		if tc.status != -1 {
+			_, err = c.Complete(context.Background(), req)
+		}
+		// A timeout that passes before the service has the request, on a busy machine, is the end of another call than
+		// this one: the client asks again with twice the time.
+		for timeout := 100 * time.Millisecond; tc.status == -1 && !held.Load(); timeout *= 2 {
+			if timeout > time.Minute {
+				t.Fatalf("the service never had the request it was to hold: %v", err)
+			}
+			_, err = client(timeout).Complete(context.Background(), req)
+		}
 		for _, w := range tc.want {
 			if !errors.Is(err, w) {
 				t.Errorf("status %d: %v is not %v", tc.status, err, w)
@@ -264,7 +284,7 @@ func TestARequestSentAndNotAnsweredWholeIsAnIncompleteAnswer(t *testing.T) {
 		case "200-then-stalled":
 			w.WriteHeader(http.StatusOK)
 			w.(http.Flusher).Flush()
-			time.Sleep(400 * time.Millisecond)
+			<-r.Context().Done()
 		case "caller-gives-up":
 			received <- struct{}{}
 			<-r.Context().Done()
@@ -279,25 +299,31 @@ func TestARequestSentAndNotAnsweredWholeIsAnIncompleteAnswer(t *testing.T) {
 		return c
 	}
 	req := model.Request{Messages: []model.Message{{Role: model.RoleUser, Content: "x"}}}
-	for _, tc := range []struct {
-		mode       string
-		incomplete bool
-		deadline   bool
-	}{
-		{"closed-without-an-answer", true, false},
-		{"200-cut-mid-body", true, false},
-		{"500-cut-mid-body", false, false},
-		{"200-then-stalled", false, true},
-	} {
-		_, err := client(tc.mode, 150*time.Millisecond).Complete(context.Background(), req)
-		if !errors.Is(err, model.ErrUnavailable) || errors.Is(err, model.ErrIncompleteAnswer) != tc.incomplete ||
-			errors.Is(err, context.DeadlineExceeded) != tc.deadline {
-			t.Errorf("%s: %v (incomplete %t, deadline %t)", tc.mode, err, errors.Is(err, model.ErrIncompleteAnswer), errors.Is(err, context.DeadlineExceeded))
+	ends := func(mode string, err error, incomplete, deadline bool) {
+		t.Helper()
+		if !errors.Is(err, model.ErrUnavailable) || errors.Is(err, model.ErrIncompleteAnswer) != incomplete ||
+			errors.Is(err, context.DeadlineExceeded) != deadline {
+			t.Errorf("%s: %v (incomplete %t, deadline %t)", mode, err, errors.Is(err, model.ErrIncompleteAnswer), errors.Is(err, context.DeadlineExceeded))
 		}
-		if strings.Contains(err.Error(), "chat/completions") {
-			t.Errorf("%s: the error names the endpoint: %v", tc.mode, err)
+		if strings.Contains(fmt.Sprint(err), "chat/completions") {
+			t.Errorf("%s: the error names the endpoint: %v", mode, err)
 		}
 	}
+	// These end by what the service does: the client's timeout leaves a busy machine all the time it may need.
+	for mode, incomplete := range map[string]bool{"closed-without-an-answer": true, "200-cut-mid-body": true, "500-cut-mid-body": false} {
+		_, err := client(mode, 30*time.Second).Complete(context.Background(), req)
+		ends(mode, err, incomplete, false)
+	}
+	// The stalled body ends by the client's timeout. A timeout that passes before the client reads that body, on a busy
+	// machine, is the end of another call than this one: the client asks again with twice the time.
+	var stalled error
+	for timeout := 150 * time.Millisecond; !strings.Contains(fmt.Sprint(stalled), "reading the answer"); timeout *= 2 {
+		if timeout > time.Minute {
+			t.Fatalf("200-then-stalled: the client never read the body: %v", stalled)
+		}
+		_, stalled = client("200-then-stalled", timeout).Complete(context.Background(), req)
+	}
+	ends("200-then-stalled", stalled, false, true)
 	// The caller's context ends while the service holds the request it received: the request was
 	// sent, so the outcome is not known. (The runner's stop is such a caller; it records the call
 	// as cut by the stop.)
@@ -611,7 +637,7 @@ func TestAStatusKeepsItsClassWhateverBecomesOfItsBody(t *testing.T) {
 			w.WriteHeader(map[string]int{"429-then-stalled": http.StatusTooManyRequests, "400-then-stalled": http.StatusBadRequest}[mode])
 			_, _ = io.WriteString(w, `{"error":{"type":"rate_`)
 			w.(http.Flusher).Flush()
-			time.Sleep(400 * time.Millisecond)
+			<-r.Context().Done()
 		case "204":
 			w.WriteHeader(http.StatusNoContent)
 		case "201":
@@ -635,12 +661,26 @@ func TestAStatusKeepsItsClassWhateverBecomesOfItsBody(t *testing.T) {
 		{"204", http.StatusNoContent, model.ErrNotAnAnswer, false, false},
 		{"201", http.StatusCreated, model.ErrNotAnAnswer, false, false},
 	} {
-		c, err := New(Config{BaseURL: srv.URL + "/" + tc.mode, Model: "m", Timeout: 150 * time.Millisecond})
-		if err != nil {
-			t.Fatal(err)
+		ask := func(timeout time.Duration) (model.CallFacts, error) {
+			c, err := New(Config{BaseURL: srv.URL + "/" + tc.mode, Model: "m", Timeout: timeout})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = c.Complete(context.Background(), req)
+			facts, _ := model.FactsOf(err)
+			return facts, err
 		}
-		_, err = c.Complete(context.Background(), req)
-		facts, _ := model.FactsOf(err)
+		// The two that stall end by the client's timeout, which a busy machine may spend before the status arrives: then the
+		// client asks again with twice the time. The others end by what the service does.
+		timeout := 30 * time.Second
+		if strings.HasSuffix(tc.mode, "-then-stalled") {
+			timeout = 150 * time.Millisecond
+		}
+		facts, err := ask(timeout)
+		for facts.Status == 0 && timeout < time.Minute {
+			timeout *= 2
+			facts, err = ask(timeout)
+		}
 		if !errors.Is(err, tc.want) || errors.Is(err, model.ErrIncompleteAnswer) != tc.incomplete || errors.Is(err, model.ErrNotSent) ||
 			errors.Is(err, context.DeadlineExceeded) || facts.Status != tc.status || facts.Transport != "" ||
 			errors.Is(err, model.ErrUnavailable) != tc.retried {

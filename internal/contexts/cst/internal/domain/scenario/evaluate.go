@@ -788,7 +788,7 @@ func (e *engine) anchor(a costing.Ref, path string) (*delivery.Anchor, error) {
 }
 
 // calendar resolves a POL calendar into a delivery calendar. A POL calendar revision covers its
-// validity interval in its time zone; holidays outside it do not apply.
+// validity interval in its time zone; holidays and working dates outside it do not apply.
 func (e *engine) calendar(r Ref, path string) (*delivery.Calendar, error) {
 	c, err := e.cfg(r, polCalendar, path)
 	if err != nil {
@@ -803,13 +803,18 @@ func (e *engine) calendar(r Ref, path string) (*delivery.Calendar, error) {
 	if !c.ValidUntil.IsZero() {
 		cal.CoverageUntil = delivery.LocalDate(c.ValidUntil.Add(-time.Microsecond), loc)
 	}
-	for _, h := range c.Calendar.Holidays {
-		day, err := delivery.ParseDate(h)
-		if err != nil {
-			return nil, fail(kernel.CodeInvalidKnownValue, path, "A holiday is not a date")
-		}
-		if day.Compare(cal.CoverageFrom) >= 0 && day.Compare(cal.CoverageUntil) <= 0 {
-			cal.Holidays = append(cal.Holidays, day)
+	for _, days := range []struct {
+		named []string
+		into  *[]delivery.Date
+	}{{c.Calendar.Holidays, &cal.Holidays}, {c.Calendar.WorkingDates, &cal.WorkingOverrides}} {
+		for _, d := range days.named {
+			day, err := delivery.ParseDate(d)
+			if err != nil {
+				return nil, fail(kernel.CodeInvalidKnownValue, path, "A holiday or working date is not a date")
+			}
+			if day.Compare(cal.CoverageFrom) >= 0 && day.Compare(cal.CoverageUntil) <= 0 {
+				*days.into = append(*days.into, day)
+			}
 		}
 	}
 	return cal, nil

@@ -145,11 +145,13 @@ type FXRate struct {
 	ObservedAt   string `json:"observed_at"`
 }
 
-// Calendar is a working calendar: ISO weekdays (1 Monday … 7 Sunday) and holidays, both ascending.
+// Calendar is a working calendar: ISO weekdays (1 Monday … 7 Sunday), holidays and the weekend days that are worked, each
+// ascending. WorkingDates is omitted when there are none, so a calendar published before they existed keeps its content hash.
 type Calendar struct {
 	TimeZone        string   `json:"time_zone"`
 	WorkingWeekdays []int    `json:"working_weekdays"`
 	Holidays        []string `json:"holidays"`
+	WorkingDates    []string `json:"working_dates,omitempty"`
 }
 
 // TradeTerms are an Incoterms rule with its named place and how delivery is dated. InsurancePercent,

@@ -135,8 +135,8 @@ func TestS5ConfigDataOverHTTP(t *testing.T) {
 	}
 }
 
-// S5R-D06, D14, D38: the new members of POL's data travel over the wire like the others and stay
-// absent when they are not stated, so an old view still reads back as the request it was.
+// S5R-D06, D14, D38 and a calendar's worked weekend days: the new members of POL's data travel over the wire like the others
+// and stay absent when they are not stated, so an old view still reads back as the request it was.
 func TestS5RConfigDataOverHTTP(t *testing.T) {
 	for kind, in := range map[string]string{
 		"trade_terms": `{"incoterm":"CIF","edition":"2020","named_place":"DEHAM","responsibility_note":"r",` +
@@ -145,6 +145,8 @@ func TestS5RConfigDataOverHTTP(t *testing.T) {
 			`"programmes":[{"list_code":"cn.country_programmes","jurisdiction":"CN"},{"list_code":"eu.p","jurisdiction":"foreign",` +
 			`"legal_confirmation_evidence_id":"legal.eu"}]}`,
 		"export_tax_policy": `{"name":"n","refund_method":"taxable","policy_basis":"b","professional_review_evidence_id":"review"}`,
+		"calendar": `{"time_zone":"Asia/Shanghai","working_weekdays":[1,2,3,4,5],"holidays":["2026-10-01"],` +
+			`"working_dates":["2026-09-27","2026-10-10"]}`,
 	} {
 		d, err := configData(kind, json.RawMessage(in))
 		if err != nil {
@@ -160,6 +162,10 @@ func TestS5RConfigDataOverHTTP(t *testing.T) {
 		if !reflect.DeepEqual(a, b) {
 			t.Errorf("%s reads back as %s", kind, dataJSON(d))
 		}
+	}
+	plain, err := configData("calendar", json.RawMessage(`{"time_zone":"UTC","working_weekdays":[1],"holidays":[]}`))
+	if err != nil || strings.Contains(string(dataJSON(plain)), "working_dates") {
+		t.Fatalf("a calendar without worked weekend days: %s %v", dataJSON(plain), err)
 	}
 	d, err := configData("trade_terms", json.RawMessage(`{"incoterm":"FCA","edition":"2020","named_place":"n","responsibility_note":"r",`+
 		`"delivery":{"kind":"fixed_date","date":"2027-01-31"}}`))

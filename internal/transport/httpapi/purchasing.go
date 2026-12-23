@@ -198,16 +198,3 @@ func (s *server) listAllocationReviews(w http.ResponseWriter, r *http.Request) {
 	}
 	s.fail(w, r, err)
 }
-
-// orderCoverage answers GET /api/brant/v1/pur/order_coverage?order_id=<id>[&order_id=<id>...].
-func (s *server) orderCoverage(w http.ResponseWriter, r *http.Request) {
-	ids, err := repeatedParam(r, listRoutes[purCoverage].repeated)
-	if err == nil {
-		var v purapi.OrderCoverage
-		if v, err = s.cfg.PUR.OrderCoverage(r.Context(), purapi.OrderCoverageQuery{OrderIDs: ids}); err == nil {
-			writeJSON(w, http.StatusOK, okView(v))
-			return
-		}
-	}
-	s.fail(w, r, err)
-}

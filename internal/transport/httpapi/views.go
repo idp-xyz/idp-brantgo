@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"encoding/base64"
-
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
@@ -54,6 +52,7 @@ type sourceJSON struct {
 	AuthorClaim       string       `json:"author_claim,omitempty"`
 	ContentSHA256     string       `json:"content_sha256"`
 	ContentText       string       `json:"content_text"`
+	OwnerActorID      string       `json:"owner_actor_id"`
 	RegisteredAt      string       `json:"registered_at"`
 	Imports           []importView `json:"imports"`
 	Extract           *extractRef  `json:"extract,omitempty"` // file_extract: the file and the reader
@@ -81,7 +80,7 @@ func extractRefView(r evdapi.ExtractRef) *extractRef {
 func sourceView(v evdapi.SourceView) sourceJSON {
 	out := sourceJSON{OK: true, SourceID: v.SourceID, SourceKind: v.SourceKind, Provider: v.Provider, AccountRef: v.AccountRef,
 		ExternalMessageID: v.ExternalMessageID, AuthorClaim: v.AuthorClaim, ContentSHA256: v.ContentSHA256, ContentText: v.ContentText,
-		RegisteredAt: timestamp(v.RegisteredAt), Imports: []importView{}}
+		OwnerActorID: v.OwnerActorID, RegisteredAt: timestamp(v.RegisteredAt), Imports: []importView{}}
 	for _, i := range v.Imports {
 		out.Imports = append(out.Imports, importView{ImportID: i.ImportID, Actor: actorView{string(i.Actor.Kind), i.Actor.ID}, ImportedAt: timestamp(i.ImportedAt)})
 	}
@@ -104,22 +103,6 @@ type extractJSON struct {
 func extractView(v evdapi.ExtractView) extractJSON {
 	return extractJSON{OK: true, SourceID: v.SourceID, Extract: extractRefView(v.ExtractRef), LocatedForm: v.LocatedForm,
 		RegisteredAt: timestamp(v.RegisteredAt)}
-}
-
-type fileJSON struct {
-	OK               bool   `json:"ok"`
-	FileID           string `json:"file_id"`
-	FileName         string `json:"file_name"`
-	MimeType         string `json:"mime_type"`
-	ContentBase64    string `json:"content_base64"`
-	ContentSHA256    string `json:"content_sha256"`
-	SupersedesFileID string `json:"supersedes_file_id,omitempty"`
-	RegisteredAt     string `json:"registered_at"`
-}
-
-func fileView(v evdapi.FileView) fileJSON {
-	return fileJSON{OK: true, FileID: v.FileID, FileName: v.FileName, MimeType: v.MimeType, ContentBase64: base64.StdEncoding.EncodeToString(v.Content),
-		ContentSHA256: v.ContentSHA256, SupersedesFileID: v.SupersedesFileID, RegisteredAt: timestamp(v.RegisteredAt)}
 }
 
 type revisionView struct {

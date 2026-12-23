@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
 // The catalogue is the register: the same document types, each once. And it is the table of the
@@ -131,6 +134,43 @@ func TestNumberingQueryContracts(t *testing.T) {
 	} {
 		if got := code(c.err); got != c.want {
 			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+}
+
+// A reference to a numbered document is a document type, a colon and everything after it: a quote's business reference
+// has a colon of its own. The query is refused as a whole: at the reference whose document type the catalogue does not
+// have, and at the parameter for references that are none, too many, repeated or not of the form.
+func TestDocumentNumberQueryReadsItsReferences(t *testing.T) {
+	got, err := DocumentNumberQuery{Refs: []string{"quote:quote.1:2", "order:order.1", "purchase_order:order.1", "order_amendment:7:order.1:am.1"}}.Documents()
+	want := []NumberedDocument{{"quote", "quote.1:2"}, {"order", "order.1"}, {"purchase_order", "order.1"}, {"order_amendment", "7:order.1:am.1"}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("%v, %v; want %v", got, err, want)
+	}
+	many := make([]string, kernel.MaxAsked+1)
+	for i := range many {
+		many[i] = "claim:claim." + strconv.Itoa(i)
+	}
+	if got, err = (DocumentNumberQuery{Refs: many[:kernel.MaxAsked]}).Documents(); err != nil || len(got) != kernel.MaxAsked {
+		t.Errorf("as many as one query takes: %d documents, %v", len(got), err)
+	}
+	for _, c := range []struct {
+		refs       []string
+		code, path string
+	}{
+		{nil, kernel.CodeSchemaInvalid, "/ref"},
+		{many, kernel.CodeSchemaInvalid, "/ref"},
+		{[]string{"order:order.1", "order"}, kernel.CodeSchemaInvalid, "/ref"},
+		{[]string{"order:"}, kernel.CodeSchemaInvalid, "/ref"},
+		{[]string{"order:has space"}, kernel.CodeSchemaInvalid, "/ref"},
+		{[]string{"order:order.1", "order:order.2", "order:order.1"}, kernel.CodeSchemaInvalid, "/ref"},
+		{[]string{"order:order.1", "sales_contract:order.1"}, kernel.CodeInvalidKnownValue, "/ref/1"},
+		{[]string{":order.1"}, kernel.CodeInvalidKnownValue, "/ref/0"},
+	} {
+		_, err := DocumentNumberQuery{Refs: c.refs}.Documents()
+		rej, ok := kernel.AsRejection(err)
+		if !ok || rej.Code != c.code || rej.Fields[0].Path != c.path || rej.Fields[0].Reason == "" {
+			t.Errorf("%d references %.4v: %v, want %s at %s", len(c.refs), c.refs, err, c.code, c.path)
 		}
 	}
 }

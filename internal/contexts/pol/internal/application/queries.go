@@ -161,6 +161,9 @@ type accounts struct {
 	sensitive bool
 }
 
+// parties reports whether the reader sees the accounts of parties.
+func (a *accounts) parties() bool { return a.d.DataScope == authorization.DataScopeCompany }
+
 // show reports whether data is visible to the reader and masks its account number if the reader
 // may not see it whole. Data of other kinds is always visible.
 func (a *accounts) show(ctx context.Context, exec bentopg.Executor, data *api.ConfigData) (bool, error) {
@@ -168,7 +171,7 @@ func (a *accounts) show(ctx context.Context, exec bentopg.Executor, data *api.Co
 	if b == nil {
 		return true, nil
 	}
-	if b.OwnerKind == api.OwnerParty && a.d.DataScope != authorization.DataScopeCompany {
+	if b.OwnerKind == api.OwnerParty && !a.parties() {
 		return false, nil
 	}
 	if !a.checked {

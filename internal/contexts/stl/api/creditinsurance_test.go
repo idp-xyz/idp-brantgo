@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -185,8 +186,8 @@ func TestCreditLimitSourceNamesTheInsuredLimit(t *testing.T) {
 	}
 }
 
-// CreditInsuranceGuard v1's verdict: what it answers for an order on no insured limit, and for each reason to block with
-// the figures; nothing the guard did not say is taken for satisfied.
+// CreditInsuranceGuard's verdict, of v1 and v2: what it answers for an order on no insured limit, and for each reason to
+// block with the figures; nothing the guard did not say is taken for satisfied.
 func TestCreditInsuranceVerdict(t *testing.T) {
 	q := CreditInsuranceQuery{OrderID: "order.1", OrderRevision: 1, ShipmentID: "shipment.1", At: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
 	if a := CreditInsuranceArgs(q); a[3] != (*string)(nil) || a[4] != (*string)(nil) {
@@ -253,10 +254,39 @@ func TestCreditInsuranceVerdict(t *testing.T) {
 			t.Errorf("%s: satisfied %v, evidence %q, reason %q", c.v.Status, c.v.Satisfied(), c.v.Evidence(), c.v.Reason())
 		}
 	}
+	// v2 adds the ways of payment: those the credit it answers for is paid by, or the one the insurer did not approve.
+	modes := func(status, stage string, mode, code *string, onCredit, approved []string) CreditInsuranceVerdict {
+		t.Helper()
+		v, err := ScanCreditInsuranceV2(q, func(dest ...any) error {
+			row := []any{status, str("insured.1"), big(2), str("policy.1"), big(1), str(InsuranceInForce), str(stage), number(0), number(60), str("USD"), number(2),
+				str("67200"), str("USD"), number(2), str("100000"), str("0"), str("67200"), code, mode, onCredit, approved}
+			for i := range row {
+				reflect.ValueOf(dest[i]).Elem().Set(reflect.ValueOf(row[i]))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	both := []string{ModeDocumentsAgainstAcceptance, ModeOpenAccount}
+	if v := modes(CreditWithinInsuredLimit, "", nil, nil, both, both); !v.Satisfied() ||
+		v.Evidence() != "within_limit/insured.1@2/policy.1@1/modes=documents_against_acceptance,open_account/open=0/share=67200/approved=100000/USD" {
+		t.Errorf("both ways approved: %+v %s", v, v.Evidence())
+	}
+	v := modes(InsuranceModeNotApproved, "P2", str(ModeDocumentsAgainstAcceptance), blocked, both, []string{ModeOpenAccount, ModeDocumentsAgainstPayment})
+	if v.Satisfied() || !v.Insured() || v.Evidence() != "mode_not_approved/insured.1@2/P2/mode=documents_against_acceptance/approved=open_account,documents_against_payment" ||
+		v.Reason() != "Payment stage P2 is on documents against acceptance; Insured buyer limit insured.1 covers open account, documents against payment: "+
+			"record its new terms, or another credit limit for the customer" {
+		t.Errorf("a way not approved: %s, %s", v.Evidence(), v.Reason())
+	}
 	if v := (CreditInsuranceVerdict{Status: CreditNotInsured}); v.Insured() || !v.Satisfied() {
 		t.Fatalf("an order on no insured limit: %+v", v)
 	}
-	if _, err := ScanCreditInsurance(q, func(...any) error { return errors.New("scan") }); err == nil {
-		t.Fatal("a row that does not scan")
+	for _, scan := range []func(CreditInsuranceQuery, func(...any) error) (CreditInsuranceVerdict, error){ScanCreditInsurance, ScanCreditInsuranceV2} {
+		if _, err := scan(q, func(...any) error { return errors.New("scan") }); err == nil {
+			t.Fatal("a row that does not scan")
+		}
 	}
 }

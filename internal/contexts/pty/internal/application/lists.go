@@ -16,6 +16,7 @@ import (
 const (
 	CommandListParties  = "party.list"
 	CommandListContacts = "contact.list"
+	CommandListNames    = "name.list"
 )
 
 // listRead runs the audited list read command. fetch returns up to limit+1 rows of the caller's
@@ -85,6 +86,26 @@ func (s Service) ListContacts(ctx context.Context, q api.ContactQuery) (api.Cont
 	for _, r := range rows {
 		out.Contacts = append(out.Contacts, api.ContactSummary{ContactID: r.ID, PartyID: r.PartyID, Name: r.Name, Emails: r.Emails,
 			Status: r.Status, Revision: r.Revision, RowVersion: r.RowVersion, OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt})
+	}
+	return out, nil
+}
+
+// ListNames returns what the asked parties and contacts the caller sees are called, audited as name.list.
+func (s Service) ListNames(ctx context.Context, q api.NameQuery) (api.Names, error) {
+	if err := q.Validate(); err != nil {
+		return api.Names{}, listquery.Refuse(ctx, s.Ledger, CommandListNames, err)
+	}
+	var out api.Names
+	err := s.Ledger.Read(ctx, CommandListNames, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		sight := listquery.SightOf(d, nil, 0)
+		var err error
+		if out.Parties, err = postgres.PartyNames(ctx, exec, scope(ctx), q.IDs, sight); err == nil {
+			out.Contacts, err = postgres.ContactNames(ctx, exec, scope(ctx), q.IDs, sight)
+		}
+		return err
+	})
+	if err != nil {
+		return api.Names{}, err
 	}
 	return out, nil
 }

@@ -94,7 +94,8 @@ type issuer struct {
 	jwksStatus      int
 	discoveryIssuer string
 	jwksURI         string
-	discovery       []byte // replaces the generated discovery document when set
+	discovery       []byte        // replaces the generated discovery document when set
+	hang            chan struct{} // when set, the key set is answered only after it is closed
 
 	discoveryHits, jwksHits atomic.Int64
 }
@@ -122,8 +123,11 @@ func startIssuer(t *testing.T, newServer func(http.Handler) *httptest.Server, si
 	mux.HandleFunc("/jwks", func(w http.ResponseWriter, _ *http.Request) {
 		is.jwksHits.Add(1)
 		is.mu.Lock()
-		status, body := is.jwksStatus, is.jwks
+		status, body, hang := is.jwksStatus, is.jwks, is.hang
 		is.mu.Unlock()
+		if hang != nil {
+			<-hang
+		}
 		w.Header().Set("Content-Type", "application/jwk-set+json")
 		w.WriteHeader(status)
 		_, _ = w.Write(body)

@@ -42,10 +42,11 @@ func instantOf(t *time.Time) time.Time {
 }
 
 // StatementFilter narrows a list of statements; an empty member does not narrow. Due bounds the due instant of an
-// installment of the statement, Confirmed its confirmation.
+// installment of the statement, Confirmed its confirmation. Open keeps those with something still unpaid.
 type StatementFilter struct {
-	Kind, Status, CounterpartyID, OrderID, CommitmentID, Number, Search string
-	ConfirmedFrom, ConfirmedUntil, DueFrom, DueUntil                    *time.Time
+	Kind, Status, CounterpartyID, OrderID, CommitmentID, Number, Currency, Search string
+	Open                                                                          bool
+	ConfirmedFrom, ConfirmedUntil, DueFrom, DueUntil                              *time.Time
 }
 
 // StatementListRow is one statement of a list: its row, and for a purchase statement the orders and commitments of
@@ -91,6 +92,13 @@ func ofOrder(w *listquery.Where, scope kernel.Scope, kind, id string) {
 	}
 }
 
+// statementOpen is the condition that something is unpaid on statement s, as Statement.Open adds it up from
+// InstallmentApplied: nothing is due on a reversed one, and a payable's confirmed adjustments count as paid.
+const statementOpen = `s.status = 'confirmed' AND s.amount_minor > (SELECT coalesce(sum(p.amount_minor), 0) FROM brant_stl.application p
+		WHERE p.tenant_id = s.tenant_id AND p.company_id = s.company_id AND p.statement_id = s.statement_id AND p.status = 'applied')
+	+ (SELECT coalesce(sum(j.amount_minor), 0) FROM brant_stl.payable_adjustment j
+		WHERE j.tenant_id = s.tenant_id AND j.company_id = s.company_id AND j.statement_id = s.statement_id AND j.status = 'confirmed')`
+
 // ListStatements returns the statements of the scope the caller sees, in (updated_at, statement_id) descending order
 // (index settlement_statement_listing). The order narrows as ofOrder says. The counterparty is found through
 // settlement_statement_party (000004), the number through settlement_statement_number (000012). The orders and
@@ -99,7 +107,10 @@ func ListStatements(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 	var w listquery.Where
 	w.Scope("s", scope)
 	equals(&w, [2]string{"s.kind", f.Kind}, [2]string{"s.status", f.Status}, [2]string{"s.counterparty_id", f.CounterpartyID},
-		[2]string{"s.number", f.Number})
+		[2]string{"s.number", f.Number}, [2]string{"s.currency", f.Currency})
+	if f.Open {
+		w.Add(statementOpen)
+	}
 	if f.OrderID != "" {
 		ofOrder(&w, scope, f.Kind, f.OrderID)
 	}
@@ -188,8 +199,8 @@ func ListInstallments(ctx context.Context, exec bentopg.Executor, scope kernel.S
 
 // FundFilter narrows a list of fund records; an empty member does not narrow. From and Until bound the value date.
 type FundFilter struct {
-	Direction, Kind, Status, CounterpartyID, Number, Search string
-	From, Until                                             *time.Time
+	Direction, Kind, Status, CounterpartyID, Number, Currency, Search string
+	From, Until                                                       *time.Time
 }
 
 // FundListRow is one fund record of a list: its row.
@@ -208,7 +219,7 @@ func ListFunds(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f
 	var w listquery.Where
 	w.Scope("f", scope)
 	equals(&w, [2]string{"f.direction", f.Direction}, [2]string{"f.kind", f.Kind}, [2]string{"f.status", f.Status},
-		[2]string{"f.counterparty_id", f.CounterpartyID}, [2]string{"f.number", f.Number})
+		[2]string{"f.counterparty_id", f.CounterpartyID}, [2]string{"f.number", f.Number}, [2]string{"f.currency", f.Currency})
 	within(&w, "f.value_date", f.From, f.Until)
 	if f.Search != "" {
 		w.Contains(f.Search, "f.fund_record_id", "f.number", "f.bank_reference")

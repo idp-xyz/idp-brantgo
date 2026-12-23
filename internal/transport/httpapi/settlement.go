@@ -150,9 +150,12 @@ const (
 // stlRoutes registers STL's audited reads.
 func (s *server) stlRoutes(mux routeMux) {
 	mux.Handle("GET "+stlStatements, s.authenticated(s.listStatements))
-	mux.Handle("GET "+stlReceivables, s.authenticated(s.listReceivables))
-	mux.Handle("GET "+stlPayables, s.authenticated(s.listPayables))
-	mux.Handle("GET "+stlFundRecords, s.authenticated(s.listFundRecords))
+	mux.Handle("GET "+stlReceivables, listOf(s, stlReceivables, balanceQuery, s.cfg.STL.ListReceivables))
+	mux.Handle("GET "+stlPayables, listOf(s, stlPayables, balanceQuery, s.cfg.STL.ListPayables))
+	mux.Handle("GET "+stlFundRecords, listOf(s, stlFundRecords, func(p map[string]string, limit int) stlapi.FundRecordListQuery {
+		return stlapi.FundRecordListQuery{Direction: p["direction"], Kind: p["kind"], Status: p["status"], CounterpartyID: p["counterparty_id"],
+			Currency: p["currency"], Number: p["number"], From: p["from"], Until: p["until"], Search: p["q"], After: p["after"], Limit: limit}
+	}, s.cfg.STL.ListFundRecords))
 	mux.Handle("GET "+stlCreditNotes, s.authenticated(s.listCreditNotes))
 	mux.Handle("GET "+stlCharges, s.authenticated(s.listCharges))
 	mux.Handle("GET /api/brant/v1/stl/customers/{id}/credit", s.authenticated(read(s, s.cfg.STL.GetCustomerCredit, okView[stlapi.CustomerCreditView])))
@@ -182,7 +185,7 @@ func (s *server) stlRoutes(mux routeMux) {
 	mux.Handle("GET "+stlReservations, s.authenticated(s.listReservations))
 	mux.Handle("GET "+stlDecisions, s.authenticated(s.listDecisions))
 	mux.Handle("GET "+stlOrderResults, listOf(s, stlOrderResults, func(p map[string]string, limit int) stlapi.OrderResultListQuery {
-		return stlapi.OrderResultListQuery{OrderID: p["order_id"], Status: p["status"], From: p["from"], Until: p["until"], Search: p["q"],
+		return stlapi.OrderResultListQuery{OrderID: p["order_id"], CustomerID: p["customer_id"], Status: p["status"], From: p["from"], Until: p["until"], Search: p["q"],
 			Figures: p["figures"] != "", After: p["after"], Limit: limit}
 	}, s.cfg.STL.ListOrderResults))
 	// Posting vouchers for the external ledger (S7-08).
@@ -321,50 +324,11 @@ func (s *server) listStatements(w http.ResponseWriter, r *http.Request) {
 	s.fail(w, r, err)
 }
 
-// balanceQuery is the query of the list of receivables or of payables at route.
-func balanceQuery(r *http.Request, route string) (stlapi.BalanceListQuery, error) {
-	p, limit, err := listRoutes[route].params(r)
-	return stlapi.BalanceListQuery{Status: p["status"], CounterpartyID: p["counterparty_id"], OrderID: p["order_id"],
-		CommitmentID: p["commitment_id"], Number: p["number"], DueFrom: p["due_from"], DueUntil: p["due_until"], Search: p["q"], After: p["after"],
-		Limit: limit}, err
-}
-
-func (s *server) listReceivables(w http.ResponseWriter, r *http.Request) {
-	q, err := balanceQuery(r, stlReceivables)
-	if err == nil {
-		var page stlapi.ReceivablePage
-		if page, err = s.cfg.STL.ListReceivables(r.Context(), q); err == nil {
-			writeJSON(w, http.StatusOK, okView(page))
-			return
-		}
-	}
-	s.fail(w, r, err)
-}
-
-func (s *server) listPayables(w http.ResponseWriter, r *http.Request) {
-	q, err := balanceQuery(r, stlPayables)
-	if err == nil {
-		var page stlapi.PayablePage
-		if page, err = s.cfg.STL.ListPayables(r.Context(), q); err == nil {
-			writeJSON(w, http.StatusOK, okView(page))
-			return
-		}
-	}
-	s.fail(w, r, err)
-}
-
-func (s *server) listFundRecords(w http.ResponseWriter, r *http.Request) {
-	p, limit, err := listRoutes[stlFundRecords].params(r)
-	if err == nil {
-		var page stlapi.FundRecordPage
-		if page, err = s.cfg.STL.ListFundRecords(r.Context(), stlapi.FundRecordListQuery{Direction: p["direction"], Kind: p["kind"],
-			Status: p["status"], CounterpartyID: p["counterparty_id"], Number: p["number"], From: p["from"], Until: p["until"], Search: p["q"],
-			After: p["after"], Limit: limit}); err == nil {
-			writeJSON(w, http.StatusOK, okView(page))
-			return
-		}
-	}
-	s.fail(w, r, err)
+// balanceQuery is the query of the list of receivables and of the list of payables.
+func balanceQuery(p map[string]string, limit int) stlapi.BalanceListQuery {
+	return stlapi.BalanceListQuery{Status: p["status"], Open: p["open"] != "", Currency: p["currency"], CounterpartyID: p["counterparty_id"],
+		OrderID: p["order_id"], CommitmentID: p["commitment_id"], Number: p["number"], DueFrom: p["due_from"], DueUntil: p["due_until"],
+		Search: p["q"], After: p["after"], Limit: limit}
 }
 
 func (s *server) listCreditNotes(w http.ResponseWriter, r *http.Request) {
@@ -400,11 +364,11 @@ var stlReads = []readRoute{
 	{stlStatements, "stl.settlement_statement.list", "stl",
 		"A page of the settlement statements the caller sees — those whose owner (who confirmed it) is within the caller's data scope — most recently changed first (a statement changes when a credit note or payable adjustment of it is requested or decided and when it is reversed), each with its formal number (absent for an opening statement and one confirmed before statements were numbered), kind (sales, purchase), status, counterparty, a sales statement's order, a purchase statement's orders and purchase commitments, currency, net, tax and amount in minor units, who confirmed it and when; not what is applied and open on it, which the read by ID derives. kind, status and counterparty_id keep those statements, order_id the sales statements of the order and the purchase statements with a line of it, commitment_id the purchase statements with a line of the commitment (never a sales statement, though a sales line records the commitment its goods came from), number the statement with this number, from (included) and until (excluded) bound the confirmation, q keeps those whose ID or number contains the text (?kind=, ?status=, ?counterparty_id=, ?order_id=, ?commitment_id=, ?number=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
 	{stlReceivables, "stl.receivable.list", "stl",
-		"A page of the receivables — the sales statements — the caller sees, most recently changed first, each with its statement's formal number, status (confirmed, or reversed: nothing is due), customer, order, currency, amount and its installments as stored (payment stage, amount, due instant); not what is applied and open, which the read by ID derives. status, counterparty_id, order_id and number narrow, due_from (included) and due_until (excluded) keep those with an installment due in the period, paid or not, q keeps those whose ID or number contains the text (?status=, ?counterparty_id=, ?order_id=, ?number=, ?due_from=, ?due_until=, ?q=, ?after=, ?limit=)", nil, false},
+		"A page of the receivables — the sales statements — the caller sees, most recently changed first, each with its statement's formal number, status (confirmed, or reversed: nothing is due), customer, order, currency, amount and its installments as stored (payment stage, amount, due instant); not what is applied and open, which the read by ID derives. status, counterparty_id, order_id, number and currency (an ISO code) narrow, open=true keeps those on which something is still unpaid (the read by ID answers an open amount above zero), due_from (included) and due_until (excluded) keep those with an installment due in the period, paid or not, q keeps those whose ID or number contains the text (?status=, ?counterparty_id=, ?order_id=, ?number=, ?currency=, ?open=true, ?due_from=, ?due_until=, ?q=, ?after=, ?limit=)", nil, false},
 	{stlPayables, "stl.payable.list", "stl",
-		"A page of the payables — the purchase statements — the caller sees, most recently changed first, each with its statement's formal number, status (confirmed, or reversed: nothing is due), supplier, the orders and purchase commitments of its lines, currency, amount and its installment as stored (amount, due instant); not what is applied, adjusted and open, which the read by ID derives. status, counterparty_id and number narrow, order_id and commitment_id keep those with a line of the order or the commitment, due_from (included) and due_until (excluded) those with an installment due in the period, paid or not, q those whose ID or number contains the text (?status=, ?counterparty_id=, ?order_id=, ?commitment_id=, ?number=, ?due_from=, ?due_until=, ?q=, ?after=, ?limit=)", nil, false},
+		"A page of the payables — the purchase statements — the caller sees, most recently changed first, each with its statement's formal number, status (confirmed, or reversed: nothing is due), supplier, the orders and purchase commitments of its lines, currency, amount and its installment as stored (amount, due instant); not what is applied, adjusted and open, which the read by ID derives. status, counterparty_id, number and currency (an ISO code) narrow, open=true keeps those on which something is still unpaid (the read by ID answers an open amount above zero), order_id and commitment_id keep those with a line of the order or the commitment, due_from (included) and due_until (excluded) those with an installment due in the period, paid or not, q those whose ID or number contains the text (?status=, ?counterparty_id=, ?order_id=, ?commitment_id=, ?number=, ?currency=, ?open=true, ?due_from=, ?due_until=, ?q=, ?after=, ?limit=)", nil, false},
 	{stlFundRecords, "stl.fund_record.list", "stl",
-		"A page of the fund records the caller sees — those whose owner (who recorded it) is within the caller's data scope — most recently changed first (a record changes when a difference is resolved, its payer verified or it is reversed), each with its formal number (a receipt voucher's when direction is in, a payment voucher's when out; absent for an opening prepayment's record and one from before fund records were numbered), kind, direction, status, counterparty, currency, the amount on the bank account with what was remitted and the stated bank charges, bank account, the bank's reference, value date, who recorded it and when; not what is applied, drawn and available, which the read by ID derives. direction (in, out), kind, status and counterparty_id narrow, number keeps the record with this number, from (included) and until (excluded) bound the value date, q keeps those whose ID, number or bank reference contains the text (?direction=, ?kind=, ?status=, ?counterparty_id=, ?number=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
+		"A page of the fund records the caller sees — those whose owner (who recorded it) is within the caller's data scope — most recently changed first (a record changes when a difference is resolved, its payer verified or it is reversed), each with its formal number (a receipt voucher's when direction is in, a payment voucher's when out; absent for an opening prepayment's record and one from before fund records were numbered), kind, direction, status, counterparty, currency, the amount on the bank account with what was remitted and the stated bank charges, bank account, the bank's reference, value date, who recorded it and when; not what is applied, drawn and available, which the read by ID derives. direction (in, out), kind, status, counterparty_id and currency (an ISO code) narrow, number keeps the record with this number, from (included) and until (excluded) bound the value date, q keeps those whose ID, number or bank reference contains the text (?direction=, ?kind=, ?status=, ?counterparty_id=, ?currency=, ?number=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
 	{stlCreditNotes, "stl.credit_note.list", "stl",
 		"A page of the credit notes the caller sees — those whose owner (who requested it) is within the caller's data scope — most recently changed first (a credit note changes when it is decided), each with its formal number (absent while requested, when rejected and for one confirmed before credit notes were numbered), kind (price_allowance, return, claim), status, statement, order, the statement's customer, currency, amount, basis, who requested and decided it and when; not what is applied from it and its rest, which the read by ID derives. kind, status, statement_id, order_id and counterparty_id narrow, number keeps the credit note with this number, from (included) and until (excluded) bound the request, q keeps those whose ID or number contains the text (?kind=, ?status=, ?statement_id=, ?order_id=, ?counterparty_id=, ?number=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
 	{stlCharges, "stl.charge.list", "stl",
@@ -455,7 +419,7 @@ var stlReads = []readRoute{
 	{stlDecisions, "stl.credit_decision.list", "stl",
 		"A page of the credit decisions — the credit exceptions — the caller sees, those whose owner (who reserved the credit that opened it) is within the caller's data scope, most recently decided or opened first (an approval that does not yet decide it, the first of two above the top tier, moves its version and approvals but not its place), each as GET /stl/credit_decisions/{id} answers it with its approvals and the reservation it allowed, its state judged at its checked_at (an open or released decision no reservation used is expired at or after its expiry). party_id, order_id (every revision of the order) and status (the stored one: open, released, rejected) narrow, from (included) and until (excluded) bound when it was opened, q keeps those whose ID contains the text (?party_id=, ?order_id=, ?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},
 	{stlOrderResults, "stl.order_result.list", "stl",
-		"A page of the order results whose orders TRD shows the caller — exactly the results GET /stl/orders/{id}/result answers it: TRD's sight of the order (its quote's owner within the caller's data scope), not STL's data scope. The orders the caller reads are asked of TRD first and only their results are read: no other result is read, counted or named in a cursor. Most recently reviewed, closed or reopened first, then the results never reviewed (made open, at version 0, by a charge of their order), each by order ID descending. Each entry holds its state (open, reviewed, settled; a reopened result is open with a last closing that is reopened), version, when it was last reviewed, closed or reopened (absent for a result never reviewed), last review, and last closing with the confirmed figures its snapshot stores in the result currency (net sales, credits, purchase cost, direct charges, result, margin), whether it closed a cancelled order's result, who closed it, when and why; not the live close conditions, which the read by ID derives from TRD, FUL, PUR and STL, and not the order's customer. figures=true adds the live figures of each result as the read by ID derives them now (forecast, executing, confirmed: net sales, credits, purchase cost, direct charges, result, margin and gaps, without what each counts), or figures_refused with the code the read by ID refuses with now; a page then holds at most 50 results. order_id and status narrow, from (included) and until (excluded) bound the last closing (a result never closed is then left out), q keeps those whose order ID contains the text (?order_id=, ?status=, ?from=, ?until=, ?q=, ?figures=true, ?after=, ?limit=)", nil, false},
+		"A page of the order results whose orders TRD shows the caller — exactly the results GET /stl/orders/{id}/result answers it: TRD's sight of the order (its quote's owner within the caller's data scope), not STL's data scope. The orders the caller reads are asked of TRD first and only their results are read: no other result is read, counted or named in a cursor. Most recently reviewed, closed or reopened first, then the results never reviewed (made open, at version 0, by a charge of their order), each by order ID descending. Each entry holds the customer the order's account names (absent for an order without an account), its state (open, reviewed, settled; a reopened result is open with a last closing that is reopened), version, when it was last reviewed, closed or reopened (absent for a result never reviewed), last review, and last closing with the confirmed figures its snapshot stores in the result currency (net sales, credits, purchase cost, direct charges, result, margin), whether it closed a cancelled order's result, who closed it, when and why; not the live close conditions, which the read by ID derives from TRD, FUL, PUR and STL. figures=true adds the live figures of each result as the read by ID derives them now (forecast, executing, confirmed: net sales, credits, purchase cost, direct charges, result, margin and gaps, without what each counts), or figures_refused with the code the read by ID refuses with now; a page then holds at most 50 results. order_id, customer_id (the customer the order's account names, as in GET /stl/margin_summary) and status narrow, from (included) and until (excluded) bound the last closing (a result never closed is then left out), q keeps those whose order ID contains the text (?order_id=, ?customer_id=, ?status=, ?from=, ?until=, ?q=, ?figures=true, ?after=, ?limit=)", nil, false},
 	// Posting vouchers for the external ledger (S7-08).
 	{stlGLExports, "stl.gl_export.list", "stl",
 		"A page of the batches of posting vouchers for the company's external general ledger, most recently prepared first, for a caller with company data scope (another caller's page is empty): each with its state (prepared, released, posted, discarded), version, posting profile and that profile's target system and book currency, its period, how many vouchers it holds and how many have their number in the ledger, and who prepared, discarded and released it and when. status narrows, from (included) and until (excluded) keep the batches whose period overlaps theirs, q those whose ID contains the text, or with a voucher whose source ID, document number or number in the ledger does (?status=, ?from=, ?until=, ?q=, ?after=, ?limit=)", nil, false},

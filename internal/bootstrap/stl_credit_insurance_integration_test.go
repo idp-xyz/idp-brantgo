@@ -152,11 +152,12 @@ func (w *insuredWorld) onCredit(id, portionMinor string, stages ...stl.OrderStag
 	return w.live(o)
 }
 
+// insuranceGuard asks CreditInsuranceGuard v2, which FUL calls.
 func (d *downstream) insuranceGuard(scope kernel.Scope, q stlapi.CreditInsuranceQuery) (stlapi.CreditInsuranceVerdict, error) {
 	var v stlapi.CreditInsuranceVerdict
 	err := d.in(scope, func(ctx context.Context, exec bentopg.Executor) error {
 		var err error
-		v, err = stlapi.ScanCreditInsurance(q, exec.QueryRow(ctx, stlapi.CreditInsuranceGuardSQL, stlapi.CreditInsuranceArgs(q)...).Scan)
+		v, err = stlapi.ScanCreditInsuranceV2(q, exec.QueryRow(ctx, stlapi.CreditInsuranceGuardSQLV2, stlapi.CreditInsuranceArgs(q)...).Scan)
 		return err
 	})
 	return v, err
@@ -602,7 +603,8 @@ func TestWhatLeavesOnInsuredCreditIsWhatSettlementSchedules(t *testing.T) {
 	}
 }
 
-// STL-INV-025: every answer of CreditInsuranceGuard v1, asked as FUL asks. An order on no buyer limit answers not_insured
+// STL-INV-025: every answer of CreditInsuranceGuard, asked as FUL asks (v2, which answers what v1 answers but for the ways
+// of payment: TestTheInsurerCoversTheWayOfPaymentItApproved). An order on no buyer limit answers not_insured
 // however it is asked, so its release reads nothing more. An insured one is asked for its amounts; the longest term of its
 // stages on credit is the insurer's longest at most, and a day more is refused with the stage; policy and limit are in force
 // at that instant; a customer's credit limit that rests on no insurer any more is the company's own risk. The credit
@@ -644,7 +646,7 @@ func TestCreditInsuranceGuardAnswersForEachOrder(t *testing.T) {
 		t.Fatalf("company.B: %+v %v", v, err)
 	}
 	if v := w.guard(asks(o, "s.1", "0", "100000")); v.Status != stlapi.CreditWithinInsuredLimit || v.Share.MinorString() != "100000" ||
-		v.Open.MinorString() != "0" || v.Evidence() != "within_limit/buyer.1@1/policy.1@1/open=0/share=100000/approved=100000/USD" {
+		v.Open.MinorString() != "0" || v.Evidence() != "within_limit/buyer.1@1/policy.1@1/modes=open_account/open=0/share=100000/approved=100000/USD" {
 		t.Fatalf("30 days %+v %s", v, v.Evidence())
 	}
 
@@ -692,27 +694,151 @@ func TestCreditInsuranceGuardAnswersForEachOrder(t *testing.T) {
 	}
 
 	for what, args := range map[string][]any{
-		"one amount alone":  {"order.1", int64(1), "s.1", nil, "1", false, time.Now()},
-		"a negative amount": {"order.1", int64(1), "s.1", "0", "-1", false, time.Now()},
-		"a part of a cent":  {"order.1", int64(1), "s.1", "0", "1.5", false, time.Now()},
-		"no shipment":       {"order.1", int64(1), nil, "0", "1", false, time.Now()},
+		"one amount alone":                   {"order.1", int64(1), "s.1", nil, "1", false, time.Now()},
+		"a negative amount":                  {"order.1", int64(1), "s.1", "0", "-1", false, time.Now()},
+		"a part of a cent":                   {"order.1", int64(1), "s.1", "0", "1.5", false, time.Now()},
+		"no shipment":                        {"order.1", int64(1), nil, "0", "1", false, time.Now()},
+		"no word on whether the goods leave": {"order.1", int64(1), "s.1", "0", "1", nil, time.Now()},
 	} {
 		if err := w.d.in(w.d.scope, func(ctx context.Context, exec bentopg.Executor) error {
-			_, err := exec.Exec(ctx, stlapi.CreditInsuranceGuardSQL, args...)
+			_, err := exec.Exec(ctx, stlapi.CreditInsuranceGuardSQLV2, args...)
 			return err
 		}); err == nil {
 			t.Errorf("%s is answered", what)
 		}
 	}
-	var definer, executable, public bool
-	var config []string
-	w.must(w.d.app.QueryRow(context.Background(), `SELECT p.prosecdef, p.proconfig, has_function_privilege('brant_app', p.oid, 'EXECUTE'),
-		has_function_privilege('public', p.oid, 'EXECUTE') FROM pg_proc p
-		WHERE p.oid = 'brant_stl.guard_credit_insurance_v1(text, bigint, text, numeric, numeric, boolean, timestamptz)'::regprocedure`).
-		Scan(&definer, &config, &executable, &public))
-	if !definer || len(config) != 1 || config[0] != "search_path=pg_catalog, pg_temp" || !executable || public {
-		t.Fatalf("security definer %v, config %v, brant_app %v, public %v", definer, config, executable, public)
+	for _, function := range []string{stlapi.CreditInsuranceGuardFunction, stlapi.CreditInsuranceGuardFunctionV2} {
+		var definer, executable, public bool
+		var config []string
+		w.must(w.d.app.QueryRow(context.Background(), `SELECT p.prosecdef, p.proconfig, has_function_privilege('brant_app', p.oid, 'EXECUTE'),
+			has_function_privilege('public', p.oid, 'EXECUTE') FROM pg_proc p
+			WHERE p.oid = ($1 || '(text, bigint, text, numeric, numeric, boolean, timestamptz)')::regprocedure`, function).
+			Scan(&definer, &config, &executable, &public))
+		if !definer || len(config) != 1 || config[0] != "search_path=pg_catalog, pg_temp" || !executable || public {
+			t.Fatalf("%s: security definer %v, config %v, brant_app %v, public %v", function, definer, config, executable, public)
+		}
 	}
+}
+
+// STL-INV-025, CreditInsuranceGuard v2: the insurer covers the ways of payment it approved. Its limit is for open account;
+// the order of 500.00 is on open account for 200.00 and against acceptance (D/A) for 300.00, so no part of it leaves and
+// nothing is written, until the stage against acceptance is paid in full — not a cent less, and not for goods beyond the plan,
+// which fall due with it — or the insurer approves that way too. A limit for acceptance alone does not cover an open account.
+// v1 stays as it was: it does not ask.
+func TestTheInsurerCoversTheWayOfPaymentItApproved(t *testing.T) {
+	w := newInsuredWorld(t)
+	w.insured("1000.00")
+	w.creditLimit("limit.1", "1000.00", "buyer.1")
+	accepted := creditStage("P2", 30, "30000")
+	accepted.Instrument = stlapi.InstrumentDocumentsAgainstAcceptance
+	o := w.onCredit("order.1", "50000", creditStage("P1", 30, "20000"), accepted)
+	approves := func(version int64, modes ...string) {
+		t.Helper()
+		c := w.buyerLimitCmd("buyer.1", version, "1000.00")
+		c.PaymentModes = modes
+		w.must2(w.stl.RecordBuyerLimit(w.officer, c))
+	}
+	refused := func(what string, v stlapi.CreditInsuranceVerdict, stage, mode, approved string) {
+		t.Helper()
+		blocked(t, what, v, stlapi.InsuranceModeNotApproved, "Payment stage "+stage+" is on "+strings.ReplaceAll(mode, "_", " ")+";",
+			"buyer limit buyer.1 covers "+strings.NewReplacer("_", " ", ",", ", ").Replace(approved)+":")
+		if want := fmt.Sprintf("mode_not_approved/buyer.1@%d/%s/mode=%s/approved=%s", v.LimitVersion, stage, mode, approved); v.Evidence() != want {
+			t.Fatalf("%s: the evidence is %s, want %s", what, v.Evidence(), want)
+		}
+	}
+	const onAcceptance = stlapi.ModeDocumentsAgainstAcceptance
+	refused("the whole order", w.guard(leaving(asks(o, "s.1", "0", "50000"))), "P2", onAcceptance, stlapi.ModeOpenAccount)
+	refused("goods worth the first stage", w.guard(leaving(asks(o, "s.1", "0", "20000"))), "P2", onAcceptance, stlapi.ModeOpenAccount)
+	if n := w.count("company.A", "brant_stl.insured_shipment"); n != 0 {
+		t.Fatalf("%d shipments left on a way of payment the insurer did not approve", n)
+	}
+	q := asks(o, "s.1", "0", "50000")
+	var before stlapi.CreditInsuranceVerdict
+	w.must(w.d.in(w.d.scope, func(ctx context.Context, exec bentopg.Executor) (err error) {
+		before, err = stlapi.ScanCreditInsurance(q, exec.QueryRow(ctx, stlapi.CreditInsuranceGuardSQL, stlapi.CreditInsuranceArgs(q)...).Scan)
+		return err
+	}))
+	if before.Status != stlapi.CreditWithinInsuredLimit || before.CreditModes != nil || before.Evidence() != "within_limit/buyer.1@1/policy.1@1/open=0/share=50000/approved=100000/USD" {
+		t.Fatalf("v1 %+v %s", before, before.Evidence())
+	}
+
+	w.usdReceipt("fund.1", "300.00")
+	w.must2(w.apply("app.1", "fund.1", "order.1", "P2", "299.99"))
+	refused("a cent of the stage unpaid", w.guard(q), "P2", onAcceptance, stlapi.ModeOpenAccount)
+	w.must2(w.apply("app.2", "fund.1", "order.1", "P2", "0.01"))
+	if v := w.guard(q); v.Status != stlapi.CreditWithinInsuredLimit || v.OnCredit.String() != "200.00 USD" ||
+		v.Evidence() != "within_limit/buyer.1@1/policy.1@1/modes=open_account/open=0/share=20000/approved=100000/USD" {
+		t.Fatalf("the stage against acceptance is paid: %+v %s", v, v.Evidence())
+	}
+	refused("a cent beyond the plan", w.guard(asks(o, "s.1", "0", "50001")), "P2", onAcceptance, stlapi.ModeOpenAccount)
+
+	approves(1, stlapi.ModeOpenAccount, onAcceptance)
+	if v := w.leaves(o, "s.1", "0", "50001"); v.OnCredit.String() != "200.01 USD" || v.Evidence() !=
+		"within_limit/buyer.1@2/policy.1@1/modes=documents_against_acceptance,open_account/open=0/share=20001/approved=100000/USD" {
+		t.Fatalf("both approved: %+v %s", v, v.Evidence())
+	}
+	if n := w.count("company.A", "brant_stl.insured_shipment"); n != 1 {
+		t.Fatalf("%d shipments left under the limit, want 1", n)
+	}
+	// All is paid, the cent beyond the plan as an installment of no stage. An amendment then takes it into the last stage and
+	// adds 100.00 on open account: the stage against acceptance stands paid in full, so the goods added ask for the open
+	// account alone.
+	w.settle("statement.1", "s.1")
+	w.usdReceipt("fund.2", "200.01")
+	w.must2(w.applyTo("app.3", "fund.2", "statement.1", "P1", "200.00"))
+	w.must2(w.applyTo("app.4", "fund.2", "statement.1", "", "0.01"))
+	approves(2, stlapi.ModeOpenAccount)
+	accepted.AmountMinor = "30001"
+	amended := o
+	amended.Status, amended.Binding.OrderRevision, amended.Binding.OrderHash = stl.OrderActive, 2, orderHashOf("order.1", 2)
+	amended.Stages, amended.CreditPortionMinor = []stl.OrderStage{creditStage("P1", 30, "30000"), accepted}, "60001"
+	w.orders.put(amended)
+	reserve := w.reserveCmd(amended)
+	reserve.ReservationID += ".2"
+	w.must2(w.stl.ReserveCredit(w.sales, reserve))
+	w.must2(w.stl.OpenPaymentPlanReview(w.system, stlapi.OpenPaymentPlanReview{IdempotencyKey: w.key(), OrderID: "order.1", OrderRevision: 2,
+		OrderHash: amended.Binding.OrderHash}))
+	if v := w.guard(asks(amended, "s.1b", "50001", "10000")); v.Evidence() != "within_limit/buyer.1@3/policy.1@1/modes=open_account/open=0/share=10000/approved=100000/USD" {
+		t.Fatalf("goods an amendment adds: %+v %s", v, v.Evidence())
+	}
+	approves(3, onAcceptance)
+	open := w.onCredit("order.2", "10000", creditStage("P1", 30, "10000"))
+	refused("an open account", w.guard(asks(open, "s.2", "0", "10000")), "P1", stlapi.ModeOpenAccount, onAcceptance)
+	approves(4, stlapi.ModeDocumentsAgainstPayment, stlapi.ModeLetterOfCredit)
+	refused("ways that hold the documents", w.guard(asks(open, "s.2", "0", "10000")), "P1", stlapi.ModeOpenAccount, "documents_against_payment,letter_of_credit")
+}
+
+// A stage paid by letter of credit or against payment (D/P) is held by its documents, not by the insurer's word: it is not
+// compared with the payment modes. Where the company's credit policy does not take documents for security, its amount
+// counts under the insurer's limit as before; the stage on open account beside it is compared.
+func TestStagesHeldByTheirDocumentsAreNotComparedWithTheInsurersModes(t *testing.T) {
+	w := newInsuredWorld(t)
+	w.insured("1000.00")
+	w.creditLimit("limit.1", "1000.00", "buyer.1")
+	open := e2Policy()
+	open.CreditPolicy.DocumentsSecured = false
+	w.credit = w.configure(w.editor, w.reviewer, polapi.KindCreditPolicy, "credit.open", 0, w.from, time.Time{}, open, true)
+	held := func(id, instrument, minor string) stl.OrderStage {
+		s := creditStage(id, 0, minor)
+		s.ReleaseControl, s.Instrument = "documents", instrument
+		return s
+	}
+	for i, instrument := range []string{stlapi.InstrumentLetterOfCredit, stlapi.InstrumentDocumentsAgainstPayment} {
+		id := fmt.Sprintf("order.%d", i+1)
+		o := w.onCredit(id, "20000", held("P1", instrument, "20000"))
+		if v := w.guard(asks(o, "s."+id, "0", "20000")); v.Status != stlapi.CreditWithinInsuredLimit || v.OnCredit.String() != "200.00 USD" ||
+			v.Evidence() != "within_limit/buyer.1@1/policy.1@1/open=0/share=20000/approved=100000/USD" {
+			t.Fatalf("%s: %+v %s", instrument, v, v.Evidence())
+		}
+	}
+	o := w.onCredit("order.3", "30000", held("P1", stlapi.InstrumentDocumentsAgainstPayment, "20000"), creditStage("P2", 30, "10000"))
+	if v := w.guard(asks(o, "s.3", "0", "30000")); !strings.Contains(v.Evidence(), "/modes=open_account/") {
+		t.Fatalf("beside an open account: %+v %s", v, v.Evidence())
+	}
+	c := w.buyerLimitCmd("buyer.1", 1, "1000.00")
+	c.PaymentModes = []string{stlapi.ModeDocumentsAgainstPayment}
+	w.must2(w.stl.RecordBuyerLimit(w.officer, c))
+	blocked(t, "the open account beside it", w.guard(asks(o, "s.3", "0", "30000")), stlapi.InsuranceModeNotApproved, "stage P2 is on open account")
 }
 
 // STL-INV-025 for an order in another currency than the insurer's limit and for stages held by documents: the order of CNY
@@ -776,7 +902,7 @@ func TestShipmentsTakeTheLastOfABuyerLimitInTurn(t *testing.T) {
 			return err
 		}
 		q := leaving(over)
-		if first, err = stlapi.ScanCreditInsurance(q, exec.QueryRow(ctx, stlapi.CreditInsuranceGuardSQL, stlapi.CreditInsuranceArgs(q)...).Scan); err != nil {
+		if first, err = stlapi.ScanCreditInsuranceV2(q, exec.QueryRow(ctx, stlapi.CreditInsuranceGuardSQLV2, stlapi.CreditInsuranceArgs(q)...).Scan); err != nil {
 			return err
 		}
 		go func() {
@@ -805,7 +931,7 @@ func TestShipmentsTakeTheLastOfABuyerLimitInTurn(t *testing.T) {
 			return err
 		}
 		q := leaving(asks(b, "s.b3", "60000", "1"))
-		v, err := stlapi.ScanCreditInsurance(q, exec.QueryRow(ctx, stlapi.CreditInsuranceGuardSQL, stlapi.CreditInsuranceArgs(q)...).Scan)
+		v, err := stlapi.ScanCreditInsuranceV2(q, exec.QueryRow(ctx, stlapi.CreditInsuranceGuardSQLV2, stlapi.CreditInsuranceArgs(q)...).Scan)
 		if err != nil || !v.Satisfied() {
 			return fmt.Errorf("the last cent: %+v %w", v, err)
 		}

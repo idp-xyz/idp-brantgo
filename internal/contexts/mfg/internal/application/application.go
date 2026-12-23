@@ -38,21 +38,21 @@ import (
 )
 
 var (
-	anyActor    = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI, kernel.ActorSystem}
-	humanAI     = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI}
-	humanSystem = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorSystem}
+	anyActor = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI, kernel.ActorSystem}
+	humanAI  = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI}
 )
 
-// Rules is MFG's authorization policy. mfg.module.configure and subcontract_order.issue are human
-// only. collaboration_plan.publish and operation.record_progress are human or AI (SM-MFG-PLAN,
-// SM-MFG-SUBCONTRACT). material.handover is in process, on the purchaser's issue permission.
+// Rules is MFG's authorization policy. mfg.module.configure, subcontract_order.issue and
+// material.handover are human only; the handover is on the purchaser's issue permission.
+// collaboration_plan.publish and operation.record_progress are human or AI (SM-MFG-PLAN,
+// SM-MFG-SUBCONTRACT).
 func Rules() []authorization.Rule {
 	return []authorization.Rule{
 		authorization.HumanOnly(api.CommandConfigure, api.CommandConfigure),
 		{Command: api.CommandPublish, Permission: api.CommandPublish, ActorKinds: humanAI},
 		authorization.HumanOnly(api.CommandIssue, api.CommandIssue),
 		{Command: api.CommandProgress, Permission: api.CommandProgress, ActorKinds: humanAI},
-		{Command: api.CommandHandover, Permission: api.CommandIssue, ActorKinds: humanSystem},
+		authorization.HumanOnly(api.CommandHandover, api.CommandIssue),
 		{Command: api.CommandGetSetting, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetPlan, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetSubcontract, Permission: api.PermissionRead, ActorKinds: anyActor},

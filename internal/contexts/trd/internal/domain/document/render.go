@@ -21,7 +21,7 @@ const refInvalid = kernel.CodeReferenceInvalid
 // prefers them (Python t03_trade_parties QUOTE_CUSTOMER_ADDRESS_ROLES).
 var customerAddressRoles = []string{"buyer", "billing"}
 
-// sheet is a quote document as quote-text/0.1.0 prints it: every value in its printed form.
+// sheet is a quote document as its renderer prints it: every value in its printed form.
 type sheet struct {
 	issuerName, issuerAddress                string
 	customerName, customerAddress, contact   string
@@ -37,7 +37,7 @@ type sheet struct {
 	delivery                                 []string // the parts after "Delivery: "
 	payments                                 []paymentRow
 	issuedAt, expiresAt, customerNotes       string
-	legal                                    []string // the legal_terms section's lines (quote-text/0.2.0)
+	legal                                    []string // the legal_terms section's lines (quote-text/0.2.0 and 0.4.0)
 }
 
 type lineRow struct {
@@ -69,27 +69,39 @@ func text(t Template, s sheet) []byte {
 }
 
 func block(t Template, s sheet, name string) string {
+	units := t.inUnits()
 	switch name {
 	case "issuer":
 		return "Issuer: " + s.issuerName + "\n" + s.issuerAddress
 	case "recipient":
 		return "Customer: " + s.customerName + "\n" + s.customerAddress + "\nContact: " + s.contact
 	case "identity":
-		return "Number: " + s.number + "\nQuote: " + s.quoteID + " r" + strconv.FormatInt(s.revision, 10) + "\nBusiness SHA-256: " + s.businessHash
+		identity := "Number: " + s.number + "\nQuote: " + s.quoteID + " r" + strconv.FormatInt(s.revision, 10) + "\nBusiness SHA-256: " + s.businessHash
+		if units {
+			identity += "\nDate: " + s.issuedAt
+		}
+		return identity
 	case "lines":
+		heading, total := "Lines (all amounts in currency minor units):", "payable "
+		if units {
+			heading, total = "Lines (amounts in "+s.currency+"):", "total "
+		}
 		rows := slices.Clone(s.lines)
 		slices.SortStableFunc(rows, func(a, b lineRow) int { return strings.Compare(a.id, b.id) })
 		out := make([]string, 0, len(rows)+len(s.charges))
 		for _, l := range rows {
 			out = append(out, strings.Join([]string{l.id, l.item, l.specification, l.quantity + " " + l.unit,
-				"price " + l.unitPrice + " per " + l.basis, "discount " + l.discount, "net " + l.net, "tax " + l.tax, "payable " + l.payable}, " | "))
+				"price " + l.unitPrice + " per " + l.basis, "discount " + l.discount, "net " + l.net, "tax " + l.tax, total + l.payable}, " | "))
 		}
 		for _, c := range s.charges {
 			out = append(out, strings.Join([]string{"charge " + c.id, c.obligation, c.inclusion, "net " + c.net, "tax " + c.tax,
-				"payable " + c.payable}, " | "))
+				total + c.payable}, " | "))
 		}
-		return "Lines (all amounts in currency minor units):\n" + strings.Join(out, "\n")
+		return heading + "\n" + strings.Join(out, "\n")
 	case "totals":
+		if units {
+			return "Currency: " + s.currency + "\nNet: " + s.net + " | Tax: " + s.tax + " | Total: " + s.payable
+		}
 		return "Currency: " + s.currency + " | minor digits: " + strconv.Itoa(s.minorUnits) + "\nNet: " + s.net + " | Tax: " + s.tax +
 			" | Payable: " + s.payable
 	case "terms":
@@ -112,8 +124,15 @@ func block(t Template, s sheet, name string) string {
 			}
 			out = append(out, strings.Join(parts, " | "))
 		}
-		return "Payment plan (minor units; not receipts):\n" + strings.Join(out, "\n")
+		heading := "Payment plan (minor units; not receipts):"
+		if units {
+			heading = "Payment plan (planned amounts, not receipts):"
+		}
+		return heading + "\n" + strings.Join(out, "\n")
 	case "validity":
+		if units {
+			return "Valid until: " + s.expiresAt + " (exclusive)"
+		}
 		return "Commercial issue: " + s.issuedAt + "\nExpires exclusively: " + s.expiresAt
 	case "notes":
 		return s.customerNotes + "\n" + t.FooterNote
@@ -126,10 +145,10 @@ func block(t Template, s sheet, name string) string {
 // refText prints a reference as Python does: "<id> r<revision>".
 func refText(r quote.Ref) string { return r.ID + " r" + strconv.FormatInt(r.Revision, 10) }
 
-// compose reads the commercial document c (business hash hash) and the facts into a sheet, without
-// the number. The template has been checked against c, and c.Calculation with Calculation.Check,
-// which gives every line and charge exactly one amount line.
-func compose(c quote.Commercial, hash string, f Facts) (sheet, error) {
+// compose reads the commercial document c (business hash hash) and the facts into a sheet for
+// template t, without the number. The template has been checked against c, and c.Calculation with
+// Calculation.Check, which gives every line and charge exactly one amount line.
+func compose(c quote.Commercial, hash string, t Template, f Facts) (sheet, error) {
 	d, calc := c.Data, c.Calculation
 	s := sheet{issuerName: c.PartySnapshots.Issuer.LegalName, issuerAddress: c.PartySnapshots.Issuer.Address,
 		quoteID: c.QuoteID, revision: c.BusinessRevision, businessHash: hash, net: calc.NetMinor, tax: calc.TaxMinor,
@@ -204,10 +223,53 @@ func compose(c quote.Commercial, hash string, f Facts) (sheet, error) {
 			return sheet{}, err
 		}
 	}
+	if t.inUnits() {
+		if err = s.toUnits(); err != nil {
+			return sheet{}, err
+		}
+	}
 	return s, nil
 }
 
-// Printed forms of a formation (quote-text/0.2.0).
+// toUnits gives the values of s the form quote-text/0.3.0 and 0.4.0 print: amounts in the
+// currency's units with its own number of digits instead of minor units, price bases with the
+// line's unit, and instants cut to the second.
+func (s *sheet) toUnits() error {
+	c, err := kernel.NewCurrency(s.currency, s.minorUnits)
+	if err != nil {
+		return fail(refInvalid, "/data/currency_ref", "The currency's code is three capital letters")
+	}
+	amounts := []*string{&s.net, &s.tax, &s.payable}
+	for i := range s.lines {
+		l := &s.lines[i]
+		l.basis += " " + l.unit
+		amounts = append(amounts, &l.net, &l.tax, &l.payable)
+	}
+	for i := range s.charges {
+		ch := &s.charges[i]
+		amounts = append(amounts, &ch.net, &ch.tax, &ch.payable)
+	}
+	for i := range s.payments {
+		amounts = append(amounts, &s.payments[i].amount)
+	}
+	for _, a := range amounts {
+		m, err := kernel.ParseMinor(c, *a)
+		if err != nil {
+			return fail(refInvalid, "/calculation", "An amount is an integer of minor units")
+		}
+		*a = m.Amount()
+	}
+	for _, at := range []*string{&s.issuedAt, &s.expiresAt} {
+		t, err := kernel.ParseTimestamp(*at)
+		if err != nil {
+			return fail(refInvalid, "/", "The document's instants are UTC timestamps")
+		}
+		*at = t.UTC().Truncate(time.Second).Format(time.RFC3339)
+	}
+	return nil
+}
+
+// Printed forms of a formation (quote-text/0.2.0 and 0.4.0).
 var (
 	formationRules  = map[string]string{quote.FormationArrival: "acceptance effective on arrival"}
 	formationBases  = map[string]string{quote.FormationBasisCISG: "CISG Art. 18(2), 23", quote.FormationBasisPRC: "PRC Civil Code Art. 137, 483, 484"}
@@ -215,7 +277,7 @@ var (
 	legalCISGValues = []string{quote.CISGApplies, quote.CISGExcluded}
 )
 
-// legalLines prints the legal terms document c seals (quote-text/0.2.0, WBS S3-17):
+// legalLines prints the legal terms document c seals (quote-text/0.2.0 and 0.4.0, WBS S3-17):
 //
 //	Legal terms: <id> r<revision>
 //	Governing law: <governing_law> | CISG: <applies or excluded>

@@ -59,9 +59,27 @@ const (
 	LegalSourceIssuerDefault = "issuer_default"
 )
 
-// QuoteRendererV020 is the renderer of quotes with legal terms: quote-text/0.1.0 and a legal_terms
-// section (POL QuoteRendererVersion020).
-const QuoteRendererV020 = "quote-text/0.2.0"
+// The renderers of a quote's formal document (POL QuoteRendererVersion and its successors; package
+// document): 0.2.0 is 0.1.0 with a legal_terms section, for quotes with legal terms; 0.3.0 and 0.4.0
+// are those two with the amounts in the currency's units instead of minor units.
+const (
+	QuoteRendererV010 = "quote-text/0.1.0"
+	QuoteRendererV020 = "quote-text/0.2.0"
+	QuoteRendererV030 = "quote-text/0.3.0"
+	QuoteRendererV040 = "quote-text/0.4.0"
+)
+
+// PrintsLegalTerms reports whether renderer prints the legal terms a quote seals, and whether it is
+// a renderer of quotes at all.
+func PrintsLegalTerms(renderer string) (prints, known bool) {
+	switch renderer {
+	case QuoteRendererV010, QuoteRendererV030:
+		return false, true
+	case QuoteRendererV020, QuoteRendererV040:
+		return true, true
+	}
+	return false, false
+}
 
 // Legal is what the freeze reads of a POL legal_terms revision.
 type Legal struct {
@@ -154,18 +172,18 @@ func (s *Seal) Formation() (Formation, error) {
 // found known and in effect: the draft's own, else its issuer's default (which must be known and in
 // effect, refused at issuer_ref), else none. It returns the revision adopted (nil: none) and the
 // content sealed, with the formation they imply (DEPENDENCY_NOT_SUPPORTED for a rule or law Brant
-// does not implement), and pairs them with the template: quote-text/0.1.0 prints no legal terms
-// and quote-text/0.2.0 prints them, so terms without a 0.2.0 template are DEPENDENCY_NOT_SUPPORTED
-// and a 0.2.0 template without terms DRAFT_NOT_READY at legal_terms_ref.
+// does not implement), and pairs them with the template (PrintsLegalTerms): terms with a template
+// whose renderer prints none are DEPENDENCY_NOT_SUPPORTED, and a template whose renderer prints them
+// without terms DRAFT_NOT_READY at legal_terms_ref.
 func legalTerms(d Data, f Facts) (*Ref, *LegalTerms, error) {
 	const p = "/args/data"
 	ref, path, source := d.LegalTerms, p+"/legal_terms_ref", LegalSourceQuote
 	if ref == nil {
 		ref, path, source = f.Configs[*d.Issuer].DefaultLegalTerms, p+"/issuer_ref", LegalSourceIssuerDefault
 	}
-	renderer := f.Configs[*d.DocumentTemplate].Renderer
+	prints, _ := PrintsLegalTerms(f.Configs[*d.DocumentTemplate].Renderer)
 	if ref == nil {
-		if renderer == QuoteRendererV020 {
+		if prints {
 			return nil, nil, kernel.Reject(kernel.CodeDraftNotReady, p+"/legal_terms_ref", "The template prints legal terms: name them, or the issuer's default")
 		}
 		return nil, nil, nil
@@ -181,9 +199,9 @@ func legalTerms(d Data, f Facts) (*Ref, *LegalTerms, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if renderer != QuoteRendererV020 {
+	if !prints {
 		return nil, nil, fail(CodeDependencyNotSupported, p+"/document_template_ref",
-			"The template's renderer prints no legal terms: use a quote-text/0.2.0 template")
+			"The template's renderer prints no legal terms: use a quote-text/0.4.0 or 0.2.0 template")
 	}
 	r := *ref
 	return &r, &LegalTerms{Source: source, GoverningLaw: c.Legal.GoverningLaw, CISG: c.Legal.CISG,

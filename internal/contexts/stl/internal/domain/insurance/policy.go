@@ -8,8 +8,8 @@
 // neither before they are recorded nor before they are valid; the insurer may have ended terms earlier than it is
 // recorded. New terms after an end put the policy or the limit back in force.
 //
-// Whether goods may leave is judged where they leave, in PostgreSQL (CreditInsuranceGuard v1,
-// migrations/stl/000018_stl_credit_insurance.sql).
+// Whether goods may leave is judged where they leave, in PostgreSQL (CreditInsuranceGuard v2,
+// migrations/stl/000018_stl_credit_insurance.sql and 000021_stl_credit_insurance_guard_v2.sql).
 //
 // NOT VERIFIED: no insurer and no policy wording has confirmed these rules.
 package insurance

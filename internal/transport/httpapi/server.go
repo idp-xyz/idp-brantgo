@@ -21,6 +21,7 @@ import (
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
@@ -103,6 +104,11 @@ type OwnPermissions interface {
 	Permissions(ctx context.Context) (authorization.Holding, error)
 }
 
+// AccountNames answers a person what the accounts of its company are called (authorization.Names).
+type AccountNames interface {
+	Names(ctx context.Context) ([]authorization.Named, error)
+}
+
 // Accounts answers who has an account in the company of the Principal in ctx, which roles there are, and
 // the platform's own audit trail (accounts.Directory).
 type Accounts interface {
@@ -146,6 +152,8 @@ type Config struct {
 	Verifier Verifier
 	// Own answers a caller its own permissions; nil leaves the route out.
 	Own OwnPermissions
+	// Names answers a person what the accounts of its company are called; nil leaves the route out.
+	Names AccountNames
 	// Accounts and DeadLetters are the platform's own lists (auth.read, dead_letter.replay); nil leaves
 	// the routes of either out.
 	Accounts    Accounts
@@ -269,17 +277,26 @@ func New(cfg Config) (http.Handler, error) {
 	if cfg.Own != nil {
 		mux.Handle("GET "+ownPermissions, s.authenticated(s.permissions))
 	}
+	if cfg.Names != nil {
+		mux.Handle("GET "+accountNames, s.authenticated(s.names))
+	}
 	if cfg.Replayer != nil {
 		mux.Handle("POST /api/brant/v1/msg/dead_letters/{source}/{event_id}/replay", s.authenticated(s.replay))
 	}
 	mux.Handle("GET /api/brant/v1/evd/sources/{id}", s.authenticated(read(s, cfg.EVD.GetSource, sourceView)))
-	mux.Handle("GET /api/brant/v1/evd/files/{id}", s.authenticated(read(s, cfg.EVD.GetFile, fileView)))
+	mux.Handle("GET /api/brant/v1/evd/files/{id}", s.authenticated(read(s, cfg.EVD.GetFile, okView[evdapi.FileView])))
 	mux.Handle("GET /api/brant/v1/evd/sources/{id}/extract", s.authenticated(read(s, cfg.EVD.GetExtract, extractView)))
 	s.mailRoutes(mux)
 	mux.Handle("GET /api/brant/v1/pty/parties", s.authenticated(s.listParties))
 	mux.Handle("GET /api/brant/v1/pty/contacts", s.authenticated(s.listContacts))
+	mux.Handle("GET "+ptyNames, askedFor(s, ptyNames, func(ctx context.Context, ids []string) (ptyapi.Names, error) {
+		return cfg.PTY.ListNames(ctx, ptyapi.NameQuery{IDs: ids})
+	}))
 	mux.Handle("GET /api/brant/v1/cat/skus", s.authenticated(s.listSkus))
 	mux.Handle("GET /api/brant/v1/cat/items", s.authenticated(s.listItems))
+	mux.Handle("GET "+catNames, askedFor(s, catNames, func(ctx context.Context, ids []string) (catapi.Names, error) {
+		return cfg.CAT.ListNames(ctx, catapi.NameQuery{IDs: ids})
+	}))
 	mux.Handle("GET /api/brant/v1/cat/sample_approvals", s.authenticated(s.listSampleApprovals))
 	mux.Handle("GET /api/brant/v1/pty/parties/{id}", s.authenticated(read(s, cfg.PTY.GetParty, partyView)))
 	mux.Handle("GET /api/brant/v1/pty/parties/{id}/screening", s.authenticated(read(s, cfg.PTY.GetScreening, okView[ptyapi.ScreeningView])))
@@ -301,6 +318,9 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET /api/brant/v1/pol/number_sequences/{id}/revisions/{revision}/preview", s.authenticated(s.numberPreview))
 	mux.Handle("GET /api/brant/v1/pol/number_counters", s.authenticated(s.listCounters))
 	mux.Handle("GET /api/brant/v1/pol/issued_numbers", s.authenticated(s.listIssuedNumbers))
+	mux.Handle("GET "+polNumbers, askedFor(s, polNumbers, func(ctx context.Context, refs []string) (polapi.DocumentNumbers, error) {
+		return cfg.POL.ListDocumentNumbers(ctx, polapi.DocumentNumberQuery{Refs: refs})
+	}))
 	mux.Handle("GET /api/brant/v1/sup/supplier_rfqs", s.authenticated(s.listSupplierRfqs))
 	mux.Handle("GET /api/brant/v1/sup/supplier_offers", s.authenticated(s.listSupplierOffers))
 	mux.Handle("GET /api/brant/v1/sup/purchase_terms", s.authenticated(s.listPurchaseTerms))
@@ -328,7 +348,9 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET /api/brant/v1/trd/orders", s.authenticated(s.listOrders))
 	mux.Handle("GET "+trdAmendments, s.authenticated(s.listAmendments))
 	mux.Handle("GET /api/brant/v1/trd/customer_responses", s.authenticated(s.listResponses))
-	mux.Handle("GET /api/brant/v1/trd/rfq_coverage", s.authenticated(s.rfqCoverage))
+	mux.Handle("GET "+trdCoverage, askedFor(s, trdCoverage, func(ctx context.Context, ids []string) (trdapi.RfqCoverage, error) {
+		return cfg.TRD.RfqCoverage(ctx, trdapi.RfqCoverageQuery{RfqIDs: ids})
+	}))
 	mux.Handle("GET /api/brant/v1/trd/quotes/{id}", s.authenticated(read(s, cfg.TRD.GetQuote, okView[trdapi.QuoteView])))
 	mux.Handle("GET /api/brant/v1/trd/quotes/{id}/active", s.authenticated(read(s, cfg.TRD.GetActiveRevision, okView[trdapi.FormalRevision])))
 	mux.Handle("GET /api/brant/v1/trd/quotes/{id}/approvals/{approval_id}/check", s.authenticated(s.approvalCheck))
@@ -355,7 +377,9 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET "+purChanges, s.authenticated(s.listCommitmentChanges))
 	mux.Handle("GET "+purDispositions, s.authenticated(s.listDispositions))
 	mux.Handle("GET "+purReviews, s.authenticated(s.listAllocationReviews))
-	mux.Handle("GET "+purCoverage, s.authenticated(s.orderCoverage))
+	mux.Handle("GET "+purCoverage, askedFor(s, purCoverage, func(ctx context.Context, ids []string) (purapi.OrderCoverage, error) {
+		return cfg.PUR.OrderCoverage(ctx, purapi.OrderCoverageQuery{OrderIDs: ids})
+	}))
 	mux.Handle("GET /api/brant/v1/pur/purchase_drafts/{id}", s.authenticated(read(s, cfg.PUR.GetDraft, okView[purapi.DraftView])))
 	mux.Handle("GET /api/brant/v1/pur/orders/{id}/allocations", s.authenticated(s.allocations))
 	mux.Handle("GET /api/brant/v1/pur/purchase_commitments/{id}", s.authenticated(read(s, cfg.PUR.GetCommitment, okView[purapi.CommitmentView])))
@@ -438,7 +462,9 @@ func (s *server) correlated(next http.Handler) http.Handler {
 }
 
 // authenticated admits a request only with a verified bearer token; the principal it yields is the
-// only source of actor, tenant and company.
+// only source of actor, tenant and company. A token that cannot be checked now, because the identity
+// provider's keys cannot be fetched, is answered 503 like any other outage: a 401 would send its
+// holder to a sign-in that is of no use.
 func (s *server) authenticated(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -448,6 +474,10 @@ func (s *server) authenticated(next http.HandlerFunc) http.Handler {
 		}
 		if err != nil {
 			s.cfg.Logger.Info("request not authenticated", "correlation_id", action.Correlation(ctx), "reason", err)
+			if errors.Is(err, identity.ErrUnverifiable) {
+				writeJSON(w, http.StatusServiceUnavailable, transportError{Error: "UNAVAILABLE", CorrelationID: action.Correlation(ctx)})
+				return
+			}
 			w.Header().Set("WWW-Authenticate", `Bearer`)
 			s.reject(w, r.WithContext(ctx), kernel.Reject(kernel.CodeUnauthenticated, "/", ""))
 			return
@@ -607,6 +637,28 @@ func (s *server) permissions(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, okView(ownPermissionsView{Actor: h.Actor, DataScope: string(h.DataScope), Team: h.Team,
 		Permissions: slices.Compact(slices.Sorted(slices.Values(h.Permissions)))}))
+}
+
+// accountNames is the read of what the accounts of the caller's company are called.
+const accountNames = "/api/brant/v1/auth/names"
+
+// accountNamesView is its answer; an account without a name is not in it.
+type accountNamesView struct {
+	Names []authorization.Named
+}
+
+// names answers GET /api/brant/v1/auth/names.
+func (s *server) names(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" {
+		s.fail(w, r, kernel.Reject(kernel.CodeSchemaInvalid, "/", "the read takes no parameter"))
+		return
+	}
+	names, err := s.cfg.Names.Names(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, okView(accountNamesView{Names: names}))
 }
 
 // replay answers POST /api/brant/v1/msg/dead_letters/<source>/<event_id>/replay. An AI actor is

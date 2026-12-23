@@ -67,7 +67,8 @@ func grantedEvent(r *release.Release, paid shipment.OrderBinding, evaluation, ex
 // evaluateCommand runs commercial_release.evaluate (human or AI, S5R-D29): it locks the shipment, the
 // order's fulfilment root and the release, runs every guard (judgeRelease: judge, or judgeDocuments
 // for the documents release of a confirmed shipment) and records the evaluation — granted, or blocked
-// with the first unmet guard — creating the release with its first evaluation.
+// with the first unmet guard, and how every guard answered — creating the release with its first
+// evaluation.
 type evaluateCommand struct {
 	s   Service
 	cmd api.EvaluateRelease
@@ -105,7 +106,8 @@ func (h *evaluateCommand) Apply(ctx context.Context, exec bentopg.Executor, d au
 		rel = release.New(action.NewID("rls", now), s.ID, h.cmd.Scope, s.Order, act)
 	}
 	from := rel.RowVersion
-	granted := rel.Evaluate(release.Verdict{Entries: j.entries, Bindings: j.bindings, Failure: j.failure, Guard: j.guard, ExceptionSeq: j.exception}, act)
+	granted := rel.Evaluate(release.Verdict{Entries: j.entries, Bindings: j.bindings, Gates: j.gates, Failure: j.failure, Guard: j.guard,
+		ExceptionSeq: j.exception}, act)
 	if fresh {
 		err = postgres.InsertRelease(ctx, exec, scope(ctx), rel)
 	} else {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/domain/config"
 	"go.idp.xyz/idp-brant/internal/contexts/pol/internal/domain/numbering"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
@@ -204,5 +205,25 @@ func ListIssued(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 		var n IssuedRow
 		return n, row.Scan(&n.Number, &n.DocumentType, &n.Period, &n.Value, &n.BusinessRef, &n.SequenceID, &n.SequenceRevision, &n.IssuedByKind,
 			&n.IssuedByID, &n.AuthorityEpoch, &n.IssuedAt)
+	})
+}
+
+// DocumentNumbers returns the numbers of docs, in one statement: each document by the table's unique key of document
+// type and business reference, in the order of that key.
+func DocumentNumbers(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, docs []api.NumberedDocument) ([]api.DocumentNumber, error) {
+	types, refs := make([]string, len(docs)), make([]string, len(docs))
+	for i, d := range docs {
+		types[i], refs[i] = d.DocumentType, d.BusinessRef
+	}
+	rows, err := exec.Query(ctx, `SELECT document_type, business_ref, document_number, issued_at FROM brant_pol.issued_number
+		WHERE tenant_id = $1 AND company_id = $2 AND (document_type, business_ref) IN (SELECT * FROM unnest($3::text[], $4::text[]))
+		ORDER BY document_type, business_ref`, string(scope.Tenant), string(scope.Company), types, refs)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.DocumentNumber, error) {
+		var n api.DocumentNumber
+		err := row.Scan(&n.DocumentType, &n.BusinessRef, &n.Number, listquery.At(&n.IssuedAt))
+		return n, err
 	})
 }

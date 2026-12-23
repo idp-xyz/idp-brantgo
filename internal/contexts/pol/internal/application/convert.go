@@ -35,7 +35,8 @@ func content(cmd api.SaveDraft) config.Content {
 		c.FXRate = &v
 	case d.Calendar != nil:
 		c.Calendar = &config.Calendar{TimeZone: d.Calendar.TimeZone, WorkingWeekdays: slices.Sorted(slices.Values(d.Calendar.WorkingWeekdays)),
-			Holidays: append([]string{}, slices.Sorted(slices.Values(d.Calendar.Holidays))...)}
+			Holidays:     append([]string{}, slices.Sorted(slices.Values(d.Calendar.Holidays))...),
+			WorkingDates: slices.Sorted(slices.Values(d.Calendar.WorkingDates))}
 	case d.TradeTerms != nil:
 		t, l := d.TradeTerms, d.TradeTerms.Delivery
 		c.TradeTerms = &config.TradeTerms{Incoterm: t.Incoterm, Edition: t.Edition, NamedPlace: t.NamedPlace, ResponsibilityNote: t.ResponsibilityNote,
@@ -180,7 +181,7 @@ func data(c config.Content) api.ConfigData {
 		d.FXRate = ptr(api.FXRate(*c.FXRate))
 	case c.Calendar != nil:
 		d.Calendar = &api.Calendar{TimeZone: c.Calendar.TimeZone, WorkingWeekdays: slices.Clone(c.Calendar.WorkingWeekdays),
-			Holidays: slices.Clone(c.Calendar.Holidays)}
+			Holidays: slices.Clone(c.Calendar.Holidays), WorkingDates: slices.Clone(c.Calendar.WorkingDates)}
 	case c.TradeTerms != nil:
 		t, l := c.TradeTerms, c.TradeTerms.Delivery
 		d.TradeTerms = &api.TradeTerms{Incoterm: t.Incoterm, Edition: t.Edition, NamedPlace: t.NamedPlace, ResponsibilityNote: t.ResponsibilityNote,

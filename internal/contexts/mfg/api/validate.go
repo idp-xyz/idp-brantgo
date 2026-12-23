@@ -66,7 +66,7 @@ func custody(s, path string) error {
 	case "own_warehouse", "external_factory_material", "external_factory_wip", "in_transit":
 		return nil
 	default:
-		return invalid(path, "")
+		return invalid(path, "The custody is own_warehouse, external_factory_material, external_factory_wip or in_transit")
 	}
 }
 
@@ -247,7 +247,7 @@ func (c RecordMaterialHandover) Validate() error {
 	if err := id(c.SubcontractID, "/args/subcontract_id"); err != nil {
 		return err
 	}
-	switch c.Kind {
+	switch c.HandoverKind {
 	case HandoverTransfer, HandoverConsume, HandoverReturn, HandoverScrap:
 	default:
 		return invalid("/args/kind", "A handover is a transfer, a consume, a return or a scrap")
@@ -276,10 +276,10 @@ func (c RecordMaterialHandover) Validate() error {
 	if !reason(c.Reason) {
 		return schema("/args/reason")
 	}
-	moving := c.Kind == HandoverTransfer || c.Kind == HandoverReturn
+	moving := c.HandoverKind == HandoverTransfer || c.HandoverKind == HandoverReturn
 	if !moving {
 		if c.CounterMovementID != "" || c.ToLocationID != "" || c.ToBatchID != "" || c.ToCustodyKind != "" {
-			return schema("/args/to_location_id")
+			return kernel.Reject(kernel.CodeSchemaInvalid, "/args/to_location_id", "Material used or scrapped arrives nowhere: it names no arrival and no destination")
 		}
 		return nil
 	}

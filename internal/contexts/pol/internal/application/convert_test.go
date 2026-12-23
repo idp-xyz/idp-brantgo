@@ -27,7 +27,8 @@ func TestEveryKindConvertsBothWays(t *testing.T) {
 			Factor: "12", Basis: "b"}},
 		api.KindFXRate: {FXRate: &api.FXRate{FromCurrency: "USD", ToCurrency: "CNY", Rate: "7.123456", Purpose: "cost_estimate",
 			SourceName: "s", ObservedAt: "2026-10-22T00:00:00.000000Z"}},
-		api.KindCalendar: {Calendar: &api.Calendar{TimeZone: "Asia/Shanghai", WorkingWeekdays: []int{1, 2, 3, 4, 5}, Holidays: []string{}}},
+		api.KindCalendar: {Calendar: &api.Calendar{TimeZone: "Asia/Shanghai", WorkingWeekdays: []int{1, 2, 3, 4, 5}, Holidays: []string{},
+			WorkingDates: []string{"2026-10-10"}}},
 		api.KindTradeTerms: {TradeTerms: &api.TradeTerms{Incoterm: "FCA", Edition: "2020", NamedPlace: "n", ResponsibilityNote: "r",
 			Delivery: api.Delivery{Kind: "lead_time", AnchorEvent: "technical_approved", Days: 30, DayBasis: "working", Calendar: calendar}}},
 		api.KindPaymentTerms: {PaymentTerms: &api.PaymentTerms{Name: "n", Stages: []api.PaymentStage{{StageID: "s", Percent: "100",
@@ -99,12 +100,14 @@ func TestEveryKindConvertsBothWays(t *testing.T) {
 
 func TestCalendarIsStoredInAscendingOrder(t *testing.T) {
 	c := content(api.SaveDraft{Kind: api.KindCalendar, ValidFrom: "2026-10-22T00:00:00Z", Data: api.ConfigData{Calendar: &api.Calendar{
-		TimeZone: "Asia/Shanghai", WorkingWeekdays: []int{5, 1, 3}, Holidays: []string{"2026-10-02", "2026-10-01"}}}})
-	if !slices.Equal(c.Calendar.WorkingWeekdays, []int{1, 3, 5}) || !slices.Equal(c.Calendar.Holidays, []string{"2026-10-01", "2026-10-02"}) {
-		t.Fatalf("%+v", c.Calendar)
+		TimeZone: "Asia/Shanghai", WorkingWeekdays: []int{5, 1, 3}, Holidays: []string{"2026-10-02", "2026-10-01"},
+		WorkingDates: []string{"2026-10-10", "2026-09-27"}}}})
+	if raw, _ := c.DataJSON(); string(raw) != `{"time_zone":"Asia/Shanghai","working_weekdays":[1,3,5],"holidays":["2026-10-01","2026-10-02"],`+
+		`"working_dates":["2026-09-27","2026-10-10"]}` {
+		t.Fatalf("%s", raw)
 	}
 	empty := content(api.SaveDraft{Kind: api.KindCalendar, ValidFrom: "2026-10-22T00:00:00Z", Data: api.ConfigData{Calendar: &api.Calendar{
-		TimeZone: "UTC", WorkingWeekdays: []int{1}}}})
+		TimeZone: "UTC", WorkingWeekdays: []int{1}, WorkingDates: []string{}}}})
 	if raw, _ := empty.DataJSON(); string(raw) != `{"time_zone":"UTC","working_weekdays":[1],"holidays":[]}` {
 		t.Fatalf("%s", raw)
 	}

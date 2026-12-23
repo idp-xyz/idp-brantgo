@@ -1,6 +1,7 @@
 package api
 
 import (
+	"slices"
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -34,24 +35,44 @@ import (
 //
 // The function does not apply the caller's data scope (own, team). It confines rows to
 // app.tenant_id and app.company_id. FUL checks visibility before its transaction.
+//
+// StockAvailability v2 (migrations/stk/000005_stk_stock_availability_v2.sql) takes the order and the
+// order line the shipment line ships after p_shipment_line_id:
+//
+//	brant_stk.stock_availability_issue_v2(
+//	    p_shipment_id text, p_shipment_line_id text, p_order_id text, p_order_line_id text,
+//	    p_sku_id text, …)
+//
+// and answers what v1 answers, but for a reservation made for another order line, which v1 lets
+// serve any shipment: status reservation_other_order, code STOCK_RESERVATION_CONFLICT, nothing
+// written. A reservation made for no order serves any. FUL calls v2; v1 stays for callers that name
+// no order.
 const (
 	StockAvailabilityFunction = "brant_stk.stock_availability_issue_v1"
 	StockAvailabilitySQL      = `SELECT status, movement_id, total_cost_minor, currency, available_qty, replayed, code
 		FROM brant_stk.stock_availability_issue_v1($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`
+
+	StockAvailabilityV2Function = "brant_stk.stock_availability_issue_v2"
+	StockAvailabilityV2SQL      = `SELECT status, movement_id, total_cost_minor, currency, available_qty, replayed, code
+		FROM brant_stk.stock_availability_issue_v2($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`
 
 	// Statuses the function returns.
 	AvailabilityOK           = "ok"
 	AvailabilityDisabled     = "module_disabled"
 	AvailabilityInsufficient = "insufficient"
 	AvailabilityConflict     = "reservation_conflict"
+	AvailabilityOtherOrder   = "reservation_other_order" // v2 only
 	AvailabilityUnitMismatch = "unit_mismatch"
 	AvailabilityCostShort    = "cost_short"
 )
 
-// StockIssue is one call of StockAvailability v1. ReservationID empty issues unreserved stock.
+// StockIssue is one call of StockAvailability. ReservationID empty issues unreserved stock. OrderID
+// and OrderLineID are what the line ships, which only v2 asks for.
 type StockIssue struct {
 	ShipmentID     string
 	ShipmentLineID string
+	OrderID        string
+	OrderLineID    string
 	SkuID          string
 	LocationID     string
 	BatchID        string
@@ -72,7 +93,12 @@ func StockAvailabilityArgs(in StockIssue) []any {
 		in.ReservationID, in.Quantity, in.UnitID, in.UnitRevision, in.ActorKind, in.ActorID, in.Epoch, kernel.Instant(in.At)}
 }
 
-// StockAvailabilityVerdict is the function's one row.
+// StockAvailabilityV2Args returns the arguments of StockAvailabilityV2SQL.
+func StockAvailabilityV2Args(in StockIssue) []any {
+	return slices.Insert(StockAvailabilityArgs(in), 2, any(in.OrderID), any(in.OrderLineID))
+}
+
+// StockAvailabilityVerdict is the function's one row, of v1 and v2 alike.
 type StockAvailabilityVerdict struct {
 	Status         string
 	MovementID     string
@@ -84,7 +110,7 @@ type StockAvailabilityVerdict struct {
 	CostKnown      bool // false when total_cost_minor came back NULL
 }
 
-// ScanStockAvailability reads the row of StockAvailabilitySQL through scan.
+// ScanStockAvailability reads the row of StockAvailabilitySQL or StockAvailabilityV2SQL through scan.
 func ScanStockAvailability(scan func(dest ...any) error) (StockAvailabilityVerdict, error) {
 	var v StockAvailabilityVerdict
 	var movement, currency, available, code *string

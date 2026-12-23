@@ -67,7 +67,7 @@ func reject(code, path string) error { return Reject(code, path) }
 // Repath returns the rejection in err at path instead of its own; other errors pass unchanged.
 func Repath(err error, path string) error {
 	if rej, ok := kernel.AsRejection(err); ok {
-		return kernel.RejectAs(rej.Code, rej.Category, path, "")
+		return kernel.RejectAs(rej.Code, rej.Category, path, rej.Fields[0].Reason)
 	}
 	return err
 }
@@ -414,7 +414,7 @@ func (r *Root) publishable(number int64, f Facts, p *publisher, at time.Time) er
 		return err
 	}
 	if !w.Content.Validity().Contains(at) {
-		return reject(CodeConfigExpired, "/args/revision")
+		return outsideValidity(w.Content, at, "/args/revision")
 	}
 	if err := CheckReferences(r.ID, w.Content, f); err != nil {
 		return err
@@ -503,9 +503,19 @@ func InForce(rev *Revision, at time.Time) error {
 		return reject(CodeConfigNotActive, "/")
 	}
 	if !rev.Content.Validity().Contains(at) {
-		return reject(CodeConfigExpired, "/")
+		return outsideValidity(rev.Content, at, "/")
 	}
 	return nil
+}
+
+// outsideValidity refuses at path the use of c at an instant its validity does not contain. The code is CONFIG_EXPIRED
+// before the validity begins too: the reason then says so, and from when on the revision is valid.
+func outsideValidity(c Content, at time.Time, path string) error {
+	if at.Before(c.ValidFrom) {
+		return kernel.RejectAs(CodeConfigExpired, Categories[CodeConfigExpired], path,
+			"The revision is not valid yet: its validity begins at "+kernel.FormatTimestamp(c.ValidFrom))
+	}
+	return reject(CodeConfigExpired, path)
 }
 
 // At returns the revision of one configuration that applies at instant at by its validity (ConfigAt
@@ -569,7 +579,7 @@ func DecideFX(u FXUse, rate *Revision) (kernel.Decimal, error) {
 	case !published(rate, u.At):
 		return kernel.Decimal{}, reject(CodeConfigNotActive, "/rate")
 	case u.At.Before(rate.Content.ValidFrom):
-		return kernel.Decimal{}, reject(CodeConfigExpired, "/rate")
+		return kernel.Decimal{}, outsideValidity(rate.Content, u.At, "/rate")
 	case !rate.Content.Validity().Contains(u.At):
 		return kernel.Decimal{}, reject(CodeFXStale, "/rate")
 	}

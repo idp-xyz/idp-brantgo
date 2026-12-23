@@ -10,14 +10,15 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
-// ResultFilter narrows a list of order results: the order, the stored status, the period of the last closing, a
-// search on the order ID. AllOrders, or else Orders, are the orders whose results the caller reads (TRD's sight of
-// them, asked before the list's transaction): the query holds no other result, and with neither it holds none.
+// ResultFilter narrows a list of order results: the order, the customer its account names, the stored status, the
+// period of the last closing, a search on the order ID. AllOrders, or else Orders, are the orders whose results the
+// caller reads (TRD's sight of them, asked before the list's transaction): the query holds no other result, and with
+// neither it holds none.
 type ResultFilter struct {
-	OrderID, Status, Search string
-	ClosedFrom, ClosedUntil *time.Time
-	AllOrders               bool
-	Orders                  []string
+	OrderID, CustomerID, Status, Search string
+	ClosedFrom, ClosedUntil             *time.Time
+	AllOrders                           bool
+	Orders                              []string
 }
 
 // resultChanged is the instant an order result is listed at: when its row last changed for a result reviewed,
@@ -45,14 +46,15 @@ type ResultClosingRow struct {
 	Reopened           bool
 }
 
-// ResultListRow is an order result's row; LastReview and LastClosing are read by LastOfResults. ChangedAt is the
-// instant it is listed at (resultChanged); UpdatedAt is its row's, zero for a result never reviewed.
+// ResultListRow is an order result's row and the customer its order's account names, "" without an account; LastReview
+// and LastClosing are read by LastOfResults. ChangedAt is the instant it is listed at (resultChanged); UpdatedAt is its
+// row's, zero for a result never reviewed.
 type ResultListRow struct {
-	OrderID, Status      string
-	Version              int64
-	ChangedAt, UpdatedAt time.Time
-	LastReview           *ResultReviewRow
-	LastClosing          *ResultClosingRow
+	OrderID, CustomerID, Status string
+	Version                     int64
+	ChangedAt, UpdatedAt        time.Time
+	LastReview                  *ResultReviewRow
+	LastClosing                 *ResultClosingRow
 }
 
 // ListResults returns the order results of the scope whose orders f names (all of them with AllOrders), most
@@ -67,7 +69,7 @@ func ListResults(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, f 
 	if !f.AllOrders {
 		w.Add("r.order_id = ANY(" + w.Arg(f.Orders) + ")")
 	}
-	equals(&w, [2]string{"r.order_id", f.OrderID}, [2]string{"r.status", f.Status})
+	equals(&w, [2]string{"r.order_id", f.OrderID}, [2]string{"a.party_id", f.CustomerID}, [2]string{"r.status", f.Status})
 	if f.ClosedFrom != nil || f.ClosedUntil != nil {
 		// The results whose last closing (the snapshot no later one follows) falls in the period, found from the closings
 		// of the period (order_result_snapshot_closed, 000014): a semi-join that starts from the few snapshots the period
@@ -89,14 +91,16 @@ func ListResults(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, f 
 		w.Contains(f.Search, "r.order_id")
 	}
 	w.After(s, resultChanged, "r.order_id")
-	rows, err := exec.Query(ctx, `SELECT r.order_id, r.status, r.version, `+resultChanged+`, r.updated_at FROM brant_stl.order_result r
+	rows, err := exec.Query(ctx, `SELECT r.order_id, coalesce(a.party_id, ''), r.status, r.version, `+resultChanged+`, r.updated_at
+		FROM brant_stl.order_result r
+		LEFT JOIN brant_stl.order_account a ON a.tenant_id = r.tenant_id AND a.company_id = r.company_id AND a.order_id = r.order_id
 		WHERE `+w.SQL()+` ORDER BY `+resultChanged+` DESC, r.order_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResultListRow, error) {
 		var r ResultListRow
-		err := row.Scan(&r.OrderID, &r.Status, &r.Version, &r.ChangedAt, &r.UpdatedAt)
+		err := row.Scan(&r.OrderID, &r.CustomerID, &r.Status, &r.Version, &r.ChangedAt, &r.UpdatedAt)
 		r.ChangedAt, r.UpdatedAt = kernel.Instant(r.ChangedAt), kernel.Instant(r.UpdatedAt)
 		if r.Version == 0 {
 			r.UpdatedAt = time.Time{}

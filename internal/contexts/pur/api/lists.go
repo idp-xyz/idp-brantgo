@@ -37,7 +37,7 @@ import (
 // Commitments and deliveries are ordered by their last change, most recent first; drafts by their
 // preparation (a draft row stores no time of a later change but its voiding). An entry states what
 // the stored rows hold and computes nothing: no state derived from the clock (expired,
-// supply_expired), no totals.
+// supply_expired), and as a commitment's total the one its stored document has.
 
 // documentNumber is the form of a document number POL issues: 1 to 64 upper-case letters, digits
 // and hyphens, not starting with a hyphen.
@@ -215,8 +215,11 @@ func (q CommitmentListQuery) Period() (from, until *time.Time) {
 // revisions. Status is the stored status: whether an approval has run out (expired) is for the
 // reader to see from ValidUntil. PONumber, IssuedAt and SentAt are empty until it is issued,
 // ValidUntil until it is approved, DecidedAt until it is decided, CancelledAt unless it was
-// cancelled. Revision is its revision in force. UpdatedAt is its last change, the order of the
-// list. A Restricted entry states only CommitmentID, OwnerActorID and UpdatedAt.
+// cancelled. Revision is its revision in force. GrossMinor is the total with tax of what it buys at
+// that revision, in minor units of Currency, MinorUnits of them after the decimal point; a cancelled
+// commitment keeps the total of what it bought (CommitmentRef v1 states the same). UpdatedAt is its
+// last change, the order of the list. A Restricted entry states only CommitmentID, OwnerActorID and
+// UpdatedAt.
 // RequestedBy is who asked for the commitment, and CallerInvolved says the caller prepared its draft
 // or asked for it, so purchase.commitment.decide refuses the caller's decision
 // (INDEPENDENT_REVIEW_REQUIRED).
@@ -231,6 +234,8 @@ type CommitmentSummary struct {
 	OrderID          string
 	SupplierID       string
 	Currency         string
+	GrossMinor       string
+	MinorUnits       *int
 	SupplyValidUntil time.Time
 	ValidUntil       time.Time
 	OwnerActorID     string
@@ -563,15 +568,7 @@ type OrderCoverageQuery struct {
 
 // Validate checks the closed contract: 1 to MaxCoverageOrders order IDs, each once.
 func (q OrderCoverageQuery) Validate() error {
-	if len(q.OrderIDs) == 0 || len(q.OrderIDs) > MaxCoverageOrders {
-		return schema("/order_id")
-	}
-	for i, id := range q.OrderIDs {
-		if !kernel.ValidIdentifier(id) || slices.Contains(q.OrderIDs[:i], id) {
-			return schema("/order_id")
-		}
-	}
-	return nil
+	return kernel.CheckAsked(q.OrderIDs, MaxCoverageOrders, "/order_id")
 }
 
 // OrderCoverage is the answer to an OrderCoverageQuery: the asked orders the caller reads in TRD, in

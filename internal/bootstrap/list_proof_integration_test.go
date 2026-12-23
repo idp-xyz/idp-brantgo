@@ -427,8 +427,9 @@ func (l *listProof) prove(t *testing.T, p provedList) {
 
 // unpaged proves of a read that answers everything at once what prove proves of a list but its rows: it answers the
 // reader each of the queries as the document says, refuses each parameter that is not valid, unknown (after and limit
-// among them) or repeated at its name, and records every read and every query the context refused in the audit trail.
-// unmet names the members of the schema no answer holds.
+// among them) or repeated at its name, and records every read and every query the context refused in the audit trail. A
+// parameter that is repeated, once per object, is refused by the context when it names one twice. unmet names the
+// members of the schema no answer holds.
 func (l *listProof) unpaged(t *testing.T, route, command string, unmet []string, queries ...string) {
 	t.Helper()
 	read, refused := l.recorded(command, "read"), l.recorded(command, "rejected")
@@ -446,10 +447,13 @@ func (l *listProof) unpaged(t *testing.T, route, command string, unmet []string,
 			t.Errorf("%s%s: %d %v", route, query, status, body)
 		}
 	}
-	parameters := l.parameters(route)
-	for name := range parameters {
+	asked := 0 // the refused queries that reach the context
+	for name, schema := range l.parameters(route) {
 		refuse("?"+name+"=%01", "/"+name)
 		refuse("?"+name+"=a&"+name+"=a", "/"+name)
+		if asked++; schema["type"] == "array" {
+			asked++
+		}
 	}
 	for _, name := range []string{"after", "limit", "nonsense"} {
 		refuse("?"+name+"=1", "/"+name)
@@ -457,8 +461,8 @@ func (l *listProof) unpaged(t *testing.T, route, command string, unmet []string,
 	if n := l.recorded(command, "read") - read; n != len(queries) {
 		t.Errorf("%s: %d reads, and the audit trail holds %d of them", route, len(queries), n)
 	}
-	if n := l.recorded(command, "rejected") - refused; n != len(parameters) {
-		t.Errorf("%s: %d queries refused by the context, and the audit trail holds %d of them", route, len(parameters), n)
+	if n := l.recorded(command, "rejected") - refused; n != asked {
+		t.Errorf("%s: %d queries refused by the context, and the audit trail holds %d of them", route, asked, n)
 	}
 	if got := l.probe.unmet(route); !slices.Equal(got, slices.Sorted(slices.Values(unmet))) {
 		t.Errorf("%s: no answer holds %v, the test expects that of %v", route, got, unmet)

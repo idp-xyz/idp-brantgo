@@ -685,7 +685,7 @@ func configInput(r polapi.ResolvedConfig) scenario.Config {
 		out.FXRate = &scenario.FXRate{From: x.FromCurrency, To: x.ToCurrency, Rate: x.Rate, Purpose: x.Purpose, ObservedAt: x.ObservedAt}
 	case d.Calendar != nil:
 		out.Calendar = &scenario.Calendar{TimeZone: d.Calendar.TimeZone, WorkingWeekdays: slices.Clone(d.Calendar.WorkingWeekdays),
-			Holidays: slices.Clone(d.Calendar.Holidays)}
+			Holidays: slices.Clone(d.Calendar.Holidays), WorkingDates: slices.Clone(d.Calendar.WorkingDates)}
 	case d.TradeTerms != nil:
 		out.TradeTerms = &scenario.TradeTerms{Incoterm: d.TradeTerms.Incoterm, NamedPlace: d.TradeTerms.NamedPlace}
 	case d.PaymentTerms != nil:

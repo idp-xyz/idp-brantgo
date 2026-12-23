@@ -12,8 +12,9 @@
 //	reservation.place      human or AI, merchandiser: holds available quantity.
 //	reservation.release    human or AI, merchandiser: gives an active hold back.
 //
-// RecordHandover is in process for MFG (R42), not an HTTP command. HTTP writing routes refuse an
-// AI actor before the body is read; an AI reservation goes through the gateway.
+// RecordHandover is in process for MFG (R42): whoever sends MFG's material.handover has STK record
+// the movement. It is no HTTP command of STK. HTTP writing routes refuse an AI actor before the
+// body is read; an AI reservation goes through the gateway.
 //
 // Request members in snake_case. Scope, actor and tenant come from the principal.
 package api
@@ -39,7 +40,7 @@ const (
 	CommandAdjust    = "stock.adjust"
 	CommandPlace     = "reservation.place"
 	CommandRelease   = "reservation.release"
-	CommandHandover  = "material.handover" // in process only (R42); not an HTTP route
+	CommandHandover  = "material.handover" // in process for MFG's command of this name (R42)
 
 	CommandGetSetting     = "stk.setting.get"
 	CommandGetBalance     = "stock.balance.get"
@@ -122,7 +123,10 @@ type LineageLink struct {
 }
 
 // ReceiveStock receives Quantity into a balance and opens a FIFO cost layer at UnitCostMinor per
-// PriceBasisQty. SourceKind empty is an unsolicited receipt. Human only.
+// PriceBasisQty. SourceKind empty is an unsolicited receipt. The receipts that cite one purchase
+// line, whatever balances they go to, together take in no more than PUR allows for it: what the line
+// buys (PUR-INV-008, without a tolerance, as for its supplier deliveries), or what of it was approved
+// to be held for reuse; above that SUPPLIER_DELIVERY_EXCEEDED. Human only.
 type ReceiveStock struct {
 	IdempotencyKey string
 	MovementID     string
@@ -254,8 +258,9 @@ type Commands interface {
 // SettingView is the company switch. A company that was never configured is disabled at version 0.
 type SettingView struct {
 	Enabled    bool
-	RowVersion int64     // what module.configure expects
-	UpdatedAt  time.Time // when it was last set; zero when it never was
+	RowVersion int64            // what module.configure expects
+	UpdatedBy  *kernel.ActorRef // who last set it; nil when nobody ever did
+	UpdatedAt  time.Time        // when; zero when nobody ever did
 }
 
 // BalanceKey names one balance.

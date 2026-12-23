@@ -71,7 +71,7 @@ var (
 )
 
 // Query asks for a page of accounts: of one kind, active or not (Activity), which hold a role now
-// (the code of a template or of a company role), whose ID contains Search. After is the Next of the
+// (the code of a template or of a company role), whose ID or name contains Search. After is the Next of the
 // page before, Limit 0 (kernel.DefaultListPage) to kernel.MaxListPage.
 type Query struct {
 	Kind   string
@@ -92,11 +92,13 @@ func (q Query) Validate() error {
 // Account is an actor's grant in the company: whether it is active (an inactive one allows nothing,
 // whatever roles and permissions it still states), the part of the company's records the actor sees,
 // the roles it holds now, the permissions its commands are checked against, and when the grant last
-// changed. The permissions are those its roles gave when they were assigned, or those the operator
+// changed. Name is what its colleagues call it, empty when the operator gave none; a change of it is no
+// change of the grant. The permissions are those its roles gave when they were assigned, or those the operator
 // granted without a role; a template a release of the product changes reaches an account when its roles
 // are assigned again (brant-admin assign).
 type Account struct {
 	Actor       kernel.ActorRef
+	Name        string
 	Active      bool
 	DataScope   string `enum:"own,team,company"`
 	Team        string
@@ -140,11 +142,11 @@ func (d Directory) Accounts(ctx context.Context, q Query) (Page, error) {
 				w.Add(`EXISTS (SELECT FROM brant_auth.actor_role a WHERE a.tenant_id = g.tenant_id AND a.company_id = g.company_id
 					AND a.actor_id = g.actor_id AND a.role_code = ` + w.Arg(q.Role) + ` AND a.removed_epoch IS NULL)`)
 			}
-			w.Contains(q.Search, "g.actor_id")
-			page, err := listquery.Rows(ctx, exec, &w, sight, `g.actor_kind, g.actor_id, g.active, g.data_scope, coalesce(g.team_id, ''),
+			w.Contains(q.Search, "g.actor_id", "g.display_name")
+			page, err := listquery.Rows(ctx, exec, &w, sight, `g.actor_kind, g.actor_id, coalesce(g.display_name, ''), g.active, g.data_scope, coalesce(g.team_id, ''),
 				g.permissions, g.changed_at`, "brant_auth.actor_grant g", "g.changed_at", "g.actor_id", func(row pgx.CollectableRow) (Account, error) {
 				var a Account
-				err := row.Scan(&a.Actor.Kind, &a.Actor.ID, &a.Active, &a.DataScope, &a.Team, &a.Permissions, listquery.At(&a.ChangedAt))
+				err := row.Scan(&a.Actor.Kind, &a.Actor.ID, &a.Name, &a.Active, &a.DataScope, &a.Team, &a.Permissions, listquery.At(&a.ChangedAt))
 				return a, err
 			})
 			if err != nil || len(page) == 0 {

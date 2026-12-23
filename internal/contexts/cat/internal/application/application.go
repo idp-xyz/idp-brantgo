@@ -63,6 +63,7 @@ func Rules() []authorization.Rule {
 		{Command: CommandGetDeclarationProfile, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListDeclarationProfiles, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListItemCodeMappings, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandListNames, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandAudit, Permission: PermissionAudit, ActorKinds: anyActor},
 	}
 }

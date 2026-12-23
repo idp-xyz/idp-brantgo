@@ -545,6 +545,10 @@ func TestReceivableAndPayableListsFollowTheReadsByID(t *testing.T) {
 	}{
 		{stlapi.BalanceListQuery{Status: stlapi.StatementReversed}, []string{"st.rev"}},
 		{stlapi.BalanceListQuery{Status: stlapi.StatementConfirmed}, []string{"st.eve", "st.lead", "st.solo"}},
+		{stlapi.BalanceListQuery{Open: true}, []string{"st.eve", "st.lead", "st.solo"}}, // TestAgingAddsUpToTheReadsByID pays some of them
+		{stlapi.BalanceListQuery{Open: true, Status: stlapi.StatementReversed}, []string{}},
+		{stlapi.BalanceListQuery{Currency: "USD"}, []string{"st.eve", "st.lead", "st.rev", "st.solo"}},
+		{stlapi.BalanceListQuery{Currency: "CNY"}, []string{}},
 		{stlapi.BalanceListQuery{CounterpartyID: "customer.1"}, []string{"st.lead", "st.solo"}},
 		{stlapi.BalanceListQuery{CounterpartyID: "supplier.sa"}, []string{}},
 		{stlapi.BalanceListQuery{OrderID: "order.sb"}, []string{"st.eve", "st.rev"}},
@@ -569,6 +573,8 @@ func TestReceivableAndPayableListsFollowTheReadsByID(t *testing.T) {
 		want []string
 	}{
 		{stlapi.BalanceListQuery{Status: stlapi.StatementReversed}, []string{}},
+		{stlapi.BalanceListQuery{Currency: "CNY", Open: true}, []string{"st.p.eve", "st.p.lead"}},
+		{stlapi.BalanceListQuery{Currency: "USD"}, []string{}},
 		{stlapi.BalanceListQuery{CounterpartyID: "supplier.sb"}, []string{"st.p.eve"}},
 		{stlapi.BalanceListQuery{CounterpartyID: "customer.1"}, []string{}},
 		{stlapi.BalanceListQuery{OrderID: "order.sa"}, []string{"st.p.lead"}},
@@ -617,7 +623,7 @@ func TestReceivableAndPayableListsFollowTheReadsByID(t *testing.T) {
 	}
 
 	// Refusals, each audited; a receivable settles no commitment; a caller without stl.read.
-	bad := []stlapi.BalanceListQuery{{Status: "open"}, {CounterpartyID: "a b"}, {OrderID: "-o"}, {Number: "x y"}, {DueFrom: "2026-12-01"},
+	bad := []stlapi.BalanceListQuery{{Status: "open"}, {Currency: "usd"}, {CounterpartyID: "a b"}, {OrderID: "-o"}, {Number: "x y"}, {DueFrom: "2026-12-01"},
 		{DueUntil: "soon"}, {DueFrom: stlLate, DueUntil: stlEarly}, {Search: "\n"}, {After: "x"}, {Limit: kernel.MaxListPage + 1}, {Limit: -1}}
 	for _, q := range bad {
 		if _, err = w.stl.ListReceivables(w.lead, q); code(err) != kernel.CodeSchemaInvalid {
@@ -716,6 +722,8 @@ func TestFundRecordListFollowsTheReadByID(t *testing.T) {
 		{stlapi.FundRecordListQuery{Status: stlapi.FundReversed}, []string{"fund.rev"}},
 		{stlapi.FundRecordListQuery{Status: stlapi.FundDifferenceResolved}, []string{"fund.lead"}},
 		{stlapi.FundRecordListQuery{Status: stlapi.FundRecorded}, []string{"fund.fx", "fund.pay", "fund.solo", "fund.eve"}},
+		{stlapi.FundRecordListQuery{Currency: "CNY"}, []string{"fund.fx", "fund.pay"}},
+		{stlapi.FundRecordListQuery{Currency: "USD", Direction: stlapi.DirectionOut}, []string{}},
 		{stlapi.FundRecordListQuery{CounterpartyID: "customer.2"}, []string{"fund.eve"}},
 		{stlapi.FundRecordListQuery{CounterpartyID: "supplier.sa"}, []string{"fund.pay"}},
 		{stlapi.FundRecordListQuery{CounterpartyID: "customer.none"}, []string{}},
@@ -766,7 +774,7 @@ func TestFundRecordListFollowsTheReadByID(t *testing.T) {
 	}
 
 	// Refusals, each audited; a caller without stl.read.
-	bad := []stlapi.FundRecordListQuery{{Direction: "inbound"}, {Kind: "deposit"}, {Status: "applied"}, {CounterpartyID: "a b"}, {Number: "rv-1"},
+	bad := []stlapi.FundRecordListQuery{{Direction: "inbound"}, {Currency: "RMBY"}, {Kind: "deposit"}, {Status: "applied"}, {CounterpartyID: "a b"}, {Number: "rv-1"},
 		{From: "2026-03-01"}, {Until: "2026-03-01T00:00:00+08:00"}, {From: stlLate, Until: stlEarly}, {From: stlEarly, Until: stlEarly}, {Search: " "},
 		{After: "x"}, {Limit: kernel.MaxListPage + 1}, {Limit: -1}}
 	for _, q := range bad {

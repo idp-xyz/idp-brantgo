@@ -84,7 +84,7 @@ func (l *Layer) TaskBudgets(ctx context.Context, taskIDs []string) ([]executione
 	if l.tasks == nil {
 		return nil, ErrNoTasks
 	}
-	if err := checkTasks(taskIDs); err != nil {
+	if err := kernel.CheckAsked(taskIDs, MaxBudgetTasks, "/task_id"); err != nil {
 		return nil, listquery.Refuse(ctx, l.ledger, CommandTaskBudgets, err)
 	}
 	seen, err := l.tasks.ListTasks(ctx, tskapi.TaskQuery{TaskIDs: taskIDs, Limit: MaxBudgetTasks})
@@ -102,18 +102,4 @@ func (l *Layer) TaskBudgets(ctx context.Context, taskIDs []string) ([]executione
 		return err
 	})
 	return out, err
-}
-
-func checkTasks(ids []string) error {
-	seen := map[string]bool{}
-	for _, id := range ids {
-		if !kernel.ValidIdentifier(id) || seen[id] {
-			return kernel.Reject(kernel.CodeSchemaInvalid, "/task_id", "")
-		}
-		seen[id] = true
-	}
-	if len(ids) == 0 || len(ids) > MaxBudgetTasks {
-		return kernel.Reject(kernel.CodeSchemaInvalid, "/task_id", "")
-	}
-	return nil
 }

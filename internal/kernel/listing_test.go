@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -51,6 +52,26 @@ func TestParseListCursorRefusesATimeNoRowHas(t *testing.T) {
 	for _, at := range []time.Time{time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(9999, 12, 31, 23, 59, 59, 999999000, time.UTC)} {
 		if c, err := ParseListCursor(ListCursor{At: at, ID: "a"}.String()); err != nil || !c.At.Equal(at) {
 			t.Errorf("%v: %v %v", at, c, err)
+		}
+	}
+}
+
+// A read of several objects by ID takes 1 to its most identifiers, each once: a request that asks for nothing, for too
+// many or for one twice is a client's mistake, and its answer says at which parameter and what is taken.
+func TestCheckAsked(t *testing.T) {
+	ids := make([]string, MaxAsked+1)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("party.%d", i)
+	}
+	for _, asked := range [][]string{ids[:1], ids[:MaxAsked]} {
+		if err := CheckAsked(asked, MaxAsked, "/id"); err != nil {
+			t.Errorf("%d IDs: %v", len(asked), err)
+		}
+	}
+	for _, asked := range [][]string{nil, ids, {"a", ""}, {"a", "b c"}, {"a", "b", "a"}} {
+		rej, ok := AsRejection(CheckAsked(asked, MaxAsked, "/id"))
+		if !ok || rej.Code != CodeSchemaInvalid || rej.Fields[0].Path != "/id" || rej.Fields[0].Reason != "1 to 100 IDs, each once" {
+			t.Errorf("%d IDs %.3v: %+v", len(asked), asked, rej)
 		}
 	}
 }

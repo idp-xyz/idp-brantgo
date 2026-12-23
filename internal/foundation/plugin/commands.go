@@ -1,6 +1,10 @@
 package plugin
 
-import "go.idp.xyz/idp-brant/internal/kernel"
+import (
+	"time"
+
+	"go.idp.xyz/idp-brant/internal/kernel"
+)
 
 // Command is a plugin command the transport reconciles.
 type Command interface{ extCommand() }
@@ -46,7 +50,8 @@ type DisablePlugin struct {
 
 func (DisablePlugin) extCommand() {}
 
-// PluginState is one registered plugin and the company's activation, if any.
+// PluginState is one registered plugin and the company's activation, if any: UpdatedBy brought it into its status, at
+// UpdatedAt. A plugin the company never enabled is disabled at version 0, by nobody.
 type PluginState struct {
 	PluginID        string
 	Version         string
@@ -56,6 +61,8 @@ type PluginState struct {
 	ManifestSHA256  string
 	CostProvider    bool
 	RowVersion      int64
+	UpdatedBy       *kernel.ActorRef
+	UpdatedAt       time.Time
 }
 
 // PluginList is the company's plugin catalogue.

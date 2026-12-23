@@ -17,7 +17,8 @@ The apparel industry plugin `industry.apparel` (WBS S7-01 to S7-04; design and w
 
 ```
 cmd/brant-api/                    HTTP API: S1 command routes and audited reads behind OIDC access tokens
-cmd/brant-admin/                  operator-only grants and roles: authority row, permissions, data scope, role definitions and assignments
+cmd/brant-admin/                  operator-only grants and roles: authority row, permissions, data scope, role definitions and
+                                  assignments; closing an account at once, and the name colleagues read beside its code (S8-03)
 cmd/brant-cli/                    local operations and demo: foundation-demo publishes synthetic POL configurations in a fresh company
 cmd/brant-migrate/                operator-only migrations: Bento schema, framework migration, then each manifest directory in order
 cmd/brant-worker/                 Outbox relay: claim, publish to an HTTP sink or (-dispatch) to the contexts' subscriptions
@@ -72,7 +73,8 @@ internal/contexts/trd/            TRD (S3; S5 wiring): QuoteRoot working drafts,
                                   (calc), its commercial document and business hash (Python protocol.py, golden vectors),
                                   internal metadata, the root's object control and control epoch fence; review requests,
                                   approvals with revocation and margin exceptions; activation and replacement with the
-                                  quote-text/0.1.0 formal document, POL number and commit evidence in one transaction,
+                                  quote-text formal document (0.3.0 and 0.4.0 state amounts in the currency's units,
+                                  0.1.0 and 0.2.0 in minor units), POL number and commit evidence in one transaction,
                                   withdrawal, cancellation, risk holds, the conversion slot; QuoteRevisionGuard v1;
                                   customer responses, their verification into acceptances that form the contract when
                                   they arrived before expiry, the acceptance effectivity ledger; AcceptanceGuard v1;
@@ -170,7 +172,8 @@ internal/foundation/bento/        ScopeTransactor (app.tenant_id and app.company
 internal/foundation/database/     PostgreSQL 16 pool with server and application-role checks; pgtest for integration tests
 internal/foundation/action/       command ledger: idempotent action results, replay, reconciliation, audit and Outbox in one transaction
 internal/foundation/identity/     Principal (actor and scope from a verified token) in the Go context
-internal/foundation/identity/oidc/ OIDC access-token verifier (discovery, JWKS, iss, aud, exp, tenant, company, actor kind)
+internal/foundation/identity/oidc/ OIDC access-token verifier (discovery, JWKS, iss, aud, exp, tenant, company, actor kind); which
+                                  claims say so is configuration; new and withdrawn keys take effect without a restart (S8-03)
 internal/foundation/authorization/ command rules (human-only commands), authority guard, grants, data scope, role templates
                                   and separation of duties in brant_auth
 internal/foundation/messaging/    Outbox relay, HTTP webhook publisher, dead letters with alerts and human replay (ADR-BR-015);
@@ -193,6 +196,7 @@ migrations/ext/                   brant_ext: plugin activations and their histor
 migrations/ai/                    brant_ai: delegations, model calls, proposals and execution bundles with their plugin
                                   fingerprint (FORCE RLS)
 deploy/postgres/                  roles (brant_migrator, brant_app) and application grants
+deploy/keycloak/                  a realm for Keycloak without a secret or a person, and the script that adds a company to it (S8-03)
 scripts/dev-postgres.sh           development PostgreSQL 16 container brant-pg16 on 127.0.0.1:55471 (optional WAL archiving)
 scripts/pg-prepare.sh             one database ready for the tests: roles, migrations (twice: idempotent), grants; CI and make
 scripts/test-shards.sh            internal/bootstrap in shards, the other packages beside them; CI jobs and make SHARDS=N
@@ -203,6 +207,10 @@ tests/ai-evaluation/              Q01 evaluation suite (S4-07, BC-AT28): 17 fami
                                   model, 5 scripted-only: an08, ct14, reads, feedback, apparel_ct14; the three apparel families have
                                   run on the scripted model only); the scripted model (make ai-eval, also a
                                   CI job) or a live model service behind a build tag (make ai-eval-live, never under CI=true)
+tests/oidc-drill/                 signing in rehearsed with a real Keycloak in 35 cases (make oidc-drill; S8-03): what is accepted and
+                                  refused, key rotation, outage, a person who leaves; black box, never in CI
+ops/runbook-identity-provider.md  operations runbook: what a company's identity provider must deliver, Keycloak step by step, who does
+                                  what first when a person joins or leaves, key rotation, outage, other products (NOT VERIFIED)
 ops/runbook-outbox-relay.md       operations runbook: relay latency targets and alerts (S5R-D07), metrics, lag, dead letters
 contracts/openapi/                candidate OpenAPI 3.1 document, generated by tools/openapigen
 contracts/reasons/                every reason a refusal can state (field_errors[].reason), generated from the source
@@ -230,6 +238,7 @@ make ci           # all of the above, as .github/workflows/ci.yml runs them
 make ai-eval      # the Q01 evaluation suite with the scripted model, in its own database; report in bin/ai-eval/
 make ai-eval-live # the same with the live model service; refused under CI=true; without IDP_BRANT_MODEL_API_KEY it reports NOT EXECUTED. A trial the model service did not let run is NOT EXECUTED, and a scripted-only family is NOT APPLICABLE, never a pass and never a failure
 make eer-live     # live runs against a running EER (decision E-2); refused under CI=true
+make oidc-drill   # signing in with a real Keycloak against the database at PG_PORT, about 16 minutes; report in bin/oidc-drill/. Under CI=true, and without the Keycloak image on the machine, NOT EXECUTED (exit 3), never a pass
 ```
 
 `internal/bootstrap` holds almost all of the suite's time: about 600 top-level tests that run one after another. `SHARDS=N` splits it into N shards and runs them in parallel, each against its own database, with the other packages beside them:
@@ -259,6 +268,8 @@ IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-admin grant -tenant t -company c -
     -permissions source.register,evd.read,party.save_draft,party.confirm,pty.read,rfq.save_draft,rfq.confirm_scope,inq.read
 IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-api -oidc-issuer https://issuer.example -oidc-audience brant-api
 ```
+
+Where a provider names these claims otherwise, flags say how: `-oidc-claim-actor`, `-oidc-claim-tenant`, `-oidc-claim-company`, `-oidc-claim-actor-kind`, and `-oidc-token-types` for one that does not write `at+jwt`. With Keycloak and `deploy/keycloak/brant-realm.json` it is `-oidc-claim-actor brant_actor`, because its `sub` is a random UUID. `brant-admin revoke` closes an account at once, whatever token its holder has; `-name` of `assign` and `grant`, or `brant-admin name`, says what colleagues call a person, which `GET /api/brant/v1/auth/names` tells the people of the company. `ops/runbook-identity-provider.md` covers all of it. It was rehearsed with Keycloak 26.8.2 on one machine; with a customer's own provider it is NOT VERIFIED.
 
 `-replay-sink https://...` adds `POST /api/brant/v1/msg/dead_letters/<source>/<event_id>/replay` for humans holding `dead_letter.replay`; `-replay-dispatch` replays to the contexts' own consumers instead, for a worker that runs `-dispatch`. Request bodies are limited to 1 MiB, except `file.register` (15 MiB, for a 10 MiB file in Base64).
 
@@ -291,7 +302,7 @@ IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-admin channel -tenant t -company c
 
 `GET /api/brant/v1/ico/channel_messages` shows each company what it sent and took, and why the other refused a message. A refused message holds up what follows it for that company; it is offered again when the other registers, with the next message, or by `channel_message.resend`. A worker that relays to an HTTP sink carries nothing.
 
-`scripts/dev-postgres.sh` pulls PostgreSQL 16.12 by the digest CI pins. Set `BRANT_PG_IMAGE` to pull the same digest from another registry and `BRANT_PG_PORT` for another port. A new container starts with `max_connections` 100, CI's (GitHub's service container runs the image's default), so a local gate refuses what CI refuses; a higher local limit (300, from `2da45f9`) hid CI failures twice (S4-D36 in the archive's S4 report, and pull request #32). `BRANT_PG_MAX_CONNECTIONS` sets another limit; an existing container keeps its own until `ALTER SYSTEM SET max_connections` and a restart.
+`scripts/dev-postgres.sh` pulls PostgreSQL 16.16 by the digest CI pins (16.12 until 2026-12-22). Set `BRANT_PG_IMAGE` to pull the same digest from another registry and `BRANT_PG_PORT` for another port. A container made with an older image keeps it: stop and remove the container, never its volume, and run the script again; a minor release needs neither dump nor REINDEX here (every index is a btree and none is on a `bpchar` column). Run 16.13 or later in production: 16.12 raises "invalid byte sequence for encoding" when a part of a long text with Chinese characters is read. A new container starts with `max_connections` 100, CI's (GitHub's service container runs the image's default), so a local gate refuses what CI refuses; a higher local limit (300, from `2da45f9`) hid CI failures twice (S4-D36 in the archive's S4 report, and pull request #32). `BRANT_PG_MAX_CONNECTIONS` sets another limit; an existing container keeps its own until `ALTER SYSTEM SET max_connections` and a restart.
 
 Against another PostgreSQL 16:
 
@@ -371,6 +382,8 @@ Archive V1.38 (2026-12-22). `GET /sup/purchase_terms` lists the purchase terms t
 **Upgrading across migrations `pty/000009`, `evd/000005` and `evd/000006`** (standard mail, S7-07; on the branch `feat/s7-07-mail`, not on `main` when this was written). (1) Migrate and apply `deploy/postgres/10_app_grants.sql` before the new binaries start: `pty/000009` adds a column with a constant default to `brant_pty.contact` and `brant_pty.contact_revision`, the two EVD files only create tables, and the earlier binaries work on the migrated schema. (2) Run `brant-admin inbox` again for every company: the consumer `evd.formal_files` now also files the commercial invoices and packing lists FUL issues and needs `ful.read`. Without it their events are dead-lettered; provisioned, they can be replayed. Documents issued before the upgrade are not filed; their next issued version is. (3) The role templates `sales_clerk`, `merchandiser` and `documentation` hold `mail.file`, `mail.dismiss`, `mail.prepare`, `mail.send`, `mail.reconcile` and `mail.cancel`; an actor assigned before gets them when its roles are assigned again (`brant-admin assign`, or `brant-admin role` for a tenant role). (4) A company that uses mail runs `brant-admin mail` and `brant-worker -mail` (above); without them nothing else changes. A contact who gets a mail address gets a new row version: a quotation frozen before is bound to the earlier one, and `quote.dispatch.preflight` then answers `REFERENCE_STALE` at the contact until the quotation is revised.
 
 **Upgrading across migrations `pur/000011` and `ico/000001`** (two companies of one group, S8-02; on the branch `feat/s8-02-two-entities`, not on `main` when this was written). (1) Migrate and apply `deploy/postgres/10_app_grants.sql` before the new binaries start: `pur/000011` only creates a guard function, `ico/000001` only the schema `brant_ico`, and the earlier binaries work on the migrated schema. (2) Run `brant-admin inbox` again for every company: the new consumer `ico.bindings` follows the changes of export orders and purchase commitments. Without it those events are dead-lettered, also in a company that trades with no other; provisioned, they can be replayed. (3) The role templates hold the permissions of ICO; an actor assigned before gets them when its roles are assigned again (`brant-admin assign`, or `brant-admin role` for a tenant role). The group's margin has its own permission, `ico.group_margin`. (4) Companies that trade with each other run `brant-admin channel` (above) and then register each other; for every other company nothing changes, and nothing crosses.
+
+**Upgrading across migration `auth/000005`** (signing in with a real identity provider, S8-03; on the branch `feat/identity-provider`, not on `main` when this was written). (1) Migrate before the new binaries start: the file adds one column without a default to `brant_auth.actor_grant`, the earlier binaries work on the migrated schema, and the grants are unchanged. (2) Without new flags `brant-api` reads the same claims as before. Two things change for everybody: it fetches the provider's keys at least every 5 minutes (before: every hour) and for an unknown key at most every 10 seconds (before: every 5 minutes), so a new key is taken at once and a withdrawn one is refused soon; and a token it cannot check because the provider is down is answered 503 UNAVAILABLE instead of 401. (3) An account has no name until the operator gives one (`brant-admin name`); until then pages show the code, as before.
 
 Erratum on the evaluation family `ct14` (archive V1.16, owner decision 2026-12-01): `ct14` pauses its task before any model is asked, so on the live suite it could only pass, whatever the model, also with the model service down. It was listed as applicable, and four archived live runs count its five trials as passed. It is scripted-only now (`tests/ai-evaluation/families.go`): on the live suite NOT APPLICABLE, never a pass and never a failure; of the 17 families 12 run on a live model. The archived `summary.md` and `report.json` files are not edited. Without `ct14` the four runs read 0 of 60 (reported 5 of 65), 10 of 65 (15 of 70), 30 of 40 (35 of 45) and 24 of 25 (29 of 30). No gate and no status depended on those trials. Chapter 14 of the S4 execution report has every figure and how to check it. The change is on this version's branch, not pushed; the scripted suite passes with it (85 of 85); the live suite has not run since.
 

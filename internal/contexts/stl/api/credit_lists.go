@@ -234,21 +234,22 @@ type DecisionPage struct {
 	Next      string
 }
 
-// OrderResultListQuery asks for a page of order results. OrderID narrows to one order's; Status is the stored one,
-// open, reviewed or settled (a reopened result is open, with a last closing that is reopened). From (included) and
-// Until (excluded) bound when it was last closed (UTC timestamps): a result never closed has no such instant and is
-// not in a page with a period. Search keeps those whose order ID contains the text. Figures asks for the live figures of
-// each result of the page (LiveFigures), and then for at most MaxFiguresPage of them. After and Limit page as on every
-// list.
+// OrderResultListQuery asks for a page of order results. OrderID narrows to one order's, CustomerID to those of the
+// orders whose order account names this customer, as in MarginSummaryQuery; Status is the stored one, open, reviewed or
+// settled (a reopened result is open, with a last closing that is reopened). From (included) and Until (excluded) bound
+// when it was last closed (UTC timestamps): a result never closed has no such instant and is not in a page with a period.
+// Search keeps those whose order ID contains the text. Figures asks for the live figures of each result of the page
+// (LiveFigures), and then for at most MaxFiguresPage of them. After and Limit page as on every list.
 type OrderResultListQuery struct {
-	OrderID string
-	Status  string
-	From    string
-	Until   string
-	Search  string
-	Figures bool
-	After   string
-	Limit   int
+	OrderID    string
+	CustomerID string
+	Status     string
+	From       string
+	Until      string
+	Search     string
+	Figures    bool
+	After      string
+	Limit      int
 }
 
 // Validate checks the closed contract.
@@ -257,7 +258,8 @@ func (q OrderResultListQuery) Validate() error {
 		return kernel.Reject(kernel.CodeSchemaInvalid, "/limit", "At most "+strconv.Itoa(MaxFiguresPage)+" with figures")
 	}
 	return checkCreditList(q.After, q.Limit, q.From, q.Until, listFilter{q.OrderID, "/order_id", kernel.ValidIdentifier},
-		listFilter{q.Status, "/status", oneOf(OrderResultStatuses)}, listFilter{q.Search, "/q", kernel.ValidSearchText})
+		listFilter{q.CustomerID, "/customer_id", kernel.ValidIdentifier}, listFilter{q.Status, "/status", oneOf(OrderResultStatuses)},
+		listFilter{q.Search, "/q", kernel.ValidSearchText})
 }
 
 // Period returns From and Until as instants, nil when not set. Validate has accepted them.
@@ -292,11 +294,13 @@ type ClosingSummary struct {
 // OrderResultSummary is one order result of a list: its row as order_result.get shows it — status (open, reviewed,
 // settled) and version — its last review and its last closing as stored (absent when there is none), and UpdatedAt:
 // when it was last reviewed, closed or reopened (the instant its reviews, snapshots or reopenings show; the order of
-// the list), absent for a result never reviewed (version 0, made by a charge of its order). The order's customer is
-// TRD's and is not stored with the result. The live close conditions are derived by order_result.get, and so are the
-// live figures: Figures states them when the query asks, or FiguresRefused the code order_result.get refuses with now.
+// the list), absent for a result never reviewed (version 0, made by a charge of its order). CustomerID is the customer
+// the order's account names, absent for an order without an account. The live close conditions are derived by
+// order_result.get, and so are the live figures: Figures states them when the query asks, or FiguresRefused the code
+// order_result.get refuses with now.
 type OrderResultSummary struct {
 	OrderID     string
+	CustomerID  string
 	Status      string `enum:"open,reviewed,settled"`
 	Version     int64
 	LastReview  *ReviewView

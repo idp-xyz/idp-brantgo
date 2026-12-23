@@ -226,7 +226,7 @@ var (
 // agedByID is what the aging view should say by currency and counterparty: the sums of what c reads one document at a
 // time now — the open amount of each installment of a statement, in the class its due date and the day of the view make,
 // both dates of the calendar of the view; what each fund record still has available; and what rests of each confirmed
-// credit note of a statement that stands.
+// credit note of a statement that stands. The list of balances with open=true holds exactly the statements open by ID.
 func (side agingSide) agedByID(c *client, view row) []any {
 	c.t.Helper()
 	zone, err := time.LoadLocation(view["time_zone"].(string))
@@ -269,6 +269,7 @@ func (side agingSide) agedByID(c *client, view row) []any {
 			}
 		}
 	}
+	unpaid := map[string][]string{}
 	for _, s := range every(c, apiRoot+"/stl/settlement_statements?kind="+side.statements+"&", "statements") {
 		b := readOne(c, side.balances+s["statement_id"].(string))
 		open := new(big.Int)
@@ -295,6 +296,22 @@ func (side agingSide) agedByID(c *client, view row) []any {
 		}
 		if b["open_minor"] != open.String() {
 			c.t.Fatalf("the installments of %s are open %s: %v", s["statement_id"], open, b)
+		}
+		ids := unpaid[b["currency"].(string)]
+		if open.Sign() > 0 {
+			ids = append(ids, s["statement_id"].(string))
+		}
+		unpaid[b["currency"].(string)] = ids
+	}
+	balances := strings.TrimSuffix(side.balances, "/")
+	_, member, _ := strings.Cut(balances, "/stl/")
+	for currency, ids := range unpaid {
+		var listed []string
+		for _, b := range every(c, balances+"?open=true&currency="+currency+"&", member) {
+			listed = append(listed, b["statement_id"].(string))
+		}
+		if !slices.Equal(listed, ids) {
+			c.t.Errorf("%s?open=true&currency=%s lists %v, by ID something is unpaid on %v", balances, currency, listed, ids)
 		}
 	}
 	for _, f := range every(c, apiRoot+"/stl/fund_records?kind="+side.fund+"&", "fund_records") {

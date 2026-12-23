@@ -201,3 +201,22 @@ func ListItemCodeMappings(ctx context.Context, exec bentopg.Executor, scope kern
 			return m, err
 		})
 }
+
+// SkuNames returns the SKUs of the scope among ids that the caller sees, by the table's key and in its order, without
+// locks.
+func SkuNames(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, ids []string, s listquery.Sight) ([]api.SkuName, error) {
+	var w listquery.Where
+	w.Scope("", scope)
+	w.Sees(s, "owner_actor_id", "owner_team_id")
+	return listquery.Asked(ctx, exec, &w, "sku_id, coalesce(name, ''), status", "brant_cat.sku", "sku_id", ids, pgx.RowToStructByPos[api.SkuName])
+}
+
+// ItemNames returns the styles of the scope among ids, each with the status of its latest revision, as SkuNames does. A
+// style belongs to the company, so no data scope narrows them.
+func ItemNames(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, ids []string) ([]api.ItemName, error) {
+	var w listquery.Where
+	w.Scope("i", scope)
+	return listquery.Asked(ctx, exec, &w, "i.item_id, i.style_code, coalesce(v.status, '')", `brant_cat.item i
+		LEFT JOIN brant_cat.item_revision v ON v.tenant_id = i.tenant_id AND v.company_id = i.company_id AND v.item_id = i.item_id
+			AND v.revision = i.last_revision`, "i.item_id", ids, pgx.RowToStructByPos[api.ItemName])
+}

@@ -31,8 +31,9 @@ import (
 // everything the transaction will check (so a refusal costs no number), read what the formal
 // document prints (PTY: the customer's name at the bound revision and the contact's at the bound
 // row version; CAT: each SKU's name at the bound specification revision; POL: the template, the
-// currency and the trade terms the document pins), prepare the document (quote-text/0.1.0) and have
-// POL issue its number (number.issue, as the acting human, for business reference
+// currency and the trade terms the document pins), prepare the document (quote-text, in the version
+// the template names: 0.3.0 and 0.4.0 state amounts in the currency's units, 0.1.0 and 0.2.0 in minor
+// units) and have POL issue its number (number.issue, as the acting human, for business reference
 // "<quote_id>:<business_revision>" from the revision's number sequence: the same reference gets the
 // same number back, a revision never formalized leaves a gap). Then, in one transaction: the quote
 // root FOR UPDATE, the company's authority guard row FOR SHARE, the object control, the root

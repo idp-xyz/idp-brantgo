@@ -75,8 +75,8 @@ func TestCreditAndResultListRoutes(t *testing.T) {
 		{api + "/stl/credit_decisions", "party_id=c.1&order_id=o.1&status=open&from=f&until=u&q=x", []string{"reason=CREDIT_LIMIT_EXCEEDED",
 			"request_pending=true"},
 			stlapi.DecisionListQuery{PartyID: "c.1", OrderID: "o.1", Status: "open", From: "f", Until: "u", Search: "x", After: "a", Limit: 7}},
-		{api + "/stl/order_results", "order_id=o.1&status=settled&from=f&until=u&q=x", []string{"customer_id=c.1", "party_id=c.1", "number=X-1"},
-			stlapi.OrderResultListQuery{OrderID: "o.1", Status: "settled", From: "f", Until: "u", Search: "x", After: "a", Limit: 7}},
+		{api + "/stl/order_results", "order_id=o.1&customer_id=c.1&status=settled&from=f&until=u&q=x", []string{"party_id=c.1", "number=X-1"},
+			stlapi.OrderResultListQuery{OrderID: "o.1", CustomerID: "c.1", Status: "settled", From: "f", Until: "u", Search: "x", After: "a", Limit: 7}},
 	}
 	base := Config{EVD: struct{ EVD }{}, PTY: struct{ PTY }{}, CAT: struct{ CAT }{}, INQ: &fakeINQ{}, POL: struct{ POL }{}, REF: struct{ REF }{},
 		SUP: struct{ SUP }{}, CST: struct{ CST }{}, TRD: struct{ TRD }{}, PUR: struct{ PUR }{}, Verifier: tokens{"Bearer good": alice},

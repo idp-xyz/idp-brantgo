@@ -61,14 +61,16 @@ type Subcontract struct {
 	OpenedByID    string
 }
 
-// Handover is the association of one stock movement to a subcontract.
+// Handover is the association of one stock movement to a subcontract. CounterMovementID and the
+// destination are "" for material used or scrapped.
 type Handover struct {
-	MovementID string
-	Kind       string
-	Hash       string
-	OwnerActor string
-	OwnerTeam  string
-	Status     string
+	MovementID, CounterMovementID, Kind string
+	SKU, Location, Batch, Custody       string
+	ToLocation, ToBatch, ToCustody      string
+	Quantity, UnitID, Reason            string
+	UnitRevision                        int64
+	Hash, OwnerActor, OwnerTeam         string
+	RecordedAt                          time.Time
 }
 
 func scope2(s kernel.Scope) (string, string) { return string(s.Tenant), string(s.Company) }
@@ -398,29 +400,53 @@ func InsertProgress(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 	return err
 }
 
+const handoverColumns = `movement_id, coalesce(counter_movement_id, ''), kind, sku_id, location_id, batch_id, custody_kind,
+	coalesce(to_location_id, ''), coalesce(to_batch_id, ''), coalesce(to_custody_kind, ''), quantity::text, unit_id, unit_revision, reason,
+	request_hash, owner_actor_id, coalesce(owner_team_id, ''), recorded_at`
+
+func scanHandover(row pgx.Row) (Handover, error) {
+	var h Handover
+	if err := row.Scan(&h.MovementID, &h.CounterMovementID, &h.Kind, &h.SKU, &h.Location, &h.Batch, &h.Custody, &h.ToLocation, &h.ToBatch,
+		&h.ToCustody, &h.Quantity, &h.UnitID, &h.UnitRevision, &h.Reason, &h.Hash, &h.OwnerActor, &h.OwnerTeam, &h.RecordedAt); err != nil {
+		return h, err
+	}
+	q, err := quantity(h.Quantity)
+	h.Quantity, h.RecordedAt = Text(q), kernel.Instant(h.RecordedAt)
+	return h, err
+}
+
 // LoadHandover reads one association. A missing row is (nil, nil).
 func LoadHandover(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, movementID string) (*Handover, error) {
 	t, c := scope2(scope)
-	var h Handover
-	err := exec.QueryRow(ctx, `SELECT h.movement_id, h.kind, h.request_hash, h.owner_actor_id, coalesce(h.owner_team_id, ''), o.status
-		FROM brant_mfg.material_handover h JOIN brant_mfg.subcontract_order o
-		ON o.tenant_id = h.tenant_id AND o.company_id = h.company_id AND o.subcontract_id = h.subcontract_id
-		WHERE h.tenant_id = $1 AND h.company_id = $2 AND h.movement_id = $3`, t, c, movementID).
-		Scan(&h.MovementID, &h.Kind, &h.Hash, &h.OwnerActor, &h.OwnerTeam, &h.Status)
+	h, err := scanHandover(exec.QueryRow(ctx, `SELECT `+handoverColumns+` FROM brant_mfg.material_handover
+		WHERE tenant_id = $1 AND company_id = $2 AND movement_id = $3`, t, c, movementID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	return &h, err
 }
 
+// Handovers reads the handovers recorded under a subcontract, oldest first (index
+// material_handover_of_subcontract).
+func Handovers(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, subcontractID string) ([]Handover, error) {
+	t, c := scope2(scope)
+	rows, err := exec.Query(ctx, `SELECT `+handoverColumns+` FROM brant_mfg.material_handover
+		WHERE tenant_id = $1 AND company_id = $2 AND subcontract_id = $3 ORDER BY recorded_at, movement_id`, t, c, subcontractID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Handover, error) { return scanHandover(row) })
+}
+
 // InsertHandover records the association. The stock movement already exists in STK.
-func InsertHandover(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, subcontractID string, h Handover, cmdKind, counter, sku, location, batch, custody, toLocation, toBatch, toCustody, quantity, unit string, unitRevision int64, reason string, at time.Time) error {
+func InsertHandover(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, subcontractID string, h Handover) error {
 	t, c := scope2(scope)
 	_, err := exec.Exec(ctx, `INSERT INTO brant_mfg.material_handover (tenant_id, company_id, movement_id, subcontract_id, kind,
 		counter_movement_id, sku_id, location_id, batch_id, custody_kind, to_location_id, to_batch_id, to_custody_kind, quantity,
 		unit_id, unit_revision, reason, request_hash, owner_actor_id, owner_team_id, recorded_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::numeric, $15, $16, $17, $18, $19, $20, $21)`,
-		t, c, h.MovementID, subcontractID, cmdKind, nullTeam(counter), sku, location, batch, custody, nullTeam(toLocation),
-		nullTeam(toBatch), nullTeam(toCustody), quantity, unit, unitRevision, reason, h.Hash, h.OwnerActor, nullTeam(h.OwnerTeam), at)
+		t, c, h.MovementID, subcontractID, h.Kind, nullTeam(h.CounterMovementID), h.SKU, h.Location, h.Batch, h.Custody, nullTeam(h.ToLocation),
+		nullTeam(h.ToBatch), nullTeam(h.ToCustody), h.Quantity, h.UnitID, h.UnitRevision, h.Reason, h.Hash, h.OwnerActor, nullTeam(h.OwnerTeam),
+		h.RecordedAt)
 	return err
 }

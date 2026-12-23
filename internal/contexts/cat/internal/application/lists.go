@@ -17,6 +17,7 @@ const (
 	CommandListSkus    = "sku.list"
 	CommandListItems   = "item.list"
 	CommandListSamples = "sample_approval.list"
+	CommandListNames   = "name.list"
 )
 
 // ListSkus returns a page of the SKUs the caller sees, audited as sku.list. A query that fails
@@ -149,4 +150,23 @@ func (s Service) ListItemCodeMappings(ctx context.Context, q api.ItemCodeMapping
 			return kernel.ListCursor{At: m.UpdatedAt, ID: m.MappingID}
 		})
 	return api.ItemCodeMappingPage{Mappings: rows, Next: next}, err
+}
+
+// ListNames returns what the asked SKUs the caller sees and the asked styles are called, audited as name.list.
+func (s Service) ListNames(ctx context.Context, q api.NameQuery) (api.Names, error) {
+	if err := q.Validate(); err != nil {
+		return api.Names{}, listquery.Refuse(ctx, s.Ledger, CommandListNames, err)
+	}
+	var out api.Names
+	err := s.Ledger.Read(ctx, CommandListNames, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		var err error
+		if out.Skus, err = postgres.SkuNames(ctx, exec, scope(ctx), q.IDs, listquery.SightOf(d, nil, 0)); err == nil {
+			out.Items, err = postgres.ItemNames(ctx, exec, scope(ctx), q.IDs)
+		}
+		return err
+	})
+	if err != nil {
+		return api.Names{}, err
+	}
+	return out, nil
 }

@@ -246,16 +246,23 @@ func TestCurrencyMeaningIsImmutableEvenAfterRetirement(t *testing.T) {
 	}
 }
 
-// Python test_foundation.py test_expired_and_future_publication_cannot_replace_active_rate.
+// notYetValid is the reason of a CONFIG_EXPIRED for a revision whose validity begins only at from.
+func notYetValid(from time.Time) string {
+	return "The revision is not valid yet: its validity begins at " + kernel.FormatTimestamp(from)
+}
+
+// Python test_foundation.py test_expired_and_future_publication_cannot_replace_active_rate. Both are CONFIG_EXPIRED; the
+// one that is not valid yet says so.
 func TestExpiredAndFutureRevisionsCannotReplaceTheActiveRate(t *testing.T) {
 	r := publishedRoot(t, "usd.cny", fx("USD", "CNY", "7.123456", "cost_estimate"))
-	for _, offset := range []time.Duration{-48 * time.Hour, 48 * time.Hour} {
+	for offset, reason := range map[time.Duration]string{-48 * time.Hour: CodeConfigExpired, 48 * time.Hour: notYetValid(start.Add(48 * time.Hour))} {
 		c := fx("USD", "CNY", "7.2", "cost_estimate")
 		c.ValidFrom, c.ValidUntil = start.Add(offset), end.Add(offset)
 		c.FXRate.ObservedAt = kernel.FormatTimestamp(c.ValidFrom)
 		mustSave(t, r, c, editor, 1, clock)
-		if _, err := r.Publish(2, currenciesInForce, reviewer, 1, []string{"e"}, clock); code(err) != "CONFIG_EXPIRED /args/revision" {
-			t.Fatalf("%v: %s", offset, code(err))
+		_, err := r.Publish(2, currenciesInForce, reviewer, 1, []string{"e"}, clock)
+		if rej, ok := kernel.AsRejection(err); !ok || code(err) != "CONFIG_EXPIRED /args/revision" || rej.Fields[0].Reason != reason {
+			t.Fatalf("%v: %+v", offset, err)
 		}
 		if r.Active.Number != 1 || r.Active.Status != Active {
 			t.Fatalf("active %+v", r.Active)
@@ -324,5 +331,12 @@ func TestExchangeRateDirectionPurposeAndExpiry(t *testing.T) {
 	}
 	if _, err = DecideFX(FXUse{From: "USD", To: "CNY", Purpose: "cost_estimate", At: clock.Add(time.Hour)}, r.Definition); code(err) != "CONFIG_NOT_ACTIVE /rate" {
 		t.Fatal(code(err))
+	}
+	// A rate published before it is valid (no command leaves one) has not expired either, whoever repeats the refusal.
+	early := *rate
+	early.Content.ValidFrom = clock.Add(time.Hour)
+	_, err = DecideFX(use, &early)
+	if rej, ok := kernel.AsRejection(Repath(err, "/args/refs/0")); !ok || code(rej) != "CONFIG_EXPIRED /args/refs/0" || rej.Fields[0].Reason != notYetValid(clock.Add(time.Hour)) {
+		t.Fatalf("a rate that is not valid yet: %+v", err)
 	}
 }

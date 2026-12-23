@@ -5,6 +5,7 @@ package bootstrap_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -59,6 +60,13 @@ func TestCommercialReleaseOverHTTP(t *testing.T) {
 	if first["code"] != fulapi.CodeCommercialReleaseBlocked || first["guard"] != fulapi.GuardPaymentCondition || payment["stage_id"] != stage ||
 		payment["shortfall_minor"] != "200" || len(first["guards_sha256"].(string)) != 64 {
 		t.Fatalf("evaluation %v", first)
+	}
+	gates, _ := first["gates"].([]any)
+	if len(gates) != 11 || !reflect.DeepEqual(gates[0], map[string]any{"guard": fulapi.GuardTradeCompliance, "verdict": fulapi.GatePassed}) ||
+		!reflect.DeepEqual(gates[1], map[string]any{"guard": fulapi.GuardExportLicense, "verdict": fulapi.GateNotAsked}) ||
+		!reflect.DeepEqual(gates[5], map[string]any{"guard": fulapi.GuardPaymentCondition, "verdict": fulapi.GateRefused, "code": first["code"],
+			"reason": first["reason"]}) {
+		t.Fatalf("gates %v", gates)
 	}
 	exception := map[string]any{"shipment_id": "shipment.sc08", "scope": "shipment", "expected_version": 1, "stage_id": stage, "currency": "USD",
 		"shortfall_minor": "200", "valid_until": kernel.FormatTimestamp(time.Now().Add(48 * time.Hour)), "reason": "客户书面承诺差额随下批支付",

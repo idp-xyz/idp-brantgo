@@ -502,7 +502,7 @@ GRANT UPDATE (standing) ON brant_stl.gl_voucher TO brant_app;
 
 -- STL credit insurance (S8-01): a policy and an insured buyer limit move by one version per entry, and entries are only
 -- inserted; a declaration moves open → declared or dismissed (triggers). What a shipment left on credit under a buyer limit
--- is written by CreditInsuranceGuard v1 alone, which FUL calls in shipment.confirm. FOR UPDATE and FOR SHARE on the roots
+-- is written by CreditInsuranceGuard alone, which FUL calls (v2) in shipment.confirm. FOR UPDATE and FOR SHARE on the roots
 -- need the column grants. Nothing is deleted.
 GRANT SELECT, INSERT ON brant_stl.credit_insurance_policy, brant_stl.credit_insurance_policy_version, brant_stl.insured_buyer_limit,
     brant_stl.insured_buyer_limit_version, brant_stl.insurance_declaration, brant_stl.insurance_declaration_version TO brant_app;
@@ -511,6 +511,7 @@ GRANT UPDATE (row_version, updated_at) ON brant_stl.credit_insurance_policy, bra
 GRANT UPDATE (status, row_version, updated_at, dismissed_by_kind, dismissed_by_id, dismiss_epoch, dismissed_at, dismiss_reason, dismiss_evidence)
     ON brant_stl.insurance_declaration TO brant_app;
 GRANT EXECUTE ON FUNCTION brant_stl.guard_credit_insurance_v1(text, bigint, text, numeric, numeric, boolean, timestamptz) TO brant_app;
+GRANT EXECUTE ON FUNCTION brant_stl.guard_credit_insurance_v2(text, bigint, text, numeric, numeric, boolean, timestamptz) TO brant_app;
 
 -- STL forward exchange contracts (S8-01): a contract moves by one version per list of orders and per close-out, which are
 -- only inserted (triggers); nothing is deleted. FOR UPDATE on a contract needs the column grant.
@@ -802,7 +803,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA brant_ext TO brant_app;
 GRANT EXECUTE ON FUNCTION brant_ext.guard_plugin_active_v1(text, text) TO brant_app;
 
 -- STK (S6-01): balances, reservations and the company switch change; movements, cost allocations
--- and batch lineage only grow. StockAvailability v1 is executed by FUL in FUL's own transaction.
+-- and batch lineage only grow. StockAvailability v2 is executed by FUL in FUL's own transaction.
 GRANT USAGE ON SCHEMA brant_stk TO brant_app;
 GRANT SELECT, INSERT ON brant_stk.company_setting, brant_stk.stock_balance, brant_stk.stock_movement, brant_stk.cost_layer,
     brant_stk.cost_allocation, brant_stk.stock_reservation, brant_stk.batch_lineage, brant_stk.action_result, brant_stk.audit_event TO brant_app;
@@ -811,6 +812,7 @@ GRANT UPDATE (on_hand, reserved, row_version) ON brant_stk.stock_balance TO bran
 GRANT UPDATE (remaining_qty) ON brant_stk.cost_layer TO brant_app;
 GRANT UPDATE (remaining_qty, status, row_version) ON brant_stk.stock_reservation TO brant_app;
 GRANT EXECUTE ON FUNCTION brant_stk.stock_availability_issue_v1(text, text, text, text, text, text, text, text, text, bigint, text, text, bigint, timestamptz) TO brant_app;
+GRANT EXECUTE ON FUNCTION brant_stk.stock_availability_issue_v2(text, text, text, text, text, text, text, text, text, text, text, bigint, text, text, bigint, timestamptz) TO brant_app;
 
 -- MFG (S6-02): the company switch, a plan and a subcontract change. A draft's children are replaced.
 -- Progress claims and material handovers only grow. MFG locks no row of PUR, QLT or STK.

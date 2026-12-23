@@ -20,7 +20,8 @@ func (s Service) GetSetting(ctx context.Context) (api.SettingView, error) {
 		if err != nil || st == nil {
 			return err
 		}
-		view = api.SettingView{Enabled: st.Enabled, RowVersion: st.RowVersion, UpdatedAt: st.UpdatedAt}
+		view = api.SettingView{Enabled: st.Enabled, RowVersion: st.RowVersion,
+			UpdatedBy: &kernel.ActorRef{Kind: kernel.ActorKind(st.ActorKind), ID: st.ActorID}, UpdatedAt: st.UpdatedAt}
 		return nil
 	})
 	return view, err

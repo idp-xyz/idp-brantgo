@@ -100,10 +100,19 @@ func LoadShipmentReleases(ctx context.Context, exec bentopg.Executor, scope kern
 	return out, nil
 }
 
+// gates reads the stored gates of an evaluation, nil for one that has none.
+func gates(doc *string) (out release.Gates, err error) {
+	if doc != nil {
+		err = json.Unmarshal([]byte(*doc), &out)
+	}
+	return out, err
+}
+
 func loadReleaseParts(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, r *release.Release) error {
 	t, c := scope2(scope)
 	rows, err := exec.Query(ctx, `SELECT seq, release_version, outcome, coalesce(guard, ''), coalesce(code, ''), coalesce(reason, ''),
-		coalesce(exception_seq, 0), guard_entries, guard_entries_sha256, bindings::text, evaluated_by_kind, evaluated_by_id, evaluate_epoch, evaluated_at
+		coalesce(exception_seq, 0), guard_entries, guard_entries_sha256, bindings::text, gates::text, evaluated_by_kind, evaluated_by_id,
+		evaluate_epoch, evaluated_at
 		FROM brant_ful.commercial_release_evaluation WHERE tenant_id = $1 AND company_id = $2 AND release_id = $3 ORDER BY seq`, t, c, r.ID)
 	if err != nil {
 		return err
@@ -111,8 +120,9 @@ func loadReleaseParts(ctx context.Context, exec bentopg.Executor, scope kernel.S
 	r.Evaluations, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (release.Evaluation, error) {
 		var e release.Evaluation
 		var kind, bindings string
+		var stored *string
 		if err := row.Scan(&e.Seq, &e.ReleaseVersion, &e.Outcome, &e.Guard, &e.Code, &e.Reason, &e.ExceptionSeq, &e.EntriesJSON, &e.EntriesSHA256,
-			&bindings, &kind, &e.Evaluated.By.ID, &e.Evaluated.Epoch, &e.Evaluated.At); err != nil {
+			&bindings, &stored, &kind, &e.Evaluated.By.ID, &e.Evaluated.Epoch, &e.Evaluated.At); err != nil {
 			return e, err
 		}
 		e.Evaluated.By.Kind, e.Evaluated.At = kernel.ActorKind(kind), kernel.Instant(e.Evaluated.At)
@@ -123,7 +133,8 @@ func loadReleaseParts(ctx context.Context, exec bentopg.Executor, scope kernel.S
 		if err = json.Unmarshal([]byte(bindings), &e.Bindings); err != nil {
 			return e, fmt.Errorf("ful: stored bindings of %s: %w", r.ID, err)
 		}
-		return e, nil
+		e.Gates, err = gates(stored)
+		return e, err
 	})
 	if err != nil {
 		return err
@@ -169,15 +180,19 @@ func insertEvaluation(ctx context.Context, exec bentopg.Executor, scope kernel.S
 	if err != nil {
 		return err
 	}
+	answered, err := json.Marshal(e.Gates)
+	if err != nil {
+		return err
+	}
 	var exception *int64
 	if e.ExceptionSeq > 0 {
 		exception = &e.ExceptionSeq
 	}
 	_, err = exec.Exec(ctx, `INSERT INTO brant_ful.commercial_release_evaluation (tenant_id, company_id, release_id, seq, release_version, outcome,
 		guard, code, reason, exception_seq, guard_entries, guard_entries_sha256, bindings, evaluated_by_kind, evaluated_by_id, evaluate_epoch,
-		evaluated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, $15, $16, $17)`,
+		evaluated_at, gates) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, $15, $16, $17, $18::jsonb)`,
 		t, c, r.ID, e.Seq, e.ReleaseVersion, e.Outcome, nullable(e.Guard), nullable(e.Code), nullable(e.Reason), exception, e.EntriesJSON,
-		e.EntriesSHA256, string(bindings), string(e.Evaluated.By.Kind), e.Evaluated.By.ID, e.Evaluated.Epoch, e.Evaluated.At)
+		e.EntriesSHA256, string(bindings), string(e.Evaluated.By.Kind), e.Evaluated.By.ID, e.Evaluated.Epoch, e.Evaluated.At, string(answered))
 	return err
 }
 

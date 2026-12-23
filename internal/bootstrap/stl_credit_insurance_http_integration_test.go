@@ -91,7 +91,8 @@ func (s *s5sc) confirmArgs(id string) map[string]any {
 
 // An order on an insured limit from request to shipment. The insurer revokes the limit after the shipment was released: the
 // confirmation is refused with the reason, the release evaluated again is blocked under the guard's own name, and the credit
-// manager's payment exception cannot stand in; the insurer's new terms free it. The second shipment takes the limit exactly;
+// manager's payment exception cannot stand in; the insurer's new terms free it, once they are for the way the order is paid
+// and not for another. The second shipment takes the limit exactly;
 // a cent less approved, and it stays. What each leaves on credit is what its statement schedules. The relay opens one
 // declaration for each, delivered twice; the officer declares it. An order on the company's own credit limit afterwards
 // ships without a word of insurance.
@@ -107,7 +108,7 @@ func TestAnInsuredOrderFromItsLimitToTheDeclarationOverHTTP(t *testing.T) {
 	s.shipmentID = "shipment.ins.1"
 	rel, e := s.evaluate(fulapi.ScopeShipment)
 	s.want("released", fmt.Sprint(rel["status"], " ", s.insuranceEntry(e)),
-		"granted within_limit/buyer.1@1/policy.1@1/open=0/share=30000/approved=70000/USD")
+		"granted within_limit/buyer.1@1/policy.1@1/modes=open_account/open=0/share=30000/approved=70000/USD")
 	s.insure("revocation", stlapi.CommandEndBuyerLimit, brcCreditManager1, map[string]any{"insured_limit_id": "buyer.1", "expected_version": 1,
 		"ended_from": now(), "reason": "保险人撤销限额（合成）", "evidence_ids": []string{"insurer.revocation"}})
 	status, out := s.post(brcMerchandiser, "ful", fulapi.Contract, fulapi.CommandConfirmShipment, s.confirmArgs("shipment.ins.1"))
@@ -124,9 +125,19 @@ func TestAnInsuredOrderFromItsLimitToTheDeclarationOverHTTP(t *testing.T) {
 		"scope": fulapi.ScopeShipment, "expected_version": rel["row_version"], "stage_id": "P2", "currency": "USD", "shortfall_minor": "30000",
 		"valid_until": kernel.FormatTimestamp(time.Now().Add(24 * time.Hour)), "reason": "拟例外放行（合成）", "evidence_ids": []string{"exception.ins"},
 		"credit_policy": s.creditPolicy}, http.StatusConflict, fulapi.CodeCommercialReleaseBlocked)
-	s.insure("limit.2", stlapi.CommandRecordBuyerLimit, brcCreditOfficer, s.buyerLimitArgs(2, "700.00", "insurer.limit.2"))
+	// The insurer's new terms are for payment against acceptance: they do not cover the order's open account.
+	accepted := s.buyerLimitArgs(2, "700.00", "insurer.limit.2")
+	accepted["payment_modes"] = []string{stlapi.ModeDocumentsAgainstAcceptance}
+	s.insure("limit.2", stlapi.CommandRecordBuyerLimit, brcCreditOfficer, accepted)
 	rel, e = s.evaluate(fulapi.ScopeShipment)
-	s.want("freed", fmt.Sprint(rel["status"], " ", s.insuranceEntry(e)), "granted within_limit/buyer.1@3/policy.1@1/open=0/share=30000/approved=70000/USD")
+	s.want("another_way", fmt.Sprint(rel["status"], " ", e["guard"], " ", e["code"], " ", s.insuranceEntry(e)), "blocked "+fulapi.GuardCreditInsurance+" "+
+		fulapi.CodeCommercialReleaseBlocked+" mode_not_approved/buyer.1@3/P2/mode=open_account/approved=documents_against_acceptance")
+	s.want("another_way_reason", e["reason"], "Payment stage P2 is on open account; Insured buyer limit buyer.1 covers documents against acceptance: "+
+		"record its new terms, or another credit limit for the customer")
+	s.insure("limit.3", stlapi.CommandRecordBuyerLimit, brcCreditOfficer, s.buyerLimitArgs(3, "700.00", "insurer.limit.3"))
+	rel, e = s.evaluate(fulapi.ScopeShipment)
+	s.want("freed", fmt.Sprint(rel["status"], " ", s.insuranceEntry(e)),
+		"granted within_limit/buyer.1@4/policy.1@1/modes=open_account/open=0/share=30000/approved=70000/USD")
 	s.cmd(brcMerchandiser, "ful", fulapi.Contract, fulapi.CommandConfirmShipment, s.confirmArgs("shipment.ins.1"))
 
 	s.phase = "the last of the limit"
@@ -134,14 +145,14 @@ func TestAnInsuredOrderFromItsLimitToTheDeclarationOverHTTP(t *testing.T) {
 		t.Fatalf("prepare %d %v", status, out)
 	}
 	s.shipmentID = "shipment.ins.2"
-	s.insure("limit.3", stlapi.CommandRecordBuyerLimit, brcCreditOfficer, s.buyerLimitArgs(3, "699.99", "insurer.limit.3"))
+	s.insure("limit.4", stlapi.CommandRecordBuyerLimit, brcCreditOfficer, s.buyerLimitArgs(4, "699.99", "insurer.limit.4"))
 	rel, e = s.evaluate(fulapi.ScopeShipment)
 	s.want("a_cent_short", fmt.Sprint(rel["status"], " ", s.insuranceEntry(e)),
-		"blocked limit_used_up/buyer.1@4/policy.1@1/open=30000/share=40000/approved=69999/USD")
+		"blocked limit_used_up/buyer.1@5/policy.1@1/open=30000/share=40000/approved=69999/USD")
 	if reason = brcStr(e["reason"]); !strings.Contains(reason, "699.99 USD") || !strings.Contains(reason, "300.00 USD is open") {
 		t.Fatalf("the reason names no figures: %s", reason)
 	}
-	s.insure("limit.4", stlapi.CommandRecordBuyerLimit, brcCreditOfficer, s.buyerLimitArgs(4, "700.00", "insurer.limit.4"))
+	s.insure("limit.5", stlapi.CommandRecordBuyerLimit, brcCreditOfficer, s.buyerLimitArgs(5, "700.00", "insurer.limit.5"))
 	if rel, e = s.evaluate(fulapi.ScopeShipment); rel["status"] != fulapi.ReleaseGranted {
 		t.Fatalf("exactly the approved amount %v", e)
 	}

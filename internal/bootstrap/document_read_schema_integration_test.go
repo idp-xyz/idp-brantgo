@@ -108,8 +108,15 @@ func TestDocumentReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 			api + "/mfg/collaboration_plans/{id}": {api + "/mfg/collaboration_plans/plan.a", api + "/mfg/collaboration_plans/plan.solo"},
 		})
 		if v := p.get(api+"/mfg/subcontracts/{id}", api+"/mfg/subcontracts/sc.lead"); v["number"] != lead.Number || v["commitment_id"] != "commitment.1" ||
-			len(v["progress"].([]any)) != 1 {
+			len(v["progress"].([]any)) != 1 || len(v["handovers"].([]any)) != 2 || v["handovers_withheld"] != false {
 			t.Errorf("sc.lead over HTTP: %v", v)
+		}
+		// A handover is seen by who sees whoever recorded it, as its stock movement is; the read says
+		// that it withholds others.
+		mate := documentProbe(t, w.platform, w.tenant, "mfg.mate")
+		if v := mate.get(api+"/mfg/subcontracts/{id}", api+"/mfg/subcontracts/sc.lead"); len(v["handovers"].([]any)) != 1 ||
+			v["handovers"].([]any)[0].(map[string]any)["movement_id"] != "mv.lead" || v["handovers_withheld"] != true {
+			t.Errorf("sc.lead as the lead's team sees it: %v", v)
 		}
 		ann := documentProbe(t, w.platform, w.tenant, "mfg.ann")
 		if status, out := ann.client.do("GET", api+"/mfg/subcontracts/sc.lead", nil); status != http.StatusNotFound || out["code"] != "NOT_FOUND" {

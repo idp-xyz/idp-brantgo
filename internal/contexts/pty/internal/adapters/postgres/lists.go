@@ -4,7 +4,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/pty/api"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -91,4 +93,23 @@ func ListContacts(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// PartyNames returns the parties of the scope among ids that the caller sees, by the table's key and in its order,
+// without locks.
+func PartyNames(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, ids []string, s listquery.Sight) ([]api.PartyName, error) {
+	var w listquery.Where
+	w.Scope("", scope)
+	w.Sees(s, "owner_actor_id", "owner_team_id")
+	return listquery.Asked(ctx, exec, &w, "party_id, coalesce(name, ''), status", "brant_pty.party", "party_id", ids,
+		pgx.RowToStructByPos[api.PartyName])
+}
+
+// ContactNames returns the contacts of the scope among ids that the caller sees, as PartyNames does.
+func ContactNames(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, ids []string, s listquery.Sight) ([]api.ContactName, error) {
+	var w listquery.Where
+	w.Scope("", scope)
+	w.Sees(s, "owner_actor_id", "owner_team_id")
+	return listquery.Asked(ctx, exec, &w, "contact_id, coalesce(party_id, ''), coalesce(name, ''), status", "brant_pty.contact", "contact_id", ids,
+		pgx.RowToStructByPos[api.ContactName])
 }

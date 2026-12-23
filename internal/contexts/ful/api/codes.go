@@ -57,10 +57,10 @@ const (
 	// between an order line and its release or delivery.
 	CodeDependencyNotSupported = "DEPENDENCY_NOT_SUPPORTED"
 	// CodeStockInsufficient (409): the stock balance does not cover a stock-route line
-	// (StockAvailability v1, STK-INV-001). cost_short uses the same code.
+	// (StockAvailability v2, STK-INV-001). cost_short uses the same code.
 	CodeStockInsufficient = "STOCK_INSUFFICIENT"
-	// CodeStockReservationConflict (409): the named reservation does not cover the line
-	// (StockAvailability v1).
+	// CodeStockReservationConflict (409): the named reservation does not cover the line, or holds the
+	// goods for another order line (StockAvailability v2).
 	CodeStockReservationConflict = "STOCK_RESERVATION_CONFLICT"
 	// CodeShipmentDocumentsUnreconciled (409): a difference of the document set is neither resolved
 	// nor acknowledged, or the set lacks a required document (FUL-INV-004, BT12; S5-08).

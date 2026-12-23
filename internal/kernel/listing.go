@@ -3,6 +3,7 @@ package kernel
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -149,4 +150,20 @@ func ListPeriod(from, until string) (f, u *time.Time, err error) {
 		return nil, nil, Reject(CodeSchemaInvalid, "/until", "after from")
 	}
 	return f, u, nil
+}
+
+// MaxAsked is the most objects a read of names or numbers is asked for at once.
+const MaxAsked = 100
+
+// CheckAsked checks the IDs of a read that is asked for several objects at once: 1 to most identifiers, none of them
+// twice. Anything else is refused at path (SCHEMA_INVALID).
+func CheckAsked(ids []string, most int, path string) error {
+	ok := len(ids) >= 1 && len(ids) <= most
+	for i := 0; ok && i < len(ids); i++ {
+		ok = ValidIdentifier(ids[i]) && !slices.Contains(ids[:i], ids[i])
+	}
+	if !ok {
+		return Reject(CodeSchemaInvalid, path, fmt.Sprintf("1 to %d IDs, each once", most))
+	}
+	return nil
 }

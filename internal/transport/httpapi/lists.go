@@ -116,12 +116,15 @@ var listRoutes = map[string]listRoute{
 	"/api/brant/v1/sup/supplier_offers": {filters: []string{"rfq_id", "supplier_id", "status"}, page: reflect.TypeFor[supapi.OfferPage]()},
 	"/api/brant/v1/sup/purchase_terms":  {filters: []string{"supplier_id", "status"}, page: reflect.TypeFor[supapi.PurchaseTermsPage]()},
 	"/api/brant/v1/inq/rfqs":            {filters: []string{"status", "customer_id", "number"}, page: reflect.TypeFor[inqapi.RfqPage]()},
-	"/api/brant/v1/trd/quotes":          {filters: []string{"status", "customer_id", "rfq_id"}, flags: []string{"awaiting_response", "active_expired", "awaiting_decision"}, page: reflect.TypeFor[trdapi.QuotePage]()},
+	"/api/brant/v1/trd/quotes":          {filters: []string{"status", "customer_id", "rfq_id", "quote_number"}, flags: []string{"awaiting_response", "active_expired", "awaiting_decision"}, page: reflect.TypeFor[trdapi.QuotePage]()},
 	"/api/brant/v1/trd/orders":          {filters: []string{"status", "quote_id", "customer_id", "order_number"}, flags: []string{"open_review"}, page: reflect.TypeFor[trdapi.OrderPage]()},
 	"/api/brant/v1/trd/customer_responses": {filters: []string{"quote_id", "classification"}, flags: []string{"unverified"},
 		page: reflect.TypeFor[trdapi.ResponsePage]()},
-	"/api/brant/v1/trd/rfq_coverage": {repeated: "rfq_id", max: trdapi.MaxCoverageRfqs, page: reflect.TypeFor[trdapi.RfqCoverage]()},
-	"/api/brant/v1/tsk/tasks":        {filters: []string{"lifecycle", "control_mode", "rfq_id", "quote_id"}, page: reflect.TypeFor[tskapi.TaskPage]()},
+	trdCoverage:               {repeated: "rfq_id", max: trdapi.MaxCoverageRfqs, page: reflect.TypeFor[trdapi.RfqCoverage]()},
+	ptyNames:                  {repeated: "id", max: kernel.MaxAsked, page: reflect.TypeFor[ptyapi.Names]()},
+	catNames:                  {repeated: "id", max: kernel.MaxAsked, page: reflect.TypeFor[catapi.Names]()},
+	polNumbers:                {repeated: "ref", max: kernel.MaxAsked, page: reflect.TypeFor[polapi.DocumentNumbers]()},
+	"/api/brant/v1/tsk/tasks": {filters: []string{"lifecycle", "control_mode", "rfq_id", "quote_id"}, page: reflect.TypeFor[tskapi.TaskPage]()},
 
 	// The costing, cost BOM and style pages (S7-06 unit F).
 	"/api/brant/v1/cst/costing_contexts": {filters: []string{"rfq_id", "status"}, page: reflect.TypeFor[cstapi.ContextPage]()},
@@ -153,13 +156,13 @@ var listRoutes = map[string]listRoute{
 	stlStatements: {filters: []string{"kind", "status", "counterparty_id", "order_id", "commitment_id", "number", "from", "until", "q"},
 		page:  reflect.TypeFor[stlapi.StatementPage](),
 		enums: map[string][]string{"kind": stlapi.StatementKinds, "status": stlapi.StatementStatuses}, times: period},
-	stlReceivables: {filters: []string{"status", "counterparty_id", "order_id", "number", "due_from", "due_until", "q"},
-		page: reflect.TypeFor[stlapi.ReceivablePage](), enums: map[string][]string{"status": stlapi.StatementStatuses}, times: duePeriod},
-	stlPayables: {filters: []string{"status", "counterparty_id", "order_id", "commitment_id", "number", "due_from", "due_until", "q"},
-		page: reflect.TypeFor[stlapi.PayablePage](), enums: map[string][]string{"status": stlapi.StatementStatuses}, times: duePeriod},
-	stlFundRecords: {filters: []string{"direction", "kind", "status", "counterparty_id", "number", "from", "until", "q"},
+	stlReceivables: {filters: []string{"status", "counterparty_id", "order_id", "number", "currency", "due_from", "due_until", "q"}, flags: []string{"open"},
+		page: reflect.TypeFor[stlapi.ReceivablePage](), enums: map[string][]string{"status": stlapi.StatementStatuses}, times: duePeriod, patterns: currencyFilter},
+	stlPayables: {filters: []string{"status", "counterparty_id", "order_id", "commitment_id", "number", "currency", "due_from", "due_until", "q"}, flags: []string{"open"},
+		page: reflect.TypeFor[stlapi.PayablePage](), enums: map[string][]string{"status": stlapi.StatementStatuses}, times: duePeriod, patterns: currencyFilter},
+	stlFundRecords: {filters: []string{"direction", "kind", "status", "counterparty_id", "number", "currency", "from", "until", "q"},
 		page: reflect.TypeFor[stlapi.FundRecordPage](), enums: map[string][]string{"direction": stlapi.FundDirections, "kind": stlapi.FundKinds,
-			"status": stlapi.FundStatuses}, times: period},
+			"status": stlapi.FundStatuses}, times: period, patterns: currencyFilter},
 	stlCreditNotes: {filters: []string{"kind", "status", "statement_id", "order_id", "counterparty_id", "number", "from", "until", "q"},
 		page:  reflect.TypeFor[stlapi.CreditNotePage](),
 		enums: map[string][]string{"kind": stlapi.CreditNoteKinds, "status": stlapi.CreditNoteStatuses}, times: period},
@@ -208,10 +211,10 @@ var listRoutes = map[string]listRoute{
 		page:  reflect.TypeFor[qltapi.ReleasePage](),
 		enums: map[string][]string{"status": qltapi.ReleaseStatuses, "subject_kind": qltapi.SubjectKinds}},
 	fulShipments: {filters: []string{"status", "route", "order_id", "customer_id", "commitment_id", "delivery_id", "quality_release_id",
-		"number", "q", "from", "until"}, page: reflect.TypeFor[fulapi.ShipmentPage](),
+		"number", "q", "from", "until"}, flags: []string{"awaiting_release"}, page: reflect.TypeFor[fulapi.ShipmentPage](),
 		enums: map[string][]string{"status": fulapi.ShipmentStatuses, "route": fulapi.ShipmentRoutes}, times: period},
 	fulDocumentSets: {filters: []string{"status", "shipment_id", "order_id", "customer_id", "number", "q", "from", "until"},
-		page: reflect.TypeFor[fulapi.DocumentSetPage](), enums: map[string][]string{"status": fulapi.DocumentSetStatuses}, times: period},
+		flags: []string{"awaiting_handover"}, page: reflect.TypeFor[fulapi.DocumentSetPage](), enums: map[string][]string{"status": fulapi.DocumentSetStatuses}, times: period},
 	fulConsolidations: {filters: []string{"status", "customer_id", "order_id", "shipment_id", "q"}, flags: []string{"review_open"},
 		page: reflect.TypeFor[fulapi.ConsolidationPage](), enums: map[string][]string{"status": fulapi.ConsolidationStatuses}},
 	// What waits for an approval across orders, commitments, shipments and cost BOMs (the page 待我审批; owner 2026-12-22).
@@ -242,7 +245,7 @@ var listRoutes = map[string]listRoute{
 		enums: map[string][]string{"status": stlapi.ReservationStatuses}, times: period},
 	stlDecisions: {filters: []string{"party_id", "order_id", "status", "from", "until", "q"}, page: reflect.TypeFor[stlapi.DecisionPage](),
 		enums: map[string][]string{"status": stlapi.DecisionStatuses}, times: period},
-	stlOrderResults: {filters: []string{"order_id", "status", "from", "until", "q"}, flags: []string{"figures"},
+	stlOrderResults: {filters: []string{"order_id", "customer_id", "status", "from", "until", "q"}, flags: []string{"figures"},
 		page: reflect.TypeFor[stlapi.OrderResultPage](), enums: map[string][]string{"status": stlapi.OrderResultStatuses}, times: period},
 	stlGLExports: {filters: []string{"status", "from", "until", "q"}, page: reflect.TypeFor[stlapi.GLExportPage](),
 		enums: map[string][]string{"status": stlapi.GLExportStatuses}, times: period},
@@ -328,10 +331,12 @@ var listRoutes = map[string]listRoute{
 	icoGroupMargins: {filters: []string{"counterpart_company_id", "from", "until"}, page: reflect.TypeFor[icoapi.GroupMarginPage](), times: period},
 }
 
-// period are the filters that bound a period, and duePeriod those that bound the due instant of an installment.
+// period are the filters that bound a period, and duePeriod those that bound the due instant of an installment;
+// currencyFilter is the form of a filter by currency.
 var (
-	period    = []string{"from", "until"}
-	duePeriod = []string{"due_from", "due_until"}
+	period         = []string{"from", "until"}
+	duePeriod      = []string{"due_from", "due_until"}
+	currencyFilter = map[string]string{"currency": "^[A-Z]{3}$"}
 )
 
 // params is listParams for the route at path, flags included.
@@ -401,7 +406,7 @@ func (s *server) listQuotes(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		var page trdapi.QuotePage
 		if page, err = s.cfg.TRD.ListQuotes(r.Context(), trdapi.QuoteListQuery{Status: p["status"], CustomerID: p["customer_id"],
-			RfqID: p["rfq_id"], AwaitingResponse: awaiting, ActiveExpired: expired, AwaitingDecision: decision, After: p["after"], Limit: limit}); err == nil {
+			RfqID: p["rfq_id"], QuoteNumber: p["quote_number"], AwaitingResponse: awaiting, ActiveExpired: expired, AwaitingDecision: decision, After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}
@@ -474,18 +479,30 @@ func repeatedParam(r *http.Request, name string) ([]string, error) {
 	return q[name], nil
 }
 
-// rfqCoverage answers GET /api/brant/v1/trd/rfq_coverage?rfq_id=<id>[&rfq_id=<id>...]: the only
-// read here that repeats a parameter, once per RFQ of the page a workbench shows.
-func (s *server) rfqCoverage(w http.ResponseWriter, r *http.Request) {
-	ids, err := repeatedParam(r, "rfq_id")
-	if err == nil {
-		var v trdapi.RfqCoverage
-		if v, err = s.cfg.TRD.RfqCoverage(r.Context(), trdapi.RfqCoverageQuery{RfqIDs: ids}); err == nil {
-			writeJSON(w, http.StatusOK, okView(v))
-			return
+// The reads that say what the IDs a page shows are called: the names of parties, contacts, SKUs and styles, and the
+// numbers of documents (S7-06, unit NAMES).
+const (
+	ptyNames   = "/api/brant/v1/pty/names"
+	catNames   = "/api/brant/v1/cat/names"
+	polNumbers = "/api/brant/v1/pol/document_numbers"
+)
+
+const trdCoverage = "/api/brant/v1/trd/rfq_coverage"
+
+// askedFor answers the read at path of the objects its repeated parameter names, once per object of the page a
+// workbench shows: read asks the context, which bounds how many and what they are.
+func askedFor[V any](s *server, path string, read func(ctx context.Context, asked []string) (V, error)) http.Handler {
+	return s.authenticated(func(w http.ResponseWriter, r *http.Request) {
+		asked, err := repeatedParam(r, listRoutes[path].repeated)
+		if err == nil {
+			var v V
+			if v, err = read(r.Context(), asked); err == nil {
+				writeJSON(w, http.StatusOK, okView(v))
+				return
+			}
 		}
-	}
-	s.fail(w, r, err)
+		s.fail(w, r, err)
+	})
 }
 
 func (s *server) listOrders(w http.ResponseWriter, r *http.Request) {

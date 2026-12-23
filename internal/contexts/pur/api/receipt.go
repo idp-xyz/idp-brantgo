@@ -13,7 +13,10 @@ import (
 //
 // ResolveReceiptRequest returns NOT_FOUND when the commitment line is not visible to the caller.
 // Code is INVALID_STATE when the line exists but the commitment is not issued or confirmed.
-// DirectShip is true when a verified supplier delivery already covers the line. UnitCostMinor is
+// OrderedQuantity is what the line buys and HoldForReuseQuantity what of it was approved to be held
+// for reuse: the receipts that cite the line as the one or the other together take in no more
+// (PUR-INV-008, without a tolerance, as for its supplier deliveries). DirectShip is true when a
+// verified supplier delivery already covers the line. UnitCostMinor is
 // the line's net per PriceBasisQuantity, one HALF_UP rounding, for the FIFO layer STK may open.
 // There is no new PUR migration: the figures are the commitment's stored draft.
 

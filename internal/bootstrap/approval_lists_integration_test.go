@@ -416,9 +416,29 @@ func TestReleasesBlockedByThePaymentConditionAreListed(t *testing.T) {
 	if e := list(w.manager, fulapi.ReleaseListQuery{PaymentBlocked: true}); len(e) != 0 {
 		t.Errorf("blocked by quality, and waiting for a payment exception: %+v", e)
 	}
-	if e := list(w.manager, fulapi.ReleaseListQuery{Status: fulapi.ReleaseBlocked, ShipmentID: "shipment.bt13"}); len(e) != 1 || e[0].PaymentBlocked || e[0].Payment != nil ||
-		e[0].Guard != fulapi.GuardQualityRelease {
-		t.Errorf("blocked by quality: %+v", e)
+	byQuality := list(w.manager, fulapi.ReleaseListQuery{Status: fulapi.ReleaseBlocked, ShipmentID: "shipment.bt13"})
+	if e := byQuality; len(e) != 1 || e[0].PaymentBlocked || e[0].Payment != nil || e[0].Guard != fulapi.GuardQualityRelease {
+		t.Fatalf("blocked by quality: %+v", e)
+	}
+	// Every guard says how it answered, in the entry as in the evaluation: the payment is short too, though quality refused first.
+	v = w.releaseView(r.ReleaseID)
+	gates := map[string]fulapi.ReleaseGate{}
+	for _, g := range v.Evaluations[1].Gates {
+		gates[g.Guard] = g
+	}
+	q, pay := gates[fulapi.GuardQualityRelease], gates[fulapi.GuardPaymentCondition]
+	if !slices.Equal(byQuality[0].Gates, v.Evaluations[1].Gates) || len(gates) != 11 || q.Verdict != fulapi.GateRefused || q.Code != v.Evaluations[1].Code ||
+		q.Reason != v.Evaluations[1].Reason || pay.Verdict != fulapi.GateRefused || pay.Code != fulapi.CodeCommercialReleaseBlocked ||
+		pay.Reason != v.Evaluations[0].Reason || gates[fulapi.GuardOrder].Verdict != fulapi.GatePassed ||
+		gates[fulapi.GuardExportLicense] != (fulapi.ReleaseGate{Guard: fulapi.GuardExportLicense, Verdict: fulapi.GateNotAsked}) {
+		t.Errorf("the gates %+v of %+v", byQuality[0].Gates, v.Evaluations[1])
+	}
+	// An evaluation recorded before the gates were kept has none.
+	w.asMigrator(`ALTER TABLE brant_ful.commercial_release_evaluation DISABLE TRIGGER USER`, `UPDATE brant_ful.commercial_release_evaluation SET gates = NULL`,
+		`ALTER TABLE brant_ful.commercial_release_evaluation ENABLE TRIGGER USER`)
+	if e := list(w.manager, fulapi.ReleaseListQuery{}); len(e) != 1 || e[0].Gates != nil || e[0].Guard != fulapi.GuardQualityRelease ||
+		w.releaseView(r.ReleaseID).Evaluations[0].Gates != nil {
+		t.Errorf("an evaluation from before: %+v", e)
 	}
 	_, err = w.ful.ListReleases(w.doc, fulapi.ReleaseListQuery{Scope: "order"})
 	refusedAt(t, "a scope releases do not have", err, kernel.CodeSchemaInvalid, "/scope")

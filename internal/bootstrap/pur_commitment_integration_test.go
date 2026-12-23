@@ -152,10 +152,16 @@ func (p *purCommit) state(id string) (string, int64) {
 	return status, version
 }
 
-// purActionBlocker holds idempotency key of command in PUR's ledger in an open transaction of
-// company.A: the PUR command with that key does all its writes, holding its row locks, and then waits
-// to insert its result until release; the blocker then rolls back and the command commits.
+// purActionBlocker is ledgerBlocker for a PUR command.
 func purActionBlocker(w *world, command, key string) (pid int32, release func()) {
+	w.t.Helper()
+	return ledgerBlocker(w, "brant_pur", command, key)
+}
+
+// ledgerBlocker holds idempotency key of command in the ledger of schema in an open transaction of
+// company.A: the command with that key does all its writes, holding its locks, and then waits to
+// insert its result until release; the blocker then rolls back and the command commits.
+func ledgerBlocker(w *world, schema, command, key string) (pid int32, release func()) {
 	w.t.Helper()
 	db, err := bentopg.NewDB(pgtest.AppPool(w.t))
 	w.must(err)
@@ -170,7 +176,7 @@ func purActionBlocker(w *world, command, key string) (pid int32, release func())
 			if err = exec.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
 				return err
 			}
-			if _, err = exec.Exec(ctx, `INSERT INTO brant_pur.action_result (tenant_id, company_id, command, idempotency_key, request_hash,
+			if _, err = exec.Exec(ctx, `INSERT INTO `+schema+`.action_result (tenant_id, company_id, command, idempotency_key, request_hash,
 				action_id, object_id, row_version, status, actor_kind, actor_id, authority_epoch, correlation_id, recorded_at)
 				VALUES ($1, 'company.A', $2, $3, repeat('0', 64), 'act.blocker', 'blocker', 1, 'blocked', 'human', 'blocker', 1, 'corr.blocker', now())`,
 				w.tenant, command, key); err != nil {

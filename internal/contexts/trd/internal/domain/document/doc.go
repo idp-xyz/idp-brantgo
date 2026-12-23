@@ -3,6 +3,10 @@
 // t03_candidate/document.py, renderer quote-text/0.1.0, and brant_core/foundation.py
 // document_render for plain-text templates). It reads no store and keeps no state.
 //
+// Four renderers print a quote: quote-text/0.1.0 (Python's) and 0.2.0 (with legal terms) print
+// amounts in minor units; 0.3.0 and 0.4.0 are the same two in the currency's units, which a customer
+// can be sent. The template a quote names decides, so what was rendered keeps its bytes.
+//
 // A formalization (quote.activate, quote.replace) runs in three steps, so the number and the file
 // either both bind to the revision or neither does:
 //
@@ -86,6 +90,27 @@
 //	             Contract formation: acceptance effective on arrival | <CISG Art. 18(2), 23 or PRC Civil Code Art. 137, 483, 484>
 //	             Disputes: arbitration | <institution> | seat <seat> | language <language>
 //	             (or) Disputes: litigation | <court>
+//
+// # quote-text/0.3.0 and 0.4.0
+//
+// quote-text/0.1.0 and 0.2.0 as a customer reads them (order-text/0.1.0 prints an order so): amounts
+// in the currency's units with its own number of digits ("960.00" USD, "960" JPY, "960.000" KWD),
+// the unit after the price basis, and the instants cut to the second (UTC), so the validity printed
+// never ends after the one sealed. 0.3.0 lists the ten sections, for a quote without legal terms, and
+// 0.4.0 the eleven, for one that seals them, as 0.1.0 and 0.2.0 do. The sections that differ:
+//
+//	identity   Number: <number>
+//	           Quote: <quote_id> r<business_revision>
+//	           Business SHA-256: <business_hash>
+//	           Date: <issued_at>
+//	lines      Lines (amounts in <currency code>):
+//	           <line_id> | <item> | <specification> | <quantity> <unit> | price <unit_price> per <price_basis_quantity> <unit> | discount <discount_ratio> | net <amount> | tax <amount> | total <amount>
+//	           charge <charge_id> | <obligation_key> | <inclusion> | net <amount> | tax <amount> | total <amount>
+//	totals     Currency: <code>
+//	           Net: <amount> | Tax: <amount> | Total: <amount>
+//	payments   Payment plan (planned amounts, not receipts):
+//	           <stage_id> | <percent>% | <amount> | <trigger> | <days> <day basis> days[ | calendar <id> r<revision>][ | <instrument>]
+//	validity   Valid until: <expires_at> (exclusive)
 //
 // Refusals point into the inputs: the stored commercial document by its own JSON Pointers
 // ("/calculation", "/data/delivery", "/party_snapshots/customer/addresses"), the template at

@@ -33,14 +33,14 @@ import (
 )
 
 var (
-	anyActor    = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI, kernel.ActorSystem}
-	humanAI     = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI}
-	humanSystem = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorSystem}
+	anyActor = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI, kernel.ActorSystem}
+	humanAI  = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI}
 )
 
 // Rules is STK's authorization policy. stk.module.configure, stock.receive, stock.issue and
 // stock.adjust are human only (S6-R0). reservation.place and reservation.release are human or AI.
-// material.handover is in process for MFG, on the purchaser's stock.issue permission.
+// material.handover is MFG's command, which has STK record the movement as the same person, on the
+// purchaser's stock.issue permission.
 func Rules() []authorization.Rule {
 	return []authorization.Rule{
 		authorization.HumanOnly(api.CommandConfigure, api.CommandConfigure),
@@ -49,7 +49,7 @@ func Rules() []authorization.Rule {
 		authorization.HumanOnly(api.CommandAdjust, api.CommandAdjust),
 		{Command: api.CommandPlace, Permission: api.CommandPlace, ActorKinds: humanAI},
 		{Command: api.CommandRelease, Permission: api.CommandRelease, ActorKinds: humanAI},
-		{Command: api.CommandHandover, Permission: api.CommandIssue, ActorKinds: humanSystem},
+		authorization.HumanOnly(api.CommandHandover, api.CommandIssue),
 		{Command: api.CommandGetSetting, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetBalance, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetReservation, Permission: api.PermissionRead, ActorKinds: anyActor},

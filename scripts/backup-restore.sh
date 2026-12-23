@@ -32,7 +32,7 @@
 # docker, git, go and the binaries of `make build` in bin/. The passwords are the development ones.
 set -euo pipefail
 
-IMAGE="${BRANT_PG_IMAGE:-public.ecr.aws/docker/library/postgres@sha256:97ff59a4e30e08d1c11bdcd9455e7832368c0572b576c9092cde2df4ae5552a3}"
+IMAGE="${BRANT_PG_IMAGE:-public.ecr.aws/docker/library/postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93}"
 SRC="${BRANT_PG_CONTAINER:-brant-pg16}"
 SRC_PORT="${BRANT_PG_PORT:-55471}"
 TGT="${BRANT_RESTORE_CONTAINER:-${SRC}-restore}"

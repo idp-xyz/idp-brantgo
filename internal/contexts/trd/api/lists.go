@@ -35,10 +35,13 @@ var OrderStatuses = []string{"draft", "active", "cancelled", "closed_unfulfilled
 // whatever the status of a later revision. ActiveExpired narrows to the quotes whose active revision
 // is past its validity at the page's CheckedAt, those whose entry says ActiveExpired; each page is
 // judged at its own instant. AwaitingDecision narrows to the quotes whose entry has an AwaitingDecision.
+// QuoteNumber narrows to the quote a revision of which was issued under this number, also when a
+// later revision has another.
 type QuoteListQuery struct {
 	Status           string
 	CustomerID       string
 	RfqID            string
+	QuoteNumber      string
 	AwaitingResponse bool
 	ActiveExpired    bool
 	AwaitingDecision bool
@@ -55,6 +58,8 @@ func (q QuoteListQuery) Validate() error {
 		return schema("/customer_id")
 	case q.RfqID != "" && !kernel.ValidIdentifier(q.RfqID):
 		return schema("/rfq_id")
+	case q.QuoteNumber != "" && !documentNumber.MatchString(q.QuoteNumber):
+		return schema("/quote_number")
 	}
 	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
 		return schema("/" + field)
@@ -70,23 +75,37 @@ func (q QuoteListQuery) Validate() error {
 // that end had come at the page's CheckedAt (CheckedAt >= ActiveExpiresAt), as quote.ready judges it
 // (QUOTE_EXPIRED); neither says anything of a later revision that is not in force. AwaitingDecision is
 // the review quote.review.decide can still take a decision on, nil when there is none.
+//
+// Currency, PayableMinor and MinorUnits are what the quote is about: the payable total of revision
+// AmountRevision, the latest one with a calculation (a revision has one once it is frozen), in the
+// minor units of its currency, MinorUnits of them after the decimal point. The four are absent while
+// no revision has one.
+//
+// QuoteNumber is the formal number of revision QuoteNumberRevision: of the active revision, or of the
+// one that was active last. Both are absent while none ever was.
 type QuoteSummary struct {
-	QuoteID          string
-	RootVersion      int64
-	LastRevision     int64
-	Status           string `enum:"working,frozen,pending_approval,active,superseded,withdrawn,cancelled,discarded"`
-	ActiveRevision   int64
-	OpenReviewID     string
-	ActiveExpiresAt  time.Time
-	ActiveExpired    bool
-	AwaitingResponse bool
-	CustomerID       string
-	RfqID            string
-	DocumentProfile  string `enum:"generic,apparel"`
-	ControlState     string `enum:"unbound,bound,stopping,manual"`
-	OwnerActorID     string
-	UpdatedAt        time.Time
-	AwaitingDecision *QuoteDecisionDue
+	QuoteID             string
+	QuoteNumber         string
+	QuoteNumberRevision *int64
+	RootVersion         int64
+	LastRevision        int64
+	Status              string `enum:"working,frozen,pending_approval,active,superseded,withdrawn,cancelled,discarded"`
+	ActiveRevision      int64
+	OpenReviewID        string
+	ActiveExpiresAt     time.Time
+	ActiveExpired       bool
+	AwaitingResponse    bool
+	CustomerID          string
+	RfqID               string
+	Currency            string
+	PayableMinor        string
+	MinorUnits          *int
+	AmountRevision      *int64
+	DocumentProfile     string `enum:"generic,apparel"`
+	ControlState        string `enum:"unbound,bound,stopping,manual"`
+	OwnerActorID        string
+	UpdatedAt           time.Time
+	AwaitingDecision    *QuoteDecisionDue
 }
 
 // QuoteDecisionDue is a quote review that waits for a decision: who submitted it and when, and
@@ -152,6 +171,10 @@ var documentNumber = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,63}$`)
 // QuoteNumber is the number of the quote it converts, and Number that same value under its earlier
 // name (OrderView says which is which). CustomerID is the customer of the quote revision it converts.
 // AwaitingDecision is review OpenReviewID, nil when none waits.
+//
+// Currency, PayableMinor and MinorUnits are the payable total of revision OrderRevision in the minor
+// units of the order's currency, MinorUnits of them after the decimal point. ActivatedAt is when the
+// order became active, zero for one that never was.
 type OrderSummary struct {
 	OrderID          string
 	OrderNumber      string
@@ -162,8 +185,12 @@ type OrderSummary struct {
 	RowVersion       int64
 	OrderRevision    int64
 	Number           string
+	Currency         string
+	PayableMinor     string
+	MinorUnits       *int
 	OpenReviewID     string
 	DocumentProfile  string `enum:"generic,apparel"`
+	ActivatedAt      time.Time
 	UpdatedAt        time.Time
 	AwaitingDecision *OrderDecisionDue
 }
@@ -283,9 +310,11 @@ func (q ResponseListQuery) Validate() error {
 // ResponseSummary is one customer response of a list. It identifies the response and says how it
 // was classified; what the customer wrote and where it was found stay in customer_response.get,
 // which re-checks the reader's access to the sources. Verified says an acceptance was made from it.
+// QuoteNumber is the formal number of the revision it answers, empty when that has none.
 type ResponseSummary struct {
 	ResponseID       string
 	QuoteID          string
+	QuoteNumber      string
 	BusinessRevision int64
 	Classification   string `enum:"full_unconditional,conditional,partial,reject,ambiguous"`
 	Verified         bool
@@ -312,17 +341,7 @@ type RfqCoverageQuery struct {
 
 // Validate checks the closed contract.
 func (q RfqCoverageQuery) Validate() error {
-	if len(q.RfqIDs) == 0 || len(q.RfqIDs) > MaxCoverageRfqs {
-		return schema("/rfq_id")
-	}
-	seen := map[string]bool{}
-	for _, id := range q.RfqIDs {
-		if !kernel.ValidIdentifier(id) || seen[id] {
-			return schema("/rfq_id")
-		}
-		seen[id] = true
-	}
-	return nil
+	return kernel.CheckAsked(q.RfqIDs, MaxCoverageRfqs, "/rfq_id")
 }
 
 // RfqCoverage lists the asked RFQs that have a live quote the caller sees; an RFQ that has none

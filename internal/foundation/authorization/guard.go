@@ -256,8 +256,9 @@ func (Grants) Put(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	return epoch, err
 }
 
-// Revoke deactivates the actor's grant and returns the scope's epoch after the call; revoking a
-// missing or inactive grant changes nothing.
+// Revoke deactivates the actor's grant and returns the scope's epoch after the call; revoking an
+// inactive grant changes nothing. An actor without a grant is an error: a mistyped ID must not look
+// like a closed account.
 func (Grants) Revoke(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, actorID string, at time.Time) (int64, error) {
 	epoch, err := lockForChange(ctx, exec, scope)
 	if err != nil {
@@ -267,11 +268,14 @@ func (Grants) Revoke(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	var active bool
 	var current []string
 	err = exec.QueryRow(ctx, readGrant, string(scope.Tenant), string(scope.Company), actorID).Scan(&kind, &active, &current)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !active) {
-		return epoch, nil
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("%w: %s has no grant in %s", ErrForbidden, actorID, scope)
 	}
 	if err != nil {
 		return 0, err
+	}
+	if !active {
+		return epoch, nil
 	}
 	if epoch, err = bump(ctx, exec, scope); err != nil {
 		return 0, err

@@ -159,6 +159,7 @@ func (s Service) ListCommitments(ctx context.Context, q api.CommitmentListQuery)
 			e.SupplierID, e.Currency, e.SupplyValidUntil, e.ValidUntil, e.RequestedAt = r.SupplierID, r.Currency, r.SupplyValidUntil, r.ValidUntil, r.RequestedAt
 			e.DecidedAt, e.IssuedAt, e.SentAt, e.CancelledAt = r.DecidedAt, r.IssuedAt, r.SentAt, r.Cancelled
 			e.RequestedBy, e.CallerInvolved = actorOf(r.RequestedKind, r.RequestedID), &r.Involved
+			e.GrossMinor, e.MinorUnits = r.Total.GrossMinor, &r.Total.MinorUnits
 		}
 		out.Commitments = append(out.Commitments, e)
 	}

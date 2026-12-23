@@ -86,7 +86,7 @@ func valid() map[string]ConfigData {
 // WBS S3-17 (G0 F-02): legal terms name a jurisdiction whose law governs, whether the CISG applies,
 // the formation rule and either arbitration (institution, seat, language) or litigation (court); a
 // company profile may name its default legal terms by exact revision; a quote template of
-// quote-text/0.2.0 lists the legal_terms section besides the ten.
+// quote-text/0.2.0 or 0.4.0 lists the legal_terms section besides the ten.
 func TestLegalTermsContract(t *testing.T) {
 	court := func(d *ConfigData) {
 		d.LegalTerms.DisputeResolution = DisputeResolution{Method: DisputeLitigation, Court: "Shanghai International Commercial Court"}
@@ -137,7 +137,14 @@ func TestLegalTermsContract(t *testing.T) {
 		{KindQuoteDocumentTemplate, func(d *ConfigData) {
 			d.QuoteDocumentTemplate.Sections = append(QuoteSections(), QuoteSectionLegalTerms)
 		}, "SCHEMA_INVALID /args/data/sections"},
-		{KindQuoteDocumentTemplate, func(d *ConfigData) { d.QuoteDocumentTemplate.RendererVersion = "quote-text/0.3.0" },
+		{KindQuoteDocumentTemplate, func(d *ConfigData) { d.QuoteDocumentTemplate.RendererVersion = QuoteRendererVersion030 }, "OK"},
+		{KindQuoteDocumentTemplate, func(d *ConfigData) { d.QuoteDocumentTemplate.RendererVersion = QuoteRendererVersion040 },
+			"SCHEMA_INVALID /args/data/sections"},
+		{KindQuoteDocumentTemplate, func(d *ConfigData) {
+			d.QuoteDocumentTemplate.RendererVersion = QuoteRendererVersion040
+			d.QuoteDocumentTemplate.Sections = QuoteSectionsFor(QuoteRendererVersion040)
+		}, "OK"},
+		{KindQuoteDocumentTemplate, func(d *ConfigData) { d.QuoteDocumentTemplate.RendererVersion = "quote-text/0.5.0" },
 			"SCHEMA_INVALID /args/data/renderer_version"},
 	} {
 		d := valid()[c.kind]
@@ -147,7 +154,8 @@ func TestLegalTermsContract(t *testing.T) {
 		}
 	}
 	if s := QuoteSectionsFor(QuoteRendererVersion020); len(s) != 11 || s[10] != QuoteSectionLegalTerms || len(QuoteSections()) != 10 ||
-		QuoteSectionsFor("quote-text/9") != nil || !slices.Equal(QuoteSectionsFor(QuoteRendererVersion), QuoteSections()) {
+		QuoteSectionsFor("quote-text/9") != nil || !slices.Equal(QuoteSectionsFor(QuoteRendererVersion), QuoteSections()) ||
+		!slices.Equal(QuoteSectionsFor(QuoteRendererVersion030), QuoteSections()) || !slices.Equal(QuoteSectionsFor(QuoteRendererVersion040), s) {
 		t.Fatal(s)
 	}
 	if !KindKnown(KindLegalTerms) || !KindImplemented(KindLegalTerms) || !KindKnown(KindOrderDocumentTemplate) || kinds[18] != KindLegalTerms ||
@@ -222,7 +230,8 @@ func TestConfigDataStatesItsClosedSets(t *testing.T) {
 		{NumberSequence{}, "CheckAlgorithm", checks},
 		{DocumentTemplate{}, "FieldNames", templateFields},
 		{QuoteDocumentTemplate{}, "Language", languages},
-		{QuoteDocumentTemplate{}, "RendererVersion", []string{QuoteRendererVersion, QuoteRendererVersion020}},
+		{QuoteDocumentTemplate{}, "RendererVersion", []string{QuoteRendererVersion, QuoteRendererVersion020, QuoteRendererVersion030,
+			QuoteRendererVersion040}},
 		{QuoteDocumentTemplate{}, "Sections", QuoteSectionsFor(QuoteRendererVersion020)},
 		{OrderDocumentTemplate{}, "DocumentKind", []string{OrderDocumentSalesContract, OrderDocumentProformaInvoice}},
 		{OrderDocumentTemplate{}, "Language", languages},
@@ -263,6 +272,11 @@ func TestSecondBatchContracts(t *testing.T) {
 		{KindCalendar, func(d *ConfigData) { d.Calendar.WorkingWeekdays = []int{8} }, "SCHEMA_INVALID /args/data/working_weekdays/0"},
 		{KindCalendar, func(d *ConfigData) { d.Calendar.Holidays = []string{"2026-02-30"} }, "SCHEMA_INVALID /args/data/holidays/0"},
 		{KindCalendar, func(d *ConfigData) { d.Calendar.Holidays = nil }, "OK"},
+		{KindCalendar, func(d *ConfigData) { d.Calendar.WorkingDates = []string{"2026-10-10", "2026-09-27"} }, "OK"},
+		{KindCalendar, func(d *ConfigData) { d.Calendar.WorkingDates = []string{"2026-10-10", "10.10.2026"} }, "SCHEMA_INVALID /args/data/working_dates/1"},
+		{KindCalendar, func(d *ConfigData) { d.Calendar.WorkingDates = []string{"2026-10-10", "2026-10-10"} }, "SCHEMA_INVALID /args/data/working_dates/1"},
+		{KindCalendar, func(d *ConfigData) { d.Calendar.WorkingDates = []string{"2026-10-10", "2026-10-01"} }, "SCHEMA_INVALID /args/data/working_dates/1"},
+		{KindCalendar, func(d *ConfigData) { d.Calendar.WorkingDates = make([]string, MaxHolidays+1) }, "SCHEMA_INVALID /args/data/working_dates"},
 		{KindTradeTerms, func(d *ConfigData) { d.TradeTerms.Incoterm = "FOB2020" }, "SCHEMA_INVALID /args/data/incoterm"},
 		{KindTradeTerms, func(d *ConfigData) { d.TradeTerms.Delivery.Calendar = nil }, "SCHEMA_INVALID /args/data/delivery/calendar"},
 		{KindTradeTerms, func(d *ConfigData) {

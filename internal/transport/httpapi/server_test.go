@@ -30,6 +30,9 @@ type tokens map[string]identity.Principal
 
 func (t tokens) Verify(_ context.Context, header string) (identity.Principal, error) {
 	p, ok := t[header]
+	if header == "Bearer uncheckable" {
+		return identity.Principal{}, fmt.Errorf("%w: %w", identity.ErrUnauthenticated, identity.ErrUnverifiable)
+	}
 	if !ok {
 		return identity.Principal{}, identity.ErrUnauthenticated
 	}
@@ -251,6 +254,11 @@ func TestUnauthenticatedRequestsAreRefusedBeforeAnything(t *testing.T) {
 			t.Fatalf("%q: %d %v", auth, a.status, a.body)
 		}
 	}
+	// A token whose key cannot be fetched now may be good: the caller keeps it and asks again.
+	a := call(t, h, "POST", saveRoute, "Bearer uncheckable", request(`{"id":"r","expected_version":0}`))
+	if a.status != 503 || a.body["transport_error"] != "UNAVAILABLE" || a.body["code"] != nil {
+		t.Fatalf("a token that cannot be checked now: %d %v", a.status, a.body)
+	}
 	if len(inq.saved)+len(inq.audited) != 0 {
 		t.Fatal("an unauthenticated request must not reach the context")
 	}
@@ -425,5 +433,48 @@ func TestOwnPermissionsRoute(t *testing.T) {
 	}
 	if a = call(t, serve(fakeOwn{err: kernel.Reject(kernel.CodePermissionDenied, "/", "")}), "GET", ownPermissions, "Bearer good", ""); a.status != 403 {
 		t.Errorf("no grant: %d %v", a.status, a.body)
+	}
+}
+
+type fakeNames struct {
+	names []authorization.Named
+	err   error
+}
+
+func (f fakeNames) Names(context.Context) ([]authorization.Named, error) { return f.names, f.err }
+
+// GET /auth/names answers what the accounts of the caller's company are called: the code and the name of
+// each and nothing else of them, for a caller with a token, without a parameter, and only when the process
+// composes it.
+func TestAccountNamesRoute(t *testing.T) {
+	serve := func(names AccountNames) http.Handler {
+		h, err := New(Config{EVD: struct{ EVD }{}, PTY: struct{ PTY }{}, CAT: struct{ CAT }{}, INQ: &fakeINQ{}, POL: struct{ POL }{}, REF: struct{ REF }{},
+			SUP: struct{ SUP }{}, CST: struct{ CST }{}, TRD: struct{ TRD }{}, PUR: struct{ PUR }{}, Names: names,
+			Verifier: tokens{"Bearer good": alice}, Clock: application.Clock(fixedClock{})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	if a := call(t, serve(nil), "GET", accountNames, "Bearer good", ""); a.status != 404 {
+		t.Errorf("not composed: %d %v", a.status, a.body)
+	}
+	h := serve(fakeNames{names: []authorization.Named{{Actor: alice.Actor, Name: "测试销售"}}})
+	if a := call(t, h, "GET", accountNames, "", ""); a.status != 401 {
+		t.Errorf("without a token: %d %v", a.status, a.body)
+	}
+	a := call(t, h, "GET", accountNames, "Bearer good", "")
+	want := fmt.Sprintf("[map[actor:map[id:%s kind:%s] name:测试销售]]", alice.Actor.ID, alice.Actor.Kind)
+	if a.status != 200 || fmt.Sprint(a.body["names"]) != want {
+		t.Errorf("%d %v, want %s", a.status, a.body, want)
+	}
+	if a = call(t, h, "GET", accountNames+"?q=a", "Bearer good", ""); a.status != 422 {
+		t.Errorf("a parameter: %d %v", a.status, a.body)
+	}
+	if a = call(t, serve(fakeNames{}), "GET", accountNames, "Bearer good", ""); a.status != 200 {
+		t.Errorf("nobody has a name: %d %v", a.status, a.body)
+	}
+	if a = call(t, serve(fakeNames{err: kernel.Reject(kernel.CodePermissionDenied, "/", "")}), "GET", accountNames, "Bearer good", ""); a.status != 403 {
+		t.Errorf("no grant, or an AI: %d %v", a.status, a.body)
 	}
 }

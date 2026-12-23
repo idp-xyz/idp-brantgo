@@ -22,6 +22,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/bento"
+	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -337,7 +338,7 @@ func (s Service) GetSource(ctx context.Context, id string) (api.SourceView, erro
 		o := st.Origin
 		view = api.SourceView{SourceID: o.ID, SourceKind: string(o.Kind), Provider: o.Channel.Provider, AccountRef: o.Channel.AccountRef,
 			ExternalMessageID: o.Channel.ExternalMessageID, AuthorClaim: o.Channel.AuthorClaim, ContentSHA256: o.ContentHash,
-			ContentText: st.Text, RegisteredAt: st.RegisteredAt}
+			ContentText: st.Text, OwnerActorID: o.OwnerActor, RegisteredAt: st.RegisteredAt}
 		for _, i := range st.Imports {
 			view.Imports = append(view.Imports, api.SourceImport{ImportID: i.ID, Actor: i.Actor, ImportedAt: i.ImportedAt})
 		}
@@ -480,21 +481,15 @@ func (s Service) GetFile(ctx context.Context, id string) (api.FileView, error) {
 	var v api.FileView
 	err := s.Ledger.Read(ctx, CommandGetFile, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 		scope, _ := bento.ScopeFromContext(ctx)
-		f, err := postgres.LoadFile(ctx, exec, scope, id, true)
+		f, err := postgres.FileByID(ctx, exec, scope, id, listquery.SightOf(d, nil, 1))
 		if err != nil {
 			return err
 		}
-		if f == nil || !d.Sees(f.OwnerActor, f.OwnerTeam) {
+		if f == nil {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
-		v = api.FileView{FileID: f.ID, FileName: f.Name, MimeType: f.MimeType, Content: f.Content, ContentSHA256: f.SHA256,
-			SupersedesFileID: f.SupersedesFileID, RegisteredAt: f.RegisteredAt}
-		x, err := postgres.FormalFileByID(ctx, exec, scope, id)
-		if x != nil {
-			formal := formalView(x)
-			v.Formal = &formal
-		}
-		return err
+		v = *f
+		return nil
 	})
 	return v, err
 }

@@ -185,6 +185,33 @@ func TestSupplyLeadTimeStaysUnresolved(t *testing.T) {
 	}
 }
 
+// A lead time counts the weekend days the calendar works (Python test_working_days_use_real_verification_event_and_reviewed_
+// overrides, here from the POL calendar on): from Thursday 2026-10-22, Friday 23 (1), the worked Saturday 24 (2), Sunday 25
+// no, the holiday Monday 26 no, Tuesday 27 (3). A date outside the revision's validity does not count, in either list.
+func TestLeadTimeCountsTheWorkedWeekendDays(t *testing.T) {
+	for want, cal := range map[string]Config{
+		"2026-10-28": {Calendar: &Calendar{Holidays: []string{"2026-10-26"}}},
+		"2026-10-27": {Calendar: &Calendar{Holidays: []string{"2026-10-26"}, WorkingDates: []string{"2026-10-24"}}},
+		"2026-10-26": {Calendar: &Calendar{Holidays: []string{"2026-01-01", "2027-10-01"}, WorkingDates: []string{"2026-01-04", "2026-10-24", "2027-10-09"}},
+			ValidUntil: clock.Add(30 * 24 * time.Hour)},
+	} {
+		in := fixture()
+		ref := pol("calendar", "cal")
+		cal.Check, cal.ContentHash, cal.ValidFrom = func(string) error { return nil }, "c-cal", clock.Add(-24*time.Hour)
+		cal.Calendar.TimeZone, cal.Calendar.WorkingWeekdays = "Asia/Shanghai", []int{1, 2, 3, 4, 5}
+		in.Configs[ref] = cal
+		b := in.Context.Revision.Data.Basis
+		b.Delivery = costing.Delivery{Kind: "lead_time", Anchor: &costing.Ref{Kind: "delivery_anchor", ID: "supplier_offer:offer.1", Revision: 1},
+			Days: 3, DayBasis: "working", Calendar: &costing.Ref{Kind: ref.Kind, ID: ref.ID, Revision: ref.Revision}, Milestone: "handover",
+			Place: b.NamedPlace, TimeZone: "Asia/Shanghai"}
+		c, err := Evaluate(in)
+		ok(t, err)
+		if d := c.Result.DeliveryChecks[0]; d.Role != RoleRequirement || d.Status != "resolved" || d.Date != want {
+			t.Errorf("%v worked, %v free: %+v, want %s", cal.Calendar.WorkingDates, cal.Calendar.Holidays, d, want)
+		}
+	}
+}
+
 // Normalized orders the selection and trims decimals; text is kept as given.
 func TestNormalized(t *testing.T) {
 	d := Data{Allocations: []Allocation{{RfqLineID: "L2", PurchaseQuantity: "1.50"}, {RfqLineID: "L1", PurchaseQuantity: "120.000000"}},

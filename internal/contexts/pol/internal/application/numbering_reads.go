@@ -23,11 +23,12 @@ import (
 // asks of a revision is issuable's, and whether a publication would be refused is soleRule's and collision's,
 // the functions the commands decide with.
 const (
-	CommandListDocumentTypes = "document_type.list"
-	CommandPreviewNumber     = "number_sequence.preview"
-	CommandListCounters      = "number_counter.list"
-	CommandListIssuedNumbers = "issued_number.list"
-	CommandCheckNumberIssue  = "number.check"
+	CommandListDocumentTypes   = "document_type.list"
+	CommandPreviewNumber       = "number_sequence.preview"
+	CommandListCounters        = "number_counter.list"
+	CommandListIssuedNumbers   = "issued_number.list"
+	CommandListDocumentNumbers = "document_number.list"
+	CommandCheckNumberIssue    = "number.check"
 )
 
 // refusal states a rejection as a read's member; nil for no rejection.
@@ -532,6 +533,24 @@ func (s Service) ListIssuedNumbers(ctx context.Context, q api.IssuedNumberQuery)
 		out.Numbers = append(out.Numbers, api.IssuedNumber{Number: r.Number, DocumentType: r.DocumentType, Period: r.Period, Value: r.Value,
 			BusinessRef: r.BusinessRef, Sequence: api.ConfigRef{Kind: api.KindNumberSequence, ConfigID: r.SequenceID, Revision: r.SequenceRevision},
 			IssuedBy: kernel.ActorRef{Kind: kernel.ActorKind(r.IssuedByKind), ID: r.IssuedByID}, AuthorityEpoch: r.AuthorityEpoch, IssuedAt: r.IssuedAt})
+	}
+	return out, nil
+}
+
+// ListDocumentNumbers returns the numbers the company issued for the asked documents.
+func (s Service) ListDocumentNumbers(ctx context.Context, q api.DocumentNumberQuery) (api.DocumentNumbers, error) {
+	docs, err := q.Documents()
+	if err != nil {
+		return api.DocumentNumbers{}, s.refuseQuery(ctx, CommandListDocumentNumbers, err)
+	}
+	var out api.DocumentNumbers
+	err = s.Ledger.Read(ctx, CommandListDocumentNumbers, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
+		var err error
+		out.Numbers, err = postgres.DocumentNumbers(ctx, exec, scope(ctx), docs)
+		return err
+	})
+	if err != nil {
+		return api.DocumentNumbers{}, err
 	}
 	return out, nil
 }

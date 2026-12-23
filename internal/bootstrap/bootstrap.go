@@ -584,13 +584,25 @@ func (p *Platform) ProvisionActor(ctx context.Context, tenant, company, actorID,
 	return p.Provision(ctx, Grant{Scope: scope, Actor: actor, Permissions: permissions, DataScope: authorization.DataScope(dataScope), Team: team})
 }
 
+// ClaimNames are the claims of an access token that say who calls, as the identity provider names
+// them; an empty name is the default of oidc.Config (sub, brant_tenant, brant_company,
+// brant_actor_kind). Whatever claim names the actor must be unique, never given to a second person,
+// and written only by the provider's administrators.
+type ClaimNames struct {
+	Actor     string
+	Tenant    string
+	Company   string
+	ActorKind string
+}
+
 // APIConfig configures the HTTP API process: the OIDC issuer whose access tokens it accepts.
 type APIConfig struct {
 	Issuer            string
 	Audience          string
 	JWKSURL           string   // empty discovers it from the issuer
 	TokenTypes        []string // accepted "typ" header values; empty means "at+jwt" (RFC 9068)
-	AllowInsecureHTTP bool     // http:// issuer on a loopback host, for local tests only
+	Claims            ClaimNames
+	AllowInsecureHTTP bool // http:// issuer on a loopback host, for local tests only
 	// ReplaySinkURL enables dead-letter replay over the API (ADR-BR-015): the HTTP sink that
 	// receives replayed envelopes, normally the relay's sink. Empty leaves the route out.
 	ReplaySinkURL string
@@ -607,7 +619,9 @@ type APIConfig struct {
 // request; keys load on first use, or earlier through VerifyIssuer.
 func (p *Platform) API(cfg APIConfig) (http.Handler, error) {
 	verifier, err := oidc.New(oidc.Config{Issuer: cfg.Issuer, Audience: cfg.Audience, JWKSURL: cfg.JWKSURL,
-		TokenTypes: cfg.TokenTypes, AllowInsecureHTTP: cfg.AllowInsecureHTTP})
+		TokenTypes: cfg.TokenTypes, AllowInsecureHTTP: cfg.AllowInsecureHTTP,
+		ActorIDClaim: cfg.Claims.Actor, TenantClaim: cfg.Claims.Tenant, CompanyClaim: cfg.Claims.Company, ActorKindClaim: cfg.Claims.ActorKind,
+		Logger: cfg.Logger})
 	if err != nil {
 		return nil, err
 	}
@@ -636,7 +650,7 @@ func (p *Platform) API(cfg APIConfig) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	tc.Own = authorization.Own{DB: own}
+	tc.Own, tc.Names = authorization.Own{DB: own}, authorization.Names{DB: own}
 	platform, err := accounts.NewLedger(own, append(accounts.Rules(), messaging.ListRule())...)
 	if err != nil {
 		return nil, err
@@ -723,6 +737,32 @@ func (p *Platform) AssignRolesFor(ctx context.Context, tenant, company, actorID,
 		return 0, fmt.Errorf("bootstrap: data scope %q is not own, team or company", dataScope)
 	}
 	return p.AssignRoles(ctx, scope, actor, roles, authorization.DataScope(dataScope), team)
+}
+
+// RevokeFor closes an actor's account in a company, for cmd/brant-admin: from its commit on every
+// request of the actor there is refused, whatever its token says and however long that lives. The roles
+// stay recorded; AssignRoles or Provision opens the account again.
+func (p *Platform) RevokeFor(ctx context.Context, tenant, company, actorID string) (int64, error) {
+	scope, err := kernel.NewScope(tenant, company)
+	if err != nil {
+		return 0, err
+	}
+	return p.inAuthority(ctx, scope, func(ctx context.Context, exec bentopg.Executor, g authorization.Grants, now time.Time) (int64, error) {
+		return g.Revoke(ctx, exec, scope, actorID, now)
+	})
+}
+
+// NameFor gives an actor's account in a company the name its colleagues know it by, or takes it away when
+// name is empty, for cmd/brant-admin.
+func (p *Platform) NameFor(ctx context.Context, tenant, company, actorID, name string) error {
+	scope, err := kernel.NewScope(tenant, company)
+	if err != nil {
+		return err
+	}
+	_, err = p.inAuthority(ctx, scope, func(ctx context.Context, exec bentopg.Executor, g authorization.Grants, _ time.Time) (int64, error) {
+		return 0, g.SetName(ctx, exec, scope, actorID, name)
+	})
+	return err
 }
 
 // DefineRoleFor is DefineRole from plain operator input, for cmd/brant-admin.
