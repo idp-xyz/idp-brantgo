@@ -1,6 +1,8 @@
 package paper
 
 import (
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -9,7 +11,7 @@ import (
 
 // Line is one line of goods as a paper prints it: the item's code and name, the quantity and unit, the unit
 // price with its price basis quantity ("" for one unit) and discount ratio, and the line's amounts in minor
-// units. ID is what a Charge names it by; it is not printed.
+// units. ID is what a Charge names it by and what gives a line its place; it is not printed.
 type Line struct {
 	ID         string
 	Code       string
@@ -62,8 +64,34 @@ func goodsLayout(language string) goodsWords {
 	return goodsLayouts[En]
 }
 
-// Goods prints lines, numbered 1, 2, 3 in the order they are given, and charges, which name the line they
-// are included in by that number:
+// byID orders lines by their IDs as a person counts: L2 before L10. Of two IDs that count the same (L01, L1) the text decides.
+func byID(a, b Line) int {
+	x, y := a.ID, b.ID
+	for x != "" && y != "" {
+		n, m := digits(x), digits(y)
+		if n > 0 && m > 0 {
+			p, q := strings.TrimLeft(x[:n], "0"), strings.TrimLeft(y[:m], "0")
+			if c := cmp.Or(cmp.Compare(len(p), len(q)), strings.Compare(p, q)); c != 0 {
+				return c
+			}
+			x, y = x[n:], y[m:]
+			continue
+		}
+		if x[0] != y[0] {
+			return cmp.Compare(x[0], y[0])
+		}
+		x, y = x[1:], y[1:]
+	}
+	return cmp.Or(cmp.Compare(len(x), len(y)), strings.Compare(a.ID, b.ID))
+}
+
+// digits is the length of the run of digits s begins with.
+func digits(s string) int {
+	return len(s) - len(strings.TrimLeft(s, "0123456789"))
+}
+
+// Goods prints lines, numbered 1, 2, 3 in the order of their IDs (L2 before L10), and charges, which name
+// the line they are included in by that number:
 //
 //	Goods (amounts in USD):
 //	No. | Item | Description | Quantity | Unit price | Discount | Amount
@@ -79,6 +107,7 @@ func goodsLayout(language string) goodsWords {
 // amount that is no integer of minor units is an error.
 func Goods(language string, c kernel.Currency, lines []Line, charges []Charge) ([]string, error) {
 	w := goodsLayout(language)
+	lines = slices.SortedStableFunc(slices.Values(lines), byID)
 	discounted, taxed := false, false
 	number := map[string]string{}
 	for i, l := range lines {

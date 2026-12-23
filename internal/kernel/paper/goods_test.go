@@ -61,6 +61,33 @@ Label | 已含在价格中 | 0.00 | 0.00 | 0.00`,
 	}
 }
 
+// A line has its place by its ID, counted as a person counts, whatever order the lines are given in; what is
+// given stays as it was.
+func TestGoodsInTheOrderOfTheirLines(t *testing.T) {
+	given := []string{"L10", "L2", "L1", "L01", "M", "L2.b", "L2.a", "", "L99999999999999999999999", "L3"}
+	lines := make([]Line, len(given))
+	for i, id := range given {
+		lines[i] = Line{ID: id, Code: "<" + id + ">", Quantity: "1", UnitPrice: "1", Sums: Sums{Net: "1", Tax: "0", Payable: "1"}}
+	}
+	got, err := Goods(En, kernel.MustCurrency("USD", 2), lines, []Charge{{Name: "Packing", Included: true, LineID: "L10", Sums: Sums{Net: "0", Tax: "0", Payable: "0"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, row := range got[2 : 2+len(given)] {
+		order = append(order, strings.Split(row, " | ")[1])
+	}
+	if s := strings.Join(order, ""); s != "<><L01><L1><L2><L2.a><L2.b><L3><L10><L99999999999999999999999><M>" {
+		t.Error(s)
+	}
+	if last := got[len(got)-1]; last != "Packing | included in line 8 | 0.00" {
+		t.Error(last)
+	}
+	if lines[0].ID != "L10" || lines[9].ID != "L3" {
+		t.Error("the lines that were given are put in another order")
+	}
+}
+
 func TestTotals(t *testing.T) {
 	s := Sums{Net: "9780000", Tax: "0", Payable: "9780000"}
 	en, err := Totals(En, kernel.MustCurrency("KWD", 3), s)

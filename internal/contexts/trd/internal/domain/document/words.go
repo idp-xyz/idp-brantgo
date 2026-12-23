@@ -1,7 +1,6 @@
 package document
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 
@@ -176,7 +175,6 @@ func words(c quote.Commercial, t Template, f Facts, s sheet) (map[string][]strin
 		lines[i] = paper.Line{ID: l.LineID, Code: l.Sku.SkuID, Name: f.Items[l.Sku].Name, Quantity: l.Quantity, Unit: l.Unit.ID, UnitPrice: l.UnitPrice,
 			PriceBasis: l.PriceBasisQuantity, Discount: l.DiscountRatio, Sums: Sums(lineAmounts[l.LineID])}
 	}
-	slices.SortStableFunc(lines, func(a, b paper.Line) int { return strings.Compare(a.ID, b.ID) })
 	charges := make([]paper.Charge, len(d.Charges))
 	for i, x := range d.Charges {
 		at := "/data/charges/" + strconv.Itoa(i) + "/fee_category_ref"
