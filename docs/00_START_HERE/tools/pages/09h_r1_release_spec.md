@@ -4,21 +4,21 @@ title: IDP Brant R1 公开支持矩阵、授权、部署组合与服务边界 V0
 short: R1 发布规格与 G5 材料 V0.1
 kicker: IDP BRANT / 09 IMPLEMENTATION PLAN / R1 RELEASE SPECIFICATION · G5 PACKAGE
 doc_title: R1 公开支持矩阵、授权、部署组合与服务边界 V0.1
-doc_desc: 面向 G5 商业发布门禁的四项公开规格材料 · 2026-11-24 初版（代码 8066e1c），2026-12-23 按代码 084e22f 修订 · 严格区分已验证事实、未达标实测与待签核条件 · BIP 已永久退出
-meta: 版本=V0.1 Candidate（第 2 次修订）; 日期=2026-12-23; 代码基线=main 084e22f; 门禁结论=G5 NO-GO（模拟）· S6-06 PARTIAL; 证据层级=E1 规格 ＋ E2 CI／本机实测
+doc_desc: 面向 G5 商业发布门禁的四项公开规格材料 · 2026-11-24 初版（代码 8066e1c），2026-12-23 按代码 6b891c3 修订 · 严格区分已验证事实、未达标实测与待签核条件 · BIP 已永久退出
+meta: 版本=V0.1 Candidate（第 2 次修订）; 日期=2026-12-23; 代码基线=main 6b891c3; 门禁结论=G5 NO-GO（模拟）· S6-06 PARTIAL; 证据层级=E1 规格 ＋ E2 CI／本机实测
 stage: 09 · 工程实施总体计划
 eyebrow: R1 RELEASE SPECIFICATION
 search: 搜索能力编号 F01–F29、CN-F、部署组合、岗位、端口、限制或 G5 项
 foot: R1 Release Specification V0.1 · revised 2026-12-23 · G5 NO-GO (Simulated)
 ---
-<span class="scope-badge">R1 RELEASE SPECIFICATION (CANDIDATE) · CODE 084e22f · G5 NO-GO（模拟） · BIP 已永久退出</span>
+<span class="scope-badge">R1 RELEASE SPECIFICATION (CANDIDATE) · CODE 6b891c3 · G5 NO-GO（模拟） · BIP 已永久退出</span>
 
 <h2>以可核验的代码事实、实测边界与明确排除项，完整定义 Brant R1 的公开支持范围</h2>
 
-<p class="lede">本文件面向产品基线 12.1 节与 WBS <code>S6-06</code> 定义的 <b>G5（R1 商业发布）</b>门槛，系统给出四项必需的公开规格材料：<b>公开支持矩阵</b>、<b>授权（运行时权限控制与发布授权边界）</b>、<b>部署组合</b>与<b>服务边界</b>。初版（2026-11-24）逐项核对过代码 <code>8066e1c</code> 与归档 <code>ece31a1</code>；2026-12-23 的修订按 <code>main</code> 的 <code>084e22f</code> 更新了支持矩阵、部署组合、参数、数字与缺口（GitHub Actions 推送运行 [51403405629](https://github.com/idp-xyz/idp-brantgo/actions/runs/51403405629)）；所有未达标的工程实测与缺席的商业发布条件均原样披露，不因发布本规格文件而改写任何门禁结论。</p>
+<p class="lede">本文件面向产品基线 12.1 节与 WBS <code>S6-06</code> 定义的 <b>G5（R1 商业发布）</b>门槛，系统给出四项必需的公开规格材料：<b>公开支持矩阵</b>、<b>授权（运行时权限控制与发布授权边界）</b>、<b>部署组合</b>与<b>服务边界</b>。初版（2026-11-24）逐项核对过代码 <code>8066e1c</code> 与归档 <code>ece31a1</code>；2026-12-23 的修订按 <code>main</code> 的 <code>6b891c3</code> 更新了支持矩阵、部署组合、参数、数字与缺口（GitHub Actions 推送运行 [51418736253](https://github.com/idp-xyz/idp-brantgo/actions/runs/51418736253)）；所有未达标的工程实测与缺席的商业发布条件均原样披露，不因发布本规格文件而改写任何门禁结论。</p>
 
 ::: cover
-- 代码与归档基线 | 产品代码 `084e22f`；初版的基线是 `8066e1c` 与档案 `ece31a1`；现场模型评测是 2026-11-23 的（`1264d61`），中继延迟 2026-12-22 重测；本文件不修改任何 Go 或 SQL 源码。
+- 代码与归档基线 | 产品代码 `6b891c3`；初版的基线是 `8066e1c` 与档案 `ece31a1`；现场模型评测是 2026-11-23 的（`1264d61`），中继延迟 2026-12-22 重测；本文件不修改任何 Go 或 SQL 源码。
 - 四项公开材料 | 第 01 章公开支持矩阵（F01—F29、CN-F01—CN-F08、CN-M01—06、S01—S06、Q01 与排除项）；第 02 章运行时授权与发布签核边界；第 03 章部署组合 D-01—D-04、参数、容量与恢复；第 04 章服务与信任边界。
 - 门禁与范围声明 | **G5 仍为模拟 NO-GO，S6-06 仍为 PARTIAL**。按 2026-11-23 负责人确认，**BIP 已永久退出产品选项，后续不再考虑接入**。本文件不是商业发布签核，也不替代真实客户、真实专业渠道或生产观测证据。
 :::
@@ -316,7 +316,7 @@ Brant 采用**单仓库、单 Go Module（`go.idp.xyz/idp-brant`）的模块化�
 
 ### 5.1 自动化回归与等价证据摘要
 
-- **最新主干远程 CI（`main` `084e22f`，2026-12-23）**：推送运行 [51403405629](https://github.com/idp-xyz/idp-brantgo/actions/runs/51403405629) 全部 17 项作业成功；全量集成 本机 3,466 项，0 失败，0 跳过（PostgreSQL 16.16），GitHub Actions 在合并前的提交上 34/34。门禁逐项见 [41_S7_S8_EVIDENCE](41_S7_S8_EVIDENCE/README.md)。
+- **最新主干远程 CI（`main` `6b891c3`，2026-12-23）**：推送运行 [51418736253](https://github.com/idp-xyz/idp-brantgo/actions/runs/51418736253) 全部 17 项作业成功；全量集成 本机 3,466 项（在 e6bbf0a 上跑，此后产品代码没有变），0 失败，0 跳过（PostgreSQL 16.16），GitHub Actions 在合并前的提交上 34/34。门禁逐项见 [41_S7_S8_EVIDENCE](41_S7_S8_EVIDENCE/README.md)。
 - **初版时的主干远程 CI（`main` `8066e1c`）**：推送运行 [45161081163](https://github.com/idp-xyz/idp-brantgo/actions/runs/45161081163) 全部 **16 项作业成功**（静态检查、bootstrap 1/6—6/6、bootstrap race 1/6—6/6、脚本化 Q01 70/70、负载冒烟与一致性尖刺、`brant-ci`）。三项后续合并提交未在本机再次合跑全量集成，以该次远程 CI 作为合并验证依据。
 - **档案与契约一致性（`ece31a1`）**：拉取请求 #13（`b328dc3`）32 项远程检查全部通过；`build_archive.py` 全部结构与交叉引用校验通过，当时的 Go 源码快照与 `1,369` 个 Go 文件逐字节一致；每一版档案都重新比一次。
 - **S6 端到端本机门禁（`9e2502a`）**：PostgreSQL 16 容器 `brant-pg16`（端口 55471）全量 795 项 bootstrap 集成测试 `SHARDS=4` 墙钟 8 分 04 秒全部通过（详情见 [15_S6_EVIDENCE](15_S6_EVIDENCE/README.md)）。

@@ -1,4 +1,4 @@
-# 拉取请求 #48—#69 的运行
+# 拉取请求 #48—#71 的运行
 
 时间都是 UTC，用 `gh` 查得。作业日志不复制进本目录。
 
@@ -26,5 +26,7 @@
 | [#67](https://github.com/idp-xyz/idp-brantgo/pull/67) | The papers a customer gets say what a customer reads; what waits for an inspector is a list | `883171cc` | 34／34 成功（[51333630413](https://github.com/idp-xyz/idp-brantgo/actions/runs/51333630413)、[51333645720](https://github.com/idp-xyz/idp-brantgo/actions/runs/51333645720)） | 2026-12-23T12:57:37Z，`1a49e263` | [51337855381](https://github.com/idp-xyz/idp-brantgo/actions/runs/51337855381)：第 1 次尝试 success，17／17 项作业 |
 | [#68](https://github.com/idp-xyz/idp-brantgo/pull/68) | Archive V1.39: S7 and S8 as far as software goes, and what is missing | `966ac14d` | 34／34 成功（[51353248686](https://github.com/idp-xyz/idp-brantgo/actions/runs/51353248686)、[51353271083](https://github.com/idp-xyz/idp-brantgo/actions/runs/51353271083)） | 2026-12-23T14:34:28Z，`c49dc71a` | [51357477146](https://github.com/idp-xyz/idp-brantgo/actions/runs/51357477146)：第 1 次尝试 success，17／17 项作业 |
 | [#69](https://github.com/idp-xyz/idp-brantgo/pull/69) | The purchase order as a document for its supplier; a claim and what settles it | `e6bbf0ad` | 34／34 成功（[51394607463](https://github.com/idp-xyz/idp-brantgo/actions/runs/51394607463)、[51394622264](https://github.com/idp-xyz/idp-brantgo/actions/runs/51394622264)） | 2026-12-23T18:11:15Z，`084e22fb` | [51403405629](https://github.com/idp-xyz/idp-brantgo/actions/runs/51403405629)：第 1 次尝试 success，17／17 项作业 |
+| [#70](https://github.com/idp-xyz/idp-brantgo/pull/70) | Archive V1.40: the purchase order on paper, a claim and what settles it, and a wider browser regression | `8987dfac` | 34／34 成功（[51407135698](https://github.com/idp-xyz/idp-brantgo/actions/runs/51407135698)、[51407155178](https://github.com/idp-xyz/idp-brantgo/actions/runs/51407155178)） | 2026-12-23T19:02:01Z，`2fba7bb1` | [51413703901](https://github.com/idp-xyz/idp-brantgo/actions/runs/51413703901)：第 1 次尝试 success，17／17 项作业 |
+| [#71](https://github.com/idp-xyz/idp-brantgo/pull/71) | A test of the runner's stop no longer depends on which goroutine runs first | `497c0e02` | 34／34 成功（[51413103216](https://github.com/idp-xyz/idp-brantgo/actions/runs/51413103216)、[51413117861](https://github.com/idp-xyz/idp-brantgo/actions/runs/51413117861)） | 2026-12-23T19:26:45Z，`6b891c33` | [51418736253](https://github.com/idp-xyz/idp-brantgo/actions/runs/51418736253)：第 1 次尝试 success，17／17 项作业 |
 
-合并提交的全长哈希在 `01_environment.json`。档案 V1.40 写入时没有推送，它自己没有远程运行。
+合并提交的全长哈希在 `01_environment.json`。档案 V1.41 写入时没有推送，它自己没有远程运行。

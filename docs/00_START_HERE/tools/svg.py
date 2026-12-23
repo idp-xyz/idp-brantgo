@@ -982,7 +982,7 @@ def pm_evidence_dashboard() -> str:
 
     # Left Panel: 5-Tier Verification Pyramid
     body.append(_box(28, 18, 464, 498, "#ffffff", "#c2d4d9", 10))
-    body.append(_text(46, 44, "五层可证伪验证金字塔（代码 084e22f，2026-12-23）", 12.2, NAVY, "700", "start"))
+    body.append(_text(46, 44, "五层可证伪验证金字塔（代码 6b891c3，2026-12-23）", 12.2, NAVY, "700", "start"))
     body.append(_text(46, 63, "下层自动化通过绝不替代上层生产与客户证据", 10.4, MUTED, "400", "start"))
 
     tiers = [
