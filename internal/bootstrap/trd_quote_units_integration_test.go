@@ -14,7 +14,7 @@ import (
 // A company whose quotation template prints minor units (quote-text/0.2.0) sends amounts a customer
 // can read once it publishes a revision of the template with quote-text/0.4.0: the quotes made with
 // that revision are printed in the currency's units, dated and valid to the second, and the document
-// sent before keeps its bytes. The two versions print the same frozen calculation.
+// sent before keeps its bytes. The versions print the same frozen calculation.
 func TestANewTemplateRevisionStatesAmountsInTheCurrencysUnits(t *testing.T) {
 	l := newLegalWorld(t)
 	formal := func(id string, layout polapi.ConfigRef) trdapi.FormalDocument {
@@ -63,6 +63,26 @@ func TestANewTemplateRevisionStatesAmountsInTheCurrencysUnits(t *testing.T) {
 	}
 	if after.Formal.RendererVersion != polapi.QuoteRendererVersion040 || strings.Contains(text, "96000") {
 		t.Errorf("%s:\n%s", after.Formal.RendererVersion, text)
+	}
+
+	// quote-text/0.6.0 prints the same calculation in the words a customer reads.
+	inWords := formal("quote.words", l.configure(l.author, l.reviewer, polapi.KindQuoteDocumentTemplate, "quote.legal",
+		l.rootVersion(polapi.KindQuoteDocumentTemplate, "quote.legal"), l.win.from, time.Time{},
+		polapi.ConfigData{QuoteDocumentTemplate: &polapi.QuoteDocumentTemplate{Name: "formal in a customer's words", Language: polapi.LanguageEn,
+			RendererVersion: polapi.QuoteRendererVersion060, Title: "Quotation", Sections: polapi.QuoteSectionsFor(polapi.QuoteRendererVersion060),
+			FooterNote: "合成测试，不构成要约"}}, true))
+	v = l.getQuote("quote.words").Revisions[0]
+	text = string(inWords.Content)
+	for _, want := range []string{
+		"\nNumber: " + inWords.Formal.Number + "\n", "\nDate: " + shanghaiDay(v.IssuedAt) + "\n", "\n\nGoods (amounts in USD):\nNo. | Item | Description | ",
+		" | 120 PCS | 8.00 | 960.00\n", "\nTotal: USD 960.00\n", "\n\nPayment terms:\n", "\n\nValid until: ", "\nGoverning law: ",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in\n%s", want, text)
+		}
+	}
+	if found := oursOnPaper.FindAllString(text, -1); len(found) > 0 || inWords.Formal.RendererVersion != polapi.QuoteRendererVersion060 {
+		t.Errorf("%s prints %q of ours:\n%s", inWords.Formal.RendererVersion, found, text)
 	}
 	if again, err := l.c.TRD.GetFormalDocument(l.author, "quote.minor", 1); err != nil || string(again.Content) != string(before.Content) {
 		t.Errorf("the document sent before changed: %v", err)
