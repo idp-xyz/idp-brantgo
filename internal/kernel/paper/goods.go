@@ -64,9 +64,12 @@ func goodsLayout(language string) goodsWords {
 	return goodsLayouts[En]
 }
 
-// byID orders lines by their IDs as a person counts: L2 before L10. Of two IDs that count the same (L01, L1) the text decides.
-func byID(a, b Line) int {
-	x, y := a.ID, b.ID
+// byID orders lines by their IDs as countIDs does.
+func byID(a, b Line) int { return countIDs(a.ID, b.ID) }
+
+// countIDs orders IDs as a person counts: L2 before L10. Of two IDs that count the same (L01, L1) the text decides.
+func countIDs(a, b string) int {
+	x, y := a, b
 	for x != "" && y != "" {
 		n, m := digits(x), digits(y)
 		if n > 0 && m > 0 {
@@ -82,7 +85,7 @@ func byID(a, b Line) int {
 		}
 		x, y = x[1:], y[1:]
 	}
-	return cmp.Or(cmp.Compare(len(x), len(y)), strings.Compare(a.ID, b.ID))
+	return cmp.Or(cmp.Compare(len(x), len(y)), strings.Compare(a, b))
 }
 
 // digits is the length of the run of digits s begins with.
