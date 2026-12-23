@@ -304,15 +304,15 @@ type QualityBinding struct {
 	ValidUntil time.Time `json:"valid_until"`
 }
 
-// PaymentBinding is the payment condition a release saw for its scope (PaymentConditionRef):
+// PaymentBinding is the payment condition a release saw for its scope (PaymentConditionRef), Reason STL's for a blocked one:
 // amounts in minor units of Currency, the first unpaid stage when blocked, and the exception that
 // covered it. Where a stage is paid by letter of credit or against documents (S8-01), SecuredMinor is
 // what of RequiredMinor is not applied and stands on them, and LetterOfCreditIDs and PresentationIDs
 // name STL's letters of credit and presentations the answer rests on; absent otherwise.
 type PaymentBinding struct {
 	Scope             string   `json:"scope" enum:"shipment,documents"`
-	Status            string   `json:"status"`
-	Reason            string   `json:"reason"`
+	Status            string   `json:"status" enum:"satisfied,blocked"`
+	Reason            string   `json:"reason" enum:"no_account,revision_mismatch,stage_unpaid,letter_of_credit_missing,letter_of_credit_not_accepted,letter_of_credit_late,letter_of_credit_insufficient,presentation_missing,presentation_late,presentation_refused,discrepancy_open"`
 	OrderRevision     int64    `json:"order_revision"`
 	OrderHash         string   `json:"order_hash"`
 	Currency          string   `json:"currency"`

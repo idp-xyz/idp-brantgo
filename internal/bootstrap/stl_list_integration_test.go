@@ -504,7 +504,7 @@ func TestReceivableAndPayableListsFollowTheReadsByID(t *testing.T) {
 		for i, x := range e.Installments {
 			y := v.Installments[i]
 			if x.Seq != y.Seq || x.StageID != y.StageID || x.Trigger != y.Trigger || x.Days != y.Days || x.ReleaseControl != y.ReleaseControl ||
-				x.AmountMinor != y.AmountMinor || !x.DueAt.Equal(y.DueAt) || x.DueAt.IsZero() {
+				x.Instrument != y.Instrument || x.AmountMinor != y.AmountMinor || !x.DueAt.Equal(y.DueAt) || x.DueAt.IsZero() {
 				t.Errorf("%s: the installment %+v is not what the read by ID shows: %+v", e.StatementID, x, y)
 			}
 		}

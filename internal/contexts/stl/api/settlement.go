@@ -176,14 +176,16 @@ type StatementLineView struct {
 }
 
 // InstallmentView is an installment of a receivable or payable now: the payment stage it is due for
-// (none beyond the plan and for a payable), the amount, what stands applied and is open, the due
-// instant, and how many whole days it is overdue (-1: not overdue).
+// (none beyond the plan and for a payable) and what the customer pays that by (Instrument, absent for a
+// remittance), the amount, what stands applied and is open, the due instant, and how many whole days it
+// is overdue (-1: not overdue).
 type InstallmentView struct {
 	Seq            int
 	StageID        string
 	Trigger        string `enum:"order_confirmed,before_shipment,after_shipment,after_invoice"`
 	Days           int
 	ReleaseControl string `enum:"documents"`
+	Instrument     string `enum:"letter_of_credit,documents_against_payment,documents_against_acceptance"`
 	AmountMinor    string
 	AppliedMinor   string
 	OpenMinor      string

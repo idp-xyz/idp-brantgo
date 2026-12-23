@@ -142,6 +142,7 @@ const (
 // The closed values of a letter of credit's members and filters.
 var (
 	LetterStatuses     = []string{LetterReceived, LetterAccepted, LetterClosed}
+	LetterAmendments   = []string{"requested", "received"}
 	letterForms        = []string{"irrevocable", "irrevocable_confirmed"}
 	letterAvailability = []string{"sight_payment", "negotiation", "acceptance", "deferred_payment"}
 	tenorBases         = []string{"sight", "shipment_date", "invoice_date"}
@@ -566,14 +567,18 @@ func (c CloseLetterOfCredit) Validate() error {
 // LetterListQuery asks for a page of the letters of credit the caller sees, the last changed first. Status is a state;
 // CustomerID narrows to those of an applicant, OrderID to those that cover an order. ExpiresBefore and LatestShipmentBefore
 // (YYYY-MM-DD, excluded) keep those whose terms — the accepted ones, or as received while none are — expire, or have their
-// latest shipment, before the day. Search keeps those whose ID or number contains the text, whatever its case. After and Limit
-// page as on every list.
+// latest shipment, before the day; terms that state no latest shipment date count by their expiry. Amendment keeps those that
+// are not closed whose Amendment it is. Waiting keeps those that wait for us: an amendment that came to be accepted or refused,
+// or the terms as received to be reviewed and accepted while no amendment of them is asked for. Search keeps those whose ID or
+// number contains the text, whatever its case. After and Limit page as on every list.
 type LetterListQuery struct {
 	Status               string
 	CustomerID           string
 	OrderID              string
 	ExpiresBefore        string
 	LatestShipmentBefore string
+	Amendment            string
+	Waiting              bool
 	Search               string
 	After                string
 	Limit                int
@@ -585,15 +590,18 @@ func (q LetterListQuery) Validate() error {
 	return kernel.CheckList(q.After, q.Limit, kernel.Filter(q.Status, "/status", kernel.OneOf(LetterStatuses...)),
 		kernel.Filter(q.CustomerID, "/customer_id", kernel.ValidIdentifier), kernel.Filter(q.OrderID, "/order_id", kernel.ValidIdentifier),
 		kernel.Filter(q.ExpiresBefore, "/expires_before", date), kernel.Filter(q.LatestShipmentBefore, "/latest_shipment_before", date),
-		kernel.Filter(q.Search, "/q", kernel.ValidSearchText))
+		kernel.Filter(q.Amendment, "/amendment", kernel.OneOf(LetterAmendments...)), kernel.Filter(q.Search, "/q", kernel.ValidSearchText))
 }
 
 // LetterSummary is a letter of credit in a list. Revision is the revision of its terms that count: the accepted one, or the
 // one that waits while none is accepted; Number to PresentationDays are that revision's. PresentationDays are the days in
 // force, PresentationDaysStated whether the letter of credit states them. Amendment is requested while an amendment we asked
-// for has not come and received while one waits for our decision. DrawnMinor is what the presentations that stand under it
-// draw. OpenMustAmend counts the open findings that have to be amended. OrderChanged says that an order it covers has moved
-// to another revision since the last review: review it again.
+// for has not come and received while one waits for our decision. WaitingRevision is the revision we neither accepted nor
+// refused, the terms as received or an amendment, absent while there is none, and WaitingReviewed whether a review compared it
+// with the orders. DrawnMinor is what the presentations that stand under it draw, RemainingMinor what that leaves of its amount
+// and DrawableMinor what may still be drawn with the plus tolerance: never less than 0, and absent once it is closed.
+// OpenMustAmend counts the open findings that have to be amended. OrderChanged says that an order it covers has moved to another
+// revision since the last review: review it again.
 type LetterSummary struct {
 	LetterOfCreditID       string
 	Status                 string `enum:"received,accepted,closed"`
@@ -606,12 +614,16 @@ type LetterSummary struct {
 	MinorUnits             int
 	AmountMinor            string
 	DrawnMinor             string
+	RemainingMinor         string
+	DrawableMinor          string
 	LatestShipmentOn       string
 	ExpiresOn              string
 	PresentationDays       int
 	PresentationDaysStated bool
 	OrderIDs               []string
 	Amendment              string `enum:"requested,received"`
+	WaitingRevision        int
+	WaitingReviewed        bool
 	OpenMustAmend          int
 	OrderChanged           bool
 	Outcome                string `enum:"used_up,expired,cancelled"`

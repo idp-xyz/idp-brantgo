@@ -172,16 +172,16 @@ func completeStatement(ctx context.Context, exec bentopg.Executor, sc kernel.Sco
 	if err != nil {
 		return err
 	}
-	rows, err = exec.Query(ctx, `SELECT seq, coalesce(order_id, ''), coalesce(order_revision, 0), coalesce(stage_id, ''),
-		coalesce(stage_trigger, ''), coalesce(days, 0), coalesce(release_control, ''), amount_minor::text, due_at FROM brant_stl.settlement_installment
-		WHERE tenant_id = $1 AND company_id = $2 AND statement_id = $3 ORDER BY seq`, t, c, s.ID)
+	rows, err = exec.Query(ctx, `SELECT i.seq, coalesce(i.order_id, ''), coalesce(i.order_revision, 0), coalesce(i.stage_id, ''),
+		coalesce(i.stage_trigger, ''), coalesce(i.days, 0), coalesce(i.release_control, ''), `+installmentInstrument+`, i.amount_minor::text, i.due_at
+		FROM brant_stl.settlement_installment i WHERE i.tenant_id = $1 AND i.company_id = $2 AND i.statement_id = $3 ORDER BY i.seq`, t, c, s.ID)
 	if err != nil {
 		return err
 	}
 	s.Installments, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (settlement.Installment, error) {
 		var i settlement.Installment
 		var a string
-		if err := row.Scan(&i.Seq, &i.OrderID, &i.OrderRevision, &i.StageID, &i.Trigger, &i.Days, &i.ReleaseControl, &a, &i.DueAt); err != nil {
+		if err := row.Scan(&i.Seq, &i.OrderID, &i.OrderRevision, &i.StageID, &i.Trigger, &i.Days, &i.ReleaseControl, &i.Instrument, &a, &i.DueAt); err != nil {
 			return i, err
 		}
 		i.DueAt = kernel.Instant(i.DueAt)
@@ -191,6 +191,11 @@ func completeStatement(ctx context.Context, exec bentopg.Executor, sc kernel.Sco
 	})
 	return err
 }
+
+// installmentInstrument is what the customer pays the stage of installment i by, as the order account's revision states it: ”
+// for a remittance and for an installment without a stage.
+const installmentInstrument = `coalesce((SELECT g.instrument FROM brant_stl.order_account_stage g WHERE g.tenant_id = i.tenant_id
+		AND g.company_id = i.company_id AND g.order_id = i.order_id AND g.order_revision = i.order_revision AND g.stage_id = i.stage_id), '')`
 
 // stored parses a quantity PostgreSQL rendered from numeric(24,6).
 func stored(s string) (kernel.Decimal, error) { return kernel.ParseDecimal(s, kernel.QuantityFormat) }

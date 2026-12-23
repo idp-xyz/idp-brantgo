@@ -41,7 +41,7 @@ func installmentViews(st *settlement.Statement, applied map[int]kernel.Money, no
 		if st.Status != settlement.StatusConfirmed {
 			open = zeroIn(st.Currency()) // C8: nothing is due on a reversed statement
 		}
-		v := api.InstallmentView{Seq: i.Seq, StageID: i.StageID, Trigger: i.Trigger, Days: i.Days, ReleaseControl: i.ReleaseControl,
+		v := api.InstallmentView{Seq: i.Seq, StageID: i.StageID, Trigger: i.Trigger, Days: i.Days, ReleaseControl: i.ReleaseControl, Instrument: i.Instrument,
 			AmountMinor: i.Amount.MinorString(), AppliedMinor: a.MinorString(), OpenMinor: open.MinorString(), DueAt: i.DueAt, OverdueDays: -1}
 		if open.Sign() > 0 {
 			v.OverdueDays = overdueDays(i.DueAt, now)

@@ -62310,6 +62310,19 @@
                                 "type": "string"
                               },
                               "reason": {
+                                "enum": [
+                                  "no_account",
+                                  "revision_mismatch",
+                                  "stage_unpaid",
+                                  "letter_of_credit_missing",
+                                  "letter_of_credit_not_accepted",
+                                  "letter_of_credit_late",
+                                  "letter_of_credit_insufficient",
+                                  "presentation_missing",
+                                  "presentation_late",
+                                  "presentation_refused",
+                                  "discrepancy_open"
+                                ],
                                 "minLength": 1,
                                 "type": "string"
                               },
@@ -62685,6 +62698,19 @@
                                     "type": "array"
                                   },
                                   "reason": {
+                                    "enum": [
+                                      "no_account",
+                                      "revision_mismatch",
+                                      "stage_unpaid",
+                                      "letter_of_credit_missing",
+                                      "letter_of_credit_not_accepted",
+                                      "letter_of_credit_late",
+                                      "letter_of_credit_insufficient",
+                                      "presentation_missing",
+                                      "presentation_late",
+                                      "presentation_refused",
+                                      "discrepancy_open"
+                                    ],
                                     "minLength": 1,
                                     "type": "string"
                                   },
@@ -62713,6 +62739,10 @@
                                     "type": "string"
                                   },
                                   "status": {
+                                    "enum": [
+                                      "satisfied",
+                                      "blocked"
+                                    ],
                                     "minLength": 1,
                                     "type": "string"
                                   }
@@ -64655,6 +64685,10 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "document_kind": {
                             "enum": [
                               "commercial_invoice",
@@ -64713,7 +64747,14 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "minor_units": {
+                            "type": "integer"
+                          },
                           "number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "payable_minor": {
                             "minLength": 1,
                             "type": "string"
                           },
@@ -65329,6 +65370,10 @@
                           "minLength": 1,
                           "type": "string"
                         },
+                        "currency": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
                         "document_kind": {
                           "enum": [
                             "commercial_invoice",
@@ -65375,7 +65420,14 @@
                           "minLength": 1,
                           "type": "string"
                         },
+                        "minor_units": {
+                          "type": "integer"
+                        },
                         "number": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "payable_minor": {
                           "minLength": 1,
                           "type": "string"
                         },
@@ -71168,6 +71220,19 @@
                                           "type": "array"
                                         },
                                         "reason": {
+                                          "enum": [
+                                            "no_account",
+                                            "revision_mismatch",
+                                            "stage_unpaid",
+                                            "letter_of_credit_missing",
+                                            "letter_of_credit_not_accepted",
+                                            "letter_of_credit_late",
+                                            "letter_of_credit_insufficient",
+                                            "presentation_missing",
+                                            "presentation_late",
+                                            "presentation_refused",
+                                            "discrepancy_open"
+                                          ],
                                           "minLength": 1,
                                           "type": "string"
                                         },
@@ -71196,6 +71261,10 @@
                                           "type": "string"
                                         },
                                         "status": {
+                                          "enum": [
+                                            "satisfied",
+                                            "blocked"
+                                          ],
                                           "minLength": 1,
                                           "type": "string"
                                         }
@@ -144323,6 +144392,19 @@
           },
           {
             "in": "query",
+            "name": "amendment",
+            "required": false,
+            "schema": {
+              "enum": [
+                "requested",
+                "received"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "expires_before",
             "required": false,
             "schema": {
@@ -144347,6 +144429,17 @@
             "required": false,
             "schema": {
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "waiting",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true"
+              ],
               "type": "string"
             }
           },
@@ -144400,6 +144493,10 @@
                             "type": "string"
                           },
                           "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "drawable_minor": {
                             "minLength": 1,
                             "type": "string"
                           },
@@ -144491,6 +144588,10 @@
                             },
                             "type": "object"
                           },
+                          "remaining_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "revision": {
                             "type": "integer"
                           },
@@ -144508,6 +144609,12 @@
                             "type": "string"
                           },
                           "version": {
+                            "type": "integer"
+                          },
+                          "waiting_reviewed": {
+                            "type": "boolean"
+                          },
+                          "waiting_revision": {
                             "type": "integer"
                           }
                         },
@@ -144573,7 +144680,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the letters of credit the caller sees — those whose recorder is within the caller's data scope, and those of which the caller sees the account of every order they cover — the last changed first: each with its state (received, accepted, closed), version, the terms that count (the accepted ones, or as received while none are: number, applicant, issuing bank, amount, latest shipment and expiry, the days for presenting documents and whether the letter of credit states them), what was drawn under it, whether an amendment is requested or waits for our decision, how many open findings have to be amended and whether an order it covers has changed since its last review. status, customer_id (the applicant) and order_id narrow, expires_before and latest_shipment_before (dates, excluded) keep those that expire or have their latest shipment before the day, q those whose ID or number contains the text (?status=, ?customer_id=, ?order_id=, ?expires_before=, ?latest_shipment_before=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the letters of credit the caller sees — those whose recorder is within the caller's data scope, and those of which the caller sees the account of every order they cover — the last changed first: each with its state (received, accepted, closed), version, the terms that count (the accepted ones, or as received while none are: number, applicant, issuing bank, amount, latest shipment and expiry, the days for presenting documents and whether the letter of credit states them), what was drawn under it, what that leaves of its amount (remaining_minor) and what may still be drawn with the plus tolerance (drawable_minor), whether an amendment is requested or waits for our decision, the revision we neither accepted nor refused (waiting_revision) and whether it was reviewed (waiting_reviewed), how many open findings have to be amended and whether an order it covers has changed since its last review. status, customer_id (the applicant), order_id and amendment narrow, waiting keeps those that wait for us: an amendment that came, or the terms as received while no amendment of them is asked for, expires_before and latest_shipment_before (dates, excluded) those that expire or have their latest shipment before the day — by the expiry where the terms state no latest shipment date —, q those whose ID or number contains the text (?status=, ?customer_id=, ?order_id=, ?amendment=, ?waiting=true, ?expires_before=, ?latest_shipment_before=, ?q=, ?after=, ?limit=)",
         "tags": [
           "stl"
         ]
@@ -144657,6 +144764,10 @@
                       "type": "object"
                     },
                     "currency": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "drawable_minor": {
                       "minLength": 1,
                       "type": "string"
                     },
@@ -144992,6 +145103,10 @@
                         }
                       },
                       "type": "object"
+                    },
+                    "remaining_minor": {
+                      "minLength": 1,
+                      "type": "string"
                     },
                     "requests": {
                       "items": {
@@ -145486,6 +145601,12 @@
                       "type": "string"
                     },
                     "version": {
+                      "type": "integer"
+                    },
+                    "waiting_reviewed": {
+                      "type": "boolean"
+                    },
+                    "waiting_revision": {
                       "type": "integer"
                     }
                   },
@@ -146154,6 +146275,15 @@
                                       "type": "integer"
                                     },
                                     "due_at": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "instrument": {
+                                      "enum": [
+                                        "letter_of_credit",
+                                        "documents_against_payment",
+                                        "documents_against_acceptance"
+                                      ],
                                       "minLength": 1,
                                       "type": "string"
                                     },
@@ -147391,6 +147521,15 @@
                                 "type": "integer"
                               },
                               "due_at": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "instrument": {
+                                "enum": [
+                                  "letter_of_credit",
+                                  "documents_against_payment",
+                                  "documents_against_acceptance"
+                                ],
                                 "minLength": 1,
                                 "type": "string"
                               },
@@ -148684,6 +148823,19 @@
                             "type": "array"
                           },
                           "reason": {
+                            "enum": [
+                              "no_account",
+                              "revision_mismatch",
+                              "stage_unpaid",
+                              "letter_of_credit_missing",
+                              "letter_of_credit_not_accepted",
+                              "letter_of_credit_late",
+                              "letter_of_credit_insufficient",
+                              "presentation_missing",
+                              "presentation_late",
+                              "presentation_refused",
+                              "discrepancy_open"
+                            ],
                             "minLength": 1,
                             "type": "string"
                           },
@@ -151642,6 +151794,15 @@
                                   "minLength": 1,
                                   "type": "string"
                                 },
+                                "instrument": {
+                                  "enum": [
+                                    "letter_of_credit",
+                                    "documents_against_payment",
+                                    "documents_against_acceptance"
+                                  ],
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
                                 "open_minor": {
                                   "minLength": 1,
                                   "type": "string"
@@ -152080,6 +152241,15 @@
                                   "type": "integer"
                                 },
                                 "due_at": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "instrument": {
+                                  "enum": [
+                                    "letter_of_credit",
+                                    "documents_against_payment",
+                                    "documents_against_acceptance"
+                                  ],
                                   "minLength": 1,
                                   "type": "string"
                                 },
@@ -153372,6 +153542,15 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "instrument": {
+                            "enum": [
+                              "letter_of_credit",
+                              "documents_against_payment",
+                              "documents_against_acceptance"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "open_minor": {
                             "minLength": 1,
                             "type": "string"
@@ -154033,7 +154212,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the presentations of documents the caller sees — those whose preparer is within the caller's data scope, and those of which the caller sees the order's account — the last changed first: each with its state (prepared, presented, honoured, accepted, deferred, refused, cancelled), version, instrument (letter_of_credit, documents_against_payment, documents_against_acceptance), letter of credit, order, shipment, the amount it draws, the last day to present (a calendar day: UCP 600 article 29 is not applied), when it was presented and the bank's reference, when an accepted draft or a deferred payment falls due, and how many of its discrepancies are open. status, order_id, shipment_id and letter_of_credit_id narrow, last_day_before (a date, excluded) keeps the prepared ones that have to be presented before the day, discrepancy=open those with one that is not settled, q those whose ID or bank reference contains the text (?status=, ?order_id=, ?shipment_id=, ?letter_of_credit_id=, ?last_day_before=, ?discrepancy=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the presentations of documents the caller sees — those whose preparer is within the caller's data scope, and those of which the caller sees the order's account — the last changed first: each with its state (prepared, presented, honoured, accepted, deferred, refused, cancelled), version, instrument (letter_of_credit, documents_against_payment, documents_against_acceptance), letter of credit, order, shipment, the amount it draws, the last day to present (a calendar day: UCP 600 article 29 is not applied), when it was presented and the bank's reference, when an accepted draft or a deferred payment falls due, and how many of its discrepancies are open. status, order_id, shipment_id and letter_of_credit_id narrow, last_day_before (a date, excluded) keeps the prepared ones that have to be presented before the day, discrepancy=open those that stand, neither refused nor cancelled, with one that is not settled, q those whose ID or bank reference contains the text (?status=, ?order_id=, ?shipment_id=, ?letter_of_credit_id=, ?last_day_before=, ?discrepancy=, ?q=, ?after=, ?limit=)",
         "tags": [
           "stl"
         ]
@@ -154108,6 +154287,7 @@
                           "code": {
                             "enum": [
                               "drawing_below_invoice",
+                              "drawing_beyond_stages",
                               "document_wording",
                               "goods",
                               "condition",
@@ -154764,7 +154944,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A presentation of a shipment's documents under a letter of credit or as a collection: what the list states, the revision of the terms it was prepared under, the bill of lading's on-board date and the days it counts from, its documents (a version the shipment's document set issued, with the version issued now, or an EVD source), its discrepancies with who raised each and how it was settled, checks (what data cannot prove, for a person to compare: never said to comply), the bank's answers, its undertaking, and the order's payment stages it is to be paid under with what is applied to them. A presentation moves no money: what the bank pays is a fund record applied to the stage or the receivable. Notices: bank_holidays_not_applied under a letter of credit, as its own read states it; a collection has no last day. NOT VERIFIED: no bank and no expert on UCP 600 or URC 522 has checked these rules",
+        "summary": "A presentation of a shipment's documents under a letter of credit or as a collection: what the list states, the revision of the terms it was prepared under, the bill of lading's on-board date and the days it counts from, its documents (a version the shipment's document set issued, with the version issued now, or an EVD source), its discrepancies with who raised each and how it was settled, checks (what data cannot prove, for a person to compare, and a drawing that is less or more than the order's payment stages leave for it: never said to comply), the bank's answers, its undertaking, and the order's payment stages it is to be paid under with what is applied to them. A presentation moves no money: what the bank pays is a fund record applied to the stage or the receivable. Notices: bank_holidays_not_applied under a letter of credit, as its own read states it; a collection has no last day. NOT VERIFIED: no bank and no expert on UCP 600 or URC 522 has checked these rules",
         "tags": [
           "stl"
         ]
@@ -155128,6 +155308,15 @@
                                   "type": "integer"
                                 },
                                 "due_at": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "instrument": {
+                                  "enum": [
+                                    "letter_of_credit",
+                                    "documents_against_payment",
+                                    "documents_against_acceptance"
+                                  ],
                                   "minLength": 1,
                                   "type": "string"
                                 },
@@ -155499,6 +155688,15 @@
                             "type": "integer"
                           },
                           "due_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "instrument": {
+                            "enum": [
+                              "letter_of_credit",
+                              "documents_against_payment",
+                              "documents_against_acceptance"
+                            ],
                             "minLength": 1,
                             "type": "string"
                           },
@@ -156669,6 +156867,15 @@
                             "type": "integer"
                           },
                           "due_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "instrument": {
+                            "enum": [
+                              "letter_of_credit",
+                              "documents_against_payment",
+                              "documents_against_acceptance"
+                            ],
                             "minLength": 1,
                             "type": "string"
                           },
@@ -193102,11 +193309,48 @@
                                       "minLength": 1,
                                       "type": "string"
                                     },
+                                    "day_basis": {
+                                      "enum": [
+                                        "calendar",
+                                        "working"
+                                      ],
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "days": {
+                                      "type": "integer"
+                                    },
+                                    "instrument": {
+                                      "enum": [
+                                        "letter_of_credit",
+                                        "documents_against_payment",
+                                        "documents_against_acceptance"
+                                      ],
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
                                     "percent": {
                                       "minLength": 1,
                                       "type": "string"
                                     },
+                                    "release_control": {
+                                      "enum": [
+                                        "documents"
+                                      ],
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
                                     "stage_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "trigger": {
+                                      "enum": [
+                                        "order_confirmed",
+                                        "before_shipment",
+                                        "after_shipment",
+                                        "after_invoice"
+                                      ],
                                       "minLength": 1,
                                       "type": "string"
                                     }

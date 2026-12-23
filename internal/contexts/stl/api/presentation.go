@@ -49,7 +49,9 @@ import (
 // amount and plus tolerance), partial_shipment (a second drawing where they are prohibited), shipped_late, port_of_loading,
 // port_of_discharge and presented_late. A person's is other, a bank's bank. What data cannot prove is listed in Checks, for a
 // person to judge, and is never said to comply. Checks also names a drawing below what the invoice asks beyond the order's
-// other payment stages (drawing_below_invoice, for a collection too): no bank objects to it, and the rest stays unpaid.
+// other payment stages (drawing_below_invoice, for a collection too): no bank objects to it, and the rest stays unpaid; and one
+// beyond both that and what the order's stages paid by the instrument leave after its presentations before this one
+// (drawing_beyond_stages): a letter of credit may have room for more than the customer owes under it.
 //
 // PaymentConditionGuard v2 (payment.go) blocks the release of a shipment's documents while a discrepancy of its presentation
 // is open, and once the last day has passed while the documents are still with us, unless presenting late was accepted. The
@@ -444,7 +446,7 @@ func (c CancelPresentation) Validate() error {
 // PresentationListQuery asks for a page of the presentations the caller sees, the last changed first. Status is a state;
 // OrderID, ShipmentID and LetterOfCreditID narrow to those of one order, shipment or letter of credit. LastDayBefore
 // (YYYY-MM-DD, excluded) keeps those that have to be presented before the day and are only prepared. Discrepancy is open for
-// those with one that is not settled. Search keeps those whose ID or bank reference contains the text, whatever its case.
+// those that stand, neither refused nor cancelled, with one that is not settled. Search keeps those whose ID or bank reference contains the text, whatever its case.
 // After and Limit page as on every list.
 type PresentationListQuery struct {
 	Status           string
@@ -540,7 +542,7 @@ type DiscrepancyView struct {
 // PresentationCheck is something data do not prove, for a person to compare: Code says what, Text what the letter of credit
 // or the invoice states.
 type PresentationCheck struct {
-	Code string `enum:"drawing_below_invoice,document_wording,goods,condition,transhipment,port_of_loading,port_of_discharge,on_board_date,drawing_short"`
+	Code string `enum:"drawing_below_invoice,drawing_beyond_stages,document_wording,goods,condition,transhipment,port_of_loading,port_of_discharge,on_board_date,drawing_short"`
 	Text string
 }
 

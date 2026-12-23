@@ -280,6 +280,10 @@ func TestShipmentDocumentsReconcileBeforeIssueBT12(t *testing.T) {
 		t.Fatalf("PL %+v %v", pl, err)
 	}
 	v := w.set("docs.1")
+	// The commercial invoice states what it asks in all; a packing list asks nothing.
+	if ci, pl := v.Documents[0], v.Documents[1]; ci.Currency != "USD" || ci.MinorUnits != 2 || ci.PayableMinor != "40000" || pl.Currency+pl.PayableMinor != "" {
+		t.Errorf("the invoice asks %s %s, the packing list %q %q", ci.Currency, ci.PayableMinor, pl.Currency, pl.PayableMinor)
+	}
 	if v.Reconciliation.State != fulapi.Unreconciled {
 		t.Fatalf("reconciliation %+v", v.Reconciliation)
 	}

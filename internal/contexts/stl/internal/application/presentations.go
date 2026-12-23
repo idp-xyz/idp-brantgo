@@ -197,21 +197,23 @@ func drawingBasis(ctx context.Context, exec bentopg.Executor, p *pr.Presentation
 		return b, err
 	}
 	b.Terms, b.Drawn, b.Drawings = &l.Revisions[p.LetterRevision-1].Terms, drawn.Total, drawn.Count
-	b.Elsewhere, err = paidOtherwise(a, p.Instrument)
+	b.Elsewhere, _, err = stagesPaid(a, p.Instrument)
 	return b, err
 }
 
-// paidOtherwise is what the payment stages of a that are not paid by instrument come to.
-func paidOtherwise(a *oa.Account, instrument string) (sum kernel.Money, err error) {
-	sum = zeroIn(a.Currency())
+// stagesPaid is what the payment stages of a come to that are paid otherwise than by instrument, and what those paid by it.
+func stagesPaid(a *oa.Account, instrument string) (otherwise, by kernel.Money, err error) {
+	otherwise, by = zeroIn(a.Currency()), zeroIn(a.Currency())
 	for _, s := range a.Stages {
-		if s.Instrument != instrument {
-			if sum, err = sum.Add(s.Amount); err != nil {
-				return sum, err
-			}
+		sum := &otherwise
+		if s.Instrument == instrument {
+			sum = &by
+		}
+		if *sum, err = sum.Add(s.Amount); err != nil {
+			return otherwise, by, err
 		}
 	}
-	return sum, nil
+	return otherwise, by, nil
 }
 
 // presentationOutcome is what a command made of p, with its event and the event's own fields.

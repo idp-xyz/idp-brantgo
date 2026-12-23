@@ -165,9 +165,9 @@ func ListStatements(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 
 // InstallmentListRow is an installment of a listed statement as stored.
 type InstallmentListRow struct {
-	Seq, Days                                int
-	StageID, Trigger, ReleaseControl, Amount string
-	DueAt                                    time.Time
+	Seq, Days                                            int
+	StageID, Trigger, ReleaseControl, Instrument, Amount string
+	DueAt                                                time.Time
 }
 
 // ListInstallments returns the installments of the statements ids name, by statement, each in the order of its
@@ -178,9 +178,9 @@ func ListInstallments(ctx context.Context, exec bentopg.Executor, scope kernel.S
 		return out, nil
 	}
 	t, c := ts(scope)
-	rows, err := exec.Query(ctx, `SELECT statement_id, seq, coalesce(stage_id, ''), coalesce(stage_trigger, ''), coalesce(days, 0),
-		coalesce(release_control, ''), amount_minor::text, due_at FROM brant_stl.settlement_installment
-		WHERE tenant_id = $1 AND company_id = $2 AND statement_id = ANY($3) ORDER BY statement_id, seq`, t, c, ids)
+	rows, err := exec.Query(ctx, `SELECT i.statement_id, i.seq, coalesce(i.stage_id, ''), coalesce(i.stage_trigger, ''), coalesce(i.days, 0),
+		coalesce(i.release_control, ''), `+installmentInstrument+`, i.amount_minor::text, i.due_at FROM brant_stl.settlement_installment i
+		WHERE i.tenant_id = $1 AND i.company_id = $2 AND i.statement_id = ANY($3) ORDER BY i.statement_id, i.seq`, t, c, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +188,7 @@ func ListInstallments(ctx context.Context, exec bentopg.Executor, scope kernel.S
 	for rows.Next() {
 		var id string
 		var r InstallmentListRow
-		if err = rows.Scan(&id, &r.Seq, &r.StageID, &r.Trigger, &r.Days, &r.ReleaseControl, &r.Amount, &r.DueAt); err != nil {
+		if err = rows.Scan(&id, &r.Seq, &r.StageID, &r.Trigger, &r.Days, &r.ReleaseControl, &r.Instrument, &r.Amount, &r.DueAt); err != nil {
 			return nil, err
 		}
 		r.DueAt = kernel.Instant(r.DueAt)

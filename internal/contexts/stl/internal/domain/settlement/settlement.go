@@ -87,8 +87,8 @@ type Line struct {
 }
 
 // Installment is the part of a statement's amount due at DueAt: for a receivable, the part of one
-// payment stage of the order account's revision (Stage set) or the part beyond the plan; for a
-// payable, the whole amount.
+// payment stage of the order account's revision (Stage set), with what the customer pays the stage by
+// (Instrument, "" for a remittance), or the part beyond the plan; for a payable, the whole amount.
 type Installment struct {
 	Seq            int
 	OrderID        string
@@ -97,6 +97,7 @@ type Installment struct {
 	Trigger        string
 	Days           int
 	ReleaseControl string
+	Instrument     string
 	Amount         kernel.Money
 	DueAt          time.Time
 }
@@ -354,7 +355,7 @@ func Schedule(a *orderaccount.Account, prior map[string]kernel.Money, amount ker
 		}
 		left = must(left.Sub(take))
 		out = append(out, Installment{Seq: len(out) + 1, OrderID: a.OrderID, OrderRevision: a.OrderRevision, StageID: s.StageID, Trigger: s.Trigger,
-			Days: s.Days, ReleaseControl: s.ReleaseControl, Amount: take, DueAt: kernel.Instant(due(s, shipped, confirmed))})
+			Days: s.Days, ReleaseControl: s.ReleaseControl, Instrument: s.Instrument, Amount: take, DueAt: kernel.Instant(due(s, shipped, confirmed))})
 	}
 	if left.Sign() > 0 {
 		at := confirmed

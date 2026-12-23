@@ -70,6 +70,7 @@ func versionView(d *docs.Document) api.DocumentVersionView {
 		r := apiRef(*d.Seller)
 		v.Seller = &r
 	}
+	v.Currency, v.MinorUnits, v.PayableMinor = invoiced(d)
 	if f := d.File; f != nil {
 		v.FileID, v.FileSHA256, v.FileMimeType = f.ID, f.SHA256, f.MimeType
 	}

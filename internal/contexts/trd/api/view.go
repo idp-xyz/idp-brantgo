@@ -175,9 +175,16 @@ type CalculationView struct {
 	Payments               []PaymentView
 }
 
-// PaymentView is one stage of a payment plan.
+// PaymentView is one stage of a payment plan: what it is due on and how many days after, by calendar or working days, whether
+// FUL holds the shipping documents back until it is paid (ReleaseControl), and what the customer pays it by, absent for a
+// remittance.
 type PaymentView struct {
-	StageID     string
-	Percent     string
-	AmountMinor string
+	StageID        string
+	Percent        string
+	AmountMinor    string
+	Trigger        string `enum:"order_confirmed,before_shipment,after_shipment,after_invoice"`
+	Days           int
+	DayBasis       string `enum:"calendar,working"`
+	ReleaseControl string `enum:"documents"`
+	Instrument     string `enum:"letter_of_credit,documents_against_payment,documents_against_acceptance"`
 }

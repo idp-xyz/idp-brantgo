@@ -34,13 +34,23 @@ func settledBy(a *lc.Act) (*kernel.ActorRef, time.Time, string) {
 	return &a.By, a.At, a.Reason
 }
 
-func letterSummary(r *postgres.LetterRow) api.LetterSummary {
+func letterSummary(r *postgres.LetterRow) (api.LetterSummary, error) {
 	t := &r.Terms
-	return api.LetterSummary{LetterOfCreditID: r.ID, Status: r.Status, Version: r.Version, Revision: r.Revision, Number: t.Number, ApplicantID: t.ApplicantID,
+	v := api.LetterSummary{LetterOfCreditID: r.ID, Status: r.Status, Version: r.Version, Revision: r.Revision, Number: t.Number, ApplicantID: t.ApplicantID,
 		IssuingBank: api.Bank(t.IssuingBank), Currency: t.Currency, MinorUnits: t.MinorUnits, AmountMinor: t.AmountMinor, DrawnMinor: r.Drawn,
 		LatestShipmentOn: t.LatestShipment, ExpiresOn: t.ExpiresOn, PresentationDays: t.PresentationDays, PresentationDaysStated: t.PresentationStated,
-		OrderIDs: orderIDs(*t), Amendment: r.Amendment, OpenMustAmend: r.MustAmend, OrderChanged: r.OrderChanged, Outcome: r.Outcome,
-		RecordedBy: r.Recorded.By, RecordedAt: r.Recorded.At, UpdatedAt: r.UpdatedAt}
+		OrderIDs: orderIDs(*t), Amendment: r.Amendment, WaitingRevision: r.Waiting, WaitingReviewed: r.Reviewed, OpenMustAmend: r.MustAmend,
+		OrderChanged: r.OrderChanged, Outcome: r.Outcome, RecordedBy: r.Recorded.By, RecordedAt: r.Recorded.At, UpdatedAt: r.UpdatedAt}
+	if r.Status == lc.StatusClosed {
+		return v, nil
+	}
+	drawn, err := kernel.ParseMinor(t.Amount().Currency(), r.Drawn)
+	if err != nil {
+		return v, err
+	}
+	left, drawable, err := t.Left(drawn)
+	v.RemainingMinor, v.DrawableMinor = left.MinorString(), drawable.MinorString()
+	return v, err
 }
 
 // ListLettersOfCredit returns a page of the letters of credit the caller sees (letter_of_credit.list).
@@ -51,7 +61,11 @@ func (s Service) ListLettersOfCredit(ctx context.Context, q api.LetterListQuery)
 		}, func(r postgres.LetterRow) kernel.ListCursor { return kernel.ListCursor{At: r.UpdatedAt, ID: r.ID} })
 	out := api.LetterPage{Next: next}
 	for i := range rows {
-		out.LettersOfCredit = append(out.LettersOfCredit, letterSummary(&rows[i]))
+		v, err := letterSummary(&rows[i])
+		if err != nil {
+			return api.LetterPage{}, err
+		}
+		out.LettersOfCredit = append(out.LettersOfCredit, v)
 	}
 	return out, err
 }
@@ -110,7 +124,11 @@ func (s Service) GetLetterOfCredit(ctx context.Context, id string) (api.LetterVi
 		if err != nil {
 			return err
 		}
-		v = letterView(l, letterSummary(&rows[0]))
+		summary, err := letterSummary(&rows[0])
+		if err != nil {
+			return err
+		}
+		v = letterView(l, summary)
 		v.CheckedAt = kernel.Instant(s.Clock.Now())
 		drawn, err := postgres.DrawnByOrder(ctx, exec, sc, id)
 		if err != nil {
@@ -286,11 +304,22 @@ func (s Service) GetPresentation(ctx context.Context, id string) (api.Presentati
 		if err != nil {
 			return err
 		}
-		elsewhere, err := paidOtherwise(a, p.Instrument)
+		elsewhere, by, err := stagesPaid(a, p.Instrument)
 		if err != nil {
 			return err
 		}
-		v = presentationView(p, terms, elsewhere, presentationSummary(&rows[0]))
+		drawn, err := postgres.DrawnBefore(ctx, exec, sc, a, p)
+		if err != nil {
+			return err
+		}
+		left, err := by.Sub(drawn)
+		if err != nil {
+			return err
+		}
+		if left.Sign() < 0 {
+			left = zeroIn(a.Currency())
+		}
+		v = presentationView(p, terms, pr.Stages{Elsewhere: elsewhere, Left: left}, presentationSummary(&rows[0]))
 		v.CheckedAt = kernel.Instant(s.Clock.Now())
 		for _, st := range stageViews(a, applied) {
 			if st.Instrument == p.Instrument {
@@ -316,9 +345,9 @@ func (s Service) GetPresentation(ctx context.Context, id string) (api.Presentati
 	return v, nil
 }
 
-// presentationView states what p holds itself, under terms t (nil for a collection); elsewhere is what the order's stages that
-// are paid otherwise come to.
-func presentationView(p *pr.Presentation, t *lc.Terms, elsewhere kernel.Money, summary api.PresentationSummary) api.PresentationView {
+// presentationView states what p holds itself, under terms t (nil for a collection), and what its order's payment stages say of
+// the drawing.
+func presentationView(p *pr.Presentation, t *lc.Terms, stages pr.Stages, summary api.PresentationSummary) api.PresentationView {
 	v := api.PresentationView{PresentationSummary: summary, LetterRevision: p.LetterRevision, OrderRevision: p.OrderRevision, ShippedOn: p.ShippedOn,
 		Documents: []api.PresentedDocumentView{}, Discrepancies: []api.DiscrepancyView{}, Checks: []api.PresentationCheck{}, Responses: []api.ResponseView{},
 		Stages: []api.StageView{}}
@@ -340,7 +369,7 @@ func presentationView(p *pr.Presentation, t *lc.Terms, elsewhere kernel.Money, s
 		x.ResolvedBy, x.ResolvedAt, x.Reason = settledBy(d.Resolved)
 		v.Discrepancies = append(v.Discrepancies, x)
 	}
-	for _, c := range p.Checks(t, elsewhere) {
+	for _, c := range p.Checks(t, stages) {
 		v.Checks = append(v.Checks, api.PresentationCheck(c))
 	}
 	for _, r := range p.Responses {

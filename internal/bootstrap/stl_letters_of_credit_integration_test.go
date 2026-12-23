@@ -306,6 +306,13 @@ func TestALetterOfCreditIsReviewedAmendedAndAccepted(t *testing.T) {
 	if rec, err := w.stl.Reconcile(w.doc, recording); err != nil || rec.State != kernel.ReconcileCommitted || rec.ActionID != r.ActionID || rec.ObjectID != "lc.1" {
 		t.Fatalf("reconciled %+v %v", rec, err)
 	}
+	waits := func(revision int, reviewed bool) {
+		t.Helper()
+		if v := w.letter("lc.1"); v.WaitingRevision != revision || v.WaitingReviewed != reviewed {
+			t.Errorf("revision %d waits, reviewed %v; want %d, %v", v.WaitingRevision, v.WaitingReviewed, revision, reviewed)
+		}
+	}
+	waits(1, false)
 	_, err = w.accept(w.manager, "lc.1", 1)
 	wantRefused(t, "an acceptance before any review", err, kernel.CodeInvalidState, "/args/letter_of_credit_id")
 
@@ -351,11 +358,14 @@ func TestALetterOfCreditIsReviewedAmendedAndAccepted(t *testing.T) {
 	if v = w.letter("lc.1"); v.Amendment != "requested" || len(v.Requests) != 1 || v.Requests[0].AnsweredBy != 0 {
 		t.Fatalf("after the request %+v", v)
 	}
+	waits(1, true)
 	right := letterTerms("LC-2026-0001")
 	_, err = w.amendment(w.clerkMg, "lc.1", 3, 1, letterTerms("LC-2026-0002"))
 	wantRefused(t, "an amendment to another number", err, kernel.CodeInvalidKnownValue, "/args/terms/number")
 	w.must2(w.amendment(w.clerkMg, "lc.1", 3, 1, right))
+	waits(2, false)
 	w.must2(w.review(w.doc2, "lc.1", 4))
+	waits(2, true)
 	v = w.letter("lc.1")
 	if got := findings(v, "open"); !slices.Equal(got, []string{"other order.1!"}) || v.Amendment != "received" || v.Requests[0].AnsweredBy != 2 ||
 		v.Status != stlapi.LetterReceived || v.Revision != 2 || v.Revisions[0].Status != "received" || v.Revisions[1].AmendmentNo != 1 {
@@ -377,7 +387,9 @@ func TestALetterOfCreditIsReviewedAmendedAndAccepted(t *testing.T) {
 		t.Fatalf("the terms read back\n%+v\nwere recorded as\n%+v", v.Revisions[1].Terms, right)
 	}
 
+	waits(0, false)
 	w.must2(w.amendment(w.doc, "lc.1", 6, 2, letterTerms("LC-2026-0001", func(c *stlapi.LetterTerms) { c.ExpiresOn = day(25) })))
+	waits(3, false)
 	_, err = w.accept(w.manager, "lc.1", 7)
 	wantRefused(t, "an acceptance of an amendment not reviewed", err, kernel.CodeInvalidState, "/args/letter_of_credit_id")
 	w.must2(w.stl.RejectLetterAmendment(w.manager, stlapi.RejectLetterAmendment{IdempotencyKey: w.key(), LetterOfCreditID: "lc.1", ExpectedVersion: 7,
@@ -387,6 +399,7 @@ func TestALetterOfCreditIsReviewedAmendedAndAccepted(t *testing.T) {
 	if v = w.letter("lc.1"); v.Revision != 2 || v.ExpiresOn != day(41) || v.Revisions[2].Status != "rejected" || v.Revisions[2].DecisionReason != "效期过短，不接受" {
 		t.Fatalf("after the rejection %+v", v)
 	}
+	waits(0, false)
 
 	w.paid("order.1", "P1", "288.00")
 	if c := w.condition("order.1", 1, stlapi.ScopeShipment, "shipment.a", day(0)); !c.Satisfied() || c.SecuredMinor != "67200" ||
@@ -666,7 +679,8 @@ func TestTwoPresentationsDrawOnOneLetterOfCredit(t *testing.T) {
 	w.must2(w.present("p.3", 1, day(0)))
 	w.must2(w.undertake("p.3", 2, stlapi.PresentationRefused, ""))
 	wantCondition(t, "refused", documents("shipment.2"), stlapi.PaymentPresentationRefused, "32200", "0", "lc.1", "p.3")
-	if l := w.letter("lc.1"); l.DrawnMinor != "35000" || len(l.Presentations) != 3 || l.Orders[0].DrawnMinor != "35000" {
+	if l := w.letter("lc.1"); l.DrawnMinor != "35000" || len(l.Presentations) != 3 || l.Orders[0].DrawnMinor != "35000" || l.RemainingMinor != "32200" ||
+		l.DrawableMinor != "32200" {
 		t.Fatalf("after the refusal %+v", l)
 	}
 	w.must2(w.prepare("p.4", underLetter("lc.1"), "shipment.2", "32200"))
@@ -678,7 +692,7 @@ func TestTwoPresentationsDrawOnOneLetterOfCredit(t *testing.T) {
 	wantCondition(t, "and to ship it", shipping("shipment.3"), "", "", "0", "lc.1")
 	closing.IdempotencyKey = w.key()
 	w.must2(w.stl.CloseLetterOfCredit(w.manager, closing))
-	if l := w.letter("lc.1"); l.Status != stlapi.LetterClosed || l.UnusedMinor != "0" || l.DrawnMinor != "67200" {
+	if l := w.letter("lc.1"); l.Status != stlapi.LetterClosed || l.UnusedMinor != "0" || l.DrawnMinor != "67200" || l.RemainingMinor != "" || l.DrawableMinor != "" {
 		t.Fatalf("used up %+v", l)
 	}
 	s, err := w.stl.GetOrderSettlement(w.manager, "order.1")
@@ -702,6 +716,51 @@ func TestTwoPresentationsDrawOnOneLetterOfCredit(t *testing.T) {
 	wantCondition(t, "a paid stage with a discrepancy open", paid(), stlapi.PaymentDiscrepancyOpen, "0", "0", "lc.2", "p.5")
 	cancel("p.5", 3)
 	wantCondition(t, "withdrawn", paid(), "", "", "0")
+}
+
+// A letter of credit with a plus tolerance has room for more than the order's stages paid by it. What is drawn beyond them is no
+// discrepancy, as no bank objects to it, but a person is told of it: of the presentation that goes beyond, not of the one before
+// it. The letter of credit says what is left of its amount and what may still be drawn, never less than nothing.
+func TestADrawingBeyondTheOrdersStagesIsNamed(t *testing.T) {
+	w := newLetterWorld(t)
+	o := w.paidBy(stlapi.InstrumentLetterOfCredit, "order.1", "28800", "67200")
+	w.accepted("lc.1", letterTerms("LC-1", func(c *stlapi.LetterTerms) { c.TolerancePlusPercent = 5 }))
+	left := func(what, drawn, remaining, drawable string) {
+		t.Helper()
+		if l := w.letter("lc.1"); l.DrawnMinor != drawn || l.RemainingMinor != remaining || l.DrawableMinor != drawable {
+			t.Errorf("%s: drawn %s, remaining %s, drawable %s; want %s, %s, %s", what, l.DrawnMinor, l.RemainingMinor, l.DrawableMinor, drawn, remaining, drawable)
+		}
+	}
+	beyond := func(id string) string {
+		t.Helper()
+		v := w.presentation(id)
+		if len(v.Discrepancies) != 0 {
+			t.Errorf("%s: %+v", id, v.Discrepancies)
+		}
+		for _, c := range v.Checks {
+			if c.Code == "drawing_beyond_stages" {
+				return c.Text
+			}
+		}
+		return ""
+	}
+	left("before any presentation", "0", "67200", "70560")
+
+	// The advance is spread over both invoices in no way data know: each drawing is less than its invoice.
+	w.issued(o, "shipment.1", "50000", day(-2))
+	w.issued(o, "shipment.2", "46000", day(-1))
+	w.must2(w.prepare("p.1", underLetter("lc.1"), "shipment.1", "35000"))
+	left("the first drawn", "35000", "32200", "35560")
+	w.must2(w.prepare("p.2", underLetter("lc.1"), "shipment.2", "35560"))
+	left("all drawn that may be", "70560", "0", "0")
+	if first, second := beyond("p.1"), beyond("p.2"); first != "" || second != "The order's payment stages by letter of credit leave 322.00 USD: 355.60 USD is drawn" {
+		t.Errorf("the first is told %q, the second %q", first, second)
+	}
+	w.must2(w.stl.CancelPresentation(w.doc, stlapi.CancelPresentation{IdempotencyKey: w.key(), PresentationID: "p.2", ExpectedVersion: 1, Reason: "多画了，重新制单"}))
+	w.must2(w.prepare("p.3", underLetter("lc.1"), "shipment.2", "32200"))
+	if got := beyond("p.3"); got != "" {
+		t.Errorf("what the stages leave is drawn: told %q", got)
+	}
 }
 
 // discrepancies writes those of v as "code source status", with the resolution of a settled one.
@@ -1487,7 +1546,11 @@ func TestLettersOfCreditAndPresentationsAreListed(t *testing.T) {
 	w.must2(own.prepare("p.1", underLetter("lc.a"), "shipment.1", "67200"))
 	w.must2(w.prepare("p.2", underLetter("lc.b"), "shipment.2", "67200", func(c *stlapi.PreparePresentation) { c.Discrepancies = []string{"签字不清"} }))
 	w.must2(mate.prepare("p.3", collection(stlapi.InstrumentDocumentsAgainstAcceptance, 60), "shipment.3", "67200"))
-	w.must2(w.prepare("p.5", collection(stlapi.InstrumentDocumentsAgainstPayment, 0), "shipment.5", "67200"))
+	w.must2(w.prepare("p.5", collection(stlapi.InstrumentDocumentsAgainstPayment, 0), "shipment.5", "67200", func(c *stlapi.PreparePresentation) {
+		c.Discrepancies = []string{"签字不清"}
+	}))
+	w.must2(w.stl.CancelPresentation(w.doc, stlapi.CancelPresentation{IdempotencyKey: w.key(), PresentationID: "p.5", ExpectedVersion: 1, Reason: "重新制单"}))
+	w.must2(w.amendment(w.doc, "lc.b", 3, 1, letterTerms("ab-200/26", covering("order.2", "70000"))))
 	w.must2(w.present("p.3", 1, day(0)))
 	w.must2(w.undertake("p.3", 2, stlapi.PresentationAccepted, day(59)))
 	w.must2(w.present("p.1", 1, day(0)))
@@ -1496,14 +1559,18 @@ func TestLettersOfCreditAndPresentationsAreListed(t *testing.T) {
 	l := newListProof(t, w.world, "east", "own", "mate", stlapi.PermissionRead, stlapi.PermissionAudit)
 	l.prove(t, provedList{route: letters, rows: "letters_of_credit", id: by("letter_of_credit_id"), at: "updated_at", command: "stl/letter_of_credit.list",
 		get: under(letters, "letter_of_credit_id"), filters: map[string]func(row) bool{
-			"status=accepted":           is("status", stlapi.LetterAccepted),
-			"customer_id=customer.2":    is("applicant_id", "customer.2"),
-			"order_id=order.2":          func(r row) bool { return slices.Contains(r["order_ids"].([]any), any("order.2")) },
-			"expires_before=" + day(41): before("expires_on", day(41)),
-			"latest_shipment_before=" + day(20): func(r row) bool {
-				on, stated := r["latest_shipment_on"].(string)
-				return stated && on < day(20)
-			},
+			"status=accepted":                   is("status", stlapi.LetterAccepted),
+			"customer_id=customer.2":            is("applicant_id", "customer.2"),
+			"order_id=order.2":                  func(r row) bool { return slices.Contains(r["order_ids"].([]any), any("order.2")) },
+			"expires_before=" + day(41):         before("expires_on", day(41)),
+			"latest_shipment_before=" + day(20): is("letter_of_credit_id", "lc.b"),
+			"latest_shipment_before=" + day(41) + "&expires_before=" + day(41): is("letter_of_credit_id", "lc.b"),
+			// lc.c states no latest shipment date: its goods leave by its expiry.
+			"latest_shipment_before=" + day(42) + "&q=CD-": is("letter_of_credit_id", "lc.c"),
+			"amendment=requested":                          is("letter_of_credit_id", "lc.d"),
+			"amendment=received":                           is("letter_of_credit_id", "lc.b"),
+			// lc.b's amendment came and lc.e was never reviewed; of lc.d we asked the customer for an amendment.
+			"waiting=true":          func(r row) bool { return slices.Contains([]any{"lc.b", "lc.e"}, r["letter_of_credit_id"]) },
 			"q=Ab-":                 func(r row) bool { return strings.HasPrefix(strings.ToLower(r["number"].(string)), "ab-") },
 			"q=LC.&status=received": is("status", stlapi.LetterReceived),
 		}})
@@ -1514,7 +1581,7 @@ func TestLettersOfCreditAndPresentationsAreListed(t *testing.T) {
 			"shipment_id=shipment.2":        is("shipment_id", "shipment.2"),
 			"letter_of_credit_id=lc.a":      is("letter_of_credit_id", "lc.a"),
 			"last_day_before=" + day(60):    is("presentation_id", "p.2"), // p.1 is presented, a collection has no last day
-			"discrepancy=open":              is("open_discrepancies", 1.0),
+			"discrepancy=open":              is("presentation_id", "p.2"), // p.5 is cancelled
 			"q=exp-P":                       func(r row) bool { return r["bank_reference"] != nil },
 			"q=P.&letter_of_credit_id=lc.b": is("letter_of_credit_id", "lc.b"),
 		}})

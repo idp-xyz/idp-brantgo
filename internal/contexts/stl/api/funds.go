@@ -585,7 +585,7 @@ const ConditionPerShipment = "per_shipment"
 type ConditionView struct {
 	Scope             string `enum:"shipment,documents"`
 	Status            string `enum:"satisfied,blocked,per_shipment"`
-	Reason            string
+	Reason            string `enum:"no_account,revision_mismatch,stage_unpaid,letter_of_credit_missing,letter_of_credit_not_accepted,letter_of_credit_late,letter_of_credit_insufficient,presentation_missing,presentation_late,presentation_refused,discrepancy_open"`
 	RequiredMinor     string
 	AppliedMinor      string
 	SecuredMinor      string
