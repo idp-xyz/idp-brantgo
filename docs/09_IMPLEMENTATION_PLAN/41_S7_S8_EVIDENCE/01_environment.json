@@ -1,7 +1,7 @@
 {
-  "recorded_at": "2026-12-23T18:26:49Z",
+  "recorded_at": "2026-12-23T20:09:21Z",
   "recorded_by": "The lead, with the agents that wrote parts of the code; the lead reviewed each part before it was merged.",
-  "archive_version": "1.40",
+  "archive_version": "1.41",
   "archive_date": "2026-12-23",
   "dates": "Times are UTC.",
   "host": {
@@ -13,7 +13,7 @@
   },
   "git": {
     "branch": "main",
-    "code_commit": "084e22fb4b65db46bda1d48c0a3a584a6f0199bb",
+    "code_commit": "6b891c33fc44ced9d9e66f7dc01c14f2a721f2f1",
     "on_main": true,
     "pushed": true,
     "repository": "idp-xyz/idp-brantgo"
@@ -239,6 +239,26 @@
       "merge": "084e22fb4b65db46bda1d48c0a3a584a6f0199bb",
       "main_run": 51403405629,
       "main_run_conclusion": "success"
+    },
+    {
+      "number": 70,
+      "title": "Archive V1.40: the purchase order on paper, a claim and what settles it, and a wider browser regression",
+      "head": "8987dfac15cddcfbe46755b2c010d993560db25e",
+      "checks": "34/34",
+      "merged_at": "2026-12-23T19:02:01Z",
+      "merge": "2fba7bb1ac0d3bfbf25e01cee5f217b1abba26c2",
+      "main_run": 51413703901,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 71,
+      "title": "A test of the runner's stop no longer depends on which goroutine runs first",
+      "head": "497c0e029514634d012e24d6504474b3859fff84",
+      "checks": "34/34",
+      "merged_at": "2026-12-23T19:26:45Z",
+      "merge": "6b891c33fc44ced9d9e66f7dc01c14f2a721f2f1",
+      "main_run": 51418736253,
+      "main_run_conclusion": "success"
     }
   ],
   "contract": {
@@ -411,6 +431,12 @@
       "command": "`CI=true make check`；全量集成",
       "exit": 0,
       "seen": "`internal/bootstrap` 1,303 个测试各一次，其余包 2,163 个测试；0 失败，0 跳过。前一次在 `e54d79ee` 上 1,301／1,303：一项是新成员没有登记进读取的结构检查，一项是两个人同时导入同一份银行流水时理由说错，都已改正"
+    },
+    {
+      "tree": "497c0e02",
+      "command": "`CI=true make check`；全部停止测试，竞态检测，12 遍",
+      "exit": 0,
+      "seen": "0 失败。只改一个测试；全量集成没有在本机重跑，GitHub 上 34／34（含全部竞态分片）"
     }
   ],
   "drills": [
@@ -453,6 +479,11 @@
       "what": "工作台的浏览器回归 `pnpm run e2e`（网页 `ea75642`，合并后 `b0f6efa`）",
       "tree": "084e22fb",
       "seen": "381 项通过，0 项失败，4 项按计划 NOT EXECUTED，642 秒；报告在 07_browser_regression_v1.40"
+    },
+    {
+      "what": "工作台的浏览器回归 `pnpm run e2e`（网页 `ce4ee95`，合并后 `4cf26af`）",
+      "tree": "6b891c33",
+      "seen": "389 项通过，0 项失败，4 项按计划 NOT EXECUTED，643 秒；报告在 08_browser_regression_v1.41"
     }
   ],
   "reviews": "none by anybody outside the lead and its agents",
@@ -471,7 +502,7 @@
   "source_manifest": {
     "files": 2295,
     "compared_with": "39 (234b62b)",
-    "changed": 628,
+    "changed": 629,
     "added": 480,
     "removed": []
   }
