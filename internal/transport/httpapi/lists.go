@@ -214,6 +214,8 @@ var listRoutes = map[string]listRoute{
 	qltReleases: {filters: []string{"status", "subject_kind", "subject_id", "subject_line_id", "supplier_id", "order_id", "inspection_id", "q"},
 		page:  reflect.TypeFor[qltapi.ReleasePage](),
 		enums: map[string][]string{"status": qltapi.ReleaseStatuses, "subject_kind": qltapi.SubjectKinds}},
+	qltSubjects: {filters: []string{"waiting", "supplier_id", "order_id"}, page: reflect.TypeFor[qltapi.SubjectPage](),
+		enums: map[string][]string{"waiting": qltapi.WaitingFor}},
 	fulShipments: {filters: []string{"status", "route", "order_id", "customer_id", "commitment_id", "delivery_id", "quality_release_id",
 		"number", "q", "from", "until"}, flags: []string{"awaiting_release"}, page: reflect.TypeFor[fulapi.ShipmentPage](),
 		enums: map[string][]string{"status": fulapi.ShipmentStatuses, "route": fulapi.ShipmentRoutes}, times: period},

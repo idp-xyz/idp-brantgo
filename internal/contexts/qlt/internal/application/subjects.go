@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"go.idp.xyz/idp-brant/internal/contexts/qlt/api"
+	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
 // Subjects is QLT's port to PUR (Context Map R24 PUR→QLT, Customer/Supplier, "InspectionSubject v1",
@@ -55,6 +56,22 @@ type Subject struct {
 	DocumentProfile string
 	ProfileCode     string
 	ProfileReason   string
+}
+
+// SubjectWork is QLT's port to PUR for the worklist of subjects (R24, InspectionSubject v1): the commitments whose lines serve
+// inspection and release now, most recently changed first, after a position, at most limit of them; more says that others follow.
+// Like Subjects it answers in a transaction of PUR's and only what PUR shows the caller.
+type SubjectWork interface {
+	ListSubjects(ctx context.Context, supplierID, orderID string, after *kernel.ListCursor, limit int) (work []Work, more bool, err error)
+}
+
+// Work is one commitment of a SubjectWork: its position, its purchase order number and its lines with the day the supplier promised
+// for each (empty when none is stated).
+type Work struct {
+	At       kernel.ListCursor
+	PONumber string
+	Lines    []Subject
+	Dates    []string
 }
 
 // ErrSubjectsNotWired is what a Subjects port answers when PUR's InspectionSubject v1 is not wired

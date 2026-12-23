@@ -117153,6 +117153,219 @@
         ]
       }
     },
+    "/api/brant/v1/qlt/subjects": {
+      "get": {
+        "operationId": "qlt.inspection_subject.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "waiting",
+            "required": false,
+            "schema": {
+              "enum": [
+                "inspection",
+                "release"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "supplier_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "subjects": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "lines": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "conceded": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "conforming": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "inspected": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "releasable": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "released": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "sku_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "subject_line_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "unit_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "po_number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "subject_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "subject_kind": {
+                            "enum": [
+                              "purchase_commitment_line"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "supplier_date": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "supplier_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the purchase commitments that are issued or confirmed and of which a line waits for quality, most recently changed first: waiting inspection keeps those with a line that no valid inspection covers in full, release those with a line of which something conforming (or accepted by a concession) is not released yet, and without it either serves; each with its purchase order number, supplier, sales order, the earliest day the supplier promised for a waiting line, and its waiting lines with what is bought, inspected, conforming, conceded, released and may still be released; a subcontract operation is not in it, and a page shorter than its limit that has a next means that more may follow; supplier_id and order_id keep those of one supplier or sales order (?waiting=, ?supplier_id=, ?order_id=, ?after=, ?limit=)",
+        "tags": [
+          "qlt"
+        ]
+      }
+    },
     "/api/brant/v1/qlt/subjects/{kind}/{id}/lines/{line_id}": {
       "get": {
         "operationId": "qlt.inspection_subject.get",

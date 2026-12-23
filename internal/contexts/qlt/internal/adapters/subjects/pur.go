@@ -41,6 +41,23 @@ func (p PUR) ResolveSubjects(ctx context.Context, refs []api.SubjectRef) (map[ap
 	return out, nil
 }
 
+// ListSubjects asks PUR for the commitments whose lines are inspection subjects now (application.SubjectWork).
+func (p PUR) ListSubjects(ctx context.Context, supplierID, orderID string, after *kernel.ListCursor, limit int) ([]application.Work, bool, error) {
+	page, err := p.Lines.ListInspectionSubjects(ctx, purapi.InspectionSubjectQuery{SupplierID: supplierID, OrderID: orderID, After: after, Limit: limit})
+	if err != nil {
+		return nil, false, err
+	}
+	out := make([]application.Work, len(page.Commitments))
+	for i, c := range page.Commitments {
+		out[i].At = c.At
+		for _, l := range c.Lines {
+			out[i].PONumber = l.PONumber
+			out[i].Lines, out[i].Dates = append(out[i].Lines, Subject(l)), append(out[i].Dates, l.SupplierDate)
+		}
+	}
+	return out, page.More, nil
+}
+
 // Subject is QLT's view of a PUR commitment line. A profile PUR could not read from TRD (whatever
 // TRD's code) is REFERENCE_INVALID for QLT, with PUR's reason: the order exists for PUR and its
 // profile is not known to this caller.

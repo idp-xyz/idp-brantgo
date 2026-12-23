@@ -62,6 +62,7 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandGetSubject, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListInspections, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListReleases, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListSubjects, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandAudit, Permission: api.PermissionAudit, ActorKinds: anyActor},
 	}
 }
@@ -72,6 +73,8 @@ type Upstream struct {
 	Sources     evdapi.Queries     // EVD SourceRef v1 and FileRef v1 (R72)
 	Agencies    Agencies           // PTY ServiceRoleRef v1 of inspection agencies (R73, S5R-D36), QLT's port
 	Consumption ReleaseConsumption // FUL ReleaseConsumption v1 (R79, S5R-D18)
+	// Work lists the subjects there are (R24). It may be nil: the worklist is then refused.
+	Work SubjectWork
 	// Items and Inspection serve apparel inspections only (apparel.go, S7-03) and may be nil: CAT's
 	// styles through QLT's port, and the apparel plugin's inspection.validate.v1, which the
 	// composition root injects. Without them a command that states apparel checks, and a release

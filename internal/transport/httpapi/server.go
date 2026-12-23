@@ -413,6 +413,7 @@ func New(cfg Config) (http.Handler, error) {
 	if cfg.QLT != nil {
 		mux.Handle("GET "+qltInspections, s.authenticated(s.listInspections))
 		mux.Handle("GET "+qltReleases, s.authenticated(s.listQualityReleases))
+		mux.Handle("GET "+qltSubjects, s.authenticated(s.listQualitySubjects))
 		mux.Handle("GET /api/brant/v1/qlt/inspections/{id}", s.authenticated(read(s, cfg.QLT.GetInspection, okView[qltapi.InspectionView])))
 		mux.Handle("GET /api/brant/v1/qlt/quality_releases/{id}", s.authenticated(read(s, cfg.QLT.GetRelease, okView[qltapi.ReleaseView])))
 		mux.Handle("GET /api/brant/v1/qlt/subjects/{kind}/{id}/lines/{line_id}", s.authenticated(s.qualitySubject))

@@ -161,6 +161,42 @@ func LoadSubjectInspections(ctx context.Context, exec bentopg.Executor, scope ke
 	return out, loadApparel(ctx, exec, scope, out)
 }
 
+// LoadInspectionsOf returns every inspection of the subjects of kind whose IDs are ids, by the line it inspected: what
+// LoadSubjectInspections returns of each of their lines, without the apparel checks.
+func LoadInspectionsOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, kind string, ids []string) (map[inspection.SubjectRef][]*inspection.Inspection, error) {
+	t, c := scope2(scope)
+	rows, err := exec.Query(ctx, `SELECT `+inspectionColumns+` FROM brant_qlt.inspection WHERE tenant_id = $1 AND company_id = $2
+		AND subject_kind = $3 AND subject_id = ANY ($4) ORDER BY inspection_id COLLATE "C"`, t, c, kind, ids)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*inspection.Inspection, error) { return scanInspection(row) })
+	if err != nil {
+		return nil, err
+	}
+	out := map[inspection.SubjectRef][]*inspection.Inspection{}
+	for _, i := range list {
+		out[i.Subject.Ref] = append(out[i.Subject.Ref], i)
+	}
+	return out, loadItems(ctx, exec, scope, list)
+}
+
+// LoadReleasesOf returns every release of the subjects of kind whose IDs are ids, by the line it releases.
+func LoadReleasesOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, kind string, ids []string) (map[inspection.SubjectRef][]*release.Release, error) {
+	t, c := scope2(scope)
+	rows, err := exec.Query(ctx, `SELECT `+releaseColumns+` FROM brant_qlt.quality_release WHERE tenant_id = $1 AND company_id = $2
+		AND subject_kind = $3 AND subject_id = ANY ($4) ORDER BY release_id COLLATE "C"`, t, c, kind, ids)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*release.Release, error) { return scanRelease(row) })
+	out := map[inspection.SubjectRef][]*release.Release{}
+	for _, r := range list {
+		out[r.Subject.Ref] = append(out[r.Subject.Ref], r)
+	}
+	return out, err
+}
+
 // loadItems fills in the disposition items of the disposed inspections among is.
 func loadItems(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, is []*inspection.Inspection) error {
 	byID := map[string]*inspection.Inspection{}

@@ -45,6 +45,7 @@ import (
 const (
 	CommandListInspections = "inspection.list"
 	CommandListReleases    = "quality_release.list"
+	CommandListSubjects    = "inspection_subject.list"
 )
 
 // documentNumber is the form of a document number POL issues: 1 to 64 upper-case letters, digits
@@ -284,8 +285,83 @@ type ReleasePage struct {
 
 // ListQueries are QLT's audited list reads (qlt.read).
 type ListQueries interface {
+	// ListSubjects is audited as inspection_subject.list.
+	ListSubjects(ctx context.Context, q SubjectListQuery) (SubjectPage, error)
 	// ListInspections is audited as inspection.list.
 	ListInspections(ctx context.Context, q InspectionListQuery) (InspectionPage, error)
 	// ListReleases is audited as quality_release.list.
 	ListReleases(ctx context.Context, q ReleaseListQuery) (ReleasePage, error)
+}
+
+// What the lines of a purchase commitment wait for in quality: an inspection of what no valid inspection covers yet, or the
+// release of what an inspection found conforming (or accepted by a concession) and no release counts yet.
+const (
+	WaitingInspection = "inspection"
+	WaitingRelease    = "release"
+)
+
+// WaitingFor are the values SubjectListQuery.Waiting takes.
+var WaitingFor = []string{WaitingInspection, WaitingRelease}
+
+// SubjectListQuery asks for a page of the purchase commitments that are issued or confirmed and of which a line waits for an
+// inspection or for a release (Waiting empty), or for the one named: the worklist of an inspector. SupplierID and OrderID keep
+// the commitments of one supplier or sales order. A subcontract operation is not in it. After is the Next of the previous
+// page, empty for the first. Limit is 0 (kernel.DefaultListPage) to kernel.MaxListPage.
+type SubjectListQuery struct {
+	Waiting    string
+	SupplierID string
+	OrderID    string
+	After      string
+	Limit      int
+}
+
+// Validate checks the closed contract.
+func (q SubjectListQuery) Validate() error {
+	switch {
+	case q.Waiting != "" && !slices.Contains(WaitingFor, q.Waiting):
+		return schema("/waiting")
+	case q.SupplierID != "" && !kernel.ValidIdentifier(q.SupplierID):
+		return schema("/supplier_id")
+	case q.OrderID != "" && !kernel.ValidIdentifier(q.OrderID):
+		return schema("/order_id")
+	}
+	if _, field := kernel.ListPosition(q.After, q.Limit); field != "" {
+		return schema("/" + field)
+	}
+	return nil
+}
+
+// SubjectSummary is one commitment of a SubjectListQuery: its purchase order number, supplier and sales order, the earliest day
+// the supplier promised for one of its waiting lines (YYYY-MM-DD, empty when none states one) and those lines. UpdatedAt is the
+// commitment's last change, the order of the list.
+type SubjectSummary struct {
+	SubjectKind  string `enum:"purchase_commitment_line"`
+	SubjectID    string
+	PONumber     string
+	SupplierID   string
+	OrderID      string
+	SupplierDate string
+	Lines        []SubjectLine
+	UpdatedAt    time.Time
+}
+
+// SubjectLine is one waiting line: what is bought, what its valid inspections cover, what is found conforming, what is accepted
+// by a concession, what its releases count and what may still be released, in its unit, as inspection_subject.get states them.
+type SubjectLine struct {
+	SubjectLineID string
+	SkuID         string
+	UnitID        string
+	Quantity      string
+	Inspected     string
+	Conforming    string
+	Conceded      string
+	Released      string
+	Releasable    string
+}
+
+// SubjectPage is a page of a SubjectListQuery. Next is the After of the following page, empty on the last. The page is filled from
+// the commitments that follow within a bound: a page shorter than its limit that has a Next means that more may follow.
+type SubjectPage struct {
+	Subjects []SubjectSummary
+	Next     string
 }

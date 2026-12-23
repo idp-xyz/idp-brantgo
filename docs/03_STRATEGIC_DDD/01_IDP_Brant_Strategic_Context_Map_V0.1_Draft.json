@@ -1334,6 +1334,12 @@
           "route": "GET /api/brant/v1/qlt/quality_releases",
           "permission": "qlt.read",
           "audited": true
+        },
+        {
+          "name": "qlt.inspection_subject.list",
+          "route": "GET /api/brant/v1/qlt/subjects",
+          "permission": "qlt.read",
+          "audited": true
         }
       ],
       "invariants": [],

@@ -67,6 +67,12 @@ func SubjectsNotWired() Subjects { return application.NotWired{} }
 // PURSubjects is the port to PUR over its InspectionSubject v1 lookup (R24).
 func PURSubjects(lines purapi.InspectionSubjects) Subjects { return subjects.PUR{Lines: lines} }
 
+// SubjectWork is the port to PUR for the worklist of subjects, and PURSubjectWork that port over PUR's InspectionSubject v1 (R24).
+type SubjectWork = application.SubjectWork
+
+// PURSubjectWork is described at SubjectWork.
+func PURSubjectWork(lines purapi.InspectionSubjects) SubjectWork { return subjects.PUR{Lines: lines} }
+
 // PTYAgencies is the port to PTY over its ServiceRoleRef v1 lookup (R73): a service role of kind
 // inspection (PTY today) or inspection_agency (S5R-D36, unit R2) is an inspection agency's.
 func PTYAgencies(roles agencies.ServiceRoles) Agencies { return agencies.PTY{Roles: roles} }
