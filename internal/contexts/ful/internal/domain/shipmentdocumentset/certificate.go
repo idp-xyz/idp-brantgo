@@ -43,11 +43,10 @@ func certificateRef(d *Document, c *Certificate, r *CertificateResult) error {
 	const at = "/args/certificate/certificate_ref"
 	switch {
 	case r == nil || r.Code == kernel.CodeReferenceInvalid:
-		reason := "CNX holds no such certificate result"
 		if r != nil {
-			reason += " (" + r.Reason + ")"
+			return Reject(kernel.CodeReferenceInvalid, at, "CNX holds no such certificate result ("+r.Reason+")")
 		}
-		return Reject(kernel.CodeReferenceInvalid, at, reason)
+		return Reject(kernel.CodeReferenceInvalid, at, "CNX holds no such certificate result")
 	case r.Code == CodeReferenceStale:
 		return Reject(CodeReferenceStale, at, "A correction superseded the certificate's revision")
 	case r.Code != "":

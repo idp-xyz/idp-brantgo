@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // Category groups rejection codes by how an inbound transport answers them. Transports map the
@@ -106,15 +107,20 @@ func AsRejection(err error) (*Rejection, bool) {
 	return r, ok
 }
 
-// truncate keeps a path or reason within the 200 characters the response contract allows.
+// maxText is how many characters of a path or a reason the response contract allows.
+const maxText = 200
+
+// truncate keeps a path or reason within maxText; one that was cut ends with "…".
 func truncate(s string) string {
-	if n := 0; len(s) > 200 {
-		for i := range s {
-			if n == 200 {
-				return s[:i]
-			}
-			n++
+	if len(s) <= maxText || utf8.RuneCountInString(s) <= maxText {
+		return s
+	}
+	n := 0
+	for i := range s {
+		if n == maxText-1 {
+			return s[:i] + "…"
 		}
+		n++
 	}
 	return s
 }

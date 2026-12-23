@@ -233,22 +233,22 @@ type snapshotDoc struct {
 // revision whole, so a gap means the bytes are not a snapshot order.prepare wrote). The lines and
 // charges come out in ID order; nothing is recalculated.
 func FromSnapshot(doc []byte, orderHash string) (*Revision, error) {
-	bad := func(path, why string) (*Revision, error) {
-		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/snapshot"+path, "The order snapshot "+why)
+	bad := func(path, reason string) (*Revision, error) {
+		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/snapshot"+path, reason)
 	}
 	if quote.Hash(doc) != orderHash {
-		return bad("", "does not hash to its order hash")
+		return bad("", "The order snapshot does not hash to its order hash")
 	}
 	var s snapshotDoc
 	if err := json.Unmarshal(doc, &s); err != nil {
-		return bad("", "is not readable")
+		return bad("", "The order snapshot is not readable")
 	}
 	if s.Contract != SnapshotContract || (s.Slot != SlotFullV1 && s.Slot != SlotMultiOrder) || !kernel.ValidIdentifier(s.OrderID) {
-		return bad("/snapshot_contract", "is not an order commercial snapshot of slot full_v1")
+		return bad("/snapshot_contract", "The order snapshot is not an order commercial snapshot of slot full_v1")
 	}
 	c := s.Calculation
 	if c == nil {
-		return bad("/calculation", "has no server calculation")
+		return bad("/calculation", "The order snapshot has no server calculation")
 	}
 	r := &Revision{Contract: SnapshotContract, Scope: s.Scope, OrderID: s.OrderID, Number: 1,
 		Source: Source{QuoteID: s.SourceQuoteID, Revision: s.SourceQuoteRevision, BusinessHash: s.SourceQuoteHash, Number: s.SourceQuoteNumber,
@@ -275,7 +275,7 @@ func FromSnapshot(doc []byte, orderHash string) (*Revision, error) {
 		t, taxed := taxes["line:"+l.LineID]
 		a := slices.IndexFunc(c.Lines, func(a quote.AmountLine) bool { return a.ID == l.LineID })
 		if b < 0 || !taxed || a < 0 {
-			return bad(at, "has no cost binding, tax binding or amounts for line "+l.LineID)
+			return bad(at, "The order snapshot has no cost binding, tax binding or amounts for line "+l.LineID)
 		}
 		binding := c.CostScope.Lines[b]
 		r.Lines = append(r.Lines, Line{LineID: l.LineID, RfqLineID: l.RfqLineID, Sku: l.Sku, Quantity: l.Quantity, Unit: l.Unit,
@@ -288,20 +288,20 @@ func FromSnapshot(doc []byte, orderHash string) (*Revision, error) {
 		t, taxed := taxes["charge:"+ch.ObligationKey]
 		a := slices.IndexFunc(c.Charges, func(a quote.AmountLine) bool { return a.ID == ch.ChargeID })
 		if !taxed || a < 0 {
-			return bad(at, "has no tax binding or amounts for charge "+ch.ChargeID)
+			return bad(at, "The order snapshot has no tax binding or amounts for charge "+ch.ChargeID)
 		}
 		r.Charges = append(r.Charges, Charge{ChargeID: ch.ChargeID, FeeCategory: ch.FeeCategory, ObligationKey: ch.ObligationKey,
 			Amount: ch.Amount, Inclusion: ch.Inclusion, IncludedLineID: ch.IncludedLineID, Tax: taxOf(t)})
 		r.Amounts.Charges = append(r.Amounts.Charges, c.Charges[a])
 	}
 	if len(r.Lines) == 0 {
-		return bad("/lines", "has no lines")
+		return bad("/lines", "The order snapshot has no lines")
 	}
 	if (r.LegalTerms == nil) != (r.LegalTermsRef == nil) {
-		return bad("/source_quote_snapshot/legal_terms", "seals legal terms without their revision, or a revision without its terms")
+		return bad("/source_quote_snapshot/legal_terms", "The order snapshot seals legal terms without their revision, or a revision without its terms")
 	}
 	if why := checkSeal(r); why != "" {
-		return bad("/seal", why)
+		return bad("/seal", "The order snapshot "+why)
 	}
 	sortRevision(r)
 	return r, nil
@@ -324,27 +324,27 @@ func sortRevision(r *Revision) {
 // document must hash to hash and be the canonical brant.order-revision/0.1.0 document of a revision
 // that amends an earlier one by an amendment (REFERENCE_INVALID at /revision otherwise).
 func Parse(doc []byte, hash string) (*Revision, error) {
-	bad := func(why string) (*Revision, error) {
-		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/revision", "The order revision "+why)
+	unfit := func(reason string) (*Revision, error) {
+		return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/revision", reason)
 	}
 	if quote.Hash(doc) != hash {
-		return bad("does not hash to its order hash")
+		return unfit("The order revision does not hash to its order hash")
 	}
 	var r Revision
 	dec := json.NewDecoder(bytes.NewReader(doc))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&r); err != nil {
-		return bad("is not readable")
+		return unfit("The order revision is not readable")
 	}
 	if r.Contract != RevisionContract || r.Number < 2 || r.Previous == nil || r.Previous.Revision != r.Number-1 || r.Amendment == nil {
-		return bad("is not a later revision of an order")
+		return unfit("The order revision is not a later revision of an order")
 	}
 	if why := checkSeal(&r); why != "" {
-		return bad(why)
+		return unfit("The order revision " + why)
 	}
 	canonical, _, err := encode(&r)
 	if err != nil || !bytes.Equal(canonical, doc) {
-		return bad("is not in its canonical form")
+		return unfit("The order revision is not in its canonical form")
 	}
 	r.Hash, r.Document = hash, slices.Clone(doc)
 	return &r, nil

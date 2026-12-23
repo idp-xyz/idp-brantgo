@@ -542,11 +542,11 @@ func deliveryCheck(known bool, status, code string, verified int64, path string)
 	case !known:
 		return kernel.RejectAs(CodeSupplierDeliveryUnverified, kernel.CategoryConflict, path, "No such supplier delivery line")
 	case code == CodeReferenceStale:
-		reason := "A correction superseded this version of the supplier delivery"
 		if verified > 0 {
-			reason += "; version " + strconv.FormatInt(verified, 10) + " is the verified one"
+			return kernel.RejectAs(CodeReferenceStale, kernel.CategoryConflict, path,
+				"A correction superseded this version of the supplier delivery; version "+strconv.FormatInt(verified, 10)+" is the verified one")
 		}
-		return kernel.RejectAs(CodeReferenceStale, kernel.CategoryConflict, path, reason)
+		return kernel.RejectAs(CodeReferenceStale, kernel.CategoryConflict, path, "A correction superseded this version of the supplier delivery")
 	}
 	return kernel.RejectAs(CodeSupplierDeliveryUnverified, kernel.CategoryConflict, path,
 		"The supplier delivery is "+status+": a claim counts only once a human verified it")

@@ -36,7 +36,20 @@ func TestFieldTextIsLimitedTo200Characters(t *testing.T) {
 	if n := len([]rune(r.Fields[0].Path)); n != 200 {
 		t.Fatalf("path has %d characters", n)
 	}
-	if n := len(r.Fields[0].Reason); n != 200 {
+	if n := len([]rune(r.Fields[0].Reason)); n != 200 {
 		t.Fatalf("reason has %d characters", n)
+	}
+}
+
+// A reason longer than the contract allows is cut, and shows that it was.
+func TestALongReasonShowsThatItWasCut(t *testing.T) {
+	for _, one := range []string{"a", "行"} {
+		whole := strings.Repeat(one, 200)
+		if got := Reject(CodeInvalidState, "/args", whole).Fields[0].Reason; got != whole {
+			t.Errorf("200 characters were cut to %q", got)
+		}
+		if got := Reject(CodeInvalidState, "/args", whole+one).Fields[0].Reason; got != strings.Repeat(one, 199)+"…" {
+			t.Errorf("201 characters became %q", got)
+		}
 	}
 }

@@ -208,9 +208,27 @@ func (s *server) decodeAndRun(r *http.Request, set *commandSet, name string, run
 	}
 	res, err := run.run(r.Context(), cmd)
 	if err != nil {
-		return receipt{}, contextError(err)
+		return receipt{}, contextError(taken(cmd, err))
 	}
 	return res, nil
+}
+
+// taken says of a version conflict what it means when the command was to make something new: nobody changed anything, the
+// ID was given before. The contexts answer both alike, by the code alone.
+func taken(cmd any, err error) error {
+	const at = "/args/expected_version"
+	rej, ok := kernel.AsRejection(err)
+	if !ok || rej.Code != kernel.CodeVersionConflict || len(rej.Fields) != 1 || rej.Fields[0].Path != at || rej.Fields[0].Reason != rej.Code {
+		return err
+	}
+	v := reflect.Indirect(reflect.ValueOf(cmd))
+	if v.Kind() != reflect.Struct {
+		return err
+	}
+	if n := v.FieldByName("ExpectedVersion"); !n.IsValid() || n.Kind() != reflect.Int64 || n.Int() != 0 {
+		return err
+	}
+	return kernel.Reject(rej.Code, at, "Expected version 0 makes a new one, and one stands under this ID already")
 }
 
 // schemaError is a rejection found while decoding args, before the context saw the command.
