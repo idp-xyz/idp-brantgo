@@ -248,7 +248,9 @@ func workingFacts(ctx context.Context, exec bentopg.Executor, root *config.Root,
 // mayPublish requires the publisher to hold the capability kind names besides config.publish, which
 // the ledger checked (S5R-D30, POL-INV-001; api.PublishCapability): config.publish never lets a
 // specialist publish another kind, and only a specialist publishes credit, export tax and screening
-// configuration. The grant is read in POL's transaction after the ledger's authority guard, which
+// configuration. A bank account is where money is paid to, so its publisher holds pol.read_sensitive
+// besides: a second person who sees `****7890` approves an account they cannot check.
+// The grant is read in POL's transaction after the ledger's authority guard, which
 // holds it FOR SHARE until the command commits.
 func (s Service) mayPublish(ctx context.Context, exec bentopg.Executor, d authorization.Decision, kind string) error {
 	capability := api.PublishCapability(kind)
@@ -258,6 +260,10 @@ func (s Service) mayPublish(ctx context.Context, exec bentopg.Executor, d author
 	}
 	if capability == "" || !h.Holds(capability) {
 		return kernel.Reject(kernel.CodePermissionDenied, "/args/kind", "Publishing "+kind+" needs "+capability)
+	}
+	if kind == api.KindBankAccount && !h.Holds(PermissionReadSensitive) {
+		return kernel.Reject(kernel.CodePermissionDenied, "/args/kind", "Publishing a bank account needs "+PermissionReadSensitive+
+			": whoever approves an account reads its whole number")
 	}
 	return nil
 }

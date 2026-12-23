@@ -480,7 +480,7 @@ func TestSections(t *testing.T) {
 		DocumentType(KindSalesContract) != DocumentTypeOrder || DocumentType(KindProformaInvoice) != DocumentTypeProformaInvoice {
 		t.Fatal("section sets")
 	}
-	if i, ok := CheckSections("other", nil); ok || i != 0 {
+	if i, ok := CheckSections(RendererVersion, "other", nil); ok || i != 0 {
 		t.Fatalf("unknown kind: %d %v", i, ok)
 	}
 }

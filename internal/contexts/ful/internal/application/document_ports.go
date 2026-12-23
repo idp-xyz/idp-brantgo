@@ -11,9 +11,11 @@ import (
 )
 
 // Configs is FUL's port to POL's configuration (Context Map R49): ConfigRef v1 before FUL's
-// transaction, ConfigGuard v1 with FUL's executor inside it.
+// transaction, ConfigGuard v1 with FUL's executor inside it, and ReceivingAccount v1 before it: the
+// company's bank account a commercial invoice asks to be paid to.
 type Configs interface {
 	ResolveConfigs(ctx context.Context, refs []polapi.ConfigRef, at time.Time) (map[polapi.ConfigRef]polapi.ResolvedConfig, error)
+	ReceivingAccount(ctx context.Context, q polapi.ReceivingAccountQuery) (polapi.ReceivingAccount, error)
 	GuardConfig(ctx context.Context, exec bentopg.Executor, ref polapi.ConfigRef, at time.Time) (polapi.ConfigGuardVerdict, error)
 }
 

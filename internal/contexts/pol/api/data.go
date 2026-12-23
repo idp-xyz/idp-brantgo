@@ -67,6 +67,9 @@ const (
 	QuoteRendererVersion040 = "quote-text/0.4.0"
 	QuoteSectionLegalTerms  = "legal_terms"
 	OrderRendererVersion    = "order-text/0.1.0"
+	// OrderRendererVersion020 is order-text/0.1.0 with one more section, bank, that says where to pay: the
+	// template's receiving account in the order's currency (BankAccounts).
+	OrderRendererVersion020 = "order-text/0.2.0"
 
 	// Document kinds of an order document template.
 	OrderDocumentSalesContract   = "sales_contract"
@@ -75,6 +78,11 @@ const (
 	// ShipmentRendererVersion is FUL's fixed renderer of commercial invoices and packing lists (WBS
 	// S5-08, S5 D-12).
 	ShipmentRendererVersion = "shipment-text/0.1.0"
+	// ShipmentRendererVersion020 is shipment-text/0.1.0 with the section bank of OrderRendererVersion020, for
+	// a commercial invoice only: a packing list asks for no money.
+	ShipmentRendererVersion020 = "shipment-text/0.2.0"
+	// DocumentSectionBank is the section of the two renderers 0.2.0 that prints where to pay.
+	DocumentSectionBank = "bank"
 	// Document kinds of a shipment document template. A commercial invoice is numbered as an
 	// invoice (DocumentTypeInvoice), a packing list as a packing list (DocumentTypePackingList).
 	ShipmentDocumentCommercialInvoice = "commercial_invoice"
@@ -130,6 +138,8 @@ const (
 	maxClauseChars     = 2000
 	minAccountNumber   = 4
 	maxAccountNumber   = 64
+	// MaxDocumentBankAccounts bounds the receiving accounts a document template names, one per currency.
+	MaxDocumentBankAccounts = 10
 )
 
 var (
@@ -160,7 +170,9 @@ var (
 	// (GB-ENG for England and Wales, US-NY for New York).
 	governingLaw = regexp.MustCompile(`^[A-Z]{2}(-[A-Z0-9]{1,3})?$`)
 	// languageTag is a BCP 47 language tag of a language, an optional script and an optional region.
-	languageTag   = regexp.MustCompile(`^[a-z]{2,3}(-[A-Z][a-z]{3})?(-[A-Z]{2})?$`)
+	languageTag = regexp.MustCompile(`^[a-z]{2,3}(-[A-Z][a-z]{3})?(-[A-Z]{2})?$`)
+	// bic is the form of a business identifier code (ISO 9362, SWIFT code): 8 characters, or 11 with the branch.
+	bic           = regexp.MustCompile(`^[A-Z0-9]{8}([A-Z0-9]{3})?$`)
 	orderRequired = map[string][]string{
 		OrderDocumentSalesContract: {"seller", "buyer", "identity", "lines", "totals", "terms", "delivery", "payments", "clauses", "signatures",
 			"notes"},
@@ -212,13 +224,43 @@ func QuoteSectionsFor(version string) []string {
 // slot of governing law and dispute resolution (WBS S3-17); TRD renders it once an order revision
 // binds them.
 func OrderDocumentSections(kind string) (required, optional []string) {
-	return slices.Clone(orderRequired[kind]), slices.Clone(orderOptional[kind])
+	return OrderDocumentSectionsFor(OrderRendererVersion, kind)
+}
+
+// OrderDocumentSectionsFor returns the sections of a template of renderer version and document kind kind:
+// those of OrderDocumentSections, and for order-text/0.2.0 the required section bank besides (nil for an
+// unknown version or kind).
+func OrderDocumentSectionsFor(version, kind string) (required, optional []string) {
+	required = slices.Clone(orderRequired[kind])
+	switch {
+	case required == nil:
+	case version == OrderRendererVersion:
+		return required, slices.Clone(orderOptional[kind])
+	case version == OrderRendererVersion020:
+		return append(required, DocumentSectionBank), slices.Clone(orderOptional[kind])
+	}
+	return nil, nil
 }
 
 // ShipmentDocumentSections returns the sections a shipment document template of document kind kind
 // lists once each, and those it may list at most once (nil for an unknown kind).
 func ShipmentDocumentSections(kind string) (required, optional []string) {
-	return slices.Clone(shipmentRequired[kind]), slices.Clone(shipmentOptional[kind])
+	return ShipmentDocumentSectionsFor(ShipmentRendererVersion, kind)
+}
+
+// ShipmentDocumentSectionsFor returns the sections of a template of renderer version and document kind
+// kind: those of ShipmentDocumentSections, and for a commercial invoice of shipment-text/0.2.0 the required
+// section bank besides (nil for an unknown version or kind, and for a packing list of 0.2.0).
+func ShipmentDocumentSectionsFor(version, kind string) (required, optional []string) {
+	required = slices.Clone(shipmentRequired[kind])
+	switch {
+	case required == nil:
+	case version == ShipmentRendererVersion:
+		return required, slices.Clone(shipmentOptional[kind])
+	case version == ShipmentRendererVersion020 && kind == ShipmentDocumentCommercialInvoice:
+		return append(required, DocumentSectionBank), slices.Clone(shipmentOptional[kind])
+	}
+	return nil, nil
 }
 
 // ConfigData is the content of one configuration kind; exactly the member of the revision's kind
@@ -511,13 +553,24 @@ func (a *ApparelPolicy) valid() bool {
 // BankAccount is an account of the company or of a party. The account number is sensitive: readers
 // without pol.read_sensitive see only its last four characters, and only company-wide readers see
 // the accounts of parties (POL cannot ask PTY who owns a party).
+//
+// The members after Purpose are what a payer abroad needs besides (telegraphic transfer): each is
+// optional on an account, and an account a document prints (OrderDocumentTemplate.BankAccounts) states
+// at least HolderName and BIC. They are texts of one line and no secrets. They are left out of the
+// canonical request and of the stored data when empty, so requests and revisions without them hash as
+// they did.
 type BankAccount struct {
-	OwnerKind     string `enum:"company,party"`
-	OwnerID       string // the scope's company, or a party ID stored as given
-	BankName      string
-	AccountNumber string // 4–64 characters
-	Currency      string // currency code, configured and in force
-	Purpose       string `enum:"receipt,payment,both"`
+	OwnerKind            string `enum:"company,party"`
+	OwnerID              string // the scope's company, or a party ID stored as given
+	BankName             string
+	AccountNumber        string // 4–64 characters
+	Currency             string // currency code, configured and in force
+	Purpose              string `enum:"receipt,payment,both"`
+	HolderName           string `json:",omitempty"` // the account holder's name as the bank writes it: the beneficiary
+	BankAddress          string `json:",omitempty"`
+	BIC                  string `json:",omitempty"` // the bank's SWIFT code: 8 or 11 of A–Z and 0–9
+	IntermediaryBankName string `json:",omitempty"` // the bank the payment passes through, with its BIC, or neither
+	IntermediaryBIC      string `json:",omitempty"`
 }
 
 // NumberSequence is how document numbers of one document type are formed, by the numbering of the
@@ -579,15 +632,22 @@ type QuoteDocumentTemplate struct {
 // proforma invoice (PI) — for the fixed order-text renderer: its kind and language, the title, the
 // order of its sections (the kind's required ones once each, its optional ones at most once), the
 // numbered clauses its clauses section prints, and a footer note.
+//
+// A template of order-text/0.2.0 lists the section bank besides and names in BankAccounts the company's
+// receiving accounts it prints there, by ID, one per currency: a document prints the one in the order's
+// currency as it is in force when the document is prepared (ReceivingAccount). Each is an account of the
+// company for receipts (or both) that states its holder's name and its BIC. A template of 0.1.0 has
+// neither.
 type OrderDocumentTemplate struct {
 	Name            string
 	DocumentKind    string   `enum:"sales_contract,proforma_invoice"`
 	Language        string   `enum:"zh-CN,en"`
-	RendererVersion string   // order-text/0.1.0
+	RendererVersion string   `enum:"order-text/0.1.0,order-text/0.2.0"` // 0.2.0 says where to pay
 	Title           string   // 1–2000 characters
-	Sections        []string `enum:"seller,buyer,identity,lines,totals,terms,delivery,payments,clauses,signatures,notes,law"` // OrderDocumentSections of the kind, in rendering order
+	Sections        []string `enum:"seller,buyer,identity,lines,totals,terms,delivery,payments,clauses,signatures,notes,law,bank"` // OrderDocumentSectionsFor the version and kind, in rendering order
 	Clauses         []string // 1–50 clauses of 1–2000 characters when the template lists clauses; none otherwise
 	FooterNote      string   // 0–5000 characters
+	BankAccounts    []string `json:",omitempty"` // 0.2.0: 1–10 bank_account IDs, one per currency; 0.1.0: none
 }
 
 // ShipmentDocumentTemplate is the layout of a shipment document — a commercial invoice (CI) or a
@@ -596,16 +656,19 @@ type OrderDocumentTemplate struct {
 // its optional ones at most once), the numbered clauses (declarations) its clauses section prints,
 // and a footer note. It has no references of its own: the command that renders names the number
 // sequence (document type invoice for a CI, packing_list for a PL). A bilingual set is one template
-// per language (CN-AT17).
+// per language (CN-AT17). A commercial invoice's template of shipment-text/0.2.0 lists the section bank
+// and names BankAccounts as an OrderDocumentTemplate of order-text/0.2.0 does; the templates of its
+// languages name the same account of a currency.
 type ShipmentDocumentTemplate struct {
 	Name            string
 	DocumentKind    string   `enum:"commercial_invoice,packing_list"`
 	Language        string   `enum:"zh-CN,en"`
-	RendererVersion string   // shipment-text/0.1.0
+	RendererVersion string   `enum:"shipment-text/0.1.0,shipment-text/0.2.0"` // 0.2.0, a commercial invoice's, says where to pay
 	Title           string   // 1–2000 characters
-	Sections        []string `enum:"seller,buyer,consignee,notify,identity,shipment,lines,packages,totals,terms,marks,clauses,signatures,notes"` // ShipmentDocumentSections of the kind, in rendering order
+	Sections        []string `enum:"seller,buyer,consignee,notify,identity,shipment,lines,packages,totals,terms,marks,clauses,signatures,notes,bank"` // ShipmentDocumentSectionsFor the version and kind, in rendering order
 	Clauses         []string // 1–50 clauses of 1–2000 characters when the template lists clauses; none otherwise
 	FooterNote      string   // 0–5000 characters
+	BankAccounts    []string `json:",omitempty"` // 0.2.0: 1–10 bank_account IDs, one per currency; 0.1.0: none
 }
 
 // CreditPolicy is how customer credit is limited (ADR-BR-016, STL-INV-004, STL-INV-005): the default
@@ -1045,8 +1108,15 @@ func (p *PricingPolicy) validate() error {
 func (b *BankAccount) validate() error {
 	return first(field{"owner_kind", slices.Contains(owners, b.OwnerKind)}, field{"owner_id", kernel.ValidIdentifier(b.OwnerID)},
 		field{"bank_name", name(b.BankName)}, field{"account_number", accountNumber(b.AccountNumber)},
-		field{"currency", currencyCode(b.Currency)}, field{"purpose", slices.Contains(accountUses, b.Purpose)})
+		field{"currency", currencyCode(b.Currency)}, field{"purpose", slices.Contains(accountUses, b.Purpose)},
+		field{"holder_name", b.HolderName == "" || line(b.HolderName)}, field{"bank_address", b.BankAddress == "" || line(b.BankAddress)},
+		field{"bic", b.BIC == "" || bic.MatchString(b.BIC)},
+		field{"intermediary_bank_name", (b.IntermediaryBankName == "") == (b.IntermediaryBIC == "") && (b.IntermediaryBankName == "" || line(b.IntermediaryBankName))},
+		field{"intermediary_bic", b.IntermediaryBIC == "" || bic.MatchString(b.IntermediaryBIC)})
 }
+
+// line is a name of one line: a line break would forge a line of the document that prints it.
+func line(s string) bool { return name(s) && !slices.ContainsFunc([]rune(s), unicode.IsControl) }
 
 func (n *NumberSequence) validate() error {
 	if n.Template != "" {
@@ -1087,29 +1157,30 @@ func (t *QuoteDocumentTemplate) validate() error {
 }
 
 func (t *OrderDocumentTemplate) validate() error {
-	need, may := orderRequired[t.DocumentKind], orderOptional[t.DocumentKind]
-	if err := first(field{"name", name(t.Name)}, field{"document_kind", need != nil}, field{"language", slices.Contains(languages, t.Language)},
-		field{"renderer_version", t.RendererVersion == OrderRendererVersion}, field{"title", nonBlank(t.Title, maxTitleCharacters)},
+	need, may := OrderDocumentSectionsFor(t.RendererVersion, t.DocumentKind)
+	if err := first(field{"name", name(t.Name)}, field{"document_kind", orderRequired[t.DocumentKind] != nil}, field{"language", slices.Contains(languages, t.Language)},
+		field{"renderer_version", need != nil}, field{"title", nonBlank(t.Title, maxTitleCharacters)},
 		field{"footer_note", utf8.ValidString(t.FooterNote) && utf8.RuneCountInString(t.FooterNote) <= maxNoteCharacters}); err != nil {
 		return err
 	}
-	return layout(need, may, t.Sections, t.Clauses)
+	return layout(need, may, t.Sections, t.Clauses, t.BankAccounts)
 }
 
 func (t *ShipmentDocumentTemplate) validate() error {
-	need, may := shipmentRequired[t.DocumentKind], shipmentOptional[t.DocumentKind]
-	if err := first(field{"name", name(t.Name)}, field{"document_kind", need != nil}, field{"language", slices.Contains(languages, t.Language)},
-		field{"renderer_version", t.RendererVersion == ShipmentRendererVersion}, field{"title", nonBlank(t.Title, maxTitleCharacters)},
+	need, may := ShipmentDocumentSectionsFor(t.RendererVersion, t.DocumentKind)
+	if err := first(field{"name", name(t.Name)}, field{"document_kind", shipmentRequired[t.DocumentKind] != nil}, field{"language", slices.Contains(languages, t.Language)},
+		field{"renderer_version", need != nil}, field{"title", nonBlank(t.Title, maxTitleCharacters)},
 		field{"footer_note", utf8.ValidString(t.FooterNote) && utf8.RuneCountInString(t.FooterNote) <= maxNoteCharacters}); err != nil {
 		return err
 	}
-	return layout(need, may, t.Sections, t.Clauses)
+	return layout(need, may, t.Sections, t.Clauses, t.BankAccounts)
 }
 
-// layout checks a document template's sections and clauses: every required section once, an
-// optional one at most once, nothing else; clauses exactly when the template lists the clauses
-// section, at most MaxClauses of 1–2000 characters.
-func layout(need, may, sections, clauses []string) error {
+// layout checks a document template's sections, clauses and bank accounts: every required section
+// once, an optional one at most once, nothing else; clauses exactly when the template lists the
+// clauses section, at most MaxClauses of 1–2000 characters; bank accounts exactly when it lists the
+// bank section, at most MaxDocumentBankAccounts, each ID once.
+func layout(need, may, sections, clauses, accounts []string) error {
 	seen := map[string]bool{}
 	for i, s := range sections {
 		if seen[s] || (!slices.Contains(need, s) && !slices.Contains(may, s)) {
@@ -1128,6 +1199,14 @@ func layout(need, may, sections, clauses []string) error {
 	for i, c := range clauses {
 		if !nonBlank(c, maxClauseChars) {
 			return schema("/args/data/clauses/" + strconv.Itoa(i))
+		}
+	}
+	if seen[DocumentSectionBank] != (len(accounts) > 0) || len(accounts) > MaxDocumentBankAccounts {
+		return schema("/args/data/bank_accounts")
+	}
+	for i, id := range accounts {
+		if !ValidConfigID(id) || slices.Index(accounts, id) != i {
+			return schema("/args/data/bank_accounts/" + strconv.Itoa(i))
 		}
 	}
 	return nil

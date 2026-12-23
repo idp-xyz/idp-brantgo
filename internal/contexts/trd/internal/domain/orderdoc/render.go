@@ -29,6 +29,9 @@ type Facts struct {
 	TradeTerms TradeTerms
 	// Sequence is the POL number_sequence revision the number is issued from and its document type.
 	Sequence Sequence
+	// Bank is the company's account the customer pays to (POL ReceivingAccount v1), for a document that
+	// prints one (PrintsAccount); nil otherwise.
+	Bank *BankAccount
 }
 
 // Party is a party at a confirmed revision and its name.
@@ -70,7 +73,7 @@ type Sequence struct {
 	DocumentType string
 }
 
-// sheet is an order document as order-text/0.1.0 prints it: every value in its printed form.
+// sheet is an order document as it is printed: every value in its printed form.
 type sheet struct {
 	kind                                 string
 	sellerName, sellerAddress, sellerReg string
@@ -85,7 +88,7 @@ type sheet struct {
 	namedPlace, tradeTerms               string
 	delivery                             []string
 	payments                             []string
-	clauses, legal                       []string
+	clauses, legal, bank                 []string
 	note                                 string
 }
 
@@ -144,6 +147,8 @@ func block(s sheet, name string) string {
 		return "Signatures (this generated copy is unsigned; signed copies are recorded as evidence):\nSeller: " + s.sellerName + "\nBuyer: " + s.buyerName
 	case SectionNotes:
 		return s.note
+	case SectionBank:
+		return strings.Join(s.bank, "\n")
 	}
 	panic("orderdoc: unchecked section " + name) // Supported admits the known sections only
 }
@@ -267,6 +272,11 @@ func compose(r *orderrev.Revision, t Template, f Facts, at time.Time) (sheet, er
 	}
 	if r.LegalTerms != nil && r.LegalTermsRef != nil {
 		if s.legal, err = document.LegalLines(*r.LegalTermsRef, *r.LegalTerms, "/revision/legal_terms"); err != nil {
+			return sheet{}, err
+		}
+	}
+	if t.RendererVersion == RendererVersion020 {
+		if s.bank, err = bankLines(r, t, f.Bank); err != nil {
 			return sheet{}, err
 		}
 	}

@@ -88,7 +88,8 @@ internal/contexts/trd/            TRD (S3; S5 wiring): QuoteRoot working drafts,
                                   active orders: amendments (prepare, submit, independent decision, apply) that move the
                                   order to its next hashed order revision, so OrderGuard v1 refuses the old binding;
                                   cancellation, short closing and closing (FUL and PUR facts not wired); the S/C and PI
-                                  of an order revision (order-text/0.1.0 with the source quote's legal terms, POL
+                                  of an order revision (order-text/0.1.0 with the source quote's legal terms; 0.2.0 also
+                                  says where to pay, the company's account of POL ReceivingAccount v1; POL
                                   template and number, bytes and commit evidence in one transaction, stale once the
                                   order is amended) and their signed and countersigned copies (EVD files); an order
                                   takes its own formal number from POL when it is activated — the number of its sales
@@ -135,7 +136,8 @@ internal/contexts/cnx/            CNX (S5): trade compliance checks and TradeCom
 internal/contexts/ful/            FUL (S5): shipments, packing and the order fulfilment root; ShipmentFacts v1 for TRD;
                                   milestones and export lots (ShipmentLineRef v1, ExportLotRef v1); the commercial
                                   release and its payment-condition exception; bookings, shipment documents rendered by
-                                  shipment-text/0.1.0 and reconciled before issue; insurance; shipment reviews; a
+                                  shipment-text/0.1.0 (0.2.0: an invoice that says where to pay) and reconciled before
+                                  issue; insurance; shipment reviews; a
                                   shipment takes its formal number from POL when it is first prepared (S7-12 batch 3)
 internal/contexts/ico/            ICO (S8-02): two companies of one tenant that trade with each other. Each registers the other;
                                   what one says is sealed in its own books and carried to the other by the channel, the only

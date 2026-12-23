@@ -290,6 +290,41 @@ func (s Service) ConfigAt(ctx context.Context, q api.ConfigAtQuery) (api.Revisio
 	return out, nil
 }
 
+// ReceivingAccount answers ReceivingAccount v1: the account in q's currency among those the published
+// template names, as it is in force at the instant. It is the one read that states an account number
+// whole without pol.read_sensitive; the template, not the caller, says of which account.
+func (s Service) ReceivingAccount(ctx context.Context, q api.ReceivingAccountQuery) (api.ReceivingAccount, error) {
+	if err := q.Validate(); err != nil {
+		return api.ReceivingAccount{}, err
+	}
+	at := kernel.Instant(q.At)
+	var out api.ReceivingAccount
+	err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
+		template, err := inForce(ctx, exec, config.Target{Kind: config.Kind(q.Template.Kind), ID: q.Template.ConfigID, Revision: q.Template.Revision}, at,
+			"/template")
+		if err != nil {
+			return err
+		}
+		ids := template.Content.ReceivingAccounts()
+		facts := make([]config.Fact, len(ids))
+		for i, id := range ids {
+			if facts[i], _, err = resolve(ctx, exec, config.Target{Kind: config.KindBankAccount, ID: id}, at); err != nil {
+				return err
+			}
+		}
+		i, err := config.Receiving(ids, facts, q.Currency, "/template")
+		if err != nil {
+			return err
+		}
+		b := facts[i].Rev.Content.BankAccount
+		out = api.ReceivingAccount{Ref: api.ConfigRef{Kind: api.KindBankAccount, ConfigID: ids[i], Revision: facts[i].Rev.Number},
+			ContentHash: facts[i].Rev.Hash, HolderName: b.HolderName, BankName: b.BankName, BankAddress: b.BankAddress, BIC: b.BIC,
+			AccountNumber: b.AccountNumber, Currency: b.Currency, IntermediaryBankName: b.IntermediaryBankName, IntermediaryBIC: b.IntermediaryBIC}
+		return nil
+	})
+	return out, err
+}
+
 // LookupFX applies POL-INV-003 to one use of an exchange rate (Python foundation.fx.convert without
 // the conversion, which the caller does with kernel.ExchangeRate).
 func (s Service) LookupFX(ctx context.Context, q api.FXQuery) (api.ExchangeRate, error) {

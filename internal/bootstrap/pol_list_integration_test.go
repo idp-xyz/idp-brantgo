@@ -111,7 +111,12 @@ func TestBankAccountsAreListedAsTheirReadShowsThem(t *testing.T) {
 	win := newWindow()
 	w.currency(editor, reviewer, "CNY", win)
 	account := func(id string, expected int64, owner, ownerID, number string, publish bool) {
-		w.configure(editor, reviewer, polapi.KindBankAccount, id, expected, win.from, win.until, bankData(owner, ownerID, number), publish)
+		d := bankData(owner, ownerID, number)
+		if id == "moved" { // what a payer abroad needs, which nobody sees masked
+			d.BankAccount.HolderName, d.BankAccount.BankAddress, d.BankAccount.BIC = "SYNTHETIC EXPORTER CO., LTD.", "1 Synthetic Road", "SYNTCNSHXXX"
+			d.BankAccount.IntermediaryBankName, d.BankAccount.IntermediaryBIC = "SYNTHETIC BANK, NEW YORK", "SYNTUS33"
+		}
+		w.configure(editor, reviewer, polapi.KindBankAccount, id, expected, win.from, win.until, d, publish)
 	}
 	account("own", 0, polapi.OwnerCompany, "company.A", "OWN-0001-1111", true)
 	account("own", 2, polapi.OwnerCompany, "company.A", "OWN-0001-2222", false) // the draft of a second revision
@@ -155,6 +160,9 @@ func TestBankAccountsAreListedAsTheirReadShowsThem(t *testing.T) {
 			v, err := w.c.POL.GetConfig(reader.ctx, polapi.KindBankAccount, c.ConfigID)
 			w.must(err)
 			shown := v.Revisions[slices.IndexFunc(v.Revisions, func(r polapi.RevisionView) bool { return r.Revision == c.BankAccount.Revision })]
+			if (c.ConfigID == "moved") != (c.BankAccount.BIC == "SYNTCNSHXXX" && c.BankAccount.HolderName == "SYNTHETIC EXPORTER CO., LTD.") {
+				t.Errorf("%s: %s states its BIC and its holder to every reader: %+v", name, c.ConfigID, c)
+			}
 			if c.BankAccount.BankAccount != *shown.Data.BankAccount || c.BankAccount.AccountNumber != reader.number[c.ConfigID] || c.ActiveRevision != v.ActiveRevision {
 				t.Errorf("%s lists %+v, its read says %+v", name, c, shown)
 			}

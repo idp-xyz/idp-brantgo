@@ -50,7 +50,8 @@ type Plan struct {
 // at, in this order: the template is one the renderer supports (Template.Supported); it prints the
 // law section exactly when the revision carries legal terms (REFERENCE_INVALID); the sequence issues numbers of
 // the kind's document type (REFERENCE_INVALID at /facts/sequence); the facts are those of the
-// references the revision binds and the revision is whole (REFERENCE_INVALID); the text is UTF-8
+// references the revision binds, with the receiving account when the document prints one (PrintsAccount),
+// and the revision is whole (REFERENCE_INVALID); the text is UTF-8
 // (REFERENCE_INVALID) and fits MaxDocumentBytes with the longest number
 // (CALCULATION_LIMIT_EXCEEDED). Nothing is rendered for good yet: the number is still to be issued.
 func Prepare(r *orderrev.Revision, t Template, f Facts, at time.Time) (*Plan, error) {
@@ -141,7 +142,7 @@ func (p *Plan) Generate(number string) (*Generated, error) {
 		SHA256: quote.Hash(content), Size: len(content)}
 	return &Generated{File: file, Binding: Binding{OrderID: p.OrderID, OrderRevision: p.OrderRevision, OrderHash: p.OrderHash,
 		DocumentKind: p.DocumentKind, Number: number, Sequence: issuedBy, BusinessRef: p.Number.BusinessRef, Template: p.Template,
-		TemplateHash: p.TemplateHash, RendererVersion: RendererVersion, GeneratedAt: kernel.FormatTimestamp(p.GeneratedAt), FileName: file.Name,
+		TemplateHash: p.TemplateHash, RendererVersion: p.template.RendererVersion, GeneratedAt: kernel.FormatTimestamp(p.GeneratedAt), FileName: file.Name,
 		MimeType: file.MimeType, ContentSHA256: file.SHA256, SizeBytes: file.Size}}, nil
 }
 

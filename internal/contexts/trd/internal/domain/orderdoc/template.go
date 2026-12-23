@@ -10,11 +10,13 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
-// The renderer this package implements, the one language it has a layout for, the two document
-// kinds and the POL number sequence document type of each.
+// The renderers this package implements, the one language it has a layout for, the two document
+// kinds and the POL number sequence document type of each. RendererVersion020 is RendererVersion with
+// the section bank (bank.go).
 const (
-	RendererVersion = "order-text/0.1.0"
-	LanguageEn      = "en"
+	RendererVersion    = "order-text/0.1.0"
+	RendererVersion020 = "order-text/0.2.0"
+	LanguageEn         = "en"
 
 	KindSalesContract   = "sales_contract"
 	KindProformaInvoice = "proforma_invoice"
@@ -29,7 +31,7 @@ const (
 	maxClauseCharsDoc = 2000
 )
 
-// Sections of order-text/0.1.0.
+// Sections of order-text/0.1.0, and SectionBank of 0.2.0.
 const (
 	SectionSeller     = "seller"
 	SectionBuyer      = "buyer"
@@ -43,6 +45,7 @@ const (
 	SectionLaw        = "law"
 	SectionSignatures = "signatures"
 	SectionNotes      = "notes"
+	SectionBank       = "bank"
 )
 
 var (
@@ -58,9 +61,19 @@ var (
 	}
 )
 
-// RequiredSections returns the sections a template of document kind kind lists once each (nil for
-// an unknown kind), and OptionalSections those it may list at most once.
+// RequiredSections returns the sections a template of document kind kind of order-text/0.1.0 lists
+// once each (nil for an unknown kind), and OptionalSections those it may list at most once. One of
+// 0.2.0 lists SectionBank besides.
 func RequiredSections(kind string) []string { return slices.Clone(required[kind]) }
+
+// requiredOf returns the sections a template of kind of renderer version lists once each.
+func requiredOf(version, kind string) []string {
+	need := RequiredSections(kind)
+	if version == RendererVersion020 && need != nil {
+		need = append(need, SectionBank)
+	}
+	return need
+}
 
 // OptionalSections returns the sections a template of kind may list at most once.
 func OptionalSections(kind string) []string { return slices.Clone(optional[kind]) }
@@ -87,7 +100,7 @@ type Template struct {
 	FooterNote      string
 }
 
-// Supported refuses a template order-text/0.1.0 cannot render: another kind of configuration
+// Supported refuses a template neither renderer can render: another kind of configuration
 // (REFERENCE_INVALID at /template/ref), another renderer version (DEPENDENCY_NOT_SUPPORTED), an
 // unknown document kind (REFERENCE_INVALID), sections that are not the kind's required ones once
 // each plus optional ones at most once (REFERENCE_INVALID at the first offender), clauses that do
@@ -98,14 +111,14 @@ func (t Template) Supported() error {
 	switch {
 	case t.Ref.Kind != KindOrderDocumentTemplate || !kernel.ValidIdentifier(t.Ref.ID) || t.Ref.Revision <= 0:
 		return fail(kernel.CodeReferenceInvalid, "/template/ref", "The template is not an order document template revision")
-	case t.RendererVersion != RendererVersion:
-		return fail(CodeDependencyNotSupported, "/template/renderer_version", "Only the order-text/0.1.0 renderer is supported")
+	case t.RendererVersion != RendererVersion && t.RendererVersion != RendererVersion020:
+		return fail(CodeDependencyNotSupported, "/template/renderer_version", "Only the renderers order-text/0.1.0 and 0.2.0 are supported")
 	case required[t.DocumentKind] == nil:
 		return fail(kernel.CodeReferenceInvalid, "/template/document_kind", "A template is of a sales contract or a proforma invoice")
 	case strings.TrimSpace(t.Title) == "" || !utf8.ValidString(t.Title):
 		return fail(kernel.CodeReferenceInvalid, "/template/title", "A template has a title")
 	}
-	if i, ok := CheckSections(t.DocumentKind, t.Sections); !ok {
+	if i, ok := CheckSections(t.RendererVersion, t.DocumentKind, t.Sections); !ok {
 		return fail(kernel.CodeReferenceInvalid, "/template/sections/"+strconv.Itoa(i), "A "+t.DocumentKind+
 			" template lists its required sections once each and its optional ones at most once")
 	}
@@ -122,16 +135,16 @@ func (t Template) Supported() error {
 		}
 	}
 	if t.Language != LanguageEn {
-		return fail(CodeDependencyNotSupported, "/template/language", "order-text/0.1.0 has a layout for en only")
+		return fail(CodeDependencyNotSupported, "/template/language", "An order document has a layout for en only")
 	}
 	return nil
 }
 
-// CheckSections reports whether sections are document kind kind's required sections once each and
-// its optional ones at most once, in any order; when not, it returns the index of the first
-// offender (len(sections) for a required section missing).
-func CheckSections(kind string, sections []string) (int, bool) {
-	need, may := required[kind], optional[kind]
+// CheckSections reports whether sections are the required sections of document kind kind in renderer
+// version once each and its optional ones at most once, in any order; when not, it returns the index
+// of the first offender (len(sections) for a required section missing).
+func CheckSections(version, kind string, sections []string) (int, bool) {
+	need, may := requiredOf(version, kind), optional[kind]
 	seen := map[string]bool{}
 	for i, s := range sections {
 		if seen[s] || (!slices.Contains(need, s) && !slices.Contains(may, s)) {

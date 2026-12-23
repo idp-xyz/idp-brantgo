@@ -43,6 +43,7 @@ type Content struct {
 	Booking         *BookingContent  `json:"booking,omitempty"`
 	Terms           *TermsContent    `json:"terms,omitempty"`    // CI
 	Currency        *CurrencyContent `json:"currency,omitempty"` // CI
+	Bank            *BankContent     `json:"bank,omitempty"`     // CI of shipment-text/0.2.0: where to pay; none when nothing is paid by transfer
 	Lines           []LineContent    `json:"lines"`
 	Packages        []PackageContent `json:"packages,omitempty"`       // PL
 	PackingSource   string           `json:"packing_source,omitempty"` // PL: actual:<seq> or stated
@@ -388,6 +389,7 @@ type Upstream struct {
 	File        *File
 	Number      string
 	Certificate *CertificateResult
+	Banks       []Bank // the receiving account each template prints, in the templates' order, when PrintsAccount
 }
 
 func text(d kernel.Decimal) string {
@@ -406,8 +408,8 @@ func minorText(v *big.Int) string {
 // the upstreams said. It refuses, in this order: a cancelled shipment (INVALID_STATE), a source of
 // evidence the actor does not read (REFERENCE_INVALID); for a CI or PL a template of another kind or
 // two of one language (REFERENCE_INVALID), of another renderer version or language
-// (DEPENDENCY_NOT_SUPPORTED), a number sequence of another document type (REFERENCE_INVALID), an
-// order TRD does not show, a buyer without a name or an address, a SKU of the shipment without a
+// (DEPENDENCY_NOT_SUPPORTED) or of two renderer versions (REFERENCE_INVALID), a number sequence of
+// another document type (REFERENCE_INVALID), an order TRD does not show, a buyer without a name or an address, a SKU of the shipment without a
 // name in a language rendered or a name of another SKU or language, for a CI a line without a price
 // or a currency other than the prices' (REFERENCE_INVALID), for a PL stated contents of no shipment
 // line or no actual packing to print (REFERENCE_INVALID), a document beyond MaxDocumentBytes
@@ -440,7 +442,7 @@ func Prepare(s *Set, req Request, f Facts, up Upstream, act Act) (*Document, err
 	if err != nil {
 		return nil, err
 	}
-	d.Number, d.RendererVersion = up.Number, RendererVersion
+	d.Number, d.RendererVersion = up.Number, req.Templates[0].RendererVersion
 	seq, seller := req.Sequence.Ref, req.Seller.Ref
 	d.Sequence, d.SequenceHash, d.Seller, d.SellerHash = &seq, req.Sequence.Hash, &seller, req.Seller.Hash
 	d.Content = c
@@ -507,8 +509,9 @@ func record(d *Document, req Request, up Upstream) (*Document, error) {
 func Numbered(req Request) bool { return CheckLayout(req) == nil }
 
 // CheckLayout refuses templates that are not of the kind, of another renderer version or language,
-// or two of one language, a number sequence of another document type and a seller without a legal
-// name and address. The command checks it before it has POL issue a number.
+// of two renderer versions (one language would say where to pay and the other not) or two of one
+// language, a number sequence of another document type and a seller without a legal name and address.
+// The command checks it before it has POL issue a number.
 func CheckLayout(req Request) error {
 	seen := map[string]bool{}
 	for i, t := range req.Templates {
@@ -516,16 +519,18 @@ func CheckLayout(req Request) error {
 		switch {
 		case t.Ref.Kind != KindShipmentDocumentTemplate || t.DocumentKind != req.Kind:
 			return Reject(kernel.CodeReferenceInvalid, at, "The template lays out a "+t.DocumentKind+", not a "+req.Kind)
-		case t.RendererVersion != RendererVersion:
-			return Reject(CodeDependencyNotSupported, at, "Only the shipment-text/0.1.0 renderer is supported")
+		case t.RendererVersion != RendererVersion && (t.RendererVersion != RendererVersion020 || req.Kind != KindCommercialInvoice):
+			return Reject(CodeDependencyNotSupported, at, "Only the renderers shipment-text/0.1.0 and, for a commercial invoice, 0.2.0 are supported")
+		case t.RendererVersion != req.Templates[0].RendererVersion:
+			return Reject(kernel.CodeReferenceInvalid, at, "The templates of a document's languages are of one renderer version")
 		case t.Language != LanguageEn && t.Language != LanguageZhCN:
-			return Reject(CodeDependencyNotSupported, at, "shipment-text/0.1.0 has layouts for en and zh-CN")
+			return Reject(CodeDependencyNotSupported, at, "A shipment document has layouts for en and zh-CN")
 		case seen[t.Language]:
 			return Reject(kernel.CodeReferenceInvalid, at, "Two templates of one language")
 		case strings.TrimSpace(t.Title) == "":
 			return Reject(kernel.CodeReferenceInvalid, at, "A template has a title")
 		}
-		if bad, ok := checkSections(req.Kind, t.Sections); !ok {
+		if bad, ok := checkSections(t.RendererVersion, req.Kind, t.Sections); !ok {
 			return Reject(kernel.CodeReferenceInvalid, at, "The template lists an unknown or repeated section "+bad)
 		}
 		seen[t.Language] = true
@@ -576,7 +581,10 @@ func compose(s *Set, d *Document, req Request, f Facts, up Upstream) (*Content, 
 		return nil, err
 	}
 	if req.Kind == KindCommercialInvoice {
-		return c, invoice(c, sh, o, f.Prices, up.Currency, names)
+		if err = invoice(c, sh, o, f.Prices, up.Currency, names); err == nil {
+			c.Bank, err = PayTo(req, up)
+		}
+		return c, err
 	}
 	return c, packingList(c, sh, req.Packages, names)
 }

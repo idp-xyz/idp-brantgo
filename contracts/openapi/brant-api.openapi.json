@@ -231,11 +231,31 @@
             "minLength": 1,
             "type": "string"
           },
+          "bank_address": {
+            "minLength": 1,
+            "type": "string"
+          },
           "bank_name": {
             "minLength": 1,
             "type": "string"
           },
+          "bic": {
+            "minLength": 1,
+            "type": "string"
+          },
           "currency": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "holder_name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "intermediary_bank_name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "intermediary_bic": {
             "minLength": 1,
             "type": "string"
           },
@@ -965,6 +985,13 @@
       "pol.order_document_template": {
         "additionalProperties": false,
         "properties": {
+          "bank_accounts": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
           "clauses": {
             "items": {
               "minLength": 1,
@@ -997,6 +1024,10 @@
             "type": "string"
           },
           "renderer_version": {
+            "enum": [
+              "order-text/0.1.0",
+              "order-text/0.2.0"
+            ],
             "minLength": 1,
             "type": "string"
           },
@@ -1014,7 +1045,8 @@
                 "clauses",
                 "signatures",
                 "notes",
-                "law"
+                "law",
+                "bank"
               ],
               "minLength": 1,
               "type": "string"
@@ -1340,6 +1372,13 @@
       "pol.shipment_document_template": {
         "additionalProperties": false,
         "properties": {
+          "bank_accounts": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
           "clauses": {
             "items": {
               "minLength": 1,
@@ -1372,6 +1411,10 @@
             "type": "string"
           },
           "renderer_version": {
+            "enum": [
+              "shipment-text/0.1.0",
+              "shipment-text/0.2.0"
+            ],
             "minLength": 1,
             "type": "string"
           },
@@ -1391,7 +1434,8 @@
                 "marks",
                 "clauses",
                 "signatures",
-                "notes"
+                "notes",
+                "bank"
               ],
               "minLength": 1,
               "type": "string"
@@ -94696,11 +94740,31 @@
                                 "minLength": 1,
                                 "type": "string"
                               },
+                              "bank_address": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
                               "bank_name": {
                                 "minLength": 1,
                                 "type": "string"
                               },
+                              "bic": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
                               "currency": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "holder_name": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "intermediary_bank_name": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "intermediary_bic": {
                                 "minLength": 1,
                                 "type": "string"
                               },

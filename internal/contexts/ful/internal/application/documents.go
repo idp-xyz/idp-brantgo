@@ -35,7 +35,8 @@ import (
 //     shipment binds with its terms, prices, address roles and notify party (OrderRevisionRef v1,
 //     S5R-D35, D40; before S5R the order's current revision, OrderCommercialSnapshot v1), from PTY the
 //     names of the customer, the order's consignee and its notify party at the revisions bound
-//     (audited, pty.read);
+//     (audited, pty.read); for a CI that says where to pay, from POL the company's bank account in the
+//     order's currency (ReceivingAccount v1: the one its templates name);
 //  4. has POL issue the number (number.issue as the acting actor, NumberIssue v1, R49; business
 //     reference the set ID, so a retry and every later version of the kind get the same number back;
 //     a refusal after it leaves the number issued to the set's ID: a gap if the set never comes, never
@@ -47,9 +48,9 @@ import (
 // its release before it locks the set FOR SHARE, so the two never wait on each other in a cycle),
 // then the set FOR UPDATE (a new set: none yet; two first prepares meet on its key and on the
 // one-set-per-shipment key), the authority guard row FOR SHARE (the ledger), then POL's ConfigGuard
-// v1 on the templates, the sequence and the seller profile, FOR SHARE, at the content hashes read
-// before (REFERENCE_STALE when one moved); the version is decided and rendered (domain shipmentdocumentset), and its content,
-// renditions' bytes, number and commit evidence are written in this one transaction (S3-D135).
+// v1 on the templates, the sequence, the seller profile and the bank account printed, FOR SHARE, at the
+// content hashes read before (REFERENCE_STALE when one moved); the version is decided and rendered
+// (domain shipmentdocumentset), and its content, renditions' bytes, number and commit evidence are written in this one transaction (S3-D135).
 // shipment_document.issue locks the shipment FOR SHARE, then the set FOR UPDATE, the authority guard
 // and POL's ConfigGuard on every draft's revisions; record_signed locks the set FOR UPDATE only.
 
@@ -288,6 +289,9 @@ func (h *prepareDocumentCommand) rendered(ctx context.Context, ship *shipment.Sh
 	if !docs.Numbered(h.req) {
 		return nil
 	}
+	if err = h.receivingAccounts(ctx, now); err != nil {
+		return err
+	}
 	issued, err := h.s.Upstream.Documents.Numbers.IssueNumber(ctx, polapi.IssueNumber{
 		IdempotencyKey: numberKey(api.CommandPrepareShipmentDocument, h.cmd.IdempotencyKey), Sequence: polRef(*h.cmd.SequenceRef),
 		BusinessRef: h.cmd.DocumentSetID})
@@ -299,6 +303,33 @@ func (h *prepareDocumentCommand) rendered(ctx context.Context, ship *shipment.Sh
 	}
 	h.up.Number = issued.ObjectID
 	return nil
+}
+
+// receivingAccounts asks POL for the bank account each template of a CI that says where to pay prints in
+// the order's currency (ReceivingAccount v1), and refuses the version, before a number is issued, when
+// there is none or the languages name two.
+func (h *prepareDocumentCommand) receivingAccounts(ctx context.Context, at time.Time) error {
+	if h.up.Currency == nil || !docs.PrintsAccount(h.req, h.up.Order) {
+		return nil
+	}
+	for i, t := range h.cmd.Templates {
+		path := "/args/templates/" + strconv.Itoa(i)
+		a, err := h.s.Upstream.Documents.Configs.ReceivingAccount(ctx, polapi.ReceivingAccountQuery{Template: polRef(t), Currency: h.up.Currency.Code, At: at})
+		if rej, ok := kernel.AsRejection(err); ok && len(rej.Fields) > 0 {
+			return kernel.RejectAs(rej.Code, rej.Category, path, rej.Fields[0].Reason)
+		}
+		if err != nil {
+			return err
+		}
+		h.up.Banks = append(h.up.Banks, docs.Bank{Ref: docRef(a.Ref), Hash: a.ContentHash, HolderName: a.HolderName, BankName: a.BankName,
+			BankAddress: a.BankAddress, BIC: a.BIC, AccountNumber: a.AccountNumber, Currency: a.Currency, IntermediaryBankName: a.IntermediaryBankName,
+			IntermediaryBIC: a.IntermediaryBIC})
+		if i == 0 {
+			h.guards = append(h.guards, guarded{ref: a.Ref, hash: a.ContentHash, path: path + "/bank_account"})
+		}
+	}
+	_, err := docs.PayTo(h.req, h.up)
+	return err
 }
 
 // orderFacts reads the order revision ship binds from TRD (OrderRevisionRef v1, S5R-D35): nil when TRD
@@ -647,6 +678,11 @@ func (h *issueCommand) Apply(ctx context.Context, exec bentopg.Executor, d autho
 				hash: x.SequenceHash, path: path + "/sequence"})
 			gs = append(gs, guarded{ref: polapi.ConfigRef{Kind: x.Seller.Kind, ConfigID: x.Seller.ID, Revision: x.Seller.Revision},
 				hash: x.SellerHash, path: path + "/seller"})
+		}
+		if x.Content != nil && x.Content.Bank != nil {
+			b := x.Content.Bank
+			gs = append(gs, guarded{ref: polapi.ConfigRef{Kind: polapi.KindBankAccount, ConfigID: b.BankAccountID, Revision: b.BankAccountRevision},
+				hash: b.ContentHash, path: path + "/bank_account"})
 		}
 	}
 	upstream, err := h.s.guardConfigs(ctx, exec, gs, now)

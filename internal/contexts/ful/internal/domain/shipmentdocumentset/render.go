@@ -56,6 +56,27 @@ import (
 //	            Seller: <legal name>
 //	notes       <footer note>
 //
+// # shipment-text/0.2.0
+//
+// shipment-text/0.1.0 with one more section, bank, which every template of it lists, for a commercial
+// invoice only: where the customer pays (bank.go), in the lines order-text/0.2.0 prints on the proforma
+// invoice and the sales contract:
+//
+//	bank        Bank details for payment by bank transfer:                              (zh-CN: 汇款收款账户：)
+//	            Beneficiary: <the account holder's name as the bank writes it>          (收款人：)
+//	            Bank: <bank name>                                                       (开户行：)
+//	            Bank address: <address>                  (when stated)                  (开户行地址：)
+//	            SWIFT/BIC: <BIC>
+//	            Account number: <account number>                                        (账号：)
+//	            Currency: <code>                                                        (币种：)
+//	            Intermediary bank: <bank name> | SWIFT/BIC: <BIC>   (when stated)       (中间行：)
+//	            Bank account record: <id> r<revision>                                   (账户档案：)
+//	            Paid to this account: <stage> (<percent>%)[; ...]   (when others are not) (汇入本账户：)
+//	            Not paid to this account: <stage> (<percent>%, <instrument>)[; ...]     (不汇入本账户：)
+//	            (or, when every stage is paid through the banks)
+//	            Bank details: this document asks for no bank transfer.                  (收款账户：本单据不要求汇款。)
+//	            Paid through the banks: <stage> (<percent>%, <instrument>)[; ...]       (经银行办理：)
+//
 // Lines in the shipment's line order, packages in the order recorded, payment stages in the plan's
 // order. Amounts are minor units printed in major units with the currency's minor digits;
 // quantities, prices, weights and volumes their exact shortest decimals; the date in UTC as stored.
@@ -68,6 +89,8 @@ type labels struct {
 	currency, quantity, netTotal, taxTotal, totalTotal, cartons, nwTotal, gwTotal, vol string
 	terms, namedPlace, payment, days, marks, clauses, signatures, sellerSign           string
 	sep                                                                                string
+	bankHead, holder, bank, bankAddress, account, intermediary, bankRecord, bic        string
+	paidHere, notPaidHere, noTransfer, throughBanks, open, comma, closing, semicolon   string
 	triggers, dayBases, instruments                                                    map[string]string
 }
 
@@ -82,7 +105,12 @@ var layouts = map[string]labels{
 		totalTotal: "Total: ", cartons: "Cartons: ", nwTotal: "N.W.: ", gwTotal: "G.W.: ", vol: "Volume: ", terms: "Terms: ",
 		namedPlace: "Named place: ", payment: "Payment: ", days: " days", marks: "Marks:", clauses: "Clauses:",
 		signatures: "Signatures (this generated copy is unsigned; signed or stamped copies are recorded as evidence):", sellerSign: "Seller: ",
-		sep: " | ", triggers: map[string]string{}, dayBases: map[string]string{}},
+		sep: " | ", triggers: map[string]string{}, dayBases: map[string]string{},
+		bankHead: "Bank details for payment by bank transfer:", holder: "Beneficiary: ", bank: "Bank: ", bankAddress: "Bank address: ",
+		bic: "SWIFT/BIC: ", account: "Account number: ", intermediary: "Intermediary bank: ", bankRecord: "Bank account record: ",
+		paidHere: "Paid to this account: ", notPaidHere: "Not paid to this account: ",
+		noTransfer: "Bank details: this document asks for no bank transfer.", throughBanks: "Paid through the banks: ",
+		open: " (", comma: ", ", closing: ")", semicolon: "; "},
 	LanguageZhCN: {seller: "卖方：", registration: "注册号：", country: "国家：", buyer: "买方：", consignee: "收货人：", notify: "通知方：",
 		sameAsConsignee: "通知方：同收货人", number: "编号：", version: "版本：", documentSet: "单证套：", shipment: "出运：", order: "订单：",
 		orderHash: "订单 SHA-256：", date: "日期：", booking: "订舱号：", noBooking: "订舱号：无", vessel: "船名：", voyage: "航次：",
@@ -96,7 +124,10 @@ var layouts = map[string]labels{
 			"after_invoice": "开票后"},
 		dayBases: map[string]string{"calendar": "个日历日", "business": "个工作日"},
 		instruments: map[string]string{"letter_of_credit": "信用证", "documents_against_payment": "付款交单",
-			"documents_against_acceptance": "承兑交单"}},
+			"documents_against_acceptance": "承兑交单"},
+		bankHead: "汇款收款账户：", holder: "收款人：", bank: "开户行：", bankAddress: "开户行地址：", bic: "SWIFT/BIC：", account: "账号：", intermediary: "中间行：",
+		bankRecord: "账户档案：", paidHere: "汇入本账户：", notPaidHere: "不汇入本账户：", noTransfer: "收款账户：本单据不要求汇款。",
+		throughBanks: "经银行办理：", open: "（", comma: "，", closing: "）", semicolon: "；"},
 }
 
 var (
@@ -110,10 +141,14 @@ var (
 	}
 )
 
-// checkSections reports whether sections are kind's required sections once each and its optional
-// ones at most once (POL's rule for shipment_document_template); when not, the first offender.
-func checkSections(kind string, sections []string) (string, bool) {
+// checkSections reports whether sections are the required sections of kind in renderer version once
+// each and its optional ones at most once (POL's rule for shipment_document_template); when not, the
+// first offender.
+func checkSections(version, kind string, sections []string) (string, bool) {
 	need, may := requiredSections[kind], optionalSections[kind]
+	if version == RendererVersion020 {
+		need = append(slices.Clone(need), sectionBank)
+	}
 	seen := map[string]bool{}
 	for _, s := range sections {
 		if seen[s] || (!slices.Contains(need, s) && !slices.Contains(may, s)) {
@@ -232,6 +267,8 @@ func section(l labels, t Template, c *Content, name string) string {
 		return l.signatures + "\n" + l.sellerSign + c.Seller.Name
 	case "notes":
 		return t.FooterNote
+	case sectionBank:
+		return bankSection(l, c)
 	}
 	panic("shipmentdocumentset: unchecked section " + name) // checkSections admits the known sections only
 }
