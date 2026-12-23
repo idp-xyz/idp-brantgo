@@ -315,6 +315,9 @@ type ConfigData struct {
 	// BankStatementLayout (bank_statement_layout.go) is left out of a command's request hash when it is not the
 	// member set, like SalesPrice.
 	BankStatementLayout *BankStatementLayout `json:",omitempty"`
+	// PurchaseOrderDocumentTemplate (purchase_order_document_template.go) is left out of a command's request hash
+	// when it is not the member set, like SalesPrice.
+	PurchaseOrderDocumentTemplate *PurchaseOrderDocumentTemplate `json:",omitempty"`
 }
 
 // CompanyProfile is the company of the scope; its config_id is the company's ID (at most
@@ -868,7 +871,7 @@ func (d ConfigData) validate(kind string) error {
 		KindOrderDocumentTemplate: d.OrderDocumentTemplate != nil, KindShipmentDocumentTemplate: d.ShipmentDocumentTemplate != nil,
 		KindExportTaxPolicy: d.ExportTaxPolicy != nil, KindSalesPrice: d.SalesPrice != nil,
 		KindContainerSpec: d.ContainerSpec != nil, KindGLPostingProfile: d.GLPostingProfile != nil,
-		KindBankStatementLayout: d.BankStatementLayout != nil,
+		KindBankStatementLayout: d.BankStatementLayout != nil, KindPurchaseOrderDocumentTemplate: d.PurchaseOrderDocumentTemplate != nil,
 	}
 	for k, present := range members {
 		if present != (k == kind) {
@@ -928,6 +931,8 @@ func (d ConfigData) validate(kind string) error {
 		return d.GLPostingProfile.validate()
 	case KindBankStatementLayout:
 		return d.BankStatementLayout.validate()
+	case KindPurchaseOrderDocumentTemplate:
+		return d.PurchaseOrderDocumentTemplate.validate()
 	}
 	return schema("/args/kind")
 }

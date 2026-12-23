@@ -86,35 +86,36 @@ const (
 // Content is the whole content of a revision: its kind, its validity interval and the data of its
 // kind, of which exactly the member of Kind is set. Times are kernel.Instant values.
 type Content struct {
-	Kind                     Kind
-	ValidFrom                time.Time
-	ValidUntil               time.Time // zero: open-ended
-	CompanyProfile           *CompanyProfile
-	Currency                 *Currency
-	Unit                     *Unit
-	UnitConversion           *UnitConversion
-	FXRate                   *FXRate
-	Calendar                 *Calendar
-	TradeTerms               *TradeTerms
-	PaymentTerms             *PaymentTerms
-	TaxProfile               *TaxProfile
-	TaxApplication           *TaxApplication
-	FeeCategory              *FeeCategory
-	PricingPolicy            *PricingPolicy
-	BankAccount              *BankAccount
-	NumberSequence           *NumberSequence
-	DocumentTemplate         *DocumentTemplate
-	QuoteDocumentTemplate    *QuoteDocumentTemplate
-	CreditPolicy             *CreditPolicy
-	ScreeningRegulation      *ScreeningRegulation
-	LegalTerms               *LegalTerms
-	OrderDocumentTemplate    *OrderDocumentTemplate
-	ShipmentDocumentTemplate *ShipmentDocumentTemplate
-	ExportTaxPolicy          *ExportTaxPolicy
-	SalesPrice               *SalesPrice
-	ContainerSpec            *ContainerSpec
-	GLPostingProfile         *GLPostingProfile
-	BankStatementLayout      *BankStatementLayout
+	Kind                          Kind
+	ValidFrom                     time.Time
+	ValidUntil                    time.Time // zero: open-ended
+	CompanyProfile                *CompanyProfile
+	Currency                      *Currency
+	Unit                          *Unit
+	UnitConversion                *UnitConversion
+	FXRate                        *FXRate
+	Calendar                      *Calendar
+	TradeTerms                    *TradeTerms
+	PaymentTerms                  *PaymentTerms
+	TaxProfile                    *TaxProfile
+	TaxApplication                *TaxApplication
+	FeeCategory                   *FeeCategory
+	PricingPolicy                 *PricingPolicy
+	BankAccount                   *BankAccount
+	NumberSequence                *NumberSequence
+	DocumentTemplate              *DocumentTemplate
+	QuoteDocumentTemplate         *QuoteDocumentTemplate
+	CreditPolicy                  *CreditPolicy
+	ScreeningRegulation           *ScreeningRegulation
+	LegalTerms                    *LegalTerms
+	OrderDocumentTemplate         *OrderDocumentTemplate
+	ShipmentDocumentTemplate      *ShipmentDocumentTemplate
+	ExportTaxPolicy               *ExportTaxPolicy
+	SalesPrice                    *SalesPrice
+	ContainerSpec                 *ContainerSpec
+	GLPostingProfile              *GLPostingProfile
+	BankStatementLayout           *BankStatementLayout
+	PurchaseOrderDocumentTemplate *PurchaseOrderDocumentTemplate
 }
 
 // Validity returns the revision's validity interval.
@@ -185,6 +186,8 @@ func (c Content) Data() any {
 		return present(c.GLPostingProfile)
 	case KindBankStatementLayout:
 		return present(c.BankStatementLayout)
+	case KindPurchaseOrderDocumentTemplate:
+		return present(c.PurchaseOrderDocumentTemplate)
 	}
 	return nil
 }
@@ -286,6 +289,8 @@ func (c *Content) DecodeData(raw []byte) error {
 		return decode(raw, &c.GLPostingProfile)
 	case KindBankStatementLayout:
 		return decode(raw, &c.BankStatementLayout)
+	case KindPurchaseOrderDocumentTemplate:
+		return decode(raw, &c.PurchaseOrderDocumentTemplate)
 	}
 	return fmt.Errorf("pol: no data of kind %q", c.Kind)
 }

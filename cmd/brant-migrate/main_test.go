@@ -105,6 +105,7 @@ func TestRepositoryManifestLoads(t *testing.T) {
 		"brant:000010_pol_number_period", "brant:000011_pol_number_listing",
 		"brant:000012_pol_config_history", "brant:000013_pol_gl_posting_profile",
 		"brant:000014_pol_audit_listing", "brant:000015_pol_bank_statement_layout",
+		"brant:000016_pol_purchase_order_document_template",
 		"brant:000001_inq_customer_rfqs", "brant:000002_inq_rfq_guard", "brant:000003_inq_rfq_line_locators",
 		"brant:000004_inq_opportunity_ref", "brant:000005_inq_document_profile", "brant:000006_inq_rfq_listing",
 		"brant:000007_inq_document_profile_fixed", "brant:000008_inq_rfq_number",

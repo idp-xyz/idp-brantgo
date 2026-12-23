@@ -84,6 +84,10 @@ func valid() map[string]ConfigData {
 			SkipLastRows: 1, Columns: StatementColumns{BookingDate: "交易日期", Debit: "借方发生额", Credit: "贷方发生额", Balance: "余额",
 				Reference: "流水号", CounterpartyName: "对方户名", Text: "摘要"}, DateFormat: "YYYYMMDD", ThousandsMark: MarkComma, DecimalMark: MarkPoint,
 			Sign: SignByColumn}},
+		KindPurchaseOrderDocumentTemplate: {PurchaseOrderDocumentTemplate: &PurchaseOrderDocumentTemplate{Name: "purchase order",
+			Language: LanguageZhCN, RendererVersion: PurchaseRendererVersion, Title: "采购订单",
+			Sections: []string{"buyer", "supplier", "identity", "lines", "totals", "terms", "delivery", "payments", "clauses", "signatures", "notes"},
+			Clauses:  []string{"短溢装不超过 1%。"}, FooterNote: "请在三个工作日内确认。"}},
 	}
 }
 
@@ -268,6 +272,9 @@ func TestConfigDataStatesItsClosedSets(t *testing.T) {
 		{BankStatementLayout{}, "ThousandsMark", thousandsMarks},
 		{BankStatementLayout{}, "DecimalMark", decimalMarks},
 		{BankStatementLayout{}, "Sign", statementSigns},
+		{PurchaseOrderDocumentTemplate{}, "Language", languages},
+		{PurchaseOrderDocumentTemplate{}, "RendererVersion", []string{PurchaseRendererVersion}},
+		{PurchaseOrderDocumentTemplate{}, "Sections", slices.Concat(purchaseRequired, purchaseOptional)},
 	} {
 		f, _ := reflect.TypeOf(c.data).FieldByName(c.member)
 		stated := slices.Sorted(strings.SplitSeq(f.Tag.Get("enum"), ","))

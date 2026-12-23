@@ -45,6 +45,8 @@ const (
 	KindGLPostingProfile Kind = "gl_posting_profile"
 	// How the table a bank exports of an account is read (对账单版式, WBS S8-03).
 	KindBankStatementLayout Kind = "bank_statement_layout"
+	// KindPurchaseOrderDocumentTemplate is the layout of the purchase order a supplier is sent (S8 round 2).
+	KindPurchaseOrderDocumentTemplate Kind = "purchase_order_document_template"
 )
 
 // Closed values the rules below compare.
@@ -361,6 +363,19 @@ type ShipmentDocumentTemplate struct {
 	Clauses         []string `json:"clauses"`
 	FooterNote      string   `json:"footer_note"`
 	BankAccounts    []string `json:"bank_accounts,omitempty"`
+}
+
+// PurchaseOrderDocumentTemplate is the layout of the purchase order a supplier is sent, for the fixed
+// purchase-text renderer (S8 round 2): its language, title, the order of its sections, its clauses and a
+// footer note.
+type PurchaseOrderDocumentTemplate struct {
+	Name            string   `json:"name"`
+	Language        string   `json:"language"`
+	RendererVersion string   `json:"renderer_version"`
+	Title           string   `json:"title"`
+	Sections        []string `json:"sections"`
+	Clauses         []string `json:"clauses"`
+	FooterNote      string   `json:"footer_note"`
 }
 
 // CreditPolicy is how customer credit is limited: the default limit of a new customer, the
