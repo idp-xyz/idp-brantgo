@@ -1,0 +1,99 @@
+{
+  "artifact": "IDP Brant gate sign-off pack G0-G5",
+  "version": "0.1",
+  "rule": "conclusion, name and date are filled in only by, or on the word of, the person who signs. Nobody has signed.",
+  "gates": [
+    {"id": "G0",
+      "rows": [
+        {"criterion": "一笔真实业务、岗位及人工基线", "evidence": "没有真实业务。只有模拟走查：3 个虚构业务，6 项发现都已处置（04 阶段第 08 章）", "tier": "E0", "missing": "1—2 家真实出口客户各一笔做完的业务（询价、报价、合同、采购、检验、出运、单证、收汇、退税的脱敏单据）、参与的岗位、每一步现在用多少人时、出过哪些错、花了多少钱（BC-D01、AN12、S5-06）"},
+        {"criterion": "选择已支持的经营／供给／交付／材料组合", "evidence": "可选的组合和各自的限制写在 R1 发布规格第 01 章", "tier": "E1", "missing": "客户选哪一种，写下来"},
+        {"criterion": "确认差异及排除", "evidence": "不支持的写在 R1 发布规格 1.6 与 1.7", "tier": "E1", "missing": "和客户逐条对过，写明他们能不能接受"},
+        {"criterion": "按真实业务核对订单形成方式和承诺到达时间，据此裁决 full_v1（BC-D06）", "evidence": "整份报价转一张订单、同一报价多次下单两种都有实现，PostgreSQL 16 测试通过", "tier": "E2", "missing": "真实客户怎么下单：PO、PI、定金、返单、部分下单各多少"}
+      ],
+      "signers": [
+        {"role": "产品负责人", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "业务负责人", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "客户代表", "name": "", "conclusion": "", "date": "", "note": ""}
+      ]},
+    {"id": "G1",
+      "rows": [
+        {"criterion": "对象、状态、命令、事务、不变量、权限、数据及错误语义", "evidence": "03、05、06 阶段的设计数据；构建器与 Go 测试逐项对着代码核。18 个上下文做过模拟评审", "tier": "E0（评审）、E2（和代码一致）", "missing": "真人评审（C01—C03）；第 19 个上下文 ICO 与 S7、S8 加进来的规则连模拟评审也没有做"},
+        {"criterion": "冻结 ADR 与受支持契约", "evidence": "ADR 登记册（10 阶段第 05 章）；OpenAPI 候选契约由代码生成，CI 逐字节比对", "tier": "E0、E2", "missing": "逐条确认；其中 ADR-BR-REPO-10（金额用标准库的精确整数和分数计算，四舍五入只在写明的地方）等首席架构师与财务裁决，它挡着 M0-03"},
+        {"criterion": "选用运行适配的恢复原型", "evidence": "数据库按时点恢复、逻辑恢复、跨版本升级在本机演练过；整套丢失再装回来在一台机器上演练过三次，41—108 秒后第一条命令成功，丢掉 1.3—8.2 秒的工作，重复的单据号 0", "tier": "E2 本机", "missing": "在真实部署环境里做一次"},
+        {"criterion": "技术准入 13 项控制（C01—C13）", "evidence": "11 项满足（10 阶段第 02 章）", "tier": "E0、E2", "missing": "C09：主干要求 CI 通过，但没有要求第二个人评审（仓库只有一个账号）；C11：没有人工红队"}
+      ],
+      "signers": [
+        {"role": "领域负责人", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "首席架构师", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "研发负责人", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "测试负责人", "name": "", "conclusion": "", "date": "", "note": ""}
+      ]},
+    {"id": "G2",
+      "rows": [
+        {"criterion": "正常、异常、幂等、并发、审核及接管", "evidence": "BRC-001 全链的 HTTP 测试，脚本化评测 17 族 85/85，重复、并发、接管各有 PostgreSQL 16 测试（S4 报告第 05、07 章）", "tier": "E2", "missing": "真实客户的文件和数据"},
+        {"criterion": "以真实结果核验任务", "evidence": "任务是否完成只看业务记录，不看模型怎么说；真实模型上 12 个适用族里 6 个每次都达标（2026-11-23，跑了其中 10 个；`normal` 4/5，`an01`、`an03`、`an05` 没有达标；两个服装族没有跑过）", "tier": "E2 本机", "missing": "没有达标的几族在真实模型上重跑（模型服务当时没有开）；负责人亲自操作的几次；AN12 用真实脱敏询价"},
+        {"criterion": "适用 AT／AN／CT 有证据", "evidence": "逐行的对照在 S4 报告第 05 章", "tier": "E2", "missing": "表里写“无”的几行：补证据，或书面确认不适用"}
+      ],
+      "signers": [
+        {"role": "研发负责人", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "测试负责人", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "业务负责人", "name": "", "conclusion": "", "date": "", "note": ""}
+      ]},
+    {"id": "G3",
+      "rows": [
+        {"criterion": "CRM 关闭下核心交易成立", "evidence": "BC-AT24 与 BRC-001 链在没有 CRM 的情况下从询价走到订单损益", "tier": "E2", "missing": "真实客户业务"},
+        {"criterion": "选定行业及中国业务 CN-R／CN-AT 落实", "evidence": "CN-AT01—18 在 PostgreSQL 16 上通过（人工路径、合成数据）；服装插件的六项业务参数，负责人 2026-12-02 说已由业务专家确认", "tier": "E2", "missing": "服装参数的书面确认（NB-11）；退税用途、申报要素、HS 编码的专业确认"},
+        {"criterion": "专业接口或人工协同可对账", "evidence": "报关、退税、收付款、信用证、信用保险、远期结汇、总账凭证都有人工登记和对账的做法，结果不明先查证", "tier": "E2", "missing": "没有接过任何真实的海关、税务、银行、保险或财务系统；第 08 章列的规则要专业人员确认"}
+      ],
+      "signers": [
+        {"role": "产品负责人", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "服装行业专业人员", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "税务专业人员", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "报关与合规专业人员", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "财务负责人", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "实施负责人", "name": "", "conclusion": "", "date": "", "note": ""}
+      ]},
+    {"id": "G4",
+      "rows": [
+        {"criterion": "真实客户任务、质量／人工／成本比较", "evidence": "没有", "tier": "—", "missing": "G0 过了以后，和人工做法并行跑一段（S5-06）"},
+        {"criterion": "严重缺陷关闭", "evidence": "发现的缺陷都改了；每个拉取请求的检查全过才合并", "tier": "E2", "missing": "主导者和它的代理以外的人看一遍"},
+        {"criterion": "迁移、权限、容量与恢复演练通过", "evidence": "升级、恢复、阶梯负载在本机通过；16＋16 参考负载三次重跑，中继 P95 0.825—0.847 s（目标 5 s）；整套丢失再装回来在一台机器上演练过三次，41—108 秒后第一条命令成功，丢掉 1.3—8.2 秒的工作，重复的单据号 0；标准登录在本机的 Keycloak 上演练 35 种情形，全部通过", "tier": "E2 本机", "missing": "独立主机上的同一组演练和负载；真实企业的身份提供方；异地备份"},
+        {"criterion": "中继延迟的目标数值", "evidence": "P95 5 s、P99 30 s，60 s 告警、300 s 事故（S5R-D07）", "tier": "E0", "missing": "运维与财务的真实负责人确认这些数值"}
+      ],
+      "signers": [
+        {"role": "客户代表", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "交付负责人", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "质量负责人", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "运维负责人", "name": "", "conclusion": "", "date": "", "note": ""}
+      ]},
+    {"id": "G5",
+      "rows": [
+        {"criterion": "公开支持矩阵、授权、部署组合及服务边界", "evidence": "R1 发布规格第 01—04 章", "tier": "E1", "missing": "真人签核；商业授权（谁可以用、怎么收费）没有定"},
+        {"criterion": "完整回归", "evidence": "后端：静态检查、2,035 个单元与 1,406 个 PG16 集成测试、竞态，本机与 GitHub Actions 都通过（`1a49e26`）。网页：一条命令起整套环境，从新客户走到订单结清，再查权限、应答丢失、打印的单据和每个页面，283 项通过、0 项失败、35 项按计划 NOT EXECUTED（2026-12-23，本机）", "tier": "E2", "missing": "真实数据上的回归"},
+        {"criterion": "实际发布指标", "evidence": "没有生产环境的指标", "tier": "—", "missing": "试点期间的吞吐、延迟、可用性、模型质量与成本"},
+        {"criterion": "支持机制", "evidence": "安装、备份恢复、发布核对、中继、登录、租户退场各有一份手册（`ops/`、`deploy/`），服务级别有一份建议稿，数字都标着“提案”", "tier": "E1", "missing": "谁值班、多久答复、怎么收费，要负责人定下来并找到人"}
+      ],
+      "signers": [
+        {"role": "产品负责人", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "研发／交付负责人", "name": "", "conclusion": "", "date": "", "note": ""},
+        {"role": "经营负责人", "name": "", "conclusion": "", "date": "", "note": ""}
+      ]}
+  ],
+  "confirm": [
+    {"id": "ADR-BR-REPO-10", "topic": "金额的计算方法", "now": "用标准库的精确整数和分数计算，只在写明的地方按四舍五入（HALF_UP）取到币种的最小单位；不用浮点", "who": "首席架构师＋财务", "blocks": "M0-03、G1", "confirmedBy": "", "confirmedOn": ""},
+    {"id": "S5R-D07", "topic": "事件中继的延迟目标和告警值", "now": "P95 5 s、P99 30 s；最老未发事件 60 s 告警、300 s 算事故；至少两个分发进程", "who": "运维＋财务", "blocks": "S5R-11、G4", "confirmedBy": "", "confirmedOn": ""},
+    {"id": "S5R-D09", "topic": "付款条件例外能管多久", "now": "不超过信用政策里写的审批有效天数", "who": "资金／信用负责人", "blocks": "G4", "confirmedBy": "", "confirmedOn": ""},
+    {"id": "S5-D24", "topic": "信用政策的数值", "now": "合成的数：信用专员 1,000 美元、信用经理 5,000 美元，更高的要两个人；逾期容差 30 天", "who": "财务", "blocks": "G4", "confirmedBy": "", "confirmedOn": ""},
+    {"id": "S5R-D14", "topic": "退（免）税方式和退税案件的用途", "now": "按法定四类；征税的批次不开案件；逾期转免税", "who": "税务专业人员", "blocks": "G3", "confirmedBy": "", "confirmedOn": ""},
+    {"id": "S5R-D15（c）", "topic": "国别方案和筛查名单从哪里来", "now": "由人导入一份有来源的版本；没有指定官方来源", "who": "法务与合规", "blocks": "G3", "confirmedBy": "", "confirmedOn": ""},
+    {"id": "S5R-D17", "topic": "命中禁运或制裁以后能不能放行", "now": "必须附授权文件，有效期不超过文件的有效期", "who": "法务", "blocks": "G3", "confirmedBy": "", "confirmedOn": ""},
+    {"id": "S5R-D21", "topic": "第三方代付", "now": "客户的交易条件里写明谁可以代付，每笔再由人核实；发票主体不符直接拒绝", "who": "外汇合规＋税务", "blocks": "G3", "confirmedBy": "", "confirmedOn": ""},
+    {"id": "CN-D01—CN-D08", "topic": "中国配置的经营模式、政策、票证、银行和专业系统", "now": "R1 默认境内单一主体自营一般贸易；数值由每家公司在配置里发布", "who": "产品＋授权的专业人员", "blocks": "G0、G3", "confirmedBy": "", "confirmedOn": ""},
+    {"id": "S7-05", "topic": "几张订单拼一个柜的运费分摊", "now": "按体积、毛重、箱数或件数分，逐分相等", "who": "货代或财务", "blocks": "G3", "confirmedBy": "", "confirmedOn": ""},
+    {"id": "S7-08", "topic": "总账凭证的科目、分录和文件版式", "now": "18 个科目角色由公司自己对照；金蝶、用友两种版式来自一般知识", "who": "会计，拿真的账套试一次", "blocks": "G3", "confirmedBy": "", "confirmedOn": ""},
+    {"id": "S8-01 信用证与托收", "topic": "审证、交单期限、不符点、什么时候可以放单", "now": "UCP 600、URC 522 的一般做法；日期按 UTC；不计银行假日", "who": "银行或单证专业人员", "blocks": "G3", "confirmedBy": "", "confirmedOn": ""},
+    {"id": "S8-01 信用保险", "topic": "哪些货受保险限额管、什么时候申报", "now": "货值减去还没收回的，不超过买方限额；账期不超过批的天数", "who": "出口信用保险公司", "blocks": "G3", "confirmedBy": "", "confirmedOn": ""},
+    {"id": "S8-01 远期结汇", "topic": "交割期、平仓、汇兑差额怎么分", "now": "按到账那天在交割期内；差额按订单占比分到分", "who": "银行＋财务", "blocks": "G3", "confirmedBy": "", "confirmedOn": ""},
+    {"id": "S8-02", "topic": "集团两家公司之间的价格和合并毛利", "now": "三种定价规则，写明怎么算的；毛利是管理数字", "who": "税务顾问（转让定价）＋财务", "blocks": "G3", "confirmedBy": "", "confirmedOn": ""}
+  ]
+}

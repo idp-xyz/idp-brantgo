@@ -4,7 +4,7 @@ title: IDP Brant 工程仓库结构基线 V1.0
 short: Go 技术路线 / 仓库结构基线 V1.0
 kicker: IDP BRANT / 12 GO-FIRST ALIGNMENT / REPOSITORY STRUCTURE
 doc_title: 工程仓库结构基线 V1.0
-doc_desc: 一个仓库 · 一个 Go Module · 18 个由编译器隔离的上下文 · 可执行上下文映射 · 事务与数据所有权
+doc_desc: 一个仓库 · 一个 Go Module · {{=contexts}} 个由编译器隔离的上下文 · 可执行上下文映射 · 事务与数据所有权
 meta: 版本=V1.0 Baseline Candidate; 日期=2026-11-07（回写 M0）; 状态=待签核 · M0 工程基线已建立; 门禁=G0 / G1 NO-GO
 stage: 12 · Go 技术路线裁决与追踪
 eyebrow: REPOSITORY STRUCTURE BASELINE
@@ -25,12 +25,12 @@ foot: Repository Structure Baseline V1.0 · 2026-11-06
 
 ## 01 决策摘要 {#s1}
 
-> [!decision] 一个仓库 · 一个 Module · 18 个由编译器隔离的上下文
+> [!decision] 一个仓库 · 一个 Module · {{=contexts}} 个由编译器隔离的上下文
 > Brant 采用单一产品仓库＋单一 Go Module 的模块化单体。业务代码按上下文组织，每个上下文由 module.go、api/ 与第二层 internal/ 构成编译器级边界；上下文只能依赖 Context Map 登记的上游，写操作不跨上下文共享事务，业务决策留在拥有它的上下文。不为每个上下文建 Module 或微服务；目录随真实代码创建，不预建空脚手架。
 
 | 相对 Cargo V1.1 的差异 | Brant 的处理 |
 |---|---|
-| 上下文数量与代码 | 18 个候选上下文（PTY、CAT、POL、EVD、INQ、SUP、CST、TRD、PUR、MFG、QLT、STK、FUL、STL、CLM、CNX、CRM、TSK） |
+| 上下文数量与代码 | {{=contexts}} 个候选上下文（PTY、CAT、POL、EVD、INQ、SUP、CST、TRD、PUR、MFG、QLT、STK、FUL、STL、CLM、CNX、CRM、ICO、TSK；ICO 是 2026-12-22 随 S8-02 加的） |
 | 主档案位置 | docs/ 在仓库内，保存本主档案；Go 构建不引用；若仓库公开，发布时排除 docs/ 或保持私有（ADR-BR-REPO-08） |
 | 业务任务 | TSK 是上下文；AI 能力层仍在 internal/ai，不是上下文（ADR-BR-003） |
 | 资格守卫 | Brant 要求事务内重查上游资格，与 Cargo T3 冲突；GR 规则按 ADR-BR-004 方案 B（模拟评审接受） |
@@ -82,7 +82,7 @@ foot: Repository Structure Baseline V1.0 · 2026-11-06
 | 入口 | cmd/ | brant-api、brant-worker、brant-migrate、brant-cli | internal/bootstrap |
 | 组合根 | internal/bootstrap | 读取配置、建立连接池、为每个上下文创建独立 bentopg.DB、装配模块、注册入站协议与订阅 | 全部内部包（唯一例外） |
 | 入站与编排 | internal/transport · internal/ai · internal/processes | 协议适配；AI 能力网关；无单一 Owner 的流程 | 各上下文 api/、reference/api、kernel、foundation |
-| 业务 | internal/contexts/<bc> | 18 个候选上下文 | 已登记上游的 api/、kernel、foundation；reference/api 只限以 REF 为上游登记了关系的上下文（S5R-D34，R1 收紧检查） |
+| 业务 | internal/contexts/<bc> | {{=contexts}} 个候选上下文 | 已登记上游的 api/、kernel、foundation；reference/api 只限以 REF 为上游登记了关系的上下文（S5R-D34，R1 收紧检查） |
 | 共享 | internal/kernel · internal/reference | 共享值对象；外部机构代码表 | kernel 只依赖标准库（或已批准的十进制库） |
 | 技术基础 | internal/foundation | bento、identity、authorization、database、messaging、configuration、telemetry、interop | 外部 Module、标准库、kernel；禁止依赖任何上下文 |
 
@@ -255,7 +255,7 @@ processes/<name> 的准入条件：具名业务 Owner 并写入 CODEOWNERS；状
 
 kernel 只依赖标准库（或经 ADR-BR-REPO-10 批准的十进制库）；CODEOWNERS 要求首席架构师与受影响的上下文 Owner 共同评审。租户与公司身份的权威是 IAM 与 POL，kernel 中的 Scope 只是值类型，总是从已验证令牌中取得。
 
-## 12 18 个限界上下文的包、schema 与阶段 {#s12}
+## 12 {{=contexts}} 个限界上下文的包、schema 与阶段 {#s12}
 
 包名使用上下文代码，与 schema brant_<bc>、事件来源 idp-brant.<bc>、迁移目录 migrations/<bc> 保持一致；每个上下文包的文档注释写出全称，导入时使用 <bc>api 别名。
 
@@ -328,13 +328,13 @@ S1 创建的目录：internal/contexts/{evd, pty, cat, pol, inq}、internal/kern
 | 事项 | 状态（2026-11-07） |
 |---|---|
 | idp-brantgo 仓库目录 | 根目录为 Go Module；docs/ 为本主档案；brand/ 为品牌资料（不属于 Go 模块）；公开远程仓库 idp-xyz/idp-brantgo（2026-11-11 由个人账号 idpxyz 转入组织 idp-xyz） |
-| go.mod、go.sum | 已建立：go 1.26.0、toolchain go1.26.5；idp-bento-go v0.1.0-rc.2；go.sum 与 Cargo 逐字节一致 |
+| go.mod、go.sum | 已建立：go 1.26.0、toolchain go1.26.12；idp-bento-go v0.1.0-rc.2（bento 的校验和与 Cargo 一致） |
 | cmd/ | brant-migrate、brant-worker 已实现；brant-api、brant-cli 随 S1 |
 | internal/ | kernel、bootstrap、foundation/{bento, database, identity, authorization, messaging} 已实现；尚无 contexts/ |
 | migrations/、deploy/、scripts/ | manifest＋auth；PG16 角色与授权脚本；开发库启动脚本 |
 | tools/ | dependency-check（白名单由 Context Map V0.1 生成）；spikes/consistency |
 | CI | .github/workflows/ci.yml 已定义；本机等价 make ci 通过；远程运行与主干保护待仓库创建 |
-| PostgreSQL 16 | 专用开发容器 brant-pg16（16.12，与 CI 同一 digest） |
+| PostgreSQL 16 | 专用开发容器 brant-pg16（16.16，与 CI 同一 digest） |
 | ADR-BR-004、ADR-BR-011、ADR-BR-REPO-10 | M0-10、M0-03 已实测并给出建议决定，待签核 |
 
 | 阶段 | 新增目录 | 退出条件 |
@@ -357,7 +357,7 @@ S1 创建的目录：internal/contexts/{evd, pty, cat, pol, inq}、internal/kern
 | shared/models/ 或 common/ | 跨领域共享模型，无 Owner 的业务逻辑集中地 | 小而受治理的 kernel；决策留在拥有它的上下文 |
 | 所有上下文共用一个 bentopg.DB | 跨上下文调用静默并入同一事务 | 每上下文独立 owner（T1） |
 | 未登记的跨 schema 读取或 JOIN | 数据所有权失效 | ID＋快照＋投影；守卫读取须登记（GR5） |
-| 先为 18 个上下文建空脚手架 | 形式复杂、没有业务验证 | 随真实代码创建 |
+| 先为全部上下文建空脚手架 | 形式复杂、没有业务验证 | 随真实代码创建 |
 | AI 直接调用仓储，或把 ApprovalGrant 当业务审批 | 绕过授权与领域守卫 | 只调用 api 命令（P8） |
 
 ## 20 决策记录与待签核事项 {#s20}

@@ -1,0 +1,444 @@
+{
+  "recorded_at": "2026-12-23T14:10:39Z",
+  "recorded_by": "The lead, with the agents that wrote parts of the code; the lead reviewed each part before it was merged.",
+  "archive_version": "1.39",
+  "archive_date": "2026-12-23",
+  "dates": "Times are UTC.",
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "nproc": 20,
+    "go": "go version go1.26.12 linux/amd64"
+  },
+  "git": {
+    "branch": "main",
+    "code_commit": "1a49e2635ed668d9981b15bf08c1ad2d82f095c5",
+    "on_main": true,
+    "pushed": true,
+    "repository": "idp-xyz/idp-brantgo"
+  },
+  "owner": "“根据你现在的工作方式，一步一步完成，直到整个项目完整收工” (2026-12-22)",
+  "pull_requests": [
+    {
+      "number": 48,
+      "title": "Archive V1.37: #46 on main, main's failed run after it and the corrected test (#47)",
+      "head": "4f52f680ef417faa9a98169ed774d3170034ef1c",
+      "checks": "32/32",
+      "merged_at": "2026-12-22T09:30:45Z",
+      "merge": "caeee1325aab918356c83dfbe19d7e932358e085",
+      "main_run": 51022834239,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 49,
+      "title": "Purchase terms have a list, and their read its response structure in the contract",
+      "head": "03ee11f7681812416754a2148dae69ee483b3a22",
+      "checks": "32/32",
+      "merged_at": "2026-12-22T10:28:16Z",
+      "merge": "234b62b1d4bb6292c7773e26d2dbc634b83708b1",
+      "main_run": 51034181209,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 50,
+      "title": "Archive V1.38: the list of purchase terms (#49) and archive V1.37 (#48) on main",
+      "head": "43b707013c0cc4d80f5c0a93e9bc29f40b48bd00",
+      "checks": "32/32",
+      "merged_at": "2026-12-22T11:01:37Z",
+      "merge": "b59690abb15fc3af85e74cf86f29eef0017cf05d",
+      "main_run": 51040677399,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 51,
+      "title": "A purchase order or its change that can no longer be approved is still rejected",
+      "head": "6262f8a6ac23a4628f963843e3db6267bd484b99",
+      "checks": "32/32",
+      "merged_at": "2026-12-22T12:26:07Z",
+      "merge": "80566204a6ffccc694aabe695d6d399e30958793",
+      "main_run": 51057043446,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 52,
+      "title": "Milestone plans and export lots are found by their order or shipment",
+      "head": "0c3e2126f69f8a919c103b3842c4f34a2826d58a",
+      "checks": "32/32",
+      "merged_at": "2026-12-22T14:11:52Z",
+      "merge": "73c6a773c6898f6376f8c56bbce9e074aca11278",
+      "main_run": 51078742210,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 53,
+      "title": "Reviews an order change opened, and how far orders are allocated, are listed across orders",
+      "head": "663ffaf7556230d6b2be612f25b0fc2f47c54bd0",
+      "checks": "32/32",
+      "merged_at": "2026-12-22T15:16:55Z",
+      "merge": "3d99886fdffe607eb7a52ea22aa5ccc5f7f8f0b0",
+      "main_run": 51093379934,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 54,
+      "title": "What STL settles is exported as posting vouchers for the company's external ledger, a batch at a time",
+      "head": "943dd6fa55950c53470310dbdf01fbfc66f1ae8b",
+      "checks": "32/32",
+      "merged_at": "2026-12-22T18:51:56Z",
+      "merge": "5e87538d6aec7082488e34195fcbe2dc419f119e",
+      "main_run": 51141340728,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 55,
+      "title": "Several orders share one container, and its freight is split over them by what was measured",
+      "head": "333ffdc620e579b6e34369be2758a81d63519512",
+      "checks": "32/32",
+      "merged_at": "2026-12-22T19:29:10Z",
+      "merge": "2a0c416f238c57a0044795680410dd2de34eab33",
+      "main_run": 51149389684,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 56,
+      "title": "Standard mail: what customers send is archived and filed, and people send documents by mail, once (S7-07)",
+      "head": "d52e6c929c3da6a0048af7db2ff722a5601463b7",
+      "checks": "32/32",
+      "merged_at": "2026-12-22T20:24:45Z",
+      "merge": "052c1def0cec16f412d3aadb8d88172fd916ae46",
+      "main_run": 51161180694,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 57,
+      "title": "Every read states its answer, and the web workbench has the lists it lacked",
+      "head": "749c9565c6c580ea87bfbec398aed76554fd1233",
+      "checks": "32/32",
+      "merged_at": "2026-12-22T20:59:48Z",
+      "merge": "bfd3192e075eec8afe60bf32f4f84fbd9e308594",
+      "main_run": 51168452670,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 58,
+      "title": "S8-01 B: goods on insured credit leave within the insurer's limit, and forward exchange contracts",
+      "head": "2c1256de7c7fc769c1cf87fecf9d9b06ee75acee",
+      "checks": "32/32",
+      "merged_at": "2026-12-22T22:36:48Z",
+      "merge": "f655a03032a798803b864aa8bc546535b7debbdc",
+      "main_run": 51188184650,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 59,
+      "title": "A mailbox on loopback for looking at the mail pages without a provider",
+      "head": "45f062cce4c23627f4b8de86e0bfdb85eff1685c",
+      "checks": "32/32",
+      "merged_at": "2026-12-22T22:41:09Z",
+      "merge": "f67abbaa169cd8fc1d4439dc6f2c4e87e5381614",
+      "main_run": 51189013207,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 60,
+      "title": "A customer can pay by letter of credit or collection, and an open discrepancy holds the documents back",
+      "head": "8a2eb25ce518baff5d5d989b69b5f71dfac7bfcd",
+      "checks": "32/32",
+      "merged_at": "2026-12-22T23:04:57Z",
+      "merge": "e6cd5ed8efe689a7085afd81adf1a7a59e50e0a4",
+      "main_run": 51193477458,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 61,
+      "title": "Two companies of one group trade with each other and prove to the cent that both say the same (S8-02)",
+      "head": "0c6cbbb9e3646bca46686c15f18139eb5cf26184",
+      "checks": "32/32",
+      "merged_at": "2026-12-22T23:42:53Z",
+      "merge": "f7411a41dfebd81287b0988d6b520b33515fb875",
+      "main_run": 51200435513,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 62,
+      "title": "The relay publishes several events at a time: P95 9.5 s becomes 0.8 s at the reference load",
+      "head": "fc95ff6a4a8eb5029715fb09adb8e2a2d197a44c",
+      "checks": "32/32",
+      "merged_at": "2026-12-23T00:43:13Z",
+      "merge": "3e5b5b7a89fe4be000add84c85720f31100098bf",
+      "main_run": 51211067608,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 63,
+      "title": "Every reason a refusal can state is published as a list, and the tests hold the list to what the server says",
+      "head": "6ec70df4705b85e165dbd8f7b95e133949d35da9",
+      "checks": "32/32",
+      "merged_at": "2026-12-23T01:30:16Z",
+      "merge": "5d5561af2ce08ae302cebe9c319aeeea176bf73c",
+      "main_run": 51218975715,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 64,
+      "title": "What goods, documents and lists could not say, names for a page, and sign-in with a real identity provider",
+      "head": "d19f2cb5a8fd6cd0f648a29a6891342642f28b85",
+      "checks": "32/32",
+      "merged_at": "2026-12-23T03:40:09Z",
+      "merge": "0577310fca866bf3e405860fb1e19f82575c9782",
+      "main_run": 51239779047,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 65,
+      "title": "A release that installs a whole system, bank statements, tasks that move by themselves, and a tenant that can leave",
+      "head": "cab4635e9e13df1d131227aa53897d7dee8286da",
+      "checks": "34/34",
+      "merged_at": "2026-12-23T05:39:02Z",
+      "merge": "a7e80ee222135ab4b5b939716b67fd1370250343",
+      "main_run": 51258162974,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 66,
+      "title": "Documents say where to pay, a person's word reaches the agent, and open orders of an old system come in",
+      "head": "688a8c7b8f7bc0cb47f9a35a22f950d9550f7d35",
+      "checks": "34/34",
+      "merged_at": "2026-12-23T09:27:24Z",
+      "merge": "2b50338333bbe7326b0f003ad05a9c3627156c84",
+      "main_run": 51297861120,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 67,
+      "title": "The papers a customer gets say what a customer reads; what waits for an inspector is a list",
+      "head": "883171cc09fdcd12eb5ce5e4fd45396224a04080",
+      "checks": "34/34",
+      "merged_at": "2026-12-23T12:57:37Z",
+      "merge": "1a49e2635ed668d9981b15bf08c1ad2d82f095c5",
+      "main_run": 51337855381,
+      "main_run_conclusion": "success"
+    }
+  ],
+  "contract": {
+    "sha256": "c51c5193f656ecfdde666238621e671da26dfedcaf64a7d2c27536db63a2bc5f",
+    "paths": 895
+  },
+  "migrations": {
+    "files": 229,
+    "added_since_39": [
+      "migrations/ai/000008_ai_read_lists.sql",
+      "migrations/ai/000009_ai_budget_raise.sql",
+      "migrations/ai/000010_ai_proposal_decline.sql",
+      "migrations/ai/000011_ai_bundle_service.sql",
+      "migrations/ai/000012_ai_model_call_correction.sql",
+      "migrations/auth/000004_auth_platform_audit.sql",
+      "migrations/auth/000005_auth_display_name.sql",
+      "migrations/auth/000006_auth_tenant_exit.sql",
+      "migrations/cat/000011_cat_read_lists.sql",
+      "migrations/cat/000012_cat_item_retirement.sql",
+      "migrations/cat/000013_cat_color_fastness_grade.sql",
+      "migrations/clm/000004_clm_audit_listing.sql",
+      "migrations/cnx/000014_cnx_audit_listing.sql",
+      "migrations/crm/000002_crm_read_lists.sql",
+      "migrations/crm/000003_crm_follow_up_recorder.sql",
+      "migrations/cst/000009_cst_read_lists.sql",
+      "migrations/cst/000010_cst_substitute_supply.sql",
+      "migrations/evd/000005_evd_shipment_files.sql",
+      "migrations/evd/000006_evd_mail.sql",
+      "migrations/evd/000007_evd_read_lists.sql",
+      "migrations/evd/000008_evd_statement_files.sql",
+      "migrations/evd/000009_evd_opening_order_files.sql",
+      "migrations/ext/000002_ext_audit_listing.sql",
+      "migrations/ful/000017_ful_container_consolidation.sql",
+      "migrations/ful/000018_ful_audit_listing.sql",
+      "migrations/ful/000019_ful_release_desk.sql",
+      "migrations/ful/000020_ful_invoices_that_say_where_to_pay.sql",
+      "migrations/ful/000021_ful_shipment_documents_in_words.sql",
+      "migrations/ico/000001_ico_intercompany.sql",
+      "migrations/ico/000002_ico_what_waits.sql",
+      "migrations/inq/000009_inq_audit_listing.sql",
+      "migrations/inq/000010_inq_rfq_of_opportunity.sql",
+      "migrations/inq/000011_inq_settled_questions.sql",
+      "migrations/mfg/000004_mfg_read_lists.sql",
+      "migrations/mfg/000005_mfg_handovers_of_subcontract.sql",
+      "migrations/msg/000002_msg_dead_letter_listing.sql",
+      "migrations/pol/000013_pol_gl_posting_profile.sql",
+      "migrations/pol/000014_pol_audit_listing.sql",
+      "migrations/pol/000015_pol_bank_statement_layout.sql",
+      "migrations/pty/000009_pty_contact_emails.sql",
+      "migrations/pty/000010_pty_audit_listing.sql",
+      "migrations/pur/000010_pur_audit_listing.sql",
+      "migrations/pur/000011_pur_commitment_guard.sql",
+      "migrations/qlt/000007_qlt_audit_listing.sql",
+      "migrations/qlt/000008_qlt_color_fastness_requirement.sql",
+      "migrations/ref/000004_ref_read_lists.sql",
+      "migrations/stk/000004_stk_read_lists.sql",
+      "migrations/stk/000005_stk_stock_availability_v2.sql",
+      "migrations/stl/000015_stl_gl_export.sql",
+      "migrations/stl/000016_stl_consolidation_allocation.sql",
+      "migrations/stl/000017_stl_read_lists.sql",
+      "migrations/stl/000018_stl_credit_insurance.sql",
+      "migrations/stl/000019_stl_fx_forwards.sql",
+      "migrations/stl/000020_stl_letters_of_credit.sql",
+      "migrations/stl/000021_stl_credit_insurance_guard_v2.sql",
+      "migrations/stl/000022_stl_opening_document_of_a_party.sql",
+      "migrations/stl/000023_stl_bank_statements.sql",
+      "migrations/sup/000005_sup_read_lists.sql",
+      "migrations/sup/000006_sup_terms_of_an_agreement.sql",
+      "migrations/trd/000018_trd_read_lists.sql",
+      "migrations/trd/000019_trd_quote_revision_refs.sql",
+      "migrations/trd/000020_trd_order_documents_that_say_where_to_pay.sql",
+      "migrations/trd/000021_trd_opening_orders.sql",
+      "migrations/trd/000022_trd_order_documents_in_words.sql",
+      "migrations/tsk/000008_tsk_audit_listing.sql",
+      "migrations/tsk/000009_tsk_clerk_tasks.sql",
+      "migrations/tsk/000010_tsk_budget_raise.sql",
+      "migrations/tsk/000011_tsk_request_declined.sql"
+    ]
+  },
+  "gates": [
+    {
+      "tree": "943dd6f",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,106 个测试各一次，其余包 224 个；0 失败，0 跳过"
+    },
+    {
+      "tree": "333ffdc6",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,119 个测试各一次，其余包 1,821 个测试；0 失败，0 跳过"
+    },
+    {
+      "tree": "d52e6c9",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,137 个测试各一次，其余包 230 个；0 失败，0 跳过。测的是最后一处修正（长附件名折行）之前的树，之后重跑了邮件的测试"
+    },
+    {
+      "tree": "749c956",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,155 个测试各一次，其余包全部；0 失败，0 跳过"
+    },
+    {
+      "tree": "2c1256de",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,172 个测试各一次，其余包 233 个；0 失败，0 跳过"
+    },
+    {
+      "tree": "8a2eb25c",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,185 个测试各一次，其余包 235 个；0 失败，0 跳过"
+    },
+    {
+      "tree": "0c6cbbb",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,197 个测试各一次，其余包 247 个；0 失败，0 跳过；ICO 的 12 个集成测试另在 `-race` 下通过"
+    },
+    {
+      "tree": "6ec70df4",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,197 个测试各一次，其余包 1,975 个测试；0 失败，0 跳过"
+    },
+    {
+      "tree": "d19f2cb5",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,214 个测试各一次，其余包 1,992 个测试；0 失败，0 跳过"
+    },
+    {
+      "tree": "80f00f07",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 1,
+      "seen": "3,355 通过，**8 失败**，0 跳过。八个断言的是这一批改掉的规则或没有算进新成员；`cab4635e` 只改这些测试，八个在它上面通过，全量由 GitHub Actions 在 `cab4635e` 上再跑一次（34/34）"
+    },
+    {
+      "tree": "37f99b5a",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 1,
+      "seen": "3,418 通过，**3 失败**，0 跳过。一个是订单快照的读取测试没有算进期初订单的两个成员；两个是合成演示里发布银行账户的人缺新要求的权限。`688a8c7b` 改了这两处，三个在它上面通过，全量由 GitHub Actions 在 `688a8c7b` 上再跑一次（34/34）"
+    },
+    {
+      "tree": "883171cc",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,295 个测试各一次，其余包 2,152 个测试；0 失败，0 跳过。测的是整理提交之前的同一棵树"
+    },
+    {
+      "tree": "cab4635e",
+      "command": "`govulncheck ./...`",
+      "exit": 0,
+      "seen": "代码够得着的公开漏洞 0 个（升级 Go 与三个模块之前 23 个）"
+    },
+    {
+      "tree": "68938abb",
+      "command": "`make ai-eval`；`make ai-eval-rehearsal`",
+      "exit": 0,
+      "seen": "脚本化 17 族 85/85；实跑程序对着按手写规则应答的假服务排练通过，没有问过模型"
+    }
+  ],
+  "drills": [
+    {
+      "what": "中继的参照负载（16+16 用户，2 个 worker，50 秒，本机，主机上有别的任务）",
+      "tree": "fc95ff6",
+      "seen": "改之前 P95 9.456 s；每个 worker 8 条通道 0.845 s，4 条 0.932 s；0 失败，0 死信"
+    },
+    {
+      "what": "`make oidc-drill`（Keycloak 26.8.2）",
+      "tree": "d19f2cb5",
+      "seen": "35 种情形全部通过"
+    },
+    {
+      "what": "发布包 `0.9.0-batch2`",
+      "tree": "cab4635e",
+      "seen": "做两遍字节相同，sha256 `5c797bd2…00f5`，37.4 MiB"
+    },
+    {
+      "what": "`scripts/dr-drill.sh run`：整套丢失再装回来",
+      "tree": "cab4635e",
+      "seen": "45.4 秒后第一条命令成功；8,604 条已应答的命令丢了 504 条（最后 5.3 秒）；没有一个单据号指两张单据，跳过 58 个号；静止时的副本与原库 352 张表 23,015 行逐行相等"
+    },
+    {
+      "what": "`brant-admin tenant`：合成租户退场",
+      "tree": "cab4635e",
+      "seen": "导出 22,806 行、350 张表、530 份原件并逐行核对；到期前清除被拒绝，写明理由后清除 104 张表的 22,806 行；另一家租户的 25 条授权与 713 张订单没有少"
+    },
+    {
+      "what": "工作台的浏览器回归 `pnpm run e2e`（网页 `f775ac6`，合并后 `402c6fd`）",
+      "tree": "1a49e263",
+      "seen": "283 项通过，0 项失败，35 项按计划 NOT EXECUTED，428 秒；报告在 05_browser_regression"
+    },
+    {
+      "what": "中继的参照负载重跑：全新的 PostgreSQL 16.16，16＋16 三次、32＋32、64＋64（2 个 worker），8＋8、16＋16（1 个 worker），每档 50 秒，本机，主机上有别的任务",
+      "tree": "1a49e263",
+      "seen": "16＋16 的中继 P95 0.825、0.829、0.847 秒；32＋32 1.030 秒；64＋64 1.850 秒；1 个 worker 0.966、0.968 秒；失败 0，死信 0；报告在 06_relay_load"
+    }
+  ],
+  "reviews": "none by anybody outside the lead and its agents",
+  "not_executed": [
+    "`make ai-eval-live`：模型服务与别的项目共用，等负责人说空闲",
+    "`make eer-live`：没有对方的地址与凭证",
+    "独立 Linux 与 NVMe 主机上的 16+16 参照负载",
+    "客户自己的登录服务、真实邮件服务商、真实银行的流水文件、金税、单一窗口、外汇申报",
+    "真实客户的迁入、试点与退场",
+    "第二个机房里的恢复"
+  ],
+  "open": [
+    "`S4-05`、`S4-07`、`S4-08`、`S5-06`、`S5R-11`、`S6-06`、`S7-09`、`S8-03`、`S8-04`、`M0-03`、`M0-09` 没有结案，缺什么见执行报告（40 号文件）第 14 章",
+    "G0—G5 无人签核（42 号文件）"
+  ],
+  "source_manifest": {
+    "files": 2277,
+    "compared_with": "39 (234b62b)",
+    "changed": 622,
+    "added": 462,
+    "removed": []
+  }
+}

@@ -90,7 +90,7 @@ S5 完成后，2026-11-13 的 S5R 模拟签核（证据层级 E0，不是真人�
 
 {{wbs_tasks phase=S7}}
 
-### S7 的实际状态（2026-12-22，档案 V1.38）
+### S7 的实际状态（2026-12-23，档案 V1.39）
 
 服装行业插件的四项（`S7-01`—`S7-04`）代码已建成，现在全部在 `main` 上，四项都是 `DONE_CI`。时间写的是 UTC；主机时钟是 EST，#23 的合并在主机上是 2026-12-01 晚。
 
@@ -107,9 +107,17 @@ S5 完成后，2026-11-13 的 S5R 模拟签核（证据层级 E0，不是真人�
 
 `APP-T01`—`APP-T13` 各由哪些测试证明、哪一半没有被证明，实现与设计的 30 处差异（第 30 处是 2026-12-02 负责人决定保持的：款式、样衣批准与成本 BOM 的命令不校验插件是否启用），以及 13 项未建成与已知限制，都写在设计文件的第 09、11 章与各章末尾，本计划不重复；`DONE_CI` 说的是验收测试在远程 CI 上通过，不是那 13 项已经建成。六项业务参数 `APP-D01`—`APP-D06`：2026-12-02 负责人陈述，一位有二十年经验的业务专家已确认这六项，软件现有的默认处理是对的。档案里没有这位专家的姓名、确认日期与书面记录，也没有设计文件 10.2 表中各责任角色的书面确认；这是否满足进入真实服装客户 B0 试点（G0 / G3）前的书面确认要求，由负责人决定。本计划此前（至 V1.17）写的是“仍待真实服装业务角色确认”。
 
-`S7-06`（前端工作台）为 `PARTIAL`，本计划能如实说的只有这些：
+**拼柜、邮件与总账凭证（`S7-05`、`S7-07`、`S7-08`，2026-12-22 建成并进入 `main`）。** 交付了什么、哪些没有经机构确认，写在 [S7 与 S8 执行报告](40_IDP_Brant_S7_S8_Execution_Report_V0.1.html) 第 02、04、05 章，这里不重复。
 
-| 事项 | 状态（2026-12-02） | 依据 |
+| 工作 | 状态 | 拉取请求与合并提交 | `main` 上成功的推送运行 | 没有验证的 |
+|---|---|---|---|---|
+| `S7-05` 拼柜出运与运费按实测分摊 | `DONE_CI` | #55，合并提交 `2a0c416` | [51149389684](https://github.com/idp-xyz/idp-brantgo/actions/runs/51149389684) | 没有对接真实船公司或货代；柜号只查校验位 |
+| `S7-07` 标准邮件（IMAP／SMTP） | `DONE_CI` | #56，合并提交 `052c1de` | [51161180694](https://github.com/idp-xyz/idp-brantgo/actions/runs/51161180694) | 没有接过任何真实的邮件服务商；不支持 OAuth 登录 |
+| `S7-08` 总账凭证按批导出 | `DONE_CI` | #54，合并提交 `5e87538` | [51141340728](https://github.com/idp-xyz/idp-brantgo/actions/runs/51141340728) | 没有把任何文件导进过金蝶或用友 |
+
+`S7-06`（前端工作台）为 `DONE_LOCAL`：页面在另一个仓库，只在本机，没有 CI。后端的部分和页面的验收在下表：
+
+| 事项 | 状态 | 依据 |
 |---|---|---|
 | 本仓库为工作台提供的列表读取与读取响应 schema | 在 `main` | 拉取请求 #18 至 #22 |
 | 核价、成本 BOM、款式与样衣页面要用的六条列表读取（`/cst/costing_contexts`、`/cst/cost_scenarios`、`/cst/cost_snapshots`、`/cst/cost_boms`、`/cat/items`、`/cat/sample_approvals`）、九条按 ID 读取的响应 schema，以及谁能读到成本的那一条规则 | 在 `main` | 拉取请求 [#25](https://github.com/idp-xyz/idp-brantgo/pull/25)（头提交 `56141d7`，32 项检查全部成功），2026-12-02T05:47:38Z 合并，合并提交 `84139d1`；推送运行 [46819716312](https://github.com/idp-xyz/idp-brantgo/actions/runs/46819716312) 结论成功，16 项作业全部成功。六条读取自 V1.17 起登记在读取目录 |
@@ -123,7 +131,15 @@ S5 完成后，2026-11-13 的 S5R 模拟签核（证据层级 E0，不是真人�
 | 出运单证的读取（`/ful/document_sets` 列表、四条读取的响应 schema、随出运单可见） | 在 `main`：本机分支 `ful/document-set-reads` 的 `851d9ee` 连同档案 V1.35 随拉取请求 [#45](https://github.com/idp-xyz/idp-brantgo/pull/45) 于 2026-12-22T06:43:17Z 合并，合并提交 `1b1b7db` | 负责人 2026-12-22 同意的方案：“好，按方案做，看得到出运单就看得到单证”；见工程契约 7.6；合并前的证据见 [36_SHIPMENT_DOCUMENT_READS_EVIDENCE](36_SHIPMENT_DOCUMENT_READS_EVIDENCE/README.md)，#45 的运行见 [37_PENDING_APPROVAL_READS_EVIDENCE](37_PENDING_APPROVAL_READS_EVIDENCE/03_github_actions.md) |
 | 待审批事项的读取（五个列表、`awaiting_decision`、`caller_involved`、`/auth/permissions`） | 在 `main`：本机分支 `ui/pending-approvals` 的 `ff33eab` 连同档案 V1.36 随拉取请求 [#46](https://github.com/idp-xyz/idp-brantgo/pull/46) 于 2026-12-22T08:09:12Z 合并，合并提交 `5a22e53` | 负责人 2026-12-22 同意的方案：“好，先把待审批列表做全，审批按钮下一轮再加”；见工程契约 7.7；合并前的证据见 [37_PENDING_APPROVAL_READS_EVIDENCE](37_PENDING_APPROVAL_READS_EVIDENCE/README.md)，#46、#47 的运行见 [38_PENDING_APPROVAL_READS_MAIN_EVIDENCE](38_PENDING_APPROVAL_READS_MAIN_EVIDENCE/03_github_actions.md) |
 | 采购条款的列表（`GET /sup/purchase_terms`；按 ID 的读取有了响应 schema） | 在 `main`：`03ee11f` 随拉取请求 [#49](https://github.com/idp-xyz/idp-brantgo/pull/49) 于 2026-12-22T10:28:16Z 合并，合并提交 `234b62b` | 负责人 2026-12-22 的话：“然后给采购条款加列表接口”；见工程契约 7.8；门禁与运行见 [39_PURCHASE_TERMS_LIST_EVIDENCE](39_PURCHASE_TERMS_LIST_EVIDENCE/README.md) |
-| 工作台页面本身（含核价、成本 BOM、款式与样衣页面） | 正在建，**不是本档案的证据** | 在另一个仓库 `idp-brant-web`（本机，没有远程仓库）；它的代码、测试与浏览器回归都不在本档案里 |
+| 草稿作废后的采购订单可以拒绝；采购订单取消或修订前进后，等审批的变更可以拒绝 | 在 `main`：拉取请求 [#51](https://github.com/idp-xyz/idp-brantgo/pull/51)，合并提交 `8056620` | 工作台的审批按钮要用；见 [S7 与 S8 执行报告](40_IDP_Brant_S7_S8_Execution_Report_V0.1.html) 第 01 章 |
+| 里程碑计划与出口批次按订单、出运单查；跨订单的分配复核与出运复核列表；一批订单的采购覆盖 | 在 `main`：拉取请求 [#52](https://github.com/idp-xyz/idp-brantgo/pull/52)、[#53](https://github.com/idp-xyz/idp-brantgo/pull/53)，合并提交 `73c6a77`、`3d99886` | 同上，第 03 章 |
+| 契约里每一个读取都写明它的回答；34 个新读取；审计分页 | 在 `main`：拉取请求 [#57](https://github.com/idp-xyz/idp-brantgo/pull/57)，合并提交 `bfd3192` | 同上，第 03 章 |
+| 服务端拒绝时可能说的每一句理由发布成清单，页面照它给出中文 | 在 `main`：拉取请求 [#63](https://github.com/idp-xyz/idp-brantgo/pull/63)，合并提交 `5d5561a` | 见[S7 与 S8 执行报告](40_IDP_Brant_S7_S8_Execution_Report_V0.1.html) 第 13 章的 1.67 |
+| 放行台的十一个守卫逐个说明、料的交接、名称与正式单号按一批编号查、列表带金额 | 在 `main`：拉取请求 [#64](https://github.com/idp-xyz/idp-brantgo/pull/64)，合并提交 `0577310` | 同上，第 10 章 |
+| 每条命令都有对账路由；AI 的预算、不同意、费用更正；跨上下文的审计；银行流水 | 在 `main`：拉取请求 [#65](https://github.com/idp-xyz/idp-brantgo/pull/65)，合并提交 `a7e80ee` | 同上，第 10、11 章 |
+| 收款账户、旧订单带入、人给 AI 的一句话 | 在 `main`：拉取请求 [#66](https://github.com/idp-xyz/idp-brantgo/pull/66)，合并提交 `2b50338` | 同上，第 12 章 |
+| 发给客户的单据写给客户看；等检验和放行的清单 | 在 `main`：拉取请求 [#67](https://github.com/idp-xyz/idp-brantgo/pull/67)，合并提交 `1a49e26` | 同上，第 12 章 |
+| 工作台页面本身 | 建成，`DONE_LOCAL`：浏览器回归 283 项通过、0 项失败、35 项按计划 NOT EXECUTED（2026-12-23，本机） | 在另一个仓库 `idp-brant-web`（本机，没有远程仓库），代码不在本档案里；回归的报告在 [41_S7_S8_EVIDENCE](41_S7_S8_EVIDENCE/05_browser_regression/summary.md)，说明见 [S7 与 S8 执行报告](40_IDP_Brant_S7_S8_Execution_Report_V0.1.html) 第 13 章 |
 
 `UI-01`—`UI-09` 的验收没有本档案可引用的证据，所以这一项不是 `DONE_LOCAL`，更不是 `DONE_CI`。
 
@@ -132,10 +148,10 @@ S5 完成后，2026-11-13 的 S5R 模拟签核（证据层级 E0，不是真人�
 | 工作 | 状态 | 依据 |
 |---|---|---|
 | `S7-10` 号码改由平台库形成（POL 持有计数与发号记录） | `DONE_CI` | 拉取请求 [#28](https://github.com/idp-xyz/idp-brantgo/pull/28)（头提交 `a1f4c35`，32 项检查全部成功），2026-12-02T10:52:18Z 合并，合并提交 `d5d9eec`；`main` 上的推送运行 [46865538217](https://github.com/idp-xyz/idp-brantgo/actions/runs/46865538217) 结论成功，16 项作业全部成功。合并前经一个独立代理只读评审（不是人的评审）。V1.19 归档时它在本机分支上，写的是 `DONE_LOCAL`。跨这次合并升级要停服务应用迁移 `pol/000010`（设计文件第 03 章的升级须知）。证据见 [21_S7_NUMBERING_READS_EVIDENCE](21_S7_NUMBERING_READS_EVIDENCE/README.md) 与 [20_S7_NUMBERING_EVIDENCE](20_S7_NUMBERING_EVIDENCE/README.md) |
-| `S7-11` 编号规则由用户在界面里维护：配置后端与工作台“单据编号”页面 | `PARTIAL` | **后端在 `main`**：本机分支 `s7/11-numbering-config` 的提交 `c5198f8`（基于 `d5d9eec`，两轮，第二轮在页面第一次实际使用之后）随拉取请求 [#29](https://github.com/idp-xyz/idp-brantgo/pull/29)（头提交 `0bb8b0c`，32 项检查全部成功）于 2026-12-02T13:16:24Z 合并，合并提交 `fecde75`；`main` 上的推送运行 [46889731588](https://github.com/idp-xyz/idp-brantgo/actions/runs/46889731588) 结论成功，16 项作业全部成功。内容：单据类型目录（含每个在效序列现在的规则与下一个号）、规则预览（含发布会不会被拒）、计数与已发号码的读取、配置的经过、标准方案（由目录读取给出草稿，没有新命令）、五个岗位的 `number.issue`、`config.lookup` 给出单据类型。合并前的本机门禁（代码单元在 `c5198f8` 上：`make check` 0、集成 912 个 bootstrap 测试与 222 个包退出 0、脚本化评测 85／85）见 [21_S7_NUMBERING_READS_EVIDENCE](21_S7_NUMBERING_READS_EVIDENCE/README.md)，#29 的运行见 [22_S7_SALES_NUMBERS_EVIDENCE](22_S7_SALES_NUMBERS_EVIDENCE/03_github_actions.md)。V1.20 归档时它在本机分支上。**页面**在前端仓库，已经建成并在使用，但**不是本档案的证据**，所以这一项不是 `DONE_CI`。 |
+| `S7-11` 编号规则由用户在界面里维护：配置后端与工作台“单据编号”页面 | `DONE_LOCAL` | **后端在 `main`**：本机分支 `s7/11-numbering-config` 的提交 `c5198f8`（基于 `d5d9eec`，两轮，第二轮在页面第一次实际使用之后）随拉取请求 [#29](https://github.com/idp-xyz/idp-brantgo/pull/29)（头提交 `0bb8b0c`，32 项检查全部成功）于 2026-12-02T13:16:24Z 合并，合并提交 `fecde75`；`main` 上的推送运行 [46889731588](https://github.com/idp-xyz/idp-brantgo/actions/runs/46889731588) 结论成功，16 项作业全部成功。内容：单据类型目录（含每个在效序列现在的规则与下一个号）、规则预览（含发布会不会被拒）、计数与已发号码的读取、配置的经过、标准方案（由目录读取给出草稿，没有新命令）、五个岗位的 `number.issue`、`config.lookup` 给出单据类型。合并前的本机门禁（代码单元在 `c5198f8` 上：`make check` 0、集成 912 个 bootstrap 测试与 222 个包退出 0、脚本化评测 85／85）见 [21_S7_NUMBERING_READS_EVIDENCE](21_S7_NUMBERING_READS_EVIDENCE/README.md)，#29 的运行见 [22_S7_SALES_NUMBERS_EVIDENCE](22_S7_SALES_NUMBERS_EVIDENCE/03_github_actions.md)。V1.20 归档时它在本机分支上。**页面**在前端仓库，只在本机，由浏览器回归里“单据编号”一部分验收，所以这一项是 `DONE_LOCAL`，不是 `DONE_CI`。 |
 | `S7-12` 其余 21 类单据接入正式编号（四批） | `DONE_CI` | 四批（#30—#33）与 MFG、STK、CLM 的读取（#34）都在 `main`，26 种单据都有命令取号，验收里“列表与详情读取显示正式编号”对全部 26 种成立；五次合并在 `main` 上的推送运行都成功：[47039801178](https://github.com/idp-xyz/idp-brantgo/actions/runs/47039801178)（#30）、[48251467305](https://github.com/idp-xyz/idp-brantgo/actions/runs/48251467305)（#31）、[48298253742](https://github.com/idp-xyz/idp-brantgo/actions/runs/48298253742)（#32）、[48460184507](https://github.com/idp-xyz/idp-brantgo/actions/runs/48460184507)（#33）、[48488684792](https://github.com/idp-xyz/idp-brantgo/actions/runs/48488684792)（#34）。**第 1 批（销售链）在 `main`**：本机分支 `s7/12a-sales-numbers` 的提交 `197324f` 随拉取请求 [#30](https://github.com/idp-xyz/idp-brantgo/pull/30)（头提交 `9ee12b8`，32 项检查全部成功）于 2026-12-03T05:03:40Z 合并，合并提交 `17ec313`，`main` 上的推送运行 [47039801178](https://github.com/idp-xyz/idp-brantgo/actions/runs/47039801178) 结论成功：客户询价在确认范围时、销售订单在生效或生成销售合同时（哪个先）、合同变更在应用时取正式编号；负责人 2026-12-02 决定“用哪条编号规则是确定的，不能回退”（设计文件 5.5，`ADR-BR-NUM-006`）。合并前的门禁见 [22_S7_SALES_NUMBERS_EVIDENCE](22_S7_SALES_NUMBERS_EVIDENCE/README.md)。**第 2 批（采购与生产）在 `main`**：本机分支 `s7/12b-purchase-numbers` 的提交 `a01629d`（十三个提交）随拉取请求 [#31](https://github.com/idp-xyz/idp-brantgo/pull/31)（头提交 `f1e0e07`，32 项检查全部成功）于 2026-12-09T07:22:32Z 合并，合并提交 `d3ab79f`，推送运行 [48251467305](https://github.com/idp-xyz/idp-brantgo/actions/runs/48251467305) 结论成功：供应商询价在保存或登记发出一份还没有编号的询价时、采购订单变更在应用时、供应商交货单在交付第一次核实时、委外加工单在下达时取正式编号；Context Map 新增 R90 POL → MFG。取号前的准备只判断本上下文，上游守卫只在事务里（设计文件 3.8），第 1 批的订单生效与合同变更应用也照此修改；执行人缺 `number.issue` 时在单据的成员上回答、理由写明它，第 1 批的命令也一样。经一个独立代理只读评审（不是人的评审），六个问题在一轮修改里都已处理，又按主导者的决定做了第二轮。代码单元在 `c1b38ea` 上的门禁：`make check` 0（主导者另跑一次，0）；集成 973 个 bootstrap 测试与 222 个包退出 0；脚本化评测 85／85。最后一个提交 `a01629d` 让目录的 `numbered_by` 为 `supplier_rfq` 也列出 `supplier_rfq.record_issued`，它的门禁是定向的：`make check` 0，目录与供应商询价的 19 个集成测试通过；主导者在合并后的树上 `make check` 0；合并前的门禁见 [23_S7_PURCHASE_NUMBERS_EVIDENCE](23_S7_PURCHASE_NUMBERS_EVIDENCE/README.md)。跨这次合并升级的须知见设计文件 6.5（四种单据的规则、执行人的 `number.issue`、停服务应用 `sup/000004`、`pur/000008`、`mfg/000002`、再执行一次授权文件）。**第 3 批（质检、出运、报关、库存、索赔）在 `main`**：本机分支 `s7/12c-fulfilment-numbers` 的提交 `27fc6b6`（十个提交）随拉取请求 [#32](https://github.com/idp-xyz/idp-brantgo/pull/32)（头提交 `91ebc90`，32 项检查全部成功）于 2026-12-09T12:06:52Z 合并，合并提交 `d0be7dd`，推送运行 [48298253742](https://github.com/idp-xyz/idp-brantgo/actions/runs/48298253742) 结论成功：验货报告在记录检验时、出运单在第一次编制时、报关资料在确认报关案时（与海关的报关单号并列）、入库单、出库单、库存调整单在收、发、调整时、索赔在立案时取正式编号；出运确认与物料交接写的库存流水不取号；Context Map 新增 R91—R93（POL → QLT、STK、CLM）。负责人 2026-12-09 决定 MFG、STK、CLM 的 HTTP 读取在 `S7-12` 之后一起做（`ADR-BR-NUM-007`，当时未开始，现在已建成于本机分支，见本格末尾），在那之前这些号工作台看不到。经一个独立代理只读评审（不是人的评审），没有高或中等严重度的代码缺陷，对运维须知、前端契约与测试的意见在一轮修改里都已处理。代码单元在 `1373ea6` 上的门禁：`make check` 0（主导者另跑一次，0）；集成 1009 个 bootstrap 测试与 222 个包退出 0；脚本化评测 85／85。档案 V1.23 的第一稿随拉取请求 #32 推送后，GitHub 上第 6 片（普通与竞态）失败：一个测试的辅助函数把 CI 的 100 个 PostgreSQL 连接用尽（本机容器有 300 个）；CI 修正 `27fc6b6` 让每个测试只开一个迁移角色连接池，在 100 个连接的容器上第 6 片普通与竞态各 183／183、完整集成 1009 个与 222 个包通过，`make check` 0（主导者在合并后的树上另跑一次，0）。合并前的门禁见 [24_S7_FULFILMENT_NUMBERS_EVIDENCE](24_S7_FULFILMENT_NUMBERS_EVIDENCE/README.md)；跨这次合并升级的须知见设计文件 6.6（七种单据的规则、重新分配岗位、停服务应用五个迁移、再执行一次授权文件、等第一次尝试结束再重发）。**第 4 批（结算）在 `main`**：本机分支 `s7/12d-settlement-numbers` 的尖端 `bbeba5e` 随拉取请求 [#33](https://github.com/idp-xyz/idp-brantgo/pull/33)（头提交 `8d07c4b`，32 项检查第一次运行即全部成功）于 2026-12-10T02:54:04Z 合并，合并提交 `9f5984a`，推送运行 [48460184507](https://github.com/idp-xyz/idp-brantgo/actions/runs/48460184507) 结论成功：客户对账单与供应商对账单在 `settlement.confirm` 时（类型由对账单的种类定）、收款单与付款单在 `fund.record` 时（类型由钱的方向定，六种资金记录都编号，结汇取收款单号——主导者在评审轮定）、贷项通知、费用单与应付调整在确认时取正式编号；期初余额与冲销不取号；Context Map R33 加 `NumberIssue v1`。范围之外修正了 QLT 对并发重复记录的回答（`f4a90fc`），关闭 V1.23 的那一未决项。经一个独立代理只读评审（不是人的评审），一个中等缺陷（为已结清的补救退款取了付款单号）与其余意见在一轮修改里都已处理。代码单元在 `bbeba5e` 上、一个与 CI 一样 100 个连接的容器上的门禁：`make check` 0（主导者另跑一次，0）；集成 1028 个 bootstrap 测试与 222 个包退出 0；脚本化评测 85／85。合并前的门禁见 [25_S7_SETTLEMENT_NUMBERS_EVIDENCE](25_S7_SETTLEMENT_NUMBERS_EVIDENCE/README.md)。**跨这次合并的升级须知：发布之前每家公司要为 `sales_statement`、`purchase_statement`、`credit_note`、`fund_receipt`、`fund_payment`、`charge`、`payable_adjustment` 发布编号规则；发布之前用这一版的二进制把持有岗位模板的操作者全部重新分配一次（资金与信用经理自 2026-12-02 才持有 `number.issue`），直接授予命令的人加上 `number.issue`；应用 `stl/000012` 时停服务，之后退回旧二进制只能恢复数据库；之后再执行一次 `10_app_grants.sql`；命令等第一次尝试结束后再重发**（设计文件 6.7）。**MFG、STK、CLM 的 HTTP 读取（`ADR-BR-NUM-007`）在 `main`**：本机分支 `s7/12e-reads` 的提交 `1f770a4`（基于 `main` `9f5984a`，十一个提交）随拉取请求 [#34](https://github.com/idp-xyz/idp-brantgo/pull/34)（头提交 `bca670b`，32 项检查第一次运行即全部成功）于 2026-12-10T06:36:08Z 合并，合并提交 `1dfac74`，推送运行 [48488684792](https://github.com/idp-xyz/idp-brantgo/actions/runs/48488684792) 结论成功；负责人 2026-12-09 的决定（“同意改成100，然后做三个模块的读取接口”）：八条读取（读取目录共 165 条），委外加工单、库存单据与索赔的号从此在工作台看得见，已发号码的业务引用能打开单据；库存流水按它自己的所有人可见（负责人 2026-12-10 的决定，`ADR-BR-NUM-008`）；三个只建索引的迁移；本机测试容器默认用 CI 的 100 个连接（`scripts/dev-postgres.sh`；`BRANT_PG_MAX_CONNECTIONS` 可以覆盖）。经一个独立代理只读评审（不是人的评审），意见在一轮修改里都已处理。代码单元在 `1f770a4` 上、100 个连接的容器上的门禁：`make check` 0（主导者另跑一次，0）；集成 1032 个 bootstrap 测试与 222 个包退出 0；脚本化评测 85／85。`S7-11` 的页面在前端仓库，已经建成并在使用，不是本档案的证据。合并前的证据见 [26_S7_DOCUMENT_READS_EVIDENCE](26_S7_DOCUMENT_READS_EVIDENCE/README.md)，#34 的运行见 [27_AI_RUNNER_STOP_EVIDENCE](27_AI_RUNNER_STOP_EVIDENCE/03_github_actions.md) |
 
-`S7-05`、`S7-07`、`S7-08`、`S7-09` 仍为 `NOT_STARTED`。`S7-09` 的验收原来写的是“11 个适用族”，那 11 个里有 `ct14`。`ct14` 不调用模型，自 V1.16 起在真实模型套件上是 NOT APPLICABLE（勘误见 [S4 执行报告第 14 章](10_IDP_Brant_S4_Execution_Report_V0.1.html#s14)）；现在 17 族里适用于真实模型的是 12 个（原 14 族里的 10 个，加 `apparel` 与 `apparel_sample`）。V1.15 在这里写的“13 个”把 `ct14` 算在内。负责人 2026-12-01 决定把这句验收改为“全部 12 个适用族达标”，WBS 已按此更新。
+`S7-09` 是 `PARTIAL`：中继一半做完，本机 2 个 worker 在 16＋16 负载下 P95 从 9.456 秒降到 0.845 秒（拉取请求 [#62](https://github.com/idp-xyz/idp-brantgo/pull/62)，没有生产主机的数据）；真实模型一半只补了平台一侧（[#66](https://github.com/idp-xyz/idp-brantgo/pull/66)），**实跑 NOT EXECUTED**，等共用的模型服务空闲。 `S7-09` 的验收原来写的是“11 个适用族”，那 11 个里有 `ct14`。`ct14` 不调用模型，自 V1.16 起在真实模型套件上是 NOT APPLICABLE（勘误见 [S4 执行报告第 14 章](10_IDP_Brant_S4_Execution_Report_V0.1.html#s14)）；现在 17 族里适用于真实模型的是 12 个（原 14 族里的 10 个，加 `apparel` 与 `apparel_sample`）。V1.15 在这里写的“13 个”把 `ct14` 算在内。负责人 2026-12-01 决定把这句验收改为“全部 12 个适用族达标”，WBS 已按此更新。
 
 ## 09C S8 复杂外贸专项与规模化商业发布 {#s9c}
 
@@ -143,16 +159,26 @@ S8 覆盖面向中大型及集团型出口企业的专项能力（信用证／�
 
 {{wbs_tasks phase=S8}}
 
+### S8 的实际状态（2026-12-23，档案 V1.39）
+
+| 工作 | 状态 | 拉取请求与合并提交 | `main` 上成功的推送运行 | 没有验证的 |
+|---|---|---|---|---|
+| `S8-01` 信用证与托收 | `DONE_CI` | #60，合并提交 `e6cd5ed` | [51193477458](https://github.com/idp-xyz/idp-brantgo/actions/runs/51193477458) | 银行、SWIFT 报文与 UCP 600、URC 522 的专业人员都没有确认过这些规则 |
+| `S8-01` 出口信用保险与远期结汇 | `DONE_CI` | #58，合并提交 `f655a03` | [51188184650](https://github.com/idp-xyz/idp-brantgo/actions/runs/51188184650) | 保险公司、保单条款与银行没有确认；报损与索赔没有做 |
+| `S8-02` 集团两家公司之间的交易 | `DONE_CI` | #61，合并提交 `f7411a4` | [51200435513](https://github.com/idp-xyz/idp-brantgo/actions/runs/51200435513) | 转让定价、合并口径与境外税务没有经税务顾问或审计师确认 |
+| `S8-03` 登录、银行流水 | `PARTIAL` | [#64](https://github.com/idp-xyz/idp-brantgo/pull/64)、[#65](https://github.com/idp-xyz/idp-brantgo/pull/65)，合并提交 `0577310`、`a7e80ee` | [51239779047](https://github.com/idp-xyz/idp-brantgo/actions/runs/51239779047)、[51258162974](https://github.com/idp-xyz/idp-brantgo/actions/runs/51258162974) | 登录只接过本机的 Keycloak；没有真实银行的文件；金税、单一窗口、外汇申报没有接口可接 |
+| `S8-04` 发布包、整套恢复演练、租户退场、旧订单带入、签核包 | `PARTIAL` | [#65](https://github.com/idp-xyz/idp-brantgo/pull/65)、[#66](https://github.com/idp-xyz/idp-brantgo/pull/66)、[#67](https://github.com/idp-xyz/idp-brantgo/pull/67)，合并提交 `a7e80ee`、`2b50338`、`1a49e26` | [51258162974](https://github.com/idp-xyz/idp-brantgo/actions/runs/51258162974)、51297861120、51337855381 | 没有真实客户，没有第二个机房，没有值班与签过的 SLA；G0—G5 无人签字（[签核包](42_IDP_Brant_Gate_Signoff_Pack_V0.1.html)） |
+
 ### 对照 SAP 与富通天下六大差距的 WBS 全覆盖矩阵
 
 | 识别出的核心差距 | 对应 WBS 工作项 | 所在阶段 | 当前状态 |
 |---|---|---|---|
-| 1. 前端工作台（UI-01—UI-09）、双语单证套打与 Excel 批量交互 | `S7-06` | S7 | `PARTIAL`（后端读取在 `main`；前端在另一仓库进行中，本档案无证据） |
-| 2. 邮件协同（替代永久退出的 BIP）＋ 外部财务总账凭证导出（金蝶／用友） | `S7-07`、`S7-08` | S7 | `NOT_STARTED` |
-| 3. 四项高频外贸实战场景（短溢装容差、多单拼柜分摊、L/C 与中信保、香港离岸双主体） | `S7-03`、`S7-05`、`S8-01`、`S8-02` | S7 / S8 | 短溢装容差随 `S7-03` 为 `DONE_CI`（#23）；其余三项 `NOT_STARTED` |
+| 1. 前端工作台（UI-01—UI-09）、双语单证套打与 Excel 批量交互 | `S7-06` | S7 | `DONE_LOCAL`（后端在 `main`；页面在另一仓库建成，浏览器回归在本机通过） |
+| 2. 邮件协同（替代永久退出的 BIP）＋ 外部财务总账凭证导出（金蝶／用友） | `S7-07`、`S7-08` | S7 | 都是 `DONE_CI`（#56、#54）；没有接过真实邮件服务商，没有导进过真实的金蝶或用友 |
+| 3. 四项高频外贸实战场景（短溢装容差、多单拼柜分摊、L/C 与中信保、香港离岸双主体） | `S7-03`、`S7-05`、`S8-01`、`S8-02` | S7 / S8 | 四项都是 `DONE_CI`（#23、#55、#58 与 #60、#61）；规则没有经银行、保险公司与税务专业人员确认 |
 | 4. 服装行业插件完整实现（底座、样衣、分码 CostBOM、MCQ 版费、质检配比、装柜、AI 契约） | `S7-01`、`S7-02`、`S7-03`、`S7-04` | S7 | `S7-01`—`S7-04` 均为 `DONE_CI`（#17、#18、#23）；未建成的 13 项见设计文件第 11 章；没有真实模型评测 |
-| 5. 已暴露工程硬伤（独立主机中继 P95 ≤ 5 s ＋ 生产级大模型 Q01 全量适用族达标） | `S5R-11`、`S4-07` → `S7-09` 收口 | S4 / S5R / S7 | `PARTIAL` / `NOT_STARTED` |
-| 6. 企业 OIDC、真实单一窗口／金税／银行联调、真实客户样本撞击与 G0—G5 签核 | `S5-06`、`S4-08`、`S6-06` → `S8-03`、`S8-04` 收口 | S4 / S5 / S6 / S8 | `NOT_STARTED` / `PARTIAL` |
+| 5. 已暴露工程硬伤（独立主机中继 P95 ≤ 5 s ＋ 生产级大模型 Q01 全量适用族达标） | `S5R-11`、`S4-07` → `S7-09` 收口 | S4 / S5R / S7 | `PARTIAL`：中继在本机达标（P95 0.845 秒），没有独立主机；真实模型没有重跑 |
+| 6. 企业 OIDC、真实单一窗口／金税／银行联调、真实客户样本撞击与 G0—G5 签核 | `S5-06`、`S4-08`、`S6-06` → `S8-03`、`S8-04` 收口 | S4 / S5 / S6 / S8 | `PARTIAL`：标准登录在 Keycloak 上通过，银行流水按文件导入，安装、恢复、退场各演练过，签核包备好；没有真实客户、机构接口和签核 |
 
 ## 10 角色与节奏 {#s10}
 

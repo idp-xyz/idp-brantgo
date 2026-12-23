@@ -43,7 +43,7 @@ Brant 的产品基线自己定义了 G0—G5。Cargo 主档案的 G0 是“M0 �
 
 | 能力 | 候选 | 理由 | 裁决状态 |
 |---|---|---|---|
-| 语言与工具链 | Go 1.26.5（go.mod toolchain 指令），与 idp-bento-go 一致 | 与 Cargo 同一工具链，便于复用框架与 CI | 候选；M0 本机以 1.26.5 与 1.26.8 验证 |
+| 语言与工具链 | Go 1.26.12（go.mod toolchain 指令；M0 时 1.26.5，与 idp-bento-go 一致） | 与 Cargo 同一工具链，便于复用框架与 CI | 候选；M0 本机以 1.26.5 与 1.26.8 验证 |
 | 架构 | 单仓库、单 Module 的模块化单体＋六边形 | 18 个上下文是模型边界，不是部署单元 | 候选（ADR-BR-001、REPO-01） |
 | 框架 | go.idp.xyz/idp-bento-go v0.1.0-rc.2 | Repository、Outbox、Inbox 与 testkit 合同 | 候选；RC 不等于稳定版；M0 已引用并验证 h1 |
 | 平台 | go.idp.xyz/idp-platform-go v0.1.0-rc.1 | 编号等跨产品能力 | M0 时待 IG-09；S4 按决定 E-9 不接入；2026-12-02 负责人改为采用它的 numbering 形成全部单据编号（05 阶段《单据编号设计 V0.1》；已随拉取请求 #28 于 2026-12-02 进入 main（合并提交 d5d9eec，推送运行 46865538217 成功）） |

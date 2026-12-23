@@ -101,7 +101,7 @@ internal/
 **`tools/dependency-check` 新增硬性静态规则（编译期守住边界）**：
 1. `layerFoundation`（含 `internal/foundation/plugin`）：只允许导入外部模块、`internal/kernel` 与其他 `internal/foundation/*`，**禁止导入任何 `internal/contexts/*` 或 `internal/plugins/*`**。
 2. `layerPlugin`（`internal/plugins/<name>`）：只允许导入 Go 标准库、`internal/kernel`、`internal/foundation/plugin` 及各上下文的公共 `api/` 包（`catapi`、`cstapi`、`trdapi`、`inqapi`、`qltapi`、`fulapi`、`polapi`、`evdapi`、`crmapi`），**禁止导入任何上下文的 `internal/`、禁止导入 `bentopg` 或 `pgx`、禁止导入 `net/http` 客户端发外网请求**。
-3. `layerContext`（18 个上下文）：**禁止任何上下文导入 `internal/plugins/*`**；上下文只能依赖 `internal/foundation/plugin` 中定义的中立扩展点接口（由 `internal/bootstrap` 在启动期注入实现），彻底杜绝核心与服装包的循环依赖。
+3. `layerContext`（全部上下文）：**禁止任何上下文导入 `internal/plugins/*`**；上下文只能依赖 `internal/foundation/plugin` 中定义的中立扩展点接口（由 `internal/bootstrap` 在启动期注入实现），彻底杜绝核心与服装包的循环依赖。
 4. `layerBootstrap`（`internal/bootstrap`）：唯一允许同时导入 `internal/contexts/*`、`internal/foundation/plugin` 与 `internal/plugins/apparel` 的组合根。
 
 ### 2.2 `PluginManifest` 与平台核心扩展点接口（Go 契约定义）
@@ -219,7 +219,7 @@ type InspectionValidator interface {
 
 ### 3.1 `CAT-AGG-Item`：商品款式与款-色-码-SKU 矩阵
 
-现有 `brant_cat.sku` 已经作为全部 18 个上下文的最小可交易商品单元（被 `INQ`、`SUP`、`CST`、`TRD`、`PUR`、`STK`、`MFG`、`FUL`、`CNX` 通过 `SkuRef(sku_id, spec_revision)` 广泛引用）。因此，**服装款色码设计绝不破坏或替换 `brant_cat.sku`**，而是在 `CAT` 内向上补齐 `Item`（款式）聚合，将「款式 × 颜色 × 尺码」确定性映射到已确认的 `brant_cat.sku`：
+现有 `brant_cat.sku` 已经作为全部上下文的最小可交易商品单元（被 `INQ`、`SUP`、`CST`、`TRD`、`PUR`、`STK`、`MFG`、`FUL`、`CNX` 通过 `SkuRef(sku_id, spec_revision)` 广泛引用）。因此，**服装款色码设计绝不破坏或替换 `brant_cat.sku`**，而是在 `CAT` 内向上补齐 `Item`（款式）聚合，将「款式 × 颜色 × 尺码」确定性映射到已确认的 `brant_cat.sku`：
 
 - **聚合身份**：`(tenant_id, company_id, item_id)`，携带不可变 `document_profile`（`generic` | `apparel`）、唯一业务款号 `style_code`（公司内唯一，冲突拒 `BUSINESS_KEY_CONFLICT`）与版本号 `root_version` / `revision`。
 - **款色码矩阵表 `brant_cat.item_sku_variant`**：
@@ -386,7 +386,7 @@ $$;
 
 5.1 至 5.4 都已实现，规则写进了战术模型（`INQ-INV-003`、`TRD-INV-025`、`TRD-INV-026`、`QLT-INV-003`、`FUL-INV-006`、`FUL-INV-007`、`STL-INV-015`）。实际的成员名：报价的 `delivery_tolerance { short_pct, over_pct, per_line_short_pct, per_line_over_pct }`、`apparel_waivers [ { kind, reason } ]`，审核决定的 `plugin_approval { snapshot_sha256, rule_ids }`，检验的 `apparel_item_id` 与 `apparel_checks`，装箱的 `assortment`、`carton_spec`、`container_type`、`container_spec_ref`、`packages[i].remainder`、`contents[j].dye_lot_no`。这些成员都不在 Q01 的工具模式里；generic 单据带上它们一律答 `DOCUMENT_PROFILE_MISMATCH`，不带时编码与哈希同以前。
 
-5.4 第 4 点（箱规供 `CST MeasurementSnapshot` 引用）没有建，见第 11 章。
+5.4 第 4 点（箱规供 `CST MeasurementSnapshot` 引用）写这一版时没有建，2026-12-23 已建，见第 11 章的 NB-06。
 
 **5.1 第一条与代码不同，负责人 2026-12-02 决定以代码为准，不加门禁。** 5.1 写的是六个命令（`rfq.save_draft`、`costing_context.save_draft`、`cost_bom.save_draft`、`quote.save_draft`、`order.prepare`、`shipment.prepare`）各有可选输入 `document_profile`，传入 `apparel` 时前置校验插件守卫处于 `active`。建成的是：交易链上的命令调用守卫，款式、样衣批准与成本 BOM 的命令不调用。起因是 2026-12-02 工作台在一个真实租户上的走查：`industry.apparel` 处于 `disabled` 时，apparel 成本 BOM 的保存与核实、apparel 款式的保存与确认、样衣的登记与批准都提交成功，apparel 询价的保存答 `422 PLUGIN_NOT_ENABLED`（`/args/document_profile`）。逐命令对照代码的结果（走查看到的与代码一致）：
 
@@ -563,7 +563,7 @@ Manifest 的位置与设计一致（`ext` 在 `ref` 之后、`evd` 之前）；`
 
 ## 11 未建成与已知限制 {#s11}
 
-这一章把四个单元报告与评审里“没有建”“只建了一半”“有意不做”的事项放在一处。凡是会影响正式化、放行或出运的，遇到时系统拒绝而不是放行；两项例外是 `NB-07`（不记那笔费用，订单经营结果会高估）与 `NB-09`（色牢度不参与放行判定）。R1 支持矩阵的 `F13` 一行引用本章。
+这一章把四个单元报告与评审里“没有建”“只建了一半”“有意不做”的事项放在一处。凡是会影响正式化、放行或出运的，遇到时系统拒绝而不是放行；两项例外是 `NB-07`（不记那笔费用，订单经营结果会高估）与 `NB-09`（色牢度不参与放行判定；2026-12-23 起参与）。2026-12-23（#65）补上了 NB-02、05、06、08、09、10，NB-13 补上一半，表里各写明做了什么、还剩什么。R1 支持矩阵的 `F13` 一行引用本章。
 
 {{app_not_built}}
 
