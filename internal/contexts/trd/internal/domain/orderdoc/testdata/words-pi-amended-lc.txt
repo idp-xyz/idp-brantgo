@@ -1,0 +1,62 @@
+SYNTHETIC PROFORMA INVOICE
+
+Seller: SYNTHETIC Exporter — no actual trade
+Synthetic Shanghai address
+Registration: SYNTHETIC-NOT-REAL | Country: China
+
+Buyer: Synthetic Buyer GmbH
+Synthetic buyer address
+Hamburg
+Contact: Synthetic Contact 联系人
+
+Number: N-2026-00003
+Version: 2
+Date: 2026-11-02
+Sales contract: SC-2026-00007 of 2026-10-28
+Quotation: QT-2026-00001
+Buyer's order number: PO-7781
+Amendment: SCA-2026-00002 of 2026-11-02
+Not a commercial invoice or a tax invoice.
+
+Goods (amounts in USD):
+No. | Item | Description | Quantity | Unit price | Discount | Net | Tax | Total
+1 | ST01.red.S | ST01 衬衫 red S | 24 PCS | 8.00 | - | 192.00 | 1.00 | 193.00
+2 | ST01.red.M | ST01 衬衫 red M | 36 PCS | 8.00 | 5% | 288.00 | 0.00 | 288.00
+3 | ST01.blue.S | ST01 衬衫 blue S | 12 PCS | 800.00 per 100 PCS | - | 96.00 | 0.00 | 96.00
+4 | ST01.blue.M | ST01 衬衫 blue M | 44 PCS | 8.00 | - | 352.00 | 0.00 | 352.00
+
+Charges (amounts in USD):
+Charge | Basis | Net | Tax | Total
+Ocean freight | charged separately | 1,500.00 | 0.00 | 1,500.00
+Export packing | included in line 3 | 0.00 | 0.00 | 0.00
+
+Net: USD 2,428.00
+Tax: USD 1.00
+Total: USD 2,429.00
+
+Terms: FCA Hamburg (DEHAM) (Incoterms 2020)
+Synthetic negotiated terms; not legal guidance
+
+Delivery: 2027-01-31 (Asia/Shanghai), goods handed over
+
+Payment terms:
+30% | USD 728.70 | on confirmation of the order
+70% | USD 1,700.30 | after shipment, by irrevocable letter of credit
+
+Bank details for payment by bank transfer:
+Beneficiary: SYNTHETIC EXPORTER CO., LTD.
+Bank: SYNTHETIC BANK, SHANGHAI BRANCH
+Bank address: 1 Synthetic Road, Shanghai, China
+SWIFT/BIC: SYNTCNSHXXX
+Account number: TEST 1234 5678 90
+Currency: USD
+Intermediary bank: SYNTHETIC BANK, NEW YORK | SWIFT/BIC: SYNTUS33
+Paid to this account: 30% on confirmation of the order
+Not paid to this account: 70% after shipment, by irrevocable letter of credit
+
+Synthetic data. Pay against the order, not this document.
+
+Governing law: China
+CISG: applies
+Contract formation: acceptance effective on arrival (CISG Art. 18(2), 23)
+Disputes: arbitration by China International Economic and Trade Arbitration Commission (CIETAC), seat Shanghai, language English

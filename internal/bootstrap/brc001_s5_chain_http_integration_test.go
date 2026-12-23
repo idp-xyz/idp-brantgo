@@ -578,14 +578,35 @@ func (c *brcS5) quality() {
 		"valid_from": kernel.FormatTimestamp(c.from), "valid_until": kernel.FormatTimestamp(c.until), "evidence_ids": []string{"evidence"}})
 	c.source(brcQC, "standard", "合成检验标准：AQL 2.5，一般检验水平 II，ST01 规格书 TECH-01-r1。")
 	c.fileOf(brcQC, "report.final", "final-inspection-ST01.txt", "合成第三方终检报告（agency.1）：ST01 红/蓝 × S/M，24 + 36 + 12 + 48 = 120 PCS 全检，全部合格。")
+	// What waits for the inspector: every line of the commitment for its inspection, then one line for its release, then nothing.
+	waits := func(kind string) (lines []string) {
+		c.t.Helper()
+		page, _ := c.get(brcQC, "/api/brant/v1/qlt/subjects?waiting="+kind)["subjects"].([]any) // absent when nothing waits
+		for _, s := range page {
+			subject := s.(map[string]any)
+			if subject["subject_id"] != "commitment.1" || subject["po_number"] == "" || subject["supplier_id"] == "" || subject["order_id"] == "" {
+				c.t.Fatalf("what waits for %s: %v", kind, subject)
+			}
+			for _, l := range subject["lines"].([]any) {
+				lines = append(lines, l.(map[string]any)["subject_line_id"].(string))
+			}
+		}
+		return lines
+	}
+	if n := len(waits(qltapi.WaitingInspection)); n != len(brcLines) || len(waits(qltapi.WaitingRelease)) != 0 {
+		c.t.Fatalf("before the inspection %d lines wait for one, %v for a release", n, waits(qltapi.WaitingRelease))
+	}
 	var released int64
-	for _, l := range brcLines {
+	for n, l := range brcLines {
 		subject := map[string]any{"kind": qltapi.SubjectCommitmentLine, "id": "commitment.1", "line_id": l.id}
 		c.cmd(brcQC, "qlt", qltapi.Contract, qltapi.CommandRecordInspection, map[string]any{"inspection_id": "insp." + l.id, "subject": subject,
 			"inspected_quantity": l.qty, "conforming_quantity": l.qty, "nonconforming_quantity": "0", "sampling": map[string]any{"method": qltapi.SamplingFull},
 			"standard": map[string]any{"source_id": "standard"}, "inspector": map[string]any{"kind": qltapi.InspectorAgency,
 				"agency": map[string]any{"party_id": "agency.1", "service_role_id": "inspection.1", "revision": 1}},
 			"report_file_id": "report.final", "inspected_at": now()})
+		if inspect, let := waits(qltapi.WaitingInspection), waits(qltapi.WaitingRelease); len(inspect) != len(brcLines)-n-1 || len(let) != 1 || let[0] != l.id {
+			c.t.Fatalf("after the inspection of %s: %v wait for one, %v for a release", l.id, inspect, let)
+		}
 		r := c.cmd(brcQC, "qlt", qltapi.Contract, qltapi.CommandGrantRelease, map[string]any{"release_id": "rel." + l.id, "subject": subject,
 			"quantity": l.qty, "valid_until": kernel.FormatTimestamp(time.Now().Add(30 * 24 * time.Hour))})
 		if r["status"] != qltapi.StatusGranted {
@@ -599,6 +620,9 @@ func (c *brcS5) quality() {
 	}
 	if released != 120 {
 		c.t.Fatalf("released %d", released)
+	}
+	if let, inspect := waits(qltapi.WaitingRelease), waits(qltapi.WaitingInspection); len(let)+len(inspect) != 0 {
+		c.t.Fatalf("all is inspected and released, and %v wait for a release, %v for an inspection", let, inspect)
 	}
 	c.fact("released", released)
 }

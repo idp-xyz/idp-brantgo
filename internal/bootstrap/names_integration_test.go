@@ -248,6 +248,12 @@ func TestDocumentNumbersAreThoseIssued(t *testing.T) {
 		t.Errorf("the reader reads %v, want %v", body, inA)
 	}
 	l.unpaged(t, numbers, "pol/document_number.list", nil, query, asked("ref", "claim:claim.1"))
+	// A quote is found by its ID alone too: by its newest numbered revision, under the reference that was asked.
+	_, body := l.reader.do(http.MethodGet, numbers+asked("ref", "quote:quote.1", "quote:quote.1:1", "quote:quote.2", "order:order"), nil)
+	if got, _ := body["numbers"].([]any); len(got) != 2 || got[0].(row)["business_ref"] != "quote.1" || got[0].(row)["number"] != "QT-0002" ||
+		got[1].(row)["business_ref"] != "quote.1:1" || got[1].(row)["number"] != "QT-0001" {
+		t.Errorf("a quote by its ID: %v", body)
+	}
 	refused := l.recorded("pol/document_number.list", "rejected")
 	if status, body := l.reader.do(http.MethodGet, numbers+asked("ref", "order:order.1", "sales_contract:order.1"), nil); status != http.StatusUnprocessableEntity ||
 		body["code"] != kernel.CodeInvalidKnownValue || refusedMember(body) != "/ref/1" || l.recorded("pol/document_number.list", "rejected") != refused+1 {

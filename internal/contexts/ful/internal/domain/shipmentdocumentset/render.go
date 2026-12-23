@@ -146,7 +146,7 @@ var (
 // first offender.
 func checkSections(version, kind string, sections []string) (string, bool) {
 	need, may := requiredSections[kind], optionalSections[kind]
-	if version == RendererVersion020 {
+	if version == RendererVersion020 || version == RendererVersion030 && kind == KindCommercialInvoice {
 		need = append(slices.Clone(need), sectionBank)
 	}
 	seen := map[string]bool{}
@@ -166,18 +166,16 @@ func checkSections(version, kind string, sections []string) (string, bool) {
 
 // Render prints content c with template t in t's language.
 func Render(t Template, c *Content) []byte {
-	l := layouts[t.Language]
-	var b strings.Builder
-	b.WriteString(t.Title)
-	b.WriteString("\n\n")
-	for i, name := range t.Sections {
-		if i > 0 {
-			b.WriteString("\n\n")
+	l, w := layouts[t.Language], wordLayouts[t.Language]
+	parts := []string{t.Title}
+	for _, name := range t.Sections {
+		if t.RendererVersion != RendererVersion030 {
+			parts = append(parts, section(l, t, c, name))
+		} else if lines := inTheWords(w, l, t, c, name); len(lines) > 0 {
+			parts = append(parts, strings.Join(lines, "\n"))
 		}
-		b.WriteString(section(l, t, c, name))
 	}
-	b.WriteString("\n")
-	return []byte(b.String())
+	return []byte(strings.Join(parts, "\n\n") + "\n")
 }
 
 func party(label string, p PartyContent) string { return label + p.Name + "\n" + p.Address }

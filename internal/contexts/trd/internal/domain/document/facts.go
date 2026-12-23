@@ -24,6 +24,25 @@ type Facts struct {
 	// and names the named place (Python's location name of named_place_ref): the document's
 	// named_place_ref is a location no Brant context names.
 	TradeTerms TradeTerms
+	// Sequence is the revision of the number sequence the number is issued from (POL number_sequence) and Fees
+	// name the charges' fee categories (POL fee_category); quote-text/0.5.0 and 0.6.0 print them, no other.
+	Sequence Sequence
+	Fees     map[quote.Ref]Fee
+}
+
+// Sequence is a POL number_sequence revision with its content hash and the time zone it counts its years
+// in, which is the zone the document's days are counted in: the day of a document numbered for 2027 is
+// never one of 2026.
+type Sequence struct {
+	Ref         quote.Ref
+	ContentHash string
+	TimeZone    string
+}
+
+// Fee is a POL fee_category revision's content hash and name.
+type Fee struct {
+	ContentHash string
+	Name        string
 }
 
 // Party is a party at a confirmed revision and its name.

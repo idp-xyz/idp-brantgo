@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"time"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -175,6 +176,7 @@ type Confirmation struct {
 	Settled         []string // the draft's open questions By settled
 	By              kernel.ActorRef
 	Epoch           int64
+	At              time.Time // as stored; zero until the confirmation is written
 }
 
 // Rfq is the aggregate root. Sources are every source the RFQ uses, sorted.

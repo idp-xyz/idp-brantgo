@@ -29,12 +29,13 @@ func Load(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id str
 	var status, confirmedKind, confirmedID string
 	var customerVersion, contactVersion, epoch *int64
 	var evidence, settled []string
+	var confirmedAt *time.Time
 	err := exec.QueryRow(ctx, `SELECT rfq_id, status, row_version, coalesce(customer_party_id, ''), coalesce(contact_id, ''),
 		coalesce(opportunity_id, ''), document_profile, unresolved_fields, owner_actor_id, coalesce(owner_team_id, ''), customer_row_version,
 		contact_row_version, evidence_ids, coalesce(confirmed_by_kind, ''), coalesce(confirmed_by_id, ''), authority_epoch, coalesce(number, ''),
-		settled_questions FROM brant_inq.customer_rfq WHERE tenant_id = $1 AND company_id = $2 AND rfq_id = $3`+lock, t, c, id).
+		settled_questions, confirmed_at FROM brant_inq.customer_rfq WHERE tenant_id = $1 AND company_id = $2 AND rfq_id = $3`+lock, t, c, id).
 		Scan(&r.ID, &status, &r.RowVersion, &r.CustomerID, &r.ContactID, &r.OpportunityID, &r.DocumentProfile, &r.Unresolved, &r.OwnerActor, &r.OwnerTeam,
-			&customerVersion, &contactVersion, &evidence, &confirmedKind, &confirmedID, &epoch, &r.Number, &settled)
+			&customerVersion, &contactVersion, &evidence, &confirmedKind, &confirmedID, &epoch, &r.Number, &settled, &confirmedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -42,9 +43,9 @@ func Load(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id str
 		return nil, err
 	}
 	r.Status = rfq.Status(status)
-	if epoch != nil {
+	if epoch != nil && confirmedAt != nil { // the table holds both or neither
 		r.Confirmation = &rfq.Confirmation{CustomerVersion: *customerVersion, ContactVersion: *contactVersion, Evidence: evidence, Settled: settled,
-			By: kernel.ActorRef{Kind: kernel.ActorKind(confirmedKind), ID: confirmedID}, Epoch: *epoch}
+			By: kernel.ActorRef{Kind: kernel.ActorKind(confirmedKind), ID: confirmedID}, Epoch: *epoch, At: confirmedAt.UTC()}
 	}
 	rows, err := exec.Query(ctx, `SELECT line_id, coalesce(sku_id, ''), coalesce(quantity, ''), coalesce(uom, ''),
 		coalesce(requested_item, ''), coalesce(source_id, ''), coalesce(locator, ''), coalesce(sku_spec_revision, 0),

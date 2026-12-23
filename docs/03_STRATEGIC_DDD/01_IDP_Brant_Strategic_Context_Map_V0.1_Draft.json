@@ -1334,6 +1334,12 @@
           "route": "GET /api/brant/v1/qlt/quality_releases",
           "permission": "qlt.read",
           "audited": true
+        },
+        {
+          "name": "qlt.inspection_subject.list",
+          "route": "GET /api/brant/v1/qlt/subjects",
+          "permission": "qlt.read",
+          "audited": true
         }
       ],
       "invariants": [],
@@ -2857,7 +2863,7 @@
       "frm": "POL",
       "to": "TRD",
       "pattern": "OHS / Published Language + Qualification Guard",
-      "fact": "报价用途汇率、销售税适用、付款与贸易条款、正式报价模板、编号序列（报价与形式发票由命令指定的序列取号；订单与合同变更自 S7-12 第 1 批起按类型在用的规则取号，订单的检查 order.check 经 NumberIssue v1 的检查读取 pol.number.check 问 POL 会不会发号）、最低毛利政策；核价政策里的服装公司政策 pricing_policy.apparel（required_sample_stage、sample_missing、unmeasured；S7-03，不新增配置种类）；公司的收款账户（bank_account；PAYBANK：形式发票与外销合同写明付到哪里）",
+      "fact": "报价用途汇率、销售税适用、付款与贸易条款、正式报价模板、编号序列（报价与形式发票由命令指定的序列取号；订单与合同变更自 S7-12 第 1 批起按类型在用的规则取号，订单的检查 order.check 经 NumberIssue v1 的检查读取 pol.number.check 问 POL 会不会发号）、最低毛利政策；核价政策里的服装公司政策 pricing_policy.apparel（required_sample_stage、sample_missing、unmeasured；S7-03，不新增配置种类）；公司的收款账户（bank_account；PAYBANK：形式发票与外销合同写明付到哪里）；费用类别的名称与编号序列的时区（PAPERS：报价单、合同与形式发票按客户读得懂的话打印，日期按取号序列的时区计日）",
       "contract": "ConfigRef v1＋ConfigGuard、NumberIssue v1；ReceivingAccount v1（PAYBANK：order_document_template 指定的账户中，订单币种、此刻在用的那一个；进程内查询，没有 HTTP 路由；账号完整给出，不需要 pol.read_sensitive，因为问的是已发布的模板，不是账户；事务前读取，事务内按读到的内容哈希以 ConfigGuard v1 持有）",
       "authority": "POL",
       "risk": "已退役模板或过期汇率仍用于正式化",
@@ -3002,7 +3008,7 @@
       "to": "FUL",
       "pattern": "Customer / Supplier",
       "fact": "生效订单可交付数量与交付条款；订单的 document_profile（S7-01）与合同短溢装容差（整单与单行的短装、溢装比例；S7-03）",
-      "contract": "ActiveOrderRef v1（含贸易条款、交付要求、地址角色与付款阶段）＋OrderGuard v1、OrderRevisionRef v1（按（订单、修订）读取任何已提交修订：行的单价、价格基数、折扣、净额与税额，条款，Incoterm 与版本，绑定地址及国别；S5R-D35）；OrderGuard v1 的应答自 S7-01 起含 document_profile（trd/000013），自 S7-03 起另含 tolerance_short_pct、tolerance_over_pct、tolerance_line_short_pct、tolerance_line_over_pct 四列（trd/000016，参数与锁不变）；apparel 出运超出单行或整单上限答 DELIVERY_TOLERANCE_EXCEEDED",
+      "contract": "ActiveOrderRef v1（含贸易条款、交付要求、地址角色与付款阶段）＋OrderGuard v1、OrderRevisionRef v1（按（订单、修订）读取任何已提交修订：行的单价、价格基数、折扣、净额与税额，条款，Incoterm 与版本，绑定地址及国别；S5R-D35）；OrderGuard v1 的应答自 S7-01 起含 document_profile（trd/000013），自 S7-03 起另含 tolerance_short_pct、tolerance_over_pct、tolerance_line_short_pct、tolerance_line_over_pct 四列（trd/000016，参数与锁不变）；apparel 出运超出单行或整单上限答 DELIVERY_TOLERANCE_EXCEEDED；OrderRevisionRef v1 另给出客户认得这张订单的编号与日期 References（合同号及其纸面日期、报价单号、客户自己的订单号、期初订单的原订单号与日期；PAPERS）",
       "authority": "TRD",
       "risk": "超发或绕过短交关闭",
       "contractStatus": "DESIGN",
@@ -3265,7 +3271,7 @@
       "frm": "POL",
       "to": "FUL",
       "pattern": "OHS / Published Language",
-      "fact": "单证模板、编号规则与贸易条件配置；合同保险比例（trade_terms.insurance_percent）与付款条件例外的有效期（credit_policy.decision_validity_days）；整柜装箱的柜型净容积与限重 container_spec（S7-03，pol/000009）；出运单的正式编号（S7-12 第 3 批：出运单第一次编制时按公司 shipment 类型在用的规则取号，命令不选规则）；公司的收款账户（bank_account；PAYBANK：商业发票写明付到哪里）",
+      "fact": "单证模板、编号规则与贸易条件配置；合同保险比例（trade_terms.insurance_percent）与付款条件例外的有效期（credit_policy.decision_validity_days）；整柜装箱的柜型净容积与限重 container_spec（S7-03，pol/000009）；出运单的正式编号（S7-12 第 3 批：出运单第一次编制时按公司 shipment 类型在用的规则取号，命令不选规则）；公司的收款账户（bank_account；PAYBANK：商业发票写明付到哪里）；贸易条款里指定地点的名称与编号序列的时区（PAPERS：shipment-text/0.3.0 的商业发票与装箱单）",
       "contract": "ConfigRef v1、ConfigGuard v1、NumberIssue v1（shipment_document_template；商业发票与装箱单编号；出运单编号按单据类型取号，在 FUL 事务之前，业务引用是出运单 ID）；trade_terms 与 credit_policy 经 ConfigRef v1 在事务前读取，不需守卫锁（S5R-D06、D09）；invoice 单据类型专指商业发票（S5R-D16）；container_spec 的修订在 packing.plan 与 packing.record_actual 指定整柜时经 ConfigGuard v1 以 FOR SHARE 持有（S7-03），在 consolidation.plan 与 consolidation.record_loaded 时同样持有（S7-05）；ReceivingAccount v1（PAYBANK：shipment_document_template 指定的账户中，订单币种、此刻在用的那一个；进程内查询，没有 HTTP 路由；账号完整给出，不需要 pol.read_sensitive，因为问的是已发布的模板，不是账户；事务前读取，事务内按读到的内容哈希以 ConfigGuard v1 持有，签发时对草稿印出的账户再查一次）",
       "authority": "POL",
       "risk": "单证套用错误模板版本",

@@ -45,7 +45,22 @@ func (s *server) qualitySubject(w http.ResponseWriter, r *http.Request) {
 const (
 	qltInspections = "/api/brant/v1/qlt/inspections"
 	qltReleases    = "/api/brant/v1/qlt/quality_releases"
+	// What waits for an inspector (UI-01, 2026-12-23).
+	qltSubjects = "/api/brant/v1/qlt/subjects"
 )
+
+func (s *server) listQualitySubjects(w http.ResponseWriter, r *http.Request) {
+	p, limit, err := listRoutes[qltSubjects].params(r)
+	if err == nil {
+		var page qltapi.SubjectPage
+		if page, err = s.cfg.QLT.ListSubjects(r.Context(), qltapi.SubjectListQuery{Waiting: p["waiting"], SupplierID: p["supplier_id"],
+			OrderID: p["order_id"], After: p["after"], Limit: limit}); err == nil {
+			writeJSON(w, http.StatusOK, okView(page))
+			return
+		}
+	}
+	s.fail(w, r, err)
+}
 
 func (s *server) listInspections(w http.ResponseWriter, r *http.Request) {
 	p, limit, err := listRoutes[qltInspections].params(r)

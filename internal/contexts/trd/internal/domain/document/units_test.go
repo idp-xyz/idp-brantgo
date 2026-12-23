@@ -26,19 +26,26 @@ func sealIn(t *testing.T, c kernel.Currency, price, charge, renderer string, leg
 		d.LegalTerms = &hamburg
 		qf.Configs[hamburg] = quote.Config{ContentHash: hashOf("hamburg"), Legal: legal}
 	}
-	s, err := quote.SealDraft("quote.1", 1, d, qf, calculator(d, func(q *calc.Quote, f *calc.Facts, stages map[string]quote.Stage) {
+	return sealAs(t, 1, d, qf, renderer, c)
+}
+
+// sealAs freezes d as revision n of quote.1 for a template of renderer.
+func sealAs(t *testing.T, n int64, d quote.Data, qf quote.Facts, renderer string, c kernel.Currency, edits ...calcEdit) (Revision, Template, Facts) {
+	t.Helper()
+	base := calcEdit(func(q *calc.Quote, f *calc.Facts, stages map[string]quote.Stage) {
 		q.Currency, f.Policy.CalculationCurrency = c, c
 		f.Cost.Total, _ = kernel.NewMoney(c, 50000)
 		f.Stages = []calc.Stage{{StageID: "P1", Percent: kernel.MustDecimal("30")}, {StageID: "P2", Percent: kernel.MustDecimal("70")}}
 		stages["P1"] = quote.Stage{Trigger: "order_confirmed"}
 		stages["P2"] = quote.Stage{Trigger: "after_shipment", Days: 30, DayBasis: "working", Calendar: &calendar}
-	}), issuedAt.Add(654321*time.Microsecond))
+	})
+	s, err := quote.SealDraft("quote.1", n, d, qf, calculator(d, append([]calcEdit{base}, edits...)...), issuedAt.Add(654321*time.Microsecond))
 	if err != nil {
 		t.Fatalf("seal: %v", err)
 	}
 	tpl, f := template(), facts()
 	tpl.RendererVersion, tpl.Sections = renderer, SectionsFor(renderer)
-	f.Currency = Currency{Ref: currency, ContentHash: hashOf(c.Code()), MinorUnits: c.MinorUnits()}
+	f.Currency = Currency{Ref: *d.Currency, ContentHash: hashOf(c.Code()), MinorUnits: c.MinorUnits()}
 	return Revision{Commercial: s.Commercial, BusinessHash: s.BusinessHash}, tpl, f
 }
 

@@ -38,6 +38,19 @@ func LoadResponse(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	return out[0], nil
 }
 
+// CustomerOrderNumber returns the number of the customer's own order that acceptance id's response states, ""
+// when it states none or there is no such acceptance.
+func CustomerOrderNumber(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string) (string, error) {
+	var number string
+	err := exec.QueryRow(ctx, `SELECT coalesce(r.customer_po_number, '') FROM brant_trd.acceptance a
+		JOIN brant_trd.customer_response r USING (tenant_id, company_id, response_id)
+		WHERE a.tenant_id = $1 AND a.company_id = $2 AND a.acceptance_id = $3`, string(scope.Tenant), string(scope.Company), id).Scan(&number)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return number, err
+}
+
 func scanResponse(row pgx.CollectableRow) (*response.Response, error) {
 	r := &response.Response{}
 	var classification, proofs, basis, kind string

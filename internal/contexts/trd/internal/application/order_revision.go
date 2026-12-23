@@ -127,7 +127,23 @@ func (s Service) readRevision(ctx context.Context, exec bentopg.Executor, o *ord
 		// Not intact: the fact fails closed (Code), the lookup goes on.
 		return invalid, revisionRead{}, nil
 	}
+	if f.References, err = references(ctx, exec, o, r); err != nil {
+		return api.OrderRevisionFact{}, revisionRead{}, err
+	}
 	return f, revisionRead{snap: snap, r: r}, nil
+}
+
+// references are what the customer knows revision r of order o by.
+func references(ctx context.Context, exec bentopg.Executor, o *order.Order, r *orderrev.Revision) (api.OrderReferences, error) {
+	contract := o.ContractPaper(r.Number)
+	out := api.OrderReferences{ContractNumber: contract.Number, ContractDate: contract.Day, QuotationNumber: r.Source.Number}
+	if old := r.Opening; old != nil {
+		out.OriginalNumber, out.OriginalDate, out.OriginalShares = old.Number, old.ContractDate, old.PaymentPlan == orderrev.PlanStated
+		return out, nil // no acceptance: the order was signed in another system
+	}
+	var err error
+	out.CustomerOrderNumber, err = postgres.CustomerOrderNumber(ctx, exec, scope(ctx), r.Source.AcceptanceID)
+	return out, err
 }
 
 // intact reports whether reading a revision found nothing wrong: each of errs is nil (each is a

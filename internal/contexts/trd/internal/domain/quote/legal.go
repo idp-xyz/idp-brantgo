@@ -62,21 +62,24 @@ const (
 
 // The renderers of a quote's formal document (POL QuoteRendererVersion and its successors; package
 // document): 0.2.0 is 0.1.0 with a legal_terms section, for quotes with legal terms; 0.3.0 and 0.4.0
-// are those two with the amounts in the currency's units instead of minor units.
+// are those two with the amounts in the currency's units instead of minor units; 0.5.0 and 0.6.0 are
+// those two in the words a customer reads.
 const (
 	QuoteRendererV010 = "quote-text/0.1.0"
 	QuoteRendererV020 = "quote-text/0.2.0"
 	QuoteRendererV030 = "quote-text/0.3.0"
 	QuoteRendererV040 = "quote-text/0.4.0"
+	QuoteRendererV050 = "quote-text/0.5.0"
+	QuoteRendererV060 = "quote-text/0.6.0"
 )
 
 // PrintsLegalTerms reports whether renderer prints the legal terms a quote seals, and whether it is
 // a renderer of quotes at all.
 func PrintsLegalTerms(renderer string) (prints, known bool) {
 	switch renderer {
-	case QuoteRendererV010, QuoteRendererV030:
+	case QuoteRendererV010, QuoteRendererV030, QuoteRendererV050:
 		return false, true
-	case QuoteRendererV020, QuoteRendererV040:
+	case QuoteRendererV020, QuoteRendererV040, QuoteRendererV060:
 		return true, true
 	}
 	return false, false
@@ -202,7 +205,7 @@ func legalTerms(d Data, f Facts) (*Ref, *LegalTerms, error) {
 	}
 	if !prints {
 		return nil, nil, fail(CodeDependencyNotSupported, p+"/document_template_ref",
-			"The template's renderer prints no legal terms: use a quote-text/0.4.0 or 0.2.0 template")
+			"The template's renderer prints no legal terms: use a quote-text/0.6.0 template")
 	}
 	r := *ref
 	return &r, &LegalTerms{Source: source, GoverningLaw: c.Legal.GoverningLaw, CISG: c.Legal.CISG,

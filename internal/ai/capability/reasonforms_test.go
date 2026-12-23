@@ -442,7 +442,7 @@ func (r *reasonForms) listed() []string {
 }
 
 // reasonMembers returns the members of a composite literal that are the text of a refusal: Reason
-// of a field error (also in a list of them) and Message of a plugin's finding.
+// of a field error (also in a list of them) and of a file EVD does not keep, and Message of a plugin's finding.
 func reasonMembers(lit *ast.CompositeLit) []ast.Expr {
 	name := func(e ast.Expr) string {
 		switch e := e.(type) {
@@ -453,7 +453,7 @@ func reasonMembers(lit *ast.CompositeLit) []ast.Expr {
 		}
 		return ""
 	}
-	member := map[string]string{"FieldError": "Reason", "Finding": "Message"}
+	member := map[string]string{"FieldError": "Reason", "Finding": "Message", "Invalid": "Reason"}
 	var out []ast.Expr
 	take := func(lit *ast.CompositeLit, key string) {
 		for _, el := range lit.Elts {

@@ -1,0 +1,41 @@
+PACKING LIST
+
+Seller: SYNTHETIC Exporter Co., Ltd.
+Synthetic Road 1
+Shanghai
+Registration: SYNTHETIC-NOT-REAL | Country: China
+
+Buyer: Synthetic Buyer GmbH
+Synthetic buyer address
+Hamburg
+
+Consignee: Synthetic Logistics KG
+Synthetic warehouse
+Hamburg port
+
+Number: PL-2026-00001
+Date: 2026-12-19
+Sales contract: SC-2026-00017 of 2026-11-02
+Buyer's order number: PO-7781
+
+Booking: SHA2611001 | Vessel: SYNTHETIC STAR | Voyage: 026E | ETD: 2026-12-20
+Port of loading: CNSHA | Port of discharge: DEHAM
+
+Packages (weight and volume of each carton):
+Carton No. | Cartons | Contents of each carton | N.W. (kg) | G.W. (kg) | Volume (cbm)
+1-5 | 5 | sku.1 Cotton shirt, red, 10 PCS | 9.5 | 10.5 | 0.06
+6-7 | 2 | sku.2 Gift set, 12 SET | 7.25 | 8 | 0.05
+
+Cartons: 7
+Quantity: 50 PCS; 24 SET
+N.W.: 62 kg | G.W.: 68.5 kg | Volume: 0.4 cbm
+
+Marks:
+SYNTHETIC BUYER
+HAMBURG
+C/NO. 1-7
+
+Signature:
+Seller: SYNTHETIC Exporter Co., Ltd.
+
+Synthetic data. Not an actual trade. 合成数据。

@@ -12,10 +12,12 @@ import (
 
 // The renderers this package implements, the one language it has a layout for, the two document
 // kinds and the POL number sequence document type of each. RendererVersion020 is RendererVersion with
-// the section bank (bank.go).
+// the section bank (bank.go), and RendererVersion030 has RendererVersion020's sections in the words a
+// customer reads (words.go).
 const (
 	RendererVersion    = "order-text/0.1.0"
 	RendererVersion020 = "order-text/0.2.0"
+	RendererVersion030 = "order-text/0.3.0"
 	LanguageEn         = "en"
 
 	KindSalesContract   = "sales_contract"
@@ -26,12 +28,14 @@ const (
 
 	// KindOrderDocumentTemplate is the POL configuration kind of an order document template.
 	KindOrderDocumentTemplate = "order_document_template"
+	// KindBankAccount is the POL configuration kind of the account a document prints.
+	KindBankAccount = "bank_account"
 
 	MaxClauses        = 50
 	maxClauseCharsDoc = 2000
 )
 
-// Sections of order-text/0.1.0, and SectionBank of 0.2.0.
+// Sections of order-text/0.1.0, and SectionBank, from 0.2.0.
 const (
 	SectionSeller     = "seller"
 	SectionBuyer      = "buyer"
@@ -62,17 +66,22 @@ var (
 )
 
 // RequiredSections returns the sections a template of document kind kind of order-text/0.1.0 lists
-// once each (nil for an unknown kind), and OptionalSections those it may list at most once. One of
-// 0.2.0 lists SectionBank besides.
+// once each (nil for an unknown kind), and OptionalSections those it may list at most once. From
+// 0.2.0 it lists SectionBank besides.
 func RequiredSections(kind string) []string { return slices.Clone(required[kind]) }
 
 // requiredOf returns the sections a template of kind of renderer version lists once each.
 func requiredOf(version, kind string) []string {
 	need := RequiredSections(kind)
-	if version == RendererVersion020 && need != nil {
+	if saysWhereToPay(version) && need != nil {
 		need = append(need, SectionBank)
 	}
 	return need
+}
+
+// saysWhereToPay reports whether a document of renderer version prints the section bank.
+func saysWhereToPay(version string) bool {
+	return version == RendererVersion020 || version == RendererVersion030
 }
 
 // OptionalSections returns the sections a template of kind may list at most once.
@@ -100,7 +109,7 @@ type Template struct {
 	FooterNote      string
 }
 
-// Supported refuses a template neither renderer can render: another kind of configuration
+// Supported refuses a template no renderer can render: another kind of configuration
 // (REFERENCE_INVALID at /template/ref), another renderer version (DEPENDENCY_NOT_SUPPORTED), an
 // unknown document kind (REFERENCE_INVALID), sections that are not the kind's required ones once
 // each plus optional ones at most once (REFERENCE_INVALID at the first offender), clauses that do
@@ -111,8 +120,8 @@ func (t Template) Supported() error {
 	switch {
 	case t.Ref.Kind != KindOrderDocumentTemplate || !kernel.ValidIdentifier(t.Ref.ID) || t.Ref.Revision <= 0:
 		return fail(kernel.CodeReferenceInvalid, "/template/ref", "The template is not an order document template revision")
-	case t.RendererVersion != RendererVersion && t.RendererVersion != RendererVersion020:
-		return fail(CodeDependencyNotSupported, "/template/renderer_version", "Only the renderers order-text/0.1.0 and 0.2.0 are supported")
+	case t.RendererVersion != RendererVersion && !saysWhereToPay(t.RendererVersion):
+		return fail(CodeDependencyNotSupported, "/template/renderer_version", "Only the renderers order-text/0.1.0 to 0.3.0 are supported")
 	case required[t.DocumentKind] == nil:
 		return fail(kernel.CodeReferenceInvalid, "/template/document_kind", "A template is of a sales contract or a proforma invoice")
 	case strings.TrimSpace(t.Title) == "" || !utf8.ValidString(t.Title):

@@ -113,6 +113,48 @@
 //	bank        Bank details: this document asks for no bank transfer.
 //	            Paid through the banks: <stage_id> (<percent>%, <instrument>)[; ...]
 //
+// # order-text/0.3.0
+//
+// The sections of order-text/0.2.0 as the customer needs them, and none of our IDs, revisions, hashes, codes
+// and instants: those stay in the binding and the commit evidence, which also says which revision of the
+// bank account the document printed (BankAccountOf), for 0.2.0 and 0.3.0 alike. Goods, charges, totals,
+// terms, delivery, payment terms and legal terms are printed as quote-text/0.5.0 prints a quote's (package
+// document, words.go). The other sections:
+//
+//	seller      Seller: <legal name>
+//	            <address>
+//	            Registration: <registration no> | Country: China
+//	buyer       (as 0.1.0)
+//	identity    Number: <number>
+//	            Version: <order_revision>                                (above 1)
+//	            Date: <day of the generation>
+//	            Sales contract: <the order's number>[ of <day>]          (a PI, once the order has its number)
+//	            Quotation: <quote number>                                (none for an opening order)
+//	            Buyer's order number: <number>                           (when the acceptance states one)
+//	            Original order: <old number> of <contract date>          (an opening order, and the next line)
+//	            Quantities and amounts: what was still open of it at 2026-10-31 24:00 (Asia/Shanghai), or as amended since
+//	            Amendment: <its number> of <day it was applied>          (a revision after the first)
+//	            Not a commercial invoice or a tax invoice.               (a PI)
+//	payments    Payment terms:
+//	            30% | USD 288.00 | on confirmation of the order
+//	            (of an opening order whose plan was stated stage by stage: 30% of the original order | USD 0.00 | settled)
+//	bank        (as 0.2.0 without "Bank account record", and a stage by its share and words:)
+//	            Paid to this account: 30% on confirmation of the order[; ...]          (when other stages are not)
+//	            Not paid to this account: 70% after shipment, by irrevocable letter of credit[; ...]
+//	signatures  Signatures:
+//	            Seller: <legal name>
+//	            Buyer: <customer name>
+//	notes       <footer note>                                            (left out when blank)
+//
+// A settled stage of an opening order asks for no money: the section bank does not name it, and prints no
+// account when it was the only one paid by a transfer.
+//
+// A day is counted in the time zone of the number sequence the document is numbered from (POL
+// NumberSequence.TimeZone, the zone in which the year of the number is counted), so number and date never
+// disagree about the year. The day of the sales contract is the one its newest paper up to this revision
+// prints (Binding.Printed: before 0.3.0 the UTC day of its instant), and none while it has no paper. An
+// amendment applied before amendments were numbered is called 1, 2, 3 in the order they were applied.
+//
 // Only language en (DEPENDENCY_NOT_SUPPORTED otherwise), as quote-text/0.1.0. Refusals point into the
 // inputs: the revision at /revision, the template at /template/<member>, the facts at
 // /facts/<member>, the number at /number.

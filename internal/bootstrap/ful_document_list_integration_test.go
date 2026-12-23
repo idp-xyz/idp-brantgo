@@ -278,10 +278,11 @@ func TestDocumentSetReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		api + "/evd/files/{id}": {api + "/evd/files/file.bl"},
 	}, map[string][]string{
 		// A certificate of origin bound to CNX's result: TestCertificateOfOriginRecordOnAShipmentDocumentSet; a line released on a
-		// concession: S5R-D18's tests; an owner with a team: TestIssuedShipmentDocumentsAreFiledAndMailed.
-		set:                {"documents[].certificate.certificate_ref*", "quality_concessions"},
+		// concession: S5R-D18's tests; an owner with a team: TestIssuedShipmentDocumentsAreFiledAndMailed; the account an invoice
+		// asks to be paid to: TestShipmentPapersInWordsKeepTheirRecord.
+		set:                {"documents[].bank_account_ref*", "documents[].certificate.certificate_ref*", "quality_concessions"},
 		set + "/insurance": {"current.costing.reason", "versions[].costing.reason"}, // a premium that could not be compared
-		rendition:          {"document.evidence_ids", "document.superseded_at", "owner_team_id"},
+		rendition:          {"document.bank_account_ref*", "document.evidence_ids", "document.superseded_at", "owner_team_id"},
 		// Of a formal file and of versions of a file: TestEVDLists and TestIssuedShipmentDocumentsAreListedAsFormalFiles.
 		api + "/evd/files/{id}": {"formal*", "supersedes_file_id", "superseded_by_file_id"},
 	})

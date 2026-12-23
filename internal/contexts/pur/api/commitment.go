@@ -650,6 +650,44 @@ const MaxCommitmentLineRefs = 200
 type InspectionSubjects interface {
 	// ResolveCommitmentLines answers at most MaxCommitmentLineRefs refs.
 	ResolveCommitmentLines(ctx context.Context, refs []CommitmentLineRef) (map[CommitmentLineRef]CommitmentLine, error)
+	// ListInspectionSubjects answers a page of the commitments whose lines are inspection subjects now.
+	ListInspectionSubjects(ctx context.Context, q InspectionSubjectQuery) (InspectionSubjectPage, error)
+}
+
+// InspectionSubjectQuery asks which commitments have lines that are inspection subjects now — those issued or confirmed —
+// most recently changed first: those of one supplier or sales order when named. After is the position after an entry of an
+// earlier page, nil for the first. Limit is 1 to kernel.MaxListPage.
+type InspectionSubjectQuery struct {
+	SupplierID string
+	OrderID    string
+	After      *kernel.ListCursor
+	Limit      int
+}
+
+// Validate checks the closed contract.
+func (q InspectionSubjectQuery) Validate() error {
+	switch {
+	case q.SupplierID != "" && !kernel.ValidIdentifier(q.SupplierID):
+		return schema("/supplier_id")
+	case q.OrderID != "" && !kernel.ValidIdentifier(q.OrderID):
+		return schema("/order_id")
+	case q.Limit < 1 || q.Limit > kernel.MaxListPage:
+		return schema("/limit")
+	}
+	return nil
+}
+
+// InspectionSubjectPage is such a page. More says that commitments follow the last entry.
+type InspectionSubjectPage struct {
+	Commitments []SubjectCommitment
+	More        bool
+}
+
+// SubjectCommitment is one commitment with its lines, in the order of its draft, as ResolveCommitmentLines states each. At is
+// its position in the list. One whose stored draft does not verify has no lines.
+type SubjectCommitment struct {
+	At    kernel.ListCursor
+	Lines []CommitmentLine
 }
 
 // ValidateCommitmentLineRefs checks a lookup's refs.

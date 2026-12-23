@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -270,7 +271,8 @@ func (h *prepareDocumentCommand) rendered(ctx context.Context, ship *shipment.Sh
 	if seq.Data.NumberSequence == nil {
 		return kernel.Reject(kernel.CodeReferenceInvalid, "/args/sequence_ref", "Not a number sequence")
 	}
-	h.req.Sequence = &docs.Sequence{Ref: docRef(polRef(*h.cmd.SequenceRef)), Hash: seq.ContentHash, DocumentType: seq.Data.NumberSequence.DocumentType}
+	h.req.Sequence = &docs.Sequence{Ref: docRef(polRef(*h.cmd.SequenceRef)), Hash: seq.ContentHash, DocumentType: seq.Data.NumberSequence.DocumentType,
+		TimeZone: seq.Data.NumberSequence.TimeZone}
 	seller, err := in(polRef(*h.cmd.SellerRef), "/args/seller_ref")
 	if err != nil {
 		return err
@@ -282,7 +284,7 @@ func (h *prepareDocumentCommand) rendered(ctx context.Context, ship *shipment.Sh
 	if c, ok := got[currency]; ok && c.Data.Currency != nil {
 		h.up.Currency = &docs.Currency{Code: currency.ConfigID, Revision: currency.Revision, MinorUnits: c.Data.Currency.MinorUnits}
 	}
-	if err = h.order(ctx, ship); err != nil {
+	if err = h.order(ctx, ship, now); err != nil {
 		return err
 	}
 	// The domain refuses a layout, sequence or seller in the transaction; no number is spent on it.
@@ -333,23 +335,28 @@ func (h *prepareDocumentCommand) receivingAccounts(ctx context.Context, at time.
 }
 
 // orderFacts reads the order revision ship binds from TRD (OrderRevisionRef v1, S5R-D35): nil when TRD
-// shows the actor no such revision (the domain refuses the document then).
-func (s Service) orderFacts(ctx context.Context, ship *shipment.Shipment) (*docs.OrderFacts, error) {
+// shows the actor no such revision (the domain refuses the document then); and the POL trade_terms revision
+// the order binds.
+func (s Service) orderFacts(ctx context.Context, ship *shipment.Shipment) (*docs.OrderFacts, polapi.ConfigRef, error) {
+	var terms polapi.ConfigRef
 	key := trdapi.OrderRevisionKey{OrderID: ship.Order.OrderID, OrderRevision: ship.Order.OrderRevision}
 	facts, err := s.Upstream.Documents.Orders.ResolveOrderRevisions(ctx, []trdapi.OrderRevisionKey{key})
 	if err != nil {
-		return nil, err
+		return nil, terms, err
 	}
 	f, ok := facts[key]
 	if !ok || f.Code != "" {
-		return nil, nil
+		return nil, terms, nil
 	}
+	terms = polapi.ConfigRef{Kind: f.TradeTerms.Ref.Kind, ConfigID: f.TradeTerms.Ref.ID, Revision: f.TradeTerms.Ref.Revision}
 	o := &docs.OrderFacts{Binding: docs.OrderBinding{OrderID: f.Binding.OrderID, OrderRevision: f.Binding.OrderRevision, OrderHash: f.Binding.OrderHash},
 		Incoterm: f.TradeTerms.Incoterm, Edition: f.TradeTerms.Edition, NamedPlace: f.TradeTerms.NamedPlace.ID, Lines: map[string]docs.LinePrice{},
-		NetMinor: f.NetMinor}
+		NetMinor: f.NetMinor, References: docs.ReferencesContent{ContractNumber: f.References.ContractNumber, ContractDate: f.References.ContractDate,
+			QuotationNumber: f.References.QuotationNumber, CustomerOrderNumber: f.References.CustomerOrderNumber,
+			OriginalNumber: f.References.OriginalNumber, OriginalDate: f.References.OriginalDate}, OriginalShares: f.References.OriginalShares}
 	for _, st := range f.Stages {
 		o.Stages = append(o.Stages, docs.Stage{StageID: st.StageID, Percent: st.Percent, Trigger: st.Trigger, Days: st.Days, DayBasis: st.DayBasis,
-			Instrument: st.Instrument})
+			Instrument: st.Instrument, Settled: f.References.OriginalShares && strings.Trim(st.AmountMinor, "0") == ""})
 	}
 	for _, a := range f.Addresses {
 		o.Addresses = append(o.Addresses, docs.Address{Role: a.Role, PartyID: a.PartyID, PartyRevision: a.PartyRevision, Text: a.Address})
@@ -361,15 +368,28 @@ func (s Service) orderFacts(ctx context.Context, ship *shipment.Shipment) (*docs
 		o.Lines[l.LineID] = docs.LinePrice{UnitPrice: l.UnitPrice, PriceBasisQuantity: l.PriceBasisQuantity, DiscountRatio: l.DiscountRatio,
 			NetMinor: l.NetMinor, TaxMinor: l.TaxMinor, PayableMinor: l.PayableMinor}
 	}
-	return o, nil
+	return o, terms, nil
 }
 
 // order reads the order revision the shipment binds from TRD (OrderRevisionRef v1, S5R-D35) and the
-// names of its customer, consignee and notify party (S5R-D40) from PTY.
-func (h *prepareDocumentCommand) order(ctx context.Context, ship *shipment.Shipment) error {
-	o, err := h.s.orderFacts(ctx, ship)
+// names of its customer, consignee and notify party (S5R-D40) from PTY; for a CI in the words a customer
+// reads (shipment-text/0.3.0) also the named place as POL's trade terms word it, whatever their state now:
+// the order keeps the revision it was agreed on.
+func (h *prepareDocumentCommand) order(ctx context.Context, ship *shipment.Shipment, at time.Time) error {
+	o, terms, err := h.s.orderFacts(ctx, ship)
 	if err != nil || o == nil {
 		return err
+	}
+	if h.req.Kind == docs.KindCommercialInvoice && docs.InWords(h.req) {
+		got, err := h.s.Upstream.Documents.Configs.ResolveConfigs(ctx, []polapi.ConfigRef{terms}, at)
+		if err != nil {
+			return err
+		}
+		tt := got[terms].Data.TradeTerms
+		if tt == nil {
+			return kernel.Reject(kernel.CodeReferenceInvalid, "/args/shipment_id", "The order's trade terms are needed")
+		}
+		o.PlaceName = tt.NamedPlace
 	}
 	h.up.Order = o
 	h.up.Names = map[docs.PartyKey]string{}

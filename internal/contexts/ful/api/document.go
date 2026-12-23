@@ -19,7 +19,7 @@ import (
 //	shipment_document.prepare        human or AI (documentation): a new draft version of one kind.
 //	                                 expected_version is the set's row version (0 creates the set,
 //	                                 one per shipment). A CI or PL is rendered by its templates' renderer,
-//	                                 shipment-text/0.1.0 or, for a CI that says where to pay, 0.2.0,
+//	                                 shipment-text/0.1.0, 0.3.0 or, for a CI, 0.2.0,
 //	                                 from 1–2 POL shipment_document_template revisions of its kind in
 //	                                 distinct languages (en, zh-CN: one language-neutral content, so
 //	                                 amounts, currency, names and terms correspond, CN-AT17), the
@@ -31,13 +31,16 @@ import (
 //	                                 (TRD OrderRevisionRef v1, S5R-D35): its trade and payment terms
 //	                                 and its lines' prices — with the price basis quantity and discount
 //	                                 ratio when they are not 1 and 0 — while the prices the shipment
-//	                                 keeps stay the reconciliation value. One of shipment-text/0.2.0
+//	                                 keeps stay the reconciliation value. One from shipment-text/0.2.0
 //	                                 prints the company's bank account in the order's currency, of those its
 //	                                 templates name, whole and as it is in force now, unless every payment
 //	                                 stage is a letter of credit or a collection, when it says that no
 //	                                 transfer is asked for; no such account in force, or two for the two
 //	                                 languages, is REFERENCE_INVALID at /args/templates/<i> before a number
-//	                                 is issued, and a later revision of the account changes no version. The PL's
+//	                                 is issued, and a later revision of the account changes no version; the version's
+//	                                 reads say which revision it printed. shipment-text/0.3.0 prints either
+//	                                 kind in the words a customer reads, with none of our IDs, revisions and
+//	                                 hashes; the version's content keeps those. The PL's
 //	                                 packages are the shipment's actual packing unless stated (the factory's list,
 //	                                 say). The particulars — consignee (default: the order's consignee
 //	                                 address, else the buyer), notify (default: the notify party the
@@ -106,9 +109,10 @@ const (
 	StatusSigned       = "signed"
 
 	// The renderers of CIs and PLs, their languages and the POL kinds a rendering names. 0.2.0 renders
-	// a CI that says where to pay.
+	// a CI that says where to pay, 0.3.0 both kinds in the words a customer reads (a CI with where to pay).
 	ShipmentRendererVersion      = "shipment-text/0.1.0"
 	ShipmentRendererVersion020   = "shipment-text/0.2.0"
+	ShipmentRendererVersion030   = "shipment-text/0.3.0"
 	LanguageEn                   = "en"
 	LanguageZhCN                 = "zh-CN"
 	KindShipmentDocumentTemplate = "shipment_document_template"
@@ -634,6 +638,8 @@ type SignedCopyView struct {
 // (Sources) and the content's SHA-256 — its renditions or, for a B/L or CO, its EVD file, who
 // prepared it and its commit evidence, the issue that issued it and its signed copies. PayableMinor is
 // what a commercial invoice asks in all, in minor units of Currency; the other kinds state none of the three.
+// BankAccountRef is the revision of the company's bank account a commercial invoice asks to be paid to, nil
+// when it asks for no transfer or (shipment-text/0.1.0) says nothing of where to pay.
 type DocumentVersionView struct {
 	DocumentKind    string `enum:"commercial_invoice,packing_list,bill_of_lading,certificate_of_origin,insurance_policy"`
 	Version         int64
@@ -649,6 +655,7 @@ type DocumentVersionView struct {
 	Currency        string
 	MinorUnits      int
 	PayableMinor    string
+	BankAccountRef  *ConfigRef
 	Sources         []Entry
 	Renditions      []RenditionView
 	FileID          string

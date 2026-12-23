@@ -362,7 +362,7 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		// is a SQL function QLT's revocation reads; FUL is composed later (S5R-D18).
 		factory := qlt.NewFactorySlot()
 		c.QLT, err = qlt.New(db, qlt.Upstream{Subjects: qlt.JoinedSubjects(qlt.PURSubjects(c.PUR), factory), Sources: c.EVD,
-			Agencies: qlt.PTYAgencies(c.PTY), Consumption: qlt.FULReleaseConsumption(),
+			Agencies: qlt.PTYAgencies(c.PTY), Consumption: qlt.FULReleaseConsumption(), Work: qlt.PURSubjectWork(c.PUR),
 			// S7-03: apparel inspections read the style cell from CAT and are judged by the apparel
 			// plugin's inspection.validate.v1.
 			Items: qltItems{Items: c.CAT}, Inspection: apparelPlugin.Inspection,

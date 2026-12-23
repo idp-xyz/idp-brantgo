@@ -1,0 +1,39 @@
+SYNTHETIC QUOTATION — CONTRACT EXAMPLE ONLY
+
+Seller: SYNTHETIC Exporter — no actual trade
+Synthetic Shanghai address
+
+Customer: Synthetic Buyer Ltd
+Synthetic buyer address
+上海
+Contact: Synthetic Contact 联系人
+
+Number: SYN-Q-2026-00001
+Date: 2026-10-22
+
+Goods (amounts in USD):
+No. | Item | Description | Quantity | Unit price | Amount
+1 | sku.1 | 合成商品 | 120 PCS | 76.50 | 9,180.00
+
+Charges (amounts in USD):
+Charge | Basis | Amount
+Ocean freight | charged separately | 1,050.50
+
+Net: USD 10,230.50
+Tax: USD 0.00
+Total: USD 10,230.50
+
+Terms: FCA 合成地点 (Incoterms 2020)
+Synthetic negotiated terms; not legal guidance
+
+Delivery: 2027-01-31 (Asia/Shanghai), goods handed over
+
+Payment terms:
+30% | USD 3,069.15 | on confirmation of the order
+70% | USD 7,161.35 | within 30 working days after shipment
+
+Valid until: 2026-10-28 16:00 (Asia/Shanghai)
+
+客户可见说明：合成样例
+Keep this line break.
+Synthetic data. Not an actual offer or customer acceptance.

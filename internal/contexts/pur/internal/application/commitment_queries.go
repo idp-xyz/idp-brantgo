@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/domain/commitment"
 	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/domain/draft"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
+	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -245,6 +246,81 @@ func (s Service) ResolveCommitmentLines(ctx context.Context, refs []api.Commitme
 		return s.orderProfiles(ctx, exec, out)
 	})
 	return out, err
+}
+
+// ListInspectionSubjects answers QLT which commitments have lines that are inspection subjects now (R24), in a PUR transaction
+// of its own, as ResolveCommitmentLines answers for lines it names: those outside the caller's data scope are absent.
+func (s Service) ListInspectionSubjects(ctx context.Context, q api.InspectionSubjectQuery) (api.InspectionSubjectPage, error) {
+	if err := q.Validate(); err != nil {
+		return api.InspectionSubjectPage{}, err
+	}
+	var out api.InspectionSubjectPage
+	err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		sc := scope(ctx)
+		out = api.InspectionSubjectPage{}
+		rows, err := postgres.ListCommitments(ctx, exec, sc, postgres.CommitmentFilter{SupplierID: q.SupplierID, OrderID: q.OrderID, Open: true},
+			listquery.SightOf(d, q.After, q.Limit+1))
+		if err != nil {
+			return err
+		}
+		if out.More = len(rows) > q.Limit; out.More {
+			rows = rows[:q.Limit]
+		}
+		drafts := make([]string, len(rows))
+		for i, r := range rows {
+			drafts[i] = r.DraftID
+		}
+		stored, err := postgres.LoadDrafts(ctx, exec, sc, drafts)
+		if err != nil {
+			return err
+		}
+		profiled := map[api.CommitmentLineRef]api.CommitmentLine{}
+		for _, r := range rows {
+			e := api.SubjectCommitment{At: kernel.ListCursor{At: r.UpdatedAt, ID: r.ID}}
+			c, err := postgres.LoadCommitment(ctx, exec, sc, r.ID, postgres.NoLock)
+			if err != nil {
+				return err
+			}
+			if dr := stored[r.DraftID]; c != nil && dr != nil && dr.Verify(sc, "/") == nil {
+				if e.Lines, err = commitmentLines(c, dr); err != nil {
+					return err
+				}
+			}
+			for _, l := range e.Lines {
+				profiled[l.Ref] = l
+			}
+			out.Commitments = append(out.Commitments, e)
+		}
+		if err = s.orderProfiles(ctx, exec, profiled); err != nil {
+			return err
+		}
+		for _, e := range out.Commitments {
+			for i, l := range e.Lines {
+				e.Lines[i] = profiled[l.Ref]
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// commitmentLines are the lines of commitment c, whose draft is dr, that it buys something of.
+func commitmentLines(c *commitment.Commitment, dr *draft.Draft) ([]api.CommitmentLine, error) {
+	doc, err := dr.Decode()
+	if err != nil {
+		return nil, err
+	}
+	bought, err := c.Lines(dr)
+	if err != nil {
+		return nil, err
+	}
+	var out []api.CommitmentLine
+	for _, l := range doc.Lines {
+		if q := slices.IndexFunc(bought, func(x commitment.LineQuantity) bool { return x.OrderLineID == l.OrderLineID }); q >= 0 {
+			out = append(out, commitmentLine(c, l, bought[q]))
+		}
+	}
+	return out, nil
 }
 
 // orderProfiles states on each line the document profile of the order it serves (S7-03, design 5.4:

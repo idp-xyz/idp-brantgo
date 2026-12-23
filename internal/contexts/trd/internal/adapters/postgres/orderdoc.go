@@ -21,7 +21,8 @@ import (
 func loadDocuments(ctx context.Context, exec bentopg.Executor, t, c string, o *order.Order) error {
 	rows, err := exec.Query(ctx, `SELECT order_revision, document_kind, order_hash, number, sequence_kind, sequence_id, sequence_revision,
 		business_ref, template_kind, template_id, template_revision, template_content_hash, renderer_version, generated_at, file_name, mime_type,
-		content_sha256, size_bytes, idempotency_key, authority_epoch, control_epoch, generated_by_kind, generated_by_id, committed_at, entries
+		content_sha256, size_bytes, idempotency_key, authority_epoch, control_epoch, generated_by_kind, generated_by_id, committed_at, entries,
+		coalesce(to_char(document_date, 'YYYY-MM-DD'), '')
 		FROM brant_trd.sales_order_document WHERE tenant_id = $1 AND company_id = $2 AND order_id = $3 ORDER BY order_revision, document_kind`,
 		t, c, o.ID)
 	if err != nil {
@@ -34,7 +35,7 @@ func loadDocuments(ctx context.Context, exec bentopg.Executor, t, c string, o *o
 		var generated time.Time
 		if err := row.Scan(&b.OrderRevision, &b.DocumentKind, &b.OrderHash, &b.Number, &b.Sequence.Kind, &b.Sequence.ID, &b.Sequence.Revision,
 			&b.BusinessRef, &b.Template.Kind, &b.Template.ID, &b.Template.Revision, &b.TemplateHash, &b.RendererVersion, &generated, &b.FileName,
-			&b.MimeType, &b.ContentSHA256, &b.SizeBytes, &d.IdempotencyKey, &d.Epoch, &d.ControlEpoch, &kind, &d.By.ID, &d.At, &entries); err != nil {
+			&b.MimeType, &b.ContentSHA256, &b.SizeBytes, &d.IdempotencyKey, &d.Epoch, &d.ControlEpoch, &kind, &d.By.ID, &d.At, &entries, &b.Day); err != nil {
 			return nil, err
 		}
 		b.OrderID, b.GeneratedAt = o.ID, kernel.FormatTimestamp(kernel.Instant(generated))
@@ -114,13 +115,14 @@ func saveDocuments(ctx context.Context, exec bentopg.Executor, t, c string, o *o
 		if _, err = exec.Exec(ctx, `INSERT INTO brant_trd.sales_order_document (tenant_id, company_id, order_id, order_revision, document_kind,
 			order_hash, number, sequence_kind, sequence_id, sequence_revision, business_ref, template_kind, template_id, template_revision,
 			template_content_hash, renderer_version, generated_at, file_name, mime_type, content_sha256, size_bytes, content, command,
-			idempotency_key, authority_epoch, control_epoch, generated_by_kind, generated_by_id, committed_at, entries, entries_sha256)
+			idempotency_key, authority_epoch, control_epoch, generated_by_kind, generated_by_id, committed_at, entries, entries_sha256,
+			document_date)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22,
-				'order.document.generate', $23, $24, $25, $26, $27, $28, $29, $30)`,
+				'order.document.generate', $23, $24, $25, $26, $27, $28, $29, $30, nullif($31, '')::date)`,
 			t, c, o.ID, b.OrderRevision, b.DocumentKind, b.OrderHash, b.Number, b.Sequence.Kind, b.Sequence.ID, b.Sequence.Revision, b.BusinessRef,
 			b.Template.Kind, b.Template.ID, b.Template.Revision, b.TemplateHash, b.RendererVersion, generated, b.FileName, b.MimeType,
 			b.ContentSHA256, b.SizeBytes, d.Content, d.IdempotencyKey, d.Epoch, d.ControlEpoch, string(d.By.Kind), d.By.ID, d.At, string(entries),
-			quote.Hash(entries)); err != nil {
+			quote.Hash(entries), b.Day); err != nil {
 			return err
 		}
 		d.Fresh = false

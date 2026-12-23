@@ -209,15 +209,26 @@ func ListIssued(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 }
 
 // DocumentNumbers returns the numbers of docs, in one statement: each document by the table's unique key of document
-// type and business reference, in the order of that key.
+// type and business reference, in the order of that key. A quote that is not in the table as it was asked is looked for
+// as <reference>:<revision>, newest first, with the same key: row level security keeps an index on a part of the
+// reference from being used.
 func DocumentNumbers(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, docs []api.NumberedDocument) ([]api.DocumentNumber, error) {
 	types, refs := make([]string, len(docs)), make([]string, len(docs))
 	for i, d := range docs {
 		types[i], refs[i] = d.DocumentType, d.BusinessRef
 	}
-	rows, err := exec.Query(ctx, `SELECT document_type, business_ref, document_number, issued_at FROM brant_pol.issued_number
-		WHERE tenant_id = $1 AND company_id = $2 AND (document_type, business_ref) IN (SELECT * FROM unnest($3::text[], $4::text[]))
-		ORDER BY document_type, business_ref`, string(scope.Tenant), string(scope.Company), types, refs)
+	rows, err := exec.Query(ctx, `WITH asked AS (SELECT * FROM unnest($3::text[], $4::text[]) AS a(document_type, business_ref)),
+		found AS (SELECT n.document_type, n.business_ref, n.document_number, n.issued_at FROM asked a
+			JOIN brant_pol.issued_number n USING (document_type, business_ref) WHERE n.tenant_id = $1 AND n.company_id = $2)
+		SELECT * FROM found
+		UNION ALL
+		(SELECT DISTINCT ON (a.business_ref) a.document_type, a.business_ref, n.document_number, n.issued_at
+			FROM asked a CROSS JOIN generate_series(1, $6::int) r(revision)
+			JOIN brant_pol.issued_number n ON n.tenant_id = $1 AND n.company_id = $2 AND n.document_type = $5
+				AND n.business_ref = a.business_ref || ':' || r.revision
+			WHERE a.document_type = $5 AND NOT EXISTS (SELECT FROM found f WHERE f.document_type = $5 AND f.business_ref = a.business_ref)
+			ORDER BY a.business_ref, r.revision DESC)
+		ORDER BY 1, 2`, string(scope.Tenant), string(scope.Company), types, refs, api.DocumentTypeQuote, api.LastAskedRevision)
 	if err != nil {
 		return nil, err
 	}

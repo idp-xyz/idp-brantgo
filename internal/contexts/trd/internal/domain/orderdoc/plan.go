@@ -142,7 +142,8 @@ func (p *Plan) Generate(number string) (*Generated, error) {
 		SHA256: quote.Hash(content), Size: len(content)}
 	return &Generated{File: file, Binding: Binding{OrderID: p.OrderID, OrderRevision: p.OrderRevision, OrderHash: p.OrderHash,
 		DocumentKind: p.DocumentKind, Number: number, Sequence: issuedBy, BusinessRef: p.Number.BusinessRef, Template: p.Template,
-		TemplateHash: p.TemplateHash, RendererVersion: p.template.RendererVersion, GeneratedAt: kernel.FormatTimestamp(p.GeneratedAt), FileName: file.Name,
+		TemplateHash: p.TemplateHash, RendererVersion: p.template.RendererVersion, GeneratedAt: kernel.FormatTimestamp(p.GeneratedAt), Day: s.day,
+		FileName: file.Name,
 		MimeType: file.MimeType, ContentSHA256: file.SHA256, SizeBytes: file.Size}}, nil
 }
 
@@ -161,6 +162,7 @@ type Binding struct {
 	TemplateHash    string    `json:"template_content_hash"`
 	RendererVersion string    `json:"renderer_version"`
 	GeneratedAt     string    `json:"generated_at"`
+	Day             string    `json:"document_date,omitempty"` // the day the document prints (order-text/0.3.0)
 	FileName        string    `json:"file_name"`
 	MimeType        string    `json:"mime_type"`
 	ContentSHA256   string    `json:"content_sha256"`
@@ -170,7 +172,7 @@ type Binding struct {
 // Entries are the binding's entries of the commit evidence order.document.generate appends, in a
 // fixed order; the command adds its own (the action, the epochs and the commit instant).
 func (b Binding) Entries() []quote.Entry {
-	return []quote.Entry{
+	out := []quote.Entry{
 		{Name: "order_id", Value: b.OrderID},
 		{Name: "order_revision", Value: strconv.FormatInt(b.OrderRevision, 10)},
 		{Name: "order_hash", Value: b.OrderHash},
@@ -187,6 +189,19 @@ func (b Binding) Entries() []quote.Entry {
 		{Name: "content_sha256", Value: b.ContentSHA256},
 		{Name: "size_bytes", Value: strconv.Itoa(b.SizeBytes)},
 	}
+	if b.Day != "" {
+		out = append(out, quote.Entry{Name: "document_date", Value: b.Day})
+	}
+	return out
+}
+
+// Printed is the document as another paper refers to it: its number and the day it prints, which before
+// order-text/0.3.0 is the generation instant's day in UTC.
+func (b Binding) Printed() Paper {
+	if b.Day == "" && len(b.GeneratedAt) >= len(time.DateOnly) {
+		return Paper{Number: b.Number, Day: b.GeneratedAt[:len(time.DateOnly)]}
+	}
+	return Paper{Number: b.Number, Day: b.Day}
 }
 
 // Verify checks stored bytes against their binding on every read, current or stale: no bytes, or

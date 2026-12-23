@@ -33,7 +33,9 @@ import (
 //     refusal costs no number;
 //  2. reads what the document prints that the order revision names by reference only
 //     (orderDocumentFacts: PTY's customer and contact names, CAT's item names, POL's currency and
-//     trade terms at the revisions the order binds) and the POL template and number sequence the
+//     trade terms at the revisions the order binds and its charges' fee categories; TRD's own records
+//     gave, in the transaction of step 1, the papers a customer knows the order by: its contract's
+//     number and day, their order's number, the amendment) and the POL template and number sequence the
 //     command names, which must be in force, and for a document that says where to pay the company's
 //     account in the order's currency (POL ReceivingAccount v1: the one the template names);
 //  3. prepares the document (orderdoc.Prepare: everything but the number, the size included), with
@@ -81,6 +83,7 @@ func (s Service) GenerateOrderDocument(ctx context.Context, cmd api.GenerateOrde
 	h.prepare = func(ctx context.Context) error {
 		in = documentInputs{}
 		var r *orderrev.Revision
+		var own orderdoc.Facts
 		err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 			x := &orderCommand{s: s, orderID: cmd.OrderID}
 			var err error
@@ -99,14 +102,18 @@ func (s Service) GenerateOrderDocument(ctx context.Context, cmd api.GenerateOrde
 			if err = x.o.CheckDocument(cmd.ExpectedOrderRevision, cmd.ExpectedOrderHash, cmd.DocumentKind); err != nil {
 				return err
 			}
-			r, err = x.o.Revision()
+			if r, err = x.o.Revision(); err != nil {
+				return err
+			}
+			own.Contract, own.Amendment = x.o.ContractPaper(r.Number), x.o.AmendmentOf(r)
+			own.CustomerOrder, err = postgres.CustomerOrderNumber(ctx, exec, scope(ctx), r.Source.AcceptanceID)
 			return err
 		})
 		if err != nil {
 			return err
 		}
 		now := s.Clock.Now()
-		template, facts, err := s.orderDocumentFacts(ctx, r, cmd, &in.guards, now)
+		template, facts, err := s.orderDocumentFacts(ctx, r, cmd, own, &in.guards, now)
 		if err != nil {
 			return err
 		}
@@ -190,11 +197,10 @@ func (s Service) GenerateOrderDocument(ctx context.Context, cmd api.GenerateOrde
 // which must be in force at instant at; those two go into guards for ConfigGuard in the transaction,
 // with the receiving account of a document that prints one.
 // Unknown or hidden records are REFERENCE_INVALID, a contact moved on REFERENCE_STALE, at the order's
-// path; the template's and sequence's refusals at the command's.
-func (s Service) orderDocumentFacts(ctx context.Context, r *orderrev.Revision, cmd api.GenerateOrderDocument, guards *amendmentInputs,
-	at time.Time) (orderdoc.Template, orderdoc.Facts, error) {
+// path; the template's and sequence's refusals at the command's. f holds what TRD's own records say.
+func (s Service) orderDocumentFacts(ctx context.Context, r *orderrev.Revision, cmd api.GenerateOrderDocument, f orderdoc.Facts,
+	guards *amendmentInputs, at time.Time) (orderdoc.Template, orderdoc.Facts, error) {
 	var t orderdoc.Template
-	var f orderdoc.Facts
 	party, err := s.Upstream.Parties.GetParty(ctx, r.Customer.PartyID)
 	if err != nil {
 		return t, f, factErr(err, "/order/customer_ref")
@@ -233,8 +239,12 @@ func (s Service) orderDocumentFacts(ctx context.Context, r *orderrev.Revision, c
 	}
 	template := quote.Ref{Kind: cmd.TemplateRef.Kind, ID: cmd.TemplateRef.ID, Revision: cmd.TemplateRef.Revision}
 	sequence := quote.Ref{Kind: cmd.SequenceRef.Kind, ID: cmd.SequenceRef.ID, Revision: cmd.SequenceRef.Revision}
-	got, err := s.resolve(ctx, map[polapi.ConfigRef]string{polRef(template): "/args/template_ref", polRef(sequence): "/args/sequence_ref",
-		polRef(r.Currency): "", polRef(r.Terms.TradeTerms): ""}, at, guards)
+	asked := map[polapi.ConfigRef]string{polRef(template): "/args/template_ref", polRef(sequence): "/args/sequence_ref",
+		polRef(r.Currency): "", polRef(r.Terms.TradeTerms): ""}
+	for _, x := range r.Charges {
+		asked[polRef(x.FeeCategory)] = ""
+	}
+	got, err := s.resolve(ctx, asked, at, guards)
 	if err != nil {
 		return t, f, err
 	}
@@ -253,7 +263,7 @@ func (s Service) orderDocumentFacts(ctx context.Context, r *orderrev.Revision, c
 	if ns == nil {
 		return t, f, kernel.Reject(kernel.CodeReferenceInvalid, "/args/sequence_ref", "Not a number sequence")
 	}
-	f.Sequence = orderdoc.Sequence{Ref: sequence, DocumentType: ns.DocumentType}
+	f.Sequence = orderdoc.Sequence{Ref: sequence, DocumentType: ns.DocumentType, TimeZone: ns.TimeZone}
 	c := got[polRef(r.Currency)].Data.Currency
 	if c == nil {
 		return t, f, kernel.Reject(kernel.CodeReferenceInvalid, "/order/currency_ref", "")
@@ -265,6 +275,14 @@ func (s Service) orderDocumentFacts(ctx context.Context, r *orderrev.Revision, c
 	}
 	f.TradeTerms = orderdoc.TradeTerms{Ref: r.Terms.TradeTerms, Incoterm: tt.Incoterm, Edition: tt.Edition, ResponsibilityNote: tt.ResponsibilityNote,
 		NamedPlace: tt.NamedPlace}
+	f.Fees = map[quote.Ref]string{}
+	for i, x := range r.Charges {
+		fee := got[polRef(x.FeeCategory)].Data.FeeCategory
+		if fee == nil {
+			return t, f, kernel.Reject(kernel.CodeReferenceInvalid, fmt.Sprintf("/order/charges/%d/fee_category_ref", i), "")
+		}
+		f.Fees[x.FeeCategory] = fee.Name
+	}
 	if orderdoc.PrintsAccount(r, t) {
 		a, err := s.Upstream.Configs.ReceivingAccount(ctx, polapi.ReceivingAccountQuery{Template: polRef(template), Currency: r.Currency.ID, At: at})
 		if err != nil {
@@ -379,6 +397,10 @@ func documentView(o *order.Order, d *order.Document) api.OrderDocumentView {
 		SizeBytes: b.SizeBytes, IdempotencyKey: d.IdempotencyKey, AuthorityEpoch: d.Epoch, ControlEpoch: d.ControlEpoch, GeneratedBy: d.By,
 		CommittedAt: d.At, Entries: entries, EntriesSHA256: quote.Hash(doc),
 		Current: b.OrderRevision == o.OrderRevision && b.OrderHash == o.OrderHash}
+	if a := orderdoc.BankAccountOf(d.Entries); a != nil {
+		ref := apiRef(*a)
+		v.BankAccountRef = &ref
+	}
 	for _, x := range d.Signatures {
 		v.Signatures = append(v.Signatures, api.OrderSignatureView{SignatureKind: x.Kind, FileID: x.FileID, FileSHA256: x.FileSHA256,
 			MimeType: x.MimeType, RecordedBy: x.Recorded.By, RecordedAt: x.Recorded.At, Evidence: apiEvidence(x.Recorded.Evidence)})

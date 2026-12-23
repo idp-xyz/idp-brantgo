@@ -10,6 +10,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipment"
 	docs "go.idp.xyz/idp-brant/internal/contexts/ful/internal/domain/shipmentdocumentset"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -71,6 +72,9 @@ func versionView(d *docs.Document) api.DocumentVersionView {
 		v.Seller = &r
 	}
 	v.Currency, v.MinorUnits, v.PayableMinor = invoiced(d)
+	if c := d.Content; c != nil && c.Bank != nil {
+		v.BankAccountRef = &api.ConfigRef{Kind: polapi.KindBankAccount, ID: c.Bank.BankAccountID, Revision: c.Bank.BankAccountRevision}
+	}
 	if f := d.File; f != nil {
 		v.FileID, v.FileSHA256, v.FileMimeType = f.ID, f.SHA256, f.MimeType
 	}

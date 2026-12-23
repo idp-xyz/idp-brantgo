@@ -1026,7 +1026,8 @@
           "renderer_version": {
             "enum": [
               "order-text/0.1.0",
-              "order-text/0.2.0"
+              "order-text/0.2.0",
+              "order-text/0.3.0"
             ],
             "minLength": 1,
             "type": "string"
@@ -1246,7 +1247,9 @@
               "quote-text/0.1.0",
               "quote-text/0.2.0",
               "quote-text/0.3.0",
-              "quote-text/0.4.0"
+              "quote-text/0.4.0",
+              "quote-text/0.5.0",
+              "quote-text/0.6.0"
             ],
             "minLength": 1,
             "type": "string"
@@ -1413,7 +1416,8 @@
           "renderer_version": {
             "enum": [
               "shipment-text/0.1.0",
-              "shipment-text/0.2.0"
+              "shipment-text/0.2.0",
+              "shipment-text/0.3.0"
             ],
             "minLength": 1,
             "type": "string"
@@ -69600,6 +69604,26 @@
                           "authority_epoch": {
                             "type": "integer"
                           },
+                          "bank_account_ref": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
                           "bill_of_lading": {
                             "additionalProperties": false,
                             "properties": {
@@ -70403,6 +70427,26 @@
                       "properties": {
                         "authority_epoch": {
                           "type": "integer"
+                        },
+                        "bank_account_ref": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ],
+                          "type": "object"
                         },
                         "content_sha256": {
                           "minLength": 1,
@@ -88898,6 +88942,10 @@
                         "authority_epoch": {
                           "type": "integer"
                         },
+                        "confirmed_at": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
                         "confirmed_by": {
                           "additionalProperties": false,
                           "properties": {
@@ -95433,7 +95481,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "The numbers of up to 100 documents, each named by a repeated ref \u003cdocument type\u003e:\u003cbusiness reference\u003e: a page that shows the IDs of orders, contracts or purchase orders shows their numbers in their place without reading each. The document type is a code of pol/document_types (INVALID_KNOWN_VALUE otherwise); the business reference is everything after the first colon, as pol/issued_numbers states it: the ID of the document (for a proforma invoice the ID of its order, for an invoice and a packing list that of their document set), and for a quote its ID, a colon and the business revision. A document that is not in the answer has no number in the caller's company; the numbers of quotes and order amendments are in the lists of TRD (?ref=, repeated)",
+        "summary": "The numbers of up to 100 documents, each named by a repeated ref \u003cdocument type\u003e:\u003cbusiness reference\u003e: a page that shows the IDs of orders, contracts or purchase orders shows their numbers in their place without reading each. The document type is a code of pol/document_types (INVALID_KNOWN_VALUE otherwise); the business reference is everything after the first colon, as pol/issued_numbers states it: the ID of the document (for a proforma invoice the ID of its order, for an invoice and a packing list that of their document set), and for a quote its ID, a colon and the business revision, or its ID alone, which is answered with the number of its newest numbered revision (of its first 99). A document that is not in the answer has no number in the caller's company; the numbers of quotes and order amendments are in the lists of TRD (?ref=, repeated)",
         "tags": [
           "pol"
         ]
@@ -117144,6 +117192,219 @@
           }
         },
         "summary": "A quality release: its state now (granted, not_yet_valid, expired or revoked), scope, quantity, validity, the conforming and released quantities it was judged on, and its revocation",
+        "tags": [
+          "qlt"
+        ]
+      }
+    },
+    "/api/brant/v1/qlt/subjects": {
+      "get": {
+        "operationId": "qlt.inspection_subject.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "waiting",
+            "required": false,
+            "schema": {
+              "enum": [
+                "inspection",
+                "release"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "supplier_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "subjects": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "lines": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "conceded": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "conforming": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "inspected": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "quantity": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "releasable": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "released": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "sku_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "subject_line_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "unit_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "order_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "po_number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "subject_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "subject_kind": {
+                            "enum": [
+                              "purchase_commitment_line"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "supplier_date": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "supplier_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the purchase commitments that are issued or confirmed and of which a line waits for quality, most recently changed first: waiting inspection keeps those with a line that no valid inspection covers in full, release those with a line of which something conforming (or accepted by a concession) is not released yet, and without it either serves; each with its purchase order number, supplier, sales order, the earliest day the supplier promised for a waiting line, and its waiting lines with what is bought, inspected, conforming, conceded, released and may still be released; a subcontract operation is not in it, and a page shorter than its limit that has a next means that more may follow; supplier_id and order_id keep those of one supplier or sales order (?waiting=, ?supplier_id=, ?order_id=, ?after=, ?limit=)",
         "tags": [
           "qlt"
         ]
@@ -204829,6 +205090,26 @@
                           "authority_epoch": {
                             "type": "integer"
                           },
+                          "bank_account_ref": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "id"
+                            ],
+                            "type": "object"
+                          },
                           "business_ref": {
                             "minLength": 1,
                             "type": "string"
@@ -205908,6 +206189,26 @@
                       "properties": {
                         "authority_epoch": {
                           "type": "integer"
+                        },
+                        "bank_account_ref": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ],
+                          "type": "object"
                         },
                         "business_ref": {
                           "minLength": 1,

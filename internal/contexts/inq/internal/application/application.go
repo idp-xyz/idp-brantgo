@@ -549,7 +549,7 @@ func (s Service) GetRfq(ctx context.Context, id string) (api.RfqView, error) {
 		}
 		if c := r.Confirmation; c != nil {
 			v.Confirmation = &api.Confirmation{CustomerRowVersion: c.CustomerVersion, ContactRowVersion: c.ContactVersion,
-				EvidenceIDs: c.Evidence, SettledQuestions: c.Settled, ConfirmedBy: c.By, AuthorityEpoch: c.Epoch}
+				EvidenceIDs: c.Evidence, SettledQuestions: c.Settled, ConfirmedBy: c.By, ConfirmedAt: c.At, AuthorityEpoch: c.Epoch}
 		}
 		corrections, err := postgres.Corrections(ctx, exec, scope, id)
 		for _, x := range corrections {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/domain/commitment"
 	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/domain/draft"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -151,6 +152,8 @@ type CommitmentFilter struct {
 	From, Until                                          *time.Time
 	// IDs, when not nil, keeps the rows with these IDs: the audited read of a page that was scanned.
 	IDs []string
+	// Open keeps the commitments that are issued or confirmed (commitment.IsOpen).
+	Open bool
 }
 
 // CommitmentListRow is one commitment of a list: the stored row without its decision's reason,
@@ -192,6 +195,9 @@ func ListCommitments(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	w.Scope("", scope)
 	equals(&w, [2]string{"status", f.Status}, [2]string{"supplier_id", f.SupplierID}, [2]string{"order_id", f.OrderID},
 		[2]string{"draft_id", f.DraftID}, [2]string{"po_number", f.Number})
+	if f.Open {
+		w.Add("status IN (" + w.Arg(commitment.StatusIssued) + ", " + w.Arg(commitment.StatusConfirmed) + ")")
+	}
 	if f.Search != "" {
 		w.Contains(f.Search, "commitment_id", "po_number")
 	}

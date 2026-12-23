@@ -7,11 +7,21 @@ import (
 	mfgapi "go.idp.xyz/idp-brant/internal/contexts/mfg/api"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	"go.idp.xyz/idp-brant/internal/contexts/qlt/api"
+	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
 type lines struct {
 	asked []purapi.CommitmentLineRef
 	have  map[purapi.CommitmentLineRef]purapi.CommitmentLine
+}
+
+// ListInspectionSubjects answers one commitment with the lines, and that others follow.
+func (l *lines) ListInspectionSubjects(_ context.Context, q purapi.InspectionSubjectQuery) (purapi.InspectionSubjectPage, error) {
+	c := purapi.SubjectCommitment{At: kernel.ListCursor{ID: "c.1"}}
+	for _, x := range l.have {
+		c.Lines = append(c.Lines, x)
+	}
+	return purapi.InspectionSubjectPage{Commitments: []purapi.SubjectCommitment{c}, More: q.Limit == 1}, nil
 }
 
 func (l *lines) ResolveCommitmentLines(_ context.Context, refs []purapi.CommitmentLineRef) (map[purapi.CommitmentLineRef]purapi.CommitmentLine, error) {
@@ -42,6 +52,10 @@ func TestPURSubjectsMapCommitmentLines(t *testing.T) {
 	if s.Ref != want || s.Revision != 3 || s.Hash != "h" || s.Status != "issued" || s.Code != "" || s.OrderID != "order.1" || s.OrderRevision != 2 ||
 		s.OrderHash != "o" || s.OrderLineID != "L1" || s.SupplierID != "supplier.1" || s.SkuID != "sku.1" || s.UnitID != "PCS" || s.Quantity != "130" {
 		t.Fatalf("%+v", s)
+	}
+	work, more, err := PUR{Lines: l}.ListSubjects(context.Background(), "", "", nil, 1)
+	if err != nil || !more || len(work) != 1 || work[0].At.ID != "c.1" || len(work[0].Lines) != 1 || work[0].Lines[0] != s || len(work[0].Dates) != 1 {
+		t.Fatalf("the worklist %+v, %v, %v", work, more, err)
 	}
 	if got, err := (PUR{Lines: &lines{}}).ResolveSubjects(context.Background(), []api.SubjectRef{{Kind: "other"}}); err != nil || len(got) != 0 {
 		t.Fatalf("%v, %v", got, err)

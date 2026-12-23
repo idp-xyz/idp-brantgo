@@ -3,9 +3,10 @@
 // t03_candidate/document.py, renderer quote-text/0.1.0, and brant_core/foundation.py
 // document_render for plain-text templates). It reads no store and keeps no state.
 //
-// Four renderers print a quote: quote-text/0.1.0 (Python's) and 0.2.0 (with legal terms) print
-// amounts in minor units; 0.3.0 and 0.4.0 are the same two in the currency's units, which a customer
-// can be sent. The template a quote names decides, so what was rendered keeps its bytes.
+// Six renderers print a quote: quote-text/0.1.0 (Python's) and 0.2.0 (with legal terms) print
+// amounts in minor units; 0.3.0 and 0.4.0 are the same two in the currency's units; 0.5.0 and 0.6.0
+// are the same two in the words a customer reads. The template a quote names decides, so what was
+// rendered keeps its bytes.
 //
 // A formalization (quote.activate, quote.replace) runs in three steps, so the number and the file
 // either both bind to the revision or neither does:
@@ -111,6 +112,58 @@
 //	payments   Payment plan (planned amounts, not receipts):
 //	           <stage_id> | <percent>% | <amount> | <trigger> | <days> <day basis> days[ | calendar <id> r<revision>][ | <instrument>]
 //	validity   Valid until: <expires_at> (exclusive)
+//
+// # quote-text/0.5.0 and 0.6.0
+//
+// The quote as its reader needs it, and none of our IDs, revisions, hashes, codes and instants: those stay in
+// the binding, the commit evidence and the sealed commercial document. 0.5.0 lists the ten sections, for a
+// quote without legal terms, and 0.6.0 the eleven, for one that seals them. words.go prints them, and
+// package orderdoc prints an order's goods, totals, terms, delivery, payments and legal terms the same way:
+//
+//	issuer     Seller: <legal name>
+//	           <address>
+//	recipient  Customer: <name>
+//	           <address>
+//	           Contact: <name>
+//	identity   Number: <number>
+//	           Version: <business_revision>                              (above 1)
+//	           Date: <day of issued_at>
+//	lines      Goods (amounts in <currency code>):
+//	           No. | Item | Description | Quantity | Unit price[ | Discount] | Amount
+//	           1 | <sku_id> | <item name> | 10,000 PCS | 1.20[ per 100 PCS][ | 5%] | 11,400.00
+//
+//	           Charges (amounts in <currency code>):                      (when there are any)
+//	           Charge | Basis | Amount
+//	           <fee category name> | charged separately <or> included in line <n> | 500.00
+//	           (when a line or a charge bears tax, Net | Tax | Total in the place of Amount)
+//	totals     Net: USD 11,900.00
+//	           Tax: USD 0.00
+//	           Total: USD 11,900.00
+//	terms      Terms: FOB Shanghai, China (Incoterms 2020)
+//	           <responsibility note>
+//	delivery   Delivery: 2027-02-15 (Asia/Shanghai), goods ready
+//	           (or) Delivery: 45 calendar days after confirmation of the order (Asia/Shanghai), goods ready
+//	payments   Payment terms:
+//	           30% | USD 3,570.00 | on confirmation of the order
+//	           70% | USD 8,330.00 | within 60 calendar days after shipment[, by irrevocable letter of credit]
+//	validity   Valid until: 2027-01-31 24:00 (Asia/Shanghai)
+//	notes      <customer notes>
+//	           <footer note>                                             (a blank one is left out)
+//	legal_terms
+//	           Governing law: China
+//	           CISG: <applies or excluded>
+//	           Contract formation: acceptance effective on arrival (<basis>)
+//	           Disputes: arbitration by <institution>, seat <seat>, language English
+//	           (or) Disputes: litigation before <court>
+//
+// Lines are numbered in the order the other renderers print them, line_id order, which is the order the
+// sales order keeps, so line 2 is line 2 on every paper. A day is counted in the time zone of the number
+// sequence the quote names (POL NumberSequence.TimeZone, the zone in which the year of the number is
+// counted): number and date never disagree about the year. The validity is the sealed instant expires_at,
+// before which the quote stands, in that zone; a midnight is 24:00 of the day before.
+//
+// Left out because nothing here gives it a name a customer knows: the place of delivery (a location ID;
+// the trade terms name their place), the working-day calendar and the unit's name (its code is printed).
 //
 // Refusals point into the inputs: the stored commercial document by its own JSON Pointers
 // ("/calculation", "/data/delivery", "/party_snapshots/customer/addresses"), the template at

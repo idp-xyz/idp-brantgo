@@ -8,7 +8,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
-// Where a commercial invoice of shipment-text/0.2.0 asks to be paid: the company's bank account in the
+// Where a commercial invoice from shipment-text/0.2.0 on asks to be paid: the company's bank account in the
 // order's currency, of those its templates name, as POL says it is in force when the version is prepared
 // (ReceivingAccount v1, Context Map R49). The version's content keeps it (Content.Bank), so a later
 // revision of the account changes no version; a draft whose account moved is not issued (the issue
@@ -47,11 +47,14 @@ type BankContent struct {
 }
 
 // PrintsAccount reports whether the version req asks for prints a receiving account, for which the
-// command asks POL: its templates say where to pay (shipment-text/0.2.0) and not every payment stage
-// of the order is paid through the banks, by a letter of credit or a collection.
+// command asks POL: its templates say where to pay (a commercial invoice's from shipment-text/0.2.0) and not
+// every payment stage of the order is paid through the banks, by a letter of credit or a collection. One of
+// 0.3.0 asks nothing for a settled stage.
 func PrintsAccount(req Request, o *OrderFacts) bool {
-	return o != nil && len(req.Templates) > 0 && req.Templates[0].RendererVersion == RendererVersion020 &&
-		(len(o.Stages) == 0 || slices.ContainsFunc(o.Stages, func(s Stage) bool { return s.Instrument == "" }))
+	if o == nil || len(req.Templates) == 0 || req.Kind != KindCommercialInvoice || req.Templates[0].RendererVersion == RendererVersion {
+		return false
+	}
+	return len(o.Stages) == 0 || slices.ContainsFunc(o.Stages, func(s Stage) bool { return s.Instrument == "" && (!s.Settled || !InWords(req)) })
 }
 
 // PayTo returns the account the version prints, nil when it prints none (PrintsAccount). It refuses
@@ -80,7 +83,7 @@ func PayTo(req Request, up Upstream) (*BankContent, error) {
 		IntermediaryBankName: b.IntermediaryBankName, IntermediaryBIC: b.IntermediaryBIC}, nil
 }
 
-// bankSection prints the section bank (render.go, shipment-text/0.2.0).
+// bankSection prints the section bank of shipment-text/0.2.0 (render.go).
 func bankSection(l labels, c *Content) string {
 	var here, elsewhere []string
 	for _, p := range c.Terms.Payments {
@@ -90,9 +93,22 @@ func bankSection(l labels, c *Content) string {
 			elsewhere = append(elsewhere, p.StageID+l.open+p.Percent+"%"+l.comma+strings.ReplaceAll(translate(l.instruments, p.Instrument), "_", " ")+l.closing)
 		}
 	}
-	b := c.Bank
+	record := ""
+	if b := c.Bank; b != nil {
+		record = l.bankRecord + b.BankAccountID + " r" + strconv.FormatInt(b.BankAccountRevision, 10)
+	}
+	return strings.Join(bankLines(l, c.Bank, record, here, elsewhere), "\n")
+}
+
+// bankLines prints account b, the line that names our record of it when there is one, and the stages that are
+// paid to it (here) and through the banks (elsewhere); without an account, that none is asked for.
+func bankLines(l labels, b *BankContent, record string, here, elsewhere []string) []string {
 	if b == nil {
-		return l.noTransfer + "\n" + l.throughBanks + strings.Join(elsewhere, l.semicolon)
+		out := []string{l.noTransfer}
+		if len(elsewhere) > 0 {
+			out = append(out, l.throughBanks+strings.Join(elsewhere, l.semicolon))
+		}
+		return out
 	}
 	out := []string{l.bankHead, l.holder + b.HolderName, l.bank + b.BankName}
 	if b.BankAddress != "" {
@@ -102,9 +118,11 @@ func bankSection(l labels, c *Content) string {
 	if b.IntermediaryBankName != "" {
 		out = append(out, l.intermediary+b.IntermediaryBankName+l.sep+l.bic+b.IntermediaryBIC)
 	}
-	out = append(out, l.bankRecord+b.BankAccountID+" r"+strconv.FormatInt(b.BankAccountRevision, 10))
+	if record != "" {
+		out = append(out, record)
+	}
 	if len(elsewhere) > 0 {
 		out = append(out, l.paidHere+strings.Join(here, l.semicolon), l.notPaidHere+strings.Join(elsewhere, l.semicolon))
 	}
-	return strings.Join(out, "\n")
+	return out
 }

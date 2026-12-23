@@ -69,6 +69,8 @@ func ValidateOrderRevisionKeys(keys []OrderRevisionKey) error {
 // seal. Code is "" when the revision is intact and TRD could state its terms, REFERENCE_INVALID
 // otherwise — then only Binding, Current and Status are set and nothing else may be relied on. Origin is
 // OriginOpening for a revision of an opening order, "" for any other.
+//
+// References are what the customer knows the order by, for the papers of other contexts.
 type OrderRevisionFact struct {
 	Binding     OrderBinding
 	Current     bool
@@ -86,8 +88,25 @@ type OrderRevisionFact struct {
 	TaxMinor      string
 	PayableMinor  string
 	LegalTermsRef *ConfigRef
+	References    OrderReferences
 	Derived       bool
 	Code          string
+}
+
+// OrderReferences are the numbers and days the customer's own papers name an order revision by, each "" when
+// there is none: the order's own number (its sales contract's) and the day its newest contract up to the
+// revision prints, the quotation it was accepted from, the customer's own order number as their acceptance
+// states it, and for an opening order the number and the day of the order it is the remainder of. When
+// OriginalShares is true, the percentages of the payment stages are those of that original order and a
+// stage's amount is what is still open of it.
+type OrderReferences struct {
+	ContractNumber      string
+	ContractDate        string // YYYY-MM-DD
+	QuotationNumber     string
+	CustomerOrderNumber string
+	OriginalNumber      string
+	OriginalDate        string // YYYY-MM-DD
+	OriginalShares      bool
 }
 
 // Check returns nil when the revision is intact and REFERENCE_INVALID at path otherwise. It says

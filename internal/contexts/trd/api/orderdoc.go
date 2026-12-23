@@ -14,7 +14,7 @@ import (
 //	order.document.generate      human or AI: renders the S/C or PI of draft or active order
 //	                             order_id at its current revision (expected_order_revision and
 //	                             expected_order_hash; ORDER_DOCUMENT_STALE when the order moved) with
-//	                             order-text/0.1.0 or 0.2.0 from POL order_document_template revision
+//	                             order-text/0.1.0, 0.2.0 or 0.3.0 from POL order_document_template revision
 //	                             template_ref (in force; its document kind is document_kind), numbered
 //	                             by POL from number_sequence revision sequence_ref (document type
 //	                             order for an S/C, proforma_invoice for a PI; business reference the
@@ -23,13 +23,15 @@ import (
 //	                             its content hash, renderer, file), the bytes and the commit evidence
 //	                             are stored in one transaction. One document of each kind per order
 //	                             revision (BUSINESS_KEY_CONFLICT). An order that ended is INVALID_STATE.
-//	                             A template of order-text/0.2.0 says where to pay: the document prints
+//	                             A template from order-text/0.2.0 says where to pay: the document prints
 //	                             the company's bank account in the order's currency, of those the template
 //	                             names, whole and as it is in force now, unless every payment stage is a
 //	                             letter of credit or a collection, when it says that no transfer is asked
 //	                             for. No such account in force is REFERENCE_INVALID at /args/template_ref,
 //	                             before a number is issued. A later revision of the account changes no
-//	                             document.
+//	                             document; the document's reads say which revision it printed.
+//	                             order-text/0.3.0 prints what a customer reads and none of our IDs,
+//	                             revisions and hashes.
 //	order.document.record_signed human: records the signed copy (signature_kind signed: ours) or the
 //	                             countersigned copy (countersigned: the customer's, 回签) of the kind
 //	                             document of order revision order_revision, an EVD business file
@@ -172,7 +174,9 @@ type OrderDocumentReceipt struct {
 // OrderDocumentView is an S/C or PI of an order: its binding (order revision and hash, kind, number
 // and the POL sequence it came from, template and content hash, renderer, generation instant, file),
 // who generated it and its commit evidence, its signed copies, and whether it binds the order's
-// current revision (Current; a document of an earlier revision is read only).
+// current revision (Current; a document of an earlier revision is read only). BankAccountRef is the revision
+// of the company's bank account it asks to be paid to, nil when it asks for no transfer or (order-text/0.1.0)
+// says nothing of where to pay.
 type OrderDocumentView struct {
 	OrderRevision   int64
 	OrderHash       string
@@ -196,6 +200,7 @@ type OrderDocumentView struct {
 	Entries         map[string]string
 	EntriesSHA256   string
 	Current         bool
+	BankAccountRef  *ConfigRef
 	Signatures      []OrderSignatureView
 }
 

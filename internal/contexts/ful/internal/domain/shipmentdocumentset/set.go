@@ -30,6 +30,7 @@ const (
 
 	RendererVersion    = "shipment-text/0.1.0"
 	RendererVersion020 = "shipment-text/0.2.0" // a commercial invoice that says where to pay (bank.go)
+	RendererVersion030 = "shipment-text/0.3.0" // both kinds in the words a customer reads (words.go)
 	LanguageEn         = "en"
 	LanguageZhCN       = "zh-CN"
 	MimeText           = "text/plain"

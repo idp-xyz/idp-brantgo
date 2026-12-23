@@ -533,7 +533,10 @@ func golden(t *testing.T, name string, got []byte) {
 
 // goldenSHA256 pins the golden vectors, so a regeneration that changes them fails until reviewed.
 var goldenSHA256 = map[string]string{
-	"sc-brc001-r1.txt": "b98045cc9123b753e9eb628923366165279cb4688753585f780a13547a0918f6",
-	"pi-brc001-r2.txt": "1b32e307df5b323e5a571c95a8d1d003478b81447c7f209731716e7d6010e79c",
-	"sc-variant.txt":   "5cc7fc2844f78a26be7c5cce1a7e7a583e2cf213fd20ae5b575dca9e1f65dd83",
+	"words-sc-opening.txt":    "f39e9f679a42193384e72a3b347601d4fea5564ef554857fa3d5e21a89a82bdd",
+	"words-pi-jpy-banks.txt":  "992b2ee7b91130c60826ff2b00e96411385e7b3f3f17b56ad71dc718e5dc3f44",
+	"words-pi-amended-lc.txt": "292546bd2ef648dd52bfaf9038b65c2c00129dc95a27975cbc6e4d83f4ecf442",
+	"sc-brc001-r1.txt":        "b98045cc9123b753e9eb628923366165279cb4688753585f780a13547a0918f6",
+	"pi-brc001-r2.txt":        "1b32e307df5b323e5a571c95a8d1d003478b81447c7f209731716e7d6010e79c",
+	"sc-variant.txt":          "5cc7fc2844f78a26be7c5cce1a7e7a583e2cf213fd20ae5b575dca9e1f65dd83",
 }
