@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -42,6 +43,17 @@ func RemedySettled(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 	err := exec.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM brant_stl.claim_remedy_settlement WHERE tenant_id = $1 AND company_id = $2
 		AND claim_id = $3 AND remedy_id = $4)`, t, c, claimID, remedyID).Scan(&settled)
 	return settled, err
+}
+
+// RemedyOf returns the claim and the remedy that settlement settlementID of kind settles, empty when it settles none.
+func RemedyOf(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, kind, settlementID string) (claimID, remedyID string, err error) {
+	t, c := ts(scope)
+	err = exec.QueryRow(ctx, `SELECT claim_id, remedy_id FROM brant_stl.claim_remedy_settlement WHERE tenant_id = $1 AND company_id = $2
+		AND settlement_id = $3 AND kind = $4`, t, c, settlementID, kind).Scan(&claimID, &remedyID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	return claimID, remedyID, err
 }
 
 // UniqueViolation reports a primary-key collision.

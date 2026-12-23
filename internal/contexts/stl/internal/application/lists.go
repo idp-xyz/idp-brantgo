@@ -176,7 +176,7 @@ func (s Service) ListPayables(ctx context.Context, q api.BalanceListQuery) (api.
 func (s Service) ListFundRecords(ctx context.Context, q api.FundRecordListQuery) (api.FundRecordPage, error) {
 	out := api.FundRecordPage{}
 	f := postgres.FundFilter{Direction: q.Direction, Kind: q.Kind, Status: q.Status, CounterpartyID: q.CounterpartyID, Number: q.Number,
-		Currency: q.Currency, Search: q.Search}
+		Currency: q.Currency, ClaimID: q.ClaimID, Search: q.Search}
 	f.From, f.Until = q.Period()
 	next, err := listed(ctx, s, api.CommandListFundRecords, q.Validate(), q.After, q.Limit,
 		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]postgres.FundListRow, error) {
@@ -205,7 +205,7 @@ func (s Service) ListFundRecords(ctx context.Context, q api.FundRecordListQuery)
 func (s Service) ListCreditNotes(ctx context.Context, q api.CreditNoteListQuery) (api.CreditNotePage, error) {
 	out := api.CreditNotePage{}
 	f := postgres.CreditNoteFilter{Kind: q.Kind, Status: q.Status, StatementID: q.StatementID, OrderID: q.OrderID,
-		CounterpartyID: q.CounterpartyID, Number: q.Number, Search: q.Search}
+		CounterpartyID: q.CounterpartyID, Number: q.Number, ClaimID: q.ClaimID, Search: q.Search}
 	f.From, f.Until = q.Period()
 	next, err := listed(ctx, s, api.CommandListCreditNotes, q.Validate(), q.After, q.Limit,
 		func(ctx context.Context, exec bentopg.Executor, sight listquery.Sight) ([]postgres.CreditNoteListRow, error) {

@@ -536,7 +536,11 @@ func (s Service) GetCreditNote(ctx context.Context, id string) (api.CreditNoteVi
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
 		r, err := creditNoteRef(ctx, exec, n, st, d)
+		if err != nil {
+			return err
+		}
 		v = api.CreditNoteView{CreditNoteRef: r, CheckedAt: kernel.Instant(s.Clock.Now())}
+		v.Remedy, err = remedyOf(ctx, exec, clmapi.KindCreditNote, id)
 		return err
 	})
 	return v, err

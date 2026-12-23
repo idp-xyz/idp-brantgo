@@ -150928,6 +150928,15 @@
           },
           {
             "in": "query",
+            "name": "claim_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "from",
             "required": false,
             "schema": {
@@ -151157,7 +151166,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the credit notes the caller sees — those whose owner (who requested it) is within the caller's data scope — most recently changed first (a credit note changes when it is decided), each with its formal number (absent while requested, when rejected and for one confirmed before credit notes were numbered), kind (price_allowance, return, claim), status, statement, order, the statement's customer, currency, amount, basis, who requested and decided it and when; not what is applied from it and its rest, which the read by ID derives. kind, status, statement_id, order_id and counterparty_id narrow, number keeps the credit note with this number, from (included) and until (excluded) bound the request, q keeps those whose ID or number contains the text (?kind=, ?status=, ?statement_id=, ?order_id=, ?counterparty_id=, ?number=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the credit notes the caller sees — those whose owner (who requested it) is within the caller's data scope — most recently changed first (a credit note changes when it is decided), each with its formal number (absent while requested, when rejected and for one confirmed before credit notes were numbered), kind (price_allowance, return, claim), status, statement, order, the statement's customer, currency, amount, basis, who requested and decided it and when; not what is applied from it and its rest, which the read by ID derives. kind, status, statement_id, order_id and counterparty_id narrow, number keeps the credit note with this number, claim_id those that settle a remedy of one claim, from (included) and until (excluded) bound the request, q keeps those whose ID or number contains the text (?kind=, ?status=, ?statement_id=, ?order_id=, ?counterparty_id=, ?number=, ?claim_id=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
         "tags": [
           "stl"
         ]
@@ -151439,6 +151448,20 @@
                     "order_id": {
                       "minLength": 1,
                       "type": "string"
+                    },
+                    "remedy": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "claim_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "remedy_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
                     },
                     "requested_at": {
                       "minLength": 1,
@@ -153586,6 +153609,15 @@
           },
           {
             "in": "query",
+            "name": "claim_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "currency",
             "required": false,
             "schema": {
@@ -153838,7 +153870,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the fund records the caller sees — those whose owner (who recorded it) is within the caller's data scope — most recently changed first (a record changes when a difference is resolved, its payer verified or it is reversed), each with its formal number (a receipt voucher's when direction is in, a payment voucher's when out; absent for an opening prepayment's record and one from before fund records were numbered), kind, direction, status, counterparty, currency, the amount on the bank account with what was remitted and the stated bank charges, bank account, the bank's reference, value date, who recorded it and when; not what is applied, drawn and available, which the read by ID derives. direction (in, out), kind, status, counterparty_id and currency (an ISO code) narrow, number keeps the record with this number, from (included) and until (excluded) bound the value date, q keeps those whose ID, number or bank reference contains the text (?direction=, ?kind=, ?status=, ?counterparty_id=, ?currency=, ?number=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the fund records the caller sees — those whose owner (who recorded it) is within the caller's data scope — most recently changed first (a record changes when a difference is resolved, its payer verified or it is reversed), each with its formal number (a receipt voucher's when direction is in, a payment voucher's when out; absent for an opening prepayment's record and one from before fund records were numbered), kind, direction, status, counterparty, currency, the amount on the bank account with what was remitted and the stated bank charges, bank account, the bank's reference, value date, who recorded it and when; not what is applied, drawn and available, which the read by ID derives. direction (in, out), kind, status, counterparty_id and currency (an ISO code) narrow, number keeps the record with this number, claim_id those refunds that settle a remedy of one claim, from (included) and until (excluded) bound the value date, q keeps those whose ID, number or bank reference contains the text (?direction=, ?kind=, ?status=, ?counterparty_id=, ?currency=, ?number=, ?claim_id=, ?from=, ?until=, ?q=, ?after=, ?limit=)",
         "tags": [
           "stl"
         ]
@@ -154257,6 +154289,20 @@
                             "ai",
                             "system"
                           ],
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "remedy": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "claim_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "remedy_id": {
                           "minLength": 1,
                           "type": "string"
                         }

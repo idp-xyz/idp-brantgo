@@ -267,9 +267,17 @@ type CreditNoteRef struct {
 	DecisionReason  string
 }
 
-// CreditNoteView is a credit note as credit_note.get shows it, as of CheckedAt.
+// ClaimRemedyRef is the approved remedy of a claim (CLM CreditRequest v1, R35) that a credit note or a refund settles.
+type ClaimRemedyRef struct {
+	ClaimID  string
+	RemedyID string
+}
+
+// CreditNoteView is a credit note as credit_note.get shows it, as of CheckedAt. Remedy is the claim's remedy it settles,
+// absent when its request cited none.
 type CreditNoteView struct {
 	CreditNoteRef
+	Remedy    *ClaimRemedyRef
 	CheckedAt time.Time
 }
 

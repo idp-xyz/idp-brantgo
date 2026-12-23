@@ -300,4 +300,35 @@ func TestClaimCreditRefundAndOpenClaimBlocksClose(t *testing.T) {
 	refund.IdempotencyKey, refund.FundRecordID, refund.BankReference, refund.ReceivedAmount = w.key(), "refund.wire.2", "ref.refund.wire.2", "10.00"
 	_, err = w.c.STL.RecordFund(w.treasury, refund)
 	wantRefused(t, "the remedy settled by the refund", err, stlapi.CodeClaimRemedyAlreadySettled, "/args/remedy_id")
+
+	// The credit note and the refund name the remedy they settle, what cites none names none, and the lists find them by the claim.
+	n, err := w.c.STL.GetCreditNote(clerk, "cn.wire")
+	w.must(err)
+	if n.Remedy == nil || *n.Remedy != (stlapi.ClaimRemedyRef{ClaimID: "claim.wire", RemedyID: "rem.wire"}) {
+		t.Fatalf("the credit note settles %+v", n.Remedy)
+	}
+	paid, err := w.c.STL.GetFundRecord(w.treasury, "refund.wire")
+	w.must(err)
+	if paid.Remedy == nil || *paid.Remedy != (stlapi.ClaimRemedyRef{ClaimID: "claim.refund", RemedyID: "rem.refund"}) {
+		t.Fatalf("the refund settles %+v", paid.Remedy)
+	}
+	if spare, err := w.c.STL.GetFundRecord(w.treasury, "fund.spare"); err != nil || spare.Remedy != nil {
+		t.Fatalf("a receipt settles %+v, %v", spare.Remedy, err)
+	}
+	for claim, want := range map[string][2]string{"claim.wire": {"cn.wire", ""}, "claim.refund": {"", "refund.wire"}, "claim.other": {"", ""}} {
+		notes, err := w.c.STL.ListCreditNotes(clerk, stlapi.CreditNoteListQuery{ClaimID: claim})
+		w.must(err)
+		funds, err := w.c.STL.ListFundRecords(w.treasury, stlapi.FundRecordListQuery{ClaimID: claim})
+		w.must(err)
+		var ids [2]string
+		for _, x := range notes.CreditNotes {
+			ids[0] += x.CreditNoteID
+		}
+		for _, x := range funds.FundRecords {
+			ids[1] += x.FundRecordID
+		}
+		if ids != want {
+			t.Fatalf("%s is settled by %v, want %v", claim, ids, want)
+		}
+	}
 }

@@ -572,7 +572,9 @@ type FundRecordView struct {
 	// StatementLines are the lines of bank statements matched with the record now (S8-03): one on its own account and, for
 	// a conversion, one on the account it sold from.
 	StatementLines []FundStatementLineView
-	CheckedAt      time.Time
+	// Remedy is the claim's remedy a refund settles, absent when it cited none and on every other kind.
+	Remedy    *ClaimRemedyRef
+	CheckedAt time.Time
 }
 
 // StageView is one payment stage of an order account with what stands applied and is open on it. Instrument is what the

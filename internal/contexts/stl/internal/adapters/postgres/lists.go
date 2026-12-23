@@ -199,8 +199,8 @@ func ListInstallments(ctx context.Context, exec bentopg.Executor, scope kernel.S
 
 // FundFilter narrows a list of fund records; an empty member does not narrow. From and Until bound the value date.
 type FundFilter struct {
-	Direction, Kind, Status, CounterpartyID, Number, Currency, Search string
-	From, Until                                                       *time.Time
+	Direction, Kind, Status, CounterpartyID, Number, Currency, ClaimID, Search string
+	From, Until                                                                *time.Time
 }
 
 // FundListRow is one fund record of a list: its row.
@@ -221,6 +221,7 @@ func ListFunds(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f
 	equals(&w, [2]string{"f.direction", f.Direction}, [2]string{"f.kind", f.Kind}, [2]string{"f.status", f.Status},
 		[2]string{"f.counterparty_id", f.CounterpartyID}, [2]string{"f.number", f.Number}, [2]string{"f.currency", f.Currency})
 	within(&w, "f.value_date", f.From, f.Until)
+	settles(&w, scope, "f.fund_record_id", "refund", f.ClaimID)
 	if f.Search != "" {
 		w.Contains(f.Search, "f.fund_record_id", "f.number", "f.bank_reference")
 	}
@@ -246,10 +247,21 @@ func ListFunds(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f
 	})
 }
 
+// settles keeps, for a claimID, the rows whose id settles a remedy of the claim by kind (claim_remedy_settlement's key begins
+// with the claim).
+func settles(w *listquery.Where, scope kernel.Scope, id, kind, claimID string) {
+	if claimID == "" {
+		return
+	}
+	t, c := ts(scope)
+	w.Add(id + " IN (SELECT settlement_id FROM brant_stl.claim_remedy_settlement WHERE tenant_id = " + w.Arg(t) + " AND company_id = " + w.Arg(c) +
+		" AND claim_id = " + w.Arg(claimID) + " AND kind = " + w.Arg(kind) + ")")
+}
+
 // CreditNoteFilter narrows a list of credit notes; an empty member does not narrow. From and Until bound the request.
 type CreditNoteFilter struct {
-	Kind, Status, StatementID, OrderID, CounterpartyID, Number, Search string
-	From, Until                                                        *time.Time
+	Kind, Status, StatementID, OrderID, CounterpartyID, Number, ClaimID, Search string
+	From, Until                                                                 *time.Time
 }
 
 // CreditNoteListRow is one credit note of a list: its row and its statement's counterparty.
@@ -272,6 +284,7 @@ func ListCreditNotes(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	equals(&w, [2]string{"n.kind", f.Kind}, [2]string{"n.status", f.Status}, [2]string{"n.statement_id", f.StatementID},
 		[2]string{"n.order_id", f.OrderID}, [2]string{"st.counterparty_id", f.CounterpartyID}, [2]string{"n.number", f.Number})
 	within(&w, "n.requested_at", f.From, f.Until)
+	settles(&w, scope, "n.credit_note_id", "credit_note", f.ClaimID)
 	if f.Search != "" {
 		w.Contains(f.Search, "n.credit_note_id", "n.number")
 	}
