@@ -35,11 +35,11 @@
     {"id": "IG-14", "gate": "G4", "name": "备份恢复与升级演练", "evidence": "S5-11（单元 C7，2026-11-12，本机 WSL2 的 PostgreSQL 16.12 容器）：逻辑备份恢复与 PITR 各两轮，197 张表逐表行数与摘要一致、28 个 SHA-256 约束重算无违例、迁移账本不变；PITR 测得 RPO 7.6—17.1 秒、RTO 约 30 秒；S5 起点 3b76201 的库升级到当前迁移 22 个文件 1.86 秒、升级后集成冒烟通过。没有生产环境、异地归档与复制，属于本机证据", "owner": "SRE＋DBA", "state": "DONE_LOCAL"}
   ],
   "goAlignment": [
-    {"topic": "语言与工具链", "cargo": "Go 1.26.5 精确（与 idp-bento-go 一致）", "brant": "go.mod：go 1.26.0、toolchain go1.26.5；本机以 GOTOOLCHAIN=go1.26.5 复跑 make ci", "status": "DONE_LOCAL"},
-    {"topic": "架构", "cargo": "模块化单体＋六边形；13 个上下文", "brant": "模块化单体＋六边形；18 个候选上下文", "status": "PROPOSED"},
+    {"topic": "语言与工具链", "cargo": "Go 1.26.5 精确（与 idp-bento-go 一致）", "brant": "go.mod：go 1.26.0、toolchain go1.26.12（2026-12-22 起，关闭标准库的公开漏洞；此前 1.26.5 与 Cargo 相同）", "status": "DONE_LOCAL"},
+    {"topic": "架构", "cargo": "模块化单体＋六边形；13 个上下文", "brant": "模块化单体＋六边形；19 个候选上下文", "status": "PROPOSED"},
     {"topic": "框架", "cargo": "go.idp.xyz/idp-bento-go v0.1.0-rc.2", "brant": "go.mod 精确引用 v0.1.0-rc.2；go.sum 与 Cargo 逐字节一致；Outbox Store 与 testkit 已使用", "status": "DONE_LOCAL"},
     {"topic": "平台能力", "cargo": "idp-platform-go 编号（尚未引入）", "brant": "2026-12-02 负责人决定采用：idp-platform-go v0.1.0-rc.1 的 numbering 形成全部单据编号，go.mod 精确引用，只有 POL 的 adapters/docnumber 引用；已随拉取请求 #28 于 2026-12-02 进入 main（合并提交 d5d9eec，推送运行 46865538217 成功）。此前：在本机缓存，是否采用待 IG-09", "status": "DONE_CI"},
-    {"topic": "数据库", "cargo": "PostgreSQL 16，schema cargo_<bc>", "brant": "PostgreSQL 16.12（与 Cargo CI 同一 digest）；bento、brant_auth、brant_migrations 已建；brant_<bc> 随 S1", "status": "PARTIAL"},
+    {"topic": "数据库", "cargo": "PostgreSQL 16，schema cargo_<bc>", "brant": "PostgreSQL 16.16（2026-12-22 起；此前 16.12 与 Cargo CI 同一 digest，因长文本回归升级，两边现在不同）；bento、brant_auth、brant_migrations 已建；brant_<bc> 随 S1", "status": "PARTIAL"},
     {"topic": "事务", "cargo": "每上下文独立 owner；跨上下文只在事务外查询（T3）", "brant": "每上下文独立 owner（AC4 实测）；资格守卫：M0-10 支持方案 B（SECURITY DEFINER 守卫函数），待 ADR-BR-004 裁决", "status": "PROPOSED"},
     {"topic": "隔离级别", "cargo": "READ COMMITTED＋行锁（PartyStore.Load FOR NO KEY UPDATE）", "brant": "READ COMMITTED＋根行 FOR UPDATE 优先（SC-03 实测），待 ADR-BR-011 裁决", "status": "PROPOSED"},
     {"topic": "事件", "cargo": "idp-cargo.<bc>，主版本后缀", "brant": "idp-brant.<bc>，主版本后缀", "status": "PROPOSED"},

@@ -4,7 +4,7 @@ title: IDP Brant 战略 DDD 与 Context Map V0.1
 short: 战略 DDD / Context Map V0.1
 kicker: IDP BRANT / 03 STRATEGIC DDD / CONTEXT MAP
 doc_title: 战略 DDD 与 Context Map V0.1
-doc_desc: 子域分层 · 18 个候选限界上下文 · 上下游关系 · 事实权威 · 战略 ADR
+doc_desc: 子域分层 · {{=contexts}} 个候选限界上下文 · 上下游关系 · 事实权威 · 战略 ADR
 meta: 版本=V0.1 Draft; 日期=2026-11-06; 状态=候选 · ADR-BR-004 阻断; 门禁=G0 / G1 NO-GO
 stage: 03 · 战略 DDD 与 Context Map
 eyebrow: STRATEGIC DDD
@@ -30,7 +30,7 @@ foot: Context Map V0.1 Draft · 2026-11-06 · 主档案 V1.0
 ## 01 战略结论与阅读方式 {#s1}
 
 :::cards
-- 结论一 | 18 个候选上下文，4 个核心域 | 核价（CST）、报价与订单（TRD）、采购与供需分配（PUR）、业务结算（STL）规则密集，决定利润与履约承诺，是 Brant 的差异化所在。
+- 结论一 | {{=contexts}} 个候选上下文，4 个核心域 | 核价（CST）、报价与订单（TRD）、采购与供需分配（PUR）、业务结算（STL）规则密集，决定利润与履约承诺，是 Brant 的差异化所在。
 - 结论二 | 报价、客户确认与订单合为 TRD | 三者共享报价根冲突键、统一锁序与同事务资格重查；拆开会让 full_v1 转换名额与“占用后禁止替代”无法在一个事务内成立。
 - 结论三 | AI 能力层不是上下文，业务任务是 | 与 Cargo 一致，AI 网关、策略与回执放 internal/ai；BusinessTask 对人工与 AI 都成立，作为 TSK 上下文。
 - 结论四 | 一致性策略先于代码 | Python 依赖单库单事务串行化重查上游资格；Go 基线禁止跨上下文事务内读取，ADR-BR-004 必须先裁决。
@@ -44,7 +44,7 @@ foot: Context Map V0.1 Draft · 2026-11-06 · 主档案 V1.0
 
 {{cm_subdomains}}
 
-## 03 18 个候选限界上下文 {#s3}
+## 03 {{=contexts}} 个候选限界上下文 {#s3}
 
 {{cm_kpis}}
 

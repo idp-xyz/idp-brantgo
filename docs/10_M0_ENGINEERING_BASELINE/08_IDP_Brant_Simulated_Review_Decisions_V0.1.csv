@@ -103,3 +103,4 @@ SIGNOFF,CLM,R-OPS,ACCEPTED_WITH_CONDITIONS,职责、事实权威、边界、聚�
 SIGNOFF,CNX,R-CNX,ACCEPTED_WITH_CONDITIONS,职责、事实权威、边界、聚合与不变量,轮廓上下文：对应切片开工前完成状态机、不变量与命令事件契约的详细设计
 SIGNOFF,CRM,R-PRD,ACCEPTED_WITH_CONDITIONS,职责、事实权威、边界、聚合与不变量,轮廓上下文：对应切片开工前完成状态机、不变量与命令事件契约的详细设计
 SIGNOFF,TSK,R-AI,ACCEPTED,职责、事实权威、边界、聚合与不变量,
+NOT_REVIEWED,ICO,,,随 S8-02 加的上下文，晚于三次模拟评审（2026-11-10、2026-11-13、2026-11-20）：没有评审过，模拟的也没有。,

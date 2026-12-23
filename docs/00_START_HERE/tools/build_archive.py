@@ -28,8 +28,8 @@ import svg  # noqa: E402
 DOCS = TOOLS.parents[1]
 GO_REPO = DOCS.parent  # the idp-brantgo Go module that holds this archive in docs/
 PY_PACKAGE_NAME = "IDP_Brant_T04_A46采购准备_V0.50"  # Python V0.50 reference package, archived in 90_ORIGINAL_SOURCES
-ARCHIVE_VERSION = "1.38"
-ARCHIVE_DATE = "2026-12-21"
+ARCHIVE_VERSION = "1.39"
+ARCHIVE_DATE = "2026-12-23"
 M0_REPORT = "10_M0_ENGINEERING_BASELINE/05_IDP_Brant_M0_Execution_Report_V1.0.html"
 M0_EVIDENCE = "10_M0_ENGINEERING_BASELINE/06_M0_EVIDENCE"
 S1_EVIDENCE = "09_IMPLEMENTATION_PLAN/05_S1_EVIDENCE"
@@ -133,6 +133,8 @@ PENDING_APPROVAL_READS_MAIN_EVIDENCE = "09_IMPLEMENTATION_PLAN/38_PENDING_APPROV
 # V1.38: the list of purchase terms (pull request #49) on main (merge 234b62b), with pull request #48.
 # The current Go sources must match this folder's snapshot.
 PURCHASE_TERMS_LIST_EVIDENCE = "09_IMPLEMENTATION_PLAN/39_PURCHASE_TERMS_LIST_EVIDENCE"
+# V1.39: the rest of S7 and S8 (pull requests #51 and later) on main. The current Go sources must match this folder's snapshot.
+S7_S8_EVIDENCE = "09_IMPLEMENTATION_PLAN/41_S7_S8_EVIDENCE"
 # The erratum files the builder writes into the two evidence folders whose live runs count ct14 (write_ct14_erratum).
 CT14_ERRATUM_FILES = {S4_EVIDENCE: "11_ERRATUM_ct14.md", S6_EVIDENCE: "09_ERRATUM_ct14.md"}
 M0_EVIDENCE_FILES = [
@@ -271,6 +273,9 @@ QUOTE_LIST_EXPIRED_FILTER_EVIDENCE_FILES = ["README.md", "01_environment.json", 
 SHIPMENT_DOCUMENT_READS_EVIDENCE_FILES = ["README.md", "01_environment.json", "02_go_source_manifest.txt", "03_github_actions.md", "04_local_gates.md"]
 PENDING_APPROVAL_READS_EVIDENCE_FILES = ["README.md", "01_environment.json", "02_go_source_manifest.txt", "03_github_actions.md", "04_local_gates.md"]
 PENDING_APPROVAL_READS_MAIN_EVIDENCE_FILES = ["README.md", "01_environment.json", "02_go_source_manifest.txt", "03_github_actions.md", "04_local_gates.md"]
+S7_S8_EVIDENCE_FILES = ["README.md", "01_environment.json", "02_go_source_manifest.txt", "03_github_actions.md", "04_local_gates.md",
+                        "05_browser_regression/summary.md", "05_browser_regression/report.json", "06_relay_load/01_ref16_w2_1.md",
+                        "06_relay_load/02_ref16_w2_2.md", "06_relay_load/03_ref16_w2_3.md", "06_relay_load/04_32_64_w2.md", "06_relay_load/05_8_16_w1.md"]
 PURCHASE_TERMS_LIST_EVIDENCE_FILES = ["README.md", "01_environment.json", "02_go_source_manifest.txt", "03_github_actions.md", "04_local_gates.md"]
 # Spike outcomes the M0 report states; the build fails if the evidence says otherwise.
 SPIKE_EXPECTED = {
@@ -304,6 +309,7 @@ TABLES = tool_data("table_alignment.json")
 PYSUM = tool_data("python_inventory_summary.json")
 ARCHIVE = tool_data("archive.json")
 R1SPEC = tool_data("r1_support_matrix.json")
+SIGNOFF = tool_data("gate_signoff.json")
 APPAREL = tool_data("apparel_plugin_design.json")
 CT14 = tool_data("ct14_erratum.json")
 NUMBERING = tool_data("document_numbering_design.json")
@@ -553,7 +559,7 @@ def openapi_reads():
     provider; the generic audit route and healthz are not registered per owner."""
     out = set()
     for path, ops in OPENAPI["paths"].items():
-        if "get" in ops and path.startswith("/api/brant/v1/") and not path.startswith("/api/brant/v1/{bc}"):
+        if "get" in ops and path.startswith("/api/brant/v1/") and not path.startswith("/api/brant/v1/{bc}") and path != "/api/brant/v1/audit":
             out.add((ops["get"]["operationId"], f"GET {path}"))
     return out
 
@@ -682,7 +688,7 @@ def inc_dependency_matrix(a):
 def inc_ul_kpis(a):
     t = UL["terms"]
     biz = sum(1 for x in t if x["scopeType"] == "business")
-    return kpis([(len(t), "候选词条总数"), (biz, "业务术语（18 个上下文）"), (len(UL["invariants"]), "语言不变量"), (len(UL["collisions"]), "同词异义冲突记录")])
+    return kpis([(len(t), "候选词条总数"), (biz, "业务术语（19 个上下文）"), (len(UL["invariants"]), "语言不变量"), (len(UL["collisions"]), "同词异义冲突记录")])
 
 
 def inc_ul_context_table(a):
@@ -904,6 +910,8 @@ def inc_sim_review(a):
     out.append(filter_bar(tid, "按编号、角色或结论过滤", len(rows)) + table(["记录", "对象", "角色", "结论", "裁决", "条件"], rows, "compact", tid))
     out.append("<h3>上下文签核</h3>")
     out.append(table(["上下文", "角色", "结论", "范围", "条件"], [[Raw(chip(x["context"])), x["role"], tag(SIMREV["decisionKinds"][x["decision"]], DEC_KIND[x["decision"]]), x["scope"], "；".join(x["conditions"]) or "—"] for x in SIMREV["contextSignoffs"]], "compact"))
+    if SIMREV["notReviewed"]:
+        out.append(table(["没有评审过的上下文", "加入日期", "说明"], [[Raw(chip(x["context"])), x["since"], x["note"]] for x in SIMREV["notReviewed"]], "compact"))
     out.append("<h3>门禁结论</h3>")
     out.append(table(["门禁", "结论"], [[k, v] for k, v in SIMREV["gateOutcome"].items()], "compact"))
     return "".join(out)
@@ -1463,9 +1471,32 @@ def inc_r1_g5_checklist(a):
     return table(["G5 检查项", "商业发布门槛要求", "当前仓库与档案现状（2026-11-24）", "证据层级", "当前判定"], rows, "compact")
 
 
+def _signoff_gate(a):
+    return next(g for g in SIGNOFF["gates"] if g["id"] == a["gate"])
+
+
+def inc_gate_pack(a):
+    """The passing conditions of one gate, each with its evidence and with what is missing."""
+    return table(["通过条件", "现在有的证据", "证据层级", "还缺什么"],
+                 [[r["criterion"], r["evidence"], r["tier"], r["missing"]] for r in _signoff_gate(a)["rows"]])
+
+
+def inc_gate_signers(a):
+    """The form of one gate. A row stays empty until the person named in it has decided."""
+    blank = "（待签）"
+    return table(["角色", "姓名", "结论（GO／附条件／NO-GO）", "日期", "依据、条件或保留意见"],
+                 [[s["role"], s["name"] or blank, s["conclusion"] or blank, s["date"] or blank, s["note"] or blank] for s in _signoff_gate(a)["signers"]])
+
+
+def inc_gate_confirm(a):
+    return table(["编号", "要确认的事", "软件现在怎么做", "该由谁确认", "挡着什么", "确认人和日期"],
+                 [[code(c["id"]), c["topic"], c["now"], c["who"], c["blocks"], " ".join(x for x in (c["confirmedBy"], c["confirmedOn"]) if x) or "（待确认）"]
+                  for c in SIGNOFF["confirm"]])
+
+
 def inc_r1_deploy_diagram(a):
     return figure(a.get("fig", "FIG 01"), "R1 模块化单体部署拓扑、进程与数据库隔离边界",
-                  "18 个上下文在同一模块化单体进程中按需装配，不拆分为微服务；brant_app 与 brant_migrator 硬分离，282 张表强制行级隔离；BIP 已永久退出。",
+                  "19 个上下文在同一模块化单体进程中按需装配，不拆分为微服务；brant_app 与 brant_migrator 硬分离，348 张表强制行级隔离；BIP 已永久退出。",
                   svg.r1_deployment_topology())
 
 
@@ -1488,7 +1519,7 @@ def inc_pm_kpis(a):
 
 
 def inc_pm_panorama(a):
-    return figure(a.get("fig", "FIG 01"), "IDP Brant 外贸全链路业务全景与 18 个能力域地图",
+    return figure(a.get("fig", "FIG 01"), "IDP Brant 外贸全链路业务全景与 19 个能力域地图",
                   "五个业务运营流贯穿询价、寻源核价、报价订单、采购履约、结算中国协同与售后；顶层由 TSK＋AI 协同驱动，底层由主数据、23 种政策与 282 张 FORCE RLS 表守住边界。",
                   svg.pm_trade_panorama())
 
@@ -1933,7 +1964,7 @@ def numbering_problems() -> list[str]:
     # continue on the next line after its commands of today (gofmt wraps the long ones; V1.22).
     cat = (GO_REPO / "internal/contexts/pol/api/numbering.go")
     if cat.exists():
-        rows = re.findall(r"\{(DocumentType\w+), \"[^\"]*\", \"[a-z]+\", \[\]string\{([^}]*)\}, (nil|\[\]string\{[^}]*\}),\s+", cat.read_text(encoding="utf-8"))
+        rows = re.findall(r"\{(DocumentType\w+), \"[^\"]*\", \"[a-z]+\", \[\]string\{([^}]*)\},\s+(nil|\[\]string\{[^}]*\}),\s+", cat.read_text(encoding="utf-8"))
         today = {consts.get(c, c): re.findall(r"\"([^\"]+)\"", by) for c, _, by in rows}
         if set(today) != {t["code"] for t in ts}:
             bad.append("pol/api/numbering.go 的目录与设计数据的单据不是同一批")
@@ -2172,7 +2203,8 @@ def export_csvs() -> None:
               [[c["id"], st["n"], st["actor"], st["action"], "；".join(st["commands"]), "；".join(st["events"]), st["fit"], st["finding"]] for c in SIMG0["cases"] for st in c["steps"]])
     write_csv("10_M0_ENGINEERING_BASELINE/08_IDP_Brant_Simulated_Review_Decisions_V0.1.csv", ["record", "subject", "role", "decision", "outcome", "conditions"],
               [[d["id"], d["subject"], d["role"], d["decision"], d["outcome"], "；".join(d["conditions"])] for d in SIMREV["decisions"]]
-              + [["SIGNOFF", x["context"], x["role"], x["decision"], x["scope"], "；".join(x["conditions"])] for x in SIMREV["contextSignoffs"]])
+              + [["SIGNOFF", x["context"], x["role"], x["decision"], x["scope"], "；".join(x["conditions"])] for x in SIMREV["contextSignoffs"]]
+              + [["NOT_REVIEWED", x["context"], "", "", x["note"], ""] for x in SIMREV["notReviewed"]])
     write_csv("05_TACTICAL_DDD/03_IDP_Brant_State_Transition_Matrix_V0.1.csv",
               ["state_machine", "context", "aggregate", "object", "from", "command", "to", "guard", "actor"],
               [[sm["id"], sm["context"], sm["aggregate"], sm["object"], t["from"], t["command"], t["to"], t["guard"], t["actor"]] for sm in TD["stateMachines"] for t in sm["transitions"]])
@@ -2318,10 +2350,10 @@ def write_registry(pages: list[str]) -> None:
         "versioning_policy": "Latest means the most recent design candidate, not approved or implemented",
         "stages": [{"seq": s["seq"], "folder": s["folder"], "stage": s["title"], "latest_candidate": s["kicker"], "summary": s["desc"], "status": s["status"], "primary_file": s["primary"]} for s in fill_tree(ARCHIVE)["stages"]],
         "technical_baseline": {
-            "domain_backend": "Go 1.26.5（go.mod toolchain 指令，与 idp-bento-go 和 CI 一致；本机另以 go1.26.8 复跑）",
+            "domain_backend": "Go 1.26.12（go.mod toolchain 指令，与 CI 一致；2026-12-22 由 1.26.5 升级，关闭 23 个公开漏洞中的标准库部分）",
             "runtime_approach": "Modular Monolith + Hexagonal Architecture; 18 candidate bounded contexts are not deployment units",
             "framework": "go.idp.xyz/idp-bento-go@v0.1.0-rc.2（go.mod 精确引用，h1 与记录一致）", "platform": "go.idp.xyz/idp-platform-go@v0.1.0-rc.1（numbering 形成全部单据编号：2026-12-02 负责人决定采用，推翻 IG-09 按 E-9 的“不接入”；go.mod 精确引用；随拉取请求 #28 在 main，合并提交 d5d9eec）",
-            "database": "PostgreSQL 16.12（CI 钉住的 digest）；已建 bento、brant_auth、brant_migrations；brant_<bc> 随 S1；brant_proc、brant_ref 候选",
+            "database": "PostgreSQL 16.16（CI 钉住的 digest；2026-12-22 由 16.12 升级，因为 16.12 有长文本回归）；已建 bento、brant_auth、brant_migrations；brant_<bc> 随 S1；brant_proc、brant_ref 候选",
             "data_access": "pgx/v5（M0 使用）；sqlc 候选",
             "auth": "本地授权投影与 authority_epoch 守卫（brant_auth，M0 实测）；OIDC 随 S1", "events": "Transactional Outbox（brant-worker 中继，M0 实测）；Inbox 去重（S1）与订阅登记、进程内分发（brant-worker -dispatch，S5 的 S4-06a）；idp-brant.<bc> sources",
             "decimal": "标准库 math/big（ADR-BR-REPO-10 建议，待裁决）",
@@ -2361,6 +2393,7 @@ def write_registry(pages: list[str]) -> None:
             "V1.18 记录负责人关于六项服装业务参数的陈述（2026-12-02 归档，基于 main fb0a540；只改文档）：2026-12-02 负责人就 APP-D01—APP-D06 六项业务参数说“已经确认过了，没有问题，是对的”，确认人是“20年经验的业务专家”。也就是负责人陈述，一位有二十年经验的业务专家确认了这六项，软件现有的默认处理是对的；这是负责人在对话中的陈述，由主导者转述后记入档案。被确认的是设计文件 10.2 每一行现在写的口径与默认处理，默认值、代码、测试、迁移与契约都没有改。档案里没有这位专家的姓名、确认的日期与任何书面记录，也没有设计文件 10.2 表中各责任角色的书面确认；10.2 原先要求进入真实服装客户 B0 试点（G0／G3）前由表中角色书面确认，这种确认不在档案里，该要求是否因此满足由负责人决定。此前各版（V1.14 至 V1.17）写的“待确认”“没有行业人士确认”是当时的情况，各条目保持原样。未建成清单的 NB-11 保留并改写为“没有书面的、逐角色的确认存档”，仍是 13 项。本版没有新的证据目录：它记录的是一句陈述，不是一次运行；Go 源码与 19 号目录的快照一致。同时更正 V1.17 留下的“没有推送”：它已随 #26 在 main，推送运行 46832480478 成功。本版自己的提交没有推送。G0–G5 仍为 NO-GO。",
             "V1.19 单据编号：负责人的决定、设计文件与已建成的机制（2026-12-02 归档，基于 main 3361089 加本机分支 s7/10-platform-numbering 的六个提交，尖端 31dd7b3；档案单元只改文档）：负责人 2026-12-02 决定所有业务单据的编号都用平台库 go.idp.xyz/idp-platform-go 的 numbering（原话“我觉得所有的业务单据都需要使用平台库的numbering”，问到今天还没有编号的单据时答“都需要”），并要求编号规则由用户在界面里自己定义和维护。这推翻了 IG-09 按负责人决定 E-9（S4-D21）“以 POL 编号关闭；平台编号服务没有接入”里的后半句；原子分配、幂等与发号记录仍在 POL。新增 05 阶段《单据编号设计 V0.1》（08 号文件）：负责人的原话与五项裁决 ADR-BR-NUM-001—005；每种单据的默认模板、重置周期与取号的命令（26 种：5 种已在取号，21 种待建；默认值，公司可在界面里改；由主导者受负责人委托拟定，26 个默认模板两两不相撞）；机制；用户能改什么与系统保证的不变量；页面需要而后端还没有的读取与命令；逐单据要建的东西、配套工作与顺序；平台库的缺陷。已建成的是机制：POL 经平台库的公共 API 形成号码，只有 adapters/docnumber 引用它（依赖检查强制），计数行、业务引用唯一、发号记录与 NumberIssue v1 留在 POL；number_sequence 增加模板写法；会形成同样号码的两份规则不予发布（BUSINESS_KEY_CONFLICT），发号时遇到已被占用的号取下一个空号；迁移 pol/000010 把 year 原地变成 period，已发的号不变。不提供财年重置（平台库缺陷：会发重号）与加扰流水（没有安全保管密钥的办法）。升级须知：迁移 pol/000010 把列 year 原地改名为 period（仓库里第一次给列改名）。应用它时 brant-api 与全部 brant-worker 必须停着；迁移前后的二进制不能混用，要一起部署；迁移之后要退回旧二进制只能恢复数据库。这部分代码在本机分支上，没有推送、不在 main，没有远程运行；它经过一个独立代理的只读评审（不是人的评审），提出的问题在一轮修改里都已处理。本机门禁（make check、集成 900 个 bootstrap 测试与 222 个包、脚本化评测 85／85，都在 31dd7b3 上）是代码单元的运行，记在 09 阶段 20_S7_NUMBERING_EVIDENCE，源码快照也在那里。其余都是已定、未建：21 类单据的编号、取号权限、标准编号方案、发布前指出相撞的预览、工作台的“单据编号”页面。WBS 新增 S7-10（DONE_LOCAL）、S7-11、S7-12（NOT_STARTED），共 110 项，编号已由主导者确认。IG-09、ADR-BR-IMP-001、就绪度与仓库结构表、战术模型（DocumentNumberSequence 的身份由年变为周期、POL-INV-005）、统一语言、Context Map 的 MD-14、错误码 TEMPLATE_INVALID 的说明随之更新。五项裁决留在设计文件里，不进 10 阶段的 ADR 登记表（主导者确认）。本版自己的提交没有推送。G0–G5 仍为 NO-GO。",
             "V1.20 单据编号页面的后端（2026-12-02 归档，基于 main d5d9eec 加本机分支 s7/11-numbering-config 的六个代码提交，尖端 c5198f8；档案单元只改文档）：（一）S7-10 改为 DONE_CI：号码由平台库形成的机制与档案 V1.19 随拉取请求 #28（头提交 a1f4c35，32 项检查全部成功）于 2026-12-02T10:52:18Z 进入 main，合并提交 d5d9eec，推送运行 46865538217 结论成功（16 项作业）。（二）S7-11 的后端已建成于本机分支，没有推送、不在 main，做了两轮，第二轮在页面第一次实际使用之后。四条读取 pol.document_type.list（单据类型目录与公司的现状：每个序列的状态，在效的序列现在的规则、已发到几号与下一个号，总览表一次读取即可）、pol.number_sequence.preview（一份规则会发出什么号、是哪个时刻的号、发布会不会被拒；与 number.issue、config.publish 调用同一组函数，自己不发号）、pol.number_counter.list、pol.issued_number.list，都以 pol.read 读取、只答本公司、记入审计。pol.config.get 增加配置的经过（谁在何时保存、发布、退役、丢弃与当时写的理由）并有了 200 响应的 schema。迁移 pol/000011、pol/000012 各加一个索引。采用标准方案没有新命令：目录读取给出 config.save_draft 的完整参数。跟单、订单审核人、质检、资金、信用经理五个岗位模板增加 number.issue；config.lookup 查 number_sequence 时给出单据类型。26 个单据类型都已登记；登记与“有命令取它的号”是两回事，其余 21 类单据的取号仍是 S7-12，未开始。升级须知：跟单、订单审核人、质检、资金、信用经理五个岗位模板增加了 number.issue。模板的权限在分配岗位时写入操作者的授权，升级前已分配这些岗位的人要再执行一次 brant-admin assign（岗位不变也要执行），持租户岗位的可对该岗位再执行一次 brant-admin role，才拿到这项权限——与 V1.17 相同。访问上的两点：已发号码的列表向任何持有 pol.read 的人显示全公司的业务引用，不按数据范围收窄：发号记录属于公司，这是 POL 一贯的立场，列表让它第一次被直接看见；发布、退役、丢弃配置时填写的理由，原先只有持 pol.audit 的人读得到，现在随配置一起向每一个持有 pol.read 的人显示。（三）工作台的“单据编号”页面在前端仓库的本机分支上已经建成，它的开发者在一个真实租户上走查过，现在正按后端的第二轮修改调整；它不是本档案的证据；S7-11 因此是 PARTIAL。（四）更正：V1.19 与 V1.20 的第一稿在设计文件第 05 章写“换前缀会开一个新的计数”，这是错的。计数属于（单据类型、周期）：换前缀或位宽，计数接着发；换重置周期，用的是另一种周期的计数。第 03 章 3.4 与代码一直是对的，第 05 章现已改正。《单据编号设计 V0.1》第 05、06 章与数据、读取目录（Context Map，共 156 条）、战术模型、实施计划与 WBS 随之更新。证据在 09 阶段 21_S7_NUMBERING_READS_EVIDENCE：#28 与推送运行、本版的源码快照、代码单元在 c5198f8 上的本机门禁（make check、集成 912 个 bootstrap 测试与 222 个包、脚本化评测 85／85；档案单元没有重跑）。本版自己的提交没有推送。G0–G5 仍为 NO-GO。",
+            "V1.39 S7 其余工作与 S8 的本机部分在 main（2026-12-23 归档，代码 1a49e26，拉取请求 #51—#67）：拼柜分摊、标准邮件、总账凭证、信用证与托收、信用保险与远期结汇、集团两家公司（ICO）、中继并行发布、标准登录演练、银行流水、任务推进、发布包与整套恢复演练、租户退场、收款账户、客户看得懂的单据、旧订单带入、人给 AI 的一句话；新增《S7 与 S8 执行报告》《G0—G5 签核包》与 41 号证据目录；服装插件的七条限制补上；真实模型、真实客户、机构与生产主机 NOT EXECUTED，G0—G5 仍 NO-GO",
             "V1.38 采购条款的列表读取在 main（2026-12-22 归档，基于 main 234b62b）：（一）负责人 2026-12-22 的话：“然后给采购条款加列表接口”。此前采购条款只有按 ID 的读取，没有列表，页面列不出来供人选。（二）GET /sup/purchase_terms：调用者看得到的采购条款，最近改动的在前，可按 supplier_id 和最新修订的 status 过滤；每项给出来源报盘及其修订、有效期与有效方式、行数和现行修订（没有为 0），不给价格，价格在按 ID 的读取里；权限 sup.read，审计名 purchase_terms.list。按 ID 的读取 GET /sup/purchase_terms/{id} 的 200 响应在 OpenAPI 候选里有了 schema，回答没有变。可见范围没有放宽，列表和按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。全文在工程契约 7.8；Context Map 的 SUP 查询多了一项。（三）它随拉取请求 #49（头提交 03ee11f，32 项检查全部成功）于 2026-12-22T10:28:16Z 进入 main（合并提交 234b62b，推送运行 51034181209 成功，16 项作业）。代码 03ee11f 上 make check 0；集成 1096 个 bootstrap 测试（281＋270＋265＋280）与 222 个包退出 0（四个分片，墙钟 14m04s）；没有跑脚本化评测（没有改 AI 的产品代码）；没有独立评审。（四）档案 V1.37 随拉取请求 #48（头提交 4f52f68，32 项检查全部成功）于 2026-12-22T09:30:45Z 进入 main（合并提交 caeee13，推送运行 51022834239 成功，16 项作业）。证据在 09 阶段 39_PURCHASE_TERMS_LIST_EVIDENCE。本版自己的提交写入时没有推送。G0–G5 仍为 NO-GO。",
             "V1.37 待审批事项的读取在 main，main 的一次失败与修正（2026-12-22 归档，基于 main 31d0cd3）：（一）档案 V1.36 与待审批事项的读取随拉取请求 #46（头提交 eed4155，32 项检查全部成功）于 2026-12-22T08:09:12Z 进入 main（合并提交 5a22e53；推送运行 51007399380 失败，16 项作业成功 14 项：竞态作业里 TestOnHTTP2AFailedWriteAfterTheRequestIsNotARequestNotSent 失败，汇总作业随之失败）。（二）失败与 #46 的改动无关：这个测试的 HTTP/2 服务收到请求头就开始处理，连接在请求体中途断开时，把读到的一部分也算成“完整收到”，是否发生取决于时机。拉取请求 #43 修过同一个测试（写失败的布置时机），没有修到这一处。（三）现在只有请求体读完且没有错误才算完整收到；只改测试，模型适配器没有变。本机：修复前并行 6 组各 60 次的竞态运行有 3 组失败，修复后 6 组各 200 次全部通过，CI=true make check 退出 0；集成测试没有在本机为它重跑，由 CI 执行。（四）拉取请求 #47（头提交 20691fb，32 项检查全部成功）于 2026-12-22T08:59:01Z 进入 main（合并提交 31d0cd3，推送运行 51016602796 成功，16/16 项作业）。（五）本版没有自己的代码，没有迁移、契约、命令、权限或状态的变化。没有独立评审。证据在 09 阶段 38_PENDING_APPROVAL_READS_MAIN_EVIDENCE。本版自己的提交写入时没有推送。G0–G5 仍为 NO-GO。",
             "V1.36 待审批事项的读取（2026-12-22 归档，基于 main 1b1b7db 加本机分支 ui/pending-approvals 的一个代码提交 ff33eab）：（一）负责人 2026-12-22 同意的方案：“好，先把待审批列表做全，审批按钮下一轮再加”。（二）五个新列表：订单变更 GET /trd/order_amendments、采购订单变更 GET /pur/purchase_commitment_changes、已交货物处置 GET /pur/purchase_commitment_dispositions、商业放行 GET /ful/commercial_releases（payment_blocked=true 只留被付款条件挡住的）、替代料 GET /cst/cost_bom_substitutions；报价和订单列表多了 awaiting_decision（哪次审核在等、谁提交、何时，报价还说是否只差毛利例外），采购承诺列表多了申请人；GET /auth/permissions 只回答调用者本人的权限。（三）caller_involved 说调用者参与过这件事，决定命令会因独立性拒绝；能不能批仍由决定命令当时判定。（四）可见范围没有放宽，每个列表和它按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。（五）代码 ff33eab 上 make check 0；集成 1095 个 bootstrap 测试（281＋270＋265＋279）与 222 个包退出 0（容器 brant-pg16-approvals，100 个连接，墙钟 12m35s）；没有跑脚本化评测（没有改 AI 的产品代码）；没有独立评审。（六）档案 V1.35 与出运单证的读取随拉取请求 #45（头提交 7b5b5f0，32 项检查全部成功）于 2026-12-22T06:43:17Z 进入 main（合并提交 1b1b7db，推送运行 50992983848 成功，16 项作业）。证据在 09 阶段 37_PENDING_APPROVAL_READS_EVIDENCE。本版自己的提交写入时没有推送。G0–G5 仍为 NO-GO。",
@@ -2423,9 +2456,20 @@ def validate(pages: list[str]) -> list[dict]:
     check("状态机布局覆盖全部状态", [f"{sm['id']}:{s}" for sm in TD["stateMachines"] for s in sm["states"] if s not in sm["layout"]])
     check("事件风暴上下文均已登记", [f"{s['id']}:{c}" for s in ES["scenarios"] for c in s["contextFlow"] if c not in ids])
     tids = {t["id"] for t in WBS["tasks"]}
+    open_gates = {g["id"] for g in CM["gates"] if g["status"].startswith("NO-GO")}
+    signoff_bad = [f"{g['id']}:{s['role']} 有结论而没有姓名或日期" for g in SIGNOFF["gates"] for s in g["signers"] if s["conclusion"] and not (s["name"] and s["date"])]
+    signoff_bad += [f"{g['id']} 全部签了 GO 而 Context Map 仍写 NO-GO" for g in SIGNOFF["gates"] if g["id"] in open_gates and all(s["conclusion"] == "GO" for s in g["signers"])]
+    signoff_bad += [f"{g['id']} 不再是 NO-GO 而签核包没有签全" for g in CM["gates"] if g["id"] not in open_gates and not all(s["conclusion"] for x in SIGNOFF["gates"] if x["id"] == g["id"] for s in x["signers"])]
+    signoff_bad += [c["id"] for c in SIGNOFF["confirm"] if bool(c["confirmedBy"]) != bool(c["confirmedOn"])]
+    check("签核包没有代填：结论都有姓名和日期，门禁状态和签核一致", signoff_bad + sorted({g["id"] for g in CM["gates"]} ^ {g["id"] for g in SIGNOFF["gates"]}),
+          f"{len(SIGNOFF['gates'])} 道门，{sum(bool(s['conclusion']) for g in SIGNOFF['gates'] for s in g['signers'])} 个签核")
     check("WBS 依赖均存在", [f"{t['id']}->{d}" for t in WBS["tasks"] for d in t["dependencies"] if d not in tids], f"{len(tids)} 项工作")
     commands = {r[1] for r in command_rows()}
     granted = {p for t in ROLES["templates"] for p in t["permissions"]}
+    granted |= {p for x in ROLES["taskSystemActors"] for p in x["permissions"]}
+    # A command guarded by the permission of another one is held by whoever holds that one.
+    carried = {"item.retire": "item.confirm", "material.handover": "stock.issue"}
+    granted |= {cmd for cmd, p in carried.items() if p in granted}
     declared = {c["permission"] for c in ROLES["capabilities"]}
     codes_ = {t["code"] for t in ROLES["templates"]}
     consumed = {p for c in CONSUMERS for p in c["permissions"]}
@@ -2450,7 +2494,8 @@ def validate(pages: list[str]) -> list[dict]:
     bad = [f"未登记 {n} {r}" for n, r in sorted(api_q - reg_q)] + [f"OpenAPI 无 {n} {r}" for n, r in sorted(reg_q - api_q)]
     # auth.permission.list answers the caller's own permissions to any valid grant: no permission guards it (V1.36).
     # msg.dead_letter.list is read by those who may replay a dead letter.
-    own = {"auth.permission.list": "—（任何有效授权，只答调用者本人）", "msg.dead_letter.list": "dead_letter.replay"}
+    own = {"auth.permission.list": "—（任何有效授权，只答调用者本人）", "auth.name.list": "—（本公司任何有效授权的人）", "msg.dead_letter.list": "dead_letter.replay",
+           "ico.group_margin.list": "ico.group_margin", "ico.group_margin.get": "ico.group_margin", "ico.group_margin.order": "ico.group_margin"}
     bad += [f"{q[0]}: {q[1]} 权限 {q[3]}" for q in query_rows() if q[2].startswith("GET ") and q[3] != own.get(q[1], f"{q[2].split('/')[4]}.read")]
     bad += [f"{q[0]}: {q[1]} 不属于本上下文" for q in query_rows() if q[2].startswith("GET ") and q[2].split("/")[4] != q[0].lower()]
     bad += [f"{k}: 重复" for k, n in Counter(q[1] for q in query_rows()).items() if n > 1]
@@ -2529,11 +2574,13 @@ def validate(pages: list[str]) -> list[dict]:
     dec_subjects = [d["subject"] for d in SIMREV["decisions"]]
     bad = sorted(adr_ids ^ set(dec_subjects)) + [f"{k}: 重复" for k, n in Counter(dec_subjects).items() if n > 1]
     bad += [f"{d['id']}: 角色或结论" for d in SIMREV["decisions"] if d["role"] not in role_ids or d["decision"] not in SIMREV["decisionKinds"]]
-    bad += sorted(ids ^ {x["context"] for x in SIMREV["contextSignoffs"]})
+    # A context added after the simulated reviews is named as not reviewed; nobody signs for it afterwards.
+    signed, unread = [x["context"] for x in SIMREV["contextSignoffs"]], [x["context"] for x in SIMREV["notReviewed"]]
+    bad += sorted(ids ^ set(signed + unread)) + [f"{x}: 签核与未评审重复" for x in set(signed) & set(unread)]
     sim_status = {d["subject"]: d["decision"] for d in SIMREV["decisions"]}
     bad += [f"{x['id']}: 模拟评审 {sim_status[x['id']]} 与状态 {x['status']} 不一致" for x in ADR["adrs"]
             if (sim_status[x["id"]] in ("ACCEPTED", "ACCEPTED_WITH_CONDITIONS")) != x["status"].startswith("ACCEPTED")]
-    check("模拟评审覆盖全部 ADR 与上下文且状态一致", bad, f"{len(SIMREV['decisions'])} 项裁决，{len(SIMREV['contextSignoffs'])} 个上下文")
+    check("模拟评审覆盖全部 ADR 与上下文且状态一致", bad, f"{len(SIMREV['decisions'])} 项裁决，{len(SIMREV['contextSignoffs'])} 个上下文，{len(unread)} 个没有评审")
     # S5R (2026-11-13): 47 simulated decisions, each with simulated signers, sources from the round's list, evidence E0,
     # and a condition exactly when a real owner must confirm it before B0 or it changes the S5 implementation.
     src_ids = {s["id"] for s in S5R_ROUND.get("sources", [])}
@@ -2590,6 +2637,8 @@ def validate(pages: list[str]) -> list[dict]:
     check("S7 单据编号证据文件齐全（V1.19）", [f for f in S7_NUMBERING_EVIDENCE_FILES if not (DOCS / S7_NUMBERING_EVIDENCE / f).exists()], f"{len(S7_NUMBERING_EVIDENCE_FILES)} 个文件")
     check("S7 编号页面后端证据文件齐全（V1.20）", [f for f in S7_NUMBERING_READS_EVIDENCE_FILES if not (DOCS / S7_NUMBERING_READS_EVIDENCE / f).exists()],
           f"{len(S7_NUMBERING_READS_EVIDENCE_FILES)} 个文件")
+    check("S7 其余工作与 S8 的证据文件齐全（V1.39）", [f for f in S7_S8_EVIDENCE_FILES if not (DOCS / S7_S8_EVIDENCE / f).exists()],
+          f"{len(S7_S8_EVIDENCE_FILES)} 个文件")
     check("采购条款列表的证据文件齐全（V1.38）", [f for f in PURCHASE_TERMS_LIST_EVIDENCE_FILES if not (DOCS / PURCHASE_TERMS_LIST_EVIDENCE / f).exists()],
           f"{len(PURCHASE_TERMS_LIST_EVIDENCE_FILES)} 个文件")
     check("待审批读取进入 main 的证据文件齐全（V1.37）", [f for f in PENDING_APPROVAL_READS_MAIN_EVIDENCE_FILES if not (DOCS / PENDING_APPROVAL_READS_MAIN_EVIDENCE / f).exists()],
@@ -2635,9 +2684,9 @@ def validate(pages: list[str]) -> list[dict]:
           f"{len(got)} 个场景")
     check("M0 实测场景均有中文说明", sorted(set(got) - set(SPIKE_CN)) + [f"{r['id']}: {k}" for r in SPIKE["results"] for k in list(r["outcomes"]) + list(r["outcomes"].values()) if k not in SPIKE_WORDS and not k.isdigit()])
     # Evidence was produced from the sources listed in the manifest; code that changed since then needs new evidence.
-    # The latest evidence snapshot is the one the current code must match: the V1.38 folder, else the V1.37 folder, else the V1.36 folder, else the V1.35 folder, else the V1.34 folder, else the V1.33 folder, else the V1.32 folder, else the V1.31 folder, else the V1.30 folder, else the V1.29 folder, else the V1.28 folder, else the V1.27 folder, else the V1.26 folder, else the V1.25 folder, else the V1.24 folder, else the V1.23 folder, else the V1.22 folder, else the V1.21 folder, else the V1.20 folder, else the V1.19 folder, else the V1.17 folder, else the V1.16 S7 main folder, else S7, else S6, else the V1.10 follow-up, else S4, else S5, else S3, else S2, else S1, else M0.
+    # The latest evidence snapshot is the one the current code must match: the V1.39 folder, else the V1.38 folder, else the V1.37 folder, else the V1.36 folder, else the V1.35 folder, else the V1.34 folder, else the V1.33 folder, else the V1.32 folder, else the V1.31 folder, else the V1.30 folder, else the V1.29 folder, else the V1.28 folder, else the V1.27 folder, else the V1.26 folder, else the V1.25 folder, else the V1.24 folder, else the V1.23 folder, else the V1.22 folder, else the V1.21 folder, else the V1.20 folder, else the V1.19 folder, else the V1.17 folder, else the V1.16 S7 main folder, else S7, else S6, else the V1.10 follow-up, else S4, else S5, else S3, else S2, else S1, else M0.
     drift = []
-    manifest = next((DOCS / e / "02_go_source_manifest.txt" for e in (PURCHASE_TERMS_LIST_EVIDENCE, PENDING_APPROVAL_READS_MAIN_EVIDENCE, PENDING_APPROVAL_READS_EVIDENCE, SHIPMENT_DOCUMENT_READS_EVIDENCE, QUOTE_LIST_EXPIRED_FILTER_EVIDENCE, QUOTE_LIST_EXPIRY_EVIDENCE, UI_COMPLIANCE_CREDIT_READS_EVIDENCE, AI_VERIFY_AFTER_SEND_EVIDENCE, STL_READ_FOLLOWUPS_EVIDENCE, UI_MONEY_CUSTOMS_READS_EVIDENCE, UI_GOODS_FLOW_READS_EVIDENCE, AI_MODEL_CALL_CHARGE_EVIDENCE, AI_RUNNER_STOP_EVIDENCE, S7_DOCUMENT_READS_EVIDENCE, S7_SETTLEMENT_NUMBERS_EVIDENCE, S7_FULFILMENT_NUMBERS_EVIDENCE, S7_PURCHASE_NUMBERS_EVIDENCE, S7_SALES_NUMBERS_EVIDENCE, S7_NUMBERING_READS_EVIDENCE, S7_NUMBERING_EVIDENCE, S7_READS_EVIDENCE, S7_MAIN_EVIDENCE, S7_EVIDENCE, S6_EVIDENCE, S4_FOLLOWUP_EVIDENCE, S4_EVIDENCE, S5_EVIDENCE, S3_EVIDENCE, S2_EVIDENCE, S1_EVIDENCE, M0_EVIDENCE)
+    manifest = next((DOCS / e / "02_go_source_manifest.txt" for e in (S7_S8_EVIDENCE, PURCHASE_TERMS_LIST_EVIDENCE, PENDING_APPROVAL_READS_MAIN_EVIDENCE, PENDING_APPROVAL_READS_EVIDENCE, SHIPMENT_DOCUMENT_READS_EVIDENCE, QUOTE_LIST_EXPIRED_FILTER_EVIDENCE, QUOTE_LIST_EXPIRY_EVIDENCE, UI_COMPLIANCE_CREDIT_READS_EVIDENCE, AI_VERIFY_AFTER_SEND_EVIDENCE, STL_READ_FOLLOWUPS_EVIDENCE, UI_MONEY_CUSTOMS_READS_EVIDENCE, UI_GOODS_FLOW_READS_EVIDENCE, AI_MODEL_CALL_CHARGE_EVIDENCE, AI_RUNNER_STOP_EVIDENCE, S7_DOCUMENT_READS_EVIDENCE, S7_SETTLEMENT_NUMBERS_EVIDENCE, S7_FULFILMENT_NUMBERS_EVIDENCE, S7_PURCHASE_NUMBERS_EVIDENCE, S7_SALES_NUMBERS_EVIDENCE, S7_NUMBERING_READS_EVIDENCE, S7_NUMBERING_EVIDENCE, S7_READS_EVIDENCE, S7_MAIN_EVIDENCE, S7_EVIDENCE, S6_EVIDENCE, S4_FOLLOWUP_EVIDENCE, S4_EVIDENCE, S5_EVIDENCE, S3_EVIDENCE, S2_EVIDENCE, S1_EVIDENCE, M0_EVIDENCE)
                      if (DOCS / e / "02_go_source_manifest.txt").exists()), DOCS / M0_EVIDENCE / "02_go_source_manifest.txt")
     if manifest.exists():
         for ln in manifest.read_text(encoding="utf-8").splitlines():
@@ -2702,7 +2751,7 @@ def main() -> int:
         "scope": "结构与交叉引用校验：JSON 可解析、术语／上下文／关系／聚合／不变量／状态机／WBS／测试映射的引用完整性、生成页面的本地链接与锚点；"
                  "读取目录与 OpenAPI 候选的读取路由一致、系统消费方只订阅上游事件、S5R 模拟签核的签核角色与来源已登记；"
                  "M0、S1、S2、S3、S4、S5、S6、S7 证据文件齐全、ct14 勘误的数字与归档的真实模型运行报告一致、一致性实测结论与报告一致、最新证据快照对应当前 Go 源码；页面内联的品牌标志与品牌包 QA 清单逐字节一致。",
-        "not_in_scope": "构建器不执行 Go 测试或 PostgreSQL 16（证据见 10 阶段 06_M0_EVIDENCE 与 09 阶段 05_S1_EVIDENCE、07_S2_EVIDENCE、09_S3_EVIDENCE、11_S4_EVIDENCE、13_S5_EVIDENCE、15_S6_EVIDENCE、17_S7_EVIDENCE、18_S7_MAIN_EVIDENCE、19_S7_READS_AND_ROLES_EVIDENCE、20_S7_NUMBERING_EVIDENCE、21_S7_NUMBERING_READS_EVIDENCE、22_S7_SALES_NUMBERS_EVIDENCE、23_S7_PURCHASE_NUMBERS_EVIDENCE、24_S7_FULFILMENT_NUMBERS_EVIDENCE、25_S7_SETTLEMENT_NUMBERS_EVIDENCE、26_S7_DOCUMENT_READS_EVIDENCE、27_AI_RUNNER_STOP_EVIDENCE、28_AI_MODEL_CALL_CHARGE_EVIDENCE、29_UI_GOODS_FLOW_READS_EVIDENCE、30_UI_MONEY_CUSTOMS_READS_EVIDENCE、31_STL_READ_FOLLOWUPS_EVIDENCE、32_AI_VERIFY_AFTER_SEND_EVIDENCE、33_UI_COMPLIANCE_CREDIT_READS_EVIDENCE、34_QUOTE_LIST_EXPIRY_EVIDENCE、35_QUOTE_LIST_EXPIRED_FILTER_EVIDENCE、36_SHIPMENT_DOCUMENT_READS_EVIDENCE、37_PENDING_APPROVAL_READS_EVIDENCE、38_PENDING_APPROVAL_READS_MAIN_EVIDENCE、39_PURCHASE_TERMS_LIST_EVIDENCE）；不验证业务正确性、真实身份提供方或任何外部集成，这些仍为 G1 待办。",
+        "not_in_scope": "构建器不执行 Go 测试或 PostgreSQL 16（证据见 10 阶段 06_M0_EVIDENCE 与 09 阶段 05_S1_EVIDENCE、07_S2_EVIDENCE、09_S3_EVIDENCE、11_S4_EVIDENCE、13_S5_EVIDENCE、15_S6_EVIDENCE、17_S7_EVIDENCE、18_S7_MAIN_EVIDENCE、19_S7_READS_AND_ROLES_EVIDENCE、20_S7_NUMBERING_EVIDENCE、21_S7_NUMBERING_READS_EVIDENCE、22_S7_SALES_NUMBERS_EVIDENCE、23_S7_PURCHASE_NUMBERS_EVIDENCE、24_S7_FULFILMENT_NUMBERS_EVIDENCE、25_S7_SETTLEMENT_NUMBERS_EVIDENCE、26_S7_DOCUMENT_READS_EVIDENCE、27_AI_RUNNER_STOP_EVIDENCE、28_AI_MODEL_CALL_CHARGE_EVIDENCE、29_UI_GOODS_FLOW_READS_EVIDENCE、30_UI_MONEY_CUSTOMS_READS_EVIDENCE、31_STL_READ_FOLLOWUPS_EVIDENCE、32_AI_VERIFY_AFTER_SEND_EVIDENCE、33_UI_COMPLIANCE_CREDIT_READS_EVIDENCE、34_QUOTE_LIST_EXPIRY_EVIDENCE、35_QUOTE_LIST_EXPIRED_FILTER_EVIDENCE、36_SHIPMENT_DOCUMENT_READS_EVIDENCE、37_PENDING_APPROVAL_READS_EVIDENCE、38_PENDING_APPROVAL_READS_MAIN_EVIDENCE、39_PURCHASE_TERMS_LIST_EVIDENCE、41_S7_S8_EVIDENCE）；不验证业务正确性、真实身份提供方或任何外部集成，这些仍为 G1 待办。",
         "result": "PASS" if not failed else "FAIL", "checks": results, "counts": counts(),
     }
     (DOCS / "00_START_HERE/05_VALIDATION_REPORT.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

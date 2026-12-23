@@ -18,8 +18,9 @@ CAT,sku.revise_spec,人工或 AI（按动作权限）,—（Python 未实现）,
 CAT,sku.deactivate,仅人工,master.deactivate,POST /api/brant/v1/cat/commands/sku.deactivate,S1
 CAT,item_code_mapping.save_draft,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/cat/commands/item_code_mapping.save_draft,S1
 CAT,item_code_mapping.publish,仅人工,—（Python 未实现）,POST /api/brant/v1/cat/commands/item_code_mapping.publish,S1
-CAT,item.save_draft,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/cat/commands/item.save_draft,S1
+CAT,item.save_draft,人工或 AI（同一守卫）,—（Python 未实现）,POST /api/brant/v1/cat/commands/item.save_draft,S1
 CAT,item.confirm,仅人工,—（Python 未实现）,POST /api/brant/v1/cat/commands/item.confirm,S1
+CAT,item.retire,仅人工,—（Python 未实现）,POST /api/brant/v1/cat/commands/item.retire,S1
 CAT,sample.save_draft,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/cat/commands/sample.save_draft,S1
 CAT,sample.approve,仅人工,—（Python 未实现）,POST /api/brant/v1/cat/commands/sample.approve,S1
 CAT,sample.revoke,仅人工,—（Python 未实现）,POST /api/brant/v1/cat/commands/sample.revoke,S1
@@ -36,6 +37,12 @@ EVD,source.register,人工或 AI（按动作权限）,source.register,POST /api/
 EVD,source.use,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/evd/commands/source.use,S1
 EVD,file.register,人工或 AI（按动作权限）,foundation.file.register,POST /api/brant/v1/evd/commands/file.register,S1
 EVD,formal_file.register,系统,—（Python 未实现）,POST /api/brant/v1/evd/commands/formal_file.register,S1
+EVD,mail.file,仅人工,—（Python 未实现）,POST /api/brant/v1/evd/commands/mail.file,S1
+EVD,mail.dismiss,仅人工,—（Python 未实现）,POST /api/brant/v1/evd/commands/mail.dismiss,S1
+EVD,mail.prepare,仅人工,—（Python 未实现）,POST /api/brant/v1/evd/commands/mail.prepare,S1
+EVD,mail.send,仅人工,—（Python 未实现）,POST /api/brant/v1/evd/commands/mail.send,S1
+EVD,mail.reconcile,仅人工,—（Python 未实现）,POST /api/brant/v1/evd/commands/mail.reconcile,S1
+EVD,mail.cancel,仅人工,—（Python 未实现）,POST /api/brant/v1/evd/commands/mail.cancel,S1
 INQ,rfq.save_draft,人工或 AI（同一守卫）,rfq.save_draft,POST /api/brant/v1/inq/commands/rfq.save_draft,S1
 INQ,rfq.confirm_scope,仅人工,rfq.confirm_scope,POST /api/brant/v1/inq/commands/rfq.confirm_scope,S1
 INQ,rfq.cancel,仅人工,rfq.cancel,POST /api/brant/v1/inq/commands/rfq.cancel,S1
@@ -93,6 +100,8 @@ TRD,acceptance.invalidate,仅人工,—（Python 未实现）,POST /api/brant/v1
 TRD,acceptance.mark_disputed,仅人工,—（Python 未实现）,POST /api/brant/v1/trd/commands/acceptance.mark_disputed,S3
 TRD,order.prepare,人工或 AI（按动作权限）,order.prepare,POST /api/brant/v1/trd/commands/order.prepare,S3
 TRD,order.prepare_partial,仅人工,—（Python 未实现）,POST /api/brant/v1/trd/commands/order.prepare_partial,S3
+TRD,order.opening.record,仅人工,—（Python 未实现）,POST /api/brant/v1/trd/commands/order.opening.record,S3
+TRD,order.opening.decide,仅人工,—（Python 未实现）,POST /api/brant/v1/trd/commands/order.opening.decide,S3
 TRD,order.review.request,人工或 AI（按动作权限）,order.review.request,POST /api/brant/v1/trd/commands/order.review.request,S3
 TRD,order.review.decide,仅人工,order.review.decide,POST /api/brant/v1/trd/commands/order.review.decide,S3
 TRD,order.activate,仅人工,order.activate,POST /api/brant/v1/trd/commands/order.activate,S3
@@ -135,6 +144,7 @@ PUR,purchase.commitment.disposition.decide,仅人工,—（Python 未实现）,P
 MFG,collaboration_plan.publish,人工或 AI（同一守卫）,—（Python 未实现）,POST /api/brant/v1/mfg/commands/collaboration_plan.publish,S6
 MFG,subcontract_order.issue,仅人工,—（Python 未实现）,POST /api/brant/v1/mfg/commands/subcontract_order.issue,S6
 MFG,operation.record_progress,人工或 AI（同一守卫）,—（Python 未实现）,POST /api/brant/v1/mfg/commands/operation.record_progress,S6
+MFG,material.handover,仅人工,—（Python 未实现）,POST /api/brant/v1/mfg/commands/material.handover,S6
 MFG,mfg.module.configure,仅人工,—（Python 未实现）,POST /api/brant/v1/mfg/commands/mfg.module.configure,S6
 QLT,inspection.record,人工或 AI（同一守卫）,—（Python 未实现）,POST /api/brant/v1/qlt/commands/inspection.record,S5
 QLT,disposition.decide,仅人工,—（Python 未实现）,POST /api/brant/v1/qlt/commands/disposition.decide,S5
@@ -164,6 +174,10 @@ FUL,insurance.record,人工或 AI（按动作权限）,—（Python 未实现）
 FUL,shipment_review.open,系统,—（Python 未实现）,POST /api/brant/v1/ful/commands/shipment_review.open,S5
 FUL,shipment_review.settle,仅人工,—（Python 未实现）,POST /api/brant/v1/ful/commands/shipment_review.settle,S5
 FUL,shipment_document.record_signed,仅人工,—（Python 未实现）,POST /api/brant/v1/ful/commands/shipment_document.record_signed,S5
+FUL,consolidation.plan,人工或 AI（同一守卫）,—（Python 未实现）,POST /api/brant/v1/ful/commands/consolidation.plan,S5
+FUL,consolidation.record_loaded,仅人工,—（Python 未实现）,POST /api/brant/v1/ful/commands/consolidation.record_loaded,S5
+FUL,consolidation.cancel,仅人工,—（Python 未实现）,POST /api/brant/v1/ful/commands/consolidation.cancel,S5
+FUL,consolidation.settle_review,仅人工,—（Python 未实现）,POST /api/brant/v1/ful/commands/consolidation.settle_review,S5
 STL,settlement.confirm,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/settlement.confirm,S5
 STL,fund.record,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/fund.record,S5
 STL,application.apply,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/application.apply,S5
@@ -192,6 +206,39 @@ STL,fund.reverse,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/comm
 STL,fund.verify_payer,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/fund.verify_payer,S5
 STL,payable_adjustment.request,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/payable_adjustment.request,S5
 STL,payable_adjustment.confirm,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/payable_adjustment.confirm,S5
+STL,gl_export.prepare,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/gl_export.prepare,S5
+STL,gl_export.discard,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/gl_export.discard,S5
+STL,gl_export.release,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/gl_export.release,S5
+STL,gl_export.record_posted,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/gl_export.record_posted,S5
+STL,credit_insurance.record_policy,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/credit_insurance.record_policy,S5
+STL,credit_insurance.end_policy,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/credit_insurance.end_policy,S5
+STL,credit_insurance.record_buyer_limit,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/credit_insurance.record_buyer_limit,S5
+STL,credit_insurance.end_buyer_limit,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/credit_insurance.end_buyer_limit,S5
+STL,insurance_declaration.open,系统,—（Python 未实现）,POST /api/brant/v1/stl/commands/insurance_declaration.open,S5
+STL,insurance_declaration.record,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/insurance_declaration.record,S5
+STL,insurance_declaration.correct,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/insurance_declaration.correct,S5
+STL,insurance_declaration.dismiss,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/insurance_declaration.dismiss,S5
+STL,fx_forward.record,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/fx_forward.record,S5
+STL,fx_forward.assign_orders,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/fx_forward.assign_orders,S5
+STL,fx_forward.close_out,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/fx_forward.close_out,S5
+STL,bank_statement.import,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/bank_statement.import,S5
+STL,bank_statement.match_line,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/bank_statement.match_line,S5
+STL,bank_statement.set_aside_line,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/bank_statement.set_aside_line,S5
+STL,bank_statement.reopen_line,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/bank_statement.reopen_line,S5
+STL,bank_statement.discard,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/bank_statement.discard,S5
+STL,letter_of_credit.record,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/letter_of_credit.record,S5
+STL,letter_of_credit.review,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/letter_of_credit.review,S5
+STL,letter_of_credit.request_amendment,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/letter_of_credit.request_amendment,S5
+STL,letter_of_credit.record_amendment,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/letter_of_credit.record_amendment,S5
+STL,letter_of_credit.accept,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/letter_of_credit.accept,S5
+STL,letter_of_credit.reject_amendment,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/letter_of_credit.reject_amendment,S5
+STL,letter_of_credit.close,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/letter_of_credit.close,S5
+STL,presentation.prepare,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/presentation.prepare,S5
+STL,presentation.present,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/presentation.present,S5
+STL,presentation.record_response,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/presentation.record_response,S5
+STL,presentation.resolve_discrepancy,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/presentation.resolve_discrepancy,S5
+STL,presentation.record_undertaking,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/presentation.record_undertaking,S5
+STL,presentation.cancel,仅人工,—（Python 未实现）,POST /api/brant/v1/stl/commands/presentation.cancel,S5
 CLM,claim.open,人工或 AI（同一守卫）,—（Python 未实现）,POST /api/brant/v1/clm/commands/claim.open,S6
 CLM,return.register,人工或 AI（同一守卫）,—（Python 未实现）,POST /api/brant/v1/clm/commands/return.register,S6
 CLM,remedy.decide,仅人工,—（Python 未实现）,POST /api/brant/v1/clm/commands/remedy.decide,S6
@@ -218,6 +265,22 @@ CNX,tax_refund_case.rebind_policy,仅人工,—（Python 未实现）,POST /api/
 CRM,lead.capture,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/crm/commands/lead.capture,S6
 CRM,opportunity.advance,人工或 AI（同一守卫）,—（Python 未实现）,POST /api/brant/v1/crm/commands/opportunity.advance,S6
 CRM,follow_up.record,人工或 AI（同一守卫）,—（Python 未实现）,POST /api/brant/v1/crm/commands/follow_up.record,S6
+ICO,counterpart.register,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/counterpart.register,S8
+ICO,counterpart.close,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/counterpart.close,S8
+ICO,internal_agreement.propose,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/internal_agreement.propose,S8
+ICO,internal_agreement.sign,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/internal_agreement.sign,S8
+ICO,internal_agreement.decline,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/internal_agreement.decline,S8
+ICO,internal_agreement.end,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/internal_agreement.end,S8
+ICO,internal_order.place,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/internal_order.place,S8
+ICO,internal_order.accept,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/internal_order.accept,S8
+ICO,internal_order.decline,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/internal_order.decline,S8
+ICO,internal_order.cancel,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/internal_order.cancel,S8
+ICO,internal_order.bind_order,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/internal_order.bind_order,S8
+ICO,internal_order.bind_commitments,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/internal_order.bind_commitments,S8
+ICO,internal_settlement.state,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/internal_settlement.state,S8
+ICO,internal_settlement.accept_difference,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/internal_settlement.accept_difference,S8
+ICO,channel_message.resend,仅人工,—（Python 未实现）,POST /api/brant/v1/ico/commands/channel_message.resend,S8
+ICO,binding.judge,系统,—（Python 未实现）,POST /api/brant/v1/ico/commands/binding.judge,S8
 TSK,task.create,人工或系统（不接受 AI）,—（Python 未实现）,POST /api/brant/v1/tsk/commands/task.create,S4
 TSK,task.scope,人工或系统（不接受 AI）,—（Python 未实现）,POST /api/brant/v1/tsk/commands/task.scope,S4
 TSK,task.take_control,仅人工,—（Python 未实现）,POST /api/brant/v1/tsk/commands/task.take_control,S4
@@ -232,6 +295,7 @@ TSK,task.pause,人工或系统（不接受 AI）,—（Python 未实现）,POST 
 TSK,task.close_unfulfilled,人工或系统（不接受 AI）,—（Python 未实现）,POST /api/brant/v1/tsk/commands/task.close_unfulfilled,S4
 TSK,task.fail,仅人工,—（Python 未实现）,POST /api/brant/v1/tsk/commands/task.fail,S4
 TSK,task.finish_stop,系统,—（Python 未实现）,POST /api/brant/v1/tsk/commands/task.finish_stop,S4
+TSK,task.raise_budget,仅人工,—（Python 未实现）,POST /api/brant/v1/tsk/commands/task.raise_budget,S4
 TSK,task.bind_object,系统,—（Python 未实现）,POST /api/brant/v1/tsk/commands/task.bind_object,S4
 TSK,action.record_attempt,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/tsk/commands/action.record_attempt,S4
 TSK,action.reconcile,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/tsk/commands/action.reconcile,S4
@@ -239,6 +303,8 @@ AI,ai.delegation.grant,仅人工,—（Python 未实现）,POST /api/brant/v1/ai
 AI,ai.delegation.revoke,仅人工,—（Python 未实现）,POST /api/brant/v1/ai/commands/ai.delegation.revoke,S4
 AI,ai.approval_grant.issue,仅人工,—（Python 未实现）,POST /api/brant/v1/ai/commands/ai.approval_grant.issue,S4
 AI,ai.approval_grant.revoke,仅人工,—（Python 未实现）,POST /api/brant/v1/ai/commands/ai.approval_grant.revoke,S4
+AI,ai.proposal.decline,仅人工,—（Python 未实现）,POST /api/brant/v1/ai/commands/ai.proposal.decline,S4
+AI,ai.model_call.correct,仅人工,—（Python 未实现）,POST /api/brant/v1/ai/commands/ai.model_call.correct,S4
 EXT,plugin.enable,仅人工,—（Python 未实现）,POST /api/brant/v1/ext/commands/plugin.enable,S7
 EXT,plugin.enter_readonly,仅人工,—（Python 未实现）,POST /api/brant/v1/ext/commands/plugin.enter_readonly,S7
 EXT,plugin.disable,仅人工,—（Python 未实现）,POST /api/brant/v1/ext/commands/plugin.disable,S7

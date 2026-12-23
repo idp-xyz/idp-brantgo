@@ -707,7 +707,7 @@
    "lackNumberIssue": [],
    "today": "已取号（随拉取请求 #32 在 main）：每一次 stock.issue 记一条只增不改的库存流水，一条流水一个号。业务引用就是单据自己的标识；公司内唯一、写入后不可改（brant_stk.stock_movement.number，种类 issue，迁移 stk/000002）；进程内读取 stkapi.MovementView.Number 与事件 stock_issued.v1 的 number。读取（随拉取请求 #34 在 main）：GET /stk/movements/{id} 与列表 GET /stk/movements 的 number，列表可以按 ?document_type= 与 ?number= 过滤；已发号码的业务引用（流水 ID）打开 GET /stk/movements/{业务引用}。一条流水只给看得见它所有人的人（ADR-BR-NUM-008）",
    "toBuild": "无（第 3 批）；STK 的 HTTP 读取随拉取请求 #34 在 main（ADR-BR-NUM-007）",
-   "note": "出运确认时 FUL 经 StockAvailability v1 写的出库流水与物料交接（委外发料）的流水不单独取号：前者以出运单号为准，后者随委外发料单再定；改动之前的流水没有号",
+   "note": "出运确认时 FUL 经 StockAvailability（S8 起第 2 版）写的出库流水与物料交接（委外发料）的流水不单独取号：前者以出运单号为准，后者随委外发料单再定；改动之前的流水没有号",
    "template": "GIN-{yyyy}{mm}-{seq:5}",
    "numberedBy": [
     "stock.issue"
@@ -827,7 +827,7 @@
   },
   {
    "what": "出运确认写的出库流水、物料交接的库存流水",
-   "why": "副作用记录，不单独取号：出运确认时 FUL 经 StockAvailability v1 在自己的事务里写的出库流水引用出运单与出运行（号在出运单上）；物料交接（material.handover）的转移、消耗、退回、报废流水引用那次交接，委外发料单的编号见“留到以后”。迁移 stk/000002 的守卫只让入库、出库、调增、调减四种流水带号"
+   "why": "副作用记录，不单独取号：出运确认时 FUL 经 StockAvailability（S8 起第 2 版）在自己的事务里写的出库流水引用出运单与出运行（号在出运单上）；物料交接（material.handover）的转移、消耗、退回、报废流水引用那次交接，委外发料单的编号见“留到以后”。迁移 stk/000002 的守卫只让入库、出库、调增、调减四种流水带号"
   },
   {
    "what": "期初余额（期初应收、应付、预收、预付）、冲销",

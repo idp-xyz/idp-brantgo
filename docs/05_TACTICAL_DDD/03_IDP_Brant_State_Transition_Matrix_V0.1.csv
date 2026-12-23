@@ -3,7 +3,7 @@ SM-PTY-PARTY,PTY,Party,Party,draft,party.confirm,confirmed,人工；来源可读
 SM-PTY-PARTY,PTY,Party,Party,confirmed,party.revise,draft,保留旧 confirmed 快照；旧引用须当前核实才可继续,human|ai
 SM-PTY-PARTY,PTY,Party,Party,confirmed,party.deactivate,inactive,影响后续新业务，历史可读,human
 SM-INQ-RFQ,INQ,CustomerRfq,CustomerRfq,draft,rfq.save_draft,draft,整稿替换；CAS,human|ai
-SM-INQ-RFQ,INQ,CustomerRfq,CustomerRfq,draft,rfq.confirm_scope,ready,人工；客户联系人、至少一行 SKU／正数量／单位及全部来源已核实；缺项为空,human
+SM-INQ-RFQ,INQ,CustomerRfq,CustomerRfq,draft,rfq.confirm_scope,ready,人工；客户联系人、至少一行 SKU／正数量／单位及全部来源已核实；缺项为空，或由确认人在本次确认中逐条按原文结清（settled_questions，保留在确认记录中）,human
 SM-INQ-RFQ,INQ,CustomerRfq,CustomerRfq,draft,rfq.cancel,cancelled,理由写审计,human
 SM-INQ-RFQ,INQ,CustomerRfq,CustomerRfq,ready,rfq.cancel,cancelled,理由写审计；保留行及来源,human
 SM-INQ-RFQ,INQ,CustomerRfq,CustomerRfq,ready,rfq.close,closed,理由写审计,human
@@ -39,6 +39,8 @@ SM-TRD-ACCEPTANCE,TRD,Acceptance,AcceptanceEffectivity,valid,acceptance.invalida
 SM-TRD-ACCEPTANCE,TRD,Acceptance,AcceptanceEffectivity,valid,acceptance.mark_disputed,disputed,同上；生效后建立争议处置,human
 SM-TRD-ACCEPTANCE,TRD,Acceptance,AcceptanceEffectivity,disputed,acceptance.invalidate,invalidated,人工；expected_effectivity_version；原因与新证据。争议承诺须先作废，其报价修订方可替代、撤回或取消（负责人决定 2026-11-11）,human
 SM-TRD-ORDER,TRD,SalesOrder,SalesOrder,draft,order.activate,active,合同已成立（Acceptance 有效，承诺到达早于报价到期）；同一订单快照的已批准、未撤销、未过期订单审批；订单准备后出现的上游风险已由该审批逐项确认；写提交证据。报价在合同成立后到期不阻断,human
+SM-TRD-ORDER,TRD,SalesOrder,SalesOrder,draft,order.opening.decide,active,期初订单（order.opening.record 录入）的批准：决定人不是录入人；快照、版本与待决审核一致；CAT、POL、PTY 引用在录入后的变化逐项确认；往来方筛查、贸易合规、信用占用（剩余部分有信用部分时）与服装样衣批准不可确认绕过；取号；写提交证据,human
+SM-TRD-ORDER,TRD,SalesOrder,SalesOrder,draft,order.opening.decide,cancelled,期初订单的拒绝：决定人不是录入人；理由。旧订单号随之释放，可用新的订单 ID 重新录入,human
 SM-TRD-ORDER,TRD,SalesOrder,SalesOrder,draft,order.cancel,cancelled,授权负责人与理由；名额保留,human
 SM-TRD-ORDER,TRD,SalesOrder,SalesOrder,draft,order.close_unfulfilled,closed_unfulfilled,授权负责人与理由（如接受被作废、客户撤回）；名额保留,human
 SM-TRD-ORDER,TRD,SalesOrder,SalesOrder,active,order.amendment.apply,active,已批准的订单变更，绑定当前订单修订（CAS）；数量不低于已确认出运量；生成新订单修订并发布影响事件,human
@@ -74,7 +76,7 @@ SM-TSK-TASK,TSK,BusinessTask,TaskLifecycle,verifying,task.wait,waiting_input,保
 SM-TSK-TASK,TSK,BusinessTask,TaskLifecycle,running,task.wait,waiting_approval,生成绑定具体内容的审批或审批凭证请求；禁止先做副作用,system
 SM-TSK-TASK,TSK,BusinessTask,TaskLifecycle,verifying,task.wait,waiting_approval,生成绑定具体内容的审批或审批凭证请求；禁止先做副作用,system
 SM-TSK-TASK,TSK,BusinessTask,TaskLifecycle,running,task.wait,waiting_external,保存来源关联、操作状态、期限及查询方式,system
-SM-TSK-TASK,TSK,BusinessTask,TaskLifecycle,waiting_input,task.resume,running,输入、审批或外部结果到达：去重、版本及内容仍适用；先重查上下文,system
+SM-TSK-TASK,TSK,BusinessTask,TaskLifecycle,waiting_input,task.resume,running,输入、审批或外部结果到达：去重、版本及内容仍适用；先重查上下文；人恢复时必须写明指示（reason，可同时指明已到达的来源），历史保留指示与操作人,human|system
 SM-TSK-TASK,TSK,BusinessTask,TaskLifecycle,waiting_approval,task.resume,running,输入、审批或外部结果到达：去重、版本及内容仍适用；先重查上下文,system
 SM-TSK-TASK,TSK,BusinessTask,TaskLifecycle,waiting_external,task.resume,running,输入、审批或外部结果到达：去重、版本及内容仍适用；先重查上下文,system
 SM-TSK-TASK,TSK,BusinessTask,TaskLifecycle,running,task.bind_object,running,本任务的动作已创建报价根；TRD object_control.bind 取得绑定，记录 TRD 返回的 control_epoch,system
@@ -170,7 +172,7 @@ SM-QLT-INSPECTION,QLT,Inspection,Inspection,recorded,inspection.record,supersede
 SM-QLT-INSPECTION,QLT,Inspection,Inspection,disposed,inspection.record,superseded,返工后复检,human|ai
 SM-QLT-RELEASE,QLT,QualityRelease,QualityRelease,granted,quality_release.revoke,revoked,授权人工与理由；锁定放行根后经 FUL ReleaseConsumption v1 读取已出运量，记录冻结量；重复撤回无变化（QLT-INV-002，S5R-D18）,human
 SM-QLT-RELEASE,QLT,QualityRelease,QualityRelease,granted,（有效期届满）,granted,派生判断：过期放行不再服务新出运,system
-SM-FUL-SHIPMENT,FUL,Shipment,Shipment,prepared,shipment.confirm,confirmed,本范围放行已授予且本事务重查全部守卫；累计不超订单行数量（FUL-INV-001、002、003）；许可证覆盖可来自出运本身或包含该行的出口批次的分配（S5R-D04）,human
+SM-FUL-SHIPMENT,FUL,Shipment,Shipment,prepared,shipment.confirm,confirmed,本范围放行已授予且本事务重查全部守卫；累计不超订单行数量（FUL-INV-001、002、003）；许可证覆盖可来自出运本身或包含该行的出口批次的分配（S5R-D04）；出运单在有效的拼柜装载单里时，装载单须已装柜且没有未结复核（FUL-INV-009，S7-05）,human
 SM-FUL-SHIPMENT,FUL,Shipment,Shipment,prepared,shipment.cancel,cancelled,未确认；理由必填,human|ai
 SM-FUL-SHIPMENT,FUL,Shipment,Shipment,prepared,packing.plan,prepared,装箱计划的版本记录，不改状态,human|ai
 SM-FUL-SHIPMENT,FUL,Shipment,Shipment,prepared,packing.record_actual,prepared,实际装箱的版本记录，不改状态,human|ai
@@ -187,6 +189,12 @@ SM-FUL-DOCUMENT,FUL,ShipmentDocumentSet,ShipmentDocument,issued,shipment_documen
 SM-FUL-DOCUMENT,FUL,ShipmentDocumentSet,ShipmentDocument,draft,shipment_document.prepare,superseded,新草稿版本取代,human|ai
 SM-FUL-SHIPMENT-REVIEW,FUL,OrderFulfilment,ShipmentReview,open,shipment_review.settle,settled,装箱、订舱、未签发单证与未消耗放行逐项处置（shipment_cancelled、replaced、reevaluated、no_action）与理由；已确认出运保留；不加改绑命令（S5R-D39）,human
 SM-FUL-SHIPMENT-REVIEW,FUL,OrderFulfilment,ShipmentReview,open,shipment_review.open,superseded,更晚的订单修订开启新复核；复核按（订单、订单修订、原因）唯一（S5R-D39）,system
+SM-FUL-CONSOLIDATION,FUL,ContainerConsolidation,ContainerConsolidation,planned,consolidation.plan,planned,重排：以新的成员、柜型与柜型规格整体取代，核对与首次编排相同（FUL-INV-008）,human|ai
+SM-FUL-CONSOLIDATION,FUL,ContainerConsolidation,ContainerConsolidation,planned,consolidation.record_loaded,loaded,每张成员出运单都有实际装箱，按实测不超净容积与限重，没有未结复核；柜号（ISO 6346 校验位）、封号、装柜时间与证据；逐张留下实测快照,human
+SM-FUL-CONSOLIDATION,FUL,ContainerConsolidation,ContainerConsolidation,planned,consolidation.cancel,cancelled,理由必填；放出全部成员，关闭未结复核,human
+SM-FUL-CONSOLIDATION,FUL,ContainerConsolidation,ContainerConsolidation,loaded,consolidation.cancel,cancelled,没有成员已确认出运；理由必填；放出全部成员，关闭未结复核,human
+SM-FUL-CONSOLIDATION-REVIEW,FUL,ContainerConsolidation,ConsolidationReview,open,consolidation.settle_review,settled,一次结清全部未结复核，附理由；replanned 须复核所指的出运单都已离开装载单；replanned 与 unaffected 都要求没有成员已取消或因订单变更失效；已有成员确认出运（柜子已开走）时，unaffected 不再受此限制，失效或取消的成员自身仍不能确认,human
+SM-FUL-CONSOLIDATION-REVIEW,FUL,ContainerConsolidation,ConsolidationReview,open,consolidation.cancel,closed,装载单取消时一并关闭,human
 SM-STL-SETTLEMENT,STL,SettlementStatement,SettlementStatement,confirmed,settlement.reverse,reversed,无有效核销；独立于确认人；恢复来源明细（STL-INV-009）,human
 SM-STL-CREDIT-NOTE,STL,SettlementStatement,CreditNote,requested,credit.confirm,confirmed,独立于申请人；绑定订单、结算单、类型、金额与依据（STL-INV-008）,human
 SM-STL-CREDIT-NOTE,STL,SettlementStatement,CreditNote,requested,credit.confirm,rejected,理由必填,human
@@ -207,6 +215,74 @@ SM-STL-ORDER-RESULT,STL,OrderResult,OrderResult,reviewed,order_result.close,sett
 SM-STL-ORDER-RESULT,STL,OrderResult,OrderResult,settled,order_result.reopen,open,关闭后补录费用或调整；理由与留痕（BT24）,human
 SM-STL-PAYMENT-PLAN-REVIEW,STL,OrderAccount,PaymentPlanReview,open,payment_plan_review.settle,settled,不再适配的阶段（stage_removed、stage_over_applied）与信用部分变化（credit_portion_changed）逐项处置（accepted、corrected）；仍适配的变化在账户中可见、不列为条目（S5R-D39）,human
 SM-STL-PAYMENT-PLAN-REVIEW,STL,OrderAccount,PaymentPlanReview,open,payment_plan_review.open,superseded,更晚的订单修订开启新复核；复核按（订单、订单修订）唯一,system
+SM-STL-GL-EXPORT,STL,GLExportBatch,GLExportBatch,prepared,gl_export.discard,discarded,附理由；没有有效批次的凭证冲销本批次的凭证；其事实回到待导出,human
+SM-STL-GL-EXPORT,STL,GLExportBatch,GLExportBatch,prepared,gl_export.release,released,独立于编制人；所冲销的凭证不在仍为 prepared 的其他批次里；生成并保存文件，此后不可作废,human
+SM-STL-GL-EXPORT,STL,GLExportBatch,GLExportBatch,released,gl_export.record_posted,released,登记部分凭证在总账中的凭证号与日期；已登记的不变，相同的再报是重放,human
+SM-STL-GL-EXPORT,STL,GLExportBatch,GLExportBatch,released,gl_export.record_posted,posted,每张凭证都有总账凭证号,human
+SM-STL-INSURANCE-POLICY,STL,CreditInsurancePolicy,CreditInsurancePolicy,not_yet_valid,（生效时刻已到）,in_force,按时间推出，不写入,system
+SM-STL-INSURANCE-POLICY,STL,CreditInsurancePolicy,CreditInsurancePolicy,in_force,credit_insurance.record_policy,in_force,新条款自登记时刻或以后某一时刻起取代现行条款，附理由；此前离开的货物不重新判定,human
+SM-STL-INSURANCE-POLICY,STL,CreditInsurancePolicy,CreditInsurancePolicy,in_force,credit_insurance.end_policy,ended,保险人终止，自通知写明的时刻起，附通知与理由,human
+SM-STL-INSURANCE-POLICY,STL,CreditInsurancePolicy,CreditInsurancePolicy,in_force,（有效期届满）,expired,按时间推出，不写入,system
+SM-STL-INSURANCE-POLICY,STL,CreditInsurancePolicy,CreditInsurancePolicy,expired,credit_insurance.record_policy,in_force,续期的条款,human
+SM-STL-INSURANCE-POLICY,STL,CreditInsurancePolicy,CreditInsurancePolicy,ended,credit_insurance.record_policy,in_force,保险人重新批准的条款,human
+SM-STL-INSURED-LIMIT,STL,InsuredBuyerLimit,InsuredBuyerLimit,not_yet_valid,（生效时刻已到）,in_force,按时间推出，不写入,system
+SM-STL-INSURED-LIMIT,STL,InsuredBuyerLimit,InsuredBuyerLimit,in_force,credit_insurance.record_buyer_limit,in_force,新条款自登记时刻或以后某一时刻起取代现行条款，附理由；此前离开的货物不重新判定；保单未终止、未到期,human
+SM-STL-INSURED-LIMIT,STL,InsuredBuyerLimit,InsuredBuyerLimit,in_force,credit_insurance.end_buyer_limit,ended,保险人终止，自通知写明的时刻起，附通知与理由,human
+SM-STL-INSURED-LIMIT,STL,InsuredBuyerLimit,InsuredBuyerLimit,in_force,（有效期届满）,expired,按时间推出，不写入,system
+SM-STL-INSURED-LIMIT,STL,InsuredBuyerLimit,InsuredBuyerLimit,expired,credit_insurance.record_buyer_limit,in_force,续期的条款,human
+SM-STL-INSURED-LIMIT,STL,InsuredBuyerLimit,InsuredBuyerLimit,ended,credit_insurance.record_buyer_limit,in_force,保险人重新批准的条款,human
+SM-STL-INSURANCE-DECLARATION,STL,InsuranceDeclaration,InsuranceDeclaration,open,（最后申报日已过）,overdue,按公司时区的日历日推出，不写入,system
+SM-STL-INSURANCE-DECLARATION,STL,InsuranceDeclaration,InsuranceDeclaration,open,insurance_declaration.record,declared,申报日期、申报号、金额与凭据,human
+SM-STL-INSURANCE-DECLARATION,STL,InsuranceDeclaration,InsuranceDeclaration,overdue,insurance_declaration.record,declared,同上；逾期仍可登记,human
+SM-STL-INSURANCE-DECLARATION,STL,InsuranceDeclaration,InsuranceDeclaration,declared,insurance_declaration.correct,declared,附理由的新版本,human
+SM-STL-INSURANCE-DECLARATION,STL,InsuranceDeclaration,InsuranceDeclaration,open,insurance_declaration.dismiss,dismissed,不需要申报：附理由与凭据，独立于登记该限额版本的人,human
+SM-STL-INSURANCE-DECLARATION,STL,InsuranceDeclaration,InsuranceDeclaration,overdue,insurance_declaration.dismiss,dismissed,同上,human
+SM-STL-FX-FORWARD,STL,FxForward,FxForward,pending,（交割窗口开始）,deliverable,按公司时区的日历日推出，不写入,system
+SM-STL-FX-FORWARD,STL,FxForward,FxForward,deliverable,fund.record,deliverable,交割一部分：汇率、币种与起息日合于合约，金额不超过剩余,human
+SM-STL-FX-FORWARD,STL,FxForward,FxForward,deliverable,fund.record,delivered,交割剩余的全部,human
+SM-STL-FX-FORWARD,STL,FxForward,FxForward,deliverable,（交割窗口结束）,lapsed,仍有剩余；按时间推出，不写入,system
+SM-STL-FX-FORWARD,STL,FxForward,FxForward,pending,fx_forward.close_out,closed_out,剩余的全部与银行平仓；独立于登记人,human
+SM-STL-FX-FORWARD,STL,FxForward,FxForward,deliverable,fx_forward.close_out,closed_out,同上,human
+SM-STL-FX-FORWARD,STL,FxForward,FxForward,lapsed,fx_forward.close_out,closed_out,同上,human
+SM-STL-FX-FORWARD,STL,FxForward,FxForward,delivered,fund.reverse,deliverable,冲销的交割还给合约；窗口已过时为 lapsed,human
+SM-STL-BANK-STATEMENT,STL,BankStatement,BankStatement,open,bank_statement.import,open,导入即未处理完；没有行的对账单一导入就是 done。open 与 done 由各行推出，不写入,human
+SM-STL-BANK-STATEMENT,STL,BankStatement,BankStatement,open,bank_statement.match_line,done,最后一个未处理的行与资金记录对应,human
+SM-STL-BANK-STATEMENT,STL,BankStatement,BankStatement,open,bank_statement.set_aside_line,done,最后一个未处理的行注明不登记,human
+SM-STL-BANK-STATEMENT,STL,BankStatement,BankStatement,open,fund.record,done,由最后一个未处理的行登记资金记录,human
+SM-STL-BANK-STATEMENT,STL,BankStatement,BankStatement,done,bank_statement.reopen_line,open,一行重新未处理，附理由,human
+SM-STL-BANK-STATEMENT,STL,BankStatement,BankStatement,done,fund.reverse,open,与一行对应的资金记录被冲销,human
+SM-STL-BANK-STATEMENT,STL,BankStatement,BankStatement,open,bank_statement.discard,discarded,没有一行已对应或已注明；附理由；文件与各行可以再次导入,human
+SM-STL-BANK-STATEMENT,STL,BankStatement,BankStatement,done,bank_statement.discard,discarded,没有行的对账单,human
+SM-STL-BANK-LINE,STL,BankStatement,StatementLine,open,bank_statement.match_line,matched,一笔或几笔资金记录：同一账户、方向与币种，金额之和正好等于这一行；每笔资金记录只属于一行，结汇在两个账户上各有一行,human
+SM-STL-BANK-LINE,STL,BankStatement,StatementLine,open,fund.record,matched,资金记录由这一行登记：金额、起息日与银行流水号是这一行的,human
+SM-STL-BANK-LINE,STL,BankStatement,StatementLine,open,bank_statement.set_aside_line,set_aside,缘由（bank_charge、interest、own_transfer、other）与说明,human
+SM-STL-BANK-LINE,STL,BankStatement,StatementLine,matched,bank_statement.reopen_line,open,附理由；资金记录不变,human
+SM-STL-BANK-LINE,STL,BankStatement,StatementLine,set_aside,bank_statement.reopen_line,open,附理由,human
+SM-STL-BANK-LINE,STL,BankStatement,StatementLine,matched,fund.reverse,open,所对应的一笔资金记录被冲销：整个对应解除,human
+SM-STL-BANK-LINE,STL,BankStatement,StatementLine,open,bank_statement.discard,discarded,随对账单作废,human
+SM-STL-LETTER-OF-CREDIT,STL,LetterOfCredit,LetterOfCredit,received,letter_of_credit.record,received,接受之前可以重新登记通知行来的条款；同一开证行的同一证号只登记一次,human
+SM-STL-LETTER-OF-CREDIT,STL,LetterOfCredit,LetterOfCredit,received,letter_of_credit.review,received,与所覆盖订单的当前修订比较，差异成为发现；不再成立的发现自动清除,human
+SM-STL-LETTER-OF-CREDIT,STL,LetterOfCredit,LetterOfCredit,received,letter_of_credit.request_amendment,received,引用未解决的发现与发给客户的文字,human
+SM-STL-LETTER-OF-CREDIT,STL,LetterOfCredit,LetterOfCredit,received,letter_of_credit.record_amendment,received,改证的完整条款；证号、开证行与币种不变,human
+SM-STL-LETTER-OF-CREDIT,STL,LetterOfCredit,LetterOfCredit,received,letter_of_credit.reject_amendment,received,拒绝待接受的改证，前一份条款重新待接受,human
+SM-STL-LETTER-OF-CREDIT,STL,LetterOfCredit,LetterOfCredit,received,letter_of_credit.accept,accepted,不是该修订的登记人；审证仍然成立；没有未改证也未放弃的 must_amend 发现,human
+SM-STL-LETTER-OF-CREDIT,STL,LetterOfCredit,LetterOfCredit,accepted,letter_of_credit.review,accepted,没有待接受的改证时，把已接受的条款与订单现在的修订比较；不影响已接受,human
+SM-STL-LETTER-OF-CREDIT,STL,LetterOfCredit,LetterOfCredit,accepted,letter_of_credit.request_amendment,accepted,引用未解决的发现与发给客户的文字,human
+SM-STL-LETTER-OF-CREDIT,STL,LetterOfCredit,LetterOfCredit,accepted,letter_of_credit.record_amendment,accepted,改证在接受之前，已接受的条款继续有效,human
+SM-STL-LETTER-OF-CREDIT,STL,LetterOfCredit,LetterOfCredit,accepted,letter_of_credit.accept,accepted,接受改证：新条款取代原条款，条件同上；没有已编制、未交单的交单,human
+SM-STL-LETTER-OF-CREDIT,STL,LetterOfCredit,LetterOfCredit,accepted,letter_of_credit.reject_amendment,accepted,拒绝改证，已接受的条款不变,human
+SM-STL-LETTER-OF-CREDIT,STL,LetterOfCredit,LetterOfCredit,received,letter_of_credit.close,closed,到期（有效期已过）或注销（附协议证据）；写明理由,human
+SM-STL-LETTER-OF-CREDIT,STL,LetterOfCredit,LetterOfCredit,accepted,letter_of_credit.close,closed,用完（有过支取）、到期或注销；没有银行尚未最终答复的交单；写下未支取的金额,human
+SM-STL-PRESENTATION,STL,Presentation,Presentation,prepared,presentation.resolve_discrepancy,prepared,更正的单据、银行或申请人接受（附证据），或由编制人以外的人判定不是不符点,human
+SM-STL-PRESENTATION,STL,Presentation,Presentation,prepared,presentation.present,presented,没有未解决的不符点；晚于最后交单日的开出 presented_late,human
+SM-STL-PRESENTATION,STL,Presentation,Presentation,presented,presentation.record_response,presented,银行的答复：相符，或带其所列的不符点；可以多次,human
+SM-STL-PRESENTATION,STL,Presentation,Presentation,presented,presentation.resolve_discrepancy,presented,银行提出的不符点只能更正，或由银行、申请人接受；更正不早于交单日、不晚于最后交单日,human
+SM-STL-PRESENTATION,STL,Presentation,Presentation,presented,presentation.record_undertaking,honoured,即期付款、议付或付款交单已付款；没有未解决的不符点,human
+SM-STL-PRESENTATION,STL,Presentation,Presentation,presented,presentation.record_undertaking,accepted,汇票已承兑，写明到期日；没有未解决的不符点,human
+SM-STL-PRESENTATION,STL,Presentation,Presentation,presented,presentation.record_undertaking,deferred,延期付款承诺，写明到期日；没有未解决的不符点,human
+SM-STL-PRESENTATION,STL,Presentation,Presentation,presented,presentation.record_undertaking,refused,拒付，写明理由；支取的金额退回信用证,human
+SM-STL-PRESENTATION,STL,Presentation,Presentation,prepared,presentation.cancel,cancelled,写明理由；支取的金额退回信用证,human
+SM-STL-PRESENTATION,STL,Presentation,Presentation,presented,presentation.cancel,cancelled,银行最终答复之前撤回；写明理由；支取的金额退回信用证,human
 SM-CNX-DECLARATION,CNX,DeclarationCase,DeclarationCase,draft,declaration_case.confirm,confirmed,申报档案已核实，映射有专业依据（CNX-INV-006）,human
 SM-CNX-DECLARATION,CNX,DeclarationCase,DeclarationCase,confirmed,declaration_case.record_submission,submitted,人工提交声明与操作引用,human
 SM-CNX-DECLARATION,CNX,DeclarationCase,DeclarationCase,submitted,declaration_case.record_receipt,unknown,超时或结果不明；先查证（CNX-INV-003）,human
@@ -246,6 +322,11 @@ SM-CNX-TAXCASE,CNX,TaxRefundCase,TaxRefundCase,received,tax_refund_case.record_r
 SM-CAT-DECLARATION,CAT,DeclarationProfile,DeclarationProfileRevision,draft,declaration_profile.verify,verified,授权专业人工，独立于最后编辑人（CAT-INV-002）,human
 SM-CAT-DECLARATION,CAT,DeclarationProfile,DeclarationProfileRevision,verified,declaration_profile.verify,superseded,核实更新修订时取代，历史申报快照不变,human
 SM-CAT-DECLARATION,CAT,DeclarationProfile,DeclarationProfileRevision,draft,declaration_profile.discard_draft,discarded,编辑人或授权专业人工丢弃草稿；已核实修订不撤回，只由更正修订取代（S5R-D47）,human
+SM-CAT-ITEM,CAT,Item,Item,draft,item.save_draft,draft,CAS；整份保存草稿修订,human|ai
+SM-CAT-ITEM,CAT,Item,Item,draft,item.confirm,confirmed,每个格子的 SKU 为当前已确认的规格修订；证据可读（CAT-INV-003）,human
+SM-CAT-ITEM,CAT,Item,Item,confirmed,item.save_draft,draft,开出下一修订的草稿；已确认修订继续有效，直到草稿确认,human|ai
+SM-CAT-ITEM,CAT,Item,Item,draft,item.retire,retired,可确认款式的人；理由与证据；草稿不再能确认，此前已确认的修订保留（CAT-INV-005）,human
+SM-CAT-ITEM,CAT,Item,Item,confirmed,item.retire,retired,可确认款式的人；理由与证据；已冻结或在途的单据保留原绑定（CAT-INV-005）,human
 SM-STK-RESERVATION,STK,Reservation,Reservation,active,reservation.place,active,幂等占位；可用量扣减后仍不小于零，否则 STOCK_INSUFFICIENT；占用与可用量不重复计入（STK-INV-001）,human|ai
 SM-STK-RESERVATION,STK,Reservation,Reservation,active,reservation.release,released,释放不是出库；已消耗的占用不能释放（STOCK_RESERVATION_CONFLICT）,human|ai
 SM-STK-RESERVATION,STK,Reservation,Reservation,active,（FUL StockAvailability v1 消耗）,consumed,仅 shipment.confirm 的 stock 路线消耗匹配的有效占用；supplier_direct 不消耗（S6-D02）,system
@@ -281,3 +362,76 @@ SM-CRM-OPPORTUNITY,CRM,Opportunity,Opportunity,negotiation,follow_up.record,nego
 SM-CRM-OPPORTUNITY,CRM,Opportunity,Opportunity,won,follow_up.record,won,赢单后的跟进仍不是 BusinessTask,human|ai
 SM-CRM-OPPORTUNITY,CRM,Opportunity,Opportunity,lost,follow_up.record,lost,跟进不改变终态,human|ai
 SM-CRM-OPPORTUNITY,CRM,Opportunity,Opportunity,abandoned,follow_up.record,abandoned,跟进不改变终态,human|ai
+SM-EVD-MAIL-MESSAGE,EVD,MailMessage,MailMessage,unfiled,mail.receive,unfiled,发件地址不对应任何已核实客户的联系人，或对应多个客户：由人员归档,system
+SM-EVD-MAIL-MESSAGE,EVD,MailMessage,MailMessage,unfiled,mail.receive,filed,发件地址恰好对应一个已核实客户的联系人；或是对我方某封邮件的退信报告（EVD-INV-002）,system
+SM-EVD-MAIL-MESSAGE,EVD,MailMessage,MailMessage,unfiled,mail.file,filed,仅人工；客户与单据须为归档人看得到的，否则 REFERENCE_INVALID,human
+SM-EVD-MAIL-MESSAGE,EVD,MailMessage,MailMessage,filed,mail.file,filed,仅人工；写明新的归档去向，原归档保留在历史中,human
+SM-EVD-MAIL-MESSAGE,EVD,MailMessage,MailMessage,dismissed,mail.file,filed,仅人工；撤回“与业务无关”的判断,human
+SM-EVD-MAIL-MESSAGE,EVD,MailMessage,MailMessage,unfiled,mail.dismiss,dismissed,仅人工，写明理由,human
+SM-EVD-MAIL-MESSAGE,EVD,MailMessage,MailMessage,filed,mail.dismiss,dismissed,仅人工，写明理由；负责人不变,human
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,prepared,mail.send,released,仅人工；放行绑定内容哈希，所附正式文档须在效，否则 DOCUMENT_NOT_IN_FORCE（EVD-INV-003）,human
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,not_sent,mail.send,released,仅人工；新的一次发送与新的 operation_id，Message-ID 不变,human
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,refused,mail.send,released,仅人工；新的一次发送与新的 operation_id，Message-ID 不变,human
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,released,mail.begin_sending,sending,连接服务器之前提交；同一 operation_id 只交给一个工作进程,system
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,released,mail.begin_sending,not_sent,寄出前再核对：所附正式文档已失效时不寄出并记原因,system
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,sending,mail.settle_sending,sent,服务器为全部收件人接收,system
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,sending,mail.settle_sending,refused,服务器以 5xx 拒绝邮件或某一收件人；没有人收到,system
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,sending,mail.settle_sending,not_sent,正文结束之前断开，或服务器答 4xx,system
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,sending,mail.settle_sending,unknown,正文已发完而没有答复；或工作进程中断超过 15 分钟,system
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,unknown,mail.settle_sending,sent,工作进程的结果晚到，且人员尚未对账,system
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,unknown,mail.settle_sending,refused,工作进程的结果晚到，且人员尚未对账,system
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,unknown,mail.settle_sending,not_sent,工作进程的结果晚到，且人员尚未对账,system
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,unknown,mail.record_copy,unknown,在“已发送”邮箱找到同一 Message-ID 的副本：只是对账依据,system
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,unknown,mail.reconcile,sent,仅人工，写明依据：服务器已接收,human
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,unknown,mail.reconcile,not_sent,仅人工，写明依据；已有副本或退信报告时答 INVALID_STATE,human
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,prepared,mail.cancel,cancelled,仅人工，写明理由,human
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,released,mail.cancel,cancelled,仅人工；工作进程尚未开始发送,human
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,not_sent,mail.cancel,cancelled,仅人工，写明理由,human
+SM-EVD-OUTGOING-MAIL,EVD,OutgoingMail,OutgoingMail,refused,mail.cancel,cancelled,仅人工，写明理由,human
+SM-ICO-COUNTERPART,ICO,Counterpart,Counterpart,open,counterpart.register,open,仅人工：换代表主体或方向；只影响此后绑定的单据,human
+SM-ICO-COUNTERPART,ICO,Counterpart,Counterpart,open,counterpart.close,closed,仅人工，写明理由；进行中的内部订单保持原状，两个方向都不再搬运,human
+SM-ICO-COUNTERPART,ICO,Counterpart,Counterpart,closed,counterpart.register,open,仅人工：重新开放；此前被拒绝或封存的消息再次送出,human
+SM-ICO-MESSAGE,ICO,Counterpart,OutgoingMessage,sealed,channel.settle,delivered,对手公司以同一标识与同一哈希收下（channel.receive）,system
+SM-ICO-MESSAGE,ICO,Counterpart,OutgoingMessage,sealed,channel.settle,refused,对手公司拒绝：没有开放的登记、哈希不符、不是给它的、不接上一条；记下代码与理由,system
+SM-ICO-MESSAGE,ICO,Counterpart,OutgoingMessage,refused,channel_message.resend,refused,仅人工：再次送出，结果由 channel.settle 记下,human
+SM-ICO-MESSAGE,ICO,Counterpart,OutgoingMessage,refused,channel.settle,delivered,再次送出后被收下,system
+SM-ICO-MESSAGE,ICO,Counterpart,OutgoingMessage,refused,channel.settle,refused,再次送出仍被拒绝,system
+SM-ICO-AGREEMENT,ICO,InternalAgreement,InternalAgreement,proposed,internal_agreement.sign,proposed,仅人工：第一家公司签署；签署人不是提出人,human
+SM-ICO-AGREEMENT,ICO,InternalAgreement,InternalAgreement,proposed,internal_agreement.sign,signed,仅人工：第二家公司签署同一哈希；两位签署人不同；本公司没有签过方向、货物与期间重叠的另一份协议,human
+SM-ICO-AGREEMENT,ICO,InternalAgreement,InternalAgreement,proposed,internal_agreement.decline,declined,仅人工，写明理由；本公司没有签过这一版本,human
+SM-ICO-AGREEMENT,ICO,InternalAgreement,InternalAgreement,declined,internal_agreement.propose,proposed,仅人工：首次提出的公司提出下一版本,human
+SM-ICO-AGREEMENT,ICO,InternalAgreement,InternalAgreement,signed,internal_agreement.propose,signed,仅人工：下一版本等待签署；现行版本仍有效,human
+SM-ICO-AGREEMENT,ICO,InternalAgreement,InternalAgreement,signed,internal_agreement.sign,signed,仅人工：下一版本自它的 valid_from 起取代,human
+SM-ICO-AGREEMENT,ICO,InternalAgreement,InternalAgreement,signed,internal_agreement.decline,signed,仅人工：下一版本不生效,human
+SM-ICO-AGREEMENT,ICO,InternalAgreement,InternalAgreement,signed,internal_agreement.end,ended,仅人工：任一公司，至少提前协议的通知天数,human
+SM-ICO-AGREEMENT,ICO,InternalAgreement,InternalAgreement,ended,internal_agreement.end,ended,仅人工：另一家公司也给出通知；较早的终止日有效,human
+SM-ICO-INTERNAL-ORDER,ICO,InternalOrder,InternalOrder,placed,internal_order.place,placed,仅人工，买方：下一版本,human
+SM-ICO-INTERNAL-ORDER,ICO,InternalOrder,InternalOrder,placed,internal_order.accept,accepted,仅人工，卖方：最新版本；接受人不是下单人；不低于已出运量,human
+SM-ICO-INTERNAL-ORDER,ICO,InternalOrder,InternalOrder,placed,internal_order.decline,declined,仅人工，卖方，写明理由,human
+SM-ICO-INTERNAL-ORDER,ICO,InternalOrder,InternalOrder,declined,internal_order.place,placed,仅人工，买方：下一版本,human
+SM-ICO-INTERNAL-ORDER,ICO,InternalOrder,InternalOrder,accepted,internal_order.place,accepted,仅人工，买方：下一版本等待答复；已接受的版本仍有效；不低于已交付量,human
+SM-ICO-INTERNAL-ORDER,ICO,InternalOrder,InternalOrder,accepted,internal_order.accept,accepted,仅人工，卖方：下一版本取代；两边的绑定再判定,human
+SM-ICO-INTERNAL-ORDER,ICO,InternalOrder,InternalOrder,accepted,internal_order.decline,accepted,仅人工，卖方：下一版本（含取消）不生效,human
+SM-ICO-INTERNAL-ORDER,ICO,InternalOrder,InternalOrder,accepted,internal_order.cancel,accepted,仅人工：买方提出取消版本，或卖方请求取消；没有出运或交付,human
+SM-ICO-INTERNAL-ORDER,ICO,InternalOrder,InternalOrder,placed,internal_order.cancel,placed,仅人工：同上,human
+SM-ICO-INTERNAL-ORDER,ICO,InternalOrder,InternalOrder,placed,internal_order.accept,cancelled,仅人工，卖方：接受取消版本；没有出运,human
+SM-ICO-INTERNAL-ORDER,ICO,InternalOrder,InternalOrder,accepted,internal_order.accept,cancelled,仅人工，卖方：接受取消版本；没有出运,human
+SM-ICO-INTERNAL-ORDER,ICO,InternalOrder,InternalOrder,placed,internal_order.cancel,cancelled,仅人工，买方：卖方已请求取消，且请求人是另一人,human
+SM-ICO-INTERNAL-ORDER,ICO,InternalOrder,InternalOrder,accepted,internal_order.cancel,cancelled,仅人工，买方：卖方已请求取消，且请求人是另一人,human
+SM-ICO-BINDING,ICO,InternalOrder,Binding,bound,internal_order.bind_order,bound,仅人工，卖方：外销订单逐行到分与内部订单相同,human
+SM-ICO-BINDING,ICO,InternalOrder,Binding,bound,internal_order.bind_commitments,bound,仅人工，买方：采购承诺逐行到分与内部订单相同,human
+SM-ICO-BINDING,ICO,InternalOrder,Binding,bound,binding.judge,deviating,绑定的单据或买方的外销订单变更后不再相同；列出每处差异与两个数字,system
+SM-ICO-BINDING,ICO,InternalOrder,Binding,deviating,binding.judge,bound,单据改回后再次相同,system
+SM-ICO-BINDING,ICO,InternalOrder,Binding,deviating,binding.judge,deviating,差异有变,system
+SM-ICO-BINDING,ICO,InternalOrder,Binding,deviating,internal_order.accept,bound,仅人工，卖方：新版本与单据相同,human
+SM-ICO-BINDING,ICO,InternalOrder,Binding,bound,internal_order.accept,deviating,仅人工，卖方：新版本生效，单据还没有跟上,human
+SM-ICO-BINDING,ICO,InternalOrder,Binding,deviating,internal_order.bind_order,bound,仅人工，卖方：改绑相同的外销订单,human
+SM-ICO-BINDING,ICO,InternalOrder,Binding,deviating,internal_order.bind_commitments,bound,仅人工，买方：改绑相同的采购承诺,human
+SM-ICO-SETTLEMENT,ICO,InternalSettlement,InternalSettlement,awaiting,internal_settlement.state,awaiting,仅人工：第一家公司陈述,human
+SM-ICO-SETTLEMENT,ICO,InternalSettlement,InternalSettlement,awaiting,internal_settlement.state,matched,仅人工：两份陈述按单据、数量与金额逐分相同,human
+SM-ICO-SETTLEMENT,ICO,InternalSettlement,InternalSettlement,awaiting,internal_settlement.state,differing,仅人工：两份陈述有差异，逐项列出,human
+SM-ICO-SETTLEMENT,ICO,InternalSettlement,InternalSettlement,matched,internal_settlement.state,matched,仅人工：新的陈述仍相同,human
+SM-ICO-SETTLEMENT,ICO,InternalSettlement,InternalSettlement,matched,internal_settlement.state,differing,仅人工：新的陈述有差异,human
+SM-ICO-SETTLEMENT,ICO,InternalSettlement,InternalSettlement,differing,internal_settlement.state,matched,仅人工：新的陈述相同,human
+SM-ICO-SETTLEMENT,ICO,InternalSettlement,InternalSettlement,differing,internal_settlement.state,differing,仅人工：新的陈述仍有差异,human
+SM-ICO-SETTLEMENT,ICO,InternalSettlement,InternalSettlement,differing,internal_settlement.accept_difference,differing,仅人工：一家公司的一人接受一项差异至某日；不改任何数字，两家公司的两个人都接受才算双方接受,human

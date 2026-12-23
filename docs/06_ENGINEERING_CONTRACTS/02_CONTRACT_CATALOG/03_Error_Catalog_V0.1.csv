@@ -3,12 +3,12 @@ UNSUPPORTED_CONTRACT,契约与传输,400,否,ALL,契约版本或命令未登记
 SCHEMA_INVALID,契约与传输,422,否,ALL,结构、类型或精度不合法；档案 V1.28（拉取请求 #37）起每个列表读取对不能解析的查询串（在 /）与年份不在 1—9999 之间的游标（在 /after）也答这个码；档案 V1.32（本机分支 ui/ui-reads-c）起 CNX 的许可证、采购发票、退税案与期初退税材料四条列表也检查查询（以前什么查询都被忽略）：未知、重复或空的参数与 1—200 之外的 limit 在传输层答这个码、不记审计，CNX 拒绝的过滤值与 after 在它的成员上答这个码并记入审计
 REQUEST_TOO_LARGE,契约与传输,413,否,ALL,超过 1 MiB 等入口限制
 INVALID_KNOWN_VALUE,契约与传输,422,否,ALL,已提供但非法的已知值；处置量超过已核实交付减已确认出运时 PUR 答此码（R14）
-CALCULATION_LIMIT_EXCEEDED,契约与传输,422,否,SUP／CST／TRD／PUR,输入或运算超过资源预算
+CALCULATION_LIMIT_EXCEEDED,契约与传输,422,否,SUP／CST／TRD／PUR／ICO,输入或运算超过资源预算
 PERMISSION_DENIED,授权,403,否,ALL,无权或 AI 执行人工命令；不泄露存在性。自 S7-12 第 2 批起，按单据类型取号的命令（rfq.confirm_scope、order.activate、order.amendment.apply、supplier_rfq.save_draft、supplier_rfq.record_issued、purchase.commitment.change.apply、supplier_delivery.verify、subcontract_order.issue，第 3 批的 inspection.record、shipment.prepare、declaration_case.confirm、stock.receive、stock.issue、stock.adjust、claim.open，第 4 批（随 #33 在 main）的 settlement.confirm、fund.record、credit.confirm、charge.confirm、payable_adjustment.confirm）与 order.document.generate 的执行人没有 number.issue 时，在指向单据的成员（/args/id、/args/order_id、/args/amendment_id、/args/change_id、/args/delivery_id、/args/subcontract_id、/args/inspection_id、/args/shipment_id、/args/declaration_id、/args/movement_id、/args/claim_id、/args/statement_id、/args/fund_record_id、/args/credit_note_id、/args/charge_id、/args/adjustment_id）上答它，理由写明还需要 number.issue；此前第 1 批的命令在 / 上答它。以命名序列取号的 quote.activate、quote.replace、purchase.commitment.issue、shipment_document.prepare 仍在 / 上答
 NOT_FOUND,授权,404,否,ALL,作用域内不存在；看不见的对象与不存在的对象答得一样。S7-12 的后续（拉取请求 #34）起：MFG、STK、CLM 的读取对看不见的委外加工单、协作计划、库存流水、结存与索赔答 NOT_FOUND，与不存在的相同；索赔的按 ID 读取与 STL 引用索赔的命令（CreditRequest v1）对两者都答在 /claim_id（此前看不见的答在 /args/claim_id）；CLM 自己的命令对两者仍都答在 /args/claim_id；档案 V1.28（拉取请求 #37）起 inspection.get 与 quality_release.get 先判定看不看得见：调用者看不见的检验与放行答 NOT_FOUND，不论受检对象的所有人或 EVD 怎样回答；档案 V1.30（拉取请求 #39）起 GET /stl/orders/{id}/settlement 对读不到订单账户的人答 NOT_FOUND（与没有账户的订单一样），GET /stl/payable_adjustments/{id} 对不存在、对账单看不见与申请人看不见的调整都答同样的 NOT_FOUND；档案 V1.32（本机分支 ui/ui-reads-d）起 GET /stl/credit_limit_requests/{id} 对不存在与申请人在调用者数据范围之外的额度申请答同样的 NOT_FOUND（在 /id），契约不再给 CNX 的许可证、采购发票、退税案与期初退税材料四条列表写 404（列表答空页）
 VERSION_CONFLICT,并发与幂等,409,刷新后重试,ALL,CAS 过期；plugin.disable 读取在途情况时所见的排空行版本在事务内已变（重发 plugin.disable，S7-04）
 IDEMPOTENCY_PAYLOAD_CONFLICT,并发与幂等,409,否,ALL,同键异参
-BUSINESS_KEY_CONFLICT,并发与幂等,409,否,POL／CAT／INQ／SUP／TRD／PUR／MFG／QLT／FUL／STK／STL／CNX／CLM／TSK／reference,业务键冲突；自 S7-10 起在 POL 也指：发布的 number_sequence 的号码可能与本公司另一份规则的号码相同（/args/data/template 或 /args/data/prefix），以及一次发号连续跳过的已占用号码超过上限（/args/sequence）；自 S7-12 第 1 批起还指：发布某一单据类型的第二条编号规则（/args/data/document_type，理由写出占着的规则；ADR-BR-NUM-006），以及按单据类型取号时公司有两条以上在用的规则（这条规则之前就有的公司；number.issue 在 /args/document_type，rfq.confirm_scope、order.activate、order.amendment.apply 在各自指向单据的成员 /args/id、/args/order_id、/args/amendment_id；第 2 批的 supplier_rfq.save_draft、supplier_rfq.record_issued 在 /args/id，purchase.commitment.change.apply 在 /args/change_id，supplier_delivery.verify 在 /args/delivery_id，subcontract_order.issue 在 /args/subcontract_id；第 3 批的 inspection.record 在 /args/inspection_id，shipment.prepare 在 /args/shipment_id，declaration_case.confirm 在 /args/declaration_id，stock.receive、stock.issue、stock.adjust 在 /args/movement_id，claim.open 在 /args/claim_id；第 4 批（随 #33 在 main）的 settlement.confirm 在 /args/statement_id，fund.record 在 /args/fund_record_id，credit.confirm 在 /args/credit_note_id，charge.confirm 在 /args/charge_id，payable_adjustment.confirm 在 /args/adjustment_id）。在同一成员上它也可能是“这个标识已经属于另一个请求”（例如重复点击）；页面只显示理由，不链接到编号规则
+BUSINESS_KEY_CONFLICT,并发与幂等,409,否,POL／CAT／INQ／SUP／TRD／PUR／MFG／QLT／FUL／STK／STL／CNX／CLM／ICO／TSK／reference,业务键冲突；自 S7-10 起在 POL 也指：发布的 number_sequence 的号码可能与本公司另一份规则的号码相同（/args/data/template 或 /args/data/prefix），以及一次发号连续跳过的已占用号码超过上限（/args/sequence）；自 S7-12 第 1 批起还指：发布某一单据类型的第二条编号规则（/args/data/document_type，理由写出占着的规则；ADR-BR-NUM-006），以及按单据类型取号时公司有两条以上在用的规则（这条规则之前就有的公司；number.issue 在 /args/document_type，rfq.confirm_scope、order.activate、order.amendment.apply 在各自指向单据的成员 /args/id、/args/order_id、/args/amendment_id；第 2 批的 supplier_rfq.save_draft、supplier_rfq.record_issued 在 /args/id，purchase.commitment.change.apply 在 /args/change_id，supplier_delivery.verify 在 /args/delivery_id，subcontract_order.issue 在 /args/subcontract_id；第 3 批的 inspection.record 在 /args/inspection_id，shipment.prepare 在 /args/shipment_id，declaration_case.confirm 在 /args/declaration_id，stock.receive、stock.issue、stock.adjust 在 /args/movement_id，claim.open 在 /args/claim_id；第 4 批（随 #33 在 main）的 settlement.confirm 在 /args/statement_id，fund.record 在 /args/fund_record_id，credit.confirm 在 /args/credit_note_id，charge.confirm 在 /args/charge_id，payable_adjustment.confirm 在 /args/adjustment_id）。在同一成员上它也可能是“这个标识已经属于另一个请求”（例如重复点击）；页面只显示理由，不链接到编号规则；ICO：所绑的外销订单或采购承诺已属于另一张内部订单（S8-02）
 OBJECT_CONTROL_CONFLICT,并发与幂等,409,否,TRD／PUR,根已被其他任务绑定或缺少当前控制上下文
 CONTROL_EPOCH_STALE,并发与幂等,409,否,TRD／TSK,旧控制代次提交（TRD 与 TSK 返回）
 CONVERSION_SLOT_CONFLICT,并发与幂等,409,否,TRD,同根 full_v1 已被占用
@@ -38,10 +38,10 @@ CONTACT_REFERENCE_MISSING,引用,422,否,TRD,缺少联系人引用
 DEPENDENCY_NOT_SUPPORTED,引用,422,否,CST／TRD／PUR／QLT／FUL／STK／MFG／INQ,未交付的依赖路径；STK 或 MFG 公司开关关闭，或 CRM 关闭时询价携带商机（S6-D02、S6-D04）
 UNSUPPORTED_PRICING_MODE,引用,422,否,SUP／CST／PUR,未实现的计价模式
 ORDER_LINE_NOT_FOUND,引用,404,否,PUR,订单行不存在
-CONFIG_EXPIRED,配置与政策,422,否,POL／TRD,配置已过有效期
-CONFIG_NOT_ACTIVE,配置与政策,422,否,POL／INQ／SUP／TRD／PUR／MFG／QLT／FUL／CNX／STK／CLM／STL,配置未发布或已退役；自 S7-12 第 1 批起也指：按单据类型取号时公司没有该类型在用的编号规则，没有任何东西顶替，不占号（number.issue 在 /args/document_type；rfq.confirm_scope、order.activate、order.amendment.apply 在 /args/id、/args/order_id、/args/amendment_id；第 2 批的 supplier_rfq.save_draft、supplier_rfq.record_issued 在 /args/id，purchase.commitment.change.apply 在 /args/change_id，supplier_delivery.verify 在 /args/delivery_id，subcontract_order.issue 在 /args/subcontract_id；第 3 批的 inspection.record、shipment.prepare、declaration_case.confirm、stock.receive、stock.issue、stock.adjust、claim.open 在 /args/inspection_id、/args/shipment_id、/args/declaration_id、/args/movement_id、/args/claim_id；第 4 批（随 #33 在 main）的 settlement.confirm、fund.record、credit.confirm（确认；驳回不需要规则）、charge.confirm、payable_adjustment.confirm（确认）在 /args/statement_id、/args/fund_record_id、/args/credit_note_id、/args/charge_id、/args/adjustment_id，理由写明缺哪一种类型的规则（例如退款缺的是付款单的规则）；理由写明去 设置 › 单据编号 发布）
-FX_SCOPE_MISMATCH,配置与政策,422,否,POL／TRD／STL,汇率方向或用途不符，或缺少该用途（如 credit、settlement）的汇率
-FX_STALE,配置与政策,422,更新汇率后重提,POL／TRD,汇率观察时效过期
+CONFIG_EXPIRED,配置与政策,422,否,POL／TRD／ICO,配置不在有效期内：已过期，或尚未生效（尚未生效时原因写明从何时起有效）
+CONFIG_NOT_ACTIVE,配置与政策,422,否,POL／INQ／SUP／TRD／PUR／MFG／QLT／FUL／CNX／STK／CLM／STL／ICO,配置未发布或已退役；自 S7-12 第 1 批起也指：按单据类型取号时公司没有该类型在用的编号规则，没有任何东西顶替，不占号（number.issue 在 /args/document_type；rfq.confirm_scope、order.activate、order.amendment.apply 在 /args/id、/args/order_id、/args/amendment_id；第 2 批的 supplier_rfq.save_draft、supplier_rfq.record_issued 在 /args/id，purchase.commitment.change.apply 在 /args/change_id，supplier_delivery.verify 在 /args/delivery_id，subcontract_order.issue 在 /args/subcontract_id；第 3 批的 inspection.record、shipment.prepare、declaration_case.confirm、stock.receive、stock.issue、stock.adjust、claim.open 在 /args/inspection_id、/args/shipment_id、/args/declaration_id、/args/movement_id、/args/claim_id；第 4 批（随 #33 在 main）的 settlement.confirm、fund.record、credit.confirm（确认；驳回不需要规则）、charge.confirm、payable_adjustment.confirm（确认）在 /args/statement_id、/args/fund_record_id、/args/credit_note_id、/args/charge_id、/args/adjustment_id，理由写明缺哪一种类型的规则（例如退款缺的是付款单的规则）；理由写明去 设置 › 单据编号 发布）
+FX_SCOPE_MISMATCH,配置与政策,422,否,POL／TRD／STL／ICO,汇率方向或用途不符，或缺少该用途（如 credit、settlement）的汇率；ICO：缺少用途 group_consolidation 的汇率修订，或给出的不是这对币种的（S8-02）
+FX_STALE,配置与政策,422,更新汇率后重提,POL／TRD／ICO,汇率观察时效过期
 FX_NOT_APPLICABLE,配置与政策,422,否,CST,汇率用途不适用
 UNIT_SCOPE_MISMATCH,配置与政策,422,否,POL,单位换算范围不符
 TAX_POLICY_UNCONFIRMED,配置与政策,422,否,POL／TRD,税适用依据未确认
@@ -49,7 +49,7 @@ TAX_TREATMENT_UNKNOWN,配置与政策,422,否,CST／PUR,税额成本处理未核
 TEMPLATE_INVALID,配置与政策,422,否,POL,模板字段非法；自 S7-10 起也指被拒绝的编号模板（number_sequence 的 template：不接受的令牌、流水令牌不是恰好一个或位宽不在 4—12、周期没有写全、校验位不在末尾或跟着 36 进制流水）
 SEQUENCE_EXHAUSTED,配置与政策,422,否,POL／INQ／SUP／TRD／PUR／MFG／QLT／FUL／CNX／STK／CLM／STL,编号序列耗尽；按单据类型取号的命令把 POL 的这个拒绝放在指向单据的成员上，理由写明加宽位宽或改重置周期（S7-12）
 FILE_INVALID,配置与政策,422,否,EVD／POL,文件类型、大小或哈希不合法
-INDEPENDENT_REVIEW_REQUIRED,配置与政策,422,否,POL／PTY／SUP／TRD／PUR／STL／CAT／CLM,需要独立复核；客诉补救与结案独立于开案人（S6-D03）
+INDEPENDENT_REVIEW_REQUIRED,配置与政策,422,否,POL／PTY／SUP／TRD／PUR／STL／CAT／CLM／ICO／ai,需要独立复核；客诉补救与结案独立于开案人（S6-D03）；ICO：协议的提出与两方签署、内部订单的下单与接受、取消的两方、差异的两方各须是不同的人（S8-02）；ai：把一次结果不明的模型调用的费用调低的，不能是任务的负责人（S8）
 PAYMENT_TOTAL_MISMATCH,配置与政策,422,否,POL／TRD,付款比例或金额不守恒
 COST_INPUT_NOT_READY,核价,422,补齐后重提,SUP／CST,必需输入或证据缺失；S7-03：apparel 场景未引用成本 BOM、未写供货方式 sourcing_mode，或成本 BOM 行没有供应引用、材料单价为零
 COMPARISON_BASIS_MISMATCH,核价,422,否,CST／TRD,无法统一规格、责任、交期或税价
@@ -86,7 +86,7 @@ COMMIT_EVIDENCE_MISSING,报价,422,否,TRD,缺少提交证据
 RECIPIENT_SNAPSHOT_MISSING,报价,422,否,TRD,缺少投递目标快照
 RECIPIENT_SNAPSHOT_INTEGRITY_FAILURE,报价,422,否,TRD,投递目标快照不一致
 DISPATCH_PREFLIGHT_NOT_READY,报价,422,否,TRD,发送前准入未满足
-EXTERNAL_CHANNEL_NOT_CONFIGURED,报价,422,否,TRD,渠道未配置
+EXTERNAL_CHANNEL_NOT_CONFIGURED,报价,422,否,TRD／EVD,渠道未配置；自 S7-07 起：公司没有发邮件的账户（mail.prepare、mail.send，/args/account_ref；quote.dispatch.target 的 /channel），或联系人没有邮箱地址（quote.dispatch.target 的 /contact_ref）
 ACCEPTANCE_NOT_UNCONDITIONAL,客户确认,422,否,TRD,回复不是完整无条件接受
 ACCEPTANCE_SCOPE_MISMATCH,客户确认,422,否,TRD,客户、联系人或修订不符
 ACCEPTANCE_LINES_MISMATCH,客户确认,422,否,TRD,接受行集合不完整
@@ -116,18 +116,20 @@ BASE_QUANTITY_MISMATCH,报价,422,否,TRD,报价单位换算后的基准数量�
 MARGIN_EXCEPTION_NOT_AUTHORIZED,报价,403,否,TRD,毛利例外须由具备例外权限且独立于编制人的人工批准
 ACCEPTANCE_LATE,客户确认,422,否,TRD,承诺到达时间不早于报价到期；按客户新要约处理
 ACCEPTANCE_NOT_VALID,客户确认,409,否,TRD,接受已作废或处于争议，不能准备或生效订单
+OPENING_ORDER_DUPLICATE,订单,409,否,TRD,同一客户的同一个旧系统订单号已经带入，且没有取消；看得见那张订单的人会看到它的订单 ID
 ORDER_RISK_UNACKNOWLEDGED,订单,409,否,TRD,订单准备后出现的上游风险未经订单审批逐项确认
 ORDER_AMENDMENT_STALE,订单,409,否,TRD,订单变更绑定的订单修订已变化
-QUANTITY_BELOW_SHIPPED,订单,422,否,TRD,变更后数量低于已确认出运量
+QUANTITY_BELOW_SHIPPED,订单,422,否,TRD／ICO,变更后数量低于已确认出运量；ICO：内部订单的新版本低于已出运或已交付的数量（S8-02）
 ORDER_HAS_SHIPMENTS,订单,409,否,TRD,订单已有确认出运，不能取消；改用短交关闭
 DOWNSTREAM_COMMITMENT_OPEN,订单,409,否,TRD,下游采购承诺或占用未解除，也没有获批处置
 ORDER_NOT_FULFILLED,订单,409,否,TRD,已确认出运量未达订单量，不能关闭；S7-03：声明短装容差的订单，任一行或整单未达短装下限
 ORDER_DOCUMENT_STALE,订单,409,否,TRD,外销合同／形式发票绑定的订单修订已变化
+DOCUMENT_NOT_IN_FORCE,引用,409,否,EVD,邮件所附的正式文档已不在效（报价被替代、撤回、冻结或过期，订单修订已变化，单证版本已被替代）；理由写出它所属上下文的答复（mail.prepare、mail.send 的 /args/attachments/N/file_id；寄出前再核对时记入该次发送，S7-07）
 PURCHASE_ALLOCATION_EXCEEDED,采购,409,否,PUR,订单行有效分配合计超过可分配需求与获批超采量
 OVERBUY_NOT_APPROVED,采购,422,否,PUR,超采量未标记理由，或未在采购承诺裁决中获批
 PURCHASE_DRAFT_COMMITTED,采购,409,否,PUR,草稿已形成采购承诺，不能作废
 TAX_RECOVERY_RATE_INVALID,核价,422,否,CST,部分回收缺少经核实的可回收率，或可回收率高于税率
-COMMERCIAL_RELEASE_BLOCKED,履约与合规,409,否,FUL／STL,质量放行、付款条件或主体筛查未满足，出运或单证放行进入等待；S7-03：apparel 出运的溢装增量未被订单的信用占用覆盖（shipment.confirm，STL OverShipmentCreditGuard v1）
+COMMERCIAL_RELEASE_BLOCKED,履约与合规,409,否,FUL／STL,质量放行、付款条件或主体筛查未满足，出运或单证放行进入等待；S7-03：apparel 出运的溢装增量未被订单的信用占用覆盖（shipment.confirm，STL OverShipmentCreditGuard v1）；S8-01：按买方信用限额赊销的订单，保单或限额无效、账期过长、付款方式未获保险人批准或限额用尽（STL CreditInsuranceGuard v2，STL-INV-025）
 QUALITY_RELEASE_REQUIRED,履约与合规,409,否,FUL／QLT,缺少有效质量放行或放行已撤回
 PARTY_SCREENING_NOT_CLEAR,履约与合规,409,否,PTY／TRD／FUL,主体筛查结论不是有效的 clear
 DECLARATION_PROFILE_UNVERIFIED,履约与合规,422,否,CAT／CNX,商品申报档案未经授权专业人员核实
@@ -140,7 +142,7 @@ EXPORT_LICENSE_EXCEEDED,履约与合规,409,否,CNX,许可证累计分配超过�
 EXPORT_LICENSE_EXPIRED,履约与合规,409,否,CNX,许可证已过期或目的国、最终用户不一致（最终用户取出运陈述的 end_user_party，S5R-D40；商品、编码或单位不符改答 EXPORT_LICENSE_GOODS_MISMATCH）
 EXPORT_LICENSE_GOODS_MISMATCH,履约与合规,409,否,CNX,许可证不覆盖出运货物（商品、编码或单位不符）；取代 B5 借用的 EXPORT_LICENSE_EXPIRED（S5R 登记，R9 改用）
 SUPPLIER_DELIVERY_UNVERIFIED,采购,409,否,PUR／FUL,供应商交付未经人工核实
-SUPPLIER_DELIVERY_EXCEEDED,采购,409,否,PUR,累计核实交付超过承诺量与获批容差
+SUPPLIER_DELIVERY_EXCEEDED,采购,409,否,PUR／STK,累计核实交付超过承诺量与获批容差；库存收货时，同一采购承诺行的各次收货合计超过该行采购量（或获批留用的数量）
 SUPPLIER_DELIVERY_INSUFFICIENT,履约与合规,409,否,FUL,直发出运量超过已核实的供应商交付量
 CREDIT_OVERDUE_EXCEEDED,履约与合规,409,否,STL,最早逾期应收超过信用政策的容忍天数，须信用决定
 CREDIT_DECISION_NOT_AUTHORIZED,授权,403,否,STL,审批人金额层级不足，或为该客户的销售经办／申请人
@@ -150,22 +152,27 @@ ORDER_MISSING,订单,422,否,TRD／TSK,order_active 核验未找到报价根 ful
 GOAL_UNSUPPORTED,任务与 AI,422,否,TSK,目标代码未登记（P0 只支持 quote_ready、order_active）
 REQUIRED_CHECK_UNSATISFIED,任务与 AI,422,否,TSK／TRD,必需断言未满足；任务不得 completed，回到等待并记录未满足项
 REQUIRED_CHECK_UNKNOWN,任务与 AI,422,待资料后重试,TSK／TRD,必需断言资料不足或核验不可用；不得当作通过；S7-04：apparel 报价或订单的 Q01.industry 中，插件未激活、版本不符、进程没有检查器或上游不可达时的行业检查
-EXTERNAL_RESULT_UNKNOWN,任务与 AI,409,对账后重试,TSK／ai／CNX,有 submitted／unknown 动作或外部提交结果未对账；先查证或对账，不把超时当未发生
+EXTERNAL_RESULT_UNKNOWN,任务与 AI,409,对账后重试,TSK／ai／CNX／EVD,有 submitted／unknown 动作或外部提交结果未对账；先查证或对账，不把超时当未发生；自 S7-07 起也指：邮件是否寄出未知，先 mail.reconcile（EVD）
 EXECUTION_BUNDLE_INCOMPATIBLE,任务与 AI,409,否,TSK／ai,持久化的执行包与当前应用、契约或配置版本不兼容；暂停或显式迁移；S7-04：行业执行包（q01.agent.<模板>）的插件指纹与任务记录的执行包或公司的激活不一致，路径 /execution_bundle/plugins/<插件标识>，模型调用前暂停
 GRANT_INVALID,任务与 AI,403,否,ai,审批凭证或委托不存在、已使用或与命令、请求哈希、对象版本不符
 GRANT_EXPIRED,任务与 AI,403,否,ai,审批凭证或委托已过期
+REQUEST_DECLINED,任务与 AI,403,否,ai,人已经拒绝了代理在这个任务里提出的同一请求（ai.proposal.decline；同一命令、对象与版本、请求哈希）；入口不再问人，代理改提别的请求或者放弃
 BUDGET_EXHAUSTED,任务与 AI,422,否,ai／TSK,调用次数、重试、时间或费用预算耗尽；任务暂停
-TOOL_UNAVAILABLE,任务与 AI,503,是,ai,模型或工具暂时不可用；按预算重试，持续不可用则暂停并可人工接管。结果不明的模型调用也用这个码，状态 unknown：超时、被运行器的停止切断（档案 V1.26 起不重试、不暂停任务）、请求已发出而回答没有读全、预留了而没有结算（中断）。它们按规则 ai.unknown_call_charge.v1 由任务立即且永久承担：占一次模型调用、按预留计费并标明是假定，记录写明原因、依据、规则与时间，不能再转出 unknown（负责人决定 2026-12-10；档案 V1.27，随拉取请求 #36 在 main）。请求没有发出时状态 unavailable、不计费
-INPUT_PROFILE_UNSUPPORTED,任务与 AI,422,否,ai／EVD,输入超出 Q01.upload.v0.1（类型、页数、工作表、行列、大小或字符数）；不截断，转人工
+TOOL_UNAVAILABLE,任务与 AI,503,是,ai,模型或工具暂时不可用；按预算重试，持续不可用则暂停并可人工接管。结果不明的模型调用也用这个码，状态 unknown：超时、被运行器的停止切断（档案 V1.26 起不重试、不暂停任务）、请求已发出而回答没有读全、预留了而没有结算（中断）。它们按规则 ai.unknown_call_charge.v1 由任务立即承担：占一次模型调用、按预留计费并标明是假定，记录写明原因、依据、规则与时间，系统不再把它转出 unknown（负责人决定 2026-12-10；档案 V1.27，随拉取请求 #36 在 main）；持有服务商账单或日志的人可以更正一次费用（ai.model_call.correct，S8）。请求没有发出时状态 unavailable、不计费
+INPUT_PROFILE_UNSUPPORTED,任务与 AI,422,否,ai／EVD,输入超出 Q01.upload.v0.1（类型、页数、工作表、行列、大小或字符数），或 PDF 的读取超过读取器的上限（对象与数值个数 objects、对象流解压字节 object_stream_bytes、读取与解压字节 read_bytes）；不截断，转人工
 SOURCE_AMBIGUOUS,任务与 AI,422,否,ai／INQ／TRD,来源对应多个候选或关联不明；等待确认或更正
 PURCHASE_DRAFT_STALE,采购,409,重新编制草稿,PUR,采购承诺裁决时按当前数据重算，与草稿不逐字段一致；草稿失效（A47）
 PURCHASE_DEVIATION_UNACKNOWLEDGED,采购,422,否,PUR,与核价来源不同、成本差额为正、币种不可比或含超采时，裁决未附偏差确认理由
 PURCHASE_COMMITMENT_NOT_APPROVED,采购,409,否,PUR,缺少有效、未撤销且未过期的采购承诺审批，不能发出
 PURCHASE_COMMITMENT_CHANGE_STALE,采购,409,否,PUR,采购承诺变更绑定的承诺修订已变化
-QUALITY_RELEASE_EXCEEDS_CONFORMING,履约与合规,422,否,QLT,放行数量超过有效检验的合格量减已放行量；S7-03：apparel 受检对象的检验没有检验项、缩水未测或超规格、尺寸公差未判定或不合格、同色混缸而无让步（quality_release.grant）
+QUALITY_RELEASE_EXCEEDS_CONFORMING,履约与合规,422,否,QLT,放行数量超过有效检验的合格量减已放行量；S7-03：apparel 受检对象的检验没有检验项、缩水未测或超规格、尺寸公差未判定或不合格、色牢度未测或低于款式写明的最低等级、同色混缸而无让步（quality_release.grant）
 QUALITY_RELEASE_INSUFFICIENT,履约与合规,409,否,FUL,出运数量超过有效质量放行的剩余数量
 INSPECTION_QUANTITY_EXCEEDED,履约与合规,422,否,QLT,同一受检对象的有效检验数量合计超过对象数量；复检须取代原检验（S5R 登记，R5 改用）
 SHIPMENT_QUANTITY_EXCEEDED,履约与合规,409,否,FUL,累计确认出运量超过订单行数量（默认不超发，FUL-INV-001）
+CONSOLIDATION_CUSTOMER_MISMATCH,履约与合规,422,否,FUL,一份拼柜装载单里的出运单属于不同客户；按 /args/shipment_ids 的位置指出是哪一张（consolidation.plan，S7-05，FUL-INV-008）
+CONSOLIDATION_PROFILE_MISMATCH,履约与合规,422,否,FUL,一份拼柜装载单里的出运单属于不同行业模板（document_profile），如 apparel 与 generic 混装；各编一柜（consolidation.plan，S7-05，FUL-INV-008）
+SHIPMENT_ALREADY_CONSOLIDATED,履约与合规,409,否,FUL,出运单已在另一份有效（planned、loaded）的拼柜装载单里，先从那一份移出或取消那一份；两份并发争用同一张时后到者得本码（consolidation.plan，S7-05，FUL-INV-008）
+CONSOLIDATION_NOT_READY,履约与合规,409,否,FUL,拼柜装载单还不能登记装柜，或其中的出运单还不能确认：未装柜、有未结复核、有成员没有实际装箱或已不在 prepared（consolidation.record_loaded、shipment.confirm，S7-05，FUL-INV-009）
 SHIPMENT_DOCUMENTS_UNRECONCILED,履约与合规,409,否,FUL,出运单证差异未逐项解决或确认，或缺少必需单证，不能签发（BT12）
 INSURANCE_COVERAGE_INSUFFICIENT,履约与合规,422,否,FUL,CIF／CIP 投保金额低于合同比例（trade_terms.insurance_percent，默认且不低于 110 %）乘发票金额；缺少保险单不用本码，签发答 SHIPMENT_DOCUMENTS_UNRECONCILED（S5R-D06）
 CERTIFICATE_NOT_APPLICABLE,履约与合规,409,否,CNX／FUL,官方证书的适用对象、目的市场或有效期与引用不符
@@ -177,6 +184,16 @@ APPLICATION_EXCEEDS_OPEN,结算与资金,409,否,STL,核销或贷项超过目标
 FUND_DIFFERENCE_UNEXPLAINED,结算与资金,409,处理差额后重提,STL,资金记录有未解释差额，不能按足额核销或计入付款条件
 ORDER_RESULT_NOT_SETTLED,结算与资金,409,否,STL,订单经营结果的关闭条件未满足（履约、账款、费用、案件与成本结算）
 OPENING_BALANCE_DUPLICATE,结算与资金,409,否,STL／CNX,同一截止时点与来源的期初余额或资料已登记
+GL_ACCOUNT_UNMAPPED,结算与资金,422,补全科目映射后重提,STL,总账科目映射（gl_posting_profile）没有给批次用到的过账角色、银行账户或费用分类科目；每缺一项一条字段，不猜科目（STL-INV-016，S7-08）
+GL_PERIOD_EMPTY,结算与资金,409,否,STL,期间内没有待导出的结算事实：都已在有效批次中，或没有发生（STL-INV-017，S7-08）
+FX_FORWARD_EXCEEDED,结算与资金,409,否,STL,远期结汇合约剩余的金额不够：交割超过剩余，或套保订单的金额之和超过合约卖出的金额（fund.record、fx_forward.record、fx_forward.assign_orders；STL-INV-026，S8-01）
+BANK_STATEMENT_UNREADABLE,结算与资金,422,换用正确的格式、版式或文件后重提,STL,文件不是所说格式的银行对账单，或版式与表格不合；理由写明哪一行为什么（bank_statement.import；STL-INV-028，S8-03）
+BANK_STATEMENT_ACCOUNT_MISMATCH,结算与资金,422,选择文件所属的银行账户后重提,STL,文件属于另一个账户或币种；账号只写末四位（bank_statement.import；STL-INV-028，S8-03）
+BANK_STATEMENT_NOT_BALANCED,结算与资金,422,向银行取完整的文件后重提,STL,期初余额加各行不等于期末余额，或某一行的余额不能从上一行推出；理由写明差额或行号（bank_statement.import；STL-INV-028，S8-03）
+BANK_LINE_DUPLICATE,结算与资金,409,导入不重叠的期间后重提,STL,同一行在文件里出现两次，或已在先前导入的对账单里；理由写明行号（bank_statement.import；STL-INV-028，S8-03）
+BANK_LINE_MISMATCH,结算与资金,422,选择与这一行相符的资金记录后重提,STL,资金记录与对账单的行不符：账户、方向、币种、金额之和，或由这一行登记时的金额、起息日与银行流水号（bank_statement.match_line、fund.record；STL-INV-029，S8-03）
+LETTER_OF_CREDIT_FINDINGS_OPEN,结算与资金,409,改证，或由接受人写明理由放弃后重提,STL,信用证的审证不符尚未改证，也没有由接受人写明理由放弃，不能接受（STL-INV-020，S8-01）
+DISCREPANCY_OPEN,结算与资金,409,解决不符点后重提,STL,交单有未解决的不符点，不能交单，也不能登记为承付、承兑或延期付款承诺（STL-INV-022，S8-01）
 PARTY_ENTITY_MISMATCH,结算与资金,409,否,STL／CNX,付款方、受票主体、出口主体或供应商与业务主体不一致（含红票与蓝票主体不一致）；STL 付款方待 S5R-D21 的核实（许可付款人或 fund.verify_payer），CNX 购进发票直接拒绝、由供应商重开
 INVOICE_DUPLICATE,中国出口协同,409,否,CNX,购进发票重复导入（同一票种与唯一标识）
 PURCHASE_INVOICE_MATCH_EXCEEDED,结算与资金,409,否,CNX,发票匹配到承诺行的累计数量超过该行可匹配量（S5R 登记，R10 改用）
@@ -202,3 +219,10 @@ BOM_SIZE_GRADE_MISSING,核价,422,否,CST／TRD,CostBOM 声明按尺码分档单
 DELIVERY_TOLERANCE_EXCEEDED,履约与合规,409,否,FUL,累计确认出运量超出订单合同约定的总溢装上限或单色单码溢装上限（generic 默认 0%）。shipment.prepare、shipment.confirm 与 commercial_release.evaluate 返回；上限由 TRD OrderGuard v1 的容差列给出；没有声明容差的 apparel 订单超量也答本码，generic 订单仍答 SHIPMENT_QUANTITY_EXCEEDED
 PACKING_RATIO_MISMATCH,履约与合规,422,否,FUL,服装装箱明细违反声明的尺码配比（assortment ratio）、色批同缸约束、箱规体积／毛净重推导或总件数不守恒（packing.plan、packing.record_actual，S7-03）
 CONTAINER_CAPACITY_EXCEEDED,履约与合规,422,否,FUL,按箱规测算的总 CBM 或总毛重超出所选集装箱型（20GP/40GP/40HQ）配置的净容积或载重上限；净容积与限重取自公司的 POL container_spec 修订（S7-03）
+COUNTERPART_NOT_OPEN,状态,409,对手公司登记后重提,ICO,同一租户的两家公司没有互相登记，或一方的登记已关闭；通道送出时也指对手公司没有授予通道（brant-admin channel）。不说明是哪一种（ICO-INV-001，S8-02）
+AGREEMENT_NOT_IN_FORCE,状态,422,否,ICO,此刻没有两家公司都签署的协议版本，或协议不含这个 SKU（internal_order.place、internal_order.accept，ICO-INV-003、004，S8-02）
+AGREEMENT_OVERLAP,并发与幂等,409,否,ICO,本公司已签署方向、货物与期间重叠的另一份关联交易协议；理由写出那份协议（internal_agreement.sign，ICO-INV-003，S8-02）
+INTERNAL_QUANTITY_EXCEEDED,采购,409,否,ICO,全部内部订单合计超过买方外销订单行的数量；理由写出行、未清数量与所求数量（internal_order.place，ICO-INV-005，S8-02）
+INTERNAL_ORDER_MISMATCH,引用,409,单据或内部订单改正后重提,ICO,所绑单据不是内部订单所说的；每处不同一条字段，写出行与两个数字（internal_order.bind_order、internal_order.bind_commitments，ICO-INV-006，S8-02）
+MESSAGE_NOT_INTACT,引用,409,否,ICO,另一家公司的消息不是封存时的内容（SHA-256 不符）、不是给本公司的或不是本租户的；记在寄出公司的消息上（ICO-INV-002，S8-02）
+MESSAGE_OUT_OF_ORDER,并发与幂等,409,否,ICO,消息不接上一条已收下的；记在寄出公司的消息上（ICO-INV-002，S8-02）

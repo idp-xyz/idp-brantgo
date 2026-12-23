@@ -126,7 +126,7 @@ def value_chain() -> str:
 LAYER_ROWS = [
     ("任务与 AI", ["TSK"]),
     ("售前与商业", ["CRM", "INQ", "SUP", "CST"]),
-    ("交易承诺", ["TRD"]),
+    ("交易承诺", ["TRD", "ICO"]),
     ("供给与履约", ["PUR", "MFG", "QLT", "STK", "FUL"]),
     ("资金与合规", ["STL", "CLM", "CNX"]),
     ("共享基础", ["PTY", "CAT", "POL", "EVD"]),
@@ -135,7 +135,7 @@ MAIN_FLOWS = [
     ("INQ", "SUP"), ("INQ", "CST"), ("SUP", "CST"), ("CST", "TRD"), ("TRD", "PUR"), ("SUP", "PUR"),
     ("PUR", "QLT"), ("QLT", "FUL"), ("TRD", "FUL"), ("FUL", "STL"), ("PUR", "STL"), ("FUL", "CNX"),
     ("FUL", "CLM"), ("CLM", "STL"), ("TSK", "TRD"), ("TRD", "TSK"), ("PUR", "MFG"), ("MFG", "QLT"),
-    ("STK", "FUL"), ("CRM", "INQ"),
+    ("STK", "FUL"), ("CRM", "INQ"), ("TRD", "ICO"), ("PUR", "ICO"), ("FUL", "ICO"), ("STL", "ICO"),
 ]
 
 
@@ -319,7 +319,7 @@ def runtime_layers() -> str:
         ("cmd/", "brant-api · brant-worker · brant-migrate · brant-cli", "#123248", "#ffffff"),
         ("internal/bootstrap", "组合根：配置、连接池、每个上下文独立 bentopg.DB、模块装配", "#1f4a63", "#ffffff"),
         ("internal/transport · internal/ai · internal/processes", "HTTP 入站 · AI 能力层（非上下文）· 无单一 Owner 的流程（按需）", "#2d6178", "#ffffff"),
-        ("internal/contexts/<bc>", "18 个候选上下文：module.go ＋ api/ ＋ internal/{domain, application, adapters, integration}", "#0b7b7c", "#ffffff"),
+        ("internal/contexts/<bc>", "19 个候选上下文：module.go ＋ api/ ＋ internal/{domain, application, adapters, integration}", "#0b7b7c", "#ffffff"),
         ("internal/kernel · internal/reference", "共享值对象（Money、Quantity、Ratio、Scope…）· 外部机构代码表（只读）", "#e8eff3", NAVY),
         ("internal/foundation", "bento · identity · authorization · database · messaging · configuration · telemetry · interop", "#f3eadb", "#5b4520"),
         ("外部 Module 与系统", "idp-bento-go RC2 · idp-platform-go · pgx/v5 · PostgreSQL 16 · OIDC · EER／BIP", "#eef1f3", MUTED),
@@ -425,12 +425,12 @@ def r1_deployment_topology() -> str:
             "• STK／MFG 按公司默认关闭",
         ]),
         (278, 164, 214, 196, TEAL, "brant-worker -dispatch", "Outbox 中继与 Inbox 分发", [
-            "• 参考部署：2–3 个进程",
+            "• 参考部署：2 个进程，每个 8 条通道",
             "• 分区租约并发消费 Outbox",
-            "• 8 个系统消费方（事件 ID 幂等）",
+            "• 10 个系统消费方（事件 ID 幂等）",
             "• 滞后告警 60s ／ 事故 300s",
             "• 死信独立告警（人工重放）",
-            "• 实测 3w P95 6.403s（目标≤5s）",
+            "• 本机 2w P95 0.845s（目标≤5s）",
         ]),
         (510, 164, 214, 196, "#6b4fa0", "brant-worker -agent", "AI 受控执行运行器（可选）", [
             "• 系统操作者 system:ai.runner",
@@ -464,11 +464,11 @@ def r1_deployment_topology() -> str:
         body.append(_text(x + 11, y + 17, title, 11, "#9b3a30" if fill == "#fbeceb" else NAVY, "700", "start"))
         body.append(_text(x + 11, y + 32 if h < 40 else y + 36, desc, 10, "#7c332b" if fill == "#fbeceb" else MUTED, "400", "start"))
 
-    # Band 3: PostgreSQL 16.12
+    # Band 3: PostgreSQL 16.16
     body.append(_box(30, 410, 1080, 198, "#ffffff", NAVY, 10, 'stroke-width="1.6"'))
     body.append(_box(30, 410, 1080, 36, NAVY, NAVY, 10))
     body.append(f'<rect x="30" y="436" width="1080" height="10" fill="{NAVY}"/>')
-    body.append(_text(48, 433, "PostgreSQL 16.12 · 22 个 Brant Schema ＋ bento ＋ brant_migrations · 106 个迁移 · 282 张 FORCE RLS 表（app.tenant_id / app.company_id）", 12, "#ffffff", "700", "start"))
+    body.append(_text(48, 433, "PostgreSQL 16.16 · 25 个 Brant Schema ＋ bento ＋ brant_migrations · 229 个迁移 · 348 张 FORCE RLS 表（app.tenant_id / app.company_id）", 12, "#ffffff", "700", "start"))
 
     pg_blocks = [
         (48, 460, 248, 88, "#f3eadb", "#cfb997", "平台与治理 Schema", [
@@ -542,14 +542,14 @@ def r1_service_boundaries() -> str:
             ("F2 写路由硬拦截", "所有写 HTTP 路由在读请求体前拒绝 actor.kind=ai（403）"),
             ("strictjson 严格解码", "1／15／32 MiB；深度 64；拒重复键、null、未知字段"),
         ]),
-        (254, 112, "#edf5f5", "#9bc2c2", TEAL, "ZONE 2 · 应用授权、单写者权威与并发锁序边界（18 上下文 · 82 条白名单 · 26 条无环守卫锁）", [
-            ("RBAC · SoD · 人工专属", "16 岗位模板 · 7 禁止组合 · 10 专属 · 128 人工专属 · authority_epoch"),
+        (254, 112, "#edf5f5", "#9bc2c2", TEAL, "ZONE 2 · 应用授权、单写者权威与并发锁序边界（19 上下文 · 100 条白名单 · 33 条无环守卫锁）", [
+            ("RBAC · SoD · 人工专属", "16 岗位模板 · 7 禁止组合 · 10 专属 · 199 人工专属 · authority_epoch"),
             ("单一写入方与锁序", "53 条事实权威；先锁本根 FOR UPDATE，再锁上游守卫 FOR SHARE"),
             ("进程内 AI 能力网关", "校验 ExecutionBundle SHA-256、委托、内容绑定批准授权与预算"),
         ]),
         (390, 104, "#e8eff3", "#8fa9b2", NAVY, "ZONE 3 · 持久隔离、事件异步边界与权威核验闭环（PostgreSQL 16 ＋ Outbox／Inbox ＋ TSK）", [
-            ("FORCE RLS 与角色分离", "282 张表强制按 tenant/company 隔离；brant_app 无特权"),
-            ("原子 Outbox 与 8 消费方", "137 集成事件同事务落库；事件 ID 幂等；死信人工重放"),
+            ("FORCE RLS 与角色分离", "348 张表强制按 tenant/company 隔离；brant_app 无特权"),
+            ("原子 Outbox 与 10 消费方", "174 种集成事件同事务落库；事件 ID 幂等；死信人工重放"),
             ("权威记录完成判定", "TSK 仅依据权威上下文记录核验目标，绝不采信模型自述"),
         ]),
     ]
@@ -574,7 +574,7 @@ def r1_service_boundaries() -> str:
 
 
 def pm_trade_panorama() -> str:
-    """Panoramic foreign trade lifecycle and 18 bounded contexts capability map."""
+    """Panoramic foreign trade lifecycle and 19 bounded contexts capability map."""
     W, H = 1140, 620
     body = [_box(0, 0, W, H, "#fbfdfd", "none", 0)]
 
@@ -584,7 +584,7 @@ def pm_trade_panorama() -> str:
     pills = [
         (46, 54, 240, "13 状态任务周期 ⊥ 人工接管"),
         (300, 54, 250, "Q01 询价→报价→订单九步主链"),
-        (564, 54, 256, "F2 写路由硬拦截 ＋ 128 人工专属"),
+        (564, 54, 256, "F2 写路由硬拦截 ＋ 199 人工专属"),
         (834, 54, 260, "权威数据库核验 · 不采信模型自述"),
     ]
     for px, py, pw, plabel in pills:
@@ -605,8 +605,8 @@ def pm_trade_panorama() -> str:
         ], "产出：商业哈希正式报价"),
         ("③ 签约与外销订单", "#0b7b7c", [
             ("TRD", "Core", "客户接受与合同", "核实回复 · 到达规则成立"),
-            ("TRD", "Core", "外销订单生效", "full_v1 唯一 ／ multi_order"),
-            ("TRD", "Core", "订单变更与上限", "独立审批 · 报价剩余上限"),
+            ("TRD", "Core", "外销订单与变更", "唯一或分次 · 独立审批"),
+            ("ICO", "Supporting", "集团内交易", "内部协议 · 两边逐分核对"),
         ], "产出：信用＋合规生效订单"),
         ("④ 供应、质检与出运", "#1f4a63", [
             ("PUR", "Core", "采购与需求分配", "独立承诺 · 直发交付核实"),
@@ -651,14 +651,14 @@ def pm_trade_panorama() -> str:
 
     # Feedback rail (Event-driven closed loop)
     body.append(_box(28, 464, W - 56, 30, "#fff8ed", "#e3c9a0", 6))
-    body.append(_text(W / 2, 483, "异步事件驱动闭环（Transactional Outbox ＋ 8 系统消费方）：来源否认 → 风险冻结 ｜ 订单变更 → 采购／出运／合规／结算自动复核 ｜ 未结索赔 → 阻断经营结果关闭", 10.8, "#8c5c1f", "600"))
+    body.append(_text(W / 2, 483, "异步事件驱动闭环（Transactional Outbox ＋ 10 系统消费方）：来源否认 → 风险冻结 ｜ 订单变更 → 采购／出运／合规／结算自动复核 ｜ 未结索赔 → 阻断经营结果关闭", 10.8, "#8c5c1f", "600"))
 
     # Bottom Shared Master Data & Foundation Rail
     bases = [
         ("PTY · 交易主体与筛查", "客户／供应商／地址角色", "PartyScreeningGuard v1"),
         ("CAT · 商品与规格修订", "款色码 SKU ／ 货号映射", "SkuGuard v1 失效阻断"),
-        ("POL · 23 种商业政策", "汇率／税价／毛利／模板", "ConfigGuard v1 版本守卫"),
-        ("Foundation & PG16", "kernel.Money 精确算术", "282 表 FORCE RLS · Outbox"),
+        ("POL · 26 种商业政策", "汇率／税价／毛利／模板", "ConfigGuard v1 版本守卫"),
+        ("Foundation & PG16", "kernel.Money 精确算术", "348 表 FORCE RLS · Outbox"),
     ]
     bw, bgap = 257, 18
     for idx, (bt, b1, b2) in enumerate(bases):
@@ -668,7 +668,7 @@ def pm_trade_panorama() -> str:
         body.append(_text(bx + 14, 557, b1, 10.8, "#38566a", "400", "start"))
         body.append(_text(bx + 14, 580, b2, 10.6, TEAL if idx < 3 else "#7a5321", "600", "start"))
 
-    return _svg(W, H, "".join(body), "IDP Brant 外贸全链路业务全景与 18 个能力域地图")
+    return _svg(W, H, "".join(body), "IDP Brant 外贸全链路业务全景与 19 个能力域地图")
 
 
 def pm_brc001_economics() -> str:
@@ -796,7 +796,7 @@ def pm_ai_q01_loop() -> str:
     body.append(_text(46, 232, "三道不可绕过的确定性安全防线（代码硬约束 · 自动化回归与现场对抗实测）", 12, "#9b3a30", "700", "start"))
     guards = [
         ("防线 1 · F2 传输层硬拦截", "所有写 HTTP 路由在读请求体前拒绝 actor.kind=ai（403）"),
-        ("防线 2 · 进程内 AI 能力网关", "强校验 ExecutionBundle 哈希、有效委托、128 人工专属与预算"),
+        ("防线 2 · 进程内 AI 能力网关", "强校验 ExecutionBundle 哈希、有效委托、199 人工专属与预算"),
         ("防线 3 · 内容绑定批准授权", "agp.* 绑定对象＋修订＋规范化载荷 SHA-256；改一字节即拒"),
     ]
     gw, ggap = 338, 17
@@ -808,7 +808,7 @@ def pm_ai_q01_loop() -> str:
 
     # Bottom Swimlane: Human Decisions & Authoritative System
     body.append(_box(28, 314, W - 56, 166, "#eef6f6", "#9dc2c2", 10))
-    body.append(_text(46, 338, "人工决策与权威系统层（16 岗位职责分离 · 128 人工专属命令 · 权威账本落库）", 12.2, NAVY, "700", "start"))
+    body.append(_text(46, 338, "人工决策与权威系统层（16 岗位职责分离 · 199 人工专属命令 · 权威账本落库）", 12.2, NAVY, "700", "start"))
     h_steps = [
         ("核实原文定位", "rfq.confirm_scope", "核对来源坐标与缺省字段", "BC-AT27 人工负责真值"),
         ("冻结与独立审批", "quote.freeze / activate", "编制与审核人严格分离", "低毛利须独立毛利审批"),
@@ -982,15 +982,15 @@ def pm_evidence_dashboard() -> str:
 
     # Left Panel: 5-Tier Verification Pyramid
     body.append(_box(28, 18, 464, 498, "#ffffff", "#c2d4d9", 10))
-    body.append(_text(46, 44, "五层可证伪验证金字塔（代码 8066e1c ／ 归档 48f0c1c）", 12.2, NAVY, "700", "start"))
+    body.append(_text(46, 44, "五层可证伪验证金字塔（代码 1a49e26，2026-12-23）", 12.2, NAVY, "700", "start"))
     body.append(_text(46, 63, "下层自动化通过绝不替代上层生产与客户证据", 10.4, MUTED, "400", "start"))
 
     tiers = [
-        ("L5 生产环境与真实客户", "G0–G5 NO-GO", "#b6463a", "#ffffff", "缺真实客户、真人签核、企业 OIDC 与真实单一窗口／金税", 268),
-        ("L4 参照负载与现场模型", "部分未达标", "#ba743e", "#ffffff", "脚本 Q01 70/70 过；中继 3w P95 6.403s；模型 7/11 族过", 316),
-        ("L3 PG16 集成与竞态", "CI 16/16 过", "#0b7b7c", "#ffffff", "900 集成 · 106 迁移 · 282 FORCE RLS · 795 本机端到端", 364),
-        ("L2 单元与算术等价", "PASS", "#1f4a63", "#ffffff", "1,433 单元 ＋ 9 模糊目标 · Python V0.50 455 项逐分一致", 404),
-        ("L1 静态规则与架构红线", "0 违规", NAVY, "#ffffff", "215 Go 包 · 82 白名单 · 26 无环守卫 · golangci-lint 0", 430),
+        ("L5 生产环境与真实客户", "G0–G5 NO-GO", "#b6463a", "#ffffff", "缺真实客户、真人签核、生产主机与真实单一窗口／金税", 268),
+        ("L4 参照负载与现场模型", "部分未达标", "#ba743e", "#ffffff", "脚本 Q01 85/85 过；中继 2w P95 0.845s（本机）；真实模型未重跑", 316),
+        ("L3 PG16 集成与竞态", "CI 17/17 过", "#0b7b7c", "#ffffff", "1,406 集成 · 229 迁移 · 348 FORCE RLS · 3,447 项全量", 364),
+        ("L2 单元与算术等价", "PASS", "#1f4a63", "#ffffff", "2,035 单元 ＋ 13 模糊目标 · Python V0.50 455 项逐分一致", 404),
+        ("L1 静态规则与架构红线", "0 违规", NAVY, "#ffffff", "256 Go 包 · 100 白名单 · 33 无环守卫 · golangci-lint 0", 430),
     ]
     cx_p = 260
     for idx, (tt, st, fill, ink, desc, tw) in enumerate(tiers):
