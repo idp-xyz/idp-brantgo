@@ -98,6 +98,8 @@ func TestGoodsFlowReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 	w.must(err)
 	_, err = change.apply(author, "chg.a", 2)
 	w.must(err)
+	papers := papersOf(change) // the revision in force on paper, as the supplier gets it
+	papers.generated("c.a", 2, papers.en)
 	rejected, err := change.prepare(author, "chg.a2", "c.a", 2, changeLine("30", offer, ""))
 	w.must(err)
 	_, err = m.DecideCommitmentChange(w.reviewer, purapi.DecideCommitmentChange{IdempotencyKey: w.key(), ChangeID: "chg.a2", ExpectedVersion: 1,
@@ -285,24 +287,25 @@ func TestGoodsFlowReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 		api + "/pur/purchase_drafts/{id}": {api + "/pur/purchase_drafts/draft.a", api + "/pur/purchase_drafts/draft.v", api + "/pur/purchase_drafts/draft.c"},
 		api + "/pur/purchase_commitments/{id}": {api + "/pur/purchase_commitments/c.a", api + "/pur/purchase_commitments/c.a0",
 			api + "/pur/purchase_commitments/c.b", api + "/pur/purchase_commitments/c.c", api + "/pur/purchase_commitments/c.x"},
-		api + "/pur/purchase_commitments/{id}/changes":    {api + "/pur/purchase_commitments/c.a/changes", api + "/pur/purchase_commitments/c.b/changes"},
-		api + "/pur/purchase_commitments/{id}/deliveries": {api + "/pur/purchase_commitments/c.a/deliveries", api + "/pur/purchase_commitments/c.b/deliveries"},
-		api + "/pur/purchase_commitment_changes/{id}":     {api + "/pur/purchase_commitment_changes/chg.a", api + "/pur/purchase_commitment_changes/chg.a2"},
-		api + "/pur/supplier_deliveries/{id}":             {api + "/pur/supplier_deliveries/dl.a1", api + "/pur/supplier_deliveries/dl.a2", api + "/pur/supplier_deliveries/dl.b1", api + "/pur/supplier_deliveries/dl.a3"},
-		api + "/pur/orders/{id}/commitments":              {api + "/pur/orders/" + order + "/commitments"},
-		api + "/pur/orders/{id}/allocations":              {api + "/pur/orders/" + order + "/allocations"},
-		api + "/qlt/inspections/{id}":                     {api + "/qlt/inspections/insp.a", api + "/qlt/inspections/insp.b0", api + "/qlt/inspections/insp.b", api + "/qlt/inspections/insp.agency"},
-		api + "/qlt/quality_releases/{id}":                {api + "/qlt/quality_releases/rel.a", api + "/qlt/quality_releases/rel.b", api + "/qlt/quality_releases/rel.e"},
-		api + "/qlt/subjects/{kind}/{id}/lines/{line_id}": {api + "/qlt/subjects/purchase_commitment_line/c.a/lines/L1", api + "/qlt/subjects/purchase_commitment_line/c.b/lines/L1"},
-		api + "/ful/shipments/{id}":                       {api + "/ful/shipments/sh.a", api + "/ful/shipments/sh.x", api + "/ful/shipments/sh.b"},
-		api + "/ful/shipments/{id}/bookings":              {api + "/ful/shipments/sh.b/bookings"},
-		api + "/ful/shipments/{id}/commercial_releases":   {api + "/ful/shipments/sh.a/commercial_releases", api + "/ful/shipments/sh.b/commercial_releases"},
-		api + "/ful/orders/{id}/fulfilment":               {api + "/ful/orders/" + order + "/fulfilment"},
-		api + "/ful/milestone_plans/{id}":                 {api + "/ful/milestone_plans/plan.1"},
-		api + "/ful/export_lots/{id}":                     {api + "/ful/export_lots/lot.a"},
-		api + "/ful/orders/{id}/milestone_plan":           {api + "/ful/orders/" + order + "/milestone_plan"},
-		api + "/ful/shipments/{id}/milestone_plan":        {api + "/ful/shipments/sh.a/milestone_plan", api + "/ful/shipments/sh.x/milestone_plan"},
-		api + "/ful/shipments/{id}/export_lots":           {api + "/ful/shipments/sh.a/export_lots", api + "/ful/shipments/sh.x/export_lots"},
+		api + "/pur/purchase_commitments/{id}/revisions/{revision}/documents/{language}": {api + "/pur/purchase_commitments/c.a/revisions/2/documents/en"},
+		api + "/pur/purchase_commitments/{id}/changes":                                   {api + "/pur/purchase_commitments/c.a/changes", api + "/pur/purchase_commitments/c.b/changes"},
+		api + "/pur/purchase_commitments/{id}/deliveries":                                {api + "/pur/purchase_commitments/c.a/deliveries", api + "/pur/purchase_commitments/c.b/deliveries"},
+		api + "/pur/purchase_commitment_changes/{id}":                                    {api + "/pur/purchase_commitment_changes/chg.a", api + "/pur/purchase_commitment_changes/chg.a2"},
+		api + "/pur/supplier_deliveries/{id}":                                            {api + "/pur/supplier_deliveries/dl.a1", api + "/pur/supplier_deliveries/dl.a2", api + "/pur/supplier_deliveries/dl.b1", api + "/pur/supplier_deliveries/dl.a3"},
+		api + "/pur/orders/{id}/commitments":                                             {api + "/pur/orders/" + order + "/commitments"},
+		api + "/pur/orders/{id}/allocations":                                             {api + "/pur/orders/" + order + "/allocations"},
+		api + "/qlt/inspections/{id}":                                                    {api + "/qlt/inspections/insp.a", api + "/qlt/inspections/insp.b0", api + "/qlt/inspections/insp.b", api + "/qlt/inspections/insp.agency"},
+		api + "/qlt/quality_releases/{id}":                                               {api + "/qlt/quality_releases/rel.a", api + "/qlt/quality_releases/rel.b", api + "/qlt/quality_releases/rel.e"},
+		api + "/qlt/subjects/{kind}/{id}/lines/{line_id}":                                {api + "/qlt/subjects/purchase_commitment_line/c.a/lines/L1", api + "/qlt/subjects/purchase_commitment_line/c.b/lines/L1"},
+		api + "/ful/shipments/{id}":                                                      {api + "/ful/shipments/sh.a", api + "/ful/shipments/sh.x", api + "/ful/shipments/sh.b"},
+		api + "/ful/shipments/{id}/bookings":                                             {api + "/ful/shipments/sh.b/bookings"},
+		api + "/ful/shipments/{id}/commercial_releases":                                  {api + "/ful/shipments/sh.a/commercial_releases", api + "/ful/shipments/sh.b/commercial_releases"},
+		api + "/ful/orders/{id}/fulfilment":                                              {api + "/ful/orders/" + order + "/fulfilment"},
+		api + "/ful/milestone_plans/{id}":                                                {api + "/ful/milestone_plans/plan.1"},
+		api + "/ful/export_lots/{id}":                                                    {api + "/ful/export_lots/lot.a"},
+		api + "/ful/orders/{id}/milestone_plan":                                          {api + "/ful/orders/" + order + "/milestone_plan"},
+		api + "/ful/shipments/{id}/milestone_plan":                                       {api + "/ful/shipments/sh.a/milestone_plan", api + "/ful/shipments/sh.x/milestone_plan"},
+		api + "/ful/shipments/{id}/export_lots":                                          {api + "/ful/shipments/sh.a/export_lots", api + "/ful/shipments/sh.x/export_lots"},
 	}, unreached)
 	// What the buyer's team is told of a plan and a lot of its shipment that the merchandiser owns.
 	_, err = fl.RegisterExportLot(w.merch, fulapi.RegisterExportLot{IdempotencyKey: w.key(), ExportLotID: "lot.b", ShipmentID: "sh.b",

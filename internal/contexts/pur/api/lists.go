@@ -160,8 +160,8 @@ type DraftPage struct {
 
 // CommitmentListQuery asks for a page of purchase commitments. Status is a stored status
 // (CommitmentStatuses), SupplierID the supplier, OrderID the sales order it serves, DraftID the
-// draft it commits, Number the purchase order number it was issued under (a commitment not issued
-// never matches). Search keeps those whose ID or purchase order number contains the text, whatever
+// draft it commits, Number the purchase order number it has, from its issue or from the paper made
+// before it. Search keeps those whose ID or purchase order number contains the text, whatever
 // its case. From and Until bound the request, From included and Until not. After is the Next of the
 // previous page, empty for the first. Limit is 0 (kernel.DefaultListPage) to kernel.MaxListPage.
 type CommitmentListQuery struct {
@@ -213,7 +213,8 @@ func (q CommitmentListQuery) Period() (from, until *time.Time) {
 // CommitmentSummary is one purchase commitment of a list: the stored row as purchase.commitment.get
 // shows it, without its decision's reason and acknowledgements, evidence, confirmations, lines and
 // revisions. Status is the stored status: whether an approval has run out (expired) is for the
-// reader to see from ValidUntil. PONumber, IssuedAt and SentAt are empty until it is issued,
+// reader to see from ValidUntil. PONumber is empty until it is issued or its paper is made, whichever
+// comes first (S8 round 2); IssuedAt and SentAt until it is issued,
 // ValidUntil until it is approved, DecidedAt until it is decided, CancelledAt unless it was
 // cancelled. Revision is its revision in force. GrossMinor is the total with tax of what it buys at
 // that revision, in minor units of Currency, MinorUnits of them after the decimal point; a cancelled

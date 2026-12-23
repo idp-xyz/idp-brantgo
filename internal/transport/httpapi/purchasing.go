@@ -28,6 +28,8 @@ func purCommands(c PUR) *commandSet {
 			purapi.CommandRevokeCommitment:           reflected("", "", receiptOf[purapi.Receipt](c.RevokeCommitment)),
 			purapi.CommandIssueCommitment:            reflected("", "", receiptOf[purapi.Receipt](c.IssueCommitment)),
 			purapi.CommandRecordSupplierConfirmation: reflected("", "", receiptOf[purapi.Receipt](c.RecordSupplierConfirmation)),
+			// The paper a supplier is sent with a purchase order (S8 round 2); it names its object commitment_id.
+			purapi.CommandGenerateCommitmentDocument: reflected("", "", receiptOf[purapi.Receipt](c.GenerateCommitmentDocument)),
 			// Supplier deliveries (S5-15); they name their object delivery_id.
 			purapi.CommandRecordSupplierDelivery: reflected("", "", receiptOf[purapi.Receipt](c.RecordSupplierDelivery)),
 			purapi.CommandVerifySupplierDelivery: reflected("", "", receiptOf[purapi.Receipt](c.VerifySupplierDelivery)),
@@ -71,6 +73,21 @@ func (s *server) commitmentChanges(w http.ResponseWriter, r *http.Request) {
 		v = []purapi.ChangeView{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "commitment_id": r.PathValue("id"), "changes": wire(v)})
+}
+
+// commitmentDocument answers GET /api/brant/v1/pur/purchase_commitments/<id>/revisions/<revision>/documents/<language>:
+// the paper of that revision of the purchase order in that language, with its binding and bytes (Base64), verified on
+// every read.
+func (s *server) commitmentDocument(w http.ResponseWriter, r *http.Request) {
+	rev, err := revisionParam(r)
+	if err == nil {
+		var v purapi.CommitmentDocument
+		if v, err = s.cfg.PUR.GetCommitmentDocument(r.Context(), r.PathValue("id"), rev, r.PathValue("language")); err == nil {
+			writeJSON(w, http.StatusOK, okView(v))
+			return
+		}
+	}
+	s.fail(w, r, err)
 }
 
 // orderCommitments answers GET /api/brant/v1/pur/orders/<id>/commitments: the purchase commitments

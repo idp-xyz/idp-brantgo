@@ -61,7 +61,7 @@ var allPermissions = []string{
 	"order.close_unfulfilled", "order.amendment.prepare", "order.amendment.submit", "order.amendment.decide", "order.amendment.apply",
 	"order.amendment.withdraw", "order.close_remainder", "order.close", "order.document.generate", "order.document.record_signed",
 	"purchase.draft.prepare", "purchase.draft.void", "pur.read", "pur.audit",
-	"purchase.commitment.request", "purchase.commitment.decide", "purchase.commitment.revoke", "purchase.commitment.issue",
+	"purchase.commitment.request", "purchase.commitment.decide", "purchase.commitment.revoke", "purchase.commitment.issue", "purchase.commitment.document.generate",
 	"purchase.supplier_confirmation.record", "supplier_delivery.record", "supplier_delivery.verify",
 	"purchase.commitment.change.prepare", "purchase.commitment.change.decide", "purchase.commitment.change.apply", "purchase.commitment.cancel",
 	"allocation_review.settle", "purchase.commitment.dispose", "purchase.commitment.disposition.decide",

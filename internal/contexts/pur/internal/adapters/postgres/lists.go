@@ -184,9 +184,16 @@ const commitmentTotal = `(SELECT jsonb_build_object('gross_minor', t.doc #> '{to
 		(SELECT d.document FROM brant_pur.purchase_draft d WHERE d.tenant_id = purchase_commitment.tenant_id
 			AND d.company_id = purchase_commitment.company_id AND d.draft_id = purchase_commitment.draft_id))::jsonb AS doc OFFSET 0) t)`
 
+// commitmentNumbered is the purchase order number a commitment has, or the empty text while it has none: that of its issue, or, before
+// it is recorded as sent, the one its paper was printed with (000012; the two are one number).
+const commitmentNumbered = `coalesce(purchase_commitment.po_number, (SELECT min(n.number) FROM brant_pur.purchase_commitment_document n
+	WHERE n.tenant_id = purchase_commitment.tenant_id AND n.company_id = purchase_commitment.company_id
+	AND n.commitment_id = purchase_commitment.commitment_id), '')`
+
 // ListCommitments returns the commitments of the scope the caller sees, in (updated_at,
 // commitment_id) descending order (index purchase_commitment_listing, 000009). The order narrows by
-// purchase_commitment_order and the purchase order number by purchase_commitment_po_number (000002),
+// purchase_commitment_order and the purchase order number by purchase_commitment_po_number (000002), or, of an order whose
+// paper was printed and that is not recorded as sent, by purchase_commitment_document_number (000012),
 // the supplier by purchase_commitment_of_supplier (000009); search matches the ID or the purchase
 // order number. The total is read with the rows of the answer alone (f.IDs), not with those scanned
 // to find them.
@@ -194,12 +201,18 @@ func ListCommitments(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	var w listquery.Where
 	w.Scope("", scope)
 	equals(&w, [2]string{"status", f.Status}, [2]string{"supplier_id", f.SupplierID}, [2]string{"order_id", f.OrderID},
-		[2]string{"draft_id", f.DraftID}, [2]string{"po_number", f.Number})
+		[2]string{"draft_id", f.DraftID})
+	if f.Number != "" {
+		of := " WHERE tenant_id = " + w.Arg(string(scope.Tenant)) + " AND company_id = " + w.Arg(string(scope.Company)) + " AND "
+		n := w.Arg(f.Number)
+		w.Add("commitment_id IN (SELECT commitment_id FROM brant_pur.purchase_commitment" + of + "po_number = " + n +
+			" UNION ALL SELECT commitment_id FROM brant_pur.purchase_commitment_document" + of + "number = " + n + ")")
+	}
 	if f.Open {
 		w.Add("status IN (" + w.Arg(commitment.StatusIssued) + ", " + w.Arg(commitment.StatusConfirmed) + ")")
 	}
 	if f.Search != "" {
-		w.Contains(f.Search, "commitment_id", "po_number")
+		w.Contains(f.Search, "commitment_id", commitmentNumbered)
 	}
 	within(&w, "requested_at", f.From, f.Until)
 	among(&w, "commitment_id", f.IDs)
@@ -210,7 +223,7 @@ func ListCommitments(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	if f.IDs != nil {
 		total = commitmentTotal
 	}
-	rows, err := exec.Query(ctx, `SELECT commitment_id, coalesce(po_number, ''), status, row_version, revision, draft_id, order_id, supplier_id,
+	rows, err := exec.Query(ctx, `SELECT commitment_id, `+commitmentNumbered+`, status, row_version, revision, draft_id, order_id, supplier_id,
 		currency, supply_valid_until, valid_until, owner_actor_id, requested_at, decided_at, issued_at, sent_at, cancelled_at, updated_at,
 		requested_by_kind, requested_by_id, requested_by_id = `+me+` OR EXISTS (SELECT 1 FROM brant_pur.purchase_draft d
 			WHERE d.tenant_id = purchase_commitment.tenant_id AND d.company_id = purchase_commitment.company_id

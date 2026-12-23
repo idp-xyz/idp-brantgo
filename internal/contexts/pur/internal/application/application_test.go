@@ -8,6 +8,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/domain/allocation"
 	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/domain/commitment"
 	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/domain/draft"
+	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/domain/purchaseorderdoc"
 	"go.idp.xyz/idp-brant/internal/contexts/pur/internal/domain/supplierdelivery"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
@@ -18,7 +19,7 @@ import (
 func TestAPICodesAreTheRulesCodes(t *testing.T) {
 	rules := maps.Clone(draft.Codes)
 	maps.Copy(rules, allocation.Codes)
-	for _, codes := range []map[string]kernel.Category{commitment.Codes, supplierdelivery.Codes} {
+	for _, codes := range []map[string]kernel.Category{commitment.Codes, supplierdelivery.Codes, purchaseorderdoc.Codes} {
 		for code, category := range codes {
 			if c, ok := rules[code]; ok && c != category {
 				t.Fatalf("%s is %s and %s", code, c, category)

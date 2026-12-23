@@ -130,6 +130,7 @@ func TestRepositoryManifestLoads(t *testing.T) {
 		"brant:000004_pur_commitment_changes", "brant:000005_pur_allocation_reviews", "brant:000006_pur_commitment_dispositions",
 		"brant:000007_pur_supplier_delivery_guard_v2", "brant:000008_pur_change_delivery_numbers", "brant:000009_pur_listing",
 		"brant:000010_pur_audit_listing", "brant:000011_pur_commitment_guard",
+		"brant:000012_pur_commitment_documents",
 		"brant:000001_qlt_quality", "brant:000002_qlt_rerelease_concession", "brant:000003_qlt_mfg_subject",
 		"brant:000004_qlt_apparel_inspection_params", "brant:000005_qlt_inspection_number", "brant:000006_qlt_listing",
 		"brant:000007_qlt_audit_listing", "brant:000008_qlt_color_fastness_requirement",

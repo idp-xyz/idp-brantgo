@@ -177,22 +177,8 @@ func (s Service) guard(ctx context.Context, exec bentopg.Executor, p *draft.Prep
 			return adoption{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", "The order's cost snapshot is not CST's")
 		}
 	}
-	configs := slices.SortedFunc(maps.Keys(p.Configs), func(a, b draft.ConfigKey) int {
-		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID), cmp.Compare(a.Revision, b.Revision))
-	})
-	for _, k := range configs {
-		use := p.Configs[k]
-		ref := polapi.ConfigRef{Kind: k.Kind, ConfigID: k.ID, Revision: k.Revision}
-		v, err := polapi.ScanConfigGuard(ref, exec.QueryRow(ctx, polapi.ConfigGuardSQL, polapi.ConfigGuardArgs(ref, at)...).Scan)
-		if err != nil {
-			return adoption{}, err
-		}
-		if err = v.Check(use.Path); err != nil {
-			return adoption{}, err
-		}
-		if v.ContentHash != use.ContentHash {
-			return adoption{}, api.Reject(api.CodeReferenceStale, use.Path)
-		}
+	if err := guardConfigs(ctx, exec, p.Configs, at); err != nil {
+		return adoption{}, err
 	}
 	parties := slices.Clone(p.Parties)
 	slices.SortFunc(parties, func(a, b draft.PartyUse) int { return cmp.Compare(a.PartyID, b.PartyID) })
@@ -234,6 +220,33 @@ func (s Service) guard(ctx context.Context, exec bentopg.Executor, p *draft.Prep
 		return adoption{}, err
 	}
 	return adoption{Status: a.Status, Code: a.Code, Input: a.Input}, nil
+}
+
+// configKeys are the configurations of uses in the order they are locked.
+func configKeys(uses map[draft.ConfigKey]draft.Use) []draft.ConfigKey {
+	return slices.SortedFunc(maps.Keys(uses), func(a, b draft.ConfigKey) int {
+		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID), cmp.Compare(a.Revision, b.Revision))
+	})
+}
+
+// guardConfigs holds each configuration of uses with POL's ConfigGuard v1 (R48) at instant at: in force, and at the
+// content hash the preparation read (REFERENCE_STALE).
+func guardConfigs(ctx context.Context, exec bentopg.Executor, uses map[draft.ConfigKey]draft.Use, at time.Time) error {
+	for _, k := range configKeys(uses) {
+		use := uses[k]
+		ref := polapi.ConfigRef{Kind: k.Kind, ConfigID: k.ID, Revision: k.Revision}
+		v, err := polapi.ScanConfigGuard(ref, exec.QueryRow(ctx, polapi.ConfigGuardSQL, polapi.ConfigGuardArgs(ref, at)...).Scan)
+		if err != nil {
+			return err
+		}
+		if err = v.Check(use.Path); err != nil {
+			return err
+		}
+		if v.ContentHash != use.ContentHash {
+			return api.Reject(api.CodeReferenceStale, use.Path)
+		}
+	}
+	return nil
 }
 
 // orderCheck passes on OrderGuard v1's verdict at path.

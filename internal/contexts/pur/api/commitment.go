@@ -414,7 +414,8 @@ type ConfirmationView struct {
 // CommitmentView is a commitment as the reads show it: what it binds, its status and its state now
 // (expired for an approval whose validity ended), the request, the decision with its validity and
 // acknowledgements, the revocation, the issue with the purchase order number and the evidence of
-// sending, and the supplier's confirmations. Zero times and empty actors mean the step has not
+// sending, and the supplier's confirmations. PONumber and SequenceRef are there from the moment the
+// order has a number: its issue, or its first document before it (S8 round 2). Zero times and empty actors mean the step has not
 // happened. CheckedAt is when the read decided the state.
 type CommitmentView struct {
 	CommitmentID     string
@@ -467,7 +468,9 @@ type CommitmentView struct {
 	CancelEvidence []Evidence
 	// S5R-D05: the dispositions of its delivered goods, by disposition ID.
 	Dispositions []DispositionView
-	CheckedAt    time.Time
+	// S8 round 2: its documents, by revision and language, without their bytes (GetCommitmentDocument).
+	Documents []CommitmentDocumentView
+	CheckedAt time.Time
 }
 
 // CommitmentCommands is PUR's command entry point for purchase commitments. Errors are
