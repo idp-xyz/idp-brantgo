@@ -37,6 +37,7 @@ func run() error {
 	replayTimeout := flag.Duration("replay-timeout", 5*time.Second, "timeout for one replayed publish")
 	disableCRM := flag.Bool("disable-crm", false, "do not construct CRM; the trade chain runs without it (BC-AT24)")
 	types := flag.String("oidc-token-types", "", "comma-separated accepted JWT typ values; empty accepts at+jwt (RFC 9068) only")
+	claims := claimFlags(flag.CommandLine)
 	flag.Parse()
 	if os.Getenv("BRANT_DISABLE_CRM") == "true" {
 		*disableCRM = true
@@ -55,7 +56,7 @@ func run() error {
 	}
 	defer platform.Close()
 	handler, err := platform.API(bootstrap.APIConfig{
-		Issuer: *issuer, Audience: *audience, JWKSURL: *jwks, TokenTypes: split(*types), AllowInsecureHTTP: *insecure,
+		Issuer: *issuer, Audience: *audience, JWKSURL: *jwks, TokenTypes: split(*types), Claims: *claims, AllowInsecureHTTP: *insecure,
 		ReplaySinkURL: *replaySink, ReplayDispatch: *replayDispatch, ReplayPublishTimeout: *replayTimeout, Logger: logger,
 		DisableCRM: *disableCRM,
 	})
@@ -85,6 +86,18 @@ func run() error {
 	}
 	logger.Info("stopped")
 	return nil
+}
+
+// claimFlags adds the flags that name the claims of the access token. Products differ: Keycloak's sub is
+// a random UUID and Entra ID's differs for every application, so a company names its people by a claim of
+// its own (ops/runbook-identity-provider.md).
+func claimFlags(fs *flag.FlagSet) *bootstrap.ClaimNames {
+	var c bootstrap.ClaimNames
+	fs.StringVar(&c.Actor, "oidc-claim-actor", "", "claim that names the person or program; empty reads sub")
+	fs.StringVar(&c.Tenant, "oidc-claim-tenant", "", "claim that names the tenant; empty reads brant_tenant")
+	fs.StringVar(&c.Company, "oidc-claim-company", "", "claim that names the company; empty reads brant_company")
+	fs.StringVar(&c.ActorKind, "oidc-claim-actor-kind", "", "claim that says human, ai or system; empty reads brant_actor_kind")
+	return &c
 }
 
 func split(list string) []string {

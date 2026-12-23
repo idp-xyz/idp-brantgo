@@ -4600,6 +4600,10 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "permissions": {
                             "items": {
                               "minLength": 1,
@@ -4695,7 +4699,119 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the company's accounts, people, AI agents and system actors, most recently changed first, for a person who holds auth.read: whether an account is active (an inactive one allows nothing, whatever roles and permissions it still states), its data scope and team, the roles it holds now and since when, and its permissions, which its commands are checked against; a template a release of the product changed reaches an account when its roles are assigned again. role keeps the accounts that hold the role of this code now, q those whose ID contains the text. Who lacks auth.read reads its own permissions (GET /auth/permissions) (?kind=, ?active=, ?role=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the company's accounts, people, AI agents and system actors, most recently changed first, for a person who holds auth.read: what its colleagues call it, whether it is active (an inactive account allows nothing, whatever roles and permissions it still states), its data scope and team, the roles it holds now and since when, and its permissions, which its commands are checked against; a template a release of the product changed reaches an account when its roles are assigned again. role keeps the accounts that hold the role of this code now, q those whose ID or name contains the text. Who lacks auth.read reads its own permissions (GET /auth/permissions) (?kind=, ?active=, ?role=, ?q=, ?after=, ?limit=)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/brant/v1/auth/names": {
+      "get": {
+        "operationId": "auth.name.list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "names": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "actor": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "human",
+                                  "ai",
+                                  "system"
+                                ],
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What the accounts of the caller's company are called, closed ones included, in the order of their IDs: the operator gives the name (brant-admin assign -name). Every read says who did something by the account's ID; a page shows the name beside it. An account without a name is left out. For people only; it takes no parameter",
         "tags": [
           "auth"
         ]

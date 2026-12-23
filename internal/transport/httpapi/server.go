@@ -103,6 +103,11 @@ type OwnPermissions interface {
 	Permissions(ctx context.Context) (authorization.Holding, error)
 }
 
+// AccountNames answers a person what the accounts of its company are called (authorization.Names).
+type AccountNames interface {
+	Names(ctx context.Context) ([]authorization.Named, error)
+}
+
 // Accounts answers who has an account in the company of the Principal in ctx, which roles there are, and
 // the platform's own audit trail (accounts.Directory).
 type Accounts interface {
@@ -146,6 +151,8 @@ type Config struct {
 	Verifier Verifier
 	// Own answers a caller its own permissions; nil leaves the route out.
 	Own OwnPermissions
+	// Names answers a person what the accounts of its company are called; nil leaves the route out.
+	Names AccountNames
 	// Accounts and DeadLetters are the platform's own lists (auth.read, dead_letter.replay); nil leaves
 	// the routes of either out.
 	Accounts    Accounts
@@ -268,6 +275,9 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET "+auditPath, s.authenticated(s.audit))
 	if cfg.Own != nil {
 		mux.Handle("GET "+ownPermissions, s.authenticated(s.permissions))
+	}
+	if cfg.Names != nil {
+		mux.Handle("GET "+accountNames, s.authenticated(s.names))
 	}
 	if cfg.Replayer != nil {
 		mux.Handle("POST /api/brant/v1/msg/dead_letters/{source}/{event_id}/replay", s.authenticated(s.replay))
@@ -438,7 +448,9 @@ func (s *server) correlated(next http.Handler) http.Handler {
 }
 
 // authenticated admits a request only with a verified bearer token; the principal it yields is the
-// only source of actor, tenant and company.
+// only source of actor, tenant and company. A token that cannot be checked now, because the identity
+// provider's keys cannot be fetched, is answered 503 like any other outage: a 401 would send its
+// holder to a sign-in that is of no use.
 func (s *server) authenticated(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -448,6 +460,10 @@ func (s *server) authenticated(next http.HandlerFunc) http.Handler {
 		}
 		if err != nil {
 			s.cfg.Logger.Info("request not authenticated", "correlation_id", action.Correlation(ctx), "reason", err)
+			if errors.Is(err, identity.ErrUnverifiable) {
+				writeJSON(w, http.StatusServiceUnavailable, transportError{Error: "UNAVAILABLE", CorrelationID: action.Correlation(ctx)})
+				return
+			}
 			w.Header().Set("WWW-Authenticate", `Bearer`)
 			s.reject(w, r.WithContext(ctx), kernel.Reject(kernel.CodeUnauthenticated, "/", ""))
 			return
@@ -607,6 +623,28 @@ func (s *server) permissions(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, okView(ownPermissionsView{Actor: h.Actor, DataScope: string(h.DataScope), Team: h.Team,
 		Permissions: slices.Compact(slices.Sorted(slices.Values(h.Permissions)))}))
+}
+
+// accountNames is the read of what the accounts of the caller's company are called.
+const accountNames = "/api/brant/v1/auth/names"
+
+// accountNamesView is its answer; an account without a name is not in it.
+type accountNamesView struct {
+	Names []authorization.Named
+}
+
+// names answers GET /api/brant/v1/auth/names.
+func (s *server) names(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" {
+		s.fail(w, r, kernel.Reject(kernel.CodeSchemaInvalid, "/", "the read takes no parameter"))
+		return
+	}
+	names, err := s.cfg.Names.Names(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, okView(accountNamesView{Names: names}))
 }
 
 // replay answers POST /api/brant/v1/msg/dead_letters/<source>/<event_id>/replay. An AI actor is

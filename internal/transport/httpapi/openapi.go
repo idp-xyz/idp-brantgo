@@ -263,6 +263,8 @@ var reads = []readRoute{
 		"A page of the audit trail of one context in the caller's company (bc auth: of the platform's own reads, the accounts, roles and dead letters, for a person who holds auth.read), most recently recorded first: who did what to which object with which outcome, never what a request contained. actor_id, object_id, command and correlation_id keep the entries that name exactly this one; from (included) and until (excluded) bound when the entry was recorded. Reading the trail is not an entry of it (?actor_id=, ?object_id=, ?command=, ?outcome=, ?correlation_id=, ?from=, ?until=, ?after=, ?limit=)", []string{"bc"}, false},
 	{ownPermissions, "auth.permission.list", "auth",
 		"The caller's own permissions in its company, with who the caller is and the part of the company's records it sees (own, team or company); it takes no parameter and answers about nobody else. A client uses it to show the work the caller may do; every command authorizes its caller again", nil, false},
+	{accountNames, "auth.name.list", "auth",
+		"What the accounts of the caller's company are called, closed ones included, in the order of their IDs: the operator gives the name (brant-admin assign -name). Every read says who did something by the account's ID; a page shows the name beside it. An account without a name is left out. For people only; it takes no parameter", nil, false},
 	{"/api/brant/v1/ext/plugins", "ext.plugins", "ext", "Registered industry plugins and the caller's company activation, with who last changed its status and when", nil, false},
 	{"/api/brant/v1/evd/sources/{id}", "evd.source.get", "evd", "A source with its content and imports", []string{"id"}, false},
 	{"/api/brant/v1/evd/files/{id}", "evd.file.get", "evd", "A business file with its bytes in Base64, and what the list of files says of it", []string{"id"}, false},
@@ -550,6 +552,7 @@ func polConfigData() map[string]any {
 // apiViews are the reads that write an api structure through okView: its tagged form with "ok".
 var apiViews = map[string]reflect.Type{
 	ownPermissions:                                                         reflect.TypeFor[ownPermissionsView](),
+	accountNames:                                                           reflect.TypeFor[accountNamesView](),
 	"/api/brant/v1/evd/files/{id}":                                         reflect.TypeFor[evdapi.FileView](),
 	"/api/brant/v1/trd/quotes/{id}":                                        reflect.TypeFor[trdapi.QuoteView](),
 	"/api/brant/v1/trd/quotes/{id}/ready":                                  reflect.TypeFor[trdapi.QuoteReadiness](),

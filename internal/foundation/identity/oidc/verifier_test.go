@@ -1,6 +1,7 @@
 package oidc_test
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -11,8 +12,10 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -40,6 +43,15 @@ func refused(t *testing.T, err error, token, reason string) {
 	}
 	if token != "" && strings.Contains(err.Error(), token) {
 		t.Fatalf("error echoes the token: %q", err)
+	}
+}
+
+// unverifiable requires a refusal that says the token could not be checked: it may be good.
+func unverifiable(t *testing.T, err error, token string) {
+	t.Helper()
+	refused(t, err, token, "answered 5")
+	if !errors.Is(err, oidc.ErrKeysUnavailable) || !errors.Is(err, identity.ErrUnverifiable) {
+		t.Fatalf("error %q does not wrap ErrKeysUnavailable and identity.ErrUnverifiable", err)
 	}
 }
 
@@ -335,13 +347,13 @@ func TestKeyRotationRefreshesOnce(t *testing.T) {
 	wantHits(t, is, 1, 1)
 
 	is.publish(rsa1(), rsa2())
-	clock.Advance(time.Minute)
+	clock.Advance(oidc.DefaultRefreshInterval - time.Second)
 	rotated := mint(t, rsa2(), is.claims(clock.Now(), nil))
 	_, err := v.Verify(t.Context(), rotated)
 	refused(t, err, rotated, "unknown key ID") // within the refresh interval of the first fetch
 	wantHits(t, is, 1, 1)
 
-	clock.Advance(oidc.DefaultRefreshInterval - time.Minute)
+	clock.Advance(time.Second)
 	rotated = mint(t, rsa2(), is.claims(clock.Now(), nil))
 	if _, err := v.Verify(t.Context(), rotated); err != nil {
 		t.Fatalf("Verify rsa-2 after rotation: %v", err)
@@ -424,22 +436,19 @@ func TestUnavailableKeySetRetriesSparingly(t *testing.T) {
 	token := mint(t, rsa1(), is.claims(start, map[string]any{"exp": start.Add(time.Hour).Unix()}))
 
 	_, err := v.Verify(t.Context(), token)
-	refused(t, err, token, "answered 500")
-	if !errors.Is(err, oidc.ErrKeysUnavailable) {
-		t.Fatalf("error %q does not wrap ErrKeysUnavailable", err)
-	}
-	clock.Advance(9 * time.Second)
+	unverifiable(t, err, token)
+	clock.Advance(oidc.DefaultRefreshInterval - time.Second)
 	_, err = v.Verify(t.Context(), token)
-	refused(t, err, token, "no key set loaded yet")
+	unverifiable(t, err, token) // the failure of a moment ago, without asking again
 	wantHits(t, is, 1, 1)
 
 	clock.Advance(time.Second)
 	_, err = v.Verify(t.Context(), token)
-	refused(t, err, token, "answered 500")
+	unverifiable(t, err, token)
 	wantHits(t, is, 2, 2)
 
 	is.set(func(is *issuer) { is.jwksStatus = http.StatusOK })
-	clock.Advance(10 * time.Second)
+	clock.Advance(oidc.DefaultRefreshInterval)
 	if _, err := v.Verify(t.Context(), token); err != nil {
 		t.Fatalf("Verify after recovery: %v", err)
 	}
@@ -472,21 +481,91 @@ func TestKeySetMaxAgeWithdrawsKeys(t *testing.T) {
 	wantHits(t, is, 2, 2)
 }
 
-func TestStaleKeySetStaysInUseWhenTheIssuerFails(t *testing.T) {
-	is := newIssuer(t, rsa1())
+// The provider is down: who works with a key it published works on, however long it lasts; a key nobody has
+// seen cannot be checked, which is not the same as refused. The log is told once when it begins and once when
+// it is over.
+func TestIssuerDown(t *testing.T) {
+	is := newIssuer(t, rsa1(), rsa2())
 	clock := &fakeClock{now: start}
-	v := is.verifier(t, clock)
-	if _, err := v.Verify(t.Context(), mint(t, rsa1(), is.claims(start, nil))); err != nil {
+	var log bytes.Buffer
+	v := is.verifier(t, clock, func(c *oidc.Config) { c.Logger = slog.New(slog.NewTextHandler(&log, nil)) })
+	is.publish(rsa1())
+	known := func() string { return mint(t, rsa1(), is.claims(clock.Now(), nil)) }
+	if _, err := v.Verify(t.Context(), known()); err != nil {
 		t.Fatalf("Verify: %v", err)
 	}
+	is.publish(rsa1(), rsa2()) // a rotation Brant has not seen
 	is.set(func(is *issuer) { is.jwksStatus = http.StatusServiceUnavailable })
-	clock.Advance(oidc.DefaultKeySetMaxAge)
-	for range 3 {
-		if _, err := v.Verify(t.Context(), mint(t, rsa1(), is.claims(clock.Now(), nil))); err != nil {
+
+	for i := range int64(3) {
+		clock.Advance(oidc.DefaultKeySetMaxAge)
+		if _, err := v.Verify(t.Context(), known()); err != nil {
 			t.Fatalf("Verify with a stale key set: %v", err)
 		}
+		for is.jwksHits.Load() < i+2 {
+			time.Sleep(time.Millisecond) // the fetch goes on without the request once one has failed
+		}
+		unseen := mint(t, rsa2(), is.claims(clock.Now(), nil))
+		_, err := v.Verify(t.Context(), unseen)
+		unverifiable(t, err, unseen)
 	}
-	wantHits(t, is, 2, 2) // one failed refresh, then the refresh interval holds
+	wantHits(t, is, 4, 4) // the stale set asks each time; the unseen key right after it takes that answer
+
+	is.set(func(is *issuer) { is.jwksStatus = http.StatusOK })
+	clock.Advance(oidc.DefaultRefreshInterval)
+	if _, err := v.Verify(t.Context(), mint(t, rsa2(), is.claims(clock.Now(), nil))); err != nil {
+		t.Fatalf("Verify after recovery: %v", err)
+	}
+	if n := strings.Count(log.String(), "keys not fetched"); n != 1 {
+		t.Errorf("the outage is logged %d times, want once:\n%s", n, log.String())
+	}
+	if n := strings.Count(log.String(), "keys fetched again"); n != 1 {
+		t.Errorf("the recovery is logged %d times, want once:\n%s", n, log.String())
+	}
+}
+
+// The provider takes connections and answers nothing: the first request that finds the key set stale waits a
+// little for it, everybody else and everybody after goes on at once.
+func TestHangingIssuerHoldsNobodyUp(t *testing.T) {
+	is := newIssuer(t, rsa1())
+	clock := &fakeClock{now: start}
+	v := is.verifier(t, clock, func(c *oidc.Config) { c.FetchTimeout = 3 * time.Second })
+	token := mint(t, rsa1(), is.claims(start, map[string]any{"exp": start.Add(time.Hour).Unix()}))
+	if _, err := v.Verify(t.Context(), token); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	hang := make(chan struct{})
+	t.Cleanup(func() { close(hang) })
+	is.set(func(is *issuer) { is.hang = hang })
+	clock.Advance(oidc.DefaultKeySetMaxAge)
+
+	took := make([]time.Duration, 8)
+	var wg sync.WaitGroup
+	for i := range took {
+		wg.Go(func() {
+			began := time.Now()
+			if _, err := v.Verify(t.Context(), token); err != nil {
+				t.Errorf("Verify while the issuer hangs: %v", err)
+			}
+			took[i] = time.Since(began)
+		})
+	}
+	wg.Wait()
+	slices.Sort(took)
+	if took[len(took)-1] > 3*time.Second || took[len(took)-2] > time.Second {
+		t.Fatalf("one request may wait up to 2 s and the others not at all: %v", took)
+	}
+	unseen := mint(t, rsa2(), is.claims(clock.Now(), nil))
+	_, err := v.Verify(t.Context(), unseen) // waits until that fetch gives up
+	refused(t, err, unseen, "deadline exceeded")
+	clock.Advance(oidc.DefaultRefreshInterval)
+	began := time.Now()
+	if _, err := v.Verify(t.Context(), token); err != nil {
+		t.Fatalf("Verify after the first fetch failed: %v", err)
+	}
+	if d := time.Since(began); d > time.Second {
+		t.Fatalf("a request waited %s for an issuer that did not answer the time before", d)
+	}
 }
 
 func TestOversizedToken(t *testing.T) {

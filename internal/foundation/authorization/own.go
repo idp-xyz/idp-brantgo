@@ -21,27 +21,36 @@ type Own struct {
 // Permissions returns the grant of the Principal in ctx in its scope, or PERMISSION_DENIED when the
 // Principal has no active grant of its kind there.
 func (o Own) Permissions(ctx context.Context) (Holding, error) {
+	var own Holding
+	err := asCaller(ctx, o.DB, func(_ context.Context, _ bentopg.Executor, h Holding) error {
+		own = h
+		return nil
+	})
+	return own, err
+}
+
+// asCaller runs read in the scope of the Principal in ctx with the Principal's own active grant there; without
+// one it answers PERMISSION_DENIED.
+func asCaller(ctx context.Context, db *bentopg.DB, read func(context.Context, bentopg.Executor, Holding) error) error {
 	p, err := identity.FromContext(ctx)
 	if err == nil {
 		err = p.Validate()
 	}
 	if err != nil {
-		return Holding{}, errors.Join(kernel.Reject(kernel.CodePermissionDenied, "/", ""), err)
+		return errors.Join(kernel.Reject(kernel.CodePermissionDenied, "/", ""), err)
 	}
-	var h Holding
-	err = bento.ScopeTransactor{DB: o.DB, Scope: p.Scope}.WithinTransaction(ctx, func(ctx context.Context) error {
-		exec, err := o.DB.RequireExecutor(ctx)
+	return bento.ScopeTransactor{DB: db, Scope: p.Scope}.WithinTransaction(ctx, func(ctx context.Context) error {
+		exec, err := db.RequireExecutor(ctx)
 		if err != nil {
 			return err
 		}
-		h, err = Authorizer{}.Qualify(ctx, exec, p.Actor.ID)
-		return err
+		h, err := Authorizer{}.Qualify(ctx, exec, p.Actor.ID)
+		if err != nil {
+			return err
+		}
+		if !h.Active || h.Actor.Kind != p.Actor.Kind {
+			return kernel.Reject(kernel.CodePermissionDenied, "/", "")
+		}
+		return read(ctx, exec, h)
 	})
-	if err != nil {
-		return Holding{}, err
-	}
-	if !h.Active || h.Actor.Kind != p.Actor.Kind {
-		return Holding{}, kernel.Reject(kernel.CodePermissionDenied, "/", "")
-	}
-	return h, nil
 }

@@ -48,6 +48,7 @@ func TestAccountAndRoleLists(t *testing.T) {
 	w.assign("buyer.1", "purchaser")
 	w.assign("buyer.1", "purchaser", "documentation")
 	w.assign("buyer.1", "purchaser")
+	w.must(w.platform.NameFor(context.Background(), string(scope.Tenant), string(scope.Company), "buyer.1", "测试采购"))
 	w.assign("front.1", "front.office", "documentation")
 	w.assign("gone.1", "purchaser")
 	w.provision(bootstrap.Grant{Scope: scope, Actor: actorRef("ai", "agent.1"), Permissions: []string{"ai.read", "auth.read"}, DataScope: "team", Team: "east"})

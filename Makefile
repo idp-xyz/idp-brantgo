@@ -11,7 +11,10 @@
 #   make roles        regenerate the role templates from the archive (BC-D02)
 #   make load         staged load over the HTTP API against PG_PORT (tests/load; WBS S5-11), report in bin/load/
 #   make drill        backup/restore (logical, PITR) and upgrade drills (scripts/backup-restore.sh; WBS S5-11)
-#   make ci           everything above (not load and drill)
+#   make oidc-drill   sign-in with a real Keycloak against PG_PORT (tests/oidc-drill; WBS S8-03), about 16 minutes,
+#                     report in bin/oidc-drill/; never in CI: there, and without the Keycloak image on the machine,
+#                     it is reported NOT EXECUTED (exit 3)
+#   make ci           everything above (not load and the drills)
 #   make eer-live     live runs against a running EER (decision E-2; never in CI): the EER adapter's
 #                     live tests and the stop barrier of a task on PostgreSQL 16 at PG_PORT; EER and
 #                     its credentials come from the environment (internal/ai/adapters/eer/eerlive)
@@ -40,7 +43,7 @@ DB_ENV = CI=true \
 	IDP_BRANT_MIGRATOR_DSN='postgres://brant_migrator:dev-migrator-only@127.0.0.1:$(PG_PORT)/brant?sslmode=disable' \
 	IDP_BRANT_POSTGRES_DSN='postgres://brant_app:dev-app-only@127.0.0.1:$(PG_PORT)/brant?sslmode=disable'
 
-.PHONY: check fmt fmt-check vet lint test deps allowlist roles modules db integration race spike build ci load drill eer-live ai-eval ai-eval-live
+.PHONY: check fmt fmt-check vet lint test deps allowlist roles modules db integration race spike build ci load drill oidc-drill eer-live ai-eval ai-eval-live
 
 check: modules fmt-check vet lint test deps
 
@@ -111,6 +114,12 @@ load: build
 drill: build
 	BRANT_PG_CONTAINER=$(PG_CONTAINER) BRANT_PG_PORT=$(PG_PORT) BRANT_RESTORE_CONTAINER=$(RESTORE_CONTAINER) \
 	BRANT_RESTORE_PORT=$(RESTORE_PORT) scripts/backup-restore.sh drill
+
+# OIDC_DRILL_ARGS: extra flags of tests/oidc-drill (-quick leaves out the cases that wait for minutes).
+oidc-drill: build
+	$(GO) build -o bin/oidc-drill/run ./tests/oidc-drill
+	IDP_BRANT_POSTGRES_DSN='postgres://brant_app:dev-app-only@127.0.0.1:$(PG_PORT)/brant?sslmode=disable' \
+	bin/oidc-drill/run -bin bin -out bin/oidc-drill/$$(date -u +%Y%m%dT%H%M%SZ) $(OIDC_DRILL_ARGS)
 
 ci: check db integration race spike
 

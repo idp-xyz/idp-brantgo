@@ -5012,9 +5012,15 @@
           "route": "GET /api/brant/v1/auth/roles",
           "permission": "auth.read",
           "audited": true
+        },
+        {
+          "name": "auth.name.list",
+          "route": "GET /api/brant/v1/auth/names",
+          "permission": "—（本公司任何有效授权的人）",
+          "audited": false
         }
       ],
-      "note": "S7-06 登记（档案 V1.36，2026-12-22）：授权底座不是限界上下文，也不是任何关系的上游，不发布事件；在此登记它唯一的读取路由，使读取目录与 OpenAPI 候选一致。读取不收参数，只回答调用者自己的权限、数据范围与团队；不涉及公司的业务记录，所以不记审计；没有有效授权是 PERMISSION_DENIED。 S7-06 补录（网页工作台的读取）：另有两条读取，公司的账号（auth.account.list）与账号可以担任的岗位（auth.role.list），权限 auth.read，人工专属，记入平台自身的审计 brant_auth.audit_event；这份审计经通用路由 GET /api/brant/v1/{bc}/audit（bc 为 auth，权限 auth.read）读取。"
+      "note": "S7-06 登记（档案 V1.36，2026-12-22）：授权底座不是限界上下文，也不是任何关系的上游，不发布事件；在此登记它唯一的读取路由，使读取目录与 OpenAPI 候选一致。读取不收参数，只回答调用者自己的权限、数据范围与团队；不涉及公司的业务记录，所以不记审计；没有有效授权是 PERMISSION_DENIED。 S7-06 补录（网页工作台的读取）：另有两条读取，公司的账号（auth.account.list）与账号可以担任的岗位（auth.role.list），权限 auth.read，人工专属，记入平台自身的审计 brant_auth.audit_event；这份审计经通用路由 GET /api/brant/v1/{bc}/audit（bc 为 auth，权限 auth.read）读取。 S8-03 登记（2026-12-22）：auth.name.list 答本公司账号的姓名（brant-admin assign -name 写入，已关闭的账号也在内），使页面能在工号旁显示姓名；人工专属，不收参数，不涉及公司的业务记录，所以不记审计。姓名是个人数据，不进事件、审计和日志。"
     },
     {
       "id": "MSG",

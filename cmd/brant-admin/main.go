@@ -5,7 +5,9 @@
 //
 //	brant-admin grant -tenant t -company c -actor alice -kind human -permissions rfq.save_draft,inq.read -data-scope company
 //	brant-admin role -tenant t -company c -role trade.clerk -name 外贸业务员 -templates sales_clerk,merchandiser
-//	brant-admin assign -tenant t -company c -actor alice -kind human -roles trade.clerk -data-scope team -team east
+//	brant-admin assign -tenant t -company c -actor alice -kind human -name 爱丽丝 -roles trade.clerk -data-scope team -team east
+//	brant-admin revoke -tenant t -company c -actor alice
+//	brant-admin name -tenant t -company c -actor alice -name 爱丽丝
 //	brant-admin inbox -tenant t -company c
 //	brant-admin agent -tenant t -company c
 //	brant-admin channel -tenant t -company c
@@ -17,6 +19,16 @@
 // after a release that changes what a template holds, run assign again for every actor that holds
 // the template, with the roles it already has, and role again for every tenant role that merges it
 // (role re-derives all holders of that role). Until then the actor keeps what it was given.
+//
+// revoke closes one actor's account in one company: every request is refused from then on, also with a
+// token the identity provider gave before and that has minutes to live. It is the first step when a
+// person leaves or loses a computer (ops/runbook-identity-provider.md); assign or grant opens the
+// account again. Somebody who works in several companies is revoked in each.
+//
+// -name is what colleagues call the person. Records name an actor by its ID, the code the identity provider
+// gives and nobody changes; pages show the name beside it. Without -name, grant and assign leave the name as
+// it is. name changes it alone, also of a closed account, which assign would open again; an empty name takes
+// it away. The name is a person's data: this tool does not print it, and it stands in no event and no log.
 //
 // inbox provisions the event consumers of every context (brant-worker -dispatch): each consumer's
 // system actor system:inbox.<consumer> gets exactly the permissions its subscriptions declare,
@@ -63,6 +75,9 @@ func run(args []string) error {
 	if len(args) > 0 && (args[0] == "role" || args[0] == "assign") {
 		return roles(args)
 	}
+	if len(args) > 0 && (args[0] == "revoke" || args[0] == "name") {
+		return account(args)
+	}
 	if len(args) > 0 && args[0] == "inbox" {
 		return inbox(args)
 	}
@@ -76,7 +91,7 @@ func run(args []string) error {
 		return mail(args)
 	}
 	if len(args) == 0 || args[0] != "grant" {
-		return errors.New("usage: brant-admin grant|role|assign|inbox|agent|channel|mail -tenant ... -company ... (see the package comment)")
+		return errors.New("usage: brant-admin grant|role|assign|revoke|name|inbox|agent|channel|mail -tenant ... -company ... (see the package comment)")
 	}
 	fs := flag.NewFlagSet("grant", flag.ContinueOnError)
 	tenant := fs.String("tenant", "", "tenant ID")
@@ -86,6 +101,7 @@ func run(args []string) error {
 	permissions := fs.String("permissions", "", "comma-separated permissions; the actor gets exactly these")
 	dataScope := fs.String("data-scope", "", "own, team or company; empty keeps the current one (own for a new actor)")
 	team := fs.String("team", "", "team ID, required for -data-scope team")
+	name := fs.String("name", "", "what colleagues call the actor; empty leaves the name as it is")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -107,6 +123,9 @@ func run(args []string) error {
 	}
 	defer platform.Close()
 	epoch, err := platform.ProvisionActor(ctx, *tenant, *company, *actor, *kind, perms, *dataScope, *team)
+	if err == nil && *name != "" {
+		err = platform.NameFor(ctx, *tenant, *company, *actor, *name)
+	}
 	if err != nil {
 		return err
 	}
@@ -120,7 +139,7 @@ func roles(args []string) error {
 	tenant := fs.String("tenant", "", "tenant ID")
 	company := fs.String("company", "", "company ID")
 	role := fs.String("role", "", "role: tenant role code to define")
-	name := fs.String("name", "", "role: display name")
+	name := fs.String("name", "", "role: display name; assign: what colleagues call the actor, empty leaves it as it is")
 	templates := fs.String("templates", "", "role: comma-separated role templates to merge")
 	actor := fs.String("actor", "", "assign: actor ID")
 	kind := fs.String("kind", "", "assign: actor kind human, ai or system")
@@ -146,11 +165,52 @@ func roles(args []string) error {
 		epoch, err = platform.DefineRoleFor(ctx, *tenant, *company, *role, *name, split(*templates))
 	} else {
 		epoch, err = platform.AssignRolesFor(ctx, *tenant, *company, *actor, *kind, split(*assigned), *dataScope, *team)
+		if err == nil && *name != "" {
+			err = platform.NameFor(ctx, *tenant, *company, *actor, *name)
+		}
 	}
 	if err != nil {
 		return err
 	}
 	fmt.Printf("DONE %s %s/%s, authority epoch %d\n", args[0], *tenant, *company, epoch)
+	return nil
+}
+
+// account runs `revoke` (close an actor's account in a company) and `name` (what colleagues call the actor).
+func account(args []string) error {
+	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	tenant := fs.String("tenant", "", "tenant ID")
+	company := fs.String("company", "", "company ID")
+	actor := fs.String("actor", "", "actor ID, the token's actor claim")
+	var name *string
+	if args[0] == "name" {
+		name = fs.String("name", "", "what colleagues call the actor; empty takes the name away")
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	dsn := os.Getenv("IDP_BRANT_POSTGRES_DSN")
+	if dsn == "" {
+		return errors.New("IDP_BRANT_POSTGRES_DSN is required")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	platform, err := bootstrap.Open(ctx, bootstrap.Config{PostgresDSN: dsn})
+	if err != nil {
+		return err
+	}
+	defer platform.Close()
+	if name != nil {
+		if err = platform.NameFor(ctx, *tenant, *company, *actor, *name); err == nil {
+			fmt.Printf("DONE name %s/%s %s\n", *tenant, *company, *actor)
+		}
+		return err
+	}
+	epoch, err := platform.RevokeFor(ctx, *tenant, *company, *actor)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("REVOKED %s/%s %s, authority epoch %d\n", *tenant, *company, *actor, epoch)
 	return nil
 }
 

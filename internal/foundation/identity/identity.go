@@ -12,6 +12,9 @@ import (
 var (
 	ErrUnauthenticated  = errors.New("identity: unauthenticated")
 	ErrInvalidPrincipal = errors.New("identity: invalid principal")
+	// ErrUnverifiable reports, beside ErrUnauthenticated, that a token could not be checked now: it may
+	// be good, and its holder asks again with it instead of signing in again.
+	ErrUnverifiable = errors.New("identity: not verifiable now")
 )
 
 // Principal is the verified caller of a request: the actor and the tenant and company it acts

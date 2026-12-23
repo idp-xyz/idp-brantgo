@@ -18,6 +18,7 @@ import (
 	"crypto"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -43,8 +44,8 @@ const (
 	DefaultTokenType        = "at+jwt"
 	DefaultLeeway           = 60 * time.Second
 	DefaultMaxTokenBytes    = 8 << 10
-	DefaultRefreshInterval  = 5 * time.Minute
-	DefaultKeySetMaxAge     = time.Hour
+	DefaultRefreshInterval  = 10 * time.Second
+	DefaultKeySetMaxAge     = 5 * time.Minute
 	DefaultFetchTimeout     = 10 * time.Second
 	DefaultMaxResponseBytes = 1 << 20
 
@@ -52,15 +53,15 @@ const (
 	MaxLeeway = 5 * time.Minute
 )
 
-// coldRetryInterval bounds how often a Verifier that has never loaded a key set retries, when
-// RefreshInterval is longer: a failed first fetch must not lock every caller out for minutes.
-const coldRetryInterval = 10 * time.Second
+// staleWait bounds how long a token of a known key waits for a key set older than KeySetMaxAge to be
+// fetched again.
+const staleWait = 2 * time.Second
 
 var (
 	// ErrInvalidConfig reports a Config that New refuses.
 	ErrInvalidConfig = errors.New("oidc: invalid configuration")
 	// ErrKeysUnavailable reports that discovery or the key set could not be fetched or parsed.
-	// Verify wraps it together with identity.ErrUnauthenticated.
+	// Verify wraps it together with identity.ErrUnauthenticated and identity.ErrUnverifiable.
 	ErrKeysUnavailable = errors.New("oidc: signing keys unavailable")
 )
 
@@ -107,11 +108,13 @@ type Config struct {
 	MaxTokenBytes int
 
 	// RefreshInterval is the least time between two key set fetches that tokens trigger: an
-	// unknown "kid" or a key set older than KeySetMaxAge. Until a key set has loaded, failed
-	// fetches are retried after at most 10 s. Default 5 min.
+	// unknown "kid" or a key set older than KeySetMaxAge. Anybody can send an unknown "kid", so
+	// this bounds what they cost the issuer, and after one of them a new key of the issuer is
+	// refused this long at most. Default 10 s.
 	RefreshInterval time.Duration
 	// KeySetMaxAge is the age after which the key set is fetched again, so that keys the issuer
-	// withdraws stop verifying. If that fetch fails, the previous key set stays in use. Default 1 h.
+	// withdraws stop verifying. While that fetch fails the previous key set stays in use, however
+	// long; Logger is told. Default 5 min.
 	KeySetMaxAge time.Duration
 	// FetchTimeout bounds one key set load (discovery and JWKS). Default 10 s.
 	FetchTimeout time.Duration
@@ -122,6 +125,8 @@ type Config struct {
 	HTTPClient *http.Client
 	// Clock reads the current time. Default bento.SystemClock.
 	Clock application.Clock
+	// Logger is told when the key set stops being fetched and when it is fetched again. Default none.
+	Logger *slog.Logger
 
 	// AllowInsecureHTTP permits http:// issuer and key set URLs whose host is a loopback address
 	// or "localhost". It exists for tests against local httptest servers only; production
@@ -137,9 +142,11 @@ type Verifier struct {
 	client     *http.Client
 
 	keys atomic.Pointer[keySet]
-	// fetching is a one-slot semaphore: the holder alone fetches and reads or writes attempted.
+	// fetching is a one-slot semaphore: the holder alone fetches and reads or writes attempted and
+	// failure, the time and the error of the last fetch.
 	fetching  chan struct{}
 	attempted time.Time
+	failure   error
 }
 
 // New checks cfg and returns its Verifier. It makes no network request: keys load on first use,
@@ -209,6 +216,9 @@ func applyDefaults(cfg *Config) error {
 	}
 	if cfg.Clock == nil {
 		cfg.Clock = bento.SystemClock{}
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
 	return nil
 }
@@ -283,9 +293,9 @@ func loopback(host string) bool {
 }
 
 // Verify checks the signature, header and claims of a bearer access token and returns the
-// principal it names. Every failure wraps identity.ErrUnauthenticated; when the key set cannot be
-// fetched, it wraps ErrKeysUnavailable as well. Messages name the failed check, never the token or
-// claim values.
+// principal it names. Every failure wraps identity.ErrUnauthenticated; when the token's key is not
+// known and the key set cannot be fetched, it wraps ErrKeysUnavailable and identity.ErrUnverifiable
+// as well: the token may be good. Messages name the failed check, never the token or claim values.
 func (v *Verifier) Verify(ctx context.Context, token string) (identity.Principal, error) {
 	if token == "" {
 		return identity.Principal{}, unauthenticated("empty token")
@@ -341,25 +351,18 @@ func (v *Verifier) checkHeader(h jose.Header) error {
 func (v *Verifier) key(ctx context.Context, kid string, alg jose.SignatureAlgorithm) (crypto.PublicKey, error) {
 	set := v.keys.Load()
 	keys, known := set.lookup(kid)
-	var err error
-	switch {
-	case !known:
-		set, err = v.refresh(ctx, set, true)
+	if known && v.now().Sub(set.fetchedAt) >= v.cfg.KeySetMaxAge {
+		set = v.renewed(ctx, set)
 		keys, known = set.lookup(kid)
-	case v.now().Sub(set.fetchedAt) >= v.cfg.KeySetMaxAge:
-		// A stale key set stays in use when the fetch fails or another caller is fetching.
-		if fresh, ferr := v.refresh(ctx, set, false); ferr == nil {
-			keys, known = fresh.lookup(kid)
-		}
 	}
 	if !known {
-		if err == nil && set == nil {
-			err = fmt.Errorf("%w: no key set loaded yet", ErrKeysUnavailable)
+		var err error
+		if set, err = v.refresh(ctx, set); err != nil {
+			return nil, fmt.Errorf("%w: %w: %w", identity.ErrUnauthenticated, identity.ErrUnverifiable, err)
 		}
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", identity.ErrUnauthenticated, err)
+		if keys, known = set.lookup(kid); !known {
+			return nil, unauthenticated("unknown key ID")
 		}
-		return nil, unauthenticated("unknown key ID")
 	}
 	return pick(keys, alg)
 }
@@ -378,45 +381,70 @@ func (v *Verifier) Refresh(ctx context.Context) error {
 	return err
 }
 
-// refresh fetches the key set again unless another caller replaced seen in the meantime or the
-// last attempt is more recent than the refresh interval. With wait false it gives up at once
-// while another caller is fetching. It returns the current key set, possibly nil, and the error
-// of a fetch it attempted.
-func (v *Verifier) refresh(ctx context.Context, seen *keySet, wait bool) (*keySet, error) {
+// renewed has a key set older than KeySetMaxAge fetched again and returns the one to use. It waits
+// for the fetch, so a withdrawn key stops verifying with this very token, but only staleWait, and not
+// at all when the last fetch failed: an issuer that is down or hangs must not hold up everybody who
+// works with a key it published. The fetch then goes on without the caller.
+func (v *Verifier) renewed(ctx context.Context, set *keySet) *keySet {
+	select {
+	case v.fetching <- struct{}{}:
+	default:
+		return set // another caller is fetching
+	}
+	if current := v.keys.Load(); current != set || v.now().Sub(v.attempted) < v.cfg.RefreshInterval {
+		<-v.fetching
+		return current
+	}
+	wait, fetched := v.failure == nil, make(chan struct{})
+	go func() {
+		defer close(fetched)
+		defer func() { <-v.fetching }()
+		_, _ = v.fetchLocked(ctx)
+	}()
 	if wait {
 		select {
-		case v.fetching <- struct{}{}:
+		case <-fetched:
+		case <-time.After(staleWait):
 		case <-ctx.Done():
-			return v.keys.Load(), fmt.Errorf("%w: %w", ErrKeysUnavailable, ctx.Err())
 		}
-	} else {
-		select {
-		case v.fetching <- struct{}{}:
-		default:
-			return seen, nil
-		}
+	}
+	return v.keys.Load()
+}
+
+// refresh fetches the key set again for a key it does not hold, unless another caller replaced seen in
+// the meantime or the last fetch is more recent than the refresh interval; the outcome of that one then
+// counts. It returns the current key set, possibly nil with an error.
+func (v *Verifier) refresh(ctx context.Context, seen *keySet) (*keySet, error) {
+	select {
+	case v.fetching <- struct{}{}:
+	case <-ctx.Done():
+		return v.keys.Load(), fmt.Errorf("%w: %w", ErrKeysUnavailable, ctx.Err())
 	}
 	defer func() { <-v.fetching }()
 	if current := v.keys.Load(); current != seen {
 		return current, nil
 	}
-	interval := v.cfg.RefreshInterval
-	if seen == nil {
-		interval = min(interval, coldRetryInterval)
-	}
-	if !v.attempted.IsZero() && v.now().Sub(v.attempted) < interval {
-		return seen, nil
+	if !v.attempted.IsZero() && v.now().Sub(v.attempted) < v.cfg.RefreshInterval {
+		return seen, v.failure
 	}
 	return v.fetchLocked(ctx)
 }
 
 // fetchLocked loads the key set; the caller holds the fetching semaphore.
 func (v *Verifier) fetchLocked(ctx context.Context) (*keySet, error) {
-	now := v.now()
+	now, before := v.now(), v.failure
 	v.attempted = now
 	set, err := v.load(ctx)
+	v.failure = err
 	if err != nil {
-		return v.keys.Load(), err
+		held := v.keys.Load()
+		if before == nil {
+			v.cfg.Logger.Warn("identity provider's keys not fetched", "issuer", v.cfg.Issuer, "keys_in_use", held.size(), "error", err)
+		}
+		return held, err
+	}
+	if before != nil {
+		v.cfg.Logger.Info("identity provider's keys fetched again", "issuer", v.cfg.Issuer)
 	}
 	set.fetchedAt = now
 	v.keys.Store(set)

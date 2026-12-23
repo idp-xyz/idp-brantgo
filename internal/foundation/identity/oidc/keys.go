@@ -36,6 +36,14 @@ func (s *keySet) lookup(kid string) ([]jose.JSONWebKey, bool) {
 	return keys, ok
 }
 
+// size is the number of key IDs the set holds; a nil set holds none.
+func (s *keySet) size() int {
+	if s == nil {
+		return 0
+	}
+	return len(s.byKID)
+}
+
 // pick returns the one key of keys that fits alg.
 func pick(keys []jose.JSONWebKey, alg jose.SignatureAlgorithm) (crypto.PublicKey, error) {
 	var match crypto.PublicKey
