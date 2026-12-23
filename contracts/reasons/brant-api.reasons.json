@@ -456,6 +456,7 @@
   "Not a credit policy",
   "Not a currency",
   "Not a decimal of the contract format",
+  "Not a document type of the catalogue GET /api/brant/v1/pol/document_types",
   "Not a fee category",
   "Not a locator of the field",
   "Not a number sequence",
@@ -1529,6 +1530,8 @@
  ],
  "composed": [
   "1 to {}",
+  "1 to {} IDs, each once",
+  "1 to {} references <document type>:<business reference>, each once",
   "A booking is confirmed by a forwarder or a carrier, not a {}",
   "A change states every line of the commitment; line {} is missing",
   "A conversion sells the currency of a receipt; {} is a {}",

@@ -423,11 +423,16 @@ func (s Service) stateActiveTrade(ctx context.Context, facts map[string]api.Acti
 	return nil
 }
 
-// tradeTermsOf resolves the POL trade_terms revisions refs name through POL's lookup (an active
-// grant), whatever their state now: an order binds the revision, which never changes once
-// published. Revisions POL does not know, or that are not trade terms, are absent.
+// tradeTermsOf resolves the POL trade_terms revisions refs name (configsOf).
 func (s Service) tradeTermsOf(ctx context.Context, refs []api.ConfigRef) (map[api.ConfigRef]polapi.TradeTerms, error) {
-	out := map[api.ConfigRef]polapi.TradeTerms{}
+	return configsOf(ctx, s, refs, func(d polapi.ConfigData) *polapi.TradeTerms { return d.TradeTerms })
+}
+
+// configsOf resolves the POL revisions refs name through POL's lookup (an active grant), whatever
+// their state now: an order binds the revision, which never changes once published. Revisions POL
+// does not know, or that data has nothing for, are absent.
+func configsOf[T any](ctx context.Context, s Service, refs []api.ConfigRef, data func(polapi.ConfigData) *T) (map[api.ConfigRef]T, error) {
+	out := map[api.ConfigRef]T{}
 	var list []polapi.ConfigRef
 	for _, r := range refs {
 		p := polRef(ref(r))
@@ -446,8 +451,8 @@ func (s Service) tradeTermsOf(ctx context.Context, refs []api.ConfigRef) (map[ap
 		return nil, err
 	}
 	for _, p := range list {
-		if rc, ok := got[p]; ok && rc.Data.TradeTerms != nil {
-			out[api.ConfigRef{Kind: p.Kind, ID: p.ConfigID, Revision: p.Revision}] = *rc.Data.TradeTerms
+		if d := data(got[p].Data); d != nil {
+			out[api.ConfigRef{Kind: p.Kind, ID: p.ConfigID, Revision: p.Revision}] = *d
 		}
 	}
 	return out, nil

@@ -21,6 +21,7 @@ import (
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	ptyapi "go.idp.xyz/idp-brant/internal/contexts/pty/api"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	qltapi "go.idp.xyz/idp-brant/internal/contexts/qlt/api"
@@ -288,8 +289,14 @@ func New(cfg Config) (http.Handler, error) {
 	s.mailRoutes(mux)
 	mux.Handle("GET /api/brant/v1/pty/parties", s.authenticated(s.listParties))
 	mux.Handle("GET /api/brant/v1/pty/contacts", s.authenticated(s.listContacts))
+	mux.Handle("GET "+ptyNames, askedFor(s, ptyNames, func(ctx context.Context, ids []string) (ptyapi.Names, error) {
+		return cfg.PTY.ListNames(ctx, ptyapi.NameQuery{IDs: ids})
+	}))
 	mux.Handle("GET /api/brant/v1/cat/skus", s.authenticated(s.listSkus))
 	mux.Handle("GET /api/brant/v1/cat/items", s.authenticated(s.listItems))
+	mux.Handle("GET "+catNames, askedFor(s, catNames, func(ctx context.Context, ids []string) (catapi.Names, error) {
+		return cfg.CAT.ListNames(ctx, catapi.NameQuery{IDs: ids})
+	}))
 	mux.Handle("GET /api/brant/v1/cat/sample_approvals", s.authenticated(s.listSampleApprovals))
 	mux.Handle("GET /api/brant/v1/pty/parties/{id}", s.authenticated(read(s, cfg.PTY.GetParty, partyView)))
 	mux.Handle("GET /api/brant/v1/pty/parties/{id}/screening", s.authenticated(read(s, cfg.PTY.GetScreening, okView[ptyapi.ScreeningView])))
@@ -311,6 +318,9 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET /api/brant/v1/pol/number_sequences/{id}/revisions/{revision}/preview", s.authenticated(s.numberPreview))
 	mux.Handle("GET /api/brant/v1/pol/number_counters", s.authenticated(s.listCounters))
 	mux.Handle("GET /api/brant/v1/pol/issued_numbers", s.authenticated(s.listIssuedNumbers))
+	mux.Handle("GET "+polNumbers, askedFor(s, polNumbers, func(ctx context.Context, refs []string) (polapi.DocumentNumbers, error) {
+		return cfg.POL.ListDocumentNumbers(ctx, polapi.DocumentNumberQuery{Refs: refs})
+	}))
 	mux.Handle("GET /api/brant/v1/sup/supplier_rfqs", s.authenticated(s.listSupplierRfqs))
 	mux.Handle("GET /api/brant/v1/sup/supplier_offers", s.authenticated(s.listSupplierOffers))
 	mux.Handle("GET /api/brant/v1/sup/purchase_terms", s.authenticated(s.listPurchaseTerms))
@@ -338,7 +348,9 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET /api/brant/v1/trd/orders", s.authenticated(s.listOrders))
 	mux.Handle("GET "+trdAmendments, s.authenticated(s.listAmendments))
 	mux.Handle("GET /api/brant/v1/trd/customer_responses", s.authenticated(s.listResponses))
-	mux.Handle("GET /api/brant/v1/trd/rfq_coverage", s.authenticated(s.rfqCoverage))
+	mux.Handle("GET "+trdCoverage, askedFor(s, trdCoverage, func(ctx context.Context, ids []string) (trdapi.RfqCoverage, error) {
+		return cfg.TRD.RfqCoverage(ctx, trdapi.RfqCoverageQuery{RfqIDs: ids})
+	}))
 	mux.Handle("GET /api/brant/v1/trd/quotes/{id}", s.authenticated(read(s, cfg.TRD.GetQuote, okView[trdapi.QuoteView])))
 	mux.Handle("GET /api/brant/v1/trd/quotes/{id}/active", s.authenticated(read(s, cfg.TRD.GetActiveRevision, okView[trdapi.FormalRevision])))
 	mux.Handle("GET /api/brant/v1/trd/quotes/{id}/approvals/{approval_id}/check", s.authenticated(s.approvalCheck))
@@ -365,7 +377,9 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("GET "+purChanges, s.authenticated(s.listCommitmentChanges))
 	mux.Handle("GET "+purDispositions, s.authenticated(s.listDispositions))
 	mux.Handle("GET "+purReviews, s.authenticated(s.listAllocationReviews))
-	mux.Handle("GET "+purCoverage, s.authenticated(s.orderCoverage))
+	mux.Handle("GET "+purCoverage, askedFor(s, purCoverage, func(ctx context.Context, ids []string) (purapi.OrderCoverage, error) {
+		return cfg.PUR.OrderCoverage(ctx, purapi.OrderCoverageQuery{OrderIDs: ids})
+	}))
 	mux.Handle("GET /api/brant/v1/pur/purchase_drafts/{id}", s.authenticated(read(s, cfg.PUR.GetDraft, okView[purapi.DraftView])))
 	mux.Handle("GET /api/brant/v1/pur/orders/{id}/allocations", s.authenticated(s.allocations))
 	mux.Handle("GET /api/brant/v1/pur/purchase_commitments/{id}", s.authenticated(read(s, cfg.PUR.GetCommitment, okView[purapi.CommitmentView])))

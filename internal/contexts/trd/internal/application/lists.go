@@ -6,6 +6,7 @@ import (
 	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	"go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
@@ -45,7 +46,8 @@ func (s Service) ListQuotes(ctx context.Context, q api.QuoteListQuery) (api.Quot
 		func(ctx context.Context, exec bentopg.Executor, sight postgres.Sight) (int, error) {
 			var err error
 			now = kernel.Instant(s.Clock.Now())
-			f := postgres.QuoteFilter{Status: q.Status, CustomerID: q.CustomerID, RfqID: q.RfqID, Unanswered: q.AwaitingResponse, Awaiting: q.AwaitingDecision, Now: now}
+			f := postgres.QuoteFilter{Status: q.Status, CustomerID: q.CustomerID, RfqID: q.RfqID, Number: q.QuoteNumber, Unanswered: q.AwaitingResponse,
+				Awaiting: q.AwaitingDecision, Now: now}
 			if q.ActiveExpired {
 				f.ExpiredAt = now // the instant the entries are judged at, so the filter and they agree
 			}
@@ -60,6 +62,10 @@ func (s Service) ListQuotes(ctx context.Context, q api.QuoteListQuery) (api.Quot
 		rows = rows[:size]
 		out.Next = kernel.ListCursor{At: rows[size-1].UpdatedAt, ID: rows[size-1].ID}.String()
 	}
+	currencies, err := currenciesOf(ctx, s, rows, func(r postgres.QuoteListRow) *postgres.Amount { return r.Amount })
+	if err != nil {
+		return api.QuotePage{}, err
+	}
 	for _, r := range rows {
 		sum := api.QuoteSummary{QuoteID: r.ID, RootVersion: r.RootVersion, LastRevision: r.LastRevision,
 			Status: r.Status, ActiveRevision: r.ActiveRevision, OpenReviewID: r.OpenReview, AwaitingResponse: r.Unanswered,
@@ -72,6 +78,12 @@ func (s Service) ListQuotes(ctx context.Context, q api.QuoteListQuery) (api.Quot
 		if d := r.Due; d.ReviewID != "" {
 			sum.AwaitingDecision = &api.QuoteDecisionDue{ReviewID: d.ReviewID, RequestedBy: actor(d.RequestedKind, d.RequestedID),
 				RequestedAt: d.RequestedAt, MarginExceptionRequired: d.Margin, ExceptionOnly: d.ExceptionOnly, CallerInvolved: d.Involved}
+		}
+		if sum.Currency, sum.PayableMinor, sum.MinorUnits = stated(r.Amount, currencies); sum.MinorUnits != nil {
+			sum.AmountRevision = &r.Amount.Revision
+		}
+		if n := r.Number; n != nil {
+			sum.QuoteNumber, sum.QuoteNumberRevision = n.Number, &n.Revision
 		}
 		out.Quotes = append(out.Quotes, sum)
 	}
@@ -95,9 +107,15 @@ func (s Service) ListOrders(ctx context.Context, q api.OrderListQuery) (api.Orde
 		rows = rows[:size]
 		out.Next = kernel.ListCursor{At: rows[size-1].UpdatedAt, ID: rows[size-1].ID}.String()
 	}
+	currencies, err := currenciesOf(ctx, s, rows, func(r postgres.OrderListRow) *postgres.Amount { return r.Amount })
+	if err != nil {
+		return api.OrderPage{}, err
+	}
 	for _, r := range rows {
 		sum := api.OrderSummary{OrderID: r.ID, OrderNumber: r.OrderNumber, QuoteID: r.QuoteID, QuoteNumber: r.Number, CustomerID: r.CustomerID,
-			Status: r.Status, RowVersion: r.RowVersion, OrderRevision: r.OrderRevision, Number: r.Number, OpenReviewID: r.OpenReview, DocumentProfile: r.DocumentProfile, UpdatedAt: r.UpdatedAt}
+			Status: r.Status, RowVersion: r.RowVersion, OrderRevision: r.OrderRevision, Number: r.Number, OpenReviewID: r.OpenReview, DocumentProfile: r.DocumentProfile,
+			ActivatedAt: r.ActivatedAt, UpdatedAt: r.UpdatedAt}
+		sum.Currency, sum.PayableMinor, sum.MinorUnits = stated(r.Amount, currencies)
 		if d := r.Due; d.ReviewID != "" {
 			sum.AwaitingDecision = &api.OrderDecisionDue{ReviewID: d.ReviewID, RequestedBy: actor(d.RequestedKind, d.RequestedID),
 				RequestedAt: d.RequestedAt, CallerInvolved: d.Involved}
@@ -105,6 +123,31 @@ func (s Service) ListOrders(ctx context.Context, q api.OrderListQuery) (api.Orde
 		out.Orders = append(out.Orders, sum)
 	}
 	return out, nil
+}
+
+// currenciesOf resolves, after the list's own read and once for the page, the currencies of the amounts
+// its rows have (nil: none).
+func currenciesOf[R any](ctx context.Context, s Service, rows []R, amount func(R) *postgres.Amount) (map[api.ConfigRef]polapi.Currency, error) {
+	var refs []api.ConfigRef
+	for _, r := range rows {
+		if a := amount(r); a != nil {
+			refs = append(refs, apiRef(a.Currency))
+		}
+	}
+	return configsOf(ctx, s, refs, func(d polapi.ConfigData) *polapi.Currency { return d.Currency })
+}
+
+// stated is amount a with the code and the decimal places of its currency: an amount is stated with
+// them or not at all.
+func stated(a *postgres.Amount, currencies map[api.ConfigRef]polapi.Currency) (currency, payable string, minorUnits *int) {
+	if a == nil {
+		return "", "", nil
+	}
+	c, ok := currencies[apiRef(a.Currency)]
+	if !ok {
+		return "", "", nil
+	}
+	return c.Code, a.PayableMinor, &c.MinorUnits
 }
 
 func actor(kind, id string) kernel.ActorRef {
@@ -167,7 +210,7 @@ func (s Service) ListResponses(ctx context.Context, q api.ResponseListQuery) (ap
 		out.Next = kernel.ListCursor{At: rows[size-1].RecordedAt, ID: rows[size-1].ID}.String()
 	}
 	for _, r := range rows {
-		v := api.ResponseSummary{ResponseID: r.ID, QuoteID: r.QuoteID, BusinessRevision: r.Revision, Classification: r.Classification,
+		v := api.ResponseSummary{ResponseID: r.ID, QuoteID: r.QuoteID, QuoteNumber: r.QuoteNumber, BusinessRevision: r.Revision, Classification: r.Classification,
 			Verified: r.Verified, RecordedByID: r.RecordedBy, RecordedAt: r.RecordedAt}
 		if r.ReceivedAt != nil {
 			v.ReceivedAt = *r.ReceivedAt

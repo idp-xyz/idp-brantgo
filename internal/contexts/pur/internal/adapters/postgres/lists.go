@@ -162,13 +162,31 @@ type CommitmentListRow struct {
 	UpdatedAt                                                                         time.Time
 	RequestedKind, RequestedID                                                        string
 	Involved                                                                          bool // the caller prepared the draft or requested it
+	Total                                                                             *CommitmentTotal
 }
+
+// CommitmentTotal is what the document of a commitment's revision in force adds up to.
+type CommitmentTotal struct {
+	GrossMinor string `json:"gross_minor"`
+	MinorUnits int    `json:"minor_units"`
+}
+
+// commitmentTotal is the CommitmentTotal of a row of purchase_commitment, from the document
+// Commitment.Document takes: the last change's up to the revision in force, or the draft's. OFFSET 0
+// has the document parsed once.
+const commitmentTotal = `(SELECT jsonb_build_object('gross_minor', t.doc #> '{totals,gross_minor}', 'minor_units', t.doc -> 'minor_units')
+	FROM (SELECT coalesce((SELECT n.document FROM brant_pur.purchase_commitment_revision n WHERE n.tenant_id = purchase_commitment.tenant_id
+			AND n.company_id = purchase_commitment.company_id AND n.commitment_id = purchase_commitment.commitment_id AND n.kind = 'change'
+			AND n.revision <= purchase_commitment.revision ORDER BY n.revision DESC LIMIT 1),
+		(SELECT d.document FROM brant_pur.purchase_draft d WHERE d.tenant_id = purchase_commitment.tenant_id
+			AND d.company_id = purchase_commitment.company_id AND d.draft_id = purchase_commitment.draft_id))::jsonb AS doc OFFSET 0) t)`
 
 // ListCommitments returns the commitments of the scope the caller sees, in (updated_at,
 // commitment_id) descending order (index purchase_commitment_listing, 000009). The order narrows by
 // purchase_commitment_order and the purchase order number by purchase_commitment_po_number (000002),
 // the supplier by purchase_commitment_of_supplier (000009); search matches the ID or the purchase
-// order number.
+// order number. The total is read with the rows of the answer alone (f.IDs), not with those scanned
+// to find them.
 func ListCommitments(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, f CommitmentFilter, s listquery.Sight) ([]CommitmentListRow, error) {
 	var w listquery.Where
 	w.Scope("", scope)
@@ -182,11 +200,15 @@ func ListCommitments(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	w.Sees(s, "owner_actor_id", "owner_team_id")
 	w.After(s, "updated_at", "commitment_id")
 	me := w.Arg(s.ActorID)
+	total := "NULL::jsonb"
+	if f.IDs != nil {
+		total = commitmentTotal
+	}
 	rows, err := exec.Query(ctx, `SELECT commitment_id, coalesce(po_number, ''), status, row_version, revision, draft_id, order_id, supplier_id,
 		currency, supply_valid_until, valid_until, owner_actor_id, requested_at, decided_at, issued_at, sent_at, cancelled_at, updated_at,
 		requested_by_kind, requested_by_id, requested_by_id = `+me+` OR EXISTS (SELECT 1 FROM brant_pur.purchase_draft d
 			WHERE d.tenant_id = purchase_commitment.tenant_id AND d.company_id = purchase_commitment.company_id
-			AND d.draft_id = purchase_commitment.draft_id AND d.prepared_by_id = `+me+`)
+			AND d.draft_id = purchase_commitment.draft_id AND d.prepared_by_id = `+me+`), `+total+`
 		FROM brant_pur.purchase_commitment WHERE `+w.SQL()+` ORDER BY updated_at DESC, commitment_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
 	if err != nil {
 		return nil, err
@@ -196,7 +218,7 @@ func ListCommitments(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 		var valid, decided, issued, sent, cancelled *time.Time
 		err := row.Scan(&r.ID, &r.PONumber, &r.Status, &r.RowVersion, &r.Revision, &r.DraftID, &r.OrderID, &r.SupplierID, &r.Currency,
 			&r.SupplyValidUntil, &valid, &r.OwnerActor, &r.RequestedAt, &decided, &issued, &sent, &cancelled, &r.UpdatedAt,
-			&r.RequestedKind, &r.RequestedID, &r.Involved)
+			&r.RequestedKind, &r.RequestedID, &r.Involved, &r.Total)
 		r.SupplyValidUntil, r.RequestedAt, r.UpdatedAt = kernel.Instant(r.SupplyValidUntil), kernel.Instant(r.RequestedAt), kernel.Instant(r.UpdatedAt)
 		r.ValidUntil, r.DecidedAt, r.IssuedAt, r.SentAt, r.Cancelled = instant(valid), instant(decided), instant(issued), instant(sent), instant(cancelled)
 		return r, err

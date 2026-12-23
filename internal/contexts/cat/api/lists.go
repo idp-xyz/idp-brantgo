@@ -259,8 +259,42 @@ type ItemCodeMappingPage struct {
 	Next     string
 }
 
-// ListQueries is the company's lists of declaration profiles and item code mappings.
+// ListQueries is the company's lists of declaration profiles and item code mappings, and the read of names.
 type ListQueries interface {
 	PageDeclarationProfiles(ctx context.Context, q DeclarationProfileQuery) (DeclarationProfilePage, error)
 	ListItemCodeMappings(ctx context.Context, q ItemCodeMappingQuery) (ItemCodeMappingPage, error)
+	// ListNames returns what the asked SKUs the caller sees and the asked styles are called, audited as name.list
+	// (cat.read).
+	ListNames(ctx context.Context, q NameQuery) (Names, error)
+}
+
+// NameQuery asks what the SKUs and styles with these IDs are called: what a page that shows such IDs needs to show
+// names in their place, without reading each. 1 to kernel.MaxAsked IDs, each once.
+type NameQuery struct {
+	IDs []string
+}
+
+// Validate checks the closed contract.
+func (q NameQuery) Validate() error { return kernel.CheckAsked(q.IDs, kernel.MaxAsked, "/id") }
+
+// Names is the answer to a NameQuery: among the asked IDs, the SKUs the caller sees as ListSkus shows them and the
+// company's styles, each in the order of their IDs. Every ID is looked for in both. An ID that is in neither does not
+// exist or is not shown to the caller: the answer does not say which.
+type Names struct {
+	Skus  []SkuName
+	Items []ItemName
+}
+
+// SkuName is what a SKU is called. A draft may have no name yet.
+type SkuName struct {
+	SkuID  string
+	Name   string
+	Status string `enum:"draft,confirmed,inactive"`
+}
+
+// ItemName is a style's code (a style has no name) and the status of its latest revision.
+type ItemName struct {
+	ItemID    string
+	StyleCode string
+	Status    string `enum:"draft,confirmed"`
 }

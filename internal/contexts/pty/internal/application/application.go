@@ -72,6 +72,7 @@ func Rules() []authorization.Rule {
 		{Command: CommandGetContact, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListParties, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListContacts, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandListNames, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandAudit, Permission: PermissionAudit, ActorKinds: anyActor},
 	}
 }

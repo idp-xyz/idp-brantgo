@@ -104,3 +104,35 @@ type ContactPage struct {
 	Contacts []ContactSummary
 	Next     string
 }
+
+// NameQuery asks what the parties and contacts with these IDs are called: what a page that shows such IDs needs to show
+// names in their place, without reading each. 1 to kernel.MaxAsked IDs, each once.
+type NameQuery struct {
+	IDs []string
+}
+
+// Validate checks the closed contract.
+func (q NameQuery) Validate() error { return kernel.CheckAsked(q.IDs, kernel.MaxAsked, "/id") }
+
+// Names is the answer to a NameQuery, audited as name.list: the parties and the contacts among the asked IDs that the
+// caller sees, as ListParties and ListContacts show them, each in the order of their IDs. Every ID is looked for in
+// both. An ID that is in neither does not exist or is not shown to the caller: the answer does not say which.
+type Names struct {
+	Parties  []PartyName
+	Contacts []ContactName
+}
+
+// PartyName is what a party is called. A draft may have no name yet.
+type PartyName struct {
+	PartyID string
+	Name    string
+	Status  string `enum:"draft,confirmed,inactive"`
+}
+
+// ContactName is what a contact is called, and the party it belongs to. A draft may have neither yet.
+type ContactName struct {
+	ContactID string
+	PartyID   string
+	Name      string
+	Status    string `enum:"draft,confirmed,inactive"`
+}

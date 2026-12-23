@@ -116,12 +116,15 @@ var listRoutes = map[string]listRoute{
 	"/api/brant/v1/sup/supplier_offers": {filters: []string{"rfq_id", "supplier_id", "status"}, page: reflect.TypeFor[supapi.OfferPage]()},
 	"/api/brant/v1/sup/purchase_terms":  {filters: []string{"supplier_id", "status"}, page: reflect.TypeFor[supapi.PurchaseTermsPage]()},
 	"/api/brant/v1/inq/rfqs":            {filters: []string{"status", "customer_id", "number"}, page: reflect.TypeFor[inqapi.RfqPage]()},
-	"/api/brant/v1/trd/quotes":          {filters: []string{"status", "customer_id", "rfq_id"}, flags: []string{"awaiting_response", "active_expired", "awaiting_decision"}, page: reflect.TypeFor[trdapi.QuotePage]()},
+	"/api/brant/v1/trd/quotes":          {filters: []string{"status", "customer_id", "rfq_id", "quote_number"}, flags: []string{"awaiting_response", "active_expired", "awaiting_decision"}, page: reflect.TypeFor[trdapi.QuotePage]()},
 	"/api/brant/v1/trd/orders":          {filters: []string{"status", "quote_id", "customer_id", "order_number"}, flags: []string{"open_review"}, page: reflect.TypeFor[trdapi.OrderPage]()},
 	"/api/brant/v1/trd/customer_responses": {filters: []string{"quote_id", "classification"}, flags: []string{"unverified"},
 		page: reflect.TypeFor[trdapi.ResponsePage]()},
-	"/api/brant/v1/trd/rfq_coverage": {repeated: "rfq_id", max: trdapi.MaxCoverageRfqs, page: reflect.TypeFor[trdapi.RfqCoverage]()},
-	"/api/brant/v1/tsk/tasks":        {filters: []string{"lifecycle", "control_mode", "rfq_id", "quote_id"}, page: reflect.TypeFor[tskapi.TaskPage]()},
+	trdCoverage:               {repeated: "rfq_id", max: trdapi.MaxCoverageRfqs, page: reflect.TypeFor[trdapi.RfqCoverage]()},
+	ptyNames:                  {repeated: "id", max: kernel.MaxAsked, page: reflect.TypeFor[ptyapi.Names]()},
+	catNames:                  {repeated: "id", max: kernel.MaxAsked, page: reflect.TypeFor[catapi.Names]()},
+	polNumbers:                {repeated: "ref", max: kernel.MaxAsked, page: reflect.TypeFor[polapi.DocumentNumbers]()},
+	"/api/brant/v1/tsk/tasks": {filters: []string{"lifecycle", "control_mode", "rfq_id", "quote_id"}, page: reflect.TypeFor[tskapi.TaskPage]()},
 
 	// The costing, cost BOM and style pages (S7-06 unit F).
 	"/api/brant/v1/cst/costing_contexts": {filters: []string{"rfq_id", "status"}, page: reflect.TypeFor[cstapi.ContextPage]()},
@@ -403,7 +406,7 @@ func (s *server) listQuotes(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		var page trdapi.QuotePage
 		if page, err = s.cfg.TRD.ListQuotes(r.Context(), trdapi.QuoteListQuery{Status: p["status"], CustomerID: p["customer_id"],
-			RfqID: p["rfq_id"], AwaitingResponse: awaiting, ActiveExpired: expired, AwaitingDecision: decision, After: p["after"], Limit: limit}); err == nil {
+			RfqID: p["rfq_id"], QuoteNumber: p["quote_number"], AwaitingResponse: awaiting, ActiveExpired: expired, AwaitingDecision: decision, After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}
@@ -476,18 +479,30 @@ func repeatedParam(r *http.Request, name string) ([]string, error) {
 	return q[name], nil
 }
 
-// rfqCoverage answers GET /api/brant/v1/trd/rfq_coverage?rfq_id=<id>[&rfq_id=<id>...]: the only
-// read here that repeats a parameter, once per RFQ of the page a workbench shows.
-func (s *server) rfqCoverage(w http.ResponseWriter, r *http.Request) {
-	ids, err := repeatedParam(r, "rfq_id")
-	if err == nil {
-		var v trdapi.RfqCoverage
-		if v, err = s.cfg.TRD.RfqCoverage(r.Context(), trdapi.RfqCoverageQuery{RfqIDs: ids}); err == nil {
-			writeJSON(w, http.StatusOK, okView(v))
-			return
+// The reads that say what the IDs a page shows are called: the names of parties, contacts, SKUs and styles, and the
+// numbers of documents (S7-06, unit NAMES).
+const (
+	ptyNames   = "/api/brant/v1/pty/names"
+	catNames   = "/api/brant/v1/cat/names"
+	polNumbers = "/api/brant/v1/pol/document_numbers"
+)
+
+const trdCoverage = "/api/brant/v1/trd/rfq_coverage"
+
+// askedFor answers the read at path of the objects its repeated parameter names, once per object of the page a
+// workbench shows: read asks the context, which bounds how many and what they are.
+func askedFor[V any](s *server, path string, read func(ctx context.Context, asked []string) (V, error)) http.Handler {
+	return s.authenticated(func(w http.ResponseWriter, r *http.Request) {
+		asked, err := repeatedParam(r, listRoutes[path].repeated)
+		if err == nil {
+			var v V
+			if v, err = read(r.Context(), asked); err == nil {
+				writeJSON(w, http.StatusOK, okView(v))
+				return
+			}
 		}
-	}
-	s.fail(w, r, err)
+		s.fail(w, r, err)
+	})
 }
 
 func (s *server) listOrders(w http.ResponseWriter, r *http.Request) {

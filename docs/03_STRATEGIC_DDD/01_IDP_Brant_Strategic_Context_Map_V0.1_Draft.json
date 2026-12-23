@@ -91,6 +91,12 @@
           "audited": true
         },
         {
+          "name": "pty.name.list",
+          "route": "GET /api/brant/v1/pty/names",
+          "permission": "pty.read",
+          "audited": true
+        },
+        {
           "name": "pty.party.list",
           "route": "GET /api/brant/v1/pty/parties",
           "permission": "pty.read",
@@ -212,6 +218,12 @@
           "audited": true
         },
         {
+          "name": "cat.name.list",
+          "route": "GET /api/brant/v1/cat/names",
+          "permission": "cat.read",
+          "audited": true
+        },
+        {
           "name": "cat.sample_approval.list",
           "route": "GET /api/brant/v1/cat/sample_approvals",
           "permission": "cat.read",
@@ -320,6 +332,12 @@
         {
           "name": "pol.issued_number.list",
           "route": "GET /api/brant/v1/pol/issued_numbers",
+          "permission": "pol.read",
+          "audited": true
+        },
+        {
+          "name": "pol.document_number.list",
+          "route": "GET /api/brant/v1/pol/document_numbers",
           "permission": "pol.read",
           "audited": true
         },

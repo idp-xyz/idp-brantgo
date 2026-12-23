@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/contexts/trd/internal/domain/quote"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -22,6 +23,22 @@ type QuoteListRow struct {
 	ActiveExpiresAt                                                                      *time.Time
 	UpdatedAt                                                                            time.Time
 	Due                                                                                  Due
+	Amount                                                                               *Amount // nil while no revision has a calculation
+	Number                                                                               *Number // nil while no revision has a formal document
+}
+
+// Number is the formal number of revision Revision of a quote.
+type Number struct {
+	Number   string `json:"number"`
+	Revision int64  `json:"revision"`
+}
+
+// Amount is the payable total a stored document states, in minor units of the currency revision it
+// binds. Revision is the quote revision whose document it is; an order's is of its current revision.
+type Amount struct {
+	Revision     int64     `json:"revision"`
+	PayableMinor string    `json:"payable_minor"`
+	Currency     quote.Ref `json:"currency_ref"`
 }
 
 // Due is the review of a list row that waits for a decision; ReviewID is empty when none does.
@@ -40,16 +57,36 @@ const (
 			AND a.quote_id = q.quote_id AND a.status = 'active'
 			AND NOT EXISTS (SELECT 1 FROM brant_trd.customer_response c WHERE c.tenant_id = a.tenant_id AND c.company_id = a.company_id
 				AND c.quote_id = a.quote_id AND c.revision = a.revision))`
+	// quoteNumber is the Number of the revision of quote root q that became active last: a formal
+	// document, its commit evidence and the activation are one transaction, which supersedes the
+	// revision that was active.
+	quoteNumber = `(SELECT jsonb_build_object('number', e.number, 'revision', e.revision) FROM brant_trd.quote_commit_evidence e
+		WHERE e.tenant_id = q.tenant_id AND e.company_id = q.company_id AND e.quote_id = q.quote_id ORDER BY e.root_version DESC LIMIT 1)`
+	// quoteAmount is the Amount of the latest revision of quote root q with a calculation, and
+	// orderAmount that of the current revision of order o: the snapshot is revision 1. OFFSET 0 has a
+	// document parsed once. In a select list they are computed for the rows of the page alone.
+	quoteAmount = `(SELECT jsonb_build_object('revision', x.revision, 'payable_minor', d.doc #> '{calculation,payable_minor}',
+			'currency_ref', d.doc #> '{data,currency_ref}')
+		FROM brant_trd.quote_revision x CROSS JOIN LATERAL (SELECT x.commercial::jsonb AS doc OFFSET 0) d
+		WHERE x.tenant_id = q.tenant_id AND x.company_id = q.company_id AND x.quote_id = q.quote_id
+			AND d.doc #> '{calculation,payable_minor}' IS NOT NULL
+		ORDER BY x.revision DESC LIMIT 1)`
+	orderAmount = `(SELECT jsonb_build_object('payable_minor', coalesce(d.doc #> '{amounts,payable_minor}', d.doc #> '{calculation,payable_minor}'),
+			'currency_ref', d.doc -> 'currency_ref')
+		FROM (SELECT (CASE o.order_revision WHEN 1 THEN o.snapshot ELSE (SELECT n.document FROM brant_trd.sales_order_revision n
+			WHERE n.tenant_id = o.tenant_id AND n.company_id = o.company_id AND n.order_id = o.order_id
+				AND n.order_revision = o.order_revision) END)::jsonb AS doc OFFSET 0) d)`
 )
 
 // QuoteFilter narrows a quote list by the latest revision (Status, CustomerID, RfqID) and, with
 // Unanswered, to the roots whose active revision no customer response answers; with ExpiredAt, to
 // those whose active revision's validity had ended at that instant (zero: no such filter); with
-// Awaiting, to those with a review that waits for a decision. Now is the instant approvals are judged at.
+// Awaiting, to those with a review that waits for a decision; with Number, to the root a revision of
+// which has this formal number. Now is the instant approvals are judged at.
 type QuoteFilter struct {
-	Status, CustomerID, RfqID string
-	Unanswered, Awaiting      bool
-	ExpiredAt, Now            time.Time
+	Status, CustomerID, RfqID, Number string
+	Unanswered, Awaiting              bool
+	ExpiredAt, Now                    time.Time
 }
 
 // quoteDue is the review of quote root q that quote.review.decide can still take a decision on: the
@@ -97,6 +134,10 @@ func ListQuotes(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	if f.Awaiting {
 		w.Add("w.review_id IS NOT NULL")
 	}
+	if f.Number != "" {
+		w.Add(`EXISTS (SELECT 1 FROM brant_trd.quote_document n WHERE n.tenant_id = q.tenant_id AND n.company_id = q.company_id
+			AND n.quote_id = q.quote_id AND n.number = ` + w.Arg(f.Number) + `)`)
+	}
 	due := quoteDue(w.Arg(s.ActorID), w.Arg(f.Now))
 	w.Sees(s, "q.owner_actor_id", "q.owner_team_id")
 	w.After(s, "q.updated_at", "q.quote_id")
@@ -110,7 +151,7 @@ func ListQuotes(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 		coalesce(r.customer_party_id, ''), coalesce(r.rfq_id, ''), `+unanswered+`,
 		q.document_profile, q.control_state, q.owner_actor_id, q.updated_at, coalesce(w.review_id, ''), coalesce(w.requested_by_kind, ''),
 		coalesce(w.requested_by_id, ''), w.requested_at, coalesce(w.margin_exception_required, false), coalesce(w.exception_only, false),
-		coalesce(w.involved, false)
+		coalesce(w.involved, false), `+quoteAmount+`, `+quoteNumber+`
 		FROM brant_trd.quote_root q
 		JOIN brant_trd.quote_revision r ON r.tenant_id = q.tenant_id AND r.company_id = q.company_id AND r.quote_id = q.quote_id
 			AND r.revision = q.last_revision
@@ -128,7 +169,8 @@ func ListQuotes(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 		var requested *time.Time
 		if err := rows.Scan(&r.ID, &r.RootVersion, &r.LastRevision, &r.Status, &r.ActiveRevision, &r.ActiveExpiresAt, &r.OpenReview, &r.CustomerID, &r.RfqID,
 			&r.Unanswered, &r.DocumentProfile, &r.ControlState, &r.OwnerActor, &r.UpdatedAt, &r.Due.ReviewID, &r.Due.RequestedKind,
-			&r.Due.RequestedID, &requested, &r.Due.Margin, &r.Due.ExceptionOnly, &r.Due.Involved); err != nil {
+			&r.Due.RequestedID, &requested, &r.Due.Margin, &r.Due.ExceptionOnly, &r.Due.Involved, &r.Amount,
+			&r.Number); err != nil {
 			return nil, err
 		}
 		r.Due.RequestedAt = instant(requested)
@@ -177,11 +219,11 @@ func RfqCoverage(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 
 // ResponseListRow is one customer response of a list: what identifies it, never what it says.
 type ResponseListRow struct {
-	ID, QuoteID, Classification, RecordedBy string
-	Revision                                int64
-	Verified                                bool
-	ReceivedAt                              *time.Time
-	RecordedAt                              time.Time
+	ID, QuoteID, QuoteNumber, Classification, RecordedBy string
+	Revision                                             int64
+	Verified                                             bool
+	ReceivedAt                                           *time.Time
+	RecordedAt                                           time.Time
 }
 
 // ListResponses returns the customer responses of the scope whose quote root the caller sees, in
@@ -214,7 +256,8 @@ func ListResponses(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 	w.Sees(s, "q.owner_actor_id", "q.owner_team_id")
 	w.After(s, "c.recorded_at", "c.response_id")
 	rows, err := exec.Query(ctx, `SELECT c.response_id, c.quote_id, c.revision, c.classification, c.recorded_by_id, `+verified+`,
-		c.received_at, c.recorded_at
+		c.received_at, c.recorded_at, coalesce((SELECT n.number FROM brant_trd.quote_document n WHERE n.tenant_id = c.tenant_id
+			AND n.company_id = c.company_id AND n.quote_id = c.quote_id AND n.revision = c.revision), '')
 		FROM brant_trd.customer_response c
 		JOIN brant_trd.quote_root q ON q.tenant_id = c.tenant_id AND q.company_id = c.company_id AND q.quote_id = c.quote_id
 		WHERE `+w.SQL()+`
@@ -227,7 +270,8 @@ func ListResponses(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 	var out []ResponseListRow
 	for rows.Next() {
 		var r ResponseListRow
-		if err := rows.Scan(&r.ID, &r.QuoteID, &r.Revision, &r.Classification, &r.RecordedBy, &r.Verified, &r.ReceivedAt, &r.RecordedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.QuoteID, &r.Revision, &r.Classification, &r.RecordedBy, &r.Verified, &r.ReceivedAt, &r.RecordedAt,
+			&r.QuoteNumber); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -241,8 +285,9 @@ type OrderListRow struct {
 	OrderNumber                                              string // the order's own number; Number is the quote's
 	CustomerID                                               string
 	RowVersion, OrderRevision                                int64
-	UpdatedAt                                                time.Time
+	ActivatedAt, UpdatedAt                                   time.Time
 	Due                                                      Due
+	Amount                                                   *Amount
 }
 
 // ListOrders returns the orders of the scope whose quote root the caller sees, in (updated_at,
@@ -281,7 +326,8 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	rows, err := exec.Query(ctx, `SELECT o.order_id, o.quote_id, o.status, o.row_version, o.order_revision, coalesce(o.number, ''),
 		coalesce(v.review_id, ''), o.document_profile, o.updated_at, coalesce(o.order_number, ''), coalesce(v.requested_by_kind, ''),
 		coalesce(v.requested_by_id, ''), v.requested_at, coalesce(v.requested_by_id = `+me+` OR o.prepared_by_id = `+me+`, false),
-		c.customer_party_id
+		c.customer_party_id, (SELECT min(e.committed_at) FROM brant_trd.sales_order_commit_evidence e WHERE e.tenant_id = o.tenant_id
+			AND e.company_id = o.company_id AND e.order_id = o.order_id), `+orderAmount+`
 		FROM brant_trd.sales_order o
 		JOIN brant_trd.quote_root q ON q.tenant_id = o.tenant_id AND q.company_id = o.company_id AND q.quote_id = o.quote_id
 		JOIN brant_trd.acceptance c ON c.tenant_id = o.tenant_id AND c.company_id = o.company_id AND c.acceptance_id = o.acceptance_id
@@ -298,12 +344,13 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	var out []OrderListRow
 	for rows.Next() {
 		var r OrderListRow
-		var requested *time.Time
+		var requested, activated *time.Time
 		if err := rows.Scan(&r.ID, &r.QuoteID, &r.Status, &r.RowVersion, &r.OrderRevision, &r.Number, &r.OpenReview, &r.DocumentProfile,
-			&r.UpdatedAt, &r.OrderNumber, &r.Due.RequestedKind, &r.Due.RequestedID, &requested, &r.Due.Involved, &r.CustomerID); err != nil {
+			&r.UpdatedAt, &r.OrderNumber, &r.Due.RequestedKind, &r.Due.RequestedID, &requested, &r.Due.Involved, &r.CustomerID,
+			&activated, &r.Amount); err != nil {
 			return nil, err
 		}
-		r.Due.ReviewID, r.Due.RequestedAt = r.OpenReview, instant(requested)
+		r.Due.ReviewID, r.Due.RequestedAt, r.ActivatedAt = r.OpenReview, instant(requested), instant(activated)
 		out = append(out, r)
 	}
 	return out, rows.Err()

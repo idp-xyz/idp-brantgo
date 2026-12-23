@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -402,6 +404,54 @@ type IssuedNumberPage struct {
 	Next    string
 }
 
+// DocumentNumberQuery asks which numbers documents have: what a page that shows the IDs of orders, contracts or
+// purchase orders needs to show their numbers in their place, without reading each. Refs are 1 to kernel.MaxAsked
+// references, each once, written <document type>:<business reference>: a code of the catalogue, and everything after
+// the first colon as the context that took the number named the document — its ID (a sales order's and its proforma
+// invoice's the order's, an invoice's and a packing list's their document set's), <quote ID>:<business revision> for a
+// quote, and what TRD makes of both IDs for an order amendment.
+type DocumentNumberQuery struct {
+	Refs []string
+}
+
+// Documents returns the documents the query names, in its order, or refuses it: SCHEMA_INVALID at /ref for references
+// that are none, too many, repeated or not of the form, INVALID_KNOWN_VALUE at the reference whose document type the
+// catalogue does not have.
+func (q DocumentNumberQuery) Documents() ([]NumberedDocument, error) {
+	invalid := kernel.Reject(kernel.CodeSchemaInvalid, "/ref",
+		fmt.Sprintf("1 to %d references <document type>:<business reference>, each once", kernel.MaxAsked))
+	if len(q.Refs) < 1 || len(q.Refs) > kernel.MaxAsked {
+		return nil, invalid
+	}
+	out := make([]NumberedDocument, len(q.Refs))
+	for i, ref := range q.Refs {
+		documentType, businessRef, found := strings.Cut(ref, ":")
+		switch {
+		case !found || !kernel.ValidIdentifier(businessRef) || slices.Contains(q.Refs[:i], ref):
+			return nil, invalid
+		case !DocumentTypeKnown(documentType):
+			return nil, kernel.Reject(kernel.CodeInvalidKnownValue, fmt.Sprintf("/ref/%d", i),
+				"Not a document type of the catalogue GET /api/brant/v1/pol/document_types")
+		}
+		out[i] = NumberedDocument{DocumentType: documentType, BusinessRef: businessRef}
+	}
+	return out, nil
+}
+
+// DocumentNumbers is the answer to a DocumentNumberQuery: the numbers the company issued for the asked documents, in the
+// order of document type and business reference. A document that is not in it has no number.
+type DocumentNumbers struct {
+	Numbers []DocumentNumber
+}
+
+// DocumentNumber is the number of a document, and when it was issued.
+type DocumentNumber struct {
+	DocumentType string
+	BusinessRef  string
+	Number       string
+	IssuedAt     time.Time
+}
+
 // NumberIssueCheck is what a number.issue that names a document type and no sequence would answer
 // now for a business reference, decided by the functions the command decides with and issuing
 // nothing: Number, the number the reference has, or Next, the number the type's rule in force
@@ -432,6 +482,8 @@ type NumberingQueries interface {
 	ListCounters(ctx context.Context, q CounterQuery) (CounterPage, error)
 	// ListIssuedNumbers returns a page of the issued numbers, audited as issued_number.list.
 	ListIssuedNumbers(ctx context.Context, q IssuedNumberQuery) (IssuedNumberPage, error)
+	// ListDocumentNumbers returns the numbers of the asked documents, audited as document_number.list.
+	ListDocumentNumbers(ctx context.Context, q DocumentNumberQuery) (DocumentNumbers, error)
 	// CheckNumberIssue returns what a number.issue for businessRef that names documentType and no
 	// sequence would answer now, issuing nothing, audited as number.check.
 	CheckNumberIssue(ctx context.Context, documentType, businessRef string) (NumberIssueCheck, error)

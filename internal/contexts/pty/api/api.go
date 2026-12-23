@@ -389,6 +389,9 @@ type Queries interface {
 	// first, audited as party.list and contact.list (pty.read); lists.go.
 	ListParties(ctx context.Context, q PartyQuery) (PartyPage, error)
 	ListContacts(ctx context.Context, q ContactQuery) (ContactPage, error)
+	// ListNames returns what the asked parties and contacts the caller sees are called, audited as
+	// name.list (pty.read).
+	ListNames(ctx context.Context, q NameQuery) (Names, error)
 	// ResolveParties answers reference lookups of downstream contexts. It needs no permission
 	// beyond an active grant; records outside the caller's data scope are absent (Python
 	// _master_ref). Ask before opening your own transaction.

@@ -8869,6 +8869,145 @@
         ]
       }
     },
+    "/api/brant/v1/cat/names": {
+      "get": {
+        "operationId": "cat.name.list",
+        "parameters": [
+          {
+            "explode": true,
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "item_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "draft",
+                              "confirmed"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "style_code": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "skus": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sku_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "draft",
+                              "confirmed",
+                              "inactive"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What up to 100 SKUs and styles are called, each named by a repeated id: a page that shows their IDs shows the names, and a style's code, in their place without reading each. Every ID is looked for among the SKUs the caller sees and among the company's styles, as the lists of both show them; an ID that is in neither answer does not exist or is not shown to the caller (?id=, repeated)",
+        "tags": [
+          "cat"
+        ]
+      }
+    },
     "/api/brant/v1/cat/sample_approvals": {
       "get": {
         "operationId": "cat.sample_approval.list",
@@ -88501,6 +88640,119 @@
         ]
       }
     },
+    "/api/brant/v1/pol/document_numbers": {
+      "get": {
+        "operationId": "pol.document_number.list",
+        "parameters": [
+          {
+            "explode": true,
+            "in": "query",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "numbers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "business_ref": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "document_type": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "issued_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "number": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "The numbers of up to 100 documents, each named by a repeated ref \u003cdocument type\u003e:\u003cbusiness reference\u003e: a page that shows the IDs of orders, contracts or purchase orders shows their numbers in their place without reading each. The document type is a code of pol/document_types (INVALID_KNOWN_VALUE otherwise); the business reference is everything after the first colon, as pol/issued_numbers states it: the ID of the document (for a proforma invoice the ID of its order, for an invoice and a packing list that of their document set), and for a quote its ID, a colon and the business revision. A document that is not in the answer has no number in the caller's company; the numbers of quotes and order amendments are in the lists of TRD (?ref=, repeated)",
+        "tags": [
+          "pol"
+        ]
+      }
+    },
     "/api/brant/v1/pol/document_types": {
       "get": {
         "operationId": "pol.document_type.list",
@@ -92273,6 +92525,150 @@
           }
         },
         "summary": "A contact",
+        "tags": [
+          "pty"
+        ]
+      }
+    },
+    "/api/brant/v1/pty/names": {
+      "get": {
+        "operationId": "pty.name.list",
+        "parameters": [
+          {
+            "explode": true,
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "contacts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "contact_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "party_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "draft",
+                              "confirmed",
+                              "inactive"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "parties": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "party_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "draft",
+                              "confirmed",
+                              "inactive"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What up to 100 parties and contacts are called, each named by a repeated id: a page that shows their IDs shows the names in their place without reading each. Every ID is looked for among the parties and among the contacts the caller sees, as the lists of both show them; an ID that is in neither answer does not exist or is not shown to the caller (?id=, repeated)",
         "tags": [
           "pty"
         ]
@@ -102123,9 +102519,16 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "gross_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "issued_at": {
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "minor_units": {
+                            "type": "integer"
                           },
                           "order_id": {
                             "minLength": 1,
@@ -102270,7 +102673,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the purchase commitments the caller sees, most recently changed first, each with its purchase order number once issued, its stored status (requested, approved, rejected, revoked, issued, confirmed or cancelled; whether an approval has run out is for the reader to see from valid_until), its revision in force, its draft, the sales order it serves, its supplier and currency, who owns it, who asked for it and when it was requested, decided, issued, sent and cancelled, with caller_involved when the caller prepared its draft or asked for it, so that the decision is someone else's; a commitment the caller sees whose read by ID would answer REFERENCE_INVALID (the caller no longer reads its order) is listed with restricted true and only its ID, owner and time of last change, and with any filter is not listed at all (a page shorter than its limit that has a next means matching rows were left out); supplier_id, order_id and draft_id keep the commitments of one supplier, sales order or draft, number the one issued under this purchase order number, q those whose ID or purchase order number contains the text; from (included) and until (not included) are UTC timestamps that bound the request (?status=, ?supplier_id=, ?order_id=, ?draft_id=, ?number=, ?q=, ?from=, ?until=, ?after=, ?limit=)",
+        "summary": "A page of the purchase commitments the caller sees, most recently changed first, each with its purchase order number once issued, its stored status (requested, approved, rejected, revoked, issued, confirmed or cancelled; whether an approval has run out is for the reader to see from valid_until), its revision in force, its draft, the sales order it serves, its supplier and currency, the total with tax of what it buys at that revision (gross_minor, in minor units of the currency, minor_units of them after the decimal point; a cancelled commitment keeps it), who owns it, who asked for it and when it was requested, decided, issued, sent and cancelled, with caller_involved when the caller prepared its draft or asked for it, so that the decision is someone else's; a commitment the caller sees whose read by ID would answer REFERENCE_INVALID (the caller no longer reads its order) is listed with restricted true and only its ID, owner and time of last change, and with any filter is not listed at all (a page shorter than its limit that has a next means matching rows were left out); supplier_id, order_id and draft_id keep the commitments of one supplier, sales order or draft, number the one issued under this purchase order number, q those whose ID or purchase order number contains the text; from (included) and until (not included) are UTC timestamps that bound the request (?status=, ?supplier_id=, ?order_id=, ?draft_id=, ?number=, ?q=, ?from=, ?until=, ?after=, ?limit=)",
         "tags": [
           "pur"
         ]
@@ -187436,6 +187839,10 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "quote_number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "received_at": {
                             "minLength": 1,
                             "type": "string"
@@ -187511,7 +187918,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the recorded customer responses the caller sees, most recently recorded first, without what the customer wrote (?quote_id=, ?classification=, ?unverified=true, ?after=, ?limit=)",
+        "summary": "A page of the recorded customer responses the caller sees, most recently recorded first, without what the customer wrote; quote_number is the formal number of the revision a response answers (?quote_id=, ?classification=, ?unverified=true, ?after=, ?limit=)",
         "tags": [
           "trd"
         ]
@@ -188281,6 +188688,10 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "activated_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "awaiting_decision": {
                             "additionalProperties": false,
                             "properties": {
@@ -188317,6 +188728,10 @@
                             },
                             "type": "object"
                           },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "customer_id": {
                             "minLength": 1,
                             "type": "string"
@@ -188328,6 +188743,9 @@
                             ],
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "minor_units": {
+                            "type": "integer"
                           },
                           "number": {
                             "minLength": 1,
@@ -188347,6 +188765,10 @@
                           },
                           "order_revision": {
                             "type": "integer"
+                          },
+                          "payable_minor": {
+                            "minLength": 1,
+                            "type": "string"
                           },
                           "quote_id": {
                             "minLength": 1,
@@ -188430,7 +188852,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the orders the caller sees, most recently changed first; open_review keeps the orders with a review waiting for a decision, and awaiting_decision states who asked for that review and when, with caller_involved when the caller prepared the order or asked for the review, so that the decision is someone else's; order_number keeps the order that has this number of its own. order_number is the order's own formal number, absent until it has one; quote_number is the number of the quote it converts, and number that same value under its earlier name; customer_id is that quote's customer (?status=, ?quote_id=, ?customer_id=, ?order_number=, ?open_review=true, ?after=, ?limit=)",
+        "summary": "A page of the orders the caller sees, most recently changed first; open_review keeps the orders with a review waiting for a decision, and awaiting_decision states who asked for that review and when, with caller_involved when the caller prepared the order or asked for the review, so that the decision is someone else's; order_number keeps the order that has this number of its own. order_number is the order's own formal number, absent until it has one; quote_number is the number of the quote it converts, and number that same value under its earlier name; customer_id is that quote's customer; currency, payable_minor and minor_units are the payable total of the current revision in minor units of the currency, minor_units of them after the decimal point; activated_at is when the order became active, absent when it never did (?status=, ?quote_id=, ?customer_id=, ?order_number=, ?open_review=true, ?after=, ?limit=)",
         "tags": [
           "trd"
         ]
@@ -191106,6 +191528,15 @@
           },
           {
             "in": "query",
+            "name": "quote_number",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "awaiting_response",
             "required": false,
             "schema": {
@@ -191191,6 +191622,9 @@
                           "active_revision": {
                             "type": "integer"
                           },
+                          "amount_revision": {
+                            "type": "integer"
+                          },
                           "awaiting_decision": {
                             "additionalProperties": false,
                             "properties": {
@@ -191246,6 +191680,10 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "customer_id": {
                             "minLength": 1,
                             "type": "string"
@@ -191261,6 +191699,9 @@
                           "last_revision": {
                             "type": "integer"
                           },
+                          "minor_units": {
+                            "type": "integer"
+                          },
                           "open_review_id": {
                             "minLength": 1,
                             "type": "string"
@@ -191269,9 +191710,20 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "payable_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "quote_id": {
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "quote_number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "quote_number_revision": {
+                            "type": "integer"
                           },
                           "rfq_id": {
                             "minLength": 1,
@@ -191354,7 +191806,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the quotes the caller sees, most recently changed first; status, customer and RFQ are those of the latest revision; active_expires_at is the validity end of the active revision (absent when none is active) and active_expired whether it had come at checked_at, as quote.ready judges it; awaiting_decision is the review quote.review.decide can still take a decision on: who submitted it and when, whether the margin needs an exception, exception_only when the review is approved and only that exception is missing, and caller_involved when the caller contributed to, froze or submitted the revision, so that the decision is someone else's; awaiting_response keeps the quotes whose active revision has no customer response, active_expired those whose active revision had expired at checked_at, awaiting_decision=true those with an awaiting_decision (?status=, ?customer_id=, ?rfq_id=, ?awaiting_response=true, ?active_expired=true, ?awaiting_decision=true, ?after=, ?limit=)",
+        "summary": "A page of the quotes the caller sees, most recently changed first; status, customer and RFQ are those of the latest revision; active_expires_at is the validity end of the active revision (absent when none is active) and active_expired whether it had come at checked_at, as quote.ready judges it; awaiting_decision is the review quote.review.decide can still take a decision on: who submitted it and when, whether the margin needs an exception, exception_only when the review is approved and only that exception is missing, and caller_involved when the caller contributed to, froze or submitted the revision, so that the decision is someone else's; quote_number is the formal number of revision quote_number_revision, the active one or the one that was active last (both absent while none ever was); currency, payable_minor and minor_units are the payable total of revision amount_revision, the latest with a calculation, in minor units of the currency, minor_units of them after the decimal point (absent while no revision was frozen); awaiting_response keeps the quotes whose active revision has no customer response, active_expired those whose active revision had expired at checked_at, awaiting_decision=true those with an awaiting_decision, quote_number the quote a revision of which has this number, also a superseded one (?status=, ?customer_id=, ?rfq_id=, ?quote_number=, ?awaiting_response=true, ?active_expired=true, ?awaiting_decision=true, ?after=, ?limit=)",
         "tags": [
           "trd"
         ]

@@ -423,6 +423,7 @@
 "Not a credit policy"
 "Not a currency"
 "Not a decimal of the contract format"
+"Not a document type of the catalogue GET /api/brant/v1/pol/document_types"
 "Not a fee category"
 "Not a locator of the field"
 "Not a number sequence"

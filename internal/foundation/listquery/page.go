@@ -55,6 +55,17 @@ func Rows[R any](ctx context.Context, exec bentopg.Executor, w *Where, s Sight, 
 	return pgx.CollectRows(rows, scan)
 }
 
+// Asked runs the query of a read of several objects by ID: columns of from, the rows w keeps whose id is one of ids, in
+// the order of their IDs.
+func Asked[R any](ctx context.Context, exec bentopg.Executor, w *Where, columns, from, id string, ids []string, scan pgx.RowToFunc[R]) ([]R, error) {
+	w.Add(id + " = ANY(" + w.Arg(ids) + "::text[])")
+	rows, err := exec.Query(ctx, "SELECT "+columns+" FROM "+from+" WHERE "+w.SQL()+" ORDER BY "+id, w.Args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scan)
+}
+
 // At scans a timestamp column into t as an answer states it (kernel.Instant); NULL leaves t zero, which an answer omits.
 func At(t *time.Time) any { return (*instant)(t) }
 
