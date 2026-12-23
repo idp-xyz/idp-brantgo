@@ -430,11 +430,11 @@ func (c *Content) Check(t agreement.Terms) error {
 	for i, l := range c.Lines {
 		if w := want.Lines[i]; l.UnitPrice != w.UnitPrice || l.AmountMinor != w.AmountMinor {
 			return refuse("/args/version", fmt.Sprintf("Line %s: the agreement gives %s and %s, the version says %s and %s", l.LineID,
-				w.UnitPrice, w.AmountMinor, l.UnitPrice, l.AmountMinor))
+				w.UnitPrice, inUnits(c.Currency, w.AmountMinor), l.UnitPrice, inUnits(c.Currency, l.AmountMinor)))
 		}
 	}
 	if want.TotalMinor != c.TotalMinor {
-		return refuse("/args/version", "The lines sum to "+want.TotalMinor+", the version says "+c.TotalMinor)
+		return refuse("/args/version", "The lines sum to "+inUnits(c.Currency, want.TotalMinor)+", the version says "+inUnits(c.Currency, c.TotalMinor))
 	}
 	return nil
 }

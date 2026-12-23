@@ -20,6 +20,7 @@ import (
 // otherOrders reads TRD's export orders as change makes them.
 type otherOrders struct {
 	trdapi.OrderSnapshotLookups
+	trdapi.OrderSnapshotQueries
 	change func(*trdapi.OrderSnapshotFact)
 }
 
@@ -204,7 +205,7 @@ func TestDocumentsAreBoundAsTheInternalOrderSaysAndWatched(t *testing.T) {
 	// ICO as another process has it, whose TRD and PUR say something else in one member.
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	hk.must(err)
-	orders, commitments := &otherOrders{OrderSnapshotLookups: hk.c.TRD}, &otherCommitments{CommitmentRefs: hk.c.PUR}
+	orders, commitments := &otherOrders{OrderSnapshotLookups: hk.c.TRD, OrderSnapshotQueries: hk.c.TRD}, &otherCommitments{CommitmentRefs: hk.c.PUR}
 	wrong, err := ico.New(db, ico.Upstream{Parties: hk.c.PTY, Orders: orders, Commitments: commitments, Shipments: hk.c.FUL, Figures: hk.c.STL, Rates: hk.c.POL, Sources: hk.c.EVD})
 	hk.must(err)
 	for _, c := range []struct {
@@ -216,7 +217,7 @@ func TestDocumentsAreBoundAsTheInternalOrderSaysAndWatched(t *testing.T) {
 			[]string{"line L1, unit_price: the internal order says 6.843, the document 6.842"}},
 		{"one piece", func(f *trdapi.OrderSnapshotFact) { f.Lines[0].Quantity = "23" }, []string{"line L1, quantity: the internal order says 24, the document 23"}},
 		{"one cent", func(f *trdapi.OrderSnapshotFact) { f.Lines[0].PayableMinor, f.PayableMinor = "16424", "16424" },
-			[]string{"line L1, amount_minor: the internal order says 16423, the document 16424", "total_minor: the internal order says 16423, the document 16424"}},
+			[]string{"line L1, amount: the internal order says 164.23 USD, the document 164.24 USD", "total: the internal order says 164.23 USD, the document 164.24 USD"}},
 		{"another customer", func(f *trdapi.OrderSnapshotFact) { f.CustomerRef.PartyID = "customer.2" },
 			[]string{"counterparty: the internal order says customer.1, the document customer.2"}},
 		{"another SKU", func(f *trdapi.OrderSnapshotFact) { f.Lines[0].Sku.SkuID = "ST01.blue.S" },
@@ -243,7 +244,7 @@ func TestDocumentsAreBoundAsTheInternalOrderSaysAndWatched(t *testing.T) {
 			[]string{"line L1, unit_price: the internal order says 6.843, the document 6.844"}},
 		{"one piece", func(c *purapi.CommitmentRef) { c.Lines[0].Quantity = "25" }, []string{"line L1, quantity: the internal order says 24, the document 25"}},
 		{"one cent", func(c *purapi.CommitmentRef) { c.Lines[0].GrossMinor, c.GrossMinor = "16422", "16422" },
-			[]string{"line L1, amount_minor: the internal order says 16423, the document 16422", "total_minor: the internal order says 16423, the document 16422"}},
+			[]string{"line L1, amount: the internal order says 164.23 USD, the document 164.22 USD", "total: the internal order says 164.23 USD, the document 164.22 USD"}},
 		{"another supplier", func(c *purapi.CommitmentRef) { c.SupplierID = "supplier.B" },
 			[]string{"counterparty: the internal order says supplier.A, the document supplier.B"}},
 		{"another order's line", func(c *purapi.CommitmentRef) { c.OrderID = "order.other" },

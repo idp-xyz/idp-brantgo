@@ -103,6 +103,16 @@ func TestSettlementsAreComparedAndAnUndisclosedCostStaysWithTheSeller(t *testing
 			t.Fatalf("%s: hk has not settled its purchase: %+v", c.home, v)
 		}
 	}
+	unaccepted := func(when string, want int) {
+		t.Helper()
+		for _, c := range x.companies() {
+			p, err := service.ListSettlements(c.credit, icoapi.SettlementListQuery{Unaccepted: true})
+			if c.must(err); len(p.Settlements) != want {
+				t.Fatalf("%s: %s: %d settlements with a difference nobody accepted, want %d", c.home, when, len(p.Settlements), want)
+			}
+		}
+	}
+	unaccepted("nobody has accepted it", 1)
 	margins("the internal sale has no purchase", "0 0 - 116603 - - seller_cost_not_disclosed internal_amounts_differ", "0 0 72000 116603 44603 - internal_amounts_differ")
 
 	// A difference is accepted exactly as it stands, by a person of each company, two different ones, until the earlier of
@@ -127,6 +137,7 @@ func TestSettlementsAreComparedAndAnUndisclosedCostStaysWithTheSeller(t *testing
 	if v := settlement(hk).Differences[0]; v.SellerAcceptance == nil || v.BuyerAcceptance != nil || !v.AcceptedUntil.IsZero() {
 		t.Fatalf("one company accepted: %+v", v)
 	}
+	unaccepted("one company accepted it", 1)
 	hk.must2(service.AcceptDifference(hk.credit, accept(hk, difference, week.Add(-24*time.Hour))))
 	x.carry()
 	for _, c := range x.companies() {
@@ -138,6 +149,8 @@ func TestSettlementsAreComparedAndAnUndisclosedCostStaysWithTheSeller(t *testing
 			t.Fatalf("%s: both accepted, in the list: %+v", c.home, p.Settlements)
 		}
 	}
+
+	unaccepted("both accepted it", 0)
 
 	// hk settles its purchase and states again: nothing differs. The group has earned nothing yet, which only cn can tell.
 	hk.billed(purchase)

@@ -245,6 +245,22 @@ func (a *Agreement) MayPropose() error {
 	return nil
 }
 
+// Waiting returns the latest version while it waits for a signature, nil when it does not: the version MaySign and
+// MayDecline act on.
+func (a *Agreement) Waiting() *Version {
+	v, err := a.waits(int64(len(a.Versions)))
+	if err != nil {
+		return nil
+	}
+	return v
+}
+
+// LacksSignatureOf reports whether company still has to sign v, which waits: it did not, or both companies' signatures
+// are of one person and either company may give another's.
+func (v *Version) LacksSignatureOf(company string) bool {
+	return !v.SignedBy(company) || len(v.Signatures) > 1
+}
+
 // waits refuses an act on version n unless it is the latest and waits for a signature.
 func (a *Agreement) waits(n int64) (*Version, error) {
 	v := a.Version(n)

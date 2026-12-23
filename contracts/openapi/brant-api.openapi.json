@@ -78757,7 +78757,15 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "counterpart_company_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "currency": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "external_order_id": {
                       "minLength": 1,
                       "type": "string"
                     },
@@ -78857,6 +78865,14 @@
                       "type": "string"
                     },
                     "seller_fx_difference_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "side": {
+                      "enum": [
+                        "sells",
+                        "buys"
+                      ],
                       "minLength": 1,
                       "type": "string"
                     },
@@ -79085,6 +79101,17 @@
             }
           },
           {
+            "in": "query",
+            "name": "to_sign",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "The next of the previous page",
             "in": "query",
             "name": "after",
@@ -79167,6 +79194,9 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "to_sign": {
+                            "type": "boolean"
+                          },
                           "updated_at": {
                             "minLength": 1,
                             "type": "string"
@@ -79180,6 +79210,9 @@
                             "type": "string"
                           },
                           "version": {
+                            "type": "integer"
+                          },
+                          "waiting_version": {
                             "type": "integer"
                           }
                         },
@@ -79245,7 +79278,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the agreements with companies of the group on the internal price, most recently changed first, each with the number, currency, price rule and time of its latest version; q keeps those whose ID or number contains the text (?state=, ?counterpart_company_id=, ?side=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the agreements with companies of the group on the internal price, most recently changed first, each with the number, currency, price rule and time of its latest version, that version while it waits for a signature (waiting_version) and whether for this company's (to_sign): state says nothing of the next version of a signed agreement. to_sign keeps those that wait for this company, q those whose ID or number contains the text (?state=, ?counterpart_company_id=, ?side=, ?to_sign=true, ?q=, ?after=, ?limit=)",
         "tags": [
           "ico"
         ]
@@ -79375,6 +79408,9 @@
                       ],
                       "minLength": 1,
                       "type": "string"
+                    },
+                    "to_sign": {
+                      "type": "boolean"
                     },
                     "updated_at": {
                       "minLength": 1,
@@ -79610,6 +79646,9 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "waiting_version": {
+                      "type": "integer"
                     }
                   },
                   "required": [
@@ -79721,6 +79760,15 @@
           },
           {
             "in": "query",
+            "name": "agreement_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "order_id",
             "required": false,
             "schema": {
@@ -79734,6 +79782,28 @@
             "required": false,
             "schema": {
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_answer",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_bind",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true"
+              ],
               "type": "string"
             }
           },
@@ -79786,6 +79856,9 @@
                             "type": "string"
                           },
                           "buyer_bound": {
+                            "type": "boolean"
+                          },
+                          "cancel_requested": {
                             "type": "boolean"
                           },
                           "counterpart_company_id": {
@@ -79920,7 +79993,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the internal orders with companies of the group, most recently changed first; order_id keeps those of one of this company's own export orders (the external order it buys for, or the one it bound), deviating those with a bound document that is no longer what the internal order says, in either company, q those whose ID contains the text (?state=, ?counterpart_company_id=, ?side=, ?order_id=, ?deviating=true, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the internal orders with companies of the group, most recently changed first; agreement_id keeps those under one agreement, order_id those of one of this company's own export orders (the external order it buys for, or the one it bound), to_answer those that wait for this company's answer (the seller's to a version, the buyer's to the seller's request to cancel), to_bind the accepted ones of which this company bound nothing yet while nothing waits, deviating those with a bound document that is no longer what the internal order says, in either company, q those whose ID contains the text (?state=, ?counterpart_company_id=, ?side=, ?agreement_id=, ?order_id=, ?to_answer=true, ?to_bind=true, ?deviating=true, ?q=, ?after=, ?limit=)",
         "tags": [
           "ico"
         ]
@@ -80573,6 +80646,17 @@
             }
           },
           {
+            "in": "query",
+            "name": "unaccepted",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "The next of the previous page",
             "in": "query",
             "name": "after",
@@ -80722,7 +80806,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the settlements of accepted internal orders, most recently changed first: what the seller stated it has receivable and the buyer payable, less credits, whether the two latest statements match, how many differences there are and until when both companies accepted all of them (?state=, ?counterpart_company_id=, ?after=, ?limit=)",
+        "summary": "A page of the settlements of accepted internal orders, most recently changed first: what the seller stated it has receivable and the buyer payable, less credits, whether the two latest statements match, how many differences there are and until when both companies accepted all of them; unaccepted keeps the differing ones that are not accepted by both now (?state=, ?counterpart_company_id=, ?unaccepted=true, ?after=, ?limit=)",
         "tags": [
           "ico"
         ]
@@ -80859,6 +80943,10 @@
                         }
                       },
                       "type": "object"
+                    },
+                    "buyer_company_id": {
+                      "minLength": 1,
+                      "type": "string"
                     },
                     "checked_at": {
                       "minLength": 1,
@@ -81137,6 +81225,10 @@
                       },
                       "type": "object"
                     },
+                    "seller_company_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "side": {
                       "enum": [
                         "sells",
@@ -81249,7 +81341,15 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "counterpart_company_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "currency": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "external_order_id": {
                       "minLength": 1,
                       "type": "string"
                     },
@@ -81349,6 +81449,14 @@
                       "type": "string"
                     },
                     "seller_fx_difference_minor": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "side": {
+                      "enum": [
+                        "sells",
+                        "buys"
+                      ],
                       "minLength": 1,
                       "type": "string"
                     },
@@ -81521,6 +81629,284 @@
           }
         },
         "summary": "The same for one of the buying company's external orders with all its internal orders, by the export order's ID. Needs ico.group_margin",
+        "tags": [
+          "ico"
+        ]
+      }
+    },
+    "/api/brant/v1/ico/orders/{id}/placement": {
+      "get": {
+        "operationId": "ico.internal_order.placement",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agreement_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "internal_order_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "agreement_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "agreement_number": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "agreement_version": {
+                      "type": "integer"
+                    },
+                    "checked_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "counterpart_company_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "currency": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "internal_order_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "lines": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount_minor": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "delivered": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "derivation": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "digits": {
+                                "type": "integer"
+                              },
+                              "external_discount_ratio": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "external_price_basis_quantity": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "external_unit_price": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "ratio": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "rule": {
+                                "enum": [
+                                  "resale_minus",
+                                  "cost_plus",
+                                  "stated"
+                                ],
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "held_elsewhere": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "line_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "open": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "refusal": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "code": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "path": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "reason": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "sku_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "spec_revision": {
+                            "type": "integer"
+                          },
+                          "unit_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "unit_price": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "minor_units": {
+                      "type": "integer"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "order_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "order_revision": {
+                      "type": "integer"
+                    },
+                    "order_status": {
+                      "enum": [
+                        "draft",
+                        "active",
+                        "cancelled",
+                        "closed_unfulfilled",
+                        "closed"
+                      ],
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "refusal": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "path": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "reason": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What an internal order can take of one of this company's export orders now, before one is placed: of every line what it sells, what other internal orders hold and what is open, with agreement_id the internal unit price of the version in force, how it is found and the amount of what is open, with internal_order_id the same for the next version of that internal order, under the agreement version it was placed under, and what was delivered for it. That nothing can be placed now, or that the agreement gives a line no price, is said in refusal, as internal_order.place would refuse it. Nothing is reserved: the command reads all of it again (?agreement_id=, ?internal_order_id=)",
         "tags": [
           "ico"
         ]

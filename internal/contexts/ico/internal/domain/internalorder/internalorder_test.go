@@ -255,7 +255,7 @@ func TestADocumentIsWhatThePairSaysOrTheDifferenceNamesBothFigures(t *testing.T)
 	}{
 		"one piece": {func(f *Facts) { f.Lines[0].Quantity = "99" }, []string{"line L1, quantity: the internal order says 100, the document 99"}},
 		"one cent": {func(f *Facts) { f.Lines[1].AmountMinor, f.TotalMinor = "11724", "47249" },
-			[]string{"line L2, amount_minor: the internal order says 11723, the document 11724", "total_minor: the internal order says 47248, the document 47249"}},
+			[]string{"line L2, amount: the internal order says 117.23 USD, the document 117.24 USD", "total: the internal order says 472.48 USD, the document 472.49 USD"}},
 		"one digit of the unit price": {func(f *Facts) { f.Lines[0].UnitPrice = "3.5526" }, []string{"line L1, unit_price: the internal order says 3.5525, the document 3.5526"}},
 		"price tiers":                 {func(f *Facts) { f.Lines[0].UnitPrice = "" }, []string{"line L1, unit_price: the internal order says 3.5525, the document none"}},
 		"another customer":            {func(f *Facts) { f.Counterparty = "party.de" }, []string{"counterparty: the internal order says party.hk, the document party.de"}},
@@ -265,9 +265,9 @@ func TestADocumentIsWhatThePairSaysOrTheDifferenceNamesBothFigures(t *testing.T)
 		"a line more": {func(f *Facts) {
 			f.Lines = append(f.Lines, DocumentLine{DocumentID: "order.cn", DocLineID: "30", SkuID: "sku.9", Quantity: "1"})
 		}, []string{"line: the internal order says none, the document order.cn 30 sku.9 1"}},
-		"a line less":               {func(f *Facts) { f.Lines, f.TotalMinor = f.Lines[:1], "35525" }, []string{"line L2, line: the internal order says sku.2 33, the document none", "total_minor: the internal order says 47248, the document 35525"}},
+		"a line less":               {func(f *Facts) { f.Lines, f.TotalMinor = f.Lines[:1], "35525" }, []string{"line L2, line: the internal order says sku.2 33, the document none", "total: the internal order says 472.48 USD, the document 355.25 USD"}},
 		"a cancelled document":      {func(f *Facts) { f.Documents[0].Stands, f.Documents[0].State = false, "cancelled" }, []string{"state: the internal order says none, the document order.cn cancelled"}},
-		"a charge beside the lines": {func(f *Facts) { f.TotalMinor = "57248" }, []string{"total_minor: the internal order says 47248, the document 57248"}},
+		"a charge beside the lines": {func(f *Facts) { f.TotalMinor = "57248" }, []string{"total: the internal order says 472.48 USD, the document 572.48 USD"}},
 	} {
 		f := facts()
 		x.change(f)
@@ -277,7 +277,7 @@ func TestADocumentIsWhatThePairSaysOrTheDifferenceNamesBothFigures(t *testing.T)
 		}
 		var got []string
 		for _, one := range d {
-			got = append(got, one.Text())
+			got = append(got, one.Text(c.Currency))
 		}
 		if !slices.Equal(got, x.want) || StateOf(d) != StateDeviating {
 			t.Errorf("%s: %q, want %q", name, got, x.want)
@@ -327,7 +327,7 @@ func TestThePairIsCoveredByTheExternalOrder(t *testing.T) {
 		}
 		var got []string
 		for _, one := range d {
-			got = append(got, one.Text())
+			got = append(got, one.Text(c.Currency))
 		}
 		if !slices.Equal(got, x.want) {
 			t.Errorf("%s: %q, want %q", name, got, x.want)

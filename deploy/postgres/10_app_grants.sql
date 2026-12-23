@@ -731,10 +731,10 @@ GRANT SELECT, INSERT ON brant_ico.counterpart, brant_ico.counterpart_version, br
 GRANT UPDATE (row_version, version, state, party_id, side, their_state, their_side, sent, received, updated_at)
     ON brant_ico.counterpart TO brant_app;
 GRANT UPDATE (row_version, state, attempts, refusal_code, refusal_reason, updated_at) ON brant_ico.outgoing_message TO brant_app;
-GRANT UPDATE (row_version, state, version, number, currency, price_rule, valid_from, valid_until, ends_at, updated_at)
+GRANT UPDATE (row_version, state, version, number, currency, price_rule, valid_from, valid_until, ends_at, waiting_version, to_sign, updated_at)
     ON brant_ico.agreement TO brant_app;
-GRANT UPDATE (row_version, state, order_id, total_minor, version, current_version, waiting_version, seller_binding, buyer_binding, updated_at)
-    ON brant_ico.internal_order TO brant_app;
+GRANT UPDATE (row_version, state, order_id, total_minor, version, current_version, waiting_version, seller_binding, buyer_binding,
+    cancel_requested, updated_at) ON brant_ico.internal_order TO brant_app;
 GRANT UPDATE (lock_token) ON brant_ico.external_order TO brant_app;
 GRANT UPDATE (row_version, party_id, facts, updated_at) ON brant_ico.binding TO brant_app;
 GRANT UPDATE (standing) ON brant_ico.bound_document TO brant_app;

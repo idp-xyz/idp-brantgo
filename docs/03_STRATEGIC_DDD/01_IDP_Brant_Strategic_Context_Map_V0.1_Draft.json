@@ -2435,6 +2435,12 @@
           "audited": true
         },
         {
+          "name": "ico.internal_order.placement",
+          "route": "GET /api/brant/v1/ico/orders/{id}/placement",
+          "permission": "ico.read",
+          "audited": true
+        },
+        {
           "name": "ico.internal_settlement.list",
           "route": "GET /api/brant/v1/ico/internal_settlements",
           "permission": "ico.read",
@@ -3813,7 +3819,7 @@
       "to": "ICO",
       "pattern": "OHS / Published Language",
       "fact": "买方公司外销订单的行、数量、价格与在效状态（内部订单由它而来）；卖方公司绑定的外销订单；两者的变更、取消与关闭（S8-02）",
-      "contract": "OrderSnapshot v1（ICO 事务之前读取）＋OrderGuard v1（事务内 FOR SHARE）；TRD 集成事件 v1",
+      "contract": "OrderSnapshot v1（ICO 事务之前读取；下单前的查询 internal_order.placement 走 TRD 自己的受审计读取 order.snapshot.get，看不看得到这张订单由 TRD 判定）＋OrderGuard v1（事务内 FOR SHARE）；TRD 集成事件 v1",
       "authority": "TRD",
       "risk": "内部订单超过外销订单的未清数量；订单变更后绑定仍被当作一致",
       "contractStatus": "DESIGN",

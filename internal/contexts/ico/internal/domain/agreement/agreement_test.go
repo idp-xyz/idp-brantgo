@@ -2,6 +2,7 @@ package agreement
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -130,6 +131,40 @@ func TestCrossedSignaturesOfOnePersonDoNotAgree(t *testing.T) {
 	}
 	if err := a.Apply(sign(t, cn, "s2", v1)); err != nil || a.State() != Signed {
 		t.Fatalf("%v %s", err, a.State())
+	}
+}
+
+// A version waits until both companies signed it or one declined it, for the signature of who did not sign yet; signed by
+// one person for both companies, for another's of either. The next version of an agreement in force waits like the first.
+func TestAVersionWaitsForWhoDidNotSignIt(t *testing.T) {
+	v1, v2 := terms("a", 1, 0, 100), terms("a", 2, 10, 100)
+	proposed := msg(t, hk, "p", KindProposed, 0, v1)
+	agreed := []seal.Message{proposed, sign(t, hk, "s1", v1), sign(t, cn, "s2", v1)}
+	next := append(slices.Clone(agreed), msg(t, hk, "p2", KindProposed, 1, v2))
+	for name, x := range map[string]struct {
+		said   []seal.Message
+		waits  int64 // 0: none
+		hk, cn bool  // whose signature it lacks
+	}{
+		"proposed":                         {[]seal.Message{proposed}, 1, true, true},
+		"signed by hk":                     {agreed[:2], 1, false, true},
+		"signed by both":                   {agreed, 0, false, false},
+		"signed by one person for both":    {[]seal.Message{proposed, sign(t, hk, "x", v1), sign(t, cn, "x", v1)}, 1, true, true},
+		"declined":                         {[]seal.Message{proposed, msg(t, cn, "d", KindDeclined, 0, DeclinedTerms{Version: 1, Reason: "no"})}, 0, false, false},
+		"the next version":                 {next, 2, true, true},
+		"the next version, signed by cn":   {append(slices.Clone(next), sign(t, cn, "s2", v2)), 2, true, false},
+		"the next version, signed by both": {append(slices.Clone(next), sign(t, cn, "s2", v2), sign(t, hk, "s1", v2)), 0, false, false},
+	} {
+		w := fold(t, x.said...).Waiting()
+		if w == nil {
+			if x.waits != 0 {
+				t.Errorf("%s: nothing waits, want version %d", name, x.waits)
+			}
+			continue
+		}
+		if w.Version != x.waits || w.LacksSignatureOf(hk) != x.hk || w.LacksSignatureOf(cn) != x.cn {
+			t.Errorf("%s: version %d waits for hk %t, cn %t; want %+v", name, w.Version, w.LacksSignatureOf(hk), w.LacksSignatureOf(cn), x)
+		}
 	}
 }
 

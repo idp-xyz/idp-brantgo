@@ -70,7 +70,8 @@
 // Who may do what is the role templates' (06, tactical design). The system's own commands are channel.receive and
 // channel.settle (system:ico.channel) and binding.judge (system:inbox.ico.bindings).
 //
-// Reads (ico.read) are lists.go's and those by ID; the group's margin needs ico.group_margin. Events (source
+// Reads (ico.read) are lists.go's and those by ID, with internal_order.placement, which says before an internal order is
+// placed what it can take of an export order and at which price; the group's margin needs ico.group_margin. Events (source
 // idp-brant.ico): message_sealed.v1 and message_received.v1 {message_id, counterpart_company_id, sequence, kind,
 // object_id, content_sha256} of aggregate CounterpartChannel, the counterpart company, in the company that sealed and in
 // the one that received it: everything ICO records is one of these messages.
@@ -122,6 +123,7 @@ const (
 	CommandGetAgreement        = "internal_agreement.get"
 	CommandListOrders          = "internal_order.list"
 	CommandGetOrder            = "internal_order.get"
+	CommandGetPlacement        = "internal_order.placement"
 	CommandListSettlements     = "internal_settlement.list"
 	CommandGetSettlement       = "internal_settlement.get"
 	CommandListMessages        = "channel_message.list"
@@ -444,6 +446,8 @@ type Queries interface {
 	GetCounterpart(ctx context.Context, counterpartCompanyID string) (CounterpartView, error)
 	GetAgreement(ctx context.Context, agreementID string) (AgreementView, error)
 	GetOrder(ctx context.Context, internalOrderID string) (InternalOrderView, error)
+	// GetPlacement returns what an internal order can take of the buyer's export order now (internal_order.placement).
+	GetPlacement(ctx context.Context, q PlacementQuery) (PlacementView, error)
 	GetSettlement(ctx context.Context, internalOrderID string) (SettlementView, error)
 	GetMessage(ctx context.Context, messageID string) (MessageView, error)
 	// GetGroupMargin needs ico.group_margin, as GetOrderGroupMargin, which answers the buyer for its external order.

@@ -46,7 +46,7 @@ func Rules() []authorization.Rule {
 		}
 	}
 	reads(api.PermissionRead, api.CommandListCounterparts, api.CommandGetCounterpart, api.CommandListAgreements, api.CommandGetAgreement, api.CommandListOrders,
-		api.CommandGetOrder, api.CommandListSettlements, api.CommandGetSettlement, api.CommandListMessages, api.CommandGetMessage)
+		api.CommandGetOrder, api.CommandGetPlacement, api.CommandListSettlements, api.CommandGetSettlement, api.CommandListMessages, api.CommandGetMessage)
 	reads(api.PermissionGroupMargin, api.CommandListGroupMargins, api.CommandGetGroupMargin, api.CommandGetOrderGroupMargin)
 	reads(api.PermissionAudit, api.CommandAudit)
 	return rules
@@ -54,13 +54,20 @@ func Rules() []authorization.Rule {
 
 // Upstream are the lookups ICO makes before its transactions.
 type Upstream struct {
-	Parties     Parties                     // R97
-	Orders      trdapi.OrderSnapshotLookups // R98
-	Commitments purapi.CommitmentRefs       // R99
-	Shipments   fulapi.ShipmentLineLookups  // R100
-	Figures     stlapi.OrderFigureLookups   // R101
-	Rates       Rates                       // R102
-	Sources     Sources                     // R103
+	Parties     Parties                    // R97
+	Orders      Orders                     // R98
+	Commitments purapi.CommitmentRefs      // R99
+	Shipments   fulapi.ShipmentLineLookups // R100
+	Figures     stlapi.OrderFigureLookups  // R101
+	Rates       Rates                      // R102
+	Sources     Sources                    // R103
+}
+
+// Orders is TRD's OrderSnapshot v1: the lookup the commands ask, and TRD's audited read of the same, by which TRD decides
+// what a person is shown of an export order (internal_order.placement).
+type Orders interface {
+	trdapi.OrderSnapshotLookups
+	trdapi.OrderSnapshotQueries
 }
 
 // Parties is PTY's PartyRef v1.

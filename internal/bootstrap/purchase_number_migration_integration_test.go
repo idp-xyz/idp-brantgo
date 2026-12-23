@@ -18,6 +18,7 @@ import (
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
+	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
 // Migrations sup/000004, pur/000008 and mfg/000002 (S7-12 batch 2) as brant-migrate applies them, on
@@ -134,10 +135,18 @@ func (o *oldSchema) must(err error) {
 // in the database's own schema, into the old schema, every column the old schema has.
 func (o *oldSchema) copyFrom(tenant string) {
 	o.t.Helper()
+	scope, err := kernel.NewScope(tenant, "company.A")
+	o.must(err)
+	o.copyOf(scope)
+}
+
+// copyOf is copyFrom for any company.
+func (o *oldSchema) copyOf(scope kernel.Scope) {
+	o.t.Helper()
 	ctx := context.Background()
 	tables := o.tables()
 	err := pgx.BeginFunc(ctx, o.migrator, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.company_id', 'company.A', true)`, tenant); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.company_id', $2, true)`, string(scope.Tenant), string(scope.Company)); err != nil {
 			return err
 		}
 		for _, table := range tables {

@@ -29,9 +29,10 @@ var (
 	counterparts = table{"counterpart", []string{"counterpart_company_id"},
 		[]string{"row_version", "version", "state", "party_id", "side", "their_state", "their_side", "sent", "received", "updated_at"}}
 	agreements = table{"agreement", []string{"agreement_id", "counterpart_company_id", "side"},
-		[]string{"row_version", "state", "version", "number", "currency", "price_rule", "valid_from", "valid_until", "ends_at", "updated_at"}}
+		[]string{"row_version", "state", "version", "number", "currency", "price_rule", "valid_from", "valid_until", "ends_at", "waiting_version", "to_sign", "updated_at"}}
 	orders = table{"internal_order", []string{"internal_order_id", "counterpart_company_id", "side", "agreement_id", "external_order_id", "currency", "minor_units"},
-		[]string{"row_version", "state", "order_id", "total_minor", "version", "current_version", "waiting_version", "seller_binding", "buyer_binding", "updated_at"}}
+		[]string{"row_version", "state", "order_id", "total_minor", "version", "current_version", "waiting_version", "seller_binding", "buyer_binding", "cancel_requested",
+			"updated_at"}}
 	bindings    = table{"binding", []string{"internal_order_id"}, []string{"row_version", "party_id", "facts", "updated_at"}}
 	settlements = table{"internal_settlement", []string{"internal_order_id", "accepted_at", "group_currency", "group_minor_units"},
 		[]string{"state", "internal_sale_minor", "internal_purchase_minor", "differences", "accepted_until", "revenue_minor", "buyer_costs_minor",
@@ -262,7 +263,8 @@ func SettleOutgoing(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 	return err
 }
 
-// Agreement is what lists read of an agreement.
+// Agreement is what lists read of an agreement. Waiting is its latest version while it waits for a signature, 0 when none
+// does; ToSign is whether it waits for this company's.
 type Agreement struct {
 	ID          string
 	Counterpart string
@@ -276,13 +278,15 @@ type Agreement struct {
 	ValidFrom   time.Time
 	ValidUntil  time.Time
 	EndsAt      *time.Time
+	Waiting     int64
+	ToSign      bool
 	UpdatedAt   time.Time
 }
 
 // LoadAgreement reads agreement id, nil when there is none.
 func LoadAgreement(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string) (*Agreement, error) {
 	return one[Agreement](ctx, exec, scope, `SELECT agreement_id, counterpart_company_id, side, row_version, state, version, number, currency, price_rule,
-		valid_from, valid_until, ends_at, updated_at FROM brant_ico.agreement WHERE tenant_id = $1 AND company_id = $2 AND agreement_id = $3`, id)
+		valid_from, valid_until, ends_at, waiting_version, to_sign, updated_at FROM brant_ico.agreement WHERE tenant_id = $1 AND company_id = $2 AND agreement_id = $3`, id)
 }
 
 // AgreementsWith returns the IDs of the agreements with company in which this company does side.
@@ -295,10 +299,10 @@ func AgreementsWith(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 func SaveAgreement(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, a *Agreement) error {
 	a.RowVersion++
 	return agreements.save(ctx, exec, scope, a.ID, a.Counterpart, a.Side, a.RowVersion, a.State, a.Version, a.Number, a.Currency, a.PriceRule, a.ValidFrom,
-		a.ValidUntil, a.EndsAt, a.UpdatedAt)
+		a.ValidUntil, a.EndsAt, a.Waiting, a.ToSign, a.UpdatedAt)
 }
 
-// Order is what lists read of an internal order; see migration ico/000001 for each column.
+// Order is what lists read of an internal order; see migrations ico/000001 and ico/000002 for each column.
 type Order struct {
 	ID              string
 	Counterpart     string
@@ -316,6 +320,7 @@ type Order struct {
 	Waiting         int64
 	SellerBinding   string
 	BuyerBinding    string
+	CancelRequested bool
 	UpdatedAt       time.Time
 }
 
@@ -323,14 +328,14 @@ type Order struct {
 func LoadOrder(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string) (*Order, error) {
 	return one[Order](ctx, exec, scope, `SELECT internal_order_id, counterpart_company_id, side, agreement_id, external_order_id, currency, minor_units,
 		row_version, state, coalesce(order_id, ''), total_minor::text, version, current_version, waiting_version, coalesce(seller_binding, ''),
-		coalesce(buyer_binding, ''), updated_at FROM brant_ico.internal_order WHERE tenant_id = $1 AND company_id = $2 AND internal_order_id = $3`, id)
+		coalesce(buyer_binding, ''), cancel_requested, updated_at FROM brant_ico.internal_order WHERE tenant_id = $1 AND company_id = $2 AND internal_order_id = $3`, id)
 }
 
 // SaveOrder writes o as its next version.
 func SaveOrder(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, o *Order) error {
 	o.RowVersion++
 	return orders.save(ctx, exec, scope, o.ID, o.Counterpart, o.Side, o.AgreementID, o.ExternalOrderID, o.Currency, o.MinorUnits, o.RowVersion, o.State,
-		null(o.OrderID), o.TotalMinor, o.Version, o.Current, o.Waiting, null(o.SellerBinding), null(o.BuyerBinding), o.UpdatedAt)
+		null(o.OrderID), o.TotalMinor, o.Version, o.Current, o.Waiting, null(o.SellerBinding), null(o.BuyerBinding), o.CancelRequested, o.UpdatedAt)
 }
 
 // LockExternalOrder locks what this company's internal orders hold of its external order orderID.

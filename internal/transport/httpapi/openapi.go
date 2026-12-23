@@ -476,6 +476,8 @@ var readTextQuery = map[string][]struct {
 	"/api/brant/v1/pty/screenings/due":                        {{"at", false, nil}},
 	// The exchange rate revision a forward exchange contract is compared with (S8-01), with reference_rate_revision.
 	stlForwards + "/{id}": {{"reference_rate_id", false, nil}},
+	// The agreement whose prices are asked, or the internal order whose next version is (S8-02).
+	icoPlacement: {{"agreement_id", false, nil}, {"internal_order_id", false, nil}},
 }
 
 // readRequiredQuery names the required positive integer query parameters of a read.
@@ -709,6 +711,7 @@ var apiViews = map[string]reflect.Type{
 	icoMessages + "/{id}":     reflect.TypeFor[icoapi.MessageView](),
 	icoGroupMargins + "/{id}": reflect.TypeFor[icoapi.GroupMarginView](),
 	icoOrderMargin:            reflect.TypeFor[icoapi.GroupMarginView](),
+	icoPlacement:              reflect.TypeFor[icoapi.PlacementView](),
 }
 
 // memberViews are the reads that answer {"ok", "<owner>": "<id>", "<member>": [...]}: the list of

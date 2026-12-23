@@ -26,6 +26,7 @@ func TestRules(t *testing.T) {
 	for _, c := range []string{"counterpart", "internal_agreement", "internal_order", "internal_settlement", "channel_message"} {
 		reads[c+".list"], reads[c+".get"] = "ico.read", "ico.read"
 	}
+	reads[api.CommandGetPlacement] = "ico.read"
 	n := map[string]int{}
 	for _, r := range Rules() {
 		kinds, permission, what := human, r.Command, "human"

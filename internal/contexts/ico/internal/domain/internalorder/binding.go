@@ -2,8 +2,10 @@ package internalorder
 
 import (
 	"slices"
+	"strings"
 
 	"go.idp.xyz/idp-brant/internal/contexts/ico/internal/domain/agreement"
+	"go.idp.xyz/idp-brant/internal/contexts/ico/internal/domain/seal"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -60,19 +62,38 @@ type Difference struct {
 	Document string `json:"document,omitempty"`
 }
 
-// Text names the line and both figures.
-func (d Difference) Text() string {
+// Text names the line and both figures, amounts in units of currency c.
+func (d Difference) Text(c seal.Currency) string {
+	what, line := d.What, ""
 	of := func(s string) string {
 		if s == "" {
 			return "none"
 		}
+		if what != d.What {
+			return inUnits(c, s)
+		}
 		return s
 	}
-	line := ""
+	if d.What == WhatAmount || d.What == WhatTotal {
+		what = strings.TrimSuffix(d.What, "_minor")
+	}
 	if d.LineID != "" {
 		line = "line " + d.LineID + ", "
 	}
-	return line + d.What + ": the internal order says " + of(d.Internal) + ", the document " + of(d.Document)
+	return line + what + ": the internal order says " + of(d.Internal) + ", the document " + of(d.Document)
+}
+
+// inUnits is the amount minor of c as a person reads it ("164.23 USD").
+func inUnits(c seal.Currency, minor string) string {
+	cur, err := c.Kernel()
+	if err != nil {
+		return minor
+	}
+	m, err := kernel.ParseMinor(cur, minor)
+	if err != nil {
+		return minor
+	}
+	return m.String()
 }
 
 // Facts are a company's own documents as the owning contexts read them, and for the buyer its external order. They are

@@ -49,11 +49,13 @@ type CounterpartPage struct {
 }
 
 // AgreementListQuery asks for a page of the agreements in State, with CounterpartCompanyID, in which this company does
-// Side. Search keeps those whose ID or number contains the text, whatever its case.
+// Side. ToSign keeps those whose latest version waits for this company's signature, whether a version before it is in force
+// or not. Search keeps those whose ID or number contains the text, whatever its case.
 type AgreementListQuery struct {
 	State                string
 	CounterpartCompanyID string
 	Side                 string
+	ToSign               bool
 	Search               string
 	After                string
 	Limit                int
@@ -66,8 +68,9 @@ func (q AgreementListQuery) Validate() error {
 		kernel.Filter(q.Side, "/side", kernel.OneOf(SideSells, SideBuys)), kernel.Filter(q.Search, "/q", kernel.ValidSearchText))
 }
 
-// AgreementSummary is an agreement in a list with the number, currency, price rule and time of its latest version. EndsAt
-// is the end a company gave notice of.
+// AgreementSummary is an agreement in a list with the number, currency, price rule and time of its latest version.
+// WaitingVersion is that version while it waits for a signature (0: it does not), ToSign whether for this company's: State
+// alone says of a signed agreement nothing about its next version. EndsAt is the end a company gave notice of.
 type AgreementSummary struct {
 	AgreementID          string
 	Number               string
@@ -81,6 +84,8 @@ type AgreementSummary struct {
 	ValidFrom            time.Time
 	ValidUntil           time.Time
 	EndsAt               time.Time
+	WaitingVersion       int64
+	ToSign               bool
 	UpdatedAt            time.Time
 }
 
@@ -91,14 +96,19 @@ type AgreementPage struct {
 }
 
 // InternalOrderListQuery asks for a page of the internal orders in State with CounterpartCompanyID, in which this company
-// does Side. OrderID keeps those of this company's own export order: the buyer's external order, or the order the seller
-// bound. Deviating keeps those with a binding that deviates, in either company. Search keeps those whose ID contains the
-// text, whatever its case.
+// does Side, under AgreementID. OrderID keeps those of this company's own export order: the buyer's external order, or the
+// order the seller bound. Three keep what somebody has to do something about: ToAnswer those that wait for this company's
+// answer — of the seller a version nobody answered, of the buyer the seller's request to cancel; ToBind the accepted ones
+// of which this company has bound no document of its own while neither a version nor a request to cancel waits; Deviating
+// those with a binding that deviates, in either company. Search keeps those whose ID contains the text, whatever its case.
 type InternalOrderListQuery struct {
 	State                string
 	CounterpartCompanyID string
 	Side                 string
+	AgreementID          string
 	OrderID              string
+	ToAnswer             bool
+	ToBind               bool
 	Deviating            bool
 	Search               string
 	After                string
@@ -109,12 +119,14 @@ type InternalOrderListQuery struct {
 func (q InternalOrderListQuery) Validate() error {
 	return kernel.CheckList(q.After, q.Limit, kernel.Filter(q.State, "/state", kernel.OneOf(OrderStates...)),
 		kernel.Filter(q.CounterpartCompanyID, "/counterpart_company_id", kernel.ValidIdentifier),
-		kernel.Filter(q.Side, "/side", kernel.OneOf(SideSells, SideBuys)), kernel.Filter(q.OrderID, "/order_id", kernel.ValidIdentifier),
+		kernel.Filter(q.Side, "/side", kernel.OneOf(SideSells, SideBuys)), kernel.Filter(q.AgreementID, "/agreement_id", kernel.ValidIdentifier),
+		kernel.Filter(q.OrderID, "/order_id", kernel.ValidIdentifier),
 		kernel.Filter(q.Search, "/q", kernel.ValidSearchText))
 }
 
 // InternalOrderSummary is an internal order in a list; see InternalOrderView. OrderID is this company's own export order,
 // empty for the seller until it bound one. TotalMinor is of the version in force, or of the latest while none is.
+// CancelRequested is whether the seller asked to cancel it and the buyer has not done anything about it yet.
 type InternalOrderSummary struct {
 	InternalOrderID      string
 	State                string `enum:"placed,accepted,declined,cancelled"`
@@ -128,6 +140,7 @@ type InternalOrderSummary struct {
 	TotalMinor           string
 	CurrentVersion       int64
 	WaitingVersion       int64
+	CancelRequested      bool
 	SellerBound          bool
 	BuyerBound           bool
 	Deviating            bool
@@ -142,10 +155,12 @@ type InternalOrderPage struct {
 }
 
 // SettlementListQuery asks for a page of the settlements in State with CounterpartCompanyID. An internal order has one while
-// it is accepted, a cancelled one no longer; it is awaiting until both companies stated their figures.
+// it is accepted, a cancelled one no longer; it is awaiting until both companies stated their figures. Unaccepted keeps the
+// differing ones whose differences the two companies did not both accept, or accepted until a time that has passed.
 type SettlementListQuery struct {
 	State                string
 	CounterpartCompanyID string
+	Unaccepted           bool
 	After                string
 	Limit                int
 }

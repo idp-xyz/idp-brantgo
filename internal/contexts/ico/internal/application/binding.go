@@ -10,6 +10,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/ico/internal/adapters/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/ico/internal/domain/internalorder"
 	"go.idp.xyz/idp-brant/internal/contexts/ico/internal/domain/registration"
+	"go.idp.xyz/idp-brant/internal/contexts/ico/internal/domain/seal"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
@@ -97,13 +98,13 @@ func (w *work) judge(ctx context.Context, o *orderCopy) error {
 
 // mismatch refuses documents, named at path, that are not what the internal order says: a field for each difference,
 // with the line and both figures.
-func mismatch(path string, differences []internalorder.Difference) error {
+func mismatch(path string, currency seal.Currency, differences []internalorder.Difference) error {
 	if len(differences) == 0 {
 		return nil
 	}
-	r := api.Reject(api.CodeInternalOrderMismatch, path, differences[0].Text())
+	r := api.Reject(api.CodeInternalOrderMismatch, path, differences[0].Text(currency))
 	for _, d := range differences[1:] {
-		r.Fields = append(r.Fields, kernel.FieldError{Path: path, Reason: d.Text()})
+		r.Fields = append(r.Fields, kernel.FieldError{Path: path, Reason: d.Text(currency)})
 	}
 	return r
 }
@@ -136,9 +137,10 @@ func (w *work) bind(ctx context.Context, o *orderCopy, f internalorder.Facts, pa
 		}
 	}
 	party := w.roots[o.row.Counterpart].PartyID
-	differences, err := internalorder.Judge(o.is.CurrentContent(), terms.Terms, party, &f, elsewhere)
+	current := o.is.CurrentContent()
+	differences, err := internalorder.Judge(current, terms.Terms, party, &f, elsewhere)
 	if err == nil {
-		err = mismatch(path, differences)
+		err = mismatch(path, current.Currency, differences)
 	}
 	if err != nil {
 		return nil, err

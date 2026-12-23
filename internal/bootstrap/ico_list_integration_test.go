@@ -92,6 +92,17 @@ func (x *icoTrade) lists(t *testing.T) {
 	cn.must(err)
 	selling := r.ObjectID
 	x.carry()
+	// cn sells hk one more piece of that export order, to which nothing is bound yet, and proposes an agreement hk has not signed.
+	withCN := oneOf(hk.s.client(hk.person("purchaser")), apiRoot+"/ico/internal_agreements", "agreements", is("number", "ICA-RM"))["agreement_id"].(string)
+	one := place("", "1", 0)
+	one.AgreementID = withCN
+	r, err = service.PlaceOrder(hk.purchaser, one)
+	hk.must(err)
+	unbound := r.ObjectID
+	x.carry()
+	cn.must2(service.AcceptOrder(cn.reviewer, of(cn, unbound, 1)))
+	unsigned := cn.propose(func(c *icoapi.ProposeAgreement) { c.Number = "ICA-NEXT" }).ObjectID
+	x.carry()
 
 	l := newListProof(t, hk.world, "trade", "ico.own", "ico.mate", icoapi.PermissionRead, icoapi.PermissionGroupMargin, icoapi.PermissionAudit)
 	// company.B and company.C hold their own copies of what they share with hk; the fourth holds nothing.
@@ -117,20 +128,39 @@ func (x *icoTrade) lists(t *testing.T) {
 	withC := is("counterpart_company_id", "company.C")
 	list("counterparts", "counterpart_company_id", icoapi.CommandListCounterparts, map[string]func(row) bool{"state=closed": is("counterpart_company_id", "company.D")})
 	list("internal_agreements", "agreement_id", icoapi.CommandListAgreements, map[string]func(row) bool{"state=ended": is("agreement_id", withThird),
-		"counterpart_company_id=company.C": withC, "side=sells": is("agreement_id", reverse), "q=ica-c": func(r row) bool {
+		"counterpart_company_id=company.C": withC, "side=sells": is("agreement_id", reverse), "to_sign=true": is("agreement_id", unsigned), "q=ica-c": func(r row) bool {
 			return strings.HasPrefix(r["number"].(string), "ICA-C")
 		}})
 	list("internal_orders", "internal_order_id", icoapi.CommandListOrders, map[string]func(row) bool{"state=placed": is("internal_order_id", selling),
-		"counterpart_company_id=company.C": withC, "side=sells": is("internal_order_id", selling), "order_id=order.hk4": is("internal_order_id", deviating),
+		"counterpart_company_id=company.C": withC, "side=sells": is("internal_order_id", selling), "order_id=order.hk4": is("order_id", "order.hk4"),
+		"agreement_id=" + withThird: is("internal_order_id", deviating), "to_answer=true": is("internal_order_id", selling), "to_bind=true": is("internal_order_id", unbound),
 		"deviating=true": is("internal_order_id", deviating), "q=" + strings.ToUpper(deviating): is("internal_order_id", deviating)})
-	list("internal_settlements", "internal_order_id", icoapi.CommandListSettlements, map[string]func(row) bool{"state=awaiting": is("internal_order_id", deviating),
-		"counterpart_company_id=company.C": withC}, "settlements[].accepted_until") // TestSettlementsAreCompared…
+	list("internal_settlements", "internal_order_id", icoapi.CommandListSettlements, map[string]func(row) bool{"state=awaiting": func(r row) bool { return r["state"] == "awaiting" },
+		"counterpart_company_id=company.C": withC, "unaccepted=true": func(r row) bool { return r["state"] == "differing" }}, "settlements[].accepted_until") // TestSettlementsAreCompared…
 	list("channel_messages", "message_id", icoapi.CommandListMessages, map[string]func(row) bool{"state=refused": is("state", "refused"),
 		"kind=internal_agreement.ended": is("kind", "internal_agreement.ended"), "direction=in": is("direction", "in"), "counterpart_company_id=company.C": withC,
 		"object_id=" + deviating: is("object_id", deviating)})
 	at := oneOf(l.reader, root+"group_margins", "margins", withC)["accepted_at"].(string)
 	list("group_margins", "internal_order_id", icoapi.CommandListGroupMargins, map[string]func(row) bool{"counterpart_company_id=company.C": withC,
 		"from=" + at: since("accepted_at", at), "until=" + at: before("accepted_at", at)})
+
+	// The margin of an export order whose internal orders are with two companies names neither as the other company.
+	if v := hk.read("treasury", "orders/"+external.order()+"/group_margin"); v["side"] != "buys" || v["external_order_id"] != external.order() || v["counterpart_company_id"] != nil {
+		t.Errorf("the group's margin of an export order bought from two companies: %v", v)
+	}
+	// What an export order has open is of that order: who does not read TRD's orders is refused it, and who reads their own
+	// data only does not find it, there or in ICO.
+	for who, c := range map[string]struct {
+		scope       string
+		permissions []string
+		want        int
+	}{"proof.placement": {"company", []string{icoapi.PermissionRead, "trd.read"}, http.StatusOK}, "proof.no.orders": {"company", []string{icoapi.PermissionRead}, http.StatusForbidden},
+		"proof.no.trade": {"company", []string{"trd.read"}, http.StatusForbidden}, "proof.own.orders": {"own", []string{icoapi.PermissionRead, "trd.read"}, http.StatusNotFound}} {
+		status, body := l.caller(hk.scope("company.A"), who, c.scope, "trade", c.permissions).do(http.MethodGet, root+"orders/"+external.order()+"/placement", nil)
+		if status != c.want {
+			t.Errorf("the placement read by %s: %d %v", who, status, body)
+		}
+	}
 
 	// The group's margin has its own permission: who reads all the rest of ICO is refused it.
 	ordinary := l.caller(hk.scope("company.A"), "proof.ordinary", "company", "", []string{icoapi.PermissionRead})
