@@ -1,4 +1,4 @@
-# 拉取请求 #48—#67 的运行
+# 拉取请求 #48—#69 的运行
 
 时间都是 UTC，用 `gh` 查得。作业日志不复制进本目录。
 
@@ -24,5 +24,7 @@
 | [#65](https://github.com/idp-xyz/idp-brantgo/pull/65) | A release that installs a whole system, bank statements, tasks that move by themselves, and a tenant that can leave | `cab4635e` | 34／34 成功（[51255315795](https://github.com/idp-xyz/idp-brantgo/actions/runs/51255315795)、[51255325818](https://github.com/idp-xyz/idp-brantgo/actions/runs/51255325818)） | 2026-12-23T05:39:02Z，`a7e80ee2` | [51258162974](https://github.com/idp-xyz/idp-brantgo/actions/runs/51258162974)：第 1 次尝试 success，17／17 项作业 |
 | [#66](https://github.com/idp-xyz/idp-brantgo/pull/66) | Documents say where to pay, a person's word reaches the agent, and open orders of an old system come in | `688a8c7b` | 34／34 成功（[51274142294](https://github.com/idp-xyz/idp-brantgo/actions/runs/51274142294)、[51274165322](https://github.com/idp-xyz/idp-brantgo/actions/runs/51274165322)） | 2026-12-23T09:27:24Z，`2b503383` | [51297861120](https://github.com/idp-xyz/idp-brantgo/actions/runs/51297861120)：第 1 次尝试 success，17／17 项作业 |
 | [#67](https://github.com/idp-xyz/idp-brantgo/pull/67) | The papers a customer gets say what a customer reads; what waits for an inspector is a list | `883171cc` | 34／34 成功（[51333630413](https://github.com/idp-xyz/idp-brantgo/actions/runs/51333630413)、[51333645720](https://github.com/idp-xyz/idp-brantgo/actions/runs/51333645720)） | 2026-12-23T12:57:37Z，`1a49e263` | [51337855381](https://github.com/idp-xyz/idp-brantgo/actions/runs/51337855381)：第 1 次尝试 success，17／17 项作业 |
+| [#68](https://github.com/idp-xyz/idp-brantgo/pull/68) | Archive V1.39: S7 and S8 as far as software goes, and what is missing | `966ac14d` | 34／34 成功（[51353248686](https://github.com/idp-xyz/idp-brantgo/actions/runs/51353248686)、[51353271083](https://github.com/idp-xyz/idp-brantgo/actions/runs/51353271083)） | 2026-12-23T14:34:28Z，`c49dc71a` | [51357477146](https://github.com/idp-xyz/idp-brantgo/actions/runs/51357477146)：第 1 次尝试 success，17／17 项作业 |
+| [#69](https://github.com/idp-xyz/idp-brantgo/pull/69) | The purchase order as a document for its supplier; a claim and what settles it | `e6bbf0ad` | 34／34 成功（[51394607463](https://github.com/idp-xyz/idp-brantgo/actions/runs/51394607463)、[51394622264](https://github.com/idp-xyz/idp-brantgo/actions/runs/51394622264)） | 2026-12-23T18:11:15Z，`084e22fb` | [51403405629](https://github.com/idp-xyz/idp-brantgo/actions/runs/51403405629)：第 1 次尝试 success，17／17 项作业 |
 
-合并提交的全长哈希在 `01_environment.json`。档案 V1.39 写入时没有推送，它自己没有远程运行。
+合并提交的全长哈希在 `01_environment.json`。档案 V1.40 写入时没有推送，它自己没有远程运行。

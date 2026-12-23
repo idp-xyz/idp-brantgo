@@ -129,6 +129,7 @@ PUR,purchase.commitment.request,人工或 AI（按动作权限）,—（Python �
 PUR,purchase.commitment.decide,仅人工,—（Python 未实现）,POST /api/brant/v1/pur/commands/purchase.commitment.decide,S3
 PUR,purchase.commitment.revoke,仅人工,—（Python 未实现）,POST /api/brant/v1/pur/commands/purchase.commitment.revoke,S3
 PUR,purchase.commitment.issue,仅人工,—（Python 未实现）,POST /api/brant/v1/pur/commands/purchase.commitment.issue,S3
+PUR,purchase.commitment.document.generate,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/pur/commands/purchase.commitment.document.generate,S3
 PUR,purchase.supplier_confirmation.record,人工或 AI（同一守卫）,—（Python 未实现）,POST /api/brant/v1/pur/commands/purchase.supplier_confirmation.record,S3
 PUR,purchase.draft.void,仅人工,—（Python 未实现）,POST /api/brant/v1/pur/commands/purchase.draft.void,S3
 PUR,supplier_delivery.record,人工或 AI（按动作权限）,—（Python 未实现）,POST /api/brant/v1/pur/commands/supplier_delivery.record,S3

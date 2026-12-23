@@ -203,7 +203,7 @@ foot: Document Numbering Design V0.1 · all 26 document types numbered and the H
 - **没有规则就拒绝，不回退。** 公司没有这个类型在用的规则：`CONFIG_NOT_ACTIVE`，例如“This company has no numbering rule in force for 销售订单（销售合同） (document type order); publish one in 设置 › 单据编号”；单据不动，不占号，也没有任何东西顶替——订单的来源报价号也不行。两条都在用（只可能是这条规则之前就有的公司）：`BUSINESS_KEY_CONFLICT`，写出两条规则，直到退役到只剩一条，系统不替人选。两种拒绝都指向命令所说的那张单据（`/args/id`、`/args/order_id`、`/args/amendment_id`；第 2 批还有 `/args/change_id`、`/args/delivery_id`、`/args/subcontract_id`；第 3 批还有 `/args/inspection_id`、`/args/shipment_id`、`/args/declaration_id`、`/args/movement_id`、`/args/claim_id`；第 4 批还有 `/args/statement_id`、`/args/fund_record_id`、`/args/credit_note_id`、`/args/charge_id`、`/args/adjustment_id`），因为命令没有选规则的成员。
 - **单据取到的号不随规则以后的变化而改变。** 规则出了新修订、被退役、被另一条取代，已取号的单据照旧，同一业务引用再问取回原号（测试逐一证明：新修订之前取号的询价；规则被退役并替换之后的订单；规则被退役、公司已没有规则时已取号的业务引用）。为此 `order.document.generate` 向 POL 说明单据类型：规则后来被退役或替换的订单再生成销售合同，得到的仍是它原来的号。
 
-**此前已取号的五条命令不变**：`quote.activate`、`quote.replace`、`purchase.commitment.issue`、`shipment_document.prepare`、`order.document.generate` 仍带它们的 `sequence_ref`（第 06 章 6.9）。有了第一条规则，它们指定的序列只能是该类型的那条规则；唯一的例外是已有两条在用规则的老公司，在那里指定其中一条仍能发号。
+**此前已取号的五条命令不变**：`quote.activate`、`quote.replace`、`purchase.commitment.issue`、`shipment_document.prepare`、`order.document.generate` 仍带它们的 `sequence_ref`（第 06 章 6.9）。S8 第二轮起，采购订单的号也可以由生成采购订单单证的命令（`purchase.commitment.document.generate`）先取：它不带 `sequence_ref`，按单据类型问 POL；业务引用同为承诺 ID，所以下达与单证同号，两条命令哪个先都一样。有了第一条规则，它们指定的序列只能是该类型的那条规则；唯一的例外是已有两条在用规则的老公司，在那里指定其中一条仍能发号。
 
 ### 5.6 页面怎样对待取号的拒绝
 

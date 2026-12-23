@@ -90,7 +90,7 @@ S5 完成后，2026-11-13 的 S5R 模拟签核（证据层级 E0，不是真人�
 
 {{wbs_tasks phase=S7}}
 
-### S7 的实际状态（2026-12-23，档案 V1.39）
+### S7 的实际状态（2026-12-23，档案 V1.40）
 
 服装行业插件的四项（`S7-01`—`S7-04`）代码已建成，现在全部在 `main` 上，四项都是 `DONE_CI`。时间写的是 UTC；主机时钟是 EST，#23 的合并在主机上是 2026-12-01 晚。
 
@@ -139,7 +139,8 @@ S5 完成后，2026-11-13 的 S5R 模拟签核（证据层级 E0，不是真人�
 | 每条命令都有对账路由；AI 的预算、不同意、费用更正；跨上下文的审计；银行流水 | 在 `main`：拉取请求 [#65](https://github.com/idp-xyz/idp-brantgo/pull/65)，合并提交 `a7e80ee` | 同上，第 10、11 章 |
 | 收款账户、旧订单带入、人给 AI 的一句话 | 在 `main`：拉取请求 [#66](https://github.com/idp-xyz/idp-brantgo/pull/66)，合并提交 `2b50338` | 同上，第 12 章 |
 | 发给客户的单据写给客户看；等检验和放行的清单 | 在 `main`：拉取请求 [#67](https://github.com/idp-xyz/idp-brantgo/pull/67)，合并提交 `1a49e26` | 同上，第 12 章 |
-| 工作台页面本身 | 建成，`DONE_LOCAL`：浏览器回归 283 项通过、0 项失败、35 项按计划 NOT EXECUTED（2026-12-23，本机） | 在另一个仓库 `idp-brant-web`（本机，没有远程仓库），代码不在本档案里；回归的报告在 [41_S7_S8_EVIDENCE](41_S7_S8_EVIDENCE/05_browser_regression/summary.md)，说明见 [S7 与 S8 执行报告](40_IDP_Brant_S7_S8_Execution_Report_V0.1.html) 第 13 章 |
+| 发给供应商的采购订单单据；索赔与结清它的单据 | 在 `main`：拉取请求 [#69](https://github.com/idp-xyz/idp-brantgo/pull/69)，合并提交 `084e22f` | 同上，第 12.6、12.7 章 |
+| 工作台页面本身 | 建成，`DONE_LOCAL`：浏览器回归 381 项通过、0 项失败、4 项按计划 NOT EXECUTED（2026-12-23，本机） | 在另一个仓库 `idp-brant-web`（本机，没有远程仓库），代码不在本档案里；回归的报告在 [41_S7_S8_EVIDENCE](41_S7_S8_EVIDENCE/05_browser_regression/summary.md)，说明见 [S7 与 S8 执行报告](40_IDP_Brant_S7_S8_Execution_Report_V0.1.html) 第 13 章 |
 
 `UI-01`—`UI-09` 的验收没有本档案可引用的证据，所以这一项不是 `DONE_LOCAL`，更不是 `DONE_CI`。
 
@@ -159,7 +160,7 @@ S8 覆盖面向中大型及集团型出口企业的专项能力（信用证／�
 
 {{wbs_tasks phase=S8}}
 
-### S8 的实际状态（2026-12-23，档案 V1.39）
+### S8 的实际状态（2026-12-23，档案 V1.40）
 
 | 工作 | 状态 | 拉取请求与合并提交 | `main` 上成功的推送运行 | 没有验证的 |
 |---|---|---|---|---|

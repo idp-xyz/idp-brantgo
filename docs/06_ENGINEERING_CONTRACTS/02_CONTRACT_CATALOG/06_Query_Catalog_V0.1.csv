@@ -105,6 +105,7 @@ PUR,pur.demand_allocation.coverage,GET /api/brant/v1/pur/order_coverage,pur.read
 PUR,pur.purchase_commitment.list,GET /api/brant/v1/pur/orders/{id}/commitments,pur.read,是
 PUR,pur.purchase_commitment_change.get,GET /api/brant/v1/pur/purchase_commitment_changes/{id},pur.read,是
 PUR,pur.purchase_commitment.get,GET /api/brant/v1/pur/purchase_commitments/{id},pur.read,是
+PUR,pur.purchase_commitment.document.get,GET /api/brant/v1/pur/purchase_commitments/{id}/revisions/{revision}/documents/{language},pur.read,是
 PUR,pur.purchase_commitment_change.list,GET /api/brant/v1/pur/purchase_commitments/{id}/changes,pur.read,是
 PUR,pur.supplier_delivery.list,GET /api/brant/v1/pur/purchase_commitments/{id}/deliveries,pur.read,是
 PUR,pur.purchase_draft.get,GET /api/brant/v1/pur/purchase_drafts/{id},pur.read,是

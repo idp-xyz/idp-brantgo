@@ -1,7 +1,7 @@
 {
-  "recorded_at": "2026-12-23T14:10:39Z",
+  "recorded_at": "2026-12-23T18:26:49Z",
   "recorded_by": "The lead, with the agents that wrote parts of the code; the lead reviewed each part before it was merged.",
-  "archive_version": "1.39",
+  "archive_version": "1.40",
   "archive_date": "2026-12-23",
   "dates": "Times are UTC.",
   "host": {
@@ -13,7 +13,7 @@
   },
   "git": {
     "branch": "main",
-    "code_commit": "1a49e2635ed668d9981b15bf08c1ad2d82f095c5",
+    "code_commit": "084e22fb4b65db46bda1d48c0a3a584a6f0199bb",
     "on_main": true,
     "pushed": true,
     "repository": "idp-xyz/idp-brantgo"
@@ -219,14 +219,34 @@
       "merge": "1a49e2635ed668d9981b15bf08c1ad2d82f095c5",
       "main_run": 51337855381,
       "main_run_conclusion": "success"
+    },
+    {
+      "number": 68,
+      "title": "Archive V1.39: S7 and S8 as far as software goes, and what is missing",
+      "head": "966ac14d82d2f15593b59ecc8ca5c4af77607230",
+      "checks": "34/34",
+      "merged_at": "2026-12-23T14:34:28Z",
+      "merge": "c49dc71ae74db5e92ae8d7091cae0a0d9d6c6aea",
+      "main_run": 51357477146,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 69,
+      "title": "The purchase order as a document for its supplier; a claim and what settles it",
+      "head": "e6bbf0ad319a3cc22710b4ce05d6fc30ab6acc3c",
+      "checks": "34/34",
+      "merged_at": "2026-12-23T18:11:15Z",
+      "merge": "084e22fb4b65db46bda1d48c0a3a584a6f0199bb",
+      "main_run": 51403405629,
+      "main_run_conclusion": "success"
     }
   ],
   "contract": {
-    "sha256": "c51c5193f656ecfdde666238621e671da26dfedcaf64a7d2c27536db63a2bc5f",
-    "paths": 895
+    "sha256": "5614f2d78aadf8a88977ee4f05a2939d4988b2f0be3d79caa646273a185d6189",
+    "paths": 898
   },
   "migrations": {
-    "files": 229,
+    "files": 232,
     "added_since_39": [
       "migrations/ai/000008_ai_read_lists.sql",
       "migrations/ai/000009_ai_budget_raise.sql",
@@ -267,10 +287,12 @@
       "migrations/pol/000013_pol_gl_posting_profile.sql",
       "migrations/pol/000014_pol_audit_listing.sql",
       "migrations/pol/000015_pol_bank_statement_layout.sql",
+      "migrations/pol/000016_pol_purchase_order_document_template.sql",
       "migrations/pty/000009_pty_contact_emails.sql",
       "migrations/pty/000010_pty_audit_listing.sql",
       "migrations/pur/000010_pur_audit_listing.sql",
       "migrations/pur/000011_pur_commitment_guard.sql",
+      "migrations/pur/000012_pur_commitment_documents.sql",
       "migrations/qlt/000007_qlt_audit_listing.sql",
       "migrations/qlt/000008_qlt_color_fastness_requirement.sql",
       "migrations/ref/000004_ref_read_lists.sql",
@@ -285,6 +307,7 @@
       "migrations/stl/000021_stl_credit_insurance_guard_v2.sql",
       "migrations/stl/000022_stl_opening_document_of_a_party.sql",
       "migrations/stl/000023_stl_bank_statements.sql",
+      "migrations/stl/000024_stl_what_settles_a_claim.sql",
       "migrations/sup/000005_sup_read_lists.sql",
       "migrations/sup/000006_sup_terms_of_an_agreement.sql",
       "migrations/trd/000018_trd_read_lists.sql",
@@ -382,6 +405,12 @@
       "command": "`make ai-eval`；`make ai-eval-rehearsal`",
       "exit": 0,
       "seen": "脚本化 17 族 85/85；实跑程序对着按手写规则应答的假服务排练通过，没有问过模型"
+    },
+    {
+      "tree": "e6bbf0ad",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,303 个测试各一次，其余包 2,163 个测试；0 失败，0 跳过。前一次在 `e54d79ee` 上 1,301／1,303：一项是新成员没有登记进读取的结构检查，一项是两个人同时导入同一份银行流水时理由说错，都已改正"
     }
   ],
   "drills": [
@@ -419,6 +448,11 @@
       "what": "中继的参照负载重跑：全新的 PostgreSQL 16.16，16＋16 三次、32＋32、64＋64（2 个 worker），8＋8、16＋16（1 个 worker），每档 50 秒，本机，主机上有别的任务",
       "tree": "1a49e263",
       "seen": "16＋16 的中继 P95 0.825、0.829、0.847 秒；32＋32 1.030 秒；64＋64 1.850 秒；1 个 worker 0.966、0.968 秒；失败 0，死信 0；报告在 06_relay_load"
+    },
+    {
+      "what": "工作台的浏览器回归 `pnpm run e2e`（网页 `ea75642`，合并后 `b0f6efa`）",
+      "tree": "084e22fb",
+      "seen": "381 项通过，0 项失败，4 项按计划 NOT EXECUTED，642 秒；报告在 07_browser_regression_v1.40"
     }
   ],
   "reviews": "none by anybody outside the lead and its agents",
@@ -435,10 +469,10 @@
     "G0—G5 无人签核（42 号文件）"
   ],
   "source_manifest": {
-    "files": 2277,
+    "files": 2295,
     "compared_with": "39 (234b62b)",
-    "changed": 622,
-    "added": 462,
+    "changed": 628,
+    "added": 480,
     "removed": []
   }
 }

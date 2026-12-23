@@ -5,13 +5,13 @@ short: 产品说明 V1.0（图文全景版）
 kicker: IDP BRANT / 01 PRODUCT BLUEPRINT / COMPREHENSIVE PRODUCT MANUAL V1.0
 doc_title: IDP Brant 外贸业务运营平台 · 产品说明 V1.0
 doc_desc: AI 原生中国 B2B 出口业务运营平台 · 18 能力域全景 · BRC-001 精确核算 · AI-Native Q01 安全协同 · 五重放行与职责分离 · 中国 CN-M01 协同 · 实测验证与边界声明
-meta: 版本=V1.1（代码 1a49e26）; 日期=2026-12-23; 架构=Go 1.26 模块化单体 ＋ PG16; 门禁状态=工程切片完成 · G0–G5 NO-GO（模拟）; 证据纪律=只陈述可核验事实
+meta: 版本=V1.1（代码 084e22f）; 日期=2026-12-23; 架构=Go 1.26 模块化单体 ＋ PG16; 门禁状态=工程切片完成 · G0–G5 NO-GO（模拟）; 证据纪律=只陈述可核验事实
 stage: 01 · 产品与总体设计
 eyebrow: PRODUCT MANUAL V1.0
 search: 搜索模块、能力 F01–F29、规则、AI、Q01、放行、中国出口、架构、负载或限制
-foot: IDP Brant Product Manual V1.1 · 2026-12-23 · Based on main 1a49e26
+foot: IDP Brant Product Manual V1.1 · 2026-12-23 · Based on main 084e22f
 ---
-<span class="scope-badge">PRODUCT MANUAL V1.1 · CODE 1a49e26 · 7 幅内联矢量图 · 19 限界上下文 · BIP 已永久退出</span>
+<span class="scope-badge">PRODUCT MANUAL V1.1 · CODE 084e22f · 7 幅内联矢量图 · 19 限界上下文 · BIP 已永久退出</span>
 
 <h2>用确定性业务规则守住外贸底线，用受控 AI 驱动从询价到成交的真实业务结果</h2>
 
@@ -19,14 +19,14 @@ foot: IDP Brant Product Manual V1.1 · 2026-12-23 · Based on main 1a49e26
 
 ::: cover
 - 适用读者 | 外贸企业经营与业务负责人、架构师、产品经理、实施与交付顾问、B0 试点与 G5 发布评估方。
-- 事实基线 | 对应 `main` 的 `1a49e26`（GitHub Actions 推送运行 [51337855381](https://github.com/idp-xyz/idp-brantgo/actions/runs/51337855381)，17/17 通过）；中继延迟 2026-12-22 重测，现场模型是 2026-11-23 的结果（`1264d61`），以后没有重跑。
+- 事实基线 | 对应 `main` 的 `084e22f`（GitHub Actions 推送运行 [51403405629](https://github.com/idp-xyz/idp-brantgo/actions/runs/51403405629)，17/17 通过）；中继延迟 2026-12-22 重测，现场模型是 2026-11-23 的结果（`1264d61`），以后没有重跑。
 - 科学原则 | 本产品说明严格区分**已通过自动化验证的代码能力**、**已实测但未达标的工程指标**与**尚未具备的商业发布条件**；绝不将合成测试夸大为生产承诺，也不虚构未接入的外部政务系统。
 :::
 
 {{pm_kpis}}
 
 > [!warn] 阅读前必须知晓的四条诚实边界声明
-> 1. **网页在另一个仓库**：本仓库交付 Go 后端服务（5 个可执行组件）与 OpenAPI 3.1.0 契约（895 条路径）；浏览器里的工作台在 `idp-brant-web`，契约里每一个命令都有表单或写明为什么没有（见 [S7 与 S8 执行报告](../09_IMPLEMENTATION_PLAN/40_IDP_Brant_S7_S8_Execution_Report_V0.1.html) 第 13 章）。
+> 1. **网页在另一个仓库**：本仓库交付 Go 后端服务（5 个可执行组件）与 OpenAPI 3.1.0 契约（898 条路径）；浏览器里的工作台在 `idp-brant-web`，契约里每一个命令都有表单或写明为什么没有（见 [S7 与 S8 执行报告](../09_IMPLEMENTATION_PLAN/40_IDP_Brant_S7_S8_Execution_Report_V0.1.html) 第 13 章）。
 > 2. **G0–G5 商业门禁当前仍为 NO-GO**：M0 与 S1—S8 里软件能做的都已完成并通过远程 CI，但没有真实客户任务、客户自己的登录服务、真实海关单一窗口／金税直连、生产环境压测及真人评审签核。
 > 3. **工程实测原样披露**：中继延迟 2026-11-23 没有达标（3 个 worker P95 `6.403 s`），改成多通道后在同一台开发主机上达标（2 个 worker P95 `0.845 s`，目标 `≤ 5 s`），没有生产主机的数字；真实模型仍没有达标：2026-11-23 本机模型 `qwen3.8-flash-next-iq3_xxs` 上 Q01 评测有 7 族 5/5 通过，`normal`（4/5）与 `an01`/`an03`/`an05`（0/5）未过。
 > 4. **BIP 已永久退出路线**：经 2026-11-23 负责人确认，原交换与渠道平台 BIP 不再作为产品选项，后续不再考虑接入；全部外部交换统一走人工发送节点与对应专业上下文的受控路径。
@@ -182,7 +182,7 @@ Brant 的 AI-Native 不是在传统 ERP 旁边挂一个聊天窗口，而是将 
 {{role_templates}}
 
 - **零信任身份与权限纪元**：所有 `/api/brant/v1/...` 请求只从已验证的 OIDC Bearer JWT（默认严格要求 RFC 9068 `typ=at+jwt`，硬拒 `alg:none`）提取 `Principal`（`tenant_id`、`company_id`、`actor.kind`、`actor.id`），请求体绝不可自报身份或授权；每次写命令在事务内锁住 `brant_auth` 授权守卫行并记录 `authority_epoch`。
-- **数据库硬隔离**：PostgreSQL 16 实施账号硬分离——`brant_migrator` 仅运行迁移，应用进程使用的 `brant_app` 为 `NOSUPERUSER NOBYPASSRLS NOINHERIT`（代码启动自检，检测到特权即拒绝运行），全部 25 个 Brant Schema 下共 **`348` 张表启用 `FORCE ROW LEVEL SECURITY`**，按 `app.tenant_id` 与 `app.company_id` 在存储引擎层强制隔离多租户数据。
+- **数据库硬隔离**：PostgreSQL 16 实施账号硬分离——`brant_migrator` 仅运行迁移，应用进程使用的 `brant_app` 为 `NOSUPERUSER NOBYPASSRLS NOINHERIT`（代码启动自检，检测到特权即拒绝运行），全部 25 个 Brant Schema 下共 **`349` 张表启用 `FORCE ROW LEVEL SECURITY`**，按 `app.tenant_id` 与 `app.company_id` 在存储引擎层强制隔离多租户数据。
 
 ::: details 展开全部 199 条人工专属命令清单（系统与 AI 均不可执行）
 {{human_only}}
@@ -238,13 +238,13 @@ Brant 放弃过早拆分微服务的复杂性，采用**单仓库、单 Go Modul
 
 ### 7.3 四种受支持候选部署组合与 5 个可执行组件
 
-系统编译产出 5 个轻量级 Go 二进制文件：`brant-api`（HTTP 服务）、`brant-worker`（`-dispatch` 中继分发 ／ `-agent` AI 运行器 ／ `-mail` 邮件 ／ `-tasks` 任务推进）、`brant-migrate`（229 个 SQL 迁移拓扑升级工具）、`brant-admin`（角色、消费方与 AI 运行器授权初始化）及 `brant-cli`（基础演示工具）。企业可按业务阶段选择以下部署组合：
+系统编译产出 5 个轻量级 Go 二进制文件：`brant-api`（HTTP 服务）、`brant-worker`（`-dispatch` 中继分发 ／ `-agent` AI 运行器 ／ `-mail` 邮件 ／ `-tasks` 任务推进）、`brant-migrate`（232 个 SQL 迁移拓扑升级工具）、`brant-admin`（角色、消费方与 AI 运行器授权初始化）及 `brant-cli`（基础演示工具）。企业可按业务阶段选择以下部署组合：
 
 {{r1_deployments}}
 
 ## 08 实测验证、性能基准与诚实局限性披露 {#s8}
 
-科学的产品说明必须把**证明了什么**与**还没证明什么**放在同一张桌面上。下图与下表汇总了截至 2026-12-23（`main` `1a49e26`）的工程证据与未达标的实测；写明旧提交的行是当时的结果，没有重跑。
+科学的产品说明必须把**证明了什么**与**还没证明什么**放在同一张桌面上。下图与下表汇总了截至 2026-12-23（`main` `084e22f`）的工程证据与未达标的实测；写明旧提交的行是当时的结果，没有重跑。
 
 {{pm_evidence_dashboard fig="FIG 07"}}
 
@@ -253,7 +253,7 @@ Brant 放弃过早拆分微服务的复杂性，采用**单仓库、单 Go Modul
 | 验证维度 | 基线提交 | 实测数字与结论 | 证据来源 |
 |---|---|---|---|
 | 主干远程 CI（最新） | `8066e1c` / `48f0c1c` | GitHub Actions 推送运行 [45161081163](https://github.com/idp-xyz/idp-brantgo/actions/runs/45161081163) 与 [45310862848](https://github.com/idp-xyz/idp-brantgo/actions/runs/45310862848) 全部 **16 项作业通过**（静态检查、bootstrap 6 分片、竞态 `-race` 6 分片、脚本化 Q01 70/70、负载冒烟与一致性尖刺、`brant-ci`） | GitHub Actions / [15_S6_EVIDENCE](../09_IMPLEMENTATION_PLAN/15_S6_EVIDENCE/06_github_actions.md) |
-| 静态与代码规模 | `1a49e26` | **257** Go 包、**2,029** 源文件（`542,342` 行）、**3,441** 测试函数（`2,035` 单元 ＋ `1,406` PG16 集成）＋ **13** 模糊目标；`golangci-lint` 0 问题；`dependency-check` 0 违规 | [M0 执行报告](../10_M0_ENGINEERING_BASELINE/05_IDP_Brant_M0_Execution_Report_V1.0.html) |
+| 静态与代码规模 | `084e22f` | **258** Go 包、**2,044** 源文件（`545,362` 行）、**3,460** 测试函数（`2,046` 单元 ＋ `1,414` PG16 集成）＋ **13** 模糊目标；`golangci-lint` 0 问题；`dependency-check` 0 违规 | [M0 执行报告](../10_M0_ENGINEERING_BASELINE/05_IDP_Brant_M0_Execution_Report_V1.0.html) |
 | S6 端到端 HTTP 回归 | `9e2502a` | 本机 PostgreSQL 16 容器 `brant-pg16`（55471）全量 **795** 项 bootstrap 集成测试 `SHARDS=4` 墙钟 **8 分 04 秒**通过；覆盖部分下单、库存 FIFO／直发、委外交接、索赔关门、CRM 开关、渠道对账 | [S6 执行报告](../09_IMPLEMENTATION_PLAN/14_IDP_Brant_S6_Execution_Report_V0.1.html) |
 | Python V0.50 行为等价 | S1—S3 | `{{=pythonUniqueTests}}` 个唯一 Python 测试方法逐项登记：已移植 **`{{=goTestsPorted}}`** 项，其余均写明 ADR 有意背离或 Python 实现专属理由；核价／报价／分期算术逐分一致 | [Go 迁移就绪度](../08_ENGINEERING_READINESS/01_IDP_Brant_Go_Migration_Readiness_V0.1.html) |
 | 备份、PITR 与跨版本升级 | S5-11 | 逻辑恢复 RTO `28.8–51.9 s`；SIGKILL 主库后 PITR RPO **`7.64–17.13 s`**（目标 ≤ 15 min）、RTO **`29.9–31.8 s`**（目标 ≤ 4 h）；跨版本 35→57 迁移升级 `1.86 s` 且 28 项 SHA-256 约束全部成立 | [S5 执行报告第 06 章](../09_IMPLEMENTATION_PLAN/12_IDP_Brant_S5_Execution_Report_V0.1.html#s6) |
