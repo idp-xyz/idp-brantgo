@@ -56,15 +56,19 @@ type ItemListRow struct {
 	UpdatedAt                                                     time.Time
 }
 
+// itemStatus is the status of a style in a list: retired, or that of its latest revision.
+const itemStatus = "CASE WHEN i.retired_at IS NOT NULL THEN 'retired' ELSE coalesce(v.status, '') END"
+
 // ListItems returns the styles of the scope, in (updated_at, item_id) descending order (index
 // item_listing), without locks. A style belongs to the company (item.get shows it whatever the
 // caller's data scope), so the sight's data scope is not applied: only its page boundary and
-// limit are. status narrows by the latest revision; search matches the style code or the ID.
+// limit are. status narrows by the style's status, which is the latest revision's until the style
+// is retired; search matches the style code or the ID.
 func ListItems(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, status, profile, search string, s listquery.Sight) ([]ItemListRow, error) {
 	var w listquery.Where
 	w.Scope("i", scope)
 	if status != "" {
-		w.Add("v.status = " + w.Arg(status))
+		w.Add(itemStatus + " = " + w.Arg(status))
 	}
 	if profile != "" {
 		w.Add("i.document_profile = " + w.Arg(profile))
@@ -73,7 +77,7 @@ func ListItems(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, s
 		w.Contains(search, "i.style_code", "i.item_id")
 	}
 	w.After(s, "i.updated_at", "i.item_id")
-	rows, err := exec.Query(ctx, `SELECT i.item_id, i.document_profile, i.style_code, coalesce(v.status, ''), i.root_version, i.last_revision, i.current_revision,
+	rows, err := exec.Query(ctx, `SELECT i.item_id, i.document_profile, i.style_code, `+itemStatus+`, i.root_version, i.last_revision, i.current_revision,
 		coalesce(v.fabric_composition, ''), i.owner_actor_id, i.updated_at
 		FROM brant_cat.item i
 		LEFT JOIN brant_cat.item_revision v ON v.tenant_id = i.tenant_id AND v.company_id = i.company_id AND v.item_id = i.item_id
@@ -95,12 +99,13 @@ func ListItems(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, s
 	return out, rows.Err()
 }
 
-// SampleListRow is one sample approval of a list: the root and its latest revision's SKU
-// specification revision.
+// SampleListRow is one sample approval of a list: the root, its latest revision's SKU specification
+// revision and, while one is approved, the approved revision's and when it was approved.
 type SampleListRow struct {
-	ID, SkuID, Stage, Status, OwnerActor                     string
-	RootVersion, LastRevision, CurrentRevision, SpecRevision int64
-	UpdatedAt                                                time.Time
+	ID, SkuID, Stage, Status, OwnerActor                                           string
+	RootVersion, LastRevision, CurrentRevision, SpecRevision, ApprovedSpecRevision int64
+	ApprovedAt                                                                     *time.Time
+	UpdatedAt                                                                      time.Time
 }
 
 // ListSamples returns the sample approvals of the scope, in (updated_at, sample_approval_id)
@@ -121,10 +126,12 @@ func ListSamples(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	}
 	w.After(s, "a.updated_at", "a.sample_approval_id")
 	rows, err := exec.Query(ctx, `SELECT a.sample_approval_id, a.sku_id, a.sample_stage, a.status, a.root_version, a.last_revision, a.current_revision,
-		coalesce(v.spec_revision, 0), a.owner_actor_id, a.updated_at
+		coalesce(v.spec_revision, 0), coalesce(c.spec_revision, 0), c.approved_at, a.owner_actor_id, a.updated_at
 		FROM brant_cat.sample_approval a
 		LEFT JOIN brant_cat.sample_approval_revision v ON v.tenant_id = a.tenant_id AND v.company_id = a.company_id
 			AND v.sample_approval_id = a.sample_approval_id AND v.revision = a.last_revision
+		LEFT JOIN brant_cat.sample_approval_revision c ON c.tenant_id = a.tenant_id AND c.company_id = a.company_id
+			AND c.sample_approval_id = a.sample_approval_id AND c.status = 'approved'
 		WHERE `+w.SQL()+` ORDER BY a.updated_at DESC, a.sample_approval_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
 	if err != nil {
 		return nil, err
@@ -134,7 +141,7 @@ func ListSamples(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	for rows.Next() {
 		var r SampleListRow
 		if err := rows.Scan(&r.ID, &r.SkuID, &r.Stage, &r.Status, &r.RootVersion, &r.LastRevision, &r.CurrentRevision, &r.SpecRevision,
-			&r.OwnerActor, &r.UpdatedAt); err != nil {
+			&r.ApprovedSpecRevision, &r.ApprovedAt, &r.OwnerActor, &r.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -211,12 +218,12 @@ func SkuNames(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id
 	return listquery.Asked(ctx, exec, &w, "sku_id, coalesce(name, ''), status", "brant_cat.sku", "sku_id", ids, pgx.RowToStructByPos[api.SkuName])
 }
 
-// ItemNames returns the styles of the scope among ids, each with the status of its latest revision, as SkuNames does. A
-// style belongs to the company, so no data scope narrows them.
+// ItemNames returns the styles of the scope among ids, each with the status ListItems shows, as SkuNames does. A style
+// belongs to the company, so no data scope narrows them.
 func ItemNames(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, ids []string) ([]api.ItemName, error) {
 	var w listquery.Where
 	w.Scope("i", scope)
-	return listquery.Asked(ctx, exec, &w, "i.item_id, i.style_code, coalesce(v.status, '')", `brant_cat.item i
+	return listquery.Asked(ctx, exec, &w, "i.item_id, i.style_code, "+itemStatus, `brant_cat.item i
 		LEFT JOIN brant_cat.item_revision v ON v.tenant_id = i.tenant_id AND v.company_id = i.company_id AND v.item_id = i.item_id
 			AND v.revision = i.last_revision`, "i.item_id", ids, pgx.RowToStructByPos[api.ItemName])
 }

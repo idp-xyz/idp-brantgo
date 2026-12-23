@@ -207,17 +207,19 @@ func TestReadRefuses(t *testing.T) {
 }
 
 // A document encrypted with an empty user password that allows extracting text is read, as
-// pdftotext reads it.
+// pdftotext reads it, in either layout: an object stream is encrypted as a whole.
 func TestReadEncryptedWithoutPassword(t *testing.T) {
-	p := inquiry()
-	p.Encrypt = true
-	doc, err := Read(p.Bytes(), q01)
-	if err != nil {
-		t.Fatal(err)
-	}
 	plain, _ := Read(inquiry().Bytes(), q01)
-	if !reflect.DeepEqual(doc, plain) {
-		t.Fatalf("encrypted %q", texts(doc))
+	for _, compact := range []bool{false, true} {
+		p := inquiry()
+		p.Encrypt, p.Compress, p.ObjectStreams = true, compact, compact
+		doc, err := Read(p.Bytes(), q01)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(doc, plain) {
+			t.Fatalf("encrypted %q", texts(doc))
+		}
 	}
 }
 

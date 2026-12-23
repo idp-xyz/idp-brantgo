@@ -35,7 +35,7 @@ type Command struct {
 	Name           string // registered command, such as "rfq.save_draft"
 	IdempotencyKey string
 	RequestHash    string // RequestHash of the business arguments
-	ObjectID       string // the object the request names, for the audit trail
+	ObjectID       string // what the audit entry of a refusal names: the object the success would, if the request states it
 	Reason         string // the reason a cancelling or closing command records in the audit trail
 	// GrantObject is the object and version an approval grant binds, for a command whose rule
 	// needs one from AI actors (authorization.Rule.AIApprovalGrant; S4 decision D-7): the owning
@@ -572,10 +572,13 @@ func (l *Ledger) AuditPage(ctx context.Context, command string, q kernel.AuditQu
 		p, _ := identity.FromContext(ctx)
 		where := "tenant_id = " + arg(string(p.Scope.Tenant)) + " AND company_id = " + arg(string(p.Scope.Company))
 		for _, f := range []struct{ column, value string }{{"actor_id", q.ActorID}, {"object_id", q.ObjectID}, {"command", q.Command},
-			{"outcome", q.Outcome}, {"correlation_id", q.CorrelationID}} {
+			{"correlation_id", q.CorrelationID}} {
 			if f.value != "" {
 				where += " AND " + f.column + " = " + arg(f.value)
 			}
+		}
+		if len(q.Outcomes) > 0 {
+			where += " AND outcome = ANY(" + arg(q.Outcomes) + ")"
 		}
 		from, until, _ := kernel.ListPeriod(q.From, q.Until) // Validate accepted them
 		if from != nil {
@@ -640,12 +643,16 @@ func (l *Ledger) audit(ctx context.Context, exec bentopg.Executor, p identity.Pr
 }
 
 // auditRejected records a rejection in a transaction of its own, after the command's transaction
-// rolled back.
+// rolled back. A tenant that has left gets no entry: a token that outlives its closing would change
+// what was exported, or bring rows back after the erasure.
 func (l *Ledger) auditRejected(ctx context.Context, p identity.Principal, command, objectID, code string) error {
 	if !kernel.ValidIdentifier(objectID) {
 		objectID = "" // never echo malformed request content into the audit trail
 	}
 	return l.inScope(ctx, p, func(ctx context.Context, exec bentopg.Executor) error {
+		if left, err := authorization.Exited(ctx, exec, p.Scope); err != nil || left {
+			return err
+		}
 		return l.audit(ctx, exec, p, command, objectID, "rejected", code, "", 0)
 	})
 }

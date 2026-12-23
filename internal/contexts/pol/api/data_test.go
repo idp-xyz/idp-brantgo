@@ -80,6 +80,10 @@ func valid() map[string]ConfigData {
 				{Role: PostingRevenue, Code: "6001.01"}, {Role: PostingChargeExpense, Code: "6601.99", Dimensions: []string{AuxiliaryOrder}}},
 			ChargeExpenses: []ChargeExpenseAccount{{FeeCategoryID: "fee.freight", Code: "6601.05", Dimensions: []string{AuxiliarySupplier}}},
 			BankAccounts:   []LedgerBankAccount{{BankAccountID: "bank.usd", Code: "1002.02"}}}},
+		KindBankStatementLayout: {BankStatementLayout: &BankStatementLayout{Name: "synthetic bank export", Encoding: EncodingGB18030, SkipRows: 3,
+			SkipLastRows: 1, Columns: StatementColumns{BookingDate: "交易日期", Debit: "借方发生额", Credit: "贷方发生额", Balance: "余额",
+				Reference: "流水号", CounterpartyName: "对方户名", Text: "摘要"}, DateFormat: "YYYYMMDD", ThousandsMark: MarkComma, DecimalMark: MarkPoint,
+			Sign: SignByColumn}},
 	}
 }
 
@@ -250,6 +254,11 @@ func TestConfigDataStatesItsClosedSets(t *testing.T) {
 		{PostingAccount{}, "Role", roles},
 		{PostingAccount{}, "Dimensions", dims},
 		{ChargeExpenseAccount{}, "Dimensions", dims},
+		{BankStatementLayout{}, "Encoding", statementEncodings},
+		{BankStatementLayout{}, "DateFormat", statementDateFormats},
+		{BankStatementLayout{}, "ThousandsMark", thousandsMarks},
+		{BankStatementLayout{}, "DecimalMark", decimalMarks},
+		{BankStatementLayout{}, "Sign", statementSigns},
 	} {
 		f, _ := reflect.TypeOf(c.data).FieldByName(c.member)
 		stated := slices.Sorted(strings.SplitSeq(f.Tag.Get("enum"), ","))

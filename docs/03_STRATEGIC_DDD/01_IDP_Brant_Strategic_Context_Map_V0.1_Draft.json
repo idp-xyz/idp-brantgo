@@ -139,6 +139,7 @@
         "item_code_mapping.publish",
         "item.save_draft",
         "item.confirm",
+        "item.retire",
         "sample.save_draft",
         "sample.approve",
         "sample.revoke",
@@ -152,6 +153,7 @@
         "SkuDeactivated",
         "ItemCodeMappingPublished",
         "ItemConfirmed",
+        "ItemRetired",
         "SampleApproved",
         "SampleRevoked",
         "DeclarationProfileVerified"
@@ -1632,8 +1634,8 @@
       "tier": "Core",
       "conditional": false,
       "role": "维护销售／采购结算单、业务应收应付、实际收付款、预收预付、核销与撤销核销、贷项、费用分配、订单经营结果，以及银行流水与结汇等资金记录。",
-      "scope": "SettlementStatement、Receivable、Payable、FundRecord、Application（核销）、CreditNote、ChargeAllocation、OrderResult、BankTransaction、FxConversion、OrderAccount（订单付款阶段与付款条件）、Charge（费用与费用分配）、期初余额。 S5R：资金冲销（fund.reverse）、第三方付款人核实（fund.verify_payer）、应付调整（payable_adjustment.request／confirm）与订单账户补建（order_account.open）。 S7-08：总账过账指令导出批次（gl_export.*）。 S8-01：短期出口信用保险的保单、买方信用限额与出运申报（credit_insurance.*、insurance_declaration.*），远期结汇合约（fx_forward.*）。 S8-01：信用证的审证、改证与接受（letter_of_credit.*），信用证与托收下的交单、不符点与银行答复（presentation.*）。",
-      "truth": "业务结算台账与核销关系；资金记录与银行核实状态；订单经营结果；合同付款条件满足状态（以守卫函数向 FUL 发布）；客户信用额度、信用占用与信用例外；登记的信用保险保单、买方信用限额、在保赊销与出运申报，登记的远期结汇合约及其余额（S8-01）。",
+      "scope": "SettlementStatement、Receivable、Payable、FundRecord、Application（核销）、CreditNote、ChargeAllocation、OrderResult、BankTransaction、FxConversion、OrderAccount（订单付款阶段与付款条件）、Charge（费用与费用分配）、期初余额。 S5R：资金冲销（fund.reverse）、第三方付款人核实（fund.verify_payer）、应付调整（payable_adjustment.request／confirm）与订单账户补建（order_account.open）。 S7-08：总账过账指令导出批次（gl_export.*）。 S8-01：短期出口信用保险的保单、买方信用限额与出运申报（credit_insurance.*、insurance_declaration.*），远期结汇合约（fx_forward.*）。 S8-01：信用证的审证、改证与接受（letter_of_credit.*），信用证与托收下的交单、不符点与银行答复（presentation.*）。 S8-03：银行对账单（bank_statement.*）：导入银行给出的文件，由人把每一行与资金记录对应，或注明不登记的缘由。",
+      "truth": "业务结算台账与核销关系；资金记录与银行核实状态；订单经营结果；合同付款条件满足状态（以守卫函数向 FUL 发布）；客户信用额度、信用占用与信用例外；登记的信用保险保单、买方信用限额、在保赊销与出运申报，登记的远期结汇合约及其余额（S8-01）。导入的银行对账单与其每一行的去向（S8-03）。",
       "aggregates": [
         "SettlementStatement",
         "FundRecord",
@@ -1647,6 +1649,7 @@
         "InsuredBuyerLimit",
         "InsuranceDeclaration",
         "FxForward",
+        "BankStatement",
         "LetterOfCredit",
         "Presentation"
       ],
@@ -1694,6 +1697,11 @@
         "fx_forward.record",
         "fx_forward.assign_orders",
         "fx_forward.close_out",
+        "bank_statement.import",
+        "bank_statement.match_line",
+        "bank_statement.set_aside_line",
+        "bank_statement.reopen_line",
+        "bank_statement.discard",
         "letter_of_credit.record",
         "letter_of_credit.review",
         "letter_of_credit.request_amendment",
@@ -2027,6 +2035,30 @@
         {
           "name": "stl.fx_forward.get",
           "route": "GET /api/brant/v1/stl/fx_forwards/{id}",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.bank_statement.list",
+          "route": "GET /api/brant/v1/stl/bank_statements",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.bank_statement.get",
+          "route": "GET /api/brant/v1/stl/bank_statements/{id}",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.bank_statement_line.list",
+          "route": "GET /api/brant/v1/stl/bank_statement_lines",
+          "permission": "stl.read",
+          "audited": true
+        },
+        {
+          "name": "stl.bank_reconciliation.get",
+          "route": "GET /api/brant/v1/stl/bank_reconciliation",
           "permission": "stl.read",
           "audited": true
         },
@@ -2435,6 +2467,12 @@
           "audited": true
         },
         {
+          "name": "ico.internal_order.placement",
+          "route": "GET /api/brant/v1/ico/orders/{id}/placement",
+          "permission": "ico.read",
+          "audited": true
+        },
+        {
           "name": "ico.internal_settlement.list",
           "route": "GET /api/brant/v1/ico/internal_settlements",
           "permission": "ico.read",
@@ -2512,6 +2550,7 @@
         "task.close_unfulfilled",
         "task.fail",
         "task.finish_stop",
+        "task.raise_budget",
         "task.bind_object",
         "action.record_attempt",
         "action.reconcile"
@@ -2661,7 +2700,7 @@
       "to": "INQ",
       "pattern": "OHS / Published Language",
       "fact": "SKU 与规格修订；SKU 是否为某个当前已确认服装款式的格子（S7-03，服装设计 5.1 规则 1）",
-      "contract": "SkuRef v1、SkuStyleProfile v1（brant_cat.sku_style_profile_v1：按 SKU 答持有它的当前已确认款式数，分 apparel 与其他；INQ 在 rfq.save_draft 与 rfq.confirm_scope 的自身事务内、锁定自身根之后以自身 executor 调用；不加锁，不按调用者数据范围过滤；S7-03，cat/000009）",
+      "contract": "SkuRef v1、SkuStyleProfile v1（brant_cat.sku_style_profile_v1：按 SKU 答持有它的当前已确认款式数，分 apparel 与其他；INQ 在 rfq.save_draft 与 rfq.confirm_scope 的自身事务内、锁定自身根之后以自身 executor 调用；不加锁，不按调用者数据范围过滤；S7-03，cat/000009；已退役的款式不计入，另答 retired_styles 供拒绝时说明原因，cat/000012）",
       "authority": "CAT",
       "risk": "自动创建未知 SKU",
       "contractStatus": "DESIGN",
@@ -2745,7 +2784,7 @@
       "to": "CST",
       "pattern": "Customer / Supplier + Qualification Guard",
       "fact": "已核实供应报价、采购条件、物流报价修订及当前效力",
-      "contract": "SupplyConditionRef v1＋SupplyConditionGuard",
+      "contract": "SupplyConditionRef v1＋SupplyConditionGuard；cost_bom.substitution.request 与 cost_bom.substitution.decide 在事务前读取申请所指的供应条件（SupplyConditionRef v1，不加锁；cst/000010）",
       "authority": "SUP",
       "risk": "冻结时使用已撤销或过期报价",
       "contractStatus": "DESIGN — ADR-BR-004",
@@ -2805,7 +2844,7 @@
       "to": "TRD",
       "pattern": "OHS / Published Language + Qualification Guard",
       "fact": "SKU 规格修订当前有效；该 SKU 规格修订在所需样衣阶段的有效批准及批准时点（S7-02、S7-03）；SKU 是否为某个当前已确认服装款式的格子（S7-03）",
-      "contract": "SkuRef v1＋SkuGuard v1、SampleGuard v1（brant_cat.guard_sample_approved_v1：SKU 行与匹配（SKU、阶段）的样衣批准行 FOR SHARE，另答 approved_at；cat/000006、000008。apparel 报价的 quote.freeze、quote.activate、quote.replace，GoalReadiness v1 的 Q01.industry，以及 apparel 订单的 order.activate、order.check、订单复核与 order.amendment.apply 调用，先于 SkuGuard v1）、SkuStyleProfile v1（brant_cat.sku_style_profile_v1，不加锁；generic 报价的 quote.freeze 与 quote.activate 调用，S7-03）；款式格子读取 StyleLookups.ResolveStyleCells（事务前读取，不加锁）",
+      "contract": "SkuRef v1＋SkuGuard v1、SampleGuard v1（brant_cat.guard_sample_approved_v1：SKU 行与匹配（SKU、阶段）的样衣批准行 FOR SHARE，另答 approved_at；cat/000006、000008。apparel 报价的 quote.freeze、quote.activate、quote.replace，GoalReadiness v1 的 Q01.industry，以及 apparel 订单的 order.activate、order.check、订单复核与 order.amendment.apply 调用，先于 SkuGuard v1）、SkuStyleProfile v1（brant_cat.sku_style_profile_v1，不加锁；generic 报价的 quote.freeze 与 quote.activate 调用，S7-03；已退役的款式不计入，cat/000012）；款式格子读取 StyleLookups.ResolveStyleCells（事务前读取，不加锁）；已冻结报价所绑款式退役后，生效与 Q01.industry 以 StyleLookups.ResolveRetiredStyleCells 读取原绑定格子（事务前读取，不加锁）",
       "authority": "CAT",
       "risk": "技术版本已更新仍按旧版生效",
       "contractStatus": "DESIGN — ADR-BR-004",
@@ -3032,8 +3071,8 @@
       "frm": "POL",
       "to": "STL",
       "pattern": "OHS / Published Language",
-      "fact": "币种、汇率（credit、settlement 用途）、银行账户、费用分类与信用政策；结算单据的正式编号（S7-12 第 4 批：客户与供应商对账单在确认时、收款单与付款单在登记时、贷项通知、费用单与应付调整在确认时，按公司该类型在用的规则取号，命令不选规则；对账单的类型由对账单的种类定，收付款单的类型由资金的方向定）；总账科目映射与入账汇率（S7-08）；公司档案的时区（S7-06：账龄的日与经营结果汇总的月按公司日历计；S8-01：出运申报与远期合约按公司的日历日）",
-      "contract": "ConfigRef v1＋ConfigGuard v1（credit_policy；fx_rate 用途 credit、settlement；S7-08：gl_posting_profile）、ConfigAt v1（S7-08：fx_rate 用途 gl_booking 在导出期间最后一刻适用的修订，事务前读取，不加锁；S7-06：company_profile 读取时在用的公司档案，只取时区，STL 事务之前读取，不加锁；没有在用的档案时账龄与汇总答 REFERENCE_INVALID）、NumberIssue v1（sales_statement、purchase_statement、credit_note、fund_receipt、fund_payment、charge、payable_adjustment 编号；number.issue 以执行命令的人的身份、在 STL 事务之前调用，业务引用是单据 ID，不加锁）；S8-01：ConfigAt v1 也取 company_profile 在命令时刻适用的修订（出运申报与远期合约按公司的日历日），远期合约的币种与银行账户经 ConfigRef v1＋ConfigGuard v1",
+      "fact": "币种、汇率（credit、settlement 用途）、银行账户、费用分类与信用政策；结算单据的正式编号（S7-12 第 4 批：客户与供应商对账单在确认时、收款单与付款单在登记时、贷项通知、费用单与应付调整在确认时，按公司该类型在用的规则取号，命令不选规则；对账单的类型由对账单的种类定，收付款单的类型由资金的方向定）；总账科目映射与入账汇率（S7-08）；公司档案的时区（S7-06：账龄的日与经营结果汇总的月按公司日历计；S8-01：出运申报与远期合约按公司的日历日）；银行对账单表格的版式（S8-03）",
+      "contract": "ConfigRef v1＋ConfigGuard v1（credit_policy；fx_rate 用途 credit、settlement；S7-08：gl_posting_profile）、ConfigAt v1（S7-08：fx_rate 用途 gl_booking 在导出期间最后一刻适用的修订，事务前读取，不加锁；S7-06：company_profile 读取时在用的公司档案，只取时区，STL 事务之前读取，不加锁；没有在用的档案时账龄与汇总答 REFERENCE_INVALID）、NumberIssue v1（sales_statement、purchase_statement、credit_note、fund_receipt、fund_payment、charge、payable_adjustment 编号；number.issue 以执行命令的人的身份、在 STL 事务之前调用，业务引用是单据 ID，不加锁）；S8-01：ConfigAt v1 也取 company_profile 在命令时刻适用的修订（出运申报与远期合约按公司的日历日），远期合约的币种与银行账户经 ConfigRef v1＋ConfigGuard v1；S8-03：bank_statement.import 经 ConfigRef v1＋ConfigGuard v1 取公司的银行账户与 bank_statement_layout（银行账户的账号只用来与文件里的比对，须有 pol.read_sensitive），时区取 company_profile（ConfigAt v1）",
       "authority": "POL",
       "risk": "报价汇率被用于银行结汇",
       "contractStatus": "DESIGN",
@@ -3249,7 +3288,7 @@
       "to": "CST",
       "pattern": "OHS / Published Language",
       "fact": "SKU 与规格修订、单位换算依据；款式当前已确认修订的格子（颜色、尺码）、幅宽、克重及其实测标记（S7-03）",
-      "contract": "SkuRef v1、StyleLookups.ResolveStyleCells（apparel 场景的 cost_scenario.evaluate 与 cost_snapshot.freeze 在事务前读取，不加锁；评估记录款式修订与内容哈希，冻结时重估并在不一致时答 REFERENCE_STALE；S7-03）",
+      "contract": "SkuRef v1、StyleLookups.ResolveStyleCells（apparel 场景的 cost_scenario.evaluate 与 cost_snapshot.freeze 在事务前读取，不加锁；评估记录款式修订与内容哈希，冻结时重估并在不一致时答 REFERENCE_STALE；S7-03）、StyleRetired v1（brant_cat.style_retired_v1：款式是否已退役；cost_bom.save_draft 与 cost_bom.verify 在 CST 自身事务内、锁定自身根之后以自身 executor 调用，不加锁；cat/000012）",
       "authority": "CAT",
       "risk": "核价引用旧规格",
       "contractStatus": "DESIGN",
@@ -3536,8 +3575,8 @@
       "frm": "EVD",
       "to": "STL",
       "pattern": "OHS / Published Language",
-      "fact": "银行流水、水单、差额依据与期初来源；保单、限额批复、申报回执与远期合约的凭据（S8-01）",
-      "contract": "SourceRef v1、FileRef v1",
+      "fact": "银行流水、水单、差额依据与期初来源；保单、限额批复、申报回执与远期合约的凭据（S8-01）；银行对账单文件（S8-03）",
+      "contract": "SourceRef v1、FileRef v1（S8-03：bank_statement.import 在 STL 的事务之前读取文件的字节、类型与 SHA-256，不加锁：已登记的文件不再改变）",
       "authority": "EVD",
       "risk": "凭截图认定到账",
       "contractStatus": "DESIGN",
@@ -3644,7 +3683,7 @@
       "frm": "CAT",
       "to": "QLT",
       "pattern": "OHS / Published Language（事务前读取）",
-      "fact": "款式当前已确认修订中受检 SKU 规格修订的格子（颜色、尺码）、色批策略 dye_lot_policy 与经纬向缩水规格（S7-03，服装设计 5.4）",
+      "fact": "款式当前已确认修订中受检 SKU 规格修订的格子（颜色、尺码）、色批策略 dye_lot_policy、经纬向缩水规格与款式写明时的最低色牢度等级（S7-03，服装设计 5.4）",
       "contract": "ItemRef v1（CAT 的已审计读取 item.get，权限 cat.read，以操作者身份；inspection.record 带 apparel_checks 时在 QLT 事务前读取并随检验项固定所绑格子；不加锁；操作者读不到的款式按不存在处理）。实现现状：QLT 声明端口 qlt.ApparelItems，由组合根 internal/bootstrap/qlt_upstream.go 适配；本关系登记后允许清单放行 qlt→cat/api，适配器是否改为直接导入待后续决定",
       "authority": "CAT",
       "risk": "检验项绑定到款式之外的 SKU，或款式升版后仍按旧格子判定同色批次",
@@ -3813,7 +3852,7 @@
       "to": "ICO",
       "pattern": "OHS / Published Language",
       "fact": "买方公司外销订单的行、数量、价格与在效状态（内部订单由它而来）；卖方公司绑定的外销订单；两者的变更、取消与关闭（S8-02）",
-      "contract": "OrderSnapshot v1（ICO 事务之前读取）＋OrderGuard v1（事务内 FOR SHARE）；TRD 集成事件 v1",
+      "contract": "OrderSnapshot v1（ICO 事务之前读取；下单前的查询 internal_order.placement 走 TRD 自己的受审计读取 order.snapshot.get，看不看得到这张订单由 TRD 判定）＋OrderGuard v1（事务内 FOR SHARE）；TRD 集成事件 v1",
       "authority": "TRD",
       "risk": "内部订单超过外销订单的未清数量；订单变更后绑定仍被当作一致",
       "contractStatus": "DESIGN",
@@ -3878,6 +3917,18 @@
       "risk": "协议引用读不到或内容已变的依据",
       "contractStatus": "DESIGN",
       "guardLock": false
+    },
+    {
+      "id": "R104",
+      "frm": "CAT",
+      "to": "STK",
+      "pattern": "OHS / Published Language",
+      "fact": "没有采购行依据的收货与盘盈所记的 SKU 存在，且规格确认过",
+      "contract": "SkuRef v1（STK 事务之前读取，不加锁；只在这批货还没有结余时使用；停用的 SKU 仍可收，仓里可能还有）",
+      "authority": "CAT",
+      "risk": "库存记在商品主数据里没有的 SKU 上，没有订单能引用它",
+      "contractStatus": "DESIGN",
+      "guardLock": false
     }
   ],
   "platformCommands": [
@@ -3890,9 +3941,11 @@
         "ai.delegation.grant",
         "ai.delegation.revoke",
         "ai.approval_grant.issue",
-        "ai.approval_grant.revoke"
+        "ai.approval_grant.revoke",
+        "ai.proposal.decline",
+        "ai.model_call.correct"
       ],
-      "note": "人工专属：任务发起人把能力委托给 AI 执行身份（范围、自治级别、到期），或为一次具体调用签发审批凭证（租户、公司、命令、请求哈希、对象与版本、到期、单次使用）。不是报价批准、订单审批或采购承诺审批。"
+      "note": "人工专属：任务发起人把能力委托给 AI 执行身份（范围、自治级别、到期），或为一次具体调用签发审批凭证（租户、公司、命令、请求哈希、对象与版本、到期、单次使用）。不是报价批准、订单审批或采购承诺审批。 ai.proposal.decline 拒绝代理提出、等人批准的一条请求，写明原因，一经拒绝即为最终；它的权限就是签发审批凭证的权限 ai.approval_grant.issue：能批准的人才能拒绝。委托写明的任务须已存在且属于该 AI；凭证只为 AI 已经提出的请求签发（AI-INV-006）。 ai.model_call.correct 凭服务商的账单或日志，更正一次结果不明的模型调用按假定记下的费用（AI-INV-003）。"
     },
     {
       "id": "EXT",
@@ -4915,7 +4968,7 @@
       "schema": "brant_ai",
       "source": "—",
       "events": [],
-      "commands": "ai.delegation.grant、ai.delegation.revoke、ai.approval_grant.issue、ai.approval_grant.revoke（人工专属，登记在 platformCommands）；以下读取是它的审计读取（ai.read）",
+      "commands": "ai.delegation.grant、ai.delegation.revoke、ai.approval_grant.issue、ai.approval_grant.revoke、ai.proposal.decline、ai.model_call.correct（人工专属，登记在 platformCommands）；以下读取是它的审计读取（ai.read）",
       "queries": [
         {
           "name": "ai.delegation.get",
@@ -4982,6 +5035,18 @@
           "route": "GET /api/brant/v1/ai/task_budgets",
           "permission": "ai.read",
           "audited": true
+        },
+        {
+          "name": "ai.capability.list",
+          "route": "GET /api/brant/v1/ai/capabilities",
+          "permission": "ai.read",
+          "audited": true
+        },
+        {
+          "name": "ai.execution_bundle.list",
+          "route": "GET /api/brant/v1/ai/bundles",
+          "permission": "ai.read",
+          "audited": true
         }
       ],
       "note": "S4 登记（V1.9，E2 按已合并的代码补录）：AI 能力层不是限界上下文（Cargo 标准、ADR-BR-IMP-003 的 D-6 决定使用独立 schema brant_ai），在此登记它的读取路由，使读取目录与 OpenAPI 候选一致。它不是任何关系的上游：没有以 AI 为上游的 relationships，不发布集成事件（A5-D11），上下文也不依赖它的 api，因此允许清单不变。 S7-04 补录（2026-12-01）：运行器在运行行业执行包（q01.agent.apparel）的任务之前，经 brant_ext.guard_plugin_active_v1 以自己的短事务读取公司的插件激活（见 EXT 的说明）；以代理身份读取任务目标询价（INQ 的已审计读取 rfq.get，每轮一次）以核对执行包的档案与询价的 document_profile，并为行业上下文读取成本 BOM（CST 的已审计读取 cost_bom.get）。这些是 AI 层对上下文 api 的读取，分层规则允许，不是 Context Map 的关系。"
@@ -5022,6 +5087,12 @@
         {
           "name": "auth.account.list",
           "route": "GET /api/brant/v1/auth/accounts",
+          "permission": "auth.read",
+          "audited": true
+        },
+        {
+          "name": "auth.account.get",
+          "route": "GET /api/brant/v1/auth/accounts/{id}",
           "permission": "auth.read",
           "audited": true
         },

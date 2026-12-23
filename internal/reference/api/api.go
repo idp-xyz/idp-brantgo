@@ -193,6 +193,27 @@ type Commands interface {
 	ImportScreeningList(ctx context.Context, cmd ImportScreeningList) (Receipt, error)
 }
 
+// Command is one of the commands of reference data.
+type Command interface{ refCommand() }
+
+func (ImportScreeningList) refCommand()     {}
+func (ImportCountryProgrammes) refCommand() {}
+
+// Reconciliation is what became of a command whose answer the caller lost.
+type Reconciliation struct {
+	State    kernel.ReconcileState
+	ActionID string
+	ObjectID string
+	Receipt  *Receipt
+}
+
+// Reconciler recovers from an unknown outcome without executing anything (contract 06, 动作对账).
+// The command is the one that was sent, idempotency key and entries included. Reconciling needs
+// ref.read, not the permission to import.
+type Reconciler interface {
+	Reconcile(ctx context.Context, cmd Command) (Reconciliation, error)
+}
+
 // Auditor records a request an inbound adapter refused before it became a command.
 type Auditor interface {
 	AuditRejected(ctx context.Context, command, objectID, code string) error

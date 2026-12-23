@@ -219,6 +219,43 @@ func TestContextMarksFreshnessAndNothingFoundIsUnconfirmed(t *testing.T) {
 	}
 }
 
+// NB-02: the agent is told what a sample approval is, "approved r<n>", "not approved" or "not read", beside
+// whether it counts for the inquiry (the freshness).
+func TestContextSaysWhetherTheSampleIsApproved(t *testing.T) {
+	at := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	approved := plugin.ContextSample{ApprovalID: "sample.1", Stage: plugin.SamplePP, Status: "approved", Revision: 3, SpecRevision: 1, ApprovedAt: at}
+	draft := plugin.ContextSample{ApprovalID: "sample.2", Stage: plugin.SampleFit, Status: "draft", Revision: 1, SpecRevision: 1}
+	unread := contextLine(1, approved)
+	unread.SamplesRead = false
+	substituted := plugin.ContextCostBasis{Adoptable: true, BomID: "bom.1", Revision: 2, SampleRequiredFrom: at.Add(time.Hour)}
+	for name, x := range map[string]struct {
+		in   plugin.ContextInput
+		want string // key, status, freshness and reason; "" when nothing is said of a sample
+	}{
+		"approved": {plugin.ContextInput{Lines: []plugin.ContextLine{contextLine(1, approved, draft)}}, "L1:pp_sample approved r3 current "},
+		"approved for the revision before": {plugin.ContextInput{Lines: []plugin.ContextLine{contextLine(2, approved)}},
+			"L1:pp_sample approved r3 stale approval_binds_another_specification_revision"},
+		"approved before the substitution": {plugin.ContextInput{Lines: []plugin.ContextLine{contextLine(1, approved)}, CostBases: []plugin.ContextCostBasis{substituted}},
+			"L1:pp_sample approved r3 stale approved_before_substitution_with_sample_impact"},
+		"a draft at the stage asked for": {plugin.ContextInput{RequiredSampleStage: plugin.SampleFit, Lines: []plugin.ContextLine{contextLine(1, approved, draft)}},
+			"L1:fit not approved unconfirmed no_approval_found"},
+		"none":                 {plugin.ContextInput{Lines: []plugin.ContextLine{contextLine(1)}}, "L1:pp_sample not approved unconfirmed no_approval_found"},
+		"not read":             {plugin.ContextInput{Lines: []plugin.ContextLine{unread}}, "L1:pp_sample not read unconfirmed not_readable"},
+		"no stage is required": {plugin.ContextInput{RequiredSampleStage: plugin.SampleNone, Lines: []plugin.ContextLine{contextLine(1, approved)}}, ""},
+		"no stage is required and a substitution asks for a new sample": {plugin.ContextInput{RequiredSampleStage: plugin.SampleNone,
+			Lines: []plugin.ContextLine{contextLine(1, approved)}, CostBases: []plugin.ContextCostBasis{substituted}},
+			"L1:pp_sample approved r3 stale approved_before_substitution_with_sample_impact"},
+	} {
+		got := ""
+		if r, ok := contextOf(t, x.in)[plugin.SubjectSampleApproval]; ok {
+			got = r.Key + " " + r.Values["status"] + " " + r.Freshness + " " + r.Reason
+		}
+		if got != x.want {
+			t.Errorf("%s: %q, want %q", name, got, x.want)
+		}
+	}
+}
+
 func outcome(t *testing.T, q plugin.QuoteValidationInput) map[string][]plugin.CheckResult {
 	t.Helper()
 	q.Stage = plugin.StageActivate

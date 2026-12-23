@@ -94,6 +94,30 @@ func (fw *fundWorld) receivable(id string) stlapi.BalanceView {
 	return v
 }
 
+// A receivable says of every installment what the customer pays it by, in the list as in the read by ID: a deposit is remitted,
+// what a bank or the customer has to pay or accept against documents names its instrument.
+func TestAReceivableSaysWhatEachInstallmentIsPaidBy(t *testing.T) {
+	fw, ful := newLedgerWorld(t)
+	o := fw.activeOrder("order.mix", "customer.1", fw.usd, payStage("P1", "order_confirmed", "20000"),
+		stl.OrderStage{StageID: "P2", Trigger: "after_shipment", Percent: "50", AmountMinor: "50000", ReleaseControl: "documents",
+			Instrument: stlapi.InstrumentLetterOfCredit},
+		stl.OrderStage{StageID: "P3", Trigger: "after_shipment", Days: 30, Percent: "30", AmountMinor: "30000", Instrument: stlapi.InstrumentDocumentsAgainstAcceptance})
+	ful.shipped(o, "shipment.1", "100", "100000", time.Now().Add(-24*time.Hour))
+	fw.settle("statement.1", "shipment.1")
+	var read, listed []string
+	for _, i := range fw.receivable("statement.1").Installments {
+		read = append(read, i.StageID+" "+i.Instrument)
+	}
+	page, err := fw.stl.ListReceivables(fw.treasury, stlapi.BalanceListQuery{})
+	fw.must(err)
+	for _, i := range page.Receivables[0].Installments {
+		listed = append(listed, i.StageID+" "+i.Instrument)
+	}
+	if want := []string{"P1 ", "P2 letter_of_credit", "P3 documents_against_acceptance"}; !slices.Equal(read, want) || !slices.Equal(listed, want) {
+		t.Errorf("read %q, listed %q, want %q", read, listed, want)
+	}
+}
+
 // Baseline 4.6 S-A as far as statements go, every amount exact (STL-INV-002 positive "预收 200 核销 600
 // 应收后余 400；收 800 分别核销 400＋400"): sale 100 × USD 10.00 on 20 % before and 80 % after shipment.
 //

@@ -22,6 +22,9 @@ import (
 //	call ─ settled? ─ judged by the owning context? ─ proposal stored ─ the task waits ─ a person's grant
 //	   ─ the runner resumes the task ─ the platform sends the stored request, as the model made it
 //
+// A person who declines the request (ai.proposal.decline) ends its way: the runner pauses the task for
+// its owner, and the same request made again is refused before anything else is asked (gateway.Judge).
+//
 // A call whose intent the owning context committed already replays its result. Otherwise the owning
 // context judges the request without writing (gateway.Judge): a refusal is the call's, in the same
 // turn, with no proposal, no wait and no grant asked. A request that passes is stored (proposal), and

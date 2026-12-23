@@ -1,5 +1,6 @@
 # Build output
 /bin/
+/dist/
 *.test
 *.out
 coverage.*

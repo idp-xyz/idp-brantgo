@@ -141,6 +141,45 @@ func TestLimitsOfATask(t *testing.T) {
 	}
 }
 
+// AI-INV-003: a budget raised in TSK counts from the next reservation on, once: the limits are
+// totals, so raising to them again, or by a turn that still holds the earlier ones, changes nothing.
+func TestLimitsFollowARaise(t *testing.T) {
+	recorded, err := bundle().DefaultBudget.Limits("runner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	of := func(calls, retries int, currency, amount string) Limits {
+		t.Helper()
+		b := &tskapi.Budget{MaxModelCalls: calls, MaxRetries: retries}
+		if amount != "" {
+			b.MaxCost = &tskapi.CostCap{Currency: currency, MinorUnits: 2, Amount: amount}
+		}
+		l, err := LimitsOf(b, recorded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	raised, changed := recorded.Raised(of(60, 3, "USD", "9.00"))
+	if !changed || raised.MaxModelCalls != 60 || raised.MaxRetries != 3 || raised.MaxCost.String() != "9.00 USD" || raised.Source != "task" {
+		t.Fatalf("%+v", raised)
+	}
+	for name, by := range map[string]Limits{"the same totals": of(60, 3, "USD", "9.00"), "the earlier ones": of(40, 3, "USD", "3.00"),
+		"no cap": of(60, 3, "", ""), "a cap in another currency": of(60, 3, "CNY", "90.00")} {
+		if again, changed := raised.Raised(by); changed || again != raised {
+			t.Errorf("%s: %+v", name, again)
+		}
+	}
+	// Stated and read back, a budget is the same limits; the runner's default stays the runner's.
+	back, err := LimitsOf(recorded.Budget(), recorded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same, changed := recorded.Raised(back); changed || same.Source != "runner" {
+		t.Fatalf("%+v", same)
+	}
+}
+
 func TestReservationsAndOutcomesAreChecked(t *testing.T) {
 	p := profile()
 	ref := Ref{BundleID: "q01.agent", SHA256: SHA256Hex([]byte("b"))}

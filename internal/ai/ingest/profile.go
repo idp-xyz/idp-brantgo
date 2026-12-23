@@ -73,6 +73,11 @@ const (
 	LimitFormula     Limit = "formula"     // a formula cell without a cached value
 	LimitEncrypted   Limit = "encrypted"   // a PDF that needs a password or forbids extracting its text
 	LimitStructure   Limit = "structure"   // malformed, or beyond a reader's technical bounds (zip bomb, nesting)
+
+	// A PDF whose reading costs more than the reader gives any file (pdftext.DefaultLimits).
+	LimitObjects           Limit = "objects"             // PDF objects, and the values in them the reader has to hold
+	LimitObjectStreamBytes Limit = "object_stream_bytes" // bytes its object streams unpack to
+	LimitReadBytes         Limit = "read_bytes"          // bytes to go through: read from the file, and unpacked
 )
 
 // Unsupported refuses an input outside the profile (INPUT_PROFILE_UNSUPPORTED). It says which limit

@@ -1,0 +1,109 @@
+# The one door of an installation: TLS, the workbench's files and, under /api, the API processes. The
+# image's entrypoint puts the BRANT_ variables in (deploy/compose/site.env.example explains them).
+
+log_format brant '$time_iso8601 $remote_addr $request_method $uri $status $body_bytes_sent $request_time '
+                 'api=$upstream_addr $upstream_status $upstream_response_time correlation=$upstream_http_x_correlation_id';
+
+# A file whose name holds the hash of its content never changes. The page names those files and its
+# configuration names the identity provider: both are asked for again every time. The API says it itself.
+map "$status $uri" $brant_cache {
+    "~^[23]\d\d /assets/" "public, max-age=31536000, immutable";
+    "~^[23]\d\d /brand/"  "public, max-age=86400";
+    "~^\d+ /api/"         "";
+    default               "no-store";
+}
+
+# A window that the workbench opened for signing in comes back from the provider to this page and has to
+# find the window that opened it. Every other page keeps apart from other sites' windows.
+map $request_uri $brant_opener {
+    "~^/signin-callback(\?|$)" "unsafe-none";
+    default                    "same-origin-allow-popups";
+}
+
+upstream brant_api {
+    zone brant_api 128k;
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=5s;
+    server ${BRANT_API_ADDRESS} resolve max_fails=1 fail_timeout=5s;
+    keepalive 32;
+    keepalive_timeout 50s; # brant-api closes an idle connection after 60 s
+}
+
+server {
+    listen 8080;
+    server_tokens off;
+    access_log off;
+    location / {
+        return 308 ${BRANT_ORIGIN}$request_uri;
+    }
+    location = /up { # the container's own health check
+        return 204;
+    }
+}
+
+server {
+    listen 8443 ssl;
+    http2 on;
+    server_tokens off;
+    access_log /var/log/nginx/access.log brant; # no query string: it holds what people search for and sign-in codes
+
+    ssl_certificate     /etc/brant/tls/cert.pem;
+    ssl_certificate_key /etc/brant/tls/key.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_session_cache   shared:brant:5m;
+    ssl_session_timeout 1h;
+    ssl_session_tickets off;
+
+    # The page runs its own scripts and the inline one it is built with, and talks to this address and the
+    # identity provider. Styles may be inline: an open dialog of the workbench inserts one, which holds the
+    # page behind it still. Signing in may open the provider in a window or a hidden frame that comes back.
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self' ${BRANT_CSP_SCRIPTS}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${BRANT_OIDC_ORIGIN}; frame-src 'self' ${BRANT_OIDC_ORIGIN}; frame-ancestors 'self'; form-action 'self'; base-uri 'none'" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "same-origin" always;
+    add_header Cross-Origin-Opener-Policy $brant_opener always;
+    add_header Permissions-Policy "camera=(), geolocation=(), microphone=()" always;
+    add_header Cache-Control $brant_cache always;
+
+    gzip on;
+    gzip_min_length 1024;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+    gzip_vary on;
+
+    root /usr/share/nginx/html;
+    location / {
+        try_files $uri /index.html; # the addresses of the workbench's pages are its own
+    }
+    location /assets/ {
+        try_files $uri =404;
+    }
+    location = /brant-config.json {
+        root /etc/brant/web;
+        try_files $uri =404;
+    }
+
+    # The API's own limits (cmd/brant-api, internal/transport/httpapi): 30 s to read a request and 30 s to
+    # answer it, 1 MiB for a body and 15 MiB for a file. Here they are a little wider, so that the API is
+    # what refuses, with its reason.
+    large_client_header_buffers 4 16k; # a page asks for the names of 100 IDs in one request: 9 kB of address
+    client_body_timeout 30s;
+    client_max_body_size 2m;
+    proxy_connect_timeout 2s;
+    proxy_send_timeout 35s;
+    proxy_read_timeout 35s;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_hide_header X-Content-Type-Options;
+    location /api/ {
+        proxy_pass http://brant_api;
+    }
+    location = /api/brant/v1/evd/commands/file.register {
+        client_max_body_size 16m;
+        proxy_pass http://brant_api;
+    }
+    # For a load balancer or an uptime check: 200 while an API process can work, 503 or 502 while none can.
+    location = /readyz {
+        access_log off;
+        proxy_pass http://brant_api;
+    }
+}

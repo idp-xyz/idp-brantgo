@@ -4,6 +4,10 @@
 // of each directory that migrations/manifest/contexts.txt lists, in order. Every applied
 // migration's SHA-256 is recorded in brant_migrations.applied; applied SQL is never rewritten, and
 // a changed checksum stops the run.
+//
+// With -offline, which every upgrade uses (ops/runbook-deploy.md), it applies nothing while the
+// application role is connected: a migration may rename what a running process reads, so brant-api and
+// every brant-worker are stopped first (migrations/pol/000010).
 package main
 
 import (
@@ -22,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/bootstrap/version"
 )
 
 const (
@@ -39,6 +44,9 @@ type migration struct {
 func checksum(s string) string { sum := sha256.Sum256([]byte(s)); return hex.EncodeToString(sum[:]) }
 
 func main() {
+	if version.Asked(os.Stdout, "brant-migrate", os.Args[1:]) {
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "migration blocked:", err)
 		os.Exit(1)
@@ -48,6 +56,8 @@ func main() {
 func run() error {
 	manifest := flag.String("manifest", "migrations/manifest/contexts.txt", "file listing the migration directories in order")
 	apply := flag.Bool("apply", false, "apply to PostgreSQL 16 as the migrator role in IDP_BRANT_MIGRATOR_DSN")
+	offline := flag.Bool("offline", false, "refuse to apply a migration while brant_app is connected to the database")
+	timeout := flag.Duration("timeout", 2*time.Minute, "how long the whole run may take; a migration it cuts off is rolled back, so give a large database more")
 	flag.Parse()
 	dirs, err := readManifest(*manifest)
 	if err != nil {
@@ -81,7 +91,7 @@ func run() error {
 	}
 	// The simple protocol runs versioned multi-statement DDL. No value is interpolated into it.
 	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
@@ -100,6 +110,11 @@ func run() error {
 	// Bento migrations assume their schema exists; creating it is the consumer's job.
 	if _, err = pool.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS "+pgx.Identifier{bentopg.DefaultSchema}.Sanitize()); err != nil {
 		return err
+	}
+	if *offline {
+		if err = refuseWhileConnected(ctx, pool, ledgerSchema, plan); err != nil {
+			return err
+		}
 	}
 	applied, err := applyAll(ctx, pool, ledgerSchema, plan)
 	if err != nil {
@@ -210,6 +225,34 @@ func applyAll(ctx context.Context, pool *pgxpool.Pool, ledger string, plan []mig
 		}
 	}
 	return applied, nil
+}
+
+// refuseWhileConnected returns an error when the ledger lacks a migration of plan and the application role
+// has a session in the database.
+func refuseWhileConnected(ctx context.Context, pool *pgxpool.Pool, ledger string, plan []migration) error {
+	ids := make([]string, len(plan))
+	for i, m := range plan {
+		ids[i] = m.ID
+	}
+	table := pgx.Identifier{ledger, "applied"}.Sanitize()
+	var exists bool
+	if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table).Scan(&exists); err != nil {
+		return err
+	}
+	pending := len(plan)
+	if exists {
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM unnest($1::text[]) AS p (id) WHERE id NOT IN (SELECT id FROM "+table+")", ids).Scan(&pending); err != nil {
+			return err
+		}
+	}
+	var sessions int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND usename = 'brant_app'").Scan(&sessions); err != nil {
+		return err
+	}
+	if pending > 0 && sessions > 0 {
+		return fmt.Errorf("%d migrations are to be applied and brant_app has %d sessions: stop brant-api and every brant-worker first", pending, sessions)
+	}
+	return nil
 }
 
 func applyMigration(ctx context.Context, pool *pgxpool.Pool, table string, m migration) (bool, error) {

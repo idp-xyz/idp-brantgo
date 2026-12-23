@@ -156,6 +156,13 @@ type RequestSubstitution struct {
 	// replays as it did.
 	SubstituteMeasured   bool   `json:",omitempty"`
 	SubstituteEvidenceID string `json:",omitempty"`
+	// SubstituteSupply is the verified supplier offer or purchase terms revision that prices the
+	// substitute: it holds one flat line for it, in the unit of the BOM line. The revision an
+	// approval writes then names the substitute, this condition and, on the surcharges of the
+	// material it replaces, the substitute together, so a cost estimate can price it. Without it the
+	// line keeps the condition of the material it replaced, which has no price for the substitute,
+	// and an estimate that needs the price is refused. Left out of the request hash while unset.
+	SubstituteSupply *SupplyRef `json:",omitempty"`
 }
 
 // DecideSubstitution approves or rejects a request. Approve writes a new BOM revision.
@@ -240,6 +247,7 @@ type SubstitutionView struct {
 	SampleImpact           bool
 	SubstituteMeasured     bool
 	SubstituteEvidenceID   string
+	SubstituteSupply       *SupplyRef // the supply condition that prices the substitute; nil when the request names none
 	Reason                 string
 	Status                 string `enum:"requested,approved,rejected"`
 	RequestedBy            kernel.ActorRef
@@ -476,6 +484,11 @@ func substitutionBody(c RequestSubstitution, path string) error {
 	case c.SubstituteMeasured && c.SubstituteEvidenceID == "":
 		// A measurement is stated on evidence or not at all.
 		return schema(path + "/substitute_evidence_id")
+	case c.SubstituteSupply != nil && !oneOf(c.SubstituteSupply.Kind, SupplySupplierOffer, SupplyPurchaseTerms):
+		return schema(path + "/substitute_supply/kind")
+	}
+	if err := supply(c.SubstituteSupply, path+"/substitute_supply"); err != nil {
+		return err
 	}
 	return money(c.CostDeltaMinor, c.Currency, c.MinorUnits, path+"/cost_delta_minor")
 }

@@ -62,6 +62,7 @@ type (
 		ptyapi.ScreeningQueries
 		ptyapi.ProfileCommands
 		GetTradingProfile(ctx context.Context, partyID string) (ptyapi.TradingProfileView, error)
+		ptyapi.Reconciler
 		ptyapi.Auditor
 	}
 	CAT interface {
@@ -74,6 +75,7 @@ type (
 		catapi.SampleCommands
 		catapi.SampleQueries
 		catapi.ListQueries
+		catapi.Reconciler
 		catapi.Auditor
 	}
 	INQ interface {
@@ -85,6 +87,7 @@ type (
 	}
 	REF interface {
 		refapi.Commands
+		refapi.Reconciler
 		refapi.Auditor
 		refapi.ListQueries
 		REFProgrammes
@@ -113,6 +116,7 @@ type AccountNames interface {
 // the platform's own audit trail (accounts.Directory).
 type Accounts interface {
 	Accounts(ctx context.Context, q accounts.Query) (accounts.Page, error)
+	Account(ctx context.Context, id string) (accounts.Account, error)
 	Roles(ctx context.Context) (accounts.Roles, error)
 	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
@@ -161,8 +165,12 @@ type Config struct {
 	// Replayer replays Outbox dead letters for an authorized human (ADR-BR-015); nil leaves the
 	// route out.
 	Replayer DeadLetterReplayer
-	Clock    application.Clock
-	Logger   *slog.Logger
+	// Ready says why the process cannot answer business requests now, or nil; nil leaves GET /readyz out.
+	Ready func(ctx context.Context) error
+	// Metrics counts the requests; nil counts nothing.
+	Metrics *Metrics
+	Clock   application.Clock
+	Logger  *slog.Logger
 	// MaxBodyBytes bounds a request body (default 1 MiB, the contracts' limit).
 	MaxBodyBytes int64
 }
@@ -211,6 +219,53 @@ func RegisteredPatterns(handler http.Handler) []string {
 	return append([]string(nil), h.patterns...)
 }
 
+// registry is the command registry of the contexts cfg serves, by context: the commands the command
+// and reconcile routes know. A context that is nil has no commands.
+func registry(cfg Config) map[string]*commandSet {
+	contexts := map[string]*commandSet{}
+	for _, set := range []*commandSet{evdCommands(cfg.EVD), ptyCommands(cfg.PTY), catCommands(cfg.CAT), inqCommands(cfg.INQ), polCommands(cfg.POL),
+		refCommands(cfg.REF), supCommands(cfg.SUP), cstCommands(cfg.CST), trdCommands(cfg.TRD), purCommands(cfg.PUR)} {
+		contexts[set.bc] = set
+	}
+	if cfg.QLT != nil {
+		contexts["qlt"] = qltCommands(cfg.QLT)
+	}
+	if cfg.STL != nil {
+		contexts["stl"] = stlCommands(cfg.STL)
+	}
+	if cfg.CNX != nil {
+		contexts["cnx"] = cnxCommands(cfg.CNX)
+	}
+	if cfg.FUL != nil {
+		contexts["ful"] = fulCommands(cfg.FUL)
+	}
+	if cfg.STK != nil {
+		contexts["stk"] = stkCommands(cfg.STK)
+	}
+	if cfg.MFG != nil {
+		contexts["mfg"] = mfgCommands(cfg.MFG)
+	}
+	if cfg.CLM != nil {
+		contexts["clm"] = clmCommands(cfg.CLM)
+	}
+	if cfg.CRM != nil {
+		contexts["crm"] = crmCommands(cfg.CRM)
+	}
+	if cfg.ICO != nil {
+		contexts["ico"] = icoCommands(cfg.ICO)
+	}
+	if cfg.TSK != nil {
+		contexts["tsk"] = tskCommands(cfg.TSK)
+	}
+	if cfg.AI != nil {
+		contexts["ai"] = aiCommands(cfg.AI)
+	}
+	if cfg.EXT != nil {
+		contexts["ext"] = extCommands(cfg.EXT)
+	}
+	return contexts
+}
+
 // New returns the transport's handler.
 func New(cfg Config) (http.Handler, error) {
 	if cfg.EVD == nil || cfg.PTY == nil || cfg.CAT == nil || cfg.INQ == nil || cfg.POL == nil || cfg.REF == nil || cfg.SUP == nil || cfg.CST == nil || cfg.TRD == nil || cfg.PUR == nil || cfg.Verifier == nil ||
@@ -223,47 +278,7 @@ func New(cfg Config) (http.Handler, error) {
 	if cfg.MaxBodyBytes <= 0 {
 		cfg.MaxBodyBytes = MaxBody
 	}
-	s := &server{cfg: cfg, contexts: map[string]*commandSet{}}
-	for _, set := range []*commandSet{evdCommands(cfg.EVD), ptyCommands(cfg.PTY), catCommands(cfg.CAT), inqCommands(cfg.INQ), polCommands(cfg.POL),
-		refCommands(cfg.REF), supCommands(cfg.SUP), cstCommands(cfg.CST), trdCommands(cfg.TRD), purCommands(cfg.PUR)} {
-		s.contexts[set.bc] = set
-	}
-	if cfg.QLT != nil {
-		s.contexts["qlt"] = qltCommands(cfg.QLT)
-	}
-	if cfg.STL != nil {
-		s.contexts["stl"] = stlCommands(cfg.STL)
-	}
-	if cfg.CNX != nil {
-		s.contexts["cnx"] = cnxCommands(cfg.CNX)
-	}
-	if cfg.FUL != nil {
-		s.contexts["ful"] = fulCommands(cfg.FUL)
-	}
-	if cfg.STK != nil {
-		s.contexts["stk"] = stkCommands(cfg.STK)
-	}
-	if cfg.MFG != nil {
-		s.contexts["mfg"] = mfgCommands(cfg.MFG)
-	}
-	if cfg.CLM != nil {
-		s.contexts["clm"] = clmCommands(cfg.CLM)
-	}
-	if cfg.CRM != nil {
-		s.contexts["crm"] = crmCommands(cfg.CRM)
-	}
-	if cfg.ICO != nil {
-		s.contexts["ico"] = icoCommands(cfg.ICO)
-	}
-	if cfg.TSK != nil {
-		s.contexts["tsk"] = tskCommands(cfg.TSK)
-	}
-	if cfg.AI != nil {
-		s.contexts["ai"] = aiCommands(cfg.AI)
-	}
-	if cfg.EXT != nil {
-		s.contexts["ext"] = extCommands(cfg.EXT)
-	}
+	s := &server{cfg: cfg, contexts: registry(cfg)}
 	mux := &patternMux{ServeMux: http.NewServeMux()}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.reject(w, r, kernel.Reject(kernel.CodeNotFound, "/", "no such route"))
@@ -271,9 +286,13 @@ func New(cfg Config) (http.Handler, error) {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
+	if cfg.Ready != nil {
+		mux.HandleFunc("GET /readyz", s.ready)
+	}
 	mux.Handle("POST /api/brant/v1/{bc}/commands/{command}", s.authenticated(s.command))
 	mux.Handle("POST /api/brant/v1/{bc}/commands/{command}/reconcile", s.authenticated(s.reconcile))
 	mux.Handle("GET "+auditPath, s.authenticated(s.audit))
+	mux.Handle("GET "+companyAuditPath, s.authenticated(s.companyAudit))
 	if cfg.Own != nil {
 		mux.Handle("GET "+ownPermissions, s.authenticated(s.permissions))
 	}
@@ -281,7 +300,7 @@ func New(cfg Config) (http.Handler, error) {
 		mux.Handle("GET "+accountNames, s.authenticated(s.names))
 	}
 	if cfg.Replayer != nil {
-		mux.Handle("POST /api/brant/v1/msg/dead_letters/{source}/{event_id}/replay", s.authenticated(s.replay))
+		mux.Handle("POST "+replayPath, s.authenticated(s.replay))
 	}
 	mux.Handle("GET /api/brant/v1/evd/sources/{id}", s.authenticated(read(s, cfg.EVD.GetSource, sourceView)))
 	mux.Handle("GET /api/brant/v1/evd/files/{id}", s.authenticated(read(s, cfg.EVD.GetFile, okView[evdapi.FileView])))
@@ -435,7 +454,7 @@ func New(cfg Config) (http.Handler, error) {
 		s.aiRoutes(mux)
 	}
 	s.workbenchRoutes(mux)
-	return &registeredHandler{Handler: s.correlated(mux), patterns: append([]string(nil), mux.patterns...)}, nil
+	return &registeredHandler{Handler: s.correlated(cfg.Metrics.observed(mux)), patterns: append([]string(nil), mux.patterns...)}, nil
 }
 
 type server struct {
@@ -459,6 +478,18 @@ func (s *server) correlated(next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(w, r.WithContext(action.WithCorrelation(r.Context(), id)))
 	})
+}
+
+// ready answers whether this process can answer business requests: what stands in front of several
+// processes asks it, and a person who checks a new release. /healthz only says that the process lives. The
+// reason stays in the log.
+func (s *server) ready(w http.ResponseWriter, r *http.Request) {
+	if err := s.cfg.Ready(r.Context()); err != nil {
+		s.cfg.Logger.Warn("not ready", "reason", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]bool{"ok": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // authenticated admits a request only with a verified bearer token; the principal it yields is the
@@ -555,48 +586,6 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = enc.Encode(v) // the status is sent; a broken connection is the client's to retry
 }
 
-// auditPath is the read of a context's audit trail.
-const auditPath = "/api/brant/v1/{bc}/audit"
-
-// audit answers GET /api/brant/v1/<bc>/audit: a page of the trail, most recently recorded first. Reading it is not an
-// entry of it, so a client that pages meets no entry of its own.
-func (s *server) audit(w http.ResponseWriter, r *http.Request) {
-	trail := s.trailOf(r.PathValue("bc"))
-	if trail == nil {
-		s.reject(w, r, kernel.Reject(kernel.CodeNotFound, "/", ""))
-		return
-	}
-	p, limit, err := listRoutes[auditPath].params(r)
-	var page kernel.AuditPage
-	if err == nil {
-		page, err = trail(r.Context(), kernel.AuditQuery{ActorID: p["actor_id"], ObjectID: p["object_id"], Command: p["command"],
-			Outcome: p["outcome"], CorrelationID: p["correlation_id"], From: p["from"], Until: p["until"], After: p["after"], Limit: limit})
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	out := auditPage{Entries: make([]auditView, len(page.Entries)), Next: page.Next, OK: true}
-	for i, e := range page.Entries {
-		out.Entries[i] = auditView{Seq: e.Seq, Actor: actorView{string(e.Actor.Kind), e.Actor.ID}, Command: e.Command, ObjectID: e.ObjectID,
-			Outcome: e.Outcome, Code: e.Code, CorrelationID: e.CorrelationID, RecordedAt: timestamp(e.RecordedAt), Reason: e.Reason,
-			AuthorityEpoch: e.AuthorityEpoch}
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-// trailOf returns the audit trail of bc: a context's, or auth, the trail of the platform's own reads; nil
-// when this process serves neither.
-func (s *server) trailOf(bc string) func(context.Context, kernel.AuditQuery) (kernel.AuditPage, error) {
-	if set, ok := s.contexts[bc]; ok {
-		return set.audit
-	}
-	if bc == "auth" && s.cfg.Accounts != nil {
-		return s.cfg.Accounts.AuditPage
-	}
-	return nil
-}
-
 // read answers GET of one object through an audited query.
 func read[V any, O any](s *server, get func(context.Context, string) (V, error), view func(V) O) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -661,6 +650,20 @@ func (s *server) names(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, okView(accountNamesView{Names: names}))
 }
 
+// replayPath is the replay of a dead letter.
+const replayPath = "/api/brant/v1/msg/dead_letters/{source}/{event_id}/replay"
+
+// replayView is its answer: the letter, when it went out again, the authority epoch the caller was authorized at and how
+// many replays of the letter there were, this one included.
+type replayView struct {
+	Attempts       uint32 `json:"attempts"`
+	AuthorityEpoch int64  `json:"authority_epoch"`
+	EventID        string `json:"event_id"`
+	OK             bool   `json:"ok"`
+	ReplayedAt     string `json:"replayed_at"`
+	Source         string `json:"source"`
+}
+
 // replay answers POST /api/brant/v1/msg/dead_letters/<source>/<event_id>/replay. An AI actor is
 // refused before the replayer runs; this route does not audit its transport refusals. The letter
 // goes out again with its original event ID, so consumers deduplicate it.
@@ -671,8 +674,8 @@ func (s *server) replay(w http.ResponseWriter, r *http.Request) {
 	res, err := s.cfg.Replayer.Replay(r.Context(), r.PathValue("source"), r.PathValue("event_id"))
 	switch {
 	case err == nil:
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "source": res.Source, "event_id": string(res.EventID),
-			"replayed_at": timestamp(res.ReplayedAt), "authority_epoch": res.AuthorityEpoch, "attempts": res.Attempts})
+		writeJSON(w, http.StatusOK, replayView{Attempts: res.Attempts, AuthorityEpoch: res.AuthorityEpoch, EventID: string(res.EventID), OK: true,
+			ReplayedAt: timestamp(res.ReplayedAt), Source: res.Source})
 	case errors.Is(err, authorization.ErrForbidden), errors.Is(err, authorization.ErrActorKindDenied),
 		errors.Is(err, authorization.ErrUnknownCommand), errors.Is(err, authorization.ErrScopeMismatch):
 		s.reject(w, r, kernel.Reject(kernel.CodePermissionDenied, "/", ""))

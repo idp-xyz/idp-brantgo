@@ -512,15 +512,17 @@ type RfqView struct {
 }
 
 // RfqQuery asks for a page of the RFQs the caller sees, most recently changed first
-// (kernel.ListCursor). Status and CustomerID narrow the list when set, and Number to the inquiry
-// that has this formal number. After is the Next of the previous page, empty for the first. Limit
-// is 0 (kernel.DefaultListPage) to kernel.MaxListPage.
+// (kernel.ListCursor). Status and CustomerID narrow the list when set, OpportunityID to the RFQs
+// that cite this CRM opportunity, and Number to the inquiry that has this formal number. After is
+// the Next of the previous page, empty for the first. Limit is 0 (kernel.DefaultListPage) to
+// kernel.MaxListPage.
 type RfqQuery struct {
-	Status     string
-	CustomerID string
-	Number     string
-	After      string
-	Limit      int
+	Status        string
+	CustomerID    string
+	OpportunityID string
+	Number        string
+	After         string
+	Limit         int
 }
 
 // RfqStatuses are the statuses an RfqQuery may name.
@@ -533,6 +535,8 @@ func (q RfqQuery) Validate() error {
 		return schema("/status")
 	case q.CustomerID != "" && !kernel.ValidIdentifier(q.CustomerID):
 		return schema("/customer_id")
+	case q.OpportunityID != "" && !kernel.ValidIdentifier(q.OpportunityID):
+		return schema("/opportunity_id")
 	case q.Number != "" && !documentNumber.MatchString(q.Number):
 		return schema("/number")
 	}
@@ -544,7 +548,8 @@ func (q RfqQuery) Validate() error {
 
 // RfqSummary is one RFQ of a list: what a worklist shows before the RFQ is opened. Unresolved is
 // the number of fields still to be resolved before the scope can be confirmed. Number is the
-// inquiry's formal number, empty until it has one (RfqView).
+// inquiry's formal number, empty until it has one, and OpportunityID the CRM opportunity it cites
+// (RfqView).
 type RfqSummary struct {
 	RfqID           string
 	Number          string
@@ -552,6 +557,7 @@ type RfqSummary struct {
 	RowVersion      int64
 	CustomerID      string
 	ContactID       string
+	OpportunityID   string
 	DocumentProfile string `enum:"generic,apparel"`
 	Unresolved      int
 	OwnerActorID    string

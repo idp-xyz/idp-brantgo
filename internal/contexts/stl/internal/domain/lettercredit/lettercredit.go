@@ -506,12 +506,9 @@ func (l *Letter) Close(outcome string, drawn kernel.Money, today string, evidenc
 	case outcome == OutcomeCancelled && len(evidence) == 0:
 		return kernel.Reject(kernel.CodeInvalidKnownValue, "/args/evidence_ids", "Cite the agreement to cancel it (UCP 600 article 10 a)")
 	}
-	unused, err := r.Terms.Amount().Sub(drawn)
+	unused, _, err := r.Terms.Left(drawn)
 	if err != nil {
 		return err
-	}
-	if unused.Sign() < 0 { // the plus tolerance was drawn on
-		unused = r.Terms.money("0")
 	}
 	l.Status, l.Closing = StatusClosed, &Closing{Outcome: outcome, Unused: unused, Evidence: evidence, Closed: by}
 	l.Version++

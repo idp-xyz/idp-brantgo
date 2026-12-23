@@ -1,6 +1,7 @@
 package measurement
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -127,5 +128,24 @@ func TestLineIDsAndRules(t *testing.T) {
 	}
 	if again := fixture(); d.Hash() == fixture().Hash() || again.Hash() != fixture().Hash() {
 		t.Fatal("hash")
+	}
+}
+
+// The reference to the packed carton (apparel design 5.4 point 4) is part of the content; a
+// measurement without one is stored and hashed as before the reference existed.
+func TestAPackedCartonIsContentOnlyWhenStated(t *testing.T) {
+	d := fixture()
+	doc, err := json.Marshal(d)
+	if err != nil || string(doc) != `{"kind":"measured","observed_at":"2026-10-22T08:00:00Z","packages":[{"id":"P1","count":1,"length_m":"1","width_m":"1",`+
+		`"height_m":"1","net_kg":"9","gross_kg":"10","line_ids":["L1"]}],"declared_volume_m3":"1","evidence":[{"source_id":"source.1","locator":"line 1"}]}` {
+		t.Fatalf("document %s %v", doc, err)
+	}
+	before := d.Hash()
+	d.Packages[0].PackedCarton = &PackedCarton{ShipmentID: "shipment.1", PackingVersion: 2, CartonFrom: 5}
+	if d.Hash() == before {
+		t.Fatal("the reference is not in the content hash")
+	}
+	if err = d.Check("/args/data", clock); err != nil {
+		t.Fatalf("the reference is judged: %v", err)
 	}
 }

@@ -39,6 +39,7 @@ func newStkWorld(t *testing.T) *stkWorld {
 		Permissions: []string{stkapi.CommandConfigure, stkapi.CommandReceive, stkapi.CommandIssue, stkapi.CommandAdjust, stkapi.CommandPlace,
 			stkapi.CommandRelease, stkapi.PermissionRead, stkapi.PermissionAudit, "number.issue", "pol.read"}, DataScope: "company"})
 	w.must(enable(w, s.keeper))
+	w.knownSkus("sku.1", "sku.2")
 	return s
 }
 

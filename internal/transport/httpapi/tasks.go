@@ -30,7 +30,7 @@ type TSK interface {
 }
 
 // tskCommands routes every command the Context Map lists for TSK: the 15 commands of SM-TSK-TASK's
-// transitions and ActionExecution's two. TSK's commands name their objects (task_id, action_id), so
+// transitions, task.raise_budget and ActionExecution's two. TSK's commands name their objects (task_id, action_id), so
 // no member is renamed to id; the members follow the reflective mapping (task.create {task_id,
 // goal_code, control_mode, agent_id, owner_id, target {rfq_id, quote_id, customer_id}, source {kind
 // evd_source|evd_file|rfq, id}, deadline, budget {max_model_calls, max_retries, max_cost {currency,
@@ -59,6 +59,7 @@ func tskCommands(c TSK) *commandSet {
 			tskapi.CommandFail:             reflected("", "", receiptOf[tskapi.Receipt](c.FailTask)),
 			tskapi.CommandBindObject:       reflected("", "", receiptOf[tskapi.Receipt](c.BindObject)),
 			tskapi.CommandRelease:          reflected("", "", receiptOf[tskapi.Receipt](c.ReleaseObject)),
+			tskapi.CommandRaiseBudget:      reflected("", "", receiptOf[tskapi.Receipt](c.RaiseBudget)),
 			tskapi.CommandRecordAttempt:    reflected("", "", receiptOf[tskapi.Receipt](c.RecordAttempt)),
 			tskapi.CommandReconcileAction:  reflected("", "", receiptOf[tskapi.Receipt](c.ReconcileAction)),
 		}}
@@ -82,7 +83,7 @@ var tskReads = []readRoute{
 	{"/api/brant/v1/tsk/tasks", "tsk.task.list", "tsk",
 		"A page of the tasks the caller sees, most recently changed first (?lifecycle=, ?control_mode=, ?rfq_id=, ?quote_id=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/tsk/tasks/{id}", "tsk.task.get", "tsk",
-		"A business task: goal and version, lifecycle, control mode, the control epoch recorded from TRD and the binding of its quote root, owner, agent, target, source (kind evd_source, evd_file or rfq, and the id of that EVD source, uploaded EVD file or RFQ), budget, execution bundle, what it waits for or why it is paused or stopping, how it ended, and its append-only history, in which a resume keeps what it named as arrived (arrival: kind, id, version) (task.get)", []string{"id"}, false},
+		"A business task: goal and version, lifecycle, control mode, the control epoch recorded from TRD and the binding of its quote root, owner, agent, target, source (kind evd_source, evd_file or rfq, and the id of that EVD source, uploaded EVD file or RFQ), budget, execution bundle, what it waits for or why it is paused or stopping, how it ended, and its append-only history, in which a resume keeps what it named as arrived (arrival: kind, id, version) and a change of the budget the new totals (budget) (task.get). A task created without a budget runs under its runner's default and shows it once the runner paused it", []string{"id"}, false},
 	{"/api/brant/v1/tsk/tasks/{id}/verifications", "tsk.task.verification.list", "tsk",
 		"The goal verifications of a task, oldest first: who judged, the outcome and its code, the unmet assertions, every assertion with its checks and evidence, the records judged and TRD's control of a bound root (task.verifications)", []string{"id"}, false},
 	{"/api/brant/v1/tsk/tasks/{id}/actions", "tsk.action.list", "tsk",

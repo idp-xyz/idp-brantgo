@@ -38,20 +38,22 @@ type ApparelItems interface {
 
 // ApparelItem is CAT's answer: Found false for a style the caller does not read; otherwise whether
 // it is an apparel style (Apparel) with a confirmed revision (Confirmed, Revision) that holds the
-// SKU specification (Holds), and then the cell's colour and size, the style's dye lot policy and
-// its warp and weft shrinkage specification in percent (kernel.QuantityFormat).
+// SKU specification (Holds), and then the cell's colour and size, the style's dye lot policy, its
+// warp and weft shrinkage specification in percent (kernel.QuantityFormat) and the lowest colour
+// fastness grade it accepts (one of api.ColorFastnessGrades, empty when it asks for none).
 type ApparelItem struct {
-	Found            bool
-	Apparel          bool
-	Confirmed        bool
-	Holds            bool
-	ItemID           string
-	Revision         int64
-	ColorCode        string
-	SizeCode         string
-	DyeLotPolicy     string
-	WarpShrinkagePct string
-	WeftShrinkagePct string
+	Found                 bool
+	Apparel               bool
+	Confirmed             bool
+	Holds                 bool
+	ItemID                string
+	Revision              int64
+	ColorCode             string
+	SizeCode              string
+	DyeLotPolicy          string
+	WarpShrinkagePct      string
+	WeftShrinkagePct      string
+	ColorFastnessGradeMin string
 }
 
 // apparelFact is CAT's answer as the rules read it. A cell whose specification QLT cannot read is
@@ -69,11 +71,12 @@ func apparelFact(a ApparelItem) *inspection.ApparelItemFact {
 	default:
 		okWarp = false
 	}
-	if !okWarp || !okWeft || a.Revision < 1 || !kernel.ValidIdentifier(a.ColorCode) || !kernel.ValidIdentifier(a.SizeCode) {
+	okGrade := a.ColorFastnessGradeMin == "" || slices.Contains(api.ColorFastnessGrades(), a.ColorFastnessGradeMin)
+	if !okWarp || !okWeft || !okGrade || a.Revision < 1 || !kernel.ValidIdentifier(a.ColorCode) || !kernel.ValidIdentifier(a.SizeCode) {
 		f.Holds = false
 		return f
 	}
-	f.Item.SpecWarp, f.Item.SpecWeft = warp, weft
+	f.Item.SpecWarp, f.Item.SpecWeft, f.Item.SpecGradeMin = warp, weft, a.ColorFastnessGradeMin
 	return f
 }
 
@@ -155,7 +158,7 @@ func apparelInput(i *inspection.Inspection, own bool) plugin.ApparelInspection {
 	}
 	out := plugin.ApparelInspection{InspectionID: i.ID, Own: own, OrderID: i.Subject.OrderID, ItemID: a.Item.ItemID, ItemRevision: a.Item.Revision,
 		ColorCode: a.Item.ColorCode, SizeCode: a.Item.SizeCode, DyeLotPolicy: a.Item.DyeLotPolicy, SpecWarpShrinkagePct: a.Item.SpecWarp,
-		SpecWeftShrinkagePct: a.Item.SpecWeft, Concession: i.Conceded().Sign() > 0}
+		SpecWeftShrinkagePct: a.Item.SpecWeft, SpecColorFastnessGradeMin: a.Item.SpecGradeMin, Concession: i.Conceded().Sign() > 0}
 	for _, c := range a.Checks {
 		out.Checks = append(out.Checks, plugin.ApparelCheck{DyeLotNo: c.DyeLotNo, ColorFastnessGrade: c.Grade, WarpShrinkagePct: c.Warp,
 			WeftShrinkagePct: c.Weft, MeasurementTolerancePass: c.Pass, EvidenceIDs: slices.Clone(c.Evidence)})
@@ -253,7 +256,7 @@ func apparelView(a *inspection.Apparel) *api.ApparelView {
 	}
 	v := &api.ApparelView{Item: api.ApparelItemBinding{ItemID: a.Item.ItemID, ItemRevision: a.Item.Revision, ColorCode: a.Item.ColorCode,
 		SizeCode: a.Item.SizeCode, DyeLotPolicy: a.Item.DyeLotPolicy, SpecWarpShrinkagePct: postgres.Text(a.Item.SpecWarp),
-		SpecWeftShrinkagePct: postgres.Text(a.Item.SpecWeft)}}
+		SpecWeftShrinkagePct: postgres.Text(a.Item.SpecWeft), SpecColorFastnessGradeMin: a.Item.SpecGradeMin}}
 	for _, c := range a.Checks {
 		k := api.ApparelCheckView{DyeLotNo: c.DyeLotNo, ColorFastnessMeasured: c.Grade != "", ColorFastnessGrade: c.Grade,
 			WarpShrinkageMeasured: c.Warp != nil, WeftShrinkageMeasured: c.Weft != nil, MeasurementToleranceMeasured: c.Pass != nil,

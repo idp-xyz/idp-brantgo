@@ -48,56 +48,33 @@ func TestAILists(t *testing.T) {
 		return err
 	}))
 
+	agents := map[string]string{"task.1": agentID, "task.2": "agent.second", "task.3": agentID, "task.4": agentID}
 	for id, by := range map[string]context.Context{"task.1": own, "task.2": mate, "task.3": west, "task.4": own} {
 		_, err := w.c.TSK.CreateTask(by, tskapi.CreateTask{IdempotencyKey: w.key(), TaskID: id, GoalCode: tskapi.GoalQuoteReady,
-			ControlMode: tskapi.ModeManual, Target: tskapi.Target{CustomerID: "customer.1"}})
+			ControlMode: tskapi.ModeAI, AgentID: agents[id], Target: tskapi.Target{CustomerID: "customer.1"}})
 		w.must(err)
 	}
 
 	// Delegations: two active, one that expires while the test runs, one revoked.
 	day, soon := time.Now().Add(24*time.Hour), time.Now().Add(4*time.Second)
 	delegations := map[string]policy.Delegation{}
-	delegate := func(by context.Context, id, task, agent string, expires time.Time) {
+	delegate := func(by context.Context, id, task string, expires time.Time) {
 		t.Helper()
-		_, err := w.c.AI.GrantDelegation(by, policy.GrantDelegation{IdempotencyKey: w.key(), DelegationID: id, AgentID: agent, TaskID: task,
+		_, err := w.c.AI.GrantDelegation(by, policy.GrantDelegation{IdempotencyKey: w.key(), DelegationID: id, AgentID: agents[task], TaskID: task,
 			Capabilities: []string{trdapi.CommandPrepareOrder, trdapi.CommandRequestOrderReview}, Autonomy: "submit", ExpiresAt: expires})
 		w.must(err)
 		d, err := w.c.AI.GetDelegation(by, id)
 		w.must(err)
-		delegations[id] = d
+		delegations[id] = d.Delegation
 	}
-	delegate(own, "del.1", "task.1", agentID, day)
-	delegate(mate, "del.2", "task.2", "agent.second", soon)
-	delegate(west, "del.3", "task.3", agentID, day)
-	delegate(own, "del.4", "task.2", agentID, day)
+	delegate(own, "del.1", "task.1", day)
+	delegate(mate, "del.2", "task.2", soon)
+	delegate(west, "del.3", "task.3", day)
+	delegate(own, "del.4", "task.4", day)
 
-	// Approval grants: issued, expired while the test runs, revoked, used.
-	hash := func(id string) string { return strings.Repeat(id[len(id)-1:], 64) }
-	issue := func(by context.Context, id, delegation string, expires time.Time) approvalgrant.Grant {
-		t.Helper()
-		g := approvalgrantIssue(w, id, delegation, trdapi.CommandPrepareOrder, hash(id), "quote.1", 1)
-		g.ExpiresAt = expires
-		_, err := w.c.AI.IssueApprovalGrant(by, g)
-		w.must(err)
-		v, err := w.c.AI.GetApprovalGrant(by, id)
-		w.must(err)
-		return v
-	}
-	issue(own, "grant.1", "del.1", day)
-	issue(mate, "grant.2", "del.1", soon)
-	issue(west, "grant.3", "del.4", day)
-	_, err := w.c.AI.RevokeApprovalGrant(west, approvalgrant.RevokeGrant{IdempotencyKey: w.key(), GrantID: "grant.3", ExpectedVersion: 1, Reason: "the price moved"})
-	w.must(err)
-	used := issue(own, "grant.4", "del.4", day)
-	prepare, err := w.c.AI.Registry.Lookup(w.scope("company.A").Tenant, trdapi.CommandPrepareOrder, "/")
-	w.must(err)
-	_, _, err = w.c.AI.Grants.Use(w.agent, approvalgrant.Use{GrantID: used.GrantID, Key: "key.used", RequestHash: used.RequestHash,
-		Step:   policy.Step{DelegationID: "del.4", TaskID: "task.2", Capability: prepare},
-		Object: capability.ObjectRef{Type: used.ObjectType, ID: used.ObjectID, Version: used.ObjectVersion}})
-	w.must(err)
-
-	// Proposals in each status.
+	// What the agents propose.
 	store := proposal.Store{DB: db, Clock: skewClock(0)}
+	hash := func(id string) string { return strings.Repeat(id[len(id)-1:], 64) }
 	propose := func(agent context.Context, id, delegation, command string) {
 		t.Helper()
 		_, made, err := store.Propose(agent, proposal.New{ProposalID: id, TaskID: delegations[delegation].TaskID, Delegation: delegations[delegation],
@@ -107,13 +84,40 @@ func TestAILists(t *testing.T) {
 			t.Fatalf("%s is not made", id)
 		}
 	}
+	propose(w.agent, "prop.1", "del.1", trdapi.CommandPrepareOrder)
+	propose(w.agent, "prop.5", "del.4", trdapi.CommandPrepareOrder)
+
+	// Approval grants, two for each of these: issued, expired while the test runs, revoked, used.
+	issue := func(by context.Context, id, delegation, proposed string, expires time.Time) approvalgrant.GrantEntry {
+		t.Helper()
+		g := approvalgrantIssue(w, id, delegation, trdapi.CommandPrepareOrder, hash(proposed), "quote.1", 1)
+		g.ExpiresAt = expires
+		_, err := w.c.AI.IssueApprovalGrant(by, g)
+		w.must(err)
+		v, err := w.c.AI.GetApprovalGrant(by, id)
+		w.must(err)
+		return v
+	}
+	issue(own, "grant.1", "del.1", "prop.1", day)
+	issue(mate, "grant.2", "del.1", "prop.1", soon)
+	issue(west, "grant.3", "del.4", "prop.5", day)
+	_, err := w.c.AI.RevokeApprovalGrant(west, approvalgrant.RevokeGrant{IdempotencyKey: w.key(), GrantID: "grant.3", ExpectedVersion: 1, Reason: "the price moved"})
+	w.must(err)
+	used := issue(own, "grant.4", "del.4", "prop.5", day)
+	prepare, err := w.c.AI.Registry.Lookup(w.scope("company.A").Tenant, trdapi.CommandPrepareOrder, "/")
+	w.must(err)
+	_, _, err = w.c.AI.Grants.Use(w.agent, approvalgrant.Use{GrantID: used.GrantID, Key: "key.used", RequestHash: used.RequestHash,
+		Step:   policy.Step{DelegationID: "del.4", TaskID: "task.4", Capability: prepare},
+		Object: capability.ObjectRef{Type: used.ObjectType, ID: used.ObjectID, Version: used.ObjectVersion}})
+	w.must(err)
+
+	// Proposals in each status.
 	claim := func(agent context.Context, id string) {
 		t.Helper()
 		if _, ok, err := store.Claim(agent, id, "grant.4"); err != nil || !ok {
 			t.Fatalf("claim %s: %v %v", id, ok, err)
 		}
 	}
-	propose(w.agent, "prop.1", "del.1", trdapi.CommandPrepareOrder)
 	propose(second, "prop.2", "del.2", trdapi.CommandPrepareOrder)
 	claim(second, "prop.2")
 	w.must(store.Settle(second, "prop.2", proposal.Outcome{Status: proposal.StatusRefused, Code: kernel.CodeInvalidState, Path: "/args/quote_id"}))
@@ -121,8 +125,10 @@ func TestAILists(t *testing.T) {
 	w.must(store.Settle(w.agent, "prop.3", proposal.Outcome{Status: proposal.StatusSent, ActionID: "act.1"}))
 	propose(w.agent, "prop.4", "del.3", trdapi.CommandPrepareOrder)
 	w.must(store.Settle(w.agent, "prop.4", proposal.Outcome{Status: proposal.StatusVoid, Code: "DELEGATION_REVOKED"}))
-	propose(w.agent, "prop.5", "del.4", trdapi.CommandPrepareOrder)
 	claim(w.agent, "prop.5")
+	propose(second, "prop.6", "del.2", trdapi.CommandPrepareOrder)
+	_, err = w.c.AI.DeclineProposal(mate, approvalgrant.DeclineProposal{IdempotencyKey: w.key(), ProposalID: "prop.6", ExpectedVersion: 1, Reason: "the price moved"})
+	w.must(err)
 	_, err = w.c.AI.RevokeDelegation(west, policy.RevokeDelegation{IdempotencyKey: w.key(), DelegationID: "del.3", ExpectedVersion: 1, Reason: "done by hand"})
 	w.must(err)
 
@@ -147,23 +153,23 @@ func TestAILists(t *testing.T) {
 		get: under(proposalList, "proposal_id"), filters: map[string]func(row) bool{"task_id=task.2": is("task_id", "task.2"),
 			"delegation_id=del.4": is("delegation_id", "del.4"), "status=pending": is("proposal_id", "prop.1"), "status=refused": is("proposal_id", "prop.2"),
 			"status=sent": is("proposal_id", "prop.3"), "status=void": is("proposal_id", "prop.4"), "status=sending": is("proposal_id", "prop.5"),
+			"status=declined": is("proposal_id", "prop.6"),
 			"command=" + trdapi.CommandRequestOrderReview: is("proposal_id", "prop.3")}})
 
-	// What expired keeps the status it was recorded with, and every row is what the read by ID states.
+	// What expired keeps the status it was recorded with, and every row is what the read by ID states, its state too.
 	for _, c := range []struct{ list, rows, id, value string }{{delegationList, "delegations", "delegation_id", "del.2"},
 		{grantList, "approval_grants", "grant_id", "grant.2"}} {
 		r := oneOf(l.reader, c.list, c.rows, is(c.id, c.value))
 		if r["state"] != "expired" || (r["status"] != "active" && r["status"] != "issued") {
 			t.Errorf("%s is listed %v", c.value, r)
 		}
-		delete(r, "state")
 		_, single := l.reader.do(http.MethodGet, c.list+"/"+c.value, nil)
 		delete(single, "ok")
 		if !reflect.DeepEqual(r, single) {
 			t.Errorf("%s is listed %v and read %v", c.value, r, single)
 		}
 	}
-	for _, id := range []string{"prop.1", "prop.2", "prop.3", "prop.4", "prop.5"} {
+	for _, id := range []string{"prop.1", "prop.2", "prop.3", "prop.4", "prop.5", "prop.6"} {
 		r := oneOf(l.reader, proposalList, "proposals", is("proposal_id", id))
 		_, single := l.reader.do(http.MethodGet, proposalList+"/"+id, nil)
 		delete(single, "ok")
@@ -176,7 +182,7 @@ func TestAILists(t *testing.T) {
 	// An agent of the own scope is listed what names it, as its reads by ID answer it.
 	scope := w.scope("company.A")
 	robot := &client{t: t, base: l.base, token: l.is.token(string(scope.Tenant), string(scope.Company), "agent.second", "ai")}
-	for path, want := range map[string]string{delegationList: "delegation_id del.2", grantList: "", proposalList: "proposal_id prop.2"} {
+	for path, want := range map[string]string{delegationList: "delegation_id del.2", grantList: "", proposalList: "proposal_id prop.6,proposal_id prop.2"} {
 		status, body := robot.do(http.MethodGet, path, nil)
 		rows, _ := body[path[strings.LastIndex(path, "/")+1:]].([]any)
 		var got []string
@@ -252,7 +258,7 @@ func TestAILists(t *testing.T) {
 	got := budgets(l.reader, "task.4", "task.3", "task.2", "task.1", "task.none")
 	usdView := func(amount string) row { return row{"currency": "USD", "minor_units": 2.0, "amount": amount} }
 	want := row{"task_id": "task.1", "source": "task", "max_model_calls": 10.0, "max_retries": 2.0, "max_cost": usdView("0.50"), "model_calls": 3.0,
-		"tool_calls": 1.0, "retries": 1.0, "unknown_calls": 1.0, "settled": usdView("0.02"), "assumed": usdView("0.01"), "open": usdView("0.01"),
+		"tool_calls": 1.0, "retries": 1.0, "unknown_calls": 1.0, "corrected_calls": 0.0, "settled": usdView("0.02"), "assumed": usdView("0.01"), "open": usdView("0.01"),
 		"total": usdView("0.04"), "tokens": 1200.0}
 	if len(got) != 3 || !reflect.DeepEqual(got["task.1"], want) {
 		t.Errorf("budgets %v, want task.1 %v", got, want)

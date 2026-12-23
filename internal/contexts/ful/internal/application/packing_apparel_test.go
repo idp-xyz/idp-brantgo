@@ -1,6 +1,7 @@
 package application
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -123,5 +124,45 @@ func TestValidationInput(t *testing.T) {
 		shipment.ProfileApparel != string(plugin.ProfileApparel) || shipment.CodeDocumentProfileMismatch != plugin.CodeDocumentProfileMismatch ||
 		api.ContainerLCL != shipment.ContainerLCL {
 		t.Fatal("FUL and the plugin platform name a mode, a kind or the profile differently")
+	}
+}
+
+// The cartons of a confirmed shipment as a costing measures them (apparel design 5.4 point 4): metres
+// are the centimetres of the specification exactly, a full carton weighs what the specification says
+// though the package was recorded with a rounded weight, a remainder carton what its package says, and
+// what one carton holds is stated in the one unit of its lines. Nothing is stated before the
+// confirmation, without a specification, or when a dimension would have to be rounded.
+func TestCartonMeasurementsAreExact(t *testing.T) {
+	d := func(s string) *kernel.Decimal { v := kernel.MustDecimal(s); return &v }
+	fixture := func() *shipment.Shipment {
+		return &shipment.Shipment{ID: "shipment.1", Status: shipment.StatusConfirmed, Lines: []shipment.Line{{ID: "S1", UnitID: "PCS"}, {ID: "S2", UnitID: "PCS"},
+			{ID: "S3", UnitID: "SET"}}, Actual: &shipment.Packing{Seq: 2, Apparel: &shipment.ApparelPacking{Carton: &shipment.CartonSpec{Length: *d("60.5"),
+			Width: *d("40"), Height: *d("30.0625"), Net: *d("11.0405"), Gross: *d("12.5")}}, Packages: []shipment.Package{
+			{Cartons: 4, CartonFrom: 1, Net: d("11.041"), Gross: d("12.5"), Volume: d("0.072751"), Contents: []shipment.Content{
+				{LineID: "S1", PerCarton: *d("8")}, {LineID: "S2", PerCarton: *d("4.5")}}},
+			{Cartons: 1, CartonFrom: 5, Net: d("1.9"), Gross: d("3.4"), Volume: d("0.072751"), Remainder: true, Contents: []shipment.Content{
+				{LineID: "S1", PerCarton: *d("2")}, {LineID: "S3", PerCarton: *d("1")}}}}}}
+	}
+	want := []api.CartonMeasurement{
+		{PackedCarton: api.PackedCarton{ShipmentID: "shipment.1", PackingVersion: 2, CartonFrom: 1}, Cartons: 4, UnitsPerCarton: "12.5", UnitID: "PCS",
+			LengthM: "0.605", WidthM: "0.4", HeightM: "0.300625", NetKG: "11.0405", GrossKG: "12.5"},
+		{PackedCarton: api.PackedCarton{ShipmentID: "shipment.1", PackingVersion: 2, CartonFrom: 5}, Cartons: 1, Remainder: true,
+			LengthM: "0.605", WidthM: "0.4", HeightM: "0.300625", NetKG: "1.9", GrossKG: "3.4"},
+	}
+	if got := cartonMeasurements(fixture()); !slices.Equal(got, want) {
+		t.Fatalf("measurements\n%+v, want\n%+v", got, want)
+	}
+	for name, edit := range map[string]func(s *shipment.Shipment){
+		"a shipment that may be packed again": func(s *shipment.Shipment) { s.Status = shipment.StatusPrepared },
+		"no actual packing":                   func(s *shipment.Shipment) { s.Actual = nil },
+		"a generic packing":                   func(s *shipment.Shipment) { s.Actual.Apparel = nil },
+		"no carton specification":             func(s *shipment.Shipment) { s.Actual.Apparel.Carton = nil },
+		"a height of 0.30062505 m":            func(s *shipment.Shipment) { s.Actual.Apparel.Carton.Height = *d("30.062505") },
+	} {
+		s := fixture()
+		edit(s)
+		if got := cartonMeasurements(s); got != nil {
+			t.Errorf("%s: %+v", name, got)
+		}
 	}
 }

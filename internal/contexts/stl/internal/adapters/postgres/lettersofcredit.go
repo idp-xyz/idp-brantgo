@@ -376,6 +376,8 @@ type LetterRow struct {
 	Terms        lc.Terms
 	Drawn        string
 	Amendment    string
+	Waiting      int
+	Reviewed     bool
 	MustAmend    int
 	OrderChanged bool
 	Outcome      string
@@ -383,8 +385,21 @@ type LetterRow struct {
 	UpdatedAt    time.Time
 }
 
+// letterAmendment is received while an amendment of letter l waits for our decision, else requested while one we asked for has
+// not come, else empty; letterUndecided is the revision we neither accepted nor refused, an amendment or the letter as issued, 0
+// for none.
+const (
+	letterAmendment = `CASE WHEN EXISTS (SELECT 1 FROM brant_stl.letter_of_credit_revision x WHERE x.tenant_id = l.tenant_id AND x.company_id = l.company_id
+				AND x.letter_of_credit_id = l.letter_of_credit_id AND x.kind = 'amendment' AND x.status = 'received') THEN 'received'
+			WHEN EXISTS (SELECT 1 FROM brant_stl.letter_of_credit_request q WHERE q.tenant_id = l.tenant_id AND q.company_id = l.company_id
+				AND q.letter_of_credit_id = l.letter_of_credit_id AND q.answered_by IS NULL) THEN 'requested' ELSE '' END`
+	letterUndecided = `CASE WHEN l.status = 'closed' THEN 0 ELSE (SELECT coalesce(max(x.revision), 0) FROM brant_stl.letter_of_credit_revision x
+			WHERE x.tenant_id = l.tenant_id AND x.company_id = l.company_id AND x.letter_of_credit_id = l.letter_of_credit_id AND x.status = 'received') END`
+)
+
 // ListLetters returns the letters of credit q keeps — with id, that one — that sight sees, by who recorded it or by the account
-// of every order a revision of it covers, the last changed first.
+// of every order a revision of it covers, the last changed first. Goods leave by the expiry where the terms state no latest
+// shipment date.
 func ListLetters(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, id string, q api.LetterListQuery, sight listquery.Sight) ([]LetterRow, error) {
 	var w listquery.Where
 	w.Scope("l", sc)
@@ -396,7 +411,13 @@ func ListLetters(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, id
 			AND o.letter_of_credit_id = l.letter_of_credit_id AND o.revision = l.revision AND o.order_id = ` + w.Arg(q.OrderID) + ")")
 	}
 	before(&w, "r.expires_on", q.ExpiresBefore)
-	before(&w, "r.latest_shipment_on", q.LatestShipmentBefore)
+	before(&w, "coalesce(r.latest_shipment_on, r.expires_on)", q.LatestShipmentBefore)
+	if q.Amendment != "" {
+		w.Add("l.status <> 'closed' AND " + letterAmendment + " = " + w.Arg(q.Amendment))
+	}
+	if q.Waiting {
+		w.Add("l.status <> 'closed' AND CASE " + letterAmendment + " WHEN 'received' THEN true WHEN 'requested' THEN false ELSE l.status = 'received' END")
+	}
 	w.Contains(q.Search, "l.letter_of_credit_id", "l.number")
 	if own := w.SeesClause(sight, "l.owner_actor_id", "l.owner_team_id"); own != "" {
 		w.Add("(" + own + ` OR NOT EXISTS (SELECT 1 FROM brant_stl.letter_of_credit_order o LEFT JOIN brant_stl.order_account a
@@ -407,10 +428,8 @@ func ListLetters(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, id
 	return listquery.Rows(ctx, exec, &w, sight, `l.letter_of_credit_id, l.status, l.row_version, l.revision, r.terms,
 		(SELECT coalesce(sum(p.amount_minor), 0)::text FROM brant_stl.presentation p WHERE p.tenant_id = l.tenant_id AND p.company_id = l.company_id
 			AND p.letter_of_credit_id = l.letter_of_credit_id AND p.status NOT IN ('refused', 'cancelled')),
-		CASE WHEN EXISTS (SELECT 1 FROM brant_stl.letter_of_credit_revision x WHERE x.tenant_id = l.tenant_id AND x.company_id = l.company_id
-				AND x.letter_of_credit_id = l.letter_of_credit_id AND x.kind = 'amendment' AND x.status = 'received') THEN 'received'
-			WHEN EXISTS (SELECT 1 FROM brant_stl.letter_of_credit_request q WHERE q.tenant_id = l.tenant_id AND q.company_id = l.company_id
-				AND q.letter_of_credit_id = l.letter_of_credit_id AND q.answered_by IS NULL) THEN 'requested' ELSE '' END,
+		`+letterAmendment+`, w.revision, EXISTS (SELECT 1 FROM brant_stl.letter_of_credit_review v WHERE v.tenant_id = l.tenant_id AND v.company_id = l.company_id
+			AND v.letter_of_credit_id = l.letter_of_credit_id AND v.revision = w.revision),
 		(SELECT count(*) FROM brant_stl.letter_of_credit_finding f WHERE f.tenant_id = l.tenant_id AND f.company_id = l.company_id
 			AND f.letter_of_credit_id = l.letter_of_credit_id AND f.status = 'open' AND f.must_amend),
 		l.status <> 'closed' AND EXISTS (SELECT 1 FROM (SELECT v.orders FROM brant_stl.letter_of_credit_review v WHERE v.tenant_id = l.tenant_id
@@ -423,13 +442,14 @@ func ListLetters(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, id
 		JOIN brant_stl.letter_of_credit_revision r ON r.tenant_id = l.tenant_id AND r.company_id = l.company_id
 			AND r.letter_of_credit_id = l.letter_of_credit_id AND r.revision = l.revision
 		JOIN brant_stl.letter_of_credit_revision i ON i.tenant_id = l.tenant_id AND i.company_id = l.company_id
-			AND i.letter_of_credit_id = l.letter_of_credit_id AND i.revision = 1`,
+			AND i.letter_of_credit_id = l.letter_of_credit_id AND i.revision = 1
+		CROSS JOIN LATERAL (SELECT `+letterUndecided+` AS revision) w`,
 		"l.updated_at", "l.letter_of_credit_id", func(row pgx.CollectableRow) (LetterRow, error) {
 			var r LetterRow
 			var terms, kind, by string
 			var epoch int64
 			var at time.Time
-			if err := row.Scan(&r.ID, &r.Status, &r.Version, &r.Revision, &terms, &r.Drawn, &r.Amendment, &r.MustAmend, &r.OrderChanged, &r.Outcome, &kind, &by,
+			if err := row.Scan(&r.ID, &r.Status, &r.Version, &r.Revision, &terms, &r.Drawn, &r.Amendment, &r.Waiting, &r.Reviewed, &r.MustAmend, &r.OrderChanged, &r.Outcome, &kind, &by,
 				&epoch, &at, listquery.At(&r.UpdatedAt)); err != nil {
 				return r, err
 			}

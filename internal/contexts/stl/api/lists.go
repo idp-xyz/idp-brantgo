@@ -243,14 +243,15 @@ func (q BalanceListQuery) DuePeriod() (from, until *time.Time) {
 }
 
 // InstallmentSummary is an installment of a receivable as stored: the payment stage it is due for (none beyond the
-// payment plan and on an opening receivable) with the stage's trigger, days and release control, its amount and its
-// due instant. What is applied and open on it is derived by receivable.get.
+// payment plan and on an opening receivable) with the stage's trigger, days, release control and what the customer pays it
+// by (absent for a remittance), its amount and its due instant. What is applied and open on it is derived by receivable.get.
 type InstallmentSummary struct {
 	Seq            int
 	StageID        string
 	Trigger        string `enum:"order_confirmed,before_shipment,after_shipment,after_invoice"`
 	Days           int
 	ReleaseControl string `enum:"documents"`
+	Instrument     string `enum:"letter_of_credit,documents_against_payment,documents_against_acceptance"`
 	AmountMinor    string
 	DueAt          time.Time
 }

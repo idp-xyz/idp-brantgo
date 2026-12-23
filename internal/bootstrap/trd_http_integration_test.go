@@ -234,7 +234,7 @@ func TestReconcileOverHTTP(t *testing.T) {
 		t.Fatalf("another request under the key: %d %v", status, out)
 	}
 
-	// The request is checked as the command checks it; contexts without reconciliation have no route.
+	// The request is checked as the command checks it; a context that does not exist has no route.
 	wrong := envelope("rec.2", labels)
 	wrong["contract"] = "brant.other/0.1.0"
 	if status, out = ed.do("POST", reconcile, wrong); status != http.StatusBadRequest || out["code"] != kernel.CodeUnsupportedContract {
@@ -244,8 +244,8 @@ func TestReconcileOverHTTP(t *testing.T) {
 		out["code"] != kernel.CodeSchemaInvalid {
 		t.Fatalf("unknown member: %d %v", status, out)
 	}
-	if status, out = ed.do("POST", "/api/brant/v1/pty/commands/party.save_draft/reconcile", map[string]any{}); status != http.StatusNotFound {
-		t.Fatalf("pty reconcile: %d %v", status, out)
+	if status, out = ed.do("POST", "/api/brant/v1/none/commands/quote.metadata.update/reconcile", envelope("rec.1", labels)); status != http.StatusNotFound {
+		t.Fatalf("a context that does not exist: %d %v", status, out)
 	}
 
 	// Reconciling needs trd.read now (X-INV-003).

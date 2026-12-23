@@ -17,6 +17,7 @@ type POL interface {
 	polapi.Queries
 	polapi.ListQueries
 	polapi.NumberingQueries
+	polapi.Reconciler
 	polapi.Auditor
 }
 
@@ -101,7 +102,7 @@ func polCommands(c POL) *commandSet {
 		Purpose string          `json:"purpose"`
 		Refs    []configRefJSON `json:"refs"`
 	}
-	return &commandSet{bc: "pol", contract: polapi.Contract, auditor: c, audit: c.AuditPage, commands: map[string]commandFunc{
+	return &commandSet{bc: "pol", contract: polapi.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile), commands: map[string]commandFunc{
 		polapi.CommandSaveDraft: handle(func(key string, a saveDraft) (polapi.SaveDraft, error) {
 			v, err := version(a.ExpectedVersion)
 			if err != nil {

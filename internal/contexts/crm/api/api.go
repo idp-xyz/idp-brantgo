@@ -5,6 +5,7 @@ package api
 
 import (
 	"context"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -67,20 +68,25 @@ type CaptureLead struct {
 // AdvanceOpportunity creates an opportunity at expected_version 0 in stage qualified, or moves an
 // existing one along SM-CRM-OPPORTUNITY. Create-only fields (lead, customer, title, amount) are
 // refused on an advance. Amount, when set, is integer minor units of currency; CRM does not round.
+// Reason, 1 to 1000 characters, says why the opportunity was lost or abandoned; it may be left out,
+// and no other stage takes one.
 type AdvanceOpportunity struct {
 	IdempotencyKey      string
 	OpportunityID       string
 	ExpectedVersion     int64
-	Stage               string `json:",omitempty"`
+	Stage               string `json:",omitempty" contract:"enum=qualified|proposal|negotiation|won|lost|abandoned"`
 	LeadID              string `json:",omitempty"`
 	CustomerID          string `json:",omitempty"`
 	Title               string `json:",omitempty"`
 	ExpectedAmountMinor int64  `json:",omitempty"`
 	Currency            string `json:",omitempty"`
+	Reason              string `json:",omitempty"`
 }
 
 // RecordFollowUp appends a follow-up on an opportunity. It is not a BusinessTask and it does not
-// change the stage. recorded_at is the server clock, not a request field.
+// change the stage. Its recorder is the principal and recorded_at the server clock: neither is a
+// request field. DueOn is the day the next step is due (YYYY-MM-DD, years 2000 to 2999); it may be
+// left out, and there is none without a next step.
 type RecordFollowUp struct {
 	IdempotencyKey  string
 	OpportunityID   string
@@ -88,6 +94,7 @@ type RecordFollowUp struct {
 	FollowUpID      string
 	Summary         string
 	NextStep        string `json:",omitempty"`
+	DueOn           string `json:",omitempty" contract:"date"`
 }
 
 // Validate checks CaptureLead.
@@ -119,8 +126,16 @@ func (c AdvanceOpportunity) Validate() error {
 	if c.ExpectedVersion < 0 || c.ExpectedVersion > 2147483647 {
 		return schema("/args/expected_version")
 	}
-	if c.Stage != "" && !knownStage(c.Stage) {
+	if c.Stage != "" && !slices.Contains(Stages, c.Stage) {
 		return schema("/args/stage")
+	}
+	if c.Reason != "" {
+		if c.Stage != StageLost && c.Stage != StageAbandoned {
+			return kernel.Reject(kernel.CodeSchemaInvalid, "/args/reason", "a reason is given with the stage lost or abandoned only")
+		}
+		if !text(c.Reason, 1000) {
+			return schema("/args/reason")
+		}
 	}
 	if c.ExpectedVersion == 0 {
 		// Create starts at qualified. The stage is omitted; naming one is not an advance.
@@ -171,7 +186,20 @@ func (c RecordFollowUp) Validate() error {
 	if c.NextStep != "" && !text(c.NextStep, 200) {
 		return schema("/args/next_step")
 	}
+	switch {
+	case c.DueOn == "":
+	case !day(c.DueOn):
+		return schema("/args/due_on")
+	case c.NextStep == "":
+		return kernel.Reject(kernel.CodeSchemaInvalid, "/args/due_on", "a day is given with a next step only")
+	}
 	return nil
+}
+
+// day reports whether s is a day a next step may be due on: YYYY-MM-DD, in the years 2000 to 2999.
+func day(s string) bool {
+	d, err := time.Parse(time.DateOnly, s)
+	return err == nil && d.Format(time.DateOnly) == s && d.Year() >= 2000 && d.Year() <= 2999
 }
 
 func amount(minor int64, currency string) error {
@@ -194,15 +222,6 @@ func validCurrency(s string) bool {
 		}
 	}
 	return true
-}
-
-func knownStage(s string) bool {
-	for _, stage := range Stages {
-		if s == stage {
-			return true
-		}
-	}
-	return false
 }
 
 func head(key, id, idPath string) error {
@@ -281,22 +300,26 @@ type LeadView struct {
 	CapturedAt    time.Time
 }
 
-// FollowUpView is one follow-up. RecordedAt is UTC, truncated to microseconds.
+// FollowUpView is one follow-up. RecordedAt is UTC, truncated to microseconds. RecordedByID is empty when it was
+// recorded before CRM kept its recorder, and DueOn when no day was given for the next step.
 type FollowUpView struct {
-	FollowUpID string
-	Summary    string
-	NextStep   string
-	RecordedAt time.Time
+	FollowUpID   string
+	Summary      string
+	NextStep     string
+	DueOn        string
+	RecordedByID string
+	RecordedAt   time.Time
 }
 
 // OpportunityView is an opportunity and its follow-ups, in record order. ExpectedAmountMinor is 0, and Currency
-// empty, when no amount was stated.
+// empty, when no amount was stated. CloseReason is why it was lost or abandoned, empty when no reason was given.
 type OpportunityView struct {
 	OpportunityID       string
 	LeadID              string
 	CustomerID          string
 	Title               string
 	Stage               string `enum:"qualified,proposal,negotiation,won,lost,abandoned"`
+	CloseReason         string
 	ExpectedAmountMinor int64
 	Currency            string
 	RowVersion          int64

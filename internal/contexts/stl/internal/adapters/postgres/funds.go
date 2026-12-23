@@ -56,17 +56,22 @@ func InsertFund(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, f *
 		code, units, s, r, e := x.Sold.Currency().Code(), int16(x.Sold.Currency().MinorUnits()), x.Sold.MinorString(), x.Rate.String(), x.Fee.MinorString()
 		soldCur, soldUnits, sold, rate, fee, forward = &code, &units, &s, &r, &e, nullable(x.ForwardID)
 	}
+	var line fr.Line
+	if f.Line != nil {
+		line = *f.Line
+	}
 	kind, id, epoch, at := fact(f.Recorded)
 	_, err := exec.Exec(ctx, `INSERT INTO brant_stl.fund_record (tenant_id, company_id, fund_record_id, kind, direction, status, version,
 		counterparty_id, currency, minor_units, currency_revision, bank_account_id, bank_account_revision, received_minor, remitted_minor,
 		bank_charges_minor, value_date, bank_reference, evidence_ids, source_fund_record_id, sold_currency, sold_minor_units, sold_minor, bank_rate,
-		fee_minor, owner_actor_id, owner_team_id, recorded_by_kind, recorded_by_id, record_epoch, recorded_at, updated_at, number, fx_forward_id)
+		fee_minor, owner_actor_id, owner_team_id, recorded_by_kind, recorded_by_id, record_epoch, recorded_at, updated_at, number, fx_forward_id,
+		statement_id, statement_line)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::text::numeric, $15::text::numeric, $16::text::numeric, $17, $18, $19,
-		$20, $21, $22, $23::text::numeric, $24::text::numeric, $25::text::numeric, $26, $27, $28, $29, $30, $31, $31, $32, $33)`,
+		$20, $21, $22, $23::text::numeric, $24::text::numeric, $25::text::numeric, $26, $27, $28, $29, $30, $31, $31, $32, $33, $34, $35)`,
 		t, c, f.ID, f.Kind, f.Direction, f.Status, f.Version, nullable(f.CounterpartyID), f.Currency().Code(), int16(f.Currency().MinorUnits()),
 		f.CurrencyRevision, f.BankAccountID, f.BankAccountRevision, f.Received.MinorString(), f.Remitted.MinorString(), f.BankCharges.MinorString(),
-		kernel.Instant(f.ValueDate), f.BankReference, f.EvidenceIDs, nullable(f.SourceID), soldCur, soldUnits, sold, rate, fee, f.OwnerActor,
-		team(f.OwnerTeam), kind, id, epoch, at, nullable(f.Number), forward)
+		kernel.Instant(f.ValueDate), f.BankReference, append([]string{}, f.EvidenceIDs...), nullable(f.SourceID), soldCur, soldUnits, sold, rate, fee, f.OwnerActor,
+		team(f.OwnerTeam), kind, id, epoch, at, nullable(f.Number), forward, nullable(line.StatementID), optInt64(int64(line.No)))
 	return err
 }
 
@@ -74,7 +79,7 @@ const fundColumns = `fund_record_id, kind, direction, status, version, coalesce(
 	bank_account_id, bank_account_revision, received_minor::text, remitted_minor::text, bank_charges_minor::text, value_date, bank_reference,
 	evidence_ids, coalesce(source_fund_record_id, ''), sold_currency, sold_minor_units, sold_minor::text, bank_rate::text, fee_minor::text,
 	owner_actor_id, coalesce(owner_team_id, ''), recorded_by_kind, recorded_by_id, record_epoch, recorded_at, coalesce(number, ''),
-	coalesce(fx_forward_id, '')`
+	coalesce(fx_forward_id, ''), coalesce(statement_id, ''), coalesce(statement_line, 0)`
 
 func scanFund(row pgx.Row) (*fr.FundRecord, error) {
 	var f fr.FundRecord
@@ -84,14 +89,19 @@ func scanFund(row pgx.Row) (*fr.FundRecord, error) {
 	var soldUnits *int16
 	var epoch int64
 	var at time.Time
+	var line fr.Line
 	err := row.Scan(&f.ID, &f.Kind, &f.Direction, &f.Status, &f.Version, &f.CounterpartyID, &code, &units, &f.CurrencyRevision, &f.BankAccountID,
 		&f.BankAccountRevision, &received, &remitted, &charges, &f.ValueDate, &f.BankReference, &f.EvidenceIDs, &f.SourceID, &soldCur, &soldUnits,
-		&sold, &rate, &fee, &f.OwnerActor, &f.OwnerTeam, &rKind, &rID, &epoch, &at, &f.Number, &forward)
+		&sold, &rate, &fee, &f.OwnerActor, &f.OwnerTeam, &rKind, &rID, &epoch, &at, &f.Number, &forward, &line.StatementID,
+		&line.No)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	if line.StatementID != "" {
+		f.Line = &line
 	}
 	cur, err := currency(code, units)
 	if err != nil {

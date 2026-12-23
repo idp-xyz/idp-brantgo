@@ -622,7 +622,8 @@ type SignedCopyView struct {
 // DocumentVersionView is one version of a kind: its state, number, what it was prepared from — the
 // POL revisions with their content hashes, the shipment, packing, booking and order revisions
 // (Sources) and the content's SHA-256 — its renditions or, for a B/L or CO, its EVD file, who
-// prepared it and its commit evidence, the issue that issued it and its signed copies.
+// prepared it and its commit evidence, the issue that issued it and its signed copies. PayableMinor is
+// what a commercial invoice asks in all, in minor units of Currency; the other kinds state none of the three.
 type DocumentVersionView struct {
 	DocumentKind    string `enum:"commercial_invoice,packing_list,bill_of_lading,certificate_of_origin,insurance_policy"`
 	Version         int64
@@ -635,6 +636,9 @@ type DocumentVersionView struct {
 	SellerHash      string
 	RendererVersion string
 	ContentSHA256   string
+	Currency        string
+	MinorUnits      int
+	PayableMinor    string
 	Sources         []Entry
 	Renditions      []RenditionView
 	FileID          string

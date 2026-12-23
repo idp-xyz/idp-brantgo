@@ -78,6 +78,7 @@ const (
 	CheckOnBoardDate     = "on_board_date"
 	CheckDrawingShort    = "drawing_short"
 	CheckBelowInvoice    = "drawing_below_invoice"
+	CheckBeyondStages    = "drawing_beyond_stages"
 )
 
 // The bank's answers.
@@ -399,13 +400,29 @@ type Check struct {
 	Text string
 }
 
+// Stages is what the payment stages of a presentation's order say of the drawing: Elsewhere what those come to that the
+// customer pays otherwise, and Left what those paid by the presentation's instrument leave after what the order's presentations
+// before it that stand draw.
+type Stages struct {
+	Elsewhere kernel.Money
+	Left      kernel.Money
+}
+
 // Checks lists what a person has to compare, which data do not prove: the documents with terms t (nil for a collection), and
-// the drawing with what the invoice asks beyond elsewhere, the order's stages that are paid otherwise. A bank pays what is
-// drawn, so nobody else says that it is too little.
-func (p *Presentation) Checks(t *lettercredit.Terms, elsewhere kernel.Money) []Check {
+// the drawing with the order's payment stages s. A bank pays what is drawn, so nobody else says that it is too little; nor
+// that it is more than the customer owes by this instrument, where the letter of credit has room for more. How an advance is
+// spread over several shipments data do not say: a drawing is only named when it is beyond both what its own invoice asks
+// after the stages paid otherwise and what the stages paid by the instrument leave.
+func (p *Presentation) Checks(t *lettercredit.Terms, s Stages) []Check {
 	var out []Check
-	if asked, err := p.payable().Sub(elsewhere); err == nil && asked.Currency() == p.Amount.Currency() && p.Amount.Minor().Cmp(asked.Minor()) < 0 {
+	asked, err := p.payable().Sub(s.Elsewhere)
+	invoiced := err == nil && asked.Currency() == p.Amount.Currency()
+	if invoiced && p.Amount.Minor().Cmp(asked.Minor()) < 0 {
 		out = append(out, Check{CheckBelowInvoice, "The invoice asks " + asked.String() + " beyond the order's other payment stages: " + p.Amount.String() + " is drawn"})
+	}
+	if s.Left.Currency() == p.Amount.Currency() && p.Amount.Minor().Cmp(s.Left.Minor()) > 0 && (!invoiced || p.Amount.Minor().Cmp(asked.Minor()) > 0) {
+		out = append(out, Check{CheckBeyondStages, "The order's payment stages by " + strings.ReplaceAll(p.Instrument, "_", " ") + " leave " + s.Left.String() + ": " +
+			p.Amount.String() + " is drawn"})
 	}
 	if t == nil {
 		return out

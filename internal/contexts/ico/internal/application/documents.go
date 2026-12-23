@@ -45,10 +45,15 @@ func (s Service) exportOrder(ctx context.Context, id, path string) (*exportOrder
 	if !ok {
 		return nil, kernel.Reject(kernel.CodeReferenceInvalid, path, "No such export order")
 	}
-	if err = f.Check(path); err != nil {
+	return s.exportOrderOf(ctx, f, path)
+}
+
+// exportOrderOf is the export order, named at path, that TRD says f of.
+func (s Service) exportOrderOf(ctx context.Context, f trdapi.OrderSnapshotFact, path string) (*exportOrder, error) {
+	if err := f.Check(path); err != nil {
 		return nil, err
 	}
-	shipped, err := s.shipped(ctx, id)
+	shipped, err := s.shipped(ctx, f.Binding.OrderID)
 	return &exportOrder{OrderSnapshotFact: f, shipped: shipped}, err
 }
 

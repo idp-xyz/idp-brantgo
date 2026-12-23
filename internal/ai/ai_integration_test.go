@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -19,8 +20,11 @@ import (
 	"go.idp.xyz/idp-brant/internal/ai/approvalgrant"
 	"go.idp.xyz/idp-brant/internal/ai/capability"
 	"go.idp.xyz/idp-brant/internal/ai/codes"
+	"go.idp.xyz/idp-brant/internal/ai/execution"
 	"go.idp.xyz/idp-brant/internal/ai/gateway"
 	"go.idp.xyz/idp-brant/internal/ai/policy"
+	"go.idp.xyz/idp-brant/internal/ai/proposal"
+	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/aigrant"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
@@ -184,6 +188,20 @@ var (
 	agentPermissions = []string{cmdSave, cmdAnnotate, cmdPrepare, policy.PermissionRead}
 )
 
+// taskBook stands for TSK: the tasks there are, each with the agent it names.
+type taskBook struct {
+	execution.RunnerTasks
+	agents map[string]string
+}
+
+func (b taskBook) GetTask(_ context.Context, id string) (tskapi.TaskView, error) {
+	agentID, ok := b.agents[id]
+	if !ok {
+		return tskapi.TaskView{}, kernel.Reject(kernel.CodeNotFound, "/id", "")
+	}
+	return tskapi.TaskView{TaskID: id, AgentID: agentID}, nil
+}
+
 type fixture struct {
 	t      *testing.T
 	db     *bentopg.DB
@@ -191,6 +209,7 @@ type fixture struct {
 	clock  *clock
 	scope  kernel.Scope
 	rec    *recorder
+	tasks  taskBook
 	serial atomic.Int64
 }
 
@@ -200,9 +219,9 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{t: t, db: db, clock: &clock{now: start}, rec: &recorder{},
+	f := &fixture{t: t, db: db, clock: &clock{now: start}, rec: &recorder{}, tasks: taskBook{agents: map[string]string{"task.1": agent.ID}},
 		scope: kernel.Scope{Tenant: kernel.TenantID(pgtest.UniqueID(t, "tenant.")), Company: "company.A"}}
-	if f.layer, err = ai.New(db, probeRegistry(t, f.rec), ai.WithClock(f.clock)); err != nil {
+	if f.layer, err = ai.New(db, probeRegistry(t, f.rec), ai.WithClock(f.clock), ai.WithTasks(f.tasks, execution.Requests{})); err != nil {
 		t.Fatal(err)
 	}
 	f.authority(func(ctx context.Context, exec bentopg.Executor, g authorization.Grants) error {
@@ -274,8 +293,12 @@ func (f *fixture) want(err error, code string) {
 	}
 }
 
+// delegate lets agentID work on task, a task of its own, which it makes when there is none.
 func (f *fixture) delegate(id, agentID, task string, autonomy capability.SideEffect, caps ...string) policy.Receipt {
 	f.t.Helper()
+	if f.tasks.agents[task] == "" {
+		f.tasks.agents[task] = agentID
+	}
 	r, err := f.layer.GrantDelegation(f.as(clerk), policy.GrantDelegation{IdempotencyKey: f.key(), DelegationID: id, AgentID: agentID,
 		TaskID: task, Capabilities: caps, Autonomy: string(autonomy), ExpiresAt: start.Add(24 * time.Hour)})
 	if err != nil {
@@ -379,11 +402,12 @@ func TestDelegationGrantReplayAndRevoke(t *testing.T) {
 	}
 }
 
-// What a delegation may hold (AI-INV-001, AI-INV-002): only registered capabilities, never a
-// human-only command, within its autonomy, for an active AI agent, nothing the initiator does not
-// hold, for at most 30 days; only humans grant.
+// What a delegation may hold (AI-INV-001, AI-INV-002, AI-INV-006): only registered capabilities, never a
+// human-only command, within its autonomy, for an active AI agent and a task of that agent's, nothing
+// the initiator does not hold, for at most 30 days; only humans grant.
 func TestDelegationGrantChecks(t *testing.T) {
 	f := newFixture(t)
+	f.tasks.agents["task.manual"] = ""
 	base := policy.GrantDelegation{DelegationID: "del.x", AgentID: agent.ID, TaskID: "task.1", Capabilities: []string{cmdSave},
 		Autonomy: "draft", ExpiresAt: start.Add(time.Hour)}
 	cases := []struct {
@@ -404,6 +428,9 @@ func TestDelegationGrantChecks(t *testing.T) {
 		{"read autonomy", clerk, func(c *policy.GrantDelegation) { c.Autonomy = "read" }, kernel.CodeInvalidKnownValue, "/args/capabilities/0"},
 		{"a human agent", clerk, func(c *policy.GrantDelegation) { c.AgentID = clerk2.ID }, kernel.CodeReferenceInvalid, "/args/agent_id"},
 		{"an unknown agent", clerk, func(c *policy.GrantDelegation) { c.AgentID = "agent.9" }, kernel.CodeReferenceInvalid, "/args/agent_id"},
+		{"no such task", clerk, func(c *policy.GrantDelegation) { c.TaskID = "task.9" }, kernel.CodeReferenceInvalid, "/args/task_id"},
+		{"a task of nobody's", clerk, func(c *policy.GrantDelegation) { c.TaskID = "task.manual" }, kernel.CodeReferenceInvalid, "/args/agent_id"},
+		{"another agent's task", clerk, func(c *policy.GrantDelegation) { c.AgentID = agent2.ID }, kernel.CodeReferenceInvalid, "/args/agent_id"},
 		{"expired", clerk, func(c *policy.GrantDelegation) { c.ExpiresAt = start }, kernel.CodeInvalidKnownValue, "/args/expires_at"},
 		{"too long", clerk, func(c *policy.GrantDelegation) { c.ExpiresAt = start.Add(policy.MaxLifetime + time.Second) },
 			kernel.CodeInvalidKnownValue, "/args/expires_at"},
@@ -646,7 +673,7 @@ var prepareArgs = map[string]any{"OrderID": "order.1", "QuoteID": "quote.1", "Bu
 func TestApprovalGrantBindsOneCall(t *testing.T) {
 	f := newFixture(t)
 	f.delegate("del.1", agent.ID, "task.1", capability.Submit, cmdSave, cmdPrepare)
-	f.delegate("del.2", agent2.ID, "task.1", capability.Submit, cmdPrepare)
+	f.delegate("del.2", agent2.ID, "task.2", capability.Submit, cmdPrepare)
 	b := gateway.Binding{TaskID: "task.1", DelegationID: "del.1"}
 	c := f.prepare(b, prepareArgs)
 	if !c.NeedsGrant() || c.Object != (capability.ObjectRef{Type: "prb.quote", ID: "quote.1", Version: 2}) {
@@ -658,6 +685,7 @@ func TestApprovalGrantBindsOneCall(t *testing.T) {
 	_, err = f.layer.Gateway.Admit(f.as(agent), b, c, "intent.1")
 	f.want(err, codes.GrantInvalid)
 
+	f.proposeCall(f.delegation("del.1"), "agp.1", c)
 	if err = f.issue(clerk, "grant.1", c, "del.1", time.Hour); err != nil {
 		t.Fatal(err)
 	}
@@ -671,7 +699,7 @@ func TestApprovalGrantBindsOneCall(t *testing.T) {
 		}
 	}
 	// Another agent's delegation cannot use it.
-	b2 := gateway.Binding{TaskID: "task.1", DelegationID: "del.2", GrantID: "grant.1"}
+	b2 := gateway.Binding{TaskID: "task.2", DelegationID: "del.2", GrantID: "grant.1"}
 	c2, err := f.layer.Gateway.Decode(f.as(agent2), b2, toolCall(cmdPrepare, prepareArgs))
 	if err != nil {
 		t.Fatal(err)
@@ -754,7 +782,8 @@ func TestApprovalGrantBindsOneCall(t *testing.T) {
 
 // What an approval grant may be issued for: only by a human who sees an active delegation, for a
 // registered capability that needs a grant and that the delegation allows, which the issuer could
-// call itself, for at most 7 days.
+// call itself, for at most 7 days, and only for a request the agent proposed, under the delegation it
+// proposed it under (AI-INV-006).
 func TestApprovalGrantIssueChecks(t *testing.T) {
 	f := newFixture(t)
 	f.delegate("del.1", agent.ID, "task.1", capability.Submit, cmdSave, cmdPrepare)
@@ -764,8 +793,19 @@ func TestApprovalGrantIssueChecks(t *testing.T) {
 		ExpectedVersion: 1, Reason: "ended"}); err != nil {
 		t.Fatal(err)
 	}
-	hash := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	base := approvalgrant.IssueGrant{GrantID: "grant.x", DelegationID: "del.1", Command: cmdPrepare, RequestHash: hash,
+	f.delegate("del.4", agent.ID, "task.1", capability.Submit, cmdPrepare)
+	propose := func(id string, change func(*proposal.New)) {
+		t.Helper()
+		n := f.newProposal(f.delegation("del.1"), id)
+		change(&n)
+		if _, _, err := f.proposalStore().Propose(f.as(agent), n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	propose("agp.1", func(*proposal.New) {})
+	propose("agp.2", func(n *proposal.New) { n.ObjectID = "quote.2" })
+	propose("agp.3", func(n *proposal.New) { n.ObjectID, n.ObjectVersion = "quote.3", 3 })
+	base := approvalgrant.IssueGrant{GrantID: "grant.x", DelegationID: "del.1", Command: cmdPrepare, RequestHash: strings.Repeat("a", 64),
 		ObjectID: "quote.1", ObjectVersion: 2, ExpiresAt: start.Add(time.Hour)}
 	f.authority(func(ctx context.Context, exec bentopg.Executor, g authorization.Grants) error {
 		_, err := g.Put(ctx, exec, f.scope, approver, []string{approvalgrant.CommandIssue, policy.PermissionRead}, start)
@@ -791,6 +831,12 @@ func TestApprovalGrantIssueChecks(t *testing.T) {
 		{"too long", clerk, func(c *approvalgrant.IssueGrant) { c.ExpiresAt = start.Add(approvalgrant.MaxLifetime + time.Second) },
 			kernel.CodeInvalidKnownValue, "/args/expires_at"},
 		{"issuer cannot prepare", approver, func(c *approvalgrant.IssueGrant) {}, kernel.CodePermissionDenied, "/args/command"},
+		{"a request nobody made", clerk, func(c *approvalgrant.IssueGrant) { c.RequestHash = strings.Repeat("b", 64) },
+			kernel.CodeReferenceInvalid, "/args/request_hash"},
+		{"another object", clerk, func(c *approvalgrant.IssueGrant) { c.ObjectID = "quote.9" }, kernel.CodeReferenceInvalid, "/args/object_id"},
+		{"another version", clerk, func(c *approvalgrant.IssueGrant) { c.ObjectVersion = 3 }, kernel.CodeReferenceInvalid, "/args/object_version"},
+		{"another delegation of the task", clerk, func(c *approvalgrant.IssueGrant) { c.DelegationID = "del.4" },
+			kernel.CodeReferenceInvalid, "/args/delegation_id"},
 		{"hash", clerk, func(c *approvalgrant.IssueGrant) { c.RequestHash = "ABC" }, kernel.CodeSchemaInvalid, "/args/request_hash"},
 		{"version", clerk, func(c *approvalgrant.IssueGrant) { c.ObjectVersion = -1 }, kernel.CodeSchemaInvalid, "/args/object_version"},
 	}
@@ -812,6 +858,17 @@ func TestApprovalGrantIssueChecks(t *testing.T) {
 	cmd.IdempotencyKey = f.key()
 	_, err = f.layer.IssueApprovalGrant(f.as(clerk), cmd)
 	f.want(err, kernel.CodeVersionConflict)
+
+	// The delegation the request was proposed under has ended: another one of the task takes the grant, and
+	// the agent makes the request again under it.
+	if _, err = f.layer.RevokeDelegation(f.as(clerk), policy.RevokeDelegation{IdempotencyKey: f.key(), DelegationID: "del.1",
+		ExpectedVersion: 1, Reason: "replaced"}); err != nil {
+		t.Fatal(err)
+	}
+	cmd.IdempotencyKey, cmd.GrantID, cmd.DelegationID = f.key(), "grant.y", "del.4"
+	if _, err = f.layer.IssueApprovalGrant(f.as(clerk), cmd); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Of two concurrent uses of one grant by different calls, exactly one succeeds (AI-INV-002
@@ -821,6 +878,7 @@ func TestConcurrentUsesOfOneGrant(t *testing.T) {
 	f.delegate("del.1", agent.ID, "task.1", capability.Submit, cmdPrepare)
 	b := gateway.Binding{TaskID: "task.1", DelegationID: "del.1", GrantID: "grant.1"}
 	c := f.prepare(b, prepareArgs)
+	f.proposeCall(f.delegation("del.1"), "agp.1", c)
 	if err := f.issue(clerk, "grant.1", c, "del.1", time.Hour); err != nil {
 		t.Fatal(err)
 	}
@@ -853,6 +911,7 @@ func TestStorageKeepsTheBinding(t *testing.T) {
 	f.delegate("del.1", agent.ID, "task.1", capability.Submit, cmdPrepare)
 	b := gateway.Binding{TaskID: "task.1", DelegationID: "del.1", GrantID: "grant.1"}
 	c := f.prepare(b, prepareArgs)
+	f.proposeCall(f.delegation("del.1"), "agp.1", c)
 	if err := f.issue(clerk, "grant.1", c, "del.1", time.Hour); err != nil {
 		t.Fatal(err)
 	}

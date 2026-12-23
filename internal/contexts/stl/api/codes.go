@@ -71,6 +71,12 @@ var codes = map[string]kernel.Category{
 	CodeFXForwardExceeded:           kernel.CategoryConflict, // S8-01 (forwards.go)
 	CodeLetterFindingsOpen:          kernel.CategoryConflict, // S8-01 (letterofcredit.go)
 	CodeDiscrepancyOpen:             kernel.CategoryConflict, // S8-01 (presentation.go)
+
+	CodeBankStatementUnreadable:      kernel.CategoryInvalid, // S8-03 (bankstatements.go)
+	CodeBankStatementAccountMismatch: kernel.CategoryInvalid,
+	CodeBankStatementNotBalanced:     kernel.CategoryInvalid,
+	CodeBankLineDuplicate:            kernel.CategoryConflict,
+	CodeBankLineMismatch:             kernel.CategoryInvalid,
 }
 
 // Category returns the category of a code STL declares.

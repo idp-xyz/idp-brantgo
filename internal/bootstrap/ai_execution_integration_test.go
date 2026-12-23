@@ -104,6 +104,32 @@ func (w *agentWorld) taskView(id string) tskapi.TaskView {
 	return v
 }
 
+// AI-INV-006 against TSK itself: a delegation names a task the person may read, read as that person, and
+// that task's agent; the task need not run yet.
+func TestADelegationNamesATaskOfItsAgent(t *testing.T) {
+	w := newAgentWorld(t, false)
+	agentTask(t, w.c, w.clerk, "task.new", agentID)
+	_, err := w.c.TSK.CreateTask(w.clerk, tskapi.CreateTask{IdempotencyKey: w.key(), TaskID: "task.manual", GoalCode: tskapi.GoalQuoteReady,
+		ControlMode: tskapi.ModeManual, Target: tskapi.Target{CustomerID: "customer.1"}})
+	w.must(err)
+	apart := w.provision(grantOf(w.trdWorld, "clerk.apart", kernel.ActorHuman, "own", templatePermissions(t, "sales_clerk")...))
+	grant := func(by context.Context, task string) error {
+		_, err := w.c.AI.GrantDelegation(by, policy.GrantDelegation{IdempotencyKey: w.key(), DelegationID: "del.new", AgentID: agentID, TaskID: task,
+			Capabilities: []string{trdapi.CommandSaveDraft}, Autonomy: "draft", ExpiresAt: time.Now().Add(time.Hour)})
+		return err
+	}
+	for name, c := range map[string]struct {
+		by         context.Context
+		task, path string
+	}{"no such task": {w.clerk, "task.none", "/args/task_id"}, "another's task": {apart, "task.new", "/args/task_id"},
+		"a task without an agent": {w.clerk, "task.manual", "/args/agent_id"}} {
+		if err := grant(c.by, c.task); code(err) != kernel.CodeReferenceInvalid || path(err) != c.path {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	w.must(grant(w.clerk, "task.new"))
+}
+
 func bundleRef(r *execution.Runner) *tskapi.BundleRef {
 	ref := r.Ref()
 	return &tskapi.BundleRef{BundleID: ref.BundleID, SHA256: ref.SHA256}
@@ -284,6 +310,82 @@ func TestAgentRunnerDraftsThroughTheExecutor(t *testing.T) {
 	}
 	if res, err = r.Pass(context.Background()); err != nil || res[0].ModelCalls != 0 || res[0].Stopped {
 		t.Fatalf("after the take-over %+v %v", res, err)
+	}
+}
+
+// A new task of the agent starts by itself (SM-TSK-TASK created → scoping → running, both task.scope):
+// nobody but the system may send the first, so the runner sends both, as system:ai.runner and with a
+// note, once the agent holds an active delegation, and goes on with its turn. Without one the task
+// stays created and the turn says why: a person may still be about to grant it. A revoked delegation is
+// none. A task somebody left in scoping is taken over from there.
+func TestAgentRunnerTakesANewTaskOver(t *testing.T) {
+	w := newAgentWorld(t, false)
+	m := model.NewScripted("scripted-q01-v1", done("没有可做的了。"), done("没有可做的了。"))
+	r := w.runner(m)
+	create := func(id string) tskapi.TaskReceipt {
+		out, err := w.c.TSK.CreateTask(w.clerk, tskapi.CreateTask{IdempotencyKey: w.key(), TaskID: id, GoalCode: tskapi.GoalQuoteReady, ControlMode: tskapi.ModeAI,
+			AgentID: agentID, Target: tskapi.Target{CustomerID: "customer.1"}, Budget: budgetOf(10, 2), ExecutionBundle: bundleRef(r)})
+		w.must(err)
+		return out
+	}
+	grant := func(task string) {
+		_, err := w.c.AI.GrantDelegation(w.clerk, policy.GrantDelegation{IdempotencyKey: w.key(), DelegationID: "del." + task, AgentID: agentID, TaskID: task,
+			Capabilities: []string{evdapi.CommandRegisterSource}, Autonomy: "draft", ExpiresAt: time.Now().Add(24 * time.Hour)})
+		w.must(err)
+	}
+	create("task.new")
+	left := func(res execution.TurnResult) {
+		t.Helper()
+		if v := w.taskView("task.new"); res.Lifecycle != tskapi.StateCreated || res.ModelCalls != 0 || v.TaskVersion != 1 ||
+			res.Skipped != "the task is created and the agent holds no active delegation for it; a person may still be about to grant one" {
+			t.Fatalf("turn %+v, task at version %d", res, v.TaskVersion)
+		}
+	}
+	left(w.turnOn(r, "task.new"))
+
+	// A delegation that was revoked is none: the pass meets the task through it and leaves it alone.
+	grant("task.new")
+	d, err := w.c.AI.GetDelegation(w.clerk, "del.task.new")
+	w.must(err)
+	_, err = w.c.AI.RevokeDelegation(w.clerk, policy.RevokeDelegation{IdempotencyKey: w.key(), DelegationID: d.DelegationID, ExpectedVersion: d.RowVersion, Reason: "改由别人发起"})
+	w.must(err)
+	res, err := r.Pass(context.Background())
+	w.must(err)
+	if len(res) != 1 {
+		t.Fatalf("pass %+v", res)
+	}
+	left(res[0])
+
+	// Another one is granted, and a second task waits in scoping: both start and take their turn.
+	_, err = w.c.AI.GrantDelegation(w.clerk, policy.GrantDelegation{IdempotencyKey: w.key(), DelegationID: "del.again", AgentID: agentID, TaskID: "task.new",
+		Capabilities: []string{evdapi.CommandRegisterSource}, Autonomy: "draft", ExpiresAt: time.Now().Add(24 * time.Hour)})
+	w.must(err)
+	half := create("task.scoping")
+	_, err = w.c.TSK.ScopeTask(w.sys, tskapi.ScopeTask{IdempotencyKey: w.key(), TaskID: half.ObjectID, ExpectedVersion: half.RowVersion})
+	w.must(err)
+	grant("task.scoping")
+	if res, err = r.Pass(context.Background()); err != nil || len(res) != 2 || m.Remaining() != 0 {
+		t.Fatalf("pass %+v %v, %d steps left", res, err, m.Remaining())
+	}
+	for i, want := range []struct {
+		task, delegation string
+		moves            []string // the moves the runner made with task.scope
+	}{{"task.new", "del.again", []string{"created>scoping", "scoping>running"}}, {"task.scoping", "del.task.scoping", []string{"scoping>running"}}} {
+		if turn := res[i]; turn.TaskID != want.task || turn.ModelCalls != 1 || !turn.Verified || turn.Lifecycle != tskapi.StateWaitingInput {
+			t.Fatalf("turn %+v", turn)
+		}
+		var moves []string
+		for _, h := range w.taskView(want.task).History {
+			if h.Command == tskapi.CommandScope && h.Actor.ID == execution.RunnerActor {
+				moves = append(moves, h.From+">"+h.To)
+				if h.Actor.Kind != kernel.ActorSystem || h.Reason != "taken over by the agent runner for "+agentID+", which holds delegation "+want.delegation {
+					t.Fatalf("history row %+v", h)
+				}
+			}
+		}
+		if !slices.Equal(moves, want.moves) {
+			t.Fatalf("%s: the runner made %v", want.task, moves)
+		}
 	}
 }
 

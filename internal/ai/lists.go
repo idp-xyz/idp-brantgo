@@ -5,6 +5,8 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/ai/approvalgrant"
+	"go.idp.xyz/idp-brant/internal/ai/capability"
+	"go.idp.xyz/idp-brant/internal/ai/execution"
 	"go.idp.xyz/idp-brant/internal/ai/executionevidence"
 	"go.idp.xyz/idp-brant/internal/ai/policy"
 	"go.idp.xyz/idp-brant/internal/ai/proposal"
@@ -22,6 +24,10 @@ const (
 	CommandAgents = "ai.agent.list"
 	// CommandTaskBudgets reads what tasks the reader sees in TSK have used of their budgets.
 	CommandTaskBudgets = "ai.task_budget.list"
+	// CommandCapabilities reads what an AI agent can be let do in the caller's company.
+	CommandCapabilities = "ai.capability.list"
+	// CommandServedBundles reads the bundles runners served the caller's company with.
+	CommandServedBundles = "ai.execution_bundle.list"
 
 	// MaxBudgetTasks is the most tasks one TaskBudgets names.
 	MaxBudgetTasks = 50
@@ -32,6 +38,8 @@ func listRules() []authorization.Rule {
 	return []authorization.Rule{
 		{Command: CommandAgents, Permission: policy.PermissionRead, ActorKinds: anyActor},
 		{Command: CommandTaskBudgets, Permission: policy.PermissionRead, ActorKinds: anyActor},
+		{Command: CommandCapabilities, Permission: policy.PermissionRead, ActorKinds: anyActor},
+		{Command: CommandServedBundles, Permission: policy.PermissionRead, ActorKinds: anyActor},
 	}
 }
 
@@ -61,6 +69,63 @@ func (l *Layer) Agents(ctx context.Context) (Agents, error) {
 	return out, err
 }
 
+// Capability is something an AI agent can be let do: a delegation names its Command among its capabilities, with an
+// autonomy that covers its SideEffect (read changes nothing; draft and submit write). NeedsApprovalGrant says that a
+// person approves every single request of it besides. Permission is what the person who delegates it must hold. PluginID
+// is the industry plugin whose task profile offers it, absent for the platform's own task profile.
+type Capability struct {
+	Command            string
+	Description        string // one plain sentence
+	SideEffect         string `enum:"read,draft,submit"`
+	NeedsApprovalGrant bool
+	Permission         string
+	PluginID           string `json:",omitempty"`
+}
+
+// Capabilities are what the agents of a company can be let do: the platform's own task profile first, then each
+// industry task profile, each in the order of the commands. A command that several profiles offer is there once for each.
+type Capabilities struct {
+	Capabilities []Capability
+}
+
+// Capabilities returns what an AI agent can be let do in the caller's company: what the tasks of the platform's own
+// bundle can use and, where the company's activation of an industry plugin is the plugin of this process, what those of
+// the plugin's bundle can.
+func (l *Layer) Capabilities(ctx context.Context) (Capabilities, error) {
+	var out Capabilities
+	err := l.ledger.Read(ctx, CommandCapabilities, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
+		out = Capabilities{}
+		tenant := scopeOf(ctx).Tenant
+		add := func(r *capability.Registry, pluginID string) {
+			for _, c := range r.Capabilities() {
+				if c.AppliesTo(tenant) {
+					out.Capabilities = append(out.Capabilities, Capability{Command: c.Command, Description: c.Sentence(), SideEffect: string(c.SideEffect),
+						NeedsApprovalGrant: c.Approval == capability.ApprovalGrant, Permission: c.Permission(), PluginID: pluginID})
+				}
+			}
+		}
+		add(l.Registry, "")
+		for _, p := range l.Industry {
+			fingerprint := execution.PluginFingerprint(p.Registration.Manifest)
+			active, err := execution.Activated(ctx, exec, fingerprint, string(p.Registration.TaskProfile.DocumentProfile()))
+			if err != nil {
+				return err
+			}
+			if active {
+				add(p.Registry, fingerprint.ID)
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// ServedBundles returns a page of the bundles runners served the caller's company with: what task.create takes as an AI
+// task's execution_bundle.
+func (l *Layer) ServedBundles(ctx context.Context, q executionevidence.ServedQuery) (executionevidence.ServedPage, error) {
+	return executionevidence.ListServed(ctx, l.ledger, CommandServedBundles, q)
+}
+
 // ListDelegations returns a page of the delegations the caller sees.
 func (l *Layer) ListDelegations(ctx context.Context, q policy.DelegationListQuery) (policy.DelegationPage, error) {
 	return l.Delegations.ListDelegations(ctx, q)
@@ -78,8 +143,9 @@ func (l *Layer) ListProposals(ctx context.Context, q proposal.ListQuery) (propos
 }
 
 // TaskBudgets returns what each of up to MaxBudgetTasks tasks has used of its budget, summed as the
-// runner's reservations count it (executionevidence.Spend). A task the caller does not see in TSK
-// (tsk.read) is absent, and so is one no call was ever reserved for: it has no budget yet.
+// runner's reservations count it (executionevidence.Spend), under the limits its next reservation is
+// held to: a budget raised in TSK shows at once. A task the caller does not see in TSK (tsk.read) is
+// absent, and so is one no call was ever reserved for: it has no budget yet.
 func (l *Layer) TaskBudgets(ctx context.Context, taskIDs []string) ([]executionevidence.TaskSpend, error) {
 	if l.tasks == nil {
 		return nil, ErrNoTasks
@@ -92,8 +158,9 @@ func (l *Layer) TaskBudgets(ctx context.Context, taskIDs []string) ([]executione
 		return nil, err
 	}
 	ids := make([]string, len(seen.Tasks))
+	budgets := map[string]*tskapi.Budget{}
 	for i, t := range seen.Tasks {
-		ids[i] = t.TaskID
+		ids[i], budgets[t.TaskID] = t.TaskID, t.Budget
 	}
 	var out []executionevidence.TaskSpend
 	err = l.ledger.Read(ctx, CommandTaskBudgets, "", func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
@@ -101,5 +168,12 @@ func (l *Layer) TaskBudgets(ctx context.Context, taskIDs []string) ([]executione
 		out, err = executionevidence.LoadSpends(ctx, exec, scopeOf(ctx), ids)
 		return err
 	})
+	for i, s := range out {
+		limits, lerr := executionevidence.LimitsOf(budgets[s.TaskID], s.Limits)
+		if lerr != nil {
+			return nil, lerr
+		}
+		out[i].Limits, _ = s.Limits.Raised(limits)
+	}
 	return out, err
 }

@@ -141,7 +141,7 @@ func (s Service) ListReceivables(ctx context.Context, q api.BalanceListQuery) (a
 				UpdatedAt: r.UpdatedAt}
 			for _, i := range installments {
 				b.Installments = append(b.Installments, api.InstallmentSummary{Seq: i.Seq, StageID: i.StageID, Trigger: i.Trigger, Days: i.Days,
-					ReleaseControl: i.ReleaseControl, AmountMinor: i.Amount, DueAt: i.DueAt})
+					ReleaseControl: i.ReleaseControl, Instrument: i.Instrument, AmountMinor: i.Amount, DueAt: i.DueAt})
 			}
 			out.Receivables = append(out.Receivables, b)
 		})

@@ -144,33 +144,30 @@ func waitHealthy(ctx context.Context, base string, p *proc) error {
 	return errors.New("brant-api did not answer /healthz within 60 s")
 }
 
-// admin runs brant-admin with args as the operator does (grant, assign, inbox).
-func admin(ctx context.Context, bin, dsn string, args ...string) error {
-	cmd := exec.CommandContext(ctx, filepath.Join(bin, "brant-admin"), args...)
-	cmd.Env = append(os.Environ(), "IDP_BRANT_POSTGRES_DSN="+dsn)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("brant-admin %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
+// admin runs one brant-admin command as the operator does (grant, assign, inbox).
+func admin(cmd *exec.Cmd) error {
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s: %w: %s", strings.Join(cmd.Args, " "), err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
 
 // provision grants BRC-001's humans in the run's tenant, assigns the role templates of the
 // documentation clerks and the credit managers, and provisions the event consumers' system actors
-// for brant-worker -dispatch.
-func provision(ctx context.Context, bin, dsn, tenant string) error {
+// for brant-worker -dispatch, each with one brant-admin command that run runs.
+func provision(tenant string, run func(args ...string) error) error {
 	direct, roles := grants()
 	for actor, permissions := range direct {
-		if err := admin(ctx, bin, dsn, "grant", "-tenant", tenant, "-company", company, "-actor", actor, "-kind", "human",
+		if err := run("grant", "-tenant", tenant, "-company", company, "-actor", actor, "-kind", "human",
 			"-permissions", strings.Join(permissions, ","), "-data-scope", "company", "-team", "trade"); err != nil {
 			return err
 		}
 	}
 	for actor, role := range roles {
-		if err := admin(ctx, bin, dsn, "assign", "-tenant", tenant, "-company", company, "-actor", actor, "-kind", "human",
+		if err := run("assign", "-tenant", tenant, "-company", company, "-actor", actor, "-kind", "human",
 			"-roles", role, "-data-scope", "company"); err != nil {
 			return err
 		}
 	}
-	return admin(ctx, bin, dsn, "inbox", "-tenant", tenant, "-company", company)
+	return run("inbox", "-tenant", tenant, "-company", company)
 }

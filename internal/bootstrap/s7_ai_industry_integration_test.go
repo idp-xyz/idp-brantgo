@@ -200,6 +200,10 @@ func (w *tskWorld) usePlugins(wrap func(plugin.OutcomeChecker) plugin.OutcomeChe
 // timeoutStyles is CAT's style lookup out of reach: every read ends on a deadline.
 type timeoutStyles struct{}
 
+func (timeoutStyles) ResolveRetiredStyleCells(context.Context, []string) (map[string][]catapi.StyleCell, error) {
+	return nil, context.DeadlineExceeded
+}
+
 func (timeoutStyles) ResolveStyleCells(context.Context, []string) (map[string][]catapi.StyleCell, error) {
 	return nil, context.DeadlineExceeded
 }
@@ -427,7 +431,7 @@ func (w *tskWorld) revokeSample(id string) {
 
 // moveSkuToRevision2 revises and confirms the specification of apparelSKU, the fixture's apparel
 // cell: revision 2 is the confirmed one.
-func (w *tskWorld) moveSkuToRevision2() {
+func (w *trdWorld) moveSkuToRevision2() {
 	w.t.Helper()
 	sku, err := w.c.CAT.GetSku(w.author, apparelSKU)
 	w.must(err)

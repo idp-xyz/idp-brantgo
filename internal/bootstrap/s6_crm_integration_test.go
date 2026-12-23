@@ -95,6 +95,15 @@ func TestS6CRMOnBridge(t *testing.T) {
 	if status != http.StatusOK || plain["opportunity_id"] != nil {
 		t.Fatalf("plain rfq %d %v", status, plain)
 	}
+	// The inquiries of one opportunity, from the opportunity's side.
+	status, of := cli.do(http.MethodGet, "/api/brant/v1/inq/rfqs?opportunity_id=opp.1", nil)
+	if rfqs, _ := of["rfqs"].([]any); status != http.StatusOK || len(rfqs) != 1 || rfqs[0].(map[string]any)["rfq_id"] != "rfq.1" ||
+		rfqs[0].(map[string]any)["opportunity_id"] != "opp.1" {
+		t.Fatalf("the inquiries of opp.1: %d %v", status, of)
+	}
+	if status, of = cli.do(http.MethodGet, "/api/brant/v1/inq/rfqs?opportunity_id=not%20an%20id", nil); status != http.StatusUnprocessableEntity || refusedMember(of) != "/opportunity_id" {
+		t.Fatalf("an opportunity that is no ID: %d %v", status, of)
+	}
 	// A stored customer that differs from the RFQ's customer is not a source for that RFQ (R40).
 	// The check is before INQ's transaction, so the customer does not have to exist in PTY.
 	postCode(t, cli, "inq", inqapi.Contract, inqapi.CommandSaveRfq, map[string]any{

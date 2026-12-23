@@ -342,7 +342,7 @@ type ReleaseSummary struct {
 // ReleaseShortfall is what an evaluation found of the payment condition: STL's reason, the first unpaid
 // stage and what it misses in minor units of the currency.
 type ReleaseShortfall struct {
-	Reason         string
+	Reason         string `enum:"no_account,revision_mismatch,stage_unpaid,letter_of_credit_missing,letter_of_credit_not_accepted,letter_of_credit_late,letter_of_credit_insufficient,presentation_missing,presentation_late,presentation_refused,discrepancy_open"`
 	StageID        string
 	Currency       string
 	ShortfallMinor string

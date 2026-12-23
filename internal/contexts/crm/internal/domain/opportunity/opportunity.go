@@ -25,11 +25,14 @@ var advance = map[string][]string{
 	StageNegotiation: {StageWon, StageLost, StageAbandoned},
 }
 
-// FollowUp is one recorded follow-up. It does not change the stage.
+// FollowUp is one recorded follow-up. It does not change the stage. DueOn is the day its next step is due
+// (YYYY-MM-DD), empty when none was given. RecordedBy is empty on one stored before CRM kept the recorder.
 type FollowUp struct {
 	ID         string
 	Summary    string
 	NextStep   string
+	DueOn      string
+	RecordedBy string
 	RecordedAt time.Time
 }
 
@@ -40,6 +43,7 @@ type Opportunity struct {
 	CustomerID  string
 	Title       string
 	Stage       string
+	CloseReason string // why it was lost or abandoned; empty when no reason was given
 	AmountMinor int64
 	Currency    string
 	RowVersion  int64
@@ -67,12 +71,13 @@ func (o *Opportunity) Active() bool {
 }
 
 // Advance moves the stage along SM-CRM-OPPORTUNITY and returns the stage it left. A stage that
-// is not a registered successor is INVALID_STATE.
-func (o *Opportunity) Advance(to string) (previous string, err error) {
+// is not a registered successor is INVALID_STATE. reason is why the opportunity was lost or
+// abandoned, and empty at any other stage.
+func (o *Opportunity) Advance(to, reason string) (previous string, err error) {
 	for _, next := range advance[o.Stage] {
 		if next == to {
 			previous = o.Stage
-			o.Stage = to
+			o.Stage, o.CloseReason = to, reason
 			o.RowVersion++
 			return previous, nil
 		}

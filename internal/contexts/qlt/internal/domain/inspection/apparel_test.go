@@ -8,7 +8,7 @@ import (
 
 func cell() *ApparelItemFact {
 	return &ApparelItemFact{Found: true, Apparel: true, Confirmed: true, Holds: true, Item: ApparelItem{ItemID: "style.1", Revision: 2,
-		ColorCode: "red", SizeCode: "M", DyeLotPolicy: "same_lot_per_color", SpecWarp: q("3"), SpecWeft: q("2.5")}}
+		ColorCode: "red", SizeCode: "M", DyeLotPolicy: "same_lot_per_color", SpecWarp: q("3"), SpecWeft: q("2.5"), SpecGradeMin: "4"}}
 }
 
 func apparelRequest() Request {
@@ -30,7 +30,8 @@ func TestRecordBindsTheStyleCellAndKeepsUnmeasuredValuesAbsent(t *testing.T) {
 	}
 	a := i.Apparel
 	if a == nil || a.Item.ItemID != "style.1" || a.Item.Revision != 2 || a.Item.ColorCode != "red" || a.Item.SizeCode != "M" ||
-		a.Item.DyeLotPolicy != "same_lot_per_color" || !a.Item.SpecWarp.Equal(q("3")) || !a.Item.SpecWeft.Equal(q("2.5")) || len(a.Checks) != 2 {
+		a.Item.DyeLotPolicy != "same_lot_per_color" || !a.Item.SpecWarp.Equal(q("3")) || !a.Item.SpecWeft.Equal(q("2.5")) ||
+		a.Item.SpecGradeMin != "4" || len(a.Checks) != 2 {
 		t.Fatalf("%+v", a)
 	}
 	if c := a.Checks[0]; c.DyeLotNo != "A" || c.Grade != "4-5" || c.Warp == nil || !c.Warp.Equal(q("2.5")) || c.Weft != nil || c.Pass != nil {

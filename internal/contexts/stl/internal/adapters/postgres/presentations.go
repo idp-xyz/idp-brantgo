@@ -11,6 +11,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	lc "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/lettercredit"
+	oa "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/orderaccount"
 	pr "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/presentation"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -308,6 +309,19 @@ func DrawnUnder(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, l *
 	return d, err
 }
 
+// DrawnBefore returns what the presentations that stand, are of p's order by p's instrument and were prepared before p draw in
+// the currency of a, the order's account.
+func DrawnBefore(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, a *oa.Account, p *pr.Presentation) (kernel.Money, error) {
+	t, c := ts(sc)
+	var total string
+	if err := exec.QueryRow(ctx, `SELECT coalesce(sum(amount_minor), 0)::text FROM brant_stl.presentation WHERE tenant_id = $1 AND company_id = $2 AND order_id = $3
+		AND instrument = $4 AND currency = $5 AND (prepared_at, presentation_id) < ($6, $7) AND status NOT IN ('refused', 'cancelled')`, t, c, a.OrderID,
+		p.Instrument, a.Currency().Code(), p.Prepared.At, p.ID).Scan(&total); err != nil {
+		return kernel.Money{}, err
+	}
+	return money(a.Currency(), total)
+}
+
 // DrawnByOrder returns what the presentations that stand under letter of credit id draw for each order, in minor units.
 func DrawnByOrder(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, id string) (map[string]string, error) {
 	t, c := ts(sc)
@@ -347,7 +361,7 @@ func ListPresentations(ctx context.Context, exec bentopg.Executor, sc kernel.Sco
 		before(&w, "p.last_day", q.LastDayBefore)
 	}
 	if q.Discrepancy != "" {
-		w.Add("d.discrepant > 0")
+		w.Add("d.discrepant > 0 AND p.status NOT IN ('refused', 'cancelled')")
 	}
 	w.Contains(q.Search, "p.presentation_id", "p.bank_reference")
 	if own := w.SeesClause(sight, "p.owner_actor_id", "p.owner_team_id"); own != "" {

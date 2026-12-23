@@ -89,8 +89,16 @@ func TestApparelFactNeverDefaultsACell(t *testing.T) {
 		DyeLotPolicy: plugin.DyeLotSameColor, WarpShrinkagePct: "3.25", WeftShrinkagePct: "2"}
 	f := apparelFact(cell)
 	if !f.Holds || f.Item.ItemID != "style.1" || f.Item.Revision != 2 || f.Item.ColorCode != "RED" || f.Item.SizeCode != "M" ||
-		f.Item.DyeLotPolicy != plugin.DyeLotSameColor || f.Item.SpecWarp.String() != "3.25" || f.Item.SpecWeft.String() != "2" {
+		f.Item.DyeLotPolicy != plugin.DyeLotSameColor || f.Item.SpecWarp.String() != "3.25" || f.Item.SpecWeft.String() != "2" ||
+		f.Item.SpecGradeMin != "" {
 		t.Fatalf("%+v", f)
+	}
+	for _, grade := range api.ColorFastnessGrades() {
+		asked := cell
+		asked.ColorFastnessGradeMin = grade
+		if got := apparelFact(asked); !got.Holds || got.Item.SpecGradeMin != grade {
+			t.Errorf("grade %s: %+v", grade, got)
+		}
 	}
 	for name, edit := range map[string]func(*ApparelItem){
 		"no warp":        func(a *ApparelItem) { a.WarpShrinkagePct = "" },
@@ -100,6 +108,7 @@ func TestApparelFactNeverDefaultsACell(t *testing.T) {
 		"no revision":    func(a *ApparelItem) { a.Revision = 0 },
 		"no colour":      func(a *ApparelItem) { a.ColorCode = "" },
 		"no size":        func(a *ApparelItem) { a.SizeCode = "" },
+		"unknown grade":  func(a *ApparelItem) { a.ColorFastnessGradeMin = "4.5" },
 	} {
 		bad := cell
 		edit(&bad)

@@ -83,6 +83,11 @@ func content(cmd api.SaveDraft) config.Content {
 			v.BankAccounts = append(v.BankAccounts, config.LedgerBankAccount(a))
 		}
 		c.GLPostingProfile = &v
+	case d.BankStatementLayout != nil:
+		l := d.BankStatementLayout
+		c.BankStatementLayout = &config.BankStatementLayout{Name: l.Name, Encoding: l.Encoding, SkipRows: l.SkipRows, SkipLastRows: l.SkipLastRows,
+			Columns: config.StatementColumns(l.Columns), DateFormat: l.DateFormat, ThousandsMark: l.ThousandsMark, DecimalMark: l.DecimalMark,
+			Sign: l.Sign}
 	case d.BankAccount != nil:
 		c.BankAccount = ptr(config.BankAccount(*d.BankAccount))
 	case d.NumberSequence != nil:
@@ -228,6 +233,11 @@ func data(c config.Content) api.ConfigData {
 			v.BankAccounts = append(v.BankAccounts, api.LedgerBankAccount(a))
 		}
 		d.GLPostingProfile = &v
+	case c.BankStatementLayout != nil:
+		l := c.BankStatementLayout
+		d.BankStatementLayout = &api.BankStatementLayout{Name: l.Name, Encoding: l.Encoding, SkipRows: l.SkipRows, SkipLastRows: l.SkipLastRows,
+			Columns: api.StatementColumns(l.Columns), DateFormat: l.DateFormat, ThousandsMark: l.ThousandsMark, DecimalMark: l.DecimalMark,
+			Sign: l.Sign}
 	case c.BankAccount != nil:
 		d.BankAccount = ptr(api.BankAccount(*c.BankAccount))
 	case c.NumberSequence != nil:

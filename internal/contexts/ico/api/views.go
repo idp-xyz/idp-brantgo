@@ -33,7 +33,8 @@ type RegistrationView struct {
 
 // AgreementView is an agreement as internal_agreement.get shows it. Side is what this company does in it. State is
 // signed once a version was signed by both, ended once a company gave notice; InForceVersion is the version in force now,
-// 0 when none is. EndsAt is the earlier of the ends given notice of.
+// 0 when none is, and WaitingVersion the latest while it waits for a signature (0: none), ToSign whether for this
+// company's. EndsAt is the earlier of the ends given notice of.
 type AgreementView struct {
 	AgreementID          string
 	Number               string
@@ -45,6 +46,8 @@ type AgreementView struct {
 	BuyerCompanyID       string
 	ProposedByCompanyID  string
 	InForceVersion       int64
+	WaitingVersion       int64
+	ToSign               bool
 	EndsAt               time.Time
 	UpdatedAt            time.Time
 	Versions             []AgreementVersionView
@@ -117,6 +120,62 @@ type InternalOrderView struct {
 	CancelRequested      *CancelRequestView
 	SellerBinding        *BindingView
 	BuyerBinding         *BindingView
+}
+
+// PlacementQuery asks what an internal order can take of this company's export order OrderID now. With AgreementID its
+// lines are priced by the version of that agreement in force; with InternalOrderID it is asked for the next version of that
+// internal order, under the agreement version it was placed under.
+type PlacementQuery struct {
+	OrderID         string
+	AgreementID     string
+	InternalOrderID string
+}
+
+// PlacementView is what internal_order.place would find of export order OrderID at CheckedAt, for the person who decides
+// what to place. Refusal is why nothing can be placed now; the lines then still say what is open. Without an agreement no
+// line has a price. Currency is that of the internal prices, the agreement's. It reserves nothing: the command reads all of
+// it again and decides.
+type PlacementView struct {
+	OrderID              string
+	OrderRevision        int64
+	OrderStatus          string `enum:"draft,active,cancelled,closed_unfulfilled,closed"`
+	InternalOrderID      string
+	CounterpartCompanyID string
+	AgreementID          string
+	AgreementNumber      string
+	AgreementVersion     int64
+	Currency             string
+	MinorUnits           int
+	Refusal              *Refusal
+	Lines                []PlacementLineView
+	CheckedAt            time.Time
+}
+
+// PlacementLineView is a line of the export order: Quantity is what it sells and HeldElsewhere what other internal orders
+// hold of it. Open is what the internal order can take of it, never below zero: the rest, or of an export order that has
+// ended what the internal order has of it. Delivered is what was delivered of it for the internal order. UnitPrice is the
+// internal price of one unit and how it was found, AmountMinor that of Open. Refusal is why the agreement gives the line no
+// price.
+type PlacementLineView struct {
+	LineID        string
+	SkuID         string
+	SpecRevision  int64
+	UnitID        string
+	Quantity      string
+	HeldElsewhere string
+	Open          string
+	Delivered     string
+	UnitPrice     string
+	AmountMinor   string
+	Derivation    *PriceDerivationView
+	Refusal       *Refusal
+}
+
+// Refusal is what a command would refuse, as a read states it: the code, the member of the command at Path, and why.
+type Refusal struct {
+	Code   string
+	Path   string
+	Reason string
 }
 
 // InternalOrderVersionView is a version: its lines and total, or with Cancels that it cancels the order for Reason.
@@ -198,13 +257,16 @@ type BindingDifferenceView struct {
 }
 
 // SettlementView is the settlement of an internal order as internal_settlement.get shows it. Differences are those of
-// the two latest statements, as of CheckedAt for what is accepted. RowVersion is the internal order's.
+// the two latest statements, as of CheckedAt for what is accepted. RowVersion is the internal order's. The two companies
+// are named, whether they stated anything or not.
 type SettlementView struct {
 	InternalOrderID      string
 	State                string `enum:"awaiting,matched,differing"`
 	RowVersion           int64
 	CounterpartCompanyID string
 	Side                 string `enum:"sells,buys"`
+	SellerCompanyID      string
+	BuyerCompanyID       string
 	Currency             string
 	MinorUnits           int
 	Seller               *StatementView
@@ -286,7 +348,9 @@ type MessageView struct {
 // Revenue is what the buyer sold outside less credits; each company's costs are what it paid outside the group. The
 // internal sale and the internal purchase, in InternalCurrency, are one amount and cancel. Held is the internal price of
 // the goods sold inside and not yet outside: on a sales statement of the seller, on none of the buyer to its customer.
-// UnrealisedProfitMinor is the internal price less the seller's cost of those goods. A figure that is not known is
+// UnrealisedProfitMinor is the internal price less the seller's cost of those goods. Side is what this company does in the
+// internal order, CounterpartCompanyID the other company and ExternalOrderID the buyer's external order; of
+// group_margin.order they are absent where its internal orders are with several companies. A figure that is not known is
 // absent, never zero, and Open names each reason why there is no margin. Exchange differences are listed beside it as
 // each company's result has them, absent while they are not known; no result counts export tax refunds. It rests on each
 // company's latest statement.
@@ -295,6 +359,9 @@ type MessageView struct {
 type GroupMarginView struct {
 	InternalOrderID         string // of group_margin.get
 	OrderID                 string // of group_margin.order
+	CounterpartCompanyID    string
+	Side                    string `enum:"sells,buys"`
+	ExternalOrderID         string
 	Currency                string
 	MinorUnits              int
 	RevenueMinor            string

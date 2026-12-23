@@ -280,8 +280,7 @@ func (s Service) AllocateTaxEvidence(ctx context.Context, cmd api.AllocateTaxEvi
 	for _, a := range cmd.Allocations {
 		ids = append(ids, a.AllocationID)
 	}
-	return s.runTaxCase(ctx, action.Command{Name: api.CommandAllocateTaxEvidence, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ExportLotID},
-		cmd, cmd.Validate(), h, ids, nil)
+	return s.runTaxCase(ctx, action.Command{Name: api.CommandAllocateTaxEvidence, IdempotencyKey: cmd.IdempotencyKey}, cmd, cmd.Validate(), h, ids, nil)
 }
 
 // tax_refund_case.record_result (human only; tax specialist). Before CNX's transaction: the

@@ -617,7 +617,7 @@ type OutgoingMailPage struct {
 type OutgoingAttachment struct {
 	FileID    string
 	FileName  string
-	MimeType  string `enum:"text/plain,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"`
+	MimeType  string `enum:"text/plain,text/csv,application/xml,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"`
 	SHA256    string
 	SizeBytes int64
 }

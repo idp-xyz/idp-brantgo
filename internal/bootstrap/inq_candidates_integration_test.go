@@ -95,6 +95,7 @@ func candidateSetup(t *testing.T) candidateWorld {
 // ran and the refusals.
 func (cw candidateWorld) draftByAgent(t *testing.T) ([]gateway.Call, []string) {
 	layer, _ := aiLayer(t, cw.c)
+	agentTask(t, cw.c, cw.clerk, "task.b4", cw.agentRef.ID)
 	if _, err := layer.GrantDelegation(cw.clerk, policy.GrantDelegation{IdempotencyKey: cw.key(), DelegationID: "del.b4", AgentID: cw.agentRef.ID,
 		TaskID: "task.b4", Capabilities: []string{evdapi.CommandRegisterSource, inqapi.CommandSaveRfq}, Autonomy: "draft",
 		ExpiresAt: time.Now().Add(24 * time.Hour)}); err != nil {
@@ -102,7 +103,7 @@ func (cw candidateWorld) draftByAgent(t *testing.T) ([]gateway.Call, []string) {
 	}
 	d, err := layer.GetDelegation(cw.agent, "del.b4")
 	cw.must(err)
-	tools, err := layer.Gateway.Tools(cw.agent, d)
+	tools, err := layer.Gateway.Tools(cw.agent, d.Delegation)
 	cw.must(err)
 	m := model.NewScripted("scripted-b4-v1",
 		model.Step{Reply: model.Message{ToolCalls: []model.ToolCall{

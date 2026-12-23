@@ -121,11 +121,46 @@ func (s Source) Known() bool {
 	return s.Kind == SourceEVD || s.Kind == SourceFile || s.Kind == SourceRFQ
 }
 
-// Budget limits a task's model calls, retries and cost.
+// Budget limits a task's model calls, retries and cost: totals over the whole task. Its cost cap is
+// optional.
 type Budget struct {
 	MaxModelCalls int
 	MaxRetries    int
 	MaxCost       *kernel.Money
+}
+
+// raisedTo checks that to raises b: no limit lower than b's, one of them higher, and the cost cap in
+// b's currency. A budget without a cap is not given one, which would lower it, and one with a cap is
+// not left without: the caller states the new cap.
+func (b Budget) raisedTo(to Budget) error {
+	bad := func(path, reason string) error { return kernel.Reject(kernel.CodeInvalidKnownValue, path, reason) }
+	higher := to.MaxModelCalls > b.MaxModelCalls || to.MaxRetries > b.MaxRetries
+	switch {
+	case to.MaxModelCalls < b.MaxModelCalls:
+		return bad("/args/budget/max_model_calls", "The task's budget already allows more model calls; state the new total")
+	case to.MaxRetries < b.MaxRetries:
+		return bad("/args/budget/max_retries", "The task's budget already allows more retries; state the new total")
+	case b.MaxCost == nil && to.MaxCost != nil:
+		return bad("/args/budget/max_cost", "The task's budget has no cost cap, and a cap would lower it")
+	case b.MaxCost != nil && to.MaxCost == nil:
+		return bad("/args/budget/max_cost", "The task's budget has a cost cap; state the new one, at least as high")
+	case b.MaxCost != nil:
+		if to.MaxCost.Currency() != b.MaxCost.Currency() {
+			return bad("/args/budget/max_cost/currency", "The task's cost cap is in another currency")
+		}
+		c, err := to.MaxCost.Cmp(*b.MaxCost)
+		if err != nil {
+			return err
+		}
+		if c < 0 {
+			return bad("/args/budget/max_cost/amount", "The task's budget already allows a higher cost; state the new total")
+		}
+		higher = higher || c > 0
+	}
+	if !higher {
+		return bad("/args/budget", "No limit is higher than the task's present budget")
+	}
+	return nil
 }
 
 // Bundle is the ExecutionBundle a task runs with.
@@ -244,6 +279,9 @@ type Change struct {
 	// Arrival is what a task.resume named as arrived (S4 G3): kept on the history row as given, so
 	// whoever continues the task finds it; nil for every other command and for a resume without one.
 	Arrival *Ref
+	// Budget is the budget the change gave the task: task.raise_budget's new totals, or the runner's
+	// default a task.pause stated for a task without one; nil when the change left it as it was.
+	Budget *Budget
 }
 
 // CreateRequest is a validated task.create.
@@ -550,13 +588,22 @@ type PauseRequest struct {
 	Reason          string
 	Responsible     string // empty: the owner
 	ResumeCondition string
+	Budget          *Budget // the budget the runner ran the task under; only for a task without one
 }
 
 // Pause pauses the task (task.pause; human or system), recording the cause, the reason, who acts
-// and the resume condition, and the state it was paused in.
+// and the resume condition, and the state it was paused in. The runner of an AI task that names no
+// budget states the one it ran it under, which is the task's from then on; nobody else states one,
+// and a task that has a budget keeps it (RaiseBudget raises it).
 func (t *Task) Pause(r PauseRequest, act Act) (Change, error) {
 	if err := t.admit(CmdPause, Paused, act); err != nil {
 		return Change{}, err
+	}
+	switch {
+	case r.Budget != nil && act.By.Kind != kernel.ActorSystem:
+		return Change{}, kernel.Reject(kernel.CodePermissionDenied, "/args/budget", "The agent's runner states the budget it ran the task under")
+	case r.Budget != nil && t.Budget != nil:
+		return Change{}, kernel.Reject(kernel.CodeInvalidState, "/args/budget", "The task has a budget; task.raise_budget raises it")
 	}
 	who := r.Responsible
 	if who == "" {
@@ -564,7 +611,35 @@ func (t *Task) Pause(r PauseRequest, act Act) (Change, error) {
 	}
 	t.PausedFrom = t.State
 	t.PauseCond = &PauseCondition{Cause: r.Cause, Reason: r.Reason, Responsible: who, ResumeCondition: r.ResumeCondition, Since: kernel.Instant(act.At)}
-	return t.move(CmdPause, Paused, act, r.Reason, ""), nil
+	ch := t.move(CmdPause, Paused, act, r.Reason, "")
+	if r.Budget != nil {
+		b := *r.Budget
+		t.Budget, ch.Budget = &b, &b
+	}
+	return ch, nil
+}
+
+// RaiseBudget gives the task the higher budget to, the new totals (task.raise_budget; people only,
+// whom the application names: the owner, or who may take the task over). An open task takes it in
+// any state but stopping, whose execution is being ended; the state stays as it is, so a paused task
+// waits for its task.resume. A task that has no budget — none was named, and its runner has not paused
+// it yet — has none to raise.
+func (t *Task) RaiseBudget(to Budget, reason string, act Act) (Change, error) {
+	switch {
+	case act.By.Kind != kernel.ActorHuman:
+		return Change{}, kernel.Reject(kernel.CodePermissionDenied, "/", "Only a person raises a task's budget")
+	case t.State.Terminal() || t.State == Stopping:
+		return Change{}, invalidState("The budget of a task that is stopping or has ended is not raised")
+	case t.Budget == nil:
+		return Change{}, invalidState("The task has no budget yet: it runs under its runner's default, which the task shows once the runner paused it")
+	}
+	if err := t.Budget.raisedTo(to); err != nil {
+		return Change{}, err
+	}
+	t.Budget = &to
+	ch := t.move(CmdRaiseBudget, t.State, act, reason, "")
+	ch.Budget = &to
+	return ch, nil
 }
 
 // recordEpoch records the control epoch TRD returned for a control change of the task's root. TRD

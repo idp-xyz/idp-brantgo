@@ -179,6 +179,16 @@ func Rules() []authorization.Rule {
 		{Command: api.CommandGetLetterOfCredit, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandListPresentations, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetPresentation, Permission: api.PermissionRead, ActorKinds: anyActor},
+		// Bank statements (bankstatements.go, S8-03): humanOnlyCommands of treasury.
+		authorization.HumanOnly(api.CommandImportBankStatement, api.CommandImportBankStatement),
+		authorization.HumanOnly(api.CommandMatchBankLine, api.CommandMatchBankLine),
+		authorization.HumanOnly(api.CommandSetAsideBankLine, api.CommandSetAsideBankLine),
+		authorization.HumanOnly(api.CommandReopenBankLine, api.CommandReopenBankLine),
+		authorization.HumanOnly(api.CommandDiscardBankStatement, api.CommandDiscardBankStatement),
+		{Command: api.CommandListBankStatements, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandGetBankStatement, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandListBankLines, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandGetBankReconciliation, Permission: api.PermissionRead, ActorKinds: anyActor},
 	}
 }
 
@@ -202,6 +212,8 @@ type Upstream struct {
 	// records, credit notes, charges and payable adjustments, issued in the preparation of the command that takes
 	// each. Required.
 	Numbers Numbers
+	// Workbooks reads the workbooks bank statements come in (S8-03, bankstatements.go); optional: nil refuses a workbook.
+	Workbooks Workbooks
 }
 
 // Complete reports whether every upstream is wired.
@@ -248,8 +260,10 @@ func Visible(ctx context.Context, exec bentopg.Executor, d authorization.Decisio
 	case api.CommandRequestPayableAdjustment, api.CommandConfirmPayableAdjustment:
 		a, err := postgres.LoadAdjustment(ctx, exec, scope(ctx), id)
 		return err == nil && a != nil && d.Sees(a.OwnerActor, a.OwnerTeam), err
-	case api.CommandPrepareGLExport, api.CommandDiscardGLExport, api.CommandReleaseGLExport, api.CommandRecordGLPosted:
-		return d.DataScope == authorization.DataScopeCompany, nil // a batch is the whole company's
+	case api.CommandPrepareGLExport, api.CommandDiscardGLExport, api.CommandReleaseGLExport, api.CommandRecordGLPosted,
+		api.CommandImportBankStatement, api.CommandMatchBankLine, api.CommandSetAsideBankLine, api.CommandReopenBankLine,
+		api.CommandDiscardBankStatement:
+		return d.DataScope == authorization.DataScopeCompany, nil // a batch and a bank statement are the whole company's
 	case api.CommandRecordInsurancePolicy, api.CommandEndInsurancePolicy, api.CommandRecordBuyerLimit, api.CommandEndBuyerLimit:
 		return true, nil // policies and buyer limits are shown to the whole company
 	case api.CommandOpenDeclaration, api.CommandRecordDeclaration, api.CommandCorrectDeclaration, api.CommandDismissDeclaration:
@@ -540,6 +554,21 @@ func request(cmd api.Command) (name, key string, args any) {
 	case api.CancelPresentation:
 		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
 		return api.CommandCancelPresentation, key, c
+	case api.ImportBankStatement:
+		key, c.IdempotencyKey = c.IdempotencyKey, ""
+		return api.CommandImportBankStatement, key, c
+	case api.MatchBankLine:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandMatchBankLine, key, c
+	case api.SetAsideBankLine:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandSetAsideBankLine, key, c
+	case api.ReopenBankLine:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandReopenBankLine, key, c
+	case api.DiscardBankStatement:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandDiscardBankStatement, key, c
 	}
 	return "", "", nil
 }

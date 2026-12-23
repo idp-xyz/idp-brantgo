@@ -32,8 +32,6 @@ func (s Service) VerifyServiceRole(ctx context.Context, cmd api.VerifyServiceRol
 			Destination: cmd.Destination, Validity: kernel.ValidityInterval{From: kernel.Instant(from), Until: kernel.Instant(until)},
 			EvidenceIDs: cmd.EvidenceIDs}
 	}
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
 	h := &partyCommand{s: s, id: cmd.PartyID, evidence: cmd.EvidenceIDs}
 	h.apply = func(h *partyCommand, ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 		if err := lifecycle.Check(h.record(), h.visible(d), cmd.ExpectedVersion, lifecycle.Confirmed); err != nil {
@@ -71,8 +69,7 @@ func (s Service) VerifyServiceRole(ctx context.Context, cmd api.VerifyServiceRol
 		out.Status = api.StatusVerified
 		return out, err
 	}
-	return s.run(ctx, action.Command{Name: api.CommandVerifyServiceRole, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.PartyID},
-		args, validation, &preparedParty{h})
+	return s.run(ctx, cmd, cmd.PartyID, "", validation, &preparedParty{h})
 }
 
 // profileCommand locks a trading profile root FOR UPDATE and applies one command. The party and
@@ -183,15 +180,7 @@ func (h *profileCommand) outcome(rev *profile.Revision, events ...action.Event) 
 // SaveTradingProfile saves the whole working revision of a party's trading profile (Python
 // foundation.save kind=party_profile).
 func (s Service) SaveTradingProfile(ctx context.Context, cmd api.SaveTradingProfile) (api.Receipt, error) {
-	contacts := make([]profile.ContactRef, len(cmd.ContactRefs))
-	for i, c := range cmd.ContactRefs {
-		contacts[i] = profile.ContactRef{ContactID: c.ContactID, RowVersion: c.RowVersion}
-	}
-	content := profile.Content{PartyRevision: cmd.PartyRevision, Contacts: contacts,
-		PaymentTerms:    profile.TermsRef{Kind: cmd.PaymentTerms.Kind, ConfigID: cmd.PaymentTerms.ConfigID, Revision: cmd.PaymentTerms.Revision},
-		TradeTerms:      profile.TermsRef{Kind: cmd.TradeTerms.Kind, ConfigID: cmd.TradeTerms.ConfigID, Revision: cmd.TradeTerms.Revision},
-		Owner:           profile.Owner{ActorID: cmd.Owner.ActorID, TeamID: cmd.Owner.TeamID},
-		PermittedPayers: slices.Clone(cmd.PermittedPayers)}
+	content := profileContent(cmd)
 	h := &profileCommand{s: s, partyID: cmd.PartyID}
 	var terms map[polapi.ConfigRef]polapi.ResolvedConfig
 	h.prepare = func(ctx context.Context) (err error) {
@@ -231,14 +220,20 @@ func (s Service) SaveTradingProfile(ctx context.Context, cmd api.SaveTradingProf
 		}
 		return h.outcome(rev), err
 	}
-	// The request hash is over the canonical content; without permitted payers it is the hash of
-	// the same request before they existed (S5R-D21).
-	return s.run(ctx, action.Command{Name: api.CommandSaveTradingProfile, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.PartyID},
-		struct {
-			ID      string
-			Content profile.Content
-		}{cmd.PartyID, content.Canonical()},
-		cmd.Validate(), h)
+	return s.run(ctx, cmd, cmd.PartyID, "", cmd.Validate(), h)
+}
+
+// profileContent is the content a trading_profile.save_draft states, in the domain's terms.
+func profileContent(cmd api.SaveTradingProfile) profile.Content {
+	contacts := make([]profile.ContactRef, len(cmd.ContactRefs))
+	for i, c := range cmd.ContactRefs {
+		contacts[i] = profile.ContactRef{ContactID: c.ContactID, RowVersion: c.RowVersion}
+	}
+	return profile.Content{PartyRevision: cmd.PartyRevision, Contacts: contacts,
+		PaymentTerms:    profile.TermsRef{Kind: cmd.PaymentTerms.Kind, ConfigID: cmd.PaymentTerms.ConfigID, Revision: cmd.PaymentTerms.Revision},
+		TradeTerms:      profile.TermsRef{Kind: cmd.TradeTerms.Kind, ConfigID: cmd.TradeTerms.ConfigID, Revision: cmd.TradeTerms.Revision},
+		Owner:           profile.Owner{ActorID: cmd.Owner.ActorID, TeamID: cmd.Owner.TeamID},
+		PermittedPayers: slices.Clone(cmd.PermittedPayers)}
 }
 
 // PublishTradingProfile makes the working revision of a party's trading profile active and
@@ -323,13 +318,7 @@ func (s Service) PublishTradingProfile(ctx context.Context, cmd api.PublishTradi
 		return h.outcome(active, action.Event{Type: api.EventTradingProfilePublished, AggregateType: "TradingProfile",
 			AggregateID: cmd.PartyID, AggregateVersion: h.root.Version, Fields: fields}), err
 	}
-	return s.run(ctx, action.Command{Name: api.CommandPublishTradingProfile, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.PartyID,
-		Reason: cmd.Reason}, struct {
-		ID       string
-		Revision int64
-		Evidence []string
-		Reason   string
-	}{cmd.PartyID, cmd.Revision, cmd.EvidenceIDs, cmd.Reason}, cmd.Validate(), h)
+	return s.run(ctx, cmd, cmd.PartyID, cmd.Reason, cmd.Validate(), h)
 }
 
 // GetTradingProfile returns a party's trading profile and all its revisions, audited.

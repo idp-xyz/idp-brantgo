@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"slices"
 	"strconv"
 	"time"
 )
@@ -25,7 +26,7 @@ type AuditEntry struct {
 var AuditOutcomes = []string{"succeeded", "replayed", "rejected", "read"}
 
 // AuditQuery asks for a page of a context's audit trail, most recently recorded first. ActorID, ObjectID, Command
-// and CorrelationID keep the entries that name exactly this one, Outcome those of one of AuditOutcomes; From
+// and CorrelationID keep the entries that name exactly this one, Outcomes those of any of these AuditOutcomes; From
 // (included) and Until (excluded) bound when the entry was recorded (UTC timestamps). A member that is empty keeps
 // every entry. After is the Next of the previous page, empty for the first. Limit is 0 (DefaultListPage) to
 // MaxListPage.
@@ -33,7 +34,7 @@ type AuditQuery struct {
 	ActorID       string
 	ObjectID      string
 	Command       string
-	Outcome       string
+	Outcomes      []string
 	CorrelationID string
 	From          string
 	Until         string
@@ -44,9 +45,13 @@ type AuditQuery struct {
 // Validate checks the closed contract.
 func (q AuditQuery) Validate() error {
 	if err := CheckList(q.After, q.Limit, Filter(q.ActorID, "/actor_id", ValidIdentifier), Filter(q.ObjectID, "/object_id", ValidIdentifier),
-		Filter(q.Command, "/command", ValidIdentifier), Filter(q.Outcome, "/outcome", OneOf(AuditOutcomes...)),
-		Filter(q.CorrelationID, "/correlation_id", ValidIdentifier)); err != nil {
+		Filter(q.Command, "/command", ValidIdentifier), Filter(q.CorrelationID, "/correlation_id", ValidIdentifier)); err != nil {
 		return err
+	}
+	for i, o := range q.Outcomes {
+		if !slices.Contains(AuditOutcomes, o) || slices.Contains(q.Outcomes[:i], o) {
+			return Reject(CodeSchemaInvalid, "/outcome", "")
+		}
 	}
 	if _, _, ok := q.position(); !ok {
 		return Reject(CodeSchemaInvalid, "/after", "")

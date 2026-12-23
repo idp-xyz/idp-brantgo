@@ -1,0 +1,42 @@
+# brant-api. The targets are the release specification's: P95 of reads 500 ms and of commands 800 ms.
+groups:
+  - name: brant-api
+    rules:
+      - alert: BrantAPIDown
+        expr: (count(up{job="brant-api"} == 1) or vector(0)) < 1
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: No API process answers. Nobody can work.}
+      - alert: BrantAPIInstances
+        expr: (count(up{job="brant-api"} == 1) or vector(0)) < 2
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: Fewer than two API processes run. The next failure stops the work.}
+      - alert: BrantAPINotReady # the database does not answer or the identity provider's keys were never read
+        expr: sum by (instance) (rate(brant_http_requests_total{route="/readyz",status="5xx"}[2m])) > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "The API process {{ $labels.instance }} cannot work."}
+      - alert: BrantAPIErrors
+        expr: sum(rate(brant_http_requests_total{route=~"/api/.*",status="5xx"}[5m]))
+              / sum(rate(brant_http_requests_total{route=~"/api/.*"}[5m])) > 0.01
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $value | humanizePercentage }} of the requests failed in the system."}
+      - alert: BrantAPIReadLatencyP95 # fewer than 95 % within 500 ms
+        expr: sum(rate(brant_http_request_duration_seconds_bucket{route=~"/api/.*",route!~".*/commands/.*",le="0.5"}[5m]))
+              / sum(rate(brant_http_request_duration_seconds_count{route=~"/api/.*",route!~".*/commands/.*"}[5m])) < 0.95
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Only {{ $value | humanizePercentage }} of the reads are answered within 500 ms."}
+      - alert: BrantAPICommandLatencyP95 # fewer than 95 % within 800 ms
+        expr: sum(rate(brant_http_request_duration_seconds_bucket{route=~".*/commands/.*",le="0.8"}[5m]))
+              / sum(rate(brant_http_request_duration_seconds_count{route=~".*/commands/.*"}[5m])) < 0.95
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Only {{ $value | humanizePercentage }} of the commands are answered within 800 ms."}
+      - alert: BrantAPIWaitsForConnections # raise pool_max_conns or start another API process
+        expr: sum by (instance) (rate(brant_db_pool_wait_seconds_total{job="brant-api"}[5m])) > 1
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "In {{ $labels.instance }} more than one request at a time waits for a database connection."}

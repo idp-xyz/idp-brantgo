@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"go.idp.xyz/idp-brant/internal/ai/approvalgrant"
+	"go.idp.xyz/idp-brant/internal/ai/executionevidence"
 	"go.idp.xyz/idp-brant/internal/ai/policy"
 	"go.idp.xyz/idp-brant/internal/ai/proposal"
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
@@ -142,12 +143,17 @@ func (s *server) workbenchRoutes(mux routeMux) {
 		}, c.AI.ListProposals))
 		mux.Handle("GET "+aiAgents, one(s, aiAgents, c.AI.Agents))
 		mux.Handle("GET "+aiBudgets, s.authenticated(s.taskBudgets))
+		mux.Handle("GET "+aiCapabilities, one(s, aiCapabilities, c.AI.Capabilities))
+		mux.Handle("GET "+aiServed, listOf(s, aiServed, func(p map[string]string, limit int) executionevidence.ServedQuery {
+			return executionevidence.ServedQuery{Newest: p["newest"] != "", After: p["after"], Limit: limit}
+		}, c.AI.ServedBundles))
 	}
 
 	if c.Accounts != nil {
 		mux.Handle("GET "+authAccounts, listOf(s, authAccounts, func(p map[string]string, limit int) accounts.Query {
 			return accounts.Query{Kind: p["kind"], Active: p["active"], Role: p["role"], Search: p["q"], After: p["after"], Limit: limit}
 		}, c.Accounts.Accounts))
+		mux.Handle("GET "+authAccounts+"/{id}", s.authenticated(read(s, c.Accounts.Account, okView[accounts.Account])))
 		mux.Handle("GET "+authRoles, one(s, authRoles, c.Accounts.Roles))
 	}
 
@@ -208,9 +214,15 @@ var workbenchReads = []readRoute{
 	{aiAgents, "ai.agent.list", "ai",
 		"The active AI accounts of the company in the order of their IDs: those a delegation can name as agent_id. What each may do is in GET /auth/accounts", nil, false},
 	{aiBudgets, "ai.task_budget.list", "ai",
-		"What each of up to 50 tasks has used of its budget, for the tasks the caller sees in TSK, in the order of their IDs: the limits and whether the task or the runner set them, the model calls, tool calls, retries and calls of unknown outcome so far, and the cost as settled (known), assumed (the reservations of the calls of unknown outcome), open (the reservations of calls not settled) and their total, which counts against max_cost (absent when the budget caps no cost); a task the caller does not see, or that made no call yet, is absent (?task_id=, repeated)", nil, false},
+		"What each of up to 50 tasks has used of its budget, for the tasks the caller sees in TSK, in the order of their IDs: the limits and whether the task or the runner set them, the model calls, tool calls, retries, calls of unknown outcome and calls a person corrected (ai.model_call.correct) so far, and the cost as settled (known, or stated by a correction), assumed (the reservations of the calls of unknown outcome that nobody corrected), open (the reservations of calls not settled) and their total, which counts against max_cost (absent when the budget caps no cost); a task the caller does not see, or that made no call yet, is absent (?task_id=, repeated)", nil, false},
+	{aiCapabilities, "ai.capability.list", "ai",
+		"What an AI agent can be let do in the company, one plain sentence each: command is what ai.delegation.grant takes among its capabilities and ai.approval_grant.issue as its command; side_effect is the least autonomy a delegation of it needs (read changes nothing, draft and submit write); needs_approval_grant says that a person approves every single request of it besides; permission is what the person who delegates it must hold. Without plugin_id it is for the tasks of a bundle that names no plugin; with it for those of a bundle of that industry plugin, listed only while the company has the plugin active (or draining): a command both offer is there twice", nil, false},
+	{aiServed, "ai.execution_bundle.list", "ai",
+		"A page of the bundles the agent runners served the company with, the one first served last on top: bundle_id and sha256 are what task.create takes as the execution_bundle of an AI task of this agent_id, model is the model the bundle names and plugins are its industry plugins (absent for the platform's own task profile). A runner says which bundles it serves when it starts and every minute it runs: first_served_at and last_served_at are when it did so first and last, so one last served minutes ago is of a runner that stopped or that serves another bundle now. newest marks, of an agent's bundles of one bundle_id, the one served last, the one a new task names, and ?newest=true keeps only these. The bundle's whole content is in GET /ai/execution_bundles/{id}/{sha256} (?newest=true, ?after=, ?limit=)", nil, false},
 	{authAccounts, "auth.account.list", "auth",
 		"A page of the company's accounts, people, AI agents and system actors, most recently changed first, for a person who holds auth.read: what its colleagues call it, whether it is active (an inactive account allows nothing, whatever roles and permissions it still states), its data scope and team, the roles it holds now and since when, and its permissions, which its commands are checked against; a template a release of the product changed reaches an account when its roles are assigned again. role keeps the accounts that hold the role of this code now, q those whose ID or name contains the text. Who lacks auth.read reads its own permissions (GET /auth/permissions) (?kind=, ?active=, ?role=, ?q=, ?after=, ?limit=)", nil, false},
+	{authAccounts + "/{id}", "auth.account.get", "auth",
+		"One account of the company by the ID of its actor, as GET /auth/accounts lists it, with its roles and permissions, for a person who holds auth.read", []string{"id"}, false},
 	{authRoles, "auth.role.list", "auth",
 		"The roles an account of the company can hold, for a person who holds auth.read: the product's role templates with their duties and permissions, the company's own roles with the templates each merges and the permissions these give together, and the pairs of templates no role and no account may hold together, with the rule", nil, false},
 	{msgDeadLetters, "msg.dead_letter.list", "msg",

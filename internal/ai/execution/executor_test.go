@@ -444,9 +444,9 @@ func TestRunnerActorAndBundleCheck(t *testing.T) {
 	if !kernel.ValidIdentifier(RunnerActor) {
 		t.Fatal(RunnerActor)
 	}
-	// The stop barrier: task.finish_stop, the reads of every context a task step writes, TRD's
-	// enter_manual and handoff; never a human-only command.
-	for _, p := range []string{tskapi.CommandFinishStop, "evd.read", "inq.read", "sup.read", "cst.read", "trd.read",
+	// A new task's start: task.scope. The stop barrier: task.finish_stop, the reads of every context a
+	// task step writes, TRD's enter_manual and handoff; never a human-only command.
+	for _, p := range []string{tskapi.CommandScope, tskapi.CommandFinishStop, "evd.read", "inq.read", "sup.read", "cst.read", "trd.read",
 		trdapi.CommandEnterManualControl, trdapi.CommandHandoffControl, trdapi.CommandBindControl, tskapi.CommandVerifyGoal} {
 		if !slices.Contains(RunnerPermissions, p) {
 			t.Errorf("the runner lacks %s", p)

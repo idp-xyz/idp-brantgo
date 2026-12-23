@@ -47,11 +47,14 @@ var anyActor = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI, kernel.Acto
 // Rules is TSK's authorization policy. Each command's permission is its name (role templates
 // V0.1); its rule admits the actor kinds of its SM-TSK-TASK transitions (task.create: human or
 // system), and the domain checks the kind of the transition it takes. The tactical model's
-// humanOnlyCommands name task.take_control, task.release, task.handoff, task.cancel and task.fail:
+// humanOnlyCommands name task.take_control, task.release, task.handoff, task.cancel, task.fail and
+// task.raise_budget:
 // authorization.HumanOnly. No command of a task's lifecycle admits an AI actor (AI-INV-004); the
 // commands of ActionExecution, which record and reconcile a task step's side effect, admit its
-// executor, human or the task's AI agent (actionRules). Reads need tsk.read — the claim of a task
-// step is issued to humans and AI actors only —, the audit trail tsk.audit.
+// executor, human or the task's AI agent (actionRules). task.raise_budget, human only too, is for the
+// task's owner as well as for who holds its permission, so its rule asks for tsk.read and its handler
+// for the rest (RaiseBudget). Reads need tsk.read — the claim of a task step is issued to humans and
+// AI actors only —, the audit trail tsk.audit.
 func Rules() []authorization.Rule {
 	var rules []authorization.Rule
 	for _, c := range task.Commands() {
@@ -63,6 +66,7 @@ func Rules() []authorization.Rule {
 		rules = append(rules, authorization.Rule{Command: string(c), Permission: string(c), ActorKinds: kinds})
 	}
 	return append(append(rules,
+		authorization.HumanOnly(api.CommandRaiseBudget, api.PermissionRead),
 		authorization.Rule{Command: api.CommandGetTask, Permission: api.PermissionRead, ActorKinds: anyActor},
 		authorization.Rule{Command: api.CommandListTasks, Permission: api.PermissionRead, ActorKinds: anyActor},
 		authorization.Rule{Command: api.CommandClaim, Permission: api.PermissionRead, ActorKinds: []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI}},
@@ -274,6 +278,9 @@ func request(cmd api.Command) (name, key string, args any) {
 	case api.ReleaseObject:
 		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
 		return api.CommandRelease, key, c
+	case api.RaiseBudget:
+		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
+		return api.CommandRaiseBudget, key, c
 	}
 	return actionRequest(cmd)
 }

@@ -167,6 +167,69 @@ func TestItemMatrixAndSampleGuard(t *testing.T) {
 	}
 }
 
+// NB-09: a style states the lowest colour fastness grade it accepts, or none. The draft is replaced
+// whole, the read shows the grade and leaves it out when there is none, the content hash covers it,
+// and confirming keeps it: the table refuses a grade that changes with the confirmation, and one the
+// grey scale does not have.
+func TestAStyleStatesTheColourFastnessItAccepts(t *testing.T) {
+	w := newWorld(t)
+	editor := w.companyHuman("company.A", "editor")
+	w.source(editor, "src.1", "text")
+	w.sku(editor, "sku.red.s", true, "src.1")
+	version := int64(0)
+	hashes := map[string]string{}
+	save := func(grade string) {
+		t.Helper()
+		cmd := styleTech("RED", "S", "sku.red.s")
+		cmd.IdempotencyKey, cmd.ItemID, cmd.ExpectedVersion, cmd.ColorFastnessGradeMin = w.key(), "item.1", version, grade
+		r, err := w.c.CAT.SaveItem(editor, cmd)
+		w.must(err)
+		version = r.RowVersion
+		v, err := w.c.CAT.GetItem(editor, "item.1")
+		w.must(err)
+		if got := v.Revisions[len(v.Revisions)-1]; got.Status != catapi.StatusDraft || got.ColorFastnessGradeMin != grade {
+			t.Fatalf("saved %q, the draft reads %+v", grade, got)
+		}
+		hashes[grade] = v.Revisions[len(v.Revisions)-1].ContentHash
+		if null := w.count("company.A", "brant_cat.item_revision WHERE item_id = 'item.1' AND status = 'draft' AND color_fastness_grade_min IS NULL"); (null == 1) != (grade == "") {
+			t.Fatalf("saved %q, %d drafts store none", grade, null)
+		}
+	}
+	for _, grade := range catapi.ColorFastnessGrades() {
+		save(grade)
+	}
+	save("")
+	if len(hashes) != 10 {
+		t.Fatalf("hashes %v", hashes)
+	}
+	distinct := map[string]bool{}
+	for _, h := range hashes {
+		distinct[h] = true
+	}
+	if len(distinct) != 10 {
+		t.Fatalf("the content hash does not cover the grade: %v", hashes)
+	}
+	save("4")
+	const confirm = `UPDATE brant_cat.item_revision SET status = 'confirmed', confirmed_by_kind = 'human', confirmed_by_id = 'x', confirm_epoch = 1,
+		confirmed_at = now(), evidence_ids = '{src.1}', color_fastness_grade_min = %s WHERE item_id = 'item.1' AND status = 'draft'`
+	for _, grade := range []string{"'5'", "NULL"} {
+		if err := w.exec("company.A", strings.Replace(confirm, "%s", grade, 1)); err == nil || !strings.Contains(err.Error(), "not a revision transition") {
+			t.Errorf("a confirmation that states %s: %v", grade, err)
+		}
+	}
+	if err := w.exec("company.A", `UPDATE brant_cat.item_revision SET color_fastness_grade_min = '4.5' WHERE item_id = 'item.1' AND status = 'draft'`); sqlCode(err) != "23514" {
+		t.Errorf("a grade off the scale: %v", err)
+	}
+	_, err := w.c.CAT.ConfirmItem(editor, catapi.ConfirmItem{IdempotencyKey: w.key(), ItemID: "item.1", ExpectedVersion: version, Revision: 1,
+		EvidenceIDs: []string{"src.1"}})
+	w.must(err)
+	v, err := w.c.CAT.GetItem(editor, "item.1")
+	w.must(err)
+	if r := v.Revisions[0]; len(v.Revisions) != 1 || r.Status != catapi.StatusConfirmed || r.ColorFastnessGradeMin != "4" || r.ContentHash != hashes["4"] {
+		t.Fatalf("confirmed %+v", v.Revisions)
+	}
+}
+
 // S7-03 changed what this test states (APP-D01, S7-02 review finding "sample_stage is opt-in per
 // line"): the company policy decides the stage every line of an apparel quote needs, pp_sample when
 // the company published none, and a line can only ask for more. Before, a line that named no stage

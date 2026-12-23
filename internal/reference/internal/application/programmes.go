@@ -3,7 +3,6 @@ package application
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"time"
 
@@ -22,35 +21,26 @@ const CommandGetProgrammeList = "country_programme_list.get"
 // ImportCountryProgrammes imports one version of a country programme list and makes it the list's
 // current version. Its programmes never change afterwards.
 func (s Service) ImportCountryProgrammes(ctx context.Context, cmd api.ImportCountryProgrammes) (api.Receipt, error) {
-	objectID := api.ObjectID(cmd.ListCode, cmd.Version)
-	if !kernel.ValidIdentifier(objectID) {
-		objectID = ""
+	validation := cmd.Validate()
+	h := &importProgrammes{s: s, cmd: cmd}
+	if validation == nil {
+		h.programmes = canonicalProgrammes(cmd.Programmes)
 	}
-	if err := cmd.Validate(); err != nil {
-		if rej, ok := kernel.AsRejection(err); ok {
-			if auditErr := s.Ledger.AuditRejected(ctx, api.CommandImportCountryProgrammes, objectID, rej.Code); auditErr != nil {
-				return api.Receipt{}, errors.Join(err, auditErr)
-			}
-		}
-		return api.Receipt{}, err
-	}
-	// The request hash covers the canonical content: programmes by ID with sorted countries, so
-	// the same list sent in another order is the same request.
-	args := cmd
-	args.IdempotencyKey = ""
+	return s.run(ctx, cmd, api.ObjectID(cmd.ListCode, cmd.Version), validation, h)
+}
+
+// canonicalImport is cmd as its request hash covers it: without its key and in canonical form,
+// programmes by ID with sorted countries, so the same list sent in another order is the same
+// request.
+func canonicalImport(cmd api.ImportCountryProgrammes) api.ImportCountryProgrammes {
+	cmd.IdempotencyKey = ""
 	list := canonicalProgrammes(cmd.Programmes)
-	args.Programmes = make([]api.CountryProgramme, len(list))
+	cmd.Programmes = make([]api.CountryProgramme, len(list))
 	for i, p := range list {
-		args.Programmes[i] = api.CountryProgramme{ProgrammeID: p.ID, Name: p.Name, Measure: p.Measure, Countries: p.Countries, Scope: p.Scope,
+		cmd.Programmes[i] = api.CountryProgramme{ProgrammeID: p.ID, Name: p.Name, Measure: p.Measure, Countries: p.Countries, Scope: p.Scope,
 			Regions: p.Regions}
 	}
-	hash, err := action.RequestHash(args)
-	if err != nil {
-		return api.Receipt{}, err
-	}
-	res, err := s.Ledger.Execute(ctx, action.Command{Name: api.CommandImportCountryProgrammes, IdempotencyKey: cmd.IdempotencyKey,
-		RequestHash: hash, ObjectID: objectID}, &importProgrammes{s: s, cmd: cmd, programmes: list})
-	return api.Receipt(res), err
+	return cmd
 }
 
 // canonicalProgrammes returns the programmes in canonical form, ordered by programme ID.

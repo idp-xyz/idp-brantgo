@@ -41,8 +41,8 @@ func (q DelegationListQuery) Validate() error {
 		kernel.Filter(q.State, "/state", kernel.OneOf(DelegationStates...)))
 }
 
-// DelegationEntry is a delegation of a page as its read by ID states it, with the state it was in at
-// the page's CheckedAt: its recorded status, or expired.
+// DelegationEntry is a delegation as a page and its read by ID state it, with the state it was in at the
+// page's CheckedAt or when it was read: its recorded status, or expired.
 type DelegationEntry struct {
 	Delegation
 	State string `enum:"active,expired,revoked"`

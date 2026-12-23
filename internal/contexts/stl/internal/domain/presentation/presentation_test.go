@@ -131,7 +131,7 @@ func TestWhatDataDoNotProveIsForAPerson(t *testing.T) {
 		}
 		return strings.Join(out, " ")
 	}
-	if got, want := codes(p.Checks(b.Terms, b.Elsewhere)),
+	if got, want := codes(p.Checks(b.Terms, Stages{Elsewhere: b.Elsewhere, Left: usd("67200")})),
 		"drawing_below_invoice document_wording goods condition transhipment port_of_discharge drawing_short"; got != want {
 		t.Errorf("checks %q, want %q", got, want)
 	}
@@ -139,7 +139,7 @@ func TestWhatDataDoNotProveIsForAPerson(t *testing.T) {
 		b.Terms.PartialShipments, b.Terms.ToleranceMinus, p.Amount = lettercredit.Prohibited, 5, usd("63840")
 		p.Documents = slices.Delete(p.Documents, 1, 2)
 	})
-	if got, want := codes(p.Checks(b.Terms, b.Elsewhere)),
+	if got, want := codes(p.Checks(b.Terms, Stages{Elsewhere: b.Elsewhere, Left: usd("67200")})),
 		"drawing_below_invoice document_wording goods on_board_date port_of_loading port_of_discharge"; got != want {
 		t.Errorf("checks without a bill of lading %q, want %q", got, want)
 	}
@@ -157,10 +157,41 @@ func TestWhatDataDoNotProveIsForAPerson(t *testing.T) {
 			p.Instrument, p.LetterID, p.Collection, b.Terms = "documents_against_payment", "", &Collection{}, nil
 			p.Amount, p.Documents[0].States.PayableMinor = usd(tc.drawn), tc.invoiced
 		})
-		got := p.Checks(nil, usd("28800"))
+		got := p.Checks(nil, Stages{Elsewhere: usd("28800"), Left: usd("67200")})
 		if (tc.want == "") != (len(got) == 0) || len(got) > 0 && got[0] != (Check{CheckBelowInvoice, tc.want}) {
 			t.Errorf("%s drawn of an invoice for %q: %v", tc.drawn, tc.invoiced, got)
 		}
+	}
+
+	// The letter of credit has room for 705.60, the order's stage it pays is 672.00. Beyond that a person is asked, unless the
+	// invoice itself asks more (5 % more goods left), and no matter how the advance is spread over several shipments.
+	for name, tc := range map[string]struct{ drawn, invoiced, left, want string }{
+		"all the stage asks":                 {"67200", "96000", "67200", ""},
+		"the tolerance as well":              {"70560", "96000", "67200", "The order's payment stages by letter of credit leave 672.00 USD: 705.60 USD is drawn"},
+		"the tolerance, for more goods":      {"70560", "99360", "67200", ""},
+		"more goods, and more than for them": {"70561", "99360", "67200", "The order's payment stages by letter of credit leave 672.00 USD: 705.61 USD is drawn"},
+		"half the goods, the advance spread": {"33600", "48000", "67200", ""},
+		"half the goods, twice":              {"33601", "48000", "33600", "The order's payment stages by letter of credit leave 336.00 USD: 336.01 USD is drawn"},
+		"no invoice":                         {"67201", "", "67200", "The order's payment stages by letter of credit leave 672.00 USD: 672.01 USD is drawn"},
+		"the stages are paid already":        {"1", "96000", "0", ""},
+	} {
+		p, b := prepare(t, func(p *Presentation, _ *Basis) {
+			p.Amount, p.Documents[0].States.PayableMinor = usd(tc.drawn), tc.invoiced
+		})
+		var got []string
+		for _, c := range p.Checks(b.Terms, Stages{Elsewhere: usd("28800"), Left: usd(tc.left)}) {
+			if c.Code == CheckBeyondStages {
+				got = append(got, c.Text)
+			}
+		}
+		if strings.Join(got, "|") != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+	// An account in another currency than the letter of credit says nothing of the drawing.
+	p, b = prepare(t, nil)
+	if got := codes(p.Checks(b.Terms, Stages{Elsewhere: lettercredit.Money("EUR", 2, "0"), Left: lettercredit.Money("EUR", 2, "1")})); strings.Contains(got, "drawing") {
+		t.Errorf("stages in another currency: %q", got)
 	}
 }
 

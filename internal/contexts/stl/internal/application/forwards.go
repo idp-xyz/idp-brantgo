@@ -122,16 +122,8 @@ func (h *recordForward) Apply(ctx context.Context, exec bentopg.Executor, d auth
 	}
 	if a := c.Bank.BankAccount; a != nil {
 		const path = "/args/bank/bank_account"
-		rc := h.configs[path]
-		if err = rc.Check(path); err != nil {
+		if _, err = companyAccount(h.configs[path], path, sc); err != nil {
 			return action.Outcome{}, err
-		}
-		switch b := rc.Data.BankAccount; {
-		case b == nil:
-			return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, path, "Not a bank account")
-		case b.OwnerKind != fr.OwnerCompany || b.OwnerID != string(sc.Company):
-			return action.Outcome{}, api.Reject(api.CodePartyEntityMismatch, path, "The bank account belongs to "+b.OwnerKind+" "+b.OwnerID+
-				", not to this company")
 		}
 		x.Bank = fxforward.Bank{AccountID: a.ConfigID, AccountRevision: a.Revision}
 	}

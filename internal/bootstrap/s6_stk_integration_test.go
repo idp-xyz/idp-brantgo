@@ -36,6 +36,7 @@ func TestS6StockDefaultsOffThenFIFO(t *testing.T) {
 	stock := w.c.STK
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
+	w.knownSkus("sku.fifo", "sku.sql", "sku.half")
 
 	_, err = stock.ReceiveStock(admin, receive("mv.off", "sku.off", "10", "100", "1", "2026-01-01T00:00:00.000000Z"))
 	w.want(err, stkapi.CodeDependencyNotSupported)
@@ -151,6 +152,7 @@ func TestS6StockReservationAndConcurrency(t *testing.T) {
 		Permissions: []string{stkapi.CommandConfigure, stkapi.CommandReceive, stkapi.CommandIssue, stkapi.CommandPlace, stkapi.CommandRelease, stkapi.PermissionRead,
 			"number.issue"}, // S7-12
 		DataScope: "company"})
+	w.knownSkus("sku.hold", "sku.rel", "sku.int", "sku.race")
 	w.must(enable(w, admin))
 	stock := w.c.STK
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
@@ -279,6 +281,7 @@ func TestS6StockDirectShipAndIsolation(t *testing.T) {
 	admin := w.provision(bootstrap.Grant{Scope: w.scope("company.A"), Actor: kernel.ActorRef{Kind: kernel.ActorHuman, ID: "stk.admin"},
 		Permissions: []string{stkapi.CommandConfigure, stkapi.CommandReceive, stkapi.CommandAdjust, stkapi.PermissionRead,
 			"number.issue"}, DataScope: "company"}) // S7-12
+	w.knownSkus("sku.iso")
 	w.must(enable(w, admin))
 	stock := w.c.STK
 	bad := receive("mv.ship", "sku.direct", "1", "100", "1", "")
@@ -290,7 +293,7 @@ func TestS6StockDirectShipAndIsolation(t *testing.T) {
 	}
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	w.must(err)
-	mod, err := stkmod.New(db, fakeReceipts{req: purapi.ReceiptRequest{CommitmentID: "c.1", OrderLineID: "L1", Status: "issued", SkuID: "sku.fact",
+	mod, err := stkmod.New(db, w.c.CAT, fakeReceipts{req: purapi.ReceiptRequest{CommitmentID: "c.1", OrderLineID: "L1", Status: "issued", SkuID: "sku.fact",
 		UnitID: "PCS", UnitRevision: 1, OrderedQuantity: "10", Currency: "USD", MinorUnits: 2, DirectShip: true}}, w.c.POL)
 	w.must(err)
 	cited := receive("mv.fact", "sku.fact", "1", "100", "1", "")
@@ -341,6 +344,52 @@ func TestS6StockDirectShipAndIsolation(t *testing.T) {
 	}
 }
 
+// A receipt without a purchase line and a count that finds more bring in goods CAT knows by a confirmed specification
+// (Context Map R104), and no movement is dated after now. Goods that lie there already are not asked for again: a SKU that
+// was deactivated since may still be in the warehouse.
+func TestStockComesInOnlyOfGoodsTheCatalogueKnows(t *testing.T) {
+	s := newStkWorld(t)
+	catalogue := s.actor("goods.keeper", allPermissions...)
+	s.sku(catalogue, "sku.draft", false)
+	refused := func(what string, err error, code_, path_ string) {
+		t.Helper()
+		if code(err) != code_ || path(err) != path_ {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	count := func(id, direction, sku, at string) error {
+		c := stkapi.AdjustStock{IdempotencyKey: s.key(), MovementID: id, Direction: direction, SkuID: sku, LocationID: "loc.1", BatchID: "batch.1",
+			CustodyKind: stkapi.CustodyOwnWarehouse, Quantity: "1", UnitID: "PCS", UnitRevision: 1, Reason: "count", AdjustedAt: at}
+		if direction == stkapi.AdjustIn {
+			c.Currency, c.MinorUnits, c.UnitCostMinor, c.PriceBasisQty = "USD", 2, "100", "1"
+		}
+		_, err := s.c.STK.AdjustStock(s.keeper, c)
+		return err
+	}
+	take := func(id, sku, at string) error {
+		_, err := s.c.STK.ReceiveStock(s.keeper, receive(id, sku, "10", "100", "1", at))
+		return err
+	}
+	tomorrow := kernel.FormatTimestamp(time.Now().Add(24 * time.Hour))
+	refused("a receipt of goods nobody recorded", take("mv.x1", "sku.nobody", ""), kernel.CodeReferenceInvalid, "/args/sku_id")
+	refused("a receipt of a draft", take("mv.x2", "sku.draft", ""), kernel.CodeReferenceInvalid, "/args/sku_id")
+	refused("a count of goods nobody recorded", count("mv.x3", stkapi.AdjustIn, "sku.nobody", ""), kernel.CodeReferenceInvalid, "/args/sku_id")
+	refused("a receipt of tomorrow", take("mv.x4", "sku.1", tomorrow), kernel.CodeInvalidKnownValue, "/args/received_at")
+	s.must(take("mv.r1", "sku.1", ""))
+	refused("a count of tomorrow", count("mv.x5", stkapi.AdjustIn, "sku.1", tomorrow), kernel.CodeInvalidKnownValue, "/args/adjusted_at")
+	refused("a loss of tomorrow", count("mv.x6", stkapi.AdjustOut, "sku.1", tomorrow), kernel.CodeInvalidKnownValue, "/args/adjusted_at")
+	_, err := s.c.STK.IssueStock(s.keeper, stkapi.IssueStock{IdempotencyKey: s.key(), MovementID: "mv.x7", SkuID: "sku.1", LocationID: "loc.1", BatchID: "batch.1",
+		CustodyKind: stkapi.CustodyOwnWarehouse, Quantity: "1", UnitID: "PCS", UnitRevision: 1, Reason: "sample", IssuedAt: tomorrow})
+	refused("an issue of tomorrow", err, kernel.CodeInvalidKnownValue, "/args/issued_at")
+	if n := s.count("company.A", "brant_stk.stock_movement"); n != 1 {
+		t.Errorf("%d movements stand, one was right", n)
+	}
+	s.must(s.deactivateSku(catalogue, "sku.1", 2, s.key()))
+	s.must(s.deactivateSku(catalogue, "sku.2", 2, s.key()))
+	s.must(take("mv.r2", "sku.1", ""))
+	s.must(take("mv.r3", "sku.2", ""))
+}
+
 type fakeReceipts struct{ req purapi.ReceiptRequest }
 
 func (f fakeReceipts) ResolveReceiptRequest(context.Context, string, string) (purapi.ReceiptRequest, error) {
@@ -350,6 +399,16 @@ func (f fakeReceipts) ResolveReceiptRequest(context.Context, string, string) (pu
 func enable(w *world, ctx context.Context) error {
 	_, err := w.c.STK.ConfigureModule(ctx, stkapi.ConfigureModule{IdempotencyKey: w.key(), Enabled: true})
 	return err
+}
+
+// knownSkus makes the SKUs known, confirmed, to CAT: what is received without a purchase line has to be (R104).
+func (w *world) knownSkus(skus ...string) {
+	w.t.Helper()
+	keeper := w.actor("goods.keeper", allPermissions...)
+	w.source(keeper, "src.goods", "规格书")
+	for _, id := range skus {
+		w.sku(keeper, id, true, "src.goods")
+	}
 }
 
 func receive(id, sku, qty, cost, basis, at string) stkapi.ReceiveStock {

@@ -114,6 +114,10 @@ const (
 	PaymentDiscrepancyOpen     = "discrepancy_open"
 )
 
+// PaymentReasons are the reasons a payment condition is blocked for, those of v2 included.
+var PaymentReasons = []string{PaymentNoAccount, PaymentRevisionMismatch, PaymentStageUnpaid, PaymentLetterMissing, PaymentLetterNotAccepted, PaymentLetterLate,
+	PaymentLetterInsufficient, PaymentPresentationMissing, PaymentPresentationLate, PaymentPresentationRefused, PaymentDiscrepancyOpen}
+
 // PaymentQuery asks whether order OrderID's revision OrderRevision meets its payment condition for
 // Scope (shipment or documents) at instant At. ShipmentID is the shipment v2 judges; v1 does not take it.
 type PaymentQuery struct {

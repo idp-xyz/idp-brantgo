@@ -30,9 +30,9 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
-// RunnerActor is the system actor the agent runner moves tasks with (task.pause, task.wait,
-// task.resume, task.verify, goal.verify, task.bind_object): system:ai.runner, provisioned like the
-// inbox actors (bootstrap ProvisionAgentRunner, brant-admin agent).
+// RunnerActor is the system actor the agent runner moves tasks with (task.scope, task.pause,
+// task.wait, task.resume, task.verify, goal.verify, task.bind_object): system:ai.runner,
+// provisioned like the inbox actors (bootstrap ProvisionAgentRunner, brant-admin agent).
 const RunnerActor = "system:ai.runner"
 
 // RunnerPermissions are the permissions of RunnerActor: the system rows of SM-TSK-TASK the runner
@@ -43,7 +43,7 @@ const RunnerActor = "system:ai.runner"
 // the caller, so the actor reads every context a task step writes, and it moves the root's control
 // at TRD (enter_manual on a take-over, handoff on a hand-back) as the system.
 var RunnerPermissions = []string{
-	tskapi.CommandPause, tskapi.CommandWait, tskapi.CommandResume, tskapi.CommandVerify, tskapi.CommandVerifyGoal,
+	tskapi.CommandScope, tskapi.CommandPause, tskapi.CommandWait, tskapi.CommandResume, tskapi.CommandVerify, tskapi.CommandVerifyGoal,
 	tskapi.CommandBindObject, tskapi.CommandFinishStop, tskapi.PermissionRead,
 	"evd.read", "inq.read", "sup.read", "cst.read", "trd.read",
 	trdapi.CommandBindControl, trdapi.CommandEnterManualControl, trdapi.CommandHandoffControl,
@@ -53,6 +53,11 @@ var RunnerPermissions = []string{
 // approval) and of the arrival its resume records: the approval grant a person issued for the
 // agent's proposed call (AI-INV-002).
 const ArrivalApprovalGrant = "ai_approval_grant"
+
+// ArrivalProposalDeclined is the kind of what takes a task out of the same wait when a person declined
+// the request instead: the declined proposal. The runner then pauses the task for its owner
+// (pauseDeclined).
+const ArrivalProposalDeclined = "ai_proposal_declined"
 
 // RunnerTasks is what the runner needs of TSK.
 type RunnerTasks interface {
@@ -71,6 +76,9 @@ type Sources interface {
 // -agent). For each scope and AI agent it serves, it works on the tasks the agent holds delegations
 // for, one turn per task and pass:
 //
+//   - a new task of its agent (created or scoping, control mode ai) with an active delegation is
+//     taken over (start: task.scope to scoping and to running) and goes on as a running one; without
+//     one it stays as it is, since a person may still be about to grant it;
 //   - a running task in control mode ai whose agent it serves: the ExecutionBundle is checked
 //     (EXECUTION_BUNDLE_INCOMPATIBLE: paused, CT14), every open action reconciled first (恢复前核查已有副作用),
 //     then the model is asked — with the tools the task's delegations allow and the task's facts —
@@ -145,6 +153,7 @@ type Runner struct {
 	recorded     map[string]bool // industry bundles recorded, by scope and bundle ID
 	mu           sync.Mutex
 	ended        map[string]bool
+	saidAt       time.Time // when it last said which bundles it serves (sayServed)
 	initialized  bool
 }
 
@@ -277,8 +286,8 @@ func afterStop(ctx context.Context, grace time.Duration) (context.Context, conte
 	}
 }
 
-// Init checks the configuration, computes the bundle's reference and records the bundle in every
-// scope (as the first agent). Run and Pass call it.
+// Init checks the configuration, computes the references of the bundles and says in every scope which
+// of them the runner serves there (sayServed), which records them. Run and Pass call it.
 func (r *Runner) Init(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -301,28 +310,58 @@ func (r *Runner) Init(ctx context.Context) error {
 	if r.defaults, err = r.Bundle.DefaultBudget.Limits("runner"); err != nil {
 		return err
 	}
-	for _, scope := range r.Scopes {
-		actx, err := withPrincipal(ctx, kernel.ActorAI, r.Agents[0], scope)
-		if err != nil {
-			return err
-		}
-		if _, err = r.Evidence.PutBundle(actx, r.Bundle); err != nil {
-			return fmt.Errorf("execution: recording bundle %s in %s: %w", ref.BundleID, scope, err)
-		}
-	}
 	if r.MaxSteps <= 0 {
 		r.MaxSteps = 8
 	}
 	if r.Logger == nil {
 		r.Logger = slog.New(slog.DiscardHandler)
 	}
-	// An industry bundle is not recorded here: a scope holds it once a task of the profile runs in a
-	// company whose activation of the plugin is the bundle's (checkPlugins).
 	if err = r.initProfiles(ref); err != nil {
 		return err
 	}
-	r.ref, r.ended, r.recorded, r.initialized = ref, map[string]bool{}, map[string]bool{}, true
+	r.ref, r.ended, r.recorded = ref, map[string]bool{}, map[string]bool{}
+	if err = r.sayServed(ctx); err != nil {
+		return err
+	}
+	r.initialized = true
 	return nil
+}
+
+// saidEvery is how often a runner says again which bundles it serves.
+const saidEvery = time.Minute
+
+// sayServed says for every scope and agent of the runner which bundles it serves there, unless it did
+// within the last minute (saidEvery): its own, and an industry bundle where the company's activation of
+// the plugin is the bundle's; a company without the plugin never holds it. People read there which bundle
+// a new AI task names (executionevidence.ListServed). What fails in one scope does not keep the others from
+// being told. The caller holds r.mu.
+func (r *Runner) sayServed(ctx context.Context) error {
+	now := r.Clock.Now()
+	if !r.saidAt.IsZero() && now.Sub(r.saidAt) < saidEvery {
+		return nil
+	}
+	var errs []error
+	for _, scope := range r.Scopes {
+		for _, p := range append([]served{r.own}, r.profiles...) {
+			inactive, err := r.inactivePlugin(ctx, scope, p)
+			for _, agent := range r.Agents {
+				if err != nil || inactive != "" {
+					break
+				}
+				var actx context.Context
+				if actx, err = withPrincipal(ctx, kernel.ActorAI, agent, scope); err == nil {
+					err = r.Evidence.Serve(actx, p.bundle)
+				}
+			}
+			if err != nil {
+				errs = append(errs, fmt.Errorf("execution: saying that %s serves %s: %w", p.ref.BundleID, scope, err))
+			}
+		}
+	}
+	if len(errs) == 0 {
+		r.saidAt = now
+	}
+	return errors.Join(errs...)
 }
 
 // Ref returns the reference of the runner's bundle (after Init): what an AI task it runs names as
@@ -356,6 +395,11 @@ func (r *Runner) Pass(ctx context.Context) ([]TurnResult, error) {
 	}
 	var out []TurnResult
 	var errs []error
+	r.mu.Lock()
+	if err := r.sayServed(ctx); err != nil {
+		errs = append(errs, err)
+	}
+	r.mu.Unlock()
 	for _, scope := range r.Scopes {
 		for _, agent := range r.Agents {
 			if ctx.Err() != nil {
@@ -548,6 +592,13 @@ func (t *turn) run() error {
 		t.res.Skipped = "not an AI task of this agent"
 		return nil
 	}
+	if v.Lifecycle == tskapi.StateCreated || v.Lifecycle == tskapi.StateScoping {
+		started, err := t.start()
+		if err != nil || !started {
+			return err
+		}
+		v = t.view
+	}
 	switch v.Lifecycle {
 	case tskapi.StateVerifying:
 		return t.verifyGoal()
@@ -598,10 +649,13 @@ func (t *turn) run() error {
 			"The owner delegates the task to its agent again and resumes it, or takes control (AN04).")
 	}
 	if v.Lifecycle == tskapi.StateWaitingApproval {
-		resumed, err := t.resumeOnGrant()
+		resumed, err := t.resumeOnAnswer()
 		if err != nil || !resumed {
 			return err
 		}
+	}
+	if paused, err := t.pauseDeclined(); err != nil || paused {
+		return err
 	}
 	if t.limits, err = executionevidence.LimitsOf(v.Budget, t.p.defaults); err != nil {
 		return err
@@ -641,6 +695,36 @@ func (t *turn) run() error {
 	return t.converse(actions)
 }
 
+// start takes a new task of the agent over: created → scoping → running, both by task.scope as
+// RunnerActor (SM-TSK-TASK: created → scoping is the system's alone, and nobody else sends it). An
+// active delegation is what settles the scope of an AI task — who it acts for and what it may do —,
+// so a task without one is left as it is: false, Skipped saying why. A turn that ended between the two
+// moves leaves the task in scoping, and the next one goes on from there.
+func (t *turn) start() (bool, error) {
+	dels, err := t.r.delegations(t.agent, t.scope, actorID(t.agent), t.view.TaskID)
+	if err != nil {
+		return false, err
+	}
+	if len(dels) == 0 {
+		t.res.Skipped = "the task is " + t.view.Lifecycle + " and the agent holds no active delegation for it; a person may still be about to grant one"
+		return false, nil
+	}
+	note := "taken over by the agent runner for " + actorID(t.agent) + ", which holds delegation " + dels[0].DelegationID
+	for t.view.Lifecycle == tskapi.StateCreated || t.view.Lifecycle == tskapi.StateScoping {
+		if err = t.halt(tskapi.CommandScope); err != nil {
+			return false, err
+		}
+		if _, err = t.r.Tasks.ScopeTask(t.system, tskapi.ScopeTask{IdempotencyKey: commandKey(t.view, "scope"), TaskID: t.view.TaskID,
+			ExpectedVersion: t.view.TaskVersion, Note: note}); err != nil {
+			return false, err
+		}
+		if err = t.refresh(); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
 // CheckBundle checks that the runner runs a task's ExecutionBundle: the same bundle, or one whose
 // SHA-256 the runner lists as compatible; a task without a bundle is not run (Q01 V0.1
 // tests/test_execution.py::test_incompatible_persisted_bundle_stops_actions; CT14).
@@ -649,30 +733,68 @@ func (r *Runner) CheckBundle(v tskapi.TaskView) error {
 	return err
 }
 
-// resumeOnGrant resumes a task waiting for this runner's proposed approval once a person issued a
-// grant for it.
-func (t *turn) resumeOnGrant() (bool, error) {
-	grants, err := t.r.issuedGrants(t.agent, t.scope, t.dels)
+// resumeOnAnswer resumes a task waiting for this runner's proposed approval once a person answered: a
+// grant for the request, or a decline of it.
+func (t *turn) resumeOnAnswer() (bool, error) {
+	awaited := t.view.Wait.Awaiting
+	var answer *tskapi.ObjectRef
+	p, err := t.r.proposals().Get(t.agent, awaited.ID)
 	if err != nil {
 		return false, err
 	}
-	awaited := t.view.Wait.Awaiting
-	for _, g := range grants {
-		if ProposalID(t.view.TaskID, g.Command, g.RequestHash, g.ObjectVersion) != awaited.ID {
-			continue
-		}
-		if err = t.halt(tskapi.CommandResume); err != nil {
-			return false, err
-		}
-		_, err = t.r.Tasks.ResumeTask(t.system, tskapi.ResumeTask{IdempotencyKey: commandKey(t.view, "resume"), TaskID: t.view.TaskID,
-			ExpectedVersion: t.view.TaskVersion, Arrival: &tskapi.ObjectRef{Kind: ArrivalApprovalGrant, ID: g.GrantID, Version: g.ObjectVersion}})
+	if p != nil && p.Status == proposal.StatusDeclined {
+		answer = &tskapi.ObjectRef{Kind: ArrivalProposalDeclined, ID: p.ProposalID, Version: p.ObjectVersion}
+	} else {
+		grants, err := t.r.issuedGrants(t.agent, t.scope, t.dels)
 		if err != nil {
 			return false, err
 		}
-		return true, t.refresh()
+		for _, g := range grants {
+			if ProposalID(t.view.TaskID, g.Command, g.RequestHash, g.ObjectVersion) == awaited.ID {
+				answer = &tskapi.ObjectRef{Kind: ArrivalApprovalGrant, ID: g.GrantID, Version: g.ObjectVersion}
+				break
+			}
+		}
 	}
-	t.res.Skipped = "still waiting for the approval grant"
-	return false, nil
+	if answer == nil {
+		t.res.Skipped = "still waiting for the approval grant"
+		return false, nil
+	}
+	if err = t.halt(tskapi.CommandResume); err != nil {
+		return false, err
+	}
+	if _, err = t.r.Tasks.ResumeTask(t.system, tskapi.ResumeTask{IdempotencyKey: commandKey(t.view, "resume"), TaskID: t.view.TaskID,
+		ExpectedVersion: t.view.TaskVersion, Arrival: answer}); err != nil {
+		return false, err
+	}
+	return true, t.refresh()
+}
+
+// pauseDeclined pauses a task that left its wait because a person declined what its agent asked for,
+// and reports whether it did. SM-TSK-TASK pauses a waiting task back into its wait, so the way out is
+// two moves, the resume and this one; a turn that ended between them leaves the resume the last entry
+// of the task's history, and the next one goes on from there. The owner's resume of the pause is an
+// entry after it: the agent goes on, with the decline among its facts.
+func (t *turn) pauseDeclined() (bool, error) {
+	h := t.view.History
+	if len(h) == 0 {
+		return false, nil
+	}
+	last := h[len(h)-1]
+	if last.Command != tskapi.CommandResume || last.Arrival == nil || last.Arrival.Kind != ArrivalProposalDeclined {
+		return false, nil
+	}
+	p, err := t.r.proposals().Get(t.agent, last.Arrival.ID)
+	if err != nil {
+		return false, err
+	}
+	if p == nil {
+		return false, fmt.Errorf("execution: task %s left its wait for proposal %s, which is not there", t.view.TaskID, last.Arrival.ID)
+	}
+	return true, t.pause(tskapi.PauseRequestDeclined, fmt.Sprintf("%s: %s declined the agent's request %s on %s: %s", codes.RequestDeclined,
+		p.DeclinedByID, p.Command, p.ObjectID, p.DeclineReason),
+		"The owner resumes the task: the agent then reads what was declined and why and may ask for something else, not for this again; "+
+			"or takes control, or closes the task.")
 }
 
 // bindCreatedRoot binds the quote root the task's own committed quote.save_draft created, when the
@@ -1007,9 +1129,9 @@ func (t *turn) settleModel(call executionevidence.Call, req model.Request, resp 
 		// Cut by the runner's stop, timed out, or sent and not answered whole: the provider may have
 		// worked and charged, and nothing can find that out afterwards. The outcome is recorded as
 		// unknown with its cause, and the task pays for the call as if it ran — one of its model
-		// calls and the reservation, by assumption — at once and for good; nothing is given back and
-		// nothing reconciles the call later (executionevidence.RuleUnknownCharge; owner decision
-		// 2026-12-10).
+		// calls and the reservation, by assumption — at once; the system gives nothing back and
+		// reconciles no call later, and only a person who holds the provider's bill or log corrects
+		// the charge (executionevidence.RuleUnknownCharge, CommandCorrect; owner decision 2026-12-10).
 		o.State, o.Code = executionevidence.StateUnknown, codes.ToolUnavailable
 		switch {
 		case cut:
@@ -1334,17 +1456,22 @@ func (t *turn) exhausted(err error, retry bool, cause string) error {
 			"The model service or tool answers again; the owner resumes the task or takes control (AI-INV-003, BC-AT26).")
 	}
 	return t.pause(tskapi.PauseBudgetExhausted, reasonOf(err),
-		"The owner reviews the spend and takes control or closes the task; the budget of a task is fixed at task.create (AI-INV-003).")
+		"The owner reviews the spend, raises the budget (task.raise_budget) and resumes the task, or takes control or closes it (AI-INV-003).")
 }
 
 // pause pauses the task as RunnerActor for cause, naming the code, the spend and the condition to
-// resume (AI-INV-003: 暂停并记录原因、成本与恢复条件).
+// resume (AI-INV-003: 暂停并记录原因、成本与恢复条件). A task without a budget of its own is told the one
+// its calls were counted under, which a person can then see and raise.
 func (t *turn) pause(cause, why, condition string) error {
 	if err := t.halt("the pause (" + cause + ")"); err != nil {
 		return err
 	}
 	reason := "paused by the agent runner: " + why
+	var budget *tskapi.Budget
 	if spend, ok, err := t.r.Evidence.Spend(t.agent, t.view.TaskID); err == nil && ok {
+		if t.view.Budget == nil {
+			budget = spend.Limits.Budget()
+		}
 		reason += fmt.Sprintf("; spent %d model calls, %d tool calls, %d retries, %d tokens, cost %s settled", spend.ModelCalls,
 			spend.ToolCalls, spend.Retries, spend.Tokens, spend.Settled)
 		if spend.UnknownCalls > 0 {
@@ -1359,7 +1486,7 @@ func (t *turn) pause(cause, why, condition string) error {
 	}
 	_, err := t.r.Tasks.PauseTask(t.system, tskapi.PauseTask{IdempotencyKey: commandKey(t.view, "pause."+cause), TaskID: t.view.TaskID,
 		ExpectedVersion: t.view.TaskVersion, Cause: cause, Reason: bounded(reason, tskapi.MaxReason), ResponsibleID: t.view.OwnerID,
-		ResumeCondition: bounded(condition, tskapi.MaxReason)})
+		ResumeCondition: bounded(condition, tskapi.MaxReason), Budget: budget})
 	if err != nil {
 		return err
 	}
@@ -1382,7 +1509,10 @@ func (t *turn) pause(cause, why, condition string) error {
 //   - arrivals, what the task was resumed with, oldest first, as TSK recorded each on the history
 //     row of its task.resume (kind, id, version): the ready RFQ, the source of the customer's
 //     reply, the verified acceptance. The last maxArrivalFacts, without the runner's own resumes
-//     on an approval grant;
+//     on an approval grant or a declined request;
+//   - declined_requests, what a person declined of what the agent asked for (ai.proposal.decline), the
+//     last maxDeclinedFacts, with the request as the agent made it, the person's reason and when; the
+//     rules then say that none of them is asked again;
 //   - refusals, the task's refused tool calls a new turn would otherwise repeat (refusalFacts):
 //     tool, code, path, the member of the tool's arguments, what it needs and the values it takes,
 //     the refusing context's static reason, and how often the refusal was met. They come from the
@@ -1402,6 +1532,14 @@ func (t *turn) facts(actions []tskapi.ActionView) (string, error) {
 		Command  string `json:"command"`
 		ObjectID string `json:"object_id"`
 		Version  int64  `json:"object_version"`
+	}
+	type declinedFact struct {
+		Command    string          `json:"command"`
+		ObjectID   string          `json:"object_id"`
+		Version    int64           `json:"object_version"`
+		Arguments  json.RawMessage `json:"arguments"`
+		Reason     string          `json:"reason"`
+		DeclinedAt string          `json:"declined_at"`
 	}
 	type arrivalFact struct {
 		Kind    string `json:"kind"`
@@ -1424,6 +1562,7 @@ func (t *turn) facts(actions []tskapi.ActionView) (string, error) {
 		Actions            []actionFact      `json:"actions"`
 		Refusals           []refusalNote     `json:"refusals,omitempty"`
 		ApprovalGrants     []grantFact       `json:"approval_grants,omitempty"`
+		Declined           []declinedFact    `json:"declined_requests,omitempty"`
 		Industry           any               `json:"industry,omitempty"`
 		Rules              string            `json:"rules"`
 	}{TaskID: v.TaskID, Goal: v.GoalCode, Now: kernel.FormatTimestamp(t.r.Clock.Now()), Target: v.Target, Source: v.Source,
@@ -1434,9 +1573,10 @@ func (t *turn) facts(actions []tskapi.ActionView) (string, error) {
 		f.BoundQuote = v.Binding.QuoteID
 	}
 	for _, h := range v.History {
-		// The runner's own resume on an approval grant is not news to the agent: the grant is
-		// listed among the approval grants while it is issued.
-		if h.Command == tskapi.CommandResume && h.Arrival != nil && h.Arrival.Kind != ArrivalApprovalGrant {
+		// The runner's own resume on an approval grant or a decline is not news to the agent: the grant
+		// is listed among the approval grants while it is issued, the decline among the declined requests.
+		if h.Command == tskapi.CommandResume && h.Arrival != nil && h.Arrival.Kind != ArrivalApprovalGrant &&
+			h.Arrival.Kind != ArrivalProposalDeclined {
 			f.Arrivals = append(f.Arrivals, arrivalFact{Kind: h.Arrival.Kind, ID: h.Arrival.ID, Version: h.Arrival.Version})
 		}
 	}
@@ -1464,6 +1604,19 @@ func (t *turn) facts(actions []tskapi.ActionView) (string, error) {
 	}
 	for _, g := range grants {
 		f.ApprovalGrants = append(f.ApprovalGrants, grantFact{Command: g.Command, ObjectID: g.ObjectID, Version: g.ObjectVersion})
+	}
+	proposed, err := t.r.proposals().OfTask(t.agent, v.TaskID)
+	if err != nil {
+		return "", err
+	}
+	declined := slices.DeleteFunc(proposed, func(p proposal.Proposal) bool { return p.Status != proposal.StatusDeclined })
+	slices.SortStableFunc(declined, func(a, b proposal.Proposal) int { return a.SettledAt.Compare(b.SettledAt) })
+	for _, p := range declined[max(0, len(declined)-maxDeclinedFacts):] {
+		f.Declined = append(f.Declined, declinedFact{Command: p.Command, ObjectID: p.ObjectID, Version: p.ObjectVersion, Arguments: p.Arguments,
+			Reason: p.DeclineReason, DeclinedAt: kernel.FormatTimestamp(p.SettledAt)})
+	}
+	if len(declined) > 0 {
+		f.Rules += " A person declined each of declined_requests: do not ask for it again; what you ask for next answers the reason."
 	}
 	if v.Source != nil && v.Source.Kind == tskapi.SourceFile {
 		f.SourceFileID = v.Source.ID
@@ -1507,6 +1660,10 @@ func (t *turn) facts(actions []tskapi.ActionView) (string, error) {
 // on the ready RFQ, the activated quote, the customer's reply and the verified acceptance; five
 // keeps the reply and the acceptance in sight until the order is prepared.
 const maxArrivalFacts = 5
+
+// maxDeclinedFacts bounds the declined requests a turn's facts carry. A request a person declines
+// pauses the task each time, so five are more than an owner lets an agent collect.
+const maxDeclinedFacts = 5
 
 // commandKey is the runner's idempotency key of a TSK command on a task at the version it saw.
 func commandKey(v tskapi.TaskView, what string) string {

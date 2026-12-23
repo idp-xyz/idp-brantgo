@@ -1,6 +1,12 @@
 // brant-api serves Brant's HTTP API: the S1 command routes and audited reads of EVD, PTY, CAT and
 // INQ. Every /api request needs an OIDC access token from the configured issuer; actor, tenant and
 // company come from the token, never from a request body.
+//
+// GET /healthz answers while the process lives; GET /readyz answers 200 when it can also answer
+// business requests (it reaches the database and knows the issuer's keys) and 503 otherwise. With
+// -metrics-listen it serves GET /metrics in the Prometheus text format on an address of its own:
+// requests by route pattern, method and status class, their latency, those in flight, and the
+// connection pool. That address has no authentication; keep it on loopback or a private network.
 package main
 
 import (
@@ -17,9 +23,13 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/bootstrap"
+	"go.idp.xyz/idp-brant/internal/bootstrap/version"
 )
 
 func main() {
+	if version.Asked(os.Stdout, "brant-api", os.Args[1:]) {
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "brant-api:", err)
 		os.Exit(1)
@@ -38,6 +48,7 @@ func run() error {
 	disableCRM := flag.Bool("disable-crm", false, "do not construct CRM; the trade chain runs without it (BC-AT24)")
 	types := flag.String("oidc-token-types", "", "comma-separated accepted JWT typ values; empty accepts at+jwt (RFC 9068) only")
 	claims := claimFlags(flag.CommandLine)
+	metricsListen := flag.String("metrics-listen", "", "address that serves GET /metrics in the Prometheus text format, such as 127.0.0.1:9463; empty serves none")
 	flag.Parse()
 	if os.Getenv("BRANT_DISABLE_CRM") == "true" {
 		*disableCRM = true
@@ -55,16 +66,24 @@ func run() error {
 		return err
 	}
 	defer platform.Close()
+	metrics := bootstrap.NewAPIMetrics()
 	handler, err := platform.API(bootstrap.APIConfig{
 		Issuer: *issuer, Audience: *audience, JWKSURL: *jwks, TokenTypes: split(*types), Claims: *claims, AllowInsecureHTTP: *insecure,
 		ReplaySinkURL: *replaySink, ReplayDispatch: *replayDispatch, ReplayPublishTimeout: *replayTimeout, Logger: logger,
-		DisableCRM: *disableCRM,
+		DisableCRM: *disableCRM, Metrics: metrics,
 	})
 	if err != nil {
 		return err
 	}
 	if err = platform.VerifyIssuer(ctx); err != nil {
 		return err
+	}
+	if *metricsListen != "" {
+		stopped, err := platform.ServeMetrics(ctx, *metricsListen, logger, metrics)
+		if err != nil {
+			return fmt.Errorf("-metrics-listen: %w", err)
+		}
+		defer func() { stop(); stopped() }()
 	}
 	srv := &http.Server{
 		Addr: *listen, Handler: handler, ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelWarn),

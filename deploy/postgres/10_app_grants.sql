@@ -16,6 +16,8 @@ GRANT SELECT, INSERT ON brant_auth.actor_role TO brant_app;
 GRANT UPDATE (removed_epoch, removed_at) ON brant_auth.actor_role TO brant_app;
 -- foundation/accounts: the platform's own audit trail only grows.
 GRANT SELECT, INSERT ON brant_auth.audit_event TO brant_app;
+-- foundation/tenantexit: the application learns that its tenant has left; the record is the owner role's (brant-admin tenant).
+GRANT SELECT (tenant, state) ON brant_auth.tenant_exit TO brant_app;
 
 -- foundation/messaging: dead letters are replayed, never deleted, and their envelope never changes.
 GRANT USAGE ON SCHEMA brant_msg TO brant_app;
@@ -114,14 +116,17 @@ GRANT UPDATE (status, content, content_hash, saved_by_kind, saved_by_id, saved_e
               verify_epoch, verified_at, evidence_ids, superseded_at)
     ON brant_cat.declaration_profile_revision TO brant_app;
 -- CAT styles: the root version grows; a draft revision and its matrix change; confirming and
--- superseding are the only writes to a revision that is no longer a draft.
+-- superseding are the only writes to a revision that is no longer a draft. Retiring a style is the
+-- last write to its root (trigger).
 GRANT SELECT, INSERT ON brant_cat.item, brant_cat.item_revision, brant_cat.item_sku_variant TO brant_app;
-GRANT UPDATE (root_version, last_revision, current_revision, updated_at) ON brant_cat.item TO brant_app;
+GRANT UPDATE (root_version, last_revision, current_revision, updated_at, retired_by_kind, retired_by_id, retire_epoch, retired_at,
+              retire_reason, retire_evidence_ids) ON brant_cat.item TO brant_app;
 GRANT UPDATE (status, content_hash, fabric_composition, fabric_spec, fabric_width_cm, fabric_width_unit, fabric_width_measured,
               fabric_width_source, fabric_gsm, fabric_gsm_unit, fabric_gsm_measured, fabric_gsm_source, warp_shrinkage_pct,
               warp_shrinkage_unit, warp_shrinkage_measured, warp_shrinkage_source, weft_shrinkage_pct, weft_shrinkage_unit,
-              weft_shrinkage_measured, weft_shrinkage_source, dye_lot_policy, size_chart_evidence_id, saved_by_kind, saved_by_id,
-              saved_epoch, saved_at, confirmed_by_kind, confirmed_by_id, confirm_epoch, confirmed_at, evidence_ids, superseded_at)
+              weft_shrinkage_measured, weft_shrinkage_source, dye_lot_policy, color_fastness_grade_min, size_chart_evidence_id,
+              saved_by_kind, saved_by_id, saved_epoch, saved_at, confirmed_by_kind, confirmed_by_id, confirm_epoch, confirmed_at,
+              evidence_ids, superseded_at)
     ON brant_cat.item_revision TO brant_app;
 GRANT DELETE ON brant_cat.item_sku_variant TO brant_app;
 -- CAT sample approvals: the root version and status change; a draft revision is edited; approving,
@@ -134,7 +139,8 @@ GRANT UPDATE (status, spec_revision, tech_pack_sha256, evidence_ids, saved_by_ki
     ON brant_cat.sample_approval_revision TO brant_app;
 GRANT EXECUTE ON FUNCTION brant_cat.guard_sample_approved_v1(text, bigint, text) TO brant_app;
 -- SkuStyleProfile v1 (S7-03, design 5.1 rule 1): INQ and TRD ask it with their own executor.
-GRANT EXECUTE ON FUNCTION brant_cat.sku_style_profile_v1(text[]) TO brant_app;
+-- StyleRetired v1: CST asks it with its own executor.
+GRANT EXECUTE ON FUNCTION brant_cat.sku_style_profile_v1(text[]), brant_cat.style_retired_v1(text) TO brant_app;
 
 -- POL: a root's version and a working revision change; a published revision changes only its status and
 -- end (trigger); counters count up; issued numbers, snapshots and the ledger only grow.
@@ -518,6 +524,15 @@ GRANT EXECUTE ON FUNCTION brant_stl.guard_credit_insurance_v2(text, bigint, text
 GRANT SELECT, INSERT ON brant_stl.fx_forward, brant_stl.fx_forward_assignment, brant_stl.fx_forward_order, brant_stl.fx_forward_close_out TO brant_app;
 GRANT UPDATE (row_version, updated_at) ON brant_stl.fx_forward TO brant_app;
 
+-- STL bank statements (S8-03): what was read is only inserted; a statement is discarded once, a line moves by one version
+-- per decision, and a match only ends (triggers); nothing is deleted. FOR UPDATE on a statement needs the column grant.
+GRANT SELECT, INSERT ON brant_stl.bank_statement, brant_stl.bank_statement_line, brant_stl.bank_statement_decision,
+    brant_stl.bank_statement_match TO brant_app;
+GRANT UPDATE (status, version, updated_at, discarded_by_kind, discarded_by_id, discard_epoch, discarded_at, discard_reason)
+    ON brant_stl.bank_statement TO brant_app;
+GRANT UPDATE (state, version, updated_at) ON brant_stl.bank_statement_line TO brant_app;
+GRANT UPDATE (released_version) ON brant_stl.bank_statement_match TO brant_app;
+
 -- STL letters of credit and presentations (S8-01): each root moves one version at a time along its state machine; a revision
 -- of the terms, a finding, a request, a presented document and a discrepancy are inserted undecided and decided once; covered
 -- orders, reviews and the bank's answers are only inserted (triggers); nothing is deleted. STL publishes
@@ -731,10 +746,10 @@ GRANT SELECT, INSERT ON brant_ico.counterpart, brant_ico.counterpart_version, br
 GRANT UPDATE (row_version, version, state, party_id, side, their_state, their_side, sent, received, updated_at)
     ON brant_ico.counterpart TO brant_app;
 GRANT UPDATE (row_version, state, attempts, refusal_code, refusal_reason, updated_at) ON brant_ico.outgoing_message TO brant_app;
-GRANT UPDATE (row_version, state, version, number, currency, price_rule, valid_from, valid_until, ends_at, updated_at)
+GRANT UPDATE (row_version, state, version, number, currency, price_rule, valid_from, valid_until, ends_at, waiting_version, to_sign, updated_at)
     ON brant_ico.agreement TO brant_app;
-GRANT UPDATE (row_version, state, order_id, total_minor, version, current_version, waiting_version, seller_binding, buyer_binding, updated_at)
-    ON brant_ico.internal_order TO brant_app;
+GRANT UPDATE (row_version, state, order_id, total_minor, version, current_version, waiting_version, seller_binding, buyer_binding,
+    cancel_requested, updated_at) ON brant_ico.internal_order TO brant_app;
 GRANT UPDATE (lock_token) ON brant_ico.external_order TO brant_app;
 GRANT UPDATE (row_version, party_id, facts, updated_at) ON brant_ico.binding TO brant_app;
 GRANT UPDATE (standing) ON brant_ico.bound_document TO brant_app;
@@ -752,6 +767,11 @@ GRANT UPDATE (lifecycle, control_mode, control_epoch, task_version, target_quote
               wait_due_at, wait_since, pause_cause, pause_reason, pause_responsible_id, resume_condition, paused_at, paused_from,
               stop_purpose, stop_from, stop_reason, stop_by_kind, stop_by_id, stop_at, scope_settled_at, completion_actor, end_cause,
               end_reason, end_responsible_id, ended_by_kind, ended_by_id, ended_at, updated_at)
+    ON brant_tsk.business_task TO brant_app;
+-- The budget of a task: raised by task.raise_budget, or stated once by its runner's pause (tsk 000010, trigger).
+-- Every change of a task writes its mutable columns, these among them: apply this file after tsk 000010
+-- and before the new binaries start.
+GRANT UPDATE (budget_max_model_calls, budget_max_retries, budget_cost_currency, budget_cost_minor_units, budget_cost_minor)
     ON brant_tsk.business_task TO brant_app;
 -- TSK action executions (S4 unit B1): an action's state, version, attempt count and committed result
 -- change; what it was registered with does not (trigger); the attempt log only grows.
@@ -783,14 +803,21 @@ GRANT UPDATE (refusal_path, refusal_reason) ON brant_ai.model_call TO brant_app;
 -- settlement fails, of model and tool calls alike: apply this file after ai 000007 and before the
 -- new binaries start.
 GRANT UPDATE (unknown_cause, charge_basis, charge_rule, assumed_at) ON brant_ai.model_call TO brant_app;
+-- What a person found out about such a call, from the provider's bill or log: stated once (ai 000012).
+GRANT SELECT, INSERT ON brant_ai.model_call_correction TO brant_app;
 -- The request an agent proposed and a person is asked to approve (S4 unit G7b, ai 000005): made once,
 -- then claimed, sent and settled through the status columns only (trigger); never deleted.
 GRANT SELECT, INSERT ON brant_ai.proposal TO brant_app;
 GRANT UPDATE (status, row_version, attempts, sends, claimed_at, grant_id, settled_at, outcome_code, outcome_path, action_id,
     delegation_id, initiator_id, owner_team_id) ON brant_ai.proposal TO brant_app;
--- A reservation locks its task's budget row FOR UPDATE, which needs UPDATE on one column; the trigger
--- refuses every change of a budget.
-GRANT UPDATE (source) ON brant_ai.task_budget TO brant_app;
+-- A person's no to it: who, under which authority epoch, and why (ai 000010).
+GRANT UPDATE (declined_by_id, declined_epoch, decline_reason) ON brant_ai.proposal TO brant_app;
+-- Which bundle a runner serves a company with, as it says when it starts and while it runs (ai 000011).
+GRANT SELECT, INSERT ON brant_ai.bundle_service TO brant_app;
+GRANT UPDATE (last_served_at) ON brant_ai.bundle_service TO brant_app;
+-- A reservation locks its task's budget row FOR UPDATE and records the higher limits of a budget raised
+-- in TSK (ai 000009); the trigger refuses every other change of a budget.
+GRANT UPDATE (source, max_model_calls, max_retries, max_cost_minor) ON brant_ai.task_budget TO brant_app;
 
 -- EXT (S7-01): company plugin activations. The guard is executed by INQ, TRD and FUL in their own
 -- transactions. History and the command ledger only grow. The activation row changes status.

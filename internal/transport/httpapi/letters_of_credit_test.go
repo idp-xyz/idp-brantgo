@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"go.idp.xyz/idp-bento-go/application"
+	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
 	stlapi "go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -79,8 +81,9 @@ func TestLetterOfCreditRoutes(t *testing.T) {
 		path string
 		want any
 	}{
-		{letters + "?status=accepted&customer_id=c.1&order_id=o.1&expires_before=e&latest_shipment_before=l&q=x&after=a&limit=7", stlapi.LetterListQuery{
-			Status: "accepted", CustomerID: "c.1", OrderID: "o.1", ExpiresBefore: "e", LatestShipmentBefore: "l", Search: "x", After: "a", Limit: 7}},
+		{letters + "?status=accepted&customer_id=c.1&order_id=o.1&expires_before=e&latest_shipment_before=l&amendment=received&waiting=true&q=x&after=a&limit=7",
+			stlapi.LetterListQuery{Status: "accepted", CustomerID: "c.1", OrderID: "o.1", ExpiresBefore: "e", LatestShipmentBefore: "l", Amendment: "received",
+				Waiting: true, Search: "x", After: "a", Limit: 7}},
 		{presentations + "?status=presented&order_id=o.1&shipment_id=s.1&letter_of_credit_id=lc.1&last_day_before=d&discrepancy=open&q=x&after=a&limit=7",
 			stlapi.PresentationListQuery{Status: "presented", OrderID: "o.1", ShipmentID: "s.1", LetterOfCreditID: "lc.1", LastDayBefore: "d", Discrepancy: "open",
 				Search: "x", After: "a", Limit: 7}},
@@ -126,8 +129,8 @@ func TestLetterOfCreditListContract(t *testing.T) {
 		dates     []string
 		count     int
 	}{
-		"/api/brant/v1/stl/letters_of_credit": {"stl.letter_of_credit.list", map[string][]string{"status": stlapi.LetterStatuses},
-			[]string{"expires_before", "latest_shipment_before"}, 8},
+		"/api/brant/v1/stl/letters_of_credit": {"stl.letter_of_credit.list", map[string][]string{"status": stlapi.LetterStatuses,
+			"amendment": stlapi.LetterAmendments, "waiting": {"true"}}, []string{"expires_before", "latest_shipment_before"}, 10},
 		"/api/brant/v1/stl/presentations": {"stl.presentation.list", map[string][]string{"status": stlapi.PresentationStatuses,
 			"discrepancy": {stlapi.DiscrepancyFilterOpen}}, []string{"last_day_before"}, 9},
 	} {
@@ -142,6 +145,18 @@ func TestLetterOfCreditListContract(t *testing.T) {
 		}
 		if len(list.Parameters) != want.count || list.OperationID != want.operation {
 			t.Errorf("%s: the list %s takes %d parameters", path, list.OperationID, len(list.Parameters))
+		}
+	}
+}
+
+// Whoever is told why a payment condition blocks is told one of STL's reasons: where STL shows an order's conditions, and where
+// FUL shows what a release saw and what the last evaluation missed.
+func TestThePaymentReasonsAreStatedInTheContract(t *testing.T) {
+	want := strings.Join(stlapi.PaymentReasons, ",")
+	for _, v := range []any{stlapi.ConditionView{}, fulapi.PaymentBinding{}, fulapi.ReleaseShortfall{}} {
+		f, _ := reflect.TypeOf(v).FieldByName("Reason")
+		if got := f.Tag.Get("enum"); got != want {
+			t.Errorf("%T states the reasons %q, STL has %q", v, got, want)
 		}
 	}
 }

@@ -4,6 +4,7 @@ package bootstrap_test
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -31,8 +32,7 @@ func TestFrozenRevisionCarriesTheServerCalculation(t *testing.T) {
 	c := v.Revisions[0].Calculation
 	if c == nil || c.NetMinor != "96000" || c.TaxMinor != "0" || c.PayableMinor != "96000" || c.CostMinor != "66000" || c.ProfitMinor != "30000" ||
 		c.MarginRule != "pass" || c.MinimumMargin != "0.1" || c.MarginShortfall != "0" || c.ComparisonCurrencyRef != tref(q.usd) ||
-		c.PricingPolicyRef != tref(q.policy) || c.CalculationVersion != "brant.quote-calculation/0.1.0" || len(c.Payments) != 1 ||
-		c.Payments[0].StageID != "all" || c.Payments[0].AmountMinor != "96000" {
+		c.PricingPolicyRef != tref(q.policy) || c.CalculationVersion != "brant.quote-calculation/0.1.0" || !slices.Equal(c.Payments, []trdapi.PaymentView{{StageID: "all", Percent: "100", AmountMinor: "96000", Trigger: trdapi.TriggerBeforeShipment}}) {
 		t.Fatalf("calculation %+v", c)
 	}
 	var doc struct {

@@ -236,8 +236,7 @@ func (h *checkBundle) Apply(ctx context.Context, exec bentopg.Executor, d author
 // CheckBundle states a bundle's checklist (document_bundle.check).
 func (s Service) CheckBundle(ctx context.Context, cmd api.CheckBundle) (api.BundleReceipt, error) {
 	h := &checkBundle{s: s, cmd: cmd}
-	out, err := s.runBundle(ctx, action.Command{Name: api.CommandCheckBundle, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ExportLotID},
-		cmd, cmd.Validate(), h)
+	out, err := s.runBundle(ctx, action.Command{Name: api.CommandCheckBundle, IdempotencyKey: cmd.IdempotencyKey}, cmd, cmd.Validate(), h)
 	if err == nil && !out.Replayed {
 		out.CheckNo, out.Missing, out.Unverified = h.checkNo, h.counts.MissingIDs, h.counts.PresentIDs
 	}

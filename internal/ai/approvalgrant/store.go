@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/ai/policy"
+	"go.idp.xyz/idp-brant/internal/ai/proposal"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -40,6 +41,15 @@ func OfDelegation(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 		return nil, err
 	}
 	return pgx.CollectRows(rows, scanGrant)
+}
+
+// approves reports whether a grant that can still be used approves the request of proposal p.
+func approves(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, p proposal.Proposal, now time.Time) (bool, error) {
+	var out bool
+	err := exec.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM brant_ai.approval_grant WHERE tenant_id = $1 AND company_id = $2 AND task_id = $3
+		AND command = $4 AND request_hash = $5 AND object_id = $6 AND object_version = $7 AND status = 'issued' AND expires_at > $8)`,
+		string(scope.Tenant), string(scope.Company), p.TaskID, p.Command, p.RequestHash, p.ObjectID, p.ObjectVersion, now).Scan(&out)
+	return out, err
 }
 
 func scanGrant(row pgx.CollectableRow) (Grant, error) {

@@ -37,7 +37,8 @@ func newAI(db *bentopg.DB, c *Contexts) (*ai.Layer, error) {
 	if err != nil {
 		return nil, err
 	}
-	opts := []ai.Option{ai.WithTasks(c.TSK, execution.Requests{EVD: c.EVD, INQ: c.INQ, SUP: c.SUP, CST: c.CST, TRD: c.TRD})}
+	opts := []ai.Option{ai.WithTasks(c.TSK, execution.Requests{EVD: c.EVD, INQ: c.INQ, SUP: c.SUP, CST: c.CST, TRD: c.TRD}),
+		ai.WithSources(c.EVD)}
 	if c.INQ != nil {
 		// The runner reads a task's target RFQ as the agent to compare its document profile with the
 		// task's bundle (review of S7-04, point 1).
@@ -52,7 +53,8 @@ func newAI(db *bentopg.DB, c *Contexts) (*ai.Layer, error) {
 			return nil, err
 		}
 		opts = append(opts, ai.WithIndustry(ai.IndustryProfile{Registration: industry, Registry: apparel.Registry, Unbound: apparel.Unbound,
-			Reads: execution.IndustryReads{Rfqs: c.INQ, Skus: c.CAT, Styles: c.CAT, Snapshots: c.CST, Estimates: c.CST, BOMs: c.CST}}))
+			Reads: execution.IndustryReads{Rfqs: c.INQ, Skus: c.CAT, Styles: c.CAT, Snapshots: c.CST, Estimates: c.CST, BOMs: c.CST,
+				Samples: c.CAT, Quotes: c.TRD, Configs: c.POL}}))
 	}
 	return ai.New(db, reg, opts...)
 }

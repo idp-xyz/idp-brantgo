@@ -3,6 +3,7 @@ package policy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"time"
@@ -11,6 +12,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/ai/capability"
 	"go.idp.xyz/idp-brant/internal/ai/codes"
+	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/bento"
@@ -18,31 +20,39 @@ import (
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
+// Tasks reads the task a delegation is for, as the person who grants it (TSK's task.get, tsk.read).
+type Tasks interface {
+	GetTask(ctx context.Context, taskID string) (tskapi.TaskView, error)
+}
+
+// ErrNoTasks is a Service without Tasks asked to grant a delegation.
+var ErrNoTasks = errors.New("policy: a delegation is granted for a task, and nothing here reads tasks")
+
 // Service runs the delegation commands and checks on the AI layer's ledger (brant_ai).
 type Service struct {
 	Ledger   *action.Ledger
 	Clock    application.Clock
 	Registry *capability.Registry
+	Tasks    Tasks
 }
 
 // GrantDelegation grants a delegation. The checks after the ledger's (structure, human-only rule
 // and permission, idempotency): the ID is new; every capability is registered and none is
 // human-only (PERMISSION_DENIED; X-INV-002) or unknown (UNSUPPORTED_CONTRACT), and each fits the
 // autonomy (INVALID_KNOWN_VALUE); the expiry is in the future and at most MaxLifetime away; the
-// agent is an AI actor with an active grant in the scope (REFERENCE_INVALID); the initiator holds
-// the permission of every capability (PERMISSION_DENIED).
+// agent is an AI actor with an active grant in the scope, the initiator may read the task and the task
+// names this agent, which it does from the day it is created (REFERENCE_INVALID); the initiator holds
+// the permission of every capability (PERMISSION_DENIED). The task need not run yet.
 func (s Service) GrantDelegation(ctx context.Context, cmd GrantDelegation) (Receipt, error) {
 	cmd.ExpiresAt = kernel.Instant(cmd.ExpiresAt)
 	if err := cmd.Validate(); err != nil {
 		return Receipt{}, s.rejectEarly(ctx, CommandGrant, cmd.DelegationID, err)
 	}
-	args := cmd
-	args.IdempotencyKey = ""
-	hash, err := action.RequestHash(args)
+	r, err := cmd.Request()
 	if err != nil {
 		return Receipt{}, err
 	}
-	res, err := s.Ledger.Execute(ctx, action.Command{Name: CommandGrant, IdempotencyKey: cmd.IdempotencyKey, RequestHash: hash,
+	res, err := s.Ledger.Execute(ctx, action.Command{Name: r.Command, IdempotencyKey: r.IdempotencyKey, RequestHash: r.RequestHash,
 		ObjectID: cmd.DelegationID}, &grantHandler{s: s, cmd: cmd})
 	return Receipt(res), err
 }
@@ -52,21 +62,40 @@ func (s Service) RevokeDelegation(ctx context.Context, cmd RevokeDelegation) (Re
 	if err := cmd.Validate(); err != nil {
 		return Receipt{}, s.rejectEarly(ctx, CommandRevoke, cmd.DelegationID, err)
 	}
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
-	hash, err := action.RequestHash(args)
+	r, err := cmd.Request()
 	if err != nil {
 		return Receipt{}, err
 	}
-	res, err := s.Ledger.Execute(ctx, action.Command{Name: CommandRevoke, IdempotencyKey: cmd.IdempotencyKey, RequestHash: hash,
+	res, err := s.Ledger.Execute(ctx, action.Command{Name: r.Command, IdempotencyKey: r.IdempotencyKey, RequestHash: r.RequestHash,
 		ObjectID: cmd.DelegationID, Reason: cmd.Reason}, &revokeHandler{s: s, cmd: cmd})
 	return Receipt(res), err
 }
 
+// Request is the ledger identity of c: its name, its idempotency key and the hash of its business
+// arguments, the expiry at the precision it is stored with. Granting and reconciling a grant both
+// take it from here.
+func (c GrantDelegation) Request() (kernel.ActionRequest, error) {
+	args := c
+	args.IdempotencyKey, args.ExpiresAt = "", kernel.Instant(c.ExpiresAt)
+	return requestOf(CommandGrant, c.IdempotencyKey, args)
+}
+
+// Request is the ledger identity of c; the expected version is not part of what it asks.
+func (c RevokeDelegation) Request() (kernel.ActionRequest, error) {
+	args := c
+	args.IdempotencyKey, args.ExpectedVersion = "", 0
+	return requestOf(CommandRevoke, c.IdempotencyKey, args)
+}
+
+func requestOf(name, key string, args any) (kernel.ActionRequest, error) {
+	hash, err := action.RequestHash(args)
+	return kernel.ActionRequest{Command: name, IdempotencyKey: key, RequestHash: hash}, err
+}
+
 // GetDelegation returns a delegation the caller sees (its agent, or a reader whose data scope
-// covers the initiator), audited as ai.delegation.get (ai.read); NOT_FOUND otherwise.
-func (s Service) GetDelegation(ctx context.Context, id string) (Delegation, error) {
-	var out Delegation
+// covers the initiator) with its state now, audited as ai.delegation.get (ai.read); NOT_FOUND otherwise.
+func (s Service) GetDelegation(ctx context.Context, id string) (DelegationEntry, error) {
+	var out DelegationEntry
 	err := s.Ledger.Read(ctx, CommandGet, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 		del, err := Load(ctx, exec, scopeOf(ctx), id, NoLock)
 		if err != nil {
@@ -75,7 +104,7 @@ func (s Service) GetDelegation(ctx context.Context, id string) (Delegation, erro
 		if del == nil || !del.SeenBy(d) {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
-		out = *del
+		out = DelegationEntry{Delegation: *del, State: del.StateAt(s.Clock.Now())}
 		return nil
 	})
 	return out, err
@@ -100,7 +129,22 @@ func (s Service) rejectEarly(ctx context.Context, command, objectID string, reje
 type grantHandler struct {
 	s      Service
 	cmd    GrantDelegation
+	task   *tskapi.TaskView // nil: TSK shows the initiator no such task
 	exists bool
+}
+
+// Prepare reads the task from TSK as the initiator. A task keeps its agent for good, so what is read
+// before the transaction still holds in it.
+func (h *grantHandler) Prepare(ctx context.Context) error {
+	if h.s.Tasks == nil {
+		return ErrNoTasks
+	}
+	view, err := h.s.Tasks.GetTask(ctx, h.cmd.TaskID)
+	if _, refused := kernel.AsRejection(err); refused {
+		return nil
+	}
+	h.task = &view
+	return err
 }
 
 func (h *grantHandler) Lock(ctx context.Context, exec bentopg.Executor) error {
@@ -137,6 +181,12 @@ func (h *grantHandler) Apply(ctx context.Context, exec bentopg.Executor, dec aut
 	}
 	if !agent.Active || agent.Actor.Kind != kernel.ActorAI {
 		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/agent_id", "not an active AI actor")
+	}
+	switch {
+	case h.task == nil:
+		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/task_id", "No task of this ID that you may read")
+	case h.task.AgentID != h.cmd.AgentID:
+		return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/agent_id", "The task is not this agent's")
 	}
 	initiator, err := authz.Qualify(ctx, exec, dec.Actor.ID)
 	if err != nil {
@@ -268,14 +318,22 @@ func CheckIn(ctx context.Context, exec bentopg.Executor, p identity.Principal, s
 	return Authority{Delegation: *d, Epoch: own.Epoch}, nil
 }
 
-// WithinScope runs fn in a transaction of db in scope, with db's executor.
+// WithinScope runs fn in a transaction of db in scope, with db's executor. The AI layer writes and reads its own records
+// in it without an authorized command, so it refuses a tenant that has left (authorization.Exited) as a missing grant would.
 func WithinScope(ctx context.Context, db *bentopg.DB, scope kernel.Scope, fn func(context.Context, bentopg.Executor) error) error {
 	return bento.ScopeTransactor{DB: db, Scope: scope}.WithinTransaction(ctx, func(ctx context.Context) error {
 		exec, err := db.RequireExecutor(ctx)
 		if err != nil {
 			return err
 		}
-		return fn(ctx, exec)
+		if err = fn(ctx, exec); err != nil {
+			return err
+		}
+		left, err := authorization.Exited(ctx, exec, scope)
+		if err == nil && left {
+			err = fmt.Errorf("%w: tenant %s has left", authorization.ErrForbidden, scope.Tenant)
+		}
+		return err
 	})
 }
 

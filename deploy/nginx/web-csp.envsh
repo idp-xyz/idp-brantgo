@@ -1,0 +1,4 @@
+#!/bin/sh
+# The hashes of the inline scripts of the page this image holds, for the Content-Security-Policy.
+BRANT_CSP_SCRIPTS=$(cat /etc/brant/web.csp)
+export BRANT_CSP_SCRIPTS

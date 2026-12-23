@@ -2,6 +2,7 @@ package messaging
 
 import (
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-bento-go/eventing"
+	"go.idp.xyz/idp-brant/internal/foundation/promtext"
 )
 
 // S5R-D07 froze these as engineering targets of the Outbox relay for the reference deployment and
@@ -47,8 +49,8 @@ var stepBuckets = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5,
 // shares. A nil *RelayMetrics counts nothing, so the relay and the dispatcher run without one.
 type RelayMetrics struct {
 	mu          sync.Mutex
-	latency     map[string]*histogram // by event source
-	settle      *histogram
+	latency     map[string]*promtext.Histogram // by event source
+	settle      *promtext.Histogram
 	failures    map[eventing.FailureCode]uint64
 	deadLetters map[deadLetterKey]uint64
 	claimed     uint64
@@ -58,7 +60,7 @@ type RelayMetrics struct {
 	lanes       int
 	busy        time.Duration
 	consumers   map[consumerKey]uint64
-	consumerDur map[eventing.InboxConsumer]*histogram
+	consumerDur map[eventing.InboxConsumer]*promtext.Histogram
 	backlog     OutboxBacklog
 	probed      bool
 	probeErrors uint64
@@ -77,8 +79,8 @@ type consumerKey struct {
 // NewRelayMetrics returns metrics with every counter at zero.
 func NewRelayMetrics() *RelayMetrics {
 	return &RelayMetrics{
-		latency: map[string]*histogram{}, settle: newHistogram(stepBuckets), failures: map[eventing.FailureCode]uint64{}, deadLetters: map[deadLetterKey]uint64{},
-		consumers: map[consumerKey]uint64{}, consumerDur: map[eventing.InboxConsumer]*histogram{},
+		latency: map[string]*promtext.Histogram{}, settle: promtext.NewHistogram(stepBuckets), failures: map[eventing.FailureCode]uint64{}, deadLetters: map[deadLetterKey]uint64{},
+		consumers: map[consumerKey]uint64{}, consumerDur: map[eventing.InboxConsumer]*promtext.Histogram{},
 	}
 }
 
@@ -127,10 +129,10 @@ func (m *RelayMetrics) published(source string, latency time.Duration) {
 	defer m.mu.Unlock()
 	h := m.latency[source]
 	if h == nil {
-		h = newHistogram(latencyBuckets)
+		h = promtext.NewHistogram(latencyBuckets)
 		m.latency[source] = h
 	}
-	h.observe(max(latency, 0).Seconds())
+	h.Observe(max(latency, 0).Seconds())
 }
 
 // settled records how long marking one published delivery took in the Outbox. The latency of the
@@ -142,7 +144,7 @@ func (m *RelayMetrics) settled(took time.Duration) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.settle.observe(max(took, 0).Seconds())
+	m.settle.Observe(max(took, 0).Seconds())
 }
 
 // failed records a failed publish the relay will retry.
@@ -185,10 +187,10 @@ func (m *RelayMetrics) consumed(consumer eventing.InboxConsumer, outcome InboxOu
 	m.consumers[consumerKey{consumer, outcome}]++
 	h := m.consumerDur[consumer]
 	if h == nil {
-		h = newHistogram(stepBuckets)
+		h = promtext.NewHistogram(stepBuckets)
 		m.consumerDur[consumer] = h
 	}
-	h.observe(max(took, 0).Seconds())
+	h.Observe(max(took, 0).Seconds())
 }
 
 // observeBacklog keeps the backlog a probe read.
@@ -213,17 +215,7 @@ func (m *RelayMetrics) probeFailed() {
 }
 
 // Handler serves the metrics in the Prometheus text exposition format 0.0.4 on GET and HEAD.
-func (m *RelayMetrics) Handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-		_ = m.WritePrometheus(w)
-	})
-}
+func (m *RelayMetrics) Handler() http.Handler { return promtext.Handler(m) }
 
 // Metric names. The runbook (ops/runbook-outbox-relay.md) and tests/load refer to them.
 const (
@@ -250,21 +242,21 @@ const (
 func (m *RelayMetrics) WritePrometheus(w io.Writer) error {
 	var b strings.Builder
 	m.mu.Lock()
-	family(&b, metricLatency, "histogram", "Time from an event's recorded_at (its committing transaction) until the relay marked it published, "+
+	promtext.Family(&b, metricLatency, "histogram", "Time from an event's recorded_at (its committing transaction) until the relay marked it published, "+
 		"every consumer done (S5R-D07: P95 <= 5 s, P99 <= 30 s at the reference load). Dead letters are not counted.")
-	for _, source := range sortedKeys(m.latency) {
-		m.latency[source].write(&b, metricLatency, label{"source", source})
+	for _, source := range slices.Sorted(maps.Keys(m.latency)) {
+		m.latency[source].Write(&b, metricLatency, promtext.L("source", source))
 	}
-	family(&b, metricSettle, "histogram", "Time the relay took to mark one published delivery in the Outbox (its transaction, "+
+	promtext.Family(&b, metricSettle, "histogram", "Time the relay took to mark one published delivery in the Outbox (its transaction, "+
 		"which waits for the partition row an enqueueing transaction holds); the next event of the partition waits for it.")
-	m.settle.write(&b, metricSettle)
-	family(&b, metricClaimed, "counter", "Deliveries the relay claimed from the Outbox.")
-	sample(&b, metricClaimed, float64(m.claimed))
-	family(&b, metricFailures, "counter", "Publishes that failed and will be retried with backoff.")
-	for _, code := range sortedKeys(m.failures) {
-		sample(&b, metricFailures, float64(m.failures[code]), label{"failure_code", string(code)})
+	m.settle.Write(&b, metricSettle)
+	promtext.Family(&b, metricClaimed, "counter", "Deliveries the relay claimed from the Outbox.")
+	promtext.Sample(&b, metricClaimed, float64(m.claimed))
+	promtext.Family(&b, metricFailures, "counter", "Publishes that failed and will be retried with backoff.")
+	for _, code := range slices.Sorted(maps.Keys(m.failures)) {
+		promtext.Sample(&b, metricFailures, float64(m.failures[code]), promtext.L("failure_code", string(code)))
 	}
-	family(&b, metricDeadLetters, "counter", "Deliveries the relay abandoned (ADR-BR-015); stored=false: no dead letter, the scope does not parse.")
+	promtext.Family(&b, metricDeadLetters, "counter", "Deliveries the relay abandoned (ADR-BR-015); stored=false: no dead letter, the scope does not parse.")
 	keys := make([]deadLetterKey, 0, len(m.deadLetters))
 	for k := range m.deadLetters {
 		keys = append(keys, k)
@@ -274,23 +266,23 @@ func (m *RelayMetrics) WritePrometheus(w io.Writer) error {
 			string(b.code)+" "+strconv.FormatBool(b.critical)+" "+strconv.FormatBool(b.stored))
 	})
 	for _, k := range keys {
-		sample(&b, metricDeadLetters, float64(m.deadLetters[k]), label{"failure_code", string(k.code)},
-			label{"critical", strconv.FormatBool(k.critical)}, label{"stored", strconv.FormatBool(k.stored)})
+		promtext.Sample(&b, metricDeadLetters, float64(m.deadLetters[k]), promtext.L("failure_code", string(k.code)),
+			promtext.L("critical", strconv.FormatBool(k.critical)), promtext.L("stored", strconv.FormatBool(k.stored)))
 	}
-	family(&b, metricLeaseLost, "counter", "Settlements that found the lease taken over by another worker (the delivery outlived its lease).")
-	sample(&b, metricLeaseLost, float64(m.leaseLost))
-	family(&b, metricRoundErrors, "counter", "Claim rounds that ended with an error (database unreachable, settlement failed).")
-	sample(&b, metricRoundErrors, float64(m.roundErrors))
-	family(&b, metricLastRound, "gauge", "Unix time of the last claim round that ended without an error; it stops moving when the relay stalls.")
+	promtext.Family(&b, metricLeaseLost, "counter", "Settlements that found the lease taken over by another worker (the delivery outlived its lease).")
+	promtext.Sample(&b, metricLeaseLost, float64(m.leaseLost))
+	promtext.Family(&b, metricRoundErrors, "counter", "Claim rounds that ended with an error (database unreachable, settlement failed).")
+	promtext.Sample(&b, metricRoundErrors, float64(m.roundErrors))
+	promtext.Family(&b, metricLastRound, "gauge", "Unix time of the last claim round that ended without an error; it stops moving when the relay stalls.")
 	if !m.lastRound.IsZero() {
-		sample(&b, metricLastRound, unixSeconds(m.lastRound))
+		promtext.Sample(&b, metricLastRound, promtext.UnixSeconds(m.lastRound))
 	}
-	family(&b, metricLanes, "gauge", "Deliveries the relay publishes at the same time (brant-worker -lanes).")
-	sample(&b, metricLanes, float64(m.lanes))
-	family(&b, metricLaneBusy, "counter", "Seconds the lanes spent on deliveries, all lanes together; its rate divided by the lanes is the "+
+	promtext.Family(&b, metricLanes, "gauge", "Deliveries the relay publishes at the same time (brant-worker -lanes).")
+	promtext.Sample(&b, metricLanes, float64(m.lanes))
+	promtext.Family(&b, metricLaneBusy, "counter", "Seconds the lanes spent on deliveries, all lanes together; its rate divided by the lanes is the "+
 		"share of them that is busy.")
-	sample(&b, metricLaneBusy, m.busy.Seconds())
-	family(&b, metricConsumer, "counter", "Deliveries of the Dispatcher by consumer and outcome (processed, duplicate, retry, rejected).")
+	promtext.Sample(&b, metricLaneBusy, m.busy.Seconds())
+	promtext.Family(&b, metricConsumer, "counter", "Deliveries of the Dispatcher by consumer and outcome (processed, duplicate, retry, rejected).")
 	ckeys := make([]consumerKey, 0, len(m.consumers))
 	for k := range m.consumers {
 		ckeys = append(ckeys, k)
@@ -302,102 +294,31 @@ func (m *RelayMetrics) WritePrometheus(w io.Writer) error {
 		return strings.Compare(a.outcome.String(), b.outcome.String())
 	})
 	for _, k := range ckeys {
-		sample(&b, metricConsumer, float64(m.consumers[k]), label{"consumer", string(k.consumer)}, label{"outcome", k.outcome.String()})
+		promtext.Sample(&b, metricConsumer, float64(m.consumers[k]), promtext.L("consumer", string(k.consumer)), promtext.L("outcome", k.outcome.String()))
 	}
-	family(&b, metricConsumerTime, "histogram", "Time one consumer took on one delivery of the Dispatcher, its transaction included.")
-	for _, c := range sortedKeys(m.consumerDur) {
-		m.consumerDur[c].write(&b, metricConsumerTime, label{"consumer", string(c)})
+	promtext.Family(&b, metricConsumerTime, "histogram", "Time one consumer took on one delivery of the Dispatcher, its transaction included.")
+	for _, c := range slices.Sorted(maps.Keys(m.consumerDur)) {
+		m.consumerDur[c].Write(&b, metricConsumerTime, promtext.L("consumer", string(c)))
 	}
-	family(&b, metricBacklog, "gauge", "Undelivered Outbox events of every tenant at the last probe, by state: pending (never failed), "+
+	promtext.Family(&b, metricBacklog, "gauge", "Undelivered Outbox events of every tenant at the last probe, by state: pending (never failed), "+
 		"retrying (after a failed publish), leased (claimed), lease_expired (claimed by a worker that stopped).")
-	family(&b, metricOldestAge, "gauge", "Age of the oldest undelivered Outbox event at the last probe, 0 when there is none "+
+	promtext.Family(&b, metricOldestAge, "gauge", "Age of the oldest undelivered Outbox event at the last probe, 0 when there is none "+
 		"(S5R-D07: alert at 60 s, incident at 300 s).")
-	family(&b, metricProbeTimestamp, "gauge", "Unix time of the last probe that read the backlog.")
+	promtext.Family(&b, metricProbeTimestamp, "gauge", "Unix time of the last probe that read the backlog.")
 	if m.probed {
 		bl := m.backlog
 		for _, s := range []struct {
 			state string
 			n     int64
 		}{{"lease_expired", bl.LeaseExpired}, {"leased", bl.Leased}, {"pending", bl.Pending}, {"retrying", bl.Retrying}} {
-			sample(&b, metricBacklog, float64(s.n), label{"state", s.state})
+			promtext.Sample(&b, metricBacklog, float64(s.n), promtext.L("state", s.state))
 		}
-		sample(&b, metricOldestAge, bl.OldestAge().Seconds())
-		sample(&b, metricProbeTimestamp, unixSeconds(bl.At))
+		promtext.Sample(&b, metricOldestAge, bl.OldestAge().Seconds())
+		promtext.Sample(&b, metricProbeTimestamp, promtext.UnixSeconds(bl.At))
 	}
-	family(&b, metricProbeErrors, "counter", "Probes that could not read the backlog.")
-	sample(&b, metricProbeErrors, float64(m.probeErrors))
+	promtext.Family(&b, metricProbeErrors, "counter", "Probes that could not read the backlog.")
+	promtext.Sample(&b, metricProbeErrors, float64(m.probeErrors))
 	m.mu.Unlock()
 	_, err := io.WriteString(w, b.String())
 	return err
-}
-
-// histogram is a Prometheus histogram: counts per bucket (not cumulative), the last one above every
-// bound, and the sum and count of the observations.
-type histogram struct {
-	bounds []float64
-	counts []uint64
-	sum    float64
-	count  uint64
-}
-
-func newHistogram(bounds []float64) *histogram {
-	return &histogram{bounds: bounds, counts: make([]uint64, len(bounds)+1)}
-}
-
-func (h *histogram) observe(v float64) {
-	i, _ := slices.BinarySearch(h.bounds, v) // the first bound >= v: buckets are "less than or equal"
-	h.counts[i]++
-	h.sum += v
-	h.count++
-}
-
-func (h *histogram) write(b *strings.Builder, name string, labels ...label) {
-	var cumulative uint64
-	for i, n := range h.counts {
-		cumulative += n
-		le := "+Inf"
-		if i < len(h.bounds) {
-			le = formatFloat(h.bounds[i])
-		}
-		sample(b, name+"_bucket", float64(cumulative), append(slices.Clone(labels), label{"le", le})...)
-	}
-	sample(b, name+"_sum", h.sum, labels...)
-	sample(b, name+"_count", float64(h.count), labels...)
-}
-
-type label struct{ name, value string }
-
-func family(b *strings.Builder, name, kind, help string) {
-	b.WriteString("# HELP " + name + " " + strings.NewReplacer(`\`, `\\`, "\n", `\n`).Replace(help) + "\n")
-	b.WriteString("# TYPE " + name + " " + kind + "\n")
-}
-
-func sample(b *strings.Builder, name string, value float64, labels ...label) {
-	b.WriteString(name)
-	if len(labels) > 0 {
-		b.WriteByte('{')
-		for i, l := range labels {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			b.WriteString(l.name + `="` + labelEscaper.Replace(l.value) + `"`)
-		}
-		b.WriteByte('}')
-	}
-	b.WriteString(" " + formatFloat(value) + "\n")
-}
-
-var labelEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
-
-func formatFloat(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
-
-func unixSeconds(t time.Time) float64 { return float64(t.UnixMicro()) / 1e6 }
-
-func sortedKeys[K ~string, V any](m map[K]V) []K {
-	keys := make([]K, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
 }

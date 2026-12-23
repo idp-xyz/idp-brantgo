@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -59,13 +60,16 @@ func ListAgreements(ctx context.Context, exec bentopg.Executor, scope kernel.Sco
 	w.Is("x.state", q.State)
 	w.Is("x.counterpart_company_id", q.CounterpartCompanyID)
 	w.Is("x.side", q.Side)
+	if q.ToSign {
+		w.Add("x.to_sign")
+	}
 	w.Contains(q.Search, "x.agreement_id", "x.number")
 	return listquery.Rows(ctx, exec, w, s, `x.agreement_id, x.number, x.state, x.row_version, x.counterpart_company_id, x.side, x.version, x.currency,
-		x.price_rule, x.valid_from, x.valid_until, x.ends_at, x.updated_at`, `brant_ico.agreement x`, "x.updated_at", "x.agreement_id",
+		x.price_rule, x.valid_from, x.valid_until, x.ends_at, x.waiting_version, x.to_sign, x.updated_at`, `brant_ico.agreement x`, "x.updated_at", "x.agreement_id",
 		func(row pgx.CollectableRow) (api.AgreementSummary, error) {
 			var a api.AgreementSummary
 			err := row.Scan(&a.AgreementID, &a.Number, &a.State, &a.RowVersion, &a.CounterpartCompanyID, &a.Side, &a.Version, &a.Currency, &a.PriceRule,
-				listquery.At(&a.ValidFrom), listquery.At(&a.ValidUntil), listquery.At(&a.EndsAt), listquery.At(&a.UpdatedAt))
+				listquery.At(&a.ValidFrom), listquery.At(&a.ValidUntil), listquery.At(&a.EndsAt), &a.WaitingVersion, &a.ToSign, listquery.At(&a.UpdatedAt))
 			return a, err
 		})
 }
@@ -80,29 +84,39 @@ func ListOrders(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	w.Is("x.state", q.State)
 	w.Is("x.counterpart_company_id", q.CounterpartCompanyID)
 	w.Is("x.side", q.Side)
+	w.Is("x.agreement_id", q.AgreementID)
 	w.Is("x.order_id", q.OrderID)
+	if q.ToAnswer {
+		w.Add("CASE x.side WHEN 'sells' THEN x.waiting_version > 0 ELSE x.cancel_requested END")
+	}
+	if q.ToBind {
+		w.Add("(x.state = 'accepted' AND x.waiting_version = 0 AND NOT x.cancel_requested AND CASE x.side WHEN 'sells' THEN x.seller_binding ELSE x.buyer_binding END IS NULL)")
+	}
 	if q.Deviating {
 		w.Add("(x.seller_binding = 'deviating' OR x.buyer_binding = 'deviating')")
 	}
 	w.Contains(q.Search, "x.internal_order_id")
 	return listquery.Rows(ctx, exec, w, s, `x.internal_order_id, x.state, x.row_version, x.counterpart_company_id, x.side, x.agreement_id, coalesce(x.order_id, ''),
-		x.currency, x.minor_units, x.total_minor::text, x.current_version, x.waiting_version, x.seller_binding IS NOT NULL, x.buyer_binding IS NOT NULL,
+		x.currency, x.minor_units, x.total_minor::text, x.current_version, x.waiting_version, x.cancel_requested, x.seller_binding IS NOT NULL, x.buyer_binding IS NOT NULL,
 		coalesce(x.seller_binding = 'deviating', false) OR coalesce(x.buyer_binding = 'deviating', false), coalesce(s.state, ''), x.updated_at`,
 		`brant_ico.internal_order x LEFT JOIN`+settlementOf, "x.updated_at", "x.internal_order_id", func(row pgx.CollectableRow) (api.InternalOrderSummary, error) {
 			var o api.InternalOrderSummary
 			err := row.Scan(&o.InternalOrderID, &o.State, &o.RowVersion, &o.CounterpartCompanyID, &o.Side, &o.AgreementID, &o.OrderID, &o.Currency, &o.MinorUnits,
-				&o.TotalMinor, &o.CurrentVersion, &o.WaitingVersion, &o.SellerBound, &o.BuyerBound, &o.Deviating, &o.SettlementState, listquery.At(&o.UpdatedAt))
+				&o.TotalMinor, &o.CurrentVersion, &o.WaitingVersion, &o.CancelRequested, &o.SellerBound, &o.BuyerBound, &o.Deviating, &o.SettlementState, listquery.At(&o.UpdatedAt))
 			return o, err
 		})
 }
 
 const settled = `brant_ico.internal_order x JOIN` + settlementOf
 
-// ListSettlements returns the settlements q keeps, the most recently changed first.
-func ListSettlements(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q api.SettlementListQuery, s listquery.Sight) ([]api.SettlementSummary, error) {
+// ListSettlements returns the settlements q keeps at now, the most recently changed first.
+func ListSettlements(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q api.SettlementListQuery, now time.Time, s listquery.Sight) ([]api.SettlementSummary, error) {
 	w := in(scope)
 	w.Is("s.state", q.State)
 	w.Is("x.counterpart_company_id", q.CounterpartCompanyID)
+	if q.Unaccepted {
+		w.Add("(s.state = 'differing' AND (s.accepted_until IS NULL OR s.accepted_until <= " + w.Arg(now) + "))")
+	}
 	return listquery.Rows(ctx, exec, w, s, `x.internal_order_id, s.state, x.row_version, x.counterpart_company_id, x.side, x.currency, x.minor_units,
 		coalesce(s.internal_sale_minor::text, ''), coalesce(s.internal_purchase_minor::text, ''), s.differences, s.accepted_until, s.updated_at`,
 		settled, "s.updated_at", "s.internal_order_id", func(row pgx.CollectableRow) (api.SettlementSummary, error) {

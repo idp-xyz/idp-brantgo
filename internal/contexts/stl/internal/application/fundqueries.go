@@ -10,6 +10,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/adapters/postgres"
 	fa "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/application"
+	bs "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/bankstatement"
 	fr "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/fundrecord"
 	oa "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/orderaccount"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
@@ -85,6 +86,13 @@ func fundRef(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, f *fr.
 		DrawnMinor: e.Drawn.MinorString(), SoldMinor: e.Sold.MinorString(), AvailableMinor: f.Available(e).MinorString(),
 		CashMinor: f.Cash(e).MinorString(), SourceFundRecordID: f.SourceID, Resolutions: []api.ResolutionView{}, Draws: []api.DrawView{},
 		Allocations: []api.AllocationView{}, RecordedBy: f.Recorded.By, RecordedAt: f.Recorded.At, PayerVerifications: []api.PayerVerificationView{}}
+	if l := f.Line; l != nil {
+		file, err := postgres.BankFileOf(ctx, exec, sc, l.StatementID)
+		if err != nil {
+			return api.FundRecordRef{}, err
+		}
+		r.StatementLine = &api.FundStatementLineView{StatementID: l.StatementID, Line: l.No, FileID: file, Side: bs.SideAccount}
+	}
 	if x := f.Reversal; x != nil {
 		r.Reversal = &api.FundReversalView{Reason: x.By.Reason, EvidenceIDs: x.EvidenceIDs, ReversedBy: x.By.By, ReversedAt: x.By.At}
 	}
@@ -124,7 +132,14 @@ func (s Service) GetFundRecord(ctx context.Context, id string) (api.FundRecordVi
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
 		r, err := fundRef(ctx, exec, sc, f, d)
-		v = api.FundRecordView{FundRecordRef: r, CheckedAt: kernel.Instant(s.Clock.Now())}
+		if err != nil {
+			return err
+		}
+		v = api.FundRecordView{FundRecordRef: r, StatementLines: []api.FundStatementLineView{}, CheckedAt: kernel.Instant(s.Clock.Now())}
+		lines, err := postgres.FundLines(ctx, exec, sc, id)
+		for _, l := range lines {
+			v.StatementLines = append(v.StatementLines, api.FundStatementLineView{StatementID: l.StatementID, Line: l.No, FileID: l.FileID, Side: l.Side})
+		}
 		return err
 	})
 	return v, err

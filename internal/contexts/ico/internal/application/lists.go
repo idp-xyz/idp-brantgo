@@ -54,8 +54,10 @@ func (s Service) ListOrders(ctx context.Context, q api.InternalOrderListQuery) (
 
 // ListSettlements returns a page of the settlements (internal_settlement.list).
 func (s Service) ListSettlements(ctx context.Context, q api.SettlementListQuery) (p api.SettlementPage, err error) {
-	p.Settlements, p.Next, err = listOf(ctx, s, api.CommandListSettlements, q, q.After, q.Limit, postgres.ListSettlements,
-		func(o api.SettlementSummary) kernel.ListCursor {
+	p.Settlements, p.Next, err = listOf(ctx, s, api.CommandListSettlements, q, q.After, q.Limit,
+		func(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, q api.SettlementListQuery, sight listquery.Sight) ([]api.SettlementSummary, error) {
+			return postgres.ListSettlements(ctx, exec, scope, q, s.Clock.Now(), sight)
+		}, func(o api.SettlementSummary) kernel.ListCursor {
 			return kernel.ListCursor{At: o.UpdatedAt, ID: o.InternalOrderID}
 		})
 	return p, err

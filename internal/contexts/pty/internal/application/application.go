@@ -98,10 +98,13 @@ type Service struct {
 	Lists   refapi.Queries // screening list reference data
 }
 
-func (s Service) run(ctx context.Context, cmd action.Command, args any, validation error, h action.Handler) (api.Receipt, error) {
+// run executes cmd on the object objectID, for reason when it states one. Its name, key and hashed
+// arguments are request's, so a command that ran is one that can be reconciled.
+func (s Service) run(ctx context.Context, cmd api.Command, objectID, reason string, validation error, h action.Handler) (api.Receipt, error) {
+	name, key, args := request(cmd)
 	if validation != nil {
 		if rej, ok := kernel.AsRejection(validation); ok {
-			if err := s.Ledger.AuditRejected(ctx, cmd.Name, cmd.ObjectID, rej.Code); err != nil {
+			if err := s.Ledger.AuditRejected(ctx, name, objectID, rej.Code); err != nil {
 				return api.Receipt{}, errors.Join(validation, err)
 			}
 		}
@@ -111,8 +114,7 @@ func (s Service) run(ctx context.Context, cmd action.Command, args any, validati
 	if err != nil {
 		return api.Receipt{}, err
 	}
-	cmd.RequestHash = hash
-	res, err := s.Ledger.Execute(ctx, cmd, h)
+	res, err := s.Ledger.Execute(ctx, action.Command{Name: name, IdempotencyKey: key, RequestHash: hash, ObjectID: objectID, Reason: reason}, h)
 	return api.Receipt(res), err
 }
 
@@ -123,12 +125,8 @@ func (s Service) SaveParty(ctx context.Context, cmd api.SaveParty) (api.Receipt,
 	for i, r := range cmd.Roles {
 		roles[i] = party.Role(r)
 	}
-	addresses := make([]party.Address, len(cmd.Addresses))
-	for i, a := range cmd.Addresses {
-		addresses[i] = party.Address{ID: a.AddressID, Role: party.AddressRole(a.Role), Text: a.Address, Country: a.Country}
-	}
-	return s.run(ctx, action.Command{Name: api.CommandSaveParty, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.PartyID},
-		saveArgs(cmd.PartyID, cmd.Name, cmd.Roles, addresses), cmd.Validate(),
+	addresses := addressesOf(cmd)
+	return s.run(ctx, cmd, cmd.PartyID, "", cmd.Validate(),
 		&partyCommand{s: s, id: cmd.PartyID, apply: func(h *partyCommand, ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 			if err := lifecycle.CheckSave(h.record(), h.visible(d), cmd.ExpectedVersion); err != nil {
 				return action.Outcome{}, err
@@ -149,6 +147,15 @@ func (s Service) SaveParty(ctx context.Context, cmd api.SaveParty) (api.Receipt,
 			}
 			return out, err
 		}})
+}
+
+// addressesOf are the addresses a party.save_draft states, in the domain's terms.
+func addressesOf(cmd api.SaveParty) []party.Address {
+	out := make([]party.Address, len(cmd.Addresses))
+	for i, a := range cmd.Addresses {
+		out[i] = party.Address{ID: a.AddressID, Role: party.AddressRole(a.Role), Text: a.Address, Country: a.Country}
+	}
+	return out
 }
 
 // saveArgs are the business arguments party.save_draft hashes, in a canonical order (addresses by
@@ -183,17 +190,12 @@ func (s Service) ConfirmParty(ctx context.Context, cmd api.ConfirmParty) (api.Re
 		}
 		return h.save(ctx, exec, &action.Event{Type: api.EventPartyConfirmed})
 	}
-	return s.run(ctx, action.Command{Name: api.CommandConfirmParty, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.PartyID},
-		struct {
-			ID       string
-			Evidence []string
-		}{cmd.PartyID, cmd.EvidenceIDs}, cmd.Validate(), &preparedParty{h})
+	return s.run(ctx, cmd, cmd.PartyID, "", cmd.Validate(), &preparedParty{h})
 }
 
 // ReviseParty reopens a confirmed party as a draft; its confirmed revisions stay (PTY-INV-001).
 func (s Service) ReviseParty(ctx context.Context, cmd api.ReviseParty) (api.Receipt, error) {
-	return s.run(ctx, action.Command{Name: api.CommandReviseParty, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.PartyID, Reason: cmd.Reason},
-		struct{ ID, Reason string }{cmd.PartyID, cmd.Reason}, cmd.Validate(),
+	return s.run(ctx, cmd, cmd.PartyID, cmd.Reason, cmd.Validate(),
 		&partyCommand{s: s, id: cmd.PartyID, apply: func(h *partyCommand, ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 			if err := lifecycle.Check(h.record(), h.visible(d), cmd.ExpectedVersion, lifecycle.Confirmed); err != nil {
 				return action.Outcome{}, err
@@ -205,8 +207,7 @@ func (s Service) ReviseParty(ctx context.Context, cmd api.ReviseParty) (api.Rece
 
 // DeactivateParty stops a confirmed party for new business (Python master.deactivate).
 func (s Service) DeactivateParty(ctx context.Context, cmd api.DeactivateParty) (api.Receipt, error) {
-	return s.run(ctx, action.Command{Name: api.CommandDeactivateParty, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.PartyID, Reason: cmd.Reason},
-		struct{ ID, Reason string }{cmd.PartyID, cmd.Reason}, cmd.Validate(),
+	return s.run(ctx, cmd, cmd.PartyID, cmd.Reason, cmd.Validate(),
 		&partyCommand{s: s, id: cmd.PartyID, apply: func(h *partyCommand, ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 			if err := lifecycle.Check(h.record(), h.visible(d), cmd.ExpectedVersion, lifecycle.Confirmed); err != nil {
 				return action.Outcome{}, err
@@ -301,11 +302,7 @@ func checkEvidence(ids []string, sources map[string]evdapi.SourceRef) error {
 
 // SaveContact saves a whole draft contact of a customer (Python master.upsert_draft kind=contact).
 func (s Service) SaveContact(ctx context.Context, cmd api.SaveContact) (api.Receipt, error) {
-	return s.run(ctx, action.Command{Name: api.CommandSaveContact, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ContactID},
-		struct {
-			ID, Name, Party string
-			Emails          []string `json:",omitempty"`
-		}{cmd.ContactID, cmd.Name, cmd.PartyID, cmd.Emails}, cmd.Validate(),
+	return s.run(ctx, cmd, cmd.ContactID, "", cmd.Validate(),
 		&contactCommand{s: s, id: cmd.ContactID, apply: func(h *contactCommand, ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 			if err := lifecycle.CheckSave(h.record(), h.visible(d), cmd.ExpectedVersion); err != nil {
 				return action.Outcome{}, err
@@ -349,19 +346,14 @@ func (s Service) ConfirmContact(ctx context.Context, cmd api.ConfirmContact) (ap
 		}
 		return h.save(ctx, exec, true)
 	}
-	return s.run(ctx, action.Command{Name: api.CommandConfirmContact, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ContactID},
-		struct {
-			ID       string
-			Evidence []string
-		}{cmd.ContactID, cmd.EvidenceIDs}, cmd.Validate(), &preparedContact{h})
+	return s.run(ctx, cmd, cmd.ContactID, "", cmd.Validate(), &preparedContact{h})
 }
 
 // ReviseContact reopens a confirmed contact as a draft; its confirmed revisions stay
 // (PTY-INV-001, Python master.revise of a contact). References that pinned its row version become
 // stale for new use.
 func (s Service) ReviseContact(ctx context.Context, cmd api.ReviseContact) (api.Receipt, error) {
-	return s.run(ctx, action.Command{Name: api.CommandReviseContact, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ContactID, Reason: cmd.Reason},
-		struct{ ID, Reason string }{cmd.ContactID, cmd.Reason}, cmd.Validate(),
+	return s.run(ctx, cmd, cmd.ContactID, cmd.Reason, cmd.Validate(),
 		&contactCommand{s: s, id: cmd.ContactID, apply: func(h *contactCommand, ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 			if err := lifecycle.Check(h.record(), h.visible(d), cmd.ExpectedVersion, lifecycle.Confirmed); err != nil {
 				return action.Outcome{}, err

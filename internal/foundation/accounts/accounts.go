@@ -25,9 +25,10 @@ import (
 )
 
 const (
-	// CommandList, CommandRoles and CommandAudit are the reads of this package; the audit trail
-	// records the first two by these names.
+	// CommandList, CommandGet, CommandRoles and CommandAudit are the reads of this package; the audit
+	// trail records all but the last by these names.
 	CommandList  = "auth.account.list"
+	CommandGet   = "auth.account.get"
 	CommandRoles = "auth.role.list"
 	CommandAudit = "auth.audit"
 	// PermissionRead reads the accounts and roles of a company and the platform's audit trail.
@@ -36,8 +37,8 @@ const (
 
 // Rules are the authorization rules of the reads: people who hold auth.read.
 func Rules() []authorization.Rule {
-	return []authorization.Rule{authorization.HumanOnly(CommandList, PermissionRead), authorization.HumanOnly(CommandRoles, PermissionRead),
-		authorization.HumanOnly(CommandAudit, PermissionRead)}
+	return []authorization.Rule{authorization.HumanOnly(CommandList, PermissionRead), authorization.HumanOnly(CommandGet, PermissionRead),
+		authorization.HumanOnly(CommandRoles, PermissionRead), authorization.HumanOnly(CommandAudit, PermissionRead)}
 }
 
 // NewLedger returns the ledger of the platform's own audited reads, under rules, on db, a transaction
@@ -143,18 +144,45 @@ func (d Directory) Accounts(ctx context.Context, q Query) (Page, error) {
 					AND a.actor_id = g.actor_id AND a.role_code = ` + w.Arg(q.Role) + ` AND a.removed_epoch IS NULL)`)
 			}
 			w.Contains(q.Search, "g.actor_id", "g.display_name")
-			page, err := listquery.Rows(ctx, exec, &w, sight, `g.actor_kind, g.actor_id, coalesce(g.display_name, ''), g.active, g.data_scope, coalesce(g.team_id, ''),
-				g.permissions, g.changed_at`, "brant_auth.actor_grant g", "g.changed_at", "g.actor_id", func(row pgx.CollectableRow) (Account, error) {
-				var a Account
-				err := row.Scan(&a.Actor.Kind, &a.Actor.ID, &a.Name, &a.Active, &a.DataScope, &a.Team, &a.Permissions, listquery.At(&a.ChangedAt))
-				return a, err
-			})
-			if err != nil || len(page) == 0 {
-				return page, err
-			}
-			return page, holdRoles(ctx, exec, scope, page)
+			return load(ctx, exec, scope, &w, sight)
 		}, func(a Account) kernel.ListCursor { return kernel.ListCursor{At: a.ChangedAt, ID: a.Actor.ID} })
 	return Page{Accounts: rows, Next: next}, err
+}
+
+// Account returns the account of actor id in the company as Accounts lists it; NOT_FOUND when the
+// company has none.
+func (d Directory) Account(ctx context.Context, id string) (Account, error) {
+	var out Account
+	err := d.Ledger.Read(ctx, CommandGet, id, func(ctx context.Context, exec bentopg.Executor, _ authorization.Decision) error {
+		scope, _ := bento.ScopeFromContext(ctx)
+		var w listquery.Where
+		w.Scope("g", scope)
+		w.Add("g.actor_id = " + w.Arg(id))
+		found, err := load(ctx, exec, scope, &w, listquery.Sight{Limit: 1})
+		if err != nil {
+			return err
+		}
+		if len(found) == 0 {
+			return kernel.Reject(kernel.CodeNotFound, "/id", "")
+		}
+		out = found[0]
+		return nil
+	})
+	return out, err
+}
+
+// load returns the accounts w keeps that follow the page boundary of sight, with the roles they hold.
+func load(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, w *listquery.Where, sight listquery.Sight) ([]Account, error) {
+	page, err := listquery.Rows(ctx, exec, w, sight, `g.actor_kind, g.actor_id, coalesce(g.display_name, ''), g.active, g.data_scope, coalesce(g.team_id, ''),
+		g.permissions, g.changed_at`, "brant_auth.actor_grant g", "g.changed_at", "g.actor_id", func(row pgx.CollectableRow) (Account, error) {
+		var a Account
+		err := row.Scan(&a.Actor.Kind, &a.Actor.ID, &a.Name, &a.Active, &a.DataScope, &a.Team, &a.Permissions, listquery.At(&a.ChangedAt))
+		return a, err
+	})
+	if err != nil || len(page) == 0 {
+		return page, err
+	}
+	return page, holdRoles(ctx, exec, scope, page)
 }
 
 // holdRoles fills in the roles each of page holds.

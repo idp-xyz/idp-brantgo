@@ -902,3 +902,114 @@ func TestTheWaitSurvivesPauseAndTakeOver(t *testing.T) {
 		t.Fatalf("%+v", tk)
 	}
 }
+
+func usd(t *testing.T, amount string) *kernel.Money {
+	t.Helper()
+	cur, err := kernel.NewCurrency("USD", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := kernel.ParseAmount(cur, amount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &m
+}
+
+// AI-INV-003: a person raises the budget of a task that used it up. Every limit is a new total, none
+// lower than the present one and one of them higher; the lifecycle stays and the history row holds
+// the totals.
+func TestRaiseBudget(t *testing.T) {
+	person := Act{By: alice, Epoch: 9, At: t0}
+	paused := func(b *Budget) *Task {
+		tk := setup{mode: ModeAI, settled: true, pausedFrom: Running}.task(Paused)
+		tk.Budget = b
+		return tk
+	}
+	capped := func() *Budget { return &Budget{MaxModelCalls: 40, MaxRetries: 3, MaxCost: usd(t, "3.00")} }
+	cny, err := kernel.NewCurrency("CNY", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	yuan, err := kernel.ParseAmount(cny, "50.00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		from *Budget
+		to   Budget
+		code string
+		path string
+	}{
+		"more calls":           {capped(), Budget{60, 3, usd(t, "3.00")}, "OK", ""},
+		"more retries":         {capped(), Budget{40, 6, usd(t, "3.00")}, "OK", ""},
+		"a higher cap":         {capped(), Budget{40, 3, usd(t, "3.01")}, "OK", ""},
+		"no cap, more calls":   {&Budget{MaxModelCalls: 40}, Budget{MaxModelCalls: 41}, "OK", ""},
+		"nothing higher":       {capped(), Budget{40, 3, usd(t, "3.00")}, kernel.CodeInvalidKnownValue, "/args/budget"},
+		"fewer calls":          {capped(), Budget{39, 6, usd(t, "5.00")}, kernel.CodeInvalidKnownValue, "/args/budget/max_model_calls"},
+		"fewer retries":        {capped(), Budget{60, 2, usd(t, "5.00")}, kernel.CodeInvalidKnownValue, "/args/budget/max_retries"},
+		"a lower cap":          {capped(), Budget{60, 3, usd(t, "2.99")}, kernel.CodeInvalidKnownValue, "/args/budget/max_cost/amount"},
+		"the cap left out":     {capped(), Budget{MaxModelCalls: 60, MaxRetries: 3}, kernel.CodeInvalidKnownValue, "/args/budget/max_cost"},
+		"another currency":     {capped(), Budget{60, 3, &yuan}, kernel.CodeInvalidKnownValue, "/args/budget/max_cost/currency"},
+		"a cap where none was": {&Budget{MaxModelCalls: 40}, Budget{60, 0, usd(t, "9.00")}, kernel.CodeInvalidKnownValue, "/args/budget/max_cost"},
+		"no budget to raise":   {nil, Budget{MaxModelCalls: 60}, kernel.CodeInvalidState, "/args/task_id"},
+	} {
+		tk := paused(c.from)
+		ch, err := tk.RaiseBudget(c.to, "one more round", person)
+		if code(err) != c.code {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if err != nil {
+			if rej, _ := kernel.AsRejection(err); rej.Fields[0].Path != c.path || rej.Fields[0].Reason == "" || tk.Version != 5 || tk.Budget != c.from {
+				t.Errorf("%s: %v at version %d", name, rej, tk.Version)
+			}
+			continue
+		}
+		if tk.State != Paused || tk.PausedFrom != Running || tk.Version != 6 || *tk.Budget != c.to || ch.Budget == nil || *ch.Budget != c.to ||
+			ch.Command != CmdRaiseBudget || ch.From != Paused || ch.To != Paused || ch.Reason != "one more round" || ch.By != alice || ch.Epoch != 9 {
+			t.Errorf("%s: %+v %+v", name, tk, ch)
+		}
+	}
+	// Every open state but stopping, whose execution is being ended; people only.
+	for _, s := range States {
+		tk := setup{mode: ModeAI, settled: true, pausedFrom: Running, purpose: StopTakeControl}.task(s)
+		tk.Budget = capped()
+		_, err := tk.RaiseBudget(Budget{60, 3, usd(t, "3.00")}, "r", person)
+		if want := map[bool]string{true: kernel.CodeInvalidState, false: "OK"}[s.Terminal() || s == Stopping]; code(err) != want || tk.State != s {
+			t.Errorf("%s: %v", s, err)
+		}
+	}
+	for _, a := range []kernel.ActorRef{agentAI, tskSys} {
+		if _, err := paused(capped()).RaiseBudget(Budget{60, 3, usd(t, "3.00")}, "r", Act{By: a, Epoch: 1, At: t0}); code(err) != kernel.CodePermissionDenied {
+			t.Errorf("by %s: %v", a, err)
+		}
+	}
+}
+
+// A task created without a budget is told by its runner's pause which one it ran under; that one is
+// the task's from then on. Nobody else states one, and a task that has a budget keeps it.
+func TestPauseStatesTheRunnersBudget(t *testing.T) {
+	r := PauseRequest{Cause: "budget_exhausted", Reason: "used up", ResumeCondition: "raise it", Budget: &Budget{MaxModelCalls: 40, MaxRetries: 3}}
+	sys := Act{By: tskSys, Epoch: 1, At: t0}
+	tk := running(t, ModeAI)
+	ch, err := tk.Pause(r, sys)
+	if err != nil || tk.Budget == nil || *tk.Budget != *r.Budget || ch.Budget == nil || *ch.Budget != *r.Budget {
+		t.Fatalf("%v %+v %+v", err, tk, ch)
+	}
+	if ch, err = tk.RaiseBudget(Budget{MaxModelCalls: 80, MaxRetries: 3}, "one more round", Act{By: alice, Epoch: 1, At: t0}); err != nil || tk.Budget.MaxModelCalls != 80 {
+		t.Fatalf("%v %+v", err, ch)
+	}
+	if _, err = running(t, ModeAI).Pause(r, Act{By: alice, Epoch: 1, At: t0}); code(err) != kernel.CodePermissionDenied {
+		t.Fatalf("a person states a budget: %v", err)
+	}
+	tk = running(t, ModeAI)
+	tk.Budget = &Budget{MaxModelCalls: 5}
+	if _, err = tk.Pause(r, sys); code(err) != kernel.CodeInvalidState || tk.State != Running || tk.Budget.MaxModelCalls != 5 {
+		t.Fatalf("a task with a budget: %v %+v", err, tk)
+	}
+	r.Budget = nil
+	if ch, err = tk.Pause(r, sys); err != nil || ch.Budget != nil || tk.Budget.MaxModelCalls != 5 {
+		t.Fatalf("%v %+v", err, ch)
+	}
+}

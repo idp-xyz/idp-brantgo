@@ -75,11 +75,12 @@ func LoadOpening(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, id
 		AND opening_id = $3`+lock, t, c, id))
 }
 
-// StandingOpening returns the opening item of kind that stands (recorded) for source document document, or nil.
-func StandingOpening(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, kind, document string) (*settlement.Opening, error) {
+// StandingOpening returns the opening item of kind that stands (recorded) for source document document, or nil. A
+// receivable's document is the company's own, whichever customer it names; any other is counterparty's.
+func StandingOpening(ctx context.Context, exec bentopg.Executor, sc kernel.Scope, kind, counterparty, document string) (*settlement.Opening, error) {
 	t, c := ts(sc)
 	return scanOpening(exec.QueryRow(ctx, `SELECT `+openingColumns+` FROM brant_stl.opening_balance WHERE tenant_id = $1 AND company_id = $2
-		AND kind = $3 AND source_document = $4 AND status = 'recorded'`, t, c, kind, document))
+		AND kind = $3 AND source_document = $4 AND status = 'recorded' AND (kind = 'receivable' OR counterparty_id = $5)`, t, c, kind, document, counterparty))
 }
 
 // ListOpenings returns the opening items of the scope the caller sees — their own owner (who recorded them) within

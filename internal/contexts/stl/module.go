@@ -86,6 +86,9 @@ var (
 	_ api.PresentationQueries  = (*Module)(nil)
 
 	_ api.OrderFigureLookups = (*Module)(nil) // the group's other company and its margin view (S8-02)
+
+	_ api.BankCommands = (*Module)(nil) // bank statements (S8-03)
+	_ api.BankQueries  = (*Module)(nil)
 )
 
 // Upstream are the lookups of STL's upstream contexts: TRD's orders through STL's port Orders (R32),
@@ -95,6 +98,19 @@ type Upstream = application.Upstream
 
 // Numbers is STL's port to POL's NumberIssue v1 (R33, S7-12 batch 4); polapi.Commands satisfies it.
 type Numbers = application.Numbers
+
+// Workbooks is STL's port to a reader of XLSX workbooks (S8-03), and what passes through it; Upstream.Workbooks is optional.
+type (
+	Workbooks = application.Workbooks
+	SheetRow  = application.SheetRow
+	SheetCell = application.SheetCell
+)
+
+// What Workbooks.FirstSheet says of a workbook STL does not take.
+var (
+	ErrSheetTooLarge = application.ErrSheetTooLarge
+	ErrNoResult      = application.ErrNoResult
+)
 
 // Parties is STL's port to PTY (R43): PartyRef v1 and TradingProfileRef v1 (S5R-D21).
 type Parties = application.Parties

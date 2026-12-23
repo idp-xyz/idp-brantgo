@@ -7,6 +7,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	bentooutbox "go.idp.xyz/idp-bento-go/postgres/outbox"
+	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stk/api"
@@ -31,13 +32,14 @@ var (
 	_ api.ListQueries     = (*Module)(nil)
 )
 
-// New wires STK to db, a transaction owner that belongs to STK alone. receipts is PUR's
+// New wires STK to db, a transaction owner that belongs to STK alone. skus is CAT's SkuRef v1 (R104),
+// which knows the goods a receipt without a purchase line and a count bring in. receipts is PUR's
 // ReceiptRequest v1 (R28); nil refuses a receipt that cites a commitment or a hold. numbers is POL's
 // commands for NumberIssue v1 (R92, S7-12): POL numbers goods receipts, goods issues and stock
 // adjustments as they are recorded.
-func New(db *bentopg.DB, receipts purapi.ReceiptRequests, numbers polapi.Commands) (*Module, error) {
-	if numbers == nil {
-		return nil, errors.New("stk: module needs POL's number.issue")
+func New(db *bentopg.DB, skus catapi.Queries, receipts purapi.ReceiptRequests, numbers polapi.Commands) (*Module, error) {
+	if skus == nil || numbers == nil {
+		return nil, errors.New("stk: module needs CAT's SKUs and POL's number.issue")
 	}
 	policy, err := authorization.NewPolicy(application.Rules()...)
 	if err != nil {
@@ -48,7 +50,7 @@ func New(db *bentopg.DB, receipts purapi.ReceiptRequests, numbers polapi.Command
 		return nil, err
 	}
 	clock := bento.SystemClock{}
-	return &Module{application.Service{Clock: clock, Receipts: receipts, Numbers: numbers, Ledger: &action.Ledger{
+	return &Module{application.Service{Clock: clock, Skus: skus, Receipts: receipts, Numbers: numbers, Ledger: &action.Ledger{
 		DB: db, Schema: postgres.Schema, Source: api.Source, Authorizer: authorization.Authorizer{Policy: policy},
 		Outbox: outbox, Clock: clock, ReplayRead: api.CommandGetBalance, Visible: application.Visible,
 	}}}, nil

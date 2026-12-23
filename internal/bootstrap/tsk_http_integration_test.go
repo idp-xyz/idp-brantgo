@@ -12,6 +12,7 @@ import (
 
 	"go.idp.xyz/idp-brant/internal/ai"
 	"go.idp.xyz/idp-brant/internal/ai/adapters/model"
+	"go.idp.xyz/idp-brant/internal/ai/proposal"
 	"go.idp.xyz/idp-brant/internal/bootstrap"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
@@ -28,6 +29,7 @@ import (
 // httpWorld is the agent world behind the composed HTTP API.
 type httpWorld struct {
 	*agentWorld
+	as                         func(company, id, kind string) *client // an account with a token of its own
 	clerk, agent, sys, auditor *client
 }
 
@@ -40,11 +42,11 @@ func newHTTPTaskWorld(t *testing.T) *httpWorld {
 	w.must(err)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	as := func(id, kind string) *client {
-		return &client{t: t, base: srv.URL, token: is.token(w.tenant, "company.A", id, kind)}
+	as := func(company, id, kind string) *client {
+		return &client{t: t, base: srv.URL, token: is.token(w.tenant, company, id, kind)}
 	}
-	return &httpWorld{agentWorld: w, clerk: as("clerk.http", "human"), agent: as(agentID, "ai"), sys: as("tsk", "system"),
-		auditor: as("auditor.http", "human")}
+	return &httpWorld{agentWorld: w, as: as, clerk: as("company.A", "clerk.http", "human"), agent: as("company.A", agentID, "ai"),
+		sys: as("company.A", "tsk", "system"), auditor: as("company.A", "auditor.http", "human")}
 }
 
 // send posts command of bc with a key of its own.
@@ -273,6 +275,16 @@ func TestAIRoutesOverHTTP(t *testing.T) {
 		"request_hash": strings.Repeat("a", 64), "object_id": "quote.x", "object_version": 3, "expires_at": expires}
 	status, out = w.send(w.agent, "ai", ai.Contract, "ai.approval_grant.issue", issue)
 	refused(t, "the agent issues a grant", status, out, kernel.CodePermissionDenied)
+	status, out = w.send(w.clerk, "ai", ai.Contract, "ai.approval_grant.issue", issue)
+	refused(t, "a grant for a request nobody made", status, out, kernel.CodeReferenceInvalid)
+	order, err := w.c.AI.GetDelegation(w.agentWorld.agent, "del.order")
+	w.must(err)
+	db, closeDB := w.helperDB()
+	defer closeDB()
+	_, _, err = proposal.Store{DB: db, Clock: skewClock(0)}.Propose(w.agentWorld.agent, proposal.New{ProposalID: "agp.http", TaskID: "task.ai",
+		Delegation: order.Delegation, Command: trdapi.CommandPrepareOrder, RequestHash: strings.Repeat("a", 64), ObjectType: "trd.quote", ObjectID: "quote.x",
+		ObjectVersion: 3, Arguments: []byte(`{"OrderID":"order.x"}`)})
+	w.must(err)
 	status, out = w.send(w.clerk, "ai", ai.Contract, "ai.approval_grant.issue", issue)
 	if status != http.StatusOK || out["status"] != "issued" {
 		t.Fatalf("issue: %d %v", status, out)

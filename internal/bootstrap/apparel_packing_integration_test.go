@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/bootstrap"
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
+	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	"go.idp.xyz/idp-brant/internal/contexts/ful"
 	fulapi "go.idp.xyz/idp-brant/internal/contexts/ful/api"
@@ -514,5 +516,66 @@ func TestApparelPackingOverHTTP(t *testing.T) {
 		spec["kind"] != "container_spec" || spec["id"] != w.hq.ConfigID || spec["revision"] != float64(w.hq.Revision) || len(variants) != 1 ||
 		variants[0].(map[string]any)["color_code"] != "RED" || variants[0].(map[string]any)["size_code"] != "M" {
 		t.Fatalf("wire form of what the record keeps %v", kept)
+	}
+}
+
+// Apparel design 5.4 point 4 (NB-06) over HTTP: what a confirmed shipment says of its cartons becomes a
+// costing's measurement without anybody typing it again. FUL's shipment read states the measurement of
+// each carton once the shipment is confirmed — before, the packing may be recorded again — and CST
+// takes it as it is, with the carton as the reference of the package. CST reads nothing of FUL; the
+// volume it derives is the one the shipping documents state.
+func TestACostingMeasuresACartonThatShipped(t *testing.T) {
+	w := newPackingWorld(t, "apparel")
+	w.releasable()
+	w.shipmentOf("shipment.1", "50")
+	contents := func(q string) []fulapi.PackageContent {
+		return []fulapi.PackageContent{{LineID: "S1", QuantityPerCarton: q}}
+	}
+	_, err := w.ful.RecordPacking(w.merch, fulapi.RecordPacking{IdempotencyKey: w.key(), ShipmentID: "shipment.1", ExpectedVersion: 1, EvidenceIDs: []string{"evidence"},
+		Assortment: ratioM("12", true), CartonSpec: &fulapi.CartonSpec{LengthCm: "60.5", WidthCm: "40", HeightCm: "30", NetWeightKg: "11.05", GrossWeightKg: "12.5"},
+		Packages: []fulapi.Package{
+			{Cartons: 4, CartonFrom: 1, Contents: contents("12"), GrossWeightKg: "12.5", NetWeightKg: "11.05", VolumeCbm: "0.0726"},
+			{Cartons: 1, CartonFrom: 5, Remainder: true, Contents: contents("2"), GrossWeightKg: "3.4", NetWeightKg: "1.9", VolumeCbm: "0.0726"}}})
+	w.must(err)
+	if v := w.shipment("shipment.1"); v.ActualPacking == nil || v.CartonMeasurements != nil {
+		t.Fatalf("a packing that may still change states measurements: %+v", v.CartonMeasurements)
+	}
+	w.granted("shipment.1")
+	_, err = w.confirm(w.merch, "shipment.1", 2)
+	w.must(err)
+
+	is := newIssuer(t)
+	handler, err := w.platform.API(bootstrap.APIConfig{Issuer: is.srv.URL, Audience: "brant-api", AllowInsecureHTTP: true})
+	w.must(err)
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	costing := w.assign("costing.1", "costing") // the role template reads shipments and records measurements
+	person := &client{t: t, base: srv.URL, token: is.token(w.tenant, "company.A", "costing.1", "human")}
+	status, shipped := person.do("GET", "/api/brant/v1/ful/shipments/shipment.1", nil)
+	measured, _ := shipped["carton_measurements"].([]any)
+	if status != http.StatusOK || len(measured) != 2 {
+		t.Fatalf("the cartons of the shipment %d %v", status, shipped)
+	}
+	packages := []any{}
+	for i, m := range measured {
+		c := m.(map[string]any)
+		packages = append(packages, map[string]any{"id": "K" + string(rune('1'+i)), "count": c["cartons"], "line_ids": []string{"L1"}, "packed_carton": c["packed_carton"],
+			"length_m": c["length_m"], "width_m": c["width_m"], "height_m": c["height_m"], "net_kg": c["net_kg"], "gross_kg": c["gross_kg"]})
+	}
+	packing := shipped["actual_packing"].(map[string]any)
+	person.command("cst", cstapi.Contract, cstapi.CommandRecordMeasurement, map[string]any{"id": "measurement.carton", "expected_version": 0,
+		"data": map[string]any{"kind": "measured", "observed_at": packing["recorded_at"], "packages": packages, "declared_volume_m3": packing["volume_cbm"],
+			"evidence": []any{map[string]any{"source_id": packing["evidence_ids"].([]any)[0], "locator": "cartons 1 to 5"}}}})
+
+	v, err := w.c.CST.GetMeasurement(costing, "measurement.carton")
+	w.must(err)
+	want := []cstapi.Package{
+		{PackageID: "K1", Count: 4, LengthM: "0.605", WidthM: "0.4", HeightM: "0.3", NetKG: "11.05", GrossKG: "12.5", LineIDs: []string{"L1"},
+			PackedCarton: &cstapi.PackedCarton{ShipmentID: "shipment.1", PackingVersion: 1, CartonFrom: 1}},
+		{PackageID: "K2", Count: 1, LengthM: "0.605", WidthM: "0.4", HeightM: "0.3", NetKG: "1.9", GrossKG: "3.4", LineIDs: []string{"L1"},
+			PackedCarton: &cstapi.PackedCarton{ShipmentID: "shipment.1", PackingVersion: 1, CartonFrom: 5}},
+	}
+	if d := v.Revisions[0].Data; !reflect.DeepEqual(d.Packages, want) || d.DeclaredVolumeM3 != "0.363" {
+		t.Fatalf("the measurement %+v", d)
 	}
 }

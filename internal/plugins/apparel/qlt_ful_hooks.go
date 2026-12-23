@@ -320,6 +320,9 @@ const (
 	RuleInspectionShrinkage = "APP-INSP-SHRINKAGE"
 	// RuleInspectionMeasurement: the measurement tolerance of every dye lot was judged and passed.
 	RuleInspectionMeasurement = "APP-INSP-MEASUREMENT"
+	// RuleInspectionColorFastness: when the style states the lowest grade it accepts, the colour
+	// fastness of every dye lot was measured and is not below it.
+	RuleInspectionColorFastness = "APP-INSP-COLOR-FASTNESS"
 	// RuleInspectionDyeLot: under a same-lot policy the goods of one colour come from one dye lot.
 	RuleInspectionDyeLot = "APP-INSP-DYE-LOT"
 	// RuleInspectionChecks: every inspection the release rests on states apparel checks. One that
@@ -346,33 +349,42 @@ func (inspectionValidator) DocumentProfile() plugin.DocumentProfile { return plu
 //   - a dye lot whose warp or weft shrinkage was not measured, or was measured above the style's
 //     specification, is refused (RuleInspectionShrinkage). Not measured is never read as zero;
 //   - a dye lot whose measurement tolerance was not judged, or failed, is refused
-//     (RuleInspectionMeasurement).
+//     (RuleInspectionMeasurement);
+//   - when the style states the lowest colour fastness grade it accepts, a dye lot whose grade was
+//     not measured, or is below it on the grey scale, is refused (RuleInspectionColorFastness). A
+//     style that states none asks for none: a grade that was recorded is evidence and decides nothing.
 //
 // Under the dye lot policy same_lot_per_color or same_lot_per_order, the valid inspections of one
 // order, style and colour, over every size, may state one dye lot besides those an inspection with
 // a concession states; a second one is mixed lots and is refused (RuleInspectionDyeLot). That is
 // all a concession covers (design 5.4): the customer's consent to mixed lots waives no value that
-// was not measured or is outside the specification. The colour fastness grade is recorded
-// evidence: the style states no grade to judge it against.
+// was not measured or is outside the specification.
 //
 // Every finding rejects with QUALITY_RELEASE_EXCEEDS_CONFORMING. The findings come in inspection ID
-// order, then check order, then by colour. A policy the validator does not know, a negative
-// specification, an inspection without an ID and an unchecked inspection that states checks or a
-// style are errors, never a pass.
+// order, then check order, then by colour. A policy or a grade the validator does not know, a
+// negative specification, an inspection without an ID and an unchecked inspection that states checks
+// or a style are errors, never a pass.
 func (inspectionValidator) ValidateInspection(in plugin.InspectionValidationInput) ([]plugin.Finding, error) {
+	grades := qltapi.ColorFastnessGrades() // worst first
 	inspections := slices.Clone(in.Inspections)
 	slices.SortStableFunc(inspections, func(a, b plugin.ApparelInspection) int { return strings.Compare(a.InspectionID, b.InspectionID) })
 	for _, i := range inspections {
 		switch {
 		case i.InspectionID == "":
 			return nil, errors.New("apparel: an inspection has no ID")
-		case i.Unchecked && (len(i.Checks) > 0 || i.ItemID != "" || i.ColorCode != "" || i.DyeLotPolicy != ""):
+		case i.Unchecked && (len(i.Checks) > 0 || i.ItemID != "" || i.ColorCode != "" || i.DyeLotPolicy != "" || i.SpecColorFastnessGradeMin != ""):
 			return nil, fmt.Errorf("apparel: inspection %s is unchecked and states checks or a style", i.InspectionID)
 		case i.Unchecked:
 		case i.DyeLotPolicy != plugin.DyeLotNone && i.DyeLotPolicy != plugin.DyeLotSameColor && i.DyeLotPolicy != plugin.DyeLotSameOrder:
 			return nil, fmt.Errorf("apparel: inspection %s binds the unknown dye lot policy %q", i.InspectionID, i.DyeLotPolicy)
 		case i.SpecWarpShrinkagePct.Sign() < 0 || i.SpecWeftShrinkagePct.Sign() < 0:
 			return nil, fmt.Errorf("apparel: inspection %s binds a negative shrinkage specification", i.InspectionID)
+		case i.SpecColorFastnessGradeMin != "" && !slices.Contains(grades, i.SpecColorFastnessGradeMin):
+			return nil, fmt.Errorf("apparel: inspection %s binds the unknown colour fastness grade %q", i.InspectionID, i.SpecColorFastnessGradeMin)
+		case i.SpecColorFastnessGradeMin != "" && slices.ContainsFunc(i.Checks, func(c plugin.ApparelCheck) bool {
+			return c.ColorFastnessGrade != "" && !slices.Contains(grades, c.ColorFastnessGrade)
+		}):
+			return nil, fmt.Errorf("apparel: inspection %s states a colour fastness grade the grey scale does not have", i.InspectionID)
 		}
 	}
 	var out []plugin.Finding
@@ -408,6 +420,15 @@ func (inspectionValidator) ValidateInspection(in plugin.InspectionValidationInpu
 				reject(RuleInspectionMeasurement, at+"/measurement_tolerance_pass", "The measurement tolerance of "+lot+" was not judged", c.EvidenceIDs)
 			case !*c.MeasurementTolerancePass:
 				reject(RuleInspectionMeasurement, at+"/measurement_tolerance_pass", "The measurements of "+lot+" are outside the tolerance", c.EvidenceIDs)
+			}
+			switch least := i.SpecColorFastnessGradeMin; {
+			case least == "":
+			case c.ColorFastnessGrade == "":
+				reject(RuleInspectionColorFastness, at+"/color_fastness_grade", "The colour fastness of "+lot+" was not measured; the style asks for grade "+
+					least+" or better", c.EvidenceIDs)
+			case slices.Index(grades, c.ColorFastnessGrade) < slices.Index(grades, least):
+				reject(RuleInspectionColorFastness, at+"/color_fastness_grade", "The colour fastness of "+lot+" is grade "+c.ColorFastnessGrade+
+					", below the style's "+least, c.EvidenceIDs)
 			}
 		}
 	}

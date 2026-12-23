@@ -63,7 +63,7 @@ type industryFacts struct {
 	// actor may read there. An industry quote without one is refused (ADR-BR-EXT-005).
 	basis *quote.PluginBasis
 	// refusal is what the facts already decide: no cost basis, a citation that is not the
-	// snapshot's BOM, or a style that changed since the cost was estimated.
+	// snapshot's BOM, or a style that was retired or changed since the cost was estimated.
 	refusal func(prefix string) error
 }
 
@@ -154,9 +154,55 @@ func (s Service) industryFacts(ctx context.Context, d quote.Data, policy *polapi
 		}
 	}
 	if f.refusal == nil {
+		if err := s.boundStyle(ctx, d, stage, &f); err != nil {
+			return f, err
+		}
+	}
+	if f.refusal == nil {
 		f.refusal = f.staleStyle(d)
 	}
 	return f, nil
+}
+
+// boundStyle settles a quote whose cost basis names a style that was retired since (CAT item.retire):
+// CAT answers the cells of a retired style apart from those of the styles in use. A frozen quote
+// keeps the style it bound, so its activation reads the retired style's cells, alone for their SKUs,
+// and staleStyle compares them as it does any style's. A quote being frozen is a new document, which
+// a retired style does not take: REFERENCE_INVALID at the line's SKU.
+func (s Service) boundStyle(ctx context.Context, d quote.Data, stage string, f *industryFacts) error {
+	style := f.basis.StyleID
+	if style == "" || s.Upstream.Styles == nil {
+		return nil
+	}
+	var unheld []string
+	for _, l := range d.Lines {
+		if !slices.ContainsFunc(f.cells[l.Sku.SkuID], func(c catapi.StyleCell) bool { return c.ItemID == style }) {
+			unheld = append(unheld, l.Sku.SkuID)
+		}
+	}
+	unheld = slices.Compact(slices.Sorted(slices.Values(unheld)))
+	var retired map[string][]catapi.StyleCell
+	if catapi.ValidateStyleLookup(unheld) == nil { // as above: a SKU CAT cannot be asked about has no cell, and staleStyle refuses it
+		var err error
+		if retired, err = s.Upstream.Styles.ResolveRetiredStyleCells(ctx, unheld); err != nil {
+			return err
+		}
+	}
+	for i, l := range d.Lines {
+		for _, c := range retired[l.Sku.SkuID] {
+			switch {
+			case c.ItemID != style:
+			case stage == quote.StageActivate:
+				f.cells[l.Sku.SkuID] = []catapi.StyleCell{c}
+			case f.refusal == nil:
+				f.refusal = func(prefix string) error {
+					return kernel.Reject(kernel.CodeReferenceInvalid, fmt.Sprintf("%s/lines/%d/sku_ref", prefix, i),
+						"The cost was estimated for style "+c.StyleCode+", which is retired and takes no new quote")
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // staleStyle compares the cost basis with the style cells as CAT answers them now: every line was

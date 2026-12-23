@@ -122,6 +122,10 @@ func (w *work) inForce(ctx context.Context, id string) (*agreement.Version, erro
 	return v, nil
 }
 
+func notCovered(path, sku string) error {
+	return api.Reject(api.CodeAgreementNotInForce, path, "The agreement does not cover SKU "+sku)
+}
+
 // take fills c with lines of external at the price of t. Of each line at most what no other internal order holds is
 // taken; once the external order has ended, at most what o, the internal order before, orders.
 func (w *work) take(ctx context.Context, c *internalorder.Content, lines []api.PlacedLine, external *exportOrder, t agreement.Terms, o *orderCopy) error {
@@ -137,7 +141,7 @@ func (w *work) take(ctx context.Context, c *internalorder.Content, lines []api.P
 			return kernel.Reject(kernel.CodeReferenceInvalid, path+"/order_line_id", "The export order has no line "+l.OrderLineID)
 		}
 		if !t.Covers(e.SkuID) {
-			return api.Reject(api.CodeAgreementNotInForce, path+"/order_line_id", "The agreement does not cover SKU "+e.SkuID)
+			return notCovered(path+"/order_line_id", e.SkuID)
 		}
 		q, err := kernel.ParseDecimal(l.Quantity, kernel.QuantityFormat)
 		if err != nil {

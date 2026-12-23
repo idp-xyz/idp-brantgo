@@ -137,6 +137,9 @@ const (
 	// KindGLPostingProfile maps STL's facts to the accounts of the company's external general ledger
 	// (科目映射, WBS S7-08; gl_posting_profile.go). STL's posting vouchers read it.
 	KindGLPostingProfile = "gl_posting_profile"
+	// KindBankStatementLayout is how the table a bank exports of an account is read (对账单版式, WBS S8-03;
+	// bank_statement_layout.go). STL's bank_statement.import reads it.
+	KindBankStatementLayout = "bank_statement_layout"
 )
 
 // Closed values of configuration data.
@@ -263,7 +266,7 @@ var (
 		KindPaymentTerms, KindTaxProfile, KindTaxApplication, KindFeeCategory, KindPricingPolicy, KindBankAccount,
 		KindNumberSequence, KindDocumentTemplate, KindQuoteDocumentTemplate, KindScreeningRegulation, KindCreditPolicy, KindLegalTerms,
 		KindOrderDocumentTemplate, KindShipmentDocumentTemplate, KindExportTaxPolicy, KindSalesPrice, KindContainerSpec,
-		KindGLPostingProfile}
+		KindGLPostingProfile, KindBankStatementLayout}
 	implemented = slices.Clone(kinds)
 	purposes    = []string{PurposeCostEstimate, PurposeQuotation, PurposeCredit, PurposeSettlement, PurposeGLBooking,
 		PurposeGroupConsolidation}
@@ -607,6 +610,35 @@ type Commands interface {
 	Retire(ctx context.Context, cmd Retire) (Receipt, error)
 	IssueNumber(ctx context.Context, cmd IssueNumber) (NumberReceipt, error)
 	CaptureSnapshot(ctx context.Context, cmd CaptureSnapshot) (Receipt, error)
+}
+
+// Command is one of POL's commands.
+type Command interface{ polCommand() }
+
+func (SaveDraft) polCommand()       {}
+func (DiscardDraft) polCommand()    {}
+func (Publish) polCommand()         {}
+func (Retire) polCommand()          {}
+func (IssueNumber) polCommand()     {}
+func (CaptureSnapshot) polCommand() {}
+func (AdvanceCounter) polCommand()  {}
+
+// Reconciliation is what became of a command whose answer the caller lost. Receipt is the closed
+// receipt of the command; for number.issue its ObjectID is the number. ActionID and ObjectID are
+// empty when nothing was committed, and when the key committed another request about a bank
+// account, whose existence only GetConfig's read rules may tell.
+type Reconciliation struct {
+	State    kernel.ReconcileState
+	ActionID string
+	ObjectID string
+	Receipt  *Receipt
+}
+
+// Reconciler recovers from an unknown outcome without executing anything (contract 06, 动作对账).
+// The command is the one that was sent, idempotency key included. Reconciling needs pol.read, not
+// the command's own permission.
+type Reconciler interface {
+	Reconcile(ctx context.Context, cmd Command) (Reconciliation, error)
 }
 
 // RevisionView is one revision of a configuration. Published revisions never change.

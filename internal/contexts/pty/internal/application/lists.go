@@ -61,7 +61,7 @@ func (s Service) ListParties(ctx context.Context, q api.PartyQuery) (api.PartyPa
 	}
 	for _, r := range rows {
 		out.Parties = append(out.Parties, api.PartySummary{PartyID: r.ID, Name: r.Name, Status: r.Status, Roles: r.Roles, Revision: r.Revision,
-			RowVersion: r.RowVersion, OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt})
+			RowVersion: r.RowVersion, OwnerActorID: r.OwnerActor, Addresses: addressViews(r.Addresses), UpdatedAt: r.UpdatedAt})
 	}
 	return out, nil
 }

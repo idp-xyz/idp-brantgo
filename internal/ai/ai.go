@@ -11,12 +11,14 @@
 //     action intent, Admit with its idempotency key, Run with the task's claim in the context;
 //     Gateway.Tools offers the model only what the delegation allows; model.Port is the model;
 //   - the HTTP routes (unit C3): GrantDelegation, RevokeDelegation, IssueApprovalGrant,
-//     RevokeApprovalGrant (human-only), GetDelegation, GetApprovalGrant, ApprovalGrantsOf
-//     (ai.read), GetProposal (ai.read: the request an approval grant is asked for), the lists of
-//     these three, of the AI accounts and of the tasks' budgets (ai.read; lists.go), Audit
+//     RevokeApprovalGrant, DeclineProposal, CorrectModelCall (human-only), GetDelegation, GetApprovalGrant,
+//     ApprovalGrantsOf (ai.read), GetProposal (ai.read: the request an approval grant is asked for), the lists of
+//     these three, of the AI accounts, of the tasks' budgets, of what an agent can be let do and of
+//     the bundles the runners serve (ai.read; lists.go), Audit
 //     (ai.audit), AuditRejected;
-//   - bootstrap: New with its own *bentopg.DB, capability.Q01Registry over the composed contexts and
-//     WithTasks (TSK and the owning contexts' request identities); Runner for brant-worker -agent;
+//   - bootstrap: New with its own *bentopg.DB, capability.Q01Registry over the composed contexts,
+//     WithTasks (TSK and the owning contexts' request identities) and WithSources (EVD); Runner for
+//     brant-worker -agent;
 //   - the task-step route (unit C3): RunStep, the execution entry of a person's step on a task;
 //     ModelCalls and ExecutionBundle, the audited reads of the execution evidence (ai.read).
 package ai
@@ -54,8 +56,8 @@ const (
 	PermissionAudit = "ai.audit"
 )
 
-// Rules are the authorization rules of the AI layer's commands and reads: the four human-only
-// commands of platformCommands AI, the reads (ai.read) and the audit (ai.audit).
+// Rules are the authorization rules of the AI layer's commands and reads: the human-only commands of
+// platformCommands AI, the reads (ai.read) and the audit (ai.audit).
 func Rules() []authorization.Rule {
 	rules := append(policy.Rules(), approvalgrant.Rules()...)
 	rules = append(rules, evidenceRules()...)
@@ -72,8 +74,10 @@ type Layer struct {
 	Grants      approvalgrant.Service
 	Gateway     gateway.Gateway
 	// Evidence is the execution evidence in brant_ai: ExecutionBundles, task budgets and the model
-	// and tool call ledger (unit C2).
-	Evidence executionevidence.Ledger
+	// and tool call ledger (unit C2); Corrections what people state of the calls whose outcome it did
+	// not learn.
+	Evidence    executionevidence.Ledger
+	Corrections executionevidence.Corrections
 	// Execution is the execution entry of task-bound steps; WithTasks wires it.
 	Execution execution.Executor
 	// Industry are the industry task profiles of the process (WBS S7-04): each has its own
@@ -100,6 +104,11 @@ type IndustryProfile struct {
 // WithInquiries wires the read of a task's target RFQ, made as the task's agent.
 func WithInquiries(rfqs execution.Inquiries) Option {
 	return func(l *Layer) { l.Inquiries = rfqs }
+}
+
+// WithSources wires the read of the evidence a correction of a model call cites.
+func WithSources(s executionevidence.Sources) Option {
+	return func(l *Layer) { l.Corrections.Sources = s }
 }
 
 // WithIndustry adds industry task profiles. A delegation may name, and an approval grant may bind,
@@ -136,7 +145,7 @@ type Option func(*Layer)
 // WithClock replaces the system clock.
 func WithClock(c application.Clock) Option {
 	return func(l *Layer) {
-		l.ledger.Clock, l.Delegations.Clock, l.Grants.Clock, l.Evidence.Clock = c, c, c, c
+		l.ledger.Clock, l.Delegations.Clock, l.Grants.Clock, l.Evidence.Clock, l.Corrections.Clock = c, c, c, c, c
 		l.Gateway.Policy, l.Gateway.Grants = l.Delegations, l.Grants
 	}
 }
@@ -164,8 +173,13 @@ func New(db *bentopg.DB, registry *capability.Registry, opts ...Option) (*Layer,
 	l := &Layer{Registry: registry, ledger: ledger,
 		Delegations: policy.Service{Ledger: ledger, Clock: clock, Registry: registry},
 		Grants:      approvalgrant.Service{Ledger: ledger, Clock: clock, Registry: registry}}
-	l.Gateway = gateway.Gateway{Registry: registry, Policy: l.Delegations, Grants: l.Grants, Auditor: ledger}
+	l.Gateway = gateway.Gateway{Registry: registry, Policy: l.Delegations, Grants: l.Grants, Auditor: ledger,
+		Declined: func(ctx context.Context, c gateway.Call) (bool, error) {
+			return proposal.Store{DB: db, Clock: clock}.Declined(ctx, proposal.Request{TaskID: c.Delegation.TaskID, Command: c.Capability.Command,
+				RequestHash: c.RequestHash, ObjectID: c.Object.ID, ObjectVersion: c.Object.Version})
+		}}
 	l.Evidence = executionevidence.Ledger{DB: db, Clock: clock}
+	l.Corrections = executionevidence.Corrections{Ledger: ledger, Clock: clock}
 	for _, o := range opts {
 		o(l)
 	}
@@ -174,8 +188,13 @@ func New(db *bentopg.DB, registry *capability.Registry, opts ...Option) (*Layer,
 
 // visible dispatches the ledger's replay visibility to the command's records.
 func visible(ctx context.Context, exec bentopg.Executor, d authorization.Decision, command, id string) (bool, error) {
-	if strings.HasPrefix(command, "ai.approval_grant.") {
+	switch {
+	case strings.HasPrefix(command, "ai.approval_grant."):
 		return approvalgrant.Visible(ctx, exec, d, id)
+	case strings.HasPrefix(command, "ai.proposal."):
+		return proposal.Visible(ctx, exec, d, id)
+	case command == executionevidence.CommandCorrect:
+		return executionevidence.CorrectionVisible(ctx, exec, d, id)
 	}
 	return policy.Visible(ctx, exec, d, id)
 }
@@ -200,13 +219,19 @@ func (l *Layer) RevokeApprovalGrant(ctx context.Context, cmd approvalgrant.Revok
 	return l.Grants.RevokeGrant(ctx, cmd)
 }
 
+// DeclineProposal says no to a request an agent proposed (human-only;
+// approvalgrant.Service.DeclineProposal).
+func (l *Layer) DeclineProposal(ctx context.Context, cmd approvalgrant.DeclineProposal) (approvalgrant.Receipt, error) {
+	return l.Grants.DeclineProposal(ctx, cmd)
+}
+
 // GetDelegation reads a delegation (ai.read).
-func (l *Layer) GetDelegation(ctx context.Context, id string) (policy.Delegation, error) {
+func (l *Layer) GetDelegation(ctx context.Context, id string) (policy.DelegationEntry, error) {
 	return l.Delegations.GetDelegation(ctx, id)
 }
 
 // GetApprovalGrant reads an approval grant (ai.read).
-func (l *Layer) GetApprovalGrant(ctx context.Context, id string) (approvalgrant.Grant, error) {
+func (l *Layer) GetApprovalGrant(ctx context.Context, id string) (approvalgrant.GrantEntry, error) {
 	return l.Grants.GetGrant(ctx, id)
 }
 
@@ -217,7 +242,7 @@ func (l *Layer) GetProposal(ctx context.Context, id string) (proposal.Proposal, 
 }
 
 // ApprovalGrantsOf reads the approval grants of a delegation (ai.read).
-func (l *Layer) ApprovalGrantsOf(ctx context.Context, delegationID string) ([]approvalgrant.Grant, error) {
+func (l *Layer) ApprovalGrantsOf(ctx context.Context, delegationID string) ([]approvalgrant.GrantEntry, error) {
 	return l.Grants.GrantsOf(ctx, delegationID)
 }
 

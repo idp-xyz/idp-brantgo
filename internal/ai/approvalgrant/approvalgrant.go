@@ -6,9 +6,10 @@
 // order or a purchase commitment: those stay the owning contexts' human decisions.
 //
 // ai.approval_grant.issue and ai.approval_grant.revoke are human-only (Context Map platformCommands
-// AI). A use is not a command: the gateway uses a grant for a call it admits, recording the call's
-// idempotency key, so a resend of the same call (same key, BC-AT19) is the same use and any other
-// call is refused.
+// AI), and so is the other answer a person can give to what an agent proposed, ai.proposal.decline
+// (decline.go). A use is not a command: the gateway uses a grant for a call it admits, recording the
+// call's idempotency key, so a resend of the same call (same key, BC-AT19) is the same use and any
+// other call is refused.
 package approvalgrant
 
 import (
@@ -155,6 +156,7 @@ func Rules() []authorization.Rule {
 	return []authorization.Rule{
 		authorization.HumanOnly(CommandIssue, CommandIssue),
 		authorization.HumanOnly(CommandRevoke, CommandRevoke),
+		authorization.HumanOnly(CommandDecline, CommandIssue),
 		{Command: CommandGet, Permission: policy.PermissionRead, ActorKinds: anyActor},
 		{Command: CommandList, Permission: policy.PermissionRead, ActorKinds: anyActor},
 	}

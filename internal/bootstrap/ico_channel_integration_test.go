@@ -307,7 +307,7 @@ func (c *icoCompany) must2(_ icoapi.Receipt, err error) {
 // icoAudit returns ICO's audit entries of command with outcome in the company, latest first.
 func (c *icoCompany) icoAudit(command, outcome string) []kernel.AuditEntry {
 	c.t.Helper()
-	p, err := c.c.ICO.AuditPage(c.admin, kernel.AuditQuery{Command: command, Outcome: outcome, Limit: kernel.MaxListPage})
+	p, err := c.c.ICO.AuditPage(c.admin, kernel.AuditQuery{Command: command, Outcomes: []string{outcome}, Limit: kernel.MaxListPage})
 	c.must(err)
 	return p.Entries
 }

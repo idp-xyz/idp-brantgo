@@ -33,7 +33,8 @@ func (p Profile) Extract(mimeType string, content []byte) (*Extract, error) {
 // without text (blank) counted in Pages. Images on a page, invisible text and glyphs without Unicode
 // are noted at the page ("3") or line. PDFs that need a password or forbid extracting their text,
 // more than MaxPDFPages pages, pages with images and no text (scans), text without a Unicode mapping
-// and more than MaxCharacters characters are refused.
+// and more than MaxCharacters characters are refused, and so is a PDF that costs the reader more
+// memory or work than it gives any file.
 func (p Profile) ExtractPDF(content []byte) (*Extract, error) {
 	if err := p.checkSize(content); err != nil {
 		return nil, err
@@ -84,6 +85,12 @@ func (p Profile) pdfRefusal(err error) error {
 	case pdftext.ReasonCharacters:
 		// The reader counts glyphs, at most four per character of the profile: far beyond it.
 		return p.over(LimitCharacters, where, e.Actual, int64(p.MaxCharacters), true)
+	case pdftext.ReasonObjects:
+		return p.over(LimitObjects, where, e.Actual, e.Max, true)
+	case pdftext.ReasonObjectStreams:
+		return p.over(LimitObjectStreamBytes, where, e.Actual, e.Max, true)
+	case pdftext.ReasonBytes:
+		return p.over(LimitReadBytes, where, e.Actual, e.Max, true)
 	}
 	return p.refuse(LimitStructure, where)
 }

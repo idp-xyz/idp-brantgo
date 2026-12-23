@@ -173,6 +173,12 @@ func TestSettlementAndCustomsListRoutes(t *testing.T) {
 				CostComponent: "other", Number: "CHG-1", From: "f", Until: "u", Search: "x", After: "a", Limit: 7}},
 		// The opening items, a list since stl-read-followups (until then any other parameter was ignored).
 		{api + "/stl/opening_balances", "cutoff_at=c", "kind=receivable", stlapi.OpeningListQuery{CutoffAt: "c", After: "a", Limit: 7}},
+		// Bank statements and their lines (S8-03).
+		{api + "/stl/bank_statements", "bank_account_id=b.1&state=open&gap=found&from=f&until=u&q=x", "statement_id=s.1", stlapi.BankStatementListQuery{
+			BankAccountID: "b.1", State: "open", Gap: "found", From: "f", Until: "u", Search: "x", After: "a", Limit: 7}},
+		{api + "/stl/bank_statement_lines", "bank_account_id=b.1&statement_id=s.1&state=open&direction=in&from=f&until=u&q=x", "gap=found",
+			stlapi.BankLineListQuery{BankAccountID: "b.1", StatementID: "s.1", State: "open", Direction: "in", From: "f", Until: "u", Search: "x", After: "a",
+				Limit: 7}},
 		{api + "/cnx/declaration_cases", "status=draft&shipment_id=s.1&export_lot_id=l.1&order_id=o.1&number=DEC-1&from=f&until=u&q=x", "kind=sales",
 			cnxapi.DeclarationListQuery{Status: "draft", ShipmentID: "s.1", ExportLotID: "l.1", OrderID: "o.1", Number: "DEC-1", From: "f", Until: "u",
 				Search: "x", After: "a", Limit: 7}},
@@ -326,6 +332,9 @@ func TestSettlementAndCustomsListsStateTheirClosedFilters(t *testing.T) {
 		api + "/stl/credit_notes": {map[string][]string{"kind": stlapi.CreditNoteKinds, "status": stlapi.CreditNoteStatuses}, period, nil},
 		api + "/stl/charges": {map[string][]string{"status": stlapi.ChargeStatuses, "source_kind": stlapi.ChargeSourceKinds,
 			"cost_component": stlapi.CostComponents}, nil, period},
+		api + "/stl/bank_statements": {map[string][]string{"state": stlapi.BankStatementStates, "gap": {stlapi.BankGapFound}}, nil, period},
+		api + "/stl/bank_statement_lines": {map[string][]string{"state": stlapi.BankLineStates, "direction": stlapi.FundDirections}, nil,
+			period},
 		api + "/cnx/declaration_cases": {map[string][]string{"status": cnxapi.DeclarationStatuses}, period, nil},
 		api + "/cnx/document_bundles":  {map[string][]string{"status": cnxapi.BundleStatuses}, period, nil},
 		api + "/cnx/certificates":      {map[string][]string{"kind": cnxapi.CertificateKinds, "object_kind": cnxapi.CertificateObjectKinds}, nil, nil},

@@ -107,6 +107,23 @@ func (t Terms) Most() kernel.Money {
 	return t.money(most.Quo(most, big.NewInt(100)).String())
 }
 
+// Left is what is left of its amount once drawn is drawn, and what may still be drawn with the plus tolerance; neither is less
+// than nothing.
+func (t Terms) Left(drawn kernel.Money) (left, drawable kernel.Money, err error) {
+	if left, err = t.Amount().Sub(drawn); err != nil {
+		return left, drawable, err
+	}
+	if drawable, err = t.Most().Sub(drawn); err != nil {
+		return left, drawable, err
+	}
+	for _, m := range []*kernel.Money{&left, &drawable} {
+		if m.Sign() < 0 {
+			*m = t.money("0")
+		}
+	}
+	return left, drawable, nil
+}
+
 // Least is its amount less the minus tolerance, a fraction of a minor unit counted whole: what the whole goods come to at
 // least.
 func (t Terms) Least() kernel.Money {

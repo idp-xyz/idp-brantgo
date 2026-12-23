@@ -169,11 +169,17 @@ func (s Service) ResolveShipmentDocuments(ctx context.Context, shipmentID string
 	return out, err
 }
 
+// invoiced is what a commercial invoice asks in all, in minor units of its currency; the other kinds have no currency.
+func invoiced(x *docs.Document) (currency string, minorUnits int, payable string) {
+	if c := x.Content; c != nil && c.Currency != nil {
+		return c.Currency.Code, c.Currency.MinorUnits, c.Totals.PayableMinor
+	}
+	return "", 0, ""
+}
+
 func issuedRef(x *docs.Document) api.IssuedDocumentRef {
 	r := api.IssuedDocumentRef{Kind: x.Kind, Version: x.Version, Number: x.Number, ContentSHA256: x.ContentSHA256}
-	if c := x.Content; c != nil && c.Currency != nil {
-		r.Currency, r.MinorUnits, r.PayableMinor = c.Currency.Code, c.Currency.MinorUnits, c.Totals.PayableMinor
-	}
+	r.Currency, r.MinorUnits, r.PayableMinor = invoiced(x)
 	if x.Record != nil && x.Record.BillOfLading != nil {
 		b := x.Record.BillOfLading
 		r.ShippedOnBoard, r.PortOfLoading, r.PortOfDischarge = b.ShippedOnBoard, b.PortOfLoading, b.PortOfDischarge

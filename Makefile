@@ -15,6 +15,9 @@
 #                     report in bin/oidc-drill/; never in CI: there, and without the Keycloak image on the machine,
 #                     it is reported NOT EXECUTED (exit 3)
 #   make ci           everything above (not load and the drills)
+#   make release      VERSION=1.0.0 [WEB=../idp-brant-web/dist]: the release package of this commit in dist/,
+#                     built twice and compared byte by byte (tools/release); refuses a tree with changes.
+#                     scripts/dr-drill.sh installs it, loses it and brings it back (WBS S8-04)
 #   make eer-live     live runs against a running EER (decision E-2; never in CI): the EER adapter's
 #                     live tests and the stop barrier of a task on PostgreSQL 16 at PG_PORT; EER and
 #                     its credentials come from the environment (internal/ai/adapters/eer/eerlive)
@@ -43,7 +46,7 @@ DB_ENV = CI=true \
 	IDP_BRANT_MIGRATOR_DSN='postgres://brant_migrator:dev-migrator-only@127.0.0.1:$(PG_PORT)/brant?sslmode=disable' \
 	IDP_BRANT_POSTGRES_DSN='postgres://brant_app:dev-app-only@127.0.0.1:$(PG_PORT)/brant?sslmode=disable'
 
-.PHONY: check fmt fmt-check vet lint test deps allowlist roles modules db integration race spike build ci load drill oidc-drill eer-live ai-eval ai-eval-live
+.PHONY: check fmt fmt-check vet lint test deps allowlist roles words modules db integration race spike build ci load drill oidc-drill eer-live ai-eval ai-eval-live release
 
 check: modules fmt-check vet lint test deps
 
@@ -72,12 +75,19 @@ allowlist:
 roles:
 	$(GO) run ./tools/rolegen
 
+words:
+	$(GO) run ./tools/wordgen
+
 modules:
 	$(GO) mod verify
 	$(GO) mod tidy -diff
 
 build:
 	$(GO) build -o bin/ ./cmd/...
+
+# The Go that go.mod names builds the package, whatever Go is installed.
+release:
+	GOTOOLCHAIN=$$(sed -n 's/^toolchain //p' go.mod) $(GO) run ./tools/release -version '$(VERSION)' -web '$(WEB)'
 
 db:
 	BRANT_PG_PORT=$(PG_PORT) scripts/dev-postgres.sh

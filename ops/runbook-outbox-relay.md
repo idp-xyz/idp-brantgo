@@ -49,9 +49,10 @@ IDP_BRANT_POSTGRES_DSN=... brant-worker -dispatch -metrics-listen 10.0.0.6:9464 
   aggregate's events) goes to one worker at a time, in order.
 - Each worker publishes `-lanes` events at the same time (8), each of another aggregate. Raise it, or add a third worker,
   when the lanes are busy most of the time (section 4) and the P95 target is missed.
-- **Connections.** Each lane needs one database connection, and the worker 4 more. The pool's default size is the number
-  of CPUs (at least 4); the worker raises it when the DSN does not state `pool_max_conns`, and refuses to start on a DSN
-  that states fewer than `-lanes` + 4. Count the pools of all workers and API instances against `max_connections`.
+- **Connections.** Each lane needs one database connection, and the worker 4 more (5 with `-tasks` beside the relay). The
+  pool's default size is the number of CPUs (at least 4); the worker raises it when the DSN does not state
+  `pool_max_conns`, and refuses to start on a DSN that states fewer than `-lanes` + 4 (or 5). Count the pools of all
+  workers and API instances against `max_connections`.
 - **Stopping or replacing a worker.** On SIGTERM it claims nothing more and finishes the events it has in hand, for at most
   `-sink-timeout`. Only what is cut off after that waits for its lease (1 min) before another worker takes it.
 - Each consumer's system actor `system:inbox.<consumer>` needs its grant in every company it serves:
@@ -113,43 +114,20 @@ States of `brant_outbox_backlog_events`:
   not the table.
 - The backlog gauges have no samples until a worker's first probe.
 
-### Alert rules (Prometheus example)
+### Alert rules
 
-```yaml
-groups:
-  - name: brant-outbox-relay
-    rules:
-      - alert: BrantOutboxRelayLag            # S5R-D07 alert
-        expr: max(brant_outbox_oldest_undelivered_age_seconds) >= 60
-        labels: {severity: warning}
-      - alert: BrantOutboxRelayLagIncident    # S5R-D07 incident
-        expr: max(brant_outbox_oldest_undelivered_age_seconds) >= 300
-        labels: {severity: critical}
-      - alert: BrantOutboxRelayLatencyP95     # fewer than 95 % within 5 s
-        expr: sum(rate(brant_outbox_relay_delivery_latency_seconds_bucket{le="5"}[5m]))
-              / sum(rate(brant_outbox_relay_delivery_latency_seconds_count[5m])) < 0.95
-        labels: {severity: warning}
-      - alert: BrantOutboxRelayLatencyP99     # fewer than 99 % within 30 s
-        expr: sum(rate(brant_outbox_relay_delivery_latency_seconds_bucket{le="30"}[5m]))
-              / sum(rate(brant_outbox_relay_delivery_latency_seconds_count[5m])) < 0.99
-        labels: {severity: warning}
-      - alert: BrantOutboxDeadLetter          # ADR-BR-015, separate from the latency
-        expr: sum by (failure_code, critical, stored) (increase(brant_outbox_relay_dead_letters_total[10m])) > 0
-        labels: {severity: critical}
-      - alert: BrantOutboxRelayLanesFull      # little is left for a peak: raise -lanes or add a worker
-        expr: sum(rate(brant_outbox_relay_lane_busy_seconds_total[5m])) / sum(brant_outbox_relay_lanes) > 0.8
-        for: 10m
-        labels: {severity: warning}
-      - alert: BrantOutboxRelayStalled        # a worker completes no round (with every lane taken, one can wait -sink-timeout)
-        expr: time() - brant_outbox_relay_last_round_timestamp_seconds > 120
-        labels: {severity: critical}
-      - alert: BrantOutboxDispatchWorkers     # the reference deployment runs at least 2
-        expr: count(up{job="brant-worker"} == 1) < 2
-        labels: {severity: warning}
-      - alert: BrantOutboxProbeStale
-        expr: time() - max(brant_outbox_probe_timestamp_seconds) > 120
-        labels: {severity: warning}
-```
+The rules are `deploy/monitoring/rules/brant-outbox-relay.yml`. The packaged installation loads them with its profile
+`monitoring` (`ops/runbook-deploy.md`); `deploy/monitoring/rules_test.yml` holds their tests (`promtool test rules`).
+
+| Alert | Severity | Fires when |
+|---|---|---|
+| `BrantOutboxRelayLag` / `BrantOutboxRelayLagIncident` | warning / critical | The oldest undelivered event is 60 s / 300 s old (S5R-D07) |
+| `BrantOutboxRelayLatencyP95` / `…P99` | warning | Fewer than 95 % of the events were delivered within 5 s / 99 % within 30 s |
+| `BrantOutboxDeadLetter` | critical | A dead letter was written (section 6), the first of its kind too |
+| `BrantOutboxRelayLanesFull` | warning | More than 80 % of the lanes were busy for 10 minutes: raise `-lanes` or add a worker before the next peak |
+| `BrantOutboxRelayStalled` | critical | A worker completes no round for 2 minutes |
+| `BrantOutboxDispatchWorkers` | warning | Fewer than two workers answer, none at all included |
+| `BrantOutboxProbeStale` | warning | No worker could look at the backlog for 2 minutes |
 
 **Without Prometheus**, alert on the worker's log lines:
 
@@ -313,7 +291,8 @@ consumer's own state). Record what was replayed and why.
 
 ## 7. Not covered here
 
-- A real monitoring stack. The alert rules above are examples; no Prometheus or Alertmanager has been deployed.
+- Who is woken. The packaged installation runs Prometheus with the rules above; no Alertmanager has been connected to it
+  and no alert has reached a person.
 - Production capacity figures.
 - Off-host log shipping.
 - Documentation clerks' manual compliance re-screening before document release (S5R-D10 (b)). That is a FUL

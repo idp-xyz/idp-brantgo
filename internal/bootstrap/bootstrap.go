@@ -351,7 +351,7 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		// STK (S6-01) after PUR: stock.receive reads ReceiptRequest v1 (R28) before its transaction.
 		// The company switch defaults to off, so existing flows do not post stock.
 		// S7-12: POL numbers goods receipts, issues and adjustments as they are recorded (NumberIssue v1, R92).
-		c.STK, err = stk.New(db, c.PUR, c.POL)
+		c.STK, err = stk.New(db, c.CAT, c.PUR, c.POL)
 	}
 	if err == nil {
 		db, err = p.newDB()
@@ -417,7 +417,8 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 			Stock: c.STK,
 			// POL's NumberIssue v1 (R33, S7-12 batch 4): the formal numbers of STL's statements, fund records, credit
 			// notes, charges and payable adjustments.
-			Numbers: c.POL,
+			Numbers:   c.POL,
+			Workbooks: workbooks{},
 		})
 	}
 	if err == nil {
@@ -613,6 +614,8 @@ type APIConfig struct {
 	Logger               *slog.Logger
 	// DisableCRM composes the API without CRM (BC-AT24). The zero value leaves CRM on.
 	DisableCRM bool
+	// Metrics counts the requests (NewAPIMetrics); nil counts nothing.
+	Metrics *httpapi.Metrics
 }
 
 // API wires every context behind the HTTP transport with an OIDC verifier. It makes no network
@@ -631,7 +634,7 @@ func (p *Platform) API(cfg APIConfig) (http.Handler, error) {
 		return nil, err
 	}
 	tc := httpapi.Config{EVD: c.EVD, PTY: c.PTY, CAT: c.CAT, INQ: c.INQ, POL: c.POL, REF: c.REF, SUP: c.SUP, CST: c.CST, TRD: c.TRD, PUR: c.PUR, QLT: c.QLT, STK: c.STK, MFG: c.MFG, Verifier: oidc.HeaderVerifier{Tokens: verifier},
-		Clock: bento.SystemClock{}, Logger: cfg.Logger}
+		Clock: bento.SystemClock{}, Logger: cfg.Logger, Ready: p.ready, Metrics: cfg.Metrics}
 	if c.CRM != nil {
 		// A nil *Module stored in the interface would still be non-nil and panic on the route.
 		tc.CRM = c.CRM

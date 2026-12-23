@@ -322,7 +322,7 @@ func (p PDF) write(objs map[int]*pdfObject, size int) []byte {
 	index := map[int]int{}
 	n := 0
 	for _, id := range ids {
-		if o := objs[id]; o.stream == nil {
+		if o := objs[id]; o.stream == nil && id != encryptID { // the encryption dictionary is read before any stream
 			fmt.Fprintf(&header, "%d %d ", id, body.Len())
 			body.WriteString(o.body + "\n")
 			index[id] = n

@@ -83,12 +83,13 @@ func TestAuditPage(t *testing.T) {
 		{kernel.AuditQuery{ActorID: other.ID}, func(e action.AuditEntry) bool { return e.Actor == other }, 100},
 		{kernel.AuditQuery{ObjectID: "note.3"}, func(e action.AuditEntry) bool { return e.ObjectID == "note.3" }, 40},
 		{kernel.AuditQuery{Command: "note.get"}, func(e action.AuditEntry) bool { return e.Command == "note.get" }, 120},
-		{kernel.AuditQuery{Outcome: "rejected"}, func(e action.AuditEntry) bool { return e.Outcome == "rejected" && e.Code == kernel.CodeVersionConflict }, 60},
-		{kernel.AuditQuery{Outcome: "replayed"}, func(e action.AuditEntry) bool { return e.Outcome == "replayed" }, 60},
+		{kernel.AuditQuery{Outcomes: []string{"rejected"}}, func(e action.AuditEntry) bool { return e.Outcome == "rejected" && e.Code == kernel.CodeVersionConflict }, 60},
+		{kernel.AuditQuery{Outcomes: []string{"replayed"}}, func(e action.AuditEntry) bool { return e.Outcome == "replayed" }, 60},
+		{kernel.AuditQuery{Outcomes: []string{"replayed", "rejected"}}, func(e action.AuditEntry) bool { return e.Outcome == "replayed" || e.Outcome == "rejected" }, 120},
 		{kernel.AuditQuery{CorrelationID: "corr.4"}, func(e action.AuditEntry) bool { return e.CorrelationID == "corr.4" }, 25},
 		{kernel.AuditQuery{From: kernel.FormatTimestamp(from), Until: kernel.FormatTimestamp(until)},
 			func(e action.AuditEntry) bool { return !e.RecordedAt.Before(from) && e.RecordedAt.Before(until) }, 100},
-		{kernel.AuditQuery{ActorID: human.ID, Command: "note.save", Outcome: "succeeded", Until: kernel.FormatTimestamp(until)}, func(e action.AuditEntry) bool {
+		{kernel.AuditQuery{ActorID: human.ID, Command: "note.save", Outcomes: []string{"succeeded"}, Until: kernel.FormatTimestamp(until)}, func(e action.AuditEntry) bool {
 			return e.Actor == human && e.Command == "note.save" && e.Outcome == "succeeded" && e.RecordedAt.Before(until)
 		}, 10},
 		{kernel.AuditQuery{ActorID: "nobody"}, func(action.AuditEntry) bool { return false }, 0},
@@ -111,14 +112,19 @@ func TestAuditPage(t *testing.T) {
 	}
 
 	next := kernel.ListCursor{At: time.Now(), ID: "note.1"}.String()
-	for path, q := range map[string]kernel.AuditQuery{
-		"/actor_id": {ActorID: "a b"}, "/object_id": {ObjectID: "-"}, "/command": {Command: "note save"}, "/outcome": {Outcome: "refused"},
-		"/correlation_id": {CorrelationID: "%"}, "/from": {From: "2026-12-22"}, "/until": {From: "2026-12-22T00:00:00Z", Until: "2026-12-22T00:00:00Z"},
-		"/after": {After: next}, "/limit": {Limit: 201},
+	for _, c := range []struct {
+		path string
+		q    kernel.AuditQuery
+	}{
+		{"/actor_id", kernel.AuditQuery{ActorID: "a b"}}, {"/object_id", kernel.AuditQuery{ObjectID: "-"}}, {"/command", kernel.AuditQuery{Command: "note save"}},
+		{"/outcome", kernel.AuditQuery{Outcomes: []string{"refused"}}}, {"/outcome", kernel.AuditQuery{Outcomes: []string{"read", ""}}},
+		{"/outcome", kernel.AuditQuery{Outcomes: []string{"read", "rejected", "read"}}}, {"/correlation_id", kernel.AuditQuery{CorrelationID: "%"}},
+		{"/from", kernel.AuditQuery{From: "2026-12-22"}}, {"/until", kernel.AuditQuery{From: "2026-12-22T00:00:00Z", Until: "2026-12-22T00:00:00Z"}},
+		{"/after", kernel.AuditQuery{After: next}}, {"/limit", kernel.AuditQuery{Limit: 201}},
 	} {
-		_, err := r.ledger.AuditPage(r.as(human), "note.get", q)
-		if rej, ok := kernel.AsRejection(err); !ok || rej.Code != kernel.CodeSchemaInvalid || len(rej.Fields) != 1 || rej.Fields[0].Path != path {
-			t.Errorf("%+v: %v, want SCHEMA_INVALID at %s", q, err, path)
+		_, err := r.ledger.AuditPage(r.as(human), "note.get", c.q)
+		if rej, ok := kernel.AsRejection(err); !ok || rej.Code != kernel.CodeSchemaInvalid || len(rej.Fields) != 1 || rej.Fields[0].Path != c.path {
+			t.Errorf("%+v: %v, want SCHEMA_INVALID at %s", c.q, err, c.path)
 		}
 	}
 	r.grant(other, "note.save")

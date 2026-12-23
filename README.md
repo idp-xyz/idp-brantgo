@@ -5,7 +5,7 @@
 - Product module: `go.idp.xyz/idp-brant` (candidate; the `go.idp.xyz` vanity host serves `idp-bento-go` and `idp-platform-go`, not this module).
 - Framework module: `go.idp.xyz/idp-bento-go@v0.1.0-rc.2` (release candidate), resolved from its public repository.
 - Platform library: `go.idp.xyz/idp-platform-go@v0.1.0-rc.1` (release candidate), resolved from its public repository. Its `numbering` package forms every document number (owner decision 2026-12-02, unit S7-10); only `internal/contexts/pol/internal/adapters/docnumber` imports it.
-- Go `1.26.5` (`toolchain` directive); PostgreSQL 16.
+- Go `1.26.12` (`toolchain` directive); PostgreSQL 16.
 - Repository: `github.com/idp-xyz/idp-brantgo`, public (moved from the personal account `idpxyz` to the `idp-xyz` organization on 2026-11-11; links under the old name redirect).
 - The master archive (DDD, contracts, plans, gates, ADRs) lives in `docs/` and is published with the repository. `docs/00_START_HERE/00_INDEX.html` is its entry page.
 
@@ -164,6 +164,8 @@ internal/reference/               reference data, not a context: screening lists
                                   under control (brant_ref)
 internal/transport/httpapi/       HTTP transport: command envelope, ingress limits, category-to-status mapping, OpenAPI
 internal/transport/mailworker/    the loop of brant-worker -mail between a mail server and EVD (S7-07)
+internal/transport/taskclerk/     the loop of brant-worker -tasks: starts, verifies and stops the tasks people work on, and
+                                  verifies and stops AI tasks no agent runner serves
 internal/kernel/                  value objects shared by every context; standard library only
                                   Decimal (math/big), Money in minor units, largest-remainder allocation, tax splits,
                                   ExchangeRate, Quantity, Ratio, ValidityInterval, timestamps, Scope, ActorRef,
@@ -186,6 +188,8 @@ internal/foundation/plugin/       the plugin platform (S7-01; schema brant_ext, 
                                   validator of each kind per document profile), the company's activation with
                                   plugin.enable, plugin.enter_readonly and plugin.disable, PluginGuard v1, and the ports of
                                   the five AI industry contracts (S7-04)
+internal/foundation/tenantexit/   the exit of a tenant (S8-04): close, reopen, export, check of an export, erasure; every table comes
+                                  from the database's catalogue, so what a migration adds is exported and erased by itself
 internal/foundation/strictjson/   closed-structure request decoding (C7): 1 MiB, 64 levels, 100,000 values; no duplicate keys, null, floats, unknown fields
 migrations/manifest/contexts.txt  order of migration directories
 migrations/auth/                  brant_auth: authority guard row per scope, local authorization projection (FORCE RLS)
@@ -195,12 +199,19 @@ migrations/{evd,pty,cat,pol,inq,sup,cst,trd,pur,qlt,stl,cnx,ful,ico,tsk}/ brant_
 migrations/ext/                   brant_ext: plugin activations and their history (FORCE RLS); after ref, before the contexts
 migrations/ai/                    brant_ai: delegations, model calls, proposals and execution bundles with their plugin
                                   fingerprint (FORCE RLS)
-deploy/postgres/                  roles (brant_migrator, brant_app) and application grants
+deploy/postgres/                  roles (brant_migrator, brant_app) and application grants; after-restore.sql lists what the
+                                  outside may know and a restored database does not
 deploy/keycloak/                  a realm for Keycloak without a secret or a person, and the script that adds a company to it (S8-03)
+deploy/compose/                   one installation on one host, run from the release package (S8-04): database, two API processes,
+                                  two relays, nginx, backup agent; mail, agent, tasks and Prometheus when asked for
+deploy/container/ deploy/nginx/   its images (nothing is compiled in them) and its door: TLS, the workbench, /api
+deploy/backup/                    continuous archive and encrypted backups to an S3 store outside the host (pgBackRest), restore
+deploy/monitoring/                Prometheus configuration and alert rules with their tests (promtool)
 scripts/dev-postgres.sh           development PostgreSQL 16 container brant-pg16 on 127.0.0.1:55471 (optional WAL archiving)
 scripts/pg-prepare.sh             one database ready for the tests: roles, migrations (twice: idempotent), grants; CI and make
 scripts/test-shards.sh            internal/bootstrap in shards, the other packages beside them; CI jobs and make SHARDS=N
 scripts/backup-restore.sh         logical, PITR and upgrade drills with consistency checks (make drill)
+scripts/dr-drill.sh               a whole installation is lost and comes back from the package and the store; what was lost, how long
 tests/load/                       black-box load generator over the HTTP API with a local OIDC issuer (make load); 2 dispatch
                                   workers by default and the S5R-D07 / S5-11 threshold checks (-assert)
 tests/ai-evaluation/              Q01 evaluation suite (S4-07, BC-AT28): 17 families since S7-04 (12 applicable on a live
@@ -211,15 +222,23 @@ tests/oidc-drill/                 signing in rehearsed with a real Keycloak in 3
                                   refused, key rotation, outage, a person who leaves; black box, never in CI
 ops/runbook-identity-provider.md  operations runbook: what a company's identity provider must deliver, Keycloak step by step, who does
                                   what first when a person joins or leaves, key rotation, outage, other products (NOT VERIFIED)
+ops/runbook-tenant-exit.md        operations runbook: a tenant leaves (S8-04): who asks and approves, closing, export, hand-over,
+                                  erasure, what an erasure does not reach, the receipt; NOT EXECUTED with a real tenant
 ops/runbook-outbox-relay.md       operations runbook: relay latency targets and alerts (S5R-D07), metrics, lag, dead letters
+ops/runbook-deploy.md             install, upgrade and look after an installation
+ops/runbook-recovery.md           the host is lost, or the data goes back in time: steps, times, what the outside still knows
+ops/release-checklist.md          what is run, seen and signed before a release; ops/support-and-sla-draft.md: a draft for the owner
 contracts/openapi/                candidate OpenAPI 3.1 document, generated by tools/openapigen
 contracts/reasons/                every reason a refusal can state (field_errors[].reason), generated from the source
                                   (BRANT_UPDATE_REASONS=1 go test ./internal/ai/capability -run TestStatedReasonsAreTheSourcesLiterals)
 tools/dependency-check/           package rules; cross-context allowlist generated from the Context Map
 tools/rolegen/ tools/openapigen/  generators: role templates from the archive, OpenAPI from the transport
+tools/wordgen/                    generator: the Chinese words of the design data for the tables and columns of an export (make words
+                                  after a change of the Context Map, the ubiquitous language or the tactical design)
 tools/spikes/consistency/         M0-10 spikes for ADR-BR-004 and ADR-BR-011 (integration tests)
 tools/devmailbox/                 a mailbox on loopback (IMAP and SMTP over TLS, in memory) for brant-worker -mail in development
 tools/testshard/                  splits a package's tests into shards by a hash of their names; proves partition and coverage
+tools/release/                    the release package of a commit, reproducible byte for byte (make release)
 .github/workflows/ci.yml          required check brant-ci: static checks, migrations, PG16 tests and race detector in parallel jobs
 .github/CODEOWNERS                an owner for the kernel, the foundation and, from S1, every context directory
 ```
@@ -302,6 +321,13 @@ IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-admin channel -tenant t -company c
 
 `GET /api/brant/v1/ico/channel_messages` shows each company what it sent and took, and why the other refused a message. A refused message holds up what follows it for that company; it is offered again when the other registers, with the next message, or by `channel_message.resend`. A worker that relays to an HTTP sink carries nothing.
 
+A task people work on (control mode `manual`) starts, is verified and stops through `brant-worker -tasks`; without it the task stays `created`. Its system actor `system:tsk.clerk` needs its grant once per company, and TRD's events, which tell a task that its quote or order is ready, need `brant-worker -dispatch` beside it. An AI task is its agent runner's (`-agent`), which says every minute which bundles it serves: `GET /api/brant/v1/ai/bundles` lists what a new AI task can name, and `GET /api/brant/v1/ai/capabilities` what its agent can be let do. The clerk only verifies or stops an AI task that no runner has touched for 2 minutes:
+
+```
+IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-admin tasks -tenant t -company c
+IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-worker -tasks -task-scope t/c
+```
+
 `scripts/dev-postgres.sh` pulls PostgreSQL 16.16 by the digest CI pins (16.12 until 2026-12-22). Set `BRANT_PG_IMAGE` to pull the same digest from another registry and `BRANT_PG_PORT` for another port. A container made with an older image keeps it: stop and remove the container, never its volume, and run the script again; a minor release needs neither dump nor REINDEX here (every index is a btree and none is on a `bpchar` column). Run 16.13 or later in production: 16.12 raises "invalid byte sequence for encoding" when a part of a long text with Chinese characters is read. A new container starts with `max_connections` 100, CI's (GitHub's service container runs the image's default), so a local gate refuses what CI refuses; a higher local limit (300, from `2da45f9`) hid CI failures twice (S4-D36 in the archive's S4 report, and pull request #32). `BRANT_PG_MAX_CONNECTIONS` sets another limit; an existing container keeps its own until `ALTER SYSTEM SET max_connections` and a restart.
 
 Against another PostgreSQL 16:
@@ -310,6 +336,10 @@ Against another PostgreSQL 16:
 2. `IDP_BRANT_MIGRATOR_DSN=... go run ./cmd/brant-migrate` to inspect the plan; add `-apply` to migrate as `brant_migrator`.
 3. Run `deploy/postgres/10_app_grants.sql` as `brant_migrator` after every migration run.
 4. `IDP_BRANT_POSTGRES_DSN` (as `brant_app`) and `IDP_BRANT_MIGRATOR_DSN` for the integration tests; `IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-worker -sink https://...` to relay events, or `-dispatch` to deliver them in process to the subscriptions of the contexts (each consumer's system actor `system:inbox.<consumer>` needs `go run ./cmd/brant-admin inbox -tenant t -company c` once per company). Run at least two `-dispatch` workers; `-metrics-listen 127.0.0.1:9464` serves their relay metrics, and `ops/runbook-outbox-relay.md` covers lag and dead letters.
+
+## Install a release
+
+`make release VERSION=1.0.0 WEB=../idp-brant-web/dist` makes `dist/idp-brant-1.0.0-linux-amd64.tar.gz` from a clean commit, twice, and fails unless both builds have the same bytes. The package holds everything an installation needs except its own values; `ops/runbook-deploy.md` installs and upgrades it, `ops/runbook-recovery.md` brings it back when its host is lost. `brant-api -metrics-listen` and `brant-worker -metrics-listen` serve the numbers the alert rules of `deploy/monitoring/` read, without authentication: never on a public address. `GET /readyz` of `brant-api` says whether it can work (database and the identity provider's keys), `/healthz` only that it runs. Nothing publishes a release: no tag, no registry.
 
 ## Status of evidence
 
@@ -359,6 +389,8 @@ Archive V1.37 (2026-12-22). The reads of what waits for a decision are on `main`
 
 Archive V1.38 (2026-12-22). `GET /sup/purchase_terms` lists the purchase terms the caller sees, most recently changed first, narrowed by supplier and by the latest revision's status, each with its source offer, validity and revision in force; the read by ID has a response schema. Sight is unchanged; no migration, command or permission. On `main` with pull request #49 (merge `234b62b`; push run 51034181209: success, 16 jobs). Archive V1.37 came with #48 (merge `caeee13`). Evidence in `docs/09_IMPLEMENTATION_PLAN/39_PURCHASE_TERMS_LIST_EVIDENCE/`.
 
+**Upgrading across migration `auth/000006`** (S8-04, the exit of a tenant). It creates `brant_auth.tenant_exit` and changes no table there is. The new programs read it with every change of a grant, every refused command that leaves an audit entry and every record of the AI layer, so the order is: `brant-migrate`, then `deploy/postgres/10_app_grants.sql`, then the new programs. Old programs run on beside it, but know nothing of a closed tenant: close a tenant only when none of them runs any more.
+
 **Upgrading to a relay with lanes** (S7-09, no migration). `brant-worker -sink` and `-dispatch` publish `-lanes` events at a time (8), each of another aggregate; the events of one aggregate still go one after another. (1) Each lane needs a database connection: with `pool_max_conns` in the worker's DSN it must be at least `-lanes` + 4, or the worker refuses to start; without it the worker makes its pool large enough. Count the pools against `max_connections`. (2) An HTTP sink receives up to `-lanes` requests at the same time from each worker; one that needs a single one at a time takes `-lanes 1`. (3) Old and new workers may run side by side. The runbook `ops/runbook-outbox-relay.md` has the metrics and what was measured.
 
 **Upgrading across migrations `inq/000008` and `trd/000017`** (S7-12 batch 1: the customer inquiry, the sales order and the contract amendment take formal numbers; on the branch `s7/12a-sales-numbers`, not on `main` when this was written). (1) Before the release, every company publishes a numbering rule for customer inquiries (`rfq`), sales orders (`order`) and contract amendments (`order_amendment`) in 设置 › 单据编号: the commands number from the type's rule in force and from nothing else (owner decision 2026-12-02, no fallback), so without it `rfq.confirm_scope`, `order.activate` and `order.amendment.apply` are refused `CONFIG_NOT_ACTIVE`; a company with two sequences of one of these types in force is refused `BUSINESS_KEY_CONFLICT` until all but one are retired. (2) `brant-api` and every `brant-worker` are stopped while `trd/000017` is applied; the binary before it and the binary with it are not interchangeable and are deployed together (the earlier binary is refused by the new guards at `order.activate`, at the generation of a sales contract and at `order.amendment.apply`); after it, going back to the earlier binary needs a database restore. (3) The file holds ACCESS EXCLUSIVE on `sales_order`, `sales_order_amendment` and `sales_order_document` through the copy of the contract numbers and two index builds. (4) `deploy/postgres/10_app_grants.sql` is run again after `brant-migrate`: every update of an amendment and every activation needs the new column grants. (5) The file stops without applying anything if an order's sales contract documents carry different numbers. (6) A command in flight across the release is safe to send again with its key. The same steps are in the header of `migrations/trd/000017_trd_order_numbers.sql`.
@@ -384,6 +416,8 @@ Archive V1.38 (2026-12-22). `GET /sup/purchase_terms` lists the purchase terms t
 **Upgrading across migrations `pur/000011` and `ico/000001`** (two companies of one group, S8-02; on the branch `feat/s8-02-two-entities`, not on `main` when this was written). (1) Migrate and apply `deploy/postgres/10_app_grants.sql` before the new binaries start: `pur/000011` only creates a guard function, `ico/000001` only the schema `brant_ico`, and the earlier binaries work on the migrated schema. (2) Run `brant-admin inbox` again for every company: the new consumer `ico.bindings` follows the changes of export orders and purchase commitments. Without it those events are dead-lettered, also in a company that trades with no other; provisioned, they can be replayed. (3) The role templates hold the permissions of ICO; an actor assigned before gets them when its roles are assigned again (`brant-admin assign`, or `brant-admin role` for a tenant role). The group's margin has its own permission, `ico.group_margin`. (4) Companies that trade with each other run `brant-admin channel` (above) and then register each other; for every other company nothing changes, and nothing crosses.
 
 **Upgrading across migration `auth/000005`** (signing in with a real identity provider, S8-03; on the branch `feat/identity-provider`, not on `main` when this was written). (1) Migrate before the new binaries start: the file adds one column without a default to `brant_auth.actor_grant`, the earlier binaries work on the migrated schema, and the grants are unchanged. (2) Without new flags `brant-api` reads the same claims as before. Two things change for everybody: it fetches the provider's keys at least every 5 minutes (before: every hour) and for an unknown key at most every 10 seconds (before: every 5 minutes), so a new key is taken at once and a withdrawn one is refused soon; and a token it cannot check because the provider is down is answered 503 UNAVAILABLE instead of 401. (3) An account has no name until the operator gives one (`brant-admin name`); until then pages show the code, as before.
+
+**Upgrading across migrations `cat/000012`, `cat/000013`, `cst/000010` and `qlt/000008`** (a style is retired and states the colour fastness it accepts, a substitution names the supply condition of its substitute; gaps NB-05, NB-08 and NB-09 of the apparel plugin; on the branch `feat/apparel-ai-gaps`, not on `main` when this was written). (1) Migrate and apply `deploy/postgres/10_app_grants.sql` in one step, before the new binaries start: `cat/000012` drops the function SkuStyleProfile v1 and creates it again with one more column, and until the grants are applied an inquiry with a SKU cannot be saved and no quote can be frozen, also with the earlier binaries. With the grants the earlier binaries work on the migrated schema. The files add nullable columns and replace guard functions: each takes a short exclusive lock on one table (`brant_cat.item`, `brant_cat.item_revision`, `brant_cst.cost_bom_substitution`, `brant_qlt.inspection_apparel_check`), and no stored row and no content hash changes. (2) Once a style is retired, do not go back to an earlier binary: it does not know the state and would take the style for new business. (3) Nothing has to be provisioned: `cat/item.retire` needs the permission `item.confirm` and is for people only, and the new event `idp-brant.cat.item_retired.v1` has no consumer. (4) A colour fastness grade decides for inspections recorded after the style states it; earlier inspections decide as before. (5) Without a migration: a PDF that costs its reader more than any file is given is refused (`INPUT_PROFILE_UNSUPPORTED`, `limit=objects`, `limit=object_stream_bytes` or `limit=read_bytes`). One extraction then holds up to about 250 MiB, and nothing bounds how many run at once: size `brant-api` for the uploads it takes at the same time.
 
 Erratum on the evaluation family `ct14` (archive V1.16, owner decision 2026-12-01): `ct14` pauses its task before any model is asked, so on the live suite it could only pass, whatever the model, also with the model service down. It was listed as applicable, and four archived live runs count its five trials as passed. It is scripted-only now (`tests/ai-evaluation/families.go`): on the live suite NOT APPLICABLE, never a pass and never a failure; of the 17 families 12 run on a live model. The archived `summary.md` and `report.json` files are not edited. Without `ct14` the four runs read 0 of 60 (reported 5 of 65), 10 of 65 (15 of 70), 30 of 40 (35 of 45) and 24 of 25 (29 of 30). No gate and no status depended on those trials. Chapter 14 of the S4 execution report has every figure and how to check it. The change is on this version's branch, not pushed; the scripted suite passes with it (85 of 85); the live suite has not run since.
 
@@ -421,7 +455,7 @@ M0, local runs on 2026-11-07 against the dedicated container (PostgreSQL 16.12, 
 - A delivery the relay gives up on is abandoned and stored as a dead letter in `brant_msg` in one transaction, then alerted; revocation, repudiation and risk event types alert as critical. A human holding `dead_letter.replay` replays it by event ID with the same event ID, so consumers deduplicate the replay like any redelivery.
 - Applied migrations are never edited; every change is a new numbered file.
 - An AI actor acts under a human-issued delegation that is re-checked at every step, and a command that needs a person's approval takes an approval grant bound to one call (command, request hash, object and version, expiry, single use); human-only commands stay human-only for AI actors. An AI actor's commands go through the AI gateway in process; every writing HTTP route refuses actor kind ai at the transport (PERMISSION_DENIED) before the body is read, so a token cannot call even a command that needs no approval grant (`rfq.save_draft` is one). The model service key is an environment variable only, kept if in a file in the git-ignored `.env`, never in a report, a log or the archive.
-- `brant-worker -agent` stops without cutting a write in half: on SIGINT or SIGTERM it begins no new turn, the turn under way finishes the write in flight, starts no new one and ends within 10 s, and a model call under way is cut and recorded `unknown`; a second signal ends the process at once (archive V1.26; on `main` since pull request #35). A model call whose request was sent, or may have been, and whose outcome is not learned is settled `unknown` and paid by the task at once and for good under rule `ai.unknown_call_charge.v1`: one allowed model call and its reservation, recorded as an assumption with its cause, basis, rule and time; nothing settles it out of `unknown` until a person's correction is built; a request that was not sent is `unavailable` at zero (archive V1.27; on `main` since pull request #36).
+- `brant-worker -agent` stops without cutting a write in half: on SIGINT or SIGTERM it begins no new turn, the turn under way finishes the write in flight, starts no new one and ends within 10 s, and a model call under way is cut and recorded `unknown`; a second signal ends the process at once (archive V1.26; on `main` since pull request #35). A model call whose request was sent, or may have been, and whose outcome is not learned is settled `unknown` and paid by the task at once under rule `ai.unknown_call_charge.v1`: one allowed model call and its reservation, recorded as an assumption with its cause, basis, rule and time; nothing settles it out of `unknown`, and a person who holds the provider's bill or log corrects its charge once (`ai.model_call.correct`, permission of the same name in the template `treasury`; the task's owner does not lower it), beside the assumption; a request that was not sent is `unavailable` at zero (archive V1.27; on `main` since pull request #36).
 
 ## Dependency lock qualification
 

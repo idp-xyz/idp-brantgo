@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"go.idp.xyz/idp-brant/internal/bootstrap"
 	icoapi "go.idp.xyz/idp-brant/internal/contexts/ico/api"
@@ -126,10 +127,42 @@ func (x *icoWorld) orderText(id string) string {
 	return of(a)
 }
 
+// placement is what the read before an internal order says of the buyer's export order: its status, the currency and
+// version of the terms and why nothing can be placed; of each line the quantity less what other internal orders hold, the
+// unit price and the amount of what is open or why there is none, and what was delivered.
+func (c *icoCompany) placement(q icoapi.PlacementQuery) string {
+	c.t.Helper()
+	v, err := c.c.ICO.GetPlacement(c.purchaser, q)
+	c.must(err)
+	why := func(r *icoapi.Refusal) string {
+		if r == nil {
+			return ""
+		}
+		return fmt.Sprintf(" (%s %s: %s)", r.Code, r.Path, r.Reason)
+	}
+	out := v.OrderStatus
+	if v.AgreementID != "" {
+		out += fmt.Sprintf(" %s v%d", v.Currency, v.AgreementVersion)
+	}
+	out += why(v.Refusal)
+	for _, l := range v.Lines {
+		out += fmt.Sprintf("; %s %s-%s=%s", l.LineID, l.Quantity, l.HeldElsewhere, l.Open)
+		if l.UnitPrice != "" {
+			out += fmt.Sprintf(" @%s %s", l.UnitPrice, l.AmountMinor)
+		}
+		if l.Delivered != "" {
+			out += " delivered " + l.Delivered
+		}
+		out += why(l.Refusal)
+	}
+	return out
+}
+
 // ICO-INV-005: an internal order takes lines of the buyer's own active export order, at most what no other internal order
 // holds of them, at the price the server finds. What is placed holds its quantity before it is answered; what is declined or
 // cancelled gives it back. Of two placements that race for the same open quantity one is refused. Each change is a version
 // that the other company accepts, by another person; until then the version before stays in force. Cancelling needs both.
+// Before each step the read says how much the step can take, at which price, and what it would be refused with.
 func TestInternalOrdersTakeWhatTheExportOrderHasOpen(t *testing.T) {
 	x := newIcoTrade(t)
 	hk, cn := x.hk, x.cn
@@ -169,6 +202,30 @@ func TestInternalOrdersTakeWhatTheExportOrderHasOpen(t *testing.T) {
 		}
 	}
 
+	open := func(q icoapi.PlacementQuery, text string) {
+		t.Helper()
+		if got := hk.placement(q); got != text {
+			t.Fatalf("the placement read of %+v:\n%s, want\n%s", q, got, text)
+		}
+	}
+	under := icoapi.PlacementQuery{OrderID: external.order(), AgreementID: agreement}
+	of := func(id string) icoapi.PlacementQuery {
+		return icoapi.PlacementQuery{OrderID: external.order(), InternalOrderID: id}
+	}
+	unknown := func(c *icoCompany, q icoapi.PlacementQuery, code, path string) {
+		t.Helper()
+		_, err := ico.GetPlacement(c.purchaser, q)
+		c.refusal(err, code, path)
+	}
+	const medium = "L2 36-0=36 (AGREEMENT_NOT_IN_FORCE /args/lines: The agreement does not cover SKU ST01.red.M)"
+	open(icoapi.PlacementQuery{OrderID: external.order()}, "active; L1 24-0=24; L2 36-0=36")
+	open(under, "active USD v1; L1 24-0=24 @5.01 12024; "+medium)
+	open(icoapi.PlacementQuery{OrderID: draft.order(), AgreementID: agreement}, "draft USD v1 (ORDER_NOT_ACTIVE /args/order_id: ORDER_NOT_ACTIVE); L1 24-0=0 @5.01 0")
+	unknown(hk, icoapi.PlacementQuery{OrderID: "order.none", AgreementID: agreement}, kernel.CodeNotFound, "/id")
+	unknown(hk, icoapi.PlacementQuery{OrderID: external.order(), AgreementID: "ica.none"}, kernel.CodeNotFound, "/agreement_id")
+	unknown(hk, of("ico.none"), kernel.CodeNotFound, "/internal_order_id")
+	unknown(cn, under, kernel.CodeNotFound, "/id") // the other company's export order
+
 	// What is not an internal order of this export order under this agreement.
 	refused(place("L2", "1"), icoapi.CodeAgreementNotInForce, "/args/lines/0/order_line_id", "The agreement does not cover SKU ST01.red.M")
 	refused(place("L9", "1"), kernel.CodeReferenceInvalid, "/args/lines/0/order_line_id", "The export order has no line L9")
@@ -202,6 +259,8 @@ func TestInternalOrdersTakeWhatTheExportOrderHasOpen(t *testing.T) {
 	hk.refusal(lost.err, icoapi.CodeInternalQuantity, "/args/lines/0/quantity", "Line L1 sells 24, other internal orders hold 14: 10 is open, not 14")
 	second := won.ObjectID
 	want(second, "placed 0 1 L1:14@5.01?")
+	open(under, "active USD v1; L1 24-14=10 @5.01 5010; "+medium)
+	open(of(second), "active USD v1; L1 24-0=24 @5.01 12024; "+medium)
 
 	// The other 10. What is placed is held before cn has answered.
 	first := once(hk, hk.purchaser, icoapi.CommandPlaceOrder, ico.PlaceOrder, place("L1", "10"), func(c *icoapi.PlaceOrder) {
@@ -220,6 +279,9 @@ func TestInternalOrdersTakeWhatTheExportOrderHasOpen(t *testing.T) {
 	once(cn, cn.reviewer, icoapi.CommandDeclineOrder, ico.DeclineOrder, icoapi.DeclineOrder{IdempotencyKey: cn.key(), InternalOrderID: second, Version: 1,
 		Reason: "产能不足", ExpectedVersion: cn.order(second).RowVersion}, func(c *icoapi.DeclineOrder) { c.Reason = "其他" })
 	want(second, "declined 0 0 L1:14@5.01-")
+	open(under, "active USD v1; L1 24-10=14 @5.01 7014; "+medium)
+	unknown(hk, icoapi.PlacementQuery{OrderID: draft.order(), InternalOrderID: second}, kernel.CodeInvalidKnownValue, "/internal_order_id")
+	unknown(hk, icoapi.PlacementQuery{OrderID: external.order(), AgreementID: "ica.other", InternalOrderID: second}, kernel.CodeInvalidKnownValue, "/agreement_id")
 	hk.must2(ico.PlaceOrder(hk.purchaser, next(second, "12")))
 	want(second, "placed 0 2 L1:14@5.01- L1:12@5.01?")
 	cn.must2(ico.AcceptOrder(cn.reviewer, accept(second)))
@@ -227,6 +289,7 @@ func TestInternalOrdersTakeWhatTheExportOrderHasOpen(t *testing.T) {
 
 	// A change is a version: 12 of the first instead of 10, all that is left. Until cn answers, 10 stay in force and 12 are
 	// held. It declines; the next version is accepted.
+	open(of(first), "active USD v1; L1 24-12=12 @5.01 6012; "+medium)
 	refused(next(first, "13"), icoapi.CodeInternalQuantity, "/args/lines/0/quantity", "Line L1 sells 24, other internal orders hold 12: 12 is open, not 13")
 	stale := next(first, "12")
 	stale.ExpectedVersion--
@@ -257,6 +320,7 @@ func TestInternalOrdersTakeWhatTheExportOrderHasOpen(t *testing.T) {
 	cn.must2(ico.AcceptOrder(cn.reviewer, accept(first)))
 	want(first, "cancelled 4 0 L1:10@5.01+ L1:12@5.01- L1:9@5.01+ cancels+")
 	refused(next(first, "1"), kernel.CodeInvalidState, "/args/internal_order_id", "The internal order is cancelled")
+	open(of(first), "active USD v1 (INVALID_STATE /args/internal_order_id: The internal order is cancelled); L1 24-12=12 @5.01 6012; "+medium)
 
 	cn.must2(ico.CancelOrder(cn.reviewer, cancel(cn, second)))
 	x.carry()
@@ -284,6 +348,13 @@ func TestInternalOrdersTakeWhatTheExportOrderHasOpen(t *testing.T) {
 	third, err := ico.PlaceOrder(hk.purchaser, place("L1", "24"))
 	hk.must(err)
 	want(third.ObjectID, "placed 0 1 L1:24@5.01?")
+	open(under, "active USD v1; L1 24-24=0 @5.01 0; "+medium)
+	// Of an agreement that has ended the read says so, and still what is open; what was placed under it keeps its terms.
+	hk.must2(ico.EndAgreement(hk.approver, icoapi.EndAgreement{IdempotencyKey: hk.key(), AgreementID: agreement, EndsAt: kernel.FormatTimestamp(kernel.Instant(time.Now().Add(time.Second))),
+		Reason: "调整交易结构", ExpectedVersion: hk.agreement(agreement).RowVersion}))
+	time.Sleep(1100 * time.Millisecond)
+	open(under, "active  v0 (AGREEMENT_NOT_IN_FORCE /args/agreement_id: No version signed by both companies is in force now); L1 24-24=0; L2 36-0=36")
+	open(of(third.ObjectID), "active USD v1; L1 24-0=24 @5.01 12024; "+medium)
 
 	// Who did what stands in both companies' audit trails, each with its own people.
 	for _, c := range []struct {

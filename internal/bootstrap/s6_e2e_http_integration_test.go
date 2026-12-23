@@ -178,6 +178,7 @@ func TestS6E2EManufacturingSubcontract(t *testing.T) {
 
 	admin.command("mfg", mfgapi.Contract, mfgapi.CommandConfigure, map[string]any{"enabled": true, "expected_version": 0})
 	admin.command("stk", stkapi.Contract, stkapi.CommandConfigure, map[string]any{"enabled": true, "expected_version": 0})
+	w.knownSkus("sku.cloth")
 	buyer.command("stk", stkapi.Contract, stkapi.CommandReceive, e2eReceive("mv.mfg.recv", "sku.cloth", unit, unitRev, "100", "1000", "2026-01-01T00:00:00.000000Z"))
 
 	published := merch.command("mfg", mfgapi.Contract, mfgapi.CommandPublish, map[string]any{

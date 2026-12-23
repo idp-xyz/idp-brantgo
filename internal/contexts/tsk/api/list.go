@@ -54,7 +54,7 @@ func (q TaskQuery) Validate() error {
 
 // TaskSummary is one task of a list: what a monitor shows before the task is opened. BoundQuoteID
 // is the quote root bound to the task now, empty when none is; WaitKind is what a waiting task
-// waits for (input, approval or external), empty otherwise.
+// waits for (input, approval or external), empty otherwise; Budget the task's, nil when it has none.
 type TaskSummary struct {
 	TaskID        string
 	GoalCode      string `enum:"quote_ready,order_active"`
@@ -67,6 +67,7 @@ type TaskSummary struct {
 	TargetQuoteID string
 	BoundQuoteID  string
 	WaitKind      string `enum:"input,approval,external"`
+	Budget        *Budget
 	Deadline      time.Time
 	UpdatedAt     time.Time
 }

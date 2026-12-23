@@ -282,6 +282,10 @@ func (a *agreementCopy) renew(self string) (err error) {
 	a.changed = true
 	a.row.State, a.row.Version, a.row.Number, a.row.Currency, a.row.PriceRule = a.is.State(), v.Version, v.Number, v.Currency.Code, v.Price.Rule
 	a.row.ValidFrom, a.row.ValidUntil = v.ValidFrom, v.ValidUntil
+	a.row.Waiting, a.row.ToSign = 0, false
+	if w := a.is.Waiting(); w != nil {
+		a.row.Waiting, a.row.ToSign = w.Version, w.LacksSignatureOf(self)
+	}
 	if e := a.is.Ending(); e != nil {
 		a.row.EndsAt = &e.EndsAt
 	}
@@ -407,7 +411,7 @@ func (w *work) renew(ctx context.Context, o *orderCopy) (err error) {
 	o.changed = true
 	r := &o.row
 	r.AgreementID, r.ExternalOrderID, r.Currency, r.MinorUnits = first.AgreementID, first.External.OrderID, first.Currency.Code, first.Currency.MinorUnits
-	r.State, r.Version, r.Current, r.Waiting, r.TotalMinor = o.is.State(), latest.Number, 0, 0, "0"
+	r.State, r.Version, r.Current, r.Waiting, r.TotalMinor, r.CancelRequested = o.is.State(), latest.Number, 0, 0, "0", o.is.Asked() != nil
 	if v := o.is.Waiting(); v != nil {
 		r.Waiting = v.Number
 	}

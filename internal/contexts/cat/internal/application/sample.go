@@ -18,7 +18,9 @@ import (
 const CommandGetSample = "sample_approval.get"
 
 // SaveSample registers or replaces a sample-submission draft. The SKU specification must be current
-// when the draft is saved. The apparel plugin does not have to be active.
+// when the draft is saved. No approval is opened for the SKU of a retired style; one that exists is
+// completed or given again, for the orders that still need it. The apparel plugin does not have to
+// be active.
 func (s Service) SaveSample(ctx context.Context, cmd api.SaveSample) (api.Receipt, error) {
 	var readable map[string]evdapi.SourceRef
 	h := &sampleCommand{id: cmd.SampleApprovalID, prepare: func(ctx context.Context) (err error) {
@@ -45,6 +47,13 @@ func (s Service) SaveSample(ctx context.Context, cmd api.SaveSample) (api.Receip
 			if err = sampleapproval.CheckKey(taken); err != nil {
 				return action.Outcome{}, err
 			}
+			p, err := api.ScanStyleProfile(exec.QueryRow(ctx, api.StyleProfileSQL, api.StyleProfileArgs([]string{cmd.SkuID})...).Scan)
+			if err != nil {
+				return action.Outcome{}, err
+			}
+			if p.Retired() {
+				return action.Outcome{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/sku_id", "The style of this SKU is retired and takes no new sample approval")
+			}
 			h.sample = sampleapproval.New(cmd.SampleApprovalID, cmd.SkuID, cmd.SampleStage, d.Actor.ID, d.Team)
 		}
 		rev, fresh := h.sample.Save(sampleapproval.DraftContent{SpecRevision: cmd.SpecRevision, TechPackSHA256: cmd.TechPackSHA256,
@@ -63,10 +72,7 @@ func (s Service) SaveSample(ctx context.Context, cmd api.SaveSample) (api.Receip
 		}
 		return h.outcome(string(rev.Status)), stored(err)
 	}
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
-	return s.run(ctx, action.Command{Name: api.CommandSaveSample, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.SampleApprovalID},
-		args, cmd.Validate(), &preparedSample{h})
+	return s.run(ctx, cmd, cmd.SampleApprovalID, "", cmd.Validate(), &preparedSample{h})
 }
 
 // ApproveSample binds the draft's specification revision. The approver is not the last editor, the
@@ -111,10 +117,7 @@ func (s Service) ApproveSample(ctx context.Context, cmd api.ApproveSample) (api.
 				"sample_approval_id": h.sample.ID, "revision": bound.Number, "sku_id": h.sample.SkuID,
 				"spec_revision": bound.SpecRevision, "sample_stage": h.sample.Stage, "root_version": h.sample.Version}}), nil
 	}
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
-	return s.run(ctx, action.Command{Name: api.CommandApproveSample, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.SampleApprovalID},
-		args, cmd.Validate(), &preparedSample{h})
+	return s.run(ctx, cmd, cmd.SampleApprovalID, "", cmd.Validate(), &preparedSample{h})
 }
 
 // RevokeSample records the reason and leaves the guard with no current approval.
@@ -138,10 +141,7 @@ func (s Service) RevokeSample(ctx context.Context, cmd api.RevokeSample) (api.Re
 				"sample_approval_id": h.sample.ID, "revision": rev.Number, "sku_id": h.sample.SkuID,
 				"sample_stage": h.sample.Stage, "root_version": h.sample.Version}}), nil
 	}
-	args := cmd
-	args.IdempotencyKey, args.ExpectedVersion = "", 0
-	return s.run(ctx, action.Command{Name: api.CommandRevokeSample, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.SampleApprovalID,
-		Reason: cmd.Reason}, args, cmd.Validate(), h)
+	return s.run(ctx, cmd, cmd.SampleApprovalID, cmd.Reason, cmd.Validate(), h)
 }
 
 // GetSampleApproval returns an approval and its revisions, audited.

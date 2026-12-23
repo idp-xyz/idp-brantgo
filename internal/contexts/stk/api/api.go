@@ -126,7 +126,10 @@ type LineageLink struct {
 // PriceBasisQty. SourceKind empty is an unsolicited receipt. The receipts that cite one purchase
 // line, whatever balances they go to, together take in no more than PUR allows for it: what the line
 // buys (PUR-INV-008, without a tolerance, as for its supplier deliveries), or what of it was approved
-// to be held for reuse; above that SUPPLIER_DELIVERY_EXCEEDED. Human only.
+// to be held for reuse; above that SUPPLIER_DELIVERY_EXCEEDED. An unsolicited receipt of goods that
+// do not lie there yet names a SKU whose specification CAT confirmed (REFERENCE_INVALID, R104).
+// ReceivedAt is not after now (INVALID_KNOWN_VALUE), nor is the time of any other movement. Human
+// only.
 type ReceiveStock struct {
 	IdempotencyKey string
 	MovementID     string

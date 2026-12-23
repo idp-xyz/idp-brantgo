@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"slices"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/ico/api"
@@ -74,7 +75,8 @@ func (s Service) GetAgreement(ctx context.Context, id string) (v api.AgreementVi
 func agreementView(a *agreementCopy) api.AgreementView {
 	latest := a.is.Latest()
 	v := api.AgreementView{AgreementID: a.row.ID, Number: latest.Number, State: a.is.State(), RowVersion: a.row.RowVersion, CounterpartCompanyID: a.row.Counterpart,
-		Side: a.row.Side, SellerCompanyID: latest.Seller, BuyerCompanyID: latest.Buyer, ProposedByCompanyID: a.is.Proposer(), UpdatedAt: kernel.Instant(a.row.UpdatedAt)}
+		Side: a.row.Side, SellerCompanyID: latest.Seller, BuyerCompanyID: latest.Buyer, ProposedByCompanyID: a.is.Proposer(), WaitingVersion: a.row.Waiting,
+		ToSign: a.row.ToSign, UpdatedAt: kernel.Instant(a.row.UpdatedAt)}
 	if e := a.is.Ending(); e != nil {
 		v.EndsAt = e.EndsAt
 	}
@@ -160,11 +162,14 @@ func orderView(o *orderCopy) api.InternalOrderView {
 }
 
 func lineView(l internalorder.Line) api.InternalOrderLineView {
-	d := l.Derivation
-	v := api.InternalOrderLineView{LineID: l.LineID, SkuID: l.SkuID, SpecRevision: l.SpecRevision, UnitID: l.UnitID, Quantity: l.Quantity, UnitPrice: l.UnitPrice,
-		AmountMinor: l.AmountMinor, Derivation: api.PriceDerivationView{Rule: d.Rule, Amount: d.Amount, Ratio: d.Ratio, Digits: d.Digits}}
+	return api.InternalOrderLineView{LineID: l.LineID, SkuID: l.SkuID, SpecRevision: l.SpecRevision, UnitID: l.UnitID, Quantity: l.Quantity, UnitPrice: l.UnitPrice,
+		AmountMinor: l.AmountMinor, Derivation: derivationView(l.Derivation)}
+}
+
+func derivationView(d agreement.Derivation) api.PriceDerivationView {
+	v := api.PriceDerivationView{Rule: d.Rule, Amount: d.Amount, Ratio: d.Ratio, Digits: d.Digits}
 	if e := d.External; e != nil {
-		v.Derivation.ExternalUnitPrice, v.Derivation.ExternalPriceBasisQuantity, v.Derivation.ExternalDiscountRatio = e.UnitPrice, e.PriceBasisQuantity, e.DiscountRatio
+		v.ExternalUnitPrice, v.ExternalPriceBasisQuantity, v.ExternalDiscountRatio = e.UnitPrice, e.PriceBasisQuantity, e.DiscountRatio
 	}
 	return v
 }
@@ -197,9 +202,9 @@ func (s Service) GetSettlement(ctx context.Context, id string) (v api.Settlement
 }
 
 func settlementView(o *orderCopy, w *work) (api.SettlementView, error) {
-	r, x := o.row, &o.settled
-	v := api.SettlementView{InternalOrderID: r.ID, RowVersion: r.RowVersion, CounterpartCompanyID: r.Counterpart, Side: r.Side, Currency: r.Currency,
-		MinorUnits: r.MinorUnits, CheckedAt: w.now}
+	r, x, first := o.row, &o.settled, o.is.First()
+	v := api.SettlementView{InternalOrderID: r.ID, RowVersion: r.RowVersion, CounterpartCompanyID: r.Counterpart, Side: r.Side, SellerCompanyID: first.Seller,
+		BuyerCompanyID: first.Buyer, Currency: r.Currency, MinorUnits: r.MinorUnits, CheckedAt: w.now}
 	var err error
 	if v.State, err = x.State(); err != nil {
 		return v, err
@@ -341,6 +346,10 @@ func groupView(g settlement.Group, on ...*orderCopy) api.GroupMarginView {
 		BuyerFXDifferenceMinor: text(g.BuyerFX), SellerFXDifferenceMinor: text(g.SellerFX), Open: g.Open}
 	for _, l := range g.Lines {
 		v.Lines = append(v.Lines, api.GroupLineView(l))
+	}
+	v.Side, v.CounterpartCompanyID, v.ExternalOrderID = on[0].row.Side, on[0].row.Counterpart, on[0].row.ExternalOrderID
+	if slices.ContainsFunc(on, func(o *orderCopy) bool { return o.row.Counterpart != v.CounterpartCompanyID }) {
+		v.CounterpartCompanyID = ""
 	}
 	for _, o := range on {
 		v.Gaps = append(v.Gaps, o.kept.Gaps...)

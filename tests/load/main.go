@@ -14,8 +14,9 @@
 //     workers, S5-11's read and command P95 up to the API capacity bound); with -assert a missed
 //     target fails the run;
 //   - in writes mode, runs command users for a fixed time and appends every acknowledged command
-//     to a log, which the recovery drill (scripts/backup-restore.sh) compares with a restored
-//     database in acks mode to measure what a restore lost.
+//     to a log, which the recovery drills (scripts/backup-restore.sh, scripts/dr-drill.sh) compare
+//     with a restored database in acks mode to measure what a restore lost. With -target the users
+//     work in an installation that runs already, over its own address.
 //
 // Usage (make load and make drill run it):
 //
@@ -24,10 +25,13 @@
 //	go run ./tests/load ... -stages 4,8,16 -workers 2 -assert      # S5R-D07 at the reference load
 //	go run ./tests/load -mode writes -vus 4 -duration 3m -tenant drill.1 -ack-log bin/drill/acks.jsonl ...
 //	go run ./tests/load -mode acks -dsn <restored database> -tenant drill.1 -ack-log bin/drill/acks.jsonl
+//	go run ./tests/load -mode writes -target https://brant.example.com -target-ca ca.pem -issuer https://id.example.com \
+//	    -issuer-key key.pem -target-admin 'deploy/compose/site.sh /etc/idp-brant run --rm -T admin' ...
 package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -63,6 +67,7 @@ type config struct {
 	duration           time.Duration
 	ackLog             string
 	tenant             string
+	target             target
 	th                 thresholds
 }
 
@@ -133,6 +138,11 @@ func parseFlags(args []string) (config, error) {
 	fs.DurationVar(&cfg.duration, "duration", 3*time.Minute, "writes mode: how long the users write")
 	fs.StringVar(&cfg.ackLog, "ack-log", "", "writes mode: JSON-lines log of every acknowledged command")
 	fs.StringVar(&cfg.tenant, "tenant", "", "tenant ID; empty draws a fresh one")
+	fs.StringVar(&cfg.target.url, "target", "", "writes mode: address of an installation that runs already; no process is started")
+	fs.StringVar(&cfg.target.ca, "target-ca", "", "PEM file of the authority of -target's certificate")
+	fs.StringVar(&cfg.target.admin, "target-admin", "", "command that runs brant-admin in the installation of -target")
+	fs.StringVar(&cfg.target.issuer, "issuer", "", "issuer of -target's identity provider")
+	fs.StringVar(&cfg.target.issuerKey, "issuer-key", "", "PEM file of the RSA key that provider publishes as load-key")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
@@ -146,10 +156,13 @@ func parseFlags(args []string) (config, error) {
 		}
 		cfg.stages = append(cfg.stages, n)
 	}
+	if err := cfg.target.check(cfg.mode); err != nil {
+		return cfg, err
+	}
 	switch {
 	case cfg.mode != "stages" && cfg.mode != "writes" && cfg.mode != "acks":
 		return cfg, fmt.Errorf("-mode must be stages, writes or acks, got %q", cfg.mode)
-	case cfg.dsn == "":
+	case cfg.dsn == "" && cfg.target.url == "":
 		return cfg, errors.New("-dsn or IDP_BRANT_POSTGRES_DSN is required")
 	case cfg.mode != "stages" && cfg.ackLog == "":
 		return cfg, fmt.Errorf("%s mode needs -ack-log", cfg.mode)
@@ -237,6 +250,11 @@ func run(ctx context.Context, cfg config) (*Report, error) {
 
 func (e *env) start(ctx context.Context, rep *Report) error {
 	cfg := e.cfg
+	if cfg.target.url != "" {
+		rep.Environment = environment(ctx, nil, cfg)
+		rep.Environment.Transport, rep.Environment.APIPool = "the installation at "+cfg.target.url, "as the installation has it"
+		return e.attach(ctx)
+	}
 	var err error
 	if e.is, err = newIssuer(); err != nil {
 		return err
@@ -251,7 +269,11 @@ func (e *env) start(ctx context.Context, rep *Report) error {
 	if err != nil {
 		return err
 	}
-	if err = provision(ctx, cfg.bin, cfg.dsn, cfg.tenant); err != nil {
+	if err = provision(cfg.tenant, func(args ...string) error {
+		cmd := exec.CommandContext(ctx, filepath.Join(cfg.bin, "brant-admin"), args...)
+		cmd.Env = append(os.Environ(), "IDP_BRANT_POSTGRES_DSN="+cfg.dsn)
+		return admin(cmd)
+	}); err != nil {
 		return err
 	}
 	port, err := freePort()
@@ -292,10 +314,15 @@ func (e *env) start(ctx context.Context, rep *Report) error {
 			e.metrics = append(e.metrics, "http://"+addr+"/metrics")
 		}
 	}
-	transport := &http.Transport{MaxIdleConns: 4096, MaxIdleConnsPerHost: 4096, IdleConnTimeout: 90 * time.Second, DisableCompression: true}
-	e.c = &client{base: base, tenant: cfg.tenant, company: company, is: e.is, rec: e.rec, timeout: cfg.timeout,
-		hc: &http.Client{Transport: transport}}
+	e.c = e.client(base, nil)
 	return nil
+}
+
+func (e *env) client(base string, tlsConfig *tls.Config) *client {
+	transport := &http.Transport{MaxIdleConns: 4096, MaxIdleConnsPerHost: 4096, IdleConnTimeout: 90 * time.Second, DisableCompression: true,
+		TLSClientConfig: tlsConfig}
+	return &client{base: base, tenant: e.cfg.tenant, company: company, is: e.is, rec: e.rec, timeout: e.cfg.timeout,
+		hc: &http.Client{Transport: transport}}
 }
 
 func poolParam(n int) string {

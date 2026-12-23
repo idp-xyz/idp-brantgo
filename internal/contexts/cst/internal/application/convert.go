@@ -226,8 +226,13 @@ func measurementData(d api.MeasurementData) measurement.Data {
 	out := measurement.Data{Kind: d.Kind, ObservedAt: d.ObservedAt, DeclaredVolumeM3: d.DeclaredVolumeM3, EstimateReason: d.EstimateReason,
 		Packages: []measurement.Package{}, Evidence: []measurement.Evidence{}}
 	for _, p := range d.Packages {
-		out.Packages = append(out.Packages, measurement.Package{ID: p.PackageID, Count: p.Count, LengthM: p.LengthM, WidthM: p.WidthM,
-			HeightM: p.HeightM, NetKG: p.NetKG, GrossKG: p.GrossKG, LineIDs: slices.Clone(p.LineIDs)})
+		k := measurement.Package{ID: p.PackageID, Count: p.Count, LengthM: p.LengthM, WidthM: p.WidthM,
+			HeightM: p.HeightM, NetKG: p.NetKG, GrossKG: p.GrossKG, LineIDs: slices.Clone(p.LineIDs)}
+		if c := p.PackedCarton; c != nil {
+			carton := measurement.PackedCarton(*c)
+			k.PackedCarton = &carton
+		}
+		out.Packages = append(out.Packages, k)
 	}
 	for _, e := range d.Evidence {
 		out.Evidence = append(out.Evidence, measurement.Evidence{SourceID: e.SourceID, Locator: e.Locator})
@@ -255,8 +260,13 @@ func measurementDataView(d measurement.Data) api.MeasurementData {
 	out := api.MeasurementData{Kind: d.Kind, ObservedAt: d.ObservedAt, DeclaredVolumeM3: d.DeclaredVolumeM3, EstimateReason: d.EstimateReason,
 		Packages: []api.Package{}, Evidence: measurementEvidenceView(d.Evidence)}
 	for _, p := range d.Packages {
-		out.Packages = append(out.Packages, api.Package{PackageID: p.ID, Count: p.Count, LengthM: p.LengthM, WidthM: p.WidthM,
-			HeightM: p.HeightM, NetKG: p.NetKG, GrossKG: p.GrossKG, LineIDs: slices.Clone(p.LineIDs)})
+		k := api.Package{PackageID: p.ID, Count: p.Count, LengthM: p.LengthM, WidthM: p.WidthM,
+			HeightM: p.HeightM, NetKG: p.NetKG, GrossKG: p.GrossKG, LineIDs: slices.Clone(p.LineIDs)}
+		if c := p.PackedCarton; c != nil {
+			carton := api.PackedCarton(*c)
+			k.PackedCarton = &carton
+		}
+		out.Packages = append(out.Packages, k)
 	}
 	return out
 }

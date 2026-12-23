@@ -370,7 +370,8 @@ func calculationView(c *quote.Calculation) *api.CalculationView {
 		CostMinor: c.CostMinor, ProfitMinor: c.ProfitMinor, MinimumMargin: c.MinimumMargin, MarginRule: c.MarginRule,
 		MarginShortfall: c.MarginShortfall, PricingPolicyRef: apiRef(c.CostScope.PricingPolicy), CalculationVersion: c.CalculationVersion}
 	for _, p := range c.Payments {
-		v.Payments = append(v.Payments, api.PaymentView{StageID: p.StageID, Percent: p.Percent, AmountMinor: p.AmountMinor})
+		v.Payments = append(v.Payments, api.PaymentView{StageID: p.StageID, Percent: p.Percent, AmountMinor: p.AmountMinor, Trigger: p.Trigger,
+			Days: p.Days, DayBasis: p.DayBasis, ReleaseControl: p.ReleaseControl, Instrument: p.Instrument})
 	}
 	return v
 }

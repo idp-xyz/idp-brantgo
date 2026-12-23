@@ -32,6 +32,7 @@ var (
 	_ api.ProfileCommands   = (*Module)(nil)
 	_ api.ProfileQueries    = (*Module)(nil)
 	_ api.Auditor           = (*Module)(nil)
+	_ api.Reconciler        = (*Module)(nil)
 )
 
 // New wires PTY to db, a transaction owner that belongs to PTY alone, to EVD's queries for the

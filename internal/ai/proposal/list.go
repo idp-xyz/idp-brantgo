@@ -17,7 +17,7 @@ import (
 const CommandList = "ai.proposal.list"
 
 // Statuses are the statuses a ListQuery may name.
-var Statuses = []string{StatusPending, StatusSending, StatusSent, StatusRefused, StatusVoid}
+var Statuses = []string{StatusPending, StatusSending, StatusSent, StatusRefused, StatusVoid, StatusDeclined}
 
 // ListQuery asks for a page of proposals: of one task, one delegation, one status, one command. After
 // is the Next of the page before, Limit 0 (kernel.DefaultListPage) to kernel.MaxListPage.
@@ -50,7 +50,7 @@ type Entry struct {
 	ObjectType    string
 	ObjectID      string
 	ObjectVersion int64
-	Status        string `enum:"pending,sending,sent,refused,void"`
+	Status        string `enum:"pending,sending,sent,refused,void,declined"`
 	RowVersion    int64
 	Attempts      int
 	Sends         int
@@ -61,6 +61,8 @@ type Entry struct {
 	OutcomeCode   string
 	OutcomePath   string
 	ActionID      string
+	DeclinedByID  string
+	DeclineReason string
 }
 
 // Page is a page of a ListQuery. Next is the After of the following page, empty on the last.
@@ -86,12 +88,14 @@ func (s Service) List(ctx context.Context, q ListQuery) (Page, error) {
 			policy.OfAgentOrSeen(&w, sight, "initiator_id")
 			return listquery.Rows(ctx, exec, &w, sight, `proposal_id, task_id, delegation_id, agent_id, initiator_id, command, request_hash,
 				object_type, object_id, object_version, status, row_version, attempts, sends, proposed_at, claimed_at, coalesce(grant_id, ''),
-				settled_at, coalesce(outcome_code, ''), coalesce(outcome_path, ''), coalesce(action_id, '')`,
+				settled_at, coalesce(outcome_code, ''), coalesce(outcome_path, ''), coalesce(action_id, ''), coalesce(declined_by_id, ''),
+				coalesce(decline_reason, '')`,
 				"brant_ai.proposal", "proposed_at", "proposal_id", func(row pgx.CollectableRow) (Entry, error) {
 					var e Entry
 					err := row.Scan(&e.ProposalID, &e.TaskID, &e.DelegationID, &e.AgentID, &e.InitiatorID, &e.Command, &e.RequestHash, &e.ObjectType,
 						&e.ObjectID, &e.ObjectVersion, &e.Status, &e.RowVersion, &e.Attempts, &e.Sends, listquery.At(&e.ProposedAt),
-						listquery.At(&e.ClaimedAt), &e.GrantID, listquery.At(&e.SettledAt), &e.OutcomeCode, &e.OutcomePath, &e.ActionID)
+						listquery.At(&e.ClaimedAt), &e.GrantID, listquery.At(&e.SettledAt), &e.OutcomeCode, &e.OutcomePath, &e.ActionID,
+						&e.DeclinedByID, &e.DeclineReason)
 					return e, err
 				})
 		}, func(e Entry) kernel.ListCursor { return kernel.ListCursor{At: e.ProposedAt, ID: e.ProposalID} })

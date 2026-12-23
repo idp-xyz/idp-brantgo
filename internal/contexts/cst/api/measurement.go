@@ -13,9 +13,24 @@ const (
 	MeasurementEstimated = "estimated"
 )
 
+// PackedCarton names a carton FUL recorded in an actual packing: shipment ShipmentID, the version
+// PackingVersion of its actual packing and CartonFrom, the number of the package's first carton in it.
+type PackedCarton struct {
+	ShipmentID     string
+	PackingVersion int64
+	CartonFrom     int64
+}
+
 // Package is a leaf package line: Count identical packages, each with outer dimensions in metres
 // and net and gross weight in kilograms, holding goods of the RFQ lines LineIDs. Decimals are
 // positive with at most 6 fractional digits.
+//
+// PackedCarton is the carton of an earlier shipment the dimensions and weights were taken from, when
+// they were (apparel design 5.4 point 4): FUL's shipment read states them ready for this package
+// (carton_measurements), so nobody types them again. It is a reference for whoever checks the
+// measurement, part of its content and its hash. CST does not read FUL, which is downstream of it in
+// the Context Map: the values are the recorder's, judged as any others, and are not compared with the
+// packing. Omitted from the request hash when absent.
 type Package struct {
 	PackageID string `json:"id"`
 	Count     int64
@@ -25,6 +40,8 @@ type Package struct {
 	NetKG     string
 	GrossKG   string
 	LineIDs   []string
+
+	PackedCarton *PackedCarton `json:",omitempty"`
 }
 
 // MeasurementData is the content of a measurement revision. ObservedAt is a UTC timestamp
@@ -142,6 +159,17 @@ func (d MeasurementData) validate(p string) error {
 		}
 		if err := identifiers(k.LineIDs, 1, MaxPackageLines, q+"/line_ids"); err != nil {
 			return err
+		}
+		if c := k.PackedCarton; c != nil {
+			q += "/packed_carton"
+			switch {
+			case !kernel.ValidIdentifier(c.ShipmentID):
+				return schema(q + "/shipment_id")
+			case c.PackingVersion < 1:
+				return schema(q + "/packing_version")
+			case c.CartonFrom < 1:
+				return schema(q + "/carton_from")
+			}
 		}
 	}
 	if d.DeclaredVolumeM3 != "" && !positive(d.DeclaredVolumeM3) {

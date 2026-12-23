@@ -264,12 +264,12 @@ func TestAnApparelAgentIsToldTheVocabularyAndTheContextAndDraftsApparel(t *testi
 	w.must(json.Unmarshal([]byte(facts), &told))
 	got := map[string]string{}
 	for _, c := range told.Industry.Context {
-		got[c.Subject] = c.Freshness + " " + c.Reason
+		got[c.Subject] = c.Freshness + " " + c.Reason + " " + c.Values["status"]
 	}
-	// The style matrix and the cost BOM were read and are current; no read tells an agent the sample
-	// approvals of a SKU, so they are unconfirmed, never approved.
-	if told.Industry.Profile != "apparel" || told.Industry.Plugin != "industry.apparel@0.1.0" || got[plugin.SubjectStyleMatrix] != "current " ||
-		got[plugin.SubjectCostBOM] != "current " || got[plugin.SubjectSampleApproval] != "unconfirmed not_readable" {
+	// The style matrix and the cost BOM were read and are current; no sample was approved, which is read
+	// too (ai_sample_status_integration_test.go).
+	if told.Industry.Profile != "apparel" || told.Industry.Plugin != "industry.apparel@0.1.0" || got[plugin.SubjectStyleMatrix] != "current  " ||
+		got[plugin.SubjectCostBOM] != "current  " || got[plugin.SubjectSampleApproval] != "unconfirmed no_approval_found not approved" {
 		t.Fatalf("industry facts: %+v (%s)", got, facts)
 	}
 	var scenario *model.Tool

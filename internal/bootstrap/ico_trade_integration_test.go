@@ -4,6 +4,7 @@ package bootstrap_test
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -181,12 +182,29 @@ func (x *icoTrade) signed(args map[string]any) string {
 	return id
 }
 
-// ordered has hk place an internal order for quantity of line of its order, and cn accept it.
+// ordered has hk place an internal order for quantity of line of its order, and cn accept it. What is placed has the price
+// the read before it gave the line, found in the same way.
 func (x *icoTrade) ordered(agreement, order, line, quantity string) string {
 	x.t.Helper()
+	before := x.hk.read("purchaser", "orders/"+order+"/placement?agreement_id="+agreement)
 	id := brcStr(x.hk.do("purchaser", icoapi.CommandPlaceOrder, map[string]any{"agreement_id": agreement, "order_id": order,
 		"lines": []any{map[string]any{"order_line_id": line, "quantity": quantity}}, "expected_version": 0})["object_id"])
 	x.carry()
+	placed, _ := brcDig(x.hk.read("purchaser", "internal_orders/"+id), "versions", 0, "lines", 0).(map[string]any)
+	found := false
+	for _, l := range brcList(before["lines"]) {
+		if open, _ := l.(map[string]any); open["line_id"] == line {
+			found = true
+			for _, k := range []string{"unit_price", "derivation", "amount_minor", "sku_id", "spec_revision", "unit_id"} {
+				if (k != "amount_minor" || open["open"] == quantity) && !reflect.DeepEqual(open[k], placed[k]) {
+					x.t.Fatalf("before %s of %s was placed, its %s was %v; placed %v", quantity, line, k, open[k], placed)
+				}
+			}
+		}
+	}
+	if !found {
+		x.t.Fatalf("the placement read of %s has no line %s: %v", order, line, before)
+	}
 	x.cn.do("order_reviewer", icoapi.CommandAcceptOrder, map[string]any{"internal_order_id": id, "version": 1,
 		"expected_version": x.cn.read("order_reviewer", "internal_orders/"+id)["row_version"]})
 	x.carry()
@@ -328,7 +346,8 @@ func TestOneTradeOfTwoCompaniesOverHTTP(t *testing.T) {
 			x.carry()
 			for _, c := range x.companies() {
 				v := c.read("treasury", "internal_settlements/"+l.id)
-				if got := fmt.Sprint(v["state"], " ", brcDig(v, "seller", "amount_minor"), " ", brcDig(v, "buyer", "amount_minor")); got != "matched "+l.total+" "+l.total {
+				if got := fmt.Sprint(v["state"], " ", brcDig(v, "seller", "amount_minor"), " ", brcDig(v, "buyer", "amount_minor")); got != "matched "+l.total+" "+l.total ||
+					v["seller_company_id"] != "company.B" || v["buyer_company_id"] != "company.A" {
 					t.Fatalf("%s: settlement of %s: %s, %v", c.home, l.line, got, v)
 				}
 			}
@@ -377,6 +396,24 @@ func TestOneTradeOfTwoCompaniesOverHTTP(t *testing.T) {
 	hk.s.freightOf(external, "USD", "12.00")
 	x.carry()
 	state()
+	// What the margin is of, in each company; and before a next version of the internal order what was delivered of the first.
+	for _, c := range x.companies() {
+		v := c.read("treasury", "group_margins/"+legs[0].id)
+		if got := fmt.Sprint(v["side"], " ", v["counterpart_company_id"], " ", v["external_order_id"]); got != c.side+" "+c.other+" "+external.order() {
+			t.Fatalf("%s: the group's margin is of %s", c.home, got)
+		}
+	}
+	next := hk.read("purchaser", "orders/"+external.order()+"/placement?internal_order_id="+legs[0].id)
+	if got := fmt.Sprint(next["agreement_number"], " ", next["counterpart_company_id"], " ", brcDig(next, "lines", 0, "line_id"), " ", brcDig(next, "lines", 0, "delivered"), " ",
+		brcDig(next, "lines", 0, "open"), " ", brcDig(next, "lines", 0, "held_elsewhere")); got != "ICA-RM company.B L1 24 24 0" {
+		t.Fatalf("before a next version of %s: %s, %v", legs[0].id, got, next)
+	}
+	// cn sells under the agreement: under it, it places nothing on an export order of its own.
+	selling := cn.read("purchaser", "orders/"+legs[0].sale.order()+"/placement?agreement_id="+brcStr(next["agreement_id"]))
+	if got := fmt.Sprint(brcDig(selling, "refusal", "code"), " ", brcDig(selling, "refusal", "path"), " ", brcDig(selling, "lines", 0, "open")); got !=
+		"INVALID_STATE /args/agreement_id 24" {
+		t.Fatalf("cn, which sells under the agreement: %s, %v", got, selling)
+	}
 	margins("everything sold outside", "19320 456 10742 0 0 8122", "28800 680 12053 0 0 16067", "2700 64 942 0 0 1694", "50820 1200 23737 0 0 25883")
 
 	// The list has the three with their sum.
@@ -430,5 +467,9 @@ func TestOneTradeOfTwoCompaniesOverHTTP(t *testing.T) {
 			t.Fatalf("%s: exchange differences %v", c.home, v)
 		}
 	}
+	// hk pays a part of L2 that cn has not booked: a difference, which nobody has accepted when the lists are read.
+	hk.pays(legs[1].purchase, "1.00")
+	hk.states(legs[1].id, nil)
+	x.carry()
 	x.lists(t)
 }

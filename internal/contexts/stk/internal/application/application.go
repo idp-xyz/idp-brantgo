@@ -21,6 +21,7 @@ import (
 
 	"go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	purapi "go.idp.xyz/idp-brant/internal/contexts/pur/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stk/api"
@@ -68,7 +69,26 @@ type Service struct {
 	Ledger   *action.Ledger
 	Clock    application.Clock
 	Receipts purapi.ReceiptRequests
+	Skus     Skus
 	Numbers  Numbers
+}
+
+// Skus is CAT's SkuRef v1 (Context Map R104): the goods the actor sees, by SKU (catapi.Queries
+// satisfies it). STK asks before its transaction and locks nothing there.
+type Skus interface {
+	ResolveSkus(ctx context.Context, ids []string) (map[string]catapi.SkuRef, error)
+}
+
+// skuKnown reports whether CAT shows the actor a SKU whose specification was confirmed: one that was
+// deactivated since may still lie in a warehouse.
+func (s Service) skuKnown(ctx context.Context, id string) (bool, error) {
+	refs, err := s.Skus.ResolveSkus(ctx, []string{id})
+	return refs[id].SpecRevision > 0, err
+}
+
+// errUnknownSku refuses goods CAT does not know: stock would lie there that no order can name.
+func errUnknownSku() error {
+	return kernel.Reject(kernel.CodeReferenceInvalid, "/args/sku_id", "CAT shows no such SKU with a confirmed specification")
 }
 
 // Numbers is POL's NumberIssue v1 (Context Map R92): number.issue, which POL runs as the actor in
@@ -275,13 +295,18 @@ func minorOf(currency string, units int, amount string) (int64, error) {
 	return m.Minor().Int64(), nil
 }
 
-func instant(clock application.Clock, s string) (time.Time, error) {
+// instant returns when a movement took place: now when it does not say, and never later (path).
+func instant(clock application.Clock, s, path string) (time.Time, error) {
+	now := clock.Now()
 	if s == "" {
-		return clock.Now(), nil
+		return now, nil
 	}
 	t, err := kernel.ParseTimestamp(s)
 	if err != nil {
 		return time.Time{}, err
+	}
+	if t.After(now) {
+		return time.Time{}, kernel.Reject(kernel.CodeInvalidKnownValue, path, "The movement is dated after now")
 	}
 	return kernel.Instant(t), nil
 }

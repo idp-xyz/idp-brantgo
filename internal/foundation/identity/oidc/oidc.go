@@ -381,6 +381,10 @@ func (v *Verifier) Refresh(ctx context.Context) error {
 	return err
 }
 
+// HasKeys reports whether a key set is loaded, so that tokens can be verified. It stays true when a later
+// fetch fails: the previous key set stays in use.
+func (v *Verifier) HasKeys() bool { return v.keys.Load() != nil }
+
 // renewed has a key set older than KeySetMaxAge fetched again and returns the one to use. It waits
 // for the fetch, so a withdrawn key stops verifying with this very token, but only staleWait, and not
 // at all when the last fetch failed: an issuer that is down or hangs must not hold up everybody who

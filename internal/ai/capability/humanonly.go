@@ -3,12 +3,13 @@ package capability
 import "slices"
 
 // humanOnly is the tactical model's humanOnlyCommands (docs/05_TACTICAL_DDD/02_IDP_Brant_Tactical_DDD_
-// Candidate_V0.1.json, 188 entries, sorted), the single source of the commands only a human may issue
+// Candidate_V0.1.json, sorted), the single source of the commands only a human may issue
 // (UL-INV-17, X-INV-002). TestHumanOnlyListIsTheTacticalModels keeps it in step with the archive.
 var humanOnly = []string{
 	"acceptance.invalidate", "acceptance.mark_disputed", "ai.approval_grant.issue", "ai.approval_grant.revoke",
-	"ai.delegation.grant", "ai.delegation.revoke", "allocation_review.settle", "application.apply",
-	"application.unapply", "certificate.register", "channel_message.resend", "charge.confirm", "claim.close",
+	"ai.delegation.grant", "ai.delegation.revoke", "ai.model_call.correct", "ai.proposal.decline", "allocation_review.settle", "application.apply",
+	"application.unapply", "bank_statement.discard", "bank_statement.import", "bank_statement.match_line",
+	"bank_statement.reopen_line", "bank_statement.set_aside_line", "certificate.register", "channel_message.resend", "charge.confirm", "claim.close",
 	"commercial_release.grant_exception", "config.discard_draft", "config.publish", "config.retire",
 	"consolidation.cancel", "consolidation.record_loaded", "consolidation.settle_review",
 	"contact.confirm", "cost_bom.substitution.decide", "cost_bom.verify", "cost_bom.withdraw",
@@ -26,7 +27,7 @@ var humanOnly = []string{
 	"internal_agreement.decline", "internal_agreement.end", "internal_agreement.propose", "internal_agreement.sign",
 	"internal_order.accept", "internal_order.bind_commitments", "internal_order.bind_order", "internal_order.cancel",
 	"internal_order.decline", "internal_order.place", "internal_settlement.accept_difference", "internal_settlement.state",
-	"item.confirm", "item_code_mapping.publish", "letter_of_credit.accept", "letter_of_credit.close",
+	"item.confirm", "item.retire", "item_code_mapping.publish", "letter_of_credit.accept", "letter_of_credit.close",
 	"letter_of_credit.record", "letter_of_credit.record_amendment", "letter_of_credit.reject_amendment",
 	"letter_of_credit.request_amendment", "letter_of_credit.review", "logistics_offer.verify", "logistics_offer.withdraw",
 	"mail.cancel", "mail.dismiss", "mail.file", "mail.prepare", "mail.reconcile", "mail.send", "material.handover",
@@ -52,7 +53,7 @@ var humanOnly = []string{
 	"sku.confirm", "sku.deactivate", "stk.module.configure", "stock.adjust", "stock.issue", "stock.receive",
 	"subcontract_order.issue", "supplier_delivery.verify", "supplier_offer.verify", "supplier_offer.withdraw",
 	"supplier_rfq.close", "supplier_rfq.record_issued", "task.cancel", "task.fail", "task.handoff",
-	"task.release", "task.take_control", "tax_refund_case.rebind_policy", "tax_refund_case.record_opening",
+	"task.raise_budget", "task.release", "task.take_control", "tax_refund_case.rebind_policy", "tax_refund_case.record_opening",
 	"tax_refund_case.record_result", "trade_compliance.decide", "trading_profile.publish",
 }
 

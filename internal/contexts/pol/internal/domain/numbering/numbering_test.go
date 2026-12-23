@@ -48,6 +48,26 @@ func TestExhaustedSequenceTakesNothing(t *testing.T) {
 	}
 }
 
+// POL-INV-009: a counter moved on takes the value after it next; it never goes back or stays, and never leaves
+// what the sequence holds.
+func TestCounterIsMovedOnAndNeverBack(t *testing.T) {
+	c := &Counter{DocumentType: "invoice", Period: "2026", Last: 40, Stored: true}
+	if err := c.Advance(45, 9999); err != nil || c.Last != 45 {
+		t.Fatal(err, c.Last)
+	}
+	for _, value := range []int64{-1, 0, 40, 45, 10000} {
+		if err := c.Advance(value, 9999); code(err) != "INVALID_KNOWN_VALUE /args/to" || c.Last != 45 {
+			t.Fatalf("to %d: %s, last %d", value, code(err), c.Last)
+		}
+	}
+	if v, err := c.Take(9999); err != nil || v != 46 {
+		t.Fatal(v, err)
+	}
+	if err := c.Advance(9999, 9999); err != nil {
+		t.Fatal("the last value a sequence holds can be reached: ", err)
+	}
+}
+
 // Python test_foundation.py test_number_and_plaintext_template_bind_snapshot (BUSINESS_KEY_CONFLICT)
 // and POL-INV-005: the same business reference keeps its number; another sequence for it conflicts.
 func TestBusinessReferenceKeepsItsNumber(t *testing.T) {

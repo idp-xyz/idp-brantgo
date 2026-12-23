@@ -29,7 +29,8 @@ import (
 //	                            with a reason, once nothing stands applied from it (FUND_RECORD_HAS_APPLICATIONS) and
 //	                            nothing drawn on it stands (INVALID_STATE: reverse its refunds, returned remittances and
 //	                            conversions first). The record stays, reversed (terminal), version + 1; its bank
-//	                            reference may be recorded again; an opening prepayment's item is reversed with it.
+//	                            reference may be recorded again; an opening prepayment's item is reversed with it, and the
+//	                            line of a bank statement it was matched with is open again (S8-03, bankstatements.go).
 //
 // payable.get, settlement_statement.get (purchase) and settlement.confirm's receipt show invoice_reversed: a purchase
 // invoice CNX matched to a commitment line the statement settles was reversed by red invoices, wholly or in part. It is

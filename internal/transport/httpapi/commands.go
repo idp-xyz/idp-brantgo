@@ -54,7 +54,8 @@ type commandSet struct {
 		AuditRejected(ctx context.Context, command, objectID, code string) error
 	}
 	audit func(context.Context, kernel.AuditQuery) (kernel.AuditPage, error)
-	// reconcile, when set, reconciles the commands whose type it names (contract 06, 动作对账).
+	// reconcile reconciles the commands whose type it names (contract 06, 动作对账). Every command of
+	// every context has it (TestEveryCommandCanBeReconciled).
 	reconcile *reconcileFunc
 }
 
@@ -208,9 +209,27 @@ func (s *server) decodeAndRun(r *http.Request, set *commandSet, name string, run
 	}
 	res, err := run.run(r.Context(), cmd)
 	if err != nil {
-		return receipt{}, contextError(err)
+		return receipt{}, contextError(taken(cmd, err))
 	}
 	return res, nil
+}
+
+// taken says of a version conflict what it means when the command was to make something new: nobody changed anything, the
+// ID was given before. The contexts answer both alike, by the code alone.
+func taken(cmd any, err error) error {
+	const at = "/args/expected_version"
+	rej, ok := kernel.AsRejection(err)
+	if !ok || rej.Code != kernel.CodeVersionConflict || len(rej.Fields) != 1 || rej.Fields[0].Path != at || rej.Fields[0].Reason != rej.Code {
+		return err
+	}
+	v := reflect.Indirect(reflect.ValueOf(cmd))
+	if v.Kind() != reflect.Struct {
+		return err
+	}
+	if n := v.FieldByName("ExpectedVersion"); !n.IsValid() || n.Kind() != reflect.Int64 || n.Int() != 0 {
+		return err
+	}
+	return kernel.Reject(rej.Code, at, "Expected version 0 makes a new one, and one stands under this ID already")
 }
 
 // schemaError is a rejection found while decoding args, before the context saw the command.
@@ -380,7 +399,7 @@ func ptyCommands(c PTY) *commandSet {
 		PartyID         string   `json:"party_id"`
 		Emails          []string `json:"emails"`
 	}
-	return &commandSet{bc: "pty", contract: ptyapi.Contract, auditor: c, audit: c.AuditPage, commands: map[string]commandFunc{
+	return &commandSet{bc: "pty", contract: ptyapi.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile), commands: map[string]commandFunc{
 		ptyapi.CommandSaveParty: handle(func(key string, a saveParty) (ptyapi.SaveParty, error) {
 			v, err := version(a.ExpectedVersion)
 			cmd := ptyapi.SaveParty{IdempotencyKey: key, PartyID: a.ID, ExpectedVersion: v, Name: a.Name, Roles: a.Roles}
@@ -541,7 +560,7 @@ func refCommands(c REF) *commandSet {
 		EntryCount   int     `json:"entry_count"`
 		Entries      []entry `json:"entries"`
 	}
-	return &commandSet{bc: "ref", contract: refapi.Contract, auditor: c, audit: c.AuditPage,
+	return &commandSet{bc: "ref", contract: refapi.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile),
 		limits: map[string]strictjson.Limits{refapi.CommandImportScreeningList: {MaxBytes: MaxListImportBody, MaxValues: MaxListImportValues},
 			refapi.CommandImportCountryProgrammes: {MaxBytes: MaxListImportBody, MaxValues: MaxListImportValues}},
 		commands: map[string]commandFunc{
@@ -567,7 +586,7 @@ func catCommands(c CAT) *commandSet {
 		Name            string `json:"name"`
 		BaseUOM         string `json:"base_uom"`
 	}
-	return &commandSet{bc: "cat", contract: catapi.Contract, auditor: c, audit: c.AuditPage, commands: map[string]commandFunc{
+	return &commandSet{bc: "cat", contract: catapi.Contract, auditor: c, audit: c.AuditPage, reconcile: reconciler(c.Reconcile), commands: map[string]commandFunc{
 		catapi.CommandSaveSku: handle(func(key string, a saveSku) (catapi.SaveSku, error) {
 			v, err := version(a.ExpectedVersion)
 			return catapi.SaveSku{IdempotencyKey: key, SkuID: a.ID, ExpectedVersion: v, Name: a.Name, BaseUnit: a.BaseUOM}, err
@@ -598,6 +617,7 @@ func catCommands(c CAT) *commandSet {
 		catapi.CommandVerifyDeclarationProfile: reflected("ProfileID", "", c.VerifyDeclarationProfile),
 		catapi.CommandSaveItem:                 reflected("ItemID", "", c.SaveItem),
 		catapi.CommandConfirmItem:              reflected("ItemID", "", c.ConfirmItem),
+		catapi.CommandRetireItem:               reflected("ItemID", "", c.RetireItem),
 		catapi.CommandSaveSample:               reflected("SampleApprovalID", "", c.SaveSample),
 		catapi.CommandApproveSample:            reflected("SampleApprovalID", "", c.ApproveSample),
 		catapi.CommandRevokeSample:             reflected("SampleApprovalID", "", c.RevokeSample),

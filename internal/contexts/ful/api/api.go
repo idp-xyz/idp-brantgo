@@ -721,7 +721,8 @@ type CancellationView struct {
 // is the shipment's formal number (S7-12; POL document type shipment), which it took when it was
 // first prepared — booking needs it — and never changes, whatever becomes of the shipment; empty for
 // a shipment prepared before shipments were numbered. Consolidation is the standing consolidation it is
-// in (consolidation.go), nil for none.
+// in (consolidation.go), nil for none. CartonMeasurements are the cartons of a confirmed shipment as a
+// costing measures them (packing_apparel.go), empty when there is none to state.
 type ShipmentView struct {
 	ShipmentID      string
 	Number          string
@@ -741,6 +742,8 @@ type ShipmentView struct {
 	Confirmation    *ConfirmationView
 	Cancellation    *CancellationView
 	Consolidation   *ShipmentConsolidation
+
+	CartonMeasurements []CartonMeasurement
 }
 
 // FulfilmentLine is an order line's fulfilment now: its quantity at the order's current revision

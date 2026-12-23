@@ -43,8 +43,10 @@ const (
 		changed_at = EXCLUDED.changed_at`
 	deactivateGrant = `UPDATE brant_auth.actor_grant SET active = false, changed_epoch = $4, changed_at = $5
 		WHERE tenant_id = $1 AND company_id = $2 AND actor_id = $3`
-	provisionScope = `INSERT INTO brant_auth.authority_scope (tenant_id, company_id) VALUES ($1, $2)
-		ON CONFLICT DO NOTHING`
+	// The exit is asked in the inserting statement: it either sees a closing that began or commits before the closing
+	// lists the tenant's companies.
+	provisionScope = `INSERT INTO brant_auth.authority_scope (tenant_id, company_id) SELECT $1, $2
+		WHERE NOT EXISTS (` + currentExit + `) ON CONFLICT DO NOTHING`
 )
 
 // DataScope is the part of a company's records an actor sees (BC-D02).
@@ -215,10 +217,13 @@ func guard(ctx context.Context, exec bentopg.Executor, p identity.Principal, per
 // increments the scope's authority epoch in the same transaction.
 type Grants struct{}
 
-// Provision creates the scope's guard row at epoch 1 when it is missing.
+// Provision creates the scope's guard row at epoch 1 when it is missing. A tenant that is leaving gets no new company
+// (ErrTenantExit).
 func (Grants) Provision(ctx context.Context, exec bentopg.Executor, scope kernel.Scope) error {
-	_, err := exec.Exec(ctx, provisionScope, string(scope.Tenant), string(scope.Company))
-	return err
+	if _, err := exec.Exec(ctx, provisionScope, string(scope.Tenant), string(scope.Company)); err != nil {
+		return err
+	}
+	return refuseExit(ctx, exec, scope)
 }
 
 // Put gives actor exactly permissions and activates its grant. It returns the scope's epoch after
@@ -319,7 +324,10 @@ func lockForChange(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, fmt.Errorf("%w: scope %s has no authority row", ErrForbidden, scope)
 	}
-	return epoch, err
+	if err != nil {
+		return 0, err
+	}
+	return epoch, refuseExit(ctx, exec, scope)
 }
 
 func bump(ctx context.Context, exec bentopg.Executor, scope kernel.Scope) (int64, error) {
