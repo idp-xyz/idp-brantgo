@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"go.idp.xyz/idp-brant/internal/ai/approvalgrant"
 	"go.idp.xyz/idp-brant/internal/ai/capability"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -38,7 +39,7 @@ func TestRulesArePlatformCommandsAI(t *testing.T) {
 			commands = p.Commands
 		}
 	}
-	if len(commands) != 4 {
+	if len(commands) != 6 {
 		t.Fatalf("platformCommands AI = %v", commands)
 	}
 	policy, err := authorization.NewPolicy(Rules()...)
@@ -61,7 +62,11 @@ func TestRulesArePlatformCommandsAI(t *testing.T) {
 		if !capability.IsHumanOnly(c) {
 			t.Errorf("%s is not in humanOnlyCommands", c)
 		}
-		if r, _ := policy.Rule(c); r.Permission != c {
+		want := c
+		if c == approvalgrant.CommandDecline {
+			want = approvalgrant.CommandIssue // who may approve a request may decline it
+		}
+		if r, _ := policy.Rule(c); r.Permission != want {
 			t.Errorf("%s needs %s", c, r.Permission)
 		}
 	}

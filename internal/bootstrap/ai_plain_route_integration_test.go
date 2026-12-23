@@ -39,6 +39,7 @@ func TestAITokenWithADelegationIsRefusedOnThePlainRoute(t *testing.T) {
 	clerk = action.WithCorrelation(clerk, pgtest.UniqueID(t, "corr."))
 	w.source(clerk, "src.mail.1", "合成询价：120件 sku.1，请报价。")
 	layer, _ := aiLayer(t, w.c)
+	agentTask(t, w.c, clerk, "task.f2", agentRef.ID)
 	if _, err = layer.GrantDelegation(clerk, policy.GrantDelegation{IdempotencyKey: w.key(), DelegationID: "del.f2", AgentID: agentRef.ID,
 		TaskID: "task.f2", Capabilities: []string{inqapi.CommandSaveRfq}, Autonomy: "draft", ExpiresAt: time.Now().Add(24 * time.Hour)}); err != nil {
 		t.Fatal(err)

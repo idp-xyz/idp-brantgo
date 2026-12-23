@@ -25,10 +25,15 @@
 //	sent     the owning context committed it
 //	refused  the owning context refused it after the grant (what only its transaction can judge)
 //	void     the admission refused it: the delegation, the grant or the task no longer allowed it
+//	declined a person said no to it (ai.proposal.decline, internal/ai/approvalgrant), and why
 //
 // A refused or void proposal that the agent proposes again, and that the owning context then accepts,
 // is pending again with the next attempt: a request a person approved and the context refused does
 // not need to be rebuilt to be asked again, and no grant is asked for it before the context accepts.
+// A declined one is final: no grant is issued for it, and the gateway refuses the request when the agent
+// makes it again for the task (REQUEST_DECLINED). The same request on the object's next version is
+// another proposal, as it needs another grant: an order corrected after a declined review can be put up
+// for review again.
 // A proposal is kept for good, like the grants and the model calls: it is the record of what a person
 // approved. It holds the request's own arguments and nothing else of the run.
 package proposal
@@ -46,11 +51,12 @@ const (
 	// CommandGet is the audited read of proposals (permission ai.read).
 	CommandGet = "ai.proposal.get"
 
-	StatusPending = "pending"
-	StatusSending = "sending"
-	StatusSent    = "sent"
-	StatusRefused = "refused"
-	StatusVoid    = "void"
+	StatusPending  = "pending"
+	StatusSending  = "sending"
+	StatusSent     = "sent"
+	StatusRefused  = "refused"
+	StatusVoid     = "void"
+	StatusDeclined = "declined"
 
 	// ClaimLease is how long a runner's claim holds. A runner that claimed a proposal and went away
 	// leaves it sending; once the lease has passed another runner takes it over. Sending is
@@ -93,6 +99,9 @@ type Proposal struct {
 	OutcomeCode string
 	OutcomePath string
 	ActionID    string
+	// DeclinedByID and DeclineReason are who declined a declined proposal and why; SettledAt is when.
+	DeclinedByID  string
+	DeclineReason string
 }
 
 // SeenBy reports whether the actor of decision sees the proposal, as it sees the delegation the agent

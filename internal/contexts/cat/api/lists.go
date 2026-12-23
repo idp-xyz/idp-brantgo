@@ -144,19 +144,23 @@ func (q SampleApprovalQuery) Validate() error {
 }
 
 // SampleApprovalSummary is one sample approval of a list: the root as sample_approval.get shows
-// it. SpecRevision is the SKU specification revision its latest revision (LastRevision) names;
-// CurrentRevision is the approved revision, 0 when none is.
+// it. SpecRevision is the SKU specification revision its latest revision (LastRevision) names, which
+// may be a draft beside the approval. CurrentRevision is the revision approved last, 0 when none was;
+// while it is approved, ApprovedSpecRevision is the specification revision it binds and ApprovedAt
+// when it was approved (0 and zero otherwise, as SampleGuard v1 answers).
 type SampleApprovalSummary struct {
-	SampleApprovalID string
-	SkuID            string
-	SampleStage      string `enum:"proto,fit,pp_sample,shipment"`
-	Status           string `enum:"draft,approved,revoked"`
-	RootVersion      int64
-	LastRevision     int64
-	CurrentRevision  int64
-	SpecRevision     int64
-	OwnerActorID     string
-	UpdatedAt        time.Time
+	SampleApprovalID     string
+	SkuID                string
+	SampleStage          string `enum:"proto,fit,pp_sample,shipment"`
+	Status               string `enum:"draft,approved,revoked"`
+	RootVersion          int64
+	LastRevision         int64
+	CurrentRevision      int64
+	SpecRevision         int64
+	ApprovedSpecRevision int64
+	ApprovedAt           time.Time
+	OwnerActorID         string
+	UpdatedAt            time.Time
 }
 
 // SampleApprovalPage is a page of a SampleApprovalQuery. Next is the After of the following page,

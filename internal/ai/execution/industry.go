@@ -18,6 +18,8 @@ import (
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
+	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -240,20 +242,10 @@ func (t *turn) checkPlugins() error {
 			}
 		}
 	}
-	profile := string(plugin.ProfileOfBundle(t.p.ref.BundleID))
-	for _, want := range t.p.bundle.Plugins {
-		var got plugin.GuardVerdict
-		err := policy.WithinScope(t.agent, t.r.DB, t.scope, func(ctx context.Context, exec bentopg.Executor) error {
-			var err error
-			got, err = plugin.ReadActivation(ctx, exec, want.ID, profile)
-			return err
-		})
-		if err != nil {
-			return err
-		}
-		if got.InFlight("/") != nil || got.Version != want.Version || got.ManifestSHA256 != want.ManifestSHA256 {
-			return codes.Reject(codes.ExecutionBundleIncompatible, "/execution_bundle/plugins/"+want.ID)
-		}
+	if inactive, err := t.r.inactivePlugin(t.agent, t.scope, t.p); err != nil {
+		return err
+	} else if inactive != "" {
+		return codes.Reject(codes.ExecutionBundleIncompatible, "/execution_bundle/plugins/"+inactive)
 	}
 	key := string(t.scope.Tenant) + "/" + string(t.scope.Company) + "/" + t.p.ref.BundleID
 	t.r.mu.Lock()
@@ -269,6 +261,31 @@ func (t *turn) checkPlugins() error {
 	t.r.recorded[key] = true
 	t.r.mu.Unlock()
 	return nil
+}
+
+// Activated reports whether the company of exec's scope has the plugin of fingerprint want active or draining for
+// profile: its activation names that version and that manifest.
+func Activated(ctx context.Context, exec bentopg.Executor, want executionevidence.PluginRef, profile string) (bool, error) {
+	got, err := plugin.ReadActivation(ctx, exec, want.ID, profile)
+	return err == nil && got.InFlight("/") == nil && got.Version == want.Version && got.ManifestSHA256 == want.ManifestSHA256, err
+}
+
+// inactivePlugin returns the ID of the first plugin of p's bundle that is not Activated in the company of scope; empty
+// when every one is, and for a bundle that names none.
+func (r *Runner) inactivePlugin(ctx context.Context, scope kernel.Scope, p served) (string, error) {
+	profile := string(plugin.ProfileOfBundle(p.ref.BundleID))
+	for _, want := range p.bundle.Plugins {
+		var active bool
+		err := policy.WithinScope(ctx, r.DB, scope, func(ctx context.Context, exec bentopg.Executor) error {
+			var err error
+			active, err = Activated(ctx, exec, want, profile)
+			return err
+		})
+		if err != nil || !active {
+			return want.ID, err
+		}
+	}
+	return "", nil
 }
 
 // Inquiries reads an RFQ as the task's agent (INQ's audited rfq.get).
@@ -319,6 +336,17 @@ type IndustryReads struct {
 	// BOMs reads a cost BOM (cost_bom.get) for the instant from which a sample approval must date
 	// after a substitution with sample impact (design 4.3); nil leaves that instant unread.
 	BOMs cstapi.CostBOMQueries
+	// Samples reads the sample approvals of a SKU (sample_approval.list). Quotes and Configs tell the
+	// stage they are asked for: the pricing policy of the task's quote.
+	Samples interface {
+		ListSampleApprovals(ctx context.Context, q catapi.SampleApprovalQuery) (catapi.SampleApprovalPage, error)
+	}
+	Quotes interface {
+		GetQuote(ctx context.Context, quoteID string) (trdapi.QuoteView, error)
+	}
+	Configs interface {
+		ResolveConfigs(ctx context.Context, refs []polapi.ConfigRef, at time.Time) (map[polapi.ConfigRef]polapi.ResolvedConfig, error)
+	}
 }
 
 // industryFacts is the industry member of a task's facts.
@@ -345,10 +373,10 @@ const industryNote = "freshness current: read and matching now. stale or conflic
 
 // IndustryContext returns the Context function of a profile: it reads, as the agent, the inquiry
 // the task targets (its RFQ's lines, the confirmed specification revision of their SKUs, the style
-// cells that hold them and the cost bases of the RFQ's cost snapshots), hands them to the plugin's
-// context.provider.v1 and returns its results as the facts' industry member. A read that is refused
-// or fails leaves its part unread, which the provider tells as unconfirmed; sample approvals have
-// no read by SKU that an agent may make, so they are always handed over as not read.
+// cells that hold them, their sample approvals with the stage the company requires, and the cost bases
+// of the RFQ's cost snapshots), hands them to the plugin's context.provider.v1 and returns its results
+// as the facts' industry member. A read that is refused or fails leaves its part unread, which the
+// provider tells as unconfirmed.
 func IndustryContext(reg plugin.Registration, reads IndustryReads) func(ctx context.Context, v tskapi.TaskView, now time.Time) (any, error) {
 	if reg.Context == nil || reg.TaskProfile == nil {
 		return nil
@@ -379,6 +407,11 @@ func IndustryContext(reg plugin.Registration, reads IndustryReads) func(ctx cont
 				ids = append(ids, l.SkuID)
 			}
 			ids = slices.Compact(slices.Sorted(slices.Values(ids)))
+			var samples map[string][]plugin.ContextSample
+			in.RequiredSampleStage, samples = sampleApprovals(ctx, reads, v, ids, now)
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			cells := map[string][]catapi.StyleCell{}
 			if reads.Styles != nil && len(ids) > 0 && catapi.ValidateStyleLookup(ids) == nil {
 				if cells, err = reads.Styles.ResolveStyleCells(ctx, ids); err != nil {
@@ -390,6 +423,7 @@ func IndustryContext(reg plugin.Registration, reads IndustryReads) func(ctx cont
 			}
 			for i := range in.Lines {
 				l := &in.Lines[i]
+				l.Samples, l.SamplesRead = samples[l.SkuID]
 				if reads.Skus != nil {
 					if sku, err := reads.Skus.GetSku(ctx, l.SkuID); err == nil {
 						for _, r := range sku.Revisions {
@@ -430,6 +464,72 @@ func IndustryContext(reg plugin.Registration, reads IndustryReads) func(ctx cont
 		}
 		return out, nil
 	}
+}
+
+// sampleApprovals reads the sample approvals of the SKUs ids and the stage the company requires one at. A
+// SKU that is not among the answers was not read. None is when the stage could not be: the plugin's default
+// is not taken for it.
+func sampleApprovals(ctx context.Context, reads IndustryReads, v tskapi.TaskView, ids []string, now time.Time) (string, map[string][]plugin.ContextSample) {
+	stage, known := requiredSampleStage(ctx, reads, v, now)
+	if !known || reads.Samples == nil {
+		return stage, nil
+	}
+	out := map[string][]plugin.ContextSample{}
+	for _, id := range ids {
+		page, err := reads.Samples.ListSampleApprovals(ctx, catapi.SampleApprovalQuery{SkuID: id})
+		if err != nil {
+			continue
+		}
+		out[id] = nil
+		for _, s := range page.SampleApprovals { // one for each stage at most
+			a := plugin.ContextSample{ApprovalID: s.SampleApprovalID, Stage: s.SampleStage, Status: s.Status, Revision: s.LastRevision,
+				SpecRevision: s.SpecRevision}
+			if !s.ApprovedAt.IsZero() {
+				a.Revision, a.SpecRevision, a.ApprovedAt = s.CurrentRevision, s.ApprovedSpecRevision, s.ApprovedAt
+			}
+			out[id] = append(out[id], a)
+		}
+	}
+	return stage, out
+}
+
+// requiredSampleStage returns the sample stage the pricing policy of the task's quote requires: the policy
+// the quote's latest revision names, a discarded one aside. It is the plugin's default while there is no
+// quote or it names no policy, as TRD judges such a quote. known is false when the agent could not read what
+// decides it.
+func requiredSampleStage(ctx context.Context, reads IndustryReads, v tskapi.TaskView, now time.Time) (stage string, known bool) {
+	stage = plugin.DefaultQuotePolicy().RequiredSampleStage
+	id := v.Target.QuoteID
+	if v.Binding != nil && v.Binding.State == tskapi.BindingBound {
+		id = v.Binding.QuoteID
+	}
+	if id == "" {
+		return stage, true
+	}
+	if reads.Quotes == nil || reads.Configs == nil {
+		return stage, false
+	}
+	q, err := reads.Quotes.GetQuote(ctx, id)
+	if err != nil {
+		rej, refused := kernel.AsRejection(err)
+		return stage, refused && rej.Code == kernel.CodeNotFound // the task's target before its draft is saved
+	}
+	for _, r := range slices.Backward(q.Revisions) {
+		if r.Status == trdapi.StatusDiscarded {
+			continue
+		}
+		ref := r.Data.PricingPolicyRef
+		if ref == nil {
+			break
+		}
+		policy := polapi.ConfigRef{Kind: ref.Kind, ConfigID: ref.ID, Revision: ref.Revision}
+		got, err := reads.Configs.ResolveConfigs(ctx, []polapi.ConfigRef{policy}, now)
+		if err != nil || got[policy].Data.PricingPolicy == nil {
+			return stage, false
+		}
+		return got[policy].Data.PricingPolicy.ApparelPolicyOf().RequiredSampleStage, true
+	}
+	return stage, true
 }
 
 // costBases returns the cost bases of the cost snapshots of rfq the agent sees, oldest first: the

@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/ai/capability"
 	"go.idp.xyz/idp-brant/internal/ai/codes"
 	"go.idp.xyz/idp-brant/internal/ai/policy"
+	"go.idp.xyz/idp-brant/internal/ai/proposal"
 	"go.idp.xyz/idp-brant/internal/foundation/action"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/bento"
@@ -30,8 +31,11 @@ type Service struct {
 // (REFERENCE_INVALID), and it is active and unexpired (INVALID_STATE); the command is a registered
 // capability (PERMISSION_DENIED for a human-only one, UNSUPPORTED_CONTRACT otherwise) that needs a
 // grant and that the delegation allows (INVALID_KNOWN_VALUE); the expiry is in the future and at
-// most MaxLifetime away (INVALID_KNOWN_VALUE); the issuer holds the command's permission
-// (PERMISSION_DENIED): nobody approves for the AI what they could not do themselves.
+// most MaxLifetime away (INVALID_KNOWN_VALUE); the agent proposed this very request — command, request
+// hash, object and version — for the delegation's task (REFERENCE_INVALID at the member that names no
+// proposal), under this delegation while it lasts (REFERENCE_INVALID); nobody declined it
+// (INVALID_STATE); the issuer holds the command's permission (PERMISSION_DENIED): nobody approves for
+// the AI what they could not do themselves.
 func (s Service) IssueGrant(ctx context.Context, cmd IssueGrant) (Receipt, error) {
 	cmd.ExpiresAt = kernel.Instant(cmd.ExpiresAt)
 	if err := cmd.Validate(); err != nil {
@@ -83,9 +87,9 @@ func requestOf(name, key string, args any) (kernel.ActionRequest, error) {
 }
 
 // GetGrant returns a grant the caller sees (its agent, or a reader whose data scope covers the
-// issuer), audited as ai.approval_grant.get (ai.read); NOT_FOUND otherwise.
-func (s Service) GetGrant(ctx context.Context, id string) (Grant, error) {
-	var out Grant
+// issuer) with its state now, audited as ai.approval_grant.get (ai.read); NOT_FOUND otherwise.
+func (s Service) GetGrant(ctx context.Context, id string) (GrantEntry, error) {
+	var out GrantEntry
 	err := s.Ledger.Read(ctx, CommandGet, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 		g, err := Load(ctx, exec, scopeOf(ctx), id, policy.NoLock)
 		if err != nil {
@@ -94,17 +98,16 @@ func (s Service) GetGrant(ctx context.Context, id string) (Grant, error) {
 		if g == nil || !g.SeenBy(d) {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
-		out = *g
+		out = GrantEntry{Grant: *g, State: g.StateAt(s.Clock.Now())}
 		return nil
 	})
 	return out, err
 }
 
-// GrantsOf returns the grants of a delegation the caller sees, in issue order, audited as
-// ai.approval_grant.get (ai.read) of the delegation. The execution entry finds here the grant a
-// human issued for a call it proposed (same command and request hash, status issued).
-func (s Service) GrantsOf(ctx context.Context, delegationID string) ([]Grant, error) {
-	var out []Grant
+// GrantsOf returns the grants of a delegation the caller sees, in issue order, each with its state now,
+// audited as ai.approval_grant.get (ai.read) of the delegation.
+func (s Service) GrantsOf(ctx context.Context, delegationID string) ([]GrantEntry, error) {
+	var out []GrantEntry
 	err := s.Ledger.Read(ctx, CommandGet, delegationID, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 		del, err := policy.Load(ctx, exec, scopeOf(ctx), delegationID, policy.NoLock)
 		if err != nil {
@@ -116,7 +119,7 @@ func (s Service) GrantsOf(ctx context.Context, delegationID string) ([]Grant, er
 		all, err := OfDelegation(ctx, exec, scopeOf(ctx), delegationID)
 		for _, g := range all {
 			if g.SeenBy(d) {
-				out = append(out, g)
+				out = append(out, GrantEntry{Grant: g, State: g.StateAt(s.Clock.Now())})
 			}
 		}
 		return err
@@ -140,21 +143,40 @@ func (s Service) rejectEarly(ctx context.Context, command, objectID string, reje
 	return rejection
 }
 
-type issueHandler struct {
-	s      Service
-	cmd    IssueGrant
-	exists bool
-	del    *policy.Delegation
+// answers refuses, at path, a person who does not hold the permission of capability c, the one the agent
+// asks to use: nobody answers for the AI what they could not do themselves.
+func answers(ctx context.Context, exec bentopg.Executor, dec authorization.Decision, c capability.Capability, path string) error {
+	who, err := authorization.Authorizer{}.Qualify(ctx, exec, dec.Actor.ID)
+	if err != nil {
+		return err
+	}
+	if !who.Holds(c.Permission()) {
+		return kernel.Reject(kernel.CodePermissionDenied, path, "")
+	}
+	return nil
 }
 
-// Lock locks the grant's row (when the ID is taken) FOR UPDATE and its delegation FOR SHARE.
+type issueHandler struct {
+	s        Service
+	cmd      IssueGrant
+	exists   bool
+	del      *policy.Delegation
+	proposed *proposal.Proposal // nil: the agent proposed no such request
+}
+
+// Lock locks the grant's row (when the ID is taken) FOR UPDATE, then its delegation and the proposal of
+// the request it approves FOR SHARE.
 func (h *issueHandler) Lock(ctx context.Context, exec bentopg.Executor) error {
 	g, err := Load(ctx, exec, scopeOf(ctx), h.cmd.GrantID, policy.ForUpdate)
 	if err != nil {
 		return err
 	}
 	h.exists = g != nil
-	h.del, err = policy.Load(ctx, exec, scopeOf(ctx), h.cmd.DelegationID, policy.ForShare)
+	if h.del, err = policy.Load(ctx, exec, scopeOf(ctx), h.cmd.DelegationID, policy.ForShare); err != nil || h.del == nil {
+		return err
+	}
+	h.proposed, err = proposal.Of(ctx, exec, scopeOf(ctx), proposal.Request{TaskID: h.del.TaskID, Command: h.cmd.Command,
+		RequestHash: h.cmd.RequestHash, ObjectID: h.cmd.ObjectID, ObjectVersion: h.cmd.ObjectVersion}, policy.ForShare)
 	return err
 }
 
@@ -178,12 +200,14 @@ func (h *issueHandler) Apply(ctx context.Context, exec bentopg.Executor, dec aut
 	case !h.cmd.ExpiresAt.After(now) || h.cmd.ExpiresAt.Sub(now) > MaxLifetime:
 		return action.Outcome{}, kernel.Reject(kernel.CodeInvalidKnownValue, "/args/expires_at", "")
 	}
-	issuer, err := authorization.Authorizer{}.Qualify(ctx, exec, dec.Actor.ID)
-	if err != nil {
+	if err = h.checkProposal(ctx, exec, now); err != nil {
 		return action.Outcome{}, err
 	}
-	if !issuer.Holds(c.Permission()) {
-		return action.Outcome{}, kernel.Reject(kernel.CodePermissionDenied, "/args/command", "")
+	if h.proposed.Status == proposal.StatusDeclined {
+		return action.Outcome{}, kernel.Reject(kernel.CodeInvalidState, "/args/request_hash", "This request was declined, for good; the agent proposes another")
+	}
+	if err = answers(ctx, exec, dec, c, "/args/command"); err != nil {
+		return action.Outcome{}, err
 	}
 	g := Grant{GrantID: h.cmd.GrantID, DelegationID: h.del.DelegationID, AgentID: h.del.AgentID, TaskID: h.del.TaskID,
 		Command: c.Command, RequestHash: h.cmd.RequestHash, ObjectType: c.Object(reflect.Zero(c.Input()).Interface()).Type,
@@ -193,6 +217,38 @@ func (h *issueHandler) Apply(ctx context.Context, exec bentopg.Executor, dec aut
 		return action.Outcome{}, err
 	}
 	return action.Outcome{ObjectID: g.GrantID, RowVersion: 1, Status: StatusIssued}, nil
+}
+
+// checkProposal refuses, at the member at fault, a grant for a request the agent did not propose for the
+// task, or proposed under another delegation that still lasts: the runner looks for the grant of a
+// request under the delegation it was proposed under, so the request would not be sent although a
+// person approved it.
+func (h *issueHandler) checkProposal(ctx context.Context, exec bentopg.Executor, now time.Time) error {
+	if h.proposed != nil {
+		if h.proposed.DelegationID == h.del.DelegationID {
+			return nil
+		}
+		under, err := policy.Load(ctx, exec, scopeOf(ctx), h.proposed.DelegationID, policy.NoLock)
+		if err != nil || under == nil || under.Status != policy.StatusActive || under.Expired(now) {
+			return err
+		}
+		return kernel.Reject(kernel.CodeReferenceInvalid, "/args/delegation_id", "The agent proposed this request under another delegation of the task")
+	}
+	ps, err := proposal.OfTask(ctx, exec, scopeOf(ctx), h.del.TaskID)
+	if err != nil {
+		return err
+	}
+	path := "/args/request_hash"
+	for _, p := range ps {
+		if p.Command != h.cmd.Command || p.RequestHash != h.cmd.RequestHash {
+			continue
+		}
+		if path = "/args/object_id"; p.ObjectID == h.cmd.ObjectID {
+			path = "/args/object_version"
+			break
+		}
+	}
+	return kernel.Reject(kernel.CodeReferenceInvalid, path, "The agent proposed no such request for this task")
 }
 
 type revokeHandler struct {

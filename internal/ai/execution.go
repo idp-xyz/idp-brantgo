@@ -10,6 +10,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/ai/adapters/model"
 	"go.idp.xyz/idp-brant/internal/ai/execution"
 	"go.idp.xyz/idp-brant/internal/ai/executionevidence"
+	"go.idp.xyz/idp-brant/internal/ai/policy"
 	"go.idp.xyz/idp-brant/internal/ai/runtime"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/bento"
@@ -30,15 +31,19 @@ func evidenceRules() []authorization.Rule {
 	return []authorization.Rule{
 		{Command: CommandModelCalls, Permission: "ai.read", ActorKinds: any},
 		{Command: CommandBundle, Permission: "ai.read", ActorKinds: any},
+		authorization.HumanOnly(executionevidence.CommandCorrect, executionevidence.CommandCorrect),
 	}
 }
 
 // WithTasks wires the execution entry (internal/ai/execution) to TSK and to the owning contexts'
-// request identities: Layer.RunStep, Layer.Runner and Layer.ModelCalls need it.
+// request identities: Layer.GrantDelegation, Layer.CorrectModelCall, Layer.RunStep, Layer.Runner and
+// Layer.ModelCalls need it.
 func WithTasks(tasks execution.RunnerTasks, requests execution.Requests) Option {
 	return func(l *Layer) {
 		l.tasks = tasks
 		l.Execution = execution.Executor{Tasks: tasks, Requests: requests}
+		l.Delegations.Tasks, l.Corrections.Tasks = tasks, tasks
+		l.Gateway.Policy = l.Delegations
 	}
 }
 
@@ -135,6 +140,12 @@ func (l *Layer) ModelCalls(ctx context.Context, taskID string) ([]executionevide
 		return err
 	})
 	return out, err
+}
+
+// CorrectModelCall states what the provider's bill or log shows of a model call whose outcome the
+// system did not learn, in place of the charge it assumed (human-only; executionevidence.Corrections).
+func (l *Layer) CorrectModelCall(ctx context.Context, cmd executionevidence.CorrectCall) (policy.Receipt, error) {
+	return l.Corrections.Correct(ctx, cmd)
 }
 
 // ExecutionBundle returns a recorded ExecutionBundle (ai.read), audited as ai.execution_bundle.get;

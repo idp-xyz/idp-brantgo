@@ -13,6 +13,7 @@
 //	brant-admin channel -tenant t -company c
 //	brant-admin mail -tenant t -company c -team sales
 //	brant-admin counter -tenant t -company c -type invoice -to 45 -reason "restore of 2026-12-22, INV-2026-00045 is with a customer" [-apply]
+//	brant-admin tasks -tenant t -company c
 //
 // Roles and their templates are BC-D02: templates come from the master archive; a forbidden
 // combination (separation of duties) is refused. An actor's permissions are derived from its roles
@@ -38,9 +39,9 @@
 // grant -kind system -actor inbox.<consumer>.
 //
 // agent provisions the AI agent runner's system actor system:ai.runner (brant-worker -agent) with
-// exactly the permissions it moves tasks with (task.pause, task.wait, task.resume, task.verify,
-// goal.verify, task.bind_object and the reads they need), data scope company. The AI agents
-// themselves get the role template ai_q01_agent with assign -kind ai.
+// exactly the permissions it moves tasks with (task.scope, task.pause, task.wait, task.resume,
+// task.verify, goal.verify, task.bind_object, task.finish_stop and what they read and do at TRD), data
+// scope company. The AI agents themselves get the role template ai_q01_agent with assign -kind ai.
 //
 // channel provisions the system actor system:ico.channel (brant-worker -dispatch), which carries what two
 // companies of one group say to each other, with exactly the permissions it receives messages and
@@ -59,6 +60,10 @@
 // what it prints first. The counter is that of the type's numbering rule in force and the period it is
 // in now; the reason, with the name of who decided, stays in POL's audit trail under system:pol.counter,
 // the actor the tool provisions for itself.
+//
+// tasks provisions the task clerk's system actor system:tsk.clerk (brant-worker -tasks), which starts,
+// verifies and stops the tasks people work on, with exactly the permissions it does that with, data scope
+// company.
 package main
 
 import (
@@ -100,6 +105,9 @@ func run(args []string) error {
 	if len(args) > 0 && args[0] == "channel" {
 		return worker(args, (*bootstrap.Platform).ProvisionChannelFor)
 	}
+	if len(args) > 0 && args[0] == "tasks" {
+		return worker(args, (*bootstrap.Platform).ProvisionTaskClerkFor)
+	}
 	if len(args) > 0 && args[0] == "mail" {
 		return mail(args)
 	}
@@ -107,7 +115,7 @@ func run(args []string) error {
 		return counter(args)
 	}
 	if len(args) == 0 || args[0] != "grant" {
-		return errors.New("usage: brant-admin grant|role|assign|revoke|name|inbox|agent|channel|mail|counter -tenant ... -company ... (see the package comment)")
+		return errors.New("usage: brant-admin grant|role|assign|revoke|name|inbox|agent|channel|mail|tasks|counter -tenant ... -company ... (see the package comment)")
 	}
 	fs := flag.NewFlagSet("grant", flag.ContinueOnError)
 	tenant := fs.String("tenant", "", "tenant ID")
@@ -260,7 +268,7 @@ func inbox(args []string) error {
 	return nil
 }
 
-// worker runs `agent` and `channel`: provision grants the worker's system actor what it works with in one
+// worker runs `agent`, `channel` and `tasks`: provision grants the worker's system actor what it works with in one
 // company.
 func worker(args []string, provision func(p *bootstrap.Platform, ctx context.Context, tenant, company string) (int64, error)) error {
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)

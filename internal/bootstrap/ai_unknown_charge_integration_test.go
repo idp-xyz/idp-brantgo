@@ -30,8 +30,9 @@ import (
 // What a model call of unknown outcome is charged (owner decision 2026-12-10,
 // executionevidence.RuleUnknownCharge; product baseline 17.4, 17.2, 18.2; AI-INV-003), on
 // PostgreSQL 16: the task pays for it as if it ran — one model call and its reservation, by
-// assumption — at once and for good, whatever the cause, the runner's own stop included; the row
-// stays unknown and says why, on what basis, under which rule and when; nothing is given back.
+// assumption — at once, whatever the cause, the runner's own stop included; the row stays unknown and
+// says why, on what basis, under which rule and when; the system gives nothing back. What a person
+// states later, from the provider's bill, is in ai_model_call_correction_integration_test.go.
 
 // pricedProfile reserves 0.01 USD a call, so the cost of an unknown call can be seen.
 func pricedProfile() executionevidence.ModelProfile {

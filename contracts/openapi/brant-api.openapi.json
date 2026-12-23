@@ -1968,6 +1968,16 @@
                     "row_version": {
                       "type": "integer"
                     },
+                    "state": {
+                      "enum": [
+                        "issued",
+                        "expired",
+                        "used",
+                        "revoked"
+                      ],
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "status": {
                       "enum": [
                         "issued",
@@ -2057,7 +2067,275 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "An approval grant: the call it binds (command, request hash, object and version), its expiry, issuer, status and the key of the call that used it (ai.approval_grant.get)",
+        "summary": "An approval grant: the call it binds (command, request hash, object and version), its expiry, issuer, recorded status and the key of the call that used it; state is the status, or expired once expires_at has passed unused, as in GET /ai/approval_grants (ai.approval_grant.get)",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/brant/v1/ai/bundles": {
+      "get": {
+        "operationId": "ai.execution_bundle.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "newest",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "bundles": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "agent_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "bundle_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "first_served_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "last_served_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "model": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "newest": {
+                            "type": "boolean"
+                          },
+                          "plugins": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "plugin_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "version": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "sha256": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of the bundles the agent runners served the company with, the one first served last on top: bundle_id and sha256 are what task.create takes as the execution_bundle of an AI task of this agent_id, model is the model the bundle names and plugins are its industry plugins (absent for the platform's own task profile). A runner says which bundles it serves when it starts and every minute it runs: first_served_at and last_served_at are when it did so first and last, so one last served minutes ago is of a runner that stopped or that serves another bundle now. newest marks, of an agent's bundles of one bundle_id, the one served last, the one a new task names, and ?newest=true keeps only these. The bundle's whole content is in GET /ai/execution_bundles/{id}/{sha256} (?newest=true, ?after=, ?limit=)",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/brant/v1/ai/capabilities": {
+      "get": {
+        "operationId": "ai.capability.list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "capabilities": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "description": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "needs_approval_grant": {
+                            "type": "boolean"
+                          },
+                          "permission": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "plugin_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "side_effect": {
+                            "enum": [
+                              "read",
+                              "draft",
+                              "submit"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What an AI agent can be let do in the company, one plain sentence each: command is what ai.delegation.grant takes among its capabilities and ai.approval_grant.issue as its command; side_effect is the least autonomy a delegation of it needs (read changes nothing, draft and submit write); needs_approval_grant says that a person approves every single request of it besides; permission is what the person who delegates it must hold. Without plugin_id it is for the tasks of a bundle that names no plugin; with it for those of a bundle of that industry plugin, listed only while the company has the plugin active (or draining): a command both offer is there twice",
         "tags": [
           "ai"
         ]
@@ -3299,6 +3577,666 @@
         ]
       }
     },
+    "/api/brant/v1/ai/commands/ai.model_call.correct": {
+      "post": {
+        "description": "Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "ai.ai.model_call.correct",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "call_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "cost": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "minor_units": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "evidence_ids": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "expected_version": {
+                        "type": "integer"
+                      },
+                      "input_tokens": {
+                        "type": "integer"
+                      },
+                      "outcome": {
+                        "enum": [
+                          "executed",
+                          "not_executed"
+                        ],
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "output_tokens": {
+                        "type": "integer"
+                      },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expected_version"
+                    ],
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "ai.model_call.correct"
+                  },
+                  "contract": {
+                    "const": "brant.ai/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            },
+            "description": "Committed, or the stored result of the same idempotency key (replayed: true)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "VERSION_CONFLICT, IDEMPOTENCY_PAYLOAD_CONFLICT or a context's conflict code"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "ai.model_call.correct",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/brant/v1/ai/commands/ai.model_call.correct/reconcile": {
+      "post": {
+        "description": "The body is the request exactly as it was sent. Nothing is executed; the context's read permission and the caller's data scope are checked now. Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "ai.ai.model_call.correct.reconcile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "call_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "cost": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "currency": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "minor_units": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "evidence_ids": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "expected_version": {
+                        "type": "integer"
+                      },
+                      "input_tokens": {
+                        "type": "integer"
+                      },
+                      "outcome": {
+                        "enum": [
+                          "executed",
+                          "not_executed"
+                        ],
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "output_tokens": {
+                        "type": "integer"
+                      },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expected_version"
+                    ],
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "ai.model_call.correct"
+                  },
+                  "contract": {
+                    "const": "brant.ai/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation"
+                }
+              }
+            },
+            "description": "committed (with the stored receipt), payload_conflict (the key committed another request) or not_committed (the caller may send the command again with the same key)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What became of ai.model_call.correct sent with this idempotency key (动作对账)",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/brant/v1/ai/commands/ai.proposal.decline": {
+      "post": {
+        "description": "Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "ai.ai.proposal.decline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "expected_version": {
+                        "type": "integer"
+                      },
+                      "proposal_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expected_version"
+                    ],
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "ai.proposal.decline"
+                  },
+                  "contract": {
+                    "const": "brant.ai/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            },
+            "description": "Committed, or the stored result of the same idempotency key (replayed: true)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "VERSION_CONFLICT, IDEMPOTENCY_PAYLOAD_CONFLICT or a context's conflict code"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "ai.proposal.decline",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/brant/v1/ai/commands/ai.proposal.decline/reconcile": {
+      "post": {
+        "description": "The body is the request exactly as it was sent. Nothing is executed; the context's read permission and the caller's data scope are checked now. Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "ai.ai.proposal.decline.reconcile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "expected_version": {
+                        "type": "integer"
+                      },
+                      "proposal_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expected_version"
+                    ],
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "ai.proposal.decline"
+                  },
+                  "contract": {
+                    "const": "brant.ai/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation"
+                }
+              }
+            },
+            "description": "committed (with the stored receipt), payload_conflict (the key committed another request) or not_committed (the caller may send the command again with the same key)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What became of ai.proposal.decline sent with this idempotency key (动作对账)",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/brant/v1/ai/delegations": {
       "get": {
         "operationId": "ai.delegation.list",
@@ -3610,6 +4548,15 @@
                     "row_version": {
                       "type": "integer"
                     },
+                    "state": {
+                      "enum": [
+                        "active",
+                        "expired",
+                        "revoked"
+                      ],
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "status": {
                       "enum": [
                         "active",
@@ -3683,7 +4630,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A delegation: initiator, AI agent, task, capabilities, autonomy, expiry, status and revocation (ai.delegation.get)",
+        "summary": "A delegation: initiator, AI agent, task, capabilities, autonomy, expiry, recorded status and revocation; state is the status, or expired once expires_at has passed, as in GET /ai/delegations (ai.delegation.get)",
         "tags": [
           "ai"
         ]
@@ -3777,6 +4724,16 @@
                           },
                           "row_version": {
                             "type": "integer"
+                          },
+                          "state": {
+                            "enum": [
+                              "issued",
+                              "expired",
+                              "used",
+                              "revoked"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
                           },
                           "status": {
                             "enum": [
@@ -3881,7 +4838,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "The approval grants issued under a delegation, each with the command, request hash, object and version it binds, its expiry and its use (ai.approval_grant.get)",
+        "summary": "The approval grants issued under a delegation, each with the command, request hash, object and version it binds, its expiry, its use and its state, as in GET /ai/approval_grants (ai.approval_grant.get)",
         "tags": [
           "ai"
         ]
@@ -4185,7 +5142,8 @@
                 "sending",
                 "sent",
                 "refused",
-                "void"
+                "void",
+                "declined"
               ],
               "minLength": 1,
               "type": "string"
@@ -4259,6 +5217,14 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "decline_reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "declined_by_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "delegation_id": {
                             "minLength": 1,
                             "type": "string"
@@ -4318,7 +5284,8 @@
                               "sending",
                               "sent",
                               "refused",
-                              "void"
+                              "void",
+                              "declined"
                             ],
                             "minLength": 1,
                             "type": "string"
@@ -4431,6 +5398,14 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "decline_reason": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "declined_by_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "delegation_id": {
                       "minLength": 1,
                       "type": "string"
@@ -4493,7 +5468,8 @@
                         "sending",
                         "sent",
                         "refused",
-                        "void"
+                        "void",
+                        "declined"
                       ],
                       "minLength": 1,
                       "type": "string"
@@ -4563,7 +5539,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "The request an AI agent proposed and a person is asked to approve with an approval grant: the command, the arguments of the request as the agent made them (without the idempotency key), its hash, the object and version a grant binds, the delegation, the status (pending, sending, sent, refused, void) and, once settled, the refusal's code and path or the TSK action that committed it (ai.proposal.get)",
+        "summary": "The request an AI agent proposed and a person is asked to approve with an approval grant: the command, the arguments of the request as the agent made them (without the idempotency key), its hash, the object and version a grant binds, the delegation, the status (pending, sending, sent, refused, void, declined) and, once settled (settled_at), the refusal's code and path, the TSK action that committed it, or who declined it and why (ai.proposal.get)",
         "tags": [
           "ai"
         ]
@@ -4617,6 +5593,9 @@
                               }
                             },
                             "type": "object"
+                          },
+                          "corrected_calls": {
+                            "type": "integer"
                           },
                           "max_cost": {
                             "additionalProperties": false,
@@ -4778,7 +5757,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "What each of up to 50 tasks has used of its budget, for the tasks the caller sees in TSK, in the order of their IDs: the limits and whether the task or the runner set them, the model calls, tool calls, retries and calls of unknown outcome so far, and the cost as settled (known), assumed (the reservations of the calls of unknown outcome), open (the reservations of calls not settled) and their total, which counts against max_cost (absent when the budget caps no cost); a task the caller does not see, or that made no call yet, is absent (?task_id=, repeated)",
+        "summary": "What each of up to 50 tasks has used of its budget, for the tasks the caller sees in TSK, in the order of their IDs: the limits and whether the task or the runner set them, the model calls, tool calls, retries, calls of unknown outcome and calls a person corrected (ai.model_call.correct) so far, and the cost as settled (known, or stated by a correction), assumed (the reservations of the calls of unknown outcome that nobody corrected), open (the reservations of calls not settled) and their total, which counts against max_cost (absent when the budget caps no cost); a task the caller does not see, or that made no call yet, is absent (?task_id=, repeated)",
         "tags": [
           "ai"
         ]
@@ -4860,6 +5839,62 @@
                           "code": {
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "correction": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "corrected_at": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "corrected_by_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "cost": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "amount": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "currency": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "minor_units": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "evidence_ids": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "input_tokens": {
+                                "type": "integer"
+                              },
+                              "outcome": {
+                                "enum": [
+                                  "executed",
+                                  "not_executed"
+                                ],
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "output_tokens": {
+                                "type": "integer"
+                              },
+                              "reason": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
                           },
                           "cost": {
                             "additionalProperties": false,
@@ -4958,6 +5993,9 @@
                           },
                           "retry": {
                             "type": "boolean"
+                          },
+                          "row_version": {
+                            "type": "integer"
                           },
                           "seq": {
                             "type": "integer"
@@ -5075,9 +6113,271 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "The model and tool calls of a task in order: reservation, outcome, the model ID as returned, prompt/input/output hashes, tokens, latency, cost, the action a tool call ran and, for a refused tool call, the code, the request path and the refusing context's static reason; a call of unknown outcome has no cost and states its cause, the charge assumed for it (its reservation), the basis, the rule and when; a model call states until when its runner settles it (ai.model_call.list; no prompt or output content)",
+        "summary": "The model and tool calls of a task in order: reservation, outcome, the model ID as returned, prompt/input/output hashes, tokens, latency, cost, the action a tool call ran and, for a refused tool call, the code, the request path and the refusing context's static reason; a call of unknown outcome has no cost and states its cause, the charge assumed for it (its reservation), the basis, the rule and when, and correction once a person stated what the provider's bill or log shows (ai.model_call.correct): executed with its cost and, when the provider states them, its tokens, or not_executed, which then counts in the task's budget in place of the assumption; row_version is 1 for a call reserved, 2 settled, 3 corrected; a model call states until when its runner settles it (ai.model_call.list; no prompt or output content)",
         "tags": [
           "ai"
+        ]
+      }
+    },
+    "/api/brant/v1/audit": {
+      "get": {
+        "operationId": "audit.company",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "actor_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "object_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "command",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": true,
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "items": {
+                "enum": [
+                  "succeeded",
+                  "replayed",
+                  "rejected",
+                  "read"
+                ],
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 4,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "style": "form"
+          },
+          {
+            "in": "query",
+            "name": "correlation_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next of the previous page",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "entries": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "actor": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "human",
+                                  "ai",
+                                  "system"
+                                ],
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "authority_epoch": {
+                            "type": "integer"
+                          },
+                          "bc": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "code": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "command": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "correlation_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "object_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "enum": [
+                              "succeeded",
+                              "replayed",
+                              "rejected",
+                              "read"
+                            ],
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "recorded_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "seq": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "not_permitted": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "read": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of the objects the caller sees; next is absent on the last page."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "A page of every audit trail of the caller's company the caller may read, as one, most recently recorded first, with the filters of GET /{bc}/audit: what an account did today is one question. bc says whose trail an entry is of (auth is that of the platform's own reads, ext that of the plugins) and seq is its place in that one. read names the trails the page was put together from and not_permitted those left out because the caller does not hold their permission ({bc}.audit, auth.read for auth); who may read none is refused PERMISSION_DENIED. An after of this read is not one of a single trail's. The entry of a refused command names the object the command's success names when the request states it, and none when it does not. Entries from before this rule name what the command was asked on: the export lot for document_bundle.check and tax_refund_case.allocate, the order for trade_compliance.evaluate, the shipment for commercial_release.evaluate, commercial_release.grant_exception and document_release.record, the customer's response for quote.response.verify. A refused cost_scenario.evaluate or cost_snapshot.freeze names the scenario and a refused number.issue the business reference, before and since: the evaluation, the snapshot and the number exist only once the command succeeded (?actor_id=, ?object_id=, ?command=, ?outcome=, ?correlation_id=, ?from=, ?until=, ?after=, ?limit=)",
+        "tags": [
+          "audit"
         ]
       }
     },
@@ -5298,6 +6598,167 @@
           }
         },
         "summary": "A page of the company's accounts, people, AI agents and system actors, most recently changed first, for a person who holds auth.read: what its colleagues call it, whether it is active (an inactive account allows nothing, whatever roles and permissions it still states), its data scope and team, the roles it holds now and since when, and its permissions, which its commands are checked against; a template a release of the product changed reaches an account when its roles are assigned again. role keeps the accounts that hold the role of this code now, q those whose ID or name contains the text. Who lacks auth.read reads its own permissions (GET /auth/permissions) (?kind=, ?active=, ?role=, ?q=, ?after=, ?limit=)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/brant/v1/auth/accounts/{id}": {
+      "get": {
+        "operationId": "auth.account.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "actor": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "human",
+                            "ai",
+                            "system"
+                          ],
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "changed_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "data_scope": {
+                      "enum": [
+                        "own",
+                        "team",
+                        "company"
+                      ],
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "permissions": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "roles": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "since": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "team": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The object as the caller may see it."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "One account of the company by the ID of its actor, as GET /auth/accounts lists it, with its roles and permissions, for a person who holds auth.read",
         "tags": [
           "auth"
         ]
@@ -12242,6 +13703,13 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "approved_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "approved_spec_revision": {
+                            "type": "integer"
+                          },
                           "current_revision": {
                             "type": "integer"
                           },
@@ -12345,7 +13813,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the company's sample approvals, most recently changed first; a sample approval belongs to the company, so the data scope does not narrow the page (?sku_id=, ?status=, ?stage=, ?after=, ?limit=)",
+        "summary": "A page of the company's sample approvals, most recently changed first; a sample approval belongs to the company, so the data scope does not narrow the page. spec_revision is the SKU specification revision the latest revision names, which may be a draft beside the approval; approved_spec_revision is the one the approval binds and approved_at when it was given (0 and absent while none is approved) (?sku_id=, ?status=, ?stage=, ?after=, ?limit=)",
         "tags": [
           "cat"
         ]
@@ -33796,6 +35264,10 @@
                   "args": {
                     "additionalProperties": false,
                     "properties": {
+                      "due_on": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "expected_version": {
                         "type": "integer"
                       },
@@ -33955,6 +35427,10 @@
                   "args": {
                     "additionalProperties": false,
                     "properties": {
+                      "due_on": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "expected_version": {
                         "type": "integer"
                       },
@@ -34442,7 +35918,19 @@
                         "minLength": 1,
                         "type": "string"
                       },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "stage": {
+                        "enum": [
+                          "qualified",
+                          "proposal",
+                          "negotiation",
+                          "won",
+                          "lost",
+                          "abandoned"
+                        ],
                         "minLength": 1,
                         "type": "string"
                       },
@@ -34612,7 +36100,19 @@
                         "minLength": 1,
                         "type": "string"
                       },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "stage": {
+                        "enum": [
+                          "qualified",
+                          "proposal",
+                          "negotiation",
+                          "won",
+                          "lost",
+                          "abandoned"
+                        ],
                         "minLength": 1,
                         "type": "string"
                       },
@@ -34792,6 +36292,10 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "due_on": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "follow_up_id": {
                             "minLength": 1,
                             "type": "string"
@@ -34809,6 +36313,10 @@
                             "type": "string"
                           },
                           "recorded_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "recorded_by_id": {
                             "minLength": 1,
                             "type": "string"
                           },
@@ -34879,7 +36387,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the follow-ups of the opportunities the caller sees, most recently recorded first, each with its opportunity's ID and title, what happened and the next step; lead_id keeps those of the opportunities that came from one lead. CRM records neither who wrote a follow-up nor a date for its next step (?lead_id=, ?opportunity_id=, ?after=, ?limit=)",
+        "summary": "A page of the follow-ups of the opportunities the caller sees, most recently recorded first, each with its opportunity's ID and title, what happened, the next step and the day it is due, and who recorded it (recorded_by_id, absent on one recorded before CRM kept it); lead_id keeps those of the opportunities that came from one lead (?lead_id=, ?opportunity_id=, ?after=, ?limit=)",
         "tags": [
           "crm"
         ]
@@ -35233,6 +36741,16 @@
           },
           {
             "in": "query",
+            "name": "due_before",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "q",
             "required": false,
             "schema": {
@@ -35280,6 +36798,10 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "close_reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "created_at": {
                             "minLength": 1,
                             "type": "string"
@@ -35296,6 +36818,14 @@
                             "type": "integer"
                           },
                           "lead_id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "next_step": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "next_step_due_on": {
                             "minLength": 1,
                             "type": "string"
                           },
@@ -35386,7 +36916,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the opportunities the caller sees, most recently changed first (a stage that moved, a follow-up recorded); lead_id keeps those that came from one lead, q those whose ID or title contains the text; expected_amount_minor is in integer minor units, and 0 without a currency when no amount was stated (?stage=, ?lead_id=, ?customer_id=, ?owner_id=, ?q=, ?after=, ?limit=)",
+        "summary": "A page of the opportunities the caller sees, most recently changed first (a stage that moved, a follow-up recorded); lead_id keeps those that came from one lead, q those whose ID or title contains the text; next_step and next_step_due_on are those of the latest follow-up, absent when it names none, and due_before (YYYY-MM-DD) keeps the opportunities, neither lost nor abandoned, whose next step is due before that day; close_reason is why an opportunity was lost or abandoned, absent when no reason was given; expected_amount_minor is in integer minor units, and 0 without a currency when no amount was stated (?stage=, ?lead_id=, ?customer_id=, ?owner_id=, ?due_before=, ?q=, ?after=, ?limit=)",
         "tags": [
           "crm"
         ]
@@ -35412,6 +36942,10 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "close_reason": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "created_at": {
                       "minLength": 1,
                       "type": "string"
@@ -35431,6 +36965,10 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "due_on": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "follow_up_id": {
                             "minLength": 1,
                             "type": "string"
@@ -35440,6 +36978,10 @@
                             "type": "string"
                           },
                           "recorded_at": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "recorded_by_id": {
                             "minLength": 1,
                             "type": "string"
                           },
@@ -35551,7 +37093,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "An opportunity and its follow-ups, oldest first",
+        "summary": "An opportunity and its follow-ups, oldest first, each with who recorded it and the day its next step is due; both are absent on a follow-up recorded before CRM kept them",
         "tags": [
           "crm"
         ]
@@ -86973,6 +88515,15 @@
           },
           {
             "in": "query",
+            "name": "opportunity_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "number",
             "required": false,
             "schema": {
@@ -87037,6 +88588,10 @@
                             "type": "string"
                           },
                           "number": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "opportunity_id": {
                             "minLength": 1,
                             "type": "string"
                           },
@@ -87124,7 +88679,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the customer RFQs the caller sees, most recently changed first, each with its formal number once its scope is confirmed; number keeps the inquiry that has this number (?status=, ?customer_id=, ?number=, ?after=, ?limit=)",
+        "summary": "A page of the customer RFQs the caller sees, most recently changed first, each with its formal number once its scope is confirmed; number keeps the inquiry that has this number, opportunity_id those that cite this CRM opportunity (?status=, ?customer_id=, ?opportunity_id=, ?number=, ?after=, ?limit=)",
         "tags": [
           "inq"
         ]
@@ -90723,7 +92278,46 @@
         ],
         "responses": {
           "200": {
-            "description": "The object as the caller may see it."
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "attempts": {
+                      "type": "integer"
+                    },
+                    "authority_epoch": {
+                      "type": "integer"
+                    },
+                    "event_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "replayed_at": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "source": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "attempts",
+                    "authority_epoch",
+                    "event_id",
+                    "ok",
+                    "replayed_at",
+                    "source"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The event went out again as it was, with its original event ID, and was taken. attempts counts the replays of this letter, this one included."
           },
           "401": {
             "content": {
@@ -90753,7 +92347,7 @@
                 }
               }
             },
-            "description": "NOT_FOUND: missing or outside the caller's data scope"
+            "description": "NOT_FOUND: at /event_id the caller's company has no such dead letter; at / this server replays none, as it was started without -replay-sink and -replay-dispatch"
           },
           "422": {
             "content": {
@@ -90763,7 +92357,17 @@
                 }
               }
             },
-            "description": "SCHEMA_INVALID or a business rejection"
+            "description": "INVALID_STATE at /event_id: the letter was replayed before"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "REPLAY_FAILED: the event was not taken, or not by everyone who should. The letter stays where it is, with one attempt more, and can be replayed again: whoever took the event knows it by its ID"
           },
           "503": {
             "content": {
@@ -90773,7 +92377,7 @@
                 }
               }
             },
-            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: the event may have gone out. One the list shows as replayed did; another replay of one that is still dead harms nothing"
           }
         },
         "summary": "Republish a dead letter with its original event ID (human holding dead_letter.replay; an AI actor is refused at the transport before the replayer runs; enabled with -replay-sink or -replay-dispatch)",
@@ -207913,6 +209517,35 @@
                   "args": {
                     "additionalProperties": false,
                     "properties": {
+                      "budget": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "max_cost": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "currency": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "minor_units": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "max_model_calls": {
+                            "type": "integer"
+                          },
+                          "max_retries": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
                       "cause": {
                         "minLength": 1,
                         "type": "string"
@@ -208076,6 +209709,35 @@
                   "args": {
                     "additionalProperties": false,
                     "properties": {
+                      "budget": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "max_cost": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "currency": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "minor_units": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "max_model_calls": {
+                            "type": "integer"
+                          },
+                          "max_retries": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
                       "cause": {
                         "minLength": 1,
                         "type": "string"
@@ -208211,6 +209873,356 @@
           }
         },
         "summary": "What became of task.pause sent with this idempotency key (动作对账)",
+        "tags": [
+          "tsk"
+        ]
+      }
+    },
+    "/api/brant/v1/tsk/commands/task.raise_budget": {
+      "post": {
+        "description": "Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "tsk.task.raise_budget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "budget": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "max_cost": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "currency": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "minor_units": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "max_model_calls": {
+                            "type": "integer"
+                          },
+                          "max_retries": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "expected_version": {
+                        "type": "integer"
+                      },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "task_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expected_version"
+                    ],
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "task.raise_budget"
+                  },
+                  "contract": {
+                    "const": "brant.task/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            },
+            "description": "Committed, or the stored result of the same idempotency key (replayed: true)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "VERSION_CONFLICT, IDEMPOTENCY_PAYLOAD_CONFLICT or a context's conflict code"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "task.raise_budget",
+        "tags": [
+          "tsk"
+        ]
+      }
+    },
+    "/api/brant/v1/tsk/commands/task.raise_budget/reconcile": {
+      "post": {
+        "description": "The body is the request exactly as it was sent. Nothing is executed; the context's read permission and the caller's data scope are checked now. Request bodies are at most 1 MiB and 100000 JSON values; duplicate keys, null, numbers that are not integers, unknown or case-variant members and empty strings are refused (SCHEMA_INVALID). Actor, tenant and company come from the bearer token. An actor of kind ai is refused on every writing route (PERMISSION_DENIED) before the body is read.",
+        "operationId": "tsk.task.raise_budget.reconcile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "budget": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "max_cost": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "currency": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "minor_units": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "max_model_calls": {
+                            "type": "integer"
+                          },
+                          "max_retries": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "expected_version": {
+                        "type": "integer"
+                      },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "task_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expected_version"
+                    ],
+                    "type": "object"
+                  },
+                  "command": {
+                    "const": "task.raise_budget"
+                  },
+                  "contract": {
+                    "const": "brant.task/0.1.0"
+                  },
+                  "idempotency_key": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "contract",
+                  "command",
+                  "idempotency_key",
+                  "args"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation"
+                }
+              }
+            },
+            "description": "committed (with the stored receipt), payload_conflict (the key committed another request) or not_committed (the caller may send the command again with the same key)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNSUPPORTED_CONTRACT"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED: no valid bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "NOT_FOUND: missing or outside the caller's data scope"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "REQUEST_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rejection"
+                }
+              }
+            },
+            "description": "SCHEMA_INVALID or a business rejection"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportError"
+                }
+              }
+            },
+            "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
+          }
+        },
+        "summary": "What became of task.raise_budget sent with this idempotency key (动作对账)",
         "tags": [
           "tsk"
         ]
@@ -210166,6 +212178,35 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "budget": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "max_cost": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "amount": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "currency": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "minor_units": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "max_model_calls": {
+                                "type": "integer"
+                              },
+                              "max_retries": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "control_mode": {
                             "enum": [
                               "ai",
@@ -210483,6 +212524,35 @@
                           "authority_epoch": {
                             "type": "integer"
                           },
+                          "budget": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "max_cost": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "amount": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "currency": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "minor_units": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "max_model_calls": {
+                                "type": "integer"
+                              },
+                              "max_retries": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
                           "command": {
                             "minLength": 1,
                             "type": "string"
@@ -210587,7 +212657,8 @@
                             "model_unavailable",
                             "tool_unavailable",
                             "conflict",
-                            "operator"
+                            "operator",
+                            "request_declined"
                           ],
                           "minLength": 1,
                           "type": "string"
@@ -210884,7 +212955,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A business task: goal and version, lifecycle, control mode, the control epoch recorded from TRD and the binding of its quote root, owner, agent, target, source (kind evd_source, evd_file or rfq, and the id of that EVD source, uploaded EVD file or RFQ), budget, execution bundle, what it waits for or why it is paused or stopping, how it ended, and its append-only history, in which a resume keeps what it named as arrived (arrival: kind, id, version) (task.get)",
+        "summary": "A business task: goal and version, lifecycle, control mode, the control epoch recorded from TRD and the binding of its quote root, owner, agent, target, source (kind evd_source, evd_file or rfq, and the id of that EVD source, uploaded EVD file or RFQ), budget, execution bundle, what it waits for or why it is paused or stopping, how it ended, and its append-only history, in which a resume keeps what it named as arrived (arrival: kind, id, version) and a change of the budget the new totals (budget) (task.get). A task created without a budget runs under its runner's default and shows it once the runner paused it",
         "tags": [
           "tsk"
         ]
@@ -211737,19 +213808,27 @@
             }
           },
           {
+            "explode": true,
             "in": "query",
             "name": "outcome",
             "required": false,
             "schema": {
-              "enum": [
-                "succeeded",
-                "replayed",
-                "rejected",
-                "read"
-              ],
-              "minLength": 1,
-              "type": "string"
-            }
+              "items": {
+                "enum": [
+                  "succeeded",
+                  "replayed",
+                  "rejected",
+                  "read"
+                ],
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 4,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "style": "form"
           },
           {
             "in": "query",
@@ -211945,7 +214024,7 @@
             "description": "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"
           }
         },
-        "summary": "A page of the audit trail of one context in the caller's company (bc auth: of the platform's own reads, the accounts, roles and dead letters, for a person who holds auth.read), most recently recorded first: who did what to which object with which outcome, never what a request contained. actor_id, object_id, command and correlation_id keep the entries that name exactly this one; from (included) and until (excluded) bound when the entry was recorded. Reading the trail is not an entry of it (?actor_id=, ?object_id=, ?command=, ?outcome=, ?correlation_id=, ?from=, ?until=, ?after=, ?limit=)",
+        "summary": "A page of the audit trail of one context in the caller's company (bc auth: of the platform's own reads, the accounts, roles and dead letters, for a person who holds auth.read), most recently recorded first: who did what to which object with which outcome, never what a request contained. actor_id, object_id, command and correlation_id keep the entries that name exactly this one, outcome, which may be given more than once, those of any of these; from (included) and until (excluded) bound when the entry was recorded. Reading the trail is not an entry of it. The entry of a refused command names the object the command's success names when the request states it, and none when it does not. Entries from before this rule name what the command was asked on: the export lot for document_bundle.check and tax_refund_case.allocate, the order for trade_compliance.evaluate, the shipment for commercial_release.evaluate, commercial_release.grant_exception and document_release.record, the customer's response for quote.response.verify. A refused cost_scenario.evaluate or cost_snapshot.freeze names the scenario and a refused number.issue the business reference, before and since: the evaluation, the snapshot and the number exist only once the command succeeded (?actor_id=, ?object_id=, ?command=, ?outcome=, ?correlation_id=, ?from=, ?until=, ?after=, ?limit=)",
         "tags": [
           "audit"
         ]

@@ -8,6 +8,8 @@
 //	                                 -sink or -dispatch
 //	brant-worker -mail ...           serve one company's mail account (S7-07: internal/transport/mailworker),
 //	                                 alone or beside the others
+//	brant-worker -tasks ...          start, verify and stop the tasks people work on
+//	                                 (internal/transport/taskclerk), alone or beside the others
 //
 // The relay sends or dispatches -lanes events at the same time, each of another aggregate; the
 // events of one aggregate always go one after another, whatever the number of lanes and workers. A
@@ -55,11 +57,17 @@
 // Several workers may serve one account. Its system actor system:mail.worker needs its grant in the
 // company (brant-admin mail).
 //
+// -tasks serves the companies of -task-scope (tenant/company, comma-separated): every -task-poll it takes
+// new manual tasks to running, verifies the goals of the tasks that await it and finishes stops, with the
+// open actions reconciled first. It does the last two for an AI task as well when no agent runner did for
+// 2 minutes. Without it a manual task neither starts nor completes. Several workers may serve one
+// company. Its system actor system:tsk.clerk needs its grant in every company (brant-admin tasks).
+//
 // SIGINT or SIGTERM stops the worker: the relay claims nothing more and finishes the events it has
 // in hand within -sink-timeout; the agent runner begins no new turn, and the turn under way
 // finishes the write in flight, records it and ends within 10 s (a model call under way is cut); a
-// mail being sent is finished, within 5 min at most, and its result recorded. A second SIGINT or
-// SIGTERM ends the process at once.
+// mail being sent is finished, within 5 min at most, and its result recorded; the task clerk finishes the
+// command under way. A second SIGINT or SIGTERM ends the process at once.
 package main
 
 import (
@@ -180,7 +188,8 @@ func stopOnSignal() (context.Context, context.CancelFunc) {
 }
 
 // maxLanes bounds -lanes; spareConnections are the pool's connections beside one per lane: the
-// claim, the backlog probe, and the agent runner or the mail account of the same process.
+// claim, the backlog probe, and the agent runner or the mail account of the same process. The task
+// clerk needs one more.
 const (
 	maxLanes         = 64
 	spareConnections = 4
@@ -225,14 +234,20 @@ func run() error {
 	lagIncident := flag.Duration("lag-incident", 300*time.Second, "age of the oldest undelivered event that logs a lag incident (S5R-D07, provisional)")
 	af := defineAgentFlags()
 	mf := defineMailFlags()
+	tasks := flag.Bool("tasks", false, "start, verify and stop the tasks people work on, and verify and stop AI tasks no agent runner serves")
+	taskScope := flag.String("task-scope", "", "tenant/company pairs whose tasks -tasks serves, comma-separated")
+	taskPoll := flag.Duration("task-poll", 5*time.Second, "wait between passes over the tasks")
 	flag.Parse()
 	dsn := os.Getenv("IDP_BRANT_POSTGRES_DSN")
 	relaying := *sink != "" || *dispatch
-	if dsn == "" || (*sink != "" && *dispatch) || (!relaying && !*af.on && !*mf.on) {
-		return errors.New("IDP_BRANT_POSTGRES_DSN and one of -sink and -dispatch, or -agent or -mail, are required")
+	if dsn == "" || (*sink != "" && *dispatch) || (!relaying && !*af.on && !*mf.on && !*tasks) {
+		return errors.New("IDP_BRANT_POSTGRES_DSN and one of -sink and -dispatch, or -agent, -mail or -tasks, are required")
 	}
 	if *mf.on && *mf.poll <= 0 {
 		return errors.New("-mail-poll must be positive")
+	}
+	if *tasks && *taskPoll <= 0 {
+		return errors.New("-task-poll must be positive")
 	}
 	// A delivery is sent as soon as it is claimed. If its lease could end before the sink answers,
 	// another worker would send it as well.
@@ -249,6 +264,9 @@ func run() error {
 	connections := 0
 	if relaying {
 		connections = *lanes + spareConnections
+		if *tasks {
+			connections++
+		}
 	}
 	platform, err := bootstrap.Open(ctx, bootstrap.Config{PostgresDSN: dsn, BentoSchema: *schema, Connections: connections})
 	if err != nil {
@@ -256,12 +274,12 @@ func run() error {
 	}
 	defer platform.Close()
 	var contexts *bootstrap.Contexts
-	if *dispatch || *af.on || *mf.on {
+	if *dispatch || *af.on || *mf.on || *tasks {
 		if contexts, err = platform.Contexts(); err != nil {
 			return err
 		}
 	}
-	done := make(chan error, 3)
+	done := make(chan error, 4)
 	running := 0
 	// wait returns when everything that runs has ended; the first to end ends the others.
 	wait := func() error {
@@ -293,6 +311,19 @@ func run() error {
 			go func() { done <- w.Run(ctx, *mf.poll) }()
 		}
 	}
+	// So does the task clerk: nothing it began is cut by a configuration error either.
+	serveTasks := func() {}
+	if *tasks {
+		clerk, err := contexts.TaskClerk(*taskScope, logger)
+		if err != nil {
+			return err
+		}
+		serveTasks = func() {
+			logger.Info("serving tasks", "scopes", *taskScope, "poll", *taskPoll)
+			running++
+			go func() { done <- clerk.Run(ctx, *taskPoll) }()
+		}
+	}
 	if *af.on {
 		acfg, err := af.config(logger)
 		if err != nil {
@@ -321,6 +352,7 @@ func run() error {
 		go func() { done <- runner.Run(ctx, *af.poll) }()
 	}
 	if !relaying {
+		serveTasks()
 		serveMail()
 		return wait()
 	}
@@ -376,6 +408,7 @@ func run() error {
 		"probe_interval", *probeInterval, "lag_alert", *lagAlert, "lag_incident", *lagIncident)
 	running++
 	go func() { done <- relay.Run(ctx) }()
+	serveTasks()
 	serveMail()
 	return wait()
 }

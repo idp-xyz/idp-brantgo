@@ -45,6 +45,17 @@ func (s Service) Get(ctx context.Context, id string) (Proposal, error) {
 	return out, err
 }
 
+// Visible reports whether the actor of d sees proposal id, for replays and reconciliations of its
+// decline.
+func Visible(ctx context.Context, exec bentopg.Executor, d authorization.Decision, id string) (bool, error) {
+	scope, err := scopeOf(ctx)
+	if err != nil {
+		return false, err
+	}
+	p, err := Load(ctx, exec, scope, id, policy.NoLock)
+	return err == nil && p != nil && p.SeenBy(d), err
+}
+
 func scopeOf(ctx context.Context) (kernel.Scope, error) {
 	p, err := identity.FromContext(ctx)
 	return p.Scope, err
@@ -195,6 +206,17 @@ func (s Store) OfTask(ctx context.Context, taskID string) ([]Proposal, error) {
 		return err
 	})
 	return out, err
+}
+
+// Declined reports whether a person declined request r.
+func (s Store) Declined(ctx context.Context, r Request) (bool, error) {
+	var p *Proposal
+	err := s.within(ctx, func(ctx context.Context, exec bentopg.Executor, scope kernel.Scope) error {
+		var err error
+		p, err = Of(ctx, exec, scope, r, policy.NoLock)
+		return err
+	})
+	return p != nil && p.Status == StatusDeclined, err
 }
 
 // Claim takes a proposal for sending it under approval grant grantID: a pending one, or a sending one

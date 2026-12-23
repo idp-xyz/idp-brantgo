@@ -29,7 +29,14 @@
 //	                        is satisfied (TSK-INV-001), else waiting_input (unsatisfied) or
 //	                        waiting_external (unknown or error), through TRD's GoalReadiness v1.
 //	task.pause              human or system: created, scoping, running, waiting_* or verifying →
-//	                        paused, with the cause, reason and resume condition.
+//	                        paused, with the cause, reason and resume condition. The runner of an AI
+//	                        task that was created without a budget states the one it ran the task
+//	                        under, and that one is the task's from then on.
+//	task.raise_budget       human only, the task's owner or who holds the permission of this name: an
+//	                        open task that is not stopping gets new totals for its budget, each at
+//	                        least the present one and one of them higher. It is no transition of
+//	                        SM-TSK-TASK: the lifecycle stays, the history shows the change, and a
+//	                        paused task goes on by task.resume.
 //	task.take_control       human only: any state but stopping, terminal and paused-in-manual →
 //	                        stopping. A bound root is stopped at TRD first (object_control.stop,
 //	                        which moves the control epoch and fences the old executor at once); the
@@ -70,8 +77,9 @@
 // task.scope {task_id, expected_version, note}; task.wait {task_id, expected_version, wait, reason,
 // responsible_id, items, awaiting {kind, id, version}, due_at}; task.verify, goal.verify and
 // task.finish_stop {task_id, expected_version}; task.pause {task_id, expected_version, cause,
-// reason, responsible_id, resume_condition}; task.resume {task_id, expected_version, reason,
-// arrival {kind, id, version}}; task.take_control, task.handoff, task.cancel and task.release
+// reason, responsible_id, resume_condition, budget (a system actor's only)}; task.raise_budget
+// {task_id, expected_version, budget {max_model_calls, max_retries, max_cost {currency, minor_units,
+// amount}}, reason}; task.resume {task_id, expected_version, reason, arrival {kind, id, version}}; task.take_control, task.handoff, task.cancel and task.release
 // {task_id, expected_version, reason}; task.close_unfulfilled {task_id, expected_version, cause,
 // reason}; task.fail {task_id, expected_version, reason, responsible_id}; task.bind_object {task_id,
 // expected_version, quote_id}.
@@ -117,6 +125,7 @@ const (
 	CommandFail             = "task.fail"
 	CommandBindObject       = "task.bind_object"
 	CommandRelease          = "task.release"
+	CommandRaiseBudget      = "task.raise_budget"
 
 	// Reads: a task with its history, the claim of a task step, the audit trail.
 	CommandGetTask  = "task.get"
@@ -180,13 +189,15 @@ const (
 	WaitExternal = "external"
 )
 
-// Causes of a pause (task.pause; baseline 16.1 "预算、模型／工具故障、冲突").
+// Causes of a pause (task.pause; baseline 16.1 "预算、模型／工具故障、冲突"). PauseRequestDeclined: a person
+// declined what the task's agent asked for (ai.proposal.decline).
 const (
 	PauseBudgetExhausted  = "budget_exhausted"
 	PauseModelUnavailable = "model_unavailable"
 	PauseToolUnavailable  = "tool_unavailable"
 	PauseConflict         = "conflict"
 	PauseOperator         = "operator"
+	PauseRequestDeclined  = "request_declined"
 )
 
 // Causes of an unfulfilled close (task.close_unfulfilled; baseline 16.1 "拒绝、到期且不再推进").
@@ -267,7 +278,9 @@ type CostCap struct {
 }
 
 // Budget limits a task's model calls, retries and cost; internal/ai's execution entry enforces it
-// before every model or tool call (baseline 17.4, AI-INV-003).
+// before every model or tool call (baseline 17.4, AI-INV-003). The limits are totals over the whole
+// task, not what is left. A task has the budget task.create named, or, when that named none, the one
+// its agent's runner stated with a pause; task.raise_budget raises it.
 type Budget struct {
 	MaxModelCalls int
 	MaxRetries    int
@@ -347,7 +360,9 @@ type VerifyGoal struct {
 }
 
 // PauseTask pauses the task for Cause and Reason until ResumeCondition holds; ResponsibleID (the
-// owner when empty) acts on it. Human or system.
+// owner when empty) acts on it. Budget is a system actor's only: the runner of an AI task that has no
+// budget of its own states the one it ran the task under (its default), which is the task's from then
+// on, so that a person sees it and can raise it. Human or system.
 type PauseTask struct {
 	IdempotencyKey  string
 	TaskID          string
@@ -356,6 +371,19 @@ type PauseTask struct {
 	Reason          string
 	ResponsibleID   string
 	ResumeCondition string
+	Budget          *Budget `json:",omitempty"`
+}
+
+// RaiseBudget gives the task a higher budget, for Reason: Budget holds the new totals, each at least
+// the present one and one of them higher, a cost cap in the currency of the present one. A budget
+// without a cost cap takes none, for it would lower it; one with a cap states the new cap. Human
+// only: the task's owner, or who holds the permission task.raise_budget.
+type RaiseBudget struct {
+	IdempotencyKey  string
+	TaskID          string
+	ExpectedVersion int64
+	Budget          Budget
+	Reason          string
 }
 
 // ResumeTask resumes a waiting task on Arrival (system), or a paused one once its cause is dealt
@@ -454,6 +482,7 @@ func (CloseUnfulfilled) tskCommand() {}
 func (FailTask) tskCommand()         {}
 func (BindObject) tskCommand()       {}
 func (ReleaseObject) tskCommand()    {}
+func (RaiseBudget) tskCommand()      {}
 
 func schema(path string) error { return kernel.Reject(kernel.CodeSchemaInvalid, path, "") }
 
@@ -549,6 +578,22 @@ func (c CostCap) Cost() (kernel.Money, error) {
 	return m, nil
 }
 
+// validate checks a budget's limits (/args/budget/...): 1 to MaxModelCalls model calls, 0 to
+// MaxRetries retries and a cost cap as Cost takes it.
+func (b Budget) validate() error {
+	switch {
+	case b.MaxModelCalls < 1 || b.MaxModelCalls > MaxModelCalls:
+		return schema("/args/budget/max_model_calls")
+	case b.MaxRetries < 0 || b.MaxRetries > MaxRetries:
+		return schema("/args/budget/max_retries")
+	}
+	if b.MaxCost != nil {
+		_, err := b.MaxCost.Cost()
+		return err
+	}
+	return nil
+}
+
 // Validate checks the closed contract: a registered goal (GOAL_UNSUPPORTED otherwise), a control
 // mode with an agent exactly in mode ai, identifiers, a source of a known kind, a deadline, a budget
 // of positive limits and a bundle with its SHA-256.
@@ -597,17 +642,9 @@ func (c CreateTask) Validate() error {
 			return schema("/args/deadline")
 		}
 	}
-	if b := c.Budget; b != nil {
-		switch {
-		case b.MaxModelCalls < 1 || b.MaxModelCalls > MaxModelCalls:
-			return schema("/args/budget/max_model_calls")
-		case b.MaxRetries < 0 || b.MaxRetries > MaxRetries:
-			return schema("/args/budget/max_retries")
-		}
-		if b.MaxCost != nil {
-			if _, err := b.MaxCost.Cost(); err != nil {
-				return err
-			}
+	if c.Budget != nil {
+		if err := c.Budget.validate(); err != nil {
+			return err
 		}
 	}
 	if e := c.ExecutionBundle; e != nil {
@@ -694,7 +731,7 @@ func (c PauseTask) Validate() error {
 		return err
 	}
 	switch c.Cause {
-	case PauseBudgetExhausted, PauseModelUnavailable, PauseToolUnavailable, PauseConflict, PauseOperator:
+	case PauseBudgetExhausted, PauseModelUnavailable, PauseToolUnavailable, PauseConflict, PauseOperator, PauseRequestDeclined:
 	default:
 		return schema("/args/cause")
 	}
@@ -704,7 +741,19 @@ func (c PauseTask) Validate() error {
 	if !Reason(c.ResumeCondition) {
 		return schema("/args/resume_condition")
 	}
+	if c.Budget != nil {
+		return c.Budget.validate()
+	}
 	return nil
+}
+
+// Validate checks the closed contract; whether the totals raise the task's budget depends on that
+// budget (the domain decides).
+func (c RaiseBudget) Validate() error {
+	if err := reasoned(c.IdempotencyKey, c.TaskID, c.ExpectedVersion, c.Reason); err != nil {
+		return err
+	}
+	return c.Budget.validate()
 }
 
 // Validate checks the closed contract; which of Reason and Arrival a resume needs depends on the
@@ -823,7 +872,7 @@ type WaitView struct {
 
 // PauseView is why a task was paused (task.pause), who acts and when it may resume.
 type PauseView struct {
-	Cause           string `enum:"budget_exhausted,model_unavailable,tool_unavailable,conflict,operator"`
+	Cause           string `enum:"budget_exhausted,model_unavailable,tool_unavailable,conflict,operator,request_declined"`
 	Reason          string
 	ResponsibleID   string
 	ResumeCondition string
@@ -854,7 +903,9 @@ type TerminationView struct {
 // transition (bind, take_control, handoff, cancel, finish_stop, release; empty otherwise). Arrival
 // is what a task.resume named as arrived, as given (S4 G3; nil for every other entry and for a
 // resume that named none): whoever continues the task finds there what it was resumed with — the
-// source of the customer's reply, the verified acceptance, the approval grant.
+// source of the customer's reply, the verified acceptance, the approval grant. Budget is what the
+// entry made the task's budget: the new totals of a task.raise_budget, or the runner's default a
+// task.pause stated for a task without one.
 type TransitionView struct {
 	Seq            int64
 	Command        string
@@ -869,6 +920,7 @@ type TransitionView struct {
 	At             time.Time
 	Reason         string
 	Arrival        *ObjectRef
+	Budget         *Budget
 }
 
 // TaskView is a task as the reads show it.
@@ -936,6 +988,7 @@ type Commands interface {
 	FailTask(ctx context.Context, cmd FailTask) (TaskReceipt, error)
 	BindObject(ctx context.Context, cmd BindObject) (TaskReceipt, error)
 	ReleaseObject(ctx context.Context, cmd ReleaseObject) (TaskReceipt, error)
+	RaiseBudget(ctx context.Context, cmd RaiseBudget) (TaskReceipt, error)
 }
 
 // Queries is TSK's audited read side.

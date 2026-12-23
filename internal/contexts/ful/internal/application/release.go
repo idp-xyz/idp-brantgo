@@ -128,8 +128,7 @@ func (h *evaluateCommand) Apply(ctx context.Context, exec bentopg.Executor, d au
 // SM-FUL-RELEASE, FUL-INV-002, D-11, WF-07).
 func (s Service) EvaluateRelease(ctx context.Context, cmd api.EvaluateRelease) (api.ReleaseReceipt, error) {
 	h := &evaluateCommand{s: s, cmd: cmd}
-	res, err := s.run(ctx, action.Command{Name: api.CommandEvaluateRelease, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ShipmentID}, cmd,
-		cmd.Validate(), h)
+	res, err := s.run(ctx, action.Command{Name: api.CommandEvaluateRelease, IdempotencyKey: cmd.IdempotencyKey}, cmd, cmd.Validate(), h)
 	if err != nil {
 		return api.ReleaseReceipt{}, err
 	}
@@ -232,8 +231,8 @@ func (h *exceptionCommand) Apply(ctx context.Context, exec bentopg.Executor, d a
 // release's evaluators).
 func (s Service) GrantReleaseException(ctx context.Context, cmd api.GrantReleaseException) (api.ReleaseReceipt, error) {
 	h := &exceptionCommand{s: s, cmd: cmd}
-	res, err := s.run(ctx, action.Command{Name: api.CommandGrantReleaseException, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ShipmentID,
-		Reason: cmd.Reason}, cmd, cmd.Validate(), h)
+	res, err := s.run(ctx, action.Command{Name: api.CommandGrantReleaseException, IdempotencyKey: cmd.IdempotencyKey, Reason: cmd.Reason},
+		cmd, cmd.Validate(), h)
 	if err != nil {
 		return api.ReleaseReceipt{}, err
 	}
@@ -331,8 +330,7 @@ func (h *documentReleaseCommand) Apply(ctx context.Context, exec bentopg.Executo
 // (document_release.record, human only; SM-FUL-RELEASE granted → consumed, FUL-INV-002, D-11).
 func (s Service) RecordDocumentRelease(ctx context.Context, cmd api.RecordDocumentRelease) (api.ReleaseReceipt, error) {
 	h := &documentReleaseCommand{s: s, cmd: cmd}
-	res, err := s.run(ctx, action.Command{Name: api.CommandRecordDocumentRelease, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ShipmentID},
-		cmd, cmd.Validate(), h)
+	res, err := s.run(ctx, action.Command{Name: api.CommandRecordDocumentRelease, IdempotencyKey: cmd.IdempotencyKey}, cmd, cmd.Validate(), h)
 	if err != nil {
 		return api.ReleaseReceipt{}, err
 	}

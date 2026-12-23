@@ -657,7 +657,7 @@ func (s Service) ListRfqs(ctx context.Context, q api.RfqQuery) (api.RfqPage, err
 	out := api.RfqPage{Rfqs: []api.RfqSummary{}}
 	err := s.Ledger.Read(ctx, CommandListRfqs, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 		scope, _ := bento.ScopeFromContext(ctx)
-		rows, err := postgres.List(ctx, exec, scope, postgres.ListFilter{Status: q.Status, CustomerID: q.CustomerID, Number: q.Number,
+		rows, err := postgres.List(ctx, exec, scope, postgres.ListFilter{Status: q.Status, CustomerID: q.CustomerID, OpportunityID: q.OpportunityID, Number: q.Number,
 			DataScope: string(d.DataScope), ActorID: d.Actor.ID, Team: d.Team, After: after, Limit: size + 1})
 		if err != nil {
 			return err
@@ -669,8 +669,8 @@ func (s Service) ListRfqs(ctx context.Context, q api.RfqQuery) (api.RfqPage, err
 		}
 		for _, r := range rows {
 			out.Rfqs = append(out.Rfqs, api.RfqSummary{RfqID: r.ID, Number: r.Number, Status: r.Status, RowVersion: r.RowVersion, CustomerID: r.CustomerID,
-				ContactID: r.ContactID, DocumentProfile: r.DocumentProfile, Unresolved: r.Unresolved, OwnerActorID: r.OwnerActor,
-				UpdatedAt: r.UpdatedAt})
+				ContactID: r.ContactID, OpportunityID: r.OpportunityID, DocumentProfile: r.DocumentProfile, Unresolved: r.Unresolved,
+				OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt})
 		}
 		return nil
 	})

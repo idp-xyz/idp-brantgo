@@ -39,8 +39,8 @@ func (q GrantListQuery) Validate() error {
 		kernel.Filter(q.TaskID, "/task_id", kernel.ValidIdentifier), kernel.Filter(q.State, "/state", kernel.OneOf(GrantStates...)))
 }
 
-// GrantEntry is a grant of a page as its read by ID states it, with the state it was in at the page's
-// CheckedAt: its recorded status, or expired.
+// GrantEntry is a grant as a page and its reads state it, with the state it was in at the page's
+// CheckedAt or when it was read: its recorded status, or expired.
 type GrantEntry struct {
 	Grant
 	State string `enum:"issued,expired,used,revoked"`

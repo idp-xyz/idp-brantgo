@@ -108,6 +108,9 @@ func TestCommandContracts(t *testing.T) {
 		FailTask{IdempotencyKey: "k", TaskID: "t", ExpectedVersion: 1, Reason: "无法恢复", ResponsibleID: "alice"},
 		BindObject{IdempotencyKey: "k", TaskID: "t", ExpectedVersion: 1, QuoteID: "quote.1"},
 		TakeControl{IdempotencyKey: "k", TaskID: "t", ExpectedVersion: 1, Reason: "接管"},
+		RaiseBudget{IdempotencyKey: "k", TaskID: "t", ExpectedVersion: 1, Budget: Budget{MaxModelCalls: 80}, Reason: "报价还差一轮"},
+		PauseTask{IdempotencyKey: "k", TaskID: "t", ExpectedVersion: 1, Cause: PauseBudgetExhausted, Reason: "预算", ResumeCondition: "追加预算",
+			Budget: &Budget{MaxModelCalls: 40, MaxRetries: 3, MaxCost: &CostCap{Currency: "USD", MinorUnits: 2, Amount: "3.00"}}},
 	}
 	for _, c := range ok {
 		if err := c.Validate(); err != nil {
@@ -128,6 +131,18 @@ func TestCommandContracts(t *testing.T) {
 	rejected(t, PauseTask{IdempotencyKey: "k", TaskID: "t", ExpectedVersion: 1, Cause: PauseConflict, Reason: "r"}.Validate(),
 		kernel.CodeSchemaInvalid, "/args/resume_condition")
 	rejected(t, TakeControl{IdempotencyKey: "k", TaskID: "t", ExpectedVersion: 1, Reason: " "}.Validate(), kernel.CodeSchemaInvalid, "/args/reason")
+	// The budget of a raise and of a runner's pause is held to the limits of task.create's.
+	rejected(t, RaiseBudget{IdempotencyKey: "k", TaskID: "t", ExpectedVersion: 1, Budget: Budget{MaxModelCalls: 80}}.Validate(),
+		kernel.CodeSchemaInvalid, "/args/reason")
+	rejected(t, RaiseBudget{IdempotencyKey: "k", TaskID: "t", ExpectedVersion: 1, Reason: "r"}.Validate(),
+		kernel.CodeSchemaInvalid, "/args/budget/max_model_calls")
+	rejected(t, RaiseBudget{IdempotencyKey: "k", TaskID: "t", ExpectedVersion: 1, Reason: "r", Budget: Budget{MaxModelCalls: MaxModelCalls + 1}}.Validate(),
+		kernel.CodeSchemaInvalid, "/args/budget/max_model_calls")
+	rejected(t, RaiseBudget{IdempotencyKey: "k", TaskID: "t", ExpectedVersion: 1, Reason: "r",
+		Budget: Budget{MaxModelCalls: 1, MaxCost: &CostCap{Currency: "USD", MinorUnits: 2, Amount: "1.005"}}}.Validate(),
+		kernel.CodeSchemaInvalid, "/args/budget/max_cost/amount")
+	rejected(t, PauseTask{IdempotencyKey: "k", TaskID: "t", ExpectedVersion: 1, Cause: PauseBudgetExhausted, Reason: "r", ResumeCondition: "c",
+		Budget: &Budget{MaxModelCalls: 1, MaxRetries: MaxRetries + 1}}.Validate(), kernel.CodeSchemaInvalid, "/args/budget/max_retries")
 	rejected(t, FailTask{IdempotencyKey: "k", TaskID: "t", ExpectedVersion: 1, Reason: "r"}.Validate(), kernel.CodeSchemaInvalid, "/args/responsible_id")
 	rejected(t, CloseUnfulfilled{IdempotencyKey: "k", TaskID: "t", ExpectedVersion: 1, Cause: "done", Reason: "r"}.Validate(),
 		kernel.CodeSchemaInvalid, "/args/cause")

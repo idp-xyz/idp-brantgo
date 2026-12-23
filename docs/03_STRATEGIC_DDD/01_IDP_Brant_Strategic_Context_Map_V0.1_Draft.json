@@ -2520,6 +2520,7 @@
         "task.close_unfulfilled",
         "task.fail",
         "task.finish_stop",
+        "task.raise_budget",
         "task.bind_object",
         "action.record_attempt",
         "action.reconcile"
@@ -3910,9 +3911,11 @@
         "ai.delegation.grant",
         "ai.delegation.revoke",
         "ai.approval_grant.issue",
-        "ai.approval_grant.revoke"
+        "ai.approval_grant.revoke",
+        "ai.proposal.decline",
+        "ai.model_call.correct"
       ],
-      "note": "人工专属：任务发起人把能力委托给 AI 执行身份（范围、自治级别、到期），或为一次具体调用签发审批凭证（租户、公司、命令、请求哈希、对象与版本、到期、单次使用）。不是报价批准、订单审批或采购承诺审批。"
+      "note": "人工专属：任务发起人把能力委托给 AI 执行身份（范围、自治级别、到期），或为一次具体调用签发审批凭证（租户、公司、命令、请求哈希、对象与版本、到期、单次使用）。不是报价批准、订单审批或采购承诺审批。 ai.proposal.decline 拒绝代理提出、等人批准的一条请求，写明原因，一经拒绝即为最终；它的权限就是签发审批凭证的权限 ai.approval_grant.issue：能批准的人才能拒绝。委托写明的任务须已存在且属于该 AI；凭证只为 AI 已经提出的请求签发（AI-INV-006）。 ai.model_call.correct 凭服务商的账单或日志，更正一次结果不明的模型调用按假定记下的费用（AI-INV-003）。"
     },
     {
       "id": "EXT",
@@ -4935,7 +4938,7 @@
       "schema": "brant_ai",
       "source": "—",
       "events": [],
-      "commands": "ai.delegation.grant、ai.delegation.revoke、ai.approval_grant.issue、ai.approval_grant.revoke（人工专属，登记在 platformCommands）；以下读取是它的审计读取（ai.read）",
+      "commands": "ai.delegation.grant、ai.delegation.revoke、ai.approval_grant.issue、ai.approval_grant.revoke、ai.proposal.decline、ai.model_call.correct（人工专属，登记在 platformCommands）；以下读取是它的审计读取（ai.read）",
       "queries": [
         {
           "name": "ai.delegation.get",
@@ -5002,6 +5005,18 @@
           "route": "GET /api/brant/v1/ai/task_budgets",
           "permission": "ai.read",
           "audited": true
+        },
+        {
+          "name": "ai.capability.list",
+          "route": "GET /api/brant/v1/ai/capabilities",
+          "permission": "ai.read",
+          "audited": true
+        },
+        {
+          "name": "ai.execution_bundle.list",
+          "route": "GET /api/brant/v1/ai/bundles",
+          "permission": "ai.read",
+          "audited": true
         }
       ],
       "note": "S4 登记（V1.9，E2 按已合并的代码补录）：AI 能力层不是限界上下文（Cargo 标准、ADR-BR-IMP-003 的 D-6 决定使用独立 schema brant_ai），在此登记它的读取路由，使读取目录与 OpenAPI 候选一致。它不是任何关系的上游：没有以 AI 为上游的 relationships，不发布集成事件（A5-D11），上下文也不依赖它的 api，因此允许清单不变。 S7-04 补录（2026-12-01）：运行器在运行行业执行包（q01.agent.apparel）的任务之前，经 brant_ext.guard_plugin_active_v1 以自己的短事务读取公司的插件激活（见 EXT 的说明）；以代理身份读取任务目标询价（INQ 的已审计读取 rfq.get，每轮一次）以核对执行包的档案与询价的 document_profile，并为行业上下文读取成本 BOM（CST 的已审计读取 cost_bom.get）。这些是 AI 层对上下文 api 的读取，分层规则允许，不是 Context Map 的关系。"
@@ -5042,6 +5057,12 @@
         {
           "name": "auth.account.list",
           "route": "GET /api/brant/v1/auth/accounts",
+          "permission": "auth.read",
+          "audited": true
+        },
+        {
+          "name": "auth.account.get",
+          "route": "GET /api/brant/v1/auth/accounts/{id}",
           "permission": "auth.read",
           "audited": true
         },

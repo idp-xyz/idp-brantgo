@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/ai"
 	"go.idp.xyz/idp-brant/internal/ai/approvalgrant"
 	"go.idp.xyz/idp-brant/internal/ai/codes"
@@ -217,6 +218,7 @@ func TestTRDAcceptsAnAgentsCallOnlyWithTheProofOfItsGrant(t *testing.T) {
 type grantedAI struct {
 	q      *trdWorld
 	layer  *ai.Layer
+	db     *bentopg.DB
 	clerk  context.Context
 	grants map[string]string // idempotency key → grant ID
 }
@@ -224,18 +226,20 @@ type grantedAI struct {
 func newGrantedAI(q *trdWorld) *grantedAI {
 	q.t.Helper()
 	clerk := q.provision(grantOf(q, "clerk.grants", kernel.ActorHuman, "company", templatePermissions(q.t, "sales_clerk")...))
-	layer, _ := aiLayer(q.t, q.c)
-	return &grantedAI{q: q, layer: layer, clerk: clerk, grants: map[string]string{}}
+	layer, db := aiLayer(q.t, q.c)
+	return &grantedAI{q: q, layer: layer, db: db, clerk: clerk, grants: map[string]string{}}
 }
 
-// decode delegates both commands to the agent of ctx on its first call and decodes cmd, an api
-// command with its idempotency key, as the agent's tool call; it returns the key apart.
+// decode makes a task for the agent of ctx on its first call and delegates both commands to it, and
+// decodes cmd, an api command with its idempotency key, as the agent's tool call; it returns the key
+// apart.
 func (g *grantedAI) decode(agent context.Context, cmd any) (gateway.Call, gateway.Binding, string) {
 	g.q.t.Helper()
 	p, err := identity.FromContext(agent)
 	g.q.must(err)
 	b := gateway.Binding{TaskID: "task." + p.Actor.ID, DelegationID: "del." + p.Actor.ID}
 	if _, err = g.layer.GetDelegation(g.clerk, b.DelegationID); code(err) == kernel.CodeNotFound {
+		agentTask(g.q.t, g.q.c, g.clerk, b.TaskID, p.Actor.ID)
 		_, err = g.layer.GrantDelegation(g.clerk, policy.GrantDelegation{IdempotencyKey: g.q.key(), DelegationID: b.DelegationID,
 			AgentID: p.Actor.ID, TaskID: b.TaskID, Capabilities: []string{trdapi.CommandPrepareOrder, trdapi.CommandRequestOrderReview},
 			Autonomy: "submit", ExpiresAt: time.Now().Add(24 * time.Hour)})
@@ -270,6 +274,7 @@ func (g *grantedAI) admit(agent context.Context, cmd any) gateway.Admitted {
 	grant, ok := g.grants[key]
 	if !ok {
 		grant = "grant." + key
+		propose(g.q.t, g.db, agent, c)
 		_, err := g.layer.IssueApprovalGrant(g.clerk, approvalgrant.IssueGrant{IdempotencyKey: g.q.key(), GrantID: grant,
 			DelegationID: b.DelegationID, Command: c.Capability.Command, RequestHash: c.RequestHash, ObjectID: c.Object.ID,
 			ObjectVersion: c.Object.Version, ExpiresAt: time.Now().Add(time.Hour)})

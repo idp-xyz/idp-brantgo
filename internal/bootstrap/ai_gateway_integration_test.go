@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,12 +16,15 @@ import (
 	"go.idp.xyz/idp-brant/internal/ai/approvalgrant"
 	"go.idp.xyz/idp-brant/internal/ai/capability"
 	"go.idp.xyz/idp-brant/internal/ai/codes"
+	"go.idp.xyz/idp-brant/internal/ai/execution"
 	"go.idp.xyz/idp-brant/internal/ai/gateway"
 	"go.idp.xyz/idp-brant/internal/ai/policy"
+	"go.idp.xyz/idp-brant/internal/ai/proposal"
 	"go.idp.xyz/idp-brant/internal/bootstrap"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
 	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
+	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
 	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -45,11 +49,36 @@ func aiLayer(t *testing.T, c *bootstrap.Contexts) (*ai.Layer, *bentopg.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	layer, err := ai.New(db, reg)
+	layer, err := ai.New(db, reg, ai.WithTasks(c.TSK, execution.Requests{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return layer, db
+}
+
+// agentTask creates a task of agentID as by: what a delegation is granted for.
+func agentTask(t *testing.T, c *bootstrap.Contexts, by context.Context, id, agentID string) {
+	t.Helper()
+	if _, err := c.TSK.CreateTask(by, tskapi.CreateTask{IdempotencyKey: "create." + id, TaskID: id, GoalCode: tskapi.GoalQuoteReady,
+		ControlMode: tskapi.ModeAI, AgentID: agentID, Target: tskapi.Target{CustomerID: "customer.1"}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// propose stores call c as the request a person is asked to approve, as the agent's runner does before
+// the task waits.
+func propose(t *testing.T, db *bentopg.DB, agent context.Context, c gateway.Call) {
+	t.Helper()
+	args, err := c.Capability.Arguments(c.Command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = (proposal.Store{DB: db, Clock: skewClock(0)}).Propose(agent, proposal.New{
+		ProposalID: execution.ProposalID(c.Delegation.TaskID, c.Capability.Command, c.RequestHash, c.Object.Version),
+		TaskID:     c.Delegation.TaskID, Delegation: c.Delegation, Command: c.Capability.Command, RequestHash: c.RequestHash,
+		ObjectType: c.Object.Type, ObjectID: c.Object.ID, ObjectVersion: c.Object.Version, Arguments: args}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func templatePermissions(t *testing.T, code string) []string {
@@ -58,7 +87,7 @@ func templatePermissions(t *testing.T, code string) []string {
 	if !ok {
 		t.Fatalf("no role template %s", code)
 	}
-	return tpl.Permissions
+	return slices.Clone(tpl.Permissions)
 }
 
 // storedHash reads the request hash the target ledger recorded for command and key.
@@ -110,6 +139,7 @@ func TestAIGatewayScriptedAgentDrafts(t *testing.T) {
 	agentRef := kernel.ActorRef{Kind: kernel.ActorAI, ID: "agent.q01"}
 	agent := w.provision(bootstrap.Grant{Scope: scope, Actor: agentRef, Permissions: templatePermissions(t, "ai_q01_agent")})
 	layer, db := aiLayer(t, w.c)
+	agentTask(t, w.c, clerk, "task.q01", agentRef.ID)
 	if _, err := layer.GrantDelegation(clerk, policy.GrantDelegation{IdempotencyKey: w.key(), DelegationID: "del.q01", AgentID: agentRef.ID,
 		TaskID: "task.q01", Capabilities: []string{evdapi.CommandRegisterSource, inqapi.CommandSaveRfq}, Autonomy: "draft",
 		ExpiresAt: time.Now().Add(24 * time.Hour)}); err != nil {
@@ -117,7 +147,7 @@ func TestAIGatewayScriptedAgentDrafts(t *testing.T) {
 	}
 	d, err := layer.GetDelegation(agent, "del.q01")
 	w.must(err)
-	tools, err := layer.Gateway.Tools(agent, d)
+	tools, err := layer.Gateway.Tools(agent, d.Delegation)
 	if err != nil || len(tools) != 2 || tools[0].Name != inqapi.CommandSaveRfq || tools[1].Name != evdapi.CommandRegisterSource {
 		t.Fatalf("tools %+v, %v", tools, err)
 	}
@@ -213,6 +243,7 @@ func TestAIGatewayOrderPrepareNeedsAGrant(t *testing.T) {
 	agentRef := kernel.ActorRef{Kind: kernel.ActorAI, ID: "agent.q01"}
 	agent := q.provision(grantOf(q, agentRef.ID, kernel.ActorAI, "company", templatePermissions(t, "ai_q01_agent")...))
 	layer, db := aiLayer(t, q.c)
+	agentTask(t, q.c, clerk, "task.q01", agentRef.ID)
 	_, err := layer.GrantDelegation(clerk, policy.GrantDelegation{IdempotencyKey: q.key(), DelegationID: "del.q01", AgentID: agentRef.ID,
 		TaskID: "task.q01", Capabilities: []string{trdapi.CommandPrepareOrder, trdapi.CommandRequestOrderReview, trdapi.CommandUpdateMetadata},
 		Autonomy: "submit", ExpiresAt: time.Now().Add(24 * time.Hour)})
@@ -229,7 +260,7 @@ func TestAIGatewayOrderPrepareNeedsAGrant(t *testing.T) {
 	b := gateway.Binding{TaskID: "task.q01", DelegationID: "del.q01"}
 	d, err := layer.GetDelegation(agent, "del.q01")
 	q.must(err)
-	tools, err := layer.Gateway.Tools(agent, d)
+	tools, err := layer.Gateway.Tools(agent, d.Delegation)
 	q.must(err)
 	resp := turn(t, agent, m, tools, "prepare the order")
 	c, err := layer.Gateway.Decode(agent, b, resp.Message.ToolCalls[0])
@@ -241,6 +272,7 @@ func TestAIGatewayOrderPrepareNeedsAGrant(t *testing.T) {
 	q.want(err, codes.GrantInvalid) // the task waits for approval
 
 	// The clerk approves exactly the proposed call.
+	propose(t, db, agent, c)
 	_, err = layer.IssueApprovalGrant(clerk, approvalgrant.IssueGrant{IdempotencyKey: q.key(), GrantID: "grant.prepare",
 		DelegationID: "del.q01", Command: c.Capability.Command, RequestHash: c.RequestHash, ObjectID: c.Object.ID,
 		ObjectVersion: c.Object.Version, ExpiresAt: time.Now().Add(time.Hour)})

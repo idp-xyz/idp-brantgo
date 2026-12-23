@@ -1,6 +1,7 @@
 package application
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -60,7 +61,9 @@ func TestCodesAreTheCatalogs(t *testing.T) {
 // rules are exactly the tactical model's humanOnlyCommands of TSK (X-INV-002); no command of a task's
 // lifecycle admits an AI actor (AI-INV-004), while ActionExecution's two admit a task step's
 // executor, human or AI (role templates: ai_q01_agent holds them), and no system actor; every TSK
-// command of the Context Map has a rule, and none other.
+// command of the Context Map has a rule, and none other. task.raise_budget alone asks its rule for
+// tsk.read: it is for the task's owner too, who may not hold its permission. No role template holds a
+// command only a system actor may send.
 func TestRulesFollowTheDesign(t *testing.T) {
 	var tactical struct {
 		HumanOnly []string `json:"humanOnlyCommands"`
@@ -94,7 +97,7 @@ func TestRulesFollowTheDesign(t *testing.T) {
 			continue
 		}
 		commands = append(commands, r.Command)
-		if r.Permission != r.Command {
+		if want := map[string]string{api.CommandRaiseBudget: api.PermissionRead}[r.Command]; r.Permission != cmp.Or(want, r.Command) {
 			t.Errorf("%s needs %s", r.Command, r.Permission)
 		}
 		if strings.HasPrefix(r.Command, "action.") {
@@ -108,10 +111,17 @@ func TestRulesFollowTheDesign(t *testing.T) {
 		if humanOnly != slices.Contains(tactical.HumanOnly, r.Command) {
 			t.Errorf("%s human only %v, humanOnlyCommands %v", r.Command, humanOnly, !humanOnly)
 		}
+		if slices.Equal(r.ActorKinds, []kernel.ActorKind{kernel.ActorSystem}) {
+			for _, tpl := range authorization.Templates() {
+				if slices.Contains(tpl.Permissions, r.Command) {
+					t.Errorf("template %s holds %s, which only a system actor may send", tpl.Code, r.Command)
+				}
+			}
+		}
 	}
 	slices.Sort(commands)
 	slices.Sort(designed)
-	if !slices.Equal(commands, designed) || len(commands) != 17 {
+	if !slices.Equal(commands, designed) || len(commands) != 18 {
 		t.Fatalf("rules %v, Context Map %v", commands, designed)
 	}
 	for _, c := range []string{"task.transition", "task.set_state", "task.complete", "action.record_outcome", "action.commit"} {
@@ -134,7 +144,7 @@ func TestNoCommandCarriesStateScopeOrControl(t *testing.T) {
 		"Company", "CompanyID", "Actor", "ActorID", "ActorKind", "Initiator", "To", "Target State"}
 	cmds := []api.Command{api.CreateTask{}, api.ScopeTask{}, api.WaitTask{}, api.VerifyTask{}, api.VerifyGoal{}, api.PauseTask{},
 		api.ResumeTask{}, api.TakeControl{}, api.Handoff{}, api.CancelTask{}, api.FinishStop{}, api.CloseUnfulfilled{}, api.FailTask{},
-		api.BindObject{}, api.ReleaseObject{}}
+		api.BindObject{}, api.ReleaseObject{}, api.RaiseBudget{}}
 	var walk func(reflect.Type, string)
 	walk = func(rt reflect.Type, path string) {
 		for rt.Kind() == reflect.Pointer || rt.Kind() == reflect.Slice {
@@ -158,7 +168,7 @@ func TestNoCommandCarriesStateScopeOrControl(t *testing.T) {
 			t.Errorf("%s has no command name", rt.Name())
 		}
 	}
-	if len(cmds) != len(task.Commands()) {
+	if len(cmds) != len(task.Commands())+1 { // task.raise_budget labels no transition
 		t.Fatalf("%d command structs for %d commands", len(cmds), len(task.Commands()))
 	}
 }
@@ -245,14 +255,24 @@ func TestSourceKindsAreOneList(t *testing.T) {
 	}
 }
 
-// The database's own guard (brant_tsk.guard_task, migration 000001) allows exactly the moves of
-// SM-TSK-TASK: its list of state pairs is the set of (from, to) pairs of the transition table.
+// The database's own guard (brant_tsk.guard_task, as the last migration that defines it leaves it)
+// allows exactly the moves of SM-TSK-TASK: its list of state pairs is the set of (from, to) pairs of
+// the transition table. A raise of the budget, which is no transition, it takes apart from the list.
 func TestDatabaseGuardMovesAreSMTSKTASK(t *testing.T) {
-	raw, err := os.ReadFile(root("migrations", "tsk", "000001_tsk_tasks.sql"))
+	files, err := filepath.Glob(root("migrations", "tsk", "*.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sql := string(raw)
+	var sql string
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "FUNCTION brant_tsk.guard_task()") {
+			sql = string(raw)
+		}
+	}
 	start := strings.Index(sql, "v_moves text[] := ARRAY[")
 	end := strings.Index(sql[start:], "];")
 	if start < 0 || end < 0 {

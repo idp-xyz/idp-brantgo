@@ -116,6 +116,7 @@ type AccountNames interface {
 // the platform's own audit trail (accounts.Directory).
 type Accounts interface {
 	Accounts(ctx context.Context, q accounts.Query) (accounts.Page, error)
+	Account(ctx context.Context, id string) (accounts.Account, error)
 	Roles(ctx context.Context) (accounts.Roles, error)
 	AuditPage(ctx context.Context, q kernel.AuditQuery) (kernel.AuditPage, error)
 }
@@ -291,6 +292,7 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle("POST /api/brant/v1/{bc}/commands/{command}", s.authenticated(s.command))
 	mux.Handle("POST /api/brant/v1/{bc}/commands/{command}/reconcile", s.authenticated(s.reconcile))
 	mux.Handle("GET "+auditPath, s.authenticated(s.audit))
+	mux.Handle("GET "+companyAuditPath, s.authenticated(s.companyAudit))
 	if cfg.Own != nil {
 		mux.Handle("GET "+ownPermissions, s.authenticated(s.permissions))
 	}
@@ -298,7 +300,7 @@ func New(cfg Config) (http.Handler, error) {
 		mux.Handle("GET "+accountNames, s.authenticated(s.names))
 	}
 	if cfg.Replayer != nil {
-		mux.Handle("POST /api/brant/v1/msg/dead_letters/{source}/{event_id}/replay", s.authenticated(s.replay))
+		mux.Handle("POST "+replayPath, s.authenticated(s.replay))
 	}
 	mux.Handle("GET /api/brant/v1/evd/sources/{id}", s.authenticated(read(s, cfg.EVD.GetSource, sourceView)))
 	mux.Handle("GET /api/brant/v1/evd/files/{id}", s.authenticated(read(s, cfg.EVD.GetFile, okView[evdapi.FileView])))
@@ -584,48 +586,6 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = enc.Encode(v) // the status is sent; a broken connection is the client's to retry
 }
 
-// auditPath is the read of a context's audit trail.
-const auditPath = "/api/brant/v1/{bc}/audit"
-
-// audit answers GET /api/brant/v1/<bc>/audit: a page of the trail, most recently recorded first. Reading it is not an
-// entry of it, so a client that pages meets no entry of its own.
-func (s *server) audit(w http.ResponseWriter, r *http.Request) {
-	trail := s.trailOf(r.PathValue("bc"))
-	if trail == nil {
-		s.reject(w, r, kernel.Reject(kernel.CodeNotFound, "/", ""))
-		return
-	}
-	p, limit, err := listRoutes[auditPath].params(r)
-	var page kernel.AuditPage
-	if err == nil {
-		page, err = trail(r.Context(), kernel.AuditQuery{ActorID: p["actor_id"], ObjectID: p["object_id"], Command: p["command"],
-			Outcome: p["outcome"], CorrelationID: p["correlation_id"], From: p["from"], Until: p["until"], After: p["after"], Limit: limit})
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	out := auditPage{Entries: make([]auditView, len(page.Entries)), Next: page.Next, OK: true}
-	for i, e := range page.Entries {
-		out.Entries[i] = auditView{Seq: e.Seq, Actor: actorView{string(e.Actor.Kind), e.Actor.ID}, Command: e.Command, ObjectID: e.ObjectID,
-			Outcome: e.Outcome, Code: e.Code, CorrelationID: e.CorrelationID, RecordedAt: timestamp(e.RecordedAt), Reason: e.Reason,
-			AuthorityEpoch: e.AuthorityEpoch}
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-// trailOf returns the audit trail of bc: a context's, or auth, the trail of the platform's own reads; nil
-// when this process serves neither.
-func (s *server) trailOf(bc string) func(context.Context, kernel.AuditQuery) (kernel.AuditPage, error) {
-	if set, ok := s.contexts[bc]; ok {
-		return set.audit
-	}
-	if bc == "auth" && s.cfg.Accounts != nil {
-		return s.cfg.Accounts.AuditPage
-	}
-	return nil
-}
-
 // read answers GET of one object through an audited query.
 func read[V any, O any](s *server, get func(context.Context, string) (V, error), view func(V) O) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -690,6 +650,20 @@ func (s *server) names(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, okView(accountNamesView{Names: names}))
 }
 
+// replayPath is the replay of a dead letter.
+const replayPath = "/api/brant/v1/msg/dead_letters/{source}/{event_id}/replay"
+
+// replayView is its answer: the letter, when it went out again, the authority epoch the caller was authorized at and how
+// many replays of the letter there were, this one included.
+type replayView struct {
+	Attempts       uint32 `json:"attempts"`
+	AuthorityEpoch int64  `json:"authority_epoch"`
+	EventID        string `json:"event_id"`
+	OK             bool   `json:"ok"`
+	ReplayedAt     string `json:"replayed_at"`
+	Source         string `json:"source"`
+}
+
 // replay answers POST /api/brant/v1/msg/dead_letters/<source>/<event_id>/replay. An AI actor is
 // refused before the replayer runs; this route does not audit its transport refusals. The letter
 // goes out again with its original event ID, so consumers deduplicate it.
@@ -700,8 +674,8 @@ func (s *server) replay(w http.ResponseWriter, r *http.Request) {
 	res, err := s.cfg.Replayer.Replay(r.Context(), r.PathValue("source"), r.PathValue("event_id"))
 	switch {
 	case err == nil:
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "source": res.Source, "event_id": string(res.EventID),
-			"replayed_at": timestamp(res.ReplayedAt), "authority_epoch": res.AuthorityEpoch, "attempts": res.Attempts})
+		writeJSON(w, http.StatusOK, replayView{Attempts: res.Attempts, AuthorityEpoch: res.AuthorityEpoch, EventID: string(res.EventID), OK: true,
+			ReplayedAt: timestamp(res.ReplayedAt), Source: res.Source})
 	case errors.Is(err, authorization.ErrForbidden), errors.Is(err, authorization.ErrActorKindDenied),
 		errors.Is(err, authorization.ErrUnknownCommand), errors.Is(err, authorization.ErrScopeMismatch):
 		s.reject(w, r, kernel.Reject(kernel.CodePermissionDenied, "/", ""))

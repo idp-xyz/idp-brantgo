@@ -15,27 +15,6 @@ type actorView struct {
 	ID   string `json:"id"`
 }
 
-type auditView struct {
-	Seq            int64     `json:"seq"`
-	Actor          actorView `json:"actor"`
-	Command        string    `json:"command"`
-	ObjectID       string    `json:"object_id,omitempty"`
-	Outcome        string    `json:"outcome" enum:"succeeded,replayed,rejected,read"`
-	Code           string    `json:"code,omitempty"`
-	CorrelationID  string    `json:"correlation_id"`
-	RecordedAt     string    `json:"recorded_at"`
-	Reason         string    `json:"reason,omitempty"`
-	AuthorityEpoch int64     `json:"authority_epoch,omitempty"`
-}
-
-// auditPage is a page of a context's audit trail as its read shows it, members in alphabetical order; entries is empty,
-// not absent, when nothing matches.
-type auditPage struct {
-	Entries []auditView `json:"entries"`
-	Next    string      `json:"next,omitempty"`
-	OK      bool        `json:"ok"`
-}
-
 type importView struct {
 	ImportID   string    `json:"import_id"`
 	Actor      actorView `json:"actor"`

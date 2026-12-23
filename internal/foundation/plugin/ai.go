@@ -218,14 +218,16 @@ type ContextStyle struct {
 	SpecRevision    int64
 }
 
-// ContextSample is a sample approval the platform read for a SKU, as the agent. ApprovedAt is when
-// it was approved (zero when the read does not say): an approval given at or before a substitution
-// with sample impact of the cost BOM does not count (design 4.3), and a zero instant is never
-// taken as "after".
+// ContextSample is a sample approval the platform read for a SKU, as the agent: its Revision and the
+// specification revision that binds, of the approved revision while one is approved, else of the
+// latest. ApprovedAt is when it was approved (zero when the read does not say): an approval given at or
+// before a substitution with sample impact of the cost BOM does not count (design 4.3), and a zero
+// instant is never taken as "after".
 type ContextSample struct {
 	ApprovalID   string
 	Stage        string
 	Status       string // approved, draft, superseded or revoked
+	Revision     int64
 	SpecRevision int64
 	ApprovedAt   time.Time
 }

@@ -75,12 +75,7 @@ func view(t *task.Task, history []task.Change) api.TaskView {
 	if s := t.Source; s != nil {
 		v.Source = &api.SourceRef{Kind: s.Kind, ID: s.ID}
 	}
-	if b := t.Budget; b != nil {
-		v.Budget = &api.Budget{MaxModelCalls: b.MaxModelCalls, MaxRetries: b.MaxRetries}
-		if m := b.MaxCost; m != nil {
-			v.Budget.MaxCost = &api.CostCap{Currency: m.Currency().Code(), MinorUnits: m.Currency().MinorUnits(), Amount: m.Amount()}
-		}
-	}
+	v.Budget = budgetView(t.Budget)
 	if b := t.Bundle; b != nil {
 		v.ExecutionBundle = &api.BundleRef{BundleID: b.ID, SHA256: b.SHA256}
 	}
@@ -106,11 +101,22 @@ func view(t *task.Task, history []task.Change) api.TaskView {
 	for _, h := range history {
 		tv := api.TransitionView{Seq: h.Version, Command: string(h.Command), From: string(h.From), To: string(h.To),
 			ControlMode: string(h.Mode), ControlEpoch: h.ControlEpoch, ControlChange: h.ControlChange, TaskVersion: h.Version, Actor: h.By,
-			AuthorityEpoch: h.Epoch, At: h.At, Reason: h.Reason}
+			AuthorityEpoch: h.Epoch, At: h.At, Reason: h.Reason, Budget: budgetView(h.Budget)}
 		if a := h.Arrival; a != nil {
 			tv.Arrival = &api.ObjectRef{Kind: a.Kind, ID: a.ID, Version: a.Version}
 		}
 		v.History = append(v.History, tv)
+	}
+	return v
+}
+
+func budgetView(b *task.Budget) *api.Budget {
+	if b == nil {
+		return nil
+	}
+	v := &api.Budget{MaxModelCalls: b.MaxModelCalls, MaxRetries: b.MaxRetries}
+	if m := b.MaxCost; m != nil {
+		v.MaxCost = &api.CostCap{Currency: m.Currency().Code(), MinorUnits: m.Currency().MinorUnits(), Amount: m.Amount()}
 	}
 	return v
 }
@@ -143,7 +149,7 @@ func (s Service) ListTasks(ctx context.Context, q api.TaskQuery) (api.TaskPage, 
 		for _, r := range rows {
 			t := api.TaskSummary{TaskID: r.ID, GoalCode: r.GoalCode, Lifecycle: r.Lifecycle, ControlMode: r.ControlMode, TaskVersion: r.TaskVersion,
 				OwnerID: r.Owner, AgentID: r.Agent, TargetRfqID: r.TargetRfq, TargetQuoteID: r.TargetQuote, BoundQuoteID: r.BoundQuote,
-				WaitKind: r.WaitKind, UpdatedAt: r.UpdatedAt}
+				WaitKind: r.WaitKind, Budget: budgetView(r.Budget), UpdatedAt: r.UpdatedAt}
 			if r.Deadline != nil {
 				t.Deadline = *r.Deadline
 			}
@@ -155,4 +161,19 @@ func (s Service) ListTasks(ctx context.Context, q api.TaskQuery) (api.TaskPage, 
 		return api.TaskPage{}, err
 	}
 	return out, nil
+}
+
+// TasksForClerk returns a page of the tasks that wait for the system and that the caller sees
+// (api.ClerkQueries), under tsk.read and not audited.
+func (s Service) TasksForClerk(ctx context.Context, q api.ClerkQuery) ([]api.ClerkTask, error) {
+	if err := q.Validate(); err != nil {
+		return nil, err
+	}
+	var out []api.ClerkTask
+	err := s.Ledger.Lookup(ctx, api.CommandListTasks, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+		var err error
+		out, err = postgres.TasksForClerk(ctx, exec, scope(ctx), string(d.DataScope), d.Actor.ID, d.Team, q.AgentIdleSince, q.After, kernel.ListSize(q.Limit))
+		return err
+	})
+	return out, err
 }

@@ -333,5 +333,5 @@ func (h *evaluateCommand) Apply(ctx context.Context, exec bentopg.Executor, d au
 // Evaluate evaluates an order revision (trade_compliance.evaluate).
 func (s Service) Evaluate(ctx context.Context, cmd api.Evaluate) (api.CheckReceipt, error) {
 	h := &evaluateCommand{s: s, cmd: cmd}
-	return s.run(ctx, action.Command{Name: api.CommandEvaluate, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.OrderID}, cmd, cmd.Validate(), h)
+	return s.run(ctx, action.Command{Name: api.CommandEvaluate, IdempotencyKey: cmd.IdempotencyKey}, cmd, cmd.Validate(), h)
 }

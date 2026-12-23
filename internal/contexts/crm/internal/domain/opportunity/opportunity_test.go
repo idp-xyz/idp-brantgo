@@ -22,13 +22,13 @@ func TestOpportunityStageMachine(t *testing.T) {
 		{StageNegotiation, StageProposal, true},
 		{StageWon, StageNegotiation, true},
 	} {
-		prev, err := o.Advance(step.to)
+		prev, err := o.Advance(step.to, "")
 		if err != nil || prev != step.previous || o.Stage != step.to || o.Active() != step.active {
 			t.Fatalf("advance to %s: prev %s err %v opp %+v", step.to, prev, err, o)
 		}
 	}
-	if _, err := o.Advance(StageLost); code(err) != kernel.CodeInvalidState {
-		t.Fatalf("won → lost: %v", err)
+	if _, err := o.Advance(StageLost, "too late"); code(err) != kernel.CodeInvalidState || o.CloseReason != "" {
+		t.Fatalf("won → lost: %v %+v", err, o)
 	}
 	won := o.RowVersion
 	if err := o.Record(FollowUp{ID: "fu.1", Summary: "asked for the size run", RecordedAt: time.Unix(1, 0).UTC()}); err != nil {
@@ -42,27 +42,27 @@ func TestOpportunityStageMachine(t *testing.T) {
 	}
 }
 
-// The side exits: abandoned from each open stage, lost from proposal and negotiation.
+// The side exits: abandoned from each open stage, lost from proposal and negotiation, each with the reason it was given.
 func TestOpportunityExits(t *testing.T) {
 	for _, from := range []string{StageQualified, StageProposal, StageNegotiation} {
 		o := New("opp.1", "t", "", "", "", 0, "sales.1", "")
 		o.Stage = from
-		if _, err := o.Advance(StageAbandoned); err != nil || o.Active() {
+		if _, err := o.Advance(StageAbandoned, "no budget this season"); err != nil || o.Active() || o.CloseReason != "no budget this season" {
 			t.Fatalf("%s → abandoned: %v %+v", from, err, o)
 		}
 	}
 	for _, from := range []string{StageProposal, StageNegotiation} {
 		o := New("opp.1", "t", "", "", "", 0, "sales.1", "")
 		o.Stage = from
-		if _, err := o.Advance(StageLost); err != nil || o.Active() {
+		if _, err := o.Advance(StageLost, ""); err != nil || o.Active() || o.CloseReason != "" {
 			t.Fatalf("%s → lost: %v %+v", from, err, o)
 		}
 	}
 	o := New("opp.1", "t", "", "", "", 0, "sales.1", "")
-	if _, err := o.Advance(StageLost); code(err) != kernel.CodeInvalidState {
+	if _, err := o.Advance(StageLost, ""); code(err) != kernel.CodeInvalidState {
 		t.Fatalf("qualified → lost: %v", err)
 	}
-	if _, err := o.Advance(StageWon); code(err) != kernel.CodeInvalidState {
+	if _, err := o.Advance(StageWon, ""); code(err) != kernel.CodeInvalidState {
 		t.Fatalf("qualified → won: %v", err)
 	}
 }

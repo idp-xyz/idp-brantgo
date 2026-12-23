@@ -21,6 +21,7 @@ func TestOnlyTheChannelOfICOWorksInTwoCompanies(t *testing.T) {
 		"WithPrincipal(": {
 			"internal/transport/httpapi/server.go":                       "the scope of the request's token",
 			"internal/transport/mailworker/mailworker.go":                "the scope the worker was started for",
+			"internal/transport/taskclerk/taskclerk.go":                  "the scope of the pass, for the tasks of that company",
 			"internal/ai/execution/runner.go":                            "the scope of the run",
 			"internal/foundation/messaging/inbox.go":                     "the scope of the event",
 			"internal/bootstrap/counter.go":                              "the scope the administrator's command names",

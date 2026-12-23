@@ -60,6 +60,9 @@ const (
 	CmdFail             Command = "task.fail"
 	CmdBindObject       Command = "task.bind_object"
 	CmdRelease          Command = "task.release"
+
+	// CmdRaiseBudget labels no transition: it leaves the lifecycle as it is (Task.RaiseBudget).
+	CmdRaiseBudget Command = "task.raise_budget"
 )
 
 // Transition is one row of SM-TSK-TASK: Command moves a task from From to To when its actor is of

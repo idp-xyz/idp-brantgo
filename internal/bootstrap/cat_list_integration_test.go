@@ -181,14 +181,20 @@ func TestStyleAndSampleListsShowWhatTheReadByIDShows(t *testing.T) {
 	if sp.Next == "" || sr.Next != "" || len(sr.SampleApprovals) != 1 {
 		t.Fatalf("sample approval pages %+v then %+v", sp, sr)
 	}
+	// The specification revision an approval binds and its instant are stated while it is approved, as
+	// SampleGuard v1 answers them.
+	guarded := w.sampleGuard("company.A", catapi.SampleRef{SkuID: apparelSKU, SpecRevision: 1, Stage: catapi.StagePPSample})
 	if a := sr.SampleApprovals[0]; a.SampleApprovalID != "sample.pp" || a.SkuID != apparelSKU || a.SampleStage != catapi.StagePPSample || a.Status != "approved" ||
-		a.RootVersion != 2 || a.LastRevision != 1 || a.CurrentRevision != 1 || a.SpecRevision != 1 || a.OwnerActorID != "editor" || a.UpdatedAt.IsZero() {
-		t.Fatalf("the approved sample %+v", a)
+		a.RootVersion != 2 || a.LastRevision != 1 || a.CurrentRevision != 1 || a.SpecRevision != 1 || a.OwnerActorID != "editor" || a.UpdatedAt.IsZero() ||
+		a.ApprovedSpecRevision != guarded.ApprovedSpec || a.ApprovedAt.IsZero() || !a.ApprovedAt.Equal(guarded.ApprovedAt) {
+		t.Fatalf("the approved sample %+v, SampleGuard %+v", a, guarded)
 	}
-	if a := sp.SampleApprovals[0]; a.SampleApprovalID != "sample.proto" || a.Status != "revoked" || a.SkuID != "sku.jacket" || a.SampleStage != catapi.StageProto {
+	if a := sp.SampleApprovals[0]; a.SampleApprovalID != "sample.proto" || a.Status != "revoked" || a.SkuID != "sku.jacket" || a.SampleStage != catapi.StageProto ||
+		a.CurrentRevision != 1 || a.ApprovedSpecRevision != 0 || !a.ApprovedAt.IsZero() {
 		t.Fatalf("the revoked sample %+v", a)
 	}
-	if a := sp.SampleApprovals[1]; a.SampleApprovalID != "sample.fit" || a.Status != "draft" || a.CurrentRevision != 0 || a.OwnerActorID != "cat.eve" {
+	if a := sp.SampleApprovals[1]; a.SampleApprovalID != "sample.fit" || a.Status != "draft" || a.CurrentRevision != 0 || a.OwnerActorID != "cat.eve" ||
+		a.SpecRevision != 1 || a.ApprovedSpecRevision != 0 || !a.ApprovedAt.IsZero() {
 		t.Fatalf("the draft sample %+v", a)
 	}
 

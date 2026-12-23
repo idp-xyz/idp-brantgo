@@ -6,12 +6,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-brant/internal/ai/approvalgrant"
+	"go.idp.xyz/idp-brant/internal/ai/capability"
+	"go.idp.xyz/idp-brant/internal/ai/codes"
+	"go.idp.xyz/idp-brant/internal/ai/gateway"
 	"go.idp.xyz/idp-brant/internal/ai/policy"
 	"go.idp.xyz/idp-brant/internal/ai/proposal"
 	"go.idp.xyz/idp-brant/internal/foundation/authorization"
@@ -40,7 +47,7 @@ func (f *fixture) delegation(id string) policy.Delegation {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return d
+	return d.Delegation
 }
 
 // A proposal is made once, kept as it was proposed, claimed by one runner at a time, settled once,
@@ -339,5 +346,204 @@ func TestProposalReadIsScopedAndAudited(t *testing.T) {
 	var n int
 	if err := pgtest.AppPool(t).QueryRow(context.Background(), `SELECT count(*) FROM brant_ai.proposal`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("a connection with no scope sees %d rows, %v", n, err)
+	}
+}
+
+// proposeCall stores the request of call c under delegation d as proposal id.
+func (f *fixture) proposeCall(d policy.Delegation, id string, c gateway.Call) proposal.Proposal {
+	f.t.Helper()
+	args, err := c.Capability.Arguments(c.Command)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	p, made, err := f.proposalStore().Propose(f.as(agent), proposal.New{ProposalID: id, TaskID: d.TaskID, Delegation: d, Command: c.Capability.Command,
+		RequestHash: c.RequestHash, ObjectType: c.Object.Type, ObjectID: c.Object.ID, ObjectVersion: c.Object.Version, Arguments: args})
+	if err != nil || !made {
+		f.t.Fatalf("propose %s: made %v, %v", id, made, err)
+	}
+	return p
+}
+
+// AI-INV-005: a person says no to what an agent proposed (ai.proposal.decline). It takes what issuing the
+// grant takes — a person with that permission who sees the delegation's initiator and could send the
+// request themselves —, a reason, and a request that still waits: a grant that can be used is revoked
+// first. It is final and says who, when and why; no grant is issued for the request any more, nothing
+// makes it pending again, and the gateway refuses it when the agent asks again. The same request on the
+// object's next version is another one.
+func TestDeclinedProposalIsFinal(t *testing.T) {
+	f := newFixture(t)
+	f.delegate("del.d1", agent.ID, "task.d1", "submit", cmdPrepare)
+	d := f.delegation("del.d1")
+	b := gateway.Binding{TaskID: "task.d1", DelegationID: "del.d1"}
+	c := f.prepare(b, prepareArgs)
+	p := f.proposeCall(d, "agp.1", c)
+	decline := func(actor kernel.ActorRef, change func(*approvalgrant.DeclineProposal)) (approvalgrant.Receipt, error) {
+		cmd := approvalgrant.DeclineProposal{IdempotencyKey: f.key(), ProposalID: "agp.1", ExpectedVersion: p.RowVersion, Reason: "the price is not agreed"}
+		if change != nil {
+			change(&cmd)
+		}
+		return f.layer.DeclineProposal(f.as(actor), cmd)
+	}
+	powerless := kernel.ActorRef{Kind: kernel.ActorHuman, ID: "powerless.1"}
+	f.authority(func(ctx context.Context, exec bentopg.Executor, g authorization.Grants) error {
+		if _, err := g.Put(ctx, exec, f.scope, powerless, []string{approvalgrant.CommandIssue, policy.PermissionRead}, start); err != nil {
+			return err
+		}
+		_, err := g.SetDataScope(ctx, exec, f.scope, powerless.ID, authorization.DataScopeCompany, "", start)
+		return err
+	})
+	for name, c := range map[string]struct {
+		actor  kernel.ActorRef
+		change func(*approvalgrant.DeclineProposal)
+		code   string
+		path   string
+	}{
+		"the agent itself":            {agent, nil, kernel.CodePermissionDenied, "/"},
+		"a system actor":              {system, nil, kernel.CodePermissionDenied, "/"},
+		"who may not issue the grant": {viewer, nil, kernel.CodePermissionDenied, "/"},
+		"who does not see it":         {clerk2, nil, kernel.CodeNotFound, "/args/proposal_id"},
+		"who could not send it":       {powerless, nil, kernel.CodePermissionDenied, "/args/proposal_id"},
+		"an unknown one":              {clerk, func(c *approvalgrant.DeclineProposal) { c.ProposalID = "agp.none" }, kernel.CodeNotFound, "/args/proposal_id"},
+		"at another version":          {clerk, func(c *approvalgrant.DeclineProposal) { c.ExpectedVersion = 7 }, kernel.CodeVersionConflict, "/args/expected_version"},
+		"without a reason":            {clerk, func(c *approvalgrant.DeclineProposal) { c.Reason = "" }, kernel.CodeSchemaInvalid, "/args/reason"},
+		"without a version":           {clerk, func(c *approvalgrant.DeclineProposal) { c.ExpectedVersion = 0 }, kernel.CodeSchemaInvalid, "/args/expected_version"},
+		"with an ID that is not one":  {clerk, func(c *approvalgrant.DeclineProposal) { c.ProposalID = "a b" }, kernel.CodeSchemaInvalid, "/args/proposal_id"},
+		"without a key":               {clerk, func(c *approvalgrant.DeclineProposal) { c.IdempotencyKey = "" }, kernel.CodeSchemaInvalid, "/idempotency_key"},
+	} {
+		if _, err := decline(c.actor, c.change); codeOf(err) != c.code || pathOf(err) != c.path {
+			t.Errorf("%s: %s at %s (%v), want %s at %s", name, codeOf(err), pathOf(err), err, c.code, c.path)
+		}
+	}
+
+	// Approved: the grant is taken back first; one that expired unused stands in nobody's way.
+	if err := f.issue(clerk, "grant.d1", c, "del.d1", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	_, err := decline(clerk, nil)
+	f.want(err, kernel.CodeInvalidState)
+	if _, err = f.layer.RevokeApprovalGrant(f.as(clerk), approvalgrant.RevokeGrant{IdempotencyKey: f.key(), GrantID: "grant.d1", ExpectedVersion: 1,
+		Reason: "not after all"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.issue(clerk, "grant.d2", c, "del.d1", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	f.clock.advance(time.Minute)
+
+	cmd := approvalgrant.DeclineProposal{IdempotencyKey: f.key(), ProposalID: "agp.1", ExpectedVersion: 1, Reason: "the price is not agreed"}
+	r, err := f.layer.DeclineProposal(f.as(approver), cmd)
+	if err != nil || r.ObjectID != "agp.1" || r.RowVersion != 2 || r.Status != proposal.StatusDeclined || r.Replayed {
+		t.Fatalf("declined %+v, %v", r, err)
+	}
+	if r, err = f.layer.DeclineProposal(f.as(approver), cmd); err != nil || !r.Replayed || r.RowVersion != 2 {
+		t.Fatalf("replayed %+v, %v", r, err)
+	}
+	if rec, err := f.layer.Reconcile(f.as(approver), cmd); err != nil || rec.State != kernel.ReconcileCommitted || rec.ObjectID != "agp.1" || rec.Receipt == nil {
+		t.Fatalf("reconciled %+v, %v", rec, err)
+	}
+	_, err = decline(clerk, nil)
+	f.want(err, kernel.CodeVersionConflict)
+	_, err = decline(clerk, func(c *approvalgrant.DeclineProposal) { c.ExpectedVersion = 2 })
+	f.want(err, kernel.CodeInvalidState)
+	want := func(status, by, reason string, settled time.Time) {
+		t.Helper()
+		if status != proposal.StatusDeclined || by != approver.ID || reason != cmd.Reason || !settled.Equal(start.Add(time.Minute)) {
+			t.Fatalf("reads %s by %s for %q at %s", status, by, reason, settled)
+		}
+	}
+	read, err := f.layer.GetProposal(f.as(clerk), "agp.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(read.Status, read.DeclinedByID, read.DeclineReason, read.SettledAt)
+	page, err := f.layer.ListProposals(f.as(agent), proposal.ListQuery{Status: proposal.StatusDeclined})
+	if err != nil || len(page.Proposals) != 1 {
+		t.Fatalf("listed %+v, %v", page, err)
+	}
+	want(page.Proposals[0].Status, page.Proposals[0].DeclinedByID, page.Proposals[0].DeclineReason, page.Proposals[0].SettledAt)
+	if got := f.outcomes(approvalgrant.CommandDecline); !slices.Contains(got, "succeeded ") || !slices.Contains(got, "rejected "+kernel.CodeInvalidState) {
+		t.Fatalf("audited %v", got)
+	}
+
+	// Final: no grant, no claim, no outcome, not proposed again, and refused at the gateway.
+	if err = f.issue(clerk, "grant.d3", c, "del.d1", time.Hour); codeOf(err) != kernel.CodeInvalidState || pathOf(err) != "/args/request_hash" {
+		t.Fatalf("a grant for a declined request: %v", err)
+	}
+	s, ctx := f.proposalStore(), f.as(agent)
+	if _, ok, err := s.Claim(ctx, "agp.1", "grant.d2"); err != nil || ok {
+		t.Fatalf("claimed %v, %v", ok, err)
+	}
+	if err = s.Settle(ctx, "agp.1", proposal.Outcome{Status: proposal.StatusVoid, Code: "PERMISSION_DENIED"}); !errors.Is(err, proposal.ErrSettled) {
+		t.Fatalf("settled: %v", err)
+	}
+	again, made, err := s.Propose(ctx, proposal.New{ProposalID: "agp.1", TaskID: d.TaskID, Delegation: d, Command: cmdPrepare, RequestHash: c.RequestHash,
+		ObjectType: c.Object.Type, ObjectID: c.Object.ID, ObjectVersion: c.Object.Version, Arguments: read.Arguments})
+	if err != nil || made || again.Status != proposal.StatusDeclined || again.RowVersion != 2 {
+		t.Fatalf("proposed again: %+v made %v, %v", again, made, err)
+	}
+	err = f.layer.Gateway.Judge(ctx, c)
+	if rej, _ := kernel.AsRejection(err); codeOf(err) != codes.RequestDeclined || rej.Category != kernel.CategoryForbidden || pathOf(err) != "/args" ||
+		capability.StatedReason(rej.Code, rej.Fields[0].Reason) == "" {
+		t.Fatalf("the same request at the gateway: %+v", err)
+	}
+	if got := f.outcomes(cmdPrepare); !slices.Contains(got, "rejected "+codes.RequestDeclined) {
+		t.Fatalf("audited %v", got)
+	}
+	other := map[string]any{"OrderID": "order.2", "QuoteID": "quote.1", "BusinessRevision": 2, "BusinessHash": "hash.1"}
+	f.delegate("del.d2", agent.ID, "task.d2", "submit", cmdPrepare)
+	for name, call := range map[string]gateway.Call{"another request": f.prepare(b, other),
+		"the same of another task": f.prepare(gateway.Binding{TaskID: "task.d2", DelegationID: "del.d2"}, prepareArgs)} {
+		if err = f.layer.Gateway.Judge(ctx, call); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	next := c
+	next.Object.Version++ // the object's next version; the hash does not hold it
+	if err = f.layer.Gateway.Judge(ctx, next); err != nil {
+		t.Errorf("the same request on the object's next version: %v", err)
+	}
+
+	// The database keeps it too.
+	f.proposeCall(d, "agp.2", f.prepare(b, other))
+	for name, sql := range map[string]string{
+		"pending again":             `UPDATE brant_ai.proposal SET status = 'pending', row_version = 3, attempts = 2, settled_at = NULL, declined_by_id = NULL, declined_epoch = NULL, decline_reason = NULL WHERE proposal_id = 'agp.1'`,
+		"another person's":          `UPDATE brant_ai.proposal SET declined_by_id = 'clerk.1', row_version = 3 WHERE proposal_id = 'agp.1'`,
+		"declined without a reason": `UPDATE brant_ai.proposal SET status = 'declined', row_version = 2, settled_at = now(), declined_by_id = 'clerk.1', declined_epoch = 1 WHERE proposal_id = 'agp.2'`,
+		"void with a decliner":      `UPDATE brant_ai.proposal SET status = 'void', row_version = 2, settled_at = now(), outcome_code = 'X_Y', declined_by_id = 'clerk.1', declined_epoch = 1, decline_reason = 'x' WHERE proposal_id = 'agp.2'`,
+	} {
+		if err := policy.WithinScope(context.Background(), f.db, f.scope, func(ctx context.Context, e bentopg.Executor) error {
+			_, err := e.Exec(ctx, sql)
+			return err
+		}); err == nil {
+			t.Errorf("%s was allowed", name)
+		}
+	}
+}
+
+// Of a grant and a decline of one request that arrive together, one wins: the other is refused, and the
+// request is never both approved and declined.
+func TestAGrantAndADeclineOfOneRequestExcludeEachOther(t *testing.T) {
+	f := newFixture(t)
+	f.delegate("del.r1", agent.ID, "task.r1", "submit", cmdPrepare)
+	d := f.delegation("del.r1")
+	b := gateway.Binding{TaskID: "task.r1", DelegationID: "del.r1"}
+	for i := range 12 {
+		id := fmt.Sprintf("%d", i)
+		c := f.prepare(b, map[string]any{"OrderID": "order." + id, "QuoteID": "quote.1", "BusinessRevision": 2, "BusinessHash": "hash.1"})
+		f.proposeCall(d, "agp."+id, c)
+		var issued, declined error
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		wg.Go(func() { <-start; issued = f.issue(clerk, "grant."+id, c, "del.r1", time.Hour) })
+		wg.Go(func() {
+			<-start
+			_, declined = f.layer.DeclineProposal(f.as(approver), approvalgrant.DeclineProposal{IdempotencyKey: f.key(), ProposalID: "agp." + id,
+				ExpectedVersion: 1, Reason: "no"})
+		})
+		close(start)
+		wg.Wait()
+		if got := [2]string{codeOf(issued), codeOf(declined)}; got != [2]string{"OK", kernel.CodeInvalidState} && got != [2]string{kernel.CodeInvalidState, "OK"} {
+			t.Fatalf("round %d: issue %v, decline %v", i, issued, declined)
+		}
 	}
 }

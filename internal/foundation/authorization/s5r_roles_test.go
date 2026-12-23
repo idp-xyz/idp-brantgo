@@ -1,6 +1,7 @@
 package authorization
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -130,19 +131,26 @@ func TestS5RPermissionsHeldByOneTemplateOrNone(t *testing.T) {
 	}
 }
 
-// The duties texts carry the S5R decisions that only move a duty between templates (S5R-D01) or
-// add one (S5R-D02, D25, D26), so a tenant reading the template sees them.
-func TestS5RDutiesNameTheDecisions(t *testing.T) {
-	for template, decisions := range map[string][]string{
-		"merchandiser":  {"S5R-D01"},
-		"treasury":      {"S5R-D02", "S5R-D26"},
-		"documentation": {"S5R-D25"},
+// The duties texts name what the S5R decisions only move between templates (S5R-D01) or add (S5R-D02,
+// D25, D26), so a tenant reading the template sees it. They are read by the people who give and hold the
+// jobs: a text says the duty in words, never a decision's number, a work unit's name or a date.
+func TestDutiesSayTheDutyInWords(t *testing.T) {
+	for template, duties := range map[string][]string{
+		"merchandiser":  {"出运确认（货已交承运人的物流事实；商业放行评估、单证签发与放单属单证）"},
+		"treasury":      {"订单账户补建", "登记本岗位决定所依据的证据"},
+		"documentation": {"商业发票与装箱单取号"},
 	} {
 		tpl, _ := TemplateByCode(template)
-		for _, d := range decisions {
+		for _, d := range duties {
 			if !strings.Contains(tpl.Duties, d) {
 				t.Errorf("%s duties lack %s: %s", template, d, tpl.Duties)
 			}
+		}
+	}
+	reference := regexp.MustCompile(`[SDA]-?\d|负责人决定|\d{4}-\d{2}`)
+	for _, tpl := range Templates() {
+		if r := reference.FindString(tpl.Duties); r != "" {
+			t.Errorf("%s duties quote %q: %s", tpl.Code, r, tpl.Duties)
 		}
 	}
 }

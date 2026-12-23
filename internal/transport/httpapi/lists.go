@@ -10,6 +10,7 @@ import (
 
 	"go.idp.xyz/idp-brant/internal/ai"
 	"go.idp.xyz/idp-brant/internal/ai/approvalgrant"
+	"go.idp.xyz/idp-brant/internal/ai/executionevidence"
 	"go.idp.xyz/idp-brant/internal/ai/policy"
 	"go.idp.xyz/idp-brant/internal/ai/proposal"
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
@@ -43,8 +44,8 @@ import (
 // context validates the filter values; the transport refuses unknown and repeated parameters.
 
 // listParams reads the query of a list read: the named text filters (absent ones are empty), after
-// and limit.
-func listParams(r *http.Request, filters ...string) (map[string]string, int, error) {
+// and limit. A filter named in several may be given more than once; its values are r's.
+func listParams(r *http.Request, several []string, filters ...string) (map[string]string, int, error) {
 	// r.URL.Query() drops the pairs it cannot parse, and a filter that was dropped would answer
 	// with the unfiltered list: a query string that does not parse is refused.
 	q, err := url.ParseQuery(r.URL.RawQuery)
@@ -55,7 +56,7 @@ func listParams(r *http.Request, filters ...string) (map[string]string, int, err
 		if !slices.Contains(filters, k) && k != "after" && k != "limit" {
 			return nil, 0, kernel.Reject(kernel.CodeSchemaInvalid, "/"+k, "unknown query parameter")
 		}
-		if len(v) != 1 || v[0] == "" {
+		if len(v) != 1 && !slices.Contains(several, k) || slices.Contains(v, "") {
 			return nil, 0, kernel.Reject(kernel.CodeSchemaInvalid, "/"+k, "one non-empty value")
 		}
 	}
@@ -105,6 +106,9 @@ type listRoute struct {
 	days  []string
 	// patterns names the form of the filters that are neither a closed set nor a period (a certificate's market).
 	patterns map[string]string
+	// several names the filters of a closed set that may be given more than once, each time with another
+	// value: the page keeps what any of them names.
+	several []string
 }
 
 var listRoutes = map[string]listRoute{
@@ -115,7 +119,7 @@ var listRoutes = map[string]listRoute{
 	"/api/brant/v1/sup/supplier_rfqs":   {filters: []string{"rfq_id", "supplier_id", "status", "number"}, page: reflect.TypeFor[supapi.SupplierRfqPage]()},
 	"/api/brant/v1/sup/supplier_offers": {filters: []string{"rfq_id", "supplier_id", "status"}, page: reflect.TypeFor[supapi.OfferPage]()},
 	"/api/brant/v1/sup/purchase_terms":  {filters: []string{"supplier_id", "status"}, page: reflect.TypeFor[supapi.PurchaseTermsPage]()},
-	"/api/brant/v1/inq/rfqs":            {filters: []string{"status", "customer_id", "number"}, page: reflect.TypeFor[inqapi.RfqPage]()},
+	"/api/brant/v1/inq/rfqs":            {filters: []string{"status", "customer_id", "opportunity_id", "number"}, page: reflect.TypeFor[inqapi.RfqPage]()},
 	"/api/brant/v1/trd/quotes":          {filters: []string{"status", "customer_id", "rfq_id", "quote_number"}, flags: []string{"awaiting_response", "active_expired", "awaiting_decision"}, page: reflect.TypeFor[trdapi.QuotePage]()},
 	"/api/brant/v1/trd/orders":          {filters: []string{"status", "quote_id", "customer_id", "order_number"}, flags: []string{"open_review"}, page: reflect.TypeFor[trdapi.OrderPage]()},
 	"/api/brant/v1/trd/customer_responses": {filters: []string{"quote_id", "classification"}, flags: []string{"unverified"},
@@ -251,12 +255,14 @@ var listRoutes = map[string]listRoute{
 		enums: map[string][]string{"status": stlapi.GLExportStatuses}, times: period},
 
 	// The reads the web workbench still lacked (S7-06, second half; owner 2026-12-22).
-	auditPath: {filters: []string{"actor_id", "object_id", "command", "outcome", "correlation_id", "from", "until"},
-		page: reflect.TypeFor[auditPage](), enums: map[string][]string{"outcome": kernel.AuditOutcomes}, times: period},
+	auditPath: {filters: auditFilters, page: reflect.TypeFor[auditPage](), enums: map[string][]string{"outcome": kernel.AuditOutcomes},
+		times: period, several: []string{"outcome"}},
+	companyAuditPath: {filters: auditFilters, page: reflect.TypeFor[companyAuditPage](), enums: map[string][]string{"outcome": kernel.AuditOutcomes},
+		times: period, several: []string{"outcome"}},
 	crmLeads: {filters: []string{"status", "owner_id", "q"}, page: reflect.TypeFor[crmapi.LeadPage](),
 		enums: map[string][]string{"status": crmapi.LeadStatuses}},
-	crmOpportunities: {filters: []string{"stage", "lead_id", "customer_id", "owner_id", "q"}, page: reflect.TypeFor[crmapi.OpportunityPage](),
-		enums: map[string][]string{"stage": crmapi.Stages}},
+	crmOpportunities: {filters: []string{"stage", "lead_id", "customer_id", "owner_id", "due_before", "q"}, page: reflect.TypeFor[crmapi.OpportunityPage](),
+		enums: map[string][]string{"stage": crmapi.Stages}, days: []string{"due_before"}},
 	crmFollowUps: {filters: []string{"lead_id", "opportunity_id"}, page: reflect.TypeFor[crmapi.FollowUpPage]()},
 	evdSources: {filters: []string{"kind", "provider", "file_id", "q", "from", "until"}, page: reflect.TypeFor[evdapi.SourcePage](),
 		enums: map[string][]string{"kind": evdapi.SourceKinds}, times: period},
@@ -295,8 +301,10 @@ var listRoutes = map[string]listRoute{
 		enums: map[string][]string{"state": approvalgrant.GrantStates}},
 	aiProposals: {filters: []string{"task_id", "delegation_id", "status", "command"}, page: reflect.TypeFor[proposal.Page](),
 		enums: map[string][]string{"status": proposal.Statuses}},
-	aiAgents:  {unpaged: true, page: reflect.TypeFor[ai.Agents]()},
-	aiBudgets: {repeated: "task_id", max: ai.MaxBudgetTasks, page: reflect.TypeFor[taskBudgets]()},
+	aiAgents:       {unpaged: true, page: reflect.TypeFor[ai.Agents]()},
+	aiBudgets:      {repeated: "task_id", max: ai.MaxBudgetTasks, page: reflect.TypeFor[taskBudgets]()},
+	aiCapabilities: {unpaged: true, page: reflect.TypeFor[ai.Capabilities]()},
+	aiServed:       {flags: []string{"newest"}, page: reflect.TypeFor[executionevidence.ServedPage]()},
 	authAccounts: {filters: []string{"kind", "active", "role", "q"}, page: reflect.TypeFor[accounts.Page](),
 		enums: map[string][]string{"kind": accounts.Kinds, "active": accounts.Activity}},
 	authRoles:      {unpaged: true, page: reflect.TypeFor[accounts.Roles]()},
@@ -349,7 +357,7 @@ func (l listRoute) params(r *http.Request) (map[string]string, int, error) {
 			}
 		}
 	}
-	return listParams(r, append(append([]string{}, l.filters...), l.flags...)...)
+	return listParams(r, l.several, append(append([]string{}, l.filters...), l.flags...)...)
 }
 
 // listOf answers the list read at path: ask makes the context's query of the route's parameters — a flag is "true" or
@@ -384,7 +392,8 @@ func (s *server) listRfqs(w http.ResponseWriter, r *http.Request) {
 	p, limit, err := listRoutes["/api/brant/v1/inq/rfqs"].params(r)
 	if err == nil {
 		var page inqapi.RfqPage
-		if page, err = s.cfg.INQ.ListRfqs(r.Context(), inqapi.RfqQuery{Status: p["status"], CustomerID: p["customer_id"], Number: p["number"], After: p["after"], Limit: limit}); err == nil {
+		if page, err = s.cfg.INQ.ListRfqs(r.Context(), inqapi.RfqQuery{Status: p["status"], CustomerID: p["customer_id"],
+			OpportunityID: p["opportunity_id"], Number: p["number"], After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return
 		}

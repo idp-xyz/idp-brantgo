@@ -431,7 +431,7 @@ func (w *tskWorld) revokeSample(id string) {
 
 // moveSkuToRevision2 revises and confirms the specification of apparelSKU, the fixture's apparel
 // cell: revision 2 is the confirmed one.
-func (w *tskWorld) moveSkuToRevision2() {
+func (w *trdWorld) moveSkuToRevision2() {
 	w.t.Helper()
 	sku, err := w.c.CAT.GetSku(w.author, apparelSKU)
 	w.must(err)

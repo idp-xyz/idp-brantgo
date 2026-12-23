@@ -13,12 +13,37 @@ import (
 
 const selectProposal = `SELECT proposal_id, task_id, delegation_id, agent_id, initiator_id, coalesce(owner_team_id, ''), command, request_hash,
 	object_type, object_id, object_version, arguments::text, status, row_version, attempts, sends, proposed_at, claimed_at,
-	coalesce(grant_id, ''), settled_at, coalesce(outcome_code, ''), coalesce(outcome_path, ''), coalesce(action_id, '')
+	coalesce(grant_id, ''), settled_at, coalesce(outcome_code, ''), coalesce(outcome_path, ''), coalesce(action_id, ''),
+	coalesce(declined_by_id, ''), coalesce(decline_reason, '')
 	FROM brant_ai.proposal WHERE tenant_id = $1 AND company_id = $2`
 
 // Load reads proposal id of scope through exec; nil when there is none.
 func Load(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string, lock policy.Lock) (*Proposal, error) {
 	rows, err := exec.Query(ctx, selectProposal+` AND proposal_id = $3`+string(lock), string(scope.Tenant), string(scope.Company), id)
+	if err != nil {
+		return nil, err
+	}
+	found, err := pgx.CollectRows(rows, scan)
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	return &found[0], nil
+}
+
+// Request is what a proposal is the one of, beside its ID: a request of a task, on the object at the
+// version an approval grant binds.
+type Request struct {
+	TaskID        string
+	Command       string
+	RequestHash   string
+	ObjectID      string
+	ObjectVersion int64
+}
+
+// Of reads the proposal of request r in scope through exec; nil when nobody proposed it.
+func Of(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, r Request, lock policy.Lock) (*Proposal, error) {
+	rows, err := exec.Query(ctx, selectProposal+` AND task_id = $3 AND command = $4 AND request_hash = $5 AND object_id = $6 AND object_version = $7`+
+		string(lock), string(scope.Tenant), string(scope.Company), r.TaskID, r.Command, r.RequestHash, r.ObjectID, r.ObjectVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +70,7 @@ func scan(row pgx.CollectableRow) (Proposal, error) {
 	var claimed, settled *time.Time
 	err := row.Scan(&p.ProposalID, &p.TaskID, &p.DelegationID, &p.AgentID, &p.InitiatorID, &p.OwnerTeamID, &p.Command, &p.RequestHash,
 		&p.ObjectType, &p.ObjectID, &p.ObjectVersion, &args, &p.Status, &p.RowVersion, &p.Attempts, &p.Sends, &p.ProposedAt, &claimed,
-		&p.GrantID, &settled, &p.OutcomeCode, &p.OutcomePath, &p.ActionID)
+		&p.GrantID, &settled, &p.OutcomeCode, &p.OutcomePath, &p.ActionID, &p.DeclinedByID, &p.DeclineReason)
 	p.Arguments = json.RawMessage(args)
 	p.ProposedAt = p.ProposedAt.UTC()
 	if claimed != nil {
@@ -83,6 +108,16 @@ func update(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, p Pr
 		return kernel.Reject(kernel.CodeVersionConflict, "/proposal", "")
 	}
 	return nil
+}
+
+// Decline records in the caller's transaction, which holds p's row lock, that a person said no to p, a
+// pending proposal: by, under authority epoch epoch, for reason, at now. The guard refuses every step
+// after it.
+func Decline(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, p Proposal, by string, epoch int64, reason string, now time.Time) error {
+	_, err := exec.Exec(ctx, `UPDATE brant_ai.proposal SET status = $4, row_version = row_version + 1, settled_at = $5, declined_by_id = $6,
+		declined_epoch = $7, decline_reason = $8 WHERE tenant_id = $1 AND company_id = $2 AND proposal_id = $3`,
+		string(scope.Tenant), string(scope.Company), p.ProposalID, StatusDeclined, kernel.Instant(now), by, epoch, reason)
+	return err
 }
 
 func instantOrNil(t time.Time) *time.Time {

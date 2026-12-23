@@ -12,6 +12,9 @@ const (
 	GrantInvalid = "GRANT_INVALID"
 	// GrantExpired: the delegation or approval grant has expired (AI-INV-002).
 	GrantExpired = "GRANT_EXPIRED"
+	// RequestDeclined: a person declined exactly this request for the task (ai.proposal.decline): the
+	// agent makes another, or none.
+	RequestDeclined = "REQUEST_DECLINED"
 	// BudgetExhausted: a call, retry, time or cost budget is used up; the task pauses (AI-INV-003). The
 	// execution entry (unit C2) returns it.
 	BudgetExhausted = "BUDGET_EXHAUSTED"
@@ -36,6 +39,7 @@ const (
 var categories = map[string]kernel.Category{
 	GrantInvalid:                kernel.CategoryForbidden,
 	GrantExpired:                kernel.CategoryForbidden,
+	RequestDeclined:             kernel.CategoryForbidden,
 	BudgetExhausted:             kernel.CategoryInvalid,
 	ExecutionBundleIncompatible: kernel.CategoryConflict,
 	InputProfileUnsupported:     kernel.CategoryInvalid,

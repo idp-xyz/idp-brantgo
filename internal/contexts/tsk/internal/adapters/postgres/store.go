@@ -82,8 +82,7 @@ func scanTask(row pgx.Row) (*task.Task, error) {
 	var state, mode, initiatorKind, pausedFrom string
 	var sourceKind, sourceID, costCurrency, costMinor, bundleID, bundleSHA, bQuote, bState *string
 	var deadline, boundAt, releasedAt *time.Time
-	var maxCalls, maxRetries *int
-	var minorUnits *int16
+	var maxCalls, maxRetries, minorUnits *int
 	var bEpoch *int64
 	var waitKind, wReason, wResponsible, aKind, aID *string
 	var items []string
@@ -112,23 +111,8 @@ func scanTask(row pgx.Row) (*task.Task, error) {
 	if sourceKind != nil {
 		t.Source = &task.Source{Kind: *sourceKind, ID: str(sourceID)}
 	}
-	if maxCalls != nil {
-		t.Budget = &task.Budget{MaxModelCalls: *maxCalls, MaxRetries: *maxRetries}
-		if costCurrency != nil {
-			cur, err := kernel.NewCurrency(*costCurrency, int(*minorUnits))
-			if err != nil {
-				return nil, err
-			}
-			minor, ok := new(big.Int).SetString(*costMinor, 10)
-			if !ok {
-				return nil, errors.New("tsk: stored cost cap " + *costMinor)
-			}
-			m, err := kernel.MoneyFromMinor(cur, minor)
-			if err != nil {
-				return nil, err
-			}
-			t.Budget.MaxCost = &m
-		}
+	if t.Budget, err = budgetOf(maxCalls, maxRetries, costCurrency, minorUnits, costMinor); err != nil {
+		return nil, err
 	}
 	if bundleID != nil {
 		t.Bundle = &task.Bundle{ID: *bundleID, SHA256: str(bundleSHA)}
@@ -158,6 +142,44 @@ func scanTask(row pgx.Row) (*task.Task, error) {
 	}
 	return &t, nil
 }
+
+// budgetOf is a budget as its five columns hold it; nil when they hold none.
+func budgetOf(calls, retries *int, currency *string, units *int, minor *string) (*task.Budget, error) {
+	if calls == nil {
+		return nil, nil
+	}
+	b := &task.Budget{MaxModelCalls: *calls, MaxRetries: *retries}
+	if currency != nil {
+		cur, err := kernel.NewCurrency(*currency, *units)
+		if err != nil {
+			return nil, err
+		}
+		amount, ok := new(big.Int).SetString(*minor, 10)
+		if !ok {
+			return nil, errors.New("tsk: stored cost cap " + *minor)
+		}
+		m, err := kernel.MoneyFromMinor(cur, amount)
+		if err != nil {
+			return nil, err
+		}
+		b.MaxCost = &m
+	}
+	return b, nil
+}
+
+// budgetRow is b as its five columns take it, in the order budgetColumns names them.
+func budgetRow(b *task.Budget) []any {
+	if b == nil {
+		return []any{nil, nil, nil, nil, nil}
+	}
+	if b.MaxCost == nil {
+		return []any{b.MaxModelCalls, b.MaxRetries, nil, nil, nil}
+	}
+	cur := b.MaxCost.Currency()
+	return []any{b.MaxModelCalls, b.MaxRetries, cur.Code(), cur.MinorUnits(), b.MaxCost.MinorString()}
+}
+
+const budgetColumns = `budget_max_model_calls, budget_max_retries, budget_cost_currency, budget_cost_minor_units, budget_cost_minor`
 
 // LoadTask returns task id of scope, or nil.
 func LoadTask(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id string, lock Lock) (*task.Task, error) {
@@ -219,17 +241,17 @@ func row(t *task.Task) []any {
 		kind := string(e.By.Kind)
 		endCause, endReason, endResponsible, endKind, endID, endAt = &e.Cause, &e.Reason, nullable(e.Responsible), &kind, &e.By.ID, nullTime(e.At)
 	}
-	return []any{string(t.State), string(t.Mode), t.ControlEpoch, t.Version, nullable(t.Target.QuoteID), bQuote, bState, bEpoch, boundAt,
+	return append([]any{string(t.State), string(t.Mode), t.ControlEpoch, t.Version, nullable(t.Target.QuoteID), bQuote, bState, bEpoch, boundAt,
 		releasedAt, waitKind, wReason, wResponsible, items, aKind, aID, aVersion, dueAt, since, pauseCause, pReason, pResponsible, resume,
 		pausedAt, nullable(string(t.PausedFrom)), stopPurpose, stopFrom, stopReason, stopKind, stopID, stopAt, nullTime(t.ScopeSettledAt),
-		nullable(t.CompletionActor), endCause, endReason, endResponsible, endKind, endID, endAt, kernel.Instant(t.UpdatedAt)}
+		nullable(t.CompletionActor), endCause, endReason, endResponsible, endKind, endID, endAt, kernel.Instant(t.UpdatedAt)}, budgetRow(t.Budget)...)
 }
 
 const mutableColumns = `lifecycle, control_mode, control_epoch, task_version, target_quote_id, binding_quote_id, binding_state,
 	binding_epoch, bound_at, released_at, wait_kind, wait_reason, wait_responsible_id, wait_items, awaiting_kind, awaiting_id,
 	awaiting_version, wait_due_at, wait_since, pause_cause, pause_reason, pause_responsible_id, resume_condition, paused_at, paused_from,
 	stop_purpose, stop_from, stop_reason, stop_by_kind, stop_by_id, stop_at, scope_settled_at, completion_actor, end_cause, end_reason,
-	end_responsible_id, ended_by_kind, ended_by_id, ended_at, updated_at`
+	end_responsible_id, ended_by_kind, ended_by_id, ended_at, updated_at, ` + budgetColumns
 
 // mutableCount is the number of mutable columns, which row returns in their order.
 var mutableCount = len(splitColumns(mutableColumns))
@@ -241,27 +263,16 @@ func InsertTask(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, 
 	if s := t.Source; s != nil {
 		sourceKind, sourceID = &s.Kind, &s.ID
 	}
-	var maxCalls, maxRetries *int
-	var costCurrency, costMinor *string
-	var minorUnits *int
-	if b := t.Budget; b != nil {
-		maxCalls, maxRetries = &b.MaxModelCalls, &b.MaxRetries
-		if m := b.MaxCost; m != nil {
-			code, units, minor := m.Currency().Code(), m.Currency().MinorUnits(), m.MinorString()
-			costCurrency, minorUnits, costMinor = &code, &units, &minor
-		}
-	}
 	var bundleID, bundleSHA *string
 	if b := t.Bundle; b != nil {
 		bundleID, bundleSHA = &b.ID, &b.SHA256
 	}
 	args := append([]any{tenant, company, t.ID, t.Goal, t.GoalVersion, string(t.Initiator.Kind), t.Initiator.ID, t.Owner, nullable(t.OwnerTeam),
-		nullable(t.Agent), nullable(t.Target.RfqID), nullable(t.Target.CustomerID), sourceKind, sourceID, nullTime(t.Deadline), maxCalls,
-		maxRetries, costCurrency, minorUnits, costMinor, bundleID, bundleSHA, t.RequestHash, kernel.Instant(t.CreatedAt)}, row(t)...)
+		nullable(t.Agent), nullable(t.Target.RfqID), nullable(t.Target.CustomerID), sourceKind, sourceID, nullTime(t.Deadline), bundleID,
+		bundleSHA, t.RequestHash, kernel.Instant(t.CreatedAt)}, row(t)...)
 	_, err := exec.Exec(ctx, `INSERT INTO brant_tsk.business_task (tenant_id, company_id, task_id, goal_code, goal_version, initiator_kind,
-		initiator_id, owner_id, owner_team_id, agent_id, target_rfq_id, target_customer_id, source_kind, source_id, deadline,
-		budget_max_model_calls, budget_max_retries, budget_cost_currency, budget_cost_minor_units, budget_cost_minor, bundle_id, bundle_sha256,
-		request_hash, created_at, `+mutableColumns+`) VALUES (`+placeholders(1, 24+mutableCount)+`)`, args...)
+		initiator_id, owner_id, owner_team_id, agent_id, target_rfq_id, target_customer_id, source_kind, source_id, deadline, bundle_id,
+		bundle_sha256, request_hash, created_at, `+mutableColumns+`) VALUES (`+placeholders(1, 19+mutableCount)+`)`, args...)
 	if err != nil {
 		return err
 	}
@@ -300,13 +311,13 @@ func insertChange(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 	if a := ch.Arrival; a != nil {
 		aKind, aID, aVersion = &a.Kind, &a.ID, &a.Version
 	}
+	// What budget the change gave the task stays beside it (tsk 000010).
 	_, err := exec.Exec(ctx, `INSERT INTO brant_tsk.task_transition (tenant_id, company_id, task_id, task_version, command, from_state,
 		to_state, control_mode, control_epoch, control_change, actor_kind, actor_id, authority_epoch, recorded_at, reason,
-		arrival_kind, arrival_id, arrival_version)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
-		tenant, company, id, ch.Version, string(ch.Command), nullable(string(ch.From)), string(ch.To), string(ch.Mode), ch.ControlEpoch,
-		nullable(ch.ControlChange), string(ch.By.Kind), ch.By.ID, ch.Epoch, kernel.Instant(ch.At), nullable(ch.Reason),
-		aKind, aID, aVersion)
+		arrival_kind, arrival_id, arrival_version, `+budgetColumns+`) VALUES (`+placeholders(1, 23)+`)`,
+		append([]any{tenant, company, id, ch.Version, string(ch.Command), nullable(string(ch.From)), string(ch.To), string(ch.Mode), ch.ControlEpoch,
+			nullable(ch.ControlChange), string(ch.By.Kind), ch.By.ID, ch.Epoch, kernel.Instant(ch.At), nullable(ch.Reason),
+			aKind, aID, aVersion}, budgetRow(ch.Budget)...)...)
 	return err
 }
 
@@ -315,7 +326,8 @@ func LoadHistory(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	tenant, company := scope2(scope)
 	rows, err := exec.Query(ctx, `SELECT task_version, command, coalesce(from_state, ''), to_state, control_mode, control_epoch,
 		coalesce(control_change, ''), actor_kind, actor_id, authority_epoch, recorded_at, coalesce(reason, ''),
-		arrival_kind, arrival_id, arrival_version
+		arrival_kind, arrival_id, arrival_version, budget_max_model_calls, budget_max_retries, budget_cost_currency, budget_cost_minor_units,
+		budget_cost_minor::text
 		FROM brant_tsk.task_transition WHERE tenant_id = $1 AND company_id = $2 AND task_id = $3 ORDER BY task_version`, tenant, company, id)
 	if err != nil {
 		return nil, err
@@ -323,15 +335,20 @@ func LoadHistory(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (task.Change, error) {
 		var ch task.Change
 		var command, from, to, mode, kind string
-		var aKind, aID *string
+		var aKind, aID, currency, minor *string
 		var aVersion *int64
+		var calls, retries, units *int
 		err := r.Scan(&ch.Version, &command, &from, &to, &mode, &ch.ControlEpoch, &ch.ControlChange, &kind, &ch.By.ID, &ch.Epoch, &ch.At,
-			&ch.Reason, &aKind, &aID, &aVersion)
+			&ch.Reason, &aKind, &aID, &aVersion, &calls, &retries, &currency, &units, &minor)
+		if err != nil {
+			return task.Change{}, err
+		}
 		ch.Command, ch.From, ch.To, ch.Mode, ch.By.Kind, ch.At = task.Command(command), task.State(from), task.State(to), task.Mode(mode),
 			kernel.ActorKind(kind), ch.At.UTC()
 		if aKind != nil && aID != nil && aVersion != nil {
 			ch.Arrival = &task.Ref{Kind: *aKind, ID: *aID, Version: *aVersion}
 		}
+		ch.Budget, err = budgetOf(calls, retries, currency, units, minor)
 		return ch, err
 	})
 }

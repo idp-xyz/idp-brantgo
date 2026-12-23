@@ -134,7 +134,7 @@ func (s Service) AdvanceOpportunity(ctx context.Context, cmd api.AdvanceOpportun
 		if err := visibleVersion(h.opp, h.visible(d), cmd.ExpectedVersion, "/args/opportunity_id"); err != nil {
 			return action.Outcome{}, err
 		}
-		previous, err := h.opp.Advance(cmd.Stage)
+		previous, err := h.opp.Advance(cmd.Stage, cmd.Reason)
 		if err != nil {
 			return action.Outcome{}, err
 		}
@@ -147,10 +147,11 @@ func (s Service) AdvanceOpportunity(ctx context.Context, cmd api.AdvanceOpportun
 	if h.prepare != nil {
 		handler = &preparedOpp{h}
 	}
-	return s.run(ctx, action.Command{Name: api.CommandAdvanceOpportunity, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.OpportunityID}, cmd, cmd.Validate(), handler)
+	return s.run(ctx, action.Command{Name: api.CommandAdvanceOpportunity, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.OpportunityID,
+		Reason: cmd.Reason}, cmd, cmd.Validate(), handler)
 }
 
-// RecordFollowUp appends a follow-up under the opportunity row lock. The stage stays.
+// RecordFollowUp appends a follow-up of the acting principal under the opportunity row lock. The stage stays.
 func (s Service) RecordFollowUp(ctx context.Context, cmd api.RecordFollowUp) (api.Receipt, error) {
 	h := &opportunityCommand{s: s, id: cmd.OpportunityID}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
@@ -158,7 +159,7 @@ func (s Service) RecordFollowUp(ctx context.Context, cmd api.RecordFollowUp) (ap
 			return action.Outcome{}, err
 		}
 		at := kernel.Instant(s.Clock.Now())
-		f := opportunity.FollowUp{ID: cmd.FollowUpID, Summary: cmd.Summary, NextStep: cmd.NextStep, RecordedAt: at}
+		f := opportunity.FollowUp{ID: cmd.FollowUpID, Summary: cmd.Summary, NextStep: cmd.NextStep, DueOn: cmd.DueOn, RecordedBy: d.Actor.ID, RecordedAt: at}
 		if err := h.opp.Record(f); err != nil {
 			return action.Outcome{}, err
 		}
@@ -289,11 +290,12 @@ func (s Service) AuditRejected(ctx context.Context, command, objectID, code stri
 }
 
 func viewOf(o *opportunity.Opportunity) api.OpportunityView {
-	v := api.OpportunityView{OpportunityID: o.ID, LeadID: o.LeadID, CustomerID: o.CustomerID, Title: o.Title, Stage: o.Stage,
+	v := api.OpportunityView{OpportunityID: o.ID, LeadID: o.LeadID, CustomerID: o.CustomerID, Title: o.Title, Stage: o.Stage, CloseReason: o.CloseReason,
 		ExpectedAmountMinor: o.AmountMinor, Currency: o.Currency, RowVersion: o.RowVersion, OwnerActorID: o.OwnerActor,
 		CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, FollowUps: []api.FollowUpView{}}
 	for _, f := range o.FollowUps {
-		v.FollowUps = append(v.FollowUps, api.FollowUpView{FollowUpID: f.ID, Summary: f.Summary, NextStep: f.NextStep, RecordedAt: f.RecordedAt})
+		v.FollowUps = append(v.FollowUps, api.FollowUpView{FollowUpID: f.ID, Summary: f.Summary, NextStep: f.NextStep, DueOn: f.DueOn,
+			RecordedByID: f.RecordedBy, RecordedAt: f.RecordedAt})
 	}
 	return v
 }

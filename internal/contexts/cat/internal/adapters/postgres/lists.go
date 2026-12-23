@@ -99,12 +99,13 @@ func ListItems(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, s
 	return out, rows.Err()
 }
 
-// SampleListRow is one sample approval of a list: the root and its latest revision's SKU
-// specification revision.
+// SampleListRow is one sample approval of a list: the root, its latest revision's SKU specification
+// revision and, while one is approved, the approved revision's and when it was approved.
 type SampleListRow struct {
-	ID, SkuID, Stage, Status, OwnerActor                     string
-	RootVersion, LastRevision, CurrentRevision, SpecRevision int64
-	UpdatedAt                                                time.Time
+	ID, SkuID, Stage, Status, OwnerActor                                           string
+	RootVersion, LastRevision, CurrentRevision, SpecRevision, ApprovedSpecRevision int64
+	ApprovedAt                                                                     *time.Time
+	UpdatedAt                                                                      time.Time
 }
 
 // ListSamples returns the sample approvals of the scope, in (updated_at, sample_approval_id)
@@ -125,10 +126,12 @@ func ListSamples(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	}
 	w.After(s, "a.updated_at", "a.sample_approval_id")
 	rows, err := exec.Query(ctx, `SELECT a.sample_approval_id, a.sku_id, a.sample_stage, a.status, a.root_version, a.last_revision, a.current_revision,
-		coalesce(v.spec_revision, 0), a.owner_actor_id, a.updated_at
+		coalesce(v.spec_revision, 0), coalesce(c.spec_revision, 0), c.approved_at, a.owner_actor_id, a.updated_at
 		FROM brant_cat.sample_approval a
 		LEFT JOIN brant_cat.sample_approval_revision v ON v.tenant_id = a.tenant_id AND v.company_id = a.company_id
 			AND v.sample_approval_id = a.sample_approval_id AND v.revision = a.last_revision
+		LEFT JOIN brant_cat.sample_approval_revision c ON c.tenant_id = a.tenant_id AND c.company_id = a.company_id
+			AND c.sample_approval_id = a.sample_approval_id AND c.status = 'approved'
 		WHERE `+w.SQL()+` ORDER BY a.updated_at DESC, a.sample_approval_id DESC LIMIT `+w.Arg(s.Limit), w.Args...)
 	if err != nil {
 		return nil, err
@@ -138,7 +141,7 @@ func ListSamples(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 	for rows.Next() {
 		var r SampleListRow
 		if err := rows.Scan(&r.ID, &r.SkuID, &r.Stage, &r.Status, &r.RootVersion, &r.LastRevision, &r.CurrentRevision, &r.SpecRevision,
-			&r.OwnerActor, &r.UpdatedAt); err != nil {
+			&r.ApprovedSpecRevision, &r.ApprovedAt, &r.OwnerActor, &r.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

@@ -119,6 +119,25 @@ func TestAccountAndRoleLists(t *testing.T) {
 		t.Errorf("front.1 holds %v", roles)
 	}
 
+	// One account by its ID is the row the list shows, for a person, an agent and an account taken away; one of another
+	// company is none here.
+	for _, id := range []string{"buyer.1", "front.1", "gone.1", "agent.1", "system:inbox.pur.order"} {
+		single := l.probe.get(accountList+"/{id}", accountList+"/"+id)
+		delete(single, "ok")
+		if !reflect.DeepEqual(single, account(id)) {
+			t.Errorf("%s is read %v and listed %v", id, single, account(id))
+		}
+	}
+	w.provision(bootstrap.Grant{Scope: w.scope("company.B"), Actor: actorRef("human", "acc.other"), Permissions: []string{"auth.read"}, DataScope: "company"})
+	for _, id := range []string{"acc.other", "nobody"} {
+		if status, body := l.reader.do(http.MethodGet, accountList+"/"+id, nil); status != http.StatusNotFound || body["code"] != kernel.CodeNotFound {
+			t.Errorf("%s: %d %v", id, status, body)
+		}
+	}
+	if l.recorded("auth/auth.account.get", "read") != 5 || l.recorded("auth/auth.account.get", "rejected") != 2 {
+		t.Errorf("the reads of single accounts are recorded %d times and refused %d", l.recorded("auth/auth.account.get", "read"), l.recorded("auth/auth.account.get", "rejected"))
+	}
+
 	// The roles: every template as the product ships it, the company's own with what its templates give together.
 	l.unpaged(t, roleList, "auth/auth.role.list", nil, "")
 	_, body := l.reader.do(http.MethodGet, roleList, nil)
@@ -159,7 +178,7 @@ func TestAccountAndRoleLists(t *testing.T) {
 		"a system":     {t: t, base: l.base, token: l.is.token(string(scope.Tenant), string(scope.Company), "system:inbox.pur.order", "system")},
 	}
 	for name, c := range refused {
-		for _, path := range []string{accountList, roleList, apiRoot + "/auth/audit"} {
+		for _, path := range []string{accountList, accountList + "/buyer.1", roleList, apiRoot + "/auth/audit"} {
 			status, body := c.do(http.MethodGet, path, nil)
 			raw, _ := json.Marshal(body)
 			if status != http.StatusForbidden || body["code"] != kernel.CodePermissionDenied || strings.Contains(string(raw), "auth.read") {
@@ -170,8 +189,9 @@ func TestAccountAndRoleLists(t *testing.T) {
 	// The trail holds who asked and was refused.
 	_, body = l.reader.do(http.MethodGet, apiRoot+"/auth/audit?actor_id=acc.none", nil)
 	entries := body["entries"].([]any)
-	if len(entries) != 2 || entries[0].(row)["command"] != "auth.role.list" || entries[1].(row)["command"] != "auth.account.list" ||
-		entries[1].(row)["outcome"] != "rejected" || entries[1].(row)["code"] != kernel.CodePermissionDenied {
+	if len(entries) != 3 || entries[0].(row)["command"] != "auth.role.list" || entries[1].(row)["command"] != "auth.account.get" ||
+		entries[1].(row)["object_id"] != "buyer.1" || entries[2].(row)["command"] != "auth.account.list" ||
+		entries[2].(row)["outcome"] != "rejected" || entries[2].(row)["code"] != kernel.CodePermissionDenied {
 		t.Errorf("the trail of acc.none %v", entries)
 	}
 }

@@ -125,6 +125,35 @@ type Limits struct {
 	Source        string
 }
 
+// Raised returns l with each limit by has higher, and whether there is one: the task's budget was
+// raised (task.raise_budget) after l was recorded for it. Both are totals, so raising to the same
+// budget again changes nothing, and a turn that still holds the budget from before a raise lowers
+// nothing. A cost cap is compared with a cap in its own currency only: TSK raises a cap in the currency
+// it has, and gives a budget without one none.
+func (l Limits) Raised(by Limits) (Limits, bool) {
+	out := l
+	out.MaxModelCalls, out.MaxRetries = max(l.MaxModelCalls, by.MaxModelCalls), max(l.MaxRetries, by.MaxRetries)
+	if l.MaxCost != nil && by.MaxCost != nil {
+		if c, err := by.MaxCost.Cmp(*l.MaxCost); err == nil && c > 0 {
+			out.MaxCost = by.MaxCost
+		}
+	}
+	if out == l {
+		return l, false
+	}
+	out.Source = by.Source
+	return out, true
+}
+
+// Budget returns l as TSK takes a task's budget.
+func (l Limits) Budget() *tskapi.Budget {
+	b := &tskapi.Budget{MaxModelCalls: l.MaxModelCalls, MaxRetries: l.MaxRetries}
+	if m := l.MaxCost; m != nil {
+		b.MaxCost = &tskapi.CostCap{Currency: m.Currency().Code(), MinorUnits: m.Currency().MinorUnits(), Amount: m.Amount()}
+	}
+	return b
+}
+
 // Limits returns the limits a bundle's default budget states, with source.
 func (s BudgetSpec) Limits(source string) (Limits, error) {
 	bad := func(what string) error { return fmt.Errorf("%w: budget: %s", ErrInvalid, what) }
@@ -152,8 +181,8 @@ func (s BudgetSpec) Limits(source string) (Limits, error) {
 	return out, nil
 }
 
-// LimitsOf returns the limits of a task's budget (task.create budget), or fallback when the task
-// names none. A task's budget without a cost cap keeps fallback's currency for the cost it records.
+// LimitsOf returns the limits of a task's budget as TSK shows it, or fallback when the task has none.
+// A task's budget without a cost cap keeps fallback's currency for the cost it records.
 func LimitsOf(b *tskapi.Budget, fallback Limits) (Limits, error) {
 	if b == nil {
 		return fallback, nil

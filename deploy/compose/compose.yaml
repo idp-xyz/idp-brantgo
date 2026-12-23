@@ -4,7 +4,7 @@
 #
 #   profiles: mail        one company's mail account (site.env, section mail)
 #             agent       the AI agent runner (site.env, section agent)
-#             tasks       what moves the tasks of people on (site.env, section tasks: not in every release)
+#             tasks       what moves the tasks of people on (site.env, section tasks)
 #             monitoring  Prometheus with the rules of deploy/monitoring, on this host's loopback
 #             tools       brant-admin, for one command at a time: site.sh <site> run --rm admin ...
 #             restore     the database from the store into an empty volume: site.sh <site> run --rm restore

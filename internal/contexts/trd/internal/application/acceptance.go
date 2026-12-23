@@ -259,7 +259,7 @@ func (s Service) VerifyResponse(ctx context.Context, cmd api.VerifyResponse) (ap
 			"contact_row_version": a.Contact.RowVersion, "formation_rule": a.FormedBy().Rule, "formation_basis": a.FormedBy().Basis})}
 		return out, nil
 	}
-	res, err := s.run(ctx, action.Command{Name: api.CommandVerifyResponse, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.ResponseID},
+	res, err := s.run(ctx, action.Command{Name: api.CommandVerifyResponse, IdempotencyKey: cmd.IdempotencyKey, ObjectID: cmd.AcceptanceID},
 		cmd, cmd.Validate(), h)
 	if err != nil {
 		return api.AcceptanceReceipt{}, err

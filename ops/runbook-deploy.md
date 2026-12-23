@@ -215,7 +215,7 @@ They are off until `site.env` names them in `COMPOSE_PROFILES`; each has its sec
 | `monitoring` | Prometheus with the alert rules, on the host's loopback | nothing |
 | `mail` | `brant-worker -mail`: one mail account of one company | `admin mail -tenant t -company c`; four files in `secrets/` |
 | `agent` | `brant-worker -agent`: the AI agents of the companies named | `admin agent …`, budgets and delegations; `secrets/model_api_key` |
-| `tasks` | `brant-worker -tasks`: starts, verifies and stops the tasks people work on | **Only a release whose `brant-worker -h` lists `-tasks`.** `admin tasks -tenant t -company c` |
+| `tasks` | `brant-worker -tasks`: starts, verifies and stops the tasks people work on | `admin tasks -tenant t -company c`, once per company |
 
 `BRANT_API_FLAGS` passes further flags to `brant-api`: `-disable-crm` leaves leads and opportunities out. `-oidc-claim-actor`,
 `-oidc-claim-tenant`, `-oidc-claim-company` and `-oidc-claim-actor-kind` name the claims of the identity provider. With the

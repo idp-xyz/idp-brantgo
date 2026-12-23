@@ -18,6 +18,9 @@ import (
 // Schema is CRM's schema.
 const Schema = "brant_crm"
 
+// dueOn is the day a follow-up's next step is due as an answer states it, empty when none was given.
+const dueOn = `coalesce(to_char(due_on, 'YYYY-MM-DD'), '')`
+
 var (
 	// ErrConflict means a compare-and-set update found another row version.
 	ErrConflict = errors.New("crm: row version changed")
@@ -70,10 +73,10 @@ func LoadOpportunity(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	var o opportunity.Opportunity
 	var team, leadID, customerID, currency *string
 	var minor *int64
-	err := exec.QueryRow(ctx, `SELECT opportunity_id, lead_id, customer_id, title, stage, expected_amount_minor, currency,
+	err := exec.QueryRow(ctx, `SELECT opportunity_id, lead_id, customer_id, title, stage, coalesce(close_reason, ''), expected_amount_minor, currency,
 		row_version, owner_actor_id, owner_team_id, created_at, updated_at FROM brant_crm.opportunity
 		WHERE tenant_id = $1 AND company_id = $2 AND opportunity_id = $3`+lock,
-		string(scope.Tenant), string(scope.Company), id).Scan(&o.ID, &leadID, &customerID, &o.Title, &o.Stage, &minor,
+		string(scope.Tenant), string(scope.Company), id).Scan(&o.ID, &leadID, &customerID, &o.Title, &o.Stage, &o.CloseReason, &minor,
 		&currency, &o.RowVersion, &o.OwnerActor, &team, &o.CreatedAt, &o.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -97,7 +100,7 @@ func LoadOpportunity(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 		o.OwnerTeam = *team
 	}
 	o.CreatedAt, o.UpdatedAt = kernel.Instant(o.CreatedAt), kernel.Instant(o.UpdatedAt)
-	rows, err := exec.Query(ctx, `SELECT follow_up_id, summary, next_step, recorded_at FROM brant_crm.follow_up
+	rows, err := exec.Query(ctx, `SELECT follow_up_id, summary, next_step, `+dueOn+`, coalesce(recorded_by_id, ''), recorded_at FROM brant_crm.follow_up
 		WHERE tenant_id = $1 AND company_id = $2 AND opportunity_id = $3 ORDER BY recorded_at, follow_up_id`,
 		string(scope.Tenant), string(scope.Company), id)
 	if err != nil {
@@ -105,7 +108,7 @@ func LoadOpportunity(ctx context.Context, exec bentopg.Executor, scope kernel.Sc
 	}
 	o.FollowUps, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (opportunity.FollowUp, error) {
 		var f opportunity.FollowUp
-		err := row.Scan(&f.ID, &f.Summary, &f.NextStep, &f.RecordedAt)
+		err := row.Scan(&f.ID, &f.Summary, &f.NextStep, &f.DueOn, &f.RecordedBy, &f.RecordedAt)
 		return f, err
 	})
 	return &o, err
@@ -126,11 +129,11 @@ func InsertOpportunity(ctx context.Context, exec bentopg.Executor, scope kernel.
 	return duplicate(err)
 }
 
-// UpdateOpportunity writes the stage and row version when the stored row is still at from.
+// UpdateOpportunity writes the stage, its reason and the row version when the stored row is still at from.
 func UpdateOpportunity(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, o *opportunity.Opportunity, from int64, at time.Time) error {
-	tag, err := exec.Exec(ctx, `UPDATE brant_crm.opportunity SET stage = $4, row_version = $5, updated_at = $6
+	tag, err := exec.Exec(ctx, `UPDATE brant_crm.opportunity SET stage = $4, row_version = $5, updated_at = $6, close_reason = nullif($8, '')
 		WHERE tenant_id = $1 AND company_id = $2 AND opportunity_id = $3 AND row_version = $7`,
-		string(scope.Tenant), string(scope.Company), o.ID, o.Stage, o.RowVersion, at, from)
+		string(scope.Tenant), string(scope.Company), o.ID, o.Stage, o.RowVersion, at, from, o.CloseReason)
 	if err != nil {
 		return err
 	}
@@ -143,8 +146,8 @@ func UpdateOpportunity(ctx context.Context, exec bentopg.Executor, scope kernel.
 // InsertFollowUp appends a follow-up. The caller holds the opportunity FOR UPDATE.
 func InsertFollowUp(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, opportunityID string, f opportunity.FollowUp) error {
 	_, err := exec.Exec(ctx, `INSERT INTO brant_crm.follow_up (tenant_id, company_id, follow_up_id, opportunity_id, summary,
-		next_step, recorded_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		string(scope.Tenant), string(scope.Company), f.ID, opportunityID, f.Summary, f.NextStep, f.RecordedAt)
+		next_step, due_on, recorded_by_id, recorded_at) VALUES ($1, $2, $3, $4, $5, $6, nullif($7, '')::date, $8, $9)`,
+		string(scope.Tenant), string(scope.Company), f.ID, opportunityID, f.Summary, f.NextStep, f.DueOn, f.RecordedBy, f.RecordedAt)
 	return duplicate(err)
 }
 

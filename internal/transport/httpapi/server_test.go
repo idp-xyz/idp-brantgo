@@ -1,12 +1,16 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -316,8 +320,25 @@ func (f fakeReplayer) Replay(_ context.Context, source, eventID string) (messagi
 	return messaging.ReplayResult{Source: source, EventID: eventing.EventID(eventID), AuthorityEpoch: 3, Attempts: 1}, f.err
 }
 
-// ADR-BR-015: the replay route maps each outcome to a status and never reveals the cause.
+// ADR-BR-015: the replay route maps each outcome to a status and never reveals the cause. The document states every one
+// of them, and the members of the answer.
 func TestDeadLetterReplayRoute(t *testing.T) {
+	raw, err := OpenAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Responses map[string]struct {
+				Description string
+				Content     map[string]struct{ Schema struct{ Required []string } }
+			}
+		}
+	}
+	if err = json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	responses := doc.Paths[replayPath]["post"].Responses
 	for _, c := range []struct {
 		err    error
 		status int
@@ -327,7 +348,8 @@ func TestDeadLetterReplayRoute(t *testing.T) {
 		{authorization.ErrActorKindDenied, 403, "PERMISSION_DENIED"},
 		{messaging.ErrDeadLetterNotFound, 404, "NOT_FOUND"},
 		{messaging.ErrAlreadyReplayed, 422, "INVALID_STATE"},
-		{messaging.ErrReplayFailed, 502, ""},
+		{messaging.ErrReplayFailed, 502, "REPLAY_FAILED"},
+		{errors.New("no connection"), 503, "UNAVAILABLE"},
 	} {
 		h, err := New(Config{EVD: struct{ EVD }{}, PTY: struct{ PTY }{}, CAT: struct{ CAT }{}, INQ: &fakeINQ{}, POL: struct{ POL }{}, REF: struct{ REF }{}, SUP: struct{ SUP }{}, CST: struct{ CST }{}, TRD: struct{ TRD }{}, PUR: struct{ PUR }{}, QLT: struct{ QLT }{}, CNX: struct{ CNX }{},
 			Verifier: tokens{"Bearer good": alice}, Clock: application.Clock(fixedClock{}), Replayer: fakeReplayer{c.err}})
@@ -335,12 +357,23 @@ func TestDeadLetterReplayRoute(t *testing.T) {
 			t.Fatal(err)
 		}
 		a := call(t, h, "POST", "/api/brant/v1/msg/dead_letters/idp-brant.inq/evt-1/replay", "Bearer good", "")
-		if a.status != c.status || (c.code != "" && a.body["code"] != c.code) || (c.err == nil && a.body["event_id"] != "evt-1") {
+		code, _ := a.body["code"].(string)
+		transport, _ := a.body["transport_error"].(string)
+		code = cmp.Or(code, transport)
+		if a.status != c.status || code != c.code || (c.err == nil && a.body["event_id"] != "evt-1") {
 			t.Fatalf("%v: %d %v", c.err, a.status, a.body)
 		}
+		documented := responses[strconv.Itoa(a.status)]
+		if !strings.Contains(documented.Description, c.code) || documented.Content["application/json"].Schema.Required == nil != (c.err != nil) {
+			t.Errorf("%v: the document says %+v", c.err, documented)
+		}
+		if required := documented.Content["application/json"].Schema.Required; c.err == nil && !slices.Equal(slices.Sorted(maps.Keys(a.body)), required) {
+			t.Errorf("the answer has %v, the document %v", a.body, required)
+		}
 	}
-	if a := call(t, newServer(t, &fakeINQ{}), "POST", "/api/brant/v1/msg/dead_letters/x/y/replay", "Bearer good", ""); a.status != 404 || a.body["code"] != "NOT_FOUND" {
-		t.Fatalf("no replayer configured: %d", a.status)
+	if a := call(t, newServer(t, &fakeINQ{}), "POST", "/api/brant/v1/msg/dead_letters/x/y/replay", "Bearer good", ""); a.status != 404 || a.body["code"] != "NOT_FOUND" ||
+		a.body["field_errors"].([]any)[0].(map[string]any)["path"] != "/" {
+		t.Fatalf("no replayer configured: %d %v", a.status, a.body)
 	}
 }
 

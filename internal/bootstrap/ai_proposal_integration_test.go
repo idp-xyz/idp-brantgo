@@ -5,6 +5,7 @@ package bootstrap_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"go.idp.xyz/idp-brant/internal/ai"
 	"go.idp.xyz/idp-brant/internal/ai/adapters/model"
+	"go.idp.xyz/idp-brant/internal/ai/approvalgrant"
 	"go.idp.xyz/idp-brant/internal/ai/codes"
 	"go.idp.xyz/idp-brant/internal/ai/execution"
 	"go.idp.xyz/idp-brant/internal/ai/executionevidence"
@@ -604,5 +607,166 @@ func TestReviewRequestIsJudgedBeforeAPersonIsAskedAndSentAfterTheGrant(t *testin
 	}
 	if p = w.onlyProposal("task.review"); p.Status != proposal.StatusSent || p.ActionID != res.Receipts[0].ActionID || p.Sends != 1 {
 		t.Fatalf("proposal %+v", p)
+	}
+}
+
+// decline has a person decline the proposed request over the layer.
+func (p *proposed) decline(who context.Context, reason string) {
+	p.t.Helper()
+	_, err := p.c.AI.DeclineProposal(who, approvalgrant.DeclineProposal{IdempotencyKey: p.key(), ProposalID: p.id,
+		ExpectedVersion: p.onlyProposal(p.task).RowVersion, Reason: reason})
+	p.must(err)
+}
+
+// AI-INV-005 through the runner: a person declines what the agent asked for. The task leaves its wait and
+// is paused for its owner with the request, who declined it, why, and the condition to go on; no model is
+// asked. Once the owner resumes it, the facts tell the agent what was declined and why; the same request
+// is refused at the gateway without a wait, and another one is asked as any.
+func TestADeclinedRequestPausesTheTaskAndIsNotAskedAgain(t *testing.T) {
+	p := newProposed(t, "task.declined", "order.ai.1")
+	colleague := p.provision(grantOf(p.trdWorld, "clerk.colleague", kernel.ActorHuman, "company", templatePermissions(t, "sales_clerk")...))
+	const reason = "客户还没有确认交货地"
+	p.decline(colleague, reason)
+	m := model.NewScripted("scripted-q01-v1", calls(tc("c2", trdapi.CommandPrepareOrder, p.prepareArgs(p.order, p.acc))),
+		calls(tc("c3", trdapi.CommandPrepareOrder, p.prepareArgs("order.ai.2", p.acc))))
+	r := p.runner(m)
+	res := p.turnOn(r, p.task)
+	if res.Paused != tskapi.PauseRequestDeclined || res.ModelCalls != 0 || res.ToolCalls != 0 || res.Lifecycle != tskapi.StatePaused || m.Remaining() != 2 {
+		t.Fatalf("turn %+v", res)
+	}
+	v := p.taskView(p.task)
+	if v.Pause == nil || v.Pause.Cause != tskapi.PauseRequestDeclined || v.Pause.ResponsibleID != "clerk.ai" || v.Pause.ResumeCondition == "" ||
+		!strings.Contains(v.Pause.Reason, "clerk.colleague declined the agent's request order.prepare on quote.1: "+reason) || v.Wait != nil {
+		t.Fatalf("pause %+v, wait %+v", v.Pause, v.Wait)
+	}
+	h := v.History[len(v.History)-2:]
+	if h[0].Command != tskapi.CommandResume || h[0].Arrival == nil || h[0].Arrival.Kind != execution.ArrivalProposalDeclined || h[0].Arrival.ID != p.id ||
+		h[1].Command != tskapi.CommandPause || h[1].From != tskapi.StateRunning || h[1].Actor.ID != execution.RunnerActor {
+		t.Fatalf("history %+v", h)
+	}
+	if res = p.turnOn(r, p.task); res.ModelCalls != 0 || res.Skipped == "" {
+		t.Fatalf("a paused task got a turn: %+v", res)
+	}
+
+	_, err := p.c.TSK.ResumeTask(p.clerk, tskapi.ResumeTask{IdempotencyKey: p.key(), TaskID: p.task, ExpectedVersion: v.TaskVersion, Reason: "先准备另一张订单"})
+	p.must(err)
+	res = p.turnOn(r, p.task)
+	if len(res.Refusals) != 1 || res.Refusals[0] != trdapi.CommandPrepareOrder+" "+codes.RequestDeclined || res.Waiting != tskapi.WaitApproval ||
+		res.ModelCalls != 2 || m.Remaining() != 0 {
+		t.Fatalf("turn after the owner's resume %+v", res)
+	}
+	facts := requestText(m.Requests()[0])
+	for _, want := range []string{`"declined_requests":[{"command":"order.prepare","object_id":"quote.1"`, `"OrderID":"order.ai.1"`, `"reason":"` + reason + `"`,
+		"do not ask for it again"} {
+		if !strings.Contains(facts, want) {
+			t.Fatalf("the facts lack %s:\n%s", want, facts)
+		}
+	}
+	if strings.Contains(facts, execution.ArrivalProposalDeclined) {
+		t.Fatalf("the runner's own resume is among the arrivals:\n%s", facts)
+	}
+	if told := requestText(m.Requests()[1]); !strings.Contains(told, codes.RequestDeclined) || !strings.Contains(told, "A person declined exactly this request") {
+		t.Fatalf("the model is not told of the refusal:\n%s", told)
+	}
+	ps := p.proposals(p.task)
+	if len(ps) != 2 || ps[0].Status != proposal.StatusDeclined || ps[1].Status != proposal.StatusPending || ps[1].ProposalID == p.id ||
+		p.taskView(p.task).Wait.Awaiting.ID != ps[1].ProposalID {
+		t.Fatalf("proposals %+v", ps)
+	}
+	p.noOrder("order.ai.1")
+	if actions, err := p.c.TSK.TaskActions(p.clerk, p.task); err != nil || len(actions) != 0 {
+		t.Fatalf("actions %+v %v", actions, err)
+	}
+
+	// The other request goes its way: approved, sent and committed.
+	hash, version := ps[1].RequestHash, p.acc.BusinessRevision
+	_, err = p.c.AI.IssueApprovalGrant(p.clerk, approvalgrantIssue(p.agentWorld, "grant.other", "del."+p.task, trdapi.CommandPrepareOrder, hash, "quote.1", version))
+	p.must(err)
+	if res = p.turnOn(p.runner(model.NewScripted("scripted-q01-v1", done("订单草稿已准备。"))), p.task); len(res.Receipts) != 1 || len(res.Refusals) != 0 {
+		t.Fatalf("turn after the approval %+v", res)
+	}
+	if o := p.getOrder("order.ai.2"); o.PreparedBy.ID != agentID {
+		t.Fatalf("order %+v", o)
+	}
+}
+
+// A runner that ended between the two moves — the task left its wait and is not paused yet — leaves the
+// pause to the next turn, and the model is not asked before the owner is. A task the owner had paused in
+// its wait goes the same way once it is resumed.
+func TestTheDeclineIsFinishedByTheNextTurn(t *testing.T) {
+	p := newProposed(t, "task.halfway", "order.ai.1")
+	p.decline(p.clerk, "不做了")
+	v := p.taskView(p.task)
+	_, err := p.c.TSK.ResumeTask(p.sys, tskapi.ResumeTask{IdempotencyKey: p.key(), TaskID: p.task, ExpectedVersion: v.TaskVersion,
+		Arrival: &tskapi.ObjectRef{Kind: execution.ArrivalProposalDeclined, ID: p.id, Version: p.acc.BusinessRevision}})
+	p.must(err)
+	m := model.NewScripted("scripted-q01-v1", done("不应被调用"))
+	if res := p.turnOn(p.runner(m), p.task); res.Paused != tskapi.PauseRequestDeclined || res.ModelCalls != 0 || m.Remaining() != 1 {
+		t.Fatalf("turn %+v", res)
+	}
+}
+
+func TestADeclineReachesATaskItsOwnerHadPausedInItsWait(t *testing.T) {
+	p := newProposed(t, "task.parked", "order.ai.1")
+	v := p.taskView(p.task)
+	rec, err := p.c.TSK.PauseTask(p.clerk, tskapi.PauseTask{IdempotencyKey: p.key(), TaskID: p.task, ExpectedVersion: v.TaskVersion, Cause: tskapi.PauseOperator,
+		Reason: "等一下", ResumeCondition: "人工恢复"})
+	p.must(err)
+	p.decline(p.clerk, "不做了")
+	m := model.NewScripted("scripted-q01-v1", done("不应被调用"))
+	r := p.runner(m)
+	if res := p.turnOn(r, p.task); res.Skipped == "" || res.Paused != "" {
+		t.Fatalf("a paused task got a turn: %+v", res)
+	}
+	_, err = p.c.TSK.ResumeTask(p.clerk, tskapi.ResumeTask{IdempotencyKey: p.key(), TaskID: p.task, ExpectedVersion: rec.RowVersion, Reason: "继续"})
+	p.must(err)
+	if res := p.turnOn(r, p.task); res.Paused != tskapi.PauseRequestDeclined || m.Remaining() != 1 {
+		t.Fatalf("turn %+v", res)
+	}
+}
+
+// ai.proposal.decline over HTTP: the person who may issue the grant declines with the request's version
+// and a reason; the read and the list then say declined, by whom, when and why. An AI token is refused on
+// the route, a missing version or reason is SCHEMA_INVALID, and a declined request is not declined again.
+func TestProposalDeclineOverHTTP(t *testing.T) {
+	p := newProposed(t, "task.http", "order.ai.1")
+	is := newIssuer(t)
+	handler, err := p.platform.API(bootstrap.APIConfig{Issuer: is.srv.URL, Audience: "brant-api", AllowInsecureHTTP: true})
+	p.must(err)
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	as := func(id, kind string) *client {
+		return &client{t: t, base: srv.URL, token: is.token(p.tenant, "company.A", id, kind)}
+	}
+	owner, bot := as("clerk.ai", "human"), as(agentID, "ai")
+	args := map[string]any{"proposal_id": p.id, "expected_version": 1, "reason": "价格未定"}
+	status, out := bot.try("ai", ai.Contract, approvalgrant.CommandDecline, args)
+	refused(t, "the agent declines", status, out, kernel.CodePermissionDenied)
+	for member, path := range map[string]string{"expected_version": "/args/expected_version", "reason": "/args/reason"} {
+		short := maps.Clone(args)
+		delete(short, member)
+		status, out = owner.try("ai", ai.Contract, approvalgrant.CommandDecline, short)
+		refused(t, "without "+member, status, out, kernel.CodeSchemaInvalid)
+		if !strings.Contains(fmt.Sprint(out), path) {
+			t.Fatalf("without %s: %v", member, out)
+		}
+	}
+	out = owner.command("ai", ai.Contract, approvalgrant.CommandDecline, args)
+	if out["object_id"] != p.id || out["row_version"] != 2.0 || out["status"] != proposal.StatusDeclined {
+		t.Fatalf("declined %v", out)
+	}
+	args["expected_version"] = 2
+	status, out = owner.try("ai", ai.Contract, approvalgrant.CommandDecline, args)
+	refused(t, "a second time", status, out, kernel.CodeInvalidState)
+	_, single := owner.do("GET", "/api/brant/v1/ai/proposals/"+p.id, nil)
+	_, list := owner.do("GET", "/api/brant/v1/ai/proposals?status=declined", nil)
+	rows, _ := list["proposals"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("listed %v", list)
+	}
+	for name, v := range map[string]map[string]any{"the read": single, "the list": rows[0].(map[string]any)} {
+		if v["status"] != "declined" || v["declined_by_id"] != "clerk.ai" || v["decline_reason"] != "价格未定" || v["settled_at"] == nil || v["outcome_code"] != nil {
+			t.Errorf("%s states %v", name, v)
+		}
 	}
 }

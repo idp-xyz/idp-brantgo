@@ -183,8 +183,8 @@ func newTaskServer(t *testing.T, tsk *fakeTSK, ai *fakeAI, trd *stepTRD) http.Ha
 	return h
 }
 
-// Every command the Context Map lists for TSK (the 15 of SM-TSK-TASK and ActionExecution's two) is
-// routed, and every one answers a receipt that embeds tskapi.Receipt.
+// Every command the Context Map lists for TSK (the 15 of SM-TSK-TASK, task.raise_budget and
+// ActionExecution's two) is routed, and every one answers a receipt that embeds tskapi.Receipt.
 func TestEveryTSKCommandIsRouted(t *testing.T) {
 	set := tskCommands(struct{ TSK }{})
 	var want []string
@@ -197,7 +197,7 @@ func TestEveryTSKCommandIsRouted(t *testing.T) {
 			want = append(want, m.Name)
 		}
 	}
-	if len(set.commands) != len(want) || len(want) != 17 {
+	if len(set.commands) != len(want) || len(want) != 18 {
 		t.Fatalf("%d routed, %d commands", len(set.commands), len(want))
 	}
 	for name := range set.commands {

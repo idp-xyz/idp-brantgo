@@ -105,6 +105,8 @@ type Gateway struct {
 	Policy   policy.Service
 	Grants   approvalgrant.Service
 	Auditor  Auditor
+	// Declined reports whether a person declined the request of a call for its task; nil: nobody did.
+	Declined func(ctx context.Context, call Call) (bool, error)
 	// Limits bound the arguments of one call; zero fields take strictjson's ingress defaults.
 	Limits strictjson.Limits
 }
@@ -162,13 +164,23 @@ func (g Gateway) Decode(ctx context.Context, b Binding, call model.ToolCall) (Ca
 	return Call{Capability: c, Command: cmd, RequestHash: hash, Object: c.Object(cmd), Delegation: auth.Delegation}, nil
 }
 
-// Judge asks the owning context whether it would refuse call, a decoded call of a capability that
-// needs an approval grant, before a person is asked to approve it (S4 G7b). The context judges as the
-// AI actor of ctx and writes nothing; its rejection is the call's, and it is audited in brant_ai as
-// any refusal of the gateway is. A capability without a judgement passes.
+// Judge decides whether a person is asked to approve call, a decoded call of a capability that needs an
+// approval grant (S4 G7b). A request a person declined for the task is not asked again
+// (REQUEST_DECLINED). Otherwise the owning context says whether it would refuse it: it judges as the AI
+// actor of ctx and writes nothing. A rejection is the call's, and it is audited in brant_ai as any
+// refusal of the gateway is. A capability without a judgement passes.
 func (g Gateway) Judge(ctx context.Context, call Call) error {
+	ctx = action.WithCorrelation(ctx, action.Correlation(ctx))
+	if g.Declined != nil {
+		if declined, err := g.Declined(ctx, call); err != nil {
+			return err
+		} else if declined {
+			return g.audit(ctx, call.Capability.Command, call.Object.ID, kernel.RejectAs(codes.RequestDeclined, kernel.CategoryForbidden, "/args",
+				"A person declined exactly this request for the task; propose another one, or leave it"))
+		}
+	}
 	if err := call.Capability.Judge(ctx, call.Command); err != nil {
-		return g.audit(action.WithCorrelation(ctx, action.Correlation(ctx)), call.Capability.Command, call.Object.ID, err)
+		return g.audit(ctx, call.Capability.Command, call.Object.ID, err)
 	}
 	return nil
 }

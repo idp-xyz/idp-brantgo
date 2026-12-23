@@ -32,6 +32,7 @@ import (
 	supapi "go.idp.xyz/idp-brant/internal/contexts/sup/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
+	"go.idp.xyz/idp-brant/internal/foundation/accounts"
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/foundation/strictjson"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -153,7 +154,12 @@ func OpenAPI() ([]byte, error) {
 				if pattern, ok := l.patterns[f]; ok {
 					schema["pattern"] = pattern
 				}
-				params = append(params, map[string]any{"name": f, "in": "query", "required": false, "schema": schema})
+				param := map[string]any{"name": f, "in": "query", "required": false, "schema": schema}
+				if slices.Contains(l.several, f) {
+					param["style"], param["explode"] = "form", true
+					param["schema"] = map[string]any{"type": "array", "items": schema, "minItems": 1, "maxItems": len(l.enums[f]), "uniqueItems": true}
+				}
+				params = append(params, param)
 			}
 			for _, f := range l.flags {
 				params = append(params, map[string]any{"name": f, "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"true"}}})
@@ -210,6 +216,9 @@ func OpenAPI() ([]byte, error) {
 				schema["properties"].(map[string]any)[m.owner] = map[string]any{"type": "string", "format": format}
 			}
 		}
+		if r.path == replayPath {
+			get["responses"] = replayResponses()
+		}
 		if r.path == stlGLExportFile {
 			params = append(params, map[string]any{"name": "format", "in": "query", "required": true,
 				"schema": map[string]any{"type": "string", "enum": stlapi.GLFormats}})
@@ -263,7 +272,11 @@ type readRoute struct {
 
 var reads = []readRoute{
 	{auditPath, "audit", "audit",
-		"A page of the audit trail of one context in the caller's company (bc auth: of the platform's own reads, the accounts, roles and dead letters, for a person who holds auth.read), most recently recorded first: who did what to which object with which outcome, never what a request contained. actor_id, object_id, command and correlation_id keep the entries that name exactly this one; from (included) and until (excluded) bound when the entry was recorded. Reading the trail is not an entry of it (?actor_id=, ?object_id=, ?command=, ?outcome=, ?correlation_id=, ?from=, ?until=, ?after=, ?limit=)", []string{"bc"}, false},
+		"A page of the audit trail of one context in the caller's company (bc auth: of the platform's own reads, the accounts, roles and dead letters, for a person who holds auth.read), most recently recorded first: who did what to which object with which outcome, never what a request contained. actor_id, object_id, command and correlation_id keep the entries that name exactly this one, outcome, which may be given more than once, those of any of these; from (included) and until (excluded) bound when the entry was recorded. Reading the trail is not an entry of it. " +
+			refusedObjects + " (?actor_id=, ?object_id=, ?command=, ?outcome=, ?correlation_id=, ?from=, ?until=, ?after=, ?limit=)", []string{"bc"}, false},
+	{companyAuditPath, "audit.company", "audit",
+		"A page of every audit trail of the caller's company the caller may read, as one, most recently recorded first, with the filters of GET /{bc}/audit: what an account did today is one question. bc says whose trail an entry is of (auth is that of the platform's own reads, ext that of the plugins) and seq is its place in that one. read names the trails the page was put together from and not_permitted those left out because the caller does not hold their permission ({bc}.audit, auth.read for auth); who may read none is refused PERMISSION_DENIED. An after of this read is not one of a single trail's. " +
+			refusedObjects + " (?actor_id=, ?object_id=, ?command=, ?outcome=, ?correlation_id=, ?from=, ?until=, ?after=, ?limit=)", nil, false},
 	{ownPermissions, "auth.permission.list", "auth",
 		"The caller's own permissions in its company, with who the caller is and the part of the company's records it sees (own, team or company); it takes no parameter and answers about nobody else. A client uses it to show the work the caller may do; every command authorizes its caller again", nil, false},
 	{accountNames, "auth.name.list", "auth",
@@ -286,7 +299,7 @@ var reads = []readRoute{
 	{catNames, "cat.name.list", "cat",
 		"What up to 100 SKUs and styles are called, each named by a repeated id: a page that shows their IDs shows the names, and a style's code, in their place without reading each. Every ID is looked for among the SKUs the caller sees and among the company's styles, as the lists of both show them; an ID that is in neither answer does not exist or is not shown to the caller (?id=, repeated)", nil, false},
 	{"/api/brant/v1/cat/sample_approvals", "cat.sample_approval.list", "cat",
-		"A page of the company's sample approvals, most recently changed first; a sample approval belongs to the company, so the data scope does not narrow the page (?sku_id=, ?status=, ?stage=, ?after=, ?limit=)", nil, false},
+		"A page of the company's sample approvals, most recently changed first; a sample approval belongs to the company, so the data scope does not narrow the page. spec_revision is the SKU specification revision the latest revision names, which may be a draft beside the approval; approved_spec_revision is the one the approval binds and approved_at when it was given (0 and absent while none is approved) (?sku_id=, ?status=, ?stage=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/pty/parties/{id}", "pty.party.get", "pty", "A party and its confirmed revisions", []string{"id"}, false},
 	{"/api/brant/v1/pty/parties/{id}/screening", "pty.party_screening.get", "pty",
 		"A party's screening: its status now as the guard decides it, every conclusion, positive and negative list entries", []string{"id"}, false},
@@ -307,7 +320,7 @@ var reads = []readRoute{
 	{"/api/brant/v1/cat/sample_approvals/{id}", "cat.sample_approval.get", "cat",
 		"A sample approval, the specification revision it binds, and its revocation history", []string{"id"}, false},
 	{"/api/brant/v1/inq/rfqs", "inq.rfq.list", "inq",
-		"A page of the customer RFQs the caller sees, most recently changed first, each with its formal number once its scope is confirmed; number keeps the inquiry that has this number (?status=, ?customer_id=, ?number=, ?after=, ?limit=)", nil, false},
+		"A page of the customer RFQs the caller sees, most recently changed first, each with its formal number once its scope is confirmed; number keeps the inquiry that has this number, opportunity_id those that cite this CRM opportunity (?status=, ?customer_id=, ?opportunity_id=, ?number=, ?after=, ?limit=)", nil, false},
 	{"/api/brant/v1/inq/rfqs/{id}", "inq.rfq.get", "inq",
 		"A customer RFQ. number is its formal number, taken when its scope is confirmed: absent for a draft, and for an inquiry confirmed before inquiries were numbered", []string{"id"}, false},
 	{"/api/brant/v1/pol/configs/{kind}", "pol.config.list", "pol",
@@ -453,7 +466,7 @@ var reads = []readRoute{
 		"A country programme list and the versions the company imported", []string{"id"}, false},
 	{"/api/brant/v1/ref/country_programme_lists/{id}/versions/{version}", "ref.country_programme_list_version.get", "ref",
 		"One imported version of a country programme list with its programmes", []string{"id", "version"}, false},
-	{"/api/brant/v1/msg/dead_letters/{source}/{event_id}/replay", "msg.dead_letter.replay", "msg",
+	{replayPath, "msg.dead_letter.replay", "msg",
 		"Republish a dead letter with its original event ID (human holding dead_letter.replay; an AI actor is refused at the transport before the replayer runs; enabled with -replay-sink or -replay-dispatch)", []string{"source", "event_id"}, true},
 }
 
@@ -500,10 +513,12 @@ var readQuery = map[string][]string{
 	stlForwards + "/{id}": {"reference_rate_revision"},
 }
 
+// ref is a response whose body is the component name.
+func ref(name, desc string) map[string]any {
+	return map[string]any{"description": desc, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/" + name}}}}
+}
+
 func commandResponses() map[string]any {
-	ref := func(name, desc string) map[string]any {
-		return map[string]any{"description": desc, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/" + name}}}}
-	}
 	out := readResponses()
 	out["200"] = ref("Receipt", "Committed, or the stored result of the same idempotency key (replayed: true).")
 	out["400"] = ref("Rejection", "UNSUPPORTED_CONTRACT")
@@ -675,8 +690,9 @@ var apiViews = map[string]reflect.Type{
 	fulDocumentSets + "/{id}/insurance":                                      reflect.TypeFor[fulapi.InsuranceView](),
 	fulDocumentSets + "/{id}/documents/{kind}/versions/{version}/{language}": reflect.TypeFor[fulapi.DocumentFile](),
 	// The reads that stated no structure until S7-06's second half (owner 2026-12-22).
-	aiDelegations + "/{id}":                                               reflect.TypeFor[policy.Delegation](),
-	aiGrants + "/{id}":                                                    reflect.TypeFor[approvalgrant.Grant](),
+	aiDelegations + "/{id}":                                               reflect.TypeFor[policy.DelegationEntry](),
+	aiGrants + "/{id}":                                                    reflect.TypeFor[approvalgrant.GrantEntry](),
+	authAccounts + "/{id}":                                                reflect.TypeFor[accounts.Account](),
 	"/api/brant/v1/cat/declaration_profiles/{id}":                         reflect.TypeFor[catapi.DeclarationProfileView](),
 	"/api/brant/v1/cat/item_code_mappings/{id}":                           reflect.TypeFor[catapi.ItemCodeMappingView](),
 	"/api/brant/v1/cat/skus/{id}/declaration_profiles":                    reflect.TypeFor[catapi.DeclarationProfileList](),
@@ -726,7 +742,7 @@ var memberViews = map[string]struct {
 	"/api/brant/v1/tsk/tasks/{id}/actions":           {"task_id", "actions", reflect.TypeFor[tskapi.ActionView](), true},
 	"/api/brant/v1/tsk/tasks/{id}/verifications":     {"task_id", "verifications", reflect.TypeFor[tskapi.GoalVerification](), true},
 	"/api/brant/v1/ai/tasks/{id}/model_calls":        {"task_id", "calls", reflect.TypeFor[callView](), false},
-	aiDelegations + "/{id}/approval_grants":          {"delegation_id", "approval_grants", reflect.TypeFor[approvalgrant.Grant](), true},
+	aiDelegations + "/{id}/approval_grants":          {"delegation_id", "approval_grants", reflect.TypeFor[approvalgrant.GrantEntry](), true},
 	"/api/brant/v1/cnx/orders/{id}/trade_compliance": {"order_id", "checks", reflect.TypeFor[cnxapi.CheckSummary](), true},
 	// The commitments and the demand allocation of a sales order, and the changes of a commitment.
 	"/api/brant/v1/pur/orders/{id}/commitments": {"order_id", "commitments", reflect.TypeFor[purapi.CommitmentView](), true},
@@ -811,9 +827,6 @@ func fileResponses(mediaTypes ...string) map[string]any {
 }
 
 func readResponses() map[string]any {
-	ref := func(name, desc string) map[string]any {
-		return map[string]any{"description": desc, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/" + name}}}}
-	}
 	return map[string]any{
 		"200": map[string]any{"description": "The object as the caller may see it."},
 		"401": ref("Rejection", "UNAUTHENTICATED: no valid bearer token"),
@@ -822,6 +835,20 @@ func readResponses() map[string]any {
 		"422": ref("Rejection", "SCHEMA_INVALID or a business rejection"),
 		"503": ref("TransportError", "UNAVAILABLE or COMMIT_UNCERTAIN: reconcile the command, or replay it with the same idempotency key"),
 	}
+}
+
+// replayResponses are the answers of the replay of a dead letter.
+func replayResponses() map[string]any {
+	schema := schemaOf(reflect.TypeFor[replayView]())
+	schema["required"] = slices.Sorted(maps.Keys(schema["properties"].(map[string]any)))
+	out := readResponses()
+	out["200"] = map[string]any{"description": "The event went out again as it was, with its original event ID, and was taken. attempts counts the replays of this letter, this one included.",
+		"content": map[string]any{"application/json": map[string]any{"schema": schema}}}
+	out["404"] = ref("Rejection", "NOT_FOUND: at /event_id the caller's company has no such dead letter; at / this server replays none, as it was started without -replay-sink and -replay-dispatch")
+	out["422"] = ref("Rejection", "INVALID_STATE at /event_id: the letter was replayed before")
+	out["502"] = ref("TransportError", "REPLAY_FAILED: the event was not taken, or not by everyone who should. The letter stays where it is, with one attempt more, and can be replayed again: whoever took the event knows it by its ID")
+	out["503"] = ref("TransportError", "UNAVAILABLE or COMMIT_UNCERTAIN: the event may have gone out. One the list shows as replayed did; another replay of one that is still dead harms nothing")
+	return out
 }
 
 // wireSchemaOf describes an api structure as a read writes it (wire): its tagged form, in which a

@@ -165,9 +165,15 @@ func (AI) Actions() []plugin.ActionSpec {
 
 // Context says, for every line of the inquiry, what the platform read of the style matrix and of
 // the sample approval of the stage the company requires, and for the inquiry what cost BOM its
-// cost was estimated from, each with its freshness. Nothing found is unconfirmed.
+// cost was estimated from, each with its freshness. Nothing found is unconfirmed. A company that
+// requires no stage is asked for the default one once a cost basis rests on a substitution with sample
+// impact, as its quote will be (design 4.3).
 func (AI) Context(in plugin.ContextInput) ([]plugin.ContextResult, error) {
 	var out []plugin.ContextResult
+	stage, from := in.RequiredSampleStage, requiredFrom(in)
+	if stage == plugin.SampleNone && !from.IsZero() {
+		stage = plugin.DefaultSampleStage
+	}
 	styles := map[string]plugin.ContextStyle{} // the one apparel cell of each line that has exactly one
 	for _, l := range in.Lines {
 		r := plugin.ContextResult{Subject: plugin.SubjectStyleMatrix, Key: l.LineID, Values: map[string]string{"sku_id": l.SkuID}}
@@ -199,8 +205,8 @@ func (AI) Context(in plugin.ContextInput) ([]plugin.ContextResult, error) {
 			}
 		}
 		out = append(out, r)
-		if in.RequiredSampleStage != "" && in.RequiredSampleStage != plugin.SampleNone {
-			out = append(out, sampleContext(l, in.RequiredSampleStage, requiredFrom(in)))
+		if stage != "" && stage != plugin.SampleNone {
+			out = append(out, sampleContext(l, stage, from))
 		}
 	}
 	out = append(out, costContext(in, styles))
@@ -219,9 +225,12 @@ func requiredFrom(in plugin.ContextInput) time.Time {
 	return out
 }
 
+// sampleContext tells the sample approval of line l at stage. Its status is one of "approved r<n>" (n the
+// approval's revision), "not approved" and "not read"; whether an approval counts for the inquiry is the
+// freshness, which is current only when it binds the SKU's specification revision and was given after from.
 func sampleContext(l plugin.ContextLine, stage string, from time.Time) plugin.ContextResult {
 	r := plugin.ContextResult{Subject: plugin.SubjectSampleApproval, Key: l.LineID + ":" + stage,
-		Values: map[string]string{"sku_id": l.SkuID, "stage": stage}}
+		Values: map[string]string{"sku_id": l.SkuID, "stage": stage, "status": "not read"}}
 	if !l.SamplesRead {
 		r.Freshness, r.Reason = plugin.FreshUnconfirmed, "not_readable"
 		return r
@@ -231,10 +240,14 @@ func sampleContext(l plugin.ContextLine, stage string, from time.Time) plugin.Co
 		if s.Stage != stage {
 			continue
 		}
-		r.Refs = append(r.Refs, plugin.ContextRef{Kind: "sample_approval", ID: s.ApprovalID, Version: s.SpecRevision})
+		r.Refs = append(r.Refs, plugin.ContextRef{Kind: "sample_approval", ID: s.ApprovalID, Version: s.Revision})
 		if s.Status == "approved" {
 			approved = append(approved, s)
 		}
+	}
+	r.Values["status"] = "not approved"
+	if len(approved) > 0 {
+		r.Values["status"] = "approved r" + strconv.FormatInt(approved[0].Revision, 10)
 	}
 	switch {
 	case len(approved) == 0:

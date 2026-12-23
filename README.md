@@ -164,6 +164,8 @@ internal/reference/               reference data, not a context: screening lists
                                   under control (brant_ref)
 internal/transport/httpapi/       HTTP transport: command envelope, ingress limits, category-to-status mapping, OpenAPI
 internal/transport/mailworker/    the loop of brant-worker -mail between a mail server and EVD (S7-07)
+internal/transport/taskclerk/     the loop of brant-worker -tasks: starts, verifies and stops the tasks people work on, and
+                                  verifies and stops AI tasks no agent runner serves
 internal/kernel/                  value objects shared by every context; standard library only
                                   Decimal (math/big), Money in minor units, largest-remainder allocation, tax splits,
                                   ExchangeRate, Quantity, Ratio, ValidityInterval, timestamps, Scope, ActorRef,
@@ -313,6 +315,13 @@ IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-admin channel -tenant t -company c
 
 `GET /api/brant/v1/ico/channel_messages` shows each company what it sent and took, and why the other refused a message. A refused message holds up what follows it for that company; it is offered again when the other registers, with the next message, or by `channel_message.resend`. A worker that relays to an HTTP sink carries nothing.
 
+A task people work on (control mode `manual`) starts, is verified and stops through `brant-worker -tasks`; without it the task stays `created`. Its system actor `system:tsk.clerk` needs its grant once per company, and TRD's events, which tell a task that its quote or order is ready, need `brant-worker -dispatch` beside it. An AI task is its agent runner's (`-agent`), which says every minute which bundles it serves: `GET /api/brant/v1/ai/bundles` lists what a new AI task can name, and `GET /api/brant/v1/ai/capabilities` what its agent can be let do. The clerk only verifies or stops an AI task that no runner has touched for 2 minutes:
+
+```
+IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-admin tasks -tenant t -company c
+IDP_BRANT_POSTGRES_DSN=... go run ./cmd/brant-worker -tasks -task-scope t/c
+```
+
 `scripts/dev-postgres.sh` pulls PostgreSQL 16.16 by the digest CI pins (16.12 until 2026-12-22). Set `BRANT_PG_IMAGE` to pull the same digest from another registry and `BRANT_PG_PORT` for another port. A container made with an older image keeps it: stop and remove the container, never its volume, and run the script again; a minor release needs neither dump nor REINDEX here (every index is a btree and none is on a `bpchar` column). Run 16.13 or later in production: 16.12 raises "invalid byte sequence for encoding" when a part of a long text with Chinese characters is read. A new container starts with `max_connections` 100, CI's (GitHub's service container runs the image's default), so a local gate refuses what CI refuses; a higher local limit (300, from `2da45f9`) hid CI failures twice (S4-D36 in the archive's S4 report, and pull request #32). `BRANT_PG_MAX_CONNECTIONS` sets another limit; an existing container keeps its own until `ALTER SYSTEM SET max_connections` and a restart.
 
 Against another PostgreSQL 16:
@@ -438,7 +447,7 @@ M0, local runs on 2026-11-07 against the dedicated container (PostgreSQL 16.12, 
 - A delivery the relay gives up on is abandoned and stored as a dead letter in `brant_msg` in one transaction, then alerted; revocation, repudiation and risk event types alert as critical. A human holding `dead_letter.replay` replays it by event ID with the same event ID, so consumers deduplicate the replay like any redelivery.
 - Applied migrations are never edited; every change is a new numbered file.
 - An AI actor acts under a human-issued delegation that is re-checked at every step, and a command that needs a person's approval takes an approval grant bound to one call (command, request hash, object and version, expiry, single use); human-only commands stay human-only for AI actors. An AI actor's commands go through the AI gateway in process; every writing HTTP route refuses actor kind ai at the transport (PERMISSION_DENIED) before the body is read, so a token cannot call even a command that needs no approval grant (`rfq.save_draft` is one). The model service key is an environment variable only, kept if in a file in the git-ignored `.env`, never in a report, a log or the archive.
-- `brant-worker -agent` stops without cutting a write in half: on SIGINT or SIGTERM it begins no new turn, the turn under way finishes the write in flight, starts no new one and ends within 10 s, and a model call under way is cut and recorded `unknown`; a second signal ends the process at once (archive V1.26; on `main` since pull request #35). A model call whose request was sent, or may have been, and whose outcome is not learned is settled `unknown` and paid by the task at once and for good under rule `ai.unknown_call_charge.v1`: one allowed model call and its reservation, recorded as an assumption with its cause, basis, rule and time; nothing settles it out of `unknown` until a person's correction is built; a request that was not sent is `unavailable` at zero (archive V1.27; on `main` since pull request #36).
+- `brant-worker -agent` stops without cutting a write in half: on SIGINT or SIGTERM it begins no new turn, the turn under way finishes the write in flight, starts no new one and ends within 10 s, and a model call under way is cut and recorded `unknown`; a second signal ends the process at once (archive V1.26; on `main` since pull request #35). A model call whose request was sent, or may have been, and whose outcome is not learned is settled `unknown` and paid by the task at once under rule `ai.unknown_call_charge.v1`: one allowed model call and its reservation, recorded as an assumption with its cause, basis, rule and time; nothing settles it out of `unknown`, and a person who holds the provider's bill or log corrects its charge once (`ai.model_call.correct`, permission of the same name in the template `treasury`; the task's owner does not lower it), beside the assumption; a request that was not sent is `unavailable` at zero (archive V1.27; on `main` since pull request #36).
 
 ## Dependency lock qualification
 

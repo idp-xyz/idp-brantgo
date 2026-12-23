@@ -200,15 +200,9 @@ func (h *createCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 	if c.Deadline != "" {
 		r.Deadline, _ = kernel.ParseTimestamp(c.Deadline)
 	}
-	if b := c.Budget; b != nil {
-		r.Budget = &task.Budget{MaxModelCalls: b.MaxModelCalls, MaxRetries: b.MaxRetries}
-		if b.MaxCost != nil {
-			m, err := b.MaxCost.Cost()
-			if err != nil {
-				return action.Outcome{}, err
-			}
-			r.Budget.MaxCost = &m
-		}
+	var err error
+	if r.Budget, err = budget(c.Budget); err != nil {
+		return action.Outcome{}, err
 	}
 	if e := c.ExecutionBundle; e != nil {
 		r.Bundle = &task.Bundle{ID: e.BundleID, SHA256: e.SHA256}
@@ -273,6 +267,22 @@ func ref(r *api.ObjectRef) *task.Ref {
 	return &task.Ref{Kind: r.Kind, ID: r.ID, Version: r.Version}
 }
 
+// budget is b, which its command's validation accepted, as the domain takes it; nil for none.
+func budget(b *api.Budget) (*task.Budget, error) {
+	if b == nil {
+		return nil, nil
+	}
+	out := &task.Budget{MaxModelCalls: b.MaxModelCalls, MaxRetries: b.MaxRetries}
+	if b.MaxCost != nil {
+		m, err := b.MaxCost.Cost()
+		if err != nil {
+			return nil, err
+		}
+		out.MaxCost = &m
+	}
+	return out, nil
+}
+
 // WaitTask makes a task wait (task.wait); the responsible person holds an active human grant (checked
 // after the state machine, so an unlisted transition is INVALID_STATE whoever is named).
 func (s Service) WaitTask(ctx context.Context, cmd api.WaitTask) (api.TaskReceipt, error) {
@@ -310,8 +320,12 @@ func (s Service) VerifyTask(ctx context.Context, cmd api.VerifyTask) (api.TaskRe
 func (s Service) PauseTask(ctx context.Context, cmd api.PauseTask) (api.TaskReceipt, error) {
 	h := &step{s: s, id: cmd.TaskID, expected: cmd.ExpectedVersion,
 		apply: func(ctx context.Context, exec bentopg.Executor, t *task.Task, act task.Act) (task.Change, error) {
+			b, err := budget(cmd.Budget)
+			if err != nil {
+				return task.Change{}, err
+			}
 			ch, err := t.Pause(task.PauseRequest{Cause: cmd.Cause, Reason: cmd.Reason, Responsible: cmd.ResponsibleID,
-				ResumeCondition: cmd.ResumeCondition}, act)
+				ResumeCondition: cmd.ResumeCondition, Budget: b}, act)
 			if err != nil || cmd.ResponsibleID == "" {
 				return ch, err
 			}
@@ -319,6 +333,32 @@ func (s Service) PauseTask(ctx context.Context, cmd api.PauseTask) (api.TaskRece
 			return ch, err
 		}}
 	return s.perform(ctx, api.CommandPause, cmd, cmd.TaskID, cmd.IdempotencyKey, cmd.Reason, cmd.Validate(), h)
+}
+
+// RaiseBudget gives a task a higher budget (task.raise_budget). It is for the task's owner, who
+// answers for the task, and for who holds its permission, as those who control tasks do;
+// PERMISSION_DENIED for everyone else who sees the task. The person's grant is locked FOR SHARE after
+// the task and the authority guard, as every command locks it.
+func (s Service) RaiseBudget(ctx context.Context, cmd api.RaiseBudget) (api.TaskReceipt, error) {
+	h := &step{s: s, id: cmd.TaskID, expected: cmd.ExpectedVersion,
+		apply: func(ctx context.Context, exec bentopg.Executor, t *task.Task, act task.Act) (task.Change, error) {
+			if act.By.ID != t.Owner {
+				h, err := authorization.Authorizer{}.Qualify(ctx, exec, act.By.ID)
+				if err != nil {
+					return task.Change{}, err
+				}
+				if !h.Holds(api.CommandRaiseBudget) {
+					return task.Change{}, kernel.Reject(kernel.CodePermissionDenied, "/",
+						"The task's owner raises its budget, or who holds the permission task.raise_budget")
+				}
+			}
+			to, err := budget(&cmd.Budget)
+			if err != nil {
+				return task.Change{}, err
+			}
+			return t.RaiseBudget(*to, cmd.Reason, act)
+		}}
+	return s.perform(ctx, api.CommandRaiseBudget, cmd, cmd.TaskID, cmd.IdempotencyKey, cmd.Reason, cmd.Validate(), h)
 }
 
 // ResumeTask resumes a waiting or paused task (task.resume).

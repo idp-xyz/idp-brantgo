@@ -49,9 +49,10 @@ IDP_BRANT_POSTGRES_DSN=... brant-worker -dispatch -metrics-listen 10.0.0.6:9464 
   aggregate's events) goes to one worker at a time, in order.
 - Each worker publishes `-lanes` events at the same time (8), each of another aggregate. Raise it, or add a third worker,
   when the lanes are busy most of the time (section 4) and the P95 target is missed.
-- **Connections.** Each lane needs one database connection, and the worker 4 more. The pool's default size is the number
-  of CPUs (at least 4); the worker raises it when the DSN does not state `pool_max_conns`, and refuses to start on a DSN
-  that states fewer than `-lanes` + 4. Count the pools of all workers and API instances against `max_connections`.
+- **Connections.** Each lane needs one database connection, and the worker 4 more (5 with `-tasks` beside the relay). The
+  pool's default size is the number of CPUs (at least 4); the worker raises it when the DSN does not state
+  `pool_max_conns`, and refuses to start on a DSN that states fewer than `-lanes` + 4 (or 5). Count the pools of all
+  workers and API instances against `max_connections`.
 - **Stopping or replacing a worker.** On SIGTERM it claims nothing more and finishes the events it has in hand, for at most
   `-sink-timeout`. Only what is cut off after that waits for its lease (1 min) before another worker takes it.
 - Each consumer's system actor `system:inbox.<consumer>` needs its grant in every company it serves:

@@ -757,6 +757,11 @@ GRANT UPDATE (lifecycle, control_mode, control_epoch, task_version, target_quote
               stop_purpose, stop_from, stop_reason, stop_by_kind, stop_by_id, stop_at, scope_settled_at, completion_actor, end_cause,
               end_reason, end_responsible_id, ended_by_kind, ended_by_id, ended_at, updated_at)
     ON brant_tsk.business_task TO brant_app;
+-- The budget of a task: raised by task.raise_budget, or stated once by its runner's pause (tsk 000010, trigger).
+-- Every change of a task writes its mutable columns, these among them: apply this file after tsk 000010
+-- and before the new binaries start.
+GRANT UPDATE (budget_max_model_calls, budget_max_retries, budget_cost_currency, budget_cost_minor_units, budget_cost_minor)
+    ON brant_tsk.business_task TO brant_app;
 -- TSK action executions (S4 unit B1): an action's state, version, attempt count and committed result
 -- change; what it was registered with does not (trigger); the attempt log only grows.
 GRANT SELECT, INSERT ON brant_tsk.action_execution, brant_tsk.action_attempt TO brant_app;
@@ -787,14 +792,21 @@ GRANT UPDATE (refusal_path, refusal_reason) ON brant_ai.model_call TO brant_app;
 -- settlement fails, of model and tool calls alike: apply this file after ai 000007 and before the
 -- new binaries start.
 GRANT UPDATE (unknown_cause, charge_basis, charge_rule, assumed_at) ON brant_ai.model_call TO brant_app;
+-- What a person found out about such a call, from the provider's bill or log: stated once (ai 000012).
+GRANT SELECT, INSERT ON brant_ai.model_call_correction TO brant_app;
 -- The request an agent proposed and a person is asked to approve (S4 unit G7b, ai 000005): made once,
 -- then claimed, sent and settled through the status columns only (trigger); never deleted.
 GRANT SELECT, INSERT ON brant_ai.proposal TO brant_app;
 GRANT UPDATE (status, row_version, attempts, sends, claimed_at, grant_id, settled_at, outcome_code, outcome_path, action_id,
     delegation_id, initiator_id, owner_team_id) ON brant_ai.proposal TO brant_app;
--- A reservation locks its task's budget row FOR UPDATE, which needs UPDATE on one column; the trigger
--- refuses every change of a budget.
-GRANT UPDATE (source) ON brant_ai.task_budget TO brant_app;
+-- A person's no to it: who, under which authority epoch, and why (ai 000010).
+GRANT UPDATE (declined_by_id, declined_epoch, decline_reason) ON brant_ai.proposal TO brant_app;
+-- Which bundle a runner serves a company with, as it says when it starts and while it runs (ai 000011).
+GRANT SELECT, INSERT ON brant_ai.bundle_service TO brant_app;
+GRANT UPDATE (last_served_at) ON brant_ai.bundle_service TO brant_app;
+-- A reservation locks its task's budget row FOR UPDATE and records the higher limits of a budget raised
+-- in TSK (ai 000009); the trigger refuses every other change of a budget.
+GRANT UPDATE (source, max_model_calls, max_retries, max_cost_minor) ON brant_ai.task_budget TO brant_app;
 
 -- EXT (S7-01): company plugin activations. The guard is executed by INQ, TRD and FUL in their own
 -- transactions. History and the command ledger only grow. The activation row changes status.

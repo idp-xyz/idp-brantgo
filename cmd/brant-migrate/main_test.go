@@ -109,6 +109,7 @@ func TestRepositoryManifestLoads(t *testing.T) {
 		"brant:000004_inq_opportunity_ref", "brant:000005_inq_document_profile", "brant:000006_inq_rfq_listing",
 		"brant:000007_inq_document_profile_fixed", "brant:000008_inq_rfq_number",
 		"brant:000009_inq_audit_listing",
+		"brant:000010_inq_rfq_of_opportunity",
 		"brant:000001_sup_supply_conditions", "brant:000002_sup_supply_condition_guard", "brant:000003_sup_listing", "brant:000004_sup_supplier_rfq_number",
 		"brant:000005_sup_read_lists",
 		"brant:000001_cst_costing_contexts", "brant:000002_cst_cost_scenarios", "brant:000003_cst_cost_snapshots",
@@ -160,15 +161,17 @@ func TestRepositoryManifestLoads(t *testing.T) {
 		"brant:000004_clm_audit_listing",
 		"brant:000001_crm_core",
 		"brant:000002_crm_read_lists",
+		"brant:000003_crm_follow_up_recorder",
 		"brant:000001_ico_intercompany",
 		"brant:000002_ico_what_waits",
 		"brant:000001_tsk_tasks", "brant:000002_tsk_action_executions", "brant:000003_tsk_goal_verifications",
 		"brant:000004_tsk_barrier_reconciliation", "brant:000005_tsk_source_file", "brant:000006_tsk_resume_arrival", "brant:000007_tsk_task_listing",
-		"brant:000008_tsk_audit_listing",
+		"brant:000008_tsk_audit_listing", "brant:000009_tsk_clerk_tasks", "brant:000010_tsk_budget_raise", "brant:000011_tsk_request_declined",
 		"brant:000001_ai_delegations", "brant:000002_ai_model_calls", "brant:000003_ai_model_call_waiting",
 		"brant:000004_ai_model_call_refusal", "brant:000005_ai_proposal", "brant:000006_ai_bundle_plugins",
 		"brant:000007_ai_model_call_unknown_charge",
-		"brant:000008_ai_read_lists",
+		"brant:000008_ai_read_lists", "brant:000009_ai_budget_raise", "brant:000010_ai_proposal_decline",
+		"brant:000011_ai_bundle_service", "brant:000012_ai_model_call_correction",
 	}
 	if got := strings.Join(ids, " "); got != strings.Join(want, " ") {
 		t.Fatalf("migration order = %s", got)

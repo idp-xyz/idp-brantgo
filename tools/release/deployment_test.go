@@ -49,7 +49,6 @@ func TestTheDeploymentFitsTheProcesses(t *testing.T) {
 	if len(commands) != 6 {
 		t.Fatalf("%d commands of Brant's processes, want migrate, api, relay, mail, agent and tasks", len(commands))
 	}
-	announced := []string{"tasks", "task-scope"} // of the optional profile tasks, which site.env.example says needs a later release
 	for _, c := range commands {
 		flags := found(`[\s,]-([a-z][a-z-]*[a-z])\b`, c[2])
 		defined := found(`"([a-z][a-z-]*[a-z])"`, sources(t, "cmd/"+c[1]+"/*.go"))
@@ -57,7 +56,7 @@ func TestTheDeploymentFitsTheProcesses(t *testing.T) {
 			t.Errorf("%s: no flag found", c[1])
 		}
 		for _, f := range flags {
-			if !slices.Contains(defined, f) && !slices.Contains(announced, f) {
+			if !slices.Contains(defined, f) {
 				t.Errorf("%s has no flag -%s", c[1], f)
 			}
 		}

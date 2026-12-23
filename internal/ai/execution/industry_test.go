@@ -1,13 +1,20 @@
 package execution
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/ai/capability"
 	"go.idp.xyz/idp-brant/internal/ai/executionevidence"
+	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
+	inqapi "go.idp.xyz/idp-brant/internal/contexts/inq/api"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
+	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -165,5 +172,113 @@ func TestAnInvalidFreshnessIsToldAsUnconfirmed(t *testing.T) {
 	if strings.Contains(got, "fresh\"") || !strings.Contains(got, `"subject":"style_matrix","key":"L1","freshness":"unconfirmed","reason":"provider_answer_invalid"`) ||
 		!strings.Contains(got, `"freshness":"stale","reason":"no_adoptable_cost_snapshot"`) {
 		t.Fatalf("industry facts %s", got)
+	}
+}
+
+// told keeps what the runner handed the plugin.
+type told struct {
+	industry
+	in *plugin.ContextInput
+}
+
+func (c told) Context(in plugin.ContextInput) ([]plugin.ContextResult, error) {
+	*c.in = in
+	return nil, nil
+}
+
+// sampleReads answers an RFQ of one SKU twice, its sample approvals and the quotes and policies it holds.
+type sampleReads struct {
+	samples  error
+	quotes   map[string]error // nil: the quote is there
+	stage    string           // of the policy; "": POL does not have it
+	resolved error
+	asked    []string
+}
+
+func (r *sampleReads) GetRfq(context.Context, string) (inqapi.RfqView, error) {
+	return inqapi.RfqView{Lines: []inqapi.RfqLineView{{RfqLine: inqapi.RfqLine{LineID: "L1", SkuID: "sku.1"}}, {RfqLine: inqapi.RfqLine{LineID: "L2", SkuID: "sku.1"}}, {RfqLine: inqapi.RfqLine{LineID: "L3"}}}}, nil
+}
+
+func (r *sampleReads) ListSampleApprovals(_ context.Context, q catapi.SampleApprovalQuery) (catapi.SampleApprovalPage, error) {
+	r.asked = append(r.asked, q.SkuID)
+	return catapi.SampleApprovalPage{SampleApprovals: []catapi.SampleApprovalSummary{
+		{SampleApprovalID: "sample.pp", SampleStage: "pp_sample", Status: "approved", LastRevision: 3, SpecRevision: 5, CurrentRevision: 2,
+			ApprovedSpecRevision: 4, ApprovedAt: time.Unix(100, 0)},
+		{SampleApprovalID: "sample.fit", SampleStage: "fit", Status: "revoked", LastRevision: 1, SpecRevision: 4, CurrentRevision: 1},
+	}}, r.samples
+}
+
+func (r *sampleReads) GetQuote(_ context.Context, id string) (trdapi.QuoteView, error) {
+	policy := func(revision int64) *trdapi.ConfigRef {
+		return &trdapi.ConfigRef{Kind: polapi.KindPricingPolicy, ID: "policy." + id, Revision: revision}
+	}
+	err, ok := r.quotes[id]
+	if !ok {
+		err = kernel.Reject(kernel.CodeNotFound, "/", "")
+	}
+	v := trdapi.QuoteView{QuoteID: id, Revisions: []trdapi.RevisionView{{Revision: 1, Status: "active", Data: trdapi.QuoteData{PricingPolicyRef: policy(1)}},
+		{Revision: 2, Status: "working", Data: trdapi.QuoteData{PricingPolicyRef: policy(2)}},
+		{Revision: 3, Status: trdapi.StatusDiscarded, Data: trdapi.QuoteData{PricingPolicyRef: policy(3)}}}}
+	if id == "quote.bare" {
+		v.Revisions = []trdapi.RevisionView{{Revision: 1, Status: "working"}}
+	}
+	return v, err
+}
+
+func (r *sampleReads) ResolveConfigs(_ context.Context, refs []polapi.ConfigRef, _ time.Time) (map[polapi.ConfigRef]polapi.ResolvedConfig, error) {
+	out := map[polapi.ConfigRef]polapi.ResolvedConfig{}
+	for _, ref := range refs {
+		if r.stage != "" && ref == (polapi.ConfigRef{Kind: polapi.KindPricingPolicy, ConfigID: "policy.quote.bound", Revision: 2}) {
+			out[ref] = polapi.ResolvedConfig{Data: polapi.ConfigData{PricingPolicy: &polapi.PricingPolicy{Apparel: &polapi.ApparelPolicy{RequiredSampleStage: r.stage}}}}
+		}
+	}
+	return out, r.resolved
+}
+
+// NB-02: the runner reads the sample approvals of the inquiry's SKUs, each once, and hands them over with
+// the stage the pricing policy of the task's quote requires: the policy of the quote's latest revision that
+// was not discarded, and the default while there is no quote or it names no policy. What decides the stage
+// and could not be read leaves the approvals unread; the default is not taken for it.
+func TestTheRunnerReadsTheSamplesTheQuotesPolicyAsksFor(t *testing.T) {
+	bound := &tskapi.BindingView{QuoteID: "quote.bound", State: tskapi.BindingBound}
+	gone := errors.New("no connection")
+	for name, x := range map[string]struct {
+		reads sampleReads
+		view  tskapi.TaskView
+		stage string
+		read  bool
+	}{
+		"no quote":                       {sampleReads{}, tskapi.TaskView{}, "pp_sample", true},
+		"a target that is not saved yet": {sampleReads{}, tskapi.TaskView{Target: tskapi.Target{QuoteID: "quote.new"}}, "pp_sample", true},
+		"a quote without a policy":       {sampleReads{quotes: map[string]error{"quote.bare": nil}}, tskapi.TaskView{Target: tskapi.Target{QuoteID: "quote.bare"}}, "pp_sample", true},
+		"the policy of the bound quote":  {sampleReads{quotes: map[string]error{"quote.bound": nil}, stage: "fit"}, tskapi.TaskView{Target: tskapi.Target{QuoteID: "quote.new"}, Binding: bound}, "fit", true},
+		"a policy that asks for none":    {sampleReads{quotes: map[string]error{"quote.bound": nil}, stage: "none"}, tskapi.TaskView{Binding: bound}, "none", true},
+		"a quote the agent may not read": {sampleReads{quotes: map[string]error{"quote.bound": kernel.Reject(kernel.CodePermissionDenied, "/", "")}}, tskapi.TaskView{Binding: bound}, "pp_sample", false},
+		"a quote that did not answer":    {sampleReads{quotes: map[string]error{"quote.bound": gone}}, tskapi.TaskView{Binding: bound}, "pp_sample", false},
+		"a policy that did not answer":   {sampleReads{quotes: map[string]error{"quote.bound": nil}, resolved: gone}, tskapi.TaskView{Binding: bound}, "pp_sample", false},
+		"a policy POL does not have":     {sampleReads{quotes: map[string]error{"quote.bound": nil}}, tskapi.TaskView{Binding: bound}, "pp_sample", false},
+		"samples that did not answer":    {sampleReads{samples: gone}, tskapi.TaskView{}, "pp_sample", false},
+	} {
+		var in plugin.ContextInput
+		reg := plugin.Registration{Manifest: plugin.ApparelManifest(), TaskProfile: industry{}, Context: told{in: &in}}
+		x.view.Target.RfqID = "rfq.1"
+		if _, err := IndustryContext(reg, IndustryReads{Rfqs: &x.reads, Samples: &x.reads, Quotes: &x.reads, Configs: &x.reads})(t.Context(), x.view, time.Unix(1000, 0)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if in.RequiredSampleStage != x.stage || len(in.Lines) != 2 || in.Lines[0].SamplesRead != x.read || in.Lines[1].SamplesRead != x.read {
+			t.Errorf("%s: stage %s, lines %+v; want %s, read %t", name, in.RequiredSampleStage, in.Lines, x.stage, x.read)
+		}
+		if want := "[{sample.pp pp_sample approved 2 4 " + time.Unix(100, 0).String() + "} {sample.fit fit revoked 1 4 0001-01-01 00:00:00 +0000 UTC}]"; x.read &&
+			(fmt.Sprint(in.Lines[0].Samples) != want || len(x.reads.asked) != 1) {
+			t.Errorf("%s: samples %v, asked %v", name, in.Lines[0].Samples, x.reads.asked)
+		}
+	}
+	// A turn that ended reads nothing on.
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	reg := plugin.Registration{Manifest: plugin.ApparelManifest(), TaskProfile: industry{}, Context: told{in: &plugin.ContextInput{}}}
+	reads := &sampleReads{}
+	if _, err := IndustryContext(reg, IndustryReads{Rfqs: reads, Samples: reads})(ended, tskapi.TaskView{Target: tskapi.Target{RfqID: "rfq.1"}}, time.Unix(1, 0)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a turn that ended: %v", err)
 	}
 }

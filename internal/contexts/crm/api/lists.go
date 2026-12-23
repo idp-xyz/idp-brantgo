@@ -57,12 +57,15 @@ type LeadPage struct {
 
 // OpportunityListQuery asks for a page of opportunities, most recently changed first: an opportunity changes when its
 // stage moves and when a follow-up is recorded. LeadID keeps those that came from one lead, CustomerID those of one
-// customer, OwnerID those of one actor; Search those whose ID or title contains the text.
+// customer, OwnerID those of one actor; Search those whose ID or title contains the text. DueBefore (YYYY-MM-DD) keeps
+// those whose next step is due before that day; an opportunity that was lost or abandoned has nothing left to do and is
+// not among them.
 type OpportunityListQuery struct {
 	Stage      string
 	LeadID     string
 	CustomerID string
 	OwnerID    string
+	DueBefore  string
 	Search     string
 	After      string
 	Limit      int
@@ -74,19 +77,24 @@ func (q OpportunityListQuery) Validate() error {
 		kernel.Filter(q.LeadID, "/lead_id", kernel.ValidIdentifier),
 		kernel.Filter(q.CustomerID, "/customer_id", kernel.ValidIdentifier),
 		kernel.Filter(q.OwnerID, "/owner_id", kernel.ValidIdentifier),
+		kernel.Filter(q.DueBefore, "/due_before", day),
 		kernel.Filter(q.Search, "/q", kernel.ValidSearchText))
 }
 
-// OpportunitySummary is one opportunity of a list: OpportunityView without the follow-ups. ExpectedAmountMinor is 0,
-// and Currency empty, when no amount was stated.
+// OpportunitySummary is one opportunity of a list: OpportunityView with the next step of its latest follow-up in place
+// of the follow-ups. NextStep is empty when there is no follow-up or the latest names no next step, NextStepDueOn when
+// it gives no day. ExpectedAmountMinor is 0, and Currency empty, when no amount was stated.
 type OpportunitySummary struct {
 	OpportunityID       string
 	LeadID              string
 	CustomerID          string
 	Title               string
 	Stage               string `enum:"qualified,proposal,negotiation,won,lost,abandoned"`
+	CloseReason         string
 	ExpectedAmountMinor int64
 	Currency            string
+	NextStep            string
+	NextStepDueOn       string
 	RowVersion          int64
 	OwnerActorID        string
 	CreatedAt           time.Time
@@ -114,14 +122,16 @@ func (q FollowUpListQuery) Validate() error {
 		kernel.Filter(q.OpportunityID, "/opportunity_id", kernel.ValidIdentifier))
 }
 
-// FollowUpSummary is one follow-up of a list, with the opportunity it belongs to. CRM stores neither who recorded a
-// follow-up nor a date for its next step.
+// FollowUpSummary is one follow-up of a list, with the opportunity it belongs to. RecordedByID and DueOn are as in
+// FollowUpView.
 type FollowUpSummary struct {
 	FollowUpID       string
 	OpportunityID    string
 	OpportunityTitle string
 	Summary          string
 	NextStep         string
+	DueOn            string
+	RecordedByID     string
 	RecordedAt       time.Time
 }
 

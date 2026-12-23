@@ -123,9 +123,13 @@ func (s Service) ListSampleApprovals(ctx context.Context, q api.SampleApprovalQu
 		out.Next = kernel.ListCursor{At: rows[size-1].UpdatedAt, ID: rows[size-1].ID}.String()
 	}
 	for _, r := range rows {
-		out.SampleApprovals = append(out.SampleApprovals, api.SampleApprovalSummary{SampleApprovalID: r.ID, SkuID: r.SkuID, SampleStage: r.Stage,
+		a := api.SampleApprovalSummary{SampleApprovalID: r.ID, SkuID: r.SkuID, SampleStage: r.Stage,
 			Status: r.Status, RootVersion: r.RootVersion, LastRevision: r.LastRevision, CurrentRevision: r.CurrentRevision,
-			SpecRevision: r.SpecRevision, OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt})
+			SpecRevision: r.SpecRevision, ApprovedSpecRevision: r.ApprovedSpecRevision, OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt}
+		if r.ApprovedAt != nil {
+			a.ApprovedAt = kernel.Instant(*r.ApprovedAt)
+		}
+		out.SampleApprovals = append(out.SampleApprovals, a)
 	}
 	return out, nil
 }
