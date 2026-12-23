@@ -18,7 +18,9 @@ import (
 //
 // reasons.txt is that list, one Go-quoted text per line, in order. It is generated from the source
 // (go test ./internal/ai/capability -run TestStatedReasonsAreTheSourcesLiterals with
-// BRANT_UPDATE_REASONS=1) and the same test fails when it is not current.
+// BRANT_UPDATE_REASONS=1) and the same test fails when it is not current. The same command writes
+// contracts/reasons/brant-api.reasons.json, which clients read: every reason a refusal can state,
+// those built at run time as sentences with {} for each value.
 
 //go:embed reasons.txt
 var reasonList string
