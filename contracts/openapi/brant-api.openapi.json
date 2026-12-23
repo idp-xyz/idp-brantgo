@@ -204471,6 +204471,20 @@
         },
         "security": []
       }
+    },
+    "/readyz": {
+      "get": {
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "description": "The process can answer business requests: it reaches its database and knows the identity provider's keys."
+          },
+          "503": {
+            "description": "It cannot; its log says why."
+          }
+        },
+        "security": []
+      }
     }
   },
   "security": [

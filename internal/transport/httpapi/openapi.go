@@ -227,6 +227,9 @@ func OpenAPI() ([]byte, error) {
 	paths[StepPath] = stepOperation()
 	paths["/healthz"] = map[string]any{"get": map[string]any{"operationId": "healthz", "security": []any{}, "responses": map[string]any{
 		"200": map[string]any{"description": "The process serves requests."}}}}
+	paths["/readyz"] = map[string]any{"get": map[string]any{"operationId": "readyz", "security": []any{}, "responses": map[string]any{
+		"200": map[string]any{"description": "The process can answer business requests: it reaches its database and knows the identity provider's keys."},
+		"503": map[string]any{"description": "It cannot; its log says why."}}}}
 	schemas := map[string]any{
 		"Receipt":        schemaOf(reflect.TypeFor[receipt]()),
 		"StepReceipt":    schemaOf(reflect.TypeFor[stepReceipt]()),

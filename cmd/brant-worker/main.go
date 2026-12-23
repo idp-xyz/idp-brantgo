@@ -68,8 +68,6 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -79,6 +77,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/bootstrap"
+	"go.idp.xyz/idp-brant/internal/bootstrap/version"
 )
 
 // agentFlags are the flags of -agent.
@@ -198,6 +197,9 @@ func split(list string) []string {
 }
 
 func main() {
+	if version.Asked(os.Stdout, "brant-worker", os.Args[1:]) {
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "brant-worker:", err)
 		os.Exit(1)
@@ -364,25 +366,11 @@ func run() error {
 		background.Go(func() { _ = monitor.Run(bgCtx) })
 	}
 	if *metricsListen != "" {
-		ln, err := net.Listen("tcp", *metricsListen)
+		stopped, err := platform.ServeMetrics(bgCtx, *metricsListen, logger, metrics)
 		if err != nil {
 			return fmt.Errorf("-metrics-listen: %w", err)
 		}
-		mux := http.NewServeMux()
-		mux.Handle("GET /metrics", metrics.Handler())
-		srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-		background.Go(func() {
-			if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				logger.Error("metrics server stopped", "error", err)
-			}
-		})
-		background.Go(func() {
-			<-bgCtx.Done()
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_ = srv.Shutdown(shutdownCtx)
-		})
-		logger.Info("serving metrics", "address", ln.Addr().String(), "path", "/metrics")
+		background.Go(stopped)
 	}
 	logger.Info("relaying outbox", "schema", *schema, "sink", *sink, "dispatch", *dispatch, "subscriptions", subscriptions, "lanes", *lanes, "lease", *lease,
 		"probe_interval", *probeInterval, "lag_alert", *lagAlert, "lag_incident", *lagIncident)

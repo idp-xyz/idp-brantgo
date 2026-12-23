@@ -17,7 +17,7 @@ import (
 
 // Every read states the structure of its answer: the web workbench generates its types from the document, so a read
 // without one is a read no page can be built on. A read that answers a file to save states the media types of its bytes
-// and the headers that name and hash them. /healthz is not a read of the API.
+// and the headers that name and hash them. /healthz and /readyz are not reads of the API.
 func TestEveryReadStatesItsAnswer(t *testing.T) {
 	raw, err := OpenAPI()
 	if err != nil {
@@ -44,7 +44,7 @@ func TestEveryReadStatesItsAnswer(t *testing.T) {
 	reads := 0
 	for path, operations := range doc.Paths {
 		get, ok := operations["get"]
-		if !ok || path == "/healthz" {
+		if !ok || path == "/healthz" || path == "/readyz" {
 			continue
 		}
 		reads++

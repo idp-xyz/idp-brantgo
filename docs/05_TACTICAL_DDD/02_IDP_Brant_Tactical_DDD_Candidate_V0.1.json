@@ -456,10 +456,12 @@
           "concurrency": "行锁原子递增",
           "invariants": [
             "POL-INV-005",
-            "POL-INV-008"
+            "POL-INV-008",
+            "POL-INV-009"
           ],
           "commands": [
-            "number.issue"
+            "number.issue",
+            "number_counter.advance"
           ],
           "events": [
             "DocumentNumberIssued"
@@ -9559,6 +9561,20 @@
       "status": "IMPLEMENTED（S7-12 第 1 批，2026-12-02；第 1—4 批随拉取请求 #30—#33 在 main，经远程 CI；经独立代理只读评审，未经模拟评审与真人签核）"
     },
     {
+      "id": "POL-INV-009",
+      "context": "POL",
+      "aggregate": "DocumentNumberSequence",
+      "rule": "计数只增不减。灾难恢复丢失了最后几分钟时，那几分钟里发出的号已经在外面的单据上，恢复后的计数会把它们再发给别的单据；运维人员在重新开放之前把计数推进到一个更高的值，跳过的值永远不再发。推进的是单据类型在用规则此刻的周期，写明理由与决定人。",
+      "enforcement": "number_counter.advance 锁定计数行（与 number.issue 同一把锁）；触发器 guard_counter；只有系统操作者 system:pol.counter 可以执行，没有 HTTP 路由，由 brant-admin counter 调用；理由写入审计",
+      "positive": "计数在 1 时推进到 5，下一个号是 6；还没有号的周期也可以推进",
+      "negative": "目标不高于现值、或高于规则能容纳的值时返回 INVALID_KNOWN_VALUE（/args/to）；该类型没有在用的规则返回 CONFIG_NOT_ACTIVE；人工或 AI 执行返回 PERMISSION_DENIED；都不改动计数",
+      "concurrency": "与取号同时进行时不重号，推进之后取到的号都高于目标值",
+      "errors": "INVALID_KNOWN_VALUE、CONFIG_NOT_ACTIVE、BUSINESS_KEY_CONFLICT、PERMISSION_DENIED、VERSION_CONFLICT",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（S8-04，2026-12-22；未经模拟评审与真人签核）"
+    },
+    {
       "id": "EVD-INV-001",
       "context": "EVD",
       "aggregate": "Source／BusinessFile",
@@ -13107,6 +13123,7 @@
     "insurance_declaration.open": "system",
     "channel.receive": "system",
     "channel.settle": "system",
-    "binding.judge": "system"
+    "binding.judge": "system",
+    "number_counter.advance": "system"
   }
 }

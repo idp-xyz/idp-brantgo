@@ -1,0 +1,63 @@
+# promtool test rules rules_test.yml: the rules that are easy to get wrong, where nothing is reported at all
+# or a series begins with the event it counts.
+rule_files: [rules/brant-api.yml, rules/brant-database.yml, rules/brant-outbox-relay.yml]
+evaluation_interval: 1m
+tests:
+  - name: nothing runs
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - {eval_time: 6m, alertname: BrantAPIDown, exp_alerts: [{exp_labels: {severity: critical}, exp_annotations: {summary: No API process answers. Nobody can work.}}]}
+      - {eval_time: 6m, alertname: BrantOutboxDispatchWorkers, exp_alerts: [{exp_labels: {severity: warning}, exp_annotations: {summary: 0 relays run instead of two.}}]}
+      - eval_time: 6m
+        alertname: BrantBackupAgentDown
+        exp_alerts: [{exp_labels: {severity: critical}, exp_annotations: {summary: The backup agent does not answer. Nobody makes backups or sees how the archive stands.}}]
+
+  - name: the first dead letter of a kind, and one after a restart
+    interval: 1m
+    input_series:
+      - {series: 'brant_outbox_relay_dead_letters_total{instance="a",failure_code="REJECTED",critical="true",stored="true"}', values: _x20 1x30}
+      - {series: 'brant_outbox_relay_dead_letters_total{instance="b",failure_code="TIMEOUT",critical="false",stored="true"}', values: 3x40 1x20}
+    alert_rule_test:
+      - {eval_time: 19m, alertname: BrantOutboxDeadLetter, exp_alerts: []}
+      - {eval_time: 22m, alertname: BrantOutboxDeadLetter, exp_alerts: [{exp_labels: {severity: critical, failure_code: REJECTED, critical: "true", stored: "true"}, exp_annotations: {summary: "Events were given up: REJECTED."}}]}
+      - {eval_time: 35m, alertname: BrantOutboxDeadLetter, exp_alerts: []}
+      - {eval_time: 43m, alertname: BrantOutboxDeadLetter, exp_alerts: [{exp_labels: {severity: critical, failure_code: TIMEOUT, critical: "false", stored: "true"}, exp_annotations: {summary: "Events were given up: TIMEOUT."}}]}
+
+  - name: an archive that stops, backups that were never made
+    interval: 1m
+    input_series:
+      - {series: 'brant_archive_last_archived_timestamp_seconds{instance="d"}', values: 0+60x10 600x20}
+      - {series: 'brant_backup_last_success_timestamp_seconds{instance="d",type="any"}', values: 0x3000}
+      - {series: 'brant_backup_last_verify_timestamp_seconds{instance="d",result="intact"}', values: 100x30}
+      - {series: 'brant_backup_last_verify_timestamp_seconds{instance="d",result="failed"}', values: 0x10 700x20}
+    alert_rule_test:
+      - {eval_time: 10m, alertname: BrantArchiveBehind, exp_alerts: []}
+      - {eval_time: 16m, alertname: BrantArchiveBehind, exp_alerts: [{exp_labels: {severity: warning, instance: d}, exp_annotations: {summary: The last write-ahead log reached the store 6m 0s ago.}}]}
+      - {eval_time: 16m, alertname: BrantArchiveBehindTheObjective, exp_alerts: []}
+      - {eval_time: 26m, alertname: BrantArchiveBehindTheObjective, exp_alerts: [{exp_labels: {severity: critical, instance: d}, exp_annotations: {summary: "If this host is lost now, the work of 16m 0s is lost."}}]}
+      - {eval_time: 10m, alertname: BrantBackupDamaged, exp_alerts: []}
+      - eval_time: 12m
+        alertname: BrantBackupDamaged
+        exp_alerts: [{exp_labels: {severity: critical, instance: d}, exp_annotations: {summary: "The store was read back and is damaged. The log of the service backup names the files. Make a full backup and find out why."}}]
+      - {eval_time: 28h, alertname: BrantBackupMissing, exp_alerts: [{exp_labels: {severity: warning, instance: d, type: any}, exp_annotations: {summary: There is no backup of the last day.}}]}
+
+  - name: the agent answers and cannot ask the database
+    interval: 1m
+    input_series:
+      - {series: 'up{job="brant-database",instance="d"}', values: 1x40}
+      - {series: 'brant_archive_last_archived_timestamp_seconds{job="brant-database",instance="d"}', values: 0+60x10 _x30}
+    alert_rule_test:
+      - {eval_time: 10m, alertname: BrantArchiveUnknown, exp_alerts: []}
+      - {eval_time: 22m, alertname: BrantArchiveUnknown, exp_alerts: [{exp_labels: {severity: critical, job: brant-database, instance: d}, exp_annotations: {summary: Nobody sees whether the archive still reaches the store.}}]}
+
+  - name: slow commands beside fast reads
+    interval: 1m
+    input_series:
+      - {series: 'brant_http_request_duration_seconds_bucket{instance="a",route="/api/brant/v1/{bc}/commands/{command}",le="0.8"}', values: 0+90x30}
+      - {series: 'brant_http_request_duration_seconds_count{instance="a",route="/api/brant/v1/{bc}/commands/{command}"}', values: 0+100x30}
+      - {series: 'brant_http_request_duration_seconds_bucket{instance="a",route="/api/brant/v1/trd/orders",le="0.5"}', values: 0+100x30}
+      - {series: 'brant_http_request_duration_seconds_count{instance="a",route="/api/brant/v1/trd/orders"}', values: 0+100x30}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: BrantAPICommandLatencyP95, exp_alerts: [{exp_labels: {severity: warning}, exp_annotations: {summary: Only 90% of the commands are answered within 800 ms.}}]}
+      - {eval_time: 20m, alertname: BrantAPIReadLatencyP95, exp_alerts: []}

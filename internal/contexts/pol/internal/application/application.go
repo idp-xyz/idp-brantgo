@@ -46,6 +46,7 @@ var (
 	anyActor       = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI, kernel.ActorSystem}
 	humanOrAgent   = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI}
 	humanOrProcess = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorSystem}
+	systemOnly     = []kernel.ActorKind{kernel.ActorSystem}
 )
 
 // Rules is POL's authorization policy (05 stage humanOnlyCommands: config.publish, config.retire,
@@ -60,6 +61,7 @@ func Rules() []authorization.Rule {
 		authorization.HumanOnly(api.CommandRetire, api.CommandRetire),
 		{Command: api.CommandIssueNumber, Permission: api.CommandIssueNumber, ActorKinds: humanOrAgent},
 		{Command: api.CommandCaptureSnapshot, Permission: api.CommandCaptureSnapshot, ActorKinds: humanOrAgent},
+		{Command: api.CommandAdvanceCounter, Permission: api.CommandAdvanceCounter, ActorKinds: systemOnly},
 		{Command: CommandGetConfig, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandLookupConfig, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListConfigs, Permission: PermissionRead, ActorKinds: anyActor},
@@ -69,6 +71,7 @@ func Rules() []authorization.Rule {
 		{Command: CommandListIssuedNumbers, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandListDocumentNumbers, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandCheckNumberIssue, Permission: PermissionRead, ActorKinds: anyActor},
+		{Command: CommandCheckCounterAdvance, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandGetSnapshot, Permission: PermissionRead, ActorKinds: anyActor},
 		{Command: CommandAudit, Permission: PermissionAudit, ActorKinds: anyActor},
 		{Command: CommandReadSensitive, Permission: PermissionReadSensitive, ActorKinds: humanOrProcess},

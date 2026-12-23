@@ -161,8 +161,12 @@ type Config struct {
 	// Replayer replays Outbox dead letters for an authorized human (ADR-BR-015); nil leaves the
 	// route out.
 	Replayer DeadLetterReplayer
-	Clock    application.Clock
-	Logger   *slog.Logger
+	// Ready says why the process cannot answer business requests now, or nil; nil leaves GET /readyz out.
+	Ready func(ctx context.Context) error
+	// Metrics counts the requests; nil counts nothing.
+	Metrics *Metrics
+	Clock   application.Clock
+	Logger  *slog.Logger
 	// MaxBodyBytes bounds a request body (default 1 MiB, the contracts' limit).
 	MaxBodyBytes int64
 }
@@ -271,6 +275,9 @@ func New(cfg Config) (http.Handler, error) {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
+	if cfg.Ready != nil {
+		mux.HandleFunc("GET /readyz", s.ready)
+	}
 	mux.Handle("POST /api/brant/v1/{bc}/commands/{command}", s.authenticated(s.command))
 	mux.Handle("POST /api/brant/v1/{bc}/commands/{command}/reconcile", s.authenticated(s.reconcile))
 	mux.Handle("GET "+auditPath, s.authenticated(s.audit))
@@ -435,7 +442,7 @@ func New(cfg Config) (http.Handler, error) {
 		s.aiRoutes(mux)
 	}
 	s.workbenchRoutes(mux)
-	return &registeredHandler{Handler: s.correlated(mux), patterns: append([]string(nil), mux.patterns...)}, nil
+	return &registeredHandler{Handler: s.correlated(cfg.Metrics.observed(mux)), patterns: append([]string(nil), mux.patterns...)}, nil
 }
 
 type server struct {
@@ -459,6 +466,18 @@ func (s *server) correlated(next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(w, r.WithContext(action.WithCorrelation(r.Context(), id)))
 	})
+}
+
+// ready answers whether this process can answer business requests: what stands in front of several
+// processes asks it, and a person who checks a new release. /healthz only says that the process lives. The
+// reason stays in the log.
+func (s *server) ready(w http.ResponseWriter, r *http.Request) {
+	if err := s.cfg.Ready(r.Context()); err != nil {
+		s.cfg.Logger.Warn("not ready", "reason", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]bool{"ok": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // authenticated admits a request only with a verified bearer token; the principal it yields is the

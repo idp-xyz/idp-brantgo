@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -47,7 +48,7 @@ func (o *partitioned) Claim(_ context.Context, c eventing.OutboxClaim) ([]eventi
 		return nil, o.claimErr
 	}
 	var out []eventing.Delivery
-	for _, p := range sortedKeys(o.partitions) {
+	for _, p := range slices.Sorted(maps.Keys(o.partitions)) {
 		if len(out) < c.Limit && !o.leased[p] && len(o.partitions[p]) > 0 {
 			o.leased[p] = true
 			out = append(out, o.partitions[p][0])

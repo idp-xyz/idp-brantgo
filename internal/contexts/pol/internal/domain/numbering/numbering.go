@@ -15,6 +15,7 @@ package numbering
 
 import (
 	"regexp"
+	"strconv"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -65,6 +66,20 @@ func (c *Counter) Take(capacity int64) (int64, error) {
 	}
 	c.Last++
 	return c.Last, nil
+}
+
+// Advance moves the counter on to value without a number: the values passed over are never issued. A
+// counter only counts up, and not beyond capacity (INVALID_KNOWN_VALUE at /args/to).
+func (c *Counter) Advance(value, capacity int64) error {
+	refuse := func(reason string) error { return kernel.Reject(kernel.CodeInvalidKnownValue, "/args/to", reason) }
+	switch {
+	case value <= c.Last:
+		return refuse("The counter stands at " + strconv.FormatInt(c.Last, 10) + " and only counts up")
+	case value > capacity:
+		return refuse("The numbering rule in force holds values up to " + strconv.FormatInt(capacity, 10))
+	}
+	c.Last = value
+	return nil
 }
 
 // Reuse decides a request for a business reference that already has a number: the same sequence

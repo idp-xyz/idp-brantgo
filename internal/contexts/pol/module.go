@@ -30,6 +30,7 @@ var (
 
 	_ api.SalesPriceQueries = (*Module)(nil)
 	_ api.NumberingQueries  = (*Module)(nil)
+	_ api.Counters          = (*Module)(nil)
 )
 
 // New wires POL to db, a transaction owner that belongs to POL alone, and to EVD's queries for the

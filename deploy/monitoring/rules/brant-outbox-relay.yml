@@ -1,0 +1,48 @@
+# brant-worker -dispatch, the Outbox relay. Thresholds S5R-D07; what each alert means and what to do:
+# ops/runbook-outbox-relay.md.
+groups:
+  - name: brant-outbox-relay
+    rules:
+      - alert: BrantOutboxRelayLag # S5R-D07 alert
+        expr: max(brant_outbox_oldest_undelivered_age_seconds) >= 60
+        labels: {severity: warning}
+        annotations: {summary: "The oldest event waits for {{ $value | humanizeDuration }}."}
+      - alert: BrantOutboxRelayLagIncident # S5R-D07 incident
+        expr: max(brant_outbox_oldest_undelivered_age_seconds) >= 300
+        labels: {severity: critical}
+        annotations: {summary: "The oldest event waits for {{ $value | humanizeDuration }}."}
+      - alert: BrantOutboxRelayLatencyP95 # fewer than 95 % within 5 s
+        expr: sum(rate(brant_outbox_relay_delivery_latency_seconds_bucket{le="5"}[5m]))
+              / sum(rate(brant_outbox_relay_delivery_latency_seconds_count[5m])) < 0.95
+        labels: {severity: warning}
+        annotations: {summary: "Only {{ $value | humanizePercentage }} of the events are delivered within 5 s."}
+      - alert: BrantOutboxRelayLatencyP99 # fewer than 99 % within 30 s
+        expr: sum(rate(brant_outbox_relay_delivery_latency_seconds_bucket{le="30"}[5m]))
+              / sum(rate(brant_outbox_relay_delivery_latency_seconds_count[5m])) < 0.99
+        labels: {severity: warning}
+        annotations: {summary: "Only {{ $value | humanizePercentage }} of the events are delivered within 30 s."}
+      # ADR-BR-015, separate from the latency. A counter's first letter is its first sample, which increase()
+      # does not see: the second part of the expression does.
+      - alert: BrantOutboxDeadLetter
+        expr: sum by (failure_code, critical, stored) (increase(brant_outbox_relay_dead_letters_total[10m]) > 0
+              or (brant_outbox_relay_dead_letters_total unless brant_outbox_relay_dead_letters_total offset 10m) > 0)
+        labels: {severity: critical}
+        annotations: {summary: "Events were given up: {{ $labels.failure_code }}."}
+      - alert: BrantOutboxRelayLanesFull # little is left for a peak: raise -lanes or add a worker
+        expr: sum(rate(brant_outbox_relay_lane_busy_seconds_total[5m])) / sum(brant_outbox_relay_lanes) > 0.8
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "The relay's lanes are busy {{ $value | humanizePercentage }} of the time."}
+      - alert: BrantOutboxRelayStalled # a worker completes no round (with every lane taken, one can wait -sink-timeout)
+        expr: time() - brant_outbox_relay_last_round_timestamp_seconds > 120
+        labels: {severity: critical}
+        annotations: {summary: "The relay {{ $labels.instance }} stands still."}
+      - alert: BrantOutboxDispatchWorkers # the reference deployment runs at least 2
+        expr: (count(up{job="brant-worker"} == 1) or vector(0)) < 2
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "{{ $value }} relays run instead of two."}
+      - alert: BrantOutboxProbeStale
+        expr: time() - max(brant_outbox_probe_timestamp_seconds) > 120
+        labels: {severity: warning}
+        annotations: {summary: Nobody measures how old the oldest undelivered event is.}

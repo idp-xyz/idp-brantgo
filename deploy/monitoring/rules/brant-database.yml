@@ -1,0 +1,58 @@
+# The database's archive, its backups and its disk, as the backup agent reports them (deploy/backup/agent.sh).
+# What is not in the store is lost with this host: the specification allows 15 minutes (RPO).
+groups:
+  - name: brant-database
+    rules:
+      - alert: BrantArchiveBehind
+        expr: time() - brant_archive_last_archived_timestamp_seconds > 300
+        labels: {severity: warning}
+        annotations: {summary: "The last write-ahead log reached the store {{ $value | humanizeDuration }} ago."}
+      - alert: BrantArchiveBehindTheObjective
+        expr: time() - brant_archive_last_archived_timestamp_seconds > 900
+        labels: {severity: critical}
+        annotations: {summary: "If this host is lost now, the work of {{ $value | humanizeDuration }} is lost."}
+      - alert: BrantArchiveUnknown # the agent answers and the database does not tell it how the archive stands
+        expr: up{job="brant-database"} == 1 unless on (instance) brant_archive_last_archived_timestamp_seconds
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: Nobody sees whether the archive still reaches the store.}
+      - alert: BrantArchiveCongested # 64 segments are 1 GiB
+        expr: brant_archive_waiting_segments > 64
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "{{ $value }} segments of 16 MiB wait for the store and fill the database's disk."}
+      - alert: BrantBackupMissing
+        expr: time() - brant_backup_last_success_timestamp_seconds{type="any"} > 26 * 3600
+        for: 1h
+        labels: {severity: warning}
+        annotations: {summary: There is no backup of the last day.}
+      - alert: BrantFullBackupMissing
+        expr: time() - brant_backup_last_success_timestamp_seconds{type="full"} > 8 * 86400
+        for: 1h
+        labels: {severity: critical}
+        annotations: {summary: There is no full backup of the last week.}
+      - alert: BrantBackupDamaged
+        expr: brant_backup_last_verify_timestamp_seconds{result="failed"}
+              > ignoring(result) brant_backup_last_verify_timestamp_seconds{result="intact"}
+        labels: {severity: critical}
+        annotations: {summary: "The store was read back and is damaged. The log of the service backup names the files. Make a full backup and find out why."}
+      - alert: BrantBackupUnverified
+        expr: time() - brant_backup_last_verify_timestamp_seconds{result="intact"} > 9 * 86400
+        for: 6h
+        labels: {severity: warning}
+        annotations: {summary: The store was not read back since more than a week.}
+      - alert: BrantDatabaseDiskLow
+        expr: brant_database_disk_free_bytes / brant_database_disk_size_bytes < 0.2
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "{{ $value | humanizePercentage }} of the database's disk is free."}
+      - alert: BrantDatabaseDiskFull
+        expr: brant_database_disk_free_bytes / brant_database_disk_size_bytes < 0.1
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $value | humanizePercentage }} of the database's disk is free. A full disk stops the database."}
+      - alert: BrantBackupAgentDown
+        expr: (count(up{job="brant-database"} == 1) or vector(0)) < 1
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: The backup agent does not answer. Nobody makes backups or sees how the archive stands.}

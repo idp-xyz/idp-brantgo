@@ -24,11 +24,15 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/bootstrap"
+	"go.idp.xyz/idp-brant/internal/bootstrap/version"
 )
 
 const usage = "usage: brant-cli foundation-demo [-directory DIR] (IDP_BRANT_POSTGRES_DSN names the database)"
 
 func main() {
+	if version.Asked(os.Stdout, "brant-cli", os.Args[1:]) {
+		return
+	}
 	if err := run(os.Args[1:], os.Getenv("IDP_BRANT_POSTGRES_DSN"), os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "brant-cli:", err)
 		if errors.Is(err, errUsage) {

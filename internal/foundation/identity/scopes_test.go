@@ -23,6 +23,7 @@ func TestOnlyTheChannelOfICOWorksInTwoCompanies(t *testing.T) {
 			"internal/transport/mailworker/mailworker.go":                "the scope the worker was started for",
 			"internal/ai/execution/runner.go":                            "the scope of the run",
 			"internal/foundation/messaging/inbox.go":                     "the scope of the event",
+			"internal/bootstrap/counter.go":                              "the scope the administrator's command names",
 			"internal/bootstrap/foundation_demo.go":                      "the scope of the demonstration",
 			"internal/contexts/ico/internal/adapters/channel/channel.go": "the company that sealed a message, then the one it is for",
 		},

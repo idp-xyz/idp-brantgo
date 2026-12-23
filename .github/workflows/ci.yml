@@ -225,12 +225,34 @@ jobs:
       - name: Scripted suite, every family and trial kept in the EvalRun registry
         run: go run ./tests/ai-evaluation -suite scripted -bin bin -out "$RUNNER_TEMP/ai-eval"
 
+  # What an installation is made from (ops/runbook-deploy.md): the release package without the workbench,
+  # built twice from clones of this commit and compared byte by byte, and the alert rules with their tests.
+  package:
+    name: release package (two equal builds), alert rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.26.5"
+          cache: true
+      - name: Release package
+        run: make release VERSION=0.0.0-ci
+      - name: Alert rules
+        working-directory: deploy/monitoring
+        run: |
+          promtool() { docker run --rm -v "$PWD:/rules:ro" --workdir /rules --entrypoint promtool \
+            prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0 "$@"; }
+          promtool check rules rules/*.yml
+          promtool test rules rules_test.yml
+
   # The required check. It runs whatever happened to the jobs it needs, and fails unless every one of
   # them succeeded (a matrix succeeds only when all its shards did). Every other job of this workflow
   # belongs in needs.
   brant-ci:
     if: always()
-    needs: [static, bootstrap, bootstrap-race, others, ai-evaluation]
+    needs: [static, bootstrap, bootstrap-race, others, ai-evaluation, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

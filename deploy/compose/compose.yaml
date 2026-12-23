@@ -1,0 +1,320 @@
+# One installation of Brant on one host: the database with its backup agent, two API processes, two event
+# relays and nginx in front. Run it with site.sh, which names the package's VERSION and the directory of the
+# installation, never with docker compose alone. ops/runbook-deploy.md says how, and what to do first.
+#
+#   profiles: mail        one company's mail account (site.env, section mail)
+#             agent       the AI agent runner (site.env, section agent)
+#             tasks       what moves the tasks of people on (site.env, section tasks: not in every release)
+#             monitoring  Prometheus with the rules of deploy/monitoring, on this host's loopback
+#             tools       brant-admin, for one command at a time: site.sh <site> run --rm admin ...
+#             restore     the database from the store into an empty volume: site.sh <site> run --rm restore
+#
+# A secret is a file of the installation's directory and is read by the process that needs it: none is
+# written here, in an image or in what docker inspect shows.
+name: ${COMPOSE_PROJECT_NAME:-idp-brant}
+
+x-service: &service
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: {max-size: 20m, max-file: "10"}
+
+x-once: &once
+  <<: *service
+  restart: "no"
+
+# The images are built from the package (site.sh <site> build), each by the first service that uses it.
+x-processes: &processes
+  image: ${BRANT_IMAGES:-idp-brant}/processes:${BRANT_VERSION}
+
+x-postgres: &postgres
+  image: ${BRANT_IMAGES:-idp-brant}/postgres:${BRANT_VERSION}
+
+# What a process of the application role connects with. A private certificate authority, of the identity
+# provider or a mail server, is ca/ca.pem of the installation; the public ones hold beside it.
+x-application: &application
+  IDP_BRANT_POSTGRES_DSN: postgres://brant_app@db:5432/brant?sslmode=disable
+  SECRET_PGPASSWORD: /run/secrets/db_app_password
+  SSL_CERT_FILE: /etc/brant/ca/ca.pem
+
+# Where pgBackRest keeps the archive and the backups; the rest is deploy/backup/pgbackrest.conf.
+x-store: &store
+  PGBACKREST_REPO1_S3_ENDPOINT: ${BRANT_BACKUP_S3_ENDPOINT:?site.env names the store of the backups}
+  PGBACKREST_REPO1_STORAGE_PORT: ${BRANT_BACKUP_S3_PORT:-443}
+  PGBACKREST_REPO1_S3_REGION: ${BRANT_BACKUP_S3_REGION:?site.env names the region of the store}
+  PGBACKREST_REPO1_S3_BUCKET: ${BRANT_BACKUP_S3_BUCKET:?site.env names the bucket of the backups}
+  PGBACKREST_REPO1_S3_URI_STYLE: ${BRANT_BACKUP_S3_URI_STYLE:-host}
+  PGBACKREST_REPO1_STORAGE_CA_FILE: ${BRANT_BACKUP_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}
+  PGBACKREST_CONFIG_INCLUDE_PATH: /run/secrets # the store's key and the passphrase, backup_repository.conf
+
+x-store-secret: &store-secret
+  source: backup_repository
+  target: backup_repository.conf
+
+services:
+  db:
+    <<: [*service, *postgres]
+    build:
+      context: ../..
+      dockerfile: deploy/container/postgres.Dockerfile
+    environment:
+      <<: *store
+      POSTGRES_DB: brant
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_superuser_password
+      POSTGRES_INITDB_ARGS: --data-checksums
+    command:
+      - postgres
+      - -c
+      - max_connections=${BRANT_DB_MAX_CONNECTIONS:-200}
+      - -c
+      - shared_buffers=${BRANT_DB_SHARED_BUFFERS:-512MB}
+      - -c
+      - archive_mode=${BRANT_DB_ARCHIVE_MODE:-on}
+      - -c
+      - archive_command=pgbackrest --stanza=brant archive-push %p
+      - -c
+      - archive_timeout=120 # the backup agent ends a segment every minute
+    secrets: [db_superuser_password, *store-secret]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - pgsocket:/var/run/postgresql
+      - ${BRANT_SITE:?run this with site.sh}/ca:/etc/brant/ca:ro
+    tmpfs: ["/tmp:uid=70,gid=70,mode=0700"]
+    shm_size: 256m
+    stop_grace_period: 2m
+    networks: [back]
+    healthcheck: # it takes writes: a database that still replays its archive after a restore does not
+      test: [CMD-SHELL, 'psql -h 127.0.0.1 -U postgres -d brant -Atqc "SELECT pg_is_in_recovery()" | grep -qx f']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 4h
+      start_interval: 1s
+
+  # Preparation, in this order, before every start: each step does nothing when it was done before.
+  roles:
+    <<: [*once, *postgres]
+    entrypoint: [/opt/brant/postgres/roles.sh]
+    environment: {PGUSER: postgres, PGDATABASE: brant}
+    secrets: [db_superuser_password, db_migrator_password, db_app_password]
+    volumes: ["pgsocket:/var/run/postgresql"]
+    network_mode: none
+    depends_on:
+      db: {condition: service_healthy}
+  migrate:
+    <<: [*once, *processes]
+    build:
+      context: ../..
+      dockerfile: deploy/container/processes.Dockerfile
+    command: [brant-migrate, -apply, -offline, -timeout=6h]
+    environment:
+      IDP_BRANT_MIGRATOR_DSN: postgres://brant_migrator@db:5432/brant?sslmode=disable
+      SECRET_PGPASSWORD: /run/secrets/db_migrator_password
+    secrets: [db_migrator_password]
+    networks: [back]
+    depends_on:
+      roles: {condition: service_completed_successfully}
+  grants:
+    <<: [*once, *postgres]
+    entrypoint: [/opt/brant/with-secrets.sh]
+    command: [psql, -q, -v, ON_ERROR_STOP=1, -f, /opt/brant/postgres/10_app_grants.sql]
+    environment: {PGHOST: db, PGUSER: brant_migrator, PGDATABASE: brant, SECRET_PGPASSWORD: /run/secrets/db_migrator_password}
+    secrets: [db_migrator_password]
+    networks: [back]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  api:
+    <<: [*service, *processes]
+    deploy: {replicas: 2}
+    command: >-
+      brant-api -listen=0.0.0.0:8080 -metrics-listen=0.0.0.0:9463 -replay-dispatch
+      -oidc-issuer=${BRANT_OIDC_ISSUER:?site.env names the identity provider}
+      -oidc-audience=${BRANT_OIDC_AUDIENCE:?site.env names the audience of the access tokens}
+      -oidc-token-types=${BRANT_OIDC_TOKEN_TYPES:-} ${BRANT_API_FLAGS:-}
+    environment:
+      <<: *application
+      IDP_BRANT_POSTGRES_DSN: postgres://brant_app@db:5432/brant?sslmode=disable&pool_max_conns=20
+    secrets: [db_app_password]
+    volumes: ["${BRANT_SITE}/ca:/etc/brant/ca:ro"]
+    networks: [front, back]
+    stop_grace_period: 20s # it finishes what it answers within 10 s
+    depends_on: &prepared
+      grants: {condition: service_completed_successfully}
+    healthcheck: &ready
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 1m
+      start_interval: 1s
+
+  relay: # more lanes, or a third process: ops/runbook-outbox-relay.md, section 2
+    <<: [*service, *processes]
+    deploy: {replicas: 2}
+    command: [brant-worker, -dispatch, -lanes=8, -metrics-listen=0.0.0.0:9464]
+    environment: *application
+    secrets: [db_app_password]
+    volumes: ["${BRANT_SITE}/ca:/etc/brant/ca:ro"]
+    networks: [back]
+    stop_grace_period: 40s
+    depends_on: *prepared
+    healthcheck:
+      <<: *ready
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:9464/metrics"]
+
+  mail:
+    <<: [*service, *processes]
+    profiles: [mail]
+    command:
+      - brant-worker
+      - -mail
+      - -mail-scope=${BRANT_MAIL_SCOPE:-}
+      - -mail-account=${BRANT_MAIL_ACCOUNT:-}
+      - -mail-address=${BRANT_MAIL_ADDRESS:-}
+      - -mail-imap=${BRANT_MAIL_IMAP:-}
+      - -mail-since=${BRANT_MAIL_SINCE:-}
+      - -mail-sent-mailbox=${BRANT_MAIL_SENT_MAILBOX:-}
+      - -mail-smtp=${BRANT_MAIL_SMTP:-}
+    environment:
+      <<: *application
+      SECRET_IDP_BRANT_MAIL_IMAP_USERNAME: /run/secrets/mail_imap_username
+      SECRET_IDP_BRANT_MAIL_IMAP_PASSWORD: /run/secrets/mail_imap_password
+      SECRET_IDP_BRANT_MAIL_SMTP_USERNAME: /run/secrets/mail_smtp_username
+      SECRET_IDP_BRANT_MAIL_SMTP_PASSWORD: /run/secrets/mail_smtp_password
+    secrets: [db_app_password, mail_imap_username, mail_imap_password, mail_smtp_username, mail_smtp_password]
+    volumes: ["${BRANT_SITE}/ca:/etc/brant/ca:ro"]
+    networks: [front, back]
+    stop_grace_period: 6m # a mail being sent is finished, within 5 min
+    depends_on: *prepared
+
+  agent:
+    <<: [*service, *processes]
+    profiles: [agent]
+    command:
+      - brant-worker
+      - -agent
+      - -agent-scope=${BRANT_AGENT_SCOPE:-}
+      - -agent-id=${BRANT_AGENT_ID:-}
+      - -model=openaicompat
+      - -model-name=${BRANT_MODEL_NAME:-}
+      - -model-base-url=${BRANT_MODEL_BASE_URL:-}
+    environment:
+      <<: *application
+      SECRET_IDP_BRANT_MODEL_API_KEY: /run/secrets/model_api_key
+    secrets: [db_app_password, model_api_key]
+    volumes: ["${BRANT_SITE}/ca:/etc/brant/ca:ro"]
+    networks: [front, back]
+    stop_grace_period: 20s
+    depends_on: *prepared
+
+  tasks:
+    <<: [*service, *processes]
+    profiles: [tasks]
+    command: [brant-worker, -tasks, "-task-scope=${BRANT_TASK_SCOPE:-}"]
+    environment: *application
+    secrets: [db_app_password]
+    networks: [back]
+    stop_grace_period: 40s
+    depends_on: *prepared
+
+  web:
+    <<: *service
+    init: true
+    image: ${BRANT_IMAGES:-idp-brant}/web:${BRANT_VERSION}
+    build:
+      context: ../..
+      dockerfile: deploy/container/web.Dockerfile
+    environment:
+      BRANT_ORIGIN: ${BRANT_ORIGIN:?site.env names the address people open}
+      BRANT_OIDC_ORIGIN: ${BRANT_OIDC_ORIGIN:?site.env names the address of the identity provider}
+      BRANT_API_ADDRESS: api:8080
+    ports:
+      - ${BRANT_HTTPS_PORT:-443}:8443
+      - ${BRANT_HTTP_PORT:-80}:8080
+    volumes:
+      - ${BRANT_SITE}/tls:/etc/brant/tls:ro
+      - ${BRANT_SITE}/web:/etc/brant/web:ro
+    tmpfs: ["/tmp:uid=101,gid=101", "/etc/nginx/conf.d:uid=101,gid=101"]
+    networks: [front]
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      <<: *ready
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/up"]
+
+  # Backups by schedule, verification, and how the archive stands (deploy/backup/agent.sh).
+  backup:
+    <<: [*service, *postgres]
+    init: true
+    entrypoint: [/opt/brant/backup/agent.sh]
+    environment:
+      <<: *store
+      TZ: ${BRANT_TIME_ZONE:-UTC}
+      BRANT_BACKUP_HOUR: ${BRANT_BACKUP_HOUR:-2}
+    secrets: [*store-secret]
+    volumes:
+      - pgdata:/var/lib/postgresql/data:ro
+      - pgsocket:/var/run/postgresql
+      - backup:/var/lib/brant-backup
+      - ${BRANT_SITE}/ca:/etc/brant/ca:ro
+    tmpfs: ["/tmp:uid=70,gid=70,mode=0700"]
+    networks: [back]
+    depends_on:
+      db: {condition: service_healthy}
+
+  restore:
+    <<: [*once, *postgres]
+    profiles: [restore]
+    entrypoint: [/opt/brant/backup/restore.sh]
+    environment: *store
+    secrets: [*store-secret]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ${BRANT_SITE}/ca:/etc/brant/ca:ro
+    tmpfs: ["/tmp:uid=70,gid=70,mode=0700"]
+    networks: [back]
+
+  admin:
+    <<: [*once, *processes]
+    profiles: [tools]
+    entrypoint: [/opt/brant/with-secrets.sh, brant-admin]
+    environment: *application
+    secrets: [db_app_password]
+    networks: [back]
+
+  prometheus:
+    <<: *service
+    profiles: [monitoring]
+    image: prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=90d]
+    ports: ["127.0.0.1:${BRANT_PROMETHEUS_PORT:-9090}:9090"]
+    volumes:
+      - ../monitoring:/etc/prometheus:ro
+      - ${BRANT_SITE}/alertmanagers:/etc/brant/alertmanagers:ro
+      - prometheus:/prometheus
+    networks: [back]
+
+networks:
+  front: {}
+  back: {}
+
+volumes:
+  pgdata: {}
+  pgsocket: {}
+  backup: {}
+  prometheus: {}
+
+secrets:
+  db_superuser_password: {file: "${BRANT_SITE}/secrets/db_superuser_password"}
+  db_migrator_password: {file: "${BRANT_SITE}/secrets/db_migrator_password"}
+  db_app_password: {file: "${BRANT_SITE}/secrets/db_app_password"}
+  backup_repository: {file: "${BRANT_SITE}/secrets/backup_repository.conf"}
+  mail_imap_username: {file: "${BRANT_SITE}/secrets/mail_imap_username"}
+  mail_imap_password: {file: "${BRANT_SITE}/secrets/mail_imap_password"}
+  mail_smtp_username: {file: "${BRANT_SITE}/secrets/mail_smtp_username"}
+  mail_smtp_password: {file: "${BRANT_SITE}/secrets/mail_smtp_password"}
+  model_api_key: {file: "${BRANT_SITE}/secrets/model_api_key"}

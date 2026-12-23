@@ -57,3 +57,32 @@ func TestApplyIsIdempotentAndRefusesTampering(t *testing.T) {
 		t.Fatalf("a failed migration must not be recorded: %d rows, %v", recorded, err)
 	}
 }
+
+// With -offline a migration waits until the application is stopped; a run that has nothing to apply does not
+// ask for that.
+func TestOfflineRefusesWhileTheApplicationIsConnected(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.MigratorPool(t)
+	if err := pgtest.AppPool(t).Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ledger := pgtest.UniqueID(t, "brant_t_offline_")
+	plan := []migration{{ID: "brant:000001_t_one", SQL: "SELECT 1", Checksum: checksum("SELECT 1")}}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DROP SCHEMA IF EXISTS "+pgx.Identifier{ledger}.Sanitize()+" CASCADE")
+	})
+	for range 2 { // without a ledger, then with one that lacks the migration
+		if err := refuseWhileConnected(ctx, pool, ledger, plan); err == nil || !strings.Contains(err.Error(), "1 migrations are to be applied") {
+			t.Fatalf("want a refusal, got %v", err)
+		}
+		if _, err := applyAll(ctx, pool, ledger, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := applyAll(ctx, pool, ledger, plan); err != nil {
+		t.Fatal(err)
+	}
+	if err := refuseWhileConnected(ctx, pool, ledger, plan); err != nil {
+		t.Fatalf("nothing is to be applied: %v", err)
+	}
+}

@@ -613,6 +613,8 @@ type APIConfig struct {
 	Logger               *slog.Logger
 	// DisableCRM composes the API without CRM (BC-AT24). The zero value leaves CRM on.
 	DisableCRM bool
+	// Metrics counts the requests (NewAPIMetrics); nil counts nothing.
+	Metrics *httpapi.Metrics
 }
 
 // API wires every context behind the HTTP transport with an OIDC verifier. It makes no network
@@ -631,7 +633,7 @@ func (p *Platform) API(cfg APIConfig) (http.Handler, error) {
 		return nil, err
 	}
 	tc := httpapi.Config{EVD: c.EVD, PTY: c.PTY, CAT: c.CAT, INQ: c.INQ, POL: c.POL, REF: c.REF, SUP: c.SUP, CST: c.CST, TRD: c.TRD, PUR: c.PUR, QLT: c.QLT, STK: c.STK, MFG: c.MFG, Verifier: oidc.HeaderVerifier{Tokens: verifier},
-		Clock: bento.SystemClock{}, Logger: cfg.Logger}
+		Clock: bento.SystemClock{}, Logger: cfg.Logger, Ready: p.ready, Metrics: cfg.Metrics}
 	if c.CRM != nil {
 		// A nil *Module stored in the interface would still be non-nil and panic on the route.
 		tc.CRM = c.CRM

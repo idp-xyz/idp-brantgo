@@ -3,10 +3,13 @@ package main
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -41,16 +44,14 @@ func newIssuer() (*issuer, error) {
 	if err != nil {
 		return nil, err
 	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key},
-		(&jose.SignerOptions{}).WithType("at+jwt").WithHeader("kid", "load-key"))
-	if err != nil {
-		return nil, err
-	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	is := &issuer{url: "http://" + ln.Addr().String(), signer: signer, tokens: map[string]cachedToken{}}
+	is, err := newSigner("http://"+ln.Addr().String(), key)
+	if err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": is.url, "jwks_uri": is.url + "/jwks"})
@@ -63,7 +64,42 @@ func newIssuer() (*issuer, error) {
 	return is, nil
 }
 
-func (is *issuer) close() { _ = is.srv.Close() }
+// newSigner signs the tokens of the issuer at url.
+func newSigner(url string, key *rsa.PrivateKey) (*issuer, error) {
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key},
+		(&jose.SignerOptions{}).WithType("at+jwt").WithHeader("kid", "load-key"))
+	if err != nil {
+		return nil, err
+	}
+	return &issuer{url: url, signer: signer, tokens: map[string]cachedToken{}}, nil
+}
+
+// issuerWithKey signs for an issuer that others serve, with its key from a PEM file.
+func issuerWithKey(url, path string) (*issuer, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(raw)
+	if block == nil {
+		return nil, fmt.Errorf("%s holds no PEM block", path)
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	key, ok := parsed.(*rsa.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("%s holds a %T, not an RSA key", path, parsed)
+	}
+	return newSigner(url, key)
+}
+
+func (is *issuer) close() {
+	if is.srv != nil {
+		_ = is.srv.Close()
+	}
+}
 
 // token returns a valid access token for a human actor in tenant and company.
 func (is *issuer) token(tenant, company, actor string) (string, error) {
