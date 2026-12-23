@@ -55,6 +55,8 @@ type RelayMetrics struct {
 	leaseLost   uint64
 	roundErrors uint64
 	lastRound   time.Time
+	lanes       int
+	busy        time.Duration
 	consumers   map[consumerKey]uint64
 	consumerDur map[eventing.InboxConsumer]*histogram
 	backlog     OutboxBacklog
@@ -94,6 +96,26 @@ func (m *RelayMetrics) round(claimed int, at time.Time, err error) {
 		return
 	}
 	m.lastRound = at
+}
+
+// setLanes records how many deliveries the relay publishes at the same time.
+func (m *RelayMetrics) setLanes(n int) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lanes = n
+}
+
+// laneBusy records that one lane worked on one delivery for took, its settlement included.
+func (m *RelayMetrics) laneBusy(took time.Duration) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.busy += max(took, 0)
 }
 
 // published records a delivery the relay marked published latency after the event was recorded.
@@ -213,6 +235,8 @@ const (
 	metricLeaseLost      = "brant_outbox_relay_lease_lost_total"
 	metricRoundErrors    = "brant_outbox_relay_round_errors_total"
 	metricLastRound      = "brant_outbox_relay_last_round_timestamp_seconds"
+	metricLanes          = "brant_outbox_relay_lanes"
+	metricLaneBusy       = "brant_outbox_relay_lane_busy_seconds_total"
 	metricConsumer       = "brant_dispatch_consumer_deliveries_total"
 	metricConsumerTime   = "brant_dispatch_consumer_duration_seconds"
 	metricBacklog        = "brant_outbox_backlog_events"
@@ -261,6 +285,11 @@ func (m *RelayMetrics) WritePrometheus(w io.Writer) error {
 	if !m.lastRound.IsZero() {
 		sample(&b, metricLastRound, unixSeconds(m.lastRound))
 	}
+	family(&b, metricLanes, "gauge", "Deliveries the relay publishes at the same time (brant-worker -lanes).")
+	sample(&b, metricLanes, float64(m.lanes))
+	family(&b, metricLaneBusy, "counter", "Seconds the lanes spent on deliveries, all lanes together; its rate divided by the lanes is the "+
+		"share of them that is busy.")
+	sample(&b, metricLaneBusy, m.busy.Seconds())
 	family(&b, metricConsumer, "counter", "Deliveries of the Dispatcher by consumer and outcome (processed, duplicate, retry, rejected).")
 	ckeys := make([]consumerKey, 0, len(m.consumers))
 	for k := range m.consumers {

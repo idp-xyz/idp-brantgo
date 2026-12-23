@@ -26,6 +26,7 @@ import (
 	"go.idp.xyz/idp-bento-go/eventing"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	bentooutbox "go.idp.xyz/idp-bento-go/postgres/outbox"
+	"go.idp.xyz/idp-brant/internal/foundation/bento"
 	"go.idp.xyz/idp-brant/internal/foundation/database/pgtest"
 	"go.idp.xyz/idp-brant/internal/foundation/messaging"
 )
@@ -186,6 +187,85 @@ func TestRelayAbandonsAfterFailureBudgetAndUnblocksPartition(t *testing.T) {
 	if len(delivered) != 1 || delivered[0] != next.ID || !readOutbox(t, db, next.ID).published {
 		t.Fatalf("delivered %v, want only %s published", delivered, next.ID)
 	}
+}
+
+// Two relays with several lanes each share the Outbox: every event is published once, the events of
+// one partition one after another in their order, and those of different partitions at the same time.
+func TestRelayLanesKeepEachPartitionInOrder(t *testing.T) {
+	const partitions, events, lanes = 12, 8, 4
+	db := outboxDB(t)
+	store := newStore(t, db)
+	at := time.Now().UTC().Add(-time.Minute)
+	for n := range events { // round by round: the partitions' events lie between each other in the Outbox
+		var batch []eventing.Envelope
+		for p := range partitions {
+			batch = append(batch, probe(fmt.Sprintf("lanes-%02d-%02d", p, n), fmt.Sprintf("lanes-%02d", p), at.Add(time.Duration(n)*time.Millisecond)))
+		}
+		enqueueAll(t, db, store, batch...)
+	}
+	var mu sync.Mutex
+	published := map[string][]eventing.EventID{}
+	busy := map[string]bool{}
+	var now, most, total int
+	publisher := eventing.PublisherFunc(func(_ context.Context, e eventing.Envelope) error {
+		mu.Lock()
+		if busy[e.PartitionKey] {
+			t.Errorf("%s is published while another event of its partition is", e.ID)
+		}
+		busy[e.PartitionKey] = true
+		now++
+		most = max(most, now)
+		mu.Unlock()
+		time.Sleep(3 * time.Millisecond)
+		mu.Lock()
+		defer mu.Unlock()
+		busy[e.PartitionKey] = false
+		now--
+		total++
+		published[e.PartitionKey] = append(published[e.PartitionKey], e.ID)
+		return nil
+	})
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	var workers sync.WaitGroup
+	for range 2 {
+		relay := testRelay(db, store, publisher, bento.SystemClock{}, 5)
+		relay.Lanes = lanes
+		workers.Go(func() {
+			if err := relay.Run(ctx); !errors.Is(err, context.Canceled) {
+				t.Errorf("Run = %v", err)
+			}
+		})
+	}
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
+		mu.Lock()
+		n := total
+		mu.Unlock()
+		if n >= partitions*events {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d events published", n, partitions*events)
+		}
+	}
+	stop()
+	workers.Wait()
+	if total != partitions*events || most < 2 || most > 2*lanes {
+		t.Fatalf("%d events published, want %d; at most %d at the same time, want 2 to %d", total, partitions*events, most, 2*lanes)
+	}
+	for p := range partitions {
+		key := fmt.Sprintf("lanes-%02d", p)
+		for n := range events {
+			want := eventing.EventID(fmt.Sprintf("%s-%02d", key, n))
+			if len(published[key]) != events || published[key][n] != want {
+				t.Fatalf("partition %s published as %v", key, published[key])
+			}
+			if s := readOutbox(t, db, want); !s.published || s.attempt != 1 || s.failures != 0 {
+				t.Fatalf("%s: %+v, want published on its first attempt", want, s)
+			}
+		}
+	}
+	t.Logf("at most %d deliveries at the same time", most)
 }
 
 // TestWorkerCrashRecoveryDrill kills brant-worker with SIGKILL while the sink holds the first

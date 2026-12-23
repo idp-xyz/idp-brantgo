@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"go.idp.xyz/idp-bento-go/application"
@@ -25,12 +26,16 @@ const (
 // the relay enforces MaxAttempts itself on the deliveries it claims.
 const claimAttemptCeiling = math.MaxUint32
 
-// Relay moves committed Outbox deliveries to a Publisher in claim order. Delivery is at least once:
-// a crash between Publish and MarkPublished re-delivers after the lease expires, so consumers must
+// Relay moves committed Outbox deliveries to a Publisher. Delivery is at least once: a crash
+// between Publish and MarkPublished re-delivers after the lease expires, so consumers must
 // deduplicate by event ID.
 //
-// A batch shares one lease and is published one delivery at a time, so Batch × PublishTimeout must
-// be shorter than LeaseFor. Leases compare Clock readings, so workers need synchronized clocks.
+// Run publishes Lanes deliveries at a time. Bento leases only the first undelivered event of a
+// partition, so the deliveries in flight, of this relay and of every other worker's, are of
+// different partitions, and the events of one aggregate are published one after another in their
+// order; events of different aggregates have no order between them. A claim takes no more than
+// there are free lanes, so each delivery is published as soon as it is claimed and PublishTimeout
+// must be shorter than LeaseFor. Leases compare Clock readings, so workers need synchronized clocks.
 //
 // The relay abandons a delivery that the sink rejects permanently, whose envelope is invalid, whose
 // MaxFailures-th publish fails, or that is claimed after MaxAttempts attempts (ADR-BR-015). Each
@@ -47,7 +52,8 @@ type Relay struct {
 	Critical       func(eventing.EventType) bool // revocation, repudiation and risk events; nil means CriticalEventType
 	Publisher      eventing.Publisher
 	Clock          application.Clock
-	Batch          int
+	Batch          int // deliveries one claim takes at most
+	Lanes          int // deliveries Run publishes at the same time; 0 means 1
 	LeaseFor       time.Duration
 	PublishTimeout time.Duration // bound on one Publish; a publish cut off by it counts as a failure
 	MaxAttempts    uint32        // claims of one delivery; a claim beyond it is abandoned unpublished
@@ -61,38 +67,94 @@ type Relay struct {
 	Metrics *RelayMetrics
 }
 
-// Run relays until ctx is canceled and then returns ctx.Err().
+// Run relays until ctx is canceled and then returns ctx.Err(). What is in flight then is still
+// finished, for at most PublishTimeout, so that a restart does not leave events waiting for a lease
+// to expire; a delivery cut off after that stays leased and another worker re-delivers it.
 func (r Relay) Run(ctx context.Context) error {
 	if err := r.validate(); err != nil {
 		return err
 	}
+	if r.PublishTimeout >= r.LeaseFor {
+		return errors.New("messaging: relay lease must outlast PublishTimeout")
+	}
+	work, cut := context.WithCancel(context.WithoutCancel(ctx))
+	defer cut()
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(r.PublishTimeout, cut) })()
+
+	lanes := max(r.Lanes, 1)
+	r.Metrics.setLanes(lanes)
+	free := make(chan struct{}, lanes) // one token per free lane
+	for range lanes {
+		free <- struct{}{}
+	}
+	freed := make(chan struct{}, 1) // a lane was freed since the last look: its partition may have its next event ready
+	var inFlight sync.WaitGroup
+	defer inFlight.Wait() // before cut
 	for {
-		claimed, err := r.RunOnce(ctx)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-free:
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		want := 1
+		for ; want < r.Batch && len(free) > 0; want++ { // nobody else takes from free
+			<-free
+		}
+		deliveries, err := r.claim(work, want)
+		r.Metrics.round(len(deliveries), r.Clock.Now(), err)
 		if err != nil {
 			r.logger().Error("outbox relay round failed", "error", err)
 		}
-		if claimed > 0 && err == nil {
+		for range want - len(deliveries) {
+			free <- struct{}{}
+		}
+		for _, d := range deliveries {
+			inFlight.Go(func() {
+				start := time.Now()
+				if err := r.settle(work, d); err != nil && work.Err() != nil {
+					r.logger().Warn("outbox delivery left leased at stop", "event_id", d.Envelope.ID)
+				} else if err != nil {
+					r.Metrics.round(0, r.Clock.Now(), err)
+					r.logger().Error("outbox relay round failed", "event_id", d.Envelope.ID, "error", err)
+				}
+				r.Metrics.laneBusy(time.Since(start))
+				free <- struct{}{}
+				select {
+				case freed <- struct{}{}:
+				default:
+				}
+			})
+		}
+		if len(deliveries) > 0 {
 			continue
+		}
+		next := freed
+		if err != nil {
+			next = nil // the database answered with an error: wait, whatever the lanes do
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-next:
 		case <-time.After(r.IdleWait):
 		}
 	}
 }
 
-// RunOnce claims one batch and settles each delivery. It returns how many deliveries it claimed.
+// RunOnce claims one batch and settles its deliveries one after another. They share the batch's
+// lease, so Batch × PublishTimeout must be shorter than LeaseFor. It returns how many deliveries it
+// claimed.
 func (r Relay) RunOnce(ctx context.Context) (int, error) {
 	if err := r.validate(); err != nil {
 		return 0, err
 	}
-	deliveries, err := r.Outbox.Claim(ctx, eventing.OutboxClaim{
-		Now: r.Clock.Now(), Limit: r.Batch, LeaseFor: r.LeaseFor, MaxAttempts: claimAttemptCeiling,
-	})
+	if time.Duration(r.Batch)*r.PublishTimeout >= r.LeaseFor {
+		return 0, errors.New("messaging: relay lease must outlast Batch × PublishTimeout")
+	}
+	deliveries, err := r.claim(ctx, r.Batch)
 	if err == nil {
 		for _, d := range deliveries {
 			if err = r.settle(ctx, d); err != nil {
@@ -104,6 +166,12 @@ func (r Relay) RunOnce(ctx context.Context) (int, error) {
 		r.Metrics.round(len(deliveries), r.Clock.Now(), err)
 	}
 	return len(deliveries), err
+}
+
+func (r Relay) claim(ctx context.Context, limit int) ([]eventing.Delivery, error) {
+	return r.Outbox.Claim(ctx, eventing.OutboxClaim{
+		Now: r.Clock.Now(), Limit: limit, LeaseFor: r.LeaseFor, MaxAttempts: claimAttemptCeiling,
+	})
 }
 
 func (r Relay) settle(ctx context.Context, d eventing.Delivery) error {
@@ -216,11 +284,8 @@ func (r Relay) backoff(failures uint32) time.Duration {
 
 func (r Relay) validate() error {
 	if r.Outbox == nil || r.DeadLetters == nil || r.Publisher == nil || r.Clock == nil || r.Batch < 1 || r.Batch > eventing.MaxOutboxClaimLimit ||
-		r.LeaseFor <= 0 || r.PublishTimeout <= 0 || r.MaxAttempts == 0 || r.MaxFailures == 0 || r.IdleWait <= 0 {
+		r.Lanes < 0 || r.LeaseFor <= 0 || r.PublishTimeout <= 0 || r.MaxAttempts == 0 || r.MaxFailures == 0 || r.IdleWait <= 0 {
 		return errors.New("messaging: relay misconfigured")
-	}
-	if time.Duration(r.Batch)*r.PublishTimeout >= r.LeaseFor {
-		return errors.New("messaging: relay lease must outlast Batch × PublishTimeout")
 	}
 	return nil
 }

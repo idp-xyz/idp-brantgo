@@ -9,6 +9,11 @@
 //	brant-worker -mail ...           serve one company's mail account (S7-07: internal/transport/mailworker),
 //	                                 alone or beside the others
 //
+// The relay sends or dispatches -lanes events at the same time, each of another aggregate; the
+// events of one aggregate always go one after another, whatever the number of lanes and workers. A
+// lane needs one database connection: without pool_max_conns in the DSN the pool is made large
+// enough, and a DSN that states too few is refused.
+//
 // With -dispatch, an event no context subscribes to is settled as delivered; a consumer added later
 // never sees it. Each consumer's system actor system:inbox.<consumer> needs its grant in every
 // company it serves (brant-admin inbox).
@@ -50,7 +55,8 @@
 // Several workers may serve one account. Its system actor system:mail.worker needs its grant in the
 // company (brant-admin mail).
 //
-// SIGINT or SIGTERM stops the worker: the agent runner begins no new turn, and the turn under way
+// SIGINT or SIGTERM stops the worker: the relay claims nothing more and finishes the events it has
+// in hand within -sink-timeout; the agent runner begins no new turn, and the turn under way
 // finishes the write in flight, records it and ends within 10 s (a model call under way is cut); a
 // mail being sent is finished, within 5 min at most, and its result recorded. A second SIGINT or
 // SIGTERM ends the process at once.
@@ -174,6 +180,13 @@ func stopOnSignal() (context.Context, context.CancelFunc) {
 	return ctx, cancel
 }
 
+// maxLanes bounds -lanes; spareConnections are the pool's connections beside one per lane: the
+// claim, the backlog probe, and the agent runner or the mail account of the same process.
+const (
+	maxLanes         = 64
+	spareConnections = 4
+)
+
 func split(list string) []string {
 	var out []string
 	for _, s := range strings.Split(list, ",") {
@@ -195,8 +208,9 @@ func run() error {
 	schema := flag.String("schema", bentopg.DefaultSchema, "Bento schema that holds the outbox")
 	sink := flag.String("sink", "", "HTTP endpoint that receives each event envelope as a JSON POST")
 	dispatch := flag.Bool("dispatch", false, "deliver each event in process to the consumers the contexts subscribe, instead of -sink")
-	batch := flag.Int("batch", 10, "deliveries claimed per round")
-	lease := flag.Duration("lease", time.Minute, "lease on a claimed batch; an unsettled delivery is re-claimed after it expires")
+	lanes := flag.Int("lanes", 8, "deliveries sent or dispatched at the same time, each of another aggregate; the events of one aggregate always go one after another")
+	batch := flag.Int("batch", 10, "deliveries one claim takes at most; it never takes more than there are free lanes")
+	lease := flag.Duration("lease", time.Minute, "lease on a claimed delivery; an unsettled one is re-claimed after it expires")
 	poll := flag.Duration("poll", time.Second, "wait between claims while the outbox is idle")
 	maxAttempts := flag.Uint("max-attempts", 50, "claims of one delivery before it is abandoned; keep well above -max-failures (Bento suggests 5x)")
 	maxFailures := flag.Uint("max-failures", 10, "recorded publish failures before a delivery is abandoned")
@@ -218,10 +232,10 @@ func run() error {
 	if *mf.on && *mf.poll <= 0 {
 		return errors.New("-mail-poll must be positive")
 	}
-	// A batch is sent one delivery at a time under one lease. If the lease can end before the last
-	// delivery is sent, another worker re-claims deliveries that are still queued here.
-	if time.Duration(*batch)*(*sinkTimeout) >= *lease {
-		return errors.New("-lease must be longer than -batch × -sink-timeout")
+	// A delivery is sent as soon as it is claimed. If its lease could end before the sink answers,
+	// another worker would send it as well.
+	if *lanes < 1 || *lanes > maxLanes || *batch < 1 || *sinkTimeout <= 0 || *lease <= *sinkTimeout {
+		return fmt.Errorf("-lanes must be 1 to %d, -batch at least 1, and -lease longer than -sink-timeout", maxLanes)
 	}
 	if *probeInterval < 0 || (*probeInterval > 0 && (*lagAlert <= 0 || *lagIncident <= *lagAlert)) {
 		return errors.New("-probe-interval must not be negative, and 0 < -lag-alert < -lag-incident")
@@ -230,7 +244,11 @@ func run() error {
 	ctx, stop := stopOnSignal()
 	defer stop()
 
-	platform, err := bootstrap.Open(ctx, bootstrap.Config{PostgresDSN: dsn, BentoSchema: *schema})
+	connections := 0
+	if relaying {
+		connections = *lanes + spareConnections
+	}
+	platform, err := bootstrap.Open(ctx, bootstrap.Config{PostgresDSN: dsn, BentoSchema: *schema, Connections: connections})
 	if err != nil {
 		return err
 	}
@@ -308,6 +326,7 @@ func run() error {
 	cfg := bootstrap.RelayConfig{
 		SinkURL:        *sink,
 		Batch:          *batch,
+		Lanes:          *lanes,
 		LeaseFor:       *lease,
 		PublishTimeout: *sinkTimeout,
 		MaxAttempts:    uint32(*maxAttempts),
@@ -365,7 +384,7 @@ func run() error {
 		})
 		logger.Info("serving metrics", "address", ln.Addr().String(), "path", "/metrics")
 	}
-	logger.Info("relaying outbox", "schema", *schema, "sink", *sink, "dispatch", *dispatch, "subscriptions", subscriptions, "lease", *lease,
+	logger.Info("relaying outbox", "schema", *schema, "sink", *sink, "dispatch", *dispatch, "subscriptions", subscriptions, "lanes", *lanes, "lease", *lease,
 		"probe_interval", *probeInterval, "lag_alert", *lagAlert, "lag_incident", *lagIncident)
 	running++
 	go func() { done <- relay.Run(ctx) }()
