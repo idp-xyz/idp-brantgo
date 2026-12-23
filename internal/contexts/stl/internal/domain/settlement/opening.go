@@ -16,8 +16,9 @@ import (
 // shipment or delivery source: STL-INV-001's sources stay free) and without a Brant order — or an unapplied
 // prepayment, an opening fund record (a receipt from a customer or a payment to a supplier; fundrecord.Record's
 // rules). The item keeps the source document's whole amount and the amount open at the cutoff: the difference
-// was settled before it. A source document stands once per kind whatever the cutoff (OPENING_BALANCE_DUPLICATE):
-// recorded twice, or at a later cutoff again, it would form a second receivable, payable or cash (STL-OB-01).
+// was settled before it. Whatever the cutoff, a source document stands once (OPENING_BALANCE_DUPLICATE): a receivable's,
+// the company's own invoice, whichever customer it names; any other, which the counterparty wrote, once per kind and
+// counterparty. Recorded twice, or at a later cutoff again, it would form a second receivable, payable or cash (STL-OB-01).
 
 // Kinds and states of an opening item.
 const (

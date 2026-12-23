@@ -29,7 +29,9 @@ import (
 //	                                               an opening fund record, a payment, likewise.
 //	                        amount is what is open (unapplied) at the cutoff; source.amount − amount was settled
 //	                        before it. A source document of the kind recorded before — at this cutoff or another,
-//	                        and not reversed since — is OPENING_BALANCE_DUPLICATE: an item is recorded once, and
+//	                        and not reversed since — is OPENING_BALANCE_DUPLICATE: the company's own invoice (a
+//	                        receivable) whichever customer it names, a paper of the other party (any other kind)
+//	                        with that party, as two suppliers may use one number. An item is recorded once, and
 //	                        after go-live no second receivable, payable or cash arises for it (STL-INV-012). A bank
 //	                        reference recorded on the account before is BUSINESS_KEY_CONFLICT, so the same bank
 //	                        movement is never recorded again by fund.record either. Applications to opening

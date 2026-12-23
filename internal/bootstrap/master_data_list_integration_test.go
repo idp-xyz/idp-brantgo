@@ -105,6 +105,24 @@ func TestMasterDataListsFollowTheDataScope(t *testing.T) {
 		r.OwnerActorID != "md.cat" || r.RowVersion != 1 || r.UpdatedAt.IsZero() {
 		t.Fatalf("summary %+v", r)
 	}
+	// Each party comes with its own addresses, as its read shows them, and with none if it has none.
+	_, err = w.c.PTY.SaveParty(ann, ptyapi.SaveParty{IdempotencyKey: w.key(), PartyID: "p.acme", ExpectedVersion: 1, Name: "Acme Trading GmbH",
+		Roles: []string{ptyapi.RoleCustomer}, Addresses: []ptyapi.Address{{AddressID: "a.ship", Role: "consignee", Address: "Kai 3, Hamburg", Country: "DE"},
+			{AddressID: "a.bill", Role: "billing", Address: "Ring 1, Berlin"}}})
+	w.must(err)
+	_, err = w.c.PTY.SaveParty(bob, ptyapi.SaveParty{IdempotencyKey: w.key(), PartyID: "p.fabric", ExpectedVersion: 1, Name: "Hangzhou Fabric 50%_Co",
+		Roles: []string{ptyapi.RoleSupplier}, Addresses: []ptyapi.Address{{AddressID: "a.bill", Role: "billing", Address: "滨江区 1 号", Country: "CN"}}})
+	w.must(err)
+	all, err := w.c.PTY.ListParties(lead, ptyapi.PartyQuery{})
+	w.must(err)
+	for i, want := range []int{1, 2, 0} {
+		p := all.Parties[i]
+		read, err := w.c.PTY.GetParty(lead, p.PartyID)
+		w.must(err)
+		if len(p.Addresses) != want || !slices.Equal(p.Addresses, read.Addresses) {
+			t.Errorf("%s: %+v in the list, %+v by its ID", p.PartyID, p.Addresses, read.Addresses)
+		}
+	}
 
 	contacts := func(ctx context.Context, q ptyapi.ContactQuery) []string {
 		t.Helper()

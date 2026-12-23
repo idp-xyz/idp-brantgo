@@ -351,7 +351,7 @@ func (p *Platform) ContextsWithOptions(opt PlatformConfig) (*Contexts, error) {
 		// STK (S6-01) after PUR: stock.receive reads ReceiptRequest v1 (R28) before its transaction.
 		// The company switch defaults to off, so existing flows do not post stock.
 		// S7-12: POL numbers goods receipts, issues and adjustments as they are recorded (NumberIssue v1, R92).
-		c.STK, err = stk.New(db, c.PUR, c.POL)
+		c.STK, err = stk.New(db, c.CAT, c.PUR, c.POL)
 	}
 	if err == nil {
 		db, err = p.newDB()

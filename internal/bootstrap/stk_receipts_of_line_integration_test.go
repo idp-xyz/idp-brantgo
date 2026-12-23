@@ -66,7 +66,7 @@ func TestReceiptsOfAHoldForReuseAreCappedTogether(t *testing.T) {
 	s := newStkWorld(t)
 	db, err := bentopg.NewDB(pgtest.AppPool(t))
 	s.must(err)
-	stock, err := stkmod.New(db, fakeReceipts{req: purapi.ReceiptRequest{CommitmentID: "c.1", OrderLineID: "L1", Status: "issued", SkuID: "sku.1",
+	stock, err := stkmod.New(db, s.c.CAT, fakeReceipts{req: purapi.ReceiptRequest{CommitmentID: "c.1", OrderLineID: "L1", Status: "issued", SkuID: "sku.1",
 		UnitID: "PCS", UnitRevision: 1, OrderedQuantity: "120", Currency: "USD", MinorUnits: 2, DirectShip: true, HoldForReuse: true,
 		HoldForReuseQuantity: "10"}}, s.c.POL)
 	s.must(err)

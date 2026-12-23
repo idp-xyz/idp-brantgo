@@ -93200,6 +93200,31 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "addresses": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "address": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "address_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "country": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "role": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "name": {
                             "minLength": 1,
                             "type": "string"

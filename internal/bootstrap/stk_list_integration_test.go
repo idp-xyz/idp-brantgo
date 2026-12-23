@@ -53,7 +53,9 @@ func newStkFixture(t *testing.T) *stkFixture {
 	s.eve = human("company.A", "stk.eve", authorization.DataScopeCompany, "east", stkReaders)
 	s.ann = human("company.A", "stk.ann", authorization.DataScopeTeam, "east", stkReaders)
 	s.mate = human("company.A", "stk.mate", authorization.DataScopeTeam, "store", stkReaders)
-	s.solo = human("company.A", "stk.solo", "own", "west", stkReaders)
+	s.solo = human("company.A", "stk.solo", "own", "west", slices.Concat(stkReaders, []string{"source.register", "evd.read", "sku.save_draft", "sku.confirm", "cat.read"}))
+	s.source(s.solo, "src.solo", "规格书")
+	s.sku(s.solo, "sku.solo", true, "src.solo") // who sees only its own receives only goods it recorded itself
 	s.outside = human("company.B", "stk.outside", authorization.DataScopeCompany, "", stkReaders)
 	s.none = human("company.A", "stk.none", authorization.DataScopeCompany, "", []string{stkapi.CommandReceive})
 	at := func(day int) string { return kernel.FormatTimestamp(time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC)) }

@@ -42,7 +42,7 @@ func (q PartyQuery) Validate() error {
 	return nil
 }
 
-// PartySummary is one party of a list.
+// PartySummary is one party of a list. Addresses are its current ones, as party.get shows them.
 type PartySummary struct {
 	PartyID      string
 	Name         string
@@ -51,6 +51,7 @@ type PartySummary struct {
 	Revision     int64
 	RowVersion   int64
 	OwnerActorID string
+	Addresses    []Address
 	UpdatedAt    time.Time
 }
 

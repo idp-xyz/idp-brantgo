@@ -229,6 +229,7 @@ func TestS6ManufacturingSubcontractAndHandover(t *testing.T) {
 	}
 
 	w.must(enable(w, admin))
+	w.knownSkus("sku.cloth")
 	_, err = w.c.STK.ReceiveStock(admin, receive("mv.recv", "sku.cloth", "100", "100", "1", "2026-01-01T00:00:00.000000Z"))
 	w.must(err)
 	moves := w.count("company.A", "brant_stk.stock_movement")

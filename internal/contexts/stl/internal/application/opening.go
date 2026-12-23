@@ -33,7 +33,7 @@ import (
 // locks the authority guard FOR SHARE, and for a prepayment POL's ConfigGuard v1 the currency and bank account
 // revisions FOR SHARE (R33 guard lock, as fund.record). It writes one aggregate: the opening statement with its
 // installments, or the opening fund record, and the opening item. Two records of one source document race on the
-// opening item's partial unique index: the second waits and fails, and the ledger's retry finds the item
+// opening item's partial unique indexes: the second waits and fails, and the ledger's retry finds the item
 // standing (OPENING_BALANCE_DUPLICATE). STL locks no upstream row.
 
 // recordOpening runs opening_balance.record.
@@ -83,7 +83,7 @@ func (h *recordOpening) Lock(ctx context.Context, exec bentopg.Executor) error {
 		}
 	}
 	var err error
-	if h.standing, err = postgres.StandingOpening(ctx, exec, sc, c.OpeningKind, c.Source.Document); err != nil {
+	if h.standing, err = postgres.StandingOpening(ctx, exec, sc, c.OpeningKind, c.CounterpartyID, c.Source.Document); err != nil {
 		return err
 	}
 	o, err := postgres.LoadOpening(ctx, exec, sc, c.OpeningID, false)

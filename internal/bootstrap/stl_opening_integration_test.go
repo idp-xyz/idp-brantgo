@@ -345,6 +345,50 @@ func TestSC09AnOpeningReceivableCountsInTheCreditExposure(t *testing.T) {
 	}
 }
 
+// A source document stands once with the party that wrote it: two suppliers may both have an invoice 2026-001, and so may
+// their prepayments' papers. A receivable's document is the company's own invoice, whose number no second customer shares.
+func TestAnOpeningDocumentStandsOncePerPartyThatWroteIt(t *testing.T) {
+	ow := newOpeningWorld(t)
+	for id, role := range map[string]string{"supplier.2": ptyapi.RoleSupplier, "customer.9": ptyapi.RoleCustomer} {
+		_, err := ow.c.PTY.SaveParty(ow.editor, ptyapi.SaveParty{IdempotencyKey: ow.key(), PartyID: id, Name: id, Roles: []string{role}})
+		ow.must(err)
+		_, err = ow.c.PTY.ConfirmParty(ow.editor, ptyapi.ConfirmParty{IdempotencyKey: ow.key(), PartyID: id, ExpectedVersion: 1, EvidenceIDs: []string{"evidence"}})
+		ow.must(err)
+	}
+	of := func(party string, c stlapi.RecordOpening) stlapi.RecordOpening {
+		c.CounterpartyID = party
+		return c
+	}
+	twice := func(what string, c stlapi.RecordOpening) {
+		t.Helper()
+		if _, err := ow.stl.RecordOpening(ow.treasury, c); code(err) != stlapi.CodeOpeningBalanceDuplicate || path(err) != "/args/source/document" {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	payable := func(id string) stlapi.RecordOpening {
+		return ow.statementItem(id, stlapi.OpeningPayable, "2026-001", "100.00", "100.00", "100.00", 10)
+	}
+	paid := func(id, reference string) stlapi.RecordOpening {
+		return ow.prepaymentItem(id, stlapi.OpeningSupplierPrepayment, "2026-001", "50.00", "50.00", reference)
+	}
+	owed := func(id string) stlapi.RecordOpening {
+		return ow.statementItem(id, stlapi.OpeningReceivable, "2026-001", "100.00", "100.00", "100.00", 10)
+	}
+	ow.record(payable("ob.p1"))
+	ow.record(of("supplier.2", payable("ob.p2")))
+	ow.record(paid("ob.s1", "BOC-1"))
+	ow.record(of("supplier.2", paid("ob.s2", "BOC-2")))
+	ow.record(owed("ob.r1"))
+	twice("the first supplier's invoice again", payable("ob.p3"))
+	twice("the second supplier's invoice again", of("supplier.2", payable("ob.p4")))
+	twice("the second supplier's prepayment again", of("supplier.2", paid("ob.s3", "BOC-3")))
+	twice("the company's own invoice, to another customer", of("customer.9", owed("ob.r2")))
+	// The database holds it too, whatever the application asked before.
+	if err := ow.exec("company.A", `UPDATE brant_stl.opening_balance SET counterparty_id = 'supplier.1' WHERE opening_id = 'ob.p2'`); err == nil {
+		t.Error("two items of one supplier's invoice stand")
+	}
+}
+
 // opening_balance.record is human only: an AI agent holding the permission is PERMISSION_DENIED and the refusal is
 // audited. Two treasurers recording one source document at once: exactly one item stands, the other answer is
 // OPENING_BALANCE_DUPLICATE (the partial unique index; the ledger's retry finds the item). The database refuses an

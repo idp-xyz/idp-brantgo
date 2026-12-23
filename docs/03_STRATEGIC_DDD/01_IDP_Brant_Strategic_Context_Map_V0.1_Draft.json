@@ -3884,6 +3884,18 @@
       "risk": "协议引用读不到或内容已变的依据",
       "contractStatus": "DESIGN",
       "guardLock": false
+    },
+    {
+      "id": "R104",
+      "frm": "CAT",
+      "to": "STK",
+      "pattern": "OHS / Published Language",
+      "fact": "没有采购行依据的收货与盘盈所记的 SKU 存在，且规格确认过",
+      "contract": "SkuRef v1（STK 事务之前读取，不加锁；只在这批货还没有结余时使用；停用的 SKU 仍可收，仓里可能还有）",
+      "authority": "CAT",
+      "risk": "库存记在商品主数据里没有的 SKU 上，没有订单能引用它",
+      "contractStatus": "DESIGN",
+      "guardLock": false
     }
   ],
   "platformCommands": [

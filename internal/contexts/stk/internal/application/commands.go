@@ -153,6 +153,7 @@ type receiveCmd struct {
 	cmd    api.ReceiveStock
 	bal    *ledger.Balance
 	fact   *purapi.ReceiptRequest
+	known  bool   // the SKU, to PUR in the line it bought or else to CAT
 	number string // the goods receipt's number POL issued in the preparation (S7-12)
 }
 
@@ -179,7 +180,11 @@ func (h *receiveCmd) Prepare(ctx context.Context) error {
 func (h *receiveCmd) prepareFacts(ctx context.Context) error {
 	kind := h.cmd.SourceKind
 	if kind != api.SourceCommitment && kind != api.SourceHoldForReuse {
-		return stockErr(ledger.ReceiptSource(kind, false, false))
+		err := stockErr(ledger.ReceiptSource(kind, false, false))
+		if err == nil {
+			h.known, err = h.s.skuKnown(ctx, h.cmd.SkuID)
+		}
+		return err
 	}
 	on, err := h.s.moduleEnabled(ctx)
 	if err != nil {
@@ -205,7 +210,7 @@ func (h *receiveCmd) prepareFacts(ctx context.Context) error {
 		fact.Currency != h.cmd.Currency || fact.MinorUnits != h.cmd.MinorUnits {
 		return kernel.Reject(kernel.CodeInvalidKnownValue, "/args/sku_id", "")
 	}
-	h.fact = &fact
+	h.fact, h.known = &fact, true
 	return stockErr(ledger.ReceiptSource(kind, fact.DirectShip, fact.HoldForReuse))
 }
 
@@ -267,7 +272,7 @@ func (h *receiveCmd) judge(ctx context.Context, exec bentopg.Executor, d authori
 		kind: ledger.KindReceive, qty: qty, unit: h.cmd.UnitID, revision: h.cmd.UnitRevision,
 		currency: h.cmd.Currency, minor: h.cmd.MinorUnits, cost: h.cmd.UnitCostMinor, basis: h.cmd.PriceBasisQty,
 		sourceKind: h.cmd.SourceKind, sourceID: h.cmd.SourceID, sourceLine: h.cmd.SourceLineID, reason: h.cmd.Reason,
-		at: h.cmd.ReceivedAt, links: h.cmd.Lineage, bal: bal, event: api.EventStockReceived,
+		at: h.cmd.ReceivedAt, atPath: "/args/received_at", known: h.known, links: h.cmd.Lineage, bal: bal, event: api.EventStockReceived,
 	})
 }
 
@@ -340,7 +345,7 @@ func (h *issueCmd) judge(ctx context.Context, exec bentopg.Executor, d authoriza
 		id: h.cmd.MovementID, key: keyOf(h.cmd.SkuID, h.cmd.LocationID, h.cmd.BatchID, h.cmd.CustodyKind),
 		kind: ledger.KindIssue, qty: qty, unit: h.cmd.UnitID, revision: h.cmd.UnitRevision,
 		sourceKind: h.cmd.SourceKind, sourceID: h.cmd.SourceID, sourceLine: h.cmd.SourceLineID,
-		reason: h.cmd.Reason, at: h.cmd.IssuedAt, bal: bal, res: res, reservationID: h.cmd.ReservationID,
+		reason: h.cmd.Reason, at: h.cmd.IssuedAt, atPath: "/args/issued_at", bal: bal, res: res, reservationID: h.cmd.ReservationID,
 		event: api.EventStockIssued,
 	}, lock)
 }
@@ -361,6 +366,7 @@ type adjustCmd struct {
 	s      Service
 	cmd    api.AdjustStock
 	bal    *ledger.Balance
+	known  bool   // the SKU, to CAT; asked for an adjustment in
 	number string // the stock adjustment's number POL issued in the preparation (S7-12)
 }
 
@@ -368,6 +374,11 @@ type adjustCmd struct {
 // (prepareNumber, S7-12). Before S7-12 stock.adjust had no preparation.
 func (h *adjustCmd) Prepare(ctx context.Context) error {
 	var err error
+	if h.cmd.Direction == api.AdjustIn {
+		if h.known, err = h.s.skuKnown(ctx, h.cmd.SkuID); err != nil {
+			return err
+		}
+	}
 	h.number, err = h.s.prepareNumber(ctx, api.CommandAdjust, h.cmd.IdempotencyKey, polapi.DocumentTypeStockAdjustment, h.cmd.MovementID,
 		func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 			b, err := postgres.LoadBalance(ctx, exec, scope(ctx), keyOf(h.cmd.SkuID, h.cmd.LocationID, h.cmd.BatchID, h.cmd.CustodyKind), postgres.NoLock)
@@ -402,7 +413,8 @@ func (h *adjustCmd) judge(ctx context.Context, exec bentopg.Executor, d authoriz
 		in, err := h.s.judgeIn(ctx, exec, d, inbound{
 			id: h.cmd.MovementID, key: key, kind: ledger.KindAdjustIn, qty: qty, unit: h.cmd.UnitID, revision: h.cmd.UnitRevision,
 			currency: h.cmd.Currency, minor: h.cmd.MinorUnits, cost: h.cmd.UnitCostMinor, basis: h.cmd.PriceBasisQty,
-			reason: h.cmd.Reason, at: h.cmd.AdjustedAt, bal: bal, event: api.EventStockAdjusted,
+			reason: h.cmd.Reason, at: h.cmd.AdjustedAt, atPath: "/args/adjusted_at", known: h.known, bal: bal,
+			event: api.EventStockAdjusted,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -411,7 +423,7 @@ func (h *adjustCmd) judge(ctx context.Context, exec bentopg.Executor, d authoriz
 	}
 	out, err := h.s.judgeOut(ctx, exec, d, outbound{
 		id: h.cmd.MovementID, key: key, kind: ledger.KindAdjustOut, qty: qty, unit: h.cmd.UnitID, revision: h.cmd.UnitRevision,
-		reason: h.cmd.Reason, at: h.cmd.AdjustedAt, bal: bal, event: api.EventStockAdjusted,
+		reason: h.cmd.Reason, at: h.cmd.AdjustedAt, atPath: "/args/adjusted_at", bal: bal, event: api.EventStockAdjusted,
 	}, lock)
 	if err != nil {
 		return nil, nil, err
@@ -623,7 +635,7 @@ func (h *handoverCmd) Apply(ctx context.Context, exec bentopg.Executor, d author
 		currency: h.from.Currency, minor: h.from.MinorUnits, minorUnits: h.from.MinorUnits,
 		costMinor: total, basisQty: qty,
 		sourceKind: ledger.SourceHandover, sourceID: h.cmd.MovementID, sourceLine: "in", reason: h.cmd.Reason,
-		bal: h.to, event: api.EventStockReceived,
+		bal: h.to, known: true, event: api.EventStockReceived,
 	})
 	if err != nil {
 		return action.Outcome{}, err
@@ -633,26 +645,27 @@ func (h *handoverCmd) Apply(ctx context.Context, exec bentopg.Executor, d author
 }
 
 type inbound struct {
-	id, kind, unit, currency, cost, basis, sourceKind, sourceID, sourceLine, reason, at, event string
-	revision                                                                                   int64
-	minor, minorUnits                                                                          int
-	qty, basisQty                                                                              kernel.Decimal
-	costMinor                                                                                  int64
-	key                                                                                        ledger.Key
-	links                                                                                      []api.LineageLink
-	bal                                                                                        *ledger.Balance
-	number                                                                                     string // the movement's formal number (S7-12); "" for a handover
+	id, kind, unit, currency, cost, basis, sourceKind, sourceID, sourceLine, reason, at, atPath, event string
+	revision                                                                                           int64
+	minor, minorUnits                                                                                  int
+	qty, basisQty                                                                                      kernel.Decimal
+	costMinor                                                                                          int64
+	key                                                                                                ledger.Key
+	links                                                                                              []api.LineageLink
+	bal                                                                                                *ledger.Balance // nil: goods that did not lie there before
+	known                                                                                              bool            // whether they are a SKU of CAT; asked where bal is nil
+	number                                                                                             string          // the movement's formal number (S7-12); "" for a handover
 }
 
 type outbound struct {
-	id, kind, unit, sourceKind, sourceID, sourceLine, reason, at, event, reservationID string
-	revision                                                                           int64
-	qty                                                                                kernel.Decimal
-	key                                                                                ledger.Key
-	bal                                                                                *ledger.Balance
-	res                                                                                *reservation.Reservation
-	total                                                                              *int64
-	number                                                                             string // the movement's formal number (S7-12); "" for a handover
+	id, kind, unit, sourceKind, sourceID, sourceLine, reason, at, atPath, event, reservationID string
+	revision                                                                                   int64
+	qty                                                                                        kernel.Decimal
+	key                                                                                        ledger.Key
+	bal                                                                                        *ledger.Balance
+	res                                                                                        *reservation.Reservation
+	total                                                                                      *int64
+	number                                                                                     string // the movement's formal number (S7-12); "" for a handover
 }
 
 func keyOf(sku, location, batch, custody string) ledger.Key {
@@ -680,7 +693,10 @@ func (s Service) judgeIn(ctx context.Context, exec bentopg.Executor, d authoriza
 		}
 		return inPlan{}, api.Reject(api.CodeBusinessKeyConflict, "/args/movement_id", "")
 	}
-	when, err := instant(s.Clock, in.at)
+	if in.bal == nil && !in.known {
+		return inPlan{}, errUnknownSku()
+	}
+	when, err := instant(s.Clock, in.at, in.atPath)
 	if err != nil {
 		return inPlan{}, err
 	}
@@ -816,7 +832,7 @@ func (s Service) judgeOut(ctx context.Context, exec bentopg.Executor, _ authoriz
 	if bal.UnitID != out.unit || bal.UnitRevision != out.revision {
 		return outPlan{}, stockErr(ledger.ErrUnit)
 	}
-	when, err := instant(s.Clock, out.at)
+	when, err := instant(s.Clock, out.at, out.atPath)
 	if err != nil {
 		return outPlan{}, err
 	}

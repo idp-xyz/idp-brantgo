@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-brant/internal/contexts/pty/api"
+	"go.idp.xyz/idp-brant/internal/contexts/pty/internal/domain/party"
 	"go.idp.xyz/idp-brant/internal/foundation/listquery"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
@@ -16,12 +17,13 @@ type PartyListRow struct {
 	ID, Name, Status, OwnerActor string
 	Roles                        []string
 	Revision, RowVersion         int64
+	Addresses                    []party.Address
 	UpdatedAt                    time.Time
 }
 
 // ListParties returns the parties of the scope the caller sees, in (updated_at, party_id)
 // descending order (index party_listing), without locks. status, role and search narrow when
-// not empty; search matches the name or the ID.
+// not empty; search matches the name or the ID. Their addresses come with them, by one more query.
 func ListParties(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, status, role, search string, s listquery.Sight) ([]PartyListRow, error) {
 	var w listquery.Where
 	w.Scope("", scope)
@@ -50,7 +52,38 @@ func ListParties(ctx context.Context, exec bentopg.Executor, scope kernel.Scope,
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, listAddresses(ctx, exec, scope, out)
+}
+
+// listAddresses fills in the current addresses of parties, by ID.
+func listAddresses(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, parties []PartyListRow) error {
+	if len(parties) == 0 {
+		return nil
+	}
+	at, ids := make(map[string]int, len(parties)), make([]string, len(parties))
+	for i, p := range parties {
+		at[p.ID], ids[i] = i, p.ID
+	}
+	rows, err := exec.Query(ctx, `SELECT party_id, address_id, role, address, coalesce(country, '') FROM brant_pty.party_address
+		WHERE tenant_id = $1 AND company_id = $2 AND party_id = ANY ($3) ORDER BY party_id, address_id`,
+		string(scope.Tenant), string(scope.Company), ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var a party.Address
+		if err := rows.Scan(&id, &a.ID, &a.Role, &a.Text, &a.Country); err != nil {
+			return err
+		}
+		p := &parties[at[id]]
+		p.Addresses = append(p.Addresses, a)
+	}
+	return rows.Err()
 }
 
 // ContactListRow is one contact of a list.
