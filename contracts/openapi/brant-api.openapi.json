@@ -87753,6 +87753,13 @@
                         "minLength": 1,
                         "type": "string"
                       },
+                      "settled_questions": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
                       "verified_lines": {
                         "items": {
                           "additionalProperties": false,
@@ -87943,6 +87950,13 @@
                           "id": {
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "settled_questions": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": "array"
                           },
                           "verified_lines": {
                             "items": {
@@ -88913,6 +88927,13 @@
                           "type": "integer"
                         },
                         "evidence_ids": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "settled_questions": {
                           "items": {
                             "minLength": 1,
                             "type": "string"

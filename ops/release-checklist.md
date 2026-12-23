@@ -32,7 +32,7 @@ status; keep the whole output, not the last line.
 | 4 | `make spike` | The two consistency decisions of the framework (ADR-BR-004, ADR-BR-011) | |
 | 5 | `BRANT_PG_WAL_ARCHIVE=1 make db`, then `make drill` | Backup, restore to a moment and migration of an older database keep every fact | A second host |
 | 6 | `make load LOAD_ARGS=-assert` | The targets of the release specification: reads P95 500 ms, commands 800 ms, events 5 s | Production capacity: it measures the host it runs on |
-| 7 | `make ai-eval` | The agent's rules with a scripted model | The quality of a real model |
+| 7 | `make ai-eval`, `make ai-eval-rehearsal` | The agent's rules with a scripted model; the code of the live suite with a fake service | The quality of a real model: neither asks one |
 | 8 | `make ai-eval-live` | The same with the model that will be used. Needs `IDP_BRANT_MODEL_API_KEY`; without it the result is NOT EXECUTED, never a pass | |
 | 9 | In `idp-brant-web`: `pnpm run check`; `node scripts/browser-pass.mjs` against a running system | Types, unit tests, build; every page opens in a real browser | |
 | 10 | `go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./cmd/...`, with the Go that `go.mod` names (`GOTOOLCHAIN`) | No published vulnerability is in code the processes reach | The images' own packages and the workbench's modules: scan them with a tool of your own (NOT EXECUTED) |

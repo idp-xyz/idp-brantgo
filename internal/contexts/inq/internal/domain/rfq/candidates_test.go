@@ -120,7 +120,7 @@ func TestCandidatesAreConfirmedLineByLine(t *testing.T) {
 		{allLines(settled), "DRAFT_NOT_READY /args/lines/2/quantity"},
 	} {
 		r := candidates()
-		if _, err := r.Confirm([]string{"src.1"}, c.v, facts, clerk, 3); code(err) != c.want {
+		if _, err := r.Confirm([]string{"src.1"}, c.v, nil, facts, clerk, 3); code(err) != c.want {
 			t.Errorf("%+v: %s, want %s", c.v, code(err), c.want)
 		}
 		if r.Status != Draft || r.RowVersion != 1 || len(r.Lines[1].Pending) != 3 {
@@ -129,7 +129,7 @@ func TestCandidatesAreConfirmedLineByLine(t *testing.T) {
 	}
 	r := candidates()
 	got, err := r.Confirm([]string{"src.1"}, allLines(settled, l3,
-		Verification{LineID: "L1", Fields: []VerifiedField{{Field: "quantity", Value: "24", Locator: "询价单!B2"}}}), facts, clerk, 3)
+		Verification{LineID: "L1", Fields: []VerifiedField{{Field: "quantity", Value: "24", Locator: "询价单!B2"}}}), nil, facts, clerk, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestHumanDraftNeedsNoLineByLineVerification(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = ready()
-	got, err := r.Confirm([]string{"src.1"}, []Verification{{LineID: "L1", Fields: []VerifiedField{{Field: "quantity", Value: "118"}}}}, facts, clerk, 1)
+	got, err := r.Confirm([]string{"src.1"}, []Verification{{LineID: "L1", Fields: []VerifiedField{{Field: "quantity", Value: "118"}}}}, nil, facts, clerk, 1)
 	if err != nil || describe(got) != "2 rfq.confirm_scope L1.quantity changed \"120\">\"118\" @ [] by=alice" || r.Lines[0].Quantity != "118" {
 		t.Fatalf("%s %v", describe(got), err)
 	}

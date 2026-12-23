@@ -151,7 +151,7 @@ func invoke(tk *Task, command Command, s setup, a Act) (Change, error) {
 		return tk.Wait(WaitRequest{Wait: w, Reason: "r", Responsible: "alice", Items: []string{"i"}, Awaiting: &Ref{Kind: "k", ID: "x"},
 			DueAt: t0.Add(time.Hour)}, a)
 	case CmdResume:
-		return tk.Resume("handled", &Ref{Kind: "k", ID: "x"}, 0, a)
+		return tk.Resume("handled", &Ref{Kind: SourceEVD, ID: "x"}, 0, a)
 	case CmdVerify:
 		return tk.Verify(0, a)
 	case CmdVerifyGoal:
@@ -757,6 +757,48 @@ func TestResume(t *testing.T) {
 	}
 }
 
+// A task that waits for input goes on when a person says how (Q01LIVE): the word is required and kept
+// as the reason, a source may come with it, and no other kind of object is a person's to report. What
+// waits for an approval or an outside result stays the system's.
+func TestAPersonResumesATaskThatWaitsForInput(t *testing.T) {
+	sys := Act{By: tskSys, Epoch: 1, At: t0}
+	hum := Act{By: alice, Epoch: 1, At: t0}
+	waiting := func(r WaitRequest) *Task {
+		tk := running(t, ModeAI)
+		r.Reason, r.Responsible, r.DueAt = "r", "alice", t0.Add(time.Hour)
+		ok(t)(tk.Wait(r, sys))
+		return tk
+	}
+	input := WaitRequest{Wait: WaitInput, Items: []string{"the price"}}
+	tk := waiting(input)
+	if _, err := tk.Resume("", &Ref{Kind: SourceEVD, ID: "mail.1"}, 0, hum); code(err) != kernel.CodeSchemaInvalid {
+		t.Fatalf("a person's resume without a word: %s", code(err))
+	}
+	for _, kind := range []string{"ai_proposal_declined", "ai_approval_grant", "acceptance"} {
+		if _, err := tk.Resume("go on", &Ref{Kind: kind, ID: "x"}, 0, hum); code(err) != kernel.CodeSchemaInvalid {
+			t.Fatalf("a person reports a %s: %s", kind, code(err))
+		}
+	}
+	ch, err := tk.Resume("单价改为 7.90", nil, 1, hum)
+	must(t, ch, err)
+	if tk.State != Running || tk.WaitCond != nil || ch.Reason != "单价改为 7.90" || ch.Arrival != nil || ch.By != alice {
+		t.Fatalf("%+v %+v", tk, ch)
+	}
+	for _, kind := range []string{SourceEVD, SourceFile, SourceRFQ} {
+		ch, err = waiting(input).Resume("read it", &Ref{Kind: kind, ID: "x"}, 0, hum)
+		must(t, ch, err)
+		if ch.Arrival == nil || ch.Arrival.Kind != kind {
+			t.Fatalf("%+v", ch)
+		}
+	}
+	for _, r := range []WaitRequest{{Wait: WaitApproval, Awaiting: &Ref{Kind: "quote_review", ID: "rev.1"}},
+		{Wait: WaitExternal, Awaiting: &Ref{Kind: "customer_response", ID: "q.1"}}} {
+		if _, err := waiting(r).Resume("go on", nil, 0, hum); code(err) != kernel.CodePermissionDenied {
+			t.Fatalf("a person resumes a task that waits for %s: %s", r.Wait, code(err))
+		}
+	}
+}
+
 // task.wait records what each wait needs; a due instant in the past is refused.
 func TestWait(t *testing.T) {
 	sys := Act{By: tskSys, Epoch: 1, At: t0}
@@ -857,7 +899,7 @@ func TestExpectAndVisibility(t *testing.T) {
 func TestActorKindsOfCommands(t *testing.T) {
 	want := map[Command][]kernel.ActorKind{
 		CmdCreate: humanSystem, CmdScope: {kernel.ActorSystem, kernel.ActorHuman}, CmdWait: system, CmdVerify: system, CmdVerifyGoal: system,
-		CmdPause: humanSystem, CmdResume: {kernel.ActorSystem, kernel.ActorHuman}, CmdTakeControl: human, CmdHandoff: human, CmdCancel: human,
+		CmdPause: humanSystem, CmdResume: humanSystem, CmdTakeControl: human, CmdHandoff: human, CmdCancel: human,
 		CmdFinishStop: system, CmdCloseUnfulfilled: humanSystem, CmdFail: human, CmdBindObject: system, CmdRelease: human,
 	}
 	if len(Commands()) != len(want) {

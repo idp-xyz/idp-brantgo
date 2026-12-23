@@ -139,7 +139,7 @@ type SaveRfq struct {
 	ContactID        string    `contract:"id"`
 	Lines            []RfqLine `doc:"the whole draft, not a patch"`
 	SourceIDs        []string
-	UnresolvedFields []string `doc:"open questions that block confirmation"`
+	UnresolvedFields []string `doc:"open questions of no line; what a line lacks or leaves unclear is its Pending, not repeated here"`
 	// OpportunityID cites a CRM opportunity (R40, S6-D04). Empty is every save that omits it,
 	// including Q01: the field is left out of the Q01 tool schema (ai:"-") and, while empty, out
 	// of the request hash. A process with CRM off refuses a non-empty id with
@@ -165,6 +165,11 @@ type SaveRfq struct {
 // candidate). A pending field must be verified; each verified field is recorded as a correction.
 // Left out of the request hash while empty.
 //
+// SettledQuestions are the open questions of the draft (UnresolvedFields) the human has had answered,
+// each by its exact text. Every open question must be among them, or the confirmation is
+// DRAFT_NOT_READY at /args/unresolved_fields; one the draft does not have is REFERENCE_INVALID. The
+// confirmation keeps them, with the human who confirmed. Left out of the request hash while empty.
+//
 // The confirmation gives the inquiry its formal number (S7-12; document type rfq): POL issues it
 // before INQ's transaction, as the confirming human (number.issue, NumberIssue v1, Context Map
 // R47), for the RFQ ID as business reference, so a confirmation tried again gets the same number.
@@ -179,6 +184,8 @@ type ConfirmRfqScope struct {
 	ExpectedVersion int64
 	EvidenceIDs     []string
 	VerifiedLines   []LineVerification `json:",omitempty"`
+	// SettledQuestions are texts of the draft's UnresolvedFields.
+	SettledQuestions []string `json:",omitempty"`
 }
 
 // LineVerification is the human's verification of one draft line; no fields verifies the line as
@@ -321,6 +328,14 @@ func (c ConfirmRfqScope) Validate() error {
 	}
 	if err := uniqueIDs(c.EvidenceIDs, 1, "/args/evidence_ids"); err != nil {
 		return err
+	}
+	if len(c.SettledQuestions) > 200 {
+		return schema("/args/settled_questions")
+	}
+	for i, q := range c.SettledQuestions {
+		if !text(q, 200) || slices.Index(c.SettledQuestions, q) != i {
+			return schema("/args/settled_questions/" + strconv.Itoa(i))
+		}
 	}
 	if len(c.VerifiedLines) > MaxLines {
 		return schema("/args/verified_lines")
@@ -479,10 +494,12 @@ const (
 )
 
 // Confirmation is what a ready RFQ was confirmed against: the upstream versions and the evidence.
+// SettledQuestions are the open questions of the draft that ConfirmedBy settled in confirming it.
 type Confirmation struct {
 	CustomerRowVersion int64
 	ContactRowVersion  int64
 	EvidenceIDs        []string
+	SettledQuestions   []string
 	ConfirmedBy        kernel.ActorRef
 	AuthorityEpoch     int64
 }

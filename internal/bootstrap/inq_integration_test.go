@@ -354,6 +354,48 @@ func TestConfirmationRequiresAllSourcesAndNoUnresolvedFields(t *testing.T) {
 	}
 }
 
+// rfq.confirm_scope settles the draft's open questions (Q01LIVE): refused with one left out, at no cost
+// of a number; accepted, the RFQ is ready with none open, its confirmation keeps the questions with the
+// human who confirmed, a replay answers the stored receipt, and the same key with other questions is a
+// payload conflict.
+func TestConfirmationSettlesOpenQuestions(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.actor("human.1", allPermissions...)
+	args := w.readyArgs(ctx)
+	args.UnresolvedFields = []string{"交期未给出", "Which port?"}
+	_, err := w.save(ctx, args)
+	w.must(err)
+	w.salesNumbers()
+	cmd := inqapi.ConfirmRfqScope{IdempotencyKey: "settle.1", RfqID: "rfq.1", ExpectedVersion: 1, EvidenceIDs: []string{"src.1"},
+		SettledQuestions: []string{"交期未给出"}}
+	_, err = w.c.INQ.ConfirmRfqScope(ctx, cmd)
+	if code(err) != kernel.CodeDraftNotReady || path(err) != "/args/unresolved_fields" {
+		t.Fatalf("one question left out: %v at %s", err, path(err))
+	}
+	cmd.SettledQuestions = []string{"交期未给出", "Which port?", "Payment?"}
+	_, err = w.c.INQ.ConfirmRfqScope(ctx, cmd)
+	if code(err) != kernel.CodeReferenceInvalid || path(err) != "/args/settled_questions/2" {
+		t.Fatalf("a question the draft does not have: %v at %s", err, path(err))
+	}
+	cmd.SettledQuestions = []string{"交期未给出", "Which port?"}
+	r, err := w.c.INQ.ConfirmRfqScope(ctx, cmd)
+	w.must(err)
+	again, err := w.c.INQ.ConfirmRfqScope(ctx, cmd)
+	w.must(err)
+	if !again.Replayed || again.RowVersion != r.RowVersion {
+		t.Fatalf("%+v then %+v", r, again)
+	}
+	v, err := w.c.INQ.GetRfq(ctx, "rfq.1")
+	w.must(err)
+	if v.Status != inqapi.StatusReady || len(v.UnresolvedFields) != 0 || !slices.Equal(v.Confirmation.SettledQuestions, cmd.SettledQuestions) ||
+		v.Confirmation.ConfirmedBy.ID != "human.1" {
+		t.Fatalf("%+v %+v", v, v.Confirmation)
+	}
+	cmd.SettledQuestions = nil
+	_, err = w.c.INQ.ConfirmRfqScope(ctx, cmd)
+	w.want(err, kernel.CodeIdempotencyPayloadConflict)
+}
+
 // Python test_core.py test_terminal_rfq_cannot_be_reopened_by_save.
 func TestTerminalRfqCannotBeReopenedBySave(t *testing.T) {
 	w := newWorld(t)

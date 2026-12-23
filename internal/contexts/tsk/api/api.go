@@ -22,8 +22,9 @@
 //	task.wait               system: scoping, running or verifying → waiting_input; running or
 //	                        verifying → waiting_approval; running → waiting_external; with the
 //	                        reason, the responsible person and what the task waits for.
-//	task.resume             waiting_* → running (system, on what arrived); paused → the waiting state
-//	                        it was paused in, else running (human).
+//	task.resume             waiting_* → running (system, on what arrived); waiting_input → running
+//	                        (human, with an instruction and, if one arrived, the source); paused →
+//	                        the waiting state it was paused in, else running (human).
 //	task.verify             system: running → verifying, with no submitted or unknown action.
 //	goal.verify             system: verifying → completed when every required assertion of the goal
 //	                        is satisfied (TSK-INV-001), else waiting_input (unsatisfied) or
@@ -386,8 +387,11 @@ type RaiseBudget struct {
 	Reason          string
 }
 
-// ResumeTask resumes a waiting task on Arrival (system), or a paused one once its cause is dealt
-// with, for Reason (human).
+// ResumeTask resumes a waiting task on Arrival (system), a task that waits for input on a person's
+// word, or a paused one once its cause is dealt with (human). A person always gives Reason; of a task
+// an AI agent works on it is what the agent is told to do (the instruction of the arrival in its next
+// turn's facts), and the history keeps it with who said it. An Arrival a person names for a waiting
+// task is a source (SourceKind).
 type ResumeTask struct {
 	IdempotencyKey  string
 	TaskID          string

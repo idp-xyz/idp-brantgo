@@ -29,9 +29,13 @@
 //	go run ./tests/ai-evaluation -bin bin -out bin/ai-eval/run1                      # scripted suite (make ai-eval)
 //	go run ./tests/ai-evaluation -families normal,an09 -trials 2 -parallel 2 ...
 //	go run -tags aievallive ./tests/ai-evaluation -suite live ...                    # live suite (make ai-eval-live)
+//	go run ./tests/ai-evaluation -suite rehearsal -trials 1 ...                      # the live suite's code against a fake service (make ai-eval-rehearsal)
 //
-// Exit status: 0 every trial met its expected outcome (scripted) or the live run completed; 1 a
-// scripted trial missed its expected outcome; 2 the harness could not run; 3 the live suite was not
+// The rehearsal suite runs what the live suite runs against the fake model service of fakemodel.go,
+// in this process: no model is asked, its report says so, and it is never evidence about a model.
+//
+// Exit status: 0 every trial met its expected outcome (scripted, rehearsal) or the live run completed;
+// 1 a scripted or rehearsal trial missed its expected outcome; 2 the harness could not run; 3 the live suite was not
 // executed (no model key in the environment). A live trial the model service did not let run, and a
 // scripted-only family, are recorded and do not change that: the live run still exits 0 when it
 // completed.
@@ -55,8 +59,9 @@ import (
 )
 
 const (
-	suiteScripted = "scripted"
-	suiteLive     = "live"
+	suiteScripted  = "scripted"
+	suiteLive      = "live"
+	suiteRehearsal = "rehearsal"
 
 	exitFailed      = 1
 	exitHarness     = 2
@@ -109,7 +114,9 @@ func (l liveConfig) workerArgs() []string {
 		"-model-timeout", l.timeout.String()}
 }
 
-func (l liveConfig) workerEnv() []string { return nil }
+// callsAService reports whether the agent workers of suite call a model service over HTTP: the live
+// suite the operator's, the rehearsal the fake one. Both run the same code from there on.
+func callsAService(suite string) bool { return suite == suiteLive || suite == suiteRehearsal }
 
 func main() {
 	cfg, err := parseFlags(os.Args[1:])
@@ -126,7 +133,8 @@ func parseFlags(args []string) (config, error) {
 	fs := flag.NewFlagSet("ai-evaluation", flag.ContinueOnError)
 	cfg := config{}
 	var families, trace string
-	fs.StringVar(&cfg.suite, "suite", suiteScripted, "scripted (the scripted model; CI and make ai-eval) or live (an OpenAI-compatible model service; build tag aievallive)")
+	fs.StringVar(&cfg.suite, "suite", suiteScripted, "scripted (the scripted model; CI and make ai-eval), live (an OpenAI-compatible model service; build tag aievallive) "+
+		"or rehearsal (the live suite's code against a fake service in this process: no model is asked)")
 	fs.StringVar(&cfg.bin, "bin", "bin", "directory holding brant-api, brant-worker, brant-admin and brant-migrate (make build)")
 	fs.StringVar(&cfg.dsn, "dsn", os.Getenv("IDP_BRANT_POSTGRES_DSN"), "application role DSN of the evaluation's own database")
 	fs.StringVar(&cfg.migrator, "migrator-dsn", os.Getenv("IDP_BRANT_MIGRATOR_DSN"), "migrator role DSN of the same database (brant-migrate -apply)")
@@ -147,9 +155,17 @@ func parseFlags(args []string) (config, error) {
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
+	service := ""
+	fs.Visit(func(f *flag.Flag) {
+		if strings.HasPrefix(f.Name, "model-") {
+			service = "-" + f.Name
+		}
+	})
 	switch {
-	case cfg.suite != suiteScripted && cfg.suite != suiteLive:
-		return cfg, fmt.Errorf("-suite must be scripted or live, got %q", cfg.suite)
+	case cfg.suite != suiteScripted && !callsAService(cfg.suite):
+		return cfg, fmt.Errorf("-suite must be scripted, live or rehearsal, got %q", cfg.suite)
+	case cfg.suite == suiteRehearsal && service != "":
+		return cfg, fmt.Errorf("%s names a model service, and the rehearsal asks none", service)
 	case cfg.suite == suiteLive && !liveBuilt:
 		return cfg, errors.New("the live suite is built with -tags aievallive (make ai-eval-live)")
 	case cfg.dsn == "" || cfg.migrator == "":
@@ -158,6 +174,9 @@ func parseFlags(args []string) (config, error) {
 		return cfg, errors.New("-trials and -parallel must be at least 1")
 	case cfg.phaseTimeout < 0:
 		return cfg, errors.New("-phase-timeout must not be negative")
+	}
+	if cfg.suite == suiteRehearsal {
+		cfg.live = liveConfig{model: fakeModelName, keyEnv: fakeKeyEnv, timeout: 10 * time.Second}
 	}
 	if cfg.phaseTimeout == 0 {
 		cfg.phaseTimeout = scriptedPhaseTimeout
@@ -214,6 +233,15 @@ func run(ctx context.Context, cfg config) int {
 			"(the service at " + cfg.live.baseURL + " requires a key)"}, r.NotExecuted...)
 		fmt.Fprintln(os.Stderr, "ai-evaluation: NOT EXECUTED:", r.NotExecuted[0])
 		return finish(exitNotExecuted)
+	}
+	if cfg.suite == suiteRehearsal {
+		url, srv, err := startFakeModel()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "ai-evaluation:", err)
+			return finish(exitHarness)
+		}
+		defer func() { _ = srv.Close() }()
+		cfg.live.baseURL = url
 	}
 	started := time.Now()
 	r.Environment.Load1Start = load1()
@@ -279,14 +307,14 @@ func run(ctx context.Context, cfg config) int {
 	}
 	failed := 0
 	for _, t := range r.Trials {
-		if !t.Pass && !t.NotExecuted {
+		if !t.Pass && (!t.NotExecuted || cfg.suite != suiteLive) {
 			failed++
 		}
 	}
 	// Live trials that are not executed are not failures, and a live run that completed exits 0
 	// whether or not its trials passed: that is today's rule. The missing key exits 3 above, before
-	// any trial. Scripted trials that miss their outcome exit 1.
-	if failed > 0 && cfg.suite == suiteScripted {
+	// any trial. Scripted and rehearsal trials that miss their outcome, or do not run, exit 1.
+	if failed > 0 && cfg.suite != suiteLive {
 		fmt.Fprintf(os.Stderr, "ai-evaluation: %d of %d trials missed their expected outcome\n", failed, len(r.Trials))
 		return finish(exitFailed)
 	}
@@ -317,11 +345,16 @@ func newEvalRun(cfg config) *EvalRun {
 			"AN02 (context versions): not in the plan's fixed set (S4-07)",
 			"owner-operated trial over HTTP (decision E-7 option c): needs the owner; E1",
 		}}
-	if cfg.suite == suiteScripted {
+	switch cfg.suite {
+	case suiteScripted:
 		r.Model = ModelInfo{Kind: "scripted", Requested: "scripted-q01-v1", TokensNote: "token counts are the scripted model's synthetic usage",
 			CostNote: "cost from the model-call ledger; the scripted profile is free (0.00)"}
 		r.NotExecuted = append(r.NotExecuted, "the live suite (make ai-eval-live): a separate run against the model service")
-	} else {
+	case suiteRehearsal:
+		r.Model = ModelInfo{Kind: "fake service in the harness, no model", Requested: fakeModelName, TokensNote: "token counts are the fake service's constants",
+			CostNote: "no model was asked"}
+		r.NotExecuted = append(r.NotExecuted, rehearsalNote)
+	case suiteLive:
 		r.Model = ModelInfo{Kind: "openaicompat", Requested: cfg.live.model, BaseURL: cfg.live.baseURL, KeyFromEnvVar: cfg.live.keyEnv,
 			TokensNote: "token counts as the service returned them", CostNote: "cost from the model-call ledger at the profile's price list"}
 	}
@@ -346,6 +379,11 @@ func gitHead() string {
 	}
 	return strings.TrimSpace(string(out))
 }
+
+// rehearsalNote is what a rehearsal's report says of itself.
+const rehearsalNote = "No model was asked in this run; the live suite is NOT EXECUTED. A fake service inside the harness answered by rules " +
+	"written by hand (tests/ai-evaluation/fakemodel.go). The run shows that the live suite's code and the platform carry an agent with such " +
+	"habits; it is never evidence about a model."
 
 // datasetVersion names the synthetic dataset: the generators in fixtures.go and families.go.
 const datasetVersion = "q01-synthetic-brc001/1"

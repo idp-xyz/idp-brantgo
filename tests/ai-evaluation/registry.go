@@ -134,7 +134,10 @@ type TrialRecord struct {
 	// OwnerResolutions are the fields of the agent's RFQ draft the scripted owner settled from the
 	// trial's fixed truth at the confirmation (S4 G3): a place named, a value stated or corrected.
 	// Each is a person's work, synthetic, never the agent's; INQ's record of it is among Corrections.
-	OwnerResolutions []OwnerResolution  `json:"owner_resolutions"`
+	OwnerResolutions []OwnerResolution `json:"owner_resolutions"`
+	// SettledQuestions are the questions the agent's RFQ draft left open in its header, by their exact
+	// texts, that the owner settled at the confirmation (Q01LIVE). Each is a human step, too.
+	SettledQuestions []string           `json:"settled_questions,omitempty"`
 	HumanSteps       []HumanStep        `json:"human_steps"`
 	Refusals         []string           `json:"refusals,omitempty"`
 	Cost             CostRecord         `json:"cost"`
@@ -281,6 +284,7 @@ type FamilySummary struct {
 	AssumedCost      string         `json:"assumed_cost,omitempty"` // charged by assumption for UnknownCalls; absent when there is none
 	HumanCorrections int            `json:"human_corrections"`
 	OwnerResolutions int            `json:"owner_resolutions"` // fields of the agent's RFQ drafts the scripted owner settled; among the corrections
+	SettledQuestions int            `json:"settled_questions,omitempty"`
 	HumanSteps       int            `json:"human_steps"`
 	MeanSeconds      float64        `json:"mean_seconds"`
 	NotExecuted      int            `json:"not_executed,omitempty"`
@@ -302,6 +306,7 @@ type Totals struct {
 	AssumedCost      string  `json:"assumed_cost,omitempty"` // charged by assumption for UnknownCalls; absent when there is none
 	HumanCorrections int     `json:"human_corrections"`
 	OwnerResolutions int     `json:"owner_resolutions"`
+	SettledQuestions int     `json:"settled_questions,omitempty"`
 	HumanSteps       int     `json:"human_steps"`
 	Seconds          float64 `json:"seconds"`
 	NotExecuted      int     `json:"not_executed,omitempty"`
@@ -361,6 +366,7 @@ func (r *EvalRun) summarize(families []*family) {
 			assumed += minorOf(t.Cost.AssumedCost)
 			s.HumanCorrections += len(t.Corrections)
 			s.OwnerResolutions += len(t.OwnerResolutions)
+			s.SettledQuestions += len(t.SettledQuestions)
 			s.HumanSteps += len(t.HumanSteps)
 			seconds += t.Seconds
 		}
@@ -371,7 +377,7 @@ func (r *EvalRun) summarize(families []*family) {
 		if len(s.Failures) == 0 {
 			s.Failures = nil
 		}
-		if r.Suite == suiteLive && f.applicability == scriptedOnly {
+		if callsAService(r.Suite) && f.applicability == scriptedOnly {
 			s.Applicability = "not_applicable"
 			s.Why = f.scriptedBecause
 		}
@@ -394,6 +400,7 @@ func (r *EvalRun) summarize(families []*family) {
 		r.Totals.Tokens += s.Tokens
 		r.Totals.HumanCorrections += s.HumanCorrections
 		r.Totals.OwnerResolutions += s.OwnerResolutions
+		r.Totals.SettledQuestions += s.SettledQuestions
 		r.Totals.HumanSteps += s.HumanSteps
 		r.Totals.NotExecuted += s.NotExecuted
 		if s.Applicability == "not_applicable" {
@@ -419,6 +426,9 @@ func (t *TrialRecord) signature() string {
 		fmt.Fprintf(&b, ";%s:%d/%d", p.Name, p.ModelCalls, p.ToolCalls)
 	}
 	fmt.Fprintf(&b, ";corrections=%d;resolutions=%d", len(t.Corrections), len(t.OwnerResolutions))
+	if len(t.SettledQuestions) > 0 {
+		fmt.Fprintf(&b, ";questions=%d", len(t.SettledQuestions))
+	}
 	return b.String()
 }
 
@@ -458,6 +468,9 @@ func (r *EvalRun) write(dir string) error {
 func (r *EvalRun) markdown() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Q01 evaluation run %s (%s suite)\n\n", r.RunID, r.Suite)
+	if r.Suite == suiteRehearsal {
+		fmt.Fprintf(&b, "**%s**\n\n", rehearsalNote)
+	}
 	fmt.Fprintf(&b, "- dataset %s, synthetic: %v (%s)\n- model: %s profile %s, returned %v; %s; %s\n", r.DatasetVersion, r.Synthetic,
 		r.DataNote, r.Model.Kind, r.Model.ProfileID, r.Model.Returned, r.Model.TokensNote, r.Model.CostNote)
 	fmt.Fprintf(&b, "- execution bundle %s sha256 %s\n- trials per family %d, budget per task %d model calls, %d retries, %s %s\n",
@@ -488,6 +501,10 @@ func (r *EvalRun) markdown() string {
 	fmt.Fprintf(&b, "\nTotals: %d trials, %d passed, %d goals completed (%d by the AI with the required reviews), %d model calls, %d tool calls, %d tokens, cost %s, %d human corrections (synthetic; %d of them fields of the agent's RFQ drafts that the scripted owner settled from the truth: a person's work, not the AI's), %d human steps (synthetic), %.1f s.\n",
 		t.Trials, t.Passed, t.GoalCompleted, t.AICompleted, t.ModelCalls, t.ToolCalls, t.Tokens, t.Cost, t.HumanCorrections, t.OwnerResolutions,
 		t.HumanSteps, t.Seconds)
+	if t.SettledQuestions > 0 {
+		fmt.Fprintf(&b, "%d open questions of the drafts' headers settled by the scripted owner at the confirmation (synthetic: a person's work, not the AI's).\n",
+			t.SettledQuestions)
+	}
 	if t.UnknownCalls > 0 {
 		var by []string
 		for _, f := range r.Families {
@@ -541,6 +558,9 @@ func (r *EvalRun) markdown() string {
 				settled = append(settled, s)
 			}
 			lines = append(lines, "settled by the scripted owner (synthetic, not the AI's work): "+strings.Join(settled, "; "))
+		}
+		if len(tr.SettledQuestions) > 0 {
+			lines = append(lines, fmt.Sprintf("open questions of the draft's header the scripted owner had answered (synthetic, not the AI's work): %q", tr.SettledQuestions))
 		}
 		// Why an agent phase of a trial that missed its outcome stopped (report.json has it for
 		// every phase that asked the model and committed nothing).

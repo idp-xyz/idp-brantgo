@@ -4268,7 +4268,7 @@
           "from": "draft",
           "command": "rfq.confirm_scope",
           "to": "ready",
-          "guard": "人工；客户联系人、至少一行 SKU／正数量／单位及全部来源已核实；缺项为空",
+          "guard": "人工；客户联系人、至少一行 SKU／正数量／单位及全部来源已核实；缺项为空，或由确认人在本次确认中逐条按原文结清（settled_questions，保留在确认记录中）",
           "actor": "human"
         },
         {
@@ -5335,8 +5335,8 @@
           "from": "waiting_input",
           "command": "task.resume",
           "to": "running",
-          "guard": "输入、审批或外部结果到达：去重、版本及内容仍适用；先重查上下文",
-          "actor": "system"
+          "guard": "输入、审批或外部结果到达：去重、版本及内容仍适用；先重查上下文；人恢复时必须写明指示（reason，可同时指明已到达的来源），历史保留指示与操作人",
+          "actor": "human|system"
         },
         {
           "from": "waiting_approval",

@@ -32,10 +32,13 @@ type Q01Targets struct {
 	// The reads (S4 G1). Each field is the owning context's api query the read calls; nil refuses
 	// the read with errNoTarget instead of panicking, as the command targets do. The interfaces
 	// are the methods the reads use, which the context modules implement.
-	INQReads    rfqReads
-	CSTReads    contextReads
-	CSTLists    snapshotReads
-	POLLists    configReads
+	INQReads rfqReads
+	CSTReads contextReads
+	CSTLists snapshotReads
+	POLLists configReads
+	// POLRefs is POL's lookup of ConfigRef v1, asked about every configuration an agent's quote draft
+	// names before the draft is saved. Nil refuses the draft with errNoTarget.
+	POLRefs     configRefs
 	CATReads    skuReads
 	PTYReads    partyReads
 	PTYProfiles profileReads
@@ -156,7 +159,7 @@ func Q01(t Q01Targets) ([]Capability, error) {
 	// one is refused before TRD is called, at the member the freeze would refuse (freezable.go).
 	saveQuote, err := Define(Spec{Command: trdapi.CommandSaveDraft, Context: "trd", Contract: trdapi.Contract, Version: 1,
 		SideEffect: Draft, Risk: RiskMedium, Approval: ApprovalNone,
-		Summary: "Save the working revision of a quote draft, whole; people freeze, review and activate it. They can freeze it only when Data has every member except SalesFXRef, Charges, CustomerNotes and LegalTermsRef; a draft without one is refused here. Each line's UnitPrice and PriceBasisQuantity come from quote.price_proposal."},
+		Summary: "Save the working revision of a quote, whole; people freeze, review and activate it. Data needs every member except SalesFXRef, Charges, CustomerNotes and LegalTermsRef, and each configuration in force (config.lookup), or is refused here. Prices come from quote.price_proposal."},
 		func(c trdapi.SaveDraft) ObjectRef {
 			return ObjectRef{Type: trdapi.ObjectQuote, ID: c.QuoteID, Version: c.ExpectedVersion}
 		},
@@ -166,7 +169,7 @@ func Q01(t Q01Targets) ([]Capability, error) {
 			}
 			return t.TRD.SaveDraft(ctx, c)
 		})
-	add(Prepared(saveQuote, err, freezableDraft))
+	add(Prepared(saveQuote, err, freezableDraft(t.POLRefs)))
 	add(Define(Spec{Command: trdapi.CommandRevise, Context: "trd", Contract: trdapi.Contract, Version: 1,
 		SideEffect: Draft, Risk: RiskMedium, Approval: ApprovalNone,
 		Summary: "Copy a frozen quote revision into a new working revision."},

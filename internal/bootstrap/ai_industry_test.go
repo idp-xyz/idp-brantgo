@@ -29,12 +29,15 @@ import (
 // Every other tool is the Q01 tool, version and schema hash alike (TestApparelToolListAgainstQ01).
 // A change of an api type that moves this value moves an apparel task's bundle hash and pauses the
 // apparel tasks in flight: change it on purpose, with the reason, or keep the member out (ai:"-").
-const apparelToolsSHA256 = "3b17c54af05cb91e5c6cd7860f96571430c10cf90206d3f714b67ab6c615c3a2"
+// Q01LIVE moved it with the Q01 list (the words of rfq.save_draft's UnresolvedFields), and the bundle
+// below also by the prompt; before, the bundle was
+// 78516810c80fcd7a799d657dbc325ecfad661cf138ad80a40a00d1a08c5cc095.
+const apparelToolsSHA256 = "89dad4c4b604860477618e623015a4c4c39150a3ac9e41dadf77f59a8a2e7626"
 
 // apparelBundleSHA256 is the SHA-256 of the whole apparel bundle with the scripted model profile
 // "scripted-q01-v1" and the default budget: the tool list above, the apparel prompt (Q01 prompt,
 // the plugin's instruction and vocabulary) and the fingerprint of industry.apparel 0.1.0.
-const apparelBundleSHA256 = "78516810c80fcd7a799d657dbc325ecfad661cf138ad80a40a00d1a08c5cc095"
+const apparelBundleSHA256 = "595f9f424e39a035274604639ce17342bd9e2e41e21eff06126157ca397389a8"
 
 func toolsHash(t *testing.T, tools []executionevidence.ToolRef) string {
 	t.Helper()

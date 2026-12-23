@@ -259,7 +259,7 @@ func (s Service) ConfirmRfqScope(ctx context.Context, cmd api.ConfirmRfqScope) (
 		if err := rfq.Check(r, r != nil && d.Sees(r.OwnerActor, r.OwnerTeam), cmd.ExpectedVersion, rfq.Draft); err != nil {
 			return nil, err
 		}
-		corrections, err := r.Confirm(cmd.EvidenceIDs, verification(), h.facts, d.Actor, d.Epoch)
+		corrections, err := r.Confirm(cmd.EvidenceIDs, verification(), cmd.SettledQuestions, h.facts, d.Actor, d.Epoch)
 		if err != nil {
 			return nil, err
 		}
@@ -549,7 +549,7 @@ func (s Service) GetRfq(ctx context.Context, id string) (api.RfqView, error) {
 		}
 		if c := r.Confirmation; c != nil {
 			v.Confirmation = &api.Confirmation{CustomerRowVersion: c.CustomerVersion, ContactRowVersion: c.ContactVersion,
-				EvidenceIDs: c.Evidence, ConfirmedBy: c.By, AuthorityEpoch: c.Epoch}
+				EvidenceIDs: c.Evidence, SettledQuestions: c.Settled, ConfirmedBy: c.By, AuthorityEpoch: c.Epoch}
 		}
 		corrections, err := postgres.Corrections(ctx, exec, scope, id)
 		for _, x := range corrections {

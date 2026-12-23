@@ -28,13 +28,13 @@ func Load(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id str
 	var r rfq.Rfq
 	var status, confirmedKind, confirmedID string
 	var customerVersion, contactVersion, epoch *int64
-	var evidence []string
+	var evidence, settled []string
 	err := exec.QueryRow(ctx, `SELECT rfq_id, status, row_version, coalesce(customer_party_id, ''), coalesce(contact_id, ''),
 		coalesce(opportunity_id, ''), document_profile, unresolved_fields, owner_actor_id, coalesce(owner_team_id, ''), customer_row_version,
-		contact_row_version, evidence_ids, coalesce(confirmed_by_kind, ''), coalesce(confirmed_by_id, ''), authority_epoch, coalesce(number, '')
-		FROM brant_inq.customer_rfq WHERE tenant_id = $1 AND company_id = $2 AND rfq_id = $3`+lock, t, c, id).
+		contact_row_version, evidence_ids, coalesce(confirmed_by_kind, ''), coalesce(confirmed_by_id, ''), authority_epoch, coalesce(number, ''),
+		settled_questions FROM brant_inq.customer_rfq WHERE tenant_id = $1 AND company_id = $2 AND rfq_id = $3`+lock, t, c, id).
 		Scan(&r.ID, &status, &r.RowVersion, &r.CustomerID, &r.ContactID, &r.OpportunityID, &r.DocumentProfile, &r.Unresolved, &r.OwnerActor, &r.OwnerTeam,
-			&customerVersion, &contactVersion, &evidence, &confirmedKind, &confirmedID, &epoch, &r.Number)
+			&customerVersion, &contactVersion, &evidence, &confirmedKind, &confirmedID, &epoch, &r.Number, &settled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -43,7 +43,7 @@ func Load(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, id str
 	}
 	r.Status = rfq.Status(status)
 	if epoch != nil {
-		r.Confirmation = &rfq.Confirmation{CustomerVersion: *customerVersion, ContactVersion: *contactVersion, Evidence: evidence,
+		r.Confirmation = &rfq.Confirmation{CustomerVersion: *customerVersion, ContactVersion: *contactVersion, Evidence: evidence, Settled: settled,
 			By: kernel.ActorRef{Kind: kernel.ActorKind(confirmedKind), ID: confirmedID}, Epoch: *epoch}
 	}
 	rows, err := exec.Query(ctx, `SELECT line_id, coalesce(sku_id, ''), coalesce(quantity, ''), coalesce(uom, ''),
@@ -104,19 +104,21 @@ func Update(ctx context.Context, exec bentopg.Executor, scope kernel.Scope, r *r
 		}
 	}
 	var customerVersion, contactVersion, epoch any
-	var evidence []string
+	var evidence, settled []string
 	var kind, id any
 	if c := r.Confirmation; c != nil {
-		customerVersion, contactVersion, epoch, evidence, kind, id = c.CustomerVersion, c.ContactVersion, c.Epoch, c.Evidence, string(c.By.Kind), c.By.ID
+		customerVersion, contactVersion, epoch, kind, id = c.CustomerVersion, c.ContactVersion, c.Epoch, string(c.By.Kind), c.By.ID
+		evidence, settled = c.Evidence, c.Settled
 	}
 	tag, err := exec.Exec(ctx, `UPDATE brant_inq.customer_rfq SET status = $4, row_version = $5, customer_party_id = nullif($6, ''),
 		contact_id = nullif($7, ''), opportunity_id = nullif($8, ''), document_profile = $9, unresolved_fields = $10, customer_row_version = $11,
 		contact_row_version = $12, evidence_ids = $13, confirmed_by_kind = $14, confirmed_by_id = $15, authority_epoch = $16,
 		confirmed_at = CASE WHEN $16::bigint IS NULL THEN NULL ELSE coalesce(confirmed_at, $17) END, updated_at = $17,
-		number = nullif($19, '')
+		number = nullif($19, ''), settled_questions = $20
 		WHERE tenant_id = $1 AND company_id = $2 AND rfq_id = $3 AND row_version = $18`,
 		string(scope.Tenant), string(scope.Company), r.ID, string(r.Status), r.RowVersion, r.CustomerID, r.ContactID, r.OpportunityID,
-		profileOrGeneric(r.DocumentProfile), nonNil(r.Unresolved), customerVersion, contactVersion, evidence, kind, id, epoch, at, from, r.Number)
+		profileOrGeneric(r.DocumentProfile), nonNil(r.Unresolved), customerVersion, contactVersion, evidence, kind, id, epoch, at, from, r.Number,
+		nonNil(settled))
 	if err == nil && tag.RowsAffected() != 1 {
 		err = ErrConflict
 	}

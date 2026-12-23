@@ -110,6 +110,7 @@ func TestRepositoryManifestLoads(t *testing.T) {
 		"brant:000007_inq_document_profile_fixed", "brant:000008_inq_rfq_number",
 		"brant:000009_inq_audit_listing",
 		"brant:000010_inq_rfq_of_opportunity",
+		"brant:000011_inq_settled_questions",
 		"brant:000001_sup_supply_conditions", "brant:000002_sup_supply_condition_guard", "brant:000003_sup_listing", "brant:000004_sup_supplier_rfq_number",
 		"brant:000005_sup_read_lists",
 		"brant:000001_cst_costing_contexts", "brant:000002_cst_cost_scenarios", "brant:000003_cst_cost_snapshots",

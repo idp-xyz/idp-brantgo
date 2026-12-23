@@ -48,7 +48,7 @@ func (e *notExecuted) Error() string { return e.reason }
 // A succeeded last model call is not this, and neither is a pause of another cause. The scripted
 // suite is not this: there an unavailable model is the script.
 func modelServiceDidNotRun(suite string, view map[string]any, lastModelState string) bool {
-	if suite != suiteLive || view == nil {
+	if !callsAService(suite) || view == nil {
 		return false
 	}
 	if str(view["lifecycle"]) != "paused" || str(dig(view, "pause", "cause")) != "model_unavailable" {

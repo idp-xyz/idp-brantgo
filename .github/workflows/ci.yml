@@ -224,6 +224,10 @@ jobs:
         run: go build -o bin/ ./cmd/...
       - name: Scripted suite, every family and trial kept in the EvalRun registry
         run: go run ./tests/ai-evaluation -suite scripted -bin bin -out "$RUNNER_TEMP/ai-eval"
+      # The live suite's own code against a fake service inside the harness (make ai-eval-rehearsal): no
+      # model is asked, and its result is never evidence about one.
+      - name: Rehearsal of the live suite, no model asked
+        run: go run ./tests/ai-evaluation -suite rehearsal -trials 1 -bin bin -out "$RUNNER_TEMP/ai-eval-rehearsal"
 
   # What an installation is made from (ops/runbook-deploy.md): the release package without the workbench,
   # built twice from clones of this commit and compared byte by byte, and the alert rules with their tests.

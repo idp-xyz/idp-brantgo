@@ -450,7 +450,10 @@ func (t *Task) Wait(r WaitRequest, act Act) (Change, error) {
 }
 
 // Resume resumes the task (task.resume). A waiting task resumes to running when what it waited for
-// arrives (system; the arrival is recorded on the history row, Change.Arrival). A paused task resumes to the waiting state it was
+// arrives (system; the arrival is recorded on the history row, Change.Arrival). One that waits for
+// input also resumes when a person says how it goes on: the reason is that person's instruction, with
+// or without the source that arrived; no other kind of object is a person's to report, for the
+// runner acts on what a system resume names. A paused task resumes to the waiting state it was
 // paused in, or else to running (human, with a reason), once no action is submitted or unknown
 // (SM-TSK-TASK "已有副作用已对账"). A task that reaches running by a resume before its scope was
 // settled — scoping → waiting_input → running when the missing items arrive, or paused before scoping
@@ -467,14 +470,22 @@ func (t *Task) Resume(reason string, arrival *Ref, unsettled int, act Act) (Chan
 	if err := t.admit(CmdResume, to, act); err != nil {
 		return Change{}, err
 	}
-	if t.State.Waiting() {
+	switch {
+	case t.State.Waiting() && act.By.Kind == kernel.ActorHuman:
+		if reason == "" {
+			return Change{}, kernel.Reject(kernel.CodeSchemaInvalid, "/args/reason", "Say how the task goes on")
+		}
+		if arrival != nil && arrival.Kind != SourceEVD && arrival.Kind != SourceFile && arrival.Kind != SourceRFQ {
+			return Change{}, kernel.Reject(kernel.CodeSchemaInvalid, "/args/arrival/kind", "A person names a source: evd_source, evd_file or rfq")
+		}
+	case t.State.Waiting():
 		if arrival == nil {
 			return Change{}, kernel.Reject(kernel.CodeSchemaInvalid, "/args/arrival", "A waiting task resumes on what arrived")
 		}
 		if reason == "" {
 			reason = "arrived: " + arrival.Kind + " " + arrival.ID
 		}
-	} else {
+	default:
 		if reason == "" {
 			return Change{}, kernel.Reject(kernel.CodeSchemaInvalid, "/args/reason", "A paused task resumes once its cause is dealt with")
 		}

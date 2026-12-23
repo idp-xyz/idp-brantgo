@@ -670,6 +670,8 @@ func inqCommands(c INQ) *commandSet {
 		ExpectedVersion *int64             `json:"expected_version"`
 		EvidenceIDs     []string           `json:"evidence_ids"`
 		VerifiedLines   []lineVerification `json:"verified_lines"` // the human's line-by-line verification (S4 B4)
+		// SettledQuestions are the draft's unresolved_fields the human has had answered, by their exact texts.
+		SettledQuestions []string `json:"settled_questions"`
 	}
 	type saveRfq struct {
 		ID               string   `json:"id"`
@@ -704,7 +706,8 @@ func inqCommands(c INQ) *commandSet {
 		}, c.SaveRfq),
 		inqapi.CommandConfirmRfq: handle(func(key string, a confirmRfq) (inqapi.ConfirmRfqScope, error) {
 			v, err := version(a.ExpectedVersion)
-			cmd := inqapi.ConfirmRfqScope{IdempotencyKey: key, RfqID: a.ID, ExpectedVersion: v, EvidenceIDs: a.EvidenceIDs}
+			cmd := inqapi.ConfirmRfqScope{IdempotencyKey: key, RfqID: a.ID, ExpectedVersion: v, EvidenceIDs: a.EvidenceIDs,
+				SettledQuestions: a.SettledQuestions}
 			for _, l := range a.VerifiedLines {
 				lv := inqapi.LineVerification{LineID: l.LineID}
 				for _, f := range l.Fields {

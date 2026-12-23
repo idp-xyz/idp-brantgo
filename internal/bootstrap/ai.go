@@ -23,7 +23,7 @@ import (
 // q01Targets are the Q01 capabilities over the contexts' commands and reads (S4 G1).
 func q01Targets(c *Contexts) capability.Q01Targets {
 	return capability.Q01Targets{EVD: c.EVD, Extracts: c.EVD, INQ: c.INQ, CST: c.CST, CSTScenarios: c.CST, TRD: c.TRD,
-		TRDAcceptance: c.TRD, TRDOrders: c.TRD, INQReads: c.INQ, CSTReads: c.CST, CSTLists: c.CST, POLLists: c.POL,
+		TRDAcceptance: c.TRD, TRDOrders: c.TRD, INQReads: c.INQ, CSTReads: c.CST, CSTLists: c.CST, POLLists: c.POL, POLRefs: c.POL,
 		CATReads: c.CAT, PTYReads: c.PTY, PTYProfiles: c.PTY, TRDReads: c.TRD, TRDPrices: c.TRD, EVDReads: c.EVD, EVDExtracts: c.EVD,
 		TRDOrderChecks: c.TRD}
 }

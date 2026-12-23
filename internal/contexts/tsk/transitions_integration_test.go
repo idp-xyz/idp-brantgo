@@ -127,7 +127,7 @@ func (w *world) apply(ctx context.Context, id string, v int64, tr task.Transitio
 	case task.CmdResume:
 		r := api.ResumeTask{IdempotencyKey: k, TaskID: id, ExpectedVersion: v, Reason: "已处理"}
 		if tr.From != task.Paused {
-			r.Reason, r.Arrival = "", &api.ObjectRef{Kind: "acceptance", ID: "acc.1", Version: 1}
+			r.Arrival = &api.ObjectRef{Kind: api.SourceEVD, ID: "mail.1"}
 		}
 		return w.m.ResumeTask(ctx, r)
 	case task.CmdVerify:
@@ -208,7 +208,7 @@ func TestEveryTransitionOnPostgres(t *testing.T) {
 			n++
 		}
 	}
-	if n != want || want != 81 {
-		t.Fatalf("%d of %d transitions by admitted actors ran; SM-TSK-TASK has 67 rows, 14 of them human or system", n, want)
+	if n != want || want != 82 {
+		t.Fatalf("%d of %d transitions by admitted actors ran; SM-TSK-TASK has 67 rows, 15 of them human or system", n, want)
 	}
 }
