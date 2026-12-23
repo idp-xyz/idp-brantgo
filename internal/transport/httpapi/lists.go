@@ -121,7 +121,7 @@ var listRoutes = map[string]listRoute{
 	"/api/brant/v1/sup/purchase_terms":  {filters: []string{"supplier_id", "status"}, page: reflect.TypeFor[supapi.PurchaseTermsPage]()},
 	"/api/brant/v1/inq/rfqs":            {filters: []string{"status", "customer_id", "opportunity_id", "number"}, page: reflect.TypeFor[inqapi.RfqPage]()},
 	"/api/brant/v1/trd/quotes":          {filters: []string{"status", "customer_id", "rfq_id", "quote_number"}, flags: []string{"awaiting_response", "active_expired", "awaiting_decision"}, page: reflect.TypeFor[trdapi.QuotePage]()},
-	"/api/brant/v1/trd/orders":          {filters: []string{"status", "quote_id", "customer_id", "order_number"}, flags: []string{"open_review"}, page: reflect.TypeFor[trdapi.OrderPage]()},
+	"/api/brant/v1/trd/orders":          {filters: []string{"status", "quote_id", "customer_id", "order_number", "old_number"}, flags: []string{"open_review"}, page: reflect.TypeFor[trdapi.OrderPage]()},
 	"/api/brant/v1/trd/customer_responses": {filters: []string{"quote_id", "classification"}, flags: []string{"unverified"},
 		page: reflect.TypeFor[trdapi.ResponsePage]()},
 	trdCoverage:               {repeated: "rfq_id", max: trdapi.MaxCoverageRfqs, page: reflect.TypeFor[trdapi.RfqCoverage]()},
@@ -532,6 +532,7 @@ func (s *server) listOrders(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		var page trdapi.OrderPage
 		if page, err = s.cfg.TRD.ListOrders(r.Context(), trdapi.OrderListQuery{Status: p["status"], QuoteID: p["quote_id"], CustomerID: p["customer_id"], OrderNumber: p["order_number"],
+			OldNumber:  p["old_number"],
 			OpenReview: open, After: p["after"], Limit: limit}); err == nil {
 			writeJSON(w, http.StatusOK, okView(page))
 			return

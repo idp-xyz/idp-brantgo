@@ -114,6 +114,8 @@ type Order struct {
 	Binding          OrderBinding
 	Status           string
 	Code             string
+	Origin           string // draft.OriginOpening for an order brought in from an old system
+	OldNumber        string // its number there
 	QuoteID          string
 	BusinessRevision int64
 	BusinessHash     string

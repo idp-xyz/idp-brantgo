@@ -195,6 +195,10 @@ func TestDeviationsAreAcknowledgedWithAReason(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("deviations %v", got)
 	}
+	opening := draft.Document{Order: draft.DocOrder{Origin: draft.OriginOpening}, Lines: []draft.DocLine{{OrderLineID: "L1"}}}
+	if o := Deviations(opening); !slices.Equal(o, []Deviation{{"L1", DeviationNotComparable}}) {
+		t.Fatalf("an order never costed here: %v", o)
+	}
 	d := fixture()
 	d.Deviations = got
 	act := Act{By: reviewer, Epoch: 4, At: now}

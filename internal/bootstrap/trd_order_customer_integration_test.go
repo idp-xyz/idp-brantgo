@@ -33,7 +33,8 @@ func (q *trdWorld) secondCustomer() trdapi.QuoteData {
 
 // trd/orders states each order's customer, the one the quote it is sealed from names, and lists one customer's orders
 // (owner 2026-12-22): order.one of customer.1 is active, order.two of customer.2 waits for its review's decision and
-// order.three of customer.1 is a draft of another team.
+// order.three of customer.1 is a draft of another team. order.old is an opening order of customer.1, which has no quote:
+// it states its own customer, its number in the old system and the cutoff.
 func TestOrderListOfACustomer(t *testing.T) {
 	q := newOrderWorld(t)
 	q.activeOrder("one")
@@ -48,6 +49,8 @@ func TestOrderListOfACustomer(t *testing.T) {
 	q.author = creator(q.world, "trd.east", "east")
 	q.prepared("three")
 	q.author = editor
+	q.openingRecorded("old", "SO-2025/017 a")
+	draftOfFirst := func(r row) bool { return r["customer_id"] == "customer.1" && r["status"] == "draft" }
 
 	l := newListProof(t, q.world, "trade", "editor", "trd.mate", "trd.read", "trd.audit")
 	const orders = apiRoot + "/trd/orders"
@@ -56,11 +59,12 @@ func TestOrderListOfACustomer(t *testing.T) {
 		filters: map[string]func(row) bool{
 			"customer_id=customer.1":              is("customer_id", "customer.1"),
 			"customer_id=customer.2":              is("order_id", "order.two"),
-			"customer_id=customer.1&status=draft": is("order_id", "order.three"),
+			"customer_id=customer.1&status=draft": draftOfFirst,
+			"old_number=so-2025%2F017%20A":        is("order_id", "order.old"),
 			"status=active":                       is("order_id", "order.one"),
 			"quote_id=three":                      is("order_id", "order.three"),
 			"order_number=" + number:              is("order_id", "order.one"),
-			"open_review=true":                    is("order_id", "order.two"),
+			"open_review=true":                    func(r row) bool { return r["order_id"] == "order.two" || r["origin"] == "opening" },
 		}})
 	for order, customer := range map[string]string{"order.one": "customer.1", "order.two": "customer.2", "order.three": "customer.1"} {
 		_, view := l.reader.do(http.MethodGet, orders+"/"+order, nil)
@@ -77,6 +81,10 @@ func TestOrderListOfACustomer(t *testing.T) {
 		if listed := oneOf(l.reader, orders, "orders", is("order_id", order))["customer_id"]; listed != customer || sealed.Quote.Data.Customer.ID != customer {
 			t.Errorf("%s: listed for %v, its quote names %s", order, listed, sealed.Quote.Data.Customer.ID)
 		}
+	}
+	if old := oneOf(l.reader, orders, "orders", is("order_id", "order.old")); old["customer_id"] != "customer.1" || old["old_number"] != "SO-2025/017 a" ||
+		old["cutoff_at"] == nil || old["quote_id"] != nil {
+		t.Errorf("the opening order's row: %v", old)
 	}
 	if _, body := l.reader.do(http.MethodGet, orders+"?customer_id=customer.none", nil); body["orders"] != nil {
 		t.Errorf("orders of an unknown customer: %v", body)

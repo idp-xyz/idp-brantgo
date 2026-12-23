@@ -119,6 +119,7 @@
     ["MARGIN_EXCEPTION_NOT_AUTHORIZED", "报价", 403, "否", "TRD", "毛利例外须由具备例外权限且独立于编制人的人工批准"],
     ["ACCEPTANCE_LATE", "客户确认", 422, "否", "TRD", "承诺到达时间不早于报价到期；按客户新要约处理"],
     ["ACCEPTANCE_NOT_VALID", "客户确认", 409, "否", "TRD", "接受已作废或处于争议，不能准备或生效订单"],
+    ["OPENING_ORDER_DUPLICATE", "订单", 409, "否", "TRD", "同一客户的同一个旧系统订单号已经带入，且没有取消；看得见那张订单的人会看到它的订单 ID"],
     ["ORDER_RISK_UNACKNOWLEDGED", "订单", 409, "否", "TRD", "订单准备后出现的上游风险未经订单审批逐项确认"],
     ["ORDER_AMENDMENT_STALE", "订单", 409, "否", "TRD", "订单变更绑定的订单修订已变化"],
     ["QUANTITY_BELOW_SHIPPED", "订单", 422, "否", "TRD／ICO", "变更后数量低于已确认出运量；ICO：内部订单的新版本低于已出运或已交付的数量（S8-02）"],

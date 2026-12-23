@@ -76,7 +76,7 @@ func TestWhatIsNumberedToday(t *testing.T) {
 		DocumentTypePackingList:         {"shipment_document.prepare"},
 		DocumentTypeProformaInvoice:     {"order.document.generate"},
 		DocumentTypeRfq:                 {"rfq.confirm_scope"},
-		DocumentTypeOrder:               {"order.activate", "order.document.generate"},
+		DocumentTypeOrder:               {"order.activate", "order.opening.decide", "order.document.generate"},
 		DocumentTypeOrderAmendment:      {"order.amendment.apply"},
 		DocumentTypeSupplierRfq:         {"supplier_rfq.save_draft", "supplier_rfq.record_issued"},
 		DocumentTypePurchaseOrderChange: {"purchase.commitment.change.apply"},

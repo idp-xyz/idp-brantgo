@@ -295,6 +295,14 @@ func TestPurchaseTermsIndependentAndDependent(t *testing.T) {
 	if _, err = s.save(s.author, supapi.KindPurchaseTerms, "terms.none", 0, s.terms("offer.none", supapi.ValidityIndependent)); code(err) != kernel.CodeReferenceInvalid {
 		t.Fatalf("terms from no offer: %s", code(err))
 	}
+	// Terms of independent validity state an agreement on its evidence, without an offer (sup/000006); terms that
+	// stand and fall with an offer name it.
+	agreement := s.terms("offer.1", supapi.ValidityIndependent)
+	agreement.SourceOfferRef = nil
+	s.verified(supapi.KindPurchaseTerms, "terms.agreement", agreement)
+	unnamed := s.terms("offer.1", supapi.ValidityDependent)
+	unnamed.SourceOfferRef = nil
+	s.refuseSeal(supapi.KindPurchaseTerms, unnamed, kernel.CodeDraftNotReady, "/args/data/source_offer_ref")
 
 	_, err = s.end(s.reviewer, offer.Kind, offer.ID, 2, 1)
 	s.must(err)
@@ -322,7 +330,7 @@ func TestPurchaseTermsIndependentAndDependent(t *testing.T) {
 		types = append(types, e.Type)
 	}
 	want := []string{supapi.EventSupplierOfferVerified, supapi.EventPurchaseTermsPublished, supapi.EventPurchaseTermsPublished,
-		supapi.EventSupplierOfferWithdrawn, supapi.EventPurchaseTermsPublished, supapi.EventPurchaseTermsRetired}
+		supapi.EventPurchaseTermsPublished, supapi.EventSupplierOfferWithdrawn, supapi.EventPurchaseTermsPublished, supapi.EventPurchaseTermsRetired}
 	if len(types) != len(want) {
 		t.Fatalf("events %v", types)
 	}

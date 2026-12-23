@@ -96,7 +96,8 @@ func (s Service) ListOrders(ctx context.Context, q api.OrderListQuery) (api.Orde
 	size, more, err := s.listRead(ctx, api.QueryOrderList, q.Validate(), q.After, q.Limit,
 		func(ctx context.Context, exec bentopg.Executor, sight postgres.Sight) (int, error) {
 			var err error
-			rows, err = postgres.ListOrders(ctx, exec, scope(ctx), q.Status, q.QuoteID, q.CustomerID, q.OrderNumber, q.OpenReview, sight)
+			rows, err = postgres.ListOrders(ctx, exec, scope(ctx), q.Status, q.QuoteID, q.CustomerID, q.OrderNumber, q.OldNumber,
+				q.OpenReview, sight)
 			return len(rows), err
 		})
 	if err != nil {
@@ -115,6 +116,9 @@ func (s Service) ListOrders(ctx context.Context, q api.OrderListQuery) (api.Orde
 		sum := api.OrderSummary{OrderID: r.ID, OrderNumber: r.OrderNumber, QuoteID: r.QuoteID, QuoteNumber: r.Number, CustomerID: r.CustomerID,
 			Status: r.Status, RowVersion: r.RowVersion, OrderRevision: r.OrderRevision, Number: r.Number, OpenReviewID: r.OpenReview, DocumentProfile: r.DocumentProfile,
 			ActivatedAt: r.ActivatedAt, UpdatedAt: r.UpdatedAt}
+		if r.OldNumber != "" {
+			sum.Origin, sum.OldNumber, sum.CutoffAt = api.OriginOpening, r.OldNumber, r.CutoffAt
+		}
 		sum.Currency, sum.PayableMinor, sum.MinorUnits = stated(r.Amount, currencies)
 		if d := r.Due; d.ReviewID != "" {
 			sum.AwaitingDecision = &api.OrderDecisionDue{ReviewID: d.ReviewID, RequestedBy: actor(d.RequestedKind, d.RequestedID),

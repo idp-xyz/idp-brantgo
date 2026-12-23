@@ -165,13 +165,17 @@ func (s Service) guard(ctx context.Context, exec bentopg.Executor, p *draft.Prep
 			return adoption{}, err
 		}
 	}
-	snap := cstapi.CostSnapshotRef{SnapshotID: p.Snapshot.SnapshotID, ResultHash: p.Snapshot.ResultHash}
-	a, err := cstapi.ScanAdoptabilityGuard(snap, exec.QueryRow(ctx, cstapi.AdoptabilityGuardSQL, cstapi.AdoptabilityGuardArgs(snap, at)...).Scan)
-	if err != nil {
-		return adoption{}, err
-	}
-	if !a.Known {
-		return adoption{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", "The order's cost snapshot is not CST's")
+	var a cstapi.AdoptabilityVerdict
+	if p.Snapshot != (draft.SnapshotRef{}) { // an opening order has none
+		var err error
+		snap := cstapi.CostSnapshotRef{SnapshotID: p.Snapshot.SnapshotID, ResultHash: p.Snapshot.ResultHash}
+		a, err = cstapi.ScanAdoptabilityGuard(snap, exec.QueryRow(ctx, cstapi.AdoptabilityGuardSQL, cstapi.AdoptabilityGuardArgs(snap, at)...).Scan)
+		if err != nil {
+			return adoption{}, err
+		}
+		if !a.Known {
+			return adoption{}, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", "The order's cost snapshot is not CST's")
+		}
 	}
 	configs := slices.SortedFunc(maps.Keys(p.Configs), func(a, b draft.ConfigKey) int {
 		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID), cmp.Compare(a.Revision, b.Revision))

@@ -110,7 +110,8 @@ func (s Service) input(ctx context.Context, exec bentopg.Executor, f resultFacts
 	sc, o := scope(ctx), f.order
 	id := o.Binding.OrderID
 	in := orderresult.Input{At: kernel.Instant(s.Clock.Now()), Order: orderresult.Order{ID: id, Revision: o.Binding.OrderRevision,
-		Hash: o.Binding.OrderHash, Status: o.Status, Ended: o.Ended, Currency: f.orderCurrency, Net: zeroIn(f.orderCurrency)},
+		Hash: o.Binding.OrderHash, Status: o.Status, Ended: o.Ended, Currency: f.orderCurrency, Net: zeroIn(f.orderCurrency),
+		OldNumber: o.OldNumber},
 		CreditNotes: map[string][]settlement.CreditNote{}, Applied: map[string]map[int]kernel.Money{},
 		PayableApplications: map[string][]fa.Application{}, ShipmentsShown: f.shipmentsShown, CommitmentsShown: f.purchasesShown,
 		StockCosts: f.stock, Claims: f.claims}

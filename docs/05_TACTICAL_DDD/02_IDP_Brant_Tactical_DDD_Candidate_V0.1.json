@@ -791,7 +791,7 @@
           ],
           "goPackage": "internal/contexts/sup/internal/domain/terms",
           "pythonSource": "t02_root／t02_revision（kind=purchase_terms）；A46 依附型与独立型",
-          "notes": "依附型条件同时要求原报价当前有效；独立型可引用历史原报价版本。 列表读取（档案 V1.38，代码 03ee11f，随拉取请求 #49 在 main；负责人 2026-12-22 的话：“然后给采购条款加列表接口”）：GET /sup/purchase_terms 列出最新修订的状态、来源报盘、有效期和现行修订；可见范围没有放宽，列表和按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。"
+          "notes": "依附型条件同时要求原报价当前有效；独立型可引用历史原报价版本。 列表读取（档案 V1.38，代码 03ee11f，随拉取请求 #49 在 main；负责人 2026-12-22 的话：“然后给采购条款加列表接口”）：GET /sup/purchase_terms 列出最新修订的状态、来源报盘、有效期和现行修订；可见范围没有放宽，列表和按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。 没有原报价的协议条件（F11 期初订单的货没有询价，迁移 sup/000006）：独立型条件发布时可以不写原报价，它的证据就是与供应商已有的协议；依附型仍必须写。发布人与编制人不同、证据与有效期的要求不变；没有询价行，所以 MOQ 只能按 SKU 计。"
         },
         {
           "id": "SUP-AGG-LogisticsOffer",
@@ -1196,7 +1196,8 @@
             "AmendmentImpact",
             "ContractFormationRef",
             "OrderRevisionRef",
-            "NotifyPartyRef"
+            "NotifyPartyRef",
+            "OpeningOrder"
           ],
           "identity": "(tenant, company, order_id)；(company, root_quote_id, slot=full_v1) 唯一",
           "concurrency": "row_version CAS；转换名额唯一约束",
@@ -1213,11 +1214,14 @@
             "TRD-INV-022",
             "TRD-INV-023",
             "TRD-INV-024",
-            "TRD-INV-026"
+            "TRD-INV-026",
+            "TRD-INV-027"
           ],
           "commands": [
             "order.prepare",
             "order.prepare_partial",
+            "order.opening.record",
+            "order.opening.decide",
             "order.review.request",
             "order.review.decide",
             "order.activate",
@@ -1253,7 +1257,7 @@
           ],
           "goPackage": "internal/contexts/trd/internal/domain/order",
           "pythonSource": "t03_storage.py prepare_order／activate_order；t04_order_review.py；t03_order_qualification.py；t03_order_snapshot.py",
-          "notes": "订单生效后的变更、取消、短交关闭与关闭见 SM-TRD-ORDER 与 SM-TRD-ORDER-AMENDMENT；转换名额永久保留。外销合同／形式发票（S/C、PI）绑定订单修订，签署版本作为证据。 S5（负责人决定 2026-11-12）：order.activate 在 CNX 与 STL 扩展点调用 TradeComplianceGuard v1 与 CreditGuard v1；取消、关闭与变更应用在锁定订单后事务内无锁读取 FUL ShipmentFacts v1 与 PUR DownstreamCommitments v1（R70、R71）；STK 未启用记为 not_enabled。 S5R：发布 OrderRevisionRef v1（按（订单、修订）读取任何已提交修订：行的单价、价格基数、折扣、净额与税额，条款，Incoterm 与版本，绑定地址及国别）；新修订以 omitempty 字段封存 Incoterm 与地址国别，旧修订哈希不变，旧修订从绑定的 POL、PTY 修订推导并标 derived（D35）；订单可选绑定通知方（D40）；订单事实给出行的封存核价成本 CostMinor（D33）；取消检查把 PUR 的获批处置计为已处置（D05）。 S6-D01：身份中的 full_v1 唯一仍是默认整单路径。multi_order 不另插第二条 full_v1 名额行，消耗见 TRD-INV-024。order.prepare_partial 仅人工。OrderPrepared 增加 conversion_mode；默认事件仍为 conversion_slot=full_v1。 S7：订单携带不可变的 document_profile（trd/000013）与四列容差（trd/000016）；OrderProfile v1（brant_trd.order_profile_v1）向 PUR 与 MFG 说明订单的模板，不加锁；读取 order.get 显示 document_profile。order.activate 不调用 CostBOMGuard v1。 S7-12 第 1 批（随拉取请求 #30 于 2026-12-03 进入 main，合并提交 17ec313）：订单有它自己的正式编号 order_number（POL 单据类型 order，即销售合同号），在 order.activate 或销售合同文件的生成时取，哪个先就由哪个取，业务引用都是订单 ID，所以订单与它的销售合同同号；一份报价分批转成的几张订单各有各的号。存在 sales_order.order_number（trd/000017），唯一、不可改；数据库只接受带订单号的销售合同文件，草稿只有带号才能生效。成员 number 与事件 order_prepared.v1、order_activated.v1 的 number 仍是来源报价的号，quote_number 是它名副其实的名字；order_activated.v1 另带 order_number。改动之前的订单不补号，只有已经生成过销售合同文件的，迁移把那份合同的号抄到订单上（没有发新号）。order.document.generate 的契约不变，但向 POL 说明单据类型，所以规则后来被退役或替换的订单再生成合同仍得到它原来的号；合同的绑定记下实际发号的序列修订。order.check 经 POL 的 number.check 说明生效会不会因取号被拒，OrderCheck 增加 reason。合同变更在 order.amendment.apply 时取号（单据类型 order_amendment），业务引用是 trdapi.AmendmentRef（“订单 ID 的长度:订单 ID:变更 ID”，过长时为 amd. 加摘要），存在 sales_order_amendment.number，订单读取的 amendments[].number 与事件 order_amended.v1 的 amendment_number 带它；号在可见性与能在读到的订单上做的检查都通过之后取，事务之后仍可能拒绝（出运、信用、样衣批准），号留给这份变更的下一次应用。三条命令都不带 sequence_ref，用类型在用的规则；没有规则答 CONFIG_NOT_ACTIVE，两条以上答 BUSINESS_KEY_CONFLICT，都在命令指向单据的成员上。 S7-12 第 2 批（随拉取请求 #31 于 2026-12-09 进入 main，合并提交 d3ab79f）的评审轮改了第 1 批的三处：order.activate、order.amendment.apply、order.document.generate 的执行人没有 number.issue 时，在指向单据的成员上答 PERMISSION_DENIED，理由写明还需要 number.issue（/args/order_id、/args/amendment_id；此前在 / 上）；order.amendment.apply 的准备阶段不再运行上游守卫（样衣批准、CAT SkuGuard、POL ConfigGuard、PTY AddressRoleGuard、STL CreditGuard），在应用人看得见订单、变更在期望版本已获批、订单在效且变更没有过期时就取号；order.activate 的准备阶段只判断 TRD 自己的行（谁看得见、报价根的对象控制、草稿与期望版本、来源、正式化审批、订单复核），上游守卫与 ORDER_RISK_UNACKNOWLEDGED 只在事务里。被上游守卫拒绝的生效或应用把号留给订单 ID 或变更的业务引用，下一次取同一个号；上游守卫与 POL 都会拒绝时，命令先答 POL 的拒绝，而 order.check 仍先答守卫的拒绝。 列表读取（档案 V1.28，随拉取请求 #37 于 2026-12-16 进入 main，合并提交 2723c8a）：TRD 新的进程内查找 OrderSightLookups.ReadableOrders（R19，与 ActiveOrderRef v1 并列，没有 HTTP 路由）一条语句答哪些订单调用者读得到，判定与 ResolveActiveOrders 相同（有效授权、订单所属报价的所有人在调用者数据范围之内），不加载订单；PUR 的列表用它。 列表读取的后续（档案 V1.32，本机分支 ui/ui-reads-d，代码 174507e，与 ui/ui-reads-c 由主导者合并为 9d06d01，写入时不在 main；负责人 2026-12-21“做缺读取接口的那几个页面”）：TRD 新的进程内查找 OrderSightSetLookups.ReadableOrderSet（R32，与 OrderCommercialSnapshot v1 并列，没有 HTTP 路由）把调用者读得到的订单作为一个集合给出：公司范围答“全部”，否则答所属报价的所有人在调用者数据范围之内（本人或本团队）的订单 ID；判定与 OrderSightLookups 相同（有效授权、报价在数据范围之内），在 TRD 的一条语句里计算，不加锁，草稿也在内。STL 的 order_result.list 用它，不再用 OrderSightLookups。仍开着：报价的所有人上没有索引，10 万张订单时约 26—27 ms。 待审批的读取（档案 V1.36，代码 ff33eab，随拉取请求 #46 在 main；负责人 2026-12-22 同意的方案：“好，先把待审批列表做全，审批按钮下一轮再加”）：订单变更有了跨订单的列表 GET /trd/order_amendments；订单列表说哪次审核在等、谁提交、何时；caller_involved 说调用者参与过这件事，决定命令会因独立性拒绝；能不能批仍由决定命令当时判定；可见范围没有放宽，每个列表和它按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。 PAYBANK（2026-12-23）：以 order-text/0.2.0 渲染的 S/C 与 PI 写明付到哪里：模板指定的账户中，订单币种、生成时在用的那一个，连同它的修订号；没有这样的账户时在取号之前答 REFERENCE_INVALID（/args/template_ref）。付款阶段决定写什么：没有 instrument 的阶段汇入该账户；部分阶段走信用证或托收时写明哪些汇入、哪些不汇入；全部走信用证或托收时不印账户，写明本单据不要求汇款。账户以后的修订不改变已生成的单据。",
+          "notes": "订单生效后的变更、取消、短交关闭与关闭见 SM-TRD-ORDER 与 SM-TRD-ORDER-AMENDMENT；转换名额永久保留。外销合同／形式发票（S/C、PI）绑定订单修订，签署版本作为证据。 S5（负责人决定 2026-11-12）：order.activate 在 CNX 与 STL 扩展点调用 TradeComplianceGuard v1 与 CreditGuard v1；取消、关闭与变更应用在锁定订单后事务内无锁读取 FUL ShipmentFacts v1 与 PUR DownstreamCommitments v1（R70、R71）；STK 未启用记为 not_enabled。 S5R：发布 OrderRevisionRef v1（按（订单、修订）读取任何已提交修订：行的单价、价格基数、折扣、净额与税额，条款，Incoterm 与版本，绑定地址及国别）；新修订以 omitempty 字段封存 Incoterm 与地址国别，旧修订哈希不变，旧修订从绑定的 POL、PTY 修订推导并标 derived（D35）；订单可选绑定通知方（D40）；订单事实给出行的封存核价成本 CostMinor（D33）；取消检查把 PUR 的获批处置计为已处置（D05）。 S6-D01：身份中的 full_v1 唯一仍是默认整单路径。multi_order 不另插第二条 full_v1 名额行，消耗见 TRD-INV-024。order.prepare_partial 仅人工。OrderPrepared 增加 conversion_mode；默认事件仍为 conversion_slot=full_v1。 S7：订单携带不可变的 document_profile（trd/000013）与四列容差（trd/000016）；OrderProfile v1（brant_trd.order_profile_v1）向 PUR 与 MFG 说明订单的模板，不加锁；读取 order.get 显示 document_profile。order.activate 不调用 CostBOMGuard v1。 S7-12 第 1 批（随拉取请求 #30 于 2026-12-03 进入 main，合并提交 17ec313）：订单有它自己的正式编号 order_number（POL 单据类型 order，即销售合同号），在 order.activate 或销售合同文件的生成时取，哪个先就由哪个取，业务引用都是订单 ID，所以订单与它的销售合同同号；一份报价分批转成的几张订单各有各的号。存在 sales_order.order_number（trd/000017），唯一、不可改；数据库只接受带订单号的销售合同文件，草稿只有带号才能生效。成员 number 与事件 order_prepared.v1、order_activated.v1 的 number 仍是来源报价的号，quote_number 是它名副其实的名字；order_activated.v1 另带 order_number。改动之前的订单不补号，只有已经生成过销售合同文件的，迁移把那份合同的号抄到订单上（没有发新号）。order.document.generate 的契约不变，但向 POL 说明单据类型，所以规则后来被退役或替换的订单再生成合同仍得到它原来的号；合同的绑定记下实际发号的序列修订。order.check 经 POL 的 number.check 说明生效会不会因取号被拒，OrderCheck 增加 reason。合同变更在 order.amendment.apply 时取号（单据类型 order_amendment），业务引用是 trdapi.AmendmentRef（“订单 ID 的长度:订单 ID:变更 ID”，过长时为 amd. 加摘要），存在 sales_order_amendment.number，订单读取的 amendments[].number 与事件 order_amended.v1 的 amendment_number 带它；号在可见性与能在读到的订单上做的检查都通过之后取，事务之后仍可能拒绝（出运、信用、样衣批准），号留给这份变更的下一次应用。三条命令都不带 sequence_ref，用类型在用的规则；没有规则答 CONFIG_NOT_ACTIVE，两条以上答 BUSINESS_KEY_CONFLICT，都在命令指向单据的成员上。 S7-12 第 2 批（随拉取请求 #31 于 2026-12-09 进入 main，合并提交 d3ab79f）的评审轮改了第 1 批的三处：order.activate、order.amendment.apply、order.document.generate 的执行人没有 number.issue 时，在指向单据的成员上答 PERMISSION_DENIED，理由写明还需要 number.issue（/args/order_id、/args/amendment_id；此前在 / 上）；order.amendment.apply 的准备阶段不再运行上游守卫（样衣批准、CAT SkuGuard、POL ConfigGuard、PTY AddressRoleGuard、STL CreditGuard），在应用人看得见订单、变更在期望版本已获批、订单在效且变更没有过期时就取号；order.activate 的准备阶段只判断 TRD 自己的行（谁看得见、报价根的对象控制、草稿与期望版本、来源、正式化审批、订单复核），上游守卫与 ORDER_RISK_UNACKNOWLEDGED 只在事务里。被上游守卫拒绝的生效或应用把号留给订单 ID 或变更的业务引用，下一次取同一个号；上游守卫与 POL 都会拒绝时，命令先答 POL 的拒绝，而 order.check 仍先答守卫的拒绝。 列表读取（档案 V1.28，随拉取请求 #37 于 2026-12-16 进入 main，合并提交 2723c8a）：TRD 新的进程内查找 OrderSightLookups.ReadableOrders（R19，与 ActiveOrderRef v1 并列，没有 HTTP 路由）一条语句答哪些订单调用者读得到，判定与 ResolveActiveOrders 相同（有效授权、订单所属报价的所有人在调用者数据范围之内），不加载订单；PUR 的列表用它。 列表读取的后续（档案 V1.32，本机分支 ui/ui-reads-d，代码 174507e，与 ui/ui-reads-c 由主导者合并为 9d06d01，写入时不在 main；负责人 2026-12-21“做缺读取接口的那几个页面”）：TRD 新的进程内查找 OrderSightSetLookups.ReadableOrderSet（R32，与 OrderCommercialSnapshot v1 并列，没有 HTTP 路由）把调用者读得到的订单作为一个集合给出：公司范围答“全部”，否则答所属报价的所有人在调用者数据范围之内（本人或本团队）的订单 ID；判定与 OrderSightLookups 相同（有效授权、报价在数据范围之内），在 TRD 的一条语句里计算，不加锁，草稿也在内。STL 的 order_result.list 用它，不再用 OrderSightLookups。仍开着：报价的所有人上没有索引，10 万张订单时约 26—27 ms。 待审批的读取（档案 V1.36，代码 ff33eab，随拉取请求 #46 在 main；负责人 2026-12-22 同意的方案：“好，先把待审批列表做全，审批按钮下一轮再加”）：订单变更有了跨订单的列表 GET /trd/order_amendments；订单列表说哪次审核在等、谁提交、何时；caller_involved 说调用者参与过这件事，决定命令会因独立性拒绝；能不能批仍由决定命令当时判定；可见范围没有放宽，每个列表和它按 ID 的读取同一条规则；没有迁移、命令、权限或状态的变化。 PAYBANK（2026-12-23）：以 order-text/0.2.0 渲染的 S/C 与 PI 写明付到哪里：模板指定的账户中，订单币种、生成时在用的那一个，连同它的修订号；没有这样的账户时在取号之前答 REFERENCE_INVALID（/args/template_ref）。付款阶段决定写什么：没有 instrument 的阶段汇入该账户；部分阶段走信用证或托收时写明哪些汇入、哪些不汇入；全部走信用证或托收时不印账户，写明本单据不要求汇款。账户以后的修订不改变已生成的单据 期初订单（F11 首发必需，基线 11.2；WBS S8-03／S8-04“期初”；不变量 TRD-INV-027）：公司迁入时把旧系统里已签订、未履行完的订单作为期初订单带入。一人录入（order.opening.record：草稿订单与待决审核一步形成），另一人决定（order.opening.decide：批准即生效，拒绝即取消）。它没有报价、接受、核价快照与询价，读取、事件（origin=opening、old_number）与快照（brant.opening-order-snapshot/0.1.0）都不写这些成员；它的锁与可见范围用一条自己的根行（brant_trd.quote_root.kind=opening_order，标识带“/”，任何报价命令与读取都指不到它），所以锁序、数据范围、对象控制与别的订单相同。行数量是合同数量减去截止前已出运的数量，下游只看见剩余部分；付款计划只对剩余部分的应收。变更、取消、短交关闭、关闭与合同文件和别的订单相同；没有客户回复可作变更来源，用证据。迁移 trd/000021。",
           "eventPayloads": {
             "OrderDocumentGenerated": [
               "order_id",
@@ -1295,7 +1299,12 @@
               "conversion_slot",
               "conversion_mode",
               "customer_party_id",
-              "customer_revision"
+              "customer_revision",
+              "origin",
+              "old_number",
+              "review_id",
+              "contract_date",
+              "cutoff_at"
             ]
           }
         }
@@ -4882,6 +4891,20 @@
           "command": "order.activate",
           "to": "active",
           "guard": "合同已成立（Acceptance 有效，承诺到达早于报价到期）；同一订单快照的已批准、未撤销、未过期订单审批；订单准备后出现的上游风险已由该审批逐项确认；写提交证据。报价在合同成立后到期不阻断",
+          "actor": "human"
+        },
+        {
+          "from": "draft",
+          "command": "order.opening.decide",
+          "to": "active",
+          "guard": "期初订单（order.opening.record 录入）的批准：决定人不是录入人；快照、版本与待决审核一致；CAT、POL、PTY 引用在录入后的变化逐项确认；往来方筛查、贸易合规、信用占用（剩余部分有信用部分时）与服装样衣批准不可确认绕过；取号；写提交证据",
+          "actor": "human"
+        },
+        {
+          "from": "draft",
+          "command": "order.opening.decide",
+          "to": "cancelled",
+          "guard": "期初订单的拒绝：决定人不是录入人；理由。旧订单号随之释放，可用新的订单 ID 重新录入",
           "actor": "human"
         },
         {
@@ -11464,6 +11487,20 @@
       "status": "IMPLEMENTED（S7，2026-12-01 按 2026-11-27 的代码补录；代码自拉取请求 #23 起在 main 并经远程 CI，未经模拟评审与真人签核）"
     },
     {
+      "id": "TRD-INV-027",
+      "context": "TRD",
+      "aggregate": "SalesOrder",
+      "rule": "期初订单（从旧系统带入的未完订单）由一人录入、另一人批准才生效，两步都只由真人执行。它写明旧订单号、合同日期、截止时点与至少一份证据（签订的合同）；每行写明合同数量与截止前已出运的数量，订单的数量是两者之差，下游只看见剩余部分。同一公司同一客户的同一个旧订单号（不分大小写）在未取消的订单中只有一张，不论截止时点。付款计划只对剩余部分的应收：不写时按付款条款的比例，写时逐阶段给出仍未收的金额且合计等于剩余应收，对剩余部分不再要钱的阶段为 0（例如定金已被截止前的出运抵完）。截止前的出运、开票与收款不是本系统的事件：未收的应收与预收款由 STL 的期初余额带入；仍要抵剩余货款的定金保留在付款计划里，由 STL 期初预收款（opening_balance.record 的 customer_prepayment）带入，再用 application.apply 核销到该阶段。没有的事实就是没有：报价、接受、询价、核价快照与核价成本不写、不当作零；分析汇率只有录入人指明的 POL 汇率修订才有。分类、POL、CAT、PTY 引用按录入时与批准时的现状检查。",
+      "enforcement": "应用守卫（order.opening.record／decide）＋sales_order 与 order_revision 的触发器＋部分唯一索引 sales_order_opening_once（trd/000021）",
+      "positive": "录入一张剩余 120 件的旧订单，另一人批准后生效，采购、出运、收款、结算、报关、经营结果与关闭与别的订单相同",
+      "negative": "录入人自己批准返回 REVIEWER_NOT_INDEPENDENT；同一旧订单号再次录入返回 OPENING_ORDER_DUPLICATE；截止前已出运数量达到合同数量的行返回 INVALID_KNOWN_VALUE；信用部分没有占用返回 CREDIT_RESERVATION_REQUIRED；AI 返回 PERMISSION_DENIED；order.activate 与 order.review.request 用于期初订单返回 INVALID_STATE 并指明应使用的命令",
+      "concurrency": "两人同时录入同一旧订单号只有一人成功；订单自己的根行 FOR UPDATE 在先，上游守卫 FOR SHARE 在后",
+      "errors": "OPENING_ORDER_DUPLICATE、REVIEWER_NOT_INDEPENDENT、ORDER_RISK_UNACKNOWLEDGED、INVALID_KNOWN_VALUE、REFERENCE_INVALID、CREDIT_RESERVATION_REQUIRED、TRADE_COMPLIANCE_NOT_CLEAR、PARTY_SCREENING_NOT_CLEAR、SAMPLE_APPROVAL_REQUIRED",
+      "pythonEvidence": "—（Python 未实现）",
+      "ulRef": "",
+      "status": "IMPLEMENTED（2026-12-23，分支 feat/open-orders；未经模拟评审与真人签核；没有用真实客户的数据验证）"
+    },
+    {
       "id": "QLT-INV-003",
       "context": "QLT",
       "aggregate": "QualityRelease",
@@ -13345,6 +13382,8 @@
     "order.amendment.apply",
     "order.amendment.withdraw",
     "order.document.record_signed",
+    "order.opening.record",
+    "order.opening.decide",
     "object_control.stop",
     "object_control.release",
     "purchase.draft.prepare",

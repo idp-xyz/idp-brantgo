@@ -127,6 +127,7 @@ type formalPayload struct {
 	AggregateType    string `json:"aggregate_type"`
 	AggregateID      string `json:"aggregate_id"`
 	AggregateVersion int64  `json:"aggregate_version"`
+	Origin           string `json:"origin"`
 	QuoteID          string `json:"quote_id"`
 	BusinessRevision int64  `json:"business_revision"`
 	BusinessHash     string `json:"business_hash"`
@@ -148,7 +149,8 @@ const maxEventID = 128
 // FormalEventOf reads envelope as one of TRD's formal document events, or says what its payload
 // lacks: QuoteActivated and QuoteReplaced of a QuoteRoot (a replacement names the revision it
 // superseded, an activation none), OrderDocumentGenerated of a SalesOrder (the document's kind,
-// order revision and hash, and the quote revision the order came from).
+// order revision and hash, and the quote revision the order came from; none for an opening order, brought
+// in from an old system, whose event states that origin).
 func FormalEventOf(envelope eventing.Envelope) (application.FormalEvent, error) {
 	var p formalPayload
 	if err := json.Unmarshal(envelope.Payload, &p); err != nil {
@@ -182,8 +184,10 @@ func FormalEventOf(envelope eventing.Envelope) (application.FormalEvent, error) 
 			return fail("aggregate_type is not SalesOrder")
 		case !kernel.ValidIdentifier(p.OrderID) || p.OrderID != p.AggregateID:
 			return fail("order_id is not the aggregate's identifier")
-		case !kernel.ValidIdentifier(p.QuoteID):
+		case p.Origin != trdapi.OriginOpening && !kernel.ValidIdentifier(p.QuoteID):
 			return fail("quote_id is not an identifier")
+		case p.Origin == trdapi.OriginOpening && p.QuoteID != "":
+			return fail("an opening order has no quote")
 		case p.DocumentKind != trdapi.DocumentSalesContract && p.DocumentKind != trdapi.DocumentProformaInvoice:
 			return fail("document_kind is not sales_contract or proforma_invoice")
 		case p.ReplacedRevision != 0:

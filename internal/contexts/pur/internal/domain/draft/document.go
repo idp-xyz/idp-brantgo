@@ -38,7 +38,7 @@ type Document struct {
 	PriceGroups      []DocGroup   `json:"price_groups"`
 	Lines            []DocLine    `json:"lines"`
 	Totals           DocTotals    `json:"totals"`
-	CostingSnapshot  DocCosting   `json:"costing_snapshot"`
+	CostingSnapshot  DocCosting   `json:"costing_snapshot,omitzero"` // absent for an opening order
 	SupplyValidUntil string       `json:"supply_valid_until"`
 	SelectionReason  string       `json:"selection_reason"`
 	PreparedBy       DocActor     `json:"prepared_by"`
@@ -73,17 +73,20 @@ type DocScope struct {
 	Company string `json:"company"`
 }
 
-// DocOrder is the order the draft was prepared from, as bound.
+// DocOrder is the order the draft was prepared from, as bound. An order brought in from an old system
+// (Origin OriginOpening) states its number there in place of a quote and an RFQ, which it has not.
 type DocOrder struct {
 	OrderID          string      `json:"order_id"`
 	OrderRevision    int64       `json:"order_revision"`
 	OrderHash        string      `json:"order_hash"`
-	QuoteID          string      `json:"quote_id"`
-	QuoteRevision    int64       `json:"quote_revision"`
-	QuoteHash        string      `json:"quote_hash"`
+	Origin           string      `json:"origin,omitempty"`
+	OldNumber        string      `json:"old_number,omitempty"`
+	QuoteID          string      `json:"quote_id,omitempty"`
+	QuoteRevision    int64       `json:"quote_revision,omitempty"`
+	QuoteHash        string      `json:"quote_hash,omitempty"`
 	OrderReviewID    string      `json:"order_review_id"`
 	CustomerID       string      `json:"customer_id"`
-	Rfq              DocRfq      `json:"rfq"`
+	Rfq              DocRfq      `json:"rfq,omitzero"`
 	RequiredDelivery DocRequired `json:"required_delivery"`
 }
 
@@ -241,7 +244,7 @@ type DocDelivery struct {
 // condition lines the snapshot bought the RFQ line under, its purchase cost of the whole line and
 // of the allocated share, whether the draft buys under the same single source, and the variance of
 // the draft's cost of the allocated quantity against the share (null across currencies: no
-// exchange rate is inferred).
+// exchange rate is inferred). It is absent when the order was never costed here (an opening order).
 type DocCostingRef struct {
 	Sources           []DocLineSource `json:"sources"`
 	Currency          string          `json:"currency"`
@@ -276,7 +279,7 @@ type DocLine struct {
 	MOQ               *DocMOQ       `json:"moq"`
 	OrderMultiple     string        `json:"order_multiple,omitempty"`
 	Delivery          DocDelivery   `json:"delivery"`
-	CostingReference  DocCostingRef `json:"costing_reference"`
+	CostingReference  DocCostingRef `json:"costing_reference,omitzero"`
 	Waivers           []string      `json:"waivers,omitempty"` // a commitment revision's: WaiverMOQNotMet, WaiverOrderMultipleInvalid
 }
 

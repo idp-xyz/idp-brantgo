@@ -208,7 +208,8 @@ type Closure struct {
 // Order is the SalesOrder aggregate.
 type Order struct {
 	ID     string
-	Source Source
+	Source Source         // zero for an opening order
+	Old    *OpeningSource // the order of the old system an opening order is the remainder of (opening.go); nil otherwise
 	// Number is the order's own formal number (S7-12; POL document type order): the number of the
 	// sales contract. POL issues one number of that type for the order ID, so the order and every
 	// revision's S/C document carry the same one; the order takes it from whichever of
@@ -663,18 +664,21 @@ func (o *Order) Activate(a Activation, by kernel.ActorRef, epoch int64, now time
 	c := &Commit{IdempotencyKey: a.IdempotencyKey, OrderRevision: o.OrderRevision, OrderHash: o.OrderHash, ReviewID: r.ID,
 		ApprovalID: a.ApprovalID, CostSnapshotID: a.CostSnapshotID, AuthorityEpoch: epoch, ControlEpoch: a.ControlEpoch,
 		RowVersion: o.RowVersion, By: by, At: at, Fresh: true}
-	c.Entries = []quote.Entry{{Name: "command", Value: "order.activate"}, {Name: "idempotency_key", Value: a.IdempotencyKey},
-		{Name: "order_id", Value: o.ID}, {Name: "order_revision", Value: itoa(o.OrderRevision)}, {Name: "order_hash", Value: o.OrderHash},
-		{Name: "quote_id", Value: src.QuoteID}, {Name: "business_revision", Value: itoa(src.Revision)},
+	command, source := "order.activate", []quote.Entry{{Name: "quote_id", Value: src.QuoteID}, {Name: "business_revision", Value: itoa(src.Revision)},
 		{Name: "business_hash", Value: src.BusinessHash}, {Name: "number", Value: src.Number},
 		{Name: "document_sha256", Value: src.DocumentSHA256}, {Name: "formalization_approval_id", Value: a.ApprovalID},
 		{Name: "acceptance_id", Value: src.AcceptanceID}, {Name: "acceptance_effectivity_version", Value: itoa(src.AcceptanceVersion)},
 		{Name: "arrival_at", Value: kernel.FormatTimestamp(src.ArrivalAt)}, {Name: "arrival_basis", Value: src.ArrivalBasis},
-		{Name: "quote_expires_at", Value: kernel.FormatTimestamp(src.ExpiresAt)}, {Name: "contract_formed", Value: "true"},
-		{Name: "review_id", Value: r.ID}, {Name: "reviewer", Value: string(r.Decided.By.Kind) + ":" + r.Decided.By.ID},
+		{Name: "quote_expires_at", Value: kernel.FormatTimestamp(src.ExpiresAt)}, {Name: "contract_formed", Value: "true"}}
+	if o.Old != nil {
+		command, source = "order.opening.decide", o.Old.entries()
+	}
+	c.Entries = append([]quote.Entry{{Name: "command", Value: command}, {Name: "idempotency_key", Value: a.IdempotencyKey},
+		{Name: "order_id", Value: o.ID}, {Name: "order_revision", Value: itoa(o.OrderRevision)}, {Name: "order_hash", Value: o.OrderHash}}, source...)
+	c.Entries = append(c.Entries, []quote.Entry{{Name: "review_id", Value: r.ID}, {Name: "reviewer", Value: string(r.Decided.By.Kind) + ":" + r.Decided.By.ID},
 		{Name: "review_decided_at", Value: kernel.FormatTimestamp(r.Decided.At)},
 		{Name: "review_expires_at", Value: kernel.FormatTimestamp(r.ExpiresAt)}, {Name: "risks_found", Value: string(found)},
-		{Name: "risks_acknowledged", Value: itoa(int64(len(a.Risks)))}}
+		{Name: "risks_acknowledged", Value: itoa(int64(len(a.Risks)))}}...)
 	c.Entries = append(c.Entries, a.Upstream...)
 	c.Entries = append(c.Entries, quote.Entry{Name: "authority_epoch", Value: itoa(epoch)},
 		quote.Entry{Name: "control_epoch", Value: itoa(a.ControlEpoch)}, quote.Entry{Name: "row_version", Value: itoa(o.RowVersion)},

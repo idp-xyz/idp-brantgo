@@ -73,7 +73,8 @@ func taggedKind(t reflect.Type) reflect.Type {
 				continue
 			}
 			name := snake(f.Name)
-			if explicit, _, _ := strings.Cut(f.Tag.Get("json"), ","); explicit != "" && explicit != "-" {
+			explicit, options, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if explicit != "" && explicit != "-" {
 				// An api package that names a member explicitly (CST's RfqRef.RfqID is "id") wins.
 				name = explicit
 			} else if _, hasID := t.FieldByName("ID"); f.Name == "ConfigID" && !hasID {
@@ -86,6 +87,10 @@ func taggedKind(t reflect.Type) reflect.Type {
 				// Strict JSON refuses empty strings and null, so an absent value stays absent and
 				// a view reads back as a valid request. A zero number is a value (minor_units 0).
 				tag = `json:"` + name + `,omitempty"`
+			}
+			if options == "omitzero" {
+				// An api structure says of a number or of a structure of its own that the zero value is none.
+				tag = `json:"` + name + `,omitzero"`
 			}
 			values := f.Tag.Get("enum")
 			if rule, err := capability.RuleOf(f); values == "" && err == nil {

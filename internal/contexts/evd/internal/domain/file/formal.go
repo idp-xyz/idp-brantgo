@@ -35,7 +35,7 @@ type DocumentKey struct {
 // TRD sealed) or TRD's read of it (its binding now).
 type Formal struct {
 	Kind             string
-	QuoteID          string
+	QuoteID          string // for an order document, "" when the order converts no quote (an opening order)
 	BusinessRevision int64  // the quote revision; for an order document, the revision the order came from
 	BusinessHash     string // that revision's business hash
 	ReplacedRevision int64  // a replacement: the revision it superseded; 0 otherwise
@@ -58,9 +58,11 @@ func (f Formal) Key() DocumentKey {
 }
 
 // Valid reports whether f names a document of a known kind with what that kind carries: a quote
-// document no order, an order document its order revision and hash; every document its number (at
-// most 64 characters), file, SHA-256 and size.
+// document no order, an order document its order revision and hash; a quote revision with its hash, which
+// only an order document may leave out, whole; every document its number (at most 64 characters), file,
+// SHA-256 and size.
 func (f Formal) Valid() bool {
+	quoted := f.QuoteID != "" && f.BusinessRevision >= 1 && hex64(f.BusinessHash)
 	switch f.Kind {
 	case FormalQuote:
 		if f.OrderID != "" || f.OrderRevision != 0 || f.OrderHash != "" || f.ReplacedRevision < 0 || f.ReplacedRevision == f.BusinessRevision {
@@ -70,10 +72,11 @@ func (f Formal) Valid() bool {
 		if f.OrderID == "" || f.OrderRevision < 1 || !hex64(f.OrderHash) || f.ReplacedRevision != 0 {
 			return false
 		}
+		quoted = quoted || f.QuoteID == "" && f.BusinessRevision == 0 && f.BusinessHash == ""
 	default:
 		return false
 	}
-	return f.QuoteID != "" && f.BusinessRevision >= 1 && hex64(f.BusinessHash) && f.Number != "" && utf8.RuneCountInString(f.Number) <= maxNumber &&
+	return quoted && f.Number != "" && utf8.RuneCountInString(f.Number) <= maxNumber &&
 		f.FileName != "" && f.MimeType != "" && hex64(f.SHA256) && f.Size >= 1
 }
 

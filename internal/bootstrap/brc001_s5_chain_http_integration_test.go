@@ -196,6 +196,21 @@ type brcS5 struct {
 	// are outcome events a variant publishes besides BRC-001's, by event type; nil in BRC-001.
 	cargo        brcCargo
 	moreOutcomes map[string]int
+	// uncosted are the order lines bought without a costing to compare with, an opening order's: the
+	// decision on the commitment acknowledges each (cost_not_comparable). Nil in BRC-001.
+	uncosted []string
+}
+
+// acknowledging adds to the args of purchase.commitment.decide what the decision acknowledges of uncosted lines.
+func (c *brcS5) acknowledging(args map[string]any) map[string]any {
+	var out []any
+	for _, l := range c.uncosted {
+		out = append(out, map[string]any{"order_line_id": l, "kind": purapi.DeviationNotComparable, "reason": "期初订单没有核价，按供应商协议价采购（合成）"})
+	}
+	if out != nil {
+		args["acknowledgements"] = out
+	}
+	return args
 }
 
 // brcCargo is the shipment as its bill of lading counts it. BRC-001's is ten cartons, 65 KG gross
@@ -518,8 +533,8 @@ func (c *brcS5) commitment() {
 	if r["status"] != purapi.CommitmentRequested {
 		c.t.Fatalf("request %v", r)
 	}
-	r = c.cmd(brcOrderReviewer, "pur", purapi.Contract, purapi.CommandDecideCommitment, map[string]any{"commitment_id": "commitment.1",
-		"expected_version": 1, "draft_hash": c.draftHash, "decision": purapi.DecisionApprove, "valid_until": kernel.FormatTimestamp(c.until)})
+	r = c.cmd(brcOrderReviewer, "pur", purapi.Contract, purapi.CommandDecideCommitment, c.acknowledging(map[string]any{"commitment_id": "commitment.1",
+		"expected_version": 1, "draft_hash": c.draftHash, "decision": purapi.DecisionApprove, "valid_until": kernel.FormatTimestamp(c.until)}))
 	if r["status"] != purapi.CommitmentApproved {
 		c.t.Fatalf("decide %v", r)
 	}
@@ -1250,7 +1265,11 @@ func (c *brcS5) finalAssertions() {
 	o := c.get(brcSales, "/api/brant/v1/trd/orders/order.1")
 	var snapshot map[string]any
 	c.w.must(json.Unmarshal([]byte(brcStr(o["snapshot"])), &snapshot))
-	if o["status"] != trdapi.OrderClosed || brcDig(snapshot, "calculation", "payable_minor") != "96000" {
+	payable := brcDig(snapshot, "calculation", "payable_minor")
+	if o["origin"] == trdapi.OriginOpening { // an opening order was never calculated: its snapshot states amounts
+		payable = brcDig(snapshot, "amounts", "payable_minor")
+	}
+	if o["status"] != trdapi.OrderClosed || payable != "96000" {
 		c.t.Fatalf("order %v", o["status"])
 	}
 	for i, commit := range brcList(o["commits"]) {

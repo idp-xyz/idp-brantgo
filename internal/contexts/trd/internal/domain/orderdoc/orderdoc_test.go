@@ -228,6 +228,28 @@ func TestSalesContractOfRevisionOne(t *testing.T) {
 	}
 }
 
+// The S/C of an opening order names the order of the old system in the place of a quote and an acceptance,
+// which it has not, and says what its quantities are; a stage whose amount a person stated is not printed as
+// that share of the total. Everything else is the document of any order.
+func TestSalesContractOfAnOpeningOrder(t *testing.T) {
+	r := revisionOne()
+	r.Hash = "5c3d0b9c0d56d7e6e1f5a6ee5ac4b6b2f2e7d0f0a5b4c3d2e1f0a9b8c7d6e5f4"
+	r.Contract, r.Source = orderrev.OpeningContract, orderrev.Source{}
+	r.Opening = &orderrev.Opening{Number: "SO-2025-017", ContractDate: "2026-08-03", CutoffAt: "2026-10-31T16:00:00.000000Z", PaymentPlan: orderrev.PlanTerms}
+	want := strings.Replace(contractR1, "Quote: QT-2026-00001 (quote.1 r1) | Acceptance: acceptance.1\n", "Original order: SO-2025-017 of 2026-08-03\n"+
+		"Quantities and amounts: what was still open of it at 2026-10-31T16:00:00.000000Z, or as amended since\n", 1)
+	if g := render(t, r, contractTemplate(), facts(KindSalesContract), "SC-2026-00007"); string(g.File.Content) != want {
+		t.Fatalf("plan by the terms:\n%s", g.File.Content)
+	}
+	r.Opening.PaymentPlan = orderrev.PlanStated
+	r.Amounts.Payments[0].AmountMinor, r.Amounts.Payments[1].AmountMinor = "0", "96000"
+	want = strings.Replace(want, "P1 | 30% | 288.00", "P1 | 30% of the original order | 0.00", 1)
+	want = strings.Replace(want, "P2 | 70% | 672.00", "P2 | 70% of the original order | 960.00", 1)
+	if g := render(t, r, contractTemplate(), facts(KindSalesContract), "SC-2026-00007"); string(g.File.Content) != want {
+		t.Fatalf("stated plan:\n%s", g.File.Content)
+	}
+}
+
 // TRD-INV-020 and TD-AT01: the PI of revision 2 (blue M at 44, 928.00) names the amendment and is no
 // commercial or tax invoice; revision 1's documents are stale for revision 2 and stay verifiable.
 func TestProformaInvoiceOfRevisionTwo(t *testing.T) {

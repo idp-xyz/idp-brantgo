@@ -818,6 +818,8 @@
         "acceptance.mark_disputed",
         "order.prepare",
         "order.prepare_partial",
+        "order.opening.record",
+        "order.opening.decide",
         "order.review.request",
         "order.review.decide",
         "order.activate",

@@ -405,24 +405,8 @@ func (s Service) checkUpstream(ctx context.Context, exec bentopg.Executor, g gua
 	if d.LegalTerms != nil && g.legal != "" {
 		paths[*d.LegalTerms] = g.legal
 	}
-	for _, c := range g.configs {
-		r := polapi.ConfigRef{Kind: c.Kind, ConfigID: c.ID, Revision: c.Version}
-		path, ok := paths[quote.Ref{Kind: c.Kind, ID: c.ID, Revision: c.Version}]
-		if !ok {
-			path = p
-		}
-		v, err := polapi.ScanConfigGuard(r, exec.QueryRow(ctx, polapi.ConfigGuardSQL, polapi.ConfigGuardArgs(r, at)...).Scan)
-		if err != nil {
-			return none, err
-		}
-		if err = lapsed(v.Check(path), ""); err != nil {
-			return none, err
-		}
-		if v.InForce() && v.ContentHash != c.ContentHash {
-			if err = lapsed(api.Reject(api.CodeReferenceStale, path), "content_hash"); err != nil {
-				return none, err
-			}
-		}
+	if err := guardConfigs(ctx, exec, g.configs, func(r quote.Ref) string { return cmp.Or(paths[r], p) }, at, lapsed); err != nil {
+		return none, err
 	}
 	// PTY (R13): TradingProfileGuard v1 on the exact profile revision (it also locks the party row
 	// and the pinned contacts' rows, so the customer revision and the contact the domain matched
@@ -454,14 +438,8 @@ func (s Service) checkUpstream(ctx context.Context, exec bentopg.Executor, g gua
 			addresses[*n] = g.notifyPath
 		}
 	}
-	for _, a := range slices.SortedFunc(maps.Keys(addresses), compareAddress) {
-		v, err := ptyapi.ScanAddressRoleGuard(a, exec.QueryRow(ctx, ptyapi.AddressRoleGuardSQL, ptyapi.AddressRoleGuardArgs(a)...).Scan)
-		if err != nil {
-			return none, err
-		}
-		if err = lapsed(v.Check(addresses[a]), v.Stale); err != nil {
-			return none, err
-		}
+	if err := guardAddresses(ctx, exec, addresses, lapsed); err != nil {
+		return none, err
 	}
 	if g.afterPTY != nil {
 		if err := g.afterPTY(); err != nil {
@@ -488,6 +466,43 @@ func guardSpecs(ctx context.Context, exec bentopg.Executor, skus []quote.SkuRef,
 			return err
 		}
 		if err = lapsed(v.Check(specs[ref]), v.Status); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// guardConfigs calls POL's ConfigGuard v1 (R15) on every revision of configs, in their order; lapsed
+// decides each refusal, at the path of the revision. A content hash other than the bound one is a lapse;
+// one that is not bound ("") is not compared.
+func guardConfigs(ctx context.Context, exec bentopg.Executor, configs []quote.Dependency, path func(quote.Ref) string, at time.Time, lapsed lapse) error {
+	for _, c := range configs {
+		r, p := polapi.ConfigRef{Kind: c.Kind, ConfigID: c.ID, Revision: c.Version}, path(quote.Ref{Kind: c.Kind, ID: c.ID, Revision: c.Version})
+		v, err := polapi.ScanConfigGuard(r, exec.QueryRow(ctx, polapi.ConfigGuardSQL, polapi.ConfigGuardArgs(r, at)...).Scan)
+		if err != nil {
+			return err
+		}
+		if err = lapsed(v.Check(p), ""); err != nil {
+			return err
+		}
+		if v.InForce() && c.ContentHash != "" && v.ContentHash != c.ContentHash {
+			if err = lapsed(api.Reject(api.CodeReferenceStale, p), "content_hash"); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// guardAddresses calls PTY's AddressRoleGuard v1 (R13) on every address, in (party, revision, address)
+// order; lapsed decides each refusal, at the address's path.
+func guardAddresses(ctx context.Context, exec bentopg.Executor, addresses map[ptyapi.AddressRoleRef]string, lapsed lapse) error {
+	for _, a := range slices.SortedFunc(maps.Keys(addresses), compareAddress) {
+		v, err := ptyapi.ScanAddressRoleGuard(a, exec.QueryRow(ctx, ptyapi.AddressRoleGuardSQL, ptyapi.AddressRoleGuardArgs(a)...).Scan)
+		if err != nil {
+			return err
+		}
+		if err = lapsed(v.Check(addresses[a]), v.Stale); err != nil {
 			return err
 		}
 	}
@@ -734,30 +749,37 @@ func genericLines(ctx context.Context, exec bentopg.Executor, d quote.Data, pref
 	for _, l := range d.Lines {
 		skus = append(skus, l.Sku.SkuID)
 	}
-	if len(skus) == 0 {
-		return nil
-	}
-	slices.Sort(skus)
-	rows, err := exec.Query(ctx, catapi.StyleProfileSQL, catapi.StyleProfileArgs(slices.Compact(skus))...)
-	if err != nil {
+	misfits, err := skusOfOtherProfile(ctx, exec, skus, plugin.ProfileGeneric)
+	if err != nil || len(misfits) == 0 {
 		return err
+	}
+	return plugin.ProfileMismatch(fmt.Sprintf("%s/lines/%d/sku_ref", prefix, misfits[0]))
+}
+
+// skusOfOtherProfile returns the indexes of the skus that cannot be a line of a document of profile, as
+// CAT's SkuStyleProfile v1 says of each now.
+func skusOfOtherProfile(ctx context.Context, exec bentopg.Executor, skus []string, profile plugin.DocumentProfile) ([]int, error) {
+	if len(skus) == 0 {
+		return nil, nil
+	}
+	rows, err := exec.Query(ctx, catapi.StyleProfileSQL, catapi.StyleProfileArgs(slices.Compact(slices.Sorted(slices.Values(skus))))...)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	apparel := map[string]bool{}
 	for rows.Next() {
 		p, err := catapi.ScanStyleProfile(rows.Scan)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		apparel[p.SkuID] = !p.Fits(string(plugin.ProfileGeneric))
 	}
-	if err = rows.Err(); err != nil {
-		return err
-	}
-	for i, l := range d.Lines {
-		if apparel[l.Sku.SkuID] {
-			return plugin.ProfileMismatch(fmt.Sprintf("%s/lines/%d/sku_ref", prefix, i))
+	var out []int
+	for i, sku := range skus {
+		if apparel[sku] != (profile == plugin.ProfileApparel) {
+			out = append(out, i)
 		}
 	}
-	return nil
+	return out, rows.Err()
 }

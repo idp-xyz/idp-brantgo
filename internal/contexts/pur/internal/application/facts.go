@@ -190,7 +190,7 @@ func (s Service) resolveConfigs(ctx context.Context, refs []polapi.ConfigRef, at
 // orderOf is TRD's order as the rules read it.
 func orderOf(o Order) (*draft.Order, error) {
 	out := &draft.Order{OrderID: o.Binding.OrderID, OrderRevision: o.Binding.OrderRevision, OrderHash: o.Binding.OrderHash, Status: o.Status,
-		Code: o.Code, QuoteID: o.QuoteID, QuoteRevision: o.BusinessRevision, QuoteHash: o.BusinessHash, ReviewID: o.ReviewID,
+		Code: o.Code, Origin: o.Origin, OldNumber: o.OldNumber, QuoteID: o.QuoteID, QuoteRevision: o.BusinessRevision, QuoteHash: o.BusinessHash, ReviewID: o.ReviewID,
 		CustomerID: o.CustomerID, Lines: map[string]draft.OrderLine{}}
 	if r := o.Rfq; r != nil {
 		out.Rfq = &draft.RfqRef{RfqID: r.RfqID, RowVersion: r.RowVersion}

@@ -155,7 +155,7 @@ func (s Service) PrepareFormalFile(ctx context.Context, e FormalEvent) (Prepared
 		return PreparedFormal{}, refuseFormal(FailureFormalNotFileable, err.Error())
 	}
 	if !kernel.ValidIdentifier(p.OwnerActor) {
-		return PreparedFormal{}, fmt.Errorf("evd: TRD names no owner of quote %s", sealed.QuoteID)
+		return PreparedFormal{}, fmt.Errorf("evd: TRD names no owner of the document %+v", sealed.Key())
 	}
 	return p, nil
 }

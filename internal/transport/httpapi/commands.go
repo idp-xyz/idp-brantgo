@@ -57,6 +57,57 @@ type commandSet struct {
 	// reconcile reconciles the commands whose type it names (contract 06, 动作对账). Every command of
 	// every context has it (TestEveryCommandCanBeReconciled).
 	reconcile *reconcileFunc
+	// checks say of some commands, by name, what each would answer, without executing it.
+	checks map[string]checkFunc
+}
+
+// checkFunc says what a command would answer: view is the structure it answers with.
+type checkFunc struct {
+	view reflect.Type
+	call func(ctx context.Context, cmd any) (json.RawMessage, error)
+}
+
+// checker adapts a context's check of a command of type C.
+func checker[C, V any](check func(context.Context, C) (V, error)) checkFunc {
+	return checkFunc{view: reflect.TypeFor[V](), call: func(ctx context.Context, cmd any) (json.RawMessage, error) {
+		v, err := check(ctx, cmd.(C))
+		if err != nil {
+			return nil, err
+		}
+		return okView(v), nil
+	}}
+}
+
+// check answers POST /api/brant/v1/<bc>/commands/<command>/check: what the command would answer to the
+// same body now, without executing it. Its problems are the answer, not an error; a body that is not the
+// command's form is refused as the command refuses it. The check needs the command's permission and is
+// audited by the context. An AI actor is refused first, as on every route that takes a command's body.
+func (s *server) check(w http.ResponseWriter, r *http.Request) {
+	if s.refuseAI(w, r, nil) {
+		return
+	}
+	set, ok := s.contexts[r.PathValue("bc")]
+	name := r.PathValue("command")
+	if !ok || set.checks[name].call == nil {
+		s.reject(w, r, kernel.Reject(kernel.CodeNotFound, "/", "no such route"))
+		return
+	}
+	raw, limit, values, err := s.readBody(r, set, name)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	cmd, err := decodeEnvelope(raw, set, name, set.commands[name], limit, values)
+	if err != nil {
+		s.fail(w, r, unwrapExecuted(err))
+		return
+	}
+	v, err := set.checks[name].call(r.Context(), cmd)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 // commandFunc decodes args of type args within maxValues JSON values into the context's command

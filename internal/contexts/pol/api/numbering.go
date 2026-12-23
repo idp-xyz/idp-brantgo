@@ -56,8 +56,10 @@ var documentCatalogue = []DocumentType{
 		"RFQ-{yyyy}-{seq:6}", ResetAnnual},
 	// One sales order has one number of this type (S7-12): the order takes it when it is activated,
 	// and its sales contract document carries the same one, whichever of the two commands comes
-	// first (the business reference of both is the order ID).
-	{DocumentTypeOrder, "销售订单（销售合同）", "trd", []string{"order.activate"}, []string{"order.activate", "order.document.generate"}, "SC-{yyyy}-{seq:6}", ResetAnnual},
+	// first (the business reference of both is the order ID). An open order of an old system is
+	// activated by the decision that takes it over (order.opening.decide).
+	{DocumentTypeOrder, "销售订单（销售合同）", "trd", []string{"order.activate", "order.opening.decide"},
+		[]string{"order.activate", "order.opening.decide", "order.document.generate"}, "SC-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeOrderAmendment, "合同变更", "trd", []string{"order.amendment.apply"}, []string{"order.amendment.apply"}, "SCA-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypePurchaseOrderChange, "采购订单变更", "pur", []string{"purchase.commitment.change.apply"}, []string{"purchase.commitment.change.apply"},
 		"POA-{yyyy}-{seq:6}", ResetAnnual},

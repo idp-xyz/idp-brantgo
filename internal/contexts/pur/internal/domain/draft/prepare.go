@@ -157,16 +157,18 @@ func Prepare(req Request, in Inputs) (*Prepared, error) {
 	if err := checkMOQ(picks, in.Change != nil); err != nil {
 		return nil, err
 	}
-	if o.Snapshot == nil {
+	switch {
+	case o.Origin == OriginOpening: // never costed here: nothing to compare with
+	case o.Snapshot == nil:
 		return nil, fail(CodeCostSnapshotMissing, "/args/order_id", "The order's quote binds no cost snapshot")
-	}
-	if in.Costing == nil || in.Costing.Ref != *o.Snapshot {
+	case in.Costing == nil || in.Costing.Ref != *o.Snapshot:
 		return nil, fail(kernel.CodeReferenceInvalid, "/args/order_id", "The order's cost snapshot is not readable")
+	default:
+		out.Snapshot = *o.Snapshot
 	}
 	if err := in.document(req, picks, out); err != nil {
 		return nil, err
 	}
-	out.Snapshot = *o.Snapshot
 	for _, pk := range picks {
 		out.Lines = append(out.Lines, Line{OrderLineID: pk.order.LineID, Quantity: pk.req.Quantity, Overbuy: pk.purchase.Sub(pk.req.Quantity),
 			Source: pk.req.Source})
@@ -209,6 +211,9 @@ func (in Inputs) judge(pk *picked, judged map[Ref]bool, out *Prepared) error {
 			return fail(kernel.CodeReferenceInvalid, p, "The supplier is not a supplier the caller sees")
 		case party.Status != PartyConfirmed || party.RowVersion != s.SupplierRowVersion:
 			return fail(CodeReferenceStale, p, "The supplier is not confirmed at the row version the supply condition binds")
+		}
+		if s.Ref.Kind == KindSupplierOffer && o.Origin == OriginOpening {
+			return fail(CodeSupplyScopeMismatch, p, "The order was brought in from an old system and has no RFQ for an offer to answer; buy it under purchase terms, which state the agreement with the supplier without an offer")
 		}
 		if s.Ref.Kind == KindSupplierOffer && (s.Rfq == nil || o.Rfq == nil || *s.Rfq != *o.Rfq) {
 			return fail(CodeSupplyScopeMismatch, p, "The offer does not answer the order's source RFQ")
@@ -571,20 +576,27 @@ func (in Inputs) document(req Request, picks []picked, out *Prepared) error {
 	}
 	out.SupplyValidUntil = kernel.Instant(until)
 
+	order := DocOrder{OrderID: o.OrderID, OrderRevision: o.OrderRevision, OrderHash: o.OrderHash, Origin: o.Origin, OldNumber: o.OldNumber,
+		QuoteID: o.QuoteID, QuoteRevision: o.QuoteRevision, QuoteHash: o.QuoteHash, OrderReviewID: o.ReviewID, CustomerID: o.CustomerID,
+		RequiredDelivery: DocRequired(*o.Delivery)}
+	if r := o.Rfq; r != nil {
+		order.Rfq = DocRfq{RfqID: r.RfqID, RowVersion: r.RowVersion}
+	}
+	costing := DocCosting{SnapshotID: out.Snapshot.SnapshotID, ResultHash: out.Snapshot.ResultHash}
+	if in.Costing != nil {
+		costing.Currency = in.Costing.Currency
+	}
 	sup := first.supply
 	*doc = Document{Contract: DocumentContract, Scope: DocScope{Tenant: string(in.Scope.Tenant), Company: string(in.Scope.Company)},
 		DraftID: req.DraftID, CommitmentState: CommitmentNotCommitted,
-		Order: DocOrder{OrderID: o.OrderID, OrderRevision: o.OrderRevision, OrderHash: o.OrderHash, QuoteID: o.QuoteID,
-			QuoteRevision: o.QuoteRevision, QuoteHash: o.QuoteHash, OrderReviewID: o.ReviewID, CustomerID: o.CustomerID,
-			Rfq:              DocRfq{RfqID: o.Rfq.RfqID, RowVersion: o.Rfq.RowVersion},
-			RequiredDelivery: DocRequired(*o.Delivery)},
+		Order:       order,
 		Supplier:    DocParty{PartyID: sup.SupplierID, RowVersion: sup.SupplierRowVersion},
 		CurrencyRef: docRef(*first.cond.Currency), PaymentTermsRef: docRef(*first.cond.PaymentTerms), TradeTermsRef: docRef(*first.cond.TradeTerms),
 		Currency: currency.Code(), MinorUnits: currency.MinorUnits(), Rounding: "HALF_UP", Sources: sources,
 		PriceGroups: doc.PriceGroups, Lines: doc.Lines,
 		Totals: DocTotals{NetMinor: totals.net.String(), TaxMinor: totals.tax.String(), GrossMinor: totals.gross.String(),
 			CostMinor: totals.cost.String()},
-		CostingSnapshot:  DocCosting{SnapshotID: o.Snapshot.SnapshotID, ResultHash: o.Snapshot.ResultHash, Currency: in.Costing.Currency},
+		CostingSnapshot:  costing,
 		SupplyValidUntil: kernel.FormatTimestamp(until), SelectionReason: req.SelectionReason,
 		PreparedBy: DocActor{Kind: string(in.Preparer.Kind), ID: in.Preparer.ID}, AuthorityEpoch: in.Epoch,
 		CheckedAt: kernel.FormatTimestamp(in.Now)}
@@ -610,8 +622,11 @@ func purchasedUnder(picks []picked, l DocLine) string {
 // snapshot bought the RFQ line under and its purchase cost of the line; the share of that cost the
 // allocated quantity stands for (HALF_UP to a minor unit); the same single source or not; and the
 // variance of the draft's cost of the allocated quantity against the share, in the same currency
-// only.
+// only. Without a costing (an opening order) there is no comparison.
 func (in Inputs) compare(pk picked, sold kernel.Money, currency kernel.Currency) DocCostingRef {
+	if in.Costing == nil {
+		return DocCostingRef{}
+	}
 	cl := in.Costing.Lines[pk.order.RfqLineID]
 	out := DocCostingRef{Sources: []DocLineSource{}, Currency: in.Costing.Currency}
 	for _, s := range cl.Sources {

@@ -24,7 +24,7 @@ type FormalFile struct {
 	OwnerTeam    string
 }
 
-const formalColumns = `ff.file_id, ff.document_kind, ff.quote_id, ff.business_revision, ff.business_hash, coalesce(ff.replaced_revision, 0),
+const formalColumns = `ff.file_id, ff.document_kind, coalesce(ff.quote_id, ''), coalesce(ff.business_revision, 0), coalesce(ff.business_hash, ''), coalesce(ff.replaced_revision, 0),
 	coalesce(ff.order_id, ''), coalesce(ff.order_revision, 0), coalesce(ff.order_hash, ''), ff.number, f.file_name, f.mime_type,
 	ff.document_sha256, ff.size_bytes, ff.event_id, ff.event_type, ff.registered_at, f.owner_actor_id, coalesce(f.owner_team_id, '')`
 
@@ -68,7 +68,7 @@ func InsertFormalFile(ctx context.Context, exec bentopg.Executor, scope kernel.S
 	d := x.Formal
 	_, err := exec.Exec(ctx, `INSERT INTO brant_evd.formal_file (tenant_id, company_id, file_id, document_kind, quote_id, business_revision,
 		business_hash, replaced_revision, order_id, order_revision, order_hash, number, document_sha256, size_bytes, event_id, event_type,
-		registered_at) VALUES ($1, $2, $3, $4, $5, $6, $7, nullif($8::bigint, 0), nullif($9, ''), nullif($10::bigint, 0), nullif($11, ''), $12, $13, $14, $15,
+		registered_at) VALUES ($1, $2, $3, $4, nullif($5, ''), nullif($6::bigint, 0), nullif($7, ''), nullif($8::bigint, 0), nullif($9, ''), nullif($10::bigint, 0), nullif($11, ''), $12, $13, $14, $15,
 		$16, $17)`,
 		string(scope.Tenant), string(scope.Company), x.FileID, d.Kind, d.QuoteID, d.BusinessRevision, d.BusinessHash, d.ReplacedRevision,
 		d.OrderID, d.OrderRevision, d.OrderHash, d.Number, d.SHA256, d.Size, x.EventID, x.EventType, x.RegisteredAt)

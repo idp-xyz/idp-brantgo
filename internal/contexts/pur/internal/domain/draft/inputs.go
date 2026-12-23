@@ -22,6 +22,9 @@ const (
 	MOQScopeExplicitGroup = "explicit_group"
 
 	PartyConfirmed = "confirmed"
+
+	// OriginOpening marks an order brought in from an old system (TRD's opening orders).
+	OriginOpening = "opening"
 )
 
 // Ref is a sealed supply condition revision.
@@ -119,6 +122,8 @@ type Order struct {
 	OrderHash     string
 	Status        string
 	Code          string
+	Origin        string // OriginOpening for an order brought in from an old system, which has no quote, RFQ or cost snapshot
+	OldNumber     string // its number there
 	QuoteID       string
 	QuoteRevision int64
 	QuoteHash     string

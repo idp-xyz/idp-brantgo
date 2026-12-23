@@ -49,7 +49,7 @@ var citing = map[string]bool{api.CommandSaveDraft: true, api.CommandDiscardDraft
 	api.CommandDecideOrderReview: true, api.CommandRevokeOrderApproval: true, api.CommandCancelOrder: true,
 	api.CommandCloseOrderUnfulfilled: true, api.CommandPrepareAmendment: true, api.CommandDecideAmendment: true,
 	api.CommandWithdrawAmendment: true, api.CommandCloseOrderRemainder: true, api.CommandCloseOrder: true,
-	api.CommandRecordSignedOrderDocument: true}
+	api.CommandRecordSignedOrderDocument: true, api.CommandRecordOpeningOrder: true, api.CommandDecideOpeningOrder: true}
 
 // cited returns the sources cmd cites as sent, and whether they are instead those of the customer
 // response its stored result names (quote.response.record and quote.response.verify).
@@ -90,6 +90,10 @@ func cited(cmd api.Command) (ids []string, ofResponse bool) {
 	case api.CancelOrder:
 		return ev(c.Evidence), false
 	case api.CloseOrderUnfulfilled:
+		return ev(c.Evidence), false
+	case api.RecordOpeningOrder:
+		return ev(c.Evidence), false
+	case api.DecideOpeningOrder:
 		return ev(c.Evidence), false
 	case api.PrepareAmendment:
 		out := ev(c.Source.Evidence)

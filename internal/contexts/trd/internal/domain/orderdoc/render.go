@@ -81,7 +81,8 @@ type sheet struct {
 	buyerName, buyerAddress, contact     string
 	number, orderID, orderHash           string
 	orderRevision                        int64
-	quote, amendment, date               string
+	source                               []string // the quote it converts, or the order of an old system it is the remainder of
+	amendment, date                      string
 	lines, charges                       []string
 	currency, net, tax, total            string
 	incoterm, edition, responsibility    string
@@ -115,8 +116,8 @@ func block(s sheet, name string) string {
 	case SectionBuyer:
 		return "Buyer: " + s.buyerName + "\n" + s.buyerAddress + "\nContact: " + s.contact
 	case SectionIdentity:
-		out := []string{"Number: " + s.number, "Order: " + s.orderID + " r" + strconv.FormatInt(s.orderRevision, 10), "Order SHA-256: " + s.orderHash,
-			"Quote: " + s.quote}
+		out := append([]string{"Number: " + s.number, "Order: " + s.orderID + " r" + strconv.FormatInt(s.orderRevision, 10), "Order SHA-256: " + s.orderHash},
+			s.source...)
 		if s.amendment != "" {
 			out = append(out, "Amendment: "+s.amendment)
 		}
@@ -158,8 +159,14 @@ func compose(r *orderrev.Revision, t Template, f Facts, at time.Time) (sheet, er
 	issuer := r.Parties.Issuer
 	s := sheet{kind: t.DocumentKind, sellerName: issuer.LegalName, sellerAddress: issuer.Address, sellerReg: issuer.RegistrationNo,
 		sellerCountry: issuer.Country, orderID: r.OrderID, orderRevision: r.Number, orderHash: r.Hash,
-		quote: r.Source.Number + " (" + r.Source.QuoteID + " r" + strconv.FormatInt(r.Source.Revision, 10) + ") | Acceptance: " + r.Source.AcceptanceID,
-		date:  kernel.FormatTimestamp(at), clauses: t.Clauses, note: t.FooterNote}
+		date: kernel.FormatTimestamp(at), clauses: t.Clauses, note: t.FooterNote}
+	if o := r.Opening; o != nil {
+		s.source = []string{"Original order: " + o.Number + " of " + o.ContractDate,
+			"Quantities and amounts: what was still open of it at " + o.CutoffAt + ", or as amended since"}
+	} else {
+		s.source = []string{"Quote: " + r.Source.Number + " (" + r.Source.QuoteID + " r" + strconv.FormatInt(r.Source.Revision, 10) +
+			") | Acceptance: " + r.Source.AcceptanceID}
+	}
 	if blank(issuer.LegalName) || blank(issuer.Address) {
 		return sheet{}, fail(kernel.CodeReferenceInvalid, "/revision/parties/issuer", "The seller's legal name and address are needed")
 	}
@@ -261,7 +268,11 @@ func compose(r *orderrev.Revision, t Template, f Facts, at time.Time) (sheet, er
 		if basis == "" {
 			basis = "calendar" // POL: days without a day basis are calendar days
 		}
-		parts := []string{p.StageID, p.Percent + "%", v, p.Trigger, strconv.Itoa(p.Days) + " " + basis + " days"}
+		share := p.Percent + "%"
+		if r.Opening != nil && r.Opening.PaymentPlan == orderrev.PlanStated {
+			share += " of the original order" // a stated amount is what is open of the stage, not this share of the total
+		}
+		parts := []string{p.StageID, share, v, p.Trigger, strconv.Itoa(p.Days) + " " + basis + " days"}
 		if p.Calendar != nil {
 			parts = append(parts, "calendar "+p.Calendar.ID+" r"+strconv.FormatInt(p.Calendar.Revision, 10))
 		}

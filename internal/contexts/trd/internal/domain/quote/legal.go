@@ -57,6 +57,7 @@ const (
 	// Where sealed legal terms come from: the quote's own reference, or its issuer's default.
 	LegalSourceQuote         = "quote"
 	LegalSourceIssuerDefault = "issuer_default"
+	LegalSourceOpeningOrder  = "opening_order" // stated of an order brought in from an old system
 )
 
 // The renderers of a quote's formal document (POL QuoteRendererVersion and its successors; package

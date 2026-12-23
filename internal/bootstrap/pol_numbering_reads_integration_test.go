@@ -551,7 +551,7 @@ func TestTheStandardSchemeIsAdoptedFromWhatTheCatalogueStates(t *testing.T) {
 	if s.TimeZone != "" || s.DocumentTypes[0].Code != polapi.DocumentTypeQuote || !states["quote"].Numbered || !states["rfq"].Numbered || !states["sales_statement"].Numbered ||
 		states["fund_receipt"].Name != "收款单" || states["fund_receipt"].Context != "stl" || !slices.Equal(states["fund_receipt"].Commands, []string{"fund.record"}) ||
 		states["fund_receipt"].StandardTemplate != "RV-{yyyy}{mm}-{seq:5}" || states["fund_receipt"].StandardReset != polapi.ResetMonthly ||
-		!slices.Equal(states["order"].NumberedBy, []string{"order.activate", "order.document.generate"}) {
+		!slices.Equal(states["order"].NumberedBy, []string{"order.activate", "order.opening.decide", "order.document.generate"}) {
 		t.Fatalf("the catalogue: %+v", s.DocumentTypes[:2])
 	}
 	for _, d := range s.DocumentTypes {

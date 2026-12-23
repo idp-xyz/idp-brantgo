@@ -20,7 +20,7 @@
   {
    "code": "sales_clerk",
    "name": "销售经办",
-   "duties": "客户询价、报价编制与提交、客户回复登记、订单准备与生效、订单变更编制、客户主体与联系人草稿；为订单在额度内申请信用占用，超额时生成信用决定，由信用人员裁决；可释放自己申请的、尚未被订单消耗的信用占用；部分下单与多次下单的订单准备（不授予 AI）；收到邮件的归档与外发邮件的准备、放行、对账",
+   "duties": "客户询价、报价编制与提交、客户回复登记、订单准备与生效、订单变更编制、客户主体与联系人草稿；为订单在额度内申请信用占用，超额时生成信用决定，由信用人员裁决；可释放自己申请的、尚未被订单消耗的信用占用；部分下单与多次下单的订单准备（不授予 AI）；迁入时录入旧系统的未完订单（期初订单，由订单审核人批准）；收到邮件的归档与外发邮件的准备、放行、对账",
    "permissions": [
     "acceptance.mark_disputed",
     "action.reconcile",
@@ -75,6 +75,7 @@
     "order.cancel",
     "order.document.generate",
     "order.document.record_signed",
+    "order.opening.record",
     "order.prepare",
     "order.prepare_partial",
     "order.review.request",
@@ -415,7 +416,7 @@
   {
    "code": "order_reviewer",
    "name": "订单审核人",
-   "duties": "订单与订单变更审核、撤销批准、合同成立的否认处理；采购承诺审批与承诺变更裁决；已交付未出运承诺行处置的批准；客诉补救决定（独立于开案人）；卖方公司对内部订单的接受、拒绝与取消请求",
+   "duties": "订单与订单变更审核、撤销批准、迁入时期初订单的批准或拒绝、合同成立的否认处理；采购承诺审批与承诺变更裁决；已交付未出运承诺行处置的批准；客诉补救决定（独立于开案人）；卖方公司对内部订单的接受、拒绝与取消请求",
    "permissions": [
     "acceptance.invalidate",
     "cat.read",
@@ -436,6 +437,7 @@
     "order.amendment.apply",
     "order.amendment.decide",
     "order.approval.revoke",
+    "order.opening.decide",
     "order.review.decide",
     "pol.read",
     "pty.read",
@@ -1312,6 +1314,12 @@
    "independentOf": "订单准备人与审核申请人",
    "context": "TRD",
    "state": "SPEC"
+  },
+  {
+   "command": "order.opening.decide",
+   "independentOf": "期初订单的录入人",
+   "context": "TRD",
+   "state": "IMPLEMENTED"
   },
   {
    "command": "order.amendment.decide",

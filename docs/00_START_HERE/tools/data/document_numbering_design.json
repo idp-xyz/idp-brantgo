@@ -349,19 +349,22 @@
    "prefix": "SC",
    "reset": "annual",
    "command": [
-    "order.activate"
+    "order.activate",
+    "order.opening.decide"
    ],
    "state": "ISSUED",
    "runBy": [
-    "sales_clerk"
+    "sales_clerk",
+    "order_reviewer"
    ],
    "lackNumberIssue": [],
-   "today": "已取号（随拉取请求 #30 在 main）：订单生效（order.activate）或生成销售合同文件（order.document.generate），哪个先就由哪个取，业务引用都是订单 ID，所以订单与它的销售合同是同一个号；存在 brant_trd.sales_order.order_number（迁移 trd/000017），公司内唯一、写入后不可改；按 ID 读取与列表的 order_number、列表过滤 ?order_number=、事件 order_activated.v1 的 order_number。成员 number 与事件 order_prepared.v1、order_activated.v1 里的 number 仍是来源报价的号，quote_number 是它名副其实的名字。生效的准备阶段只判断 TRD 自己的行（谁看得见、草稿与期望版本、来源、正式化审批、订单复核），然后问 POL 要号；上游守卫与风险确认只在 TRD 的事务里，被上游守卫拒绝的生效把号留给订单 ID，订单下一次生效取同一个号（第 2 批评审轮的第二轮）",
+   "today": "已取号（随拉取请求 #30 在 main）：订单生效（order.activate）或生成销售合同文件（order.document.generate），哪个先就由哪个取，业务引用都是订单 ID，所以订单与它的销售合同是同一个号；存在 brant_trd.sales_order.order_number（迁移 trd/000017），公司内唯一、写入后不可改；按 ID 读取与列表的 order_number、列表过滤 ?order_number=、事件 order_activated.v1 的 order_number。成员 number 与事件 order_prepared.v1、order_activated.v1 里的 number 仍是来源报价的号，quote_number 是它名副其实的名字。生效的准备阶段只判断 TRD 自己的行（谁看得见、草稿与期望版本、来源、正式化审批、订单复核），然后问 POL 要号；上游守卫与风险确认只在 TRD 的事务里，被上游守卫拒绝的生效把号留给订单 ID，订单下一次生效取同一个号（第 2 批评审轮的第二轮）。期初订单（从旧系统带入的未完订单，order.opening.record）由另一人批准即生效（order.opening.decide），号在这一步取，规则相同；旧系统的订单号是另一个成员 old_number，不是本系统的号",
    "toBuild": "无（第 1 批）。原来写的“两处须指同一个序列，否则 BUSINESS_KEY_CONFLICT”已被取代：生成合同时说明单据类型，业务引用已有号就取回原号，不论是哪一个序列发的",
    "note": "外贸里销售合同号与报价单号是两个号；一份报价可以分批下多张订单，各有各的号。改动之前的订单不补号；只有已经生成过销售合同文件的，迁移把那份合同的号抄到订单上（没有发新号）",
    "template": "SC-{yyyy}-{seq:6}",
    "numberedBy": [
     "order.activate",
+    "order.opening.decide",
     "order.document.generate"
    ]
   },

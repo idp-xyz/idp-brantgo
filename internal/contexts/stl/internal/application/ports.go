@@ -112,6 +112,9 @@ type Order struct {
 	NetMinor string
 	// S5R-D24: the Incoterm of the POL trade_terms revision the order's current revision binds (TRD TradeTerms).
 	Incoterm string
+	// OldNumber is an opening order's number in the old system it was brought in from (TRD's opening orders; ""
+	// for any other order).
+	OldNumber string
 	// S8-01 (the review of a letter of credit): the named place the order binds, and its delivery.
 	NamedPlace string
 	Delivery   OrderDelivery

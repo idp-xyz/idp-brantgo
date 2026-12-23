@@ -964,8 +964,13 @@ func projectOrder(v trdapi.OrderView) readReceipt {
 		BusinessHash string `json:"business_hash,omitempty"`
 		AcceptanceID string `json:"acceptance_id,omitempty"`
 		Number       string `json:"number,omitempty"`
+		Origin       string `json:"origin,omitempty"` // opening: brought in from an old system, without a quote
+		OldNumber    string `json:"old_number,omitempty"`
 	}{OrderID: v.OrderID, Status: v.Status, RowVersion: v.RowVersion, OrderHash: v.OrderHash, QuoteID: v.QuoteID,
-		Revision: v.BusinessRevision, BusinessHash: v.BusinessHash, AcceptanceID: v.AcceptanceID, Number: v.Number}
+		Revision: v.BusinessRevision, BusinessHash: v.BusinessHash, AcceptanceID: v.AcceptanceID, Number: v.Number, Origin: v.Origin}
+	if v.Opening != nil {
+		body.OldNumber = v.Opening.OldNumber
+	}
 	return readReceipt{ObjectID: v.OrderID, RowVersion: v.RowVersion, Status: v.Status,
 		Omitted: "document bytes, the commercial snapshot, reviews and amendments", Body: body}
 }

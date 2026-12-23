@@ -41,7 +41,8 @@ const (
 // orderWrites are the commands of this file; a replay of one passes the quote root's object control
 // as the write would (Visible).
 var orderWrites = []string{api.CommandPrepareOrder, api.CommandPreparePartialOrder, api.CommandRequestOrderReview, api.CommandDecideOrderReview, api.CommandActivateOrder,
-	api.CommandRevokeOrderApproval, api.CommandCancelOrder, api.CommandCloseOrderUnfulfilled, api.CommandPrepareAmendment,
+	api.CommandRevokeOrderApproval, api.CommandCancelOrder, api.CommandCloseOrderUnfulfilled, api.CommandRecordOpeningOrder,
+	api.CommandDecideOpeningOrder, api.CommandPrepareAmendment,
 	api.CommandSubmitAmendment, api.CommandDecideAmendment, api.CommandApplyAmendment, api.CommandWithdrawAmendment,
 	api.CommandCloseOrderRemainder, api.CommandCloseOrder, api.CommandGenerateOrderDocument, api.CommandRecordSignedOrderDocument}
 
@@ -60,6 +61,7 @@ type orderCommand struct {
 	apply     func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error)
 	reviewID  string // the review the command acted on, for the receipt
 	preparing bool
+	opening   bool // order.opening.record: the root is the order's own and does not exist yet
 	// industry is what the command read before its transaction for an order of an industry profile
 	// (order_industry.go); nil for a generic order, and then the default policy for an apparel one.
 	industry *orderIndustry
@@ -75,11 +77,13 @@ func (h *orderCommand) Lock(ctx context.Context, exec bentopg.Executor) error {
 		}
 		quoteID = id
 	}
-	q, err := postgres.LoadQuote(ctx, exec, scope(ctx), quoteID, postgres.ForUpdate)
-	if err != nil || q == nil {
+	q, err := postgres.LoadOrderRoot(ctx, exec, scope(ctx), quoteID, postgres.ForUpdate)
+	if err != nil || q == nil && !h.opening {
 		return err
 	}
-	h.q, h.qfrom, h.qfromCtl = q, q.RootVersion, q.Control.Epoch
+	if q != nil {
+		h.q, h.qfrom, h.qfromCtl = q, q.RootVersion, q.Control.Epoch
+	}
 	if h.o, err = postgres.LoadOrder(ctx, exec, scope(ctx), h.orderID, postgres.ForUpdate); err != nil {
 		return err
 	}
@@ -110,12 +114,12 @@ func (h *orderCommand) admit(ctx context.Context, exec bentopg.Executor, d autho
 	return h.q.Control.Admit(fence(ctx, exec, d))
 }
 
-// save writes the order and, when the command changed the quote root (order.prepare took its slot),
-// the root first.
+// save writes the order and, when the command changed the quote root (order.prepare took its slot) or
+// made one (order.opening.record), the root first.
 func (h *orderCommand) save(ctx context.Context, exec bentopg.Executor, status string, events ...action.Event) (action.Outcome, error) {
 	now := h.s.Clock.Now()
 	if h.q.RootVersion != h.qfrom {
-		if err := postgres.SaveQuote(ctx, exec, scope(ctx), h.q, false, h.qfrom, h.qfromCtl, now); err != nil {
+		if err := postgres.SaveQuote(ctx, exec, scope(ctx), h.q, h.qfrom == 0, h.qfrom, h.qfromCtl, now); err != nil {
 			return action.Outcome{}, err
 		}
 	}
@@ -126,11 +130,16 @@ func (h *orderCommand) save(ctx context.Context, exec bentopg.Executor, status s
 }
 
 // event is a SalesOrder event at the row version the command moved the order to: every event of one
-// order shares its partition and is delivered in order.
+// order shares its partition and is delivered in order. An event of an opening order names no quote; it
+// says where the order comes from.
 func (h *orderCommand) event(eventType string, fields map[string]any) action.Event {
 	o := h.o
-	base := map[string]any{"order_id": o.ID, "quote_id": o.Source.QuoteID, "business_revision": o.Source.Revision,
-		"business_hash": o.Source.BusinessHash, "order_revision": o.OrderRevision, "order_hash": o.OrderHash, "order_status": string(o.Status)}
+	base := map[string]any{"order_id": o.ID, "order_revision": o.OrderRevision, "order_hash": o.OrderHash, "order_status": string(o.Status)}
+	if o.Old != nil {
+		base["origin"], base["old_number"] = api.OriginOpening, o.Old.Number
+	} else {
+		base["quote_id"], base["business_revision"], base["business_hash"] = o.Source.QuoteID, o.Source.Revision, o.Source.BusinessHash
+	}
 	for k, v := range fields {
 		base[k] = v
 	}
@@ -285,6 +294,9 @@ func (s Service) RequestOrderReview(ctx context.Context, cmd api.RequestOrderRev
 		if err := h.admit(ctx, exec, d, "/args/order_id"); err != nil {
 			return action.Outcome{}, err
 		}
+		if err := h.o.ConvertsQuote(); err != nil {
+			return action.Outcome{}, err
+		}
 		if err := h.o.Check(cmd.ExpectedVersion); err != nil {
 			return action.Outcome{}, err
 		}
@@ -333,6 +345,9 @@ func (s Service) DecideOrderReview(ctx context.Context, cmd api.DecideOrderRevie
 	}
 	h.apply = func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) (action.Outcome, error) {
 		if err := h.admit(ctx, exec, d, "/args/order_id"); err != nil {
+			return action.Outcome{}, err
+		}
+		if err := h.o.ConvertsQuote(); err != nil {
 			return action.Outcome{}, err
 		}
 		if err := h.o.Check(cmd.ExpectedVersion); err != nil {
@@ -483,7 +498,7 @@ func (s Service) orderOf(ctx context.Context, id string) (*order.Order, *quote.Q
 		if o, err = postgres.LoadOrder(ctx, exec, scope(ctx), id, postgres.NoLock); err != nil || o == nil {
 			return err
 		}
-		q, err = postgres.LoadQuote(ctx, exec, scope(ctx), o.Source.QuoteID, postgres.NoLock)
+		q, err = postgres.LoadOrderRoot(ctx, exec, scope(ctx), o.RootID(), postgres.NoLock)
 		return err
 	})
 	if q == nil {
@@ -501,14 +516,23 @@ func orderView(o *order.Order, now time.Time) api.OrderView {
 		ArrivalBasis: src.ArrivalBasis, QuoteExpiresAt: src.ExpiresAt, Slot: o.Slot, OrderRevision: o.OrderRevision, OrderHash: o.OrderHash,
 		Snapshot: string(o.Snapshot), Status: string(o.Status), RowVersion: o.RowVersion, PreparedBy: o.Prepared.By, PreparedAt: o.Prepared.At,
 		ActivatedReviewID: o.ActivatedReview}
+	if o.Old != nil {
+		v.Origin = api.OriginOpening
+		if r, err := o.First(); err == nil {
+			v.Opening = openingView(r)
+		}
+	}
 	for _, r := range o.Reviews {
 		rv := api.OrderReviewView{ReviewID: r.ID, OrderRevision: r.OrderRevision, OrderHash: r.OrderHash, Status: string(r.Status),
 			RequestedBy: r.Requested.By, RequestedAt: r.Requested.At, ExpiresAt: r.ExpiresAt, Acknowledged: apiRisks(r.Acknowledged),
 			Activated: o.ActivatedReview == r.ID}
+		if o.Old != nil { // its approval activated it in the same transaction and is good for no later one
+			rv.ExpiresAt = time.Time{}
+		}
 		switch {
 		case r.Status == order.ReviewOpen:
 			rv.DecisionState = "pending"
-		case r.Status == order.ReviewApproved && !now.Before(r.ExpiresAt):
+		case r.Status == order.ReviewApproved && o.Old == nil && !now.Before(r.ExpiresAt):
 			rv.DecisionState = "expired"
 		default:
 			rv.DecisionState = string(r.Status)
@@ -569,7 +593,7 @@ func (s Service) GetOrder(ctx context.Context, id string) (api.OrderView, error)
 		if o == nil {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
-		root, err := postgres.LoadRoot(ctx, exec, scope(ctx), o.Source.QuoteID)
+		root, err := postgres.LoadRoot(ctx, exec, scope(ctx), o.RootID())
 		if err != nil {
 			return err
 		}
@@ -639,7 +663,7 @@ func (s Service) ResolveActiveOrders(ctx context.Context, ids []string) (map[str
 			if o == nil {
 				continue
 			}
-			ok, err := sees(o.Source.QuoteID)
+			ok, err := sees(o.RootID())
 			if err != nil {
 				return err
 			}
@@ -667,6 +691,9 @@ func activeOrderFact(o *order.Order, sc kernel.Scope) api.ActiveOrderFact {
 	if r := o.Review(o.ActivatedReview); r != nil && r.Status == order.ReviewRevoked {
 		f.ApprovalRevoked = true
 	}
+	if o.Old != nil {
+		f.Origin, f.OldNumber = api.OriginOpening, o.Old.Number
+	}
 	snap, err := o.Verify(sc, "/order_ids")
 	switch {
 	case err != nil:
@@ -680,7 +707,7 @@ func activeOrderFact(o *order.Order, sc kernel.Scope) api.ActiveOrderFact {
 	d := snap.Commercial.Data
 	f.CustomerRef = api.PartyRef{PartyID: d.Customer.PartyID, Revision: d.Customer.Revision}
 	f.CurrencyRef = apiRef(d.Currency)
-	f.RfqRef = api.RfqRef{RfqID: d.Rfq.RfqID, RowVersion: d.Rfq.RowVersion}
+	f.RfqRef = api.RfqRef{RfqID: d.Rfq.RfqID, RowVersion: d.Rfq.RowVersion} // absent of an opening order, as the cost snapshot
 	f.CostSnapshotRef = api.CostSnapshotRef{SnapshotID: d.Snapshot.SnapshotID, ResultHash: d.Snapshot.ResultHash}
 	// The lines, delivery and terms are the current revision's: an applied amendment changes them
 	// (S3-15).

@@ -90,7 +90,7 @@ func (s Service) GenerateOrderDocument(ctx context.Context, cmd api.GenerateOrde
 			if x.o == nil {
 				return kernel.Reject(kernel.CodeNotFound, "/args/order_id", "")
 			}
-			if x.q, err = postgres.LoadQuote(ctx, exec, scope(ctx), x.o.Source.QuoteID, postgres.NoLock); err != nil {
+			if x.q, err = postgres.LoadOrderRoot(ctx, exec, scope(ctx), x.o.RootID(), postgres.NoLock); err != nil {
 				return err
 			}
 			if err = x.admit(ctx, exec, d, "/args/order_id"); err != nil {
@@ -399,7 +399,7 @@ func (s Service) GetOrderDocument(ctx context.Context, orderID string, rev int64
 		if o == nil {
 			return kernel.Reject(kernel.CodeNotFound, "/id", "")
 		}
-		root, err := postgres.LoadRoot(ctx, exec, scope(ctx), o.Source.QuoteID)
+		root, err := postgres.LoadRoot(ctx, exec, scope(ctx), o.RootID())
 		if err != nil {
 			return err
 		}

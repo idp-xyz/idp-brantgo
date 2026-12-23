@@ -39,6 +39,9 @@
 //	            Order: <order_id> r<order_revision>
 //	            Order SHA-256: <order hash>
 //	            Quote: <quote number> (<quote_id> r<business_revision>) | Acceptance: <acceptance_id>
+//	            (an opening order, brought in from an old system, has in its place
+//	            Original order: <old number> of <contract date>
+//	            Quantities and amounts: what was still open of it at <cutoff>, or as amended since)
 //	            Amendment: <amendment_id> of r<previous revision>          (a revision after the first)
 //	            Date: <generation instant, UTC>
 //	            Not a commercial invoice or a tax invoice.               (a PI)
@@ -53,6 +56,7 @@
 //	            (a lead time: <days> <day basis> days after <anchor id> r<revision> | calendar <id> r<revision> | <milestone> | <time zone>)
 //	payments    Payment plan (planned amounts, not receipts):
 //	            <stage_id> | <percent>% | <amount> | <trigger> | <days> <day basis> days[ | calendar <id> r<revision>][ | <instrument>]
+//	            (of an opening order whose plan was stated stage by stage: <percent>% of the original order)
 //	clauses     Clauses:
 //	            1. <clause>
 //	law         Legal terms: <id> r<revision>

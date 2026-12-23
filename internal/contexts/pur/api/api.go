@@ -29,8 +29,12 @@
 // supplier at the row version they bind (PTY PartyRef v1, R22), the order lines' specification
 // revisions (CAT SkuRef v1, R52), the POL configurations it uses (ConfigRef v1, R48) and the cost
 // snapshot of the order's quote, compared line by line for review only (CST CostSnapshotRef v1,
-// R21). Each is read before the transaction and re-checked inside it, after PUR locked its own
-// roots, through the owner's guard function (ADR-BR-004 option B, ADR-BR-011).
+// R21). An order TRD took over from an old system as an opening order has no quote, RFQ or cost
+// snapshot: its draft says so by naming the order's origin and old number in their place, compares its
+// lines with nothing (the commitment decision acknowledges them as not comparable) and buys under
+// purchase_terms, because a supplier offer answers an RFQ. Each is read before the transaction and
+// re-checked inside it, after PUR locked its own roots, through the owner's guard function (ADR-BR-004
+// option B, ADR-BR-011).
 //
 // Request members in snake_case: purchase.draft.prepare {draft_id, order_id, lines [{order_line_id,
 // quantity, source {kind (supplier_offer or purchase_terms), id, revision, condition_line_id},
