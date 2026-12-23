@@ -40,7 +40,7 @@ var (
 	anyActor   = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI, kernel.ActorSystem}
 	humanOrAI  = []kernel.ActorKind{kernel.ActorHuman, kernel.ActorAI}
 	commitCmds = []string{api.CommandRequestCommitment, api.CommandDecideCommitment, api.CommandRevokeCommitment, api.CommandIssueCommitment,
-		api.CommandRecordSupplierConfirmation, api.CommandCancelCommitment}
+		api.CommandRecordSupplierConfirmation, api.CommandCancelCommitment, api.CommandGenerateCommitmentDocument}
 )
 
 // Rules is PUR's authorization policy. The tactical model's humanOnlyCommands name
@@ -73,11 +73,13 @@ func Rules() []authorization.Rule {
 		authorization.HumanOnly(api.CommandSettleAllocationReview, api.CommandSettleAllocationReview),
 		authorization.HumanOnly(api.CommandDisposeCommitment, api.CommandDisposeCommitment),
 		authorization.HumanOnly(api.CommandDecideDisposition, api.CommandDecideDisposition),
+		{Command: api.CommandGenerateCommitmentDocument, Permission: api.CommandGenerateCommitmentDocument, ActorKinds: humanOrAI},
 		{Command: api.CommandGetDraft, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetAllocations, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandOrderCoverage, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetCommitment, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetOrderCommitments, Permission: api.PermissionRead, ActorKinds: anyActor},
+		{Command: api.CommandGetCommitmentDocument, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetDelivery, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetCommitmentDeliveries, Permission: api.PermissionRead, ActorKinds: anyActor},
 		{Command: api.CommandGetCommitmentChange, Permission: api.PermissionRead, ActorKinds: anyActor},
@@ -103,6 +105,14 @@ type Upstream struct {
 	// Profiles is TRD's OrderProfile v1 (S7-03): the document profile InspectionSubject v1 states of
 	// the order a commitment line serves. Optional: nil states no profile (a PUR composed without it).
 	Profiles OrderProfiles
+	// Codes is CAT's list of published item code mappings (R52): the supplier's own code of an item whose supply
+	// condition states none, which a purchase order's document prints. Optional: nil prints none.
+	Codes ItemCodes
+}
+
+// ItemCodes is PUR's port to CAT's list of item code mappings (catapi.ListQueries).
+type ItemCodes interface {
+	ListItemCodeMappings(ctx context.Context, q catapi.ItemCodeMappingQuery) (catapi.ItemCodeMappingPage, error)
 }
 
 // OrderProfiles is PUR's port to TRD's OrderProfile v1: the document profile of an order, read with
@@ -211,6 +221,9 @@ func request(cmd api.Command) (name, key string, args any) {
 	case api.IssueCommitment:
 		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
 		return api.CommandIssueCommitment, key, c
+	case api.GenerateCommitmentDocument:
+		key, c.IdempotencyKey = c.IdempotencyKey, ""
+		return api.CommandGenerateCommitmentDocument, key, c
 	case api.RecordSupplierConfirmation:
 		key, c.IdempotencyKey, c.ExpectedVersion = c.IdempotencyKey, "", 0
 		return api.CommandRecordSupplierConfirmation, key, c

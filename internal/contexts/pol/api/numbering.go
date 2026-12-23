@@ -43,7 +43,10 @@ type DocumentType struct {
 // and STL, not from the design: since S7-12 batch 4 every type is numbered.
 var documentCatalogue = []DocumentType{
 	{DocumentTypeQuote, "报价", "trd", []string{"quote.activate", "quote.replace"}, []string{"quote.activate", "quote.replace"}, "QT-{yyyy}-{seq:6}", ResetAnnual},
-	{DocumentTypePurchaseOrder, "采购订单", "pur", []string{"purchase.commitment.issue"}, []string{"purchase.commitment.issue"}, "PO-{yyyy}-{seq:6}", ResetAnnual},
+	// One purchase order has one number of this type (S8 round 2): the order takes it when it is issued, and its paper
+	// carries the same one, whichever of the two commands comes first.
+	{DocumentTypePurchaseOrder, "采购订单", "pur", []string{"purchase.commitment.issue"},
+		[]string{"purchase.commitment.issue", "purchase.commitment.document.generate"}, "PO-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeInvoice, "商业发票", "ful", []string{"shipment_document.prepare"}, []string{"shipment_document.prepare"}, "CI-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypePackingList, "装箱单", "ful", []string{"shipment_document.prepare"}, []string{"shipment_document.prepare"}, "PL-{yyyy}-{seq:6}", ResetAnnual},
 	{DocumentTypeProformaInvoice, "形式发票", "trd", []string{"order.document.generate"}, []string{"order.document.generate"}, "PI-{yyyy}-{seq:6}", ResetAnnual},

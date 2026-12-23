@@ -322,7 +322,8 @@ type PayablePage struct {
 
 // FundRecordListQuery asks for a page of fund records. Direction is in (收款单) or out (付款单); Kind and Status are a
 // fund record's (reversed included). CounterpartyID narrows to the records of one payer or payee (a conversion has
-// none); Currency to those of accounts in one currency; Number to the record that has this formal number. From
+// none); Currency to those of accounts in one currency; Number to the record that has this formal number; ClaimID to the
+// refunds that settle a remedy of one claim. From
 // (included) and Until (excluded) bound the value date (UTC timestamps). Search keeps those whose ID, number or bank
 // reference contains the text. After and Limit page as on every list.
 type FundRecordListQuery struct {
@@ -332,6 +333,7 @@ type FundRecordListQuery struct {
 	Currency       string
 	CounterpartyID string
 	Number         string
+	ClaimID        string
 	From           string
 	Until          string
 	Search         string
@@ -344,7 +346,7 @@ func (q FundRecordListQuery) Validate() error {
 	if err := checkList(q.After, q.Limit, listFilter{q.Direction, "/direction", oneOf(FundDirections)},
 		listFilter{q.Kind, "/kind", oneOf(FundKinds)}, listFilter{q.Status, "/status", oneOf(FundStatuses)}, listFilter{q.Currency, "/currency", isCurrencyCode},
 		listFilter{q.CounterpartyID, "/counterparty_id", kernel.ValidIdentifier}, listFilter{q.Number, "/number", documentNumber.MatchString},
-		listFilter{q.Search, "/q", kernel.ValidSearchText}); err != nil {
+		listFilter{q.ClaimID, "/claim_id", kernel.ValidIdentifier}, listFilter{q.Search, "/q", kernel.ValidSearchText}); err != nil {
 		return err
 	}
 	_, _, err := period(q.From, q.Until, "/from", "/until", instantBound)
@@ -394,7 +396,8 @@ type FundRecordPage struct {
 
 // CreditNoteListQuery asks for a page of credit notes. Kind is price_allowance, return or claim; Status requested,
 // confirmed or rejected. StatementID narrows to the credit notes of one sales statement, OrderID to one order's,
-// CounterpartyID to those on the statements of one customer; Number to the one that has this formal number. From
+// CounterpartyID to those on the statements of one customer; Number to the one that has this formal number; ClaimID to
+// those that settle a remedy of one claim, whatever was decided of them. From
 // (included) and Until (excluded) bound when it was requested (UTC timestamps). Search keeps those whose ID or number
 // contains the text. After and Limit page as on every list.
 type CreditNoteListQuery struct {
@@ -404,6 +407,7 @@ type CreditNoteListQuery struct {
 	OrderID        string
 	CounterpartyID string
 	Number         string
+	ClaimID        string
 	From           string
 	Until          string
 	Search         string
@@ -416,7 +420,7 @@ func (q CreditNoteListQuery) Validate() error {
 	if err := checkList(q.After, q.Limit, listFilter{q.Kind, "/kind", oneOf(CreditNoteKinds)}, listFilter{q.Status, "/status", oneOf(CreditNoteStatuses)},
 		listFilter{q.StatementID, "/statement_id", kernel.ValidIdentifier}, listFilter{q.OrderID, "/order_id", kernel.ValidIdentifier},
 		listFilter{q.CounterpartyID, "/counterparty_id", kernel.ValidIdentifier}, listFilter{q.Number, "/number", documentNumber.MatchString},
-		listFilter{q.Search, "/q", kernel.ValidSearchText}); err != nil {
+		listFilter{q.ClaimID, "/claim_id", kernel.ValidIdentifier}, listFilter{q.Search, "/q", kernel.ValidSearchText}); err != nil {
 		return err
 	}
 	_, _, err := period(q.From, q.Until, "/from", "/until", instantBound)

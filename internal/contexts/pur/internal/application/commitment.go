@@ -161,7 +161,7 @@ func rejectAs(code, path, reason string) error {
 // (PURCHASE_DRAFT_STALE), the preparation's own refusals (SUP's SUPPLY_CONDITION_NOT_CURRENT and
 // SUPPLY_CONDITION_EXPIRED, CAT's, POL's and PTY's verdicts, the delivery, the allocation ...) at the
 // draft's paths (/draft/...), and any difference of the result (PURCHASE_DRAFT_STALE).
-func (s Service) recompute(ctx context.Context, dr *draft.Draft, f recheck, roots map[allocation.Key]*allocation.Allocation, now time.Time) (*draft.Prepared, error) {
+func (s Service) recompute(sc kernel.Scope, dr *draft.Draft, f recheck, roots map[allocation.Key]*allocation.Allocation, now time.Time) (*draft.Prepared, error) {
 	if !f.read {
 		return nil, kernel.Reject(kernel.CodeVersionConflict, "/args/commitment_id", "The commitment changed while the command was prepared")
 	}
@@ -185,7 +185,7 @@ func (s Service) recompute(ctx context.Context, dr *draft.Draft, f recheck, root
 		alloc[k] = a.Without(dr.ID)
 	}
 	in := f.in
-	in.Scope, in.Now, in.Preparer, in.Epoch, in.Allocations = scope(ctx), kernel.Instant(now), dr.Prepared.By, dr.Prepared.Epoch, alloc
+	in.Scope, in.Now, in.Preparer, in.Epoch, in.Allocations = sc, kernel.Instant(now), dr.Prepared.By, dr.Prepared.Epoch, alloc
 	p, err := draft.Prepare(req, in)
 	if err != nil {
 		return nil, moved(err, "/args/", "/draft/")
@@ -454,7 +454,7 @@ func (h *decideCommand) Apply(ctx context.Context, exec bentopg.Executor, d auth
 		}
 		return h.s.commitmentOutcome(c), nil
 	}
-	p, err := h.s.recompute(ctx, h.l.dr, h.f, h.l.roots, now)
+	p, err := h.s.recompute(scope(ctx), h.l.dr, h.f, h.l.roots, now)
 	if err != nil {
 		return action.Outcome{}, err
 	}
@@ -537,6 +537,7 @@ type issueCommand struct {
 	file     *evdapi.FileView
 	seqHash  string
 	number   string
+	issuedBy commitment.Sequence // the sequence revision that issued the number
 	l        locked
 }
 
@@ -565,7 +566,7 @@ func (h *issueCommand) admit(ctx context.Context, exec bentopg.Executor, d autho
 // commitment (number.issue as the issuer, NumberIssue v1, R48; business reference the commitment
 // ID, so a retry and a later issue get the same number back; S3-D59).
 func (h *issueCommand) Prepare(ctx context.Context) error {
-	h.f, h.readable, h.file, h.seqHash, h.number = recheck{}, nil, nil, "", ""
+	h.f, h.readable, h.file, h.seqHash, h.number, h.issuedBy = recheck{}, nil, nil, "", "", commitment.Sequence{}
 	now := h.s.Clock.Now()
 	var l locked
 	err := h.s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
@@ -612,17 +613,29 @@ func (h *issueCommand) Prepare(ctx context.Context) error {
 	if h.f, err = h.s.recheckFacts(ctx, l.dr, now); err != nil {
 		return err
 	}
-	issued, err := h.s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: numberKey(api.CommandIssueCommitment, h.cmd.IdempotencyKey),
-		Sequence: ref, BusinessRef: h.cmd.CommitmentID})
+	// The document type is stated with the sequence (S8 round 2): a commitment whose document was generated first has its
+	// number, and the issue gets that one whatever happened to the numbering rule since, also when the sequence named here,
+	// the rule in force now, is another configuration than the one that numbered it.
+	issued, err := h.s.Upstream.Numbers.IssueNumber(ctx, polapi.IssueNumber{IdempotencyKey: issueNumberKey(h.cmd.IdempotencyKey),
+		Sequence: ref, DocumentType: polapi.DocumentTypePurchaseOrder, BusinessRef: h.cmd.CommitmentID})
 	if err != nil {
 		return moved(err, "/args/sequence", "/args/sequence_ref")
 	}
-	h.number = issued.ObjectID
+	h.number, h.issuedBy = issued.ObjectID, commitment.Sequence{ID: issued.Sequence.ConfigID, Revision: issued.Sequence.Revision}
 	return nil
 }
 
 // numberKey is the idempotency key of POL's number.issue for PUR command name sent with key.
 func numberKey(name, key string) string { return "pur." + draft.Hash([]byte(name + "\n" + key))[:56] }
+
+// issueNumberKey is the idempotency key of POL's number.issue for the purchase.commitment.issue sent with key. It is
+// not numberKey's: until S8 round 2 the issue asked POL with the sequence alone under
+// numberKey(purchase.commitment.issue, key), and a retry of such a command after the change must not meet that stored
+// action with a request of another shape (IDEMPOTENCY_PAYLOAD_CONFLICT). Under a key of its own the request is new to
+// POL, which returns the number the commitment has.
+func issueNumberKey(key string) string {
+	return numberKey(api.CommandIssueCommitment+"\ndocument_type", key)
+}
 
 // issueNumber has POL issue the number of documentType for businessRef — a change ID or a delivery
 // ID, each unique in its company, so that no two documents share a reference — for the PUR command
@@ -690,7 +703,7 @@ func (h *issueCommand) Apply(ctx context.Context, exec bentopg.Executor, d autho
 	c := h.l.c
 	sent, _ := kernel.ParseTimestamp(h.cmd.SentAt)
 	is := commitment.Issue{Act: commitment.Act{By: d.Actor, Epoch: d.Epoch, At: now}, Number: h.number,
-		Sequence: commitment.Sequence{ID: h.cmd.SequenceRef.ID, Revision: h.cmd.SequenceRef.Revision}, SentAt: sent,
+		Sequence: h.issuedBy, SentAt: sent,
 		Evidence: evidenceOf(h.cmd.Evidence)}
 	if h.file != nil {
 		is.FileID, is.FileSHA256 = h.file.FileID, h.file.ContentSHA256
@@ -698,7 +711,7 @@ func (h *issueCommand) Apply(ctx context.Context, exec bentopg.Executor, d autho
 	if err := c.Send(is); err != nil {
 		return action.Outcome{}, err
 	}
-	p, err := h.s.recompute(ctx, h.l.dr, h.f, h.l.roots, now)
+	p, err := h.s.recompute(scope(ctx), h.l.dr, h.f, h.l.roots, now)
 	if err != nil {
 		return action.Outcome{}, err
 	}

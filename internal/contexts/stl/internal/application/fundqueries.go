@@ -7,6 +7,7 @@ import (
 	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/internal/adapters/postgres"
 	fa "go.idp.xyz/idp-brant/internal/contexts/stl/internal/domain/application"
@@ -140,6 +141,10 @@ func (s Service) GetFundRecord(ctx context.Context, id string) (api.FundRecordVi
 		for _, l := range lines {
 			v.StatementLines = append(v.StatementLines, api.FundStatementLineView{StatementID: l.StatementID, Line: l.No, FileID: l.FileID, Side: l.Side})
 		}
+		if err != nil {
+			return err
+		}
+		v.Remedy, err = remedyOf(ctx, exec, clmapi.KindRefund, id)
 		return err
 	})
 	return v, err

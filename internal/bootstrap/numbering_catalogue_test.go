@@ -91,9 +91,9 @@ func TestTheNumberedDocumentTypesAreThoseOfTheContextsThatTakeNumbers(t *testing
 // so fails here: the next one must be written so that it can.
 //
 //   - A request by type (no sequence, the form of every command of S7-12): its command is in the
-//     NumberedBy of its type, a type of its own context, and not one of the five types numbered from
-//     the sequence their commands name (quote, purchase_order, invoice, packing_list,
-//     proforma_invoice).
+//     NumberedBy of its type, a type of its own context, and not one of the four types numbered from
+//     the sequence their commands name (quote, invoice, packing_list, proforma_invoice). The purchase
+//     order is both: purchase.commitment.issue names a sequence, its paper asks by type.
 //   - A request that names a sequence: its command is in the NumberedBy of a type of its context;
 //     which type the sequence numbers is the integration tests' (each reads the number it took back
 //     from POL's list of issued numbers).
@@ -111,7 +111,7 @@ func TestEveryCommandThatAsksForANumberIsInItsTypesNumberedBy(t *testing.T) {
 		types[d.Code] = d
 		numberedBy[d.Context] = append(numberedBy[d.Context], d.NumberedBy...)
 	}
-	bySequence := []string{polapi.DocumentTypeQuote, polapi.DocumentTypePurchaseOrder, polapi.DocumentTypeInvoice, polapi.DocumentTypePackingList,
+	bySequence := []string{polapi.DocumentTypeQuote, polapi.DocumentTypeInvoice, polapi.DocumentTypePackingList,
 		polapi.DocumentTypeProformaInvoice}
 	requests := numberRequests(t)
 	askedByType := map[[2]string]bool{}       // {command, type}

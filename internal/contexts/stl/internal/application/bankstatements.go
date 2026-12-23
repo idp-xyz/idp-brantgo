@@ -242,24 +242,33 @@ func (h *importStatement) Apply(ctx context.Context, exec bentopg.Executor, d au
 	if err != nil {
 		return action.Outcome{}, err
 	}
-	same, err := postgres.SameBankStatement(ctx, exec, sc, s)
-	if err != nil {
+	if err = h.importedBefore(ctx, exec, s); err != nil {
 		return action.Outcome{}, err
-	}
-	if same != "" {
-		return action.Outcome{}, api.Reject(api.CodeBusinessKeyConflict, pathFileID, "Imported before as "+same+": the same file, or the same number and period")
 	}
 	standing, err := postgres.StandingBankLines(ctx, exec, sc, s)
 	if err != nil {
 		return action.Outcome{}, err
 	}
 	if err = bs.Overlap(standing); err != nil {
+		// Another import of this file may have ended between the two reads: then the file is what is said, not its lines.
+		if same := h.importedBefore(ctx, exec, s); same != nil {
+			return action.Outcome{}, same
+		}
 		return action.Outcome{}, err
 	}
 	if err = postgres.InsertBankStatement(ctx, exec, sc, s); err != nil {
 		return action.Outcome{}, err
 	}
 	return action.Outcome{ObjectID: s.ID, RowVersion: s.Version, Status: s.Status}, nil
+}
+
+// importedBefore refuses a statement that stands already: the same file, or the same number and period.
+func (h *importStatement) importedBefore(ctx context.Context, exec bentopg.Executor, s *bs.Statement) error {
+	same, err := postgres.SameBankStatement(ctx, exec, scope(ctx), s)
+	if err != nil || same == "" {
+		return err
+	}
+	return api.Reject(api.CodeBusinessKeyConflict, pathFileID, "Imported before as "+same+": the same file, or the same number and period")
 }
 
 // ImportBankStatement keeps the statement in a file (bank_statement.import). Human only.

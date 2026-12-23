@@ -114,6 +114,13 @@ func content(cmd api.SaveDraft) config.Content {
 			v.Clauses = []string{}
 		}
 		c.ShipmentDocumentTemplate = &v
+	case d.PurchaseOrderDocumentTemplate != nil:
+		v := config.PurchaseOrderDocumentTemplate(*d.PurchaseOrderDocumentTemplate)
+		v.Sections, v.Clauses = slices.Clone(v.Sections), slices.Clone(v.Clauses)
+		if v.Clauses == nil {
+			v.Clauses = []string{}
+		}
+		c.PurchaseOrderDocumentTemplate = &v
 	case d.ExportTaxPolicy != nil:
 		c.ExportTaxPolicy = ptr(config.ExportTaxPolicy(*d.ExportTaxPolicy))
 	case d.CreditPolicy != nil:
@@ -258,6 +265,10 @@ func data(c config.Content) api.ConfigData {
 		v := api.ShipmentDocumentTemplate(*c.ShipmentDocumentTemplate)
 		v.Sections, v.Clauses, v.BankAccounts = slices.Clone(v.Sections), slices.Clone(v.Clauses), slices.Clone(v.BankAccounts)
 		d.ShipmentDocumentTemplate = &v
+	case c.PurchaseOrderDocumentTemplate != nil:
+		v := api.PurchaseOrderDocumentTemplate(*c.PurchaseOrderDocumentTemplate)
+		v.Sections, v.Clauses = slices.Clone(v.Sections), slices.Clone(v.Clauses)
+		d.PurchaseOrderDocumentTemplate = &v
 	case c.ExportTaxPolicy != nil:
 		d.ExportTaxPolicy = ptr(api.ExportTaxPolicy(*c.ExportTaxPolicy))
 	case c.CreditPolicy != nil:

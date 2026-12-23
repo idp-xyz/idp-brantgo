@@ -300,4 +300,46 @@ func TestClaimCreditRefundAndOpenClaimBlocksClose(t *testing.T) {
 	refund.IdempotencyKey, refund.FundRecordID, refund.BankReference, refund.ReceivedAmount = w.key(), "refund.wire.2", "ref.refund.wire.2", "10.00"
 	_, err = w.c.STL.RecordFund(w.treasury, refund)
 	wantRefused(t, "the remedy settled by the refund", err, stlapi.CodeClaimRemedyAlreadySettled, "/args/remedy_id")
+
+	// The credit note and the refund name the remedy they settle, what cites none names none, and the lists find them by the claim.
+	n, err := w.c.STL.GetCreditNote(clerk, "cn.wire")
+	w.must(err)
+	if n.Remedy == nil || *n.Remedy != (stlapi.ClaimRemedyRef{ClaimID: "claim.wire", RemedyID: "rem.wire"}) {
+		t.Fatalf("the credit note settles %+v", n.Remedy)
+	}
+	paid, err := w.c.STL.GetFundRecord(w.treasury, "refund.wire")
+	w.must(err)
+	if paid.Remedy == nil || *paid.Remedy != (stlapi.ClaimRemedyRef{ClaimID: "claim.refund", RemedyID: "rem.refund"}) {
+		t.Fatalf("the refund settles %+v", paid.Remedy)
+	}
+	if spare, err := w.c.STL.GetFundRecord(w.treasury, "fund.spare"); err != nil || spare.Remedy != nil {
+		t.Fatalf("a receipt settles %+v, %v", spare.Remedy, err)
+	}
+	for claim, want := range map[string][2]string{"claim.wire": {"cn.wire", ""}, "claim.refund": {"", "refund.wire"}, "claim.other": {"", ""}} {
+		notes, err := w.c.STL.ListCreditNotes(clerk, stlapi.CreditNoteListQuery{ClaimID: claim})
+		w.must(err)
+		funds, err := w.c.STL.ListFundRecords(w.treasury, stlapi.FundRecordListQuery{ClaimID: claim})
+		w.must(err)
+		var ids [2]string
+		for _, x := range notes.CreditNotes {
+			ids[0] += x.CreditNoteID
+		}
+		for _, x := range funds.FundRecords {
+			ids[1] += x.FundRecordID
+		}
+		if ids != want {
+			t.Fatalf("%s is settled by %v, want %v", claim, ids, want)
+		}
+	}
+	// Over HTTP both say it as their schemas do, and the lists take the claim.
+	p := documentProbe(t, w.platform, w.tenant, "treasury.1")
+	const at = "/api/brant/v1/stl/"
+	for path, want := range map[[2]string]string{{"credit_notes", "cn.wire"}: "claim.wire", {"fund_records", "refund.wire"}: "claim.refund"} {
+		one := p.get(at+path[0]+"/{id}", at+path[0]+"/"+path[1])
+		remedy, _ := one["remedy"].(map[string]any)
+		page := p.get(at+path[0], at+path[0]+"?claim_id="+want)
+		if rows, _ := page[path[0]].([]any); remedy["claim_id"] != want || len(rows) != 1 {
+			t.Errorf("%s over HTTP settles %v, and the list by the claim has %d", path[1], one["remedy"], len(rows))
+		}
+	}
 }

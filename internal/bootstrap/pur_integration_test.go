@@ -164,7 +164,7 @@ func (w *purWorld) module() *pur.Module {
 	db, err := bentopg.NewDB(pgtest.AppPool(w.t))
 	w.must(err)
 	m, err := pur.New(db, pur.Upstream{Orders: w.orders, Supply: w.c.SUP, Snapshots: w.hook, Parties: w.c.PTY, Configs: w.c.POL, Numbers: w.c.POL,
-		Skus: w.c.CAT, Sources: w.c.EVD})
+		Skus: w.c.CAT, Codes: w.c.CAT, Sources: w.c.EVD})
 	w.must(err)
 	return m
 }

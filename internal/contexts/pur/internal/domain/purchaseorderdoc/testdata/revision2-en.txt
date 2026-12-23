@@ -1,0 +1,39 @@
+PURCHASE ORDER
+
+Number: PO-2026-000123
+Revision: 2, replaces revision 1 of 2026-12-20
+Date: 2026-12-24
+
+Buyer: SYNTHETIC Trading Co., Ltd.
+1 Synthetic Road, Shanghai
+Registration: SYNTHETIC-0001 | Country: China
+
+Supplier: SYNTHETIC Lighting Factory
+8 Synthetic Industrial Park, Ningbo
+Country: China
+
+Goods (amounts in KWD, unit prices including tax):
+No. | Item | Description | Quantity | Unit price | Tax rate | Net | Tax | Total | Delivery
+1 | LED-12W | LED panel light 12 W | 10,000 PCS | 0.4125 | 5% | 3,928.571 | 196.429 | 4,125.000 | 2027-02-10
+
+Net: KWD 3,928.571
+Tax: KWD 196.429
+Total: KWD 4,125.000
+
+Delivery: on the day stated for each line (Asia/Shanghai), goods ready at CNSHA
+
+Terms: FOB Shanghai, China (Incoterms 2020)
+
+Payment terms:
+30% on confirmation of the order
+70% within 30 calendar days after shipment
+
+Clauses:
+1. The quantity delivered of a line differs from the quantity ordered by no more than 1%.
+2. Packing: each piece on its own, the item and quantity on the outer carton.
+
+Signatures:
+Buyer: SYNTHETIC Trading Co., Ltd.
+Supplier: SYNTHETIC Lighting Factory
+
+Please sign and return within three working days. Synthetic data, no actual trade.

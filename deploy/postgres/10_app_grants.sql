@@ -386,6 +386,8 @@ GRANT EXECUTE ON FUNCTION brant_pur.guard_supplier_delivery_v2(text, text, bigin
 -- PUR PurchaseCommitmentGuard v1 (S8-02, R99): ICO's transactions execute it; it holds the commitment root FOR SHARE as
 -- the schema owner.
 GRANT EXECUTE ON FUNCTION brant_pur.guard_commitment_v1(text) TO brant_app;
+-- PUR purchase order documents (S8 round 2): only inserted, for the revision in force (trigger).
+GRANT SELECT, INSERT ON brant_pur.purchase_commitment_document TO brant_app;
 
 -- QLT: an inspection is inserted recorded and changes only by its disposition and its supersession,
 -- once each (trigger); disposition items are written with the disposition and never change; a

@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 
+	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	clmapi "go.idp.xyz/idp-brant/internal/contexts/clm/api"
 	stkapi "go.idp.xyz/idp-brant/internal/contexts/stk/api"
 	"go.idp.xyz/idp-brant/internal/contexts/stl/api"
@@ -44,6 +45,15 @@ func (s Service) readRemedy(ctx context.Context, claimID, remedyID, wantKind str
 		return remedyCite{}, kernel.Reject(kernel.CodeInvalidState, "/args/remedy_id", "The remedy is not an approved "+wantKind)
 	}
 	return remedyCite{set: true, req: req}, nil
+}
+
+// remedyOf is the claim's remedy that settlement id of kind settles (STL's own row), nil when it settles none.
+func remedyOf(ctx context.Context, exec bentopg.Executor, kind, id string) (*api.ClaimRemedyRef, error) {
+	claimID, remedyID, err := postgres.RemedyOf(ctx, exec, scope(ctx), kind, id)
+	if err != nil || claimID == "" {
+		return nil, err
+	}
+	return &api.ClaimRemedyRef{ClaimID: claimID, RemedyID: remedyID}, nil
 }
 
 // matchRemedy checks the approved remedy against the order, the customer and the amount being settled.

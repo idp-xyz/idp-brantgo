@@ -140,6 +140,9 @@ const (
 	// KindBankStatementLayout is how the table a bank exports of an account is read (对账单版式, WBS S8-03;
 	// bank_statement_layout.go). STL's bank_statement.import reads it.
 	KindBankStatementLayout = "bank_statement_layout"
+	// KindPurchaseOrderDocumentTemplate is the layout of the purchase order a supplier is sent (采购订单单证模板, S8
+	// round 2; purchase_order_document_template.go). PUR's purchase.commitment.document.generate reads it.
+	KindPurchaseOrderDocumentTemplate = "purchase_order_document_template"
 )
 
 // Closed values of configuration data.
@@ -266,7 +269,7 @@ var (
 		KindPaymentTerms, KindTaxProfile, KindTaxApplication, KindFeeCategory, KindPricingPolicy, KindBankAccount,
 		KindNumberSequence, KindDocumentTemplate, KindQuoteDocumentTemplate, KindScreeningRegulation, KindCreditPolicy, KindLegalTerms,
 		KindOrderDocumentTemplate, KindShipmentDocumentTemplate, KindExportTaxPolicy, KindSalesPrice, KindContainerSpec,
-		KindGLPostingProfile, KindBankStatementLayout}
+		KindGLPostingProfile, KindBankStatementLayout, KindPurchaseOrderDocumentTemplate}
 	implemented = slices.Clone(kinds)
 	purposes    = []string{PurposeCostEstimate, PurposeQuotation, PurposeCredit, PurposeSettlement, PurposeGLBooking,
 		PurposeGroupConsolidation}

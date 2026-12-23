@@ -55,6 +55,10 @@ const (
 	// the line's room, a revision below the verified deliveries, a decider who prepared the change or
 	// requested the commitment, a proposed revision that no longer recomputes equal.
 	CodePurchaseCommitmentChangeStale = "PURCHASE_COMMITMENT_CHANGE_STALE" // 409: the commitment revision the change is bound to moved
+
+	// Purchase order documents (S8 round 2).
+	CodeBusinessKeyConflict      = "BUSINESS_KEY_CONFLICT"      // 409: the revision has its document in that language
+	CodeDocumentIntegrityFailure = "DOCUMENT_INTEGRITY_FAILURE" // the stored bytes are not the bound ones
 )
 
 var codes = map[string]kernel.Category{
@@ -93,6 +97,8 @@ var codes = map[string]kernel.Category{
 	CodeSupplierDeliveryExceeded:        kernel.CategoryConflict,
 	CodeSupplierDeliveryUnverified:      kernel.CategoryConflict,
 	CodePurchaseCommitmentChangeStale:   kernel.CategoryConflict,
+	CodeBusinessKeyConflict:             kernel.CategoryConflict,
+	CodeDocumentIntegrityFailure:        kernel.CategoryInvalid,
 }
 
 // Category returns the category of a code PUR declares.

@@ -57,7 +57,8 @@ func TestTheCatalogueIsTheRegisterAndTheDesignsTable(t *testing.T) {
 }
 
 // Which documents take a number today, as the code of TRD, PUR, FUL, INQ, SUP, MFG, QLT, CNX, STK and CLM has it: the
-// quote at its formalization, the purchase order at its issue, the commercial invoice and the packing
+// quote at its formalization, the purchase order at its issue or when its paper is generated (one number,
+// whichever comes first; S8 round 2), the commercial invoice and the packing
 // list when the shipment documents are prepared, the proforma invoice when it is generated; from the
 // first batch of S7-12, the customer inquiry when its scope is confirmed, the sales order when it is
 // activated or its sales contract generated (one number, whichever comes first) and the contract
@@ -71,7 +72,7 @@ func TestTheCatalogueIsTheRegisterAndTheDesignsTable(t *testing.T) {
 func TestWhatIsNumberedToday(t *testing.T) {
 	want := map[string][]string{
 		DocumentTypeQuote:               {"quote.activate", "quote.replace"},
-		DocumentTypePurchaseOrder:       {"purchase.commitment.issue"},
+		DocumentTypePurchaseOrder:       {"purchase.commitment.issue", "purchase.commitment.document.generate"},
 		DocumentTypeInvoice:             {"shipment_document.prepare"},
 		DocumentTypePackingList:         {"shipment_document.prepare"},
 		DocumentTypeProformaInvoice:     {"order.document.generate"},

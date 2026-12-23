@@ -359,6 +359,7 @@ type Commands interface {
 	ChangeCommands
 	ReviewCommands
 	DispositionCommands
+	DocumentCommands
 }
 
 // Queries is PUR's audited read side.
@@ -378,6 +379,7 @@ type Queries interface {
 	DeliveryQueries
 	ChangeQueries
 	ReviewQueries
+	DocumentQueries
 }
 
 // Auditor records a request an inbound adapter refused before it became a command.

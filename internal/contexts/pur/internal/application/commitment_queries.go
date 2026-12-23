@@ -122,20 +122,33 @@ func (s Service) GetCommitment(ctx context.Context, id string) (api.CommitmentVi
 	if !kernel.ValidIdentifier(id) {
 		return api.CommitmentView{}, s.refuseRead(ctx, api.CommandGetCommitment, "/id")
 	}
+	var v api.CommitmentView
+	err := s.readCommitment(ctx, api.CommandGetCommitment, id, func(ctx context.Context, exec bentopg.Executor, c *commitment.Commitment) error {
+		v = commitmentView(c, s.Clock.Now())
+		if err := withDocuments(ctx, exec, c, &v); err != nil {
+			return err
+		}
+		return withLines(ctx, exec, c, &v)
+	})
+	return v, err
+}
+
+// readCommitment reads commitment id for fn, audited as command (pur.read): NOT_FOUND for one the caller does not see;
+// REFERENCE_INVALID when the caller no longer reads its order (TRD's lookup, before PUR's read transaction).
+func (s Service) readCommitment(ctx context.Context, command, id string, fn func(ctx context.Context, exec bentopg.Executor, c *commitment.Commitment) error) error {
 	l, err := s.loadCommitment(ctx, id)
 	if err != nil {
-		return api.CommitmentView{}, err
+		return err
 	}
 	readable := false
 	if l.c != nil {
 		orders, err := s.Upstream.Orders.ResolveOrders(ctx, []string{l.c.OrderID})
 		if err != nil {
-			return api.CommitmentView{}, err
+			return err
 		}
 		_, readable = orders[l.c.OrderID]
 	}
-	var v api.CommitmentView
-	err = s.Ledger.Read(ctx, api.CommandGetCommitment, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
+	return s.Ledger.Read(ctx, command, id, func(ctx context.Context, exec bentopg.Executor, d authorization.Decision) error {
 		c, err := postgres.LoadCommitment(ctx, exec, scope(ctx), id, postgres.NoLock)
 		if err != nil {
 			return err
@@ -146,10 +159,8 @@ func (s Service) GetCommitment(ctx context.Context, id string) (api.CommitmentVi
 		if !readable || l.c == nil || l.c.OrderID != c.OrderID {
 			return kernel.Reject(kernel.CodeReferenceInvalid, "/id", "The caller no longer reads the commitment's order")
 		}
-		v = commitmentView(c, s.Clock.Now())
-		return withLines(ctx, exec, c, &v)
+		return fn(ctx, exec, c)
 	})
-	return v, err
 }
 
 // GetOrderCommitments returns the commitments the caller sees of an order the caller sees (TRD's
@@ -185,6 +196,9 @@ func (s Service) GetOrderCommitments(ctx context.Context, orderID string) ([]api
 			}
 			if c != nil {
 				v := commitmentView(c, now)
+				if err = withDocuments(ctx, exec, c, &v); err != nil {
+					return err
+				}
 				if err = withLines(ctx, exec, c, &v); err != nil {
 					return err
 				}
