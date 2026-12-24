@@ -59,16 +59,21 @@ const (
 )
 
 // Cost components of a charge (S5R-D24; STL-INV-010): which part of the carriage and the export the charge pays for.
+// ComponentSuppliedMaterial (NB-07) is what the company buys to supply to the factory itself: it takes the place of
+// what the costing expected of it in the order result.
 const (
 	ComponentPreCarriage     = "pre_carriage"
 	ComponentExportClearance = "export_clearance"
 	ComponentMainCarriage    = "main_carriage"
 	ComponentInsurance       = "insurance"
 	ComponentOther           = "other"
+
+	ComponentSuppliedMaterial = "supplied_material"
 )
 
 // Components are the cost components in their order.
-var Components = []string{ComponentPreCarriage, ComponentExportClearance, ComponentMainCarriage, ComponentInsurance, ComponentOther}
+var Components = []string{ComponentPreCarriage, ComponentExportClearance, ComponentMainCarriage, ComponentInsurance, ComponentSuppliedMaterial,
+	ComponentOther}
 
 // buyerCarries are the Incoterms under which the buyer contracts and pays the main carriage: EXW and the F group (ICC
 // Incoterms 2020: FCA, FAS, FOB; S5R-D24 "FCA、FOB（以及 EXW）下，主运费由买方承担"; the register's "F 组术语" covers FAS).
@@ -288,7 +293,8 @@ func Record(in RecordInput) (*Charge, error) {
 	case len(in.Beneficiaries) == 0:
 		return nil, invalid("/args/beneficiaries", "A charge benefits an order or a shipment")
 	case !slices.Contains(Components, in.CostComponent):
-		return nil, invalid("/args/cost_component", "A charge's cost component is pre_carriage, export_clearance, main_carriage, insurance or other")
+		return nil, invalid("/args/cost_component", "A charge's cost component is pre_carriage, export_clearance, main_carriage, insurance, "+
+			"supplied_material or other")
 	}
 	seen := map[string]bool{}
 	for i, b := range in.Beneficiaries {

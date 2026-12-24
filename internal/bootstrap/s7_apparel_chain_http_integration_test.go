@@ -810,18 +810,41 @@ func (a *apparelChain) shipment() {
 
 // materialCharge is the cut_make_trim half of the order result: the mill's bill for the fabric and
 // the labels the company supplied to supplier.A, 222.60 USD, is a direct charge of order.1, recorded
-// by the credit officer, confirmed by treasury on the bill and allocated to the order.
+// by the credit officer, confirmed by treasury on the bill and allocated to the order. Before it, the
+// result expects the cost by the costing and does not close.
 func (a *apparelChain) materialCharge() {
 	if !a.cmt() {
 		return
 	}
 	a.step(26, "STL material charge (cut_make_trim)")
+	// Nobody recorded the materials yet: the forecast and the executing result expect what the costing did, the
+	// confirmed result says that their bill is missing, and that keeps the result open (NB-07).
+	const missing = "company-supplied material, expected 222.60 USD by the costing, has no confirmed charge of cost component supplied_material"
+	res := a.get(brcTreasury, "/api/brant/v1/stl/orders/order.1/result")
+	material := brcMap(brcDig(res, "live", "supplied_material"))
+	unmet := func(res map[string]any) bool {
+		for _, c := range brcList(res["conditions"]) {
+			if brcDig(c, "dimension") == stlapi.DimensionDirectCharges {
+				return slices.Contains(brcList(brcDig(c, "items")), any(missing))
+			}
+		}
+		return false
+	}
+	for _, view := range []string{"forecast", "executing"} {
+		if got := brcDig(res, "live", view, "result_minor"); got != a.fig.profit {
+			a.t.Fatalf("%s before the mill's bill: %v, want %s", view, got, a.fig.profit)
+		}
+	}
+	if material["expected_minor"] != "22260" || material["recorded_minor"] != "0" || material["outstanding_minor"] != "22260" || !unmet(res) ||
+		!slices.Contains(brcList(brcDig(res, "live", "confirmed", "gaps")), any(missing)) {
+		a.t.Fatalf("the materials before their bill: %v, conditions %v", material, res["conditions"])
+	}
 	category := a.config("fee_category", "materials", map[string]any{"name": "面辅料", "category": "goods", "side": polapi.FeeSidePurchaseCost,
 		"inclusion": polapi.InclusionSeparate, "allocation_basis": polapi.AllocationQuantity, "policy_basis": "synthetic"})
 	a.cmd(brcCreditOfficer, "stl", stlapi.Contract, stlapi.CommandRecordCharge, map[string]any{"charge_id": "materials.st01", "expected_version": 0,
 		"status": "estimated", "source": map[string]any{"kind": stlapi.ChargeSourceSupplierBill, "party_id": "mill.1", "reference": "MILL-INV-001"},
 		"beneficiaries": []any{map[string]any{"kind": "order", "order_id": "order.1"}}, "fee_category": category, "currency": a.usd,
-		"conversion": map[string]any{"kind": "same_currency"}, "cost_component": stlapi.ComponentOther, "amount": "222.60", "occurred_on": today(),
+		"conversion": map[string]any{"kind": "same_currency"}, "cost_component": stlapi.ComponentSuppliedMaterial, "amount": "222.60", "occurred_on": today(),
 		"analysis_on": today(), "basis": "mill.1 面辅料账单：棉针织布 140.4 M × 1.50 = 210.60，主唛 120 PCS × 0.10 = 12.00（来料加工，本司供料）"})
 	a.source(brcTreasury, "mill.bill", "合成面辅料账单：mill.1，棉针织布 140.4 M 与主唛 120 PCS，合计 222.60 USD，order.1。")
 	a.cmd(brcTreasury, "stl", stlapi.Contract, stlapi.CommandConfirmCharge, map[string]any{"charge_id": "materials.st01", "expected_version": 1,
@@ -833,7 +856,12 @@ func (a *apparelChain) materialCharge() {
 	if v["status"] != "confirmed" || v["amount_minor"] != "22260" {
 		a.t.Fatalf("material charge %v", v)
 	}
-	a.fact("amount_minor", v["amount_minor"], "cost_component", stlapi.ComponentOther)
+	res = a.get(brcTreasury, "/api/brant/v1/stl/orders/order.1/result")
+	material = brcMap(brcDig(res, "live", "supplied_material"))
+	if material["confirmed_minor"] != "22260" || material["outstanding_minor"] != "0" || brcDig(res, "live", "executing", "result_minor") != a.fig.profit || unmet(res) {
+		a.t.Fatalf("the materials with their bill: %v, conditions %v", material, res["conditions"])
+	}
+	a.fact("amount_minor", v["amount_minor"], "cost_component", stlapi.ComponentSuppliedMaterial, "expected_minor", material["expected_minor"])
 	a.record.Amounts["material_charge"] = brcMajor(a.t, "22260") + " USD"
 }
 

@@ -113,16 +113,27 @@ func TestS5RD33LineCostsAreTheSealedCosting(t *testing.T) {
 	}
 	r := &orderrev.Revision{Lines: []orderrev.Line{line("L1", "R1", "sku.1", "60"), line("L2", "R2", "sku.2", "45"), line("L3", "", "sku.3", "5")}}
 	got := s.LineCosts(r, "USD", costed)
-	if len(got) != 2 || got["L1"] != "33000" || got["L2"] != "24750" {
+	if len(got) != 2 || got["L1"] != (LineCost{CostMinor: "33000"}) || got["L2"] != (LineCost{CostMinor: "24750"}) {
 		t.Fatalf("costs %v", got)
 	}
 	r.Lines[1].NormalizedQuantity = "7"
-	if got := s.LineCosts(r, "USD", costed); got["L2"] != "3850" {
+	if got := s.LineCosts(r, "USD", costed); got["L2"].CostMinor != "3850" {
 		t.Fatalf("7 of 60: %v", got)
 	}
 	r.Lines[1].NormalizedQuantity = "0.001"
-	if got := s.LineCosts(r, "USD", costed); got["L2"] != "1" {
+	if got := s.LineCosts(r, "USD", costed); got["L2"].CostMinor != "1" {
 		t.Fatalf("0.55 rounds HALF_UP to 1: %v", got)
+	}
+	// NB-07: what the company supplies of a line follows its quantity as the cost does: 111.30 × 45 ÷ 60 = 83.475.
+	r.Lines[1].NormalizedQuantity = "45"
+	supplied := []CostedLine{costed[0], costed[1]}
+	supplied[1].SuppliedMinor = "11130"
+	if got := s.LineCosts(r, "USD", supplied); got["L1"] != (LineCost{CostMinor: "33000"}) || got["L2"] != (LineCost{"24750", "8348"}) {
+		t.Fatalf("supplied by the company: %v", got)
+	}
+	r.Lines[0].Sku.SpecRevision, supplied[1].SuppliedMinor = 1, "x"
+	if got := s.LineCosts(r, "USD", supplied); len(got) != 1 {
+		t.Fatalf("an unreadable supplied part: %v", got)
 	}
 	r.Lines[1].Sku.SpecRevision = 2
 	if got := s.LineCosts(r, "USD", costed); len(got) != 1 {

@@ -87,12 +87,21 @@ func (o *Order) Ended() string {
 
 // CostedLine is one line of the cost snapshot the source revision adopted, as CST gives it
 // (CostSnapshotRef v1, Context Map R11): its RFQ line (the costing context's line), its quantity in
-// the cost unit and its cost in minor units of the snapshot's currency.
+// the cost unit and its cost in minor units of the snapshot's currency. SuppliedMinor is the part of
+// the cost the company supplies to the factory itself (CST SuppliedByLine; "": none).
 type CostedLine struct {
-	RfqLineID   string
-	Quantity    string
-	Unit        string
-	AmountMinor string
+	RfqLineID     string
+	Quantity      string
+	Unit          string
+	AmountMinor   string
+	SuppliedMinor string
+}
+
+// LineCost is the costing cost of an order line and the part of it the company supplies to the factory
+// itself ("": none), in minor units.
+type LineCost struct {
+	CostMinor     string
+	SuppliedMinor string
 }
 
 // LineCosts returns the costing cost of the lines of revision r of the order whose snapshot is s
@@ -103,9 +112,10 @@ type CostedLine struct {
 // quantity ÷ the costed quantity, rounded HALF_UP to the minor unit once. The costing is used only
 // when it is the one the source revision's calculation sealed: in its calculation currency
 // (currency, the snapshot's) with lines adding up to the sealed cost (cost_minor); otherwise, and for
-// a line no costing priced (added by an amendment, another SKU specification), there is none.
-func (s Snapshot) LineCosts(r *orderrev.Revision, currency string, costed []CostedLine) map[string]string {
-	out := map[string]string{}
+// a line no costing priced (added by an amendment, another SKU specification), there is none. What the
+// company supplies of the line follows its quantity by the same rule.
+func (s Snapshot) LineCosts(r *orderrev.Revision, currency string, costed []CostedLine) map[string]LineCost {
+	out := map[string]LineCost{}
 	c := s.Commercial.Calculation
 	if c == nil || r == nil || currency == "" || currency != c.CostScope.Currency {
 		return out
@@ -136,21 +146,32 @@ func (s Snapshot) LineCosts(r *orderrev.Revision, currency string, costed []Cost
 		}
 		costedQ, err1 := kernel.ParseDecimal(cl.Quantity, wideQuantity)
 		q, err2 := kernel.ParseDecimal(l.NormalizedQuantity, wideQuantity)
-		amount, err3 := kernel.ParseDecimal(cl.AmountMinor, wideQuantity)
-		if err1 != nil || err2 != nil || err3 != nil || costedQ.Sign() <= 0 {
+		if err1 != nil || err2 != nil || costedQ.Sign() <= 0 {
 			continue
 		}
-		if q.Equal(costedQ) {
-			out[l.LineID] = cl.AmountMinor
-			continue
+		cost, ok1 := forQuantity(cl.AmountMinor, q, costedQ)
+		supplied, ok2 := forQuantity(cl.SuppliedMinor, q, costedQ)
+		if ok1 && ok2 {
+			out[l.LineID] = LineCost{CostMinor: cost, SuppliedMinor: supplied}
 		}
-		share, err := amount.Mul(q).Quo(costedQ)
-		if err != nil {
-			continue
-		}
-		out[l.LineID] = share.ScaledHalfUp(0).String()
 	}
 	return out
+}
+
+// forQuantity is minor, the amount of quantity costed, for quantity q: HALF_UP once; "" for "".
+func forQuantity(minor string, q, costed kernel.Decimal) (string, bool) {
+	if minor == "" || q.Equal(costed) {
+		return minor, true
+	}
+	amount, err := kernel.ParseDecimal(minor, wideQuantity)
+	if err != nil {
+		return "", false
+	}
+	share, err := amount.Mul(q).Quo(costed)
+	if err != nil {
+		return "", false
+	}
+	return share.ScaledHalfUp(0).String(), true
 }
 
 // wideQuantity reads the stored decimals of a costing (normalized quantities have up to 18

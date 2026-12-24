@@ -126872,6 +126872,7 @@
                 "export_clearance",
                 "main_carriage",
                 "insurance",
+                "supplied_material",
                 "other"
               ],
               "minLength": 1,
@@ -127041,6 +127042,7 @@
                               "export_clearance",
                               "main_carriage",
                               "insurance",
+                              "supplied_material",
                               "other"
                             ],
                             "minLength": 1,
@@ -127530,6 +127532,7 @@
                         "export_clearance",
                         "main_carriage",
                         "insurance",
+                        "supplied_material",
                         "other"
                       ],
                       "minLength": 1,
@@ -164346,6 +164349,35 @@
                         },
                         "sunk_cost": {
                           "type": "boolean"
+                        },
+                        "supplied_material": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "confirmed_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "expected_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "outstanding_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "recorded_minor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "unpriced_lines": {
+                              "items": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "type": "object"
                         }
                       },
                       "type": "object"
@@ -165065,6 +165097,35 @@
                               },
                               "sunk_cost": {
                                 "type": "boolean"
+                              },
+                              "supplied_material": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "confirmed_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "expected_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "outstanding_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "recorded_minor": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "unpriced_lines": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "type": "object"
                               }
                             },
                             "type": "object"
@@ -208428,6 +208489,14 @@
                       },
                       "type": "object"
                     },
+                    "document_profile": {
+                      "enum": [
+                        "generic",
+                        "apparel"
+                      ],
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "document_refs": {
                       "items": {
                         "additionalProperties": false,
@@ -208548,6 +208617,10 @@
                               }
                             },
                             "type": "object"
+                          },
+                          "supplied_minor": {
+                            "minLength": 1,
+                            "type": "string"
                           },
                           "tax_minor": {
                             "minLength": 1,

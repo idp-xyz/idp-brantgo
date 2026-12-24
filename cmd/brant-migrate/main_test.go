@@ -144,6 +144,7 @@ func TestRepositoryManifestLoads(t *testing.T) {
 		"brant:000017_stl_read_lists", "brant:000018_stl_credit_insurance", "brant:000019_stl_fx_forwards",
 		"brant:000020_stl_letters_of_credit", "brant:000021_stl_credit_insurance_guard_v2",
 		"brant:000022_stl_opening_document_of_a_party", "brant:000023_stl_bank_statements", "brant:000024_stl_what_settles_a_claim",
+		"brant:000025_stl_supplied_material",
 		"brant:000001_cnx_trade_compliance", "brant:000002_cnx_export_licences", "brant:000003_cnx_invoices_tax_refunds",
 		"brant:000004_cnx_declarations_bundles", "brant:000005_cnx_certificates", "brant:000006_cnx_opening_refund_material",
 		"brant:000007_cnx_refund_methods", "brant:000008_cnx_s5r_compliance_licences", "brant:000009_cnx_s5r_customs_tax",

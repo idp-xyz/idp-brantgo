@@ -75,6 +75,8 @@ const (
 // An opening order (opening.go) has Origin OriginOpening and OldNumber, the number of the order it is the
 // remainder of; it has no quote, no acceptance, no line cost and, unless a person stated one, no analysis
 // rate: AnalysisFX is then the zero value, which is no rate and not a rate of 1.
+//
+// DocumentProfile is the order's document profile (generic or apparel), "" when Code is not.
 type OrderSnapshotFact struct {
 	Binding          OrderBinding
 	Status           string `enum:"draft,active,cancelled,closed_unfulfilled,closed"` // OrderDraft, OrderActive, OrderCancelled, OrderClosedUnfulfilled or OrderClosed (SM-TRD-ORDER)
@@ -99,6 +101,8 @@ type OrderSnapshotFact struct {
 	AnalysisFX   AnalysisFX         `json:",omitzero"`
 	Proposed     []ProposedRevision // what the open amendments of an active order propose; none for a draft or an ended order
 	Code         string
+
+	DocumentProfile string `enum:"generic,apparel"`
 }
 
 // ProposedRevision is the revision an amendment of an active order proposes (S5 decision D-9: STL

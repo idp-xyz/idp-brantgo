@@ -228,7 +228,7 @@ func (s Service) stateRevisions(ctx context.Context, facts map[api.OrderRevision
 	for k, c := range costs {
 		f := facts[k]
 		for i, l := range f.Lines {
-			f.Lines[i].CostMinor = c[l.LineID]
+			f.Lines[i].CostMinor, f.Lines[i].SuppliedMinor = c[l.LineID].CostMinor, c[l.LineID].SuppliedMinor
 		}
 		facts[k] = f
 	}
@@ -257,8 +257,8 @@ func (s Service) countriesOf(ctx context.Context, addresses []ptyapi.AddressRole
 // line ID: the cost snapshots their source revisions adopted are asked of CST once, after TRD's read
 // transaction (CostSnapshotRef v1 at its result hash, R11; frozen, never changed). A snapshot CST
 // does not show the caller gives no line a cost, and an opening order adopted none.
-func lineCosts[K comparable](ctx context.Context, s Service, read map[K]revisionRead) (map[K]map[string]string, error) {
-	out := map[K]map[string]string{}
+func lineCosts[K comparable](ctx context.Context, s Service, read map[K]revisionRead) (map[K]map[string]order.LineCost, error) {
+	out := map[K]map[string]order.LineCost{}
 	if len(read) == 0 || s.Upstream.Snapshots == nil {
 		return out, nil
 	}
@@ -288,12 +288,14 @@ func lineCosts[K comparable](ctx context.Context, s Service, read map[K]revision
 	for k, x := range read {
 		rs, ok := got[snapshotOf(x)]
 		if !ok {
-			out[k] = map[string]string{}
+			out[k] = map[string]order.LineCost{}
 			continue
 		}
+		supplied := rs.SuppliedByLine()
 		costed := make([]order.CostedLine, 0, len(rs.Lines))
 		for _, l := range rs.Lines {
-			costed = append(costed, order.CostedLine{RfqLineID: l.LineID, Quantity: l.Quantity, Unit: l.Unit, AmountMinor: l.AmountMinor})
+			costed = append(costed, order.CostedLine{RfqLineID: l.LineID, Quantity: l.Quantity, Unit: l.Unit, AmountMinor: l.AmountMinor,
+				SuppliedMinor: supplied[l.LineID]})
 		}
 		out[k] = x.snap.LineCosts(x.r, rs.Currency, costed)
 	}

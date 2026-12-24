@@ -3,6 +3,7 @@ package orders
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -49,4 +50,28 @@ func TestReadableOrderSetIsTRDs(t *testing.T) {
 		t.Errorf("lookups without the set: %+v %v", got, err)
 	}
 	var _ application.OrderSightSet = TRD{}
+}
+
+// NB-07: the port carries what the costing says the company supplies to the factory itself, line by line, and names
+// the lines that have no costing cost where that leaves the question open.
+func TestWhatTheCompanySuppliesIsTheCostingsPerLine(t *testing.T) {
+	line := func(id, cost, supplied string) trdapi.OrderLine {
+		return trdapi.OrderLine{LineID: id, CostMinor: cost, SuppliedMinor: supplied}
+	}
+	for name, c := range map[string]struct {
+		fact trdapi.OrderSnapshotFact
+		want *application.OrderSupplied
+	}{
+		"a generic order":           {trdapi.OrderSnapshotFact{DocumentProfile: "generic", Lines: []trdapi.OrderLine{line("L1", "500", "")}}, nil},
+		"a generic one not costed":  {trdapi.OrderSnapshotFact{DocumentProfile: "generic", Lines: []trdapi.OrderLine{line("L1", "", "")}}, nil},
+		"a full package":            {trdapi.OrderSnapshotFact{DocumentProfile: "apparel", Lines: []trdapi.OrderLine{line("L1", "500", ""), line("L2", "", "")}}, nil},
+		"an opening apparel order":  {trdapi.OrderSnapshotFact{DocumentProfile: "apparel", Origin: trdapi.OriginOpening, Lines: []trdapi.OrderLine{line("L1", "", "")}}, nil},
+		"a costing not shown":       {trdapi.OrderSnapshotFact{DocumentProfile: "apparel", Lines: []trdapi.OrderLine{line("L1", "", "")}}, &application.OrderSupplied{Unpriced: []string{"L1"}}},
+		"cut, make and trim":        {trdapi.OrderSnapshotFact{DocumentProfile: "apparel", Lines: []trdapi.OrderLine{line("L1", "500", "200"), line("L2", "300", "120")}}, &application.OrderSupplied{LinesMinor: []string{"200", "120"}}},
+		"with a line added by hand": {trdapi.OrderSnapshotFact{DocumentProfile: "apparel", Lines: []trdapi.OrderLine{line("L1", "500", "200"), line("L2", "", "")}}, &application.OrderSupplied{LinesMinor: []string{"200"}, Unpriced: []string{"L2"}}},
+	} {
+		if got := orderOf(c.fact).Supplied; !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %+v, want %+v", name, got, c.want)
+		}
+	}
 }

@@ -109,3 +109,29 @@ func TestAdoptabilityVerdict(t *testing.T) {
 		t.Fatal("adoptability")
 	}
 }
+
+// NB-07: what the company supplies of a line is what the components estimated from a cost BOM allocate to it, of every
+// style; a purchase and a freight are not.
+func TestWhatTheCompanySuppliesOfALine(t *testing.T) {
+	c := func(kind string, amounts ...string) CostComponent {
+		out := CostComponent{Kind: kind}
+		for i, a := range amounts {
+			if a != "" {
+				out.Allocations = append(out.Allocations, LineAllocation{LineID: []string{"L1", "L2", "L3"}[i], AmountMinor: a})
+			}
+		}
+		return out
+	}
+	s := ResolvedSnapshot{Components: []CostComponent{c(ComponentPurchase, "100", "200", "300"), c(ComponentCharge, "7", "8", "9"),
+		c(ComponentMaterial, "40", "50"), c(ComponentSurcharge, "", "5"), c(ComponentOneOffFee, "3")}}
+	if got := s.SuppliedByLine(); len(got) != 2 || got["L1"] != "43" || got["L2"] != "55" {
+		t.Fatalf("supplied %v", got)
+	}
+	if got := (ResolvedSnapshot{Components: s.Components[:2]}).SuppliedByLine(); len(got) != 0 {
+		t.Fatalf("a full package: %v", got)
+	}
+	s.Components = append(s.Components, c(ComponentMaterial, "x"))
+	if got := s.SuppliedByLine(); len(got) != 0 {
+		t.Fatalf("an unreadable amount: %v", got)
+	}
+}
