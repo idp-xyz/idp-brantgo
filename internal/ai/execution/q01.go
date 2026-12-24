@@ -1,6 +1,7 @@
 package execution
 
 import (
+	"fmt"
 	"strconv"
 
 	"go.idp.xyz/idp-brant/internal/ai/capability"
@@ -118,6 +119,24 @@ func Q01DefaultBudget() executionevidence.BudgetSpec {
 func ScriptedProfile(modelName string) executionevidence.ModelProfile {
 	return executionevidence.ModelProfile{ProfileID: "scripted.v1", Provider: "scripted", Model: modelName, MaxOutputTokens: 4096,
 		Currency: "USD", MinorUnits: 2, InputPerMTok: "0", OutputPerMTok: "0", ReservePerCall: "0"}
+}
+
+// ProfileOpenAIGPT55 is the profile ID of GPT55Profile.
+const ProfileOpenAIGPT55 = "openai.gpt-5.5.v1"
+
+// GPT55Profile is the model profile of gpt-5.5 on OpenAI's own service, with its list price of
+// 2026-12-23: USD 5.00 per million input tokens and USD 30.00 per million output tokens. The provider
+// charges input it has cached USD 0.50; the ledger does not tell cached input apart and counts all of it
+// at the full price, so the recorded cost is never below the bill. A call reserves USD 0.25: 25,000 input
+// tokens and a full answer. The price is this model's alone: another model, gpt-5.5-pro among them, is refused.
+func GPT55Profile(modelName string) (executionevidence.ModelProfile, error) {
+	switch modelName {
+	case "gpt-5.5", "gpt-5.5-2026-04-23":
+	default:
+		return executionevidence.ModelProfile{}, fmt.Errorf("execution: profile %s is the price of gpt-5.5, not of %q", ProfileOpenAIGPT55, modelName)
+	}
+	return executionevidence.ModelProfile{ProfileID: ProfileOpenAIGPT55, Provider: "openai", Model: modelName, MaxOutputTokens: 4096,
+		Currency: "USD", MinorUnits: 2, InputPerMTok: "5.00", OutputPerMTok: "30.00", ReservePerCall: "0.25"}, nil
 }
 
 // StrataProfile is the model profile of the local OpenAI-compatible service (decision E-4: cost 0).

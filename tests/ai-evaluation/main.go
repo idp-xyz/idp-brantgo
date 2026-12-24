@@ -103,14 +103,15 @@ const (
 // liveConfig is the model service of the live suite (decisions E-3/E-5: an OpenAI-compatible service,
 // its key only in the environment).
 type liveConfig struct {
-	baseURL, model, keyEnv string
-	timeout                time.Duration
+	baseURL, model, profile, keyEnv string
+	timeout                         time.Duration
 }
 
 // workerArgs are brant-worker's model flags for the live suite; the key is read by the worker from
 // the environment variable keyEnv names, which it inherits.
 func (l liveConfig) workerArgs() []string {
-	return []string{"-model", "openaicompat", "-model-base-url", l.baseURL, "-model-name", l.model, "-model-key-env", l.keyEnv,
+	return []string{"-model", "openaicompat", "-model-base-url", l.baseURL, "-model-name", l.model, "-model-profile", l.profile,
+		"-model-key-env", l.keyEnv,
 		"-model-timeout", l.timeout.String()}
 }
 
@@ -150,6 +151,7 @@ func parseFlags(args []string) (config, error) {
 	fs.StringVar(&cfg.archive, "archive", "docs", "the master archive (role templates are read from it)")
 	fs.StringVar(&cfg.live.baseURL, "model-base-url", "http://127.0.0.1:8080", "live suite: base URL of the OpenAI-compatible model service")
 	fs.StringVar(&cfg.live.model, "model-name", "qwen3.8-flash-next-iq3_xxs", "live suite: model name")
+	fs.StringVar(&cfg.live.profile, "model-profile", "", "live suite: price list and dialect of the service, as brant-worker -model-profile takes it")
 	fs.StringVar(&cfg.live.keyEnv, "model-key-env", "IDP_BRANT_MODEL_API_KEY", "live suite: environment variable holding the service's key")
 	fs.DurationVar(&cfg.live.timeout, "model-timeout", 2*time.Minute, "live suite: timeout of one model call")
 	if err := fs.Parse(args); err != nil {

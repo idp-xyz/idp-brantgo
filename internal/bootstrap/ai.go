@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 	"time"
 
@@ -164,9 +165,15 @@ func (p *Platform) ProvisionAgentRunnerFor(ctx context.Context, tenant, company 
 // "openaicompat" calls an OpenAI-compatible service at BaseURL (decision E-4: the local service at
 // http://127.0.0.1:8080) with the optional bearer APIKey, which the caller reads from the
 // environment and which is never logged.
+//
+// Profile chooses what a call costs and which dialect the service speaks: "" (or "strata.local.v1") is a
+// service that costs nothing; "openai.gpt-5.5.v1" is gpt-5.5 on OpenAI's own service at its list price
+// (execution.GPT55Profile). A service that charges is never named by the free profile: its calls would be
+// recorded at cost 0 and no budget would hold them.
 type ModelConfig struct {
 	Kind    string
 	Name    string
+	Profile string
 	Script  []byte
 	BaseURL string
 	APIKey  string
@@ -179,10 +186,13 @@ const (
 	ModelOpenAICompat = "openaicompat"
 )
 
-// NewModel returns the model port of cfg and its profile (cost 0 for both kinds).
+// NewModel returns the model port of cfg and its profile (cost 0 unless cfg.Profile names a price list).
 func NewModel(cfg ModelConfig) (model.Port, executionevidence.ModelProfile, error) {
 	switch cfg.Kind {
 	case ModelScripted, "":
+		if cfg.Profile != "" {
+			return nil, executionevidence.ModelProfile{}, errors.New("bootstrap: the scripted model has no other profile than its own")
+		}
 		if cfg.Name == "" {
 			cfg.Name = "scripted-q01-v1"
 		}
@@ -195,13 +205,37 @@ func NewModel(cfg ModelConfig) (model.Port, executionevidence.ModelProfile, erro
 		if cfg.Name == "" {
 			cfg.Name = "qwen3.8-flash-next-iq3_xxs"
 		}
-		c, err := openaicompat.New(openaicompat.Config{BaseURL: cfg.BaseURL, Model: cfg.Name, APIKey: cfg.APIKey, Timeout: cfg.Timeout})
+		profile := execution.StrataProfile(cfg.Name)
+		switch cfg.Profile {
+		case "", profile.ProfileID:
+			if host := hostOf(cfg.BaseURL); host == "openai.com" || strings.HasSuffix(host, ".openai.com") {
+				return nil, executionevidence.ModelProfile{}, fmt.Errorf("bootstrap: %s charges for its calls: name the price list, such as %s", host, execution.ProfileOpenAIGPT55)
+			}
+		case execution.ProfileOpenAIGPT55:
+			var err error
+			if profile, err = execution.GPT55Profile(cfg.Name); err != nil {
+				return nil, executionevidence.ModelProfile{}, err
+			}
+		default:
+			return nil, executionevidence.ModelProfile{}, fmt.Errorf("bootstrap: model profile %q is not strata.local.v1 or %s", cfg.Profile, execution.ProfileOpenAIGPT55)
+		}
+		c, err := openaicompat.New(openaicompat.Config{BaseURL: cfg.BaseURL, Model: cfg.Name, APIKey: cfg.APIKey, Timeout: cfg.Timeout,
+			OpenAI: cfg.Profile == execution.ProfileOpenAIGPT55})
 		if err != nil {
 			return nil, executionevidence.ModelProfile{}, err
 		}
-		return c, execution.StrataProfile(cfg.Name), nil
+		return c, profile, nil
 	}
 	return nil, executionevidence.ModelProfile{}, fmt.Errorf("bootstrap: model kind %q is not scripted or openaicompat", cfg.Kind)
+}
+
+// hostOf returns the host of a base URL in lower case, empty for one that is no URL.
+func hostOf(base string) string {
+	u, err := url.Parse(base)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 }
 
 // ParseScopes reads "tenant/company" pairs separated by commas.
