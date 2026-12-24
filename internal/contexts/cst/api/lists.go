@@ -107,6 +107,8 @@ type ScenarioSummary struct {
 	SourcingMode    string `enum:"full_package,cut_make_trim"`
 	CostBomID       string
 	CostBomRevision int64
+	// FurtherCostBoms is how many further cost BOMs the scenario cites, one for each further style.
+	FurtherCostBoms int
 	SnapshotID      string
 	OwnerActorID    string
 	UpdatedAt       time.Time
@@ -147,12 +149,12 @@ func (q SnapshotListQuery) Validate() error {
 // Currency and TotalMinor (integer minor units as a decimal string) are those of cost_snapshot.get.
 // RfqID and RfqRowVersion are what the frozen costing context revision bound. SourcingMode and the
 // cost BOM revision are what the frozen scenario states: empty and 0 for a generic costing, set
-// for an industry one. The three revisions are always set in this form. Restricted is false.
+// for an industry one. The three revisions and the count are always set in this form. Restricted is false.
 //
 // A snapshot the caller sees and cost_snapshot.get would refuse with PERMISSION_DENIED (the caller
 // does not read an input of the frozen evaluation) is listed with Restricted true and only what
 // identifies it: SnapshotID, ScenarioID, OwnerActorID, FrozenAt and the supersession links. Every
-// other member is empty and the three revisions are nil: the caller may know the snapshot exists,
+// other member is empty and the three revisions and the count are nil: the caller may know the snapshot exists,
 // as the read by ID tells it, and not what it costs or what it was computed from.
 //
 // SupersededBySnapshotID names the snapshot that superseded this one. The entry does not say
@@ -173,6 +175,7 @@ type SnapshotSummary struct {
 	SourcingMode           string `enum:"full_package,cut_make_trim"`
 	CostBomID              string
 	CostBomRevision        *int64
+	FurtherCostBoms        *int // further cost BOMs of a costing of several styles; nil when restricted
 	SupersedesSnapshotID   string
 	SupersededBySnapshotID string
 	FrozenByID             string

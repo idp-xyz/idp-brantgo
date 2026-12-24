@@ -139,7 +139,10 @@ type QuoteValidationInput struct {
 	Lines    []QuoteLine
 	RfqLines []QuoteRfqLine
 	BOM      *QuoteBOM
-	Waivers  []QuoteWaiver
+	// FurtherBOMs are the cost BOMs of the further styles of a quote whose cost was estimated from
+	// one for each of several; each line then names its own (QuoteLine.BomID).
+	FurtherBOMs []QuoteBOM
+	Waivers     []QuoteWaiver
 }
 
 // QuoteValidator runs after TRD's own checks on a freeze and on an activation.

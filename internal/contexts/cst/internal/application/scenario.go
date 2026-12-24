@@ -445,6 +445,9 @@ func scenarioData(d api.ScenarioData) scenario.Data {
 	if r := d.CostBOMRef; r != nil {
 		out.CostBOM = &scenario.BOMRef{BomID: r.BomID, Revision: r.Revision}
 	}
+	for _, r := range d.FurtherCostBOMRefs {
+		out.FurtherBOMs = append(out.FurtherBOMs, scenario.BOMRef(r))
+	}
 	out.SourcingMode = d.SourcingMode
 	return out
 }
@@ -469,6 +472,9 @@ func scenarioDataView(d scenario.Data) api.ScenarioData {
 	}
 	if r := d.CostBOM; r != nil {
 		out.CostBOMRef = &api.ScenarioBOMRef{BomID: r.BomID, Revision: r.Revision}
+	}
+	for _, r := range d.FurtherBOMs {
+		out.FurtherCostBOMRefs = append(out.FurtherCostBOMRefs, api.ScenarioBOMRef(r))
 	}
 	out.SourcingMode = d.SourcingMode
 	return out
@@ -504,8 +510,8 @@ func evaluationView(e *scenario.Evaluation) (api.EvaluationView, error) {
 
 // draftFacts are what the owners of a draft's references said about them before the transaction.
 type draftFacts struct {
-	bom     bool // the cost BOM revision exists and is visible
-	context bool // the costing context revision exists and is visible
+	boms    map[scenario.BOMRef]bool // the cost BOM revisions that exist and are visible
+	context bool                     // the costing context revision exists and is visible
 	supply  map[scenario.Ref]bool
 	configs map[scenario.Ref]bool
 }
@@ -513,7 +519,7 @@ type draftFacts struct {
 // draftFacts asks CST, SUP and POL whether the references of d exist and are visible (Python
 // _access_document of a draft, historical: exact revisions readable, effect not judged).
 func (s Service) draftFacts(ctx context.Context, d scenario.Data) (draftFacts, error) {
-	f := draftFacts{supply: map[scenario.Ref]bool{}, configs: map[scenario.Ref]bool{}}
+	f := draftFacts{boms: map[scenario.BOMRef]bool{}, supply: map[scenario.Ref]bool{}, configs: map[scenario.Ref]bool{}}
 	if r := d.Context; r != nil {
 		err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, dec authorization.Decision) error {
 			cc, err := postgres.LoadContext(ctx, exec, scope(ctx), r.ContextID, postgres.NoLock)
@@ -524,11 +530,16 @@ func (s Service) draftFacts(ctx context.Context, d scenario.Data) (draftFacts, e
 			return f, err
 		}
 	}
-	if r := d.CostBOM; r != nil {
+	if d.CostBOM != nil {
 		err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, dec authorization.Decision) error {
-			bom, err := postgres.LoadBOM(ctx, exec, scope(ctx), r.BomID, postgres.NoLock)
-			f.bom = bom != nil && dec.Sees(bom.OwnerActor, bom.OwnerTeam) && bom.Revision(r.Revision) != nil
-			return err
+			for _, r := range append([]scenario.BOMRef{*d.CostBOM}, d.FurtherBOMs...) {
+				bom, err := postgres.LoadBOM(ctx, exec, scope(ctx), r.BomID, postgres.NoLock)
+				if err != nil {
+					return err
+				}
+				f.boms[r] = bom != nil && dec.Sees(bom.OwnerActor, bom.OwnerTeam) && bom.Revision(r.Revision) != nil
+			}
+			return nil
 		})
 		if err != nil {
 			return f, err
@@ -586,8 +597,13 @@ func (f draftFacts) check(d scenario.Data) error {
 			return kernel.Reject(kernel.CodeReferenceInvalid, index(p+"/fx_refs", i), "")
 		}
 	}
-	if d.CostBOM != nil && !f.bom {
+	if d.CostBOM != nil && !f.boms[*d.CostBOM] {
 		return kernel.Reject(kernel.CodeReferenceInvalid, p+"/cost_bom_ref", "")
+	}
+	for i, r := range d.FurtherBOMs {
+		if !f.boms[r] {
+			return kernel.Reject(kernel.CodeReferenceInvalid, index(p+"/further_cost_bom_refs", i), "")
+		}
 	}
 	return nil
 }

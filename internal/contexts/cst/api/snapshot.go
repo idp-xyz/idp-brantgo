@@ -318,6 +318,8 @@ type ResolvedSnapshot struct {
 	// Estimate is the industry estimate the snapshot's evaluation includes (WBS S7-03), nil for a
 	// generic costing: the cost BOM revision and hash a quote on this snapshot is guarded against.
 	Estimate *EvaluatedEstimate
+	// FurtherEstimates are those of the further styles of a costing of several (EvaluationResult).
+	FurtherEstimates []EvaluatedEstimate
 }
 
 // SnapshotLookups answers CostSnapshotRef v1 lookups. It needs no permission beyond an active grant

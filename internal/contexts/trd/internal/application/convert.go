@@ -346,9 +346,12 @@ func quoteView(q *quote.Quote) (api.QuoteView, error) {
 		}
 		if b := s.Basis; b != nil {
 			sv.CostBasis = &api.PluginCostBasisView{SourcingMode: b.SourcingMode, BomID: b.BomID, Revision: b.Revision, ContentSHA256: b.ContentSHA256, StyleItemID: b.StyleID,
-				StyleRevision: b.StyleRevision, StyleContentHash: b.StyleHash, UnmeasuredInputs: slices.Clone(b.Unmeasured)}
-			if sv.CostBasis.UnmeasuredInputs == nil {
-				sv.CostBasis.UnmeasuredInputs = []string{}
+				StyleRevision: b.StyleRevision, StyleContentHash: b.StyleHash, UnmeasuredInputs: append([]string{}, b.Unmeasured...),
+				FurtherStyles: []api.PluginStyleBasisView{}}
+			for _, o := range b.Further {
+				sv.CostBasis.FurtherStyles = append(sv.CostBasis.FurtherStyles, api.PluginStyleBasisView{BomID: o.BomID, Revision: o.Revision,
+					ContentSHA256: o.ContentSHA256, StyleItemID: o.StyleID, StyleRevision: o.StyleRevision, StyleContentHash: o.StyleHash,
+					UnmeasuredInputs: append([]string{}, o.Unmeasured...)})
 			}
 		}
 		for _, f := range s.Findings {

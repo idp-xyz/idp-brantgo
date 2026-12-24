@@ -651,7 +651,8 @@ func (s Service) ResolveSnapshots(ctx context.Context, refs []api.CostSnapshotRe
 			out[r] = api.ResolvedSnapshot{Ref: r, ScenarioID: snap.ScenarioID, Context: api.ContextRef{ContextID: snap.Context.ContextID,
 				Revision: snap.Context.Revision}, Rfq: api.RfqBinding{RfqID: snap.Rfq.RfqID, RowVersion: snap.Rfq.RowVersion,
 				LinesHash: snap.Rfq.LinesHash}, EvidenceHash: snap.EvidenceHash, Currency: snap.Currency, TotalMinor: snap.TotalMinor,
-				Lines: result.Lines, Components: result.Components, Adoptability: a, Estimate: result.Estimate}
+				Lines: result.Lines, Components: result.Components, Adoptability: a, Estimate: result.Estimate,
+				FurtherEstimates: result.FurtherEstimates}
 		}
 		return nil
 	})

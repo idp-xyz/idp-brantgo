@@ -32,6 +32,9 @@ type Inputs struct {
 	// the scenario cites (WBS S7-03); nil for a generic costing. The application calls the provider
 	// before the evaluation and never evaluates an industry costing without it.
 	Estimate *Estimate
+	// FurtherEstimates are the estimates of the further styles, one for each of the data's further
+	// cost BOMs in the normalized data's order.
+	FurtherEstimates []*Estimate
 }
 
 // Estimate is an industry cost estimate as the evaluation adds it: the provider, the cost BOM

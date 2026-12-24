@@ -533,7 +533,7 @@ func requiredSampleStage(ctx context.Context, reads IndustryReads, v tskapi.Task
 }
 
 // costBases returns the cost bases of the cost snapshots of rfq the agent sees, oldest first: the
-// cost BOM revision each snapshot's estimate was computed from.
+// cost BOM revision each snapshot's estimate was computed from, one for each style.
 func costBases(ctx context.Context, reads IndustryReads, rfq string, now time.Time) ([]plugin.ContextCostBasis, error) {
 	list, err := reads.Snapshots.SnapshotsOfRfq(ctx, rfq)
 	if err != nil {
@@ -559,24 +559,43 @@ func costBases(ctx context.Context, reads IndustryReads, rfq string, now time.Ti
 		if !ok || r.Estimate == nil {
 			continue
 		}
-		e := r.Estimate
-		basis := plugin.ContextCostBasis{SnapshotID: s.SnapshotID, Adoptable: s.Adoptability == cstapi.AdoptionAdoptable, BomID: e.BOM.BomID,
-			Revision: e.BOM.Revision, ContentSHA256: e.BOMHash, StyleID: e.StyleID, StyleRevision: e.StyleRev, StyleHash: e.StyleHash,
-			SourcingMode: e.SourcingMode, Unmeasured: slices.Clone(e.Unmeasured)}
-		if reads.BOMs != nil {
-			// The revision the estimate was computed from says from when a sample approval must date. A
-			// cost BOM the agent may not read leaves the instant unread (the goal's checks still compare it).
-			if bom, err := reads.BOMs.GetCostBOM(ctx, e.BOM.BomID); err == nil {
-				for _, rev := range bom.Revisions {
-					if rev.Revision == e.BOM.Revision {
-						basis.SampleRequiredFrom = rev.SampleRequiredFrom
-					}
-				}
-			} else if ctx.Err() != nil {
+		basis, err := costBasis(ctx, reads, *r.Estimate)
+		if err != nil {
+			return nil, err
+		}
+		basis.SnapshotID, basis.Adoptable = s.SnapshotID, s.Adoptability == cstapi.AdoptionAdoptable
+		for _, e := range r.FurtherEstimates {
+			further, err := costBasis(ctx, reads, e)
+			if err != nil {
 				return nil, err
 			}
+			basis.Further = append(basis.Further, further)
 		}
 		out = append(out, basis)
 	}
 	return out, nil
+}
+
+// costBasis is the cost basis of the style estimate e of a snapshot is of.
+func costBasis(ctx context.Context, reads IndustryReads, e cstapi.EvaluatedEstimate) (plugin.ContextCostBasis, error) {
+	basis := plugin.ContextCostBasis{BomID: e.BOM.BomID, Revision: e.BOM.Revision, ContentSHA256: e.BOMHash, StyleID: e.StyleID,
+		StyleRevision: e.StyleRev, StyleHash: e.StyleHash, SourcingMode: e.SourcingMode, Unmeasured: slices.Clone(e.Unmeasured)}
+	if reads.BOMs == nil {
+		return basis, nil
+	}
+	// The revision the estimate was computed from says from when a sample approval must date. A
+	// cost BOM the agent may not read leaves the instant unread (the goal's checks still compare it).
+	bom, err := reads.BOMs.GetCostBOM(ctx, e.BOM.BomID)
+	if err != nil {
+		if ctx.Err() != nil {
+			return basis, err
+		}
+		return basis, nil
+	}
+	for _, rev := range bom.Revisions {
+		if rev.Revision == e.BOM.Revision {
+			basis.SampleRequiredFrom = rev.SampleRequiredFrom
+		}
+	}
+	return basis, nil
 }

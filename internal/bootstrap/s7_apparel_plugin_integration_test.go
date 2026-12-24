@@ -5,7 +5,9 @@ package bootstrap_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,10 +28,12 @@ import (
 // APP-T05, APP-T06, APP-VAL-01 to 05), with the five findings carried from S7-02.
 
 // apparelCell is one cell of a style as a test orders it: a SKU at a specification revision, its
-// colour and size, and the pieces asked.
+// colour and size, and the pieces asked. style is the style of a chain of several: "" is the
+// chain's first, item.<s>; another is item.<s>.<style>.
 type apparelCell struct {
 	sku, color, size, qty string
 	spec                  int64
+	style                 string
 }
 
 // apparelChain makes, for cells, the apparel RFQ rfq.<s> (line L<i> per cell), the make offer
@@ -41,7 +45,7 @@ func (q *trdWorld) apparelChain(s string, cells []apparelCell) (cstapi.ScenarioD
 	var rfqLines []inqapi.RfqLine
 	var offerLines []supapi.ConditionLine
 	var contextLines []cstapi.ContextLine
-	var variants []catapi.ItemVariant
+	variants := map[string][]catapi.ItemVariant{}
 	var ids []string
 	scenario := q.scenario("offer."+s, "log.1")
 	scenario.ContextRef = &cstapi.ContextRef{ContextID: "context." + s, Revision: 1}
@@ -62,12 +66,15 @@ func (q *trdWorld) apparelChain(s string, cells []apparelCell) (cstapi.ScenarioD
 		l.MOQ = &supapi.MOQ{Quantity: "1", UnitRef: cref(q.pcs), Scope: supapi.MOQScopeSKU}
 		offerLines = append(offerLines, l)
 		contextLines = append(contextLines, cstapi.ContextLine{LineID: id, SkuID: c.sku, SkuSpecRevision: c.spec, Quantity: c.qty, UnitRef: cfg(q.pcs)})
-		variants = append(variants, catapi.ItemVariant{ColorCode: c.color, SizeCode: c.size, SkuID: c.sku, SpecRevision: c.spec})
+		variants[c.style] = append(variants[c.style], catapi.ItemVariant{ColorCode: c.color, SizeCode: c.size, SkuID: c.sku, SpecRevision: c.spec})
 		scenario.Allocations = append(scenario.Allocations, cstapi.ScenarioAllocation{RfqLineID: id, PurchaseQuantity: c.qty, PurchaseUnitRef: cfg(q.pcs),
 			Source: cstapi.SupplyLineRef{Kind: cstapi.SupplySupplierOffer, ID: "offer." + s, Revision: 1, ConditionLineID: l.ID}})
 	}
 	// The style is confirmed before the inquiry names its SKUs (design 5.1 rule 1).
-	q.style("item."+s, "ST."+s, "150", variants...)
+	for _, style := range slices.Sorted(maps.Keys(variants)) {
+		suffix := strings.TrimSuffix("."+style, ".")
+		q.style("item."+s+suffix, "ST."+s+suffix, "150", variants[style]...)
+	}
 	saved, err := q.c.INQ.SaveRfq(q.author, inqapi.SaveRfq{IdempotencyKey: q.key(), RfqID: "rfq." + s, CustomerID: "customer.1", ContactID: "contact.1",
 		SourceIDs: []string{"src.1"}, UnresolvedFields: []string{}, DocumentProfile: "apparel", Lines: rfqLines})
 	q.must(err)

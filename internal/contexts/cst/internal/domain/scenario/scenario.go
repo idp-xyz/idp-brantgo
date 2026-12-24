@@ -107,6 +107,9 @@ type Data struct {
 	// CostBOM cites the cost BOM revision an industry cost provider estimates from (WBS S7-03). It
 	// is omitted when absent, so a scenario that cites none hashes and normalizes as it did.
 	CostBOM *BOMRef `json:"cost_bom_ref,omitempty"`
+	// FurtherBOMs cites one cost BOM revision for each further style of an RFQ of several, each of
+	// another BOM than CostBOM and the others. Omitted when there is none, like CostBOM.
+	FurtherBOMs []BOMRef `json:"further_cost_bom_refs,omitempty"`
 	// SourcingMode states how the garment of an industry costing is sourced: full_package (the cost
 	// is what the supply conditions say; the cost BOM contributes no component) or cut_make_trim
 	// (the purchase price is the processing fee; the BOM's components are added). It is omitted when
@@ -157,7 +160,7 @@ func (d Data) Supplies() []Ref {
 
 // Normalized returns d as the evaluation's input binds it (Python normalization 0.2.0): lists in a
 // stable order (allocations by demand line, then canonically; references by kind, ID and
-// revision) and decimals without trailing fractional zeros, so the same business selection
+// revision, further cost BOMs by ID) and decimals without trailing fractional zeros, so the same business selection
 // spelled differently normalizes equally. Text is kept as given.
 func (d Data) Normalized() Data {
 	out := Data{Context: d.Context, SelectionReason: d.SelectionReason, CostBOM: d.CostBOM, SourcingMode: d.SourcingMode}
@@ -170,7 +173,12 @@ func (d Data) Normalized() Data {
 	})
 	out.LogisticsOffers = slices.SortedFunc(slices.Values(d.LogisticsOffers), compareRef)
 	out.FX = slices.SortedFunc(slices.Values(d.FX), compareRef)
+	out.FurtherBOMs = slices.SortedFunc(slices.Values(d.FurtherBOMs), compareBOM)
 	return out
+}
+
+func compareBOM(a, b BOMRef) int {
+	return cmp.Or(cmp.Compare(a.BomID, b.BomID), cmp.Compare(a.Revision, b.Revision))
 }
 
 // trimDecimal removes trailing fractional zeros: "120.000000" is "120", "0.50" is "0.5".

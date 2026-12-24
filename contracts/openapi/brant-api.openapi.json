@@ -39951,6 +39951,22 @@
                             },
                             "type": "object"
                           },
+                          "further_cost_bom_refs": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "bom_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "revision": {
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "fx_refs": {
                             "items": {
                               "additionalProperties": false,
@@ -40255,6 +40271,22 @@
                                   }
                                 },
                                 "type": "object"
+                              },
+                              "further_cost_bom_refs": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "bom_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "revision": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
                               },
                               "fx_refs": {
                                 "items": {
@@ -47100,6 +47132,224 @@
                           },
                           "type": "array"
                         },
+                        "further_estimates": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cost_bom_content_sha256": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "cost_bom_ref": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "bom_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "revision": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "lines": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "color_code": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "line_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "size_code": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "sku_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "minimums": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "color_code": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "dye_lot_mcq",
+                                        "trim_moq_surcharge"
+                                      ],
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "material_code": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "surcharge_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "threshold": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "triggered": {
+                                      "type": "boolean"
+                                    },
+                                    "unit": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "usage": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "provider_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "skipped_obligations": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "sourcing_mode": {
+                                "enum": [
+                                  "full_package",
+                                  "cut_make_trim"
+                                ],
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "style_content_hash": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "style_item_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "style_revision": {
+                                "type": "integer"
+                              },
+                              "triggers": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "allocation": {
+                                      "enum": [
+                                        "order_lump_sum",
+                                        "allocate_by_qty"
+                                      ],
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "color_code": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "component_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "surcharge",
+                                        "one_off_fee"
+                                      ],
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "material_code": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "threshold": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "unit": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "usage": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "unmeasured_inputs": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "usage": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "cost_bom_line_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "material_code": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "material_kind": {
+                                      "enum": [
+                                        "shell_fabric",
+                                        "lining",
+                                        "interlining",
+                                        "trim",
+                                        "packaging",
+                                        "labor_cm"
+                                      ],
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "unit": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "usage": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
                         "input_hash": {
                           "minLength": 1,
                           "type": "string"
@@ -47377,6 +47627,9 @@
                           "cost_bom_revision": {
                             "type": "integer"
                           },
+                          "further_cost_boms": {
+                            "type": "integer"
+                          },
                           "last_evaluation": {
                             "type": "integer"
                           },
@@ -47599,6 +47852,22 @@
                             }
                           },
                           "type": "object"
+                        },
+                        "further_cost_bom_refs": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "bom_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
                         },
                         "fx_refs": {
                           "items": {
@@ -47936,6 +48205,9 @@
                           "frozen_by_id": {
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "further_cost_boms": {
+                            "type": "integer"
                           },
                           "owner_actor_id": {
                             "minLength": 1,
@@ -48864,6 +49136,224 @@
                           "items": {
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "further_estimates": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cost_bom_content_sha256": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "cost_bom_ref": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "bom_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "revision": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "lines": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "color_code": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "line_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "size_code": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "sku_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "minimums": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "color_code": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "dye_lot_mcq",
+                                        "trim_moq_surcharge"
+                                      ],
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "material_code": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "surcharge_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "threshold": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "triggered": {
+                                      "type": "boolean"
+                                    },
+                                    "unit": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "usage": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "provider_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "skipped_obligations": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "sourcing_mode": {
+                                "enum": [
+                                  "full_package",
+                                  "cut_make_trim"
+                                ],
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "style_content_hash": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "style_item_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "style_revision": {
+                                "type": "integer"
+                              },
+                              "triggers": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "allocation": {
+                                      "enum": [
+                                        "order_lump_sum",
+                                        "allocate_by_qty"
+                                      ],
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "color_code": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "component_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "surcharge",
+                                        "one_off_fee"
+                                      ],
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "material_code": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "threshold": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "unit": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "usage": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "unmeasured_inputs": {
+                                "items": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "usage": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "cost_bom_line_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "material_code": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "material_kind": {
+                                      "enum": [
+                                        "shell_fabric",
+                                        "lining",
+                                        "interlining",
+                                        "trim",
+                                        "packaging",
+                                        "labor_cm"
+                                      ],
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "unit": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "usage": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "type": "object"
                           },
                           "type": "array"
                         },
@@ -49979,6 +50469,224 @@
                               "items": {
                                 "minLength": 1,
                                 "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "further_estimates": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cost_bom_content_sha256": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "cost_bom_ref": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "bom_id": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "revision": {
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "lines": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "color_code": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "line_id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "size_code": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "sku_id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "minimums": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "color_code": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "dye_lot_mcq",
+                                            "trim_moq_surcharge"
+                                          ],
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "material_code": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "surcharge_id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "threshold": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "triggered": {
+                                          "type": "boolean"
+                                        },
+                                        "unit": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "usage": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "provider_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "skipped_obligations": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "sourcing_mode": {
+                                    "enum": [
+                                      "full_package",
+                                      "cut_make_trim"
+                                    ],
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "style_content_hash": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "style_item_id": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "style_revision": {
+                                    "type": "integer"
+                                  },
+                                  "triggers": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "allocation": {
+                                          "enum": [
+                                            "order_lump_sum",
+                                            "allocate_by_qty"
+                                          ],
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "color_code": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "component_id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "surcharge",
+                                            "one_off_fee"
+                                          ],
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "material_code": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "threshold": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "unit": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "usage": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "unmeasured_inputs": {
+                                    "items": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "usage": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "cost_bom_line_id": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "material_code": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "material_kind": {
+                                          "enum": [
+                                            "shell_fabric",
+                                            "lining",
+                                            "interlining",
+                                            "trim",
+                                            "packaging",
+                                            "labor_cm"
+                                          ],
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "unit": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "usage": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "type": "object"
                               },
                               "type": "array"
                             },
@@ -209185,6 +209893,44 @@
                               "content_sha256": {
                                 "minLength": 1,
                                 "type": "string"
+                              },
+                              "further_styles": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "bom_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "content_sha256": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "revision": {
+                                      "type": "integer"
+                                    },
+                                    "style_content_hash": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "style_item_id": {
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "style_revision": {
+                                      "type": "integer"
+                                    },
+                                    "unmeasured_inputs": {
+                                      "items": {
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "type": "array"
                               },
                               "revision": {
                                 "type": "integer"

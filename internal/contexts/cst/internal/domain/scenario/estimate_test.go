@@ -1,9 +1,12 @@
 package scenario
 
 import (
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 
+	"go.idp.xyz/idp-brant/internal/contexts/cst/internal/domain/costing"
 	"go.idp.xyz/idp-brant/internal/kernel"
 )
 
@@ -130,4 +133,109 @@ func TestTheSourcingModeIsPartOfTheResult(t *testing.T) {
 	unstated := with("")
 	_, err = Evaluate(unstated)
 	rejected(t, err, CodeCostInputNotReady, "/args/data/sourcing_mode")
+}
+
+// threeStyles is the fixture with two more demand lines, each of another SKU: L2 of 60 and L3 of 20
+// pieces at the same 5.00 USD. Every line is estimated from a cost BOM of its own, cited out of ID
+// order; each has one line "shell" that uses a metre a piece at 1.00 USD.
+func threeStyles(t *testing.T) Inputs {
+	t.Helper()
+	in := fixture()
+	rev := in.Context.Revision
+	offer := in.Supply[Ref{Kind: KindSupplierOffer, ID: "offer.1", Revision: 1}].Offer
+	usd := kernel.MustCurrency("USD", 2)
+	in.Data.SourcingMode, in.Data.CostBOM = SourcingCutMakeTrim, &BOMRef{BomID: "bom.m", Revision: 1}
+	in.Data.FurtherBOMs = []BOMRef{{BomID: "bom.z", Revision: 1}, {BomID: "bom.a", Revision: 2}}
+	estimate := func(bom BOMRef, line, sku, pieces string, minor int64) *Estimate {
+		amount, err := kernel.NewMoney(usd, minor)
+		ok(t, err)
+		q := kernel.MustDecimal(pieces)
+		return &Estimate{SourcingMode: SourcingCutMakeTrim, ProviderID: "industry.apparel", BOM: bom, BOMHash: "h-" + bom.BomID, StyleID: "item." + sku,
+			StyleRev: 1, StyleHash: "s-" + sku, Lines: []EstimateLine{{LineID: line, SkuID: sku, ColorCode: "red", SizeCode: "M"}},
+			Components: []EstimateComponent{{ID: "bom:shell", Kind: ComponentMaterial, SourceLineID: "shell", ObligationID: "bom:shell", Usage: q, Unit: "M",
+				RawAmount: amount.Decimal(), Amount: amount, Shares: []EstimateShare{{LineID: line, Weight: q, Amount: amount}}}}}
+	}
+	in.Estimate = estimate(*in.Data.CostBOM, "L1", "sku.1", "120", 12000)
+	// In the order of the normalized data: bom.a, then bom.z.
+	in.FurtherEstimates = []*Estimate{estimate(in.Data.FurtherBOMs[1], "L3", "sku.3", "20", 2000), estimate(in.Data.FurtherBOMs[0], "L2", "sku.2", "60", 6000)}
+	for i, x := range []struct{ sku, quantity string }{{"sku.2", "60"}, {"sku.3", "20"}} {
+		id := "L" + string(rune('2'+i))
+		goods := pol("tax_application", "tax."+x.sku)
+		app := *in.Configs[pol("tax_application", "tax.goods")].TaxApplication
+		app.SubjectID = x.sku
+		in.Configs[goods] = Config{Check: func(string) error { return nil }, ContentHash: "c-" + x.sku, TaxApplication: &app}
+		in.Specs[costing.Spec{SkuID: x.sku, Revision: 1}] = in.Specs[costing.Spec{SkuID: "sku.1", Revision: 1}]
+		line := rev.Data.Lines[0]
+		line.LineID, line.SkuID, line.Quantity = id, x.sku, x.quantity
+		rev.Data.Lines = append(rev.Data.Lines, line)
+		rev.Seal.RfqLines = append(rev.Seal.RfqLines, costing.RfqLine{LineID: id, SkuID: x.sku, SkuSpecRevision: 1, Quantity: x.quantity, UOM: "PCS"})
+		bought := offer.Lines[0]
+		bought.ID, bought.SkuID, bought.TaxApplication = "O"+id, x.sku, &goods
+		bought.MOQ = &MOQ{Quantity: "1", Unit: bought.MOQ.Unit, Scope: "sku"}
+		offer.Lines, offer.RfqLineIDs = append(offer.Lines, bought), append(offer.RfqLineIDs, id)
+		in.Data.Allocations = append(in.Data.Allocations, Allocation{RfqLineID: id, PurchaseQuantity: x.quantity, PurchaseUnit: pol("unit", "PCS"),
+			Source: LineRef{Kind: KindSupplierOffer, ID: "offer.1", Revision: 1, ConditionLineID: bought.ID}})
+	}
+	rev.Hash = rev.Data.Hash()
+	return in
+}
+
+// An RFQ of several styles is estimated from one cost BOM for each (NB-03): every style's components
+// join the total, two cost BOMs may have a line of one ID, every cost BOM revision is bound, and
+// the result keeps one estimate record a style, in ID order whatever order the scenario cites them in.
+func TestAnEstimateOfSeveralStyles(t *testing.T) {
+	c, err := Evaluate(threeStyles(t))
+	ok(t, err)
+	r := c.Result
+	// 200 pieces at 5.00, 60.00 freight, 200 metres at 1.00.
+	if r.TotalMinor != "126000" || r.Estimate == nil || r.Estimate.BOM.BomID != "bom.m" || len(r.FurtherEstimates) != 2 ||
+		r.FurtherEstimates[0].BOM != (BOMRef{BomID: "bom.a", Revision: 2}) || r.FurtherEstimates[0].Lines[0].LineID != "L3" ||
+		r.FurtherEstimates[1].BOM.BomID != "bom.z" || r.FurtherEstimates[1].StyleID != "item.sku.2" {
+		t.Fatalf("result %s", c.ResultBytes)
+	}
+	amounts := map[string]string{}
+	for _, x := range r.Components {
+		if x.Kind == ComponentMaterial {
+			amounts[x.ComponentID+" "+x.Source.ID+" "+x.ObligationID+" "+x.Allocations[0].LineID] = x.AmountMinor
+		}
+	}
+	want := map[string]string{"bom:shell bom.m bom:shell L1": "12000", "2/bom:shell bom.a 2/bom:shell L3": "2000", "3/bom:shell bom.z 3/bom:shell L2": "6000"}
+	if !maps.Equal(amounts, want) {
+		t.Fatalf("material components %v", amounts)
+	}
+	for _, b := range []BoundInput{{ID: "bom.m", Revision: 1}, {ID: "bom.a", Revision: 2}, {ID: "bom.z", Revision: 1}} {
+		b.Context, b.Kind, b.ContentHash, b.Use = FromCST, KindCostBOM, "h-"+b.ID, UseInput
+		if !slices.Contains(c.Input.Inputs, b) {
+			t.Fatalf("%+v is not a bound input", b)
+		}
+	}
+	turned := threeStyles(t)
+	slices.Reverse(turned.Data.FurtherBOMs)
+	again, err := Evaluate(turned)
+	ok(t, err)
+	if again.InputHash != c.InputHash || again.ResultHash != c.ResultHash {
+		t.Fatal("the order the further cost BOMs are cited in changes the result")
+	}
+
+	const further = "/args/data/further_cost_bom_refs"
+	for name, x := range map[string]struct {
+		edit func(in *Inputs)
+		code string
+		path string
+	}{
+		"a cited cost BOM without an estimate": {func(in *Inputs) { in.FurtherEstimates = in.FurtherEstimates[:1] }, CodeCostInputNotReady, further},
+		"an estimate of another cost BOM": {func(in *Inputs) { in.FurtherEstimates[0].BOM.Revision = 1 }, kernel.CodeReferenceInvalid,
+			further + "/1"},
+		"a line estimated twice": {func(in *Inputs) { in.FurtherEstimates[1].Lines[0].LineID = "L3" }, kernel.CodeReferenceInvalid, further + "/0"},
+		"a line of no estimate":  {func(in *Inputs) { in.FurtherEstimates[1].Lines, in.FurtherEstimates[1].Components = nil, nil }, CodeCostInputNotReady, further},
+		"a component shared with a line of another style": {func(in *Inputs) { in.FurtherEstimates[0].Components[0].Shares[0].LineID = "L1" },
+			kernel.CodeReferenceInvalid, further + "/1"},
+		"an ID longer than a snapshot stores": {func(in *Inputs) { in.FurtherEstimates[0].Components[0].ID = "surcharge:" + strings.Repeat("x", 90) },
+			kernel.CodeInvalidKnownValue, further + "/1"},
+	} {
+		in := threeStyles(t)
+		x.edit(&in)
+		_, err := Evaluate(in)
+		t.Run(name, func(t *testing.T) { rejected(t, err, x.code, x.path) })
+	}
 }

@@ -108,8 +108,8 @@ func (s Service) ListScenarios(ctx context.Context, q api.ScenarioListQuery) (ap
 	for _, r := range rows {
 		out.Scenarios = append(out.Scenarios, api.ScenarioSummary{ScenarioID: r.ID, RootVersion: r.RootVersion, Status: r.Status,
 			ContextID: r.ContextID, ContextRevision: r.ContextRevision, RfqID: r.RfqID, LastEvaluation: r.LastEvaluation,
-			SourcingMode: r.SourcingMode, CostBomID: r.BomID, CostBomRevision: r.BomRevision, SnapshotID: r.SnapshotID,
-			OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt})
+			SourcingMode: r.SourcingMode, CostBomID: r.BomID, CostBomRevision: r.BomRevision, FurtherCostBoms: r.FurtherBoms,
+			SnapshotID: r.SnapshotID, OwnerActorID: r.OwnerActor, UpdatedAt: r.UpdatedAt})
 	}
 	return out, nil
 }
@@ -164,7 +164,8 @@ func (s Service) ListSnapshots(ctx context.Context, q api.SnapshotListQuery) (ap
 		if full[i] {
 			e.EvaluationID, e.ContextID, e.ContextRevision = r.EvaluationID, r.ContextID, &r.ContextRevision
 			e.RfqID, e.RfqRowVersion, e.ResultHash, e.Currency, e.TotalMinor = r.RfqID, &r.RfqRowVersion, r.ResultHash, r.Currency, r.TotalMinor
-			e.SourcingMode, e.CostBomID, e.CostBomRevision, e.FrozenByID = r.SourcingMode, r.BomID, &r.BomRevision, r.FrozenBy
+			e.SourcingMode, e.CostBomID, e.CostBomRevision, e.FurtherCostBoms = r.SourcingMode, r.BomID, &r.BomRevision, &r.FurtherBoms
+			e.FrozenByID = r.FrozenBy
 		}
 		out.Snapshots = append(out.Snapshots, e)
 	}

@@ -162,7 +162,7 @@ func (s Service) Freeze(ctx context.Context, cmd api.Freeze) (api.FreezeReceipt,
 			}
 			// CostBOMGuard v1 is bound here; its FOR SHARE locks run inside guardUpstream, after CAT
 			// SkuGuard and CST AdoptabilityGuard, once per size of the lines' style cells.
-			guards.bindCostBOM(industry, w.Data)
+			guards.bindCostBOMs(industry, w.Data)
 		} else if err = refuseIndustryCitations(w.Data, "/args/data"); err != nil {
 			// Only an apparel freeze runs SampleGuard, CostBOMGuard and the validator. Another profile
 			// that carried these citations would seal them unchecked, so it is refused.
@@ -178,7 +178,7 @@ func (s Service) Freeze(ctx context.Context, cmd api.Freeze) (api.FreezeReceipt,
 		if profile == plugin.ProfileApparel {
 			// quote.validate.v1, after every check of TRD's own (design 5.2).
 			if snapshot, err = run.judge(h.q.ID, w.Number, w.Data, seal.Calculation, seal.BusinessHash, quote.StageFreeze, "/args/data", industry,
-				samples, guards.bom); err != nil {
+				samples, *guards.judged); err != nil {
 				return action.Outcome{}, err
 			}
 		}
@@ -243,19 +243,17 @@ type guarded struct {
 	// legal is where refusals of the legal terms the freeze adopted from the issuer's default point
 	// (quote/legal.go): the draft names none, so they are refused at its issuer_ref; "" otherwise.
 	legal string
-	// costBOM is set by quote.freeze and by a formalization for the cost BOM revision an apparel quote
-	// is guarded against. guardUpstream locks it FOR SHARE after CAT's SkuGuard and CST's
-	// AdoptabilityGuard, once for the revision and once per size of bomSizes; bomPath is where its
-	// refusals point, and bom receives what the validator judges of it (cost_bom_guard.go).
-	costBOM  *quote.CostBOMRef
-	bomSizes []string
-	bomPath  string
-	bom      *plugin.QuoteBOM
+	// boms is set by quote.freeze and by a formalization: the cost BOM revisions an apparel quote is
+	// guarded against, one for each of its styles. guardUpstream locks them FOR SHARE after CAT's
+	// SkuGuard and CST's AdoptabilityGuard, once for the revision and once per size of its lines, and
+	// judged receives what the validator judges of them, in the same order (cost_bom_guard.go).
+	boms   []boundBOM
+	judged *[]plugin.QuoteBOM
 	// bomRefused and bomJudged are GoalReadiness's (goal_industry.go): a refusal of CostBOMGuard is
-	// an answer of Q01.industry and the other guards go on; a verdict is handed over. Nil for a
-	// command, which refuses on the guard's refusal and reads bom.
+	// an answer of Q01.industry and the other guards go on; the verdicts are handed over. Nil for a
+	// command, which refuses on the guard's refusal and reads judged.
 	bomRefused func(refusal error) error
-	bomJudged  func(plugin.QuoteBOM)
+	bomJudged  func([]plugin.QuoteBOM)
 	// notify is the notify party an order's revision binds (S5R-D40), guarded with the addresses at
 	// notifyPath; nil for none (a quote binds none).
 	notify     *ptyapi.AddressRoleRef
@@ -366,9 +364,9 @@ func (s Service) checkUpstream(ctx context.Context, exec bentopg.Executor, g gua
 	if err = lapsed(adoptable.Check(p+"/cost_snapshot_ref"), adoptable.Input); err != nil {
 		return none, err
 	}
-	// CST CostBOMGuard v1, after AdoptabilityGuard, when the apparel draft cites a BOM.
-	if g.costBOM != nil {
-		judged, err := guardCostBOM(ctx, exec, *g.costBOM, g.bomSizes, p+g.bomPath)
+	// CST CostBOMGuard v1, after AdoptabilityGuard, on the cost BOM of each style of an apparel quote.
+	if len(g.boms) > 0 {
+		judged, err := guardCostBOMs(ctx, exec, g.boms, p)
 		_, refused := kernel.AsRejection(err)
 		switch {
 		case err != nil && refused && g.bomRefused != nil:
@@ -378,8 +376,7 @@ func (s Service) checkUpstream(ctx context.Context, exec bentopg.Executor, g gua
 		case err != nil:
 			return none, err
 		default:
-			judged.Path = g.bomPath
-			*g.bom = judged
+			*g.judged = judged
 			if g.bomJudged != nil {
 				g.bomJudged(judged)
 			}

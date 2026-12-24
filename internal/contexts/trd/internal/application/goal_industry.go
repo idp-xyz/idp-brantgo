@@ -96,7 +96,7 @@ type industryChecks struct {
 	// samples and bom are what SampleGuard and CostBOMGuard answered; bom is nil until the guard
 	// judged the sealed basis.
 	samples map[int][]plugin.SampleFact
-	bom     *plugin.QuoteBOM
+	boms    []plugin.QuoteBOM
 }
 
 // unread records why the facts of check could not be read: a refusal is unknown with its code; an
@@ -268,10 +268,10 @@ func (c *industryChecks) bind(guards *guarded) {
 	if c == nil || !c.ready {
 		return
 	}
-	guards.bindCostBOM(c.read.facts, c.rev.Data)
+	guards.bindCostBOMs(c.read.facts, c.rev.Data)
 	guards.bomRefused = func(refusal error) error { return c.v.check(api.CheckIndustryCostBOM, refusal, api.AnswerUnsatisfied) }
-	guards.bomJudged = func(b plugin.QuoteBOM) {
-		c.bom = &b
+	guards.bomJudged = func(judged []plugin.QuoteBOM) {
+		c.boms = judged
 		_ = c.v.check(api.CheckIndustryCostBOM, nil, "")
 	}
 }
@@ -283,16 +283,15 @@ func (c *industryChecks) guardBOM() error {
 		return nil
 	}
 	var g guarded
-	g.bindCostBOM(c.read.facts, c.rev.Data)
-	if g.costBOM == nil {
+	g.bindCostBOMs(c.read.facts, c.rev.Data)
+	if len(g.boms) == 0 {
 		return nil
 	}
-	judged, err := guardCostBOM(c.g.ctx, c.g.exec, *g.costBOM, g.bomSizes, "/data"+g.bomPath)
+	judged, err := guardCostBOMs(c.g.ctx, c.g.exec, g.boms, "/data")
 	if err != nil {
 		return c.v.check(api.CheckIndustryCostBOM, err, api.AnswerUnsatisfied)
 	}
-	judged.Path = g.bomPath
-	c.bom = &judged
+	c.boms = judged
 	return c.v.check(api.CheckIndustryCostBOM, nil, "")
 }
 
@@ -311,7 +310,7 @@ func (c *industryChecks) finish(calculation *quote.Calculation, approval *quote.
 	var snapshot *quote.PluginSnapshot
 	if c.ready {
 		var err error
-		if in, err = c.run.input(c.rev.Data, calculation, quote.StageActivate, "/data", c.read.facts, c.samples, c.bom); err != nil {
+		if in, err = c.run.input(c.rev.Data, calculation, quote.StageActivate, "/data", c.read.facts, c.samples, c.boms); err != nil {
 			if _, refused := kernel.AsRejection(err); !refused {
 				return err
 			}

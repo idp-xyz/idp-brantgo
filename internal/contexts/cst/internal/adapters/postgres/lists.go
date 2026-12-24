@@ -21,9 +21,10 @@ const (
 	revisionRfq     = `(r.data #>> '{rfq_ref,id}')`
 	scenarioContext = `(s.data #>> '{context_ref,context_id}')`
 	// What an industry scenario states besides: how the garment is sourced and the cost BOM
-	// revision it cites. A generic scenario states neither.
+	// revision it cites, with how many it cites for further styles. A generic scenario states none.
 	scenarioSourcing = `coalesce(s.data ->> 'sourcing_mode', ''), coalesce(s.data #>> '{cost_bom_ref,bom_id}', ''),
-		coalesce((s.data #>> '{cost_bom_ref,revision}')::bigint, 0)`
+		coalesce((s.data #>> '{cost_bom_ref,revision}')::bigint, 0),
+		CASE WHEN jsonb_typeof(s.data -> 'further_cost_bom_refs') = 'array' THEN jsonb_array_length(s.data -> 'further_cost_bom_refs') ELSE 0 END`
 )
 
 // ContextListRow is one costing context of a list: the root and its latest revision.
@@ -71,6 +72,7 @@ func ListContexts(ctx context.Context, exec bentopg.Executor, scope kernel.Scope
 type ScenarioListRow struct {
 	ID, Status, ContextID, RfqID, SourcingMode, BomID, SnapshotID, OwnerActor string
 	RootVersion, ContextRevision, LastEvaluation, BomRevision                 int64
+	FurtherBoms                                                               int
 	UpdatedAt                                                                 time.Time
 }
 
@@ -112,7 +114,7 @@ func ListScenarios(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ScenarioListRow, error) {
 		var r ScenarioListRow
-		return r, row.Scan(&r.ID, &r.RootVersion, &r.Status, &r.ContextID, &r.ContextRevision, &r.SourcingMode, &r.BomID, &r.BomRevision,
+		return r, row.Scan(&r.ID, &r.RootVersion, &r.Status, &r.ContextID, &r.ContextRevision, &r.SourcingMode, &r.BomID, &r.BomRevision, &r.FurtherBoms,
 			&r.RfqID, &r.LastEvaluation, &r.SnapshotID, &r.OwnerActor, &r.UpdatedAt)
 	})
 }
@@ -122,6 +124,7 @@ type SnapshotListRow struct {
 	ID, ScenarioID, EvaluationID, ContextID, RfqID, ResultHash, Currency, TotalMinor string
 	SourcingMode, BomID, Supersedes, SupersededBy, FrozenBy, OwnerActor              string
 	ContextRevision, RfqRowVersion, BomRevision                                      int64
+	FurtherBoms                                                                      int
 	FrozenAt                                                                         time.Time
 }
 
@@ -165,7 +168,7 @@ func ListSnapshots(ctx context.Context, exec bentopg.Executor, scope kernel.Scop
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SnapshotListRow, error) {
 		var r SnapshotListRow
 		return r, row.Scan(&r.ID, &r.ScenarioID, &r.EvaluationID, &r.ContextID, &r.ContextRevision, &r.RfqID, &r.RfqRowVersion, &r.ResultHash,
-			&r.Currency, &r.TotalMinor, &r.SourcingMode, &r.BomID, &r.BomRevision, &r.Supersedes, &r.SupersededBy,
+			&r.Currency, &r.TotalMinor, &r.SourcingMode, &r.BomID, &r.BomRevision, &r.FurtherBoms, &r.Supersedes, &r.SupersededBy,
 			&r.FrozenBy, &r.OwnerActor, &r.FrozenAt)
 	})
 }

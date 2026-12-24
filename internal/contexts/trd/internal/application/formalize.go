@@ -287,13 +287,13 @@ func (s Service) admitFormal(ctx context.Context, exec bentopg.Executor, h *quot
 	if err != nil {
 		return admitted{}, err
 	}
-	guards.bindCostBOM(*industry, rev.Data)
+	guards.bindCostBOMs(*industry, rev.Data)
 	adoptable, err := s.guardUpstream(ctx, exec, guards, at)
 	if err != nil {
 		return admitted{}, err
 	}
 	snapshot, err := run.judge(h.q.ID, rev.Number, rev.Data, c.Calculation, rev.Seal.BusinessHash, quote.StageActivate, "/data", *industry,
-		samples, guards.bom)
+		samples, *guards.judged)
 	if err != nil {
 		return admitted{}, err
 	}

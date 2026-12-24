@@ -27,7 +27,9 @@ import (
 // supply conditions the scenario selects are costed as for every scenario, and the provider's
 // components (materials, size labour premiums, minimum surcharges, one-off fees) join them in the
 // same evaluation, bound to the BOM revision and to the supply revisions the material prices came
-// from. Without a provider, without a BOM, with a provider that refuses or an estimate that is not
+// from. An RFQ of several styles cites one cost BOM more for each further one
+// (further_cost_bom_refs): the provider runs once for each style, on the demand lines whose SKUs are
+// cells of it, so a minimum and a one-off fee are judged within the style that has them. Without a provider, without a BOM, with a provider that refuses or an estimate that is not
 // adoptable, the evaluation is refused: an industry costing never falls back to the generic
 // calculation alone.
 //
@@ -39,27 +41,30 @@ import (
 // pricing policy. The provider itself reads nothing.
 
 const (
-	bomRefPath = "/args/data/cost_bom_ref"
-	modePath   = "/args/data/sourcing_mode"
+	bomRefPath  = "/args/data/cost_bom_ref"
+	furtherPath = "/args/data/further_cost_bom_refs"
+	modePath    = "/args/data/sourcing_mode"
 )
 
 // estimated is what prepare read and computed for an industry costing.
 type estimated struct {
-	profile  plugin.DocumentProfile
-	estimate *scenario.Estimate
-	err      error
+	profile   plugin.DocumentProfile
+	estimates []*scenario.Estimate // of cost_bom_ref, then of each further cost BOM
+	err       error
 }
 
 // industry reports whether the costing is of an industry document profile.
 func (e estimated) industry() bool { return e.profile != "" && e.profile != plugin.ProfileGeneric }
 
-// admit hands the estimate to the evaluation's inputs, or answers what the provider or its inputs
+// admit hands the estimates to the evaluation's inputs, or answers what the provider or its inputs
 // refused.
 func (e estimated) admit(in *scenario.Inputs) error {
 	if e.err != nil {
 		return e.err
 	}
-	in.Estimate = e.estimate
+	if len(e.estimates) > 0 {
+		in.Estimate, in.FurtherEstimates = e.estimates[0], e.estimates[1:]
+	}
 	return nil
 }
 
@@ -81,14 +86,13 @@ func unsupported(path, reason string) error {
 }
 
 // underBOM moves a provider's refusal, whose path is relative to the estimate's input, under the
-// scenario's cost_bom_ref.
-func underBOM(err error) error {
+// member of the scenario that cites the cost BOM.
+func underBOM(err error, path string) error {
 	rej, ok := kernel.AsRejection(err)
 	if !ok || len(rej.Fields) == 0 {
 		return err
 	}
 	f := rej.Fields[0]
-	path := bomRefPath
 	if rest, found := strings.CutPrefix(f.Path, "/cost_bom_ref"); found {
 		path += rest
 	}
@@ -121,11 +125,23 @@ func (s Service) industryEstimate(ctx context.Context, in *scenario.Inputs, d sc
 		}
 		return out
 	}
-	out.estimate, out.err = s.estimate(ctx, in, d, profile, now)
+	out.estimates, out.err = s.estimate(ctx, in, d, profile, now)
 	return out
 }
 
-func (s Service) estimate(ctx context.Context, in *scenario.Inputs, d scenario.Data, profile plugin.DocumentProfile, now time.Time) (*scenario.Estimate, error) {
+// citedBOM is one cost BOM revision the scenario cites, as the caller reads it: path is its member of
+// the request, lines the demand lines it is the BOM of (indexes of the costing context's lines).
+type citedBOM struct {
+	ref     scenario.BOMRef
+	path    string
+	bom     *costbom.BOM
+	content *costbom.Revision
+	lines   []int
+}
+
+// estimate computes the estimate of every style of the scenario: from cost_bom_ref first, then from
+// each further cost BOM in ID order (scenario.Inputs.FurtherEstimates).
+func (s Service) estimate(ctx context.Context, in *scenario.Inputs, d scenario.Data, profile plugin.DocumentProfile, now time.Time) ([]*scenario.Estimate, error) {
 	provider := s.Plugins.CostProviderFor(profile)
 	if provider == nil {
 		// ADR-BR-EXT-005: no provider for the profile is a refusal, never the generic calculation.
@@ -141,46 +157,40 @@ func (s Service) estimate(ctx context.Context, in *scenario.Inputs, d scenario.D
 	if in.Context == nil || in.Context.Revision == nil {
 		return nil, nil // the evaluation refuses the missing costing context itself
 	}
-	rev := in.Context.Revision
-	var bom *costbom.BOM
-	err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, dec authorization.Decision) error {
-		b, err := postgres.LoadBOM(ctx, exec, scope(ctx), d.CostBOM.BomID, postgres.NoLock)
-		if err == nil && b != nil && dec.Sees(b.OwnerActor, b.OwnerTeam) {
-			bom = b
-		}
-		return err
-	})
+	cited, err := s.citedBOMs(ctx, d, profile)
 	if err != nil {
 		return nil, err
 	}
-	var content *costbom.Revision
-	if bom != nil {
-		content = bom.Revision(d.CostBOM.Revision)
-	}
-	if content == nil {
-		return nil, kernel.Reject(kernel.CodeReferenceInvalid, bomRefPath, "")
-	}
-	if bom.Profile != string(profile) {
-		return nil, plugin.ProfileMismatch(bomRefPath)
-	}
-
-	currency, policy, err := s.estimateBasis(ctx, rev.Data, now)
+	currency, policy, err := s.estimateBasis(ctx, in.Context.Revision.Data, now)
 	if err != nil {
 		return nil, err
 	}
-	est := &scenario.Estimate{ProviderID: provider.PluginID(), BOM: *d.CostBOM, BOMHash: content.Hash, SourcingMode: d.SourcingMode}
+	cells, err := s.styleCells(ctx, in, cited)
+	if err != nil {
+		return nil, err
+	}
+	if err = s.assignLines(ctx, in, cited, cells); err != nil {
+		return nil, err
+	}
 	// cut_make_trim costs the company's materials, so each line needs its supply price. A full
 	// package is costed by its supply conditions: the BOM's prices are not read and not bound.
 	costed := d.SourcingMode == scenario.SourcingCutMakeTrim
-	demand, cell, err := s.demandLines(ctx, in, bom, est)
-	if err != nil {
-		return nil, err
-	}
-
+	inputs := make([]plugin.CostEstimateInput, len(cited))
+	out := make([]*scenario.Estimate, len(cited))
+	first := make([]*catapi.StyleCell, len(cited))
 	var refs []scenario.Ref
-	for _, l := range content.Lines {
-		if r := l.Supply; r != nil && costed {
-			refs = append(refs, scenario.Ref{Kind: r.Kind, ID: r.ID, Revision: r.Revision})
+	for i, c := range cited {
+		out[i] = &scenario.Estimate{ProviderID: provider.PluginID(), BOM: c.ref, BOMHash: c.content.Hash, SourcingMode: d.SourcingMode}
+		inputs[i] = plugin.CostEstimateInput{SourcingMode: d.SourcingMode, Currency: currency,
+			RequireMeasured: policy.Unmeasured != polapi.ApparelRequiresApproval,
+			BOM:             plugin.CostBOM{BomID: c.bom.ID, Revision: c.content.Number, ContentSHA256: c.content.Hash, Status: string(c.content.Status)}}
+		if inputs[i].Lines, first[i], err = s.demandLines(ctx, in, c, cells, out[i]); err != nil {
+			return nil, err
+		}
+		for _, l := range c.content.Lines {
+			if r := l.Supply; r != nil && costed {
+				refs = append(refs, scenario.Ref{Kind: r.Kind, ID: r.ID, Revision: r.Revision})
+			}
 		}
 	}
 	supply, err := s.resolveSupply(ctx, refs, now)
@@ -195,14 +205,160 @@ func (s Service) estimate(ctx context.Context, in *scenario.Inputs, d scenario.D
 	if err != nil {
 		return nil, err
 	}
-
-	input := plugin.CostEstimateInput{SourcingMode: d.SourcingMode, Currency: currency, Lines: demand,
-		RequireMeasured: policy.Unmeasured != polapi.ApparelRequiresApproval,
-		BOM:             plugin.CostBOM{BomID: bom.ID, Revision: content.Number, ContentSHA256: content.Hash, Status: string(content.Status)}}
-	for _, l := range content.Lines {
-		line, err := bomLine(l, cell, supply, configs, currency, costed)
-		if err != nil {
+	// The obligations the scenario's logistics offers already settle: none is charged a second time.
+	var charged []string
+	for _, o := range d.LogisticsOffers {
+		if lg := in.Supply[o].Logistics; lg != nil {
+			for _, f := range lg.Fees {
+				if f.ObligationID != "" {
+					charged = append(charged, f.ObligationID)
+				}
+			}
+		}
+	}
+	for i, c := range cited {
+		if err = bomInput(&inputs[i], out[i], c, first[i], supply, configs, costed); err != nil {
 			return nil, err
+		}
+		inputs[i].Charged = charged
+		if err = runProvider(provider, inputs[i], out[i], c.path); err != nil {
+			return nil, err
+		}
+		// An offer settles an obligation once: what it settled of this style is not the next one's.
+		charged = slices.DeleteFunc(slices.Clone(charged), func(id string) bool { return slices.Contains(out[i].Skipped, id) })
+	}
+	return out, nil
+}
+
+// citedBOMs reads the cost BOM revisions d cites: one the caller does not see or that does not exist
+// is REFERENCE_INVALID, one of another document profile DOCUMENT_PROFILE_MISMATCH.
+func (s Service) citedBOMs(ctx context.Context, d scenario.Data, profile plugin.DocumentProfile) ([]citedBOM, error) {
+	out := []citedBOM{{ref: *d.CostBOM, path: bomRefPath}}
+	for _, r := range d.Normalized().FurtherBOMs {
+		out = append(out, citedBOM{ref: r, path: index(furtherPath, slices.Index(d.FurtherBOMs, r))})
+	}
+	err := s.Ledger.Lookup(ctx, "", func(ctx context.Context, exec bentopg.Executor, dec authorization.Decision) error {
+		for i := range out {
+			b, err := postgres.LoadBOM(ctx, exec, scope(ctx), out[i].ref.BomID, postgres.NoLock)
+			if err != nil {
+				return err
+			}
+			if b != nil && dec.Sees(b.OwnerActor, b.OwnerTeam) {
+				out[i].bom, out[i].content = b, b.Revision(out[i].ref.Revision)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range out {
+		if c.content == nil {
+			return nil, kernel.Reject(kernel.CodeReferenceInvalid, c.path, "")
+		}
+		if c.bom.Profile != string(profile) {
+			return nil, plugin.ProfileMismatch(c.path)
+		}
+	}
+	return out, nil
+}
+
+// styleCells asks CAT for the style cells of the demand lines' SKUs, nil when no cited cost BOM is
+// bound to a style.
+func (s Service) styleCells(ctx context.Context, in *scenario.Inputs, cited []citedBOM) (map[string][]catapi.StyleCell, error) {
+	bound := slices.IndexFunc(cited, func(c citedBOM) bool { return c.bom.ItemID != "" })
+	if bound < 0 {
+		return nil, nil
+	}
+	if s.Upstream.Styles == nil {
+		return nil, unsupported(cited[bound].path, "This process does not read style matrices")
+	}
+	lines := in.Context.Revision.Data.Lines
+	ids := make([]string, len(lines))
+	for i, l := range lines {
+		ids[i] = l.SkuID
+	}
+	return s.Upstream.Styles.ResolveStyleCells(ctx, slices.Compact(slices.Sorted(slices.Values(ids))))
+}
+
+// covers returns the style cell of line l in c's style, and whether c is the cost BOM of l: l's SKU
+// is a cell of the style c is bound to, or the SKU specification a SKU-bound cost BOM names.
+func (c citedBOM) covers(l costing.Line, cells map[string][]catapi.StyleCell) (*catapi.StyleCell, bool) {
+	if c.bom.ItemID == "" {
+		return nil, l.SkuID == c.bom.SkuID && l.SkuSpecRevision == c.bom.SpecRevision
+	}
+	for _, cell := range cells[l.SkuID] {
+		if cell.ItemID == c.bom.ItemID {
+			return &cell, true
+		}
+	}
+	return nil, false
+}
+
+// assignLines gives each cited cost BOM its demand lines. A scenario's only cost BOM is the BOM of
+// every line (demandLines refuses a line of another style). Of several, each line has exactly one,
+// that of its style, and each cost BOM has a line: a line of none or of two, or a cost BOM of no
+// line, is REFERENCE_INVALID.
+func (s Service) assignLines(ctx context.Context, in *scenario.Inputs, cited []citedBOM, cells map[string][]catapi.StyleCell) error {
+	lines := in.Context.Revision.Data.Lines
+	if len(cited) == 1 {
+		for i := range lines {
+			cited[0].lines = append(cited[0].lines, i)
+		}
+		return nil
+	}
+	for i, l := range lines {
+		of := -1
+		for n, c := range cited {
+			if _, ok := c.covers(l, cells); !ok {
+				continue
+			}
+			if of >= 0 {
+				return kernel.Reject(kernel.CodeReferenceInvalid, c.path, "Demand line "+l.LineID+" is of the style of two cited cost BOMs")
+			}
+			of = n
+		}
+		if of < 0 {
+			reason := "Demand line " + l.LineID + " is of the style of no cited cost BOM"
+			for _, c := range cited {
+				if retired, err := s.retiredFrom(ctx, c, l); err != nil {
+					return err
+				} else if retired {
+					return kernel.Reject(kernel.CodeReferenceInvalid, c.path, styleRetired)
+				}
+			}
+			return kernel.Reject(kernel.CodeReferenceInvalid, furtherPath, reason)
+		}
+		cited[of].lines = append(cited[of].lines, i)
+	}
+	for _, c := range cited {
+		if len(c.lines) == 0 {
+			return kernel.Reject(kernel.CodeReferenceInvalid, c.path, "The cost BOM is of the style of no demand line")
+		}
+	}
+	return nil
+}
+
+const styleRetired = "The cost BOM's style is retired and takes no new estimate"
+
+// retiredFrom reports whether l's SKU is a cell of c's style and that style is retired.
+func (s Service) retiredFrom(ctx context.Context, c citedBOM, l costing.Line) (bool, error) {
+	if c.bom.ItemID == "" {
+		return false, nil
+	}
+	retired, err := s.Upstream.Styles.ResolveRetiredStyleCells(ctx, []string{l.SkuID})
+	return slices.ContainsFunc(retired[l.SkuID], func(cell catapi.StyleCell) bool { return cell.ItemID == c.bom.ItemID }), err
+}
+
+// bomInput completes the provider's input with the lines and charges of cost BOM c, and est with the
+// supply revisions its prices are of and with what of it is an estimate. cell is the style cell that
+// gives the fabric width, nil for a cost BOM bound to a SKU.
+func bomInput(input *plugin.CostEstimateInput, est *scenario.Estimate, c citedBOM, cell *catapi.StyleCell, supply map[scenario.Ref]scenario.Supply,
+	configs map[scenario.Ref]scenario.Config, costed bool) error {
+	for _, l := range c.content.Lines {
+		line, err := bomLine(l, cell, supply, configs, input.Currency, costed, c.path)
+		if err != nil {
+			return err
 		}
 		if l.Supply != nil && costed {
 			est.Supplies = append(est.Supplies, scenario.Ref{Kind: l.Supply.Kind, ID: l.Supply.ID, Revision: l.Supply.Revision})
@@ -219,34 +375,29 @@ func (s Service) estimate(ctx context.Context, in *scenario.Inputs, d scenario.D
 		}
 		input.BOM.Lines = append(input.BOM.Lines, line)
 	}
-	for _, c := range content.Surcharges {
-		surcharge, err := bomSurcharge(c)
+	for _, x := range c.content.Surcharges {
+		surcharge, err := bomSurcharge(x, c.path)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		input.BOM.Surcharges = append(input.BOM.Surcharges, surcharge)
 	}
-	// The obligations the scenario's logistics offers already settle: none is charged a second time.
-	for _, o := range d.LogisticsOffers {
-		if lg := in.Supply[o].Logistics; lg != nil {
-			for _, f := range lg.Fees {
-				if f.ObligationID != "" {
-					input.Charged = append(input.Charged, f.ObligationID)
-				}
-			}
-		}
-	}
+	return nil
+}
 
+// runProvider runs the provider on input and keeps its result in est. What it refuses, and an estimate
+// that is not adoptable, is refused at path.
+func runProvider(provider plugin.CostProvider, input plugin.CostEstimateInput, est *scenario.Estimate, path string) error {
 	result, err := provider.Estimate(input)
 	if err != nil {
-		return nil, underBOM(err)
+		return underBOM(err, path)
 	}
 	if !result.Adoptable {
 		reason := "The estimate is not adoptable"
 		if len(result.Findings) > 0 {
 			reason = result.Findings[0].Message
 		}
-		return nil, kernel.RejectAs(api.CodeBOMUnverified, kernel.CategoryInvalid, bomRefPath, reason)
+		return kernel.RejectAs(api.CodeBOMUnverified, kernel.CategoryInvalid, path, reason)
 	}
 	est.Skipped = result.Skipped
 	for _, u := range result.Usages {
@@ -267,7 +418,7 @@ func (s Service) estimate(ctx context.Context, in *scenario.Inputs, d scenario.D
 		}
 		est.Components = append(est.Components, out)
 	}
-	return est, nil
+	return nil
 }
 
 // estimateBasis reads from POL the calculation currency of the costing context and the apparel
@@ -297,37 +448,17 @@ func (s Service) estimateBasis(ctx context.Context, c costing.Data, now time.Tim
 	return currency, pd.ApparelPolicyOf(), nil
 }
 
-// demandLines returns the costing context's lines as the provider costs them: pieces, and for a
+// demandLines returns the demand lines of cost BOM c as the provider costs them: pieces, and for a
 // BOM bound to a style the colour and size of each SKU in the style's confirmed matrix. A SKU that
 // is no cell of the BOM's style, or is not the SKU a SKU-bound BOM names, is REFERENCE_INVALID; so
 // is every SKU of a retired style, which takes no new estimate.
 // It also returns the style cell of the first line (the style's fabric width), nil for none.
-func (s Service) demandLines(ctx context.Context, in *scenario.Inputs, bom *costbom.BOM, est *scenario.Estimate) ([]plugin.CostDemandLine, *catapi.StyleCell, error) {
-	lines := in.Context.Revision.Data.Lines
-	cells := map[string]catapi.StyleCell{}
-	if bom.ItemID != "" {
-		if s.Upstream.Styles == nil {
-			return nil, nil, unsupported(bomRefPath, "This process does not read style matrices")
-		}
-		ids := make([]string, len(lines))
-		for i, l := range lines {
-			ids[i] = l.SkuID
-		}
-		found, err := s.Upstream.Styles.ResolveStyleCells(ctx, slices.Compact(slices.Sorted(slices.Values(ids))))
-		if err != nil {
-			return nil, nil, err
-		}
-		for sku, cs := range found {
-			for _, c := range cs {
-				if c.ItemID == bom.ItemID {
-					cells[sku] = c
-				}
-			}
-		}
-	}
+func (s Service) demandLines(ctx context.Context, in *scenario.Inputs, c citedBOM, cells map[string][]catapi.StyleCell,
+	est *scenario.Estimate) ([]plugin.CostDemandLine, *catapi.StyleCell, error) {
 	var first *catapi.StyleCell
-	out := make([]plugin.CostDemandLine, len(lines))
-	for i, l := range lines {
+	out := make([]plugin.CostDemandLine, 0, len(c.lines))
+	for _, i := range c.lines {
+		l := in.Context.Revision.Data.Lines[i]
 		p := index("/context/lines", i)
 		q, err := kernel.ParseDecimal(l.Quantity, kernel.QuantityFormat)
 		if err != nil || q.Sign() <= 0 {
@@ -339,29 +470,26 @@ func (s Service) demandLines(ctx context.Context, in *scenario.Inputs, bom *cost
 			return nil, nil, unsupported(p+"/unit_ref", "An apparel estimate counts pieces: the demand line's unit is PCS")
 		}
 		line := plugin.CostDemandLine{LineID: l.LineID, SkuID: l.SkuID, Quantity: q}
+		cell, ok := c.covers(l, cells)
 		switch {
-		case bom.ItemID != "":
-			c, ok := cells[l.SkuID]
-			if !ok {
-				reason := "The SKU of demand line " + l.LineID + " is no cell of the cost BOM's confirmed style"
-				retired, err := s.Upstream.Styles.ResolveRetiredStyleCells(ctx, []string{l.SkuID})
-				if err != nil {
-					return nil, nil, err
-				}
-				if slices.ContainsFunc(retired[l.SkuID], func(c catapi.StyleCell) bool { return c.ItemID == bom.ItemID }) {
-					reason = "The cost BOM's style is retired and takes no new estimate"
-				}
-				return nil, nil, kernel.Reject(kernel.CodeReferenceInvalid, bomRefPath, reason)
+		case !ok && c.bom.ItemID != "":
+			reason := "The SKU of demand line " + l.LineID + " is no cell of the cost BOM's confirmed style"
+			if retired, err := s.retiredFrom(ctx, c, l); err != nil {
+				return nil, nil, err
+			} else if retired {
+				reason = styleRetired
 			}
-			line.ColorCode, line.SizeCode = c.ColorCode, c.SizeCode
+			return nil, nil, kernel.Reject(kernel.CodeReferenceInvalid, c.path, reason)
+		case !ok:
+			return nil, nil, kernel.Reject(kernel.CodeReferenceInvalid, c.path, "The cost BOM is of another SKU specification than demand line "+l.LineID)
+		case cell != nil:
+			line.ColorCode, line.SizeCode = cell.ColorCode, cell.SizeCode
 			if first == nil {
-				first = &c
-				est.StyleID, est.StyleRev, est.StyleHash = c.ItemID, c.Revision, c.ContentHash
+				first = cell
+				est.StyleID, est.StyleRev, est.StyleHash = cell.ItemID, cell.Revision, cell.ContentHash
 			}
-		case l.SkuID != bom.SkuID || l.SkuSpecRevision != bom.SpecRevision:
-			return nil, nil, kernel.Reject(kernel.CodeReferenceInvalid, bomRefPath, "The cost BOM is of another SKU specification than demand line "+l.LineID)
 		}
-		out[i] = line
+		out = append(out, line)
 		est.Lines = append(est.Lines, scenario.EstimateLine{LineID: l.LineID, SkuID: l.SkuID, ColorCode: line.ColorCode, SizeCode: line.SizeCode})
 	}
 	return out, first, nil
@@ -392,8 +520,8 @@ func moneyOf(minor, currency string, units int, path string) (*kernel.Money, err
 // width its consumption was planned for, the style revision the width the fabric has. A style
 // width that is an estimate makes the line unmeasured.
 func bomLine(l costbom.Line, cell *catapi.StyleCell, supply map[scenario.Ref]scenario.Supply, configs map[scenario.Ref]scenario.Config,
-	currency kernel.Currency, costed bool) (plugin.CostBOMLine, error) {
-	p := bomRefPath + "/lines/" + l.LineID
+	currency kernel.Currency, costed bool, path string) (plugin.CostBOMLine, error) {
+	p := path + "/lines/" + l.LineID
 	out := plugin.CostBOMLine{LineID: l.LineID, MaterialKind: l.MaterialKind, MaterialCode: l.MaterialCode, Unit: l.Unit,
 		SizeGraded: l.GradingMode == costbom.GradeSizeGraded, Formula: l.FormulaBasis, Measured: l.Measured}
 	var err error
@@ -518,8 +646,8 @@ func supplyPrice(l costbom.Line, supply map[scenario.Ref]scenario.Supply, config
 	return &plugin.SupplyPrice{UnitPrice: price, Basis: basis}, nil
 }
 
-func bomSurcharge(c costbom.Surcharge) (plugin.CostBOMSurcharge, error) {
-	p := bomRefPath + "/surcharges/" + c.SurchargeID
+func bomSurcharge(c costbom.Surcharge, path string) (plugin.CostBOMSurcharge, error) {
+	p := path + "/surcharges/" + c.SurchargeID
 	out := plugin.CostBOMSurcharge{SurchargeID: c.SurchargeID, Kind: c.Kind, Scope: c.Scope, ColorCode: c.ColorCode, MaterialCode: c.MaterialCode,
 		ThresholdUnit: c.MCQUnit, Allocation: c.Allocation, FeeCategory: c.FeeCategory}
 	if c.MCQThreshold != "" {

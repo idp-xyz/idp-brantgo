@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -61,9 +62,9 @@ func TestAnIndustryQuoteWithoutACostBasisIsRefused(t *testing.T) {
 		t.Fatalf("an activation on its sealed basis: %s", refusalCode(f))
 	}
 	var g guarded
-	g.bindCostBOM(f, d)
-	if g.costBOM == nil || g.costBOM.BomID != "bom.1" || g.costBOM.ContentSHA256 != "h" || g.bom == nil || g.bomPath != "/cost_snapshot_ref" {
-		t.Fatalf("the sealed BOM is not what the guard is bound to: %+v", g.costBOM)
+	g.bindCostBOMs(f, d)
+	if len(g.boms) != 1 || g.boms[0].ref.BomID != "bom.1" || g.boms[0].ref.ContentSHA256 != "h" || g.judged == nil || g.boms[0].path != "/cost_snapshot_ref" {
+		t.Fatalf("the sealed BOM is not what the guard is bound to: %+v", g.boms)
 	}
 }
 
@@ -108,5 +109,74 @@ func TestACostEstimatedFromAnotherStyleRevisionIsStale(t *testing.T) {
 	lone.refusal = lone.staleStyle(other)
 	if got := refusalCode(lone); got != stale {
 		t.Fatalf("a line that was not estimated: %s", got)
+	}
+}
+
+// A quote whose cost was estimated from one cost BOM for each of two styles (NB-03) is guarded
+// against both, each with the sizes of its own lines; the quote may cite either; and a style that
+// moved makes the lines of that style stale, not the other's.
+func TestAQuoteOfTwoStylesIsHeldToTheCostBOMOfEach(t *testing.T) {
+	line := func(id string) quote.Line {
+		return quote.Line{LineID: "Q" + id, RfqLineID: "L" + id, Sku: quote.SkuRef{SkuID: "sku." + id, SpecRevision: 1}}
+	}
+	estimate := func(bom, item string, lines ...cstapi.EstimatedLine) cstapi.EvaluatedEstimate {
+		return cstapi.EvaluatedEstimate{SourcingMode: "cut_make_trim", BOM: cstapi.EvaluatedBOM{BomID: bom, Revision: 1}, BOMHash: "h." + bom, StyleID: item,
+			StyleRev: 1, StyleHash: "s." + item, Lines: lines}
+	}
+	first := estimate("bom.b", "item.b", cstapi.EstimatedLine{LineID: "L1", SkuID: "sku.1", ColorCode: "red", SizeCode: "M"},
+		cstapi.EstimatedLine{LineID: "L3", SkuID: "sku.3", ColorCode: "red", SizeCode: "XL"})
+	snapshot := &cstapi.ResolvedSnapshot{Estimate: &first, FurtherEstimates: []cstapi.EvaluatedEstimate{
+		estimate("bom.a", "item.a", cstapi.EstimatedLine{LineID: "L2", SkuID: "sku.2", ColorCode: "blue", SizeCode: "S"})}}
+	d := quote.Data{Lines: []quote.Line{line("1"), line("2"), line("3")}}
+	read := func(d quote.Data) industryFacts {
+		t.Helper()
+		f, err := Service{}.industryFacts(context.Background(), d, &polapi.PricingPolicy{}, &inqapi.RfqRef{RfqID: "rfq.1"}, snapshot, nil, quote.StageFreeze, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	f := read(d)
+	var g guarded
+	g.bindCostBOMs(f, d)
+	if len(g.boms) != 2 || g.boms[0].ref.BomID != "bom.b" || !slices.Equal(g.boms[0].sizes, []string{"M", "XL"}) || g.boms[0].path != "/cost_snapshot_ref" ||
+		g.boms[1].ref != (quote.CostBOMRef{BomID: "bom.a", Revision: 1, ContentSHA256: "h.bom.a"}) || !slices.Equal(g.boms[1].sizes, []string{"S"}) {
+		t.Fatalf("guarded %+v", g.boms)
+	}
+	// The citation is of either style's cost BOM, and of no other.
+	cites := d
+	cites.CostBOM = &quote.CostBOMRef{BomID: "bom.a", Revision: 1}
+	if b := read(cites).basis; b.Path != "/cost_snapshot_ref" || b.Further[0].Path != "/cost_bom_ref" {
+		t.Fatalf("paths %s and %s", b.Path, b.Further[0].Path)
+	}
+	cites.CostBOM = &quote.CostBOMRef{BomID: "bom.c", Revision: 1}
+	if got := refusalCode(read(cites)); got != kernel.CodeReferenceInvalid+" /args/data/cost_bom_ref" {
+		t.Fatalf("another cost BOM cited: %s", got)
+	}
+
+	cells := func() map[string][]catapi.StyleCell {
+		return map[string][]catapi.StyleCell{
+			"sku.1": {{SkuID: "sku.1", ItemID: "item.b", Revision: 1, ContentHash: "s.item.b", ColorCode: "red", SizeCode: "M"}},
+			"sku.2": {{SkuID: "sku.2", ItemID: "item.a", Revision: 1, ContentHash: "s.item.a", ColorCode: "blue", SizeCode: "S"}},
+			"sku.3": {{SkuID: "sku.3", ItemID: "item.b", Revision: 1, ContentHash: "s.item.b", ColorCode: "red", SizeCode: "XL"}}}
+	}
+	stale := func(edit func(map[string][]catapi.StyleCell)) string {
+		c := cells()
+		edit(c)
+		facts := industryFacts{basis: f.basis, cells: c}
+		if refusal := facts.staleStyle(d); refusal != nil {
+			rej, _ := kernel.AsRejection(refusal("/args/data"))
+			return rej.Code + " " + rej.Fields[0].Reason[:7]
+		}
+		return "OK"
+	}
+	if got := stale(func(map[string][]catapi.StyleCell) {}); got != "OK" {
+		t.Fatalf("both styles as estimated: %s", got)
+	}
+	if got := stale(func(c map[string][]catapi.StyleCell) { c["sku.2"][0].Revision = 2 }); got != api.CodeReferenceStale+" Line 1:" {
+		t.Fatalf("the second style moved: %s", got)
+	}
+	if got := stale(func(c map[string][]catapi.StyleCell) { c["sku.2"][0].ItemID = "item.b" }); got != api.CodeReferenceStale+" Line 1:" {
+		t.Fatalf("a line now of the other style: %s", got)
 	}
 }

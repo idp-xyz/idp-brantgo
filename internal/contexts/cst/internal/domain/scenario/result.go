@@ -150,6 +150,9 @@ type Result struct {
 	// Estimate records the industry estimate the result includes (WBS S7-03); omitted for a
 	// generic costing, whose result document is unchanged.
 	Estimate *EstimateRecord `json:"estimate,omitempty"`
+	// FurtherEstimates record the estimates of the further styles of a costing that cites several
+	// cost BOMs, in cost BOM ID order; omitted for a costing of one, whose document is unchanged.
+	FurtherEstimates []EstimateRecord `json:"further_estimates,omitempty"`
 }
 
 // EstimateRecord is the evidence of an industry estimate in a result: who estimated, from which
