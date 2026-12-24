@@ -432,3 +432,49 @@ func TestTheRuleSetIsPinnedToThePluginVersion(t *testing.T) {
 			got, Version, ruleSetSHA256, ruleSetVersion)
 	}
 }
+
+// The facts of an inquiry of two styles (NB-03): the cost basis names both cost BOMs, it is current
+// while each line's style is as its own estimate read it, and a substitution in one style's cost
+// BOM asks for new samples of that style's lines only.
+func TestContextOfAnInquiryOfTwoStyles(t *testing.T) {
+	at := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	pp := plugin.ContextSample{ApprovalID: "sample.1", Stage: plugin.SamplePP, Status: "approved", Revision: 1, SpecRevision: 1, ApprovedAt: at}
+	first, second := contextLine(1, pp), contextLine(1, pp)
+	second.LineID, second.Styles = "L2", []plugin.ContextStyle{{ItemID: "item.st02", Revision: 1, ContentHash: "h2", DocumentProfile: "apparel", SpecRevision: 1}}
+	basis := plugin.ContextCostBasis{SnapshotID: "snap.1", Adoptable: true, BomID: "bom.1", Revision: 1, StyleID: "item.st01", StyleRevision: 1, StyleHash: "h1",
+		Further: []plugin.ContextCostBasis{{BomID: "bom.2", Revision: 3, StyleID: "item.st02", StyleRevision: 1, StyleHash: "h2", Unmeasured: []string{"cost_bom_line:shell"},
+			SampleRequiredFrom: at.Add(time.Hour)}}}
+	read := func(b plugin.ContextCostBasis) (map[string]string, plugin.ContextResult) {
+		t.Helper()
+		got, err := NewAI().Context(plugin.ContextInput{Lines: []plugin.ContextLine{first, second}, RequiredSampleStage: plugin.SamplePP,
+			CostBases: []plugin.ContextCostBasis{b}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		samples := map[string]string{}
+		var cost plugin.ContextResult
+		for _, r := range got {
+			switch r.Subject {
+			case plugin.SubjectSampleApproval:
+				samples[r.Key] = r.Freshness
+			case plugin.SubjectCostBOM:
+				cost = r
+			}
+		}
+		return samples, cost
+	}
+	samples, cost := read(basis)
+	if samples["L1:pp_sample"] != plugin.FreshCurrent || samples["L2:pp_sample"] != plugin.FreshStale {
+		t.Fatalf("samples %v", samples)
+	}
+	if cost.Freshness != plugin.FreshCurrent || cost.Values["bom_id"] != "bom.1" || cost.Values["further_cost_boms"] != "bom.2 r3" ||
+		cost.Values["unmeasured_inputs"] != "1" || len(cost.Refs) != 2 {
+		t.Fatalf("cost basis %+v", cost)
+	}
+	moved := basis
+	moved.Further = slices.Clone(basis.Further)
+	moved.Further[0].StyleRevision = 2
+	if _, cost = read(moved); cost.Freshness != plugin.FreshStale || cost.Reason != "style_changed_since_estimate" {
+		t.Fatalf("the second style moved: %+v", cost)
+	}
+}

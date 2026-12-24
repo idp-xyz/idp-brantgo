@@ -106,7 +106,7 @@ func (s Service) stateSnapshotCosts(ctx context.Context, reads map[string]revisi
 	for id, c := range costs {
 		f := facts[id]
 		for i, l := range f.Lines {
-			f.Lines[i].CostMinor = c[l.LineID]
+			f.Lines[i].CostMinor, f.Lines[i].SuppliedMinor = c[l.LineID].CostMinor, c[l.LineID].SuppliedMinor
 		}
 		facts[id] = f
 	}
@@ -284,7 +284,7 @@ func orderSnapshotFact(o *order.Order, sc kernel.Scope) api.OrderSnapshotFact {
 	f.CurrencyRef = apiRef(r.Currency)
 	f.OrderTerms = terms
 	f.Delivery = apiDelivery(r.Terms.Delivery)
-	f.Lines = orderLines(r)
+	f.Lines, f.DocumentProfile = orderLines(r), o.DocumentProfile
 	f.Charges = orderCharges(r)
 	f.NetMinor, f.TaxMinor, f.PayableMinor = r.Amounts.Net, r.Amounts.Tax, r.Amounts.Payable
 	for _, d := range o.Documents {

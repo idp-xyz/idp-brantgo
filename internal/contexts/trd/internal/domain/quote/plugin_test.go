@@ -212,4 +212,29 @@ func TestApprovalOfOneSampleStageDoesNotCoverAnother(t *testing.T) {
 	if z, _ := NewPluginSnapshot(q.ID, 1, StageActivate, hash, apparelRun, apparelPolicy, &moved, both); z.SHA256 == x.SHA256 {
 		t.Fatal("another cost BOM hash seals as the same snapshot")
 	}
+	// So are the cost BOMs of further styles; a quote of one style has no member for them, and its
+	// snapshot is the one it was before a quote could have several.
+	several := *basis
+	several.Further = []PluginBasis{{BomID: "bom.2", Revision: 1, Path: "/cost_snapshot_ref", Lines: []PluginBasisLine{}, Unmeasured: []string{}}}
+	z, _ := NewPluginSnapshot(q.ID, 1, StageActivate, hash, apparelRun, apparelPolicy, &several, both)
+	if z.SHA256 == x.SHA256 || !strings.Contains(string(z.Document), `"further_styles":[{`) || strings.Contains(string(x.Document), "further_styles") {
+		t.Fatalf("documents %s and %s", x.Document, z.Document)
+	}
+}
+
+// The basis of an RFQ line is the only one the quote has, or of several the one that estimated it.
+func TestTheBasisOfALineIsThatOfItsStyle(t *testing.T) {
+	line := func(id string) []PluginBasisLine { return []PluginBasisLine{{RfqLineID: id, SkuID: "sku." + id}} }
+	one := &PluginBasis{BomID: "bom.1", Lines: line("L1")}
+	if one.Of("L1") != one || one.Of("L9") != one || len(one.Styles()) != 1 {
+		t.Fatal("the only basis is not every line's")
+	}
+	two := &PluginBasis{BomID: "bom.1", Lines: line("L1"), Further: []PluginBasis{{BomID: "bom.2", Lines: line("L2")}}}
+	if two.Of("L1") != two || two.Of("L2").BomID != "bom.2" || two.Of("L9") != nil || len(two.Styles()) != 2 {
+		t.Fatal("a line's basis is not that of its style")
+	}
+	var none *PluginBasis
+	if none.Of("L1") != nil || none.Styles() != nil {
+		t.Fatal("no basis has a style")
+	}
 }

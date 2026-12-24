@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	catapi "go.idp.xyz/idp-brant/internal/contexts/cat/api"
@@ -170,8 +171,8 @@ func (AI) Actions() []plugin.ActionSpec {
 // impact, as its quote will be (design 4.3).
 func (AI) Context(in plugin.ContextInput) ([]plugin.ContextResult, error) {
 	var out []plugin.ContextResult
-	stage, from := in.RequiredSampleStage, requiredFrom(in)
-	if stage == plugin.SampleNone && !from.IsZero() {
+	stage := in.RequiredSampleStage
+	if stage == plugin.SampleNone && !requiredFrom(in, "").IsZero() {
 		stage = plugin.DefaultSampleStage
 	}
 	styles := map[string]plugin.ContextStyle{} // the one apparel cell of each line that has exactly one
@@ -206,7 +207,7 @@ func (AI) Context(in plugin.ContextInput) ([]plugin.ContextResult, error) {
 		}
 		out = append(out, r)
 		if stage != "" && stage != plugin.SampleNone {
-			out = append(out, sampleContext(l, stage, from))
+			out = append(out, sampleContext(l, stage, requiredFrom(in, styles[l.LineID].ItemID)))
 		}
 	}
 	out = append(out, costContext(in, styles))
@@ -214,12 +215,17 @@ func (AI) Context(in plugin.ContextInput) ([]plugin.ContextResult, error) {
 }
 
 // requiredFrom is the latest instant from which a sample approval must date for the inquiry's
-// adoptable cost bases: the decision of a substitution with sample impact (design 4.3).
-func requiredFrom(in plugin.ContextInput) time.Time {
+// adoptable cost bases: the decision of a substitution with sample impact (design 4.3). Of a cost
+// basis of several styles only the cost BOM of style counts for a line of that style; every one
+// counts when style is "" (a line of no known style, and the question whether any requires a sample).
+func requiredFrom(in plugin.ContextInput, style string) time.Time {
 	var out time.Time
 	for _, b := range in.CostBases {
-		if b.Adoptable && b.SampleRequiredFrom.After(out) {
-			out = b.SampleRequiredFrom
+		for _, s := range b.Styles() {
+			other := len(b.Further) > 0 && style != "" && s.StyleID != "" && s.StyleID != style
+			if b.Adoptable && !other && s.SampleRequiredFrom.After(out) {
+				out = s.SampleRequiredFrom
+			}
 		}
 	}
 	return out
@@ -274,7 +280,9 @@ func costContext(in plugin.ContextInput, styles map[string]plugin.ContextStyle) 
 	r := plugin.ContextResult{Subject: plugin.SubjectCostBOM, Key: "inquiry", Values: map[string]string{}}
 	var adoptable []plugin.ContextCostBasis
 	for _, b := range in.CostBases {
-		r.Refs = append(r.Refs, plugin.ContextRef{Kind: "cost_bom", ID: b.BomID, Version: b.Revision, Hash: b.ContentSHA256})
+		for _, s := range b.Styles() {
+			r.Refs = append(r.Refs, plugin.ContextRef{Kind: "cost_bom", ID: s.BomID, Version: s.Revision, Hash: s.ContentSHA256})
+		}
 		if b.Adoptable {
 			adoptable = append(adoptable, b)
 		}
@@ -293,25 +301,44 @@ func costContext(in plugin.ContextInput, styles map[string]plugin.ContextStyle) 
 	}
 	b := adoptable[len(adoptable)-1]
 	r.Values["bom_id"], r.Values["revision"], r.Values["sourcing_mode"] = b.BomID, strconv.FormatInt(b.Revision, 10), b.SourcingMode
-	r.Values["unmeasured_inputs"] = strconv.Itoa(len(b.Unmeasured))
-	if !b.SampleRequiredFrom.IsZero() {
+	var unmeasured int
+	var from time.Time
+	var further []string
+	for i, s := range b.Styles() {
+		unmeasured += len(s.Unmeasured)
+		if s.SampleRequiredFrom.After(from) {
+			from = s.SampleRequiredFrom
+		}
+		if i > 0 {
+			further = append(further, s.BomID+" r"+strconv.FormatInt(s.Revision, 10))
+		}
+	}
+	r.Values["unmeasured_inputs"] = strconv.Itoa(unmeasured)
+	if len(further) > 0 {
+		// The inquiry asks for several styles, each costed from a cost BOM of its own.
+		r.Values["further_cost_boms"] = strings.Join(further, ", ")
+	}
+	if !from.IsZero() {
 		// The revision came from a substitution with sample impact: only a sample approved after it counts.
-		r.Values["sample_required_from"] = kernel.FormatTimestamp(b.SampleRequiredFrom)
+		r.Values["sample_required_from"] = kernel.FormatTimestamp(from)
+	}
+	sameBOM := func(x, y plugin.ContextCostBasis) bool {
+		return x.BomID == y.BomID && x.Revision == y.Revision && x.ContentSHA256 == y.ContentSHA256
 	}
 	for _, other := range adoptable {
-		if other.BomID != b.BomID || other.Revision != b.Revision || other.ContentSHA256 != b.ContentSHA256 {
+		if !slices.EqualFunc(other.Styles(), b.Styles(), sameBOM) {
 			r.Freshness, r.Reason = plugin.FreshConflict, "several_cost_boms"
 			return r
 		}
 	}
 	r.Freshness = plugin.FreshCurrent
-	if b.StyleID != "" {
-		for _, l := range in.Lines {
-			c, ok := styles[l.LineID]
-			if !ok || c.ItemID != b.StyleID || c.Revision != b.StyleRevision || c.ContentHash != b.StyleHash {
-				r.Freshness, r.Reason = plugin.FreshStale, "style_changed_since_estimate"
-				break
-			}
+	for _, l := range in.Lines {
+		c, ok := styles[l.LineID]
+		if !slices.ContainsFunc(b.Styles(), func(s plugin.ContextCostBasis) bool {
+			return s.StyleID == "" || (ok && c.ItemID == s.StyleID && c.Revision == s.StyleRevision && c.ContentHash == s.StyleHash)
+		}) {
+			r.Freshness, r.Reason = plugin.FreshStale, "style_changed_since_estimate"
+			break
 		}
 	}
 	return r

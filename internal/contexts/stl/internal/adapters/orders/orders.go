@@ -95,6 +95,7 @@ func orderOf(f trdapi.OrderSnapshotFact) application.Order {
 		NamedPlace: f.TradeTerms.NamedPlace.ID, Delivery: application.OrderDelivery{Milestone: f.Delivery.Milestone, Date: f.Delivery.Date,
 			Days: f.Delivery.Days, DayBasis: f.Delivery.DayBasis}}
 	o.Stages = stagesOf(f.Stages)
+	o.Supplied = suppliedOf(f)
 	if a := f.AnalysisFX; a.OrderCurrency != "" {
 		o.Analysis = &application.OrderAnalysis{OrderCurrency: a.OrderCurrency, Currency: a.ComparisonCurrencyRef.ID, Rate: a.Rate,
 			CurrencyRevision: a.ComparisonCurrencyRef.Revision}
@@ -109,6 +110,32 @@ func orderOf(f trdapi.OrderSnapshotFact) application.Order {
 	}
 	return o
 }
+
+// suppliedOf is what the costing of the order's lines says the company supplies to the factory itself (TRD
+// OrderLine.SuppliedMinor): nil when it supplies nothing. A line without a costing cost cannot be said: it is Unpriced
+// when another line is supplied, and when an apparel order's lines have no cost at all, which is what a costing TRD
+// does not show the caller looks like. An opening order has no costing and says nothing.
+func suppliedOf(f trdapi.OrderSnapshotFact) *application.OrderSupplied {
+	if f.Code != "" || f.Origin == trdapi.OriginOpening {
+		return nil
+	}
+	var out application.OrderSupplied
+	for _, l := range f.Lines {
+		switch {
+		case l.CostMinor == "":
+			out.Unpriced = append(out.Unpriced, l.LineID)
+		case l.SuppliedMinor != "":
+			out.LinesMinor = append(out.LinesMinor, l.SuppliedMinor)
+		}
+	}
+	if len(out.LinesMinor) == 0 && (f.DocumentProfile != profileApparel || len(out.Unpriced) < len(f.Lines)) {
+		return nil
+	}
+	return &out
+}
+
+// profileApparel is TRD's document profile of an apparel order, the only one whose costing states a sourcing mode.
+const profileApparel = "apparel"
 
 func stagesOf(stages []trdapi.PaymentStage) []application.OrderStage {
 	var out []application.OrderStage

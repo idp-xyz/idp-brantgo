@@ -110,6 +110,9 @@ type Order struct {
 	// it is a draft or active) and the current revision's net sales in minor units of the order currency.
 	Ended    string
 	NetMinor string
+	// Supplied is what the company supplies to the factory itself by the costing of the current revision's lines (NB-07);
+	// nil: nothing.
+	Supplied *OrderSupplied
 	// S5R-D24: the Incoterm of the POL trade_terms revision the order's current revision binds (TRD TradeTerms).
 	Incoterm string
 	// OldNumber is an opening order's number in the old system it was brought in from (TRD's opening orders; ""
@@ -118,6 +121,14 @@ type Order struct {
 	// S8-01 (the review of a letter of credit): the named place the order binds, and its delivery.
 	NamedPlace string
 	Delivery   OrderDelivery
+}
+
+// OrderSupplied is the cost of what the company supplies to the factory itself (cut_make_trim; TRD
+// OrderLine.SuppliedMinor), by line in minor units of the order's analysis currency, and the lines whose costing cost
+// TRD does not state.
+type OrderSupplied struct {
+	LinesMinor []string
+	Unpriced   []string
 }
 
 // OrderDelivery is the delivery the order promises: Milestone (goods_ready, handover or arrival) on Date, or, when Date is

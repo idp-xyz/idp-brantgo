@@ -146,6 +146,11 @@ func (v OrderVerdict) Check(path string) error {
 // amendment changed, that cost × the line's normalized quantity ÷ the costed quantity, rounded
 // HALF_UP to the minor unit once. It is "" for a line no costing priced — added by an amendment, or
 // of another SKU specification — and when CST does not show the caller the snapshot.
+//
+// SuppliedMinor (S7-03, NB-07) is the part of CostMinor that the company supplies to the factory itself
+// under cut_make_trim: the materials, minimums and one-off fees of the cost BOM, for the same quantity
+// by the same rule. No purchase commitment of an order line buys it. It is "" for a line whose costing
+// has none (a full package, a generic order) and wherever CostMinor is.
 type OrderLine struct {
 	LineID             string
 	RfqLineID          string
@@ -161,6 +166,7 @@ type OrderLine struct {
 	TaxMinor           string
 	PayableMinor       string
 	CostMinor          string
+	SuppliedMinor      string
 }
 
 // ActiveOrderFact is what TRD says of an order now (ActiveOrderRef v1): its binding (OrderBinding),

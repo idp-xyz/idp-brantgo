@@ -105,6 +105,24 @@ func (s Service) resultFacts(ctx context.Context, id string) (resultFacts, error
 	return f, nil
 }
 
+// suppliedIn is s, what the company supplies to the factory itself, in the result currency c; nil for nil.
+func suppliedIn(c kernel.Currency, s *OrderSupplied) (*orderresult.Supplied, error) {
+	if s == nil {
+		return nil, nil
+	}
+	out := &orderresult.Supplied{Expected: zeroIn(c), Unpriced: s.Unpriced}
+	for _, minor := range s.LinesMinor {
+		m, err := kernel.ParseMinor(c, minor)
+		if err == nil {
+			out.Expected, err = out.Expected.Add(m)
+		}
+		if err != nil {
+			return nil, kernel.Reject(kernel.CodeReferenceInvalid, "/args/order_id", "TRD states the costing of the order's lines in another precision")
+		}
+	}
+	return out, nil
+}
+
 // input builds the order result's input from facts f and STL's own records, read with exec.
 func (s Service) input(ctx context.Context, exec bentopg.Executor, f resultFacts) (orderresult.Input, error) {
 	sc, o := scope(ctx), f.order
@@ -130,6 +148,9 @@ func (s Service) input(ctx context.Context, exec bentopg.Executor, f resultFacts
 		in.Order.Analysis = &orderresult.Analysis{Currency: f.resultCurrency, Rate: rate}
 	}
 	var err error
+	if in.Order.Supplied, err = suppliedIn(f.resultCurrency, o.Supplied); err != nil {
+		return in, err
+	}
 	if in.Sales, err = postgres.Statements(ctx, exec, sc, settlement.KindSales, id); err != nil {
 		return in, err
 	}
@@ -301,6 +322,10 @@ func figuresView(f orderresult.Figures, orderCurrency kernel.Currency) api.Resul
 			Sources: sourcesView(f.Cash.Sources), Unpaid: sourcesView(f.Cash.UnpaidSources), Gaps: gapsOf(f.Cash.Gaps)},
 		Cancelled: f.Cancelled, SunkCost: f.SunkCost, Recharged: sourcesView(f.Recharged)}
 	v.Confirmed.WriteOffCostMinor = f.Confirmed.WriteOffCost.MinorString()
+	if s := f.Supplied; s != nil {
+		v.SuppliedMaterial = &api.SuppliedMaterialView{ExpectedMinor: s.Expected.MinorString(), RecordedMinor: s.Recorded.MinorString(),
+			ConfirmedMinor: s.Confirmed.MinorString(), OutstandingMinor: s.Outstanding.MinorString(), UnpricedLines: s.Unpriced}
+	}
 	for _, b := range f.Confirmed.Batches {
 		v.Confirmed.Batches = append(v.Confirmed.Batches, api.BatchView{ShipmentID: b.ShipmentID, StatementIDs: b.StatementIDs,
 			NetSalesMinor: b.NetSales.MinorString(), CreditsMinor: b.Credits.MinorString(), CostOfSalesMinor: b.CostOfSales.MinorString(),

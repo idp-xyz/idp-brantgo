@@ -1,7 +1,9 @@
 package application
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	cstapi "go.idp.xyz/idp-brant/internal/contexts/cst/api"
@@ -9,17 +11,48 @@ import (
 	"go.idp.xyz/idp-brant/internal/foundation/plugin"
 )
 
-// bindCostBOM records the cost BOM revision an apparel quote with data d is guarded against and the
-// sizes of its lines. The SQL runs later, inside guardUpstream after CAT's SkuGuard and CST's
-// AdoptabilityGuard, so the lock order stays CAT then CST. A quote without a BOM binds none.
-func (g *guarded) bindCostBOM(f industryFacts, d quote.Data) {
-	if b := f.basis; b != nil {
-		ref := &quote.CostBOMRef{BomID: b.BomID, Revision: b.Revision, ContentSHA256: b.ContentSHA256}
-		if d.CostBOM != nil {
-			ref.SizeCode = d.CostBOM.SizeCode
+// boundBOM is one cost BOM revision an apparel quote is guarded against: the sizes of the lines it
+// was estimated for, and the member of the quote's data its refusals point at.
+type boundBOM struct {
+	ref   quote.CostBOMRef
+	sizes []string
+	path  string
+}
+
+// bindCostBOMs records the cost BOM revisions an apparel quote with data d is guarded against, one
+// for each style of its cost basis, with the sizes of their lines. The SQL runs later, inside
+// guardUpstream after CAT's SkuGuard and CST's AdoptabilityGuard, so the lock order stays CAT then
+// CST. A quote without a BOM binds none.
+func (g *guarded) bindCostBOMs(f industryFacts, d quote.Data) {
+	for _, b := range f.basis.Styles() {
+		bound := boundBOM{ref: quote.CostBOMRef{BomID: b.BomID, Revision: b.Revision, ContentSHA256: b.ContentSHA256}, sizes: sizesOf(b), path: b.Path}
+		if d.CostBOM != nil && d.CostBOM.BomID == b.BomID {
+			bound.ref.SizeCode = d.CostBOM.SizeCode
 		}
-		g.costBOM, g.bomSizes, g.bomPath, g.bom = ref, f.sizes(), b.Path, &plugin.QuoteBOM{}
+		g.boms = append(g.boms, bound)
 	}
+	g.judged = &[]plugin.QuoteBOM{}
+}
+
+// guardCostBOMs calls guardCostBOM for every cost BOM of boms, in ID order so that two commands lock
+// them in the same order, and returns what it found of each in the order of boms. prefix is where
+// the quote's data is.
+func guardCostBOMs(ctx context.Context, exec bentopg.Executor, boms []boundBOM, prefix string) ([]plugin.QuoteBOM, error) {
+	order := make([]int, len(boms))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(a, b int) int { return cmp.Compare(boms[a].ref.BomID, boms[b].ref.BomID) })
+	out := make([]plugin.QuoteBOM, len(boms))
+	for _, i := range order {
+		judged, err := guardCostBOM(ctx, exec, boms[i].ref, boms[i].sizes, prefix+boms[i].path)
+		if err != nil {
+			return nil, err
+		}
+		judged.Path = boms[i].path
+		out[i] = judged
+	}
+	return out, nil
 }
 
 // guardCostBOM calls CostBOMGuard v1 for the cost BOM revision an apparel quote is guarded against:

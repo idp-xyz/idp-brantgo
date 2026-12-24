@@ -267,6 +267,9 @@ type QuoteLine struct {
 	BaseUnit     string
 	Styles       []StyleCell
 	Samples      []SampleFact
+	// BomID is the cost BOM the line was estimated from, when the quote's cost rests on one for each
+	// of several styles (QuoteValidationInput.FurtherBOMs); empty when there is one for every line.
+	BomID string
 }
 
 // QuoteRfqLine is one line of the RFQ's verified matrix.

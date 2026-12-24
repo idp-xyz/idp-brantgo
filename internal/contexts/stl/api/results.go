@@ -114,6 +114,9 @@ const (
 	ComponentMainCarriage    = "main_carriage"
 	ComponentInsurance       = "insurance"
 	ComponentOther           = "other"
+	// NB-07: what the company buys to supply to the factory itself (cut_make_trim). In the order result it takes the
+	// place of what the costing expected of it.
+	ComponentSuppliedMaterial = "supplied_material"
 	// Payment states of a charge, derived from the payments applied to it (S5R-D19).
 	ChargeUnpaid       = "unpaid"
 	ChargePartlyPaid   = "partly_paid"
@@ -153,8 +156,8 @@ type ChargeConversion struct {
 }
 
 // RecordCharge records a new charge (ExpectedVersion 0) or the bill of an estimated one (its version). Human or AI.
-// A new charge states its CostComponent (S5R-D24: pre_carriage, export_clearance, main_carriage, insurance or
-// other; the main carriage of an order whose Incoterm is EXW, FCA, FAS or FOB is the buyer's: INVALID_KNOWN_VALUE
+// A new charge states its CostComponent (S5R-D24: pre_carriage, export_clearance, main_carriage, insurance,
+// supplied_material or other; the main carriage of an order whose Incoterm is EXW, FCA, FAS or FOB is the buyer's: INVALID_KNOWN_VALUE
 // unless Recharged) and whether it is Recharged (advanced for the buyer and recovered from it: not in the order
 // result); a bill names neither. Both are left out of the request hash while empty.
 type RecordCharge struct {
@@ -343,8 +346,7 @@ func (c RecordCharge) Validate() error {
 			}
 		}
 		switch {
-		case c.CostComponent != ComponentPreCarriage && c.CostComponent != ComponentExportClearance && c.CostComponent != ComponentMainCarriage &&
-			c.CostComponent != ComponentInsurance && c.CostComponent != ComponentOther:
+		case !slices.Contains(CostComponents, c.CostComponent):
 			return schema("/args/cost_component")
 		case c.FeeCategory == nil:
 			return schema("/args/fee_category")
@@ -598,7 +600,7 @@ type ChargeView struct {
 	EstimateMinor     string
 	AmountMinor       string
 	Conversion        ChargeConversionView
-	CostComponent     string `enum:"pre_carriage,export_clearance,main_carriage,insurance,other"` // S5R-D24
+	CostComponent     string `enum:"pre_carriage,export_clearance,main_carriage,insurance,supplied_material,other"` // S5R-D24
 	Recharged         bool   // S5R-D24
 	OccurredOn        string
 	AnalysisOn        string
@@ -739,6 +741,22 @@ type ResultFiguresView struct {
 	Cancelled bool
 	SunkCost  bool
 	Recharged []ResultSourceView
+	// NB-07: absent when the company supplies nothing to the factory itself.
+	SuppliedMaterial *SuppliedMaterialView `json:",omitempty"`
+}
+
+// SuppliedMaterialView is the cost of what the company supplies to the factory itself (cut_make_trim: the materials,
+// minimums and one-off fees of the cost BOM, which no purchase commitment buys), in minor units of the result
+// currency: what the costing the order's quote adopted expects of it for the quantities of the current revision, what
+// the order's charges of cost component supplied_material recorded and confirmed, and what the executing result still
+// counts of the expected cost as an estimated charge. The result does not close while none of those charges is
+// confirmed. UnpricedLines are the order lines whose costing cost TRD does not state.
+type SuppliedMaterialView struct {
+	ExpectedMinor    string
+	RecordedMinor    string
+	ConfirmedMinor   string
+	OutstandingMinor string
+	UnpricedLines    []string `json:",omitempty"`
 }
 
 // SnapshotContent is what a closing snapshot holds: the order binding, the figures and the close conditions.

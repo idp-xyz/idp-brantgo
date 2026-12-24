@@ -172,7 +172,6 @@ func rfqMatrix(in plugin.QuoteValidationInput) []plugin.Finding {
 // pass. Without such a requirement a fallback fact is not read.
 func samples(in plugin.QuoteValidationInput) []plugin.Finding {
 	var out []plugin.Finding
-	dated := in.BOM != nil && !in.BOM.SampleRequiredFrom.IsZero()
 	// missing is the finding for a stage without an approval that counts: by the company's policy
 	// for a missing approval.
 	missing := func(p, subject, message string, approvalID string) plugin.Finding {
@@ -184,6 +183,8 @@ func samples(in plugin.QuoteValidationInput) []plugin.Finding {
 		return x
 	}
 	for _, l := range in.Lines {
+		bom := bomOf(in, l)
+		dated := bom != nil && !bom.SampleRequiredFrom.IsZero()
 		p := linePath(l, "sample_stage")
 		required := in.Policy.RequiredSampleStage
 		judged := required == plugin.SampleNone
@@ -198,7 +199,7 @@ func samples(in plugin.QuoteValidationInput) []plugin.Finding {
 				judged = true
 			}
 			switch {
-			case f.Approved && f.Code == "" && !predates(f, in.BOM):
+			case f.Approved && f.Code == "" && !predates(f, bom):
 			case f.Approved && f.Code == "":
 				// Design 4.3: the approval was given before a substitution that affects the sample. It
 				// is of the material that was replaced, so the stage has no approval that counts; the
@@ -206,7 +207,7 @@ func samples(in plugin.QuoteValidationInput) []plugin.Finding {
 				// own so that an approval of "no sample" does not cover "a sample of the old material".
 				out = append(out, missing(p, f.Stage+SubjectAfterSubstitution, fmt.Sprintf(
 					"The %s sample approval of %s was given before the substitution with sample impact approved at %s; approve a new sample",
-					f.Stage, kernel.FormatTimestamp(f.ApprovedAt), kernel.FormatTimestamp(in.BOM.SampleRequiredFrom)), f.SampleApprovalID))
+					f.Stage, kernel.FormatTimestamp(f.ApprovedAt), kernel.FormatTimestamp(bom.SampleRequiredFrom)), f.SampleApprovalID))
 			case f.Code == catapi.CodeSampleSpecMismatch:
 				out = append(out, plugin.Finding{RuleID: RuleSampleCurrent, Verdict: plugin.VerdictReject, Code: f.Code, Path: p, Subject: f.Stage,
 					Message:     fmt.Sprintf("The %s sample approval binds specification revision %d, not revision %d", f.Stage, f.ApprovedSpecRevision, l.SpecRevision),
@@ -215,7 +216,7 @@ func samples(in plugin.QuoteValidationInput) []plugin.Finding {
 				// Neither the policy nor the line names a stage, and the substitution requires a sample.
 				out = append(out, missing(p, f.Stage+SubjectAfterSubstitution, fmt.Sprintf(
 					"No approved %s sample, which the substitution with sample impact approved at %s requires", f.Stage,
-					kernel.FormatTimestamp(in.BOM.SampleRequiredFrom)), ""))
+					kernel.FormatTimestamp(bom.SampleRequiredFrom)), ""))
 			case in.Policy.SampleMissingNeedsApproval:
 				// The stage is the finding's subject: an approval of "no fit sample" is not one of "no pp_sample".
 				x := needsApproval(RuleSampleCurrent, catapi.CodeSampleApprovalRequired, p, "No approved "+f.Stage+" sample; the company's policy lets a reviewer accept that")
@@ -238,12 +239,26 @@ func samples(in plugin.QuoteValidationInput) []plugin.Finding {
 			// caller handed over no fact. That is never taken as approved.
 			x := reject(RuleSampleCurrent, catapi.CodeSampleApprovalRequired, p, fmt.Sprintf(
 				"The sample approval the substitution with sample impact approved at %s requires was not checked",
-				kernel.FormatTimestamp(in.BOM.SampleRequiredFrom)))
+				kernel.FormatTimestamp(bom.SampleRequiredFrom)))
 			x.Subject = plugin.DefaultSampleStage + SubjectAfterSubstitution
 			out = append(out, x)
 		}
 	}
 	return passed(RuleSampleCurrent, "/lines", out)
+}
+
+// bomOf is the cost BOM line l was estimated from: the quote's, or of several the one the line names,
+// nil when none of that ID was judged (costBOM refuses such a line).
+func bomOf(in plugin.QuoteValidationInput, l plugin.QuoteLine) *plugin.QuoteBOM {
+	if l.BomID == "" || (in.BOM != nil && in.BOM.BomID == l.BomID) {
+		return in.BOM
+	}
+	for i := range in.FurtherBOMs {
+		if in.FurtherBOMs[i].BomID == l.BomID {
+			return &in.FurtherBOMs[i]
+		}
+	}
+	return nil
 }
 
 // SubjectAfterSubstitution is appended to the stage in the subject of an APP-VAL-03 finding about
@@ -269,18 +284,32 @@ func evidence(ids ...string) []string {
 // costBOM is APP-VAL-04. An apparel quote is always judged against a cost BOM: the one its cost
 // snapshot was estimated from. Without one nothing was judged, and that is never a pass
 // (ADR-BR-EXT-005).
+//
+// A quote whose cost was estimated from one cost BOM for each of several styles is judged against
+// every one of them, and each line against its own. The subject of a finding about a further one
+// ends with "@" and the cost BOM's ID: findings of two styles at one path stay two.
 func costBOM(in plugin.QuoteValidationInput) []plugin.Finding {
-	b := in.BOM
-	if b == nil {
+	if in.BOM == nil {
 		return []plugin.Finding{reject(RuleCostBOM, cstapi.CodeBOMUnverified, "/cost_snapshot_ref", "No cost BOM was judged for this quote")}
 	}
-	p := "/cost_bom_ref"
-	if b.Path != "" {
-		p = b.Path
+	out := judgedBOM(*in.BOM, in.Policy, "")
+	for _, b := range in.FurtherBOMs {
+		out = append(out, judgedBOM(b, in.Policy, "@"+b.BomID)...)
 	}
+	for _, l := range in.Lines {
+		if bomOf(in, l) == nil {
+			out = append(out, reject(RuleCostBOM, cstapi.CodeBOMUnverified, linePath(l, "rfq_line_id"), "The cost BOM the line was estimated from was not judged"))
+		}
+	}
+	return passed(RuleCostBOM, cmp.Or(in.BOM.Path, "/cost_bom_ref"), out)
+}
+
+// judgedBOM is the findings of APP-VAL-04 about cost BOM b; style ends their subjects.
+func judgedBOM(b plugin.QuoteBOM, policy plugin.QuotePolicy, style string) []plugin.Finding {
+	p := cmp.Or(b.Path, "/cost_bom_ref")
 	var out []plugin.Finding
 	add := func(f plugin.Finding, subject string) {
-		f.Subject = subject
+		f.Subject = subject + style
 		out = append(out, f)
 	}
 	for _, size := range slices.Sorted(slices.Values(b.MissingSizes)) {
@@ -298,13 +327,13 @@ func costBOM(in plugin.QuoteValidationInput) []plugin.Finding {
 	slices.Sort(estimates)
 	for _, input := range slices.Compact(estimates) {
 		message := "The estimate rests on a value that is an estimate, not a measurement: " + input
-		if in.Policy.UnmeasuredNeedsApproval {
+		if policy.UnmeasuredNeedsApproval {
 			add(needsApproval(RuleCostBOM, cstapi.CodeBOMUnverified, p, message+"; the company's policy lets a reviewer accept that"), "unmeasured:"+input)
 		} else {
 			add(reject(RuleCostBOM, cstapi.CodeBOMUnverified, p, message), "unmeasured:"+input)
 		}
 	}
-	return passed(RuleCostBOM, p, out)
+	return out
 }
 
 // waivers is APP-VAL-05.

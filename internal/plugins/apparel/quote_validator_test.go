@@ -1,6 +1,7 @@
 package apparel
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -331,5 +332,48 @@ func TestTheCRMBridgeLoadsOnlyWithCRM(t *testing.T) {
 	}
 	if reg := New(Options{CRM: opportunities{}}); len(reg.Bridges) != 1 || reg.Bridges[0] != BridgeCRM {
 		t.Fatalf("bridges %v", reg.Bridges)
+	}
+}
+
+// A quote whose cost was estimated from one cost BOM for each of two styles (NB-03): each line is
+// judged against the cost BOM of its own style, both cost BOMs are judged, and the findings of the
+// two stay apart although they point at one path.
+func TestAQuoteOfTwoStylesIsJudgedStyleByStyle(t *testing.T) {
+	decided := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
+	matrix := []plugin.QuoteRfqLine{rfqLine("L1", "sku.1", "24"), rfqLine("L2", "sku.2", "12")}
+	first, second := quoteLine(0, "L1", "sku.1", "24", "PCS", "24"), quoteLine(1, "L2", "sku.2", "12", "PCS", "12")
+	first.BomID, second.BomID = "bom.1", "bom.2"
+	for _, l := range []*plugin.QuoteLine{&first, &second} {
+		l.Samples[0].ApprovedAt = decided.Add(-time.Hour)
+	}
+	in := func(one, two plugin.QuoteBOM) plugin.QuoteValidationInput {
+		one.BomID, one.Path, two.BomID, two.Path = "bom.1", "/cost_snapshot_ref", "bom.2", "/cost_snapshot_ref"
+		return plugin.QuoteValidationInput{Lines: []plugin.QuoteLine{first, second}, RfqLines: matrix, BOM: &one, FurtherBOMs: []plugin.QuoteBOM{two},
+			Policy: plugin.QuotePolicy{RequiredSampleStage: plugin.SamplePP, SampleMissingNeedsApproval: true, UnmeasuredNeedsApproval: true}}
+	}
+	clean := validate(t, in(plugin.QuoteBOM{}, plugin.QuoteBOM{}))
+	wantRule(t, clean, RuleCostBOM, plugin.VerdictPass, "")
+	wantRule(t, clean, RuleSampleCurrent, plugin.VerdictPass, "")
+	// The second style's substitution asks for new samples of the second style's line alone.
+	got := of(validate(t, in(plugin.QuoteBOM{}, plugin.QuoteBOM{SampleRequiredFrom: decided})), RuleSampleCurrent)
+	if len(got) != 1 || got[0].Path != "/lines/1/sample_stage" || got[0].Subject != plugin.SamplePP+SubjectAfterSubstitution {
+		t.Fatalf("sample findings %+v", got)
+	}
+	both := of(validate(t, in(plugin.QuoteBOM{Unmeasured: true, MissingSizes: []string{"XL"}},
+		plugin.QuoteBOM{Unmeasured: true, SubstitutionUnapproved: true, UnmeasuredInputs: []string{"style:fabric_width"}})), RuleCostBOM)
+	var subjects []string
+	for _, f := range both {
+		subjects = append(subjects, string(f.Verdict)+" "+f.Subject)
+	}
+	if want := []string{"reject size:XL", "requires_approval unmeasured:cost_bom_line", "reject substitution@bom.2", "requires_approval unmeasured:cost_bom_line@bom.2",
+		"requires_approval unmeasured:style:fabric_width@bom.2"}; !slices.Equal(subjects, want) {
+		t.Fatalf("cost BOM findings %q", subjects)
+	}
+	// A line whose cost BOM was not judged is never passed by another style's.
+	stray := in(plugin.QuoteBOM{}, plugin.QuoteBOM{})
+	stray.Lines[1].BomID = "bom.3"
+	lost := of(validate(t, stray), RuleCostBOM)
+	if len(lost) != 1 || lost[0].Verdict != plugin.VerdictReject || lost[0].Code != cstapi.CodeBOMUnverified || lost[0].Path != "/lines/1/rfq_line_id" {
+		t.Fatalf("a line of a cost BOM nobody judged: %+v", lost)
 	}
 }

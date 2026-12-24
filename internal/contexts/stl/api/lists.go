@@ -57,7 +57,8 @@ var (
 	CreditNoteStatuses = []string{CreditRequested, CreditConfirmed, CreditRejected}
 	ChargeStatuses     = []string{ChargeEstimated, ChargePending, ChargeConfirmed}
 	ChargeSourceKinds  = []string{ChargeSourceSupplierBill, ChargeSourceLogistics, ChargeSourceInternal}
-	CostComponents     = []string{ComponentPreCarriage, ComponentExportClearance, ComponentMainCarriage, ComponentInsurance, ComponentOther}
+	CostComponents     = []string{ComponentPreCarriage, ComponentExportClearance, ComponentMainCarriage, ComponentInsurance,
+		ComponentSuppliedMaterial, ComponentOther}
 )
 
 // listFilter is one filter of a list query: its value, the member it is refused at, and what a value must be.
@@ -521,7 +522,7 @@ type ChargeSummary struct {
 	MinorUnits        int
 	EstimateMinor     string
 	AmountMinor       string
-	CostComponent     string `enum:"pre_carriage,export_clearance,main_carriage,insurance,other"`
+	CostComponent     string `enum:"pre_carriage,export_clearance,main_carriage,insurance,supplied_material,other"`
 	Recharged         bool
 	OccurredOn        string
 	AnalysisOn        string

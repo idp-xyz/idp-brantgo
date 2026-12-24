@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -51,6 +52,7 @@ const (
 
 	MaxAllocations     = 200
 	MaxLogisticsOffers = 200
+	MaxCostBOMs        = 20 // styles of one industry scenario, CostBOMRef included
 	MaxFXRefs          = 200
 )
 
@@ -94,6 +96,11 @@ type ScenarioData struct {
 	// did. ai:"-" keeps it out of the Q01 tool schema (the wave's rule: S7-04 changes the bundle on
 	// purpose); the HTTP decoder and the gateway's Go type still take it.
 	CostBOMRef *ScenarioBOMRef `json:",omitempty" ai:"-"`
+	// FurtherCostBOMRefs cites one cost BOM revision for each further style of an apparel RFQ that
+	// asks for several: every demand line is estimated from the cited BOM of its own style, and each
+	// style's colour, size, minimums and one-off fees are its own. The order says nothing. Out of the
+	// Q01 tool schema and of the request hash when empty, like CostBOMRef.
+	FurtherCostBOMRefs []ScenarioBOMRef `json:",omitempty" ai:"-"`
 	// SourcingMode states how the garment of an apparel scenario is sourced: full_package or
 	// cut_make_trim. An apparel scenario must state it (no default, no inference from the BOM); a
 	// generic one is refused with it. Out of the Q01 tool schema and of the request hash when empty,
@@ -222,14 +229,30 @@ func (d ScenarioData) validate(p string) error {
 		return schema(p + "/sourcing_mode")
 	}
 	if r := d.CostBOMRef; r != nil {
-		if !kernel.ValidIdentifier(r.BomID) {
-			return schema(p + "/cost_bom_ref/bom_id")
-		}
-		if err := revision(r.Revision, p+"/cost_bom_ref/revision"); err != nil {
+		if err := r.validate(p + "/cost_bom_ref"); err != nil {
 			return err
 		}
 	}
+	further := p + "/further_cost_bom_refs"
+	if n := len(d.FurtherCostBOMRefs); n > 0 && (d.CostBOMRef == nil || n >= MaxCostBOMs) {
+		return schema(further)
+	}
+	for i, r := range d.FurtherCostBOMRefs {
+		if err := r.validate(index(further, i)); err != nil {
+			return err
+		}
+		if r.BomID == d.CostBOMRef.BomID || slices.ContainsFunc(d.FurtherCostBOMRefs[:i], func(o ScenarioBOMRef) bool { return o.BomID == r.BomID }) {
+			return schema(index(further, i) + "/bom_id")
+		}
+	}
 	return nil
+}
+
+func (r ScenarioBOMRef) validate(p string) error {
+	if !kernel.ValidIdentifier(r.BomID) {
+		return schema(p + "/bom_id")
+	}
+	return revision(r.Revision, p+"/revision")
 }
 
 // decimalQuantity reports whether s is a decimal of the quantity format; its sign and its unit's
@@ -361,6 +384,11 @@ type EvaluationResult struct {
 	// Estimate is the evidence of the industry estimate the result includes (WBS S7-03): absent
 	// for a generic costing.
 	Estimate *EvaluatedEstimate `json:"estimate,omitempty"`
+	// FurtherEstimates are the estimates of the further styles of a costing that cites several cost
+	// BOMs, in cost BOM ID order: each is of the demand lines of its own style. Their components are
+	// among the result's with an ID that starts with the style's ordinal ("2/bom:<line>"). Absent for
+	// a costing of one style.
+	FurtherEstimates []EvaluatedEstimate `json:"further_estimates,omitempty"`
 }
 
 // EvaluatedEstimate records an industry estimate in a result: the provider, the cost BOM revision

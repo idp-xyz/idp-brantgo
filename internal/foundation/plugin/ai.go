@@ -261,6 +261,14 @@ type ContextCostBasis struct {
 	// this cost BOM revision: a sample approval counts only when it was given after it. Zero when no
 	// such substitution made the revision.
 	SampleRequiredFrom time.Time
+	// Further are the cost BOMs of the further styles of a snapshot estimated from one for each of
+	// several: each names its cost BOM, its style, its unmeasured inputs and its SampleRequiredFrom.
+	Further []ContextCostBasis
+}
+
+// Styles returns the basis of every style of b, its own first.
+func (b ContextCostBasis) Styles() []ContextCostBasis {
+	return append([]ContextCostBasis{b}, b.Further...)
 }
 
 // ContextInput is what context.provider.v1 judges: the inquiry's lines, the sample stage the

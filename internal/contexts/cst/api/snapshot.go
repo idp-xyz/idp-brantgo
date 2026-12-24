@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"math/big"
 	"regexp"
 	"time"
 
@@ -318,6 +319,39 @@ type ResolvedSnapshot struct {
 	// Estimate is the industry estimate the snapshot's evaluation includes (WBS S7-03), nil for a
 	// generic costing: the cost BOM revision and hash a quote on this snapshot is guarded against.
 	Estimate *EvaluatedEstimate
+	// FurtherEstimates are those of the further styles of a costing of several (EvaluationResult).
+	FurtherEstimates []EvaluatedEstimate
+}
+
+// SuppliedByLine returns, by demand line, the part of the snapshot's cost that the company supplies to
+// the factory itself: what the components estimated from a cost BOM (material, labour, surcharge and
+// one-off fee; only cut_make_trim has them) allocate to the line, in minor units of the snapshot's
+// currency. A line without such a component is absent, and so is every line of a full package or of a
+// generic costing. An amount that is no integer gives none at all.
+func (s ResolvedSnapshot) SuppliedByLine() map[string]string {
+	sums := map[string]*big.Int{}
+	for _, c := range s.Components {
+		switch c.Kind {
+		case ComponentMaterial, ComponentLabour, ComponentSurcharge, ComponentOneOffFee:
+		default:
+			continue
+		}
+		for _, a := range c.Allocations {
+			v, ok := new(big.Int).SetString(a.AmountMinor, 10)
+			if !ok {
+				return nil
+			}
+			if sums[a.LineID] == nil {
+				sums[a.LineID] = new(big.Int)
+			}
+			sums[a.LineID].Add(sums[a.LineID], v)
+		}
+	}
+	out := make(map[string]string, len(sums))
+	for line, v := range sums {
+		out[line] = v.String()
+	}
+	return out
 }
 
 // SnapshotLookups answers CostSnapshotRef v1 lookups. It needs no permission beyond an active grant

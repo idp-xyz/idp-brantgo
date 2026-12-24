@@ -34,6 +34,8 @@ type Order struct {
 	Currency kernel.Currency
 	Net      kernel.Money
 	Analysis *Analysis
+	// Supplied is what the company supplies to the factory itself by the costing (supplied.go); nil: nothing.
+	Supplied *Supplied
 	// OldNumber is the number an opening order had in the old system it was brought in from ("" for any
 	// other order): its net sales are those of the quantities still open at the cutoff.
 	OldNumber string
@@ -234,6 +236,8 @@ type Figures struct {
 	SunkCost  bool
 	// S5R-D24: the order's recharged charges, which the result leaves out.
 	Recharged []Source
+	// NB-07: what the company supplies to the factory itself, expected and recorded; nil when it supplies nothing.
+	Supplied *SuppliedCost
 }
 
 func must(m kernel.Money, err error) kernel.Money {
@@ -499,6 +503,8 @@ func Compute(in Input) (Figures, []Dimension) {
 	b := basisOf(in.Order)
 	f := Figures{AsOf: kernel.Instant(in.At), Currency: b.result, Rate: b.rate.String(), Cancelled: in.Order.Status == OrderCancelled,
 		Recharged: in.recharged()}
+	supplied := in.suppliedCost(b)
+	f.Supplied = supplied
 	in = in.counted() // S5R-D24: a recharged charge is not in the result
 	orderSource := Source{Kind: "order", ID: in.Order.ID, Version: in.Order.Revision,
 		Detail: "net sales of the current revision " + in.Order.Net.String()}
@@ -551,9 +557,10 @@ func Compute(in Input) (Figures, []Dimension) {
 		fc.Sources = append(fc.Sources, chargeSource(s.charge, "expected "+s.amount.String()))
 	}
 	fc.ChargesEstimated = fc.DirectCharges
+	supplied.forecast(&fc, in.Order)
 	fc.Result = sub(sub(net, expected), fc.DirectCharges)
 	fc.Margin = Margin(fc.Result, net)
-	fc.Gaps = append(append([]string{}, expectGaps...), fGaps...)
+	fc.Gaps = supplied.unpriced(append(append([]string{}, expectGaps...), fGaps...))
 	f.Forecast = fc
 
 	// Executing (执行中预计经营毛利): net sales − confirmed costs − an estimate of the rest (each commitment line's
@@ -587,13 +594,15 @@ func Compute(in Input) (Figures, []Dimension) {
 		ex.Sources = append(ex.Sources, chargeSource(s.charge, s.charge.Status+" "+s.amount.String()))
 	}
 	ex.DirectCharges = add(ex.ChargesConfirmed, ex.ChargesEstimated)
+	supplied.executing(&ex, in.Order)
 	ex.Result = sub(sub(net, ex.PurchaseCost), ex.DirectCharges)
 	ex.Margin = Margin(ex.Result, net)
-	ex.Gaps = append(append(append([]string{}, expectGaps...), p.gaps...), cGaps...)
+	ex.Gaps = supplied.unpriced(append(append(append([]string{}, expectGaps...), p.gaps...), cGaps...))
 	f.Executing = ex
 
 	w := in.writeOffs(b)
 	f.Confirmed = in.confirmed(b, p, cShares, cGaps, w)
+	f.Confirmed.Gaps = supplied.unpriced(supplied.unconfirmed(f.Confirmed.Gaps))
 	var values map[string]kernel.Money
 	f.FX, values = in.fx(b)
 	f.Cash = in.cash(b, values)
@@ -901,7 +910,7 @@ func (in Input) cash(b basis, values map[string]kernel.Money) Cash {
 
 // conditions are the close conditions as they stand (STL-INV-011), in their order.
 func (in Input) conditions(b basis, p purchases, f Figures) []Dimension {
-	dims := []Dimension{in.fulfilment(f), in.receivables(), in.payables(), in.purchaseCosts(p), in.directCharges(b)}
+	dims := []Dimension{in.fulfilment(f), in.receivables(), in.payables(), in.purchaseCosts(p), in.directCharges(b, f.Supplied)}
 	return append(dims, in.claims())
 }
 
@@ -1079,7 +1088,7 @@ func (in Input) purchaseCosts(p purchases) Dimension {
 	return dim(DimPurchaseCosts, items, "every verified delivery settled on a purchase statement")
 }
 
-func (in Input) directCharges(b basis) Dimension {
+func (in Input) directCharges(b basis, supplied *SuppliedCost) Dimension {
 	var items []string
 	for _, c := range in.Charges {
 		if c.Status != charge.StatusConfirmed {
@@ -1091,5 +1100,5 @@ func (in Input) directCharges(b basis) Dimension {
 			items = append(items, "charge "+c.ID+" does not convert into "+b.result.Code())
 		}
 	}
-	return dim(DimDirectCharges, items, "every direct charge confirmed and allocated")
+	return dim(DimDirectCharges, supplied.unconfirmed(items), "every direct charge confirmed and allocated")
 }

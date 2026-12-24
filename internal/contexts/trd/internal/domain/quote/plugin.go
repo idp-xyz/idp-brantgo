@@ -74,6 +74,37 @@ type PluginBasis struct {
 	StyleHash     string            `json:"style_content_hash,omitempty"`
 	Lines         []PluginBasisLine `json:"lines"`
 	Unmeasured    []string          `json:"unmeasured_inputs"`
+	// Further are the bases of the further styles of a quote whose cost was estimated from one cost
+	// BOM for each of several, each with the lines of its own style; omitted for one style, whose
+	// snapshot is what it was. A further basis has none itself.
+	Further []PluginBasis `json:"further_styles,omitempty"`
+}
+
+// Styles returns the basis of every style of b, its own first; none for nil.
+func (b *PluginBasis) Styles() []*PluginBasis {
+	if b == nil {
+		return nil
+	}
+	out := []*PluginBasis{b}
+	for i := range b.Further {
+		out = append(out, &b.Further[i])
+	}
+	return out
+}
+
+// Of returns the basis of RFQ line id: the only one, or of several the one that estimated the line,
+// nil when none did.
+func (b *PluginBasis) Of(id string) *PluginBasis {
+	styles := b.Styles()
+	if len(styles) == 1 {
+		return b
+	}
+	for _, s := range styles {
+		if slices.ContainsFunc(s.Lines, func(l PluginBasisLine) bool { return l.RfqLineID == id }) {
+			return s
+		}
+	}
+	return nil
 }
 
 // PluginBasisLine is the colour and size an RFQ line was estimated for.

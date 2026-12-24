@@ -134,19 +134,20 @@ func (s Service) industryFacts(ctx context.Context, d quote.Data, policy *polapi
 	case snapshot == nil || snapshot.Estimate == nil:
 		f.refusal = ineligible("The cost snapshot carries no estimate of the document profile's cost provider; evaluate and freeze the costing again")
 	default:
-		e := snapshot.Estimate
-		f.basis = &quote.PluginBasis{SourcingMode: e.SourcingMode, BomID: e.BOM.BomID, Revision: e.BOM.Revision, ContentSHA256: e.BOMHash, Path: "/cost_snapshot_ref",
-			StyleID: e.StyleID, StyleRevision: e.StyleRev, StyleHash: e.StyleHash, Lines: []quote.PluginBasisLine{},
-			Unmeasured: slices.Sorted(slices.Values(e.Unmeasured))}
-		if f.basis.Unmeasured == nil {
-			f.basis.Unmeasured = []string{}
+		basis := basisOf(*snapshot.Estimate)
+		for _, e := range snapshot.FurtherEstimates {
+			basis.Further = append(basis.Further, basisOf(e))
 		}
-		for _, l := range e.Lines {
-			f.basis.Lines = append(f.basis.Lines, quote.PluginBasisLine{RfqLineID: l.LineID, SkuID: l.SkuID, ColorCode: l.ColorCode, SizeCode: l.SizeCode})
-		}
+		f.basis = &basis
 		if cited := d.CostBOM; cited != nil {
-			f.basis.Path = "/cost_bom_ref"
-			if cited.BomID != e.BOM.BomID || cited.Revision != e.BOM.Revision || (cited.ContentSHA256 != "" && cited.ContentSHA256 != e.BOMHash) {
+			// The quote cites one cost BOM: of several styles, that of any of them.
+			known := false
+			for _, b := range f.basis.Styles() {
+				if cited.BomID == b.BomID && cited.Revision == b.Revision && (cited.ContentSHA256 == "" || cited.ContentSHA256 == b.ContentSHA256) {
+					b.Path, known = "/cost_bom_ref", true
+				}
+			}
+			if !known {
 				f.refusal = func(prefix string) error {
 					return kernel.Reject(kernel.CodeReferenceInvalid, prefix+"/cost_bom_ref", "The quote cites another cost BOM revision than its cost snapshot was estimated from")
 				}
@@ -164,19 +165,37 @@ func (s Service) industryFacts(ctx context.Context, d quote.Data, policy *polapi
 	return f, nil
 }
 
+// basisOf is the cost basis estimate e of a cost snapshot gives the lines it is of.
+func basisOf(e cstapi.EvaluatedEstimate) quote.PluginBasis {
+	b := quote.PluginBasis{SourcingMode: e.SourcingMode, BomID: e.BOM.BomID, Revision: e.BOM.Revision, ContentSHA256: e.BOMHash, Path: "/cost_snapshot_ref",
+		StyleID: e.StyleID, StyleRevision: e.StyleRev, StyleHash: e.StyleHash, Lines: []quote.PluginBasisLine{},
+		Unmeasured: slices.Sorted(slices.Values(e.Unmeasured))}
+	if b.Unmeasured == nil {
+		b.Unmeasured = []string{}
+	}
+	for _, l := range e.Lines {
+		b.Lines = append(b.Lines, quote.PluginBasisLine{RfqLineID: l.LineID, SkuID: l.SkuID, ColorCode: l.ColorCode, SizeCode: l.SizeCode})
+	}
+	return b
+}
+
 // boundStyle settles a quote whose cost basis names a style that was retired since (CAT item.retire):
 // CAT answers the cells of a retired style apart from those of the styles in use. A frozen quote
 // keeps the style it bound, so its activation reads the retired style's cells, alone for their SKUs,
 // and staleStyle compares them as it does any style's. A quote being frozen is a new document, which
 // a retired style does not take: REFERENCE_INVALID at the line's SKU.
 func (s Service) boundStyle(ctx context.Context, d quote.Data, stage string, f *industryFacts) error {
-	style := f.basis.StyleID
-	if style == "" || s.Upstream.Styles == nil {
+	if s.Upstream.Styles == nil {
 		return nil
 	}
+	// The style each line was estimated for: "" for a line of a cost BOM bound to a SKU.
+	styles := make([]string, len(d.Lines))
 	var unheld []string
-	for _, l := range d.Lines {
-		if !slices.ContainsFunc(f.cells[l.Sku.SkuID], func(c catapi.StyleCell) bool { return c.ItemID == style }) {
+	for i, l := range d.Lines {
+		if b := f.basis.Of(l.RfqLineID); b != nil {
+			styles[i] = b.StyleID
+		}
+		if style := styles[i]; style != "" && !slices.ContainsFunc(f.cells[l.Sku.SkuID], func(c catapi.StyleCell) bool { return c.ItemID == style }) {
 			unheld = append(unheld, l.Sku.SkuID)
 		}
 	}
@@ -191,7 +210,7 @@ func (s Service) boundStyle(ctx context.Context, d quote.Data, stage string, f *
 	for i, l := range d.Lines {
 		for _, c := range retired[l.Sku.SkuID] {
 			switch {
-			case c.ItemID != style:
+			case styles[i] == "" || c.ItemID != styles[i]:
 			case stage == quote.StageActivate:
 				f.cells[l.Sku.SkuID] = []catapi.StyleCell{c}
 			case f.refusal == nil:
@@ -218,14 +237,16 @@ func (f industryFacts) staleStyle(d quote.Data) func(prefix string) error {
 				fmt.Sprintf("Line %d: %s since the cost was estimated; evaluate and freeze the costing again", line, why))
 		}
 	}
-	b := f.basis
 	estimated := map[string]quote.PluginBasisLine{}
-	for _, l := range b.Lines {
-		estimated[l.RfqLineID] = l
+	for _, b := range f.basis.Styles() {
+		for _, l := range b.Lines {
+			estimated[l.RfqLineID] = l
+		}
 	}
 	for i, l := range d.Lines {
+		b := f.basis.Of(l.RfqLineID)
 		e, ok := estimated[l.RfqLineID]
-		if !ok || e.SkuID != l.Sku.SkuID {
+		if b == nil || !ok || e.SkuID != l.Sku.SkuID {
 			return stale(i, "the line was not estimated for this SKU")
 		}
 		if b.StyleID == "" {
@@ -244,11 +265,11 @@ func (f industryFacts) staleStyle(d quote.Data) func(prefix string) error {
 	return nil
 }
 
-// sizes returns the sizes the lines were estimated for, each once, sorted: the sizes the cost BOM
-// must still have a grade for. They are the style matrix's (staleStyle), never the request's.
-func (f industryFacts) sizes() []string {
+// sizesOf returns the sizes the lines of basis b were estimated for, each once, sorted: the sizes its
+// cost BOM must still have a grade for. They are the style matrix's (staleStyle), never the request's.
+func sizesOf(b *quote.PluginBasis) []string {
 	var out []string
-	for _, l := range f.basis.Lines {
+	for _, l := range b.Lines {
 		if l.SizeCode != "" {
 			out = append(out, l.SizeCode)
 		}
@@ -347,12 +368,12 @@ func guardSamples(ctx context.Context, exec bentopg.Executor, d quote.Data, poli
 // stage and returns the plugin snapshot of its findings. A rejecting finding is returned as the
 // command's refusal at prefix (the request's /args/data or the stored document's /data).
 func (r industryRun) judge(id string, rev int64, d quote.Data, c *quote.Calculation, businessHash, stage, prefix string, f industryFacts,
-	samples map[int][]plugin.SampleFact, bom *plugin.QuoteBOM) (*quote.PluginSnapshot, error) {
-	if bom == nil || f.basis == nil {
+	samples map[int][]plugin.SampleFact, boms []plugin.QuoteBOM) (*quote.PluginSnapshot, error) {
+	if len(boms) == 0 || f.basis == nil {
 		// No cost BOM was guarded: an industry quote is never validated without one (ADR-BR-EXT-005).
 		return nil, ineligible("The quote has no cost basis to validate")(prefix)
 	}
-	in, err := r.input(d, c, stage, prefix, f, samples, bom)
+	in, err := r.input(d, c, stage, prefix, f, samples, boms)
 	if err != nil {
 		return nil, err
 	}
@@ -368,10 +389,11 @@ func (r industryRun) judge(id string, rev int64, d quote.Data, c *quote.Calculat
 
 // input is what quote.validate.v1 and outcome.check.v1 read of data d with calculation c at stage:
 // the lines as the calculation bound them, with the style cells and the sample verdicts, the RFQ's
-// matrix, the cost BOM as CostBOMGuard v1 judged it (nil: none was guarded) with what the estimate
-// itself says is an estimate, the waivers and the company's policy.
+// matrix, the cost BOM of each style as CostBOMGuard v1 judged it, in the order of the cost basis
+// (none: none was guarded), with what the estimate itself says is an estimate, the waivers and the
+// company's policy.
 func (r industryRun) input(d quote.Data, c *quote.Calculation, stage, prefix string, f industryFacts, samples map[int][]plugin.SampleFact,
-	bom *plugin.QuoteBOM) (plugin.QuoteValidationInput, error) {
+	boms []plugin.QuoteBOM) (plugin.QuoteValidationInput, error) {
 	var none plugin.QuoteValidationInput
 	if c == nil {
 		return none, kernel.Reject(kernel.CodeInvalidState, prefix, "The revision carries no server calculation")
@@ -380,24 +402,30 @@ func (r industryRun) input(d quote.Data, c *quote.Calculation, stage, prefix str
 	for _, b := range c.CostScope.Lines {
 		bound[b.LineID] = b
 	}
-	if bom != nil && f.basis != nil {
+	in := plugin.QuoteValidationInput{Stage: stage, RfqLines: f.rfq, Policy: plugin.QuotePolicy{
+		RequiredSampleStage:        f.policy.RequiredSampleStage,
+		SampleMissingNeedsApproval: f.policy.SampleMissing == polapi.ApparelRequiresApproval,
+		UnmeasuredNeedsApproval:    f.policy.Unmeasured == polapi.ApparelRequiresApproval}}
+	styles := f.basis.Styles()
+	if len(boms) > 0 && len(boms) != len(styles) {
+		return none, fmt.Errorf("trd: %d cost BOMs were judged of a cost basis of %d", len(boms), len(styles))
+	}
+	for i, judged := range boms {
 		// What the estimate itself says is an estimate, besides what the guard found on the BOM's lines.
-		judged := *bom
-		for _, input := range f.basis.Unmeasured {
+		judged.UnmeasuredInputs = slices.Clone(judged.UnmeasuredInputs)
+		for _, input := range styles[i].Unmeasured {
 			if strings.HasPrefix(input, "cost_bom_line:") {
 				judged.Unmeasured = true
 			} else {
 				judged.UnmeasuredInputs = append(judged.UnmeasuredInputs, input)
 			}
 		}
-		bom = &judged
-	} else {
-		bom = nil
+		if i == 0 {
+			in.BOM = &judged
+		} else {
+			in.FurtherBOMs = append(in.FurtherBOMs, judged)
+		}
 	}
-	in := plugin.QuoteValidationInput{Stage: stage, RfqLines: f.rfq, BOM: bom, Policy: plugin.QuotePolicy{
-		RequiredSampleStage:        f.policy.RequiredSampleStage,
-		SampleMissingNeedsApproval: f.policy.SampleMissing == polapi.ApparelRequiresApproval,
-		UnmeasuredNeedsApproval:    f.policy.Unmeasured == polapi.ApparelRequiresApproval}}
 	for i, l := range d.Lines {
 		b, ok := bound[l.LineID]
 		if !ok {
@@ -410,6 +438,9 @@ func (r industryRun) input(d quote.Data, c *quote.Calculation, stage, prefix str
 		}
 		line := plugin.QuoteLine{Index: i, LineID: l.LineID, RfqLineID: l.RfqLineID, SkuID: l.Sku.SkuID, SpecRevision: l.Sku.SpecRevision,
 			Quantity: quantity, Unit: b.Unit, Converted: converted, BaseUnit: b.CostUnit, Samples: samples[i]}
+		if style := f.basis.Of(l.RfqLineID); len(styles) > 1 && style != nil {
+			line.BomID = style.BomID
+		}
 		for _, cell := range f.cells[l.Sku.SkuID] {
 			line.Styles = append(line.Styles, plugin.StyleCell{ItemID: cell.ItemID, Revision: cell.Revision, DocumentProfile: cell.DocumentProfile,
 				StyleCode: cell.StyleCode, ColorCode: cell.ColorCode, SizeCode: cell.SizeCode, SpecRevision: cell.SpecRevision})

@@ -77,6 +77,20 @@ type PluginCostBasisView struct {
 	StyleRevision    int64
 	StyleContentHash string
 	UnmeasuredInputs []string
+	// FurtherStyles are the cost BOMs and styles of the further styles of a quote whose cost was
+	// estimated from one cost BOM for each of several; empty for one.
+	FurtherStyles []PluginStyleBasisView
+}
+
+// PluginStyleBasisView is PluginCostBasisView of one further style.
+type PluginStyleBasisView struct {
+	BomID            string
+	Revision         int64
+	ContentSHA256    string
+	StyleItemID      string
+	StyleRevision    int64
+	StyleContentHash string
+	UnmeasuredInputs []string
 }
 
 // PluginFindingView is one finding. Path points into the revision's commercial data; Subject tells

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"testing"
 
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -12,6 +13,15 @@ func scenarioData() ScenarioData {
 			Source: SupplyLineRef{Kind: SupplySupplierOffer, ID: "offer.1", Revision: 1, ConditionLineID: "OL1"}}},
 		LogisticsOfferRefs: []SupplyRef{{Kind: SupplyLogisticsOffer, ID: "log.1", Revision: 1}},
 		FXRefs:             []ConfigRef{{Kind: KindFXRate, ID: "fx.1", Revision: 1}}, SelectionReason: "verified"}
+}
+
+// boms are n cost BOM references, bom.1 to bom.<n>.
+func boms(n int) []ScenarioBOMRef {
+	out := make([]ScenarioBOMRef, n)
+	for i := range out {
+		out[i] = ScenarioBOMRef{BomID: fmt.Sprintf("bom.%d", i+1), Revision: 1}
+	}
+	return out
 }
 
 // The closed contract of cost_scenario.save_draft and cost_scenario.evaluate (Python
@@ -37,6 +47,20 @@ func TestScenarioCommandsValidate(t *testing.T) {
 		{"/args/data/logistics_offer_refs/0/kind", func(d *ScenarioData) { d.LogisticsOfferRefs[0].Kind = SupplySupplierOffer }},
 		{"/args/data/fx_refs/0/kind", func(d *ScenarioData) { d.FXRefs[0].Kind = "currency" }},
 		{"/args/data/fx_refs/0/revision", func(d *ScenarioData) { d.FXRefs[0].Revision = 0 }},
+		// The further cost BOMs of an RFQ of several styles: beside the first, each once, 20 in all.
+		{"/args/data/further_cost_bom_refs", func(d *ScenarioData) { d.FurtherCostBOMRefs = boms(1) }},
+		{"/args/data/further_cost_bom_refs", func(d *ScenarioData) {
+			d.CostBOMRef, d.FurtherCostBOMRefs = &ScenarioBOMRef{BomID: "bom.x", Revision: 1}, boms(MaxCostBOMs)
+		}},
+		{"/args/data/further_cost_bom_refs/1/bom_id", func(d *ScenarioData) {
+			d.CostBOMRef, d.FurtherCostBOMRefs = &ScenarioBOMRef{BomID: "bom.x", Revision: 1}, append(boms(1), ScenarioBOMRef{BomID: "bom.x", Revision: 2})
+		}},
+		{"/args/data/further_cost_bom_refs/2/bom_id", func(d *ScenarioData) {
+			d.CostBOMRef, d.FurtherCostBOMRefs = &ScenarioBOMRef{BomID: "bom.x", Revision: 1}, append(boms(2), boms(1)...)
+		}},
+		{"/args/data/further_cost_bom_refs/0/revision", func(d *ScenarioData) {
+			d.CostBOMRef, d.FurtherCostBOMRefs = &ScenarioBOMRef{BomID: "bom.x", Revision: 1}, []ScenarioBOMRef{{BomID: "bom.1"}}
+		}},
 	} {
 		d := scenarioData()
 		c.edit(&d)
@@ -44,6 +68,11 @@ func TestScenarioCommandsValidate(t *testing.T) {
 		if r, ok := kernel.AsRejection(err); !ok || r.Code != kernel.CodeSchemaInvalid || r.Fields[0].Path != c.path {
 			t.Errorf("%s: got %v", c.path, err)
 		}
+	}
+	several := scenarioData()
+	several.CostBOMRef, several.FurtherCostBOMRefs = &ScenarioBOMRef{BomID: "bom.x", Revision: 1}, boms(MaxCostBOMs-1)
+	if err := (SaveScenario{IdempotencyKey: "k", ScenarioID: "s", Data: several}).Validate(); err != nil {
+		t.Fatalf("a scenario of %d styles: %v", MaxCostBOMs, err)
 	}
 	if err := (EvaluateScenario{IdempotencyKey: "k", ScenarioID: "s", ExpectedVersion: 0}).Validate(); err == nil {
 		t.Fatal("an evaluation names an existing version")
