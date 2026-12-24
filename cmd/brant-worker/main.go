@@ -22,7 +22,7 @@
 //
 // Every -probe-interval the worker reads the Outbox backlog and the age of the oldest undelivered
 // event, and logs a WARN when that age reaches -lag-alert and an ERROR at -lag-incident (S5R-D07:
-// 60 s and 300 s, provisional until a real owner confirms them). With -metrics-listen it serves
+// 60 s and 300 s, confirmed by the owner on 2026-12-23). With -metrics-listen it serves
 // GET /metrics in the Prometheus text format: relay latency, backlog, oldest undelivered age,
 // failures, dead letters and, with -dispatch, each consumer's outcomes. The reference deployment
 // runs at least two -dispatch workers (ops/runbook-outbox-relay.md).
@@ -230,8 +230,8 @@ func run() error {
 	sinkTimeout := flag.Duration("sink-timeout", 5*time.Second, "timeout for one sink request, or with -dispatch for one event's consumers together")
 	metricsListen := flag.String("metrics-listen", "", "address that serves GET /metrics in the Prometheus text format, such as 127.0.0.1:9464; empty serves none")
 	probeInterval := flag.Duration("probe-interval", 15*time.Second, "how often the outbox backlog and the oldest undelivered event's age are read; 0 reads neither and raises no lag alert")
-	lagAlert := flag.Duration("lag-alert", 60*time.Second, "age of the oldest undelivered event that logs a lag alert (S5R-D07, provisional)")
-	lagIncident := flag.Duration("lag-incident", 300*time.Second, "age of the oldest undelivered event that logs a lag incident (S5R-D07, provisional)")
+	lagAlert := flag.Duration("lag-alert", 60*time.Second, "age of the oldest undelivered event that logs a lag alert (S5R-D07)")
+	lagIncident := flag.Duration("lag-incident", 300*time.Second, "age of the oldest undelivered event that logs a lag incident (S5R-D07)")
 	af := defineAgentFlags()
 	mf := defineMailFlags()
 	tasks := flag.Bool("tasks", false, "start, verify and stop the tasks people work on, and verify and stop AI tasks no agent runner serves")
