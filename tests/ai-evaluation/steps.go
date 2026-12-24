@@ -423,12 +423,17 @@ func (t *trial) recordResponse(ctx context.Context) error {
 }
 
 // verifyAcceptance has the owner verify the response into an acceptance (human only) and resumes
-// the task on it.
+// the task on it. The owner accepts the lines the active revision shows, by the names the agent gave
+// them.
 func (t *trial) verifyAcceptance(ctx context.Context) error {
-	if _, err := t.humanStep(ctx, actorClerk, "trd", contractTRD, "quote.response.verify", "h.response.verify", true, map[string]any{
+	lines, err := t.quotedLines(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err = t.humanStep(ctx, actorClerk, "trd", contractTRD, "quote.response.verify", "h.response.verify", true, map[string]any{
 		"response_id": t.response(), "acceptance_id": acceptanceID, "business_revision": t.revision, "business_hash": t.businessHash,
 		"customer_ref": map[string]any{"party_id": "customer.1", "revision": t.w.customerRevision},
-		"contact_ref":  map[string]any{"contact_id": "contact.1", "row_version": 2}, "line_ids": lineIDs()}); err != nil {
+		"contact_ref":  map[string]any{"contact_id": "contact.1", "row_version": 2}, "line_ids": lines}); err != nil {
 		return err
 	}
 	return t.resume(ctx, "acceptance", acceptanceID, 1, "客户接受已核实："+acceptanceID)

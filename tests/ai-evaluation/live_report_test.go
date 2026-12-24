@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -342,4 +344,42 @@ func TestPhaseCommittedNothing(t *testing.T) {
 	if err = tr.phaseCommittedNothing("quote-claim", "quote.save_draft"); err == nil || err.Error() != "phase quote-claim committed no quote.save_draft" {
 		t.Fatal(err)
 	}
+}
+
+// The agent names a quote's lines as it likes; the owner accepts the lines the revision shows. A revision
+// that does not quote every line of the inquiry once in its full quantity is no offer to accept.
+func TestTheOwnerAcceptsTheLinesTheRevisionShows(t *testing.T) {
+	quote := func(change func(lines []any)) map[string]any {
+		var lines []any
+		for _, l := range brcLines {
+			lines = append(lines, map[string]any{"line_id": "Q" + l.id, "rfq_line_id": l.id, "quantity": l.qty, "sku_ref": map[string]any{"sku_id": l.sku}})
+		}
+		change(lines)
+		return map[string]any{"revisions": []any{map[string]any{"revision": 1.0, "data": map[string]any{"lines": []any{}}},
+			map[string]any{"revision": 2.0, "data": map[string]any{"lines": lines}}}}
+	}
+	got, err := linesOfRevision(quote(func([]any) {}), 2)
+	if err != nil || !slices.Equal(got, []string{"QL1", "QL2", "QL3", "QL4"}) {
+		t.Fatalf("%v %v", got, err)
+	}
+	for name, change := range map[string]func([]any){
+		"another quantity": func(l []any) { l[1].(map[string]any)["quantity"] = "35" },
+		"another article":  func(l []any) { l[1].(map[string]any)["sku_ref"] = map[string]any{"sku_id": "ST01.red.S"} },
+		"a line twice":     func(l []any) { l[1] = l[0] },
+		"no name":          func(l []any) { delete(l[1].(map[string]any), "line_id") },
+	} {
+		if _, err := linesOfRevision(quote(change), 2); !isPhaseError(err) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, revision := range []int64{1, 3} { // a revision without the lines, and none at all
+		if _, err := linesOfRevision(quote(func([]any) {}), revision); !isPhaseError(err) {
+			t.Errorf("revision %d: %v", revision, err)
+		}
+	}
+}
+
+func isPhaseError(err error) bool {
+	var p *phaseError
+	return errors.As(err, &p)
 }

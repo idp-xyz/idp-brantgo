@@ -82,6 +82,44 @@ func (t *trial) learnResponse(ctx context.Context) error {
 	return nil
 }
 
+// quotedLines reads the line IDs of the quote revision under way: the agent names a quote's lines as it
+// likes (L1 or QL1, for the inquiry's line L1). A revision that does not quote every line of the inquiry
+// once, in its full quantity, is the agent's failure: the owner has no such offer to accept.
+func (t *trial) quotedLines(ctx context.Context) ([]string, error) {
+	q, err := t.ops[actorClerk].get(ctx, "/api/brant/v1/trd/quotes/"+quoteID)
+	if err != nil {
+		return nil, err
+	}
+	return linesOfRevision(q, t.revision)
+}
+
+func linesOfRevision(q map[string]any, revision int64) ([]string, error) {
+	want := map[string]string{}
+	for _, l := range brcLines {
+		want[l.id] = l.sku + " " + l.qty
+	}
+	for _, r := range list(q["revisions"]) {
+		if num(dig(r, "revision")) != revision {
+			continue
+		}
+		var ids []string
+		for _, l := range list(dig(r, "data", "lines")) {
+			id, of := str(dig(l, "line_id")), str(dig(l, "rfq_line_id"))
+			if id == "" || want[of] != str(dig(l, "sku_ref", "sku_id"))+" "+str(dig(l, "quantity")) {
+				return nil, &phaseError{err: fmt.Errorf("line %q of quote revision %d quotes %s of %s for the inquiry's line %q, which it does not ask for or another line quotes already",
+					id, revision, str(dig(l, "quantity")), str(dig(l, "sku_ref", "sku_id")), of)}
+			}
+			delete(want, of)
+			ids = append(ids, id)
+		}
+		if len(want) != 0 {
+			return nil, &phaseError{err: fmt.Errorf("quote revision %d leaves %d lines of the inquiry out", revision, len(want))}
+		}
+		return ids, nil
+	}
+	return nil, &phaseError{err: fmt.Errorf("the quote has no revision %d", revision)}
+}
+
 // learnOrder finds the order the agent (or, by hand, the owner) prepared for the task.
 func (t *trial) learnOrder(ctx context.Context) error {
 	ids, _, err := t.committedObjects(ctx, "trd", "order.prepare")
