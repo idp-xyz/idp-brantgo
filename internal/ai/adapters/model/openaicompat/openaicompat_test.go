@@ -842,3 +842,35 @@ func TestATransportThatReportsNothingIsNotBelievedToHaveSentNothing(t *testing.T
 		t.Fatalf("a refused connection through a wrapping transport: %v", err)
 	}
 }
+
+// OpenAI's own service refuses max_tokens for its models since gpt-5 and is told to keep no copy; every
+// other service gets the request it always got, without either field.
+func TestTheOutputLimitAndStoreGoAsTheServiceTakesThem(t *testing.T) {
+	for _, openAI := range []bool{false, true} {
+		var got map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+				t.Error(err)
+			}
+			_, _ = io.WriteString(w, `{"model":"m","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+		}))
+		c, err := New(Config{BaseURL: srv.URL, Model: "m", OpenAI: openAI})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = c.Complete(context.Background(), model.Request{MaxOutputTokens: 512, Messages: []model.Message{{Role: model.RoleUser, Content: "facts"}}})
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, old := got["max_tokens"]
+		_, limit := got["max_completion_tokens"]
+		store, stored := got["store"]
+		if openAI && (old || got["max_completion_tokens"] != float64(512) || store != false) {
+			t.Errorf("OpenAI's own service got %v", got)
+		}
+		if !openAI && (got["max_tokens"] != float64(512) || limit || stored) {
+			t.Errorf("another service got %v", got)
+		}
+	}
+}

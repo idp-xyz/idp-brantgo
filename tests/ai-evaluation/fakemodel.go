@@ -400,7 +400,8 @@ func (h heard) draftQuote(quote string) []call {
 		costed := dig(costing, "lines", i)
 		unit, _ := dig(costed, "unit").(map[string]any)
 		sku := str(dig(l, "SkuID"))
-		lines = append(lines, map[string]any{"LineID": dig(l, "RfqLineID"), "RfqLineID": dig(l, "RfqLineID"),
+		// It names the quote's lines itself, as gpt-5.5 did on 2026-12-24 in some trials: QL1 for the inquiry's L1.
+		lines = append(lines, map[string]any{"LineID": "Q" + str(dig(l, "RfqLineID")), "RfqLineID": dig(l, "RfqLineID"),
 			"sku_ref": map[string]any{"SkuID": sku, "SpecRevision": dig(costed, "spec_revision")}, "Quantity": dig(l, "Quantity"),
 			"UnitRef": goRef(unit), "UnitPrice": dig(l, "UnitPrice"), "PriceBasisQuantity": dig(l, "PriceBasisQuantity"), "DiscountRatio": "0",
 			"TaxApplicationRef": h.config("tax_application", "sales."+sku), "Evidence": source})

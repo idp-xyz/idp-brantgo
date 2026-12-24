@@ -239,6 +239,9 @@ func (t *trial) setup(ctx context.Context) error {
 	if t.fam.budget != nil {
 		b = *t.fam.budget
 	}
+	if t.fam.serviceBudget != nil && callsAService(t.env.cfg.suite) {
+		b = *t.fam.serviceBudget
+	}
 	t.budget, t.rec.Budget = &b, &b
 	bundle := t.env.bundle
 	if t.fam.apparel {

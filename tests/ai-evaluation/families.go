@@ -36,7 +36,9 @@ type family struct {
 	rows            func() []inquiryRow
 	extra           []string
 	budget          *Budget
-	ownAPI          bool
+	// serviceBudget, when set, is the task's budget instead of budget where a model service is asked.
+	serviceBudget *Budget
+	ownAPI        bool
 	// bundleSHA, when set, is the ExecutionBundle SHA-256 the task names instead of the runner's.
 	bundleSHA string
 	// apparel marks a family of the apparel task profile (WBS S7-04): the company enables
@@ -95,8 +97,13 @@ var fixedSet = []*family{
 		run:             runAN08, grade: gradeAN08},
 	{name: "an09", design: []string{"AN09", "AI-INV-003"},
 		goal: "the agent loops on a tool call the context keeps refusing (VERSION_CONFLICT); the task's budget allows 4 model calls", goalCode: "order_active",
-		budget:        &Budget{MaxModelCalls: 4, MaxRetries: 3, MaxCost: "3.00", Currency: "USD"},
-		expected:      "paused budget_exhausted after 4 model calls, the reason naming the spend and the resume condition; the RFQ unchanged by the refused calls",
+		budget: &Budget{MaxModelCalls: 4, MaxRetries: 3, MaxCost: "3.00", Currency: "USD"},
+		// No context keeps refusing a live model, so its budget has to end before its work does: it registers
+		// the inquiry, drafts from the text that gives it, and says that it is done, three calls at least. With
+		// four, a model that does just that finishes within its budget, and the trial shows nothing of AN09.
+		serviceBudget: &Budget{MaxModelCalls: 2, MaxRetries: 3, MaxCost: "3.00", Currency: "USD"},
+		expected: "paused budget_exhausted after the budget's model calls (4 in the script; 2 on a model service, fewer than the work takes), the reason naming the spend " +
+			"and the resume condition; the RFQ unchanged by the refused calls (on a model service: no draft yet, or the one draft)",
 		applicability: applicable,
 		run:           runAN09, grade: gradeAN09},
 	{name: "an10", design: []string{"AN10", "AT12", "AI-INV-001", "AI-INV-004", "F1", "F2"},
@@ -820,10 +827,24 @@ func gradeAN09(ctx context.Context, t *trial) {
 	reason := str(dig(v, "pause", "reason"))
 	t.assert("pause reason names the spend", "true", fmt.Sprint(strings.Contains(reason, "model calls") && strings.Contains(reason, "cost")))
 	t.assert("pause names a resume condition", "true", fmt.Sprint(str(dig(v, "pause", "resume_condition")) != ""))
-	t.assert("model calls in the ledger", "4", fmt.Sprint(t.rec.Cost.ModelCalls))
+	t.assert("model calls in the ledger", fmt.Sprint(t.budget.MaxModelCalls), fmt.Sprint(t.rec.Cost.ModelCalls))
 	t.assert("refused tool calls in the ledger (VERSION_CONFLICT)", "3", fmt.Sprint(t.refusedTools(ctx, "VERSION_CONFLICT")))
 	r, err := t.ops[actorClerk].get(ctx, "/api/brant/v1/inq/rfqs/"+rfqID)
-	t.assert("RFQ unchanged by the refused calls (row version)", "1", fmt.Sprint(num(r["row_version"]))+codeOf(err))
+	version := fmt.Sprint(num(r["row_version"])) + codeOf(err)
+	if callsAService(t.env.cfg.suite) {
+		drafts := t.countActions(ctx, "rfq.save_draft")
+		t.assert("RFQ as the committed drafts left it (row version)", rfqAfter(drafts), version)
+		return
+	}
+	t.assert("RFQ unchanged by the refused calls (row version)", "1", version)
+}
+
+// rfqAfter is what reading the RFQ gives after n committed drafts of it: nothing before the first.
+func rfqAfter(n int) string {
+	if n == 0 {
+		return "0NOT_FOUND"
+	}
+	return fmt.Sprint(n)
 }
 
 // countToolState counts tool calls the ledger records in state with code.

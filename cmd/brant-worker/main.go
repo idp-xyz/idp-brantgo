@@ -95,6 +95,7 @@ type agentFlags struct {
 	poll, timeout                       *time.Duration
 	steps                               *int
 	kind, script, name, baseURL, keyEnv *string
+	profile                             *string
 }
 
 func defineAgentFlags() agentFlags {
@@ -111,6 +112,7 @@ func defineAgentFlags() agentFlags {
 		kind:    flag.String("model", "scripted", "model of the runner: scripted or openaicompat"),
 		script:  flag.String("model-script", "", "JSON script of the scripted model's turns"),
 		name:    flag.String("model-name", "", "model name (default scripted-q01-v1 or qwen3.8-flash-next-iq3_xxs)"),
+		profile: flag.String("model-profile", "", "price list and dialect of the openaicompat service: empty or strata.local.v1 (a service that costs nothing) or openai.gpt-5.5.v1 (OpenAI's own, at list price)"),
 		baseURL: flag.String("model-base-url", "http://127.0.0.1:8080", "base URL of the OpenAI-compatible service"),
 		keyEnv:  flag.String("model-key-env", "IDP_BRANT_MODEL_API_KEY", "environment variable holding the service's optional bearer key"),
 		timeout: flag.Duration("model-timeout", 2*time.Minute, "timeout of one model call (a model call this worker reserves and does not settle within it, the stop grace and a minute is taken for interrupted)"),
@@ -152,7 +154,7 @@ func (f agentFlags) config(logger *slog.Logger) (bootstrap.AgentConfig, error) {
 	if *f.trace != "" && os.Getenv("CI") == "true" {
 		return bootstrap.AgentConfig{}, errors.New("-agent-trace-dir is a local diagnostic and never runs under CI=true")
 	}
-	mc := bootstrap.ModelConfig{Kind: *f.kind, Name: *f.name, BaseURL: *f.baseURL, APIKey: os.Getenv(*f.keyEnv), Timeout: *f.timeout}
+	mc := bootstrap.ModelConfig{Kind: *f.kind, Name: *f.name, Profile: *f.profile, BaseURL: *f.baseURL, APIKey: os.Getenv(*f.keyEnv), Timeout: *f.timeout}
 	if mc.Kind == bootstrap.ModelScripted {
 		if *f.script == "" {
 			return bootstrap.AgentConfig{}, errors.New("-model scripted needs -model-script")

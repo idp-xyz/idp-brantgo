@@ -52,6 +52,10 @@ type Config struct {
 	Model string
 	// APIKey, when set, is sent as a bearer token. Never logged.
 	APIKey string
+	// OpenAI says that the service is OpenAI's own: the output limit goes as max_completion_tokens (its
+	// models since gpt-5 refuse max_tokens) and every request carries store=false, so the service keeps
+	// no copy of the conversation for its dashboard. Other services get neither name.
+	OpenAI bool
 	// Timeout bounds one call, connection and answer included (DefaultTimeout when zero).
 	Timeout time.Duration
 	// MaxResponseBytes bounds the answer read (DefaultMaxResponseBytes when zero).
@@ -70,6 +74,7 @@ type Client struct {
 	key      string
 	timeout  time.Duration
 	limit    int64
+	openAI   bool
 	http     *http.Client
 	// traced: the client's transport is an *http.Transport, which reports every try of a request
 	// (attempt). A RoundTripper of the caller's may report nothing.
@@ -95,7 +100,7 @@ func New(cfg Config) (*Client, error) {
 		path = "/chat/completions"
 	}
 	c := &Client{endpoint: u.String() + path, model: cfg.Model, key: cfg.APIKey, timeout: cfg.Timeout, limit: cfg.MaxResponseBytes,
-		http: cfg.HTTPClient}
+		openAI: cfg.OpenAI, http: cfg.HTTPClient}
 	if c.timeout <= 0 {
 		c.timeout = DefaultTimeout
 	}
@@ -331,6 +336,9 @@ type wireRequest struct {
 	Tools     []wireTool    `json:"tools,omitempty"`
 	MaxTokens int           `json:"max_tokens,omitempty"`
 	Stream    bool          `json:"stream"`
+	// The two fields of OpenAI's own service (Config.OpenAI).
+	MaxCompletionTokens int   `json:"max_completion_tokens,omitempty"`
+	Store               *bool `json:"store,omitempty"`
 }
 
 type wireResponse struct {
@@ -385,6 +393,9 @@ func (c *Client) Complete(ctx context.Context, req model.Request) (model.Respons
 	}
 	names := map[string]string{}
 	body := wireRequest{Model: c.model, MaxTokens: req.MaxOutputTokens}
+	if c.openAI {
+		body.MaxTokens, body.MaxCompletionTokens, body.Store = 0, req.MaxOutputTokens, new(bool)
+	}
 	for _, t := range req.Tools {
 		wire := WireName(t.Name)
 		names[wire] = t.Name
