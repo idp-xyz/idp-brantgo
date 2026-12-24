@@ -270,13 +270,13 @@ make eer-live     # live runs against a running EER (decision E-2); refused unde
 make oidc-drill   # signing in with a real Keycloak against the database at PG_PORT, about 16 minutes; report in bin/oidc-drill/. Under CI=true, and without the Keycloak image on the machine, NOT EXECUTED (exit 3), never a pass
 ```
 
-**The live run that is still owed** (NOT EXECUTED since the changes of 2026-12-23): the four families that failed on the live model in November and the three apparel families that never ran on one. When the owner says that the model service is free, with the key in `IDP_BRANT_MODEL_API_KEY`:
+**The live run on gpt-5.5** (2026-12-23, on OpenAI's own service, by the owner's word; synthetic inquiries only): each of the 12 applicable families passed 5 of 5. The first run, all families, passed 46 of the 59 trials that ran; one trial was NOT EXECUTED because the network broke. The 13 misses were two faults of the harness: its scripted owner accepted lines `L1` to `L4` whatever the agent had named the quote's lines, and `an09` gave the model as many calls as its work takes, so the budget it tests never ran out. After the correction the five families concerned ran again, 25 of 25. Together they took about 21 minutes and about USD 40 at list price, which counts cached input in full:
 
 ```
-make ai-eval-live AI_EVAL_ARGS='-families an01,an03,an05,normal,apparel,apparel_sample,apparel_ct14'
+make ai-eval-live AI_EVAL_ARGS='-model-base-url https://api.openai.com/v1 -model-name gpt-5.5-2026-04-23 -model-profile openai.gpt-5.5.v1'
 ```
 
-Five trials a family, four at a time: 30 trials (`apparel_ct14` asks no model and is reported NOT APPLICABLE). Expect 25 to 50 minutes at the speed the service had on 2026-11-23 (210 to 327 s for a trial of `normal`, 420 to 677 s for `an03`) and up to two and a half hours at the slowest speed recorded, on 2026-11-20 (895 s for a trial of `normal`). `an05` now ends after its order instead of its timeout of 25 minutes, and the apparel families are taken as long as the part of `normal` up to the quote: both are estimates, no run has measured them. The result goes into the archive as `summary.md` and `report.json`, never a `trace/` directory.
+`-model-profile` names the price list and the dialect of the service, for the suite and for `brant-worker` alike. Without it a service costs nothing (the local one), and OpenAI's own hosts are refused, so that no paid call is recorded at cost 0. The ledger counts cached input at the full price: the cost it records is never below the bill. Requests to OpenAI carry `store=false`; whether a customer's documents may go to a service outside the company is for the owner and that customer to say, and nothing of a customer's was sent. The result of a live run goes into the archive as `summary.md` and `report.json`, never a `trace/` directory.
 
 `internal/bootstrap` holds almost all of the suite's time: about 600 top-level tests that run one after another. `SHARDS=N` splits it into N shards and runs them in parallel, each against its own database, with the other packages beside them:
 
