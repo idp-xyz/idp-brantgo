@@ -1,7 +1,7 @@
 {
-  "recorded_at": "2026-12-23T20:09:21Z",
+  "recorded_at": "2026-12-24T00:57:25Z",
   "recorded_by": "The lead, with the agents that wrote parts of the code; the lead reviewed each part before it was merged.",
-  "archive_version": "1.41",
+  "archive_version": "1.42",
   "archive_date": "2026-12-23",
   "dates": "Times are UTC.",
   "host": {
@@ -259,6 +259,16 @@
       "merge": "6b891c33fc44ced9d9e66f7dc01c14f2a721f2f1",
       "main_run": 51418736253,
       "main_run_conclusion": "success"
+    },
+    {
+      "number": 72,
+      "title": "Archive V1.41: the regression's side roads, and one test corrected",
+      "head": "c4a0b6f363fe2d0a912fb5e2ae0ead0bc6d134de",
+      "checks": "34/34",
+      "merged_at": "2026-12-23T20:38:52Z",
+      "merge": "b8387e6d8b3cb4bb34f909ef22ad98679ff41384",
+      "main_run": 51432911109,
+      "main_run_conclusion": "success"
     }
   ],
   "contract": {
@@ -437,6 +447,18 @@
       "command": "`CI=true make check`；全部停止测试，竞态检测，12 遍",
       "exit": 0,
       "seen": "0 失败。只改一个测试；全量集成没有在本机重跑，GitHub 上 34／34（含全部竞态分片）"
+    },
+    {
+      "tree": "b8387e6d",
+      "command": "`govulncheck ./...`（2026-12-23）",
+      "exit": 0,
+      "seen": "No vulnerabilities found"
+    },
+    {
+      "tree": "ef8472d（idp-brant-web）",
+      "command": "锁文件里 241 个公开包和版本，对 npm 的公告查（2026-12-23）；自带的 `@idpxyz` 组件包没有查",
+      "exit": 0,
+      "seen": "0 条公告"
     }
   ],
   "drills": [
@@ -484,12 +506,17 @@
       "what": "工作台的浏览器回归 `pnpm run e2e`（网页 `ce4ee95`，合并后 `4cf26af`）",
       "tree": "6b891c33",
       "seen": "389 项通过，0 项失败，4 项按计划 NOT EXECUTED，643 秒；报告在 08_browser_regression_v1.41"
+    },
+    {
+      "what": "从 `idp-brant-web` 的私有远端新克隆一份，装依赖、类型检查、单元测试、构建",
+      "tree": "4cf26af",
+      "seen": "171 个文件 1,952 项测试通过，构建成功；CI 的第一次运行 51476568722 与合并后 `main`（`ef8472d`）的运行 51476901948 成功"
     }
   ],
   "reviews": "none by anybody outside the lead and its agents",
   "not_executed": [
     "`make ai-eval-live`：模型服务与别的项目共用，等负责人说空闲",
-    "`make eer-live`：没有对方的地址与凭证",
+    "`make eer-live`：2026-11-13 跑过，合并以后没有重跑；TELOS 一侧没有登记 Brant 的步骤",
     "独立 Linux 与 NVMe 主机上的 16+16 参照负载",
     "客户自己的登录服务、真实邮件服务商、真实银行的流水文件、金税、单一窗口、外汇申报",
     "真实客户的迁入、试点与退场",
