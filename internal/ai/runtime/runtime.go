@@ -122,7 +122,8 @@ func (s Submission) Validate() error {
 type Operation struct {
 	OperationID string
 	State       State
-	// Outcome is the runtime's outcome of an ended operation (completed, cancelled, rejected, ...).
+	// Outcome is the runtime's outcome of an ended operation (EER: succeeded, cancelled, rejected, expired, ...);
+	// only it says whether a Completed operation did what was asked.
 	Outcome string
 	// RuntimeState is the runtime's own state name; RuntimeRef its own ID of the operation (EER's
 	// execution and workflow).

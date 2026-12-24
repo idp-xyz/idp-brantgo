@@ -21,4 +21,18 @@
 //	                             parcel.address.rejected) — the TELOS acceptance configuration has no
 //	                             plan of Brant's, so the live runs drive one of its pilot plans with
 //	                             synthetic inputs
+//
+// Some runs kill EER's worker or let an approval expire. They belong on an EER of the run's own, never
+// on a platform others work with, and say NOT EXECUTED (a skip) without:
+//
+//	IDP_BRANT_EER_OWN_WORKER        the container of that EER's worker; its name must begin with
+//	                                brant-eer-, any other is refused before anything is killed
+//	IDP_BRANT_EER_CONNECTOR_LISTEN  the address the synthetic connector of the runs listens on; the
+//	                                worker runs with real HTTP connectors and routes every Actor of the
+//	                                plan there
+//	IDP_BRANT_EER_CONNECTOR_TOKEN   the bearer token it asks for, 16 characters or more
+//	IDP_BRANT_EER_PERSON_ACTOR      a human Actor of EER's registry and
+//	IDP_BRANT_EER_PERSON_TOKEN      a token that maps to it, for the runs that work on human tasks
+//
+// The approval wait of that EER should be short (its default of 30 seconds is).
 package eerlive
