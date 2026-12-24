@@ -560,7 +560,7 @@ func Compute(in Input) (Figures, []Dimension) {
 	supplied.forecast(&fc, in.Order)
 	fc.Result = sub(sub(net, expected), fc.DirectCharges)
 	fc.Margin = Margin(fc.Result, net)
-	fc.Gaps = append(append(append([]string{}, expectGaps...), fGaps...), supplied.unpriced()...)
+	fc.Gaps = supplied.unpriced(append(append([]string{}, expectGaps...), fGaps...))
 	f.Forecast = fc
 
 	// Executing (执行中预计经营毛利): net sales − confirmed costs − an estimate of the rest (each commitment line's
@@ -597,12 +597,12 @@ func Compute(in Input) (Figures, []Dimension) {
 	supplied.executing(&ex, in.Order)
 	ex.Result = sub(sub(net, ex.PurchaseCost), ex.DirectCharges)
 	ex.Margin = Margin(ex.Result, net)
-	ex.Gaps = append(append(append(append([]string{}, expectGaps...), p.gaps...), cGaps...), supplied.unpriced()...)
+	ex.Gaps = supplied.unpriced(append(append(append([]string{}, expectGaps...), p.gaps...), cGaps...))
 	f.Executing = ex
 
 	w := in.writeOffs(b)
 	f.Confirmed = in.confirmed(b, p, cShares, cGaps, w)
-	f.Confirmed.Gaps = append(f.Confirmed.Gaps, append(supplied.unconfirmed(), supplied.unpriced()...)...)
+	f.Confirmed.Gaps = supplied.unpriced(supplied.unconfirmed(f.Confirmed.Gaps))
 	var values map[string]kernel.Money
 	f.FX, values = in.fx(b)
 	f.Cash = in.cash(b, values)
@@ -1100,6 +1100,5 @@ func (in Input) directCharges(b basis, supplied *SuppliedCost) Dimension {
 			items = append(items, "charge "+c.ID+" does not convert into "+b.result.Code())
 		}
 	}
-	items = append(items, supplied.unconfirmed()...)
-	return dim(DimDirectCharges, items, "every direct charge confirmed and allocated")
+	return dim(DimDirectCharges, supplied.unconfirmed(items), "every direct charge confirmed and allocated")
 }

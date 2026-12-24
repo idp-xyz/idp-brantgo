@@ -2621,6 +2621,7 @@
  "listed": [
   "FUL shows the caller no shipment of the order",
   "PUR shows the caller no purchase commitment of the order",
+  "TRD states no costing cost of order line {}: what the company supplies for it is not counted",
   "TRD: the order is {} by {}, not complete or short-closed",
   "TRD: the order is {}, not complete or short-closed",
   "application {}: STL shows no fund {}",
@@ -2635,6 +2636,7 @@
   "charge {} is {}",
   "claim {} is open",
   "commitment {} line {} states no purchase quantity: its write-off is not valued",
+  "company-supplied material, expected {} by the costing, has no confirmed charge of cost component supplied_material",
   "delivery {} of commitment {} line {} is verified, not settled",
   "every direct charge confirmed and allocated",
   "every payable of the order's purchases paid",

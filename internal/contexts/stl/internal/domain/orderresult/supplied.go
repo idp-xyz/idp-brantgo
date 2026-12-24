@@ -103,20 +103,19 @@ func (s *SuppliedCost) executing(f *Figure, o Order) {
 	}
 }
 
-// unpriced is the gap of the order lines whose costing cost is not known.
-func (s *SuppliedCost) unpriced() []string {
-	if s == nil || len(s.Unpriced) == 0 {
-		return nil
+// unpriced adds to gaps the order lines whose costing cost is not known.
+func (s *SuppliedCost) unpriced(gaps []string) []string {
+	if s != nil && len(s.Unpriced) > 0 {
+		gaps = append(gaps, "TRD states no costing cost of order line "+strings.Join(s.Unpriced, ", ")+": what the company supplies for it is not counted")
 	}
-	return []string{"TRD states no costing cost of order line " + strings.Join(s.Unpriced, ", ") + ": what the company supplies for it is not counted"}
+	return gaps
 }
 
-// unconfirmed is what the confirmed result and the close condition say while no bill for the expected cost is
-// confirmed.
-func (s *SuppliedCost) unconfirmed() []string {
-	if s == nil || s.Expected.Sign() <= 0 || s.billed {
-		return nil
+// unconfirmed adds to items what the confirmed result and the close condition say while no bill for the expected cost
+// is confirmed.
+func (s *SuppliedCost) unconfirmed(items []string) []string {
+	if s != nil && s.Expected.Sign() > 0 && !s.billed {
+		items = append(items, "company-supplied material, expected "+s.Expected.String()+" by the costing, has no confirmed charge of cost component supplied_material")
 	}
-	return []string{"company-supplied material, expected " + s.Expected.String() + " by the costing, has no confirmed charge of cost component " +
-		charge.ComponentSuppliedMaterial}
+	return items
 }
