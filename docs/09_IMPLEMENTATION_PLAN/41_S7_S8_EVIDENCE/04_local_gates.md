@@ -28,6 +28,9 @@ WSL2 Ubuntu，20 核、62 GiB 内存（#67 时为 31 GiB）；测试容器 `max_
 | `e0a0f91` | `CI=true make check`；全量集成 | 0 | `internal/bootstrap` 1,304 个测试各一次，其余包 2,165 个测试；0 失败，0 跳过 |
 | `7f4d2b7` | `make ai-eval-rehearsal`；`make ai-eval`，每族 2 次 | 0 | 12／12；34／34。排练第一次没有启动（端口被占），重跑通过 |
 | `7f4d2b7` | `make ai-eval-live`，gpt-5.5 | 0 | 12 个适用族都是 5／5，两次运行合起来（第一次在 eaafde7）；在 10_live_model |
+| `773df0b2` | `CI=true make check`；全量集成（第一次） | 1 | `internal/bootstrap` 1,306 个测试里 1,304 个通过，2 个失败；其余包 2,175 个测试通过。失败的是两处读取接口与响应结构的核对：新字段没有登记为样例走不到，也没有别处核对。远程检查同样失败。5c04f8c2 改了这两处测试，并在来料加工的整条链上核对新字段；产品代码没有改 |
+| `5c04f8c` | `CI=true make check`；全量集成 | 0 | `internal/bootstrap` 1,306 个测试各一次，其余包 2,175 个测试；0 失败，0 跳过 |
+| `bbc8727（idp-brant-web）` | `pnpm run e2e`，后端 `53c3204` | 0 | 393 项通过，0 项失败，4 项 NOT EXECUTED；12 分 31 秒；在 11_browser_regression_v1.46 |
 
 ## 演练
 
