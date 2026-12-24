@@ -1,7 +1,7 @@
 {
-  "recorded_at": "2026-12-24T05:32:18Z",
+  "recorded_at": "2026-12-24T07:49:42Z",
   "recorded_by": "The lead, with the agents that wrote parts of the code; the lead reviewed each part before it was merged.",
-  "archive_version": "1.45",
+  "archive_version": "1.46",
   "archive_date": "2026-12-24",
   "dates": "Times are UTC.",
   "host": {
@@ -13,7 +13,7 @@
   },
   "git": {
     "branch": "main",
-    "code_commit": "aee253c04bc3e22637f45c860be7153f12e3f016",
+    "code_commit": "53c32044c15bd57555c032e7efcba78d380b48e2",
     "on_main": true,
     "pushed": true,
     "repository": "idp-xyz/idp-brantgo"
@@ -319,14 +319,34 @@
       "merge": "aee253c04bc3e22637f45c860be7153f12e3f016",
       "main_run": 51516626688,
       "main_run_conclusion": "success"
+    },
+    {
+      "number": 78,
+      "title": "Archive V1.45: the Q01 evaluation on gpt-5.5; S4-07 is closed",
+      "head": "b58c56cc62277af46843634ef905d37781b4afb9",
+      "checks": "34/34",
+      "merged_at": "2026-12-24T05:53:44Z",
+      "merge": "a32bcc62dfdab9d77248d9cedd9548c36f18b414",
+      "main_run": 51521635186,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 79,
+      "title": "Several styles in one apparel inquiry; supplied material in the order result",
+      "head": "5c04f8c23873af98c1980c9ce5454732a53b684a",
+      "checks": "34/34",
+      "merged_at": "2026-12-24T07:34:24Z",
+      "merge": "53c32044c15bd57555c032e7efcba78d380b48e2",
+      "main_run": 51537108216,
+      "main_run_conclusion": "success"
     }
   ],
   "contract": {
-    "sha256": "5614f2d78aadf8a88977ee4f05a2939d4988b2f0be3d79caa646273a185d6189",
+    "sha256": "a3ebbd022d0481d75457717da157b578fca4ef5d847d587cf70be7a39c1a5b36",
     "paths": 898
   },
   "migrations": {
-    "files": 232,
+    "files": 233,
     "added_since_39": [
       "migrations/ai/000008_ai_read_lists.sql",
       "migrations/ai/000009_ai_budget_raise.sql",
@@ -388,6 +408,7 @@
       "migrations/stl/000022_stl_opening_document_of_a_party.sql",
       "migrations/stl/000023_stl_bank_statements.sql",
       "migrations/stl/000024_stl_what_settles_a_claim.sql",
+      "migrations/stl/000025_stl_supplied_material.sql",
       "migrations/sup/000005_sup_read_lists.sql",
       "migrations/sup/000006_sup_terms_of_an_agreement.sql",
       "migrations/trd/000018_trd_read_lists.sql",
@@ -545,6 +566,24 @@
       "command": "`make ai-eval-live`，gpt-5.5",
       "exit": 0,
       "seen": "12 个适用族都是 5／5，两次运行合起来（第一次在 eaafde7）；在 10_live_model"
+    },
+    {
+      "tree": "773df0b2",
+      "command": "`CI=true make check`；全量集成（第一次）",
+      "exit": 1,
+      "seen": "`internal/bootstrap` 1,306 个测试里 1,304 个通过，2 个失败；其余包 2,175 个测试通过。失败的是两处读取接口与响应结构的核对：新字段没有登记为样例走不到，也没有别处核对。远程检查同样失败。5c04f8c2 改了这两处测试，并在来料加工的整条链上核对新字段；产品代码没有改"
+    },
+    {
+      "tree": "5c04f8c",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,306 个测试各一次，其余包 2,175 个测试；0 失败，0 跳过"
+    },
+    {
+      "tree": "bbc8727（idp-brant-web）",
+      "command": "`pnpm run e2e`，后端 `53c3204`",
+      "exit": 0,
+      "seen": "393 项通过，0 项失败，4 项 NOT EXECUTED；12 分 31 秒；在 11_browser_regression_v1.46"
     }
   ],
   "drills": [
@@ -618,10 +657,10 @@
     "G0—G5 无人签核（42 号文件）"
   ],
   "source_manifest": {
-    "files": 2297,
+    "files": 2301,
     "compared_with": "39 (234b62b)",
-    "changed": 635,
-    "added": 482,
+    "changed": 654,
+    "added": 486,
     "removed": []
   }
 }

@@ -939,7 +939,7 @@
           ],
           "goPackage": "internal/contexts/cst/internal/domain/scenario",
           "pythonSource": "integrated_model.py；rules.py；write_admission.py；resource_budget.py",
-          "notes": "freeze 冻结场景并生成唯一快照，结果绑定冻结前场景版本。 S5R-D24：报价成本组件随贸易术语：FCA、FOB、EXW 下主运费由买方承担，不进入我方报价成本；交货前的产地内陆运输、出口清关与 FOB 装船前费用由我方承担并计入。BRC-001 的 60.00 为 FCA 交货前的 pre_carriage。 S7-03：apparel 询价的场景须引用成本 BOM 修订（cost_bom_ref）并写明供货方式 sourcing_mode（full_package｜cut_make_trim，负责人决定 2026-11-27）；评估与冻结调用该模板唯一的 cost.estimate.v1 提供者，估算记录进评估结果的 estimate，成本 BOM 是绑定输入。generic 场景的结果文档、哈希与引擎版本不变。 读取（拉取请求 #25，2026-12-02）：分页列表 cost_scenario.list（GET /cst/cost_scenarios）；场景草稿只有引用与数量，不含金额，所引核价上下文对调用方不可见时条目不给 rfq_id。cost_scenario.get 的 evaluations[] 对 cost_evaluation.get 会答 PERMISSION_DENIED 的评估只给标识（evaluation_id、number、scenario_version、evaluated_by、evaluated_at）与 restricted: true，不给输入哈希、结果哈希、核实状态、比较状态与合计。"
+          "notes": "freeze 冻结场景并生成唯一快照，结果绑定冻结前场景版本。 S5R-D24：报价成本组件随贸易术语：FCA、FOB、EXW 下主运费由买方承担，不进入我方报价成本；交货前的产地内陆运输、出口清关与 FOB 装船前费用由我方承担并计入。BRC-001 的 60.00 为 FCA 交货前的 pre_carriage。 S7-03：apparel 询价的场景须引用成本 BOM 修订（cost_bom_ref）并写明供货方式 sourcing_mode（full_package｜cut_make_trim，负责人决定 2026-11-27）；评估与冻结调用该模板唯一的 cost.estimate.v1 提供者，估算记录进评估结果的 estimate，成本 BOM 是绑定输入。几个款式的询价（拉取请求 #79，2026-12-24）：further_cost_bom_refs 给每个别的款式引用一份成本 BOM，估算在 further_estimates。generic 场景的结果文档、哈希与引擎版本不变。 读取（拉取请求 #25，2026-12-02）：分页列表 cost_scenario.list（GET /cst/cost_scenarios）；场景草稿只有引用与数量，不含金额，所引核价上下文对调用方不可见时条目不给 rfq_id。cost_scenario.get 的 evaluations[] 对 cost_evaluation.get 会答 PERMISSION_DENIED 的评估只给标识（evaluation_id、number、scenario_version、evaluated_by、evaluated_at）与 restricted: true，不给输入哈希、结果哈希、核实状态、比较状态与合计。"
         },
         {
           "id": "CST-AGG-CostSnapshot",
@@ -2939,7 +2939,7 @@
           ],
           "goPackage": "internal/contexts/stl/internal/domain/charge",
           "pythonSource": "—（Python 未实现）",
-          "notes": "估算、待确认与已确认费用分别记录；按金额、数量或重量分配给订单或出运，按最小币值最大余数法（基线 4.5）。 S5R-D24：charge.record 带 cost_component（pre_carriage、export_clearance、main_carriage、insurance、other）；FCA、FOB、EXW 订单的 main_carriage 被拒，除非标为 recharged（我方代垫、向买方收回，不进经营结果，R1）。S5R-D19：费用的已付状态由核销派生。 S7-12 第 4 批（随拉取请求 #33 于 2026-12-10 进入 main，合并提交 9f5984a）：费用在 charge.confirm 确认时取正式编号（charge），业务引用是费用 ID，存在 charge.number（stl/000012）；开票、确认、分摊每次更新都写这一列，所以需要列授权 UPDATE (number)。charge.confirm 不发事件，事件 charge_allocated.v1 在费用有号时带 number。开票方的号仍是 source.reference。改动之前确认的费用没有号；改动之前登记、之后确认的在确认时取号。没有在用的规则答 CONFIG_NOT_ACTIVE、两条以上答 BUSINESS_KEY_CONFLICT、号用完答 SEQUENCE_EXHAUSTED，执行人缺 number.issue 答 PERMISSION_DENIED（理由写明 number.issue），都在 /args/charge_id。准备阶段只判断 STL 自己的行（设计文件 3.8），判断不通过时不取号，由事务照旧判定与拒绝；事务会成功却没有准备好的号时重新准备，最多三次；准备阶段取的号是另一种单据的号时，是不变量被破坏，答内部错误。 列表读取（档案 V1.29，随拉取请求 #38 于 2026-12-16 进入 main，合并提交 30c52be）：GET /stl/charges（charge.list），按最后改动倒序，发生日的过滤用日期；所有人是登记的人；不给付款状态（由按 ID 的读取推出）。 S7-05：charge.allocate 可以引用已装柜的拼柜装载单与一个口径，按装柜实测分摊到各出运单（STL-INV-018）；分配记录与 GET /stl/charges/{id} 的 allocations[].consolidation 带装载单、版本与口径，basis 随口径定（volume_cbm 为 volume，gross_weight_kg 为 weight，cartons 与 pieces 为 quantity）；事件 charge_allocated.v1 只在这样分摊时带 consolidation_id、consolidation_version、measure（stl/000016）。",
+          "notes": "估算、待确认与已确认费用分别记录；按金额、数量或重量分配给订单或出运，按最小币值最大余数法（基线 4.5）。 S5R-D24：charge.record 带 cost_component（pre_carriage、export_clearance、main_carriage、insurance、other；2026-12-24 增加 supplied_material，公司自己买来供给工厂的面辅料）；FCA、FOB、EXW 订单的 main_carriage 被拒，除非标为 recharged（我方代垫、向买方收回，不进经营结果，R1）。S5R-D19：费用的已付状态由核销派生。 S7-12 第 4 批（随拉取请求 #33 于 2026-12-10 进入 main，合并提交 9f5984a）：费用在 charge.confirm 确认时取正式编号（charge），业务引用是费用 ID，存在 charge.number（stl/000012）；开票、确认、分摊每次更新都写这一列，所以需要列授权 UPDATE (number)。charge.confirm 不发事件，事件 charge_allocated.v1 在费用有号时带 number。开票方的号仍是 source.reference。改动之前确认的费用没有号；改动之前登记、之后确认的在确认时取号。没有在用的规则答 CONFIG_NOT_ACTIVE、两条以上答 BUSINESS_KEY_CONFLICT、号用完答 SEQUENCE_EXHAUSTED，执行人缺 number.issue 答 PERMISSION_DENIED（理由写明 number.issue），都在 /args/charge_id。准备阶段只判断 STL 自己的行（设计文件 3.8），判断不通过时不取号，由事务照旧判定与拒绝；事务会成功却没有准备好的号时重新准备，最多三次；准备阶段取的号是另一种单据的号时，是不变量被破坏，答内部错误。 列表读取（档案 V1.29，随拉取请求 #38 于 2026-12-16 进入 main，合并提交 30c52be）：GET /stl/charges（charge.list），按最后改动倒序，发生日的过滤用日期；所有人是登记的人；不给付款状态（由按 ID 的读取推出）。 S7-05：charge.allocate 可以引用已装柜的拼柜装载单与一个口径，按装柜实测分摊到各出运单（STL-INV-018）；分配记录与 GET /stl/charges/{id} 的 allocations[].consolidation 带装载单、版本与口径，basis 随口径定（volume_cbm 为 volume，gross_weight_kg 为 weight，cartons 与 pieces 为 quantity）；事件 charge_allocated.v1 只在这样分摊时带 consolidation_id、consolidation_version、measure（stl/000016）。",
           "eventPayloads": {
             "ChargeAllocated": [
               "charge_id",
@@ -11211,7 +11211,7 @@
       "id": "STL-INV-010",
       "context": "STL",
       "aggregate": "Charge",
-      "rule": "费用标明来源、受益订单或出运、费用类别、币种、换算依据与状态（估算、待确认、已确认）；分配权重有数据依据、全部非负且合计大于零，按最小币值最大余数法分配，余数相同按稳定行 ID；负向调整先按绝对值分配再恢复符号；同一费用只归集一次。费用带成本组件 cost_component（pre_carriage、export_clearance、main_carriage、insurance、other）；费用承担随订单绑定的 Incoterm：FCA、FOB、EXW 下主运费由买方承担，不进入我方报价成本与订单直接费用，main_carriage 被拒，除非标为 recharged（我方代垫、向买方收回，不进经营结果，R1）；交货前的费用由我方承担并计入（S5R-D24）；费用的已付状态由核销派生（S5R-D19）。",
+      "rule": "费用标明来源、受益订单或出运、费用类别、币种、换算依据与状态（估算、待确认、已确认）；分配权重有数据依据、全部非负且合计大于零，按最小币值最大余数法分配，余数相同按稳定行 ID；负向调整先按绝对值分配再恢复符号；同一费用只归集一次。费用带成本组件 cost_component（pre_carriage、export_clearance、main_carriage、insurance、other；2026-12-24 增加 supplied_material，公司自己买来供给工厂的面辅料）；费用承担随订单绑定的 Incoterm：FCA、FOB、EXW 下主运费由买方承担，不进入我方报价成本与订单直接费用，main_carriage 被拒，除非标为 recharged（我方代垫、向买方收回，不进经营结果，R1）；交货前的费用由我方承担并计入（S5R-D24）；费用的已付状态由核销派生（S5R-D19）。",
       "enforcement": "领域守卫",
       "positive": "实际运费 650 按 60／40 数量分配为 390＋260（基线 4.6）",
       "negative": "权重合计为零返回 ALLOCATION_INVALID；FCA 订单记录主运费返回 INVALID_KNOWN_VALUE",
@@ -11239,7 +11239,7 @@
       "id": "STL-INV-011",
       "context": "STL",
       "aggregate": "OrderResult",
-      "rule": "订单经营结果 settled 须履约完成或批准短交关闭、业务应收应付结清或有批准处置、相关直接费用与采购成本已确认、无未决退货索赔，并由授权人员关闭；关闭快照不被覆盖，后续补录须重新打开并留痕。业务结算汇差按实际结汇汇率（复核时已有结汇记录的部分，按金额加权），未结汇部分按核销日 POL settlement 汇率并标 unrealized；关闭后的结汇不重开结果；净现金＝已核销收款－已核销采购付款－已核销费用付款，未经 STL 支付的费用列为未付（S5R-D19）。已取消订单有已确认费用或获批 write_off 处置时可关闭为 settled 并带 cancelled 标记，收入为零、成本为沉没成本；无费用的取消订单不生成经营结果（S5R-D42）。这不是会计汇兑损益。",
+      "rule": "订单经营结果 settled 须履约完成或批准短交关闭、业务应收应付结清或有批准处置、相关直接费用与采购成本已确认、无未决退货索赔，并由授权人员关闭；关闭快照不被覆盖，后续补录须重新打开并留痕。业务结算汇差按实际结汇汇率（复核时已有结汇记录的部分，按金额加权），未结汇部分按核销日 POL settlement 汇率并标 unrealized；关闭后的结汇不重开结果；净现金＝已核销收款－已核销采购付款－已核销费用付款，未经 STL 支付的费用列为未付（S5R-D19）。已取消订单有已确认费用或获批 write_off 处置时可关闭为 settled 并带 cancelled 标记，收入为零、成本为沉没成本；无费用的取消订单不生成经营结果（S5R-D42）。这不是会计汇兑损益。来料加工订单（2026-12-24 补充，#79，未经评审）：核价时公司供料的成本在预测与执行中的结果里算作预估的直接费用，由 cost_component 为 supplied_material 的费用顶替，不重复计；已确认的结果只认费用；预计数大于零而没有一笔这样的费用已确认时，direct_charges 不满足，不能关闭。",
       "enforcement": "领域守卫",
       "positive": "出运结清、费用确认后关闭；次月运费补录后重新打开再关闭；S-A：一笔美元收款加一笔结汇得出 −100.00，净现金含费用付款得出 2,250；取消订单有运费时关闭为 cancelled",
       "negative": "条件不满足关闭返回 ORDER_RESULT_NOT_SETTLED",
@@ -11449,7 +11449,7 @@
       "id": "CST-INV-009",
       "context": "CST",
       "aggregate": "CostScenario",
-      "rule": "apparel 场景的评估只经该模板登记的 cost.estimate.v1 提供者进行，没有提供者、没有成本 BOM、提供者拒绝或估算不可采纳时拒绝，绝不回退通用算法（ADR-BR-EXT-005）。场景须写明供货方式：full_package 下成本来自供应条件，成本 BOM 只给出用量与起订量是否触发，不贡献成本组件；cut_make_trim 下分配价是加工费，成本 BOM 的材料与附加费作为组件追加，加工费行或带尺码加工加价的分档被拒绝。尺码单耗按订单行所在格子的尺码精确查找，不回退基准码；按色汇总用量低于起订量时生成附加费并按最大余数法分摊到该色各行；需求行单位须为件。generic 场景引用成本 BOM 或写供货方式被拒绝。",
+      "rule": "apparel 场景的评估只经该模板登记的 cost.estimate.v1 提供者进行，没有提供者、没有成本 BOM、提供者拒绝或估算不可采纳时拒绝，绝不回退通用算法（ADR-BR-EXT-005）。场景须写明供货方式：full_package 下成本来自供应条件，成本 BOM 只给出用量与起订量是否触发，不贡献成本组件；cut_make_trim 下分配价是加工费，成本 BOM 的材料与附加费作为组件追加，加工费行或带尺码加工加价的分档被拒绝。尺码单耗按订单行所在格子的尺码精确查找，不回退基准码；按色汇总用量低于起订量时生成附加费并按最大余数法分摊到该色各行；需求行单位须为件。generic 场景引用成本 BOM 或写供货方式被拒绝。场景可以给每个款式各引用一份成本 BOM（2026-12-24，#79）：每个需求行恰好属于其中一份，每份至少有一行，起订量与一次性费用在各自的款式里判定。",
       "enforcement": "领域守卫＋纯函数提供者（internal/plugins/apparel）＋事务内 EXT PluginGuard v1 与 CostBOMGuard v1",
       "positive": "S 10 件 × 1.45 M 加 2XL 90 件 × 1.78 M 得 174.70 M（APP-T11）；蓝色 180 M 低于 300 M 起订量，200.00 USD 分摊为 116.67、55.00、28.33（APP-T12）；同一链 full_package 为 660.00，cut_make_trim 为 1220.00",
       "negative": "apparel 场景不引用成本 BOM 或不写供货方式返回 COST_INPUT_NOT_READY；没有提供者时评估被拒绝；订单含没有分档的尺码返回 BOM_SIZE_GRADE_MISSING；有起订量阈值而无金额（cut_make_trim）返回 CHARGE_SCOPE_UNRESOLVED；cut_make_trim 下的加工费行返回 CHARGE_DOUBLE_COUNT；材料单价为零返回 COST_INPUT_NOT_READY；generic 场景引用成本 BOM 返回 DOCUMENT_PROFILE_MISMATCH；草稿或含未实测参数的成本 BOM 返回 BOM_UNVERIFIED",
@@ -11463,7 +11463,7 @@
       "id": "TRD-INV-025",
       "context": "TRD",
       "aggregate": "QuoteRoot",
-      "rule": "apparel 报价的冻结与生效在核心检查之后调用该模板唯一的 quote.validate.v1 校验器，结果按 reject 优先于 requires_approval 优先于 pass 合并，全部 findings 随插件快照落库（冻结与生效各一份，各带快照哈希）。冻结把所估成本的依据（成本 BOM 修订与内容哈希、款式修订与哈希、各行颜色尺码、未实测输入、供货方式）封存进快照；生效按封存的依据重查 CAT SampleGuard v1 与 CST CostBOMGuard v1，不依赖执行者能读到什么。只在批准之下成立的 finding，须由该修订的审核决定逐条覆盖（规则、码、路径与对象一致，并复述快照哈希）。成本 BOM 修订来自或晚于一次获批且影响样衣的替代时，早于或等于该决定时点的样衣批准不算数。generic 报价的行不得出售服装款式的 SKU，也不得携带 sample_stage、cost_bom_ref、apparel_waivers 或容差。",
+      "rule": "apparel 报价的冻结与生效在核心检查之后调用该模板唯一的 quote.validate.v1 校验器，结果按 reject 优先于 requires_approval 优先于 pass 合并，全部 findings 随插件快照落库（冻结与生效各一份，各带快照哈希）。冻结把所估成本的依据（成本 BOM 修订与内容哈希、款式修订与哈希、各行颜色尺码、未实测输入、供货方式）封存进快照；生效按封存的依据重查 CAT SampleGuard v1 与 CST CostBOMGuard v1，不依赖执行者能读到什么。只在批准之下成立的 finding，须由该修订的审核决定逐条覆盖（规则、码、路径与对象一致，并复述快照哈希）。成本 BOM 修订来自或晚于一次获批且影响样衣的替代时，早于或等于该决定时点的样衣批准不算数。成本按几个款式的成本 BOM 估算的报价，每份依据都封存、都重查，每行按自己款式的那份判定（2026-12-24，#79）。generic 报价的行不得出售服装款式的 SKU，也不得携带 sample_stage、cost_bom_ref、apparel_waivers 或容差。",
       "enforcement": "报价根 FOR UPDATE → 授权 → EXT PluginGuard v1 → CAT SampleGuard v1 → CAT SkuGuard v1、CST AdoptabilityGuard v1 与 CostBOMGuard v1、INQ、POL、PTY 守卫（均 FOR SHARE）→ 纯函数校验器 → 写入",
       "positive": "样衣已批准、成本 BOM 已核实的 apparel 报价冻结并生效，两份快照 verdict 为 pass；带豁免的报价经含 plugin_approval 的审核决定后生效",
       "negative": "没有所需阶段的样衣批准返回 SAMPLE_APPROVAL_REQUIRED；批准绑在另一规格修订返回 SAMPLE_SPEC_MISMATCH；冻结后成本 BOM 被撤回，生效返回 BOM_UNVERIFIED；替代申请待决时生效返回 BOM_SUBSTITUTION_UNAPPROVED；款式升版使所估成本过期返回 REFERENCE_STALE；没有封存成本依据返回 COST_SNAPSHOT_INELIGIBLE；审核不带 plugin_approval 返回 APPROVAL_REQUIRED，批准未覆盖生效时的 finding 返回 APPROVAL_STALE；generic 报价的行是服装款式的格子返回 DOCUMENT_PROFILE_MISMATCH；进程登记的清单不是已激活的版本返回 PLUGIN_VERSION_INCOMPATIBLE",

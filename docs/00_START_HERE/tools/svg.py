@@ -468,7 +468,7 @@ def r1_deployment_topology() -> str:
     body.append(_box(30, 410, 1080, 198, "#ffffff", NAVY, 10, 'stroke-width="1.6"'))
     body.append(_box(30, 410, 1080, 36, NAVY, NAVY, 10))
     body.append(f'<rect x="30" y="436" width="1080" height="10" fill="{NAVY}"/>')
-    body.append(_text(48, 433, "PostgreSQL 16.16 · 25 个 Brant Schema ＋ bento ＋ brant_migrations · 232 个迁移 · 349 张 FORCE RLS 表（app.tenant_id / app.company_id）", 12, "#ffffff", "700", "start"))
+    body.append(_text(48, 433, "PostgreSQL 16.16 · 25 个 Brant Schema ＋ bento ＋ brant_migrations · 233 个迁移 · 349 张 FORCE RLS 表（app.tenant_id / app.company_id）", 12, "#ffffff", "700", "start"))
 
     pg_blocks = [
         (48, 460, 248, 88, "#f3eadb", "#cfb997", "平台与治理 Schema", [
@@ -982,14 +982,14 @@ def pm_evidence_dashboard() -> str:
 
     # Left Panel: 5-Tier Verification Pyramid
     body.append(_box(28, 18, 464, 498, "#ffffff", "#c2d4d9", 10))
-    body.append(_text(46, 44, "五层可证伪验证金字塔（代码 aee253c，2026-12-24）", 12.2, NAVY, "700", "start"))
+    body.append(_text(46, 44, "五层可证伪验证金字塔（代码 53c3204，2026-12-24）", 12.2, NAVY, "700", "start"))
     body.append(_text(46, 63, "下层自动化通过绝不替代上层生产与客户证据", 10.4, MUTED, "400", "start"))
 
     tiers = [
         ("L5 生产环境与真实客户", "G0–G5 NO-GO", "#b6463a", "#ffffff", "缺真实客户、真人签核、生产主机与真实单一窗口／金税", 268),
         ("L4 参照负载与现场模型", "本机达标", "#ba743e", "#ffffff", "脚本 Q01 85/85 过；中继 2w P95 0.845s；真实模型 12 族 5/5；没有生产主机", 316),
-        ("L3 PG16 集成与竞态", "CI 17/17 过", "#0b7b7c", "#ffffff", "1,414 集成 · 232 迁移 · 349 FORCE RLS · 3,469 项全量", 364),
-        ("L2 单元与算术等价", "PASS", "#1f4a63", "#ffffff", "2,053 单元 ＋ 13 模糊目标 · Python V0.50 455 项逐分一致", 404),
+        ("L3 PG16 集成与竞态", "CI 17/17 过", "#0b7b7c", "#ffffff", "1,416 集成 · 233 迁移 · 349 FORCE RLS · 3,481 项全量", 364),
+        ("L2 单元与算术等价", "PASS", "#1f4a63", "#ffffff", "2,063 单元 ＋ 13 模糊目标 · Python V0.50 455 项逐分一致", 404),
         ("L1 静态规则与架构红线", "0 违规", NAVY, "#ffffff", "258 Go 包 · 100 白名单 · 33 无环守卫 · golangci-lint 0", 430),
     ]
     cx_p = 260
