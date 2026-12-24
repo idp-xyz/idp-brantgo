@@ -861,6 +861,23 @@ func (a *apparelChain) materialCharge() {
 	if material["confirmed_minor"] != "22260" || material["outstanding_minor"] != "0" || brcDig(res, "live", "executing", "result_minor") != a.fig.profit || unmet(res) {
 		a.t.Fatalf("the materials with their bill: %v, conditions %v", material, res["conditions"])
 	}
+	// The only process with materials of the company's own: their members in the two reads are what the response
+	// structures say (the schema tests of these reads have no such order; every line here is priced by its cost BOM).
+	probe := newSchemaProbe(a.t, nil)
+	const resultRoute, snapshotRoute = "/api/brant/v1/stl/orders/{id}/result", "/api/brant/v1/trd/orders/{id}/snapshot"
+	for route, out := range map[string]map[string]any{resultRoute: res, snapshotRoute: a.get(brcSales, "/api/brant/v1/trd/orders/order.1/snapshot")} {
+		for _, problem := range probe.record(route, out) {
+			a.t.Errorf("GET %s answers what its schema does not say: %s", route, problem)
+		}
+	}
+	for route, members := range map[string][]string{snapshotRoute: {"lines[].supplied_minor"}, resultRoute: {"live.supplied_material.expected_minor",
+		"live.supplied_material.recorded_minor", "live.supplied_material.confirmed_minor", "live.supplied_material.outstanding_minor"}} {
+		for _, name := range members {
+			if !probe.met[route][name] {
+				a.t.Errorf("GET %s: no answer held %s", route, name)
+			}
+		}
+	}
 	a.fact("amount_minor", v["amount_minor"], "cost_component", stlapi.ComponentSuppliedMaterial, "expected_minor", material["expected_minor"])
 	a.record.Amounts["material_charge"] = brcMajor(a.t, "22260") + " USD"
 }

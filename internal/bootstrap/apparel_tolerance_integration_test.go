@@ -617,6 +617,7 @@ func TestProposedRevisionStatesItsOverShipmentAllowance(t *testing.T) {
 	probe := documentProbe(t, w.platform, w.tenant, "editor")
 	readsAnswerBut(t, probe, map[string][]string{route: {strings.Replace(route, "{id}", o.ObjectID, 1)}}, map[string][]string{route: {
 		"origin", "old_number", // of an opening order only
+		"lines[].supplied_minor", // of an order made from the company's own materials: the cut_make_trim chain checks it
 		"code", "ended", "document_refs*", "charges*", "notify_party*", "addresses[].country", "analysis_fx.rate", "analysis_fx.fx_rate_ref*",
 		"delivery.anchor_ref*", "delivery.calendar_ref*", "delivery.day_basis", "stages[].calendar_ref*", "stages[].day_basis", "stages[].instrument", "stages[].release_control",
 		"proposed[].code", "proposed[].stages[].calendar_ref*", "proposed[].stages[].day_basis", "proposed[].stages[].instrument",

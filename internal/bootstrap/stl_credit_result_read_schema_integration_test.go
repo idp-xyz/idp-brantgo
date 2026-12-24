@@ -198,9 +198,12 @@ func TestRdCreditAndResultReadsAnswerWhatTheirSchemasSay(t *testing.T) {
 // and in its snapshot's, one structure), each because the process has no such case: one currency (USD) end to end, so
 // no cross-currency receipt with a business settlement FX difference (fx_difference.items); no charge at all, so none
 // unpaid (net_cash.unpaid) and none recharged to the buyer (recharged); and the confirmed and executing figures, the FX
-// difference and the net cash have every source they need, so no gap (an empty list is not written).
+// difference and the net cash have every source they need, so no gap (an empty list is not written). Nor does the company
+// supply any material (supplied_material): the apparel chain on cut_make_trim checks that part of the structure.
 var rdResultUnreached = slices.Concat(
 	scUnder("stl/orders/{id}/result live.", "confirmed.gaps", "executing.gaps", "fx_difference.gaps", "net_cash.gaps", "net_cash.unpaid", "recharged",
 		"fx_difference.items"),
 	scUnder("stl/orders/{id}/result live.fx_difference.items[].", "application_id", "basis", "conversion_ids", "difference_minor", "fund_record_id", "rate",
-		"source_amount_minor", "source_currency", "stage_id", "statement_id", "target_amount_minor", "target_currency", "target_kind", "unrealized"))
+		"source_amount_minor", "source_currency", "stage_id", "statement_id", "target_amount_minor", "target_currency", "target_kind", "unrealized"),
+	scUnder("stl/orders/{id}/result live.", "supplied_material"),
+	scUnder("stl/orders/{id}/result live.supplied_material.", "confirmed_minor", "expected_minor", "outstanding_minor", "recorded_minor", "unpriced_lines"))
