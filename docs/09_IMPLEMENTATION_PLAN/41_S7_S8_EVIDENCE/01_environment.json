@@ -1,7 +1,7 @@
 {
-  "recorded_at": "2026-12-24T01:48:44Z",
+  "recorded_at": "2026-12-24T02:46:42Z",
   "recorded_by": "The lead, with the agents that wrote parts of the code; the lead reviewed each part before it was merged.",
-  "archive_version": "1.43",
+  "archive_version": "1.44",
   "archive_date": "2026-12-23",
   "dates": "Times are UTC.",
   "host": {
@@ -13,7 +13,7 @@
   },
   "git": {
     "branch": "main",
-    "code_commit": "4dc51096703d7963dc702feb98c063ef6a5299be",
+    "code_commit": "bdad0f0122435860bdfcca40da89ef511d616cb0",
     "on_main": true,
     "pushed": true,
     "repository": "idp-xyz/idp-brantgo"
@@ -289,6 +289,16 @@
       "merge": "4dc51096703d7963dc702feb98c063ef6a5299be",
       "main_run": 51483248941,
       "main_run_conclusion": "success"
+    },
+    {
+      "number": 75,
+      "title": "Archive V1.43: recovery on EER's side, S4-05 is DONE_LOCAL",
+      "head": "c2b3d9d3f4dd8a259215f36edde5b472265820d1",
+      "checks": "34/34",
+      "merged_at": "2026-12-24T02:14:21Z",
+      "merge": "062fbbbc2d555cc2fc2bba5b009cdb85f9f1c9aa",
+      "main_run": 51489594513,
+      "main_run_conclusion": "success"
     }
   ],
   "contract": {
@@ -485,6 +495,18 @@
       "command": "`CI=true make check`；golangci-lint 带 `eerlive` 标签",
       "exit": 0,
       "seen": "0 个问题。只加实跑测试并改一处注释；全量集成没有在本机重跑，GitHub 上 34／34"
+    },
+    {
+      "tree": "bdad0f0",
+      "command": "`go test ./internal/kernel/ -fuzz …`，两个模糊测试各 30 秒",
+      "exit": 0,
+      "seen": "25,500,966 次与 15,342,551 次，没有反例"
+    },
+    {
+      "tree": "bdad0f0",
+      "command": "`CI=true make check`",
+      "exit": 0,
+      "seen": "0 个问题。只改了帮助文字与运行手册，全量集成没有在本机重跑"
     }
   ],
   "drills": [
@@ -554,7 +576,7 @@
     "第二个机房里的恢复"
   ],
   "open": [
-    "`S4-07`、`S4-08`、`S5-06`、`S5R-11`、`S6-06`、`S7-09`、`S8-03`、`S8-04`、`M0-03`、`M0-09` 没有结案，缺什么见执行报告（40 号文件）第 14 章",
+    "`S4-07`、`S4-08`、`S5-06`、`S6-06`、`S7-09`、`S8-03`、`S8-04` 没有结案，缺什么见执行报告（40 号文件）第 14 章",
     "G0—G5 无人签核（42 号文件）"
   ],
   "source_manifest": {

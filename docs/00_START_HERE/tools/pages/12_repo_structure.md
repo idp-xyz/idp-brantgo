@@ -335,7 +335,7 @@ S1 创建的目录：internal/contexts/{evd, pty, cat, pol, inq}、internal/kern
 | tools/ | dependency-check（白名单由 Context Map V0.1 生成）；spikes/consistency |
 | CI | .github/workflows/ci.yml 已定义；本机等价 make ci 通过；远程运行与主干保护待仓库创建 |
 | PostgreSQL 16 | 专用开发容器 brant-pg16（16.16，与 CI 同一 digest） |
-| ADR-BR-004、ADR-BR-011、ADR-BR-REPO-10 | M0-10、M0-03 已实测并给出建议决定，待签核 |
+| ADR-BR-004、ADR-BR-011、ADR-BR-REPO-10 | M0-10、M0-03 已实测并给出建议决定；ADR-BR-REPO-10 由负责人 2026-12-23 确认，另两项待签核 |
 
 | 阶段 | 新增目录 | 退出条件 |
 |---|---|---|

@@ -206,7 +206,7 @@ Brant 采用单仓库、单 Go Module 的模块化单体与六边形架构。{{=
 | 接口 | net/http；OpenAPI 3.1；JSON Schema 2020-12 | 候选 |
 | 身份 | OIDC＋本地授权投影与 authority_epoch | 候选 |
 | 事件 | Transactional Outbox／Inbox；事件来源 idp-brant.<bc> | 候选 |
-| 金额 | 整数最小单位＋精确有理数或经验证的十进制库；禁止 float64 | 模拟评审接受：标准库 math/big（ADR-BR-REPO-10） |
+| 金额 | 整数最小单位＋精确有理数或经验证的十进制库；禁止 float64 | 标准库 math/big（ADR-BR-REPO-10，负责人 2026-12-23 确认） |
 
 > [!warn] 阻断项：跨上下文的事务内资格重查
 > Python 在单个 SQLite 事务（BEGIN IMMEDIATE 全库写串行）里重查成本快照、配置效力与审核人资格，保证“反证先提交则拒绝”。Go 基线要求每个上下文独立事务 owner，idp-bento-go 在另一个 owner 的事务中开事务会直接返回 transactionConflict，且默认隔离级别为 READ COMMITTED。三个候选方案与裁决要求见 03 阶段 ADR-BR-004 和 12 阶段第 9 章。严格的“反证先提交则拒绝”只对对外承诺之前的正式化与冻结必需；订单生效发生在合同成立之后，上游变化作为由订单审批确认的风险处理（ADR-BR-013）。

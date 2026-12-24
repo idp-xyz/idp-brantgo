@@ -4,10 +4,10 @@ Operations runbook for `brant-worker`, the Outbox relay. It covers the relay lat
 **S5R-D07**, the metrics the worker exposes, what to do when the relay lags, and how to handle dead letters
 (**ADR-BR-015**).
 
-> **Status.** S5R-D07 was signed off in a simulation (evidence tier E0, 2026-11-13). Its numbers are engineering
-> targets for the reference deployment. A real owner of operations and finance must confirm them before B0
-> (WBS S5R-11; approval matrix "运行目标：Outbox 中继延迟与告警阈值"). G4 stays NO-GO. The numbers have only been
-> measured on one WSL2 development host. The alert thresholds are worker flags, so a confirmed value needs no release.
+> **Status.** The owner confirmed the numbers of S5R-D07 on 2026-12-23 (WBS S5R-11): P95 5 s, P99 30 s, an alert at
+> 60 s and an incident at 300 s, for the reference deployment. They have only been measured on one WSL2 development
+> host; the measurement on a production host is WBS S7-09. G4 stays NO-GO. The alert thresholds are worker flags, so
+> another value needs no release.
 
 ## 1. Targets and thresholds (S5R-D07)
 
