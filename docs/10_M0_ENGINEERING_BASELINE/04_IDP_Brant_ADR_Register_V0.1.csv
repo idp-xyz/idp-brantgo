@@ -28,7 +28,7 @@ ADR-BR-REPO-06,仓库,internal/kernel 与 internal/reference,kernel 只放跨上
 ADR-BR-REPO-07,仓库,schema 命名 brant_<bc>,另设 brant_proc、brant_ref；框架表在 bento。,ACCEPTED（模拟评审）,DBA,12,
 ADR-BR-REPO-08,仓库,主档案位于仓库 docs/,按负责人 2026-11-06 选择，docs/ 保存本主档案；若仓库公开，发布时排除 docs/ 或保持私有。,ACCEPTED（模拟评审）,产品负责人＋首席架构师,12,负责人选择记录
 ADR-BR-REPO-09,仓库,Module path 与 vanity 路由,候选 go.idp.xyz/idp-brant；vanity 路由验证前只作仓库内部导入路径。,ACCEPTED（模拟评审）,平台负责人,12,
-ADR-BR-REPO-10,仓库,十进制金额实现,标准库 math/big：big.Rat 精确运算、big.Int 最小单位、显式 HALF_UP（非负值与 Python 的 (2n+d)//(2d) 相同）、|minor| < 10^24、拒绝浮点与科学计数法；不引入第三方十进制库。Python 向量与两个模糊测试通过。待首席架构师与财务裁决。,ACCEPTED（模拟评审）,首席架构师＋财务,12,internal/kernel；10_M0_ENGINEERING_BASELINE/05_IDP_Brant_M0_Execution_Report_V1.0.html 第 04 章；10_M0_ENGINEERING_BASELINE/06_M0_EVIDENCE/06_kernel_fuzz.txt
+ADR-BR-REPO-10,仓库,十进制金额实现,标准库 math/big：big.Rat 精确运算、big.Int 最小单位、显式 HALF_UP（非负值与 Python 的 (2n+d)//(2d) 相同）、|minor| < 10^24、拒绝浮点与科学计数法；不引入第三方十进制库。Python 向量与两个模糊测试通过。,ACCEPTED（负责人 2026-12-23 确认）,首席架构师＋财务,12,internal/kernel；10_M0_ENGINEERING_BASELINE/05_IDP_Brant_M0_Execution_Report_V1.0.html 第 04 章；10_M0_ENGINEERING_BASELINE/06_M0_EVIDENCE/06_kernel_fuzz.txt
 ADR-BR-REPO-11,仓库,依赖规则澄清：foundation 内部导入、测试支撑包与 AC6 的检查方式,D5 改为 foundation 只导入外部 Module、标准库、kernel 与其他 foundation 包，不导入上下文、bootstrap 与入站层；新增 D9：internal/foundation/database/pgtest 等测试支撑包只允许测试文件导入；AC6 由 dependency-check 检查（根目录 tests/ 与 internal/ 同属一个 Module，编译器不拦截）。,ACCEPTED（模拟评审）,首席架构师,12,tools/dependency-check；10_M0_ENGINEERING_BASELINE/06_M0_EVIDENCE/09_dependency_check_negative.txt
 BC-D01,继承待决,样例与首批客户,取得真实脱敏询价、供应报价与客户确认后逐字段复核。,OPEN,产品＋客户业务,01,核心设计 16
 BC-D02,继承待决,主数据、岗位与审核职责,默认岗位模板：销售经办、跟单、采购、核价、报价审核人、订单审核人、毛利审批人、信用专员、信用经理、质检、单证、资金、合规、税务专员、管理员。职责分离：编制与审核分开；销售不能放行信用决定；合规结论只由合规岗位确定；租户可合并岗位，但不得合并上述禁止组合。,ACCEPTED（模拟评审）,产品／业务＋身份负责人,01,核心设计 16
@@ -44,7 +44,7 @@ S5R-D03,S5R 设计裁决,未报关即在本地取消的出运，其许可证分�
 S5R-D04,S5R 设计裁决,一个出运需要两张以上许可证,一份报关单一张许可证；多证经出口批次；许可证记录一批一证与一证一关,ACCEPTED（模拟评审 S5R，E0；S5 实现待改，R9）,首席架构师＋合规负责人＋单证与物流负责人（模拟）,02、05,10 阶段第 10 章与 07 模拟评审 SR-42；来源 C-CO3、C-LC1、G-L3
 S5R-D05,S5R 设计裁决,订单取消时，已交付未出运货物的“获批处置”从哪里来,PUR 新增获批处置（退厂、我方承担、留用），TRD 取消据此判定已处置,ACCEPTED（模拟评审 S5R，E0）,首席架构师＋采购负责人＋运营负责人（模拟）,05,10 阶段第 10 章与 07 模拟评审 SR-43；来源 F-OA、S-PO1、S-PO2、S-TP1
 S5R-D06,S5R 设计裁决,CIF／CIP 保险：缺保险单的错误码、合同保险比例与保险费比较,缺保单答 SHIPMENT_DOCUMENTS_UNRECONCILED；合同保险比例进贸易条件；险别核对,ACCEPTED（模拟评审 S5R，E0）,首席架构师＋单证与物流负责人（模拟）,02、05、06,10 阶段第 10 章与 07 模拟评审 SR-44；来源 F-OA、G-11、I-1、I-2、I-3、I-4
-S5R-D07,S5R 设计裁决,事件队列（Outbox 中继）延迟目标,中继延迟 P95 ≤ 5 s、P99 ≤ 30 s；最老未分发事件 60 s 告警；至少 2 个分发进程,ACCEPTED（模拟评审 S5R，E0；B0 前须真实负责人确认）,首席架构师＋运营负责人（模拟）,05,10 阶段第 10 章与 07 模拟评审 SR-45；来源 F-OA
+S5R-D07,S5R 设计裁决,事件队列（Outbox 中继）延迟目标,中继延迟 P95 ≤ 5 s、P99 ≤ 30 s；最老未分发事件 60 s 告警、300 s 算事故；至少 2 个分发进程,ACCEPTED（负责人 2026-12-23 确认；原为模拟评审 S5R）,首席架构师＋运营负责人（模拟）,05,10 阶段第 10 章与 07 模拟评审 SR-45；来源 F-OA
 S5R-D08,S5R 设计裁决,订单修订后的信用占用：需求变小、被后续修订替代、游离占用,修订生效时占用调整为新修订的信用部分（被替代释放＋承接），敞口随之下降,ACCEPTED（模拟评审 S5R，E0）,首席架构师＋资金／信用负责人（模拟）,04、05,10 阶段第 10 章与 07 模拟评审 SR-46；来源 F-OA、S-CM1、S-CM2、S-CM3
 S5R-D09,S5R 设计裁决,付款条件例外的有效期上限,付款条件例外的有效期取 credit_policy 的 decision_validity_days,ACCEPTED（模拟评审 S5R，E0；B0 前须真实负责人确认）,首席架构师＋资金／信用负责人（模拟）,02、05,10 阶段第 10 章与 07 模拟评审 SR-47；来源 S-CM3、S-CM4、S-CM5
 S5R-D10,S5R 设计裁决,已确认出运的单证放行细则,放单保持严格；重新评估中的 blocked 仍答 blocked（守卫 v1 函数体）,ACCEPTED（模拟评审 S5R，E0）,首席架构师＋合规负责人＋资金／信用负责人（a）（模拟）,02、05,10 阶段第 10 章与 07 模拟评审 SR-48；来源 F-OA、G-EWM、G-H20

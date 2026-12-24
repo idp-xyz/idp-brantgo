@@ -5,7 +5,7 @@ short: M0 执行报告 V1.0
 kicker: IDP BRANT / 10 M0 ENGINEERING BASELINE / EXECUTION REPORT
 doc_title: M0 工程基线执行报告 V1.0
 doc_desc: Go 模块与依赖锁定 · kernel 精确算术 · 事务 owner、迁移、角色与 RLS · 授权守卫 · 依赖检查 · 一致性实测 · Outbox 中继 · CI
-meta: 版本=V1.0; 日期=2026-11-07; 证据=E2 本机执行; 结论=G1 NO-GO · M0 {{=m0DoneLocal}}／{{=m0Tasks}} 项本机完成
+meta: 版本=V1.0; 日期=2026-11-07; 证据=E2 本机执行; 结论=G1 NO-GO · M0 9／11 项本机完成
 stage: 10 · M0 工程基线与 G1 门禁
 eyebrow: M0 EXECUTION REPORT
 search: 搜索工作项、场景、测试或证据
@@ -15,10 +15,10 @@ foot: M0 Execution Report V1.0 · 2026-11-07
 
 <h2>工程基线已在本机 PostgreSQL 16 上跑通；三项阻断决定有了实测依据，等待签核</h2>
 
-<p class="lede">2026-11-07，idp-brantgo 根目录建立了 Go Module go.idp.xyz/idp-brant，按 WBS 完成 M0 的 {{=m0Tasks}} 项工作：{{=m0DoneLocal}} 项在本机全部通过验收，2 项部分完成（M0-03 等待 ADR-BR-REPO-10 裁决，M0-09 缺远程仓库与主干保护）。证据为本机执行（E2），尚无远程 CI 记录；G1 仍为 NO-GO。</p>
+<p class="lede">2026-11-07，idp-brantgo 根目录建立了 Go Module go.idp.xyz/idp-brant，按 WBS 做 M0 的 11 项工作：9 项在本机全部通过验收，2 项当时部分完成（M0-03 等待 ADR-BR-REPO-10 裁决，M0-09 缺远程仓库与主干保护）。证据为本机执行（E2），尚无远程 CI 记录；G1 仍为 NO-GO。</p>
 
 ::: cover
-- 结论 | 能运行不等于已获批。ADR-BR-004、ADR-BR-011、ADR-BR-REPO-10 已有实测与建议决定，签核前仍阻断 G1。
+- 结论 | 能运行不等于已获批。ADR-BR-004、ADR-BR-011、ADR-BR-REPO-10 已有实测与建议决定，签核前仍阻断 G1。（ADR-BR-REPO-10 已由负责人在 2026-12-23 确认，M0-03 与 M0-09 随之结案。）
 - 证据 | 06_M0_EVIDENCE：两次 make ci（Go 1.26.5 与 1.26.8）、逐项测试日志、一致性实测 JSON、迁移与崩溃演练日志、源文件 SHA-256 快照。
 - 未执行 | 远程 CI、受保护主干、OIDC、Inbox、任何业务上下文与业务验收测试。
 :::

@@ -1,4 +1,4 @@
-# 拉取请求 #48—#74 的运行
+# 拉取请求 #48—#75 的运行
 
 时间都是 UTC，用 `gh` 查得。作业日志不复制进本目录。
 
@@ -31,5 +31,6 @@
 | [#72](https://github.com/idp-xyz/idp-brantgo/pull/72) | Archive V1.41: the regression's side roads, and one test corrected | `c4a0b6f3` | 34／34 成功（[51427485493](https://github.com/idp-xyz/idp-brantgo/actions/runs/51427485493)、[51427507547](https://github.com/idp-xyz/idp-brantgo/actions/runs/51427507547)） | 2026-12-23T20:38:52Z，`b8387e6d` | [51432911109](https://github.com/idp-xyz/idp-brantgo/actions/runs/51432911109)：第 1 次尝试 success，17／17 项作业 |
 | [#73](https://github.com/idp-xyz/idp-brantgo/pull/73) | Archive V1.42: three statements corrected | `74b90ab4` | 34／34 成功（[51478063927](https://github.com/idp-xyz/idp-brantgo/actions/runs/51478063927)、[51478073402](https://github.com/idp-xyz/idp-brantgo/actions/runs/51478073402)） | 2026-12-24T01:21:08Z，`a917acaf` | [51481580201](https://github.com/idp-xyz/idp-brantgo/actions/runs/51481580201)：第 1 次尝试 success，17／17 项作业 |
 | [#74](https://github.com/idp-xyz/idp-brantgo/pull/74) | Live runs on an EER of one's own: a worker's crash, a stop while it is dead, an expired approval, human tasks | `2f868f50` | 34／34 成功（[51479449675](https://github.com/idp-xyz/idp-brantgo/actions/runs/51479449675)、[51479462226](https://github.com/idp-xyz/idp-brantgo/actions/runs/51479462226)） | 2026-12-24T01:32:04Z，`4dc51096` | [51483248941](https://github.com/idp-xyz/idp-brantgo/actions/runs/51483248941)：第 1 次尝试 success，17／17 项作业 |
+| [#75](https://github.com/idp-xyz/idp-brantgo/pull/75) | Archive V1.43: recovery on EER's side, S4-05 is DONE_LOCAL | `c2b3d9d3` | 34／34 成功（[51485994708](https://github.com/idp-xyz/idp-brantgo/actions/runs/51485994708)、[51486008388](https://github.com/idp-xyz/idp-brantgo/actions/runs/51486008388)） | 2026-12-24T02:14:21Z，`062fbbbc` | [51489594513](https://github.com/idp-xyz/idp-brantgo/actions/runs/51489594513)：第 1 次尝试 success，17／17 项作业 |
 
-合并提交的全长哈希在 `01_environment.json`。档案 V1.43 写入时没有推送，它自己没有远程运行。
+合并提交的全长哈希在 `01_environment.json`。档案 V1.44 写入时没有推送，它自己没有远程运行。

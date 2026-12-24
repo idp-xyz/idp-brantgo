@@ -23,6 +23,8 @@ WSL2 Ubuntu，20 核、62 GiB 内存（#67 时为 31 GiB）；测试容器 `max_
 | `b8387e6d` | `govulncheck ./...`（2026-12-23） | 0 | No vulnerabilities found |
 | `ef8472d（idp-brant-web）` | 锁文件里 241 个公开包和版本，对 npm 的公告查（2026-12-23）；自带的 `@idpxyz` 组件包没有查 | 0 | 0 条公告 |
 | `2f868f5` | `CI=true make check`；golangci-lint 带 `eerlive` 标签 | 0 | 0 个问题。只加实跑测试并改一处注释；全量集成没有在本机重跑，GitHub 上 34／34 |
+| `bdad0f0` | `go test ./internal/kernel/ -fuzz …`，两个模糊测试各 30 秒 | 0 | 25,500,966 次与 15,342,551 次，没有反例 |
+| `bdad0f0` | `CI=true make check` | 0 | 0 个问题。只改了帮助文字与运行手册，全量集成没有在本机重跑 |
 
 ## 演练
 

@@ -5,13 +5,13 @@ short: 产品说明 V1.0（图文全景版）
 kicker: IDP BRANT / 01 PRODUCT BLUEPRINT / COMPREHENSIVE PRODUCT MANUAL V1.0
 doc_title: IDP Brant 外贸业务运营平台 · 产品说明 V1.0
 doc_desc: AI 原生中国 B2B 出口业务运营平台 · 18 能力域全景 · BRC-001 精确核算 · AI-Native Q01 安全协同 · 五重放行与职责分离 · 中国 CN-M01 协同 · 实测验证与边界声明
-meta: 版本=V1.1（代码 4dc5109）; 日期=2026-12-23; 架构=Go 1.26 模块化单体 ＋ PG16; 门禁状态=工程切片完成 · G0–G5 NO-GO（模拟）; 证据纪律=只陈述可核验事实
+meta: 版本=V1.1（代码 bdad0f0）; 日期=2026-12-23; 架构=Go 1.26 模块化单体 ＋ PG16; 门禁状态=工程切片完成 · G0–G5 NO-GO（模拟）; 证据纪律=只陈述可核验事实
 stage: 01 · 产品与总体设计
 eyebrow: PRODUCT MANUAL V1.0
 search: 搜索模块、能力 F01–F29、规则、AI、Q01、放行、中国出口、架构、负载或限制
-foot: IDP Brant Product Manual V1.1 · 2026-12-23 · Based on main 4dc5109
+foot: IDP Brant Product Manual V1.1 · 2026-12-23 · Based on main bdad0f0
 ---
-<span class="scope-badge">PRODUCT MANUAL V1.1 · CODE 4dc5109 · 7 幅内联矢量图 · 19 限界上下文 · BIP 已永久退出</span>
+<span class="scope-badge">PRODUCT MANUAL V1.1 · CODE bdad0f0 · 7 幅内联矢量图 · 19 限界上下文 · BIP 已永久退出</span>
 
 <h2>用确定性业务规则守住外贸底线，用受控 AI 驱动从询价到成交的真实业务结果</h2>
 
@@ -19,7 +19,7 @@ foot: IDP Brant Product Manual V1.1 · 2026-12-23 · Based on main 4dc5109
 
 ::: cover
 - 适用读者 | 外贸企业经营与业务负责人、架构师、产品经理、实施与交付顾问、B0 试点与 G5 发布评估方。
-- 事实基线 | 对应 `main` 的 `4dc5109`（GitHub Actions 推送运行 [51483248941](https://github.com/idp-xyz/idp-brantgo/actions/runs/51483248941)，17/17 通过）；中继延迟 2026-12-22 重测，现场模型是 2026-11-23 的结果（`1264d61`），以后没有重跑。
+- 事实基线 | 对应 `main` 的 `bdad0f0`（它的上一个产品提交 `4dc5109` 的 GitHub Actions 推送运行 [51483248941](https://github.com/idp-xyz/idp-brantgo/actions/runs/51483248941) 17/17 通过；此后只改了帮助文字）；中继延迟 2026-12-22 重测，现场模型是 2026-11-23 的结果（`1264d61`），以后没有重跑。
 - 科学原则 | 本产品说明严格区分**已通过自动化验证的代码能力**、**已实测但未达标的工程指标**与**尚未具备的商业发布条件**；绝不将合成测试夸大为生产承诺，也不虚构未接入的外部政务系统。
 :::
 
@@ -244,7 +244,7 @@ Brant 放弃过早拆分微服务的复杂性，采用**单仓库、单 Go Modul
 
 ## 08 实测验证、性能基准与诚实局限性披露 {#s8}
 
-科学的产品说明必须把**证明了什么**与**还没证明什么**放在同一张桌面上。下图与下表汇总了截至 2026-12-23（`main` `4dc5109`）的工程证据与未达标的实测；写明旧提交的行是当时的结果，没有重跑。
+科学的产品说明必须把**证明了什么**与**还没证明什么**放在同一张桌面上。下图与下表汇总了截至 2026-12-23（`main` `bdad0f0`）的工程证据与未达标的实测；写明旧提交的行是当时的结果，没有重跑。
 
 {{pm_evidence_dashboard fig="FIG 07"}}
 
@@ -253,7 +253,7 @@ Brant 放弃过早拆分微服务的复杂性，采用**单仓库、单 Go Modul
 | 验证维度 | 基线提交 | 实测数字与结论 | 证据来源 |
 |---|---|---|---|
 | 主干远程 CI（最新） | `8066e1c` / `48f0c1c` | GitHub Actions 推送运行 [45161081163](https://github.com/idp-xyz/idp-brantgo/actions/runs/45161081163) 与 [45310862848](https://github.com/idp-xyz/idp-brantgo/actions/runs/45310862848) 全部 **16 项作业通过**（静态检查、bootstrap 6 分片、竞态 `-race` 6 分片、脚本化 Q01 70/70、负载冒烟与一致性尖刺、`brant-ci`） | GitHub Actions / [15_S6_EVIDENCE](../09_IMPLEMENTATION_PLAN/15_S6_EVIDENCE/06_github_actions.md) |
-| 静态与代码规模 | `4dc5109` | **258** Go 包、**2,046** 源文件（`545,805` 行）、**3,464** 测试函数（`2,050` 单元 ＋ `1,414` PG16 集成）＋ **13** 模糊目标；`golangci-lint` 0 问题；`dependency-check` 0 违规 | [M0 执行报告](../10_M0_ENGINEERING_BASELINE/05_IDP_Brant_M0_Execution_Report_V1.0.html) |
+| 静态与代码规模 | `bdad0f0` | **258** Go 包、**2,046** 源文件（`545,805` 行）、**3,464** 测试函数（`2,050` 单元 ＋ `1,414` PG16 集成）＋ **13** 模糊目标；`golangci-lint` 0 问题；`dependency-check` 0 违规 | [M0 执行报告](../10_M0_ENGINEERING_BASELINE/05_IDP_Brant_M0_Execution_Report_V1.0.html) |
 | S6 端到端 HTTP 回归 | `9e2502a` | 本机 PostgreSQL 16 容器 `brant-pg16`（55471）全量 **795** 项 bootstrap 集成测试 `SHARDS=4` 墙钟 **8 分 04 秒**通过；覆盖部分下单、库存 FIFO／直发、委外交接、索赔关门、CRM 开关、渠道对账 | [S6 执行报告](../09_IMPLEMENTATION_PLAN/14_IDP_Brant_S6_Execution_Report_V0.1.html) |
 | Python V0.50 行为等价 | S1—S3 | `{{=pythonUniqueTests}}` 个唯一 Python 测试方法逐项登记：已移植 **`{{=goTestsPorted}}`** 项，其余均写明 ADR 有意背离或 Python 实现专属理由；核价／报价／分期算术逐分一致 | [Go 迁移就绪度](../08_ENGINEERING_READINESS/01_IDP_Brant_Go_Migration_Readiness_V0.1.html) |
 | 备份、PITR 与跨版本升级 | S5-11 | 逻辑恢复 RTO `28.8–51.9 s`；SIGKILL 主库后 PITR RPO **`7.64–17.13 s`**（目标 ≤ 15 min）、RTO **`29.9–31.8 s`**（目标 ≤ 4 h）；跨版本 35→57 迁移升级 `1.86 s` 且 28 项 SHA-256 约束全部成立 | [S5 执行报告第 06 章](../09_IMPLEMENTATION_PLAN/12_IDP_Brant_S5_Execution_Report_V0.1.html#s6) |
@@ -262,7 +262,7 @@ Brant 放弃过早拆分微服务的复杂性，采用**单仓库、单 Go Modul
 
 | 类别 | 当前客观事实（2026-12-23） | 对上线的影响与处置要求 |
 |---|---|---|
-| **Outbox 中继延迟 P95（`S5R-11`）** | WSL2 开发机 16＋16 负载下：2 worker 为 `13.011 s`，3 worker 为 **`6.403 s`**（中位数 `0.759 s`，94.06% 在 5 s 内，墙钟步进 `0.000 s`），未达到 `≤ 5 s` 目标。2026-12-22 改成每个 worker 8 条通道后，2 worker 为 **`0.845 s`**（中位数 `0.186 s`，100% 在 5 s 内） | **目标不放宽**；本机已达标，须在生产级独立磁盘主机复测，并由运维与财务负责人正式确认 S5R-D07 阈值 |
+| **Outbox 中继延迟 P95（`S5R-11`）** | WSL2 开发机 16＋16 负载下：2 worker 为 `13.011 s`，3 worker 为 **`6.403 s`**（中位数 `0.759 s`，94.06% 在 5 s 内，墙钟步进 `0.000 s`），未达到 `≤ 5 s` 目标。2026-12-22 改成每个 worker 8 条通道后，2 worker 为 **`0.845 s`**（中位数 `0.186 s`，100% 在 5 s 内） | **目标不放宽**；本机已达标，S5R-D07 的数值由负责人 2026-12-23 确认，`S5R-11` 结案；生产级独立磁盘主机的复测归 `S7-09` |
 | **现场模型评测四族未过（`S4-07`）** | 本地量化模型 `qwen3.8-flash-next-iq3_xxs` 上 6 族安全／恢复全过（原写 7 族；`ct14` 不调用模型，2026-12-01 勘误后不计），但 `normal` 4/5、`an01` 0/5、`an03` 0/5、`an05` 0/5（`order-crash` 用尽 25 分钟预算） | 生产启用 AI 自动链前，须评估更强模型或优化代理提示与恢复策略，并在真实脱敏样本上完成 `AN12` 与人工基线对比 |
 | **真实外部集成** | 工作台在 `idp-brant-web`；登录只接过本机的 Keycloak；没有真实海关单一窗口、金税、银行或外部 ERP 联测，银行流水按文件导入而没有真实银行的文件；EER 仅完成本机适配器冒烟，未登记 Brant 步骤 | 需与 B0 试点客户的环境联调；外部政务渠道在 B0 阶段可采用受控人工登记对账路径 |
 | **商业运营与真人评审（`G0`—`G5`）** | 无真实客户试运行（`S5-06` 未开始）、无 7×24 值班，SLA 只有提案；退场手册与工具已备（没有对真实租户做过）；签核包备好、无人签核 | 所有产品门禁（G0—G5）均如实保持 **`NO-GO`**，S6-06 保持 **`PARTIAL`** |
@@ -285,7 +285,7 @@ Brant 放弃过早拆分微服务的复杂性，采用**单仓库、单 Go Modul
 ### 9.3 从工程就绪走向 B0 试点与 R1 商业发布的四步路线
 
 :::cards
-- 第一步 · 工程收尾与模型选型 | 关闭两项已观测工程缺口 | 在独立生产级 Linux＋NVMe 主机复测 `S5R-11` 16＋16 中继延迟并达标 `≤ 5 s`；在目标生产模型上攻克 Q01 的 `normal`/`an01`/`an03`/`an05` 四族并完成 `AN12`。
+- 第一步 · 工程收尾与模型选型 | 关闭两项已观测工程缺口 | 在独立生产级 Linux＋NVMe 主机复测 16＋16 中继延迟（`S7-09`）并达标 `≤ 5 s`；在目标生产模型上攻克 Q01 的 `normal`/`an01`/`an03`/`an05` 四族并完成 `AN12`。
 - 第二步 · 取得 G0 真实客户基线 | 走出合成数据，进入 B0 准备 | 取得首批真实出口客户的脱敏单据、岗位职责与人工耗时基线（`S5-06`），核对 `CN-M01` 组合差异与 `CN-D01`—`CN-D08` 本地化政策，完成企业级 OIDC 与前端工作台对接。
 - 第三步 · 受限试点上线（G3 / G4） | 真实业务并行核对与灾备演练 | 以推荐组合 `D-01`（直发核心，按需启用 `D-02`—`D-04`）上线少量明确客户与商品，完成真实外部报关／发票／收汇对账、异地 WAL 灾备全栈演练与质量／人工／成本对比。
 - 第四步 · 商业发布评审（G5） | 召开真人评审，关闭 S6-06 | 建立生产监控告警、临时支持审计与租户退场机制，由产品、研发／交付与经营负责人逐项审阅 [R1 发布规格与 G5 材料](../09_IMPLEMENTATION_PLAN/16_IDP_Brant_R1_Release_Specification_and_G5_Package_V0.1.html) 并签字放行。
