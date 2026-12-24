@@ -449,7 +449,7 @@ foot: Document Numbering Design V0.1 · all 26 document types numbered and the H
 - **已关闭**：QLT 对一份新检验的并发重复记录被拒而不是得到回答——V1.23 记下的这一项由 `f4a90fc` 修正（6.7），随第 4 批进入 `main`。
 - **已关闭（档案 V1.26）**：偶发测试 `TestWorkerAgentTraceIsOptInAndHoldsNoCredential`（拉取请求 #22 与 #32 的运行里各失败一次，结束记录 `verifying`／`INTERNAL`）。原因查明是 AI 运行器的一处竞争，与 `S7-12` 无关：`brant-worker` 收到 SIGTERM 时取消了一轮里每个调用所用的上下文，停止恰好落在 `goal.verify` 提交之后时，接下来的读取以 `context canceled` 失败、记为 `INTERNAL`。修正改了运行器的停止：做完进行中的写入、不再开始新的（S4 执行报告第 15 节）。修正随拉取请求 #35 在 `main`（合并提交 `6084795`）；证据见 [27_AI_RUNNER_STOP_EVIDENCE](../09_IMPLEMENTATION_PLAN/27_AI_RUNNER_STOP_EVIDENCE/README.md)。
 - **已定**：本机的测试容器用 CI 的 100 个连接（负责人 2026-12-09；6.8）。MFG、STK、CLM 的 HTTP 读取也已建成，随 #34 在 `main`（6.8）。
-- **`S7-12` 为 `DONE_CI`**：四批（#30—#33）与读取（#34）都在 `main`，每一次合并都有成功的远程运行。不属于 `S7-12` 的：`S7-11` 的工作台“单据编号”页面（在前端仓库，只在本机；V1.39 起由浏览器回归验收，`S7-11` 是 `DONE_LOCAL`）。
+- **`S7-12` 为 `DONE_CI`**：四批（#30—#33）与读取（#34）都在 `main`，每一次合并都有成功的远程运行。不属于 `S7-12` 的：`S7-11` 的工作台“单据编号”页面（在前端仓库；V1.39 起由只在本机跑的浏览器回归验收，`S7-11` 是 `DONE_LOCAL`）。
 - 读取单元留下的：没有结存的列表（只有按键读取一份结存）；委外加工单的读取当时不含物料交接（它们有自己的所有人；S8 起按登记人的可见性给出，看不见的只说有）；三个列表都没有“最近改动”的顺序。
 
 ## 07 证据与关联 {#s7}

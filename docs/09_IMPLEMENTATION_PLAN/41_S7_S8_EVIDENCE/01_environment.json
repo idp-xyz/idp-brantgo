@@ -1,7 +1,7 @@
 {
-  "recorded_at": "2026-12-24T00:57:25Z",
+  "recorded_at": "2026-12-24T01:48:44Z",
   "recorded_by": "The lead, with the agents that wrote parts of the code; the lead reviewed each part before it was merged.",
-  "archive_version": "1.42",
+  "archive_version": "1.43",
   "archive_date": "2026-12-23",
   "dates": "Times are UTC.",
   "host": {
@@ -13,7 +13,7 @@
   },
   "git": {
     "branch": "main",
-    "code_commit": "6b891c33fc44ced9d9e66f7dc01c14f2a721f2f1",
+    "code_commit": "4dc51096703d7963dc702feb98c063ef6a5299be",
     "on_main": true,
     "pushed": true,
     "repository": "idp-xyz/idp-brantgo"
@@ -269,6 +269,26 @@
       "merge": "b8387e6d8b3cb4bb34f909ef22ad98679ff41384",
       "main_run": 51432911109,
       "main_run_conclusion": "success"
+    },
+    {
+      "number": 73,
+      "title": "Archive V1.42: three statements corrected",
+      "head": "74b90ab4fd90730655d831a15a104280d3144df0",
+      "checks": "34/34",
+      "merged_at": "2026-12-24T01:21:08Z",
+      "merge": "a917acafc004f2b0e1ec7d217829a21548f416ca",
+      "main_run": 51481580201,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 74,
+      "title": "Live runs on an EER of one's own: a worker's crash, a stop while it is dead, an expired approval, human tasks",
+      "head": "2f868f5038a52b990e129a6619387b6d02defeb7",
+      "checks": "34/34",
+      "merged_at": "2026-12-24T01:32:04Z",
+      "merge": "4dc51096703d7963dc702feb98c063ef6a5299be",
+      "main_run": 51483248941,
+      "main_run_conclusion": "success"
     }
   ],
   "contract": {
@@ -459,6 +479,12 @@
       "command": "锁文件里 241 个公开包和版本，对 npm 的公告查（2026-12-23）；自带的 `@idpxyz` 组件包没有查",
       "exit": 0,
       "seen": "0 条公告"
+    },
+    {
+      "tree": "2f868f5",
+      "command": "`CI=true make check`；golangci-lint 带 `eerlive` 标签",
+      "exit": 0,
+      "seen": "0 个问题。只加实跑测试并改一处注释；全量集成没有在本机重跑，GitHub 上 34／34"
     }
   ],
   "drills": [
@@ -511,26 +537,31 @@
       "what": "从 `idp-brant-web` 的私有远端新克隆一份，装依赖、类型检查、单元测试、构建",
       "tree": "4cf26af",
       "seen": "171 个文件 1,952 项测试通过，构建成功；CI 的第一次运行 51476568722 与合并后 `main`（`ef8472d`）的运行 51476901948 成功"
+    },
+    {
+      "what": "`make eer-live`，对自己的一套 EER",
+      "tree": "2f868f5",
+      "seen": "退出 0：对真实 EER 的 10 项全部通过，没有跳过；摘要在 09_eer_own_runtime.md"
     }
   ],
   "reviews": "none by anybody outside the lead and its agents",
   "not_executed": [
     "`make ai-eval-live`：模型服务与别的项目共用，等负责人说空闲",
-    "`make eer-live`：2026-11-13 跑过，合并以后没有重跑；TELOS 一侧没有登记 Brant 的步骤",
+    "EER 运行 Brant 自己的步骤：Brant 没有供它调用的连接器；没有在共用的 TELOS 平台上重跑",
     "独立 Linux 与 NVMe 主机上的 16+16 参照负载",
     "客户自己的登录服务、真实邮件服务商、真实银行的流水文件、金税、单一窗口、外汇申报",
     "真实客户的迁入、试点与退场",
     "第二个机房里的恢复"
   ],
   "open": [
-    "`S4-05`、`S4-07`、`S4-08`、`S5-06`、`S5R-11`、`S6-06`、`S7-09`、`S8-03`、`S8-04`、`M0-03`、`M0-09` 没有结案，缺什么见执行报告（40 号文件）第 14 章",
+    "`S4-07`、`S4-08`、`S5-06`、`S5R-11`、`S6-06`、`S7-09`、`S8-03`、`S8-04`、`M0-03`、`M0-09` 没有结案，缺什么见执行报告（40 号文件）第 14 章",
     "G0—G5 无人签核（42 号文件）"
   ],
   "source_manifest": {
-    "files": 2295,
+    "files": 2297,
     "compared_with": "39 (234b62b)",
-    "changed": 629,
-    "added": 480,
+    "changed": 631,
+    "added": 482,
     "removed": []
   }
 }

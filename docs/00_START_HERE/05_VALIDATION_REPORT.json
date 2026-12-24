@@ -1,5 +1,5 @@
 {
-  "archive_version": "1.42",
+  "archive_version": "1.43",
   "as_of": "2026-12-23",
   "builder": "00_START_HERE/tools/build_archive.py",
   "scope": "结构与交叉引用校验：JSON 可解析、术语／上下文／关系／聚合／不变量／状态机／WBS／测试映射的引用完整性、生成页面的本地链接与锚点；读取目录与 OpenAPI 候选的读取路由一致、系统消费方只订阅上游事件、S5R 模拟签核的签核角色与来源已登记；M0、S1、S2、S3、S4、S5、S6、S7 证据文件齐全、ct14 勘误的数字与归档的真实模型运行报告一致、一致性实测结论与报告一致、最新证据快照对应当前 Go 源码；页面内联的品牌标志与品牌包 QA 清单逐字节一致。",
@@ -287,9 +287,9 @@
       "detail": "5 个文件"
     },
     {
-      "check": "S7 其余工作与 S8 的证据文件齐全（V1.39，V1.42 更新）",
+      "check": "S7 其余工作与 S8 的证据文件齐全（V1.39，V1.43 更新）",
       "result": "PASS",
-      "detail": "16 个文件"
+      "detail": "17 个文件"
     },
     {
       "check": "采购条款列表的证据文件齐全（V1.38）",
@@ -404,7 +404,7 @@
     {
       "check": "最新证据快照对应当前 Go 源码",
       "result": "PASS",
-      "detail": "2044 个 Go 文件与 41_S7_S8_EVIDENCE 快照一致"
+      "detail": "2046 个 Go 文件与 41_S7_S8_EVIDENCE 快照一致"
     },
     {
       "check": "品牌标志与品牌包 QA 清单逐字节一致且各页均已使用",
@@ -444,8 +444,8 @@
     "sapReferenceGaps": 0,
     "sapReferencePartial": 4,
     "goPackages": 258,
-    "goSourceLines": 545364,
-    "goTestFunctions": 3460,
+    "goSourceLines": 545805,
+    "goTestFunctions": 3464,
     "goIntegrationTests": 1414,
     "goFuzzTargets": 13,
     "m0DoneLocal": 9,
