@@ -265,6 +265,8 @@ make ai-eval      # the Q01 evaluation suite with the scripted model, in its own
 make ai-eval-rehearsal # the live suite's code against a fake service inside the harness, one trial a family, about a minute: no model is asked, its report says so, and it is never evidence about a model
 make ai-eval-live # the same with the live model service; refused under CI=true; without IDP_BRANT_MODEL_API_KEY it reports NOT EXECUTED. A trial the model service did not let run is NOT EXECUTED, and a scripted-only family is NOT APPLICABLE, never a pass and never a failure
 make eer-live     # live runs against a running EER (decision E-2); refused under CI=true
+                  # runs that kill the worker or let an approval expire need an EER of their own
+                  # (package eerlive) and say NOT EXECUTED without one
 make oidc-drill   # signing in with a real Keycloak against the database at PG_PORT, about 16 minutes; report in bin/oidc-drill/. Under CI=true, and without the Keycloak image on the machine, NOT EXECUTED (exit 3), never a pass
 ```
 
