@@ -2,8 +2,8 @@
   "artifact": "IDP Brant R1 Public Support Matrix, Authorization, Deployment & Service Boundary Data",
   "version": "0.1",
   "date": "2026-12-23",
-  "codeBaseline": "6b891c3",
-  "archiveBaseline": "V1.42",
+  "codeBaseline": "4dc5109",
+  "archiveBaseline": "V1.43",
   "g5Status": "NO-GO（2026-12-23：缺真实客户、真人签核、真实模型上的完整结果、生产环境的指标与值班机制、真实单一窗口或金税；软件一侧能做的已经做完，签核包备好）",
   "bipDecision": "永久退出（2026-11-23 负责人确认：BIP 不再作为选项，后续不考虑接入；internal/ai/adapters/bip 仅留未连接占位，所有外发走人工发送节点）",
   "regimes": [

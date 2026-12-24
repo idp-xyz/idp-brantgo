@@ -50,7 +50,7 @@ S4-01,S4,TSK,业务任务生命周期与控制模式（基线第 16 章）,P0,S3
 S4-02,S4,TSK,动作执行与对账；提交后断连恢复,P0,S4-01,ActionExecution,BC-AT18、19,AI Owner,t03_reconciliation.py,DONE_CI
 S4-03,S4,ai,internal/ai：capability、gateway、policy、approvalgrant、execution、executionevidence,P0,S4-01;S1-06,AI 能力层,无授权默认拒绝；AI 只调用 api 命令,AI Owner＋安全负责人,,DONE_CI
 S4-04,S4,ai,受限文件导入、来源定位与候选生成,P0,S4-03,解析适配（候选）,BC-AT27,AI Owner,,DONE_CI
-S4-05,S4,集成,EER／BIP 适配评估与接入（ACL）,P1,S4-03,"adapters/{eer,bip}",停止屏障、恢复、unknown 对账证据,集成负责人,BC-D08,PARTIAL
+S4-05,S4,集成,EER／BIP 适配评估与接入（ACL）,P1,S4-03,"adapters/{eer,bip}（实际：EER 适配器在 main；实跑只在本机，不进 CI。2026-11-13 对共用的 TELOS 平台实跑过停止屏障、结果未知的对账和 Brant 一侧的恢复；2026-12-23 在自己的一套 EER 上重跑这 6 项，并补做执行进程崩溃后的重放、它停着时的接管、审批到期和人工任务，全部通过（拉取请求 #74，合并提交 4dc5109）。BIP 由负责人在 2026-11-23 定为永久退出，adapters/bip 只留未连接的占位。没有做：EER 运行 Brant 自己的步骤）",停止屏障、恢复、unknown 对账证据,集成负责人,BC-D08,DONE_LOCAL
 S4-06,S4,messaging,Inbox 分发与订阅登记,P0,M0-11,foundation/messaging Inbox,事件 ID 去重；重放；WF-03 风险传播,技术负责人,,DONE_CI
 S4-07,S4,评测,tests/ai-evaluation 与 BC-AT28 真实 AI 目标链,P0,S4-03;S4-04,评测套件与试次记录,记录全部试次、人工修正、实际成本与权威断言,AI Owner＋QA,,PARTIAL
 S4-08,S4,门禁,P0 退出评审（G2 证据包）,P0,S4-02;S4-06;S4-07;S3-12,G2 评审记录,适用 AT／AN／CT 有证据；未执行项逐项说明,研发＋测试＋业务,,PARTIAL

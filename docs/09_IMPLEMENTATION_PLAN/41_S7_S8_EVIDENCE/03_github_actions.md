@@ -1,4 +1,4 @@
-# 拉取请求 #48—#72 的运行
+# 拉取请求 #48—#74 的运行
 
 时间都是 UTC，用 `gh` 查得。作业日志不复制进本目录。
 
@@ -29,5 +29,7 @@
 | [#70](https://github.com/idp-xyz/idp-brantgo/pull/70) | Archive V1.40: the purchase order on paper, a claim and what settles it, and a wider browser regression | `8987dfac` | 34／34 成功（[51407135698](https://github.com/idp-xyz/idp-brantgo/actions/runs/51407135698)、[51407155178](https://github.com/idp-xyz/idp-brantgo/actions/runs/51407155178)） | 2026-12-23T19:02:01Z，`2fba7bb1` | [51413703901](https://github.com/idp-xyz/idp-brantgo/actions/runs/51413703901)：第 1 次尝试 success，17／17 项作业 |
 | [#71](https://github.com/idp-xyz/idp-brantgo/pull/71) | A test of the runner's stop no longer depends on which goroutine runs first | `497c0e02` | 34／34 成功（[51413103216](https://github.com/idp-xyz/idp-brantgo/actions/runs/51413103216)、[51413117861](https://github.com/idp-xyz/idp-brantgo/actions/runs/51413117861)） | 2026-12-23T19:26:45Z，`6b891c33` | [51418736253](https://github.com/idp-xyz/idp-brantgo/actions/runs/51418736253)：第 1 次尝试 success，17／17 项作业 |
 | [#72](https://github.com/idp-xyz/idp-brantgo/pull/72) | Archive V1.41: the regression's side roads, and one test corrected | `c4a0b6f3` | 34／34 成功（[51427485493](https://github.com/idp-xyz/idp-brantgo/actions/runs/51427485493)、[51427507547](https://github.com/idp-xyz/idp-brantgo/actions/runs/51427507547)） | 2026-12-23T20:38:52Z，`b8387e6d` | [51432911109](https://github.com/idp-xyz/idp-brantgo/actions/runs/51432911109)：第 1 次尝试 success，17／17 项作业 |
+| [#73](https://github.com/idp-xyz/idp-brantgo/pull/73) | Archive V1.42: three statements corrected | `74b90ab4` | 34／34 成功（[51478063927](https://github.com/idp-xyz/idp-brantgo/actions/runs/51478063927)、[51478073402](https://github.com/idp-xyz/idp-brantgo/actions/runs/51478073402)） | 2026-12-24T01:21:08Z，`a917acaf` | [51481580201](https://github.com/idp-xyz/idp-brantgo/actions/runs/51481580201)：第 1 次尝试 success，17／17 项作业 |
+| [#74](https://github.com/idp-xyz/idp-brantgo/pull/74) | Live runs on an EER of one's own: a worker's crash, a stop while it is dead, an expired approval, human tasks | `2f868f50` | 34／34 成功（[51479449675](https://github.com/idp-xyz/idp-brantgo/actions/runs/51479449675)、[51479462226](https://github.com/idp-xyz/idp-brantgo/actions/runs/51479462226)） | 2026-12-24T01:32:04Z，`4dc51096` | [51483248941](https://github.com/idp-xyz/idp-brantgo/actions/runs/51483248941)：第 1 次尝试 success，17／17 项作业 |
 
-合并提交的全长哈希在 `01_environment.json`。档案 V1.42 写入时没有推送，它自己没有远程运行。
+合并提交的全长哈希在 `01_environment.json`。档案 V1.43 写入时没有推送，它自己没有远程运行。

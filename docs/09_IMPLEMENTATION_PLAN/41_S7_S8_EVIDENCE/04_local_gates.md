@@ -22,6 +22,7 @@ WSL2 Ubuntu，20 核、62 GiB 内存（#67 时为 31 GiB）；测试容器 `max_
 | `497c0e02` | `CI=true make check`；全部停止测试，竞态检测，12 遍 | 0 | 0 失败。只改一个测试；全量集成没有在本机重跑，GitHub 上 34／34（含全部竞态分片） |
 | `b8387e6d` | `govulncheck ./...`（2026-12-23） | 0 | No vulnerabilities found |
 | `ef8472d（idp-brant-web）` | 锁文件里 241 个公开包和版本，对 npm 的公告查（2026-12-23）；自带的 `@idpxyz` 组件包没有查 | 0 | 0 条公告 |
+| `2f868f5` | `CI=true make check`；golangci-lint 带 `eerlive` 标签 | 0 | 0 个问题。只加实跑测试并改一处注释；全量集成没有在本机重跑，GitHub 上 34／34 |
 
 ## 演练
 
@@ -37,11 +38,12 @@ WSL2 Ubuntu，20 核、62 GiB 内存（#67 时为 31 GiB）；测试容器 `max_
 | 工作台的浏览器回归 `pnpm run e2e`（网页 `ea75642`，合并后 `b0f6efa`） | `084e22fb` | 381 项通过，0 项失败，4 项按计划 NOT EXECUTED，642 秒；报告在 07_browser_regression_v1.40 |
 | 工作台的浏览器回归 `pnpm run e2e`（网页 `ce4ee95`，合并后 `4cf26af`） | `6b891c33` | 389 项通过，0 项失败，4 项按计划 NOT EXECUTED，643 秒；报告在 08_browser_regression_v1.41 |
 | 从 `idp-brant-web` 的私有远端新克隆一份，装依赖、类型检查、单元测试、构建 | `4cf26af` | 171 个文件 1,952 项测试通过，构建成功；CI 的第一次运行 51476568722 与合并后 `main`（`ef8472d`）的运行 51476901948 成功 |
+| `make eer-live`，对自己的一套 EER | `2f868f5` | 退出 0：对真实 EER 的 10 项全部通过，没有跳过；摘要在 09_eer_own_runtime.md |
 
 没有执行：
 
 - `make ai-eval-live`：模型服务与别的项目共用，等负责人说空闲
-- `make eer-live`：2026-11-13 跑过，合并以后没有重跑；TELOS 一侧没有登记 Brant 的步骤
+- EER 运行 Brant 自己的步骤：Brant 没有供它调用的连接器；没有在共用的 TELOS 平台上重跑
 - 独立 Linux 与 NVMe 主机上的 16+16 参照负载
 - 客户自己的登录服务、真实邮件服务商、真实银行的流水文件、金税、单一窗口、外汇申报
 - 真实客户的迁入、试点与退场
