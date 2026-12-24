@@ -1,8 +1,8 @@
 {
-  "recorded_at": "2026-12-24T02:46:42Z",
+  "recorded_at": "2026-12-24T05:32:18Z",
   "recorded_by": "The lead, with the agents that wrote parts of the code; the lead reviewed each part before it was merged.",
-  "archive_version": "1.44",
-  "archive_date": "2026-12-23",
+  "archive_version": "1.45",
+  "archive_date": "2026-12-24",
   "dates": "Times are UTC.",
   "host": {
     "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
@@ -13,7 +13,7 @@
   },
   "git": {
     "branch": "main",
-    "code_commit": "bdad0f0122435860bdfcca40da89ef511d616cb0",
+    "code_commit": "aee253c04bc3e22637f45c860be7153f12e3f016",
     "on_main": true,
     "pushed": true,
     "repository": "idp-xyz/idp-brantgo"
@@ -299,6 +299,26 @@
       "merge": "062fbbbc2d555cc2fc2bba5b009cdb85f9f1c9aa",
       "main_run": 51489594513,
       "main_run_conclusion": "success"
+    },
+    {
+      "number": 76,
+      "title": "Archive V1.44: the owner confirmed three rules; M0-03, S5R-11 and M0-09 are closed",
+      "head": "b9d9a34424abaf003fd83886d42cd721829af8a2",
+      "checks": "34/34",
+      "merged_at": "2026-12-24T03:06:04Z",
+      "merge": "9fb223830df1abee5a743d9f5d87e78b3c16768c",
+      "main_run": 51497319859,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 77,
+      "title": "The Q01 evaluation on gpt-5.5: a priced model profile, and two faults of the harness",
+      "head": "e0a0f915a3c4b092c09ebe3155477aec8a8b8427",
+      "checks": "34/34",
+      "merged_at": "2026-12-24T05:19:14Z",
+      "merge": "aee253c04bc3e22637f45c860be7153f12e3f016",
+      "main_run": 51516626688,
+      "main_run_conclusion": "success"
     }
   ],
   "contract": {
@@ -507,6 +527,24 @@
       "command": "`CI=true make check`",
       "exit": 0,
       "seen": "0 个问题。只改了帮助文字与运行手册，全量集成没有在本机重跑"
+    },
+    {
+      "tree": "e0a0f91",
+      "command": "`CI=true make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,304 个测试各一次，其余包 2,165 个测试；0 失败，0 跳过"
+    },
+    {
+      "tree": "7f4d2b7",
+      "command": "`make ai-eval-rehearsal`；`make ai-eval`，每族 2 次",
+      "exit": 0,
+      "seen": "12／12；34／34。排练第一次没有启动（端口被占），重跑通过"
+    },
+    {
+      "tree": "7f4d2b7",
+      "command": "`make ai-eval-live`，gpt-5.5",
+      "exit": 0,
+      "seen": "12 个适用族都是 5／5，两次运行合起来（第一次在 eaafde7）；在 10_live_model"
     }
   ],
   "drills": [
@@ -568,7 +606,7 @@
   ],
   "reviews": "none by anybody outside the lead and its agents",
   "not_executed": [
-    "`make ai-eval-live`：模型服务与别的项目共用，等负责人说空闲",
+    "AN12（真实脱敏询价与人工基线）与负责人亲自操作的试次；`gpt-5.5` 以外的模型的全部族",
     "EER 运行 Brant 自己的步骤：Brant 没有供它调用的连接器；没有在共用的 TELOS 平台上重跑",
     "独立 Linux 与 NVMe 主机上的 16+16 参照负载",
     "客户自己的登录服务、真实邮件服务商、真实银行的流水文件、金税、单一窗口、外汇申报",
@@ -576,13 +614,13 @@
     "第二个机房里的恢复"
   ],
   "open": [
-    "`S4-07`、`S4-08`、`S5-06`、`S6-06`、`S7-09`、`S8-03`、`S8-04` 没有结案，缺什么见执行报告（40 号文件）第 14 章",
+    "`S4-08`、`S5-06`、`S6-06`、`S7-09`、`S8-03`、`S8-04` 没有结案，缺什么见执行报告（40 号文件）第 14 章",
     "G0—G5 无人签核（42 号文件）"
   ],
   "source_manifest": {
     "files": 2297,
     "compared_with": "39 (234b62b)",
-    "changed": 631,
+    "changed": 635,
     "added": 482,
     "removed": []
   }

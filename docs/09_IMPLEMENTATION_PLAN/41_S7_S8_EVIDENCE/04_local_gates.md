@@ -25,6 +25,9 @@ WSL2 Ubuntu，20 核、62 GiB 内存（#67 时为 31 GiB）；测试容器 `max_
 | `2f868f5` | `CI=true make check`；golangci-lint 带 `eerlive` 标签 | 0 | 0 个问题。只加实跑测试并改一处注释；全量集成没有在本机重跑，GitHub 上 34／34 |
 | `bdad0f0` | `go test ./internal/kernel/ -fuzz …`，两个模糊测试各 30 秒 | 0 | 25,500,966 次与 15,342,551 次，没有反例 |
 | `bdad0f0` | `CI=true make check` | 0 | 0 个问题。只改了帮助文字与运行手册，全量集成没有在本机重跑 |
+| `e0a0f91` | `CI=true make check`；全量集成 | 0 | `internal/bootstrap` 1,304 个测试各一次，其余包 2,165 个测试；0 失败，0 跳过 |
+| `7f4d2b7` | `make ai-eval-rehearsal`；`make ai-eval`，每族 2 次 | 0 | 12／12；34／34。排练第一次没有启动（端口被占），重跑通过 |
+| `7f4d2b7` | `make ai-eval-live`，gpt-5.5 | 0 | 12 个适用族都是 5／5，两次运行合起来（第一次在 eaafde7）；在 10_live_model |
 
 ## 演练
 
@@ -44,7 +47,7 @@ WSL2 Ubuntu，20 核、62 GiB 内存（#67 时为 31 GiB）；测试容器 `max_
 
 没有执行：
 
-- `make ai-eval-live`：模型服务与别的项目共用，等负责人说空闲
+- AN12（真实脱敏询价与人工基线）与负责人亲自操作的试次；`gpt-5.5` 以外的模型的全部族
 - EER 运行 Brant 自己的步骤：Brant 没有供它调用的连接器；没有在共用的 TELOS 平台上重跑
 - 独立 Linux 与 NVMe 主机上的 16+16 参照负载
 - 客户自己的登录服务、真实邮件服务商、真实银行的流水文件、金税、单一窗口、外汇申报

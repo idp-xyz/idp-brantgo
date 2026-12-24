@@ -982,14 +982,14 @@ def pm_evidence_dashboard() -> str:
 
     # Left Panel: 5-Tier Verification Pyramid
     body.append(_box(28, 18, 464, 498, "#ffffff", "#c2d4d9", 10))
-    body.append(_text(46, 44, "五层可证伪验证金字塔（代码 bdad0f0，2026-12-23）", 12.2, NAVY, "700", "start"))
+    body.append(_text(46, 44, "五层可证伪验证金字塔（代码 aee253c，2026-12-24）", 12.2, NAVY, "700", "start"))
     body.append(_text(46, 63, "下层自动化通过绝不替代上层生产与客户证据", 10.4, MUTED, "400", "start"))
 
     tiers = [
         ("L5 生产环境与真实客户", "G0–G5 NO-GO", "#b6463a", "#ffffff", "缺真实客户、真人签核、生产主机与真实单一窗口／金税", 268),
-        ("L4 参照负载与现场模型", "部分未达标", "#ba743e", "#ffffff", "脚本 Q01 85/85 过；中继 2w P95 0.845s（本机）；真实模型未重跑", 316),
-        ("L3 PG16 集成与竞态", "CI 17/17 过", "#0b7b7c", "#ffffff", "1,414 集成 · 232 迁移 · 349 FORCE RLS · 3,466 项全量", 364),
-        ("L2 单元与算术等价", "PASS", "#1f4a63", "#ffffff", "2,050 单元 ＋ 13 模糊目标 · Python V0.50 455 项逐分一致", 404),
+        ("L4 参照负载与现场模型", "本机达标", "#ba743e", "#ffffff", "脚本 Q01 85/85 过；中继 2w P95 0.845s；真实模型 12 族 5/5；没有生产主机", 316),
+        ("L3 PG16 集成与竞态", "CI 17/17 过", "#0b7b7c", "#ffffff", "1,414 集成 · 232 迁移 · 349 FORCE RLS · 3,469 项全量", 364),
+        ("L2 单元与算术等价", "PASS", "#1f4a63", "#ffffff", "2,053 单元 ＋ 13 模糊目标 · Python V0.50 455 项逐分一致", 404),
         ("L1 静态规则与架构红线", "0 违规", NAVY, "#ffffff", "258 Go 包 · 100 白名单 · 33 无环守卫 · golangci-lint 0", 430),
     ]
     cx_p = 260
@@ -1003,8 +1003,8 @@ def pm_evidence_dashboard() -> str:
 
     # Right Top Panel: Reference Load & Recovery Benchmark Bars
     body.append(_box(510, 18, 602, 244, "#ffffff", "#c2d4d9", 10))
-    body.append(_text(528, 44, "参照负载实测 vs 目标（16 命令＋16 读取 · WSL2 · 1264d61）", 12.2, NAVY, "700", "start"))
-    body.append(_text(528, 63, "实测中继 P95 未达 5 s 目标，主因 WAL 写锁排队与 WSL2 虚拟盘，目标未放宽", 10.2, MUTED, "400", "start"))
+    body.append(_text(528, 44, "参照负载实测 vs 目标（2026-11-23 · 16 命令＋16 读取 · 1264d61）", 12.2, NAVY, "700", "start"))
+    body.append(_text(528, 63, "那时中继 P95 没有达标；2026-12-22 改成多通道发布后，2w 为 0.845 s，目标没有放宽", 10.2, MUTED, "400", "start"))
 
     metrics = [
         ("读取 P95（3w）", 0.232, 0.500, 0.232 / 0.500, "#2f6e52", "0.232 s ／ 限 0.50 s · PASS"),
@@ -1028,35 +1028,32 @@ def pm_evidence_dashboard() -> str:
 
     # Right Bottom Panel: Live Model Eval Breakdown
     body.append(_box(510, 278, 602, 238, "#ffffff", "#c2d4d9", 10))
-    body.append(_text(528, 304, "Q01 现场模型 14 族实测分布（qwen3.8-flash-next-iq3_xxs · 1264d61）", 12.2, NAVY, "700", "start"))
-    body.append(_text(528, 323, "脚本化 CI 为 70/70 全通过；现场模型合并 3 轮无重跑记录如下（2026-12-01 勘误：ct14 不调用模型，不计）", 10.2, MUTED, "400", "start"))
+    body.append(_text(528, 304, "Q01 真实模型实测：两个模型，每族 5 次，数据是合成的", 12.2, NAVY, "700", "start"))
+    body.append(_text(528, 323, "脚本化 17 族 85/85；只在脚本上成立的 5 族不计（ct14 不调用模型，2026-12-01 勘误）", 10.2, MUTED, "400", "start"))
 
-    # Segmented 14-family bar
-    seg_x, seg_y, seg_w, seg_h = 528, 338, 566, 28
-    segs = [
-        (6 / 14, "#2f6e52", "6 族 5/5 过"),
-        (1 / 14, "#ba743e", "1"),
-        (3 / 14, "#b6463a", "3 族 0/5"),
-        (4 / 14, "#5a6b8c", "4 族不计"),
+    seg_x, seg_w, seg_h = 528, 566, 26
+    bars = [
+        (350, "2026-12-23 · gpt-5.5 · 12 个适用族（两次运行合起来）", [(1.0, "#2f6e52", "12 族 5/5 过")]),
+        (404, "2026-11-23 · 本机 qwen3.8-flash-next-iq3_xxs · 那时的 10 个适用族", [
+            (6 / 10, "#2f6e52", "6 族 5/5 过"), (1 / 10, "#ba743e", "4/5"), (3 / 10, "#b6463a", "3 族 0/5")]),
     ]
-    cur_x = seg_x
-    for ratio, col, sl in segs:
-        sw_s = seg_w * ratio
-        body.append(_box(cur_x, seg_y, sw_s - 2, seg_h, col, "none", 4))
-        body.append(_text(cur_x + (sw_s - 2) / 2, seg_y + 18, sl, 10.2, "#ffffff", "700"))
-        cur_x += sw_s
+    for by, label, segs in bars:
+        body.append(_text(seg_x, by - 6, label, 10.2, NAVY, "600", "start"))
+        cur_x = seg_x
+        for ratio, col, sl in segs:
+            sw_s = seg_w * ratio
+            body.append(_box(cur_x, by, sw_s - 2, seg_h, col, "none", 4))
+            body.append(_text(cur_x + (sw_s - 2) / 2, by + 17, sl, 10.2, "#ffffff", "700"))
+            cur_x += sw_s
 
-    # 4 detail tiles
     tiles = [
-        (528, 378, 276, 60, "#edf6f3", "#b5d7ca", "#2f6e52", "6 族 5/5 通过（30/30）", "an04 · an06 · an07 · an09 · an10 · an11"),
-        (818, 378, 276, 60, "#fff8ed", "#e3c9a0", "#8c5c1f", "1 族部分通过：normal（4/5）", "normal-2 停于 422 legal_terms_ref"),
-        (528, 446, 276, 56, "#fbeceb", "#dfa6a0", "#9b3a30", "3 族 0/5 失败（待攻关）", "an01 缺字段 · an03 960≠948 · an05 25m 预算"),
-        (818, 446, 276, 56, "#eef1fa", "#cdd5ee", "#3d4e8c", "4 族不计入真实模型结果", "an08 · reads · feedback · ct14（勘误：不调用模型）"),
+        (528, 444, 276, 60, "#edf6f3", "#b5d7ca", "#2f6e52", "第一次 60 次里 46 次过", "13 次是评测程序的错误，改正后重跑 25/25"),
+        (818, 444, 276, 60, "#fff8ed", "#e3c9a0", "#8c5c1f", "还没有的", "真实询价（AN12）· 负责人亲自操作 · 别的模型"),
     ]
     for tx, ty, tw, th, fill, stroke, tcol, t1, t2 in tiles:
         body.append(_box(tx, ty, tw, th, fill, stroke, 6))
-        body.append(_text(tx + 12, ty + 21, t1, 10.8, tcol, "700", "start"))
-        body.append(_text(tx + 12, ty + 42, t2, 9.8, NAVY, "400", "start"))
+        body.append(_text(tx + 12, ty + 23, t1, 10.8, tcol, "700", "start"))
+        body.append(_text(tx + 12, ty + 44, t2, 9.8, NAVY, "400", "start"))
 
     return _svg(W, H, "".join(body), "科学验证金字塔与实测数据看板")
 
