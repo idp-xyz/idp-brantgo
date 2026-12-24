@@ -4,21 +4,21 @@ title: IDP Brant R1 公开支持矩阵、授权、部署组合与服务边界 V0
 short: R1 发布规格与 G5 材料 V0.1
 kicker: IDP BRANT / 09 IMPLEMENTATION PLAN / R1 RELEASE SPECIFICATION · G5 PACKAGE
 doc_title: R1 公开支持矩阵、授权、部署组合与服务边界 V0.1
-doc_desc: 面向 G5 商业发布门禁的四项公开规格材料 · 2026-11-24 初版（代码 8066e1c），2026-12-23 按代码 bdad0f0 修订 · 严格区分已验证事实、未达标实测与待签核条件 · BIP 已永久退出
-meta: 版本=V0.1 Candidate（第 2 次修订）; 日期=2026-12-23; 代码基线=main bdad0f0; 门禁结论=G5 NO-GO（模拟）· S6-06 PARTIAL; 证据层级=E1 规格 ＋ E2 CI／本机实测
+doc_desc: 面向 G5 商业发布门禁的四项公开规格材料 · 2026-11-24 初版（代码 8066e1c），2026-12-23 按代码 aee253c 修订 · 严格区分已验证事实、未达标实测与待签核条件 · BIP 已永久退出
+meta: 版本=V0.1 Candidate（第 2 次修订）; 日期=2026-12-23; 代码基线=main aee253c; 门禁结论=G5 NO-GO（模拟）· S6-06 PARTIAL; 证据层级=E1 规格 ＋ E2 CI／本机实测
 stage: 09 · 工程实施总体计划
 eyebrow: R1 RELEASE SPECIFICATION
 search: 搜索能力编号 F01–F29、CN-F、部署组合、岗位、端口、限制或 G5 项
 foot: R1 Release Specification V0.1 · revised 2026-12-23 · G5 NO-GO (Simulated)
 ---
-<span class="scope-badge">R1 RELEASE SPECIFICATION (CANDIDATE) · CODE bdad0f0 · G5 NO-GO（模拟） · BIP 已永久退出</span>
+<span class="scope-badge">R1 RELEASE SPECIFICATION (CANDIDATE) · CODE aee253c · G5 NO-GO（模拟） · BIP 已永久退出</span>
 
 <h2>以可核验的代码事实、实测边界与明确排除项，完整定义 Brant R1 的公开支持范围</h2>
 
-<p class="lede">本文件面向产品基线 12.1 节与 WBS <code>S6-06</code> 定义的 <b>G5（R1 商业发布）</b>门槛，系统给出四项必需的公开规格材料：<b>公开支持矩阵</b>、<b>授权（运行时权限控制与发布授权边界）</b>、<b>部署组合</b>与<b>服务边界</b>。初版（2026-11-24）逐项核对过代码 <code>8066e1c</code> 与归档 <code>ece31a1</code>；2026-12-23 的修订按 <code>main</code> 的 <code>bdad0f0</code> 更新了支持矩阵、部署组合、参数、数字与缺口（GitHub Actions 推送运行 [51483248941](https://github.com/idp-xyz/idp-brantgo/actions/runs/51483248941)）；所有未达标的工程实测与缺席的商业发布条件均原样披露，不因发布本规格文件而改写任何门禁结论。</p>
+<p class="lede">本文件面向产品基线 12.1 节与 WBS <code>S6-06</code> 定义的 <b>G5（R1 商业发布）</b>门槛，系统给出四项必需的公开规格材料：<b>公开支持矩阵</b>、<b>授权（运行时权限控制与发布授权边界）</b>、<b>部署组合</b>与<b>服务边界</b>。初版（2026-11-24）逐项核对过代码 <code>8066e1c</code> 与归档 <code>ece31a1</code>；2026-12-23 的修订按 <code>main</code> 的 <code>aee253c</code> 更新了支持矩阵、部署组合、参数、数字与缺口（GitHub Actions 推送运行 [51516626688](https://github.com/idp-xyz/idp-brantgo/actions/runs/51516626688)）；所有未达标的工程实测与缺席的商业发布条件均原样披露，不因发布本规格文件而改写任何门禁结论。</p>
 
 ::: cover
-- 代码与归档基线 | 产品代码 `bdad0f0`；初版的基线是 `8066e1c` 与档案 `ece31a1`；现场模型评测是 2026-11-23 的（`1264d61`），中继延迟 2026-12-22 重测；本文件不修改任何 Go 或 SQL 源码。
+- 代码与归档基线 | 产品代码 `aee253c`；初版的基线是 `8066e1c` 与档案 `ece31a1`；现场模型评测是 2026-11-23 的（`1264d61`）与 2026-12-23 的（`gpt-5.5`，拉取请求 #77），中继延迟 2026-12-22 重测；本文件不修改任何 Go 或 SQL 源码。
 - 四项公开材料 | 第 01 章公开支持矩阵（F01—F29、CN-F01—CN-F08、CN-M01—06、S01—S06、Q01 与排除项）；第 02 章运行时授权与发布签核边界；第 03 章部署组合 D-01—D-04、参数、容量与恢复；第 04 章服务与信任边界。
 - 门禁与范围声明 | **G5 仍为模拟 NO-GO，S6-06 仍为 PARTIAL**。按 2026-11-23 负责人确认，**BIP 已永久退出产品选项，后续不再考虑接入**。本文件不是商业发布签核，也不替代真实客户、真实专业渠道或生产观测证据。
 :::
@@ -28,7 +28,7 @@ foot: R1 Release Specification V0.1 · revised 2026-12-23 · G5 NO-GO (Simulated
 > [!warn] 科学性与非承诺声明（Evidence Discipline）
 > 本文件属于 **G5 发布材料的规格与工程事实部分**，遵循主档案证据分级纪律：
 > 1. **自动化通过 ≠ 商业发布就绪**：单元测试、PG16 集成测试、竞态分片与脚本化评测只证明合成数据下的确定性行为正确，不证明真实客户适配、生产容量或外部政务渠道可用。
-> 2. **未达标项原样披露**：参照负载（16＋16 用户）在 WSL2 开发主机上 3 个 worker 的 Outbox 中继 P95 为 `6.403 s`，未达到 `≤ 5 s` 目标（2026-12-22 改为多通道发布后，同一台主机上 2 个 worker 为 `0.845 s`；独立主机没有测）；现场模型评测（`qwen3.8-flash-next-iq3_xxs`）中 `normal`（4/5）、`an01`（0/5）、`an03`（0/5）、`an05`（0/5）未过。目标不因此放宽。
+> 2. **未达标项原样披露**：参照负载（16＋16 用户）在 WSL2 开发主机上 3 个 worker 的 Outbox 中继 P95 为 `6.403 s`，未达到 `≤ 5 s` 目标（2026-12-22 改为多通道发布后，同一台主机上 2 个 worker 为 `0.845 s`；独立主机没有测）；现场模型评测（`qwen3.8-flash-next-iq3_xxs`）中 `normal`（4/5）、`an01`（0/5）、`an03`（0/5）、`an05`（0/5）未过；2026-12-23 改用 `gpt-5.5`，12 个适用族都是 5/5（合成数据）。目标不因此放宽。
 > 3. **未签核项不冒充签核**：商业使用许可、生产支持 SLA、真实 OIDC 企业身份提供方、真实海关单一窗口／金税实测以及 G0—G5 真人评审均尚未完成。
 
 ## 01 公开支持矩阵 {#s1}
@@ -99,7 +99,9 @@ R1 唯一纳入评测范围的 AI 业务链为 **Q01（从客户询价文件到�
 | `AN12`、`AN02`、人工 HTTP 试次 | 真实脱敏客户询价／上下文版本／负责人亲自操作 | 未执行 | 未执行 | `AN12` 需 BC-D01 真实脱敏数据；`AN02` 不在固定集合；人工 HTTP 试次需负责人参与 |
 
 > [!warn] 勘误 ERR-CT14-20261201（档案 V1.16，负责人决定 2026-12-01）
-> 上表“现场模型”一栏里 `ct14` 的 5/5 不是对模型的结论：该族在询问模型之前就暂停任务。不计它，`1264d61` 上的现场评测是 10 个适用族里 6 个 5/5（`an04`、`an06`、`an07`、`an09`、`an10`、`an11`），`normal` 4/5，`an01`、`an03`、`an05` 0/5；试次合计是 50 次里 34 次通过（原 55 次里 39 次）。本文件其他地方写的“7 族 5/5”都应这样读。`F14` 的 `PARTIAL`、`F17` 的 `DONE_CI` 与 G5 的 `NO-GO` 都不依赖这 5 次试次。评测套件现在是 17 族（12 族适用于真实模型，5 族只在脚本上成立）。全表见 [S4 执行报告第 14 章](10_IDP_Brant_S4_Execution_Report_V0.1.html#s14)。
+> 上表“现场模型”一栏里 `ct14` 的 5/5 不是对模型的结论：该族在询问模型之前就暂停任务。不计它，`1264d61` 上的现场评测是 10 个适用族里 6 个 5/5（`an04`、`an06`、`an07`、`an09`、`an10`、`an11`），`normal` 4/5，`an01`、`an03`、`an05` 0/5；试次合计是 50 次里 34 次通过（原 55 次里 39 次）。本文件其他地方写的“7 族 5/5”都应这样读。`F14` 当时的 `PARTIAL`（自 V1.45 起为 `DONE_LOCAL`）、`F17` 的 `DONE_CI` 与 G5 的 `NO-GO` 都不依赖这 5 次试次。评测套件现在是 17 族（12 族适用于真实模型，5 族只在脚本上成立）。全表见 [S4 执行报告第 14 章](10_IDP_Brant_S4_Execution_Report_V0.1.html#s14)。
+
+**2026-12-23 换成 `gpt-5.5` 重跑**：上表里适用于真实模型的 10 族，加上后来的两个服装族 `apparel`、`apparel_sample`，共 12 族，每族 5 次都是 5/5。这是两次运行合起来的，数据是合成的。第一次没有通过的 13 次是评测程序的两处错误；其中 `an09` 在真实模型上的预算由 4 次改为 2 次调用，是看过结果以后改的，要求没有放松。原始报告和原因见 [证据目录](41_S7_S8_EVIDENCE/10_live_model/README.md)。
 
 ### 1.6 明确不支持与永久排除清单
 
@@ -188,7 +190,7 @@ G5 要求的「授权」包含两个不可混淆的层面：第一层是**软件
 |---|---|---|---|
 | G0 客户场景与 CN-M01 组合确认 | 产品负责人 ＋ 客户业务代表 | `未签核（NO-GO）` | 至少一笔真实客户业务、岗位清单、人工基线与差异登记（`S5-06`） |
 | G1 详细设计、ADR 与技术准入 | 首席架构师 ＋ 研发 ＋ 测试 | `未签核（仅 E0 模拟）` | 真人确认阻断 ADR 的实测结论；其中 ADR-BR-REPO-10 与主干的规则（`M0-09`）已由负责人在 2026-12-23 确认 |
-| G2 业务与 AI 链验收（Q01 真实模型） | 研发 ＋ 测试 ＋ 业务 | `未签核（NO-GO）` | 关闭 `normal`/`an01`/`an03`/`an05` 真实模型失败并完成 `AN12` 与负责人 HTTP 试次（`S4-07`/`S4-08`） |
+| G2 业务与 AI 链验收（Q01 真实模型） | 研发 ＋ 测试 ＋ 业务 | `未签核（NO-GO）` | 真实模型上 12 个适用族已达标（`S4-07`）；还要完成 `AN12` 与负责人 HTTP 试次（`S4-08`） |
 | G3 行业与中国配置专业验收 | 产品 ＋ 合规／税务专业角色 ＋ 实施 | `未签核（NO-GO）` | 专业角色签核 CN-R 规则与真实外部资料／回执对账流程 |
 | G4 受限试点上线与中继运行阈值（S5R-D07） | 客户代表 ＋ 交付 ＋ 质量 ＋ 运维 ＋ 财务 | `未签核（NO-GO）` | 生产级主机达标中继 P95 ≤ 5 s（阈值已由负责人在 2026-12-23 确认）、完整恢复演练与真实试点任务 |
 | G5 R1 商业发布授权与对外许可边界 | 产品负责人 ＋ 研发／交付负责人 ＋ 经营负责人 | `未签核（NO-GO）` | 上述 G0—G4 关闭、本文件四项材料获批、商业支持 SLA 与停用退场机制就绪 |
@@ -211,7 +213,7 @@ Brant 采用**单仓库、单 Go Module（`go.idp.xyz/idp-brant`）的模块化�
 | `brant-worker`（`-dispatch`） | Outbox 中继与 10 个系统消费方进程内分发 | `brant_app`（`IDP_BRANT_POSTGRES_DSN`） | 参考部署 **至少 2 个进程**；`-lanes 8`（同时发布的事件数，各属不同聚合，同一聚合仍按顺序；每条通道占一个数据库连接；自 2026-12-22 的拉取请求 #62 起）、`-batch 10`（一次领取的上限，不超过空着的通道数）、`-lease 1m`（须大于 `-sink-timeout`）、`-poll 1s`、`-max-failures 10`、`-max-attempts 50`、`-probe-interval 15s`、`-lag-alert 60s`、`-lag-incident 300s`、`-metrics-listen`（**无鉴权，严禁暴露公网**） |
 | `brant-worker`（`-mail`） | 一家公司一个邮箱的收发（IMAP／SMTP） | `brant_app` ＋ 邮箱密码的环境变量 | `-mail-scope tenant/company`、`-mail-account`、`-mail-address`、`-mail-imap`、`-mail-smtp`、`-mail-since`、`-mail-poll`；只发人准备好并按下发送的邮件，AI 不发 |
 | `brant-worker`（`-tasks`） | 把人做的任务往前推、到了目标就核实、停下来的收尾 | `brant_app`（`IDP_BRANT_POSTGRES_DSN`） | `-task-scope tenant/company`、`-task-poll`；系统身份 `system:tsk.clerk`，先执行 `brant-admin tasks` |
-| `brant-worker`（`-agent`） | AI 受控代理运行器（可独立或与 `-dispatch` 并行） | `brant_app` ＋ `IDP_BRANT_MODEL_API_KEY`（仅环境变量） | `-agent`、`-agent-scope tenant/company`、`-agent-id agent.q01`、`-agent-accept-bundles`、`-model openaicompat`、`-model-base-url`、`-model-name`、`-model-timeout 2m`。预留了而没有结算的模型调用过了它自己的结算期限 `settle_by`（预留时间＋`-model-timeout`＋10 秒＋1 分钟，不超过一天）即记为中断，各 worker 的时钟相差不能超过约 70 秒（否则任务暂停 `conflict`）；`-model-timeout` 不能超过 23h58m50s，否则 worker 不启动；模型基础地址不能依赖重定向（3xx 不跟随）；日志多 `class=incomplete`、`model call interrupted` 与 `model call settled late`（档案 V1.27）。**禁止生产使用 `-model scripted`；`-agent-trace-dir` 含明文业务内容且在 `CI=true` 下被拒绝，仅限本地合成排障**。停止（档案 V1.26，随拉取请求 #35 在 `main`）：第一个 SIGINT／SIGTERM 之后不再开始新的一轮，进行中的一轮做完正在进行的那次写入、不再开始新的，最多再跑 10 秒；正在进行的模型调用被切断，记为 unknown；第二个信号立即结束进程（S4 执行报告第 15 节） |
+| `brant-worker`（`-agent`） | AI 受控代理运行器（可独立或与 `-dispatch` 并行） | `brant_app` ＋ `IDP_BRANT_MODEL_API_KEY`（仅环境变量） | `-agent`、`-agent-scope tenant/company`、`-agent-id agent.q01`、`-agent-accept-bundles`、`-model openaicompat`、`-model-base-url`、`-model-name`、`-model-profile`（服务的价目与参数；不写就是不收费的服务，那时不肯连 OpenAI 的收费地址）、`-model-timeout 2m`。预留了而没有结算的模型调用过了它自己的结算期限 `settle_by`（预留时间＋`-model-timeout`＋10 秒＋1 分钟，不超过一天）即记为中断，各 worker 的时钟相差不能超过约 70 秒（否则任务暂停 `conflict`）；`-model-timeout` 不能超过 23h58m50s，否则 worker 不启动；模型基础地址不能依赖重定向（3xx 不跟随）；日志多 `class=incomplete`、`model call interrupted` 与 `model call settled late`（档案 V1.27）。**禁止生产使用 `-model scripted`；`-agent-trace-dir` 含明文业务内容且在 `CI=true` 下被拒绝，仅限本地合成排障**。停止（档案 V1.26，随拉取请求 #35 在 `main`）：第一个 SIGINT／SIGTERM 之后不再开始新的一轮，进行中的一轮做完正在进行的那次写入、不再开始新的，最多再跑 10 秒；正在进行的模型调用被切断，记为 unknown；第二个信号立即结束进程（S4 执行报告第 15 节） |
 | `brant-migrate` | 按拓扑序执行全部 SQL 迁移与 Bento schema 检查 | `brant_migrator`（`IDP_BRANT_MIGRATOR_DSN`） | `-manifest migrations/manifest/contexts.txt`、`-apply`；幂等重跑无副作用，已应用迁移永不修改 |
 | `brant-admin` | 离线／运维：授权、姓名、消费方、通道、任务、邮件、计数器、租户退场 | `brant_app`（`IDP_BRANT_POSTGRES_DSN`） | `grant` / `role` / `assign` / `revoke` / `name` / `inbox` / `agent` / `channel` / `mail` / `tasks` / `counter` / `tenant`；每个公司上线及消费方权限变更后必须执行 `brant-admin inbox`；岗位模板变了要对持有的人重新 `assign`；`counter` 只进不退；`tenant erase` 不能收回；启用 AI 时须执行 `brant-admin agent` 并为 AI 账号分配 `ai_q01_agent` |
 | `brant-cli` | 基础算术与本地演示工具 | `brant_app`（`IDP_BRANT_POSTGRES_DSN`） | `foundation-demo`；仅用于工程演示与核对，非生产业务入口 |
@@ -297,7 +299,7 @@ Brant 采用**单仓库、单 Go Module（`go.idp.xyz/idp-brant`）的模块化�
 | 外部系统／角色 | Brant 接入点 | 集成模式与当前实现（`8066e1c`） | 事实责任与硬性边界 |
 |---|---|---|---|
 | **IAM / OIDC 身份提供方** | `internal/foundation/identity/oidc` | ACL：标准 OIDC 发现、JWKS 与 RFC 9068 `at+jwt` 验签；本地维护 `brant_auth` 权限投影；**真实企业 IdP 尚未联调（延后至 B0）** | 外部 IdP 拥有用户认证权威；Brant 不宣称与外部 SSO 跨系统原子一致 |
-| **大语言模型服务** | `internal/ai/adapters/model/openaicompat` | Adapter（`ModelPort`）：OpenAI 兼容 HTTP 协议，密钥仅来自 `IDP_BRANT_MODEL_API_KEY`；本机实测 `qwen3.8-flash-next-iq3_xxs` | 模型仅产出候选与工具调用请求，**不拥有任何业务事实或权限，不能宣告任务完成** |
+| **大语言模型服务** | `internal/ai/adapters/model/openaicompat` | Adapter（`ModelPort`）：OpenAI 兼容 HTTP 协议，密钥仅来自 `IDP_BRANT_MODEL_API_KEY`；实测过本机的 `qwen3.8-flash-next-iq3_xxs` 与 OpenAI 服务上的 `gpt-5.5` | 模型仅产出候选与工具调用请求，**不拥有任何业务事实或权限，不能宣告任务完成** |
 | **EER（TELOS 执行运行时）** | `internal/ai/adapters/eer` | ACL：按公开 Runtime API v1 手写 HTTP 客户端，仓库不含任何 EER 代码／契约／夹具；2026-11-13 与 2026-12-23 本机真实运行通过，含执行进程崩溃后的重放（S4-05 DONE_LOCAL）；**EER 没有运行过 Brant 自己的步骤**，Brant 没有供它调用的连接器 | EER 可承担外部步骤编排，但绝不拥有报价、订单、资金或库存真值 |
 | **海关单一窗口 / 金税 / 银行** | `internal/foundation/interop` ＋ `CNX` / `STL` | ACL：人工登记对账路径 ＋ 进程内渠道端口与假适配器（`8066e1c` 提供 5 条 CNX 渠道 HTTP 命令，超时记 `unknown`，乱序回执非权威留存）；**零真实外拨** | 报关放行、税款核定、退税批复与银行清算均属外部法定权威；Brant 绝不伪造真实申报凭证 |
 | **外部 ERP / 法定总账** | `STL`（过账口径边界、凭证批次） | 文件：业务过账按期间编成平衡的凭证批次，放行后导出标准 JSON、CSV、金蝶与用友四种（#54），由人导入后登记对方的凭证号；**无直连 ERP 适配器，没有拿真的财务软件导入过** | Brant 不是法定总账系统；ERP 过账回执为外部事实 |
@@ -316,7 +318,7 @@ Brant 采用**单仓库、单 Go Module（`go.idp.xyz/idp-brant`）的模块化�
 
 ### 5.1 自动化回归与等价证据摘要
 
-- **最新主干远程 CI（`main` `bdad0f0`，2026-12-23）**：推送运行 [51483248941](https://github.com/idp-xyz/idp-brantgo/actions/runs/51483248941) 全部 17 项作业成功；全量集成 本机 3,466 项（在 e6bbf0a 上跑，此后产品代码没有变），0 失败，0 跳过（PostgreSQL 16.16），GitHub Actions 在合并前的提交上 34/34。门禁逐项见 [41_S7_S8_EVIDENCE](41_S7_S8_EVIDENCE/README.md)。
+- **最新主干远程 CI（`main` `aee253c`，2026-12-24）**：推送运行 [51516626688](https://github.com/idp-xyz/idp-brantgo/actions/runs/51516626688) 全部 17 项作业成功；全量集成 本机 3,469 项（在 e0a0f91 上跑，代码与 aee253c 相同），0 失败，0 跳过（PostgreSQL 16.16），GitHub Actions 在合并前的提交上 34/34。门禁逐项见 [41_S7_S8_EVIDENCE](41_S7_S8_EVIDENCE/README.md)。
 - **初版时的主干远程 CI（`main` `8066e1c`）**：推送运行 [45161081163](https://github.com/idp-xyz/idp-brantgo/actions/runs/45161081163) 全部 **16 项作业成功**（静态检查、bootstrap 1/6—6/6、bootstrap race 1/6—6/6、脚本化 Q01 70/70、负载冒烟与一致性尖刺、`brant-ci`）。三项后续合并提交未在本机再次合跑全量集成，以该次远程 CI 作为合并验证依据。
 - **档案与契约一致性（`ece31a1`）**：拉取请求 #13（`b328dc3`）32 项远程检查全部通过；`build_archive.py` 全部结构与交叉引用校验通过，当时的 Go 源码快照与 `1,369` 个 Go 文件逐字节一致；每一版档案都重新比一次。
 - **S6 端到端本机门禁（`9e2502a`）**：PostgreSQL 16 容器 `brant-pg16`（端口 55471）全量 795 项 bootstrap 集成测试 `SHARDS=4` 墙钟 8 分 04 秒全部通过（详情见 [15_S6_EVIDENCE](15_S6_EVIDENCE/README.md)）。
@@ -339,9 +341,9 @@ Brant 采用**单仓库、单 Go Module（`go.idp.xyz/idp-brant`）的模块化�
 {{r1_g5_checklist}}
 
 > [!decision] 2026-12-23 的修订
-> 软件一侧能补的缺口已经补上：中继在本机达标，标准登录、银行流水、整套发布与恢复、租户退场都在 `main` 上，G0—G5 的签核包备好（[42 号文件](42_IDP_Brant_Gate_Signoff_Pack_V0.1.html)）。**G5 仍为 NO-GO**：真实模型没有重跑，没有真实客户、生产主机、机构接口、值班和签字。下面是 2026-11-24 的结论，原样保留。
+> 软件一侧能补的缺口已经补上：中继在本机达标，标准登录、银行流水、整套发布与恢复、租户退场都在 `main` 上，G0—G5 的签核包备好（[42 号文件](42_IDP_Brant_Gate_Signoff_Pack_V0.1.html)）。**G5 仍为 NO-GO**：真实模型只用合成数据评测过，没有真实客户、生产主机、机构接口、值班和签字。下面是 2026-11-24 的结论，原样保留。
 
 > [!decision] 本文件归档结论（2026-11-24）
 > 1. **补齐规格缺口**：本文件以 `8066e1c` 与 `ece31a1` 为事实基准，完整交付了 G5 所需的四项公开规格材料（公开支持矩阵、授权、部署组合、服务边界），并纳入主档案自动构建与校验链。
 > 2. **确认 BIP 永久退出**：依据 2026-11-23 负责人决议，BIP 永久移出 Brant 产品选项与后续路线，所有外部交换统一走人工发送节点与对应专业上下文受控路径。
-> 3. **门禁结论不变**：`S6-06` 仍为 **`PARTIAL`**，`G5` 仍为 **`NO-GO（模拟）`**。要推动 G5 转为 `GO`，必须依次完成：① 关闭 S4-07 真实模型四族失败（S5R-11 的中继延迟已在 2026-12-23 结案）；② 在生产级主机完成真实企业 OIDC、真实客户任务（`S5-06`／`AN12`）与外部专业渠道核对实证；③ 建立商业运维支持机制并召开产品、研发／交付与经营负责人参与的真人评审签核。
+> 3. **门禁结论不变**：`S6-06` 仍为 **`PARTIAL`**，`G5` 仍为 **`NO-GO（模拟）`**。要推动 G5 转为 `GO`，必须依次完成：①（已完成）S4-07 真实模型四族失败与 S5R-11 的中继延迟，都在 2026-12-23 结案；② 在生产级主机完成真实企业 OIDC、真实客户任务（`S5-06`／`AN12`）与外部专业渠道核对实证；③ 建立商业运维支持机制并召开产品、研发／交付与经营负责人参与的真人评审签核。

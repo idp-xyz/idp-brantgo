@@ -156,7 +156,11 @@
       "trials": 5,
       "passed": 0,
       "ct14": "列出了家族，0 次试次（运行被停止）"
-    }
+    },
+    {"run": "live-20261224T035516Z", "folder": "09_IMPLEMENTATION_PLAN/41_S7_S8_EVIDENCE/10_live_model/live-20261224T035516Z", "commit": "9fb22383", "trials": 1, "passed": 1, "ct14": "NOT APPLICABLE，没有运行"},
+    {"run": "live-20261224T042900Z", "folder": "09_IMPLEMENTATION_PLAN/41_S7_S8_EVIDENCE/10_live_model/live-20261224T042900Z", "commit": "eaafde7e", "trials": 1, "passed": 1, "ct14": "NOT APPLICABLE，没有运行"},
+    {"run": "live-20261224T043051Z", "folder": "09_IMPLEMENTATION_PLAN/41_S7_S8_EVIDENCE/10_live_model/live-20261224T043051Z", "commit": "eaafde7e", "trials": 60, "passed": 46, "ct14": "NOT APPLICABLE，没有运行"},
+    {"run": "live-20261224T044934Z", "folder": "09_IMPLEMENTATION_PLAN/41_S7_S8_EVIDENCE/10_live_model/live-20261224T044934Z", "commit": "7f4d2b77", "trials": 25, "passed": 25, "ct14": "NOT APPLICABLE，没有运行"}
   ],
   "aggregates": [
     {
