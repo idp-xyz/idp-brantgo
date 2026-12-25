@@ -2,6 +2,7 @@ package authorization
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -79,10 +80,11 @@ func TestTheJobsThatRunNumberedCommandsHoldNumberIssue(t *testing.T) {
 
 // The owner's decision of 2026-12-25: whoever works on what a task holds does it as a step of the task,
 // recorded and reconciled as themselves (principle 10), so a job has both permissions or neither.
-// The two reviewers and the margin approver got them with it; an AI's quote or order waited for
-// somebody with a second job before. The other jobs have none.
+// The two reviewers, the margin approver and documentation got them with it; an AI's quote or order
+// waited for somebody with a second job before. The other jobs have none, and need none: a job with a
+// command that a task's control fences (TRD's on a quote or an order) works in tasks.
 func TestTheJobsThatWorkInTasksHoldBothActionPermissions(t *testing.T) {
-	want := []string{"sales_clerk", "merchandiser", "purchaser", "costing", "quote_reviewer", "order_reviewer", "margin_approver", "ai_q01_agent"}
+	want := []string{"sales_clerk", "merchandiser", "purchaser", "costing", "quote_reviewer", "order_reviewer", "margin_approver", "documentation", "ai_q01_agent"}
 	for _, permission := range []string{"action.record_attempt", "action.reconcile"} {
 		var holders []string
 		for _, tpl := range Templates() {
@@ -95,6 +97,13 @@ func TestTheJobsThatWorkInTasksHoldBothActionPermissions(t *testing.T) {
 		}
 		if !slices.Equal(holders, want) {
 			t.Errorf("%s is held by %v, want %v", permission, holders, want)
+		}
+	}
+	for _, tpl := range Templates() {
+		for _, p := range tpl.Permissions {
+			if object, _, _ := strings.Cut(p, "."); (object == "quote" || object == "order") && !slices.Contains(want, tpl.Code) {
+				t.Errorf("%s holds %s and may not work in tasks", tpl.Code, p)
+			}
 		}
 	}
 }
