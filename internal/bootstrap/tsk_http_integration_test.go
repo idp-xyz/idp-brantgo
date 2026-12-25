@@ -16,6 +16,7 @@ import (
 	"go.idp.xyz/idp-brant/internal/ai/proposal"
 	"go.idp.xyz/idp-brant/internal/bootstrap"
 	evdapi "go.idp.xyz/idp-brant/internal/contexts/evd/api"
+	polapi "go.idp.xyz/idp-brant/internal/contexts/pol/api"
 	trdapi "go.idp.xyz/idp-brant/internal/contexts/trd/api"
 	tskapi "go.idp.xyz/idp-brant/internal/contexts/tsk/api"
 	"go.idp.xyz/idp-brant/internal/kernel"
@@ -238,6 +239,64 @@ func TestTaskLifecycleOverHTTP(t *testing.T) {
 	}
 }
 
+// hold creates task for the agent and binds quote to it, as the clerk and the agent runner do.
+func (w *httpWorld) hold(task, quote string) {
+	w.t.Helper()
+	v := w.task(w.clerk, tskapi.CommandCreate, map[string]any{"task_id": task, "goal_code": tskapi.GoalQuoteReady, "control_mode": tskapi.ModeAI,
+		"agent_id": agentID, "target": map[string]any{"quote_id": quote, "customer_id": "customer.1"}})
+	v = w.task(w.sys, tskapi.CommandScope, map[string]any{"task_id": task, "expected_version": v})
+	v = w.task(w.clerk, tskapi.CommandScope, map[string]any{"task_id": task, "expected_version": v, "note": "范围确认"})
+	w.task(w.sys, tskapi.CommandBindObject, map[string]any{"task_id": task, "expected_version": v, "quote_id": quote})
+}
+
+// verified fails t unless a step was sent, reconciled and answered with status want.
+func verified(t *testing.T, what string, status int, out map[string]any, want string) {
+	t.Helper()
+	result, _ := out["result"].(map[string]any)
+	if status != http.StatusOK || out["stage"] != "VERIFIED" || result["status"] != want {
+		t.Fatalf("%s: %d %v", what, status, out)
+	}
+}
+
+// Documentation makes the papers of an order whose quote a task holds (owner decision of 2026-12-25;
+// TRD-INV-015, TRD-INV-020). The plain route refuses the sales contract (OBJECT_CONTROL_CONFLICT) and,
+// without the two action permissions, so does the step (PERMISSION_DENIED); nothing is generated and
+// no number is taken. As a step of the task the contract is generated and VERIFIED, bears the order's
+// number and names who made it. The job still records no signed copy.
+func TestDocumentationMakesThePapersOfAnOrderATaskHolds(t *testing.T) {
+	w := serveTaskWorld(t, newAgentWorld(t, true))
+	w.assign("papers.http", "documentation")
+	w.provision(grantOf(w.trdWorld, "papers.before.http", kernel.ActorHuman, "company",
+		without(templatePermissions(t, "documentation"), "action.record_attempt", "action.reconcile")...))
+	papers, before := w.as("company.A", "papers.http", "human"), w.as("company.A", "papers.before.http", "human")
+	template := w.configure(w.author, w.reviewer, polapi.KindOrderDocumentTemplate, "order.sc", 0, w.win.from, time.Time{}, polapi.ConfigData{
+		OrderDocumentTemplate: &polapi.OrderDocumentTemplate{Name: "order.sc", DocumentKind: polapi.OrderDocumentSalesContract, Language: polapi.LanguageEn,
+			RendererVersion: polapi.OrderRendererVersion, Title: "SALES CONTRACT", Sections: []string{"seller", "buyer", "identity", "lines", "totals",
+				"terms", "delivery", "payments", "clauses", "signatures", "notes"}, Clauses: []string{"Quality as per the approved sample."}}}, true)
+	_, o := w.prepared("quote.p")
+	w.hold("task.p", "quote.p")
+	generate := map[string]any{"order_id": o.ObjectID, "expected_order_revision": 1, "expected_order_hash": o.OrderHash, "document_kind": trdapi.DocumentSalesContract,
+		"template_ref": map[string]any{"kind": template.Kind, "id": template.ConfigID, "revision": template.Revision},
+		"sequence_ref": map[string]any{"kind": polapi.KindNumberSequence, "id": "order.seq", "revision": 1}}
+	status, out := w.send(papers, "trd", trdapi.Contract, trdapi.CommandGenerateOrderDocument, generate)
+	refused(t, "the plain route", status, out, trdapi.CodeObjectControlConflict)
+	status, out = w.step(before, "task.p", "trd", trdapi.Contract, trdapi.CommandGenerateOrderDocument, "before.generate", generate)
+	refused(t, "without the two action permissions", status, out, kernel.CodePermissionDenied)
+	if v := w.getOrder(o.ObjectID); len(v.Documents) != 0 || v.OrderNumber != "" {
+		t.Fatalf("something was generated: %q %+v", v.OrderNumber, v.Documents)
+	}
+	status, out = w.step(papers, "task.p", "trd", trdapi.Contract, trdapi.CommandGenerateOrderDocument, "papers.generate", generate)
+	verified(t, "documentation generates the contract", status, out, trdapi.StatusGenerated)
+	v := w.getOrder(o.ObjectID)
+	if len(v.Documents) != 1 || v.OrderNumber == "" || v.Documents[0].Number != v.OrderNumber || v.Documents[0].GeneratedBy.ID != "papers.http" {
+		t.Fatalf("the order's papers: %q %+v", v.OrderNumber, v.Documents)
+	}
+	status, out = w.step(papers, "task.p", "trd", trdapi.Contract, trdapi.CommandRecordSignedOrderDocument, "papers.signed",
+		map[string]any{"order_id": o.ObjectID, "order_revision": 1, "document_kind": trdapi.DocumentSalesContract, "signature_kind": trdapi.SignatureSigned,
+			"file_id": "file.signed", "evidence": []any{map[string]any{"source_id": w.proof[0].SourceID, "locator": w.proof[0].Locator}}})
+	refused(t, "documentation records a signed copy", status, out, kernel.CodePermissionDenied)
+}
+
 // The people who hold nothing but a review role decide on what an AI's task holds (owner decision of
 // 2026-12-25; TRD-INV-015; role templates principle 10). While a task holds the quote the plain route
 // refuses them (OBJECT_CONTROL_CONFLICT); as a step of the task the quote reviewer's decision and the
@@ -257,27 +316,12 @@ func TestTheReviewRolesDecideInsideATask(t *testing.T) {
 		without(templatePermissions(t, "margin_approver"), "action.record_attempt", "action.reconcile")...))
 	quotes, orders, before := w.as("company.A", "quotes.http", "human"), w.as("company.A", "orders.http", "human"), w.as("company.A", "before.http", "human")
 	margins, marginsBefore := w.as("company.A", "margins.http", "human"), w.as("company.A", "margins.before.http", "human")
-	hold := func(task, quote string) {
-		t.Helper()
-		v := w.task(w.clerk, tskapi.CommandCreate, map[string]any{"task_id": task, "goal_code": tskapi.GoalQuoteReady, "control_mode": tskapi.ModeAI,
-			"agent_id": agentID, "target": map[string]any{"quote_id": quote, "customer_id": "customer.1"}})
-		v = w.task(w.sys, tskapi.CommandScope, map[string]any{"task_id": task, "expected_version": v})
-		v = w.task(w.clerk, tskapi.CommandScope, map[string]any{"task_id": task, "expected_version": v, "note": "范围确认"})
-		w.task(w.sys, tskapi.CommandBindObject, map[string]any{"task_id": task, "expected_version": v, "quote_id": quote})
-	}
 	until := kernel.FormatTimestamp(time.Now().Add(24 * time.Hour))
-	verified := func(what string, status int, out map[string]any, want string) {
-		t.Helper()
-		result, _ := out["result"].(map[string]any)
-		if status != http.StatusOK || out["stage"] != "VERIFIED" || result["status"] != want {
-			t.Fatalf("%s: %d %v", what, status, out)
-		}
-	}
 
 	f := w.frozenQuote("quote.r")
 	r, err := w.submit(w.author, "quote.r", f.RowVersion, 1, "review.r")
 	w.must(err)
-	hold("task.r", "quote.r")
+	w.hold("task.r", "quote.r")
 	decide := map[string]any{"quote_id": "quote.r", "expected_version": r.RowVersion, "review_request_id": "review.r", "business_hash": f.BusinessHash,
 		"decision": trdapi.DecisionApprove, "approval_id": "approval.r", "expires_at": until, "reason": "内容核对无误",
 		"evidence": []any{map[string]any{"source_id": w.proof[0].SourceID, "locator": w.proof[0].Locator}}}
@@ -292,7 +336,7 @@ func TestTheReviewRolesDecideInsideATask(t *testing.T) {
 		map[string]any{"quote_id": "quote.r", "expected_version": r.RowVersion, "labels": []string{"审核"}})
 	refused(t, "the reviewer edits", status, out, kernel.CodePermissionDenied)
 	status, out = w.step(quotes, "task.r", "trd", trdapi.Contract, trdapi.CommandDecideReview, "quotes.decide", decide)
-	verified("the quote reviewer decides", status, out, trdapi.ReviewApproved)
+	verified(t, "the quote reviewer decides", status, out, trdapi.ReviewApproved)
 
 	low := w.data()
 	low.Lines[0].UnitPrice = "6.00"
@@ -304,12 +348,12 @@ func TestTheReviewRolesDecideInsideATask(t *testing.T) {
 	if err != nil || !r.MarginExceptionRequired {
 		t.Fatalf("submitted below the lowest margin: %+v, %v", r, err)
 	}
-	hold("task.m", "quote.m")
+	w.hold("task.m", "quote.m")
 	below := maps.Clone(decide)
 	maps.Copy(below, map[string]any{"quote_id": "quote.m", "expected_version": r.RowVersion, "review_request_id": "review.m", "business_hash": f.BusinessHash,
 		"approval_id": "approval.m"})
 	status, out = w.step(quotes, "task.m", "trd", trdapi.Contract, trdapi.CommandDecideReview, "quotes.below", below)
-	verified("the quote reviewer approves the content", status, out, trdapi.ReviewApproved)
+	verified(t, "the quote reviewer approves the content", status, out, trdapi.ReviewApproved)
 	if c := w.check("quote.m", "approval.m"); c.Releasable || c.Code != trdapi.CodeMarginPolicyRequiresApproval {
 		t.Fatalf("released without the exception: %+v", c)
 	}
@@ -331,7 +375,7 @@ func TestTheReviewRolesDecideInsideATask(t *testing.T) {
 		t.Fatalf("something was decided: root %d", now.RootVersion)
 	}
 	status, out = w.step(margins, "task.m", "trd", trdapi.Contract, trdapi.CommandDecideReview, "margins.except", except)
-	verified("the margin approver approves the exception", status, out, trdapi.ReviewApproved)
+	verified(t, "the margin approver approves the exception", status, out, trdapi.ReviewApproved)
 	if c := w.check("quote.m", "approval.m"); !c.Releasable || !c.MarginExceptionApproved {
 		t.Fatalf("with the exception: %+v", c)
 	}
@@ -342,7 +386,7 @@ func TestTheReviewRolesDecideInsideATask(t *testing.T) {
 	_, o := w.prepared("quote.s")
 	or, err := w.c.TRD.RequestOrderReview(w.author, w.requestCmd(o.ObjectID, o.RowVersion, "review.s"))
 	w.must(err)
-	hold("task.s", "quote.s")
+	w.hold("task.s", "quote.s")
 	decideOrder := map[string]any{"order_id": o.ObjectID, "expected_version": or.RowVersion, "review_id": "review.s", "order_hash": o.OrderHash,
 		"decision": trdapi.DecisionApprove, "expires_at": until, "reason": "订单与已接受的报价一致"}
 	status, out = w.send(orders, "trd", trdapi.Contract, trdapi.CommandDecideOrderReview, decideOrder)
@@ -350,7 +394,7 @@ func TestTheReviewRolesDecideInsideATask(t *testing.T) {
 	status, out = w.step(quotes, "task.s", "trd", trdapi.Contract, trdapi.CommandDecideOrderReview, "quotes.order", decideOrder)
 	refused(t, "the quote reviewer decides on an order", status, out, kernel.CodePermissionDenied)
 	status, out = w.step(orders, "task.s", "trd", trdapi.Contract, trdapi.CommandDecideOrderReview, "orders.decide", decideOrder)
-	verified("the order reviewer decides", status, out, trdapi.OrderReviewApproved)
+	verified(t, "the order reviewer decides", status, out, trdapi.OrderReviewApproved)
 	if v := w.getOrder(o.ObjectID); len(v.Reviews) != 1 || v.Reviews[0].DecidedBy.ID != "orders.http" {
 		t.Fatalf("the order's review %+v", v.Reviews)
 	}
