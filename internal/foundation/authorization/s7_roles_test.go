@@ -77,6 +77,28 @@ func TestTheJobsThatRunNumberedCommandsHoldNumberIssue(t *testing.T) {
 	}
 }
 
+// The owner's decision of 2026-12-25: whoever works on what a task holds does it as a step of the task,
+// recorded and reconciled as themselves (principle 10), so a job has both permissions or neither.
+// The two reviewers got them with it; an AI's quote or order waited for somebody with a second job
+// before. The other jobs, the margin approver among them, have none.
+func TestTheJobsThatWorkInTasksHoldBothActionPermissions(t *testing.T) {
+	want := []string{"sales_clerk", "merchandiser", "purchaser", "costing", "quote_reviewer", "order_reviewer", "ai_q01_agent"}
+	for _, permission := range []string{"action.record_attempt", "action.reconcile"} {
+		var holders []string
+		for _, tpl := range Templates() {
+			if slices.Contains(tpl.Permissions, permission) {
+				holders = append(holders, tpl.Code)
+			}
+			if !slices.IsSorted(tpl.Permissions) {
+				t.Errorf("%s: permissions are not sorted", tpl.Code)
+			}
+		}
+		if !slices.Equal(holders, want) {
+			t.Errorf("%s is held by %v, want %v", permission, holders, want)
+		}
+	}
+}
+
 // S7-06: who has an account in the company, what each may do and which roles there are is read by the
 // administrator and by compliance alone (auth.read); every other job reads its own permissions. The
 // dead letters stay the administrator's: their list takes the permission of the replay.
