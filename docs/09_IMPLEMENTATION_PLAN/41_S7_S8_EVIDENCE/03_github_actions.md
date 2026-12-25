@@ -1,4 +1,4 @@
-# 拉取请求 #48—#81 的运行
+# 拉取请求 #48—#83 的运行
 
 时间都是 UTC，用 `gh` 查得。作业日志不复制进本目录。
 
@@ -38,5 +38,7 @@
 | [#79](https://github.com/idp-xyz/idp-brantgo/pull/79) | Several styles in one apparel inquiry; supplied material in the order result | `5c04f8c2` | 34／34 成功（[51533950860](https://github.com/idp-xyz/idp-brantgo/actions/runs/51533950860)、[51533958933](https://github.com/idp-xyz/idp-brantgo/actions/runs/51533958933)） | 2026-12-24T07:34:24Z，`53c32044` | [51537108216](https://github.com/idp-xyz/idp-brantgo/actions/runs/51537108216)：第 1 次尝试 success，17／17 项作业 |
 | [#80](https://github.com/idp-xyz/idp-brantgo/pull/80) | Archive V1.46: several styles in one inquiry, supplied material in the order result | `28aa5c5d` | 34／34 成功（[51564576166](https://github.com/idp-xyz/idp-brantgo/actions/runs/51564576166)、[51564589630](https://github.com/idp-xyz/idp-brantgo/actions/runs/51564589630)） | 2026-12-24T10:51:58Z，`f8d71407` | [51569549846](https://github.com/idp-xyz/idp-brantgo/actions/runs/51569549846)：第 1 次尝试 success，17／17 项作业 |
 | [#81](https://github.com/idp-xyz/idp-brantgo/pull/81) | The quote and order reviewers decide on what an AI's task holds | `52404220` | 34／34 成功（[51754359824](https://github.com/idp-xyz/idp-brantgo/actions/runs/51754359824)、[51754375911](https://github.com/idp-xyz/idp-brantgo/actions/runs/51754375911)） | 2026-12-25T08:52:11Z，`efaa746e` | [51758384224](https://github.com/idp-xyz/idp-brantgo/actions/runs/51758384224)：第 1 次尝试 success，17／17 项作业 |
+| [#82](https://github.com/idp-xyz/idp-brantgo/pull/82) | Archive V1.47: the review roles may work in tasks | `54645cd5` | 34／34 成功（[51760393722](https://github.com/idp-xyz/idp-brantgo/actions/runs/51760393722)、[51760403599](https://github.com/idp-xyz/idp-brantgo/actions/runs/51760403599)） | 2026-12-25T09:36:29Z，`9c9a992d` | [51764092863](https://github.com/idp-xyz/idp-brantgo/actions/runs/51764092863)：第 1 次尝试 success，17／17 项作业 |
+| [#83](https://github.com/idp-xyz/idp-brantgo/pull/83) | The margin approver approves the exception on a quote an AI's task holds | `0c53415b` | 34／34 成功（[51764968724](https://github.com/idp-xyz/idp-brantgo/actions/runs/51764968724)、[51764979388](https://github.com/idp-xyz/idp-brantgo/actions/runs/51764979388)） | 2026-12-25T10:11:22Z，`ec2bceae` | [51768417814](https://github.com/idp-xyz/idp-brantgo/actions/runs/51768417814)：第 1 次尝试 success，17／17 项作业 |
 
-合并提交的全长哈希在 `01_environment.json`。档案 V1.47 写入时没有推送，它自己没有远程运行。
+合并提交的全长哈希在 `01_environment.json`。档案 V1.48 写入时没有推送，它自己没有远程运行。

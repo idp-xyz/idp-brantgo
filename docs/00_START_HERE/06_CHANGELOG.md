@@ -1,5 +1,13 @@
 # IDP Brant 主档案变更记录
 
+## V1.48 · 2026-12-25
+
+- 代码 ec2bcea（拉取请求 #83）：负责人决定给岗位模板 `margin_approver` 加 `action.record_attempt` 与 `action.reconcile`。任务管着的报价低于最低毛利时，报价审核人批准内容，毛利审批人批准例外，两步都记在任务里。
+- 升级须知：已经分配过这个岗位的人，要再执行一次 `brant-admin assign` 才拿到（岗位模板原则第 9 条）。
+- 没有改的：谁能批准例外（`quote.margin_exception.approve`）、编制与审核分开、`ai_q01_agent`。单证岗仍没有这两项：订单由任务管着时，合同与形式发票由销售经办或跟单生成。
+- 浏览器回归在新版本上重跑：403 项通过、0 项失败、4 项按计划 NOT EXECUTED。
+- 登记拉取请求 #82（档案 V1.47）与 #83。没有工作项改状态，没有结案的仍是 6 个。
+
 ## V1.47 · 2026-12-25
 
 - 代码 efaa746（拉取请求 #81）：负责人决定给岗位模板 `quote_reviewer` 与 `order_reviewer` 各加 `action.record_attempt` 与 `action.reconcile`。任务管着的报价和订单，只有审核岗的人也能审。S4 报告记的这条缺口补上，评测不再另外补这两项。

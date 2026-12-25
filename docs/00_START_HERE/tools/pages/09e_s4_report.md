@@ -512,7 +512,7 @@ Context Map 里 G2（业务与 AI 链验收）的通过标准是：“正常、�
 |---|---|
 | 没有任何单个模板能委托全部 Q01 能力：sales_clerk 没有核价三项，costing 没有询价、报价、订单各项（委托不超过发起人）；主导者决定允许多份委托（S4-D33） | A5 |
 | costing 持有 task.take_control 等，但没有 object_control.stop／release／enter_manual／handoff：核价人接管已绑定的任务得到 PERMISSION_DENIED | C1 |
-| quote_reviewer、order_reviewer 没有 action.record_attempt 与 action.reconcile（评测里补上）。2026-12-25 按负责人决定已补进两个模板（#81），评测不再另外补 | D1 |
+| quote_reviewer、order_reviewer 没有 action.record_attempt 与 action.reconcile（评测里补上）。2026-12-25 按负责人决定已补进两个模板（#81），评测不再另外补；毛利审批人有同样的缺口，同日也补上（#83） | D1 |
 | 角色模板原则 5、6 写“其余种类只需 config.publish”，POL 对其他种类还要 config.retire（管理员） | R2、R1 |
 | 最终用户由谁登记：shipment.prepare 在跟单模板，单证岗不持有，也没有“登记最终用户”的命令 | R6 |
 | 发送节点没有权限（见上）；G7b 没有待批请求的列表路由，审批人从任务的等待里找 ID | D2、G7b |
