@@ -1,7 +1,7 @@
 {
-  "recorded_at": "2026-12-25T08:58:51Z",
+  "recorded_at": "2026-12-25T10:12:26Z",
   "recorded_by": "The lead, with the agents that wrote parts of the code; the lead reviewed each part before it was merged.",
-  "archive_version": "1.47",
+  "archive_version": "1.48",
   "archive_date": "2026-12-25",
   "dates": "Times are UTC.",
   "host": {
@@ -13,7 +13,7 @@
   },
   "git": {
     "branch": "main",
-    "code_commit": "efaa746e123e5c34f728c894cf7448a0fedff014",
+    "code_commit": "ec2bceae42d9d5802a6a53794e6c06fed400327c",
     "on_main": true,
     "pushed": true,
     "repository": "idp-xyz/idp-brantgo"
@@ -359,6 +359,26 @@
       "merge": "efaa746e123e5c34f728c894cf7448a0fedff014",
       "main_run": 51758384224,
       "main_run_conclusion": "success"
+    },
+    {
+      "number": 82,
+      "title": "Archive V1.47: the review roles may work in tasks",
+      "head": "54645cd54fce226f3c6b0abdc8bd73d9e96745e1",
+      "checks": "34/34",
+      "merged_at": "2026-12-25T09:36:29Z",
+      "merge": "9c9a992d02163efd7d8eba2a2ef983ae74accea8",
+      "main_run": 51764092863,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 83,
+      "title": "The margin approver approves the exception on a quote an AI's task holds",
+      "head": "0c53415b8ba512e2b4cbd621c97934f70cb4c68c",
+      "checks": "34/34",
+      "merged_at": "2026-12-25T10:11:22Z",
+      "merge": "ec2bceae42d9d5802a6a53794e6c06fed400327c",
+      "main_run": 51768417814,
+      "main_run_conclusion": "success"
     }
   ],
   "contract": {
@@ -616,6 +636,18 @@
       "command": "`pnpm run e2e`，后端 `5240422`",
       "exit": 0,
       "seen": "402 项通过，0 项失败，4 项 NOT EXECUTED；13 分 18 秒；在 12_browser_regression_v1.47。此前一次走了 6 项，因为本机网络接口变动停下（见执行报告第 13.1 节）"
+    },
+    {
+      "tree": "0c53415",
+      "command": "`make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,307 个测试各一次，其余包 2,176 个测试；0 失败，0 跳过"
+    },
+    {
+      "tree": "c55b63e（idp-brant-web）",
+      "command": "`pnpm run e2e`，后端 `0c53415`",
+      "exit": 0,
+      "seen": "403 项通过，0 项失败，4 项 NOT EXECUTED；14 分 45 秒；在 13_browser_regression_v1.48"
     }
   ],
   "drills": [
