@@ -2,8 +2,8 @@
   "artifact": "IDP Brant R1 Public Support Matrix, Authorization, Deployment & Service Boundary Data",
   "version": "0.1",
   "date": "2026-12-23",
-  "codeBaseline": "ec2bcea",
-  "archiveBaseline": "V1.48",
+  "codeBaseline": "230c40e",
+  "archiveBaseline": "V1.49",
   "g5Status": "NO-GO（2026-12-23：缺真实客户、真人签核、生产环境的指标与值班机制、真实单一窗口或金税；软件一侧能做的已经做完，签核包备好）",
   "bipDecision": "永久退出（2026-11-23 负责人确认：BIP 不再作为选项，后续不考虑接入；internal/ai/adapters/bip 仅留未连接占位，所有外发走人工发送节点）",
   "regimes": [
@@ -230,7 +230,7 @@
     {"item": "2. 授权（运行时＋发布许可）", "requirement": "运行时权限／职责分离／AI 委托可验证；发布适用范围与商业授权签发", "current": "运行时权限与 F2 已通过 CI（第 02 章）；商业发布授权与真人签核未签发", "tier": "E2 CI＋未签核草案", "verdict": "PARTIAL", "verdictLabel": "运行时完备，发布授权未签核"},
     {"item": "3. 部署组合", "requirement": "明确受支持与禁止的部署形态、组件参数、数据库隔离与升级恢复路径", "current": "本文件第 03 章定义 D-01—D-04 与禁止组合；有整套发布包；本机完成 PG16 升级、PITR 和整套丢失后恢复的演练；没有生产主机、没有第二个机房", "tier": "E2 本机演练＋规格", "verdict": "PARTIAL", "verdictLabel": "规格已成文，缺生产环境验证"},
     {"item": "4. 服务边界", "requirement": "明确内部单写者事实权威、HTTP/OpenAPI 契约、事件边界与外部系统 ACL", "current": "本文件第 04 章（19 上下文、53 事实权威、898 OpenAPI 路径、8 消费方、外部 ACL 与 BIP 永久退出）", "tier": "E2 静态检查＋CI", "verdict": "PARTIAL", "verdictLabel": "代码与规格齐备，缺真实外部对接"},
-    {"item": "5. 完整回归", "requirement": "全量静态检查、单元、PG16 集成、竞态与端到端 HTTP 回归通过", "current": "本机 3,483 项（在 0c53415 上跑，代码与 ec2bcea 相同），0 失败，0 跳过（PostgreSQL 16.16），GitHub Actions 在合并前的提交上 34/34", "tier": "E2 本机＋GitHub Actions", "verdict": "PASS", "verdictLabel": "自动化回归通过（仅合成数据）"},
+    {"item": "5. 完整回归", "requirement": "全量静态检查、单元、PG16 集成、竞态与端到端 HTTP 回归通过", "current": "本机 3,484 项（在 fa16fc8 上跑，代码与 230c40e 相同），0 失败，0 跳过（PostgreSQL 16.16），GitHub Actions 在合并前的提交上 34/34", "tier": "E2 本机＋GitHub Actions", "verdict": "PASS", "verdictLabel": "自动化回归通过（仅合成数据）"},
     {"item": "6. 实际发布指标", "requirement": "生产／准生产环境的真实吞吐、延迟、可用性、AI 真实模型质量与成本", "current": "中继改为并行投递后，本机 2 worker、16+16 用户的 P95 为 0.845 s（以前 9.456 s；要求 ≤5 s），没有生产主机的数据；真实模型 gpt-5.5 上 Q01 的 12 个适用族都是 5/5，最多 40.78 美元，数据是合成的；无生产观测", "tier": "E2 本机实测（延迟与合成数据上的模型质量达标）", "verdict": "NO-GO", "verdictLabel": "缺生产指标（阻断）"},
     {"item": "7. 真实客户与专业渠道证据", "requirement": "真实 B0 客户任务对比、真实身份提供方、真实单一窗口／金税或人工核对实证", "current": "无真实客户，登录只接过本机的 Keycloak，无真实单一窗口或金税实测（仅进程内假适配器与合成数据）；S5-06 未开始", "tier": "缺席", "verdict": "NO-GO", "verdictLabel": "缺席（阻断）"},
     {"item": "8. 支持机制与真人签核", "requirement": "生产值班／升级／SLA／停用支持机制，以及产品＋研发交付＋经营负责人召开 G5 评审签字", "current": "部署、恢复、发布、备份、中继和租户退场各有一份手册，服务级别有一份提案（数字都标着“提案”）；没有值班的人，没有签过的 SLA；G0—G5 的签核包备好了，无人签字", "tier": "E2 手册与草案；人缺席", "verdict": "NO-GO", "verdictLabel": "缺席（阻断）"}

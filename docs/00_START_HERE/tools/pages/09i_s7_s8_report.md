@@ -11,7 +11,7 @@ eyebrow: S7–S8 EXECUTION REPORT
 search: 搜索工作项、合并、缺口或待决定的事
 foot: S7–S8 Execution Report V0.1 · 2026-12-23
 ---
-<span class="scope-badge">PULL REQUESTS #51–#83 · CODE ec2bcea · G0–G5 NO-GO</span>
+<span class="scope-badge">PULL REQUESTS #51–#85 · CODE 230c40e · G0–G5 NO-GO</span>
 
 <h2>能在这台机器上做完并证明的都已在 main；要真实客户、机构和主机的，逐项写明没有做</h2>
 
@@ -62,6 +62,8 @@ foot: S7–S8 Execution Report V0.1 · 2026-12-23
 | [#81](https://github.com/idp-xyz/idp-brantgo/pull/81) | 报价审核人与订单审核人可以在任务里审核 | `5240422` → `efaa746` | 12-25 08:52:11 | [51758384224](https://github.com/idp-xyz/idp-brantgo/actions/runs/51758384224) |
 | [#82](https://github.com/idp-xyz/idp-brantgo/pull/82) | 档案 V1.47（只改文档） | `54645cd` → `9c9a992` | 12-25 09:36:29 | [51764092863](https://github.com/idp-xyz/idp-brantgo/actions/runs/51764092863) |
 | [#83](https://github.com/idp-xyz/idp-brantgo/pull/83) | 毛利审批人可以在任务里批准毛利例外 | `0c53415` → `ec2bcea` | 12-25 10:11:22 | [51768417814](https://github.com/idp-xyz/idp-brantgo/actions/runs/51768417814) |
+| [#84](https://github.com/idp-xyz/idp-brantgo/pull/84) | 档案 V1.48（只改文档） | `928acc1` → `9f2ec4f` | 12-25 10:36:13 | [51771524210](https://github.com/idp-xyz/idp-brantgo/actions/runs/51771524210) |
+| [#85](https://github.com/idp-xyz/idp-brantgo/pull/85) | 单证岗可以给任务管着的订单生成合同与形式发票 | `fa16fc8` → `230c40e` | 12-25 11:07:41 | [51775350502](https://github.com/idp-xyz/idp-brantgo/actions/runs/51775350502) |
 
 
 {{wbs_tasks phase=S7}}
@@ -388,9 +390,17 @@ foot: S7–S8 Execution Report V0.1 · 2026-12-23
 
 不变的：批准例外仍要 `quote.margin_exception.approve`，编制人不能批准自己的例外，毛利审批人不能改报价。已经分配过岗位的人，同样要由管理员再执行一次 `brant-admin assign`。
 
-逐个查过其余岗位。剩下的只有单证岗：它能生成销售合同和形式发票（`order.document.generate`），这条命令也受任务控制，而它没有在任务里办事的权限。所以订单由任务管着时，这两种单据要由销售经办或跟单生成。这次没有改，由负责人决定。
+逐个查过其余岗位。剩下的只有单证岗：它能生成销售合同和形式发票（`order.document.generate`），这条命令也受任务控制，而它没有在任务里办事的权限。所以订单由任务管着时，这两种单据要由销售经办或跟单生成。#83 没有改；负责人当天决定补上，见第 12.15 节。
 
 验证：`TestTheReviewRolesDecideInsideATask` 加长。审核人批准内容以后，系统仍判断不能生效（`MARGIN_POLICY_REQUIRES_APPROVAL`）；批准例外从普通入口、没有这两项权限的人、报价审核人提交都被拒绝；毛利审批人在任务里批准以后，那次批准可以用于生效。本机全量 3,483 项，0 失败，0 跳过。浏览器回归的 `held` 一段改成一份低于最低毛利的报价，由这两个岗位的人先后在页面上批准，再使它生效。
+
+### 12.15 单证岗可以给任务管着的订单生成合同（PR #85）
+
+第 12.14 节留给负责人决定的一处，当天决定补上：`documentation` 也有了 `action.record_attempt` 与 `action.reconcile`。订单由任务管着时，单证岗照常在订单页上生成销售合同与形式发票，这一步以本人身份记在任务里。它仍不登记签署件（`order.document.record_signed`）。已经分配过岗位的人，同样要由管理员再执行一次 `brant-admin assign`。
+
+至此没有岗位模板再有这个缺口：凡是持有 `quote.*` 或 `order.*` 命令的模板都有这两项。一个单元测试约束这一点，以后新增的模板漏了会失败。公司自己定义的岗位由所选模板合成，合进这些模板就带上了。
+
+验证：`TestDocumentationMakesThePapersOfAnOrderATaskHolds` 走 HTTP 与 PostgreSQL 16。普通入口和没有这两项权限的人都被拒绝，什么也没有生成，也没有取号；单证岗在任务里生成的合同用订单自己的号，记着由谁生成。本机全量 3,484 项，0 失败，0 跳过。浏览器回归的 `held` 一段多一步，由只有单证岗的人在订单页上生成合同。
 
 ## 13 工作台：服务端能做的，页面上都做得了 {#s13}
 
@@ -426,8 +436,8 @@ foot: S7–S8 Execution Report V0.1 · 2026-12-23
 | 项目 | 内容 |
 |---|---|
 | 怎么跑 | `pnpm run e2e`：自己起一个空的 PostgreSQL 16、`brant-api`、`brant-worker` 和正式构建的页面，22 个账号、15 个岗位，全部数据虚构 |
-| 测的版本 | 网页 `c55b63e`，后端 `0c53415`（与 `ec2bcea` 的代码相同）；Chromium，本机 |
-| 结果 | **403 项通过，0 项失败，4 项 NOT EXECUTED**（都是事先写明的），14 分 45 秒，2026-12-25；全文在 [证据目录](41_S7_S8_EVIDENCE/13_browser_regression_v1.48/summary.md)。比 V1.47 那次多一步：`held` 一段的报价低于最低毛利，内容和例外由两个岗位的人先后批准（#83）；[V1.47 那次](41_S7_S8_EVIDENCE/12_browser_regression_v1.47/summary.md)（网页 `2a5fa69`，后端 `5240422`）402 项通过、4 项 NOT EXECUTED。`held` 是 V1.47 加的一段（#81）：一份由 AI 任务管着的报价，由人提交审核、由只有审核岗的人批准、再使它生效，任务里逐条有记录；AI 自己的执行程序没有起，开始任务和绑定报价两步由回归代发。V1.47 那次之前有一次走了 6 项就停下：本机另一个项目在反复新建容器，网络接口变动使浏览器丢了一次读取（`ERR_NETWORK_CHANGED`），和页面无关，等它停了从头重跑。[V1.46 那次](41_S7_S8_EVIDENCE/11_browser_regression_v1.46/summary.md)（网页 `bbc8727`，后端 `53c3204`）393 项通过、4 项 NOT EXECUTED。比 V1.41 那次多一段 `styles`（#79）：一份询价两个款式、工厂只做加工、面料由公司供，从少一份成本 BOM 被拒绝走到面料账单顶替预计数；第二个款式的主数据和订单的其余步骤走接口。以前的几次都在：[V1.41](41_S7_S8_EVIDENCE/08_browser_regression_v1.41/summary.md)（后端 `6b891c3`）389 项通过、4 项 NOT EXECUTED；[V1.40](41_S7_S8_EVIDENCE/07_browser_regression_v1.40/summary.md)（后端 `084e22f`）381 项通过、4 项 NOT EXECUTED；[V1.39](41_S7_S8_EVIDENCE/05_browser_regression/summary.md)（后端 `1a49e26`）283 项通过、35 项 NOT EXECUTED |
+| 测的版本 | 网页 `59ad7c9`（合并的 `541f517` 只比它多改了规格文字和一句注释），后端 `fa16fc8`（与 `230c40e` 的代码相同）；Chromium，本机 |
+| 结果 | **404 项通过，0 项失败，4 项 NOT EXECUTED**（都是事先写明的），13 分 42 秒，2026-12-25；全文在 [证据目录](41_S7_S8_EVIDENCE/14_browser_regression_v1.49/summary.md)。比 V1.48 那次多一步：单证岗给任务管着的订单生成合同（#85）。[V1.48 那次](41_S7_S8_EVIDENCE/13_browser_regression_v1.48/summary.md)（网页 `c55b63e`，后端 `0c53415`）403 项通过、4 项 NOT EXECUTED，比 V1.47 那次多一步：`held` 一段的报价低于最低毛利，内容和例外由两个岗位的人先后批准（#83）；[V1.47 那次](41_S7_S8_EVIDENCE/12_browser_regression_v1.47/summary.md)（网页 `2a5fa69`，后端 `5240422`）402 项通过、4 项 NOT EXECUTED。`held` 是 V1.47 加的一段（#81）：一份由 AI 任务管着的报价，由人提交审核、由只有审核岗的人批准、再使它生效，任务里逐条有记录；AI 自己的执行程序没有起，开始任务和绑定报价两步由回归代发。V1.47 那次之前有一次走了 6 项就停下：本机另一个项目在反复新建容器，网络接口变动使浏览器丢了一次读取（`ERR_NETWORK_CHANGED`），和页面无关，等它停了从头重跑。[V1.46 那次](41_S7_S8_EVIDENCE/11_browser_regression_v1.46/summary.md)（网页 `bbc8727`，后端 `53c3204`）393 项通过、4 项 NOT EXECUTED。比 V1.41 那次多一段 `styles`（#79）：一份询价两个款式、工厂只做加工、面料由公司供，从少一份成本 BOM 被拒绝走到面料账单顶替预计数；第二个款式的主数据和订单的其余步骤走接口。以前的几次都在：[V1.41](41_S7_S8_EVIDENCE/08_browser_regression_v1.41/summary.md)（后端 `6b891c3`）389 项通过、4 项 NOT EXECUTED；[V1.40](41_S7_S8_EVIDENCE/07_browser_regression_v1.40/summary.md)（后端 `084e22f`）381 项通过、4 项 NOT EXECUTED；[V1.39](41_S7_S8_EVIDENCE/05_browser_regression/summary.md)（后端 `1a49e26`）283 项通过、35 项 NOT EXECUTED |
 | 走了什么 | 新客户、询价、比价、核价、报价、客户回复、订单与合同变更、采购、定金、交货、检验与返工、出运、单证、报关、对账、收款、结束；第二张订单的信用证；人做的任务；单据编号。V1.40 起另有十三段：供货条款与物流报盘、信用保险与超额订单、改单后的采购变更与两种复核、两张订单拼一个柜、索赔与贷项、应付与进项发票、证书与退税、信用证交单、库存与委外、远期结汇与银行对账单与总账凭证、建账导入与旧订单、集团两家公司、邮件收发（本机的邮箱）。V1.41 起再走几条岔路：撤销限额再重批、信用证被拒付后重交、终止内部协议、服务器没有回话的邮件，建账的对方货号、期初库存和期初退税资料三张表。再查二十七项权限、六种应答丢失与重复提交；报价单、合同、采购订单、商业发票、装箱单逐字和服务端比；菜单里的每个页面，宽 1600 和 390，两种主题，键盘 |
 | 检查本身可信吗 | 最后一部分故意弄坏十五处，例如改打印件上的一个数字、给没有权限的人看一个按钮，每一处都要被找到才算通过 |
 | 没有走的 | 真实的邮件服务、企业自己的登录服务、AI 自己做的步骤和它的请求（要模型）；不是每个命令都走到，每种单据走主要的一条路和几条岔路，各处的取消、更正和拒签没有全部走；别的浏览器、慢的网络。有些铺垫经接口写，报告里逐步写明 |

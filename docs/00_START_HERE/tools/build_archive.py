@@ -28,7 +28,7 @@ import svg  # noqa: E402
 DOCS = TOOLS.parents[1]
 GO_REPO = DOCS.parent  # the idp-brantgo Go module that holds this archive in docs/
 PY_PACKAGE_NAME = "IDP_Brant_T04_A46采购准备_V0.50"  # Python V0.50 reference package, archived in 90_ORIGINAL_SOURCES
-ARCHIVE_VERSION = "1.48"
+ARCHIVE_VERSION = "1.49"
 ARCHIVE_DATE = "2026-12-25"
 M0_REPORT = "10_M0_ENGINEERING_BASELINE/05_IDP_Brant_M0_Execution_Report_V1.0.html"
 M0_EVIDENCE = "10_M0_ENGINEERING_BASELINE/06_M0_EVIDENCE"
@@ -133,7 +133,7 @@ PENDING_APPROVAL_READS_MAIN_EVIDENCE = "09_IMPLEMENTATION_PLAN/38_PENDING_APPROV
 # V1.38: the list of purchase terms (pull request #49) on main (merge 234b62b), with pull request #48.
 # The current Go sources must match this folder's snapshot.
 PURCHASE_TERMS_LIST_EVIDENCE = "09_IMPLEMENTATION_PLAN/39_PURCHASE_TERMS_LIST_EVIDENCE"
-# V1.39, brought up to V1.48: the rest of S7 and S8 (pull requests #51 and later) on main. The current Go sources must match this folder's snapshot.
+# V1.39, brought up to V1.49: the rest of S7 and S8 (pull requests #51 and later) on main. The current Go sources must match this folder's snapshot.
 S7_S8_EVIDENCE = "09_IMPLEMENTATION_PLAN/41_S7_S8_EVIDENCE"
 # The erratum files the builder writes into the two evidence folders whose live runs count ct14 (write_ct14_erratum).
 CT14_ERRATUM_FILES = {S4_EVIDENCE: "11_ERRATUM_ct14.md", S6_EVIDENCE: "09_ERRATUM_ct14.md"}
@@ -281,6 +281,7 @@ S7_S8_EVIDENCE_FILES = ["README.md", "01_environment.json", "02_go_source_manife
                         "11_browser_regression_v1.46/summary.md", "11_browser_regression_v1.46/report.json",
                         "12_browser_regression_v1.47/summary.md", "12_browser_regression_v1.47/report.json",
                         "13_browser_regression_v1.48/summary.md", "13_browser_regression_v1.48/report.json",
+                        "14_browser_regression_v1.49/summary.md", "14_browser_regression_v1.49/report.json",
                         "10_live_model/live-20261224T035516Z/summary.md", "10_live_model/live-20261224T035516Z/report.json",
                         "10_live_model/live-20261224T042900Z/summary.md", "10_live_model/live-20261224T042900Z/report.json",
                         "10_live_model/live-20261224T043051Z/summary.md", "10_live_model/live-20261224T043051Z/report.json",
@@ -2402,6 +2403,7 @@ def write_registry(pages: list[str]) -> None:
             "V1.18 记录负责人关于六项服装业务参数的陈述（2026-12-02 归档，基于 main fb0a540；只改文档）：2026-12-02 负责人就 APP-D01—APP-D06 六项业务参数说“已经确认过了，没有问题，是对的”，确认人是“20年经验的业务专家”。也就是负责人陈述，一位有二十年经验的业务专家确认了这六项，软件现有的默认处理是对的；这是负责人在对话中的陈述，由主导者转述后记入档案。被确认的是设计文件 10.2 每一行现在写的口径与默认处理，默认值、代码、测试、迁移与契约都没有改。档案里没有这位专家的姓名、确认的日期与任何书面记录，也没有设计文件 10.2 表中各责任角色的书面确认；10.2 原先要求进入真实服装客户 B0 试点（G0／G3）前由表中角色书面确认，这种确认不在档案里，该要求是否因此满足由负责人决定。此前各版（V1.14 至 V1.17）写的“待确认”“没有行业人士确认”是当时的情况，各条目保持原样。未建成清单的 NB-11 保留并改写为“没有书面的、逐角色的确认存档”，仍是 13 项。本版没有新的证据目录：它记录的是一句陈述，不是一次运行；Go 源码与 19 号目录的快照一致。同时更正 V1.17 留下的“没有推送”：它已随 #26 在 main，推送运行 46832480478 成功。本版自己的提交没有推送。G0–G5 仍为 NO-GO。",
             "V1.19 单据编号：负责人的决定、设计文件与已建成的机制（2026-12-02 归档，基于 main 3361089 加本机分支 s7/10-platform-numbering 的六个提交，尖端 31dd7b3；档案单元只改文档）：负责人 2026-12-02 决定所有业务单据的编号都用平台库 go.idp.xyz/idp-platform-go 的 numbering（原话“我觉得所有的业务单据都需要使用平台库的numbering”，问到今天还没有编号的单据时答“都需要”），并要求编号规则由用户在界面里自己定义和维护。这推翻了 IG-09 按负责人决定 E-9（S4-D21）“以 POL 编号关闭；平台编号服务没有接入”里的后半句；原子分配、幂等与发号记录仍在 POL。新增 05 阶段《单据编号设计 V0.1》（08 号文件）：负责人的原话与五项裁决 ADR-BR-NUM-001—005；每种单据的默认模板、重置周期与取号的命令（26 种：5 种已在取号，21 种待建；默认值，公司可在界面里改；由主导者受负责人委托拟定，26 个默认模板两两不相撞）；机制；用户能改什么与系统保证的不变量；页面需要而后端还没有的读取与命令；逐单据要建的东西、配套工作与顺序；平台库的缺陷。已建成的是机制：POL 经平台库的公共 API 形成号码，只有 adapters/docnumber 引用它（依赖检查强制），计数行、业务引用唯一、发号记录与 NumberIssue v1 留在 POL；number_sequence 增加模板写法；会形成同样号码的两份规则不予发布（BUSINESS_KEY_CONFLICT），发号时遇到已被占用的号取下一个空号；迁移 pol/000010 把 year 原地变成 period，已发的号不变。不提供财年重置（平台库缺陷：会发重号）与加扰流水（没有安全保管密钥的办法）。升级须知：迁移 pol/000010 把列 year 原地改名为 period（仓库里第一次给列改名）。应用它时 brant-api 与全部 brant-worker 必须停着；迁移前后的二进制不能混用，要一起部署；迁移之后要退回旧二进制只能恢复数据库。这部分代码在本机分支上，没有推送、不在 main，没有远程运行；它经过一个独立代理的只读评审（不是人的评审），提出的问题在一轮修改里都已处理。本机门禁（make check、集成 900 个 bootstrap 测试与 222 个包、脚本化评测 85／85，都在 31dd7b3 上）是代码单元的运行，记在 09 阶段 20_S7_NUMBERING_EVIDENCE，源码快照也在那里。其余都是已定、未建：21 类单据的编号、取号权限、标准编号方案、发布前指出相撞的预览、工作台的“单据编号”页面。WBS 新增 S7-10（DONE_LOCAL）、S7-11、S7-12（NOT_STARTED），共 110 项，编号已由主导者确认。IG-09、ADR-BR-IMP-001、就绪度与仓库结构表、战术模型（DocumentNumberSequence 的身份由年变为周期、POL-INV-005）、统一语言、Context Map 的 MD-14、错误码 TEMPLATE_INVALID 的说明随之更新。五项裁决留在设计文件里，不进 10 阶段的 ADR 登记表（主导者确认）。本版自己的提交没有推送。G0–G5 仍为 NO-GO。",
             "V1.20 单据编号页面的后端（2026-12-02 归档，基于 main d5d9eec 加本机分支 s7/11-numbering-config 的六个代码提交，尖端 c5198f8；档案单元只改文档）：（一）S7-10 改为 DONE_CI：号码由平台库形成的机制与档案 V1.19 随拉取请求 #28（头提交 a1f4c35，32 项检查全部成功）于 2026-12-02T10:52:18Z 进入 main，合并提交 d5d9eec，推送运行 46865538217 结论成功（16 项作业）。（二）S7-11 的后端已建成于本机分支，没有推送、不在 main，做了两轮，第二轮在页面第一次实际使用之后。四条读取 pol.document_type.list（单据类型目录与公司的现状：每个序列的状态，在效的序列现在的规则、已发到几号与下一个号，总览表一次读取即可）、pol.number_sequence.preview（一份规则会发出什么号、是哪个时刻的号、发布会不会被拒；与 number.issue、config.publish 调用同一组函数，自己不发号）、pol.number_counter.list、pol.issued_number.list，都以 pol.read 读取、只答本公司、记入审计。pol.config.get 增加配置的经过（谁在何时保存、发布、退役、丢弃与当时写的理由）并有了 200 响应的 schema。迁移 pol/000011、pol/000012 各加一个索引。采用标准方案没有新命令：目录读取给出 config.save_draft 的完整参数。跟单、订单审核人、质检、资金、信用经理五个岗位模板增加 number.issue；config.lookup 查 number_sequence 时给出单据类型。26 个单据类型都已登记；登记与“有命令取它的号”是两回事，其余 21 类单据的取号仍是 S7-12，未开始。升级须知：跟单、订单审核人、质检、资金、信用经理五个岗位模板增加了 number.issue。模板的权限在分配岗位时写入操作者的授权，升级前已分配这些岗位的人要再执行一次 brant-admin assign（岗位不变也要执行），持租户岗位的可对该岗位再执行一次 brant-admin role，才拿到这项权限——与 V1.17 相同。访问上的两点：已发号码的列表向任何持有 pol.read 的人显示全公司的业务引用，不按数据范围收窄：发号记录属于公司，这是 POL 一贯的立场，列表让它第一次被直接看见；发布、退役、丢弃配置时填写的理由，原先只有持 pol.audit 的人读得到，现在随配置一起向每一个持有 pol.read 的人显示。（三）工作台的“单据编号”页面在前端仓库的本机分支上已经建成，它的开发者在一个真实租户上走查过，现在正按后端的第二轮修改调整；它不是本档案的证据；S7-11 因此是 PARTIAL。（四）更正：V1.19 与 V1.20 的第一稿在设计文件第 05 章写“换前缀会开一个新的计数”，这是错的。计数属于（单据类型、周期）：换前缀或位宽，计数接着发；换重置周期，用的是另一种周期的计数。第 03 章 3.4 与代码一直是对的，第 05 章现已改正。《单据编号设计 V0.1》第 05、06 章与数据、读取目录（Context Map，共 156 条）、战术模型、实施计划与 WBS 随之更新。证据在 09 阶段 21_S7_NUMBERING_READS_EVIDENCE：#28 与推送运行、本版的源码快照、代码单元在 c5198f8 上的本机门禁（make check、集成 912 个 bootstrap 测试与 222 个包、脚本化评测 85／85；档案单元没有重跑）。本版自己的提交没有推送。G0–G5 仍为 NO-GO。",
+            "V1.49 单证岗可以给任务管着的订单生成合同与形式发票（2026-12-25 归档，代码 230c40e，拉取请求 #84、#85）：负责人再决定给岗位模板 documentation 也加 action.record_attempt 与 action.reconcile。至此凡是对报价或订单有命令的岗位模板都能在任务里办事，单元测试约束以后也如此；已分配岗位的人要重新分配才拿到。浏览器回归重跑。没有结案的工作项仍是 6 个。",
             "V1.48 毛利审批人可以在任务里批准毛利例外（2026-12-25 归档，代码 ec2bcea，拉取请求 #82、#83）：负责人随后决定给岗位模板 margin_approver 也加 action.record_attempt 与 action.reconcile。AI 任务管着的报价低于最低毛利时，报价审核人批准内容，毛利审批人批准例外，两步都记在任务里；谁能批准例外不变，已分配岗位的人要重新分配才拿到。单证岗仍没有这两项。浏览器回归重跑。没有结案的工作项仍是 6 个。",
             "V1.47 报价审核人与订单审核人可以在任务里审核（2026-12-25 归档，代码 efaa746，拉取请求 #80、#81）：负责人决定给这两个岗位模板加 action.record_attempt 与 action.reconcile，AI 任务管着的报价和订单，只有审核岗的人也能审；已分配岗位的人要重新分配才拿到。编制与审核分开不变，毛利审批人仍没有这两项。浏览器回归重跑。没有结案的工作项仍是 6 个。",
             "V1.46 一份询价几个款式，公司供料自己进订单结果（2026-12-24 归档，代码 53c3204，拉取请求 #78、#79）：服装设计文件第 11 章的 NB-03、NB-07 建成，各写明还剩的限制；改正 NB-13 里一句过时的话；浏览器回归重跑。没有结案的工作项仍是 6 个。",
@@ -2655,7 +2657,7 @@ def validate(pages: list[str]) -> list[dict]:
     check("S7 单据编号证据文件齐全（V1.19）", [f for f in S7_NUMBERING_EVIDENCE_FILES if not (DOCS / S7_NUMBERING_EVIDENCE / f).exists()], f"{len(S7_NUMBERING_EVIDENCE_FILES)} 个文件")
     check("S7 编号页面后端证据文件齐全（V1.20）", [f for f in S7_NUMBERING_READS_EVIDENCE_FILES if not (DOCS / S7_NUMBERING_READS_EVIDENCE / f).exists()],
           f"{len(S7_NUMBERING_READS_EVIDENCE_FILES)} 个文件")
-    check("S7 其余工作与 S8 的证据文件齐全（V1.39，V1.48 更新）", [f for f in S7_S8_EVIDENCE_FILES if not (DOCS / S7_S8_EVIDENCE / f).exists()],
+    check("S7 其余工作与 S8 的证据文件齐全（V1.39，V1.49 更新）", [f for f in S7_S8_EVIDENCE_FILES if not (DOCS / S7_S8_EVIDENCE / f).exists()],
           f"{len(S7_S8_EVIDENCE_FILES)} 个文件")
     check("采购条款列表的证据文件齐全（V1.38）", [f for f in PURCHASE_TERMS_LIST_EVIDENCE_FILES if not (DOCS / PURCHASE_TERMS_LIST_EVIDENCE / f).exists()],
           f"{len(PURCHASE_TERMS_LIST_EVIDENCE_FILES)} 个文件")
