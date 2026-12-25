@@ -1,0 +1,3677 @@
+{
+ "what": "browser regression of the IDP Brant workbench (WBS S7-06, UI spec 1.65)",
+ "result": "passed",
+ "started": "2026-12-25T08:44:41.089Z",
+ "ended": "2026-12-25T08:57:59.486Z",
+ "seconds": 798,
+ "versions": {
+  "web commit": "02b0f87ebecb8d0a2d4dece13f1736c94b55fd12 with uncommitted changes",
+  "backend checkout": "52404220ebdb47d9ec27af88c784fb1facc7f6a7",
+  "brant-api": "brant-api devel, commit 52404220ebdb47d9ec27af88c784fb1facc7f6a7 2026-12-25T08:20:45Z",
+  "contract the web was made for": "a3ebbd022d0481d75457717da157b578fca4ef5d847d587cf70be7a39c1a5b36, the one of the backend checkout",
+  "Chromium": "159.0.8154.6",
+  "Node": "24.23.0"
+ },
+ "totals": {
+  "passed": 402,
+  "failed": 0,
+  "not_executed": 4,
+  "not_executed_by_plan": 4
+ },
+ "checks": [
+  {
+   "part": "start",
+   "title": "the installation, its people and its master data",
+   "name": "one person for each role is let in with brant-admin",
+   "who": "",
+   "result": "passed",
+   "saw": "22 people of 15 roles",
+   "seconds": 1.8
+  },
+  {
+   "part": "start",
+   "title": "the installation, its people and its master data",
+   "name": "the master data no journey is about is written through the API",
+   "who": "administrator",
+   "result": "passed",
+   "saw": "25 numbering rules (order_amendment left out), 2 suppliers, a forwarder, a customer, 6 SKUs",
+   "seconds": 2
+  },
+  {
+   "part": "UI-02",
+   "title": "a new customer, a contact, a SKU",
+   "name": "a letter of the customer is registered as a source",
+   "who": "sales",
+   "result": "passed",
+   "saw": "the page shows the number of the source",
+   "seconds": 1.5
+  },
+  {
+   "part": "UI-02",
+   "title": "a new customer, a contact, a SKU",
+   "name": "a customer is entered with an address and a contact",
+   "who": "sales",
+   "result": "passed",
+   "saw": "角色 客户 已确认修订 未确认过",
+   "seconds": 2.1
+  },
+  {
+   "part": "UI-02",
+   "title": "a new customer, a contact, a SKU",
+   "name": "the clerk who entered the customer may not confirm it: the page does not offer it",
+   "who": "sales",
+   "result": "passed",
+   "saw": "no button to confirm",
+   "seconds": 0.4
+  },
+  {
+   "part": "UI-02",
+   "title": "a new customer, a contact, a SKU",
+   "name": "another person confirms the customer and the contact",
+   "who": "administrator",
+   "result": "passed",
+   "saw": "{\"角色\":\"客户\",\"已确认修订\":\"1\"}",
+   "seconds": 2.5
+  },
+  {
+   "part": "UI-02",
+   "title": "a new customer, a contact, a SKU",
+   "name": "the conditions of trade are drafted by sales and published by an administrator",
+   "who": "sales, administrator",
+   "result": "passed",
+   "saw": "the conditions are active",
+   "seconds": 2.5
+  },
+  {
+   "part": "UI-02",
+   "title": "a new customer, a contact, a SKU",
+   "name": "compliance screens the customer",
+   "who": "compliance",
+   "result": "passed",
+   "saw": "no hit in the list in force",
+   "seconds": 1.7
+  },
+  {
+   "part": "UI-02",
+   "title": "a new customer, a contact, a SKU",
+   "name": "a new size of the style is entered as a SKU and confirmed by another person",
+   "who": "purchaser, administrator",
+   "result": "passed",
+   "saw": "ST01.red.L 女式针织T恤 红 L",
+   "seconds": 2.6
+  },
+  {
+   "part": "goods",
+   "title": "the goods of the trade",
+   "name": "the style, its materials, its samples and the declaration profiles are written through the API",
+   "who": "merchandiser",
+   "result": "passed",
+   "saw": "style ST01 with 5 colour and size cells, its cost BOM, 5 samples approved, 7 declaration profiles",
+   "seconds": 0.6
+  },
+  {
+   "part": "UI-03",
+   "title": "an inquiry from a text and from a workbook",
+   "name": "the letter is pasted and the inquiry opened from it",
+   "who": "sales",
+   "result": "passed",
+   "saw": "the letter stands beside the draft; the page says that the number is given when the demand is confirmed",
+   "seconds": 2.7
+  },
+  {
+   "part": "UI-03",
+   "title": "an inquiry from a text and from a workbook",
+   "name": "a line without its quantity and an open question keep the demand from being confirmed",
+   "who": "sales",
+   "result": "passed",
+   "saw": "the page says: 还有 1 个问题没有勾上“已经问清”；L2 还缺数量。",
+   "seconds": 2.3
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the inquiry waits in \"待补询价\"",
+   "who": "inspector, sales",
+   "result": "passed",
+   "saw": "sales sees it among 1; inspector is not shown the queue",
+   "seconds": 1.5
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the inquiry has left \"待补询价\" once it is done",
+   "who": "sales",
+   "result": "passed",
+   "saw": "gone; 0 left there",
+   "seconds": 0.5
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the confirmed inquiry waits in \"待核价\"",
+   "who": "costing",
+   "result": "passed",
+   "saw": "costing sees it among 1",
+   "seconds": 1.1
+  },
+  {
+   "part": "UI-03",
+   "title": "an inquiry from a text and from a workbook",
+   "name": "the question is answered, the quantity stated, and the demand confirmed: the inquiry has its number",
+   "who": "sales",
+   "result": "passed",
+   "saw": "INQ-2026-000001; 5 lines, 1500 pcs",
+   "seconds": 4.8
+  },
+  {
+   "part": "UI-03",
+   "title": "an inquiry from a text and from a workbook",
+   "name": "a workbook of the customer is uploaded and its lines read into a second inquiry",
+   "who": "sales",
+   "result": "passed",
+   "saw": "line 1 as the file says it; of line 2 the page says: 文件第 3 行：货品里没有“NOT.KNOWN”，SKU 留空; 文件第 3 行：数量“many”要写成 1200 或 12.5 这样的数，最大 1000000，留空",
+   "seconds": 2.1
+  },
+  {
+   "part": "UI-03",
+   "title": "an inquiry from a text and from a workbook",
+   "name": "the line nobody can say anything of is taken out, and the demand confirmed",
+   "who": "sales",
+   "result": "passed",
+   "saw": "INQ-2026-000002",
+   "seconds": 0.7
+  },
+  {
+   "part": "UI-03",
+   "title": "an inquiry from a text and from a workbook",
+   "name": "a third inquiry is confirmed: the order that will be refused begins",
+   "who": "sales",
+   "result": "passed",
+   "saw": "INQ-2026-000003",
+   "seconds": 2.9
+  },
+  {
+   "part": "UI-04",
+   "title": "two suppliers' offers side by side",
+   "name": "two suppliers are asked about every line, and it is recorded how",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "RFQ-2026-000001 and RFQ-2026-000002, both recorded as sent",
+   "seconds": 4.9
+  },
+  {
+   "part": "UI-04",
+   "title": "two suppliers' offers side by side",
+   "name": "both answer: one in US dollars for every line, one in yuan and not for the largest size",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "two drafts",
+   "seconds": 8.8
+  },
+  {
+   "part": "UI-04",
+   "title": "two suppliers' offers side by side",
+   "name": "another person checks both offers against the letters: the writer is told that it takes somebody else",
+   "who": "purchaser, purchaser.2",
+   "result": "passed",
+   "saw": "这份报盘的草稿你写过或改过，要由别人核实。",
+   "seconds": 3.2
+  },
+  {
+   "part": "UI-04",
+   "title": "two suppliers' offers side by side",
+   "name": "the comparison shows both as they were written and says what cannot be compared",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "不能直接比较 币种不同（CNY、USD）",
+   "seconds": 0.5
+  },
+  {
+   "part": "UI-04",
+   "title": "two suppliers' offers side by side",
+   "name": "the offers for the other two inquiries are entered and checked",
+   "who": "purchaser, purchaser.2",
+   "result": "passed",
+   "saw": "two offers in force",
+   "seconds": 7.5
+  },
+  {
+   "part": "UI-05",
+   "title": "costing, snapshot, quotation",
+   "name": "what the cost is worked out on is written down and verified by another person",
+   "who": "costing, costing.2",
+   "result": "passed",
+   "saw": "active",
+   "seconds": 5
+  },
+  {
+   "part": "UI-05",
+   "title": "costing, snapshot, quotation",
+   "name": "the scenario takes the offer of the first supplier, is evaluated with the same click, and frozen",
+   "who": "costing, costing.2",
+   "result": "passed",
+   "saw": "1500 pcs at 5.10 are USD 7,650.00",
+   "seconds": 3.9
+  },
+  {
+   "part": "UI-05",
+   "title": "costing, snapshot, quotation",
+   "name": "a quotation is drafted from the snapshot and frozen",
+   "who": "sales",
+   "result": "passed",
+   "saw": "offered at 8.25: USD 12,375.00",
+   "seconds": 5.1
+  },
+  {
+   "part": "UI-05",
+   "title": "costing, snapshot, quotation",
+   "name": "the other two inquiries are costed and quoted the same way",
+   "who": "costing, costing.2, sales",
+   "result": "passed",
+   "saw": "two more frozen quotations, one of them payable by letter of credit",
+   "seconds": 18.6
+  },
+  {
+   "part": "UI-09 begun",
+   "title": "a task for the order, and one for an AI that a person takes over",
+   "name": "a task is made for the inquiry and its quotation, to be worked on by people: it starts by itself",
+   "who": "sales",
+   "result": "passed",
+   "saw": "made by a person, started by the task clerk; nobody claims that it is done",
+   "seconds": 2.7
+  },
+  {
+   "part": "UI-09 begun",
+   "title": "a task for the order, and one for an AI that a person takes over",
+   "name": "a task for an AI does nothing without a grant; it is granted, and a person takes it over with a reason",
+   "who": "sales",
+   "result": "passed",
+   "saw": "正在停下来：人工接管 沈小满 于 16:46 请求，任务从“已创建”停下。原因：先由人核对数量 不再发出新的命令。没有在途的动作，系",
+   "seconds": 4.5
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the inquiry that has its quotation has left \"待核价\" once it is done",
+   "who": "costing",
+   "result": "passed",
+   "saw": "gone; 0 left there",
+   "seconds": 1
+  },
+  {
+   "part": "UI-06",
+   "title": "review, a change after the approval, comparison, activation",
+   "name": "the quotation is submitted; who wrote it cannot approve it",
+   "who": "sales",
+   "result": "passed",
+   "saw": "USD 12,375.00 看这一单 客户询价 INQ-2026-000001 核价 成本已定 报价 已有 客户回复 尚无 订单 尚无 放行 — 客户 Halden Brook Outfitters (synthetic) 单证类型 服装 报价有效期 2027/01/22 18:",
+   "seconds": 2.5
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the quotation waits in \"待报价审核\"",
+   "who": "sales, quote.reviewer",
+   "result": "passed",
+   "saw": "quote.reviewer sees it among 1; sales is not shown the queue",
+   "seconds": 0.8
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the quotation has left \"待报价审核\" once it is done",
+   "who": "quote.reviewer",
+   "result": "passed",
+   "saw": "gone; 0 left there",
+   "seconds": 0.4
+  },
+  {
+   "part": "UI-06",
+   "title": "review, a change after the approval, comparison, activation",
+   "name": "another person approves it",
+   "who": "quote.reviewer",
+   "result": "passed",
+   "saw": "批准有效 使报价生效 方既白 于 16:46 批准，有效期至 2027/01/14 18:00；针对 “价格与毛利在政策之内” 系统现在的判断： 可以用于使报价生效 撤",
+   "seconds": 3.4
+  },
+  {
+   "part": "UI-06",
+   "title": "review, a change after the approval, comparison, activation",
+   "name": "the customer bargains: a next revision at a lower price, and the approval stays with the first",
+   "who": "sales",
+   "result": "passed",
+   "saw": "revision 2 waits for its own review",
+   "seconds": 3.1
+  },
+  {
+   "part": "UI-06",
+   "title": "review, a change after the approval, comparison, activation",
+   "name": "the two revisions side by side: the prices and the amounts differ, nothing else",
+   "who": "sales",
+   "result": "passed",
+   "saw": "11 rows differ: 金额 应付 | USD 12,375.00 | USD 12,150.00",
+   "seconds": 0.8
+  },
+  {
+   "part": "UI-06",
+   "title": "review, a change after the approval, comparison, activation",
+   "name": "the second revision is reviewed for itself and put in force: now it has its number",
+   "who": "sales, quote.reviewer, sales",
+   "result": "passed",
+   "saw": "QT-2026-000001",
+   "seconds": 2.9
+  },
+  {
+   "part": "UI-06",
+   "title": "review, a change after the approval, comparison, activation",
+   "name": "the approval of the first revision is history: it is shown and carries nothing any more",
+   "who": "sales",
+   "result": "passed",
+   "saw": "系统现在的判断： 不能使用 QUOTE_ACTIVE 撤回这个修订… 标签与内部备注 内部：客户看不到 没有标签。 改标签和备注… 行业规则的结论 内部：不给客户 定稿时 通",
+   "seconds": 1.1
+  },
+  {
+   "part": "UI-06",
+   "title": "review, a change after the approval, comparison, activation",
+   "name": "the other two quotations are reviewed and put in force",
+   "who": "sales, quote.reviewer, sales",
+   "result": "passed",
+   "saw": "QT-2026-000002, QT-2026-000003",
+   "seconds": 5.1
+  },
+  {
+   "part": "UI-07",
+   "title": "the customer's answer, with a condition and in full",
+   "name": "an answer with a condition is recorded: it is no acceptance and nobody is offered to make it one",
+   "who": "sales, sales.2",
+   "result": "passed",
+   "saw": "ic) rs.6986c87aaaa8 附条件 未核实 看这一单 客户询价 INQ-2026-000001 核价 成本已定 报价 QT-2026-000001 客户回",
+   "seconds": 3.2
+  },
+  {
+   "part": "UI-07",
+   "title": "the customer's answer, with a condition and in full",
+   "name": "the customer accepts in full, with a number of their own order",
+   "who": "sales",
+   "result": "passed",
+   "saw": "完整接受 未核实 看这一单 客户询价 INQ-2026-000001 核价 成本已定 报价 QT-2026-000001 客户回",
+   "seconds": 1.7
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the customer's acceptance waits in \"待确认核实\"",
+   "who": "inspector, sales.2",
+   "result": "passed",
+   "saw": "sales.2 sees it among 1; inspector is not shown the queue",
+   "seconds": 1.3
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the customer's acceptance has left \"待确认核实\" once it is done",
+   "who": "sales.2",
+   "result": "passed",
+   "saw": "gone; 0 left there",
+   "seconds": 0.4
+  },
+  {
+   "part": "UI-07",
+   "title": "the customer's answer, with a condition and in full",
+   "name": "another person verifies it line by line",
+   "who": "sales.2",
+   "result": "passed",
+   "saw": "ac.db443fced985 合同已成立 林见鹿 于 16:47 核实；到达 16:47（核实时认定）； 成立规则 arrival / default；接受的行 L1、L2、L3、L4、L",
+   "seconds": 3.2
+  },
+  {
+   "part": "UI-07",
+   "title": "the customer's answer, with a condition and in full",
+   "name": "the other two quotations are accepted",
+   "who": "sales, sales.2",
+   "result": "passed",
+   "saw": "two acceptances",
+   "seconds": 4.2
+  },
+  {
+   "part": "UI-08 order",
+   "title": "the order: review, clearance, credit, activation; none twice",
+   "name": "the order is made from the acceptance; a second one from the same quotation is refused",
+   "who": "sales, sales.2",
+   "result": "passed",
+   "saw": "没有提交 准备订单 系统拒绝了该请求 这份报价已经转过订单了。 /args/quote_id 报价已经转成了订单，一份报价只能转一次 The quote's full_v1 conversion slot is taken 代码与关联编号 代码 CONVERSION_SLOT_CONFLICT 关联编号 corr-01a2ac61-f235-7b94-aadb-62be0d137bb2 HTTP ",
+   "seconds": 4.1
+  },
+  {
+   "part": "UI-08 order",
+   "title": "the order: review, clearance, credit, activation; none twice",
+   "name": "what the order holds is what the customer accepted",
+   "who": "sales",
+   "result": "passed",
+   "saw": "USD 12,150.00, 3,645.00 at the order and 8,505.00 after shipment",
+   "seconds": 0.6
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the order waits in \"待订单审核\"",
+   "who": "sales, order.reviewer",
+   "result": "passed",
+   "saw": "order.reviewer sees it among 1; sales is not shown the queue",
+   "seconds": 0.9
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the order has left \"待订单审核\" once it is done",
+   "who": "order.reviewer",
+   "result": "passed",
+   "saw": "gone; 0 left there",
+   "seconds": 0.4
+  },
+  {
+   "part": "UI-08 order",
+   "title": "the order: review, clearance, credit, activation; none twice",
+   "name": "it is submitted and approved by a reviewer; compliance has not cleared it, so it cannot be put in force",
+   "who": "sales, order.reviewer",
+   "result": "passed",
+   "saw": "还不能 TRADE_COMPLIANCE_NOT_CLEAR /args/order_id 贸易合规尚未放行：合规岗需要先完成这张订单的贸易合规评估。 查看或办理贸易合规与信用放行",
+   "seconds": 4.5
+  },
+  {
+   "part": "UI-08 order",
+   "title": "the order: review, clearance, credit, activation; none twice",
+   "name": "compliance evaluates and clears it; then credit is what is missing",
+   "who": "compliance, sales",
+   "result": "passed",
+   "saw": "还不能 CREDIT_RESERVATION_REQUIRED /args/order_id 还没有信用占用：需要先为这张订单申请信用占用。 查看或办理贸易合规与信用放行",
+   "seconds": 3.4
+  },
+  {
+   "part": "UI-08 order",
+   "title": "the order: review, clearance, credit, activation; none twice",
+   "name": "a credit limit is asked for; above the highest tier it takes two managers",
+   "who": "sales, credit.manager, credit.manager.2",
+   "result": "passed",
+   "saw": "after the second: published",
+   "seconds": 4.4
+  },
+  {
+   "part": "UI-08 order",
+   "title": "the order: review, clearance, credit, activation; none twice",
+   "name": "credit is taken up and the order put in force: it has its number",
+   "who": "sales",
+   "result": "passed",
+   "saw": "SC-2026-000001",
+   "seconds": 2.4
+  },
+  {
+   "part": "UI-08 order",
+   "title": "the order: review, clearance, credit, activation; none twice",
+   "name": "an order payable by letter of credit goes the same way; its limit takes one manager",
+   "who": "sales, order.reviewer, compliance, credit.manager, sales",
+   "result": "passed",
+   "saw": "SC-2026-000002",
+   "seconds": 8.3
+  },
+  {
+   "part": "UI-08 order",
+   "title": "the order: review, clearance, credit, activation; none twice",
+   "name": "a third order is refused by the reviewer, with the reason, and stays without a number",
+   "who": "sales, order.reviewer",
+   "result": "passed",
+   "saw": "审核 审核已拒绝 沈小满 于 16:47 提交；贺兰亭 于 16:47 决定 “客户的订单号和来信对不上，先问清” 取消订单… 销售合同与单证 还没有生成过单证。 销售合同的号就是订单号：先生",
+   "seconds": 3.3
+  },
+  {
+   "part": "UI-08 change",
+   "title": "a change of the order, and the numbering rule it waits for (S7-11)",
+   "name": "the customer wants more of one size: the change is drafted, judged area by area and approved by another person",
+   "who": "sales, order.reviewer",
+   "result": "passed",
+   "saw": "不受影响 生产和工序 不受影响 检验 不受影响 装箱 不受影响 订舱 不受影响 付款计划 不受影响 变更后应付 USD 12,636.00（现在 12,150.00），其中税 0.00。 付款计划：订单确认 30% 3",
+   "seconds": 5.2
+  },
+  {
+   "part": "UI-08 change",
+   "title": "a change of the order, and the numbering rule it waits for (S7-11)",
+   "name": "the change asks for more credit: it is taken up before the change is applied",
+   "who": "sales",
+   "result": "passed",
+   "saw": "credit for the changed order: reserved",
+   "seconds": 1.1
+  },
+  {
+   "part": "UI-08 change",
+   "title": "a change of the order, and the numbering rule it waits for (S7-11)",
+   "name": "without a rule for its number the change is not applied, and the page says who can help",
+   "who": "order.reviewer",
+   "result": "passed",
+   "saw": "CONFIG_NOT_ACTIVE: 没有提交 应用合同变更 系统拒绝了该请求 配置未发布或已退役。 /args/amendment_id 公司的“合同变更”没有生效的编号规则：到设置 › 单据编号发布一条 This company has no numbering rule in force for 合同变更 (document type order_amendment); publish one in 设置 › 单据编号 代码与关联编号 代码 CONFIG_NOT_AC",
+   "seconds": 0.9
+  },
+  {
+   "part": "UI-08 change",
+   "title": "a change of the order, and the numbering rule it waits for (S7-11)",
+   "name": "an administrator drafts the rule from the catalogue's proposal; another one publishes it",
+   "who": "administrator, administrator.2",
+   "result": "passed",
+   "saw": "the page says that the next number is SCA-2026-000001",
+   "seconds": 3.3
+  },
+  {
+   "part": "UI-08 change",
+   "title": "a change of the order, and the numbering rule it waits for (S7-11)",
+   "name": "now the change is applied: it has its number and the order its second revision",
+   "who": "order.reviewer",
+   "result": "passed",
+   "saw": "SCA-2026-000001, as the settings page said; the order is now USD 12,636.00",
+   "seconds": 1.5
+  },
+  {
+   "part": "UI-08 change",
+   "title": "a change of the order, and the numbering rule it waits for (S7-11)",
+   "name": "the sales contract of the changed order is made under the order's own number",
+   "who": "sales",
+   "result": "passed",
+   "saw": "销售合同（S/C） SC-2026-000001 2 沈小满 · 16:47 按 number.order 修订 1 编号 未登记 看和打印 · 系统返回的内容",
+   "seconds": 1.5
+  },
+  {
+   "part": "UI-08 goods",
+   "title": "bought, a deposit received, delivered, inspected and released",
+   "name": "the goods are bought from the supplier the price was reckoned with; the dearer line is named to the person who approves",
+   "who": "purchaser, order.reviewer",
+   "result": "passed",
+   "saw": "5 lines for USD 7,956.00, approved with 1 deviation acknowledged",
+   "seconds": 5.3
+  },
+  {
+   "part": "UI-08 goods",
+   "title": "bought, a deposit received, delivered, inspected and released",
+   "name": "its paper for the supplier is made in both languages before it goes out; the first one takes the number of the order",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "PO-2026-000001, in Chinese and in English, and not yet sent",
+   "seconds": 2.2
+  },
+  {
+   "part": "UI-08 goods",
+   "title": "bought, a deposit received, delivered, inspected and released",
+   "name": "the order goes to the supplier under the number on its paper; the supplier confirms it",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "PO-2026-000001, confirmed by the supplier as YQ-1188",
+   "seconds": 3.1
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the changed plan of the order waits in \"待办结的付款计划复核\"",
+   "who": "sales, treasury",
+   "result": "passed",
+   "saw": "treasury sees it among 1; sales is not shown the queue",
+   "seconds": 1.4
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the changed plan of the order has left \"待办结的付款计划复核\" once it is done",
+   "who": "treasury",
+   "result": "passed",
+   "saw": "gone; 0 left there",
+   "seconds": 0.4
+  },
+  {
+   "part": "UI-08 goods",
+   "title": "bought, a deposit received, delivered, inspected and released",
+   "name": "the change of the plan is settled, the deposit comes in and is applied to its stage",
+   "who": "treasury",
+   "result": "passed",
+   "saw": "RV-202612-00001: USD 3,790.80, all of it on stage P1",
+   "seconds": 7.2
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the delivery waits in \"待核实的交货\"",
+   "who": "merchandiser, purchaser",
+   "result": "passed",
+   "saw": "purchaser sees it among 1; merchandiser is not shown the queue",
+   "seconds": 0.8
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the delivery has left \"待核实的交货\" once it is done",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "gone; 0 left there",
+   "seconds": 0.4
+  },
+  {
+   "part": "UI-08 goods",
+   "title": "bought, a deposit received, delivered, inspected and released",
+   "name": "the merchandiser records the delivery, the purchaser verifies it; who recorded it is offered no verification",
+   "who": "merchandiser, purchaser",
+   "result": "passed",
+   "saw": "SDN-2026-000001: all 5 lines verified as delivered",
+   "seconds": 5.1
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the purchase order with goods to inspect waits in \"等检验的采购订单\"",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "inspector sees it among 1",
+   "seconds": 0.4
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the report with the bad pieces waits in \"待处置的不合格品\"",
+   "who": "purchaser, inspector",
+   "result": "passed",
+   "saw": "inspector sees it among 1; purchaser is not shown the queue",
+   "seconds": 0.8
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the report with the bad pieces has left \"待处置的不合格品\" once it is done",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "gone; 0 left there",
+   "seconds": 0.4
+  },
+  {
+   "part": "UI-08 goods",
+   "title": "bought, a deposit received, delivered, inspected and released",
+   "name": "of the last line two pieces are bad: they wait for the inspector's decision, are mended, and inspected again",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "QC-2026-000001 found 2 of 300 bad; the report after the repair counts instead",
+   "seconds": 7.7
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the purchase order with goods to inspect has left \"等检验的采购订单\" once it is done",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "gone; 0 left there",
+   "seconds": 0.4
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the purchase order with good pieces to release waits in \"检过了等放行的采购订单\"",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "inspector sees it among 1",
+   "seconds": 0.4
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the purchase order with good pieces to release has left \"检过了等放行的采购订单\" once it is done",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "gone; 0 left there",
+   "seconds": 0.4
+  },
+  {
+   "part": "UI-08 goods",
+   "title": "bought, a deposit received, delivered, inspected and released",
+   "name": "every other line is inspected, one dye lot to a colour, and what is good is released",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "5 releases for 1560 pieces",
+   "seconds": 14.9
+  },
+  {
+   "part": "UI-09 handed back",
+   "title": "the task taken over is a person's; it is handed back",
+   "name": "the stop has ended: the task is a person's, and its trail says who took it and why",
+   "who": "sales",
+   "result": "passed",
+   "saw": "控制模式：人工，控制纪元 0。 恢复… 交还 AI… ",
+   "seconds": 1.5
+  },
+  {
+   "part": "UI-09 handed back",
+   "title": "the task taken over is a person's; it is handed back",
+   "name": "it is handed back to the AI, again with a stop between",
+   "who": "sales",
+   "result": "passed",
+   "saw": "stopping; the clerk ends the stop",
+   "seconds": 0.8
+  },
+  {
+   "part": "UI-09 handed back",
+   "title": "the task taken over is a person's; it is handed back",
+   "name": "the task of the order is done when the order is in force, and by the server's own check",
+   "who": "sales",
+   "result": "passed",
+   "saw": "目标达成 system:tsk.clerk（系统） 于 16:47 核验（任务版本 5，评估方 trd.goal_readiness.v1） 已发生的动作 任务对业务对象实际发出的命令及其",
+   "seconds": 0.8
+  },
+  {
+   "part": "UI-08 shipped",
+   "title": "packed, booked, its papers issued, released and shipped",
+   "name": "a shipment is prepared of all that may leave, packed and booked",
+   "who": "merchandiser",
+   "result": "passed",
+   "saw": "SH-2026-000001: 1560 pieces in 26 cartons on SYNTHETIC STAR 001W",
+   "seconds": 7.9
+  },
+  {
+   "part": "UI-08 shipped",
+   "title": "packed, booked, its papers issued, released and shipped",
+   "name": "invoice and packing list are drafted; the page says what is lacking until both are there; both are issued",
+   "who": "documents",
+   "result": "passed",
+   "saw": "CI-2026-000001 and PL-2026-000001, issued without a difference",
+   "seconds": 5.1
+  },
+  {
+   "part": "UI-08 shipped",
+   "title": "packed, booked, its papers issued, released and shipped",
+   "name": "the release is refused while compliance has not judged the changed order; it cannot be shipped",
+   "who": "documents, merchandiser",
+   "result": "passed",
+   "saw": "blocked for trade compliance alone; payment, quality and delivery have passed",
+   "seconds": 1.8
+  },
+  {
+   "part": "UI-08 shipped",
+   "title": "packed, booked, its papers issued, released and shipped",
+   "name": "compliance clears the changed order, the release is granted and the goods leave",
+   "who": "compliance, documents, merchandiser",
+   "result": "passed",
+   "saw": "the shipment is confirmed; nothing of the order is left to ship",
+   "seconds": 6.9
+  },
+  {
+   "part": "UI-08 settled",
+   "title": "declared to customs, settled with the customer, paid and closed",
+   "name": "the declaration is prepared from the lot and has our number when it is confirmed; customs' own number comes with its answer",
+   "who": "documents",
+   "result": "passed",
+   "saw": "DEC-2026-000001 (ours), 310120260000012345 (customs'), released",
+   "seconds": 7.1
+  },
+  {
+   "part": "UI-08 settled",
+   "title": "declared to customs, settled with the customer, paid and closed",
+   "name": "the customer's statement is made of what was shipped; the deposit has moved to it",
+   "who": "treasury",
+   "result": "passed",
+   "saw": "ARS-202612-00001: USD 12,636.00, USD 3,790.80 of it from the deposit, USD 8,845.20 open",
+   "seconds": 2.3
+  },
+  {
+   "part": "UI-08 settled",
+   "title": "declared to customs, settled with the customer, paid and closed",
+   "name": "the rest comes in and is applied to the statement by its number: nothing is open",
+   "who": "treasury",
+   "result": "passed",
+   "saw": "USD 8,845.20 applied to ARS-202612-00001: nothing open",
+   "seconds": 3.6
+  },
+  {
+   "part": "UI-08 settled",
+   "title": "declared to customs, settled with the customer, paid and closed",
+   "name": "the order is closed as delivered in full, and can be changed no more",
+   "who": "merchandiser",
+   "result": "passed",
+   "saw": "closed; no change is offered any more",
+   "seconds": 2.3
+  },
+  {
+   "part": "UI-08 letter",
+   "title": "an order payable by letter of credit: recorded, compared, accepted by another person",
+   "name": "the letter is entered from the bank's text with an amount that is not the order's: the comparison says so",
+   "who": "documents",
+   "result": "passed",
+   "saw": "要改证：信用证的金额不够（信用证：USD 4,600.00；订单：USD 4,700.00；还差 USD 100.00）",
+   "seconds": 4.2
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the letter of credit waits in \"待审或待接受的信用证\"",
+   "who": "sales, credit.manager",
+   "result": "passed",
+   "saw": "credit.manager sees it among 1; sales is not shown the queue",
+   "seconds": 1.3
+  },
+  {
+   "part": "UI-01",
+   "title": "the workbench shows each step's work to whoever can do it, and no longer when it is done",
+   "name": "the letter of credit has left \"待审或待接受的信用证\" once it is done",
+   "who": "credit.manager",
+   "result": "passed",
+   "saw": "gone; 0 left there",
+   "seconds": 0.3
+  },
+  {
+   "part": "UI-08 letter",
+   "title": "an order payable by letter of credit: recorded, compared, accepted by another person",
+   "name": "corrected to what the bank wrote, it differs in nothing; it is accepted only after its review and by another person",
+   "who": "documents, documents.2, credit.manager",
+   "result": "passed",
+   "saw": "USD 4,700.00: accepted, and the order's account shows it",
+   "seconds": 6.9
+  },
+  {
+   "part": "printed",
+   "title": "printed documents against the ones the server keeps",
+   "name": "the quotation",
+   "who": "sales",
+   "result": "passed",
+   "saw": "1009 characters, 21786e19cfa6…: page, sheet and server alike",
+   "seconds": 1
+  },
+  {
+   "part": "printed",
+   "title": "printed documents against the ones the server keeps",
+   "name": "the sales contract of the changed order",
+   "who": "sales",
+   "result": "passed",
+   "saw": "1433 characters, ad91f9a5f56e…: page, sheet and server alike",
+   "seconds": 0.4
+  },
+  {
+   "part": "printed",
+   "title": "printed documents against the ones the server keeps",
+   "name": "the commercial invoice, in both languages",
+   "who": "documents",
+   "result": "passed",
+   "saw": "1479 characters, 495853a42645…; 1040 characters, 203ad1ab6454…: page, sheet and server alike",
+   "seconds": 1.1
+  },
+  {
+   "part": "printed",
+   "title": "printed documents against the ones the server keeps",
+   "name": "the packing list, in both languages",
+   "who": "documents",
+   "result": "passed",
+   "saw": "1205 characters, 49c146717957…; 858 characters, 002b32b809be…: page, sheet and server alike",
+   "seconds": 0.4
+  },
+  {
+   "part": "printed",
+   "title": "printed documents against the ones the server keeps",
+   "name": "to the printer goes the sheet alone, without the workbench around it",
+   "who": "documents",
+   "result": "passed",
+   "saw": "186 texts, all of them on the sheet",
+   "seconds": 0
+  },
+  {
+   "part": "printed",
+   "title": "printed documents against the ones the server keeps",
+   "name": "the purchase order in Chinese: every figure, day and number of the record, and nothing of the customer",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "PO-2026-000001, 5 lines, USD 7,956.00; 844 characters, a4ee209fdff6…: page, sheet and server alike",
+   "seconds": 1
+  },
+  {
+   "part": "printed",
+   "title": "printed documents against the ones the server keeps",
+   "name": "the purchase order in English: every figure, day and number of the record, and nothing of the customer",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "PO-2026-000001, 5 lines, USD 7,956.00; 1109 characters, 460b80a27a6e…: page, sheet and server alike",
+   "seconds": 0.5
+  },
+  {
+   "part": "printed",
+   "title": "printed documents against the ones the server keeps",
+   "name": "the purchase order on its page, line by line",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "PO-2026-000001: 5 lines with quantities, days and amounts as the server has them",
+   "seconds": 1
+  },
+  {
+   "part": "S7-11",
+   "title": "formal numbers: shown, never typed, and each one accounted for",
+   "name": "every number the documents were given is in the register, for the document that shows it",
+   "who": "administrator",
+   "result": "passed",
+   "saw": "INQ-2026-000001, INQ-2026-000002, INQ-2026-000003, QT-2026-000001, QT-2026-000002, QT-2026-000003, SC-2026-000001, SC-2026-000002, SCA-2026-000001, PO-2026-000001, RV-202612-00001, SH-2026-000001, CI-2026-000001, PL-2026-000001, DEC-2026-000001, ARS-202612-00001",
+   "seconds": 6.4
+  },
+  {
+   "part": "S7-11",
+   "title": "formal numbers: shown, never typed, and each one accounted for",
+   "name": "a number nobody took is said to be nobody's",
+   "who": "administrator",
+   "result": "passed",
+   "saw": "没有人发过“QT-2026-999999”这个号。号码要写全，大小写和",
+   "seconds": 0.3
+  },
+  {
+   "part": "S7-11",
+   "title": "formal numbers: shown, never typed, and each one accounted for",
+   "name": "the settings page counts on from the last number given",
+   "who": "administrator",
+   "result": "passed",
+   "saw": "报价: next QT-2026-000004; 出运单: next SH-2026-000002; 合同变更: next SCA-2026-000002",
+   "seconds": 1.1
+  },
+  {
+   "part": "S7-11",
+   "title": "formal numbers: shown, never typed, and each one accounted for",
+   "name": "an order that was never put in force has no number, and its page says when it would have one",
+   "who": "sales",
+   "result": "passed",
+   "saw": "尚未编号（生效或生成销售合同时取号）",
+   "seconds": 1.1
+  },
+  {
+   "part": "S7-11",
+   "title": "formal numbers: shown, never typed, and each one accounted for",
+   "name": "no form that was sent asked anybody to write one of our numbers",
+   "who": "",
+   "result": "passed",
+   "saw": "500 boxes to write in, 262 of them different, in the forms sent so far; none of them for a number of our own",
+   "seconds": 0
+  },
+  {
+   "part": "lost",
+   "title": "answers that are lost, commands sent twice, two people on one object",
+   "name": "the answer is lost after the server has done it: the page asks and says that it is done",
+   "who": "sales",
+   "result": "passed",
+   "saw": "已完成 添加联系人。（这是同一请求此前已提交的结果）",
+   "seconds": 1.9
+  },
+  {
+   "part": "lost",
+   "title": "answers that are lost, commands sent twice, two people on one object",
+   "name": "the answer and the question are lost: the page says it does not know, and learns it when the line is back",
+   "who": "sales",
+   "result": "passed",
+   "saw": "unknown, never sent again; asked once the line was back: done",
+   "seconds": 1.4
+  },
+  {
+   "part": "lost",
+   "title": "answers that are lost, commands sent twice, two people on one object",
+   "name": "the request never arrived: the page finds out that nothing was done, and sends it again as it was",
+   "who": "sales",
+   "result": "passed",
+   "saw": "nothing was done, said so; sent again as it was: done once",
+   "seconds": 1.3
+  },
+  {
+   "part": "lost",
+   "title": "answers that are lost, commands sent twice, two people on one object",
+   "name": "the same request reaches the server twice: it is done once, and the page says it was done before",
+   "who": "sales",
+   "result": "passed",
+   "saw": "已完成 添加联系人。（这是同一请求此前已提交的结果）",
+   "seconds": 1.2
+  },
+  {
+   "part": "lost",
+   "title": "answers that are lost, commands sent twice, two people on one object",
+   "name": "the button is pressed twice in a hurry: one command goes out",
+   "who": "sales",
+   "result": "passed",
+   "saw": "one command for two presses",
+   "seconds": 1.3
+  },
+  {
+   "part": "lost",
+   "title": "answers that are lost, commands sent twice, two people on one object",
+   "name": "two people change the same quotation: the second is told, keeps what was typed, reads again and sends it",
+   "who": "sales.2",
+   "result": "passed",
+   "saw": "refused, nothing overwritten; after reading again the second one's words went in: two changes in all",
+   "seconds": 2.9
+  },
+  {
+   "part": "UI-09 ended",
+   "title": "the task is the AI's again, and is called off",
+   "name": "handed back, the task is in the AI's hands again; a person calls it off",
+   "who": "sales",
+   "result": "passed",
+   "saw": "both changes of hands stand in the trail with who and why; it is being called off",
+   "seconds": 2.1
+  },
+  {
+   "part": "UI-09 ended",
+   "title": "the task is the AI's again, and is called off",
+   "name": "what the AI itself does in its task",
+   "who": "sales",
+   "result": "NOT EXECUTED",
+   "planned": true,
+   "saw": "needs a model service and the agent runner (brant-worker -agent); this run has neither, so no draft of an AI, no call and no cost was seen"
+  },
+  {
+   "part": "ground",
+   "title": "what the journeys below stand on",
+   "name": "the configurations they need are written through the API",
+   "who": "administrator",
+   "result": "passed",
+   "saw": "payment on open account, kilograms and cubic metres, freight and its tax, a container, an account in yuan, two rates, the accounts of the ledger",
+   "seconds": 0.2
+  },
+  {
+   "part": "ground",
+   "title": "what the journeys below stand on",
+   "name": "a third customer, who buys on open account, is written through the API",
+   "who": "sales",
+   "result": "passed",
+   "saw": "Cedarholm Stores (synthetic): confirmed, screened, 60 days after shipment, without a credit limit",
+   "seconds": 0.1
+  },
+  {
+   "part": "ground",
+   "title": "what the journeys below stand on",
+   "name": "the office that pays taxes back is written through the API",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "合成税务机关: a party that pays",
+   "seconds": 0
+  },
+  {
+   "part": "supply",
+   "title": "purchase terms from an offer, and a forwarder's offer for a route",
+   "name": "the dearer supplier writes again: its new price stands in a draft of its offer, and the comparison keeps the checked one",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "35.90 CNY for every line in the draft; the comparison still says 36.80, which was checked",
+   "seconds": 4
+  },
+  {
+   "part": "supply",
+   "title": "purchase terms from an offer, and a forwarder's offer for a route",
+   "name": "purchase terms are made of the offer in force, with the price agreed since; the writer cannot publish them, another purchaser does",
+   "who": "purchaser, purchaser.2",
+   "result": "passed",
+   "saw": "1.36 USD instead of the offer's 1.40, in force for a year; the offer it came from is named",
+   "seconds": 4.3
+  },
+  {
+   "part": "supply",
+   "title": "purchase terms from an offer, and a forwarder's offer for a route",
+   "name": "a revision of the terms is begun: what is in force stays so until the next one is published",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "revision 1 stays in force; the draft of revision 2 says 1.45",
+   "seconds": 1.6
+  },
+  {
+   "part": "supply",
+   "title": "purchase terms from an offer, and a forwarder's offer for a route",
+   "name": "the forwarder's offer for the route is entered and found right by another purchaser",
+   "who": "purchaser, purchaser.2",
+   "result": "passed",
+   "saw": "freight.main 运费 我们（卖方） 一口价 860.00 USD 按数量 L1 出口零税率（合成） purchase.freight ",
+   "seconds": 4.7
+  },
+  {
+   "part": "insured",
+   "title": "a customer on open account: insured, given credit, and one order above it",
+   "name": "the policy and the buyer's limit are entered from the insurer's papers; the page says that the insurer was not asked",
+   "who": "credit.officer",
+   "result": "passed",
+   "saw": "SYN-INS-2026-1; USD 20,000.00 for Cedarholm Stores (synthetic), 90 days at most",
+   "seconds": 4.6
+  },
+  {
+   "part": "insured",
+   "title": "a customer on open account: insured, given credit, and one order above it",
+   "name": "credit is asked for against the insurer's limit, not above it, and given by two managers",
+   "who": "sales, credit.manager, credit.manager.2",
+   "result": "passed",
+   "saw": "edit.manager · 2026/12/25 16:50:23 信用保险 去信用保险登记 现在的额度靠 买方限额 SYN-LIM-1 有效 保险单 SYN-INS-2026-1 有效 保险公司批了 USD 20,",
+   "seconds": 3.7
+  },
+  {
+   "part": "insured",
+   "title": "a customer on open account: insured, given credit, and one order above it",
+   "name": "two orders of the customer, the first bought and partly packed: written through the API",
+   "who": "sales",
+   "result": "passed",
+   "saw": "3000 bags ordered and bought, 1800 of them delivered, inspected and packed; 4000 pairs of socks ordered, waiting for credit",
+   "seconds": 2.3
+  },
+  {
+   "part": "insured",
+   "title": "a customer on open account: insured, given credit, and one order above it",
+   "name": "the second order is above what is left: the server opens a credit decision instead of taking up credit",
+   "who": "sales",
+   "result": "passed",
+   "saw": "USD 4,200.00 asked for, USD 7,050.00 of USD 8,000.00 taken: USD 3,250.00 too much",
+   "seconds": 1.4
+  },
+  {
+   "part": "insured",
+   "title": "a customer on open account: insured, given credit, and one order above it",
+   "name": "a credit manager lets it go with a reason; the credit is taken up and the order put in force",
+   "who": "credit.manager, sales",
+   "result": "passed",
+   "saw": "released; SC-2026-000004 is in force",
+   "seconds": 2.7
+  },
+  {
+   "part": "changed",
+   "title": "an order cut after its goods were bought and packed: purchase and shipment put right",
+   "name": "the customer takes less: the order is changed, and the server lists the purchase and the shipment made for more",
+   "who": "sales, order.reviewer, system",
+   "result": "passed",
+   "saw": "revision 2 of the order; one review for the purchase, one for the shipment",
+   "seconds": 7.1
+  },
+  {
+   "part": "changed",
+   "title": "an order cut after its goods were bought and packed: purchase and shipment put right",
+   "name": "the purchase order is cut as well: asked for by purchasing, approved by another person, applied under its own number",
+   "who": "purchaser, order.reviewer",
+   "result": "passed",
+   "saw": "POA-2026-000001; noted at the approval: nothing",
+   "seconds": 4.8
+  },
+  {
+   "part": "changed",
+   "title": "an order cut after its goods were bought and packed: purchase and shipment put right",
+   "name": "the review of the purchase is settled: both items by the change that was applied",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "both items by POA-2026-000001",
+   "seconds": 1.1
+  },
+  {
+   "part": "changed",
+   "title": "an order cut after its goods were bought and packed: purchase and shipment put right",
+   "name": "the shipment made for the old order is cancelled, another is prepared and packed, and the review says which took its place",
+   "who": "merchandiser",
+   "result": "passed",
+   "saw": "1800 bags on the new shipment; the old one is cancelled",
+   "seconds": 6.6
+  },
+  {
+   "part": "container",
+   "title": "two shipments of one customer in one container, and its cost shared",
+   "name": "the goods of the second order are bought, delivered and packed: written through the API",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "4000 pairs in shipment SH-2026-000004",
+   "seconds": 0.8
+  },
+  {
+   "part": "container",
+   "title": "two shipments of one customer in one container, and its cost shared",
+   "name": "both shipments are put in one container, and it is loaded: number and seal, a number copied wrong is told before it is sent",
+   "who": "merchandiser",
+   "result": "passed",
+   "saw": " 这个柜能装 28 用了 9.43% 21000 用了 2.33% 装柜 柜号 · 铅封号 SYNU2612317 · SYN88120 装好的时间 2026/12/25 16:49:00 依据 src.c24f96692c38 登记 陆之遥merchan",
+   "seconds": 3.8
+  },
+  {
+   "part": "container",
+   "title": "two shipments of one customer in one container, and its cost shared",
+   "name": "both shipments are let go and leave, and the customer's debt is stated: written through the API",
+   "who": "documents",
+   "result": "passed",
+   "saw": "both confirmed, with invoices, packing lists and the customer's statements",
+   "seconds": 0.9
+  },
+  {
+   "part": "container",
+   "title": "two shipments of one customer in one container, and its cost shared",
+   "name": "the server lists both for the insurer: one is declared and its number corrected, the other is dismissed by another person with the reason",
+   "who": "credit.officer, credit.manager",
+   "result": "passed",
+   "saw": "USD 4,230.00 declared under SYN-DEC-01, first written as SYN-DEC-10; the other one dismissed",
+   "seconds": 5.7
+  },
+  {
+   "part": "container",
+   "title": "two shipments of one customer in one container, and its cost shared",
+   "name": "the forwarder's bill is entered, confirmed by treasury and shared by the volume measured at the loading",
+   "who": "credit.officer, treasury",
+   "result": "passed",
+   "saw": "CHG-202612-00001: 240.00 USD shared 130.91 to 109.09, by 1.44 and 1.2 cubic metres",
+   "seconds": 6.4
+  },
+  {
+   "part": "withdrawn",
+   "title": "the insurer takes a buyer's limit back, and approves a smaller one",
+   "name": "a credit manager enters that the limit is withdrawn from today; what was approved stays readable, and the customer's credit says that goods on credit cannot leave",
+   "who": "credit.officer, credit.manager",
+   "result": "passed",
+   "saw": "这份限额保险公司已终止 这个客户赊销的货现在不能出运。 现在的额度靠 买方限额 SYN-",
+   "seconds": 3.9
+  },
+  {
+   "part": "withdrawn",
+   "title": "the insurer takes a buyer's limit back, and approves a smaller one",
+   "name": "a smaller limit is approved anew: the same limit stands again, on the new figure",
+   "who": "credit.officer",
+   "result": "passed",
+   "saw": "SYN-LIM-2 买方限额 SYN-LIM-2 · Cedarholm Stores (synthetic) limit.4322a49c4948 有效 客户 Cedarholm Stores (synthetic) 批复的限额 USD 15,000.00",
+   "seconds": 2.1
+  },
+  {
+   "part": "claims",
+   "title": "a claim of the customer, its remedy and the credit note",
+   "name": "the customer's complaint is written down on the shipment, what came back is registered, and another person decides the remedy",
+   "who": "sales, merchandiser, order.reviewer",
+   "result": "passed",
+   "saw": "CLM-2026-000001: 25 bags back, a credit of USD 58.75",
+   "seconds": 5.9
+  },
+  {
+   "part": "claims",
+   "title": "a claim of the customer, its remedy and the credit note",
+   "name": "a credit note is asked for by that remedy, and confirmed by a credit manager: only now it has a number",
+   "who": "sales, credit.manager",
+   "result": "passed",
+   "saw": "CN-202612-00001 for USD 58.75",
+   "seconds": 4
+  },
+  {
+   "part": "claims",
+   "title": "a claim of the customer, its remedy and the credit note",
+   "name": "treasury uses it: the customer owes that much less, and the claim is closed by somebody who did not open it",
+   "who": "treasury, merchandiser",
+   "result": "passed",
+   "saw": "USD 4,171.25 of USD 4,230.00 still owed; the claim is closed",
+   "seconds": 2.7
+  },
+  {
+   "part": "payables",
+   "title": "what is owed to the supplier, and their invoice for the tax",
+   "name": "treasury settles the delivery with the supplier: so much is owed",
+   "who": "treasury",
+   "result": "passed",
+   "saw": "APS-202612-00001: USD 7,956.00 to 合成云栖制衣厂",
+   "seconds": 2.1
+  },
+  {
+   "part": "payables",
+   "title": "what is owed to the supplier, and their invoice for the tax",
+   "name": "the supplier's VAT invoice is entered by purchasing, held against its original by the tax desk and matched to the purchase",
+   "who": "purchaser, tax",
+   "result": "passed",
+   "saw": "26332000000000000042: 1469.00 of it verified for 300 pieces",
+   "seconds": 4.2
+  },
+  {
+   "part": "payables",
+   "title": "what is owed to the supplier, and their invoice for the tax",
+   "name": "the invoice says less than the statement: treasury asks to pay less, a credit manager confirms, and so much less is owed",
+   "who": "treasury, credit.manager",
+   "result": "passed",
+   "saw": "APA-202612-00001: USD 61.00 less, USD 7,895.00 still owed",
+   "seconds": 3.7
+  },
+  {
+   "part": "customs",
+   "title": "the export papers put together, and the refund of the tax",
+   "name": "the certificate of origin is entered from its original, and corrected when a digit was wrong: the first writing stays",
+   "who": "documents",
+   "result": "passed",
+   "saw": "合规与报关 报关 证书 crt-01a2ac66-1572-7045-87a3-f2f278148fd9 原产地证 crt-01a2ac66-1572-7045-87a3-f2f278148fd9 证书不取我方的号 有效 证书编号（签发机构的） SYN-CO-2026-07 签发机构 合成签证机构 市场 DE 有效期 ",
+   "seconds": 3.2
+  },
+  {
+   "part": "customs",
+   "title": "the export papers put together, and the refund of the tax",
+   "name": "the papers of the lot are gone through: with one of them only there the bundle is not complete, with all verified it is",
+   "who": "documents",
+   "result": "passed",
+   "saw": "incomplete while the bill of lading was only there; complete with all five verified",
+   "seconds": 6.6
+  },
+  {
+   "part": "customs",
+   "title": "the export papers put together, and the refund of the tax",
+   "name": "customs' figure is held against ours: the server reckons the difference",
+   "who": "tax",
+   "result": "passed",
+   "saw": "0001 金额 amount USD 12636 商业发票合计 12630 海关报关单 -6 不调整 none 报关行 录入时少写 6 美元",
+   "seconds": 3
+  },
+  {
+   "part": "customs",
+   "title": "the export papers put together, and the refund of the tax",
+   "name": "the tax on what was bought is asked back: the invoice proves the goods, each step is written down as it happened, and the money that came is matched",
+   "who": "tax, treasury",
+   "result": "passed",
+   "saw": "USD 169.00 in 2026-12: expected, planned, declared, approved, received",
+   "seconds": 11.4
+  },
+  {
+   "part": "customs",
+   "title": "the export papers put together, and the refund of the tax",
+   "name": "an invoice of before the move, partly used up in the old books: only the rest can still prove goods (the invoice itself is written through the API)",
+   "who": "tax, purchaser",
+   "result": "passed",
+   "saw": "合规与报关 退税与进项发票 税务期初 txo.0f56a253c2eb 税务期初：发票余额 txo.0f56a253c2eb 期初项不是单据，不编号 类型 发票余额 截止时点 2026/11/25 00:00:00 原始单据（旧系统或对方的） SYN-OLD-TAX-1 进项发票 pin-01a2ac66-6c91-7770-97a8-c4167128dd5b 登记 卢思齐tax · 2026/1",
+   "seconds": 2.3
+  },
+  {
+   "part": "presented",
+   "title": "the documents under the letter of credit, up to its money",
+   "name": "the bags are bought, delivered, packed and shipped with a bill of lading: written through the API",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "2000 bags at sea, invoice, packing list and bill of lading issued",
+   "seconds": 1.1
+  },
+  {
+   "part": "presented",
+   "title": "the documents under the letter of credit, up to its money",
+   "name": "the documents are made ready under the letter: the comparison finds nothing against it",
+   "who": "documents",
+   "result": "passed",
+   "saw": "USD 4,700.00 under SYNLC-2026-01, last day 2027-01-15",
+   "seconds": 2.2
+  },
+  {
+   "part": "presented",
+   "title": "the documents under the letter of credit, up to its money",
+   "name": "handed to the bank the first time, they are refused for a discrepancy the customer does not accept: nothing is drawn, and the shipment's documents are made ready anew",
+   "who": "documents, treasury",
+   "result": "passed",
+   "saw": "refused; USD 4,700.00 of the letter untouched, made ready again",
+   "seconds": 6.1
+  },
+  {
+   "part": "presented",
+   "title": "the documents under the letter of credit, up to its money",
+   "name": "they are handed to the bank, which gives them a number of its own",
+   "who": "documents",
+   "result": "passed",
+   "saw": "presented on 2026-12-25 under SYNNEGO-01",
+   "seconds": 1.8
+  },
+  {
+   "part": "presented",
+   "title": "the documents under the letter of credit, up to its money",
+   "name": "the bank names a discrepancy, the customer accepts it, and the bank pays: the letter is drawn",
+   "who": "treasury, documents",
+   "result": "passed",
+   "saw": "USD 4,700.00 drawn, nothing left",
+   "seconds": 5.6
+  },
+  {
+   "part": "presented",
+   "title": "the documents under the letter of credit, up to its money",
+   "name": "the money comes in and is applied to the customer's statement; the letter is done with",
+   "who": "treasury, credit.manager",
+   "result": "passed",
+   "saw": "USD 4,700.00 applied to ARS-202612-00004; the letter is closed as used up",
+   "seconds": 4.2
+  },
+  {
+   "part": "stock",
+   "title": "goods in our own warehouse, and work given to a factory",
+   "name": "an administrator turns the stock and the work given out on; bags are taken in, and a count finds fewer",
+   "who": "administrator, purchaser",
+   "result": "passed",
+   "saw": "采购与生产 库存 结存 当前结存 TOTE.canvas · wh.ningbo.a · batch.tote.1 · 自有仓库 在库 488 PCS 已预留 0 PCS 可用 488 PCS 数量是系统此刻的结存。这一页可以预留、登记出库和做库存调整，按权限显示。这里不列流水（流水各有自己的可见范围）。 登记出库… ",
+   "seconds": 5
+  },
+  {
+   "part": "stock",
+   "title": "goods in our own warehouse, and work given to a factory",
+   "name": "a part is held for the order that still lacks some; another for ourselves, and issued from its hold",
+   "who": "merchandiser, purchaser",
+   "result": "passed",
+   "saw": "采购与生产 库存 预留 rsv.209d9a43d772 预留 rsv.209d9a43d772 留着 留给 SC-2026-000003 · 行 L1 还留着 100 PCS 原来留的 100 PCS 放回… 留的是哪里的货 SKU 帆布购物袋 本白 库位 · 批次 wh.ningbo.a · batch.tote.",
+   "seconds": 3.6
+  },
+  {
+   "part": "stock",
+   "title": "goods in our own warehouse, and work given to a factory",
+   "name": "the bags are to be printed: a plan with our own material, and an order for it",
+   "who": "merchandiser, purchaser",
+   "result": "passed",
+   "saw": "SUB-2026-000001: 150 bags printed for USD 45.00",
+   "seconds": 2.7
+  },
+  {
+   "part": "stock",
+   "title": "goods in our own warehouse, and work given to a factory",
+   "name": "our material goes to the factory, is used up there, and the factory's word is written down",
+   "who": "purchaser, merchandiser",
+   "result": "passed",
+   "saw": "采购与生产 委外加工 SUB-2026-000001 委外加工单 SUB-2026-000001 · 合成云栖制衣厂 已完成 委外单号 SUB-2026-000001 工厂 合成云栖制衣厂 SKU 帆布购物袋 本白 · 规格修订 1 数量 150 PCS 加工费 USD 45.00 这一页登记工厂报的进度和交给工厂的料，按权限显示。委外单下达后不能改；要重下，登记取消，再从计划里下一张。 计划、工",
+   "seconds": 4.3
+  },
+  {
+   "part": "bank",
+   "title": "dollars sold forward, the bank's statement, and the vouchers for the ledger",
+   "name": "dollars are sold forward for an order; a part of a receipt is delivered at the contract's rate, and another person settles the rest with the bank",
+   "who": "treasury, treasury.2",
+   "result": "passed",
+   "saw": "closed_out: 3000.00 of 5000.00 delivered at 7.05, the rest closed out",
+   "seconds": 6.8
+  },
+  {
+   "part": "bank",
+   "title": "dollars sold forward, the bank's statement, and the vouchers for the ledger",
+   "name": "the bank's statement of the month is read in, each line held against what we have: a fee is no record of ours, one receipt nobody had written down",
+   "who": "treasury",
+   "result": "passed",
+   "saw": "7 lines: 5 matched, a fee set aside, a receipt of USD 250.00 recorded from its line; nothing is open",
+   "seconds": 7.7
+  },
+  {
+   "part": "bank",
+   "title": "dollars sold forward, the bank's statement, and the vouchers for the ledger",
+   "name": "the month as the page adds it up: what the bank moved, what we wrote down, and nothing between them",
+   "who": "treasury",
+   "result": "passed",
+   "saw": "按月核对 一个账户一个月里，银行说进出了多少，我们登记了多少，差在哪几笔。 导出 Excel 账户 请选择 Synthetic Bank，尾号 4444，CNY Synthetic Bank，尾号 2222，USD 月份 上个月 下个月 这个月的对账单 币种和方向 银行说的 对上了 不用登记 未处理 我们登记的 还没对上 USD 入账 17,755.00 5 行 17,755.00 0.00 0.00 17,755.00 5 笔 0.00 USD 出账 3,015.00 2 行 3,000.00 15.00 0.00 3,000.00 1 笔 0.00 这个月都对上了。",
+   "seconds": 0.6
+  },
+  {
+   "part": "bank",
+   "title": "dollars sold forward, the bank's statement, and the vouchers for the ledger",
+   "name": "the vouchers of what was recorded are released by a credit manager and get the ledger's numbers; the page prepares none for a day that is not over, so the batch is prepared through the API",
+   "who": "treasury, credit.manager",
+   "result": "passed",
+   "saw": "18 vouchers, USD 72,231.50 on each side, released and numbered 记-0101 and on",
+   "seconds": 4.1
+  },
+  {
+   "part": "movein",
+   "title": "a company moves in: its records from spreadsheets, and the order its old system had not finished",
+   "name": "customers, suppliers, their people and goods are read from spreadsheets by one person and confirmed by another; a row that says nonsense stays out",
+   "who": "sales, purchaser, administrator",
+   "result": "passed",
+   "saw": "customer.c900, supplier.s900, Ines Fairweather and FM10.navy; the row of a \"朋友\" was not sent",
+   "seconds": 6.3
+  },
+  {
+   "part": "movein",
+   "title": "a company moves in: its records from spreadsheets, and the order its old system had not finished",
+   "name": "an order signed in the old system and half shipped is read in: what is left, and what that is worth",
+   "who": "sales",
+   "result": "passed",
+   "saw": "open.o.c900:syn-old-0187: 1000 signed, 400 shipped before, USD 1,260.00 left; a draft until somebody else has looked",
+   "seconds": 1.4
+  },
+  {
+   "part": "movein",
+   "title": "a company moves in: its records from spreadsheets, and the order its old system had not finished",
+   "name": "it is cleared, its credit is taken up, and a reviewer who holds it against the old contract puts it in force (the customer's credit limit is written through the API)",
+   "who": "compliance, sales, order.reviewer",
+   "result": "passed",
+   "saw": "SC-2026-000005, SYN-OLD-0187 in the old system, is in force",
+   "seconds": 6.9
+  },
+  {
+   "part": "movein",
+   "title": "a company moves in: its records from spreadsheets, and the order its old system had not finished",
+   "name": "the deposit the customer had paid before the move is read in as money still to be used",
+   "who": "treasury",
+   "result": "passed",
+   "saw": "结算与信用 对账结算 期初余额 open.cp.customer.c900:SYN-RCV-77 客户预付款 · Fernley Moor Goods (synthetic) open.cp.customer.c900:SYN-RCV-77 期初余额不是单据，不编号 已登记 客户／供应商 Fernley Moor Go",
+   "seconds": 1.7
+  },
+  {
+   "part": "sheets",
+   "title": "a company moves in: item codes, opening stock and tax used up, from its spreadsheets",
+   "name": "what a customer and a supplier call our goods is saved by one person and published by another; a code for goods we do not have stays out",
+   "who": "sales, administrator",
+   "result": "passed",
+   "saw": "FERN-0071 and BL-88/navy are FM10.navy; FERN-0072 was not sent",
+   "seconds": 2.4
+  },
+  {
+   "part": "sheets",
+   "title": "a company moves in: item codes, opening stock and tax used up, from its spreadsheets",
+   "name": "what lies in the warehouse is taken in with its cost; a row without a quantity stays out, the same file read again adds nothing, and what differs from what is there is shown, not added",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "库位 批次 保管方式 在库 已预留 可用 责任人 最后变动 针织围巾 藏青 FM10.navy wh.ningbo.b OPEN-2026 自有仓库 640 PCS 0 PCS 640 PCS 顾青禾 16:53 最近变动的在前，只包含你的数据范围内的结存。",
+   "seconds": 2.7
+  },
+  {
+   "part": "sheets",
+   "title": "a company moves in: item codes, opening stock and tax used up, from its spreadsheets",
+   "name": "what of an old invoice was used up before the move is read in: only the rest can still prove goods (the invoice itself is written through the API)",
+   "who": "tax, purchaser",
+   "result": "passed",
+   "saw": "26332000000000000117: 250 of 1000 used before the move, 750 left",
+   "seconds": 1.3
+  },
+  {
+   "part": "companies",
+   "title": "two companies of one group: agreement, internal order, settlement and what the group earned",
+   "name": "written by the operator and through the API: the second company, its people, what it trades with, and the channel between the two",
+   "who": "administrator, hk.administrator@company.B",
+   "result": "passed",
+   "saw": "19 people of company.B, its configurations, a customer and the first company as its supplier",
+   "seconds": 2.4
+  },
+  {
+   "part": "companies",
+   "title": "two companies of one group: agreement, internal order, settlement and what the group earned",
+   "name": "each company registers the other; what the first one said before the other listened arrives later",
+   "who": "administrator, hk.administrator@company.B",
+   "result": "passed",
+   "saw": "采购与生产 集团内交易 公司与消息 icm-01a2ac67-c97b-7876-a97e-f19b1ff8a61e 消息：登记往来 icm-01a2ac67-c97b-7876-a97e-f19b1ff8a61e 已送到 审计 方向 我方发出 对方公司 Synthetic Trading (Hong Kong) Limited company.B 关于 company.B 这个方向的第几条 1 ",
+   "seconds": 6.7
+  },
+  {
+   "part": "companies",
+   "title": "two companies of one group: agreement, internal order, settlement and what the group earned",
+   "name": "the price between them is 12 % below what the customer pays: proposed by one, signed by one person in each company",
+   "who": "costing, margin.approver, hk.signs@company.B",
+   "result": "passed",
+   "saw": "SYN-ICA-2026-1, version 1: 2 signatures on d8a21f454d20…",
+   "seconds": 5.5
+  },
+  {
+   "part": "companies",
+   "title": "two companies of one group: agreement, internal order, settlement and what the group earned",
+   "name": "written through the API: the customer's order in the second company, from the inquiry to its being in force",
+   "who": "hk.sales@company.B",
+   "result": "passed",
+   "saw": "order.pine",
+   "seconds": 1.2
+  },
+  {
+   "part": "companies",
+   "title": "two companies of one group: agreement, internal order, settlement and what the group earned",
+   "name": "the second company asks its sister for the goods of its customer's order, at the price the agreement makes, and a reviewer of the first one accepts",
+   "who": "hk.buys@company.B, order.reviewer",
+   "result": "passed",
+   "saw": "采购与生产 集团内交易 内部订单 ior-01a2ac67-f703-736d-b3b6-b659a4358f73 内部订单 ior-01a2ac67-f703-736d-b3b6-b659a4358f73 卖方已接受 对方公司 合成服装出口公司（集团内） company.A 我方是 买方 合计 USD 2,110.00 按协议 SYN-ICA-2026-1（第 1 版） 我方的外销订单 HK-S",
+   "seconds": 2.6
+  },
+  {
+   "part": "companies",
+   "title": "two companies of one group: agreement, internal order, settlement and what the group earned",
+   "name": "written through the API: the first company's order for its sister, and the sister's purchase order",
+   "who": "sales, hk.buys@company.B",
+   "result": "passed",
+   "saw": "order.sister, po.pine",
+   "seconds": 1.6
+  },
+  {
+   "part": "companies",
+   "title": "two companies of one group: agreement, internal order, settlement and what the group earned",
+   "name": "each holds its own document against it: the first company its sales order, the second its purchase order",
+   "who": "merchandiser, hk.buys@company.B",
+   "result": "passed",
+   "saw": "order.sister and po.pine, line by line to the cent",
+   "seconds": 2.5
+  },
+  {
+   "part": "companies",
+   "title": "two companies of one group: agreement, internal order, settlement and what the group earned",
+   "name": "written through the API: the goods from the factory to the customer, in the books of both companies but for the sister's bill",
+   "who": "merchandiser, hk.merchandises@company.B",
+   "result": "passed",
+   "saw": "dn.pine",
+   "seconds": 1
+  },
+  {
+   "part": "companies",
+   "title": "two companies of one group: agreement, internal order, settlement and what the group earned",
+   "name": "one company states what it is owed, the other nothing yet: the difference is named, borne by a manager of each, and gone once the bill is in (the bill is written through the API)",
+   "who": "treasury, hk.treasury@company.B, credit.manager, hk.manager@company.B",
+   "result": "passed",
+   "saw": "采购与生产 集团内交易 结算 ior-01a2ac67-f703-736d-b3b6-b659a4358f73 内部订单的结算 ior-01a2ac67-f703-736d-b3b6-b659a4358f73 两边一致 对方公司 Synthetic Trading (Hong Kong) Limited company.B 我方是 卖方 内部订单 ior-01a2ac67-f703-736d-b3b6-b659a4358f73 不一致 0 处 系统核对的时间 2026/12/",
+   "seconds": 7.3
+  },
+  {
+   "part": "companies",
+   "title": "two companies of one group: agreement, internal order, settlement and what the group earned",
+   "name": "what the group earned on it: the customer's price less what the factory got, whatever passed between the two",
+   "who": "margin.approver, hk.signs@company.B",
+   "result": "passed",
+   "saw": "USD 2,400.00 from the customer, USD 1,300.00 to the factory: the group earned USD 1,100.00",
+   "seconds": 0.7
+  },
+  {
+   "part": "companies",
+   "title": "two companies of one group: agreement, internal order, settlement and what the group earned",
+   "name": "the first company gives notice, not sooner than the thirty days both signed: the other one is told, and the agreement goes on until then",
+   "who": "margin.approver, hk.signs@company.B",
+   "result": "passed",
+   "saw": "已经通知终止 协议到 2027-02-03（含当天） 为止，由 对方 margin.approver · 2026/12/25 16:54:00 通知。理由：合成：集团改由另一家公司接单 通知终止… 条款（第 1 版） 我方买的内部订单 条款 第 1 ",
+   "seconds": 2
+  },
+  {
+   "part": "mail",
+   "title": "the company's mail, against a mailbox on this machine",
+   "name": "a customer's question is filed under its customer and the order it names, by itself; an advertisement waits for somebody, who sets it aside",
+   "who": "sales",
+   "result": "passed",
+   "saw": "我的工作 邮件 SC-2026-000003: when is it on board? SC-2026-000003: when is it on board? · Cedarholm Stores (synthetic) mail-01a2ac68-3e01-796e-bd69-4137b2f75b2c 已归档 发件人 Freja Lund <freja.lund@cedarholm.exam",
+   "seconds": 2.5
+  },
+  {
+   "part": "mail",
+   "title": "the company's mail, against a mailbox on this machine",
+   "name": "the answer is written, read again and let go; the mail server took it",
+   "who": "sales",
+   "result": "passed",
+   "saw": "我的工作 邮件 去信 Re: SC-2026-000003: when is it on board? Re: SC-2026-000003: when is it on board? mail.f5e0f221fa35 已发出 关于 订单 SC-2026-000003 从哪个邮箱 export@synthetic-a",
+   "seconds": 3.3
+  },
+  {
+   "part": "mail",
+   "title": "the company's mail, against a mailbox on this machine",
+   "name": "the mail server breaks off before it answers: nobody sends the mail a second time, the page says how to find out, and what a person found is written down",
+   "who": "sales",
+   "result": "passed",
+   "saw": "我的工作 邮件 去信 Sales contract, second copy Sales contract, second copy mail.948b251135ba 已发出 关于 订单 SC-2026-000001 从哪个邮箱 export@synthetic-apparel.example 谁写的 沈小满sale",
+   "seconds": 6
+  },
+  {
+   "part": "mail",
+   "title": "the company's mail, against a mailbox on this machine",
+   "name": "a contract sent to an address that does not exist comes back, and the mail says so",
+   "who": "sales",
+   "result": "passed",
+   "saw": "我的工作 邮件 去信 Sales contract Sales contract mail.00146f4d8589 已发出 有退信 关于 订单 SC-2026-000001 从哪个邮箱 export@synthetic-apparel.example 谁写的 沈小满sales · 2026/12/25 16:54:1",
+   "seconds": 4
+  },
+  {
+   "part": "styles",
+   "title": "two styles in one inquiry, sewn from our own cloth",
+   "name": "a second style, a customer, the price of the cloth and a cost BOM for each style: written through the API",
+   "who": "purchaser, merchandiser",
+   "result": "passed",
+   "saw": "ST02 with one cell, its sample and its declaration profile, 棉针织布 180 g/m², Lindhamn Trading (synthetic) with a credit limit of USD 5,000.00; cloth at 2.00 USD a metre; bom.st01.cmt and bom.st02.cmt verified",
+   "seconds": 0.5
+  },
+  {
+   "part": "styles",
+   "title": "two styles in one inquiry, sewn from our own cloth",
+   "name": "with one cost BOM the costing is refused and the page says for which line; with one for each style it is worked out, style by style, and frozen",
+   "who": "costing, costing.2",
+   "result": "passed",
+   "saw": "cloth USD 220.00 and USD 260.00, USD 100.00 for a small dye lot of the trousers alone; the order is in force",
+   "seconds": 6.7
+  },
+  {
+   "part": "styles",
+   "title": "two styles in one inquiry, sewn from our own cloth",
+   "name": "the order result counts the cloth nobody has billed yet and says that it does not close without the bill",
+   "who": "treasury",
+   "result": "passed",
+   "saw": "公司供料，预计 USD 580.00 （来料加工：核价时按成本 BOM 算的面辅料、起订量加收",
+   "seconds": 1.1
+  },
+  {
+   "part": "styles",
+   "title": "two styles in one inquiry, sewn from our own cloth",
+   "name": "the mill's bill is entered as cloth we supply and confirmed: it takes the place of what was expected and is not counted twice",
+   "who": "credit.officer, treasury",
+   "result": "passed",
+   "saw": "已登记的供料费用 USD 600.00 其中已确认 USD 600.00 还算在“执行中”的预计数 USD 0.00",
+   "seconds": 4.4
+  },
+  {
+   "part": "held",
+   "title": "a quotation held by an AI's task, reviewed and put in force by people",
+   "name": "a drafted quotation is given to a task of an AI: from then on the usual way refuses what is done to it",
+   "who": "sales",
+   "result": "passed",
+   "saw": "held by the task; frozen by the usual way: OBJECT_CONTROL_CONFLICT",
+   "seconds": 2.5
+  },
+  {
+   "part": "held",
+   "title": "a quotation held by an AI's task, reviewed and put in force by people",
+   "name": "on its page a person sends it to the review with one click: frozen and submitted, two steps of the task",
+   "who": "sales",
+   "result": "passed",
+   "saw": "已完成 固定报价的内容，提交审核。",
+   "seconds": 0.9
+  },
+  {
+   "part": "held",
+   "title": "a quotation held by an AI's task, reviewed and put in force by people",
+   "name": "a role that decides on quotations but may not work in tasks, the margin approver: the page says so and offers nothing the server would refuse",
+   "who": "margin.approver",
+   "result": "passed",
+   "saw": "一个任务正管着这份报价，而你的岗位不能在任务里办事，所以这里没有给你审核和修改的按钮。等任务结束、负责人释放了报价，你就能办；急的话，",
+   "seconds": 1.4
+  },
+  {
+   "part": "held",
+   "title": "a quotation held by an AI's task, reviewed and put in force by people",
+   "name": "the quote reviewer, with no other role, approves it, and it is put in force",
+   "who": "quote.reviewer, sales",
+   "result": "passed",
+   "saw": "in force as QT-2026-000008",
+   "seconds": 2.2
+  },
+  {
+   "part": "held",
+   "title": "a quotation held by an AI's task, reviewed and put in force by people",
+   "name": "the task lists each of them as its own step, by the person who did it",
+   "who": "sales",
+   "result": "passed",
+   "saw": "quote.freeze, quote.submit_review, quote.review.decide, quote.activate",
+   "seconds": 0
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "PTY: “停用” is for administrator, not for sales",
+   "who": "sales",
+   "result": "passed",
+   "saw": "offered to administrator; the page of sales has no such button",
+   "seconds": 2.1
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "CAT: “停用” is for administrator, not for sales",
+   "who": "sales",
+   "result": "passed",
+   "saw": "offered to administrator; the page of sales has no such button",
+   "seconds": 0.7
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "INQ: “关闭或取消” is for sales, not for inspector",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "offered to sales; the page of inspector has no such button",
+   "seconds": 1.3
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "SUP: “撤回” is for purchaser, not for inspector",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "offered to purchaser; the page of inspector has no such button",
+   "seconds": 1.3
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "CST: “撤回这个修订” is for costing, not for inspector",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "offered to costing; the page of inspector has no such button",
+   "seconds": 1.3
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "TRD quotation: “撤销这次批准” is for quote.reviewer, not for inspector",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "offered to quote.reviewer; the page of inspector has no such button",
+   "seconds": 1.4
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "TRD order: “取消订单” is for sales, not for inspector",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "offered to sales; the page of inspector has no such button",
+   "seconds": 0.9
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "EVD: “筛查” is for compliance, not for sales",
+   "who": "sales",
+   "result": "passed",
+   "saw": "offered to compliance; the page of sales has no such button",
+   "seconds": 1.3
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "PUR: “取消这张采购订单” is for purchaser, not for sales",
+   "who": "sales",
+   "result": "passed",
+   "saw": "offered to purchaser; the page of sales has no such button",
+   "seconds": 0.9
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "FUL: “更正订舱” is for merchandiser, not for treasury",
+   "who": "treasury",
+   "result": "passed",
+   "saw": "offered to merchandiser; the page of treasury has no such button",
+   "seconds": 2
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "STL: “登记结汇” is for treasury, not for sales",
+   "who": "sales",
+   "result": "passed",
+   "saw": "offered to treasury; the page of sales has no such button",
+   "seconds": 0.8
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "CNX: “登记海关的结果” is for documents, not for sales",
+   "who": "sales",
+   "result": "passed",
+   "saw": "offered to documents; the page of sales has no such button",
+   "seconds": 1.3
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "TSK: “新建任务” is for sales, not for inspector",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "offered to sales; the page of inspector has no such button",
+   "seconds": 0.8
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "CRM: “建立商机” is for sales, not for inspector",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "offered to sales; the page of inspector has no such button",
+   "seconds": 0.7
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "CLM: “开立索赔” is for merchandiser, not for treasury",
+   "who": "treasury",
+   "result": "passed",
+   "saw": "offered to merchandiser; the page of treasury has no such button",
+   "seconds": 0.8
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "STK: “登记入库” is for purchaser, not for sales",
+   "who": "sales",
+   "result": "passed",
+   "saw": "offered to purchaser; the page of sales has no such button",
+   "seconds": 0.8
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "STK count: “库存调整” is for administrator, not for purchaser",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "offered to administrator; the page of purchaser has no such button",
+   "seconds": 0.8
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "MFG: “编制协作计划” is for merchandiser, not for treasury",
+   "who": "treasury",
+   "result": "passed",
+   "saw": "offered to merchandiser; the page of treasury has no such button",
+   "seconds": 0.8
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "ICO agreement: “提出协议” is for costing, not for sales",
+   "who": "sales",
+   "result": "passed",
+   "saw": "offered to costing; the page of sales has no such button",
+   "seconds": 0.8
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "ICO settlement: “报出我方的结算” is for treasury, not for margin.approver",
+   "who": "margin.approver",
+   "result": "passed",
+   "saw": "offered to treasury; the page of margin.approver has no such button",
+   "seconds": 1.3
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "STL bank statement: “导入对账单” is for treasury, not for credit.manager",
+   "who": "credit.manager",
+   "result": "passed",
+   "saw": "offered to treasury; the page of credit.manager has no such button",
+   "seconds": 1.2
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "STL ledger: “编制一批凭证” is for treasury, not for credit.manager",
+   "who": "credit.manager",
+   "result": "passed",
+   "saw": "offered to treasury; the page of credit.manager has no such button",
+   "seconds": 0.7
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "STL forward: “登记远期结汇合约” is for treasury, not for credit.manager",
+   "who": "credit.manager",
+   "result": "passed",
+   "saw": "offered to treasury; the page of credit.manager has no such button",
+   "seconds": 0.7
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "STL insurance: “登记买方限额” is for credit.officer, not for treasury",
+   "who": "treasury",
+   "result": "passed",
+   "saw": "offered to credit.officer; the page of treasury has no such button",
+   "seconds": 1.3
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "CNX certificate: “更正证书” is for documents, not for tax",
+   "who": "tax",
+   "result": "passed",
+   "saw": "offered to documents; the page of tax has no such button",
+   "seconds": 1.3
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "EVD mail: “给发件人写信” is for sales, not for purchaser",
+   "who": "purchaser",
+   "result": "passed",
+   "saw": "offered to sales; the page of purchaser has no such button",
+   "seconds": 0.8
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "POL: “退役这份规则” is for administrator, not for sales",
+   "who": "sales",
+   "result": "passed",
+   "saw": "offered to administrator; the page of sales has no such button",
+   "seconds": 0.7
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "a permission taken away while the form is open stops the command; what was typed stays, and goes through when it is given back",
+   "who": "sales",
+   "result": "passed",
+   "saw": "refused with its reference number, the words still in the box, and stored once the permission was back",
+   "seconds": 1.2
+  },
+  {
+   "part": "permission",
+   "title": "who may do what",
+   "name": "an account that is ended reads nothing more with the token it still has",
+   "who": "sales.2",
+   "result": "passed",
+   "saw": "客户回复 报价单号 客户 客户询价 读取于 16:55:08 系统拒绝：当前账号没有此权限 当前账号没有这项权限。 / 代码与关联编号 代码 PERMISSION_",
+   "seconds": 1.4
+  },
+  {
+   "part": "others",
+   "title": "one object of each kind of work no journey is about, for the pages part",
+   "name": "a lead and what may come of it: written through the API",
+   "who": "sales",
+   "result": "passed",
+   "saw": "written",
+   "seconds": 0
+  },
+  {
+   "part": "others",
+   "title": "one object of each kind of work no journey is about, for the pages part",
+   "name": "the customer's own number of a product: written through the API",
+   "who": "sales",
+   "result": "passed",
+   "saw": "written",
+   "seconds": 0
+  },
+  {
+   "part": "others",
+   "title": "one object of each kind of work no journey is about, for the pages part",
+   "name": "cartons that were measured: written through the API",
+   "who": "costing",
+   "result": "passed",
+   "saw": "written",
+   "seconds": 0
+  },
+  {
+   "part": "others",
+   "title": "one object of each kind of work no journey is about, for the pages part",
+   "name": "a licence to export: written through the API",
+   "who": "documents",
+   "result": "passed",
+   "saw": "written",
+   "seconds": 0
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "the list of customers stays while the bar of tabs scrolls, and goes when its box is moved",
+   "who": "sales",
+   "result": "passed",
+   "saw": "stayed; gone once the box stood elsewhere",
+   "seconds": 1.3
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "工作台 /workbench",
+   "who": "",
+   "result": "passed",
+   "saw": "462 texts legible in two themes, 37 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.4
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "生意 /deals",
+   "who": "",
+   "result": "passed",
+   "saw": "260 texts legible in two themes, 15 stops for the keyboard, as wide as the window at 1600 and 390 px; its 3 tabs too",
+   "seconds": 0.9
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "任务 /tasks",
+   "who": "",
+   "result": "passed",
+   "saw": "250 texts legible in two themes, 20 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "待我审批 /approvals",
+   "who": "",
+   "result": "passed",
+   "saw": "138 texts legible in two themes, 3 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.5
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "邮件 /mail",
+   "who": "",
+   "result": "passed",
+   "saw": "230 texts legible in two themes, 21 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "线索与商机 /leads",
+   "who": "",
+   "result": "passed",
+   "saw": "210 texts legible in two themes, 18 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "客户询价 /rfqs",
+   "who": "",
+   "result": "passed",
+   "saw": "314 texts legible in two themes, 30 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "报价 /quotes",
+   "who": "",
+   "result": "passed",
+   "saw": "404 texts legible in two themes, 42 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.5
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "客户回复 /customer-responses",
+   "who": "",
+   "result": "passed",
+   "saw": "294 texts legible in two themes, 26 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "销售订单 /orders",
+   "who": "",
+   "result": "passed",
+   "saw": "396 texts legible in two themes, 38 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.5
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "售后索赔 /claims",
+   "who": "",
+   "result": "passed",
+   "saw": "212 texts legible in two themes, 17 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "供应比价 /supplier-rfqs",
+   "who": "",
+   "result": "passed",
+   "saw": "330 texts legible in two themes, 39 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.4
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "条款与物流报盘 /supply-terms",
+   "who": "",
+   "result": "passed",
+   "saw": "202 texts legible in two themes, 15 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "核价 /costing",
+   "who": "",
+   "result": "passed",
+   "saw": "326 texts legible in two themes, 27 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.4
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "成本 BOM /cost-boms",
+   "who": "",
+   "result": "passed",
+   "saw": "248 texts legible in two themes, 19 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "采购 /purchasing",
+   "who": "",
+   "result": "passed",
+   "saw": "336 texts legible in two themes, 38 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.4
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "供需分配 /allocations",
+   "who": "",
+   "result": "passed",
+   "saw": "202 texts legible in two themes, 13 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "供应商交货 /supplier-deliveries",
+   "who": "",
+   "result": "passed",
+   "saw": "326 texts legible in two themes, 35 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "委外加工 /subcontracting",
+   "who": "",
+   "result": "passed",
+   "saw": "214 texts legible in two themes, 21 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "库存 /stock",
+   "who": "",
+   "result": "passed",
+   "saw": "244 texts legible in two themes, 17 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "集团内交易 /intercompany",
+   "who": "",
+   "result": "passed",
+   "saw": "232 texts legible in two themes, 23 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "检验与放行 /inspections",
+   "who": "",
+   "result": "passed",
+   "saw": "546 texts legible in two themes, 78 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.6
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "出运 /shipments",
+   "who": "",
+   "result": "passed",
+   "saw": "412 texts legible in two themes, 37 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.4
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "五重放行台 /release-desk",
+   "who": "",
+   "result": "passed",
+   "saw": "134 texts legible in two themes, 4 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "出运单证 /shipment-documents",
+   "who": "",
+   "result": "passed",
+   "saw": "296 texts legible in two themes, 30 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.4
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "贸易合规 /compliance",
+   "who": "",
+   "result": "passed",
+   "saw": "472 texts legible in two themes, 52 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.7
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "出口许可 /export-licenses",
+   "who": "",
+   "result": "passed",
+   "saw": "240 texts legible in two themes, 16 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "报关 /declarations",
+   "who": "",
+   "result": "passed",
+   "saw": "212 texts legible in two themes, 15 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "退税与进项发票 /tax-refunds",
+   "who": "",
+   "result": "passed",
+   "saw": "364 texts legible in two themes, 30 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "收款与核销 /funds",
+   "who": "",
+   "result": "passed",
+   "saw": "430 texts legible in two themes, 32 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.4
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "银行对账单 /bank-statements",
+   "who": "",
+   "result": "passed",
+   "saw": "222 texts legible in two themes, 18 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "客户信用 /credit",
+   "who": "",
+   "result": "passed",
+   "saw": "282 texts legible in two themes, 15 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "信用保险 /credit-insurance",
+   "who": "",
+   "result": "passed",
+   "saw": "200 texts legible in two themes, 16 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "信用证与托收 /letters-of-credit",
+   "who": "",
+   "result": "passed",
+   "saw": "224 texts legible in two themes, 22 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "费用与应付 /charges",
+   "who": "",
+   "result": "passed",
+   "saw": "298 texts legible in two themes, 26 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "对账结算 /settlements",
+   "who": "",
+   "result": "passed",
+   "saw": "392 texts legible in two themes, 38 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.4
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "总账凭证 /ledger-exports",
+   "who": "",
+   "result": "passed",
+   "saw": "208 texts legible in two themes, 13 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "订单损益 /order-results",
+   "who": "",
+   "result": "passed",
+   "saw": "280 texts legible in two themes, 18 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "毛利与账龄 /margin-aging",
+   "who": "",
+   "result": "passed",
+   "saw": "150 texts legible in two themes, 9 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "往来方 /parties",
+   "who": "",
+   "result": "passed",
+   "saw": "326 texts legible in two themes, 22 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "货品 /skus",
+   "who": "",
+   "result": "passed",
+   "saw": "308 texts legible in two themes, 19 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "款式与样衣 /styles",
+   "who": "",
+   "result": "passed",
+   "saw": "212 texts legible in two themes, 13 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "来源与文件 /sources",
+   "who": "",
+   "result": "passed",
+   "saw": "876 texts legible in two themes, 64 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "单据编号 /numbering",
+   "who": "",
+   "result": "passed",
+   "saw": "810 texts legible in two themes, 35 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "基础配置 /configs",
+   "who": "",
+   "result": "passed",
+   "saw": "318 texts legible in two themes, 29 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "插件与模块 /plugins",
+   "who": "",
+   "result": "passed",
+   "saw": "224 texts legible in two themes, 6 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "建账导入 /move-in",
+   "who": "",
+   "result": "passed",
+   "saw": "172 texts legible in two themes, 7 stops for the keyboard, as wide as the window at 1600 and 390 px; its 8 tabs too",
+   "seconds": 2.2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "账号与授权 /access",
+   "who": "",
+   "result": "passed",
+   "saw": "782 texts legible in two themes, 89 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 2
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "审计 /audit",
+   "who": "",
+   "result": "passed",
+   "saw": "1678 texts legible in two themes, 200 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 3.9
+  },
+  {
+   "part": "pages",
+   "title": "every page of the menu",
+   "name": "按编号查看 /lookup",
+   "who": "",
+   "result": "passed",
+   "saw": "142 texts legible in two themes, 3 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/rfqs/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "342 texts legible in two themes, 26 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.4
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/rfqs/:id/sourcing",
+   "who": "",
+   "result": "passed",
+   "saw": "516 texts legible in two themes, 42 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.8
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/rfqs/:id/offers/:offer",
+   "who": "",
+   "result": "passed",
+   "saw": "278 texts legible in two themes, 66 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/supplier-offers/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "356 texts legible in two themes, 39 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/supply-terms/purchase/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "304 texts legible in two themes, 25 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/supply-terms/purchase/:id/edit",
+   "who": "",
+   "result": "passed",
+   "saw": "214 texts legible in two themes, 34 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.9
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/supply-terms/logistics/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "230 texts legible in two themes, 15 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/costing/measurements/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "194 texts legible in two themes, 10 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/deals/rfqs/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "200 texts legible in two themes, 14 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/deals/quotes/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "280 texts legible in two themes, 22 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/deals/orders/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "296 texts legible in two themes, 28 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.8
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/quotes/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "716 texts legible in two themes, 45 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.8
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/quotes/:id/edit",
+   "who": "",
+   "result": "passed",
+   "saw": "170 texts legible in two themes, 14 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/customer-responses/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "238 texts legible in two themes, 16 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/orders/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "552 texts legible in two themes, 37 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.8
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/orders/:id/clearance",
+   "who": "",
+   "result": "passed",
+   "saw": "350 texts legible in two themes, 32 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/orders/:id/print/:revision/:kind",
+   "who": "",
+   "result": "passed",
+   "saw": "340 texts legible in two themes, 9 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/purchasing/commitments/:id/print/:revision/:language",
+   "who": "",
+   "result": "passed",
+   "saw": "314 texts legible in two themes, 8 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/quotes/:id/print/:revision",
+   "who": "",
+   "result": "passed",
+   "saw": "294 texts legible in two themes, 8 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/shipment-documents/:id/print/:kind/:version",
+   "who": "",
+   "result": "passed",
+   "saw": "576 texts legible in two themes, 14 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/parties/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "416 texts legible in two themes, 28 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/skus/code-mappings/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "178 texts legible in two themes, 10 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/skus/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "180 texts legible in two themes, 9 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/skus/declaration-profiles/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "226 texts legible in two themes, 9 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/tasks/delegations/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "250 texts legible in two themes, 10 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/tasks/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "244 texts legible in two themes, 10 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/mail/messages/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "230 texts legible in two themes, 10 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/mail/outgoing/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "206 texts legible in two themes, 9 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/leads/opportunities/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "190 texts legible in two themes, 12 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/leads/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "174 texts legible in two themes, 10 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/access/accounts/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "638 texts legible in two themes, 7 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/access/roles/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "678 texts legible in two themes, 15 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/numbering/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "304 texts legible in two themes, 12 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/configs/:kind",
+   "who": "",
+   "result": "passed",
+   "saw": "176 texts legible in two themes, 7 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/configs/:kind/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "280 texts legible in two themes, 12 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/sources/files/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "176 texts legible in two themes, 11 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/sources/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "174 texts legible in two themes, 7 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/subcontracting/plans/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "202 texts legible in two themes, 12 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/subcontracting/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "318 texts legible in two themes, 20 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/stock/movements/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "228 texts legible in two themes, 12 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/stock/balances/:sku/:location/:batch/:custody",
+   "who": "",
+   "result": "passed",
+   "saw": "196 texts legible in two themes, 11 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/stock/reservations/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "166 texts legible in two themes, 9 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/claims/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "286 texts legible in two themes, 15 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/purchasing/commitments/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "570 texts legible in two themes, 37 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.9
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/purchasing/changes/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "256 texts legible in two themes, 13 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/purchasing/drafts/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "464 texts legible in two themes, 23 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/purchasing/orders/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "304 texts legible in two themes, 25 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/allocations/reviews/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "292 texts legible in two themes, 18 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/supplier-deliveries/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "298 texts legible in two themes, 22 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/inspections/subjects/:kind/:id/:line",
+   "who": "",
+   "result": "passed",
+   "saw": "290 texts legible in two themes, 17 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/inspections/releases/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "278 texts legible in two themes, 15 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/inspections/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "334 texts legible in two themes, 18 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/shipment-documents/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "332 texts legible in two themes, 28 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/shipments/releases/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "890 texts legible in two themes, 38 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.9
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/shipments/orders/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "262 texts legible in two themes, 12 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.9
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/shipments/reviews/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "298 texts legible in two themes, 14 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/shipments/lots/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "402 texts legible in two themes, 20 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/shipments/consolidations/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "294 texts legible in two themes, 16 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/shipments/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "916 texts legible in two themes, 61 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/settlements/statements/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "430 texts legible in two themes, 22 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.8
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/settlements/receivables/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "328 texts legible in two themes, 20 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/settlements/credit-notes/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "290 texts legible in two themes, 18 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/settlements/opening/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "236 texts legible in two themes, 10 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/settlements/orders/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "434 texts legible in two themes, 37 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.8
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/ledger-exports/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "1208 texts legible in two themes, 74 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.9
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/funds/applications/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "214 texts legible in two themes, 12 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/funds/order-accounts/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "442 texts legible in two themes, 20 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/funds/forwards/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "288 texts legible in two themes, 16 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/funds/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "348 texts legible in two themes, 23 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/bank-statements/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "326 texts legible in two themes, 24 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/charges/payables/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "282 texts legible in two themes, 14 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/charges/adjustments/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "256 texts legible in two themes, 17 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/charges/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "342 texts legible in two themes, 22 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.1
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/declarations/bundles/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "436 texts legible in two themes, 23 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/declarations/certificates/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "434 texts legible in two themes, 27 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/declarations/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "734 texts legible in two themes, 31 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/declarations/:id/print/:version",
+   "who": "",
+   "result": "passed",
+   "saw": "360 texts legible in two themes, 7 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.9
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/compliance/checks/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "410 texts legible in two themes, 18 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.9
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/compliance/regulations/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "322 texts legible in two themes, 34 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.8
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/compliance/programme-lists/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "342 texts legible in two themes, 43 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.9
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/compliance/parties/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "206 texts legible in two themes, 11 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/compliance/lists/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "212 texts legible in two themes, 10 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/compliance/programmes/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "220 texts legible in two themes, 11 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/export-licenses/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "282 texts legible in two themes, 11 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/tax-refunds/invoices/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "470 texts legible in two themes, 15 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/tax-refunds/cases/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "462 texts legible in two themes, 20 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/tax-refunds/openings/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "206 texts legible in two themes, 9 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/credit/customers/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "414 texts legible in two themes, 27 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.1
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/credit/requests/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "250 texts legible in two themes, 11 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/credit/reservations/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "222 texts legible in two themes, 13 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/credit/decisions/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "260 texts legible in two themes, 14 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/intercompany/orders/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "286 texts legible in two themes, 15 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/intercompany/agreements/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "278 texts legible in two themes, 11 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/intercompany/settlements/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "262 texts legible in two themes, 11 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/intercompany/margins/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "276 texts legible in two themes, 11 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.6
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/intercompany/companies/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "202 texts legible in two themes, 14 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/intercompany/messages/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "184 texts legible in two themes, 10 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/credit-insurance/policies/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "242 texts legible in two themes, 11 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/credit-insurance/limits/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "370 texts legible in two themes, 18 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/credit-insurance/declarations/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "256 texts legible in two themes, 14 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.8
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/letters-of-credit/presentations/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "358 texts legible in two themes, 15 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/letters-of-credit/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "456 texts legible in two themes, 19 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.8
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/order-results/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "436 texts legible in two themes, 15 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/costing/contexts/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "360 texts legible in two themes, 40 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.8
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/costing/scenarios/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "880 texts legible in two themes, 36 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.9
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/costing/snapshots/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "814 texts legible in two themes, 32 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 1.3
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/cost-boms/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "286 texts legible in two themes, 10 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.9
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/styles/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "300 texts legible in two themes, 20 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.8
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/sample-approvals/:id",
+   "who": "",
+   "result": "passed",
+   "saw": "198 texts legible in two themes, 10 stops for the keyboard, as wide as the window at 1600 and 390 px",
+   "seconds": 0.7
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "/tasks/requests/:id",
+   "who": "",
+   "result": "NOT EXECUTED",
+   "planned": true,
+   "saw": "an AI asks for these on its way, and that takes the model: no journey makes one"
+  },
+  {
+   "part": "objects",
+   "title": "every page of an object",
+   "name": "what is said not to be made is not",
+   "who": "",
+   "result": "passed",
+   "saw": "1 kind of object, NOT EXECUTED above",
+   "seconds": 0
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "a second h1",
+   "who": "sales",
+   "result": "passed",
+   "saw": "found: it has 2 h1: <h1> 报价审核与版本, <h1> Zweite",
+   "seconds": 1.7
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "a box without a label",
+   "who": "sales",
+   "result": "passed",
+   "saw": "found: a box without a label: <input> nur ein Platzhalter",
+   "seconds": 0.9
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "a button without a word",
+   "who": "sales",
+   "result": "passed",
+   "saw": "found: a button that says nothing: <button type=\"button\" style=\"width:20px;height:20px\"></button>",
+   "seconds": 0.8
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "a table wider than the window at 390 px",
+   "who": "sales",
+   "result": "passed",
+   "saw": "found: 390 px: the document is 700 px wide in a window of 390",
+   "seconds": 0.9
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "a text too faint to read",
+   "who": "sales",
+   "result": "passed",
+   "saw": "found: dark: 3.45 to 1, #5b6b90 on #0c1427: <p> zu blass",
+   "seconds": 0.9
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "something only a mouse can press",
+   "who": "sales",
+   "result": "passed",
+   "saw": "found: only a mouse can press <div> nur mit der Maus",
+   "seconds": 0.9
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "a button the Tab key passes by",
+   "who": "sales",
+   "result": "passed",
+   "saw": "found: Tab does not come to <button> übersprungen",
+   "seconds": 0.9
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "a focus nobody can see",
+   "who": "sales",
+   "result": "passed",
+   "saw": "found: the focus cannot be seen on <button> unsichtbar",
+   "seconds": 0.8
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "an error in the console and a request the server refuses",
+   "who": "sales",
+   "result": "passed",
+   "saw": "found: what is wrong: \"sales: ein Fehler der Seite; sales: GET /api/brant/v1/trd/quotes/q.none: 401 UNAUTHENTICATED\", not \"\"",
+   "seconds": 0.5
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "one digit on the printed quotation that the server did not write",
+   "who": "sales",
+   "result": "passed",
+   "saw": "found: the sheet for the printer: they part at character 918 of 1009: the page has \"d until: 2027-01-22 18:01 (Asia/Shanghai)\\n\\nPrice\", the server \"d until: 2027-01-22 18:00 (Asia/Shanghai)\\n\\nPrice\"",
+   "seconds": 0.4
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "one byte of the stored quotation changed on its way to the browser: the page itself shows nothing of it",
+   "who": "sales",
+   "result": "passed",
+   "saw": "2026-000001 打印 报价单 QT-2026-000001 QT-2026-000001 打印 内容和系统存的 SHA-256 对不上：这不是存下来的那一份，所以不显示，也不能打印。 系统存的 21786e19cfa669b7dcd0313553",
+   "seconds": 0.4
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "a command offered to somebody who may not give it",
+   "who": "inspector",
+   "result": "passed",
+   "saw": "found: inspector may not do it and is offered “撤销这次批准…” on /quotes/q.280146830f75",
+   "seconds": 2
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "a queue asked for something that does not wait in it",
+   "who": "quote.reviewer",
+   "result": "passed",
+   "saw": "found: the quotation in force waits for a review: false, not true",
+   "seconds": 0.3
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "a person who may do it, taken for one who may not (this one the server does)",
+   "who": "sales",
+   "result": "passed",
+   "saw": "found: quote.metadata.update was answered 200 updated: , not refused with PERMISSION_DENIED",
+   "seconds": 0.9
+  },
+  {
+   "part": "proofs",
+   "title": "each kind of check, with a fault put there on purpose",
+   "name": "a command sent anew after its answer was lost, as a blind page would (this one the server does twice)",
+   "who": "sales",
+   "result": "passed",
+   "saw": "found: contacts of that name: 2, not 1",
+   "seconds": 2.7
+  },
+  {
+   "part": "outside",
+   "title": "what needs somebody else's service",
+   "name": "mail through a provider",
+   "who": "",
+   "result": "NOT EXECUTED",
+   "planned": true,
+   "saw": "needs one and its key; the mail was walked against a mailbox on this machine"
+  },
+  {
+   "part": "outside",
+   "title": "what needs somebody else's service",
+   "name": "signing in with the company's own identity provider",
+   "who": "",
+   "result": "NOT EXECUTED",
+   "planned": true,
+   "saw": "needs one; people signed in at the development provider of this repository (scripts/dev-oidc.mjs), which asks no password"
+  }
+ ]
+}

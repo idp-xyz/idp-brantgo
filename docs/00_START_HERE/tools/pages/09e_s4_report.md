@@ -512,7 +512,7 @@ Context Map 里 G2（业务与 AI 链验收）的通过标准是：“正常、�
 |---|---|
 | 没有任何单个模板能委托全部 Q01 能力：sales_clerk 没有核价三项，costing 没有询价、报价、订单各项（委托不超过发起人）；主导者决定允许多份委托（S4-D33） | A5 |
 | costing 持有 task.take_control 等，但没有 object_control.stop／release／enter_manual／handoff：核价人接管已绑定的任务得到 PERMISSION_DENIED | C1 |
-| quote_reviewer、order_reviewer 没有 action.record_attempt 与 action.reconcile（评测里补上） | D1 |
+| quote_reviewer、order_reviewer 没有 action.record_attempt 与 action.reconcile（评测里补上）。2026-12-25 按负责人决定已补进两个模板（#81），评测不再另外补 | D1 |
 | 角色模板原则 5、6 写“其余种类只需 config.publish”，POL 对其他种类还要 config.retire（管理员） | R2、R1 |
 | 最终用户由谁登记：shipment.prepare 在跟单模板，单证岗不持有，也没有“登记最终用户”的命令 | R6 |
 | 发送节点没有权限（见上）；G7b 没有待批请求的列表路由，审批人从任务的等待里找 ID | D2、G7b |
@@ -955,7 +955,7 @@ an09 的脚本规定「账本里 3 次 VERSION_CONFLICT」在真实套件上记�
 
 没有登记、原因各一句：
 
-- 类 (ii)：岗位权限（costing 的对象控制、审核岗的 action.record_attempt／reconcile）、让出口许可证事件带上 usage_mode、新的暂停原因字符串、新的错误码、新的关系（R82 已由 R14 写入，本版不另加）、GET 任务列表、发送命令。这些会改变规则或声称发射器没有写的字段。
+- 类 (ii)：岗位权限（costing 的对象控制、审核岗的 action.record_attempt／reconcile，后者 2026-12-25 已由负责人决定加上，#81）、让出口许可证事件带上 usage_mode、新的暂停原因字符串、新的错误码、新的关系（R82 已由 R14 写入，本版不另加）、GET 任务列表、发送命令。这些会改变规则或声称发射器没有写的字段。
 - 类 (iii)：成本冻结与订单风险没有单独的集成事件；`ai.approval_grant.use` 与 `ai.audit` 不是 Context Map 命令；AI 不发布集成事件；TRD 事件在认领下不写 `task_id`／`control_epoch`（S4-D12 未做）；FundLink 与税结果视图的列名不是新的事件名；没有「登记最终用户」的命令；没有币种对汇率查询与信用政策指针可登记；QLT／CNX 的 inspection、broker 没有种类清单可写入。
 - 类 (i) 里本版没有写进目录的：Python 三个码名没有在 E3 打开的 Go 文件里找到常量，第 10 章已有的对照句不动，不另加错误码备注；`notify_party_ref`、印章成员、订单文档形状与 `quote_valid_days` 只作为备注才算 (i)，E3 没有逐项对照印章成员，保持为缺口；没有追到返回点的错误码上下文（`EXTERNAL_CHANNEL_NOT_CONFIGURED`、`DEPENDENCY_NOT_SUPPORTED` 的 ai，`INDEPENDENT_REVIEW_REQUIRED` 的 FUL，`REFERENCE_STALE` 的资金记录，`UNIT_SCOPE_MISMATCH` 在 POL 之外）与让步、缺同意证据的备注，保持第 09 章的原句。
 
