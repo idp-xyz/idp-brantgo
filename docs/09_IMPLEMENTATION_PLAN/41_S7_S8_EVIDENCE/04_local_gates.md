@@ -35,6 +35,8 @@ WSL2 Ubuntu，20 核、62 GiB 内存（#67 时为 31 GiB）；测试容器 `max_
 | `2a5fa69（idp-brant-web）` | `pnpm run e2e`，后端 `5240422` | 0 | 402 项通过，0 项失败，4 项 NOT EXECUTED；13 分 18 秒；在 12_browser_regression_v1.47。此前一次走了 6 项，因为本机网络接口变动停下（见执行报告第 13.1 节） |
 | `0c53415` | `make check`；全量集成 | 0 | `internal/bootstrap` 1,307 个测试各一次，其余包 2,176 个测试；0 失败，0 跳过 |
 | `c55b63e（idp-brant-web）` | `pnpm run e2e`，后端 `0c53415` | 0 | 403 项通过，0 项失败，4 项 NOT EXECUTED；14 分 45 秒；在 13_browser_regression_v1.48 |
+| `fa16fc8` | `make check`；全量集成 | 0 | `internal/bootstrap` 1,308 个测试各一次，其余包 2,176 个测试；0 失败，0 跳过 |
+| `59ad7c9（idp-brant-web）` | `pnpm run e2e`，后端 `fa16fc8` | 0 | 404 项通过，0 项失败，4 项 NOT EXECUTED；13 分 42 秒；在 14_browser_regression_v1.49 |
 
 ## 演练
 

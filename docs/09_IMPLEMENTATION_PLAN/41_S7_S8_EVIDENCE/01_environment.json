@@ -1,7 +1,7 @@
 {
-  "recorded_at": "2026-12-25T10:12:26Z",
+  "recorded_at": "2026-12-25T11:08:31Z",
   "recorded_by": "The lead, with the agents that wrote parts of the code; the lead reviewed each part before it was merged.",
-  "archive_version": "1.48",
+  "archive_version": "1.49",
   "archive_date": "2026-12-25",
   "dates": "Times are UTC.",
   "host": {
@@ -13,7 +13,7 @@
   },
   "git": {
     "branch": "main",
-    "code_commit": "ec2bceae42d9d5802a6a53794e6c06fed400327c",
+    "code_commit": "230c40ec469ab492a227f6502257e28d5f87a7d6",
     "on_main": true,
     "pushed": true,
     "repository": "idp-xyz/idp-brantgo"
@@ -379,6 +379,26 @@
       "merge": "ec2bceae42d9d5802a6a53794e6c06fed400327c",
       "main_run": 51768417814,
       "main_run_conclusion": "success"
+    },
+    {
+      "number": 84,
+      "title": "Archive V1.48: the margin approver may work in tasks",
+      "head": "928acc103de09c94d65029b692fc87a7606b37a0",
+      "checks": "34/34",
+      "merged_at": "2026-12-25T10:36:13Z",
+      "merge": "9f2ec4fe1eb54e101de364e124e69e27f45e795f",
+      "main_run": 51771524210,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 85,
+      "title": "Documentation makes the papers of an order an AI's task holds",
+      "head": "fa16fc83acc6e7d9af94004ec62f04191e1516e2",
+      "checks": "34/34",
+      "merged_at": "2026-12-25T11:07:41Z",
+      "merge": "230c40ec469ab492a227f6502257e28d5f87a7d6",
+      "main_run": 51775350502,
+      "main_run_conclusion": "success"
     }
   ],
   "contract": {
@@ -648,6 +668,18 @@
       "command": "`pnpm run e2e`，后端 `0c53415`",
       "exit": 0,
       "seen": "403 项通过，0 项失败，4 项 NOT EXECUTED；14 分 45 秒；在 13_browser_regression_v1.48"
+    },
+    {
+      "tree": "fa16fc8",
+      "command": "`make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,308 个测试各一次，其余包 2,176 个测试；0 失败，0 跳过"
+    },
+    {
+      "tree": "59ad7c9（idp-brant-web）",
+      "command": "`pnpm run e2e`，后端 `fa16fc8`",
+      "exit": 0,
+      "seen": "404 项通过，0 项失败，4 项 NOT EXECUTED；13 分 42 秒；在 14_browser_regression_v1.49"
     }
   ],
   "drills": [

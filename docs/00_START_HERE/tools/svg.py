@@ -982,13 +982,13 @@ def pm_evidence_dashboard() -> str:
 
     # Left Panel: 5-Tier Verification Pyramid
     body.append(_box(28, 18, 464, 498, "#ffffff", "#c2d4d9", 10))
-    body.append(_text(46, 44, "五层可证伪验证金字塔（代码 ec2bcea，2026-12-25）", 12.2, NAVY, "700", "start"))
+    body.append(_text(46, 44, "五层可证伪验证金字塔（代码 230c40e，2026-12-25）", 12.2, NAVY, "700", "start"))
     body.append(_text(46, 63, "下层自动化通过绝不替代上层生产与客户证据", 10.4, MUTED, "400", "start"))
 
     tiers = [
         ("L5 生产环境与真实客户", "G0–G5 NO-GO", "#b6463a", "#ffffff", "缺真实客户、真人签核、生产主机与真实单一窗口／金税", 268),
         ("L4 参照负载与现场模型", "本机达标", "#ba743e", "#ffffff", "脚本 Q01 85/85 过；中继 2w P95 0.845s；真实模型 12 族 5/5；没有生产主机", 316),
-        ("L3 PG16 集成与竞态", "CI 17/17 过", "#0b7b7c", "#ffffff", "1,417 集成 · 233 迁移 · 349 FORCE RLS · 3,483 项全量", 364),
+        ("L3 PG16 集成与竞态", "CI 17/17 过", "#0b7b7c", "#ffffff", "1,418 集成 · 233 迁移 · 349 FORCE RLS · 3,484 项全量", 364),
         ("L2 单元与算术等价", "PASS", "#1f4a63", "#ffffff", "2,064 单元 ＋ 13 模糊目标 · Python V0.50 455 项逐分一致", 404),
         ("L1 静态规则与架构红线", "0 违规", NAVY, "#ffffff", "258 Go 包 · 100 白名单 · 33 无环守卫 · golangci-lint 0", 430),
     ]
