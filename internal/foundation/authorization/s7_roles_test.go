@@ -79,10 +79,10 @@ func TestTheJobsThatRunNumberedCommandsHoldNumberIssue(t *testing.T) {
 
 // The owner's decision of 2026-12-25: whoever works on what a task holds does it as a step of the task,
 // recorded and reconciled as themselves (principle 10), so a job has both permissions or neither.
-// The two reviewers got them with it; an AI's quote or order waited for somebody with a second job
-// before. The other jobs, the margin approver among them, have none.
+// The two reviewers and the margin approver got them with it; an AI's quote or order waited for
+// somebody with a second job before. The other jobs have none.
 func TestTheJobsThatWorkInTasksHoldBothActionPermissions(t *testing.T) {
-	want := []string{"sales_clerk", "merchandiser", "purchaser", "costing", "quote_reviewer", "order_reviewer", "ai_q01_agent"}
+	want := []string{"sales_clerk", "merchandiser", "purchaser", "costing", "quote_reviewer", "order_reviewer", "margin_approver", "ai_q01_agent"}
 	for _, permission := range []string{"action.record_attempt", "action.reconcile"} {
 		var holders []string
 		for _, tpl := range Templates() {

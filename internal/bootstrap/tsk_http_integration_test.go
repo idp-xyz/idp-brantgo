@@ -3,6 +3,7 @@
 package bootstrap_test
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -240,17 +241,22 @@ func TestTaskLifecycleOverHTTP(t *testing.T) {
 // The people who hold nothing but a review role decide on what an AI's task holds (owner decision of
 // 2026-12-25; TRD-INV-015; role templates principle 10). While a task holds the quote the plain route
 // refuses them (OBJECT_CONTROL_CONFLICT); as a step of the task the quote reviewer's decision and the
-// order reviewer's are recorded, sent and VERIFIED as their own. The role opens no other command: the
-// quote reviewer edits nothing and does not decide on the order. Without the two action permissions,
-// which is what the templates gave before, the step is refused and nothing is decided.
+// order reviewer's are recorded, sent and VERIFIED as their own. Below the lowest margin the quote
+// reviewer's approval releases nothing until the margin approver, in the task too, adds the exception
+// to it (TRD-INV-007). The role opens no other command: the quote reviewer edits nothing, decides on
+// no order and approves no exception, and the margin approver edits nothing. Without the two action
+// permissions, which is what the templates gave before, the step is refused and nothing is decided.
 func TestTheReviewRolesDecideInsideATask(t *testing.T) {
 	w := serveTaskWorld(t, newAgentWorld(t, true))
-	for actor, role := range map[string]string{"quotes.http": "quote_reviewer", "orders.http": "order_reviewer"} {
+	for actor, role := range map[string]string{"quotes.http": "quote_reviewer", "orders.http": "order_reviewer", "margins.http": "margin_approver"} {
 		w.assign(actor, role)
 	}
 	w.provision(grantOf(w.trdWorld, "before.http", kernel.ActorHuman, "company",
 		without(templatePermissions(t, "quote_reviewer"), "action.record_attempt", "action.reconcile")...))
+	w.provision(grantOf(w.trdWorld, "margins.before.http", kernel.ActorHuman, "company",
+		without(templatePermissions(t, "margin_approver"), "action.record_attempt", "action.reconcile")...))
 	quotes, orders, before := w.as("company.A", "quotes.http", "human"), w.as("company.A", "orders.http", "human"), w.as("company.A", "before.http", "human")
+	margins, marginsBefore := w.as("company.A", "margins.http", "human"), w.as("company.A", "margins.before.http", "human")
 	hold := func(task, quote string) {
 		t.Helper()
 		v := w.task(w.clerk, tskapi.CommandCreate, map[string]any{"task_id": task, "goal_code": tskapi.GoalQuoteReady, "control_mode": tskapi.ModeAI,
@@ -287,6 +293,51 @@ func TestTheReviewRolesDecideInsideATask(t *testing.T) {
 	refused(t, "the reviewer edits", status, out, kernel.CodePermissionDenied)
 	status, out = w.step(quotes, "task.r", "trd", trdapi.Contract, trdapi.CommandDecideReview, "quotes.decide", decide)
 	verified("the quote reviewer decides", status, out, trdapi.ReviewApproved)
+
+	low := w.data()
+	low.Lines[0].UnitPrice = "6.00"
+	_, err = w.saveQuote(w.author, "quote.m", 0, low)
+	w.must(err)
+	f, err = w.freezeQuote(w.author, "quote.m", 1, 1)
+	w.must(err)
+	r, err = w.submit(w.author, "quote.m", f.RowVersion, 1, "review.m")
+	if err != nil || !r.MarginExceptionRequired {
+		t.Fatalf("submitted below the lowest margin: %+v, %v", r, err)
+	}
+	hold("task.m", "quote.m")
+	below := maps.Clone(decide)
+	maps.Copy(below, map[string]any{"quote_id": "quote.m", "expected_version": r.RowVersion, "review_request_id": "review.m", "business_hash": f.BusinessHash,
+		"approval_id": "approval.m"})
+	status, out = w.step(quotes, "task.m", "trd", trdapi.Contract, trdapi.CommandDecideReview, "quotes.below", below)
+	verified("the quote reviewer approves the content", status, out, trdapi.ReviewApproved)
+	if c := w.check("quote.m", "approval.m"); c.Releasable || c.Code != trdapi.CodeMarginPolicyRequiresApproval {
+		t.Fatalf("released without the exception: %+v", c)
+	}
+	q := w.getQuote("quote.m")
+	calc := q.Revisions[0].Calculation
+	except := maps.Clone(below)
+	maps.Copy(except, map[string]any{"expected_version": q.RootVersion, "margin_exception": map[string]any{
+		"pricing_policy_ref": map[string]any{"kind": w.policy.Kind, "id": tref(w.policy).ID, "revision": w.policy.Revision}, "minimum_margin": calc.MinimumMargin, "shortfall": calc.MarginShortfall, "reason": "战略客户首单，经营决策"}})
+	status, out = w.send(margins, "trd", trdapi.Contract, trdapi.CommandDecideReview, except)
+	refused(t, "the exception by the plain route", status, out, trdapi.CodeObjectControlConflict)
+	status, out = w.step(marginsBefore, "task.m", "trd", trdapi.Contract, trdapi.CommandDecideReview, "margins.before", except)
+	refused(t, "the margin approver without the two action permissions", status, out, kernel.CodePermissionDenied)
+	status, out = w.step(quotes, "task.m", "trd", trdapi.Contract, trdapi.CommandDecideReview, "quotes.except", except)
+	refused(t, "the quote reviewer approves the exception", status, out, trdapi.CodeMarginExceptionNotAuthorized)
+	status, out = w.step(margins, "task.m", "trd", trdapi.Contract, trdapi.CommandUpdateMetadata, "margins.label",
+		map[string]any{"quote_id": "quote.m", "expected_version": q.RootVersion, "labels": []string{"例外"}})
+	refused(t, "the margin approver edits", status, out, kernel.CodePermissionDenied)
+	if now := w.getQuote("quote.m"); now.RootVersion != q.RootVersion {
+		t.Fatalf("something was decided: root %d", now.RootVersion)
+	}
+	status, out = w.step(margins, "task.m", "trd", trdapi.Contract, trdapi.CommandDecideReview, "margins.except", except)
+	verified("the margin approver approves the exception", status, out, trdapi.ReviewApproved)
+	if c := w.check("quote.m", "approval.m"); !c.Releasable || !c.MarginExceptionApproved {
+		t.Fatalf("with the exception: %+v", c)
+	}
+	if x := w.getQuote("quote.m").Approvals[0]; x.MarginException == nil || x.MarginException.ApprovedBy.ID != "margins.http" || x.Reviewer.ID != "quotes.http" {
+		t.Fatalf("the approval %+v", x)
+	}
 
 	_, o := w.prepared("quote.s")
 	or, err := w.c.TRD.RequestOrderReview(w.author, w.requestCmd(o.ObjectID, o.RowVersion, "review.s"))
