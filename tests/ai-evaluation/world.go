@@ -32,7 +32,7 @@ const (
 
 // A trial's people (event storming ES-01 actors). The setup people hold BRC-001's direct grants as
 // tests/load gives them; the people of the AI task act under their role templates (the owner
-// sales_clerk; the reviewers quote_reviewer and order_reviewer plus reviewerExtra, D1-D10), the
+// sales_clerk; the reviewers quote_reviewer and order_reviewer), the
 // agent under ai_q01_agent.
 const (
 	actorClerk         = "clerk.1"

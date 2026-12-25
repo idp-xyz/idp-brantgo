@@ -249,15 +249,10 @@ func roleTemplates(archive string) (map[string][]string, error) {
 	return out, nil
 }
 
-// reviewerExtra is what the reviewers' templates lack for a step on a bound root through the
-// task-step route (D-2, TRD-INV-015): the execution entry records the person's attempt and
-// reconciles it as the caller (action.record_attempt, action.reconcile). Decision D1-D10: the
-// evaluation grants them on top of the template and reports the gap.
-var reviewerExtra = []string{"action.record_attempt", "action.reconcile"}
-
 // provision grants the people of a trial's tenant: the setup people as tests/load does, the
 // documentation clerks and credit managers by their templates, the task's owner (sales_clerk) and
-// agent (ai_q01_agent) by their templates, the reviewers by their templates plus reviewerExtra, the
+// agent (ai_q01_agent) by their templates, the reviewers by their templates (since 2026-12-25 these
+// hold what a step in a task takes; before, the evaluation granted it on top, D1-D10), the
 // evaluation's platform actor, the event consumers (brant-admin inbox) and the agent runner's
 // system actor (brant-admin agent).
 func (e *env) provision(ctx context.Context, tenant string) error {
@@ -284,7 +279,7 @@ func (e *env) provision(ctx context.Context, tenant string) error {
 		return err
 	}
 	for actor, tpl := range map[string]string{actorQuoteReviewer: "quote_reviewer", actorOrderReviewer: "order_reviewer"} {
-		if err := grant(actor, kindHuman, append(slices.Clone(e.templates[tpl]), reviewerExtra...)); err != nil {
+		if err := grant(actor, kindHuman, e.templates[tpl]); err != nil {
 			return err
 		}
 	}
