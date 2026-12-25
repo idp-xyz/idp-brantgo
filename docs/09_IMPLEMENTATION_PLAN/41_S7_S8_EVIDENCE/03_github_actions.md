@@ -1,4 +1,4 @@
-# 拉取请求 #48—#79 的运行
+# 拉取请求 #48—#81 的运行
 
 时间都是 UTC，用 `gh` 查得。作业日志不复制进本目录。
 
@@ -36,5 +36,7 @@
 | [#77](https://github.com/idp-xyz/idp-brantgo/pull/77) | The Q01 evaluation on gpt-5.5: a priced model profile, and two faults of the harness | `e0a0f915` | 34／34 成功（[51513625545](https://github.com/idp-xyz/idp-brantgo/actions/runs/51513625545)、[51513640743](https://github.com/idp-xyz/idp-brantgo/actions/runs/51513640743)） | 2026-12-24T05:19:14Z，`aee253c0` | [51516626688](https://github.com/idp-xyz/idp-brantgo/actions/runs/51516626688)：第 1 次尝试 success，17／17 项作业 |
 | [#78](https://github.com/idp-xyz/idp-brantgo/pull/78) | Archive V1.45: the Q01 evaluation on gpt-5.5; S4-07 is closed | `b58c56cc` | 34／34 成功（[51518817064](https://github.com/idp-xyz/idp-brantgo/actions/runs/51518817064)、[51518830363](https://github.com/idp-xyz/idp-brantgo/actions/runs/51518830363)） | 2026-12-24T05:53:44Z，`a32bcc62` | [51521635186](https://github.com/idp-xyz/idp-brantgo/actions/runs/51521635186)：第 1 次尝试 success，17／17 项作业 |
 | [#79](https://github.com/idp-xyz/idp-brantgo/pull/79) | Several styles in one apparel inquiry; supplied material in the order result | `5c04f8c2` | 34／34 成功（[51533950860](https://github.com/idp-xyz/idp-brantgo/actions/runs/51533950860)、[51533958933](https://github.com/idp-xyz/idp-brantgo/actions/runs/51533958933)） | 2026-12-24T07:34:24Z，`53c32044` | [51537108216](https://github.com/idp-xyz/idp-brantgo/actions/runs/51537108216)：第 1 次尝试 success，17／17 项作业 |
+| [#80](https://github.com/idp-xyz/idp-brantgo/pull/80) | Archive V1.46: several styles in one inquiry, supplied material in the order result | `28aa5c5d` | 34／34 成功（[51564576166](https://github.com/idp-xyz/idp-brantgo/actions/runs/51564576166)、[51564589630](https://github.com/idp-xyz/idp-brantgo/actions/runs/51564589630)） | 2026-12-24T10:51:58Z，`f8d71407` | [51569549846](https://github.com/idp-xyz/idp-brantgo/actions/runs/51569549846)：第 1 次尝试 success，17／17 项作业 |
+| [#81](https://github.com/idp-xyz/idp-brantgo/pull/81) | The quote and order reviewers decide on what an AI's task holds | `52404220` | 34／34 成功（[51754359824](https://github.com/idp-xyz/idp-brantgo/actions/runs/51754359824)、[51754375911](https://github.com/idp-xyz/idp-brantgo/actions/runs/51754375911)） | 2026-12-25T08:52:11Z，`efaa746e` | [51758384224](https://github.com/idp-xyz/idp-brantgo/actions/runs/51758384224)：第 1 次尝试 success，17／17 项作业 |
 
-合并提交的全长哈希在 `01_environment.json`。档案 V1.46 写入时没有推送，它自己没有远程运行。
+合并提交的全长哈希在 `01_environment.json`。档案 V1.47 写入时没有推送，它自己没有远程运行。

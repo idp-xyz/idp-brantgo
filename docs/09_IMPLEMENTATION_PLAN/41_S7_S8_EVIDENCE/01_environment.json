@@ -1,8 +1,8 @@
 {
-  "recorded_at": "2026-12-24T07:49:42Z",
+  "recorded_at": "2026-12-25T08:58:51Z",
   "recorded_by": "The lead, with the agents that wrote parts of the code; the lead reviewed each part before it was merged.",
-  "archive_version": "1.46",
-  "archive_date": "2026-12-24",
+  "archive_version": "1.47",
+  "archive_date": "2026-12-25",
   "dates": "Times are UTC.",
   "host": {
     "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
@@ -13,7 +13,7 @@
   },
   "git": {
     "branch": "main",
-    "code_commit": "53c32044c15bd57555c032e7efcba78d380b48e2",
+    "code_commit": "efaa746e123e5c34f728c894cf7448a0fedff014",
     "on_main": true,
     "pushed": true,
     "repository": "idp-xyz/idp-brantgo"
@@ -339,6 +339,26 @@
       "merge": "53c32044c15bd57555c032e7efcba78d380b48e2",
       "main_run": 51537108216,
       "main_run_conclusion": "success"
+    },
+    {
+      "number": 80,
+      "title": "Archive V1.46: several styles in one inquiry, supplied material in the order result",
+      "head": "28aa5c5da6a0edc703caffd086ec7ea7dafc46e3",
+      "checks": "34/34",
+      "merged_at": "2026-12-24T10:51:58Z",
+      "merge": "f8d71407c62e93fef3c1ebb42a7e86aa57277619",
+      "main_run": 51569549846,
+      "main_run_conclusion": "success"
+    },
+    {
+      "number": 81,
+      "title": "The quote and order reviewers decide on what an AI's task holds",
+      "head": "52404220ebdb47d9ec27af88c784fb1facc7f6a7",
+      "checks": "34/34",
+      "merged_at": "2026-12-25T08:52:11Z",
+      "merge": "efaa746e123e5c34f728c894cf7448a0fedff014",
+      "main_run": 51758384224,
+      "main_run_conclusion": "success"
     }
   ],
   "contract": {
@@ -584,6 +604,18 @@
       "command": "`pnpm run e2e`，后端 `53c3204`",
       "exit": 0,
       "seen": "393 项通过，0 项失败，4 项 NOT EXECUTED；12 分 31 秒；在 11_browser_regression_v1.46"
+    },
+    {
+      "tree": "5240422",
+      "command": "`make check`；全量集成",
+      "exit": 0,
+      "seen": "`internal/bootstrap` 1,307 个测试各一次，其余包 2,176 个测试；0 失败，0 跳过。此前一次因为终端断线被挂断，没有跑完，不算"
+    },
+    {
+      "tree": "2a5fa69（idp-brant-web）",
+      "command": "`pnpm run e2e`，后端 `5240422`",
+      "exit": 0,
+      "seen": "402 项通过，0 项失败，4 项 NOT EXECUTED；13 分 18 秒；在 12_browser_regression_v1.47。此前一次走了 6 项，因为本机网络接口变动停下（见执行报告第 13.1 节）"
     }
   ],
   "drills": [
@@ -659,7 +691,7 @@
   "source_manifest": {
     "files": 2301,
     "compared_with": "39 (234b62b)",
-    "changed": 654,
+    "changed": 655,
     "added": 486,
     "removed": []
   }
